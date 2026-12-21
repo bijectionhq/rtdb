@@ -1436,7 +1436,14 @@ With a positive capacity and the right to remove any prefix, `quotient` forces t
 Even a trailing zero is observable by releasing the common prefix, appending one byte and removing one record.
 At capacity zero all fitting queues are indistinguishable.
 For `n` charges from zero through `m` with `n * m` within capacity, `finite_lower_bound` forces distinct codes for all `(m + 1)^n` assignments.
+For a known length `n` and an aggregate cap `b`, `exact_codes` and `binomial` give the exact count of possible states, $\binom{n+b}{n}$.
+The count splits according to whether the first charge is zero or positive.
+`ranked` and `decoded` use the split to give inverse encodings between all fitting queues of length `n` and that interval of codes.
+`bit_budget` asks whether the initial code fits in a fixed number of bits.
+It leaves the decoder's working space and cost unrestricted.
+For positive capacity with no frame count bound, `unbounded` rules out any finite code using queues of zero charges.
 When only whole segments can be removed, `segment_iff` gives a smaller exact representation, one sum per segment.
+`segment_codes` proves the same binomial formula using the known number of segments even when a segment has arbitrarily many frames.
 The sequences `[1, 2]` and `[2, 1]` illustrate the difference.
 `recovered` uses authenticated scan order to transport charge, retry, trim and overflow answers from a checkpoint tail to the original history.
 The characterization assumes the stated trim language and the supplied charge function.

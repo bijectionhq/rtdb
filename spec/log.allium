@@ -88,6 +88,9 @@
 -- Advancing the floor removes precisely the charges of the discarded prefix.
 -- With positive capacity and arbitrary prefix release, byte answers distinguish all ordered charge lists.
 -- If release is restricted to whole segments and only bytes are observed, one sum per segment suffices and is necessary.
+-- For all nonnegative charges at known length n and cap b, a stored code needs exactly (n+b choose n) possible values.
+-- With whole segment release the length in that formula counts segments.
+-- Without a length bound, zero charges and positive capacity admit no finite code.
 -- A grant to release remains an independent condition.
 -- A scheduled checkpoint turn requires the current member and may do no publication work.
 -- Polling for a reached append cut preserves the observation until taken, even before a client reply.

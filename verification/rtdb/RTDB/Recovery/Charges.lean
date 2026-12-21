@@ -201,6 +201,233 @@ theorem finite_lower_bound {n m : Nat} (positive : 0 < limit) (room : n * m ≤ 
   apply Fin.ext
   simpa [vector, List.getElem?_eq_getElem, i.isLt] using slot
 
+/-! ## Exact space for a known number of retained frames -/
+
+/-- Pascal's recurrence for the number of ordered charge lists at
+a fixed length and aggregate byte cap. Equivalently, choose the positions
+of the `n` separators among `n + b` slots, leaving the slack after the
+last separator. -/
+def states : Nat → Nat → Nat
+  | 0, _ => 1
+  | _ + 1, 0 => 1
+  | n + 1, b + 1 => states n (b + 1) + states (n + 1) b
+termination_by n b => n + b
+decreasing_by all_goals omega
+
+def factorial : Nat → Nat
+  | 0 => 1
+  | n + 1 => (n + 1) * factorial n
+
+/-- The state count is exactly the binomial coefficient (n+b choose n),
+stated without division or rounding. -/
+theorem binomial (n b : Nat) :
+    states n b * factorial n * factorial b = factorial (n + b) := by
+  induction n generalizing b with
+  | zero => simp [states, factorial]
+  | succ n shorter =>
+    induction b with
+    | zero => simp [states, factorial]
+    | succ b smaller =>
+      calc
+        _ = (n + 1) * (states n (b + 1) * factorial n * factorial (b + 1)) +
+            (b + 1) * (states (n + 1) b * factorial (n + 1) * factorial b) := by
+          rw [states, Nat.add_mul _ _ (factorial (n + 1)), Nat.add_mul _ _ (factorial (b + 1))]
+          simp only [factorial]
+          ac_rfl
+        _ = (n + 1 + (b + 1)) * factorial (n + 1 + b) := by
+          rw [shorter, smaller, show n + (b + 1) = n + 1 + b by omega, ← Nat.add_mul]
+        _ = _ := by rw [show n + 1 + (b + 1) = n + 1 + b + 1 by omega, factorial]
+
+theorem states_positive (n b : Nat) : 0 < states n b := by
+  induction n generalizing b with
+  | zero => simp [states]
+  | succ n ih =>
+    cases b with
+    | zero => simp [states]
+    | succ b => rw [states]; exact Nat.add_pos_left (ih _) _
+
+/-- Zero at the front selects the first block. A positive charge selects
+the second block, paying one unit before encoding the rest. -/
+def rank : Nat → List Nat → Nat
+  | 0, _ => 0
+  | _ + 1, [] => 0
+  | b + 1, 0 :: xs => rank (b + 1) xs
+  | b + 1, (x + 1) :: xs => states xs.length (b + 1) + rank b (x :: xs)
+termination_by b xs => b + xs.length
+decreasing_by all_goals simp only [List.length_cons]; omega
+
+private def bump : List Nat → List Nat
+  | [] => []
+  | x :: xs => (x + 1) :: xs
+
+/-- Invert the branch decision from the code alone. No table of lists
+or bound on an individual charge is supplied. -/
+def decode : Nat → Nat → Nat → List Nat
+  | 0, _, _ => []
+  | n + 1, 0, _ => List.replicate (n + 1) 0
+  | n + 1, b + 1, i =>
+    if i < states n (b + 1) then 0 :: decode n (b + 1) i
+    else bump (decode (n + 1) b (i - states n (b + 1)))
+termination_by n b _ => n + b
+decreasing_by all_goals omega
+
+private theorem only_zeros (xs : List Nat) (zero : xs.sum ≤ 0) :
+    List.replicate xs.length 0 = xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.sum_cons] at zero
+    have h : x = 0 := by omega
+    rw [List.length_cons, List.replicate_succ, ih (by omega), h]
+
+theorem ranked (n b : Nat) (xs : List Nat) (len : xs.length = n) (fits : xs.sum ≤ b) :
+    rank b xs < states n b ∧ decode n b (rank b xs) = xs := by
+  induction n generalizing b xs with
+  | zero =>
+    have empty := List.length_eq_zero_iff.mp len
+    cases b <;> simp [empty, rank, states, decode]
+  | succ n shorter =>
+    induction b generalizing xs with
+    | zero =>
+      have zero := only_zeros xs fits
+      rw [len] at zero
+      simp only [rank, states, decode, Nat.zero_lt_succ, true_and, zero]
+    | succ b smaller =>
+      cases xs with
+      | nil => cases len
+      | cons x xs =>
+        simp only [List.length_cons, Nat.succ.injEq] at len
+        rw [List.sum_cons] at fits
+        cases x with
+        | zero =>
+          obtain ⟨index, back⟩ := shorter (b + 1) xs len (by omega)
+          rw [rank, states, decode, ite_eq_left index, back]
+          exact ⟨by omega, rfl⟩
+        | succ x =>
+          obtain ⟨index, back⟩ := smaller (x :: xs) (by simp [len]) (by rw [List.sum_cons]; omega)
+          rw [rank, len, states, decode, ite_eq_right (by omega), Nat.add_sub_cancel_left, back, bump]
+          exact ⟨by omega, rfl⟩
+
+theorem decoded (n b i : Nat) (valid : i < states n b) :
+    (decode n b i).length = n ∧ (decode n b i).sum ≤ b ∧ rank b (decode n b i) = i := by
+  induction n generalizing b i with
+  | zero =>
+    rw [states] at valid
+    have only : i = 0 := by omega
+    cases b <;> simp [only, decode, rank]
+  | succ n shorter =>
+    induction b generalizing i with
+    | zero =>
+      rw [states] at valid
+      have only : i = 0 := by omega
+      simp [decode, rank, only]
+    | succ b smaller =>
+      rw [states] at valid
+      rw [decode]
+      split
+      · rename_i low
+        obtain ⟨len, fits, back⟩ := shorter (b + 1) i low
+        simp [rank, len, fits, back]
+      · rename_i high
+        obtain ⟨len, fits, back⟩ := smaller (i - states n (b + 1)) (by omega)
+        cases h : decode (n + 1) b (i - states n (b + 1)) with
+        | nil => rw [h] at len; cases len
+        | cons x xs =>
+          rw [h] at len fits back
+          simp only [List.length_cons, Nat.succ.injEq] at len
+          rw [List.sum_cons] at fits
+          simp only [bump, List.length_cons, List.sum_cons, rank, len, back]
+          exact ⟨True.intro, by omega, Nat.add_sub_of_le (Nat.le_of_not_gt high)⟩
+
+private theorem fit_codes {slots width : Nat} (pack : Fin slots → Fin width)
+    (injective : Function.Injective pack) : slots ≤ width := by
+  induction slots generalizing width with
+  | zero => exact Nat.zero_le _
+  | succ slots ih =>
+    cases width with
+    | zero => exact False.elim (Nat.not_lt_zero _ (pack 0).isLt)
+    | succ width =>
+      -- Remove the image of zero, shifting exactly the larger codes down.
+      let first := (pack 0).val
+      let code (i : Fin slots) := (pack i.succ).val
+      have separate (i : Fin slots) : code i ≠ first := by
+        intro same
+        have impossible : i.succ = 0 := injective (Fin.ext same)
+        exact Fin.succ_ne_zero i impossible
+      let skip (i : Fin slots) : Fin width :=
+        ⟨if code i < first then code i else code i - 1, by
+          have low : first < width + 1 := (pack 0).isLt
+          have high : code i < width + 1 := (pack i.succ).isLt
+          have ne := separate i
+          split <;> omega⟩
+      apply Nat.succ_le_succ
+      refine ih skip ?_
+      intro i j same
+      have eq := congrArg Fin.val same
+      have ni := separate i
+      have nj := separate j
+      simp only [skip] at eq
+      have value : code i = code j := by split at eq <;> split at eq <;> omega
+      exact Fin.succ_inj.mp (injective (Fin.ext value))
+
+/-- This is a one-time representation of the retained queue at the given
+length. A decoder answers arbitrary continuations after reading it. No
+space or time bound is imposed on the decoder's working memory. -/
+def Represents (n b width : Nat) : Prop :=
+  ∃ (store : List Nat → Fin width) (read : Fin width → List Request → List Reply),
+    ∀ xs : List Nat, xs.length = n → xs.sum ≤ b → ∀ qs, read (store xs) qs = run b xs qs
+
+/-- An exact code-space bound at any cap, including zero. The upper
+bound is realized by ranking. For the lower bound, every valid index
+decodes to a legal, reachable and observably different queue. -/
+theorem exact_codes (n b width : Nat) : Represents n b width ↔ states n b ≤ width := by
+  constructor
+  · rintro ⟨store, read, correct⟩
+    refine fit_codes (fun i : Fin (states n b) => store (decode n b i.val)) ?_
+    intro i j same
+    obtain ⟨li, fi, ri⟩ := decoded n b i i.isLt
+    obtain ⟨lj, fj, rj⟩ := decoded n b j j.isLt
+    have eq : Future b (decode n b i) (decode n b j) := by
+      intro qs
+      exact (correct _ li fi qs).symm.trans
+        ((congrArg (fun code => read code qs) same).trans (correct _ lj fj qs))
+    apply Fin.ext
+    rcases (quotient fi fj).mp eq with zero | equal
+    · subst b
+      have one : states n 0 = 1 := by cases n <;> simp [states]
+      have hi := i.isLt
+      have hj := j.isLt
+      omega
+    · exact ri.symm.trans ((congrArg (rank b) equal).trans rj)
+  · intro room
+    have nonempty := Nat.lt_of_lt_of_le (states_positive n b) room
+    let store (xs : List Nat) : Fin width :=
+      if fits : rank b xs < width then ⟨rank b xs, fits⟩ else ⟨0, nonempty⟩
+    refine ⟨store, fun i => run b (decode n b i.val), ?_⟩
+    intro xs len fits qs
+    obtain ⟨bound, back⟩ := ranked n b xs len fits
+    simp [store, Nat.lt_of_lt_of_le bound room, back]
+
+theorem bit_budget (n b bits : Nat) :
+    Represents n b (2 ^ bits) ↔ states n b ≤ 2 ^ bits :=
+  exact_codes _ _ _
+
+/-- A byte limit alone gives no finite code when zero-charge frames
+are allowed and the frame count is not supplied separately. -/
+theorem unbounded (positive : 0 < limit) (width : Nat) (store : List Nat → Fin width)
+    (read : Fin width → List Request → List Reply)
+    (correct : ∀ xs : List Nat, xs.sum ≤ limit → ∀ qs, read (store xs) qs = run limit xs qs) :
+    False := by
+  apply Nat.not_succ_le_self width
+  refine fit_codes (fun i : Fin (width + 1) => store (List.replicate i.val 0)) ?_
+  intro i j same
+  have eq : Future limit (List.replicate i.val 0) (List.replicate j.val 0) := by
+    intro qs
+    rw [← correct _ (by simp), ← correct _ (by simp)]
+    exact congrArg (fun code => read code qs) same
+  apply Fin.ext
+  simpa using congrArg List.length ((future_iff positive).mp eq)
+
 /-- The recovered charge list is indexed by the authenticated physical
 ordinal. Subsequent trim, retry and refusal observations coincide. -/
 theorem recovered {E : Type} (charge : Nat → E → Nat) (log : List E)
@@ -303,6 +530,31 @@ theorem segment_iff (positive : 0 < limit) (xs ys : Segments)
     exact tested
   · intro eq qs
     rw [segment_run _ _ left, segment_run _ _ right, eq]
+
+/-- The budget depends on the number of segments when only whole
+segments may be released, even with no bound on frames per segment. -/
+theorem segment_codes (n b width : Nat) :
+    (∃ (store : Segments → Fin width) (read : Fin width → List SegmentRequest → List Reply),
+      ∀ xs : Segments, xs.length = n → xs.flatten.sum ≤ b → ∀ qs,
+        read (store xs) qs = segmentRun b xs qs) ↔ states n b ≤ width := by
+  rw [← exact_codes]
+  constructor
+  · rintro ⟨store, read, correct⟩
+    let single (xs : List Nat) : Segments := xs.map (fun x => [x])
+    have proj (xs : List Nat) : totals (single xs) = xs := by
+      simp [single, totals, Function.comp_def]
+    refine ⟨fun xs => store (single xs), fun code qs => read code (qs.map expand), ?_⟩
+    intro xs len fits qs
+    have le : (totals (single xs)).sum ≤ b := by rw [proj]; exact fits
+    change read (store (single xs)) (qs.map expand) = _
+    rw [correct (single xs) (by simp [single, len]) (by rw [flattened]; exact le),
+      segment_run _ _ le, proj, roundtrip]
+  · rintro ⟨store, read, correct⟩
+    refine ⟨fun xs => store (totals xs), fun code qs => read code (qs.map reduce), ?_⟩
+    intro xs len fits qs
+    rw [flattened] at fits
+    change read (store (totals xs)) (qs.map reduce) = _
+    rw [correct (totals xs) (by simp [totals, len]) fits, segment_run _ _ fits]
 
 theorem splits_matter :
     (∀ qs, segmentRun 3 [[1, 2]] qs = segmentRun 3 [[2, 1]] qs) ∧
