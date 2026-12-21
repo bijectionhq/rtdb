@@ -677,7 +677,7 @@ impl Snapshot {
         if placements.is_empty() { return Ok(next); }
         next.mutate_visible(|visible| {
             let mut catalog = visible.table_catalog.with_entries_for(placements.keys().cloned())?;
-            for (table, class) in placements { catalog = catalog.with_placement(table, class)?; }
+            for (table, class) in placements { catalog.hold_placement(table, class)?; }
             visible.table_catalog = Arc::new(catalog);
             Ok(())
         })?;
@@ -789,7 +789,7 @@ impl TransactionBase for Snapshot {
         let mut next = self.clone();
         next.mutate_visible(|visible| {
             let mut catalog = (*visible.table_catalog).clone();
-            for (table, class) in placements { catalog = catalog.with_placement(table, class)?; }
+            for (table, class) in placements { catalog.hold_placement(table, class)?; }
             visible.table_catalog = Arc::new(catalog);
             Ok(())
         })?;

@@ -156,6 +156,38 @@ mod platform {
         Ok((metadata.dev(), metadata.ino()))
     }
 
+    pub(crate) struct PinnedDirectory(File);
+
+    impl PinnedDirectory {
+        pub(crate) fn open(
+            root: &Path,
+            prefix: &str,
+            caller: &Weak<()>,
+        ) -> Result<Option<Self>> {
+            Ok(open_directory(root, prefix, caller)?.map(Self))
+        }
+
+        pub(crate) fn open_child(
+            &self,
+            component: &str,
+            path: &Path,
+            caller: &Weak<()>,
+        ) -> Result<Option<Self>> {
+            Ok(open_at(&self.0, component, path, libc::O_DIRECTORY, caller)?.map(Self))
+        }
+
+        pub(crate) fn open_regular(
+            &self,
+            _root: &Path,
+            _key: &ObjectKey,
+            component: &str,
+            path: &Path,
+            caller: &Weak<()>,
+        ) -> Result<Option<File>> {
+            open_at(&self.0, component, path, libc::O_NONBLOCK, caller)
+        }
+    }
+
     pub(crate) fn open_regular(
         root: &Path,
         key: &ObjectKey,
@@ -407,6 +439,38 @@ mod platform {
         Ok(Some(file))
     }
 
+    pub(crate) struct PinnedDirectory;
+
+    impl PinnedDirectory {
+        pub(crate) fn open(
+            _root: &Path,
+            _prefix: &str,
+            _caller: &Weak<()>,
+        ) -> Result<Option<Self>> {
+            Ok(Some(Self))
+        }
+
+        pub(crate) fn open_child(
+            &self,
+            _component: &str,
+            _path: &Path,
+            _caller: &Weak<()>,
+        ) -> Result<Option<Self>> {
+            Ok(Some(Self))
+        }
+
+        pub(crate) fn open_regular(
+            &self,
+            root: &Path,
+            key: &ObjectKey,
+            _component: &str,
+            _path: &Path,
+            caller: &Weak<()>,
+        ) -> Result<Option<File>> {
+            open_regular(root, key, caller)
+        }
+    }
+
     fn lock_directories(root: &Path, prefix: &str, caller: &Weak<()>) -> Result<Option<Vec<File>>> {
         let mut path = root.to_path_buf();
         let mut directories = Vec::new();
@@ -508,6 +572,38 @@ mod platform {
         }
     }
 
+    pub(crate) struct PinnedDirectory;
+
+    impl PinnedDirectory {
+        pub(crate) fn open(
+            _root: &Path,
+            _prefix: &str,
+            _caller: &Weak<()>,
+        ) -> Result<Option<Self>> {
+            Ok(Some(Self))
+        }
+
+        pub(crate) fn open_child(
+            &self,
+            _component: &str,
+            _path: &Path,
+            _caller: &Weak<()>,
+        ) -> Result<Option<Self>> {
+            Ok(Some(Self))
+        }
+
+        pub(crate) fn open_regular(
+            &self,
+            root: &Path,
+            key: &ObjectKey,
+            _component: &str,
+            _path: &Path,
+            caller: &Weak<()>,
+        ) -> Result<Option<fs::File>> {
+            open_regular(root, key, caller)
+        }
+    }
+
     impl Entry {
         pub(crate) fn name(&self) -> OsString {
             self.0.file_name()
@@ -515,4 +611,4 @@ mod platform {
     }
 }
 
-pub(crate) use platform::{Directory, open_regular};
+pub(crate) use platform::{Directory, PinnedDirectory, open_regular};

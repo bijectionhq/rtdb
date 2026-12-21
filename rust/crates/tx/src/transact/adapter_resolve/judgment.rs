@@ -118,7 +118,10 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         time.assigned().map_err(Refusal::from)
     };
     let assigned = assign(head(view).time.map(|time| time.0)).ok();
-    let mut predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, assigned, typed_places, answer_replays)?;
+    let predecessor_through = (!request.validates_only()).then_some(Version(position.saturating_sub(1)));
+    let mut predecessor = ViewPredecessor::read(
+        view, request.key.clone(), adapter, assigned, typed_places, answer_replays, predecessor_through,
+    )?;
     let binding_commit = census_moment.unwrap_or_else(|| {
         assigned.unwrap_or(view.cut.system_time).max(view.meta().census_fold().moment_time())
     });
@@ -130,7 +133,12 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         }));
     predecessor.global_through = Version(position.saturating_sub(1));
     let binding_locator = crate::typed::placer::Locator::new(view.head, typed_places);
-    let fingerprint = |submit: &adapter::Submit| crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest());
+    let cached_fingerprint = std::cell::OnceCell::new();
+    let fingerprint = |submit: &adapter::Submit| {
+        cached_fingerprint
+            .get_or_init(|| crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()))
+            .clone()
+    };
     let resolved = loop {
         match SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, assign,
             Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),

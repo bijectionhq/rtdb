@@ -50,8 +50,8 @@ impl Forks<'_> {
                 (after, Some(enrollment), Some(pin), pin.account)
             }
         };
-        let head = self.database.head();
-        let newest = head.cut().basis.position();
+        let head = self.database.state().capture_basis(self.database.head())?;
+        let newest = head.ordering_position().max(head.cut().basis.position());
         if original_at.is_some() && after.0 > newest {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "The cursor acknowledgement exceeds the admitted head"));
@@ -261,8 +261,10 @@ impl ForkHistory<'_> {
     /// The system time of this database's batch at `basis`; refuses `basis-retired` for a basis of another
     /// database id or past the head.
     pub async fn basis_time(&self, basis: Basis) -> Result<Timestamp> {
-        let head = self.database.state().transactions.head().clone();
-        if basis.database_id() != self.database.database_id() || basis.position() > head.cut().basis.position() {
+        let state = self.database.state();
+        let head = state.capture_basis(state.transactions.head().clone())?;
+        let newest = head.ordering_position().max(head.cut().basis.position());
+        if basis.database_id() != self.database.database_id() || basis.position() > newest {
             return Err(basis_retired());
         }
         rtdb_fold_persisted::persisted::batch_time(&head, &self.database.buffers, basis.version()).await

@@ -45,32 +45,37 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
             // A refresh request during custody opening starts a new register read immediately.
             loop {
                 let started = self.monotonic.now();
-                next_backstop = started.saturating_add(step);
-                if !self.refresh(started, &cancellation).await {
-                    break;
+                match self.refresh(started, &cancellation).await {
+                    RefreshOutcome::Refreshed => {
+                        next_backstop = started.saturating_add(step);
+                        break;
+                    }
+                    RefreshOutcome::RetrySoon => {
+                        next_backstop = self.monotonic.now().saturating_add(READ_TIMEOUT);
+                        break;
+                    }
+                    RefreshOutcome::RefreshAgain => {}
                 }
             }
         }
     }
 
-    /// Returns true if another refresh was requested while opening the signer.
-    async fn refresh(&self, started: logkeeper_contract::effects::Tick, cancellation: &CancellationToken) -> bool {
+    /// Refreshes the cached trust roots and attempts to open the pool signer.
+    async fn refresh(&self, started: logkeeper_contract::effects::Tick, cancellation: &CancellationToken) -> RefreshOutcome {
         let deadline = started.saturating_add(READ_TIMEOUT);
         let roots = tokio::select! {
             biased;
-            _ = cancellation.cancelled() => return false,
+            _ = cancellation.cancelled() => return RefreshOutcome::Refreshed,
             read = self.read.current() => match read {
                 Ok(roots) => roots,
                 Err(error) => {
-                    self.cached.mark_stale();
                     tracing::debug!(code = %error.code.name, "trust_root_read_failed");
-                    return false;
+                    return RefreshOutcome::RetrySoon;
                 }
             },
             _ = self.monotonic.sleep_until(deadline) => {
-                self.cached.mark_stale();
                 tracing::debug!(code = "timeout", "trust_root_read_failed");
-                return false;
+                return RefreshOutcome::RetrySoon;
             }
         };
         // The installed snapshot's versions are the cursor, regardless of what prompted the read.
@@ -78,7 +83,7 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
         tokio::select! {
             biased;
             _ = cancellation.cancelled() => (),
-            _ = self.cached.refresh_requested.notified() => return true,
+            _ = self.cached.refresh_requested.notified() => return RefreshOutcome::RefreshAgain,
             open = self.open_signer() => match open {
                 Ok(()) => tracing::debug!(cell = self.cached.versions().cell, "trust_root_refresh"),
                 Err(error) => tracing::debug!(code = %error.code.name, "trust_root_signer_unavailable"),
@@ -87,8 +92,14 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
                 tracing::debug!(code = "timeout", "trust_root_signer_unavailable");
             }
         }
-        false
+        RefreshOutcome::Refreshed
     }
+}
+
+enum RefreshOutcome {
+    Refreshed,
+    RetrySoon,
+    RefreshAgain,
 }
 
 #[cfg(test)]

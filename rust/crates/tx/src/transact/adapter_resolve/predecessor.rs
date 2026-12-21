@@ -30,6 +30,16 @@ pub(in crate::transact) fn read_keys(
     for unit in submit.put_units() {
         keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&unit)));
     }
+    let binding_table = rtdb_typed::erase::binding::table().table_ref();
+    let attachment_table = rtdb_typed::erase::binding::attachment_table().table_ref();
+    for binding in submit.binding_points() {
+        keys.insert(typed_point(&binding_table, &binding.key()));
+        if binding.intent.descendant().is_some() {
+            keys.insert(typed_point(&attachment_table, &binding.attachment_key()));
+        }
+        let proposed = binding.intent.unit().bytes();
+        keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&proposed)));
+    }
     // Every parent of a table a definition names, at the owners of the bound place (R59 and R87 §2.7.1).
     for table in rtdb_typed::bound::defined_tables(submit) {
         keys.insert(range(&rtdb_typed::bound::bounds_table().table.table_ref(), rtdb_typed::bound::parents_range(&table)));
@@ -181,9 +191,13 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     pub(super) fn read(
         view: &'view View<'reads>, key: RetryIdentity, request: &super::super::AdapterSubmission, assigned: Option<Timestamp>, typed_places: crate::typed::placer::TypedPlaces,
         answer_replays: Option<&super::super::answer_replay::AnswerReplays>,
+        predecessor_through: Option<Version>,
     ) -> Result<Self> {
         let submit = &request.submit;
-        let head = head(view);
+        let mut head = head(view);
+        if let Some(through) = predecessor_through {
+            head.cut.through = head.cut.through.max(through);
+        }
         let mut predecessor = Self {
             view,
             generation_floors: view.meta().generation_floors().clone(),
@@ -244,14 +258,16 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         predecessor.sought.extend(sought);
         if submit.erases() {
             predecessor.unit_versions = erasure::unit_versions(view, &predecessor.definitions, &submit.erased_units())?;
-            for version in &predecessor.unit_versions {
-                let key = (version.table.clone(), version.key.clone());
-                if !predecessor.rows.contains_key(&key) {
-                    let def = &predecessor.definitions[&version.table];
-                    let rows = entity_rows(view, def, &key.1)?;
-                    predecessor.rows.insert(key, rows);
-                }
-            }
+            let missing_erased: BTreeSet<_> = predecessor.unit_versions.iter()
+                .map(|version| (version.table.clone(), version.key.clone()))
+                .filter(|key| !predecessor.rows.contains_key(key))
+                .collect();
+            let read_erased = all_read(missing_erased.into_iter().map(|key| {
+                let def = &predecessor.definitions[&key.0];
+                let rows = entity_rows(view, def, &key.1)?;
+                Ok((key, rows))
+            }))?;
+            predecessor.rows.extend(read_erased);
         }
         let erased_rows = predecessor.unit_versions.iter().map(|version| (version.table.clone(), Some(version.key.clone())));
         let removable: BTreeSet<_> = submit.removable().into_iter().chain(erased_rows)
@@ -364,24 +380,34 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                     let since = Version(*since);
                     if !self.changes.contains_key(&(predicate.clone(), since)) {
                         let prefix = request.staged_unchanged.get(&(predicate.clone(), since.0));
-                        let changes = if since > self.head.cut.through { Err(ChangeError::Unavailable) }
-                            else { staged_place_changes(view, def, predicate, since, prefix)? };
+                        let changes = if since > self.head.cut.through {
+                            Err(ChangeError::Unavailable)
+                        } else { staged_place_changes(view, def, predicate, since, prefix)? };
                         self.changes.insert((predicate.clone(), since), changes);
                     }
                 }
                 adapter::Guard::Witnessed { .. } | adapter::Guard::Answer { .. } | adapter::Guard::Global { .. } => unreachable!("sealed guards handled above"),
             }
         }
-        for (table, id) in ids {
-            if self.rows.contains_key(&(table.clone(), id.clone())) { continue; }
-            let Some(def) = self.definitions.get(&table) else { continue };
+        let missing_ids: Vec<_> = ids.into_iter()
+            .filter(|key| !self.rows.contains_key(key) && self.definitions.contains_key(&key.0))
+            .collect();
+        let loaded_rows = all_read(missing_ids.into_iter().map(|(table, id)| {
+            let def = &self.definitions[&table];
             let rows = entity_rows(view, def, &id)?;
-            if let Some(time) = assigned
+            let expiry = if let Some(time) = assigned
                 && rtdb_typed::index_projection::expiry_fold_projections(def, time.0).next().is_some()
                 && rows.iter().any(|row| row.valid.contains(time.0) && !row.live_at(time.0))
             {
-                let event = expired_event(view, &table.table_ref(), &id, time)?.ok_or_else(invalid_record)?;
-                self.expiry_versions.insert((table.clone(), id.clone()), event.version);
+                Some(expired_event(view, &table.table_ref(), &id, time)?.ok_or_else(invalid_record)?.version)
+            } else {
+                None
+            };
+            Ok((table, id, rows, expiry))
+        }))?;
+        for (table, id, rows, expiry) in loaded_rows {
+            if let Some(version) = expiry {
+                self.expiry_versions.insert((table.clone(), id.clone()), version);
             }
             self.rows.insert((table, id), rows);
         }

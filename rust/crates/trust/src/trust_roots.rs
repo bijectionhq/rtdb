@@ -22,7 +22,7 @@ use crate::{
 pub mod follower;
 
 pub const ROOT_SET_REFRESH: Duration = Duration::from_secs(30);
-const READ_TIMEOUT: Duration = Duration::from_secs(1);
+const READ_TIMEOUT: Duration = Duration::from_secs(5);
 
 enum Observation {
     Unobserved,

@@ -190,7 +190,16 @@ fn decode_grant(value: Yaml, issuer: GrantIssuer) -> Result<PolicyGrant> {
         if requested && rights.contains(Right::Read) { rights.with(Right::ReadProtected) } else { rights }
     };
     let policy = if all_labels {
-        PolicyGrant::rights(read_protected(true))
+        let mut rights = read_protected(true);
+        if control {
+            if rights.contains(Right::Read) {
+                rights = rights.with(Right::ReadFootprint);
+            }
+            if rights.contains(Right::Write) {
+                rights = rights.with(Right::HandoffWriter).with(Right::Erase);
+            }
+        }
+        PolicyGrant::rights(rights)
     } else {
         let mut decode_labels = |key| -> Result<_> {
             labels.sequence(key)?.unwrap_or_default().into_iter().map(|value| match value {

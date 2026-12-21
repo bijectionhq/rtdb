@@ -30,9 +30,12 @@ use rtdb_cell_records::records::{ControlFamily, MoveGuard};
 
 const FIRED_FORMAT: u32 = 1;
 
-/// The row-key bytes a `row/` key names in order; a longer key is told apart by its body.
+/// The row-key bytes a `row/` or `family/` key names in order; a longer key is told apart by its body.
 /// Bounded so `family/<purpose>/<schema>/t<table_hex>.k<head_hex>.<db>.<event>` stays within POSIX NAME_MAX (255 bytes).
 pub const ROW_KEY_HEAD_BYTES: usize = 48;
+
+/// The table-name bytes a `family/` key names in order; a longer table name is told apart by its body.
+pub const TABLE_HEAD_BYTES: usize = 32;
 
 /// The keys one register listing page returns.
 pub const LIST_PAGE: usize = 128;
@@ -138,7 +141,8 @@ impl FiredDues<'_> {
                 let directory = ControlFamily::FiredRowDues
                     .prefix(pool.as_str(), &["family", selection.purpose, &table.schema])?
                     .into_string();
-                (directory, format!("t{}", hex(table.table.as_bytes())))
+                let head = &table.table.as_bytes()[..table.table.len().min(TABLE_HEAD_BYTES)];
+                (directory, format!("t{}", hex(head)))
             }
         };
         let prefix = format!("{directory}{start}");
@@ -261,7 +265,8 @@ fn family_key(pool: &Pool, due: &FiredDue) -> Result<Option<String>> {
     if !typed_table(&table.schema, &table.table) {
         return Ok(None);
     }
-    let name = format!("t{}.{}", hex(table.table.as_bytes()), row_name(due));
+    let head = &table.table.as_bytes()[..table.table.len().min(TABLE_HEAD_BYTES)];
+    let name = format!("t{}.{}", hex(head), row_name(due));
     Ok(Some(ControlFamily::FiredRowDues.key(pool.as_str(), &["family", &due.timer.role, &table.schema, &name])?.into_string()))
 }
 

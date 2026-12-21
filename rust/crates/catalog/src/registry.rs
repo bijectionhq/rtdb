@@ -208,15 +208,21 @@ impl TableCatalog {
         self.placements.iter().filter_map(|(table, class)| Some((self.entries.get(table)?.oid, class.clone()))).collect()
     }
 
-    /// This registry with `table` placed by `class`. Refuses [`rtdb_value::id::PLACEMENT_IMMUTABLE`] where the table holds another class;
-    /// the writer refused that change before it staged the write, so a fold meeting it is reading another history.
-    pub fn with_placement(&self, table: &TableRef, class: &PlacementClass) -> Result<Self> {
-        if class.is_home() || self.placements.get(table) == Some(class) { return Ok(self.clone()); }
+    /// Records `table`'s placement class in place. Refuses [`rtdb_value::id::PLACEMENT_IMMUTABLE`] where the table already holds another class.
+    pub fn hold_placement(&mut self, table: &TableRef, class: &PlacementClass) -> Result<()> {
+        if class.is_home() || self.placements.get(table) == Some(class) { return Ok(()); }
         if self.placements.contains_key(table) {
             return Err(Anomaly::from_code(crate::errors::PLACEMENT_IMMUTABLE, format!("Table {table} is already placed by another class")));
         }
+        self.placements.insert(table.clone(), class.clone());
+        Ok(())
+    }
+
+    /// This registry with `table` placed by `class`. Refuses [`rtdb_value::id::PLACEMENT_IMMUTABLE`] where the table holds another class;
+    /// the writer refused that change before it staged the write, so a fold meeting it is reading another history.
+    pub fn with_placement(&self, table: &TableRef, class: &PlacementClass) -> Result<Self> {
         let mut next = self.clone();
-        next.placements.insert(table.clone(), class.clone());
+        next.hold_placement(table, class)?;
         Ok(next)
     }
 
@@ -388,9 +394,51 @@ impl TableCatalog {
             }
         }
         for (table, class) in &allocated.placements {
-            next = next.with_placement(table, class)?;
+            next.hold_placement(table, class)?;
         }
         Ok(next)
+    }
+
+    /// Adopts `allocated`'s entries, definition ordinals/ends, placements and
+    /// staged index declarations only when any of them actually changes `self`.
+    pub fn adopt_allocations_and_indexes_if_changed(&self, allocated: &TableCatalog) -> Result<Option<Self>> {
+        let mut changed = allocated.next_oid > self.next_oid || self.index_declarations != allocated.index_declarations;
+        for entry in allocated.entries.values() {
+            match self.entries.get(&entry.table) {
+                Some(held) if held.oid == entry.oid => {}
+                Some(held) if held.oid > entry.oid =>
+                    return Err(invalid(format!("Table {} would move back to an older oid", entry.table))),
+                _ => changed = true,
+            }
+        }
+        for (key, held) in &allocated.definitions {
+            match self.definitions.get(key) {
+                Some(mine) if mine.ordinal != held.ordinal || mine.row != held.row =>
+                    return Err(invalid("A definition would take a second ordinal")),
+                Some(mine) => {
+                    if mine.ended.is_none() && held.ended.is_some() {
+                        changed = true;
+                    }
+                }
+                None => changed = true,
+            }
+        }
+        for (table, class) in &allocated.placements {
+            if class.is_home() || self.placements.get(table) == Some(class) {
+                continue;
+            }
+            if self.placements.contains_key(table) {
+                return Err(Anomaly::from_code(
+                    crate::errors::PLACEMENT_IMMUTABLE,
+                    format!("Table {table} is already placed by another class"),
+                ));
+            }
+            changed = true;
+        }
+        if !changed {
+            return Ok(None);
+        }
+        Ok(Some(self.with_allocations_of(allocated)?.with_index_declarations_at_staged_cut(allocated)))
     }
 
     /// Installs the declaration set folded at the staged cut, including drops.

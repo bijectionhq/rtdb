@@ -141,6 +141,14 @@ impl WriterCore {
         }
         self.install_committed(replayed).await?;
         self.seat.phase.reoccupy(occupant);
+        if let Some(state) = self.seat.phase.ready() {
+            let captured = state.capture_basis(state.transactions.head().clone())?;
+            if let Some(writer) = self.seat.phase.writer_mut()
+                && writer.pipeline.durable().cut() == captured.cut()
+            {
+                writer.pipeline.rebase_acknowledged(captured)?;
+            }
+        }
         Ok(())
         }).await
     }

@@ -40,7 +40,8 @@ pub async fn prefetch_from(
     let missing = head.unresident(&named);
     let resident;
     let head = if missing.is_empty() { head } else {
-        resident = head.make_resident(&missing).await?;
+        let needed: Vec<_> = named.iter().cloned().collect();
+        resident = head.make_resident(&needed).await?;
         &resident
     };
     let memory = Arc::clone(admission.reservation_mut().budget());

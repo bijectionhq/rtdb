@@ -1828,8 +1828,8 @@ impl HostedDatabase {
                     return Ok(FeedAdvance::FamilyMaskAdvanced);
                 }
                 let head = self.current_head().await?;
-                let local = head.cut().basis.position();
                 let fold = head.state();
+                let local = fold.ordering_position().max(head.cut().basis.position());
                 // Let the page report restoration or refuse a regressed witness window.
                 if witnessed.is_some_and(|after| local < after || fold.meta.placed()) {
                     return Ok(FeedAdvance::Applied);

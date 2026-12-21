@@ -166,7 +166,7 @@ impl BoundHeads {
         let read = self.heads.floors_at(pool, *database, &database_id).await;
         let release = grant.release(&binding)?;
         let mut floors = read?;
-        FloorsSealer::of(grant)?.seal(&mut floors)?;
+        FloorsSealer::of(grant, self.heads.pool_watch.as_ref())?.seal(&mut floors)?;
         Ok((floors, release))
     }
 
@@ -176,7 +176,7 @@ impl BoundHeads {
         let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
         let binding = self.footprint_access(database, grant).await?;
         let release = grant.release(&binding)?;
-        Ok((FloorsSealer::of(grant)?, release))
+        Ok((FloorsSealer::of(grant, self.heads.pool_watch.as_ref())?, release))
     }
 
     pub(super) async fn retained_history_floor(&self, database: DatabaseId) -> Reply<(proto::RetainedFloor, AnswerRelease)> {
@@ -187,7 +187,7 @@ impl BoundHeads {
         let retained = self.heads.retained_floor_at(pool, *database, &database_id).await;
         let release = grant.release(&binding)?;
         let mut retained = retained?;
-        FloorsSealer::of(grant)?.seal_retained(&mut retained)?;
+        FloorsSealer::of(grant, self.heads.pool_watch.as_ref())?.seal_retained(&mut retained)?;
         Ok((retained, release))
     }
 
@@ -322,15 +322,23 @@ impl NodeHeads {
     }
 }
 
-/// What seals a database's restorable floors for one admitted call: the pool signer of its capability's pool, or
-/// nothing for a configured principal, whose deployment has no pool signer.
+/// What seals a database's restorable floors for one admitted call: the pool signer of its capability's pool, or the
+/// local pool's signer for a configured principal when the deployment has one.
 pub struct FloorsSealer(Option<(String, String, Arc<rtdb_trust::capability::PoolSigner>)>);
 
 impl FloorsSealer {
-    fn of(grant: FootprintGrant<'_>) -> Reply<Self> {
-        let FootprintGrant::Capability { capability, .. } = grant else { return Ok(Self(None)) };
-        let signer = capability.pool_signer().ok_or(Reason::Unavailable(Empty {}))?;
-        Ok(Self(Some((capability.cell().as_str().to_owned(), capability.pool().as_str().to_owned(), signer))))
+    fn of(grant: FootprintGrant<'_>, pool_watch: Option<&pool_watch::PoolWatch>) -> Reply<Self> {
+        if let FootprintGrant::Capability { capability, .. } = grant {
+            let signer = capability.pool_signer().ok_or(Reason::Unavailable(Empty {}))?;
+            return Ok(Self(Some((capability.cell().as_str().to_owned(), capability.pool().as_str().to_owned(), signer))));
+        }
+        if let Some(watch) = pool_watch
+            && let Ok(roots) = watch.roots.observed()
+            && let Some(signer) = watch.roots.signer()
+        {
+            return Ok(Self(Some((roots.cell().as_str().to_owned(), watch.pool.clone(), signer))));
+        }
+        Ok(Self(None))
     }
 
     /// Whether it seals: a capability's call.

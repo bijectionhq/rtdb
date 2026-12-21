@@ -520,7 +520,7 @@ impl StagedWrite {
             .with_renewed_oids(&self.renewed)?
             .with_entries_for(self.tables.keys().cloned())?;
         for (table, write) in &self.tables {
-            next = next.with_placement(table, write.placement())?;
+            next.hold_placement(table, write.placement())?;
         }
         for ((table, name), change) in &self.index_changes {
             next = match change {

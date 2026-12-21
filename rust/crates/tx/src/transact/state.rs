@@ -1920,7 +1920,13 @@ impl TransactState {
     /// head must be at exactly the applied cut: only its representation may change.
     pub fn rebase(&mut self, head: HeadState) -> Result<()> {
         if head_cut(&head) != self.cut() { return Err(invalid_record()); }
-        self.head = head.keeping_successors_of(&self.head);
+        let applied_version = self.head.applied_version();
+        let head = head.keeping_successors_of(&self.head);
+        self.head = if head.applied_version() < applied_version {
+            head.with_applied_version(applied_version)
+        } else {
+            head
+        };
         Ok(())
     }
 
@@ -2142,7 +2148,8 @@ impl TransactState {
             return Err(invalid_record());
         }
         let (taints, owed) = taints(&meta, tx, &tx.effects, &write, position)?;
-        let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
+        let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta)
+            .with_applied_version(self.head.applied_version());
         self.install_head(head, taints, owed)?;
         Ok(tx.receipt.clone())
     }
@@ -2177,7 +2184,8 @@ impl TransactState {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections differ from those staging its record builds"));
         }
         let (taints, owed) = taints(&meta, tx, effects, &write, cut.basis.position())?;
-        let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
+        let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta)
+            .with_applied_version(self.head.applied_version());
         self.install_head(head, taints, owed)?;
         Ok(write)
     }

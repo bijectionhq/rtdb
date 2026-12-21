@@ -544,9 +544,11 @@ impl BoundedCatalog {
     /// table's oid is the one its first transaction took rather than one a `Publish` would allocate.
     /// The staged cut also supplies the complete set of index declarations in force.
     pub fn with_allocations_of(&self, staged: &TableCatalog) -> Result<Self> {
-        let schema = self.schema.with_allocations_of(staged)?.with_index_declarations_at_staged_cut(staged);
-        let schema = self.pruned(Arc::new(schema));
-        if schema == self.schema { return Ok(self.clone()); }
+        let schema = match self.schema.adopt_allocations_and_indexes_if_changed(staged)? {
+            Some(adopted) => self.pruned(Arc::new(adopted)),
+            None => self.pruned(Arc::clone(&self.schema)),
+        };
+        if Arc::ptr_eq(&schema, &self.schema) || schema == self.schema { return Ok(self.clone()); }
         let mut next = Self { schema, ..self.clone() };
         next.rename_registry_pages(&self.schema);
         Ok(next)

@@ -327,7 +327,7 @@ pub async fn read_adapter_changes_from_floor(
         ChangeWindow::Stopped(stopped) => return Ok(stopped),
         ChangeWindow::Open { after_time, through, through_time } => (after_time, through, through_time),
     };
-    let current = head.cut();
+    let current = applied_cut(head);
     let seen = current.basis.position();
     let time = |position: u64| batch_time_at(head, storage, current, position);
     let mut budget = storage.read_budget()?;
@@ -361,7 +361,7 @@ pub(crate) async fn read_adapter_keyed_changes(
         ChangeWindow::Stopped(stopped) => return Ok(stopped),
         ChangeWindow::Open { after_time, through, through_time } => (after_time, through, through_time),
     };
-    let current = head.cut();
+    let current = applied_cut(head);
     let seen = current.basis.position();
     let time = |position| batch_time_at(head, storage, current, position);
     let order = &head.fold().meta;
@@ -1091,11 +1091,19 @@ enum ChangeWindow {
     Open { after_time: Timestamp, through: u64, through_time: Timestamp },
 }
 
+fn applied_cut(head: &CapturedHead) -> rtdb_value::coord::TimedCut {
+    let cut = head.cut();
+    rtdb_value::coord::TimedCut {
+        basis: Basis::new(cut.basis.database_id(), head.fold().ordering_position().max(cut.basis.position())),
+        system_time: cut.system_time,
+    }
+}
+
 async fn change_window(
     head: &CapturedHead, storage: &DatabaseFiles, after: u64, include_after: bool, through: Option<u64>, min_floor: u64,
     line: Option<(&dyn LineClock, rtdb_value::coord::TimedCut)>,
 ) -> Result<ChangeWindow> {
-    let current = line.map_or_else(|| head.cut(), |(_, cut)| cut);
+    let current = line.map_or_else(|| applied_cut(head), |(_, cut)| cut);
     let seen = current.basis.position();
     let upper = through.unwrap_or(seen).min(seen).min(after.saturating_add(CHANGE_WINDOW));
     let time = |position: u64| async move {
@@ -1153,7 +1161,7 @@ pub(crate) async fn read_adapter_progress(
     match change_window(head, storage, after, include_after, through, min_floor, line).await? {
         ChangeWindow::Stopped(stopped) => Ok(stopped),
         ChangeWindow::Open { through, through_time, .. } => Ok(AdapterChanges::Touches {
-            seen: line.map_or_else(|| head.cut().basis.position(), |(_, cut)| cut.basis.position()),
+            seen: line.map_or_else(|| applied_cut(head).basis.position(), |(_, cut)| cut.basis.position()),
             owner_evidence: line.is_none().then(|| head.owner_read_evidence()),
             through,
             through_event: None,
@@ -1238,6 +1246,9 @@ async fn batch_time_at(
     match position {
         0 => Ok(Timestamp::MIN),
         position if position == current.basis.position() => Ok(current.system_time),
+        position if position > head.cut().basis.position() && position <= head.fold().ordering_position() => {
+            Ok(head.cut().system_time)
+        }
         position => storage.batch_time(head, position).await,
     }
 }
