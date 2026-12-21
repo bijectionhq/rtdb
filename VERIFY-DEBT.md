@@ -1321,3 +1321,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(erasure): name a removal to a reader of a slice it ended beside a masked one.
   Native cases await `cargo test --locked -p rtdb-database --lib a_removal_over_a_masked_and_a_readable_slice` and `cargo test --locked -p rtdb-typed-memory --lib a_removal_over_a_masked_and_a_readable_slice`.
   The admission mutant awaits `cd verification/rtdb && python3 -B -m unittest shell_tests.read`; its law pattern in `shells/authz-feed-admission.json` had already drifted from the shipped projection elsewhere and is changed only where this commit moves it.
+- feat(release): declare what shipped code relies on in Logkeeper's proof units.
+  Written and unrun: `cd rust/release && python3 -I -B -m unittest test_upstream_evidence test_manifest` (needs `git` and `ssh-keygen`).
+  `rust/release/upstream_evidence.py` is an input of `verification/rtdb/dependencies/receipt_lifetime`, whose evidence awaits its rerun.

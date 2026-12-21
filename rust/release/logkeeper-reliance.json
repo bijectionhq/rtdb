@@ -1,0 +1,58 @@
+{
+  "logkeeper-budget-admits": {
+    "caller": "rust/crates/value/src/budget.rs",
+    "discharge": {"unit": "verus/budget", "file": "law/src/budget.rs", "functions": ["budget_admits", "slot_admits"]}
+  },
+  "logkeeper-count-admits": {
+    "caller": "rust/crates/value/src/budget.rs",
+    "discharge": {"unit": "verus/budget", "file": "law/src/budget.rs", "functions": ["count_admits"]}
+  },
+  "logkeeper-counted-within": {
+    "caller": "rust/crates/value/src/relay.rs",
+    "discharge": {"unit": "verus/witnessed_time", "file": "law/src/witnessed_time.rs", "functions": ["counted_within_us"]}
+  },
+  "logkeeper-head-lease": {
+    "caller": "rust/crates/log/src/seat.rs",
+    "discharge": {"unit": "verus/log_rules", "file": "law/src/lease.rs", "functions": ["head_lease_holds"]}
+  },
+  "logkeeper-join-line": {
+    "caller": "rust/crates/value/src/settle.rs",
+    "discharge": {"unit": "verus/settlement", "file": "law/src/settlement.rs", "functions": ["join_line"]}
+  },
+  "logkeeper-judge-witness": {
+    "caller": "rust/crates/log/src/time/deadline.rs",
+    "discharge": {"unit": "verus/witnessed_time", "file": "law/src/witnessed_time.rs", "functions": ["judge_witness"]}
+  },
+  "logkeeper-key-lease": {
+    "caller": "rust/crates/value/src/lapse.rs",
+    "discharge": {"unit": "verus/log_rules", "file": "law/src/lease.rs", "functions": ["holder_lease_holds_us", "renewal_notice_sufficient"]}
+  },
+  "logkeeper-key-lease-checked-wait": {
+    "caller": "rust/crates/value/src/lapse/deadline.rs",
+    "discharge": {"unit": "verus/log_rules", "file": "law/src/lease.rs", "functions": ["checked_key_lease_wait_us"]}
+  },
+  "logkeeper-key-lease-wait": {
+    "caller": "rust/crates/value/src/lapse.rs",
+    "discharge": {"unit": "verus/log_rules", "file": "law/src/lease.rs", "functions": ["key_lease_wait_us"]}
+  },
+  "logkeeper-meet-floor": {
+    "caller": "rust/crates/log/src/time.rs",
+    "discharge": {"unit": "verus/witnessed_time", "file": "law/src/witnessed_time.rs", "functions": ["meet_floor"]}
+  },
+  "logkeeper-rate-elapsed": {
+    "caller": "rust/crates/value/src/relay.rs",
+    "discharge": {"unit": "verus/log_rules", "file": "law/src/lease.rs", "functions": ["rate_max_elapsed_us"]}
+  },
+  "logkeeper-record-at": {
+    "caller": "rust/crates/value/src/settle.rs",
+    "discharge": {"unit": "verus/settlement", "file": "law/src/settlement.rs", "functions": ["record_at"]}
+  },
+  "logkeeper-stamp": {
+    "caller": "rust/crates/value/src/lapse.rs",
+    "discharge": {"unit": "verus/witnessed_time", "file": "law/src/witnessed_time.rs", "functions": ["stamp"]}
+  },
+  "logkeeper-trimmed-read": {
+    "caller": "rust/crates/log/src/segment_log.rs",
+    "discharge": {"unit": "verus/log_rules", "file": "law/src/history.rs", "functions": ["trimmed_read"]}
+  }
+}

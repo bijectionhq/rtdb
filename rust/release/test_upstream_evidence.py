@@ -189,6 +189,7 @@ class UpstreamEvidenceTest(unittest.TestCase):
         for path in (upstream.LEAVES, *(f"{upstream.AREAS}/{area}/area.json" for area in ("reclaim_kernel_step", "pin_charge"))):
             (self.repository / path).parent.mkdir(parents=True, exist_ok=True)
             (self.repository / path).write_bytes((REPOSITORY / path).read_bytes())
+        self.ship({})
         self.retain()
         self.fresh()
 
@@ -202,6 +203,11 @@ class UpstreamEvidenceTest(unittest.TestCase):
         path = self.repository / upstream.RETAINED
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"trust_revision": trust, "checkpoint": {"genesis": genesis, "head": head}}))
+
+    def ship(self, claims):
+        path = self.repository / upstream.RELIANCE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(claims))
 
     def accounted(self, revision=None, previous=()):
         earlier = [{"trust_revision": self.base, "checkpoint": kept} for kept in previous]
@@ -572,8 +578,52 @@ class UpstreamEvidenceTest(unittest.TestCase):
         self.assertEqual(declared["logkeeper-count-admits-one"]["unit"], BUDGET)
         self.assertEqual(declared["logkeeper-count-admits-one"]["relied_by"], ["verus/pin_charge"])
         entries = upstream.account(REPOSITORY, self.base)["assumptions"]
-        self.assertEqual([entry["contract"] for entry in entries], sorted(declared))
+        self.assertEqual([entry["contract"] for entry in entries], sorted(declared | upstream.shipped(REPOSITORY)))
         self.assertTrue(all(entry["state"] == "unknown" and entry["revision"] == self.base for entry in entries))
+
+    def test_every_checked_in_shipped_claim_names_a_source_that_calls_its_functions_through_logkeeper(self):
+        shipped, assumed = upstream.shipped(REPOSITORY), upstream.assumed(REPOSITORY)
+        self.assertLessEqual({"judge_witness", "meet_floor", "record_at"},
+                             {function for claim in shipped.values() for function in claim["functions"]})
+        for name, claim in shipped.items():
+            with self.subTest(name):
+                self.assertEqual((claim["relied_by"], assumed[name]["reliance"]["basis"]), ([], "path-scan"))
+                self.assertIn({"file": claim["model"], "functions": claim["functions"]}, assumed[name]["reliance"]["files"])
+
+    def test_a_path_scan_lists_only_what_is_named_through_a_logkeeper_crate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "rust/crates/a/src"
+            source.mkdir(parents=True)
+            (source / "call.rs").write_text("fn f() { logkeeper_law::stamp(None, 0); }\n")
+            (source / "list.rs").write_text("pub use logkeeper_contract::{\n    api::{Head},\n    stamp,\n};\n")
+            (source / "other.rs").write_text("use logkeeper_law::Lease;\nfn stamp() {}\n// logkeeper_law::stamp\n")
+            named = upstream.reliance(Path(directory), {"stamp"}, upstream.path_words)
+            self.assertEqual(named, {"stamp": ["rust/crates/a/src/call.rs", "rust/crates/a/src/list.rs"]})
+
+    def test_a_shipped_claim_is_judged_alone_and_never_holds_or_discharges_another(self):
+        claim = {"caller": "rust/crates/a/src/lib.rs", "discharge": {"unit": WITNESS, "file": LAW, "functions": ["witness_passed"]}}
+        uncontrolled = {**claim, "discharge": {**claim["discharge"], "functions": ["stamp"]}}
+        self.ship({"logkeeper-a": claim, "logkeeper-b": uncontrolled})
+        self.keeper.publish(record(WITNESS, self.base))
+        entries = upstream.account(self.repository, self.base, self.keeper.git_dir)["assumptions"]
+        states = {entry["contract"]: (entry["relied_by"], entry["state"]) for entry in entries}
+        self.assertEqual(states, {
+            "logkeeper-a": ([], "current"), "logkeeper-b": ([], "missing"),
+            "logkeeper-count-admits-one": (["verus/pin_charge"], "absent"),
+            "logkeeper-witness-passed": (["verus/reclaim_kernel_step"], "current")})
+
+    def test_a_malformed_or_repeated_shipped_claim_is_refused(self):
+        claim = {"caller": "rust/crates/a/src/lib.rs", "discharge": {"unit": WITNESS, "file": LAW, "functions": ["stamp"]}}
+        for claims in [
+            {"logkeeper-a": {**claim, "relied_by": []}},
+            {"logkeeper-a": {"discharge": claim["discharge"]}},
+            {"logkeeper-a": {**claim, "caller": LAW}},
+            {"logkeeper-a": {**claim, "discharge": {**claim["discharge"], "functions": []}}},
+            {"logkeeper-witness-passed": claim},
+        ]:
+            with self.subTest(claims), self.assertRaises(ValueError):
+                self.ship(claims)
+                upstream.assumed(self.repository)
 
     def test_a_leaf_without_a_well_formed_discharge_is_refused(self):
         leaves = json.loads((REPOSITORY / upstream.LEAVES).read_bytes())

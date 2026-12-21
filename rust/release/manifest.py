@@ -108,7 +108,7 @@ def check(manifest, schema=None):
         raise ValueError("the issuer artifact is another version's")
     assumed = manifest["proof"]["assumptions"]
     if [entry["contract"] for entry in assumed] != sorted({entry["contract"] for entry in assumed}):
-        raise ValueError("proof assumptions must be sorted and name each foreign contract once")
+        raise ValueError("proof assumptions must be sorted and name each contract once")
     if any(entry["revision"] != manifest["logkeeper"]["revision"] for entry in assumed):
         raise ValueError("a proof assumption is judged at another Logkeeper revision than the one RTDB links")
     check_evidence(manifest["proof"]["evidence"], assumed)

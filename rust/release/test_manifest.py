@@ -7,7 +7,7 @@ from pathlib import Path
 
 import manifest as release
 from build import locked_logkeeper_revision, selected_logkeeper_revision
-from upstream_evidence import LEAVES, RETAINED
+from upstream_evidence import LEAVES, RELIANCE, RETAINED
 from manifest import CAPABILITIES_LABEL, LOGKEEPER_LABEL, REVISION_LABEL, canonical, check, manifest_digest
 
 REVISION = "a" * 40
@@ -294,7 +294,7 @@ class ManifestTest(unittest.TestCase):
             declared = release.proof_logkeeper_selection(release.REPOSITORY)["declared"]
             (proof / "lake-manifest.json").write_bytes((upstream_proof / "lake-manifest.json").read_bytes())
             (proof / "lakefile.lean").write_text((upstream_proof / "lakefile.lean").read_text().replace(declared, "1" * 40))
-            for path in (LEAVES, RETAINED, *(f"verification/verus/{area}/area.json" for area in ("pin_charge", "reclaim_kernel_step"))):
+            for path in (LEAVES, RELIANCE, RETAINED, *(f"verification/verus/{area}/area.json" for area in ("pin_charge", "reclaim_kernel_step"))):
                 (repository / path).parent.mkdir(parents=True, exist_ok=True)
                 (repository / path).write_bytes((release.REPOSITORY / path).read_bytes())
             recorded = release.proof(repository, LOGKEEPER)

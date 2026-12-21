@@ -99,8 +99,14 @@ It names:
 * `proof`: what RTDB's proofs rest on in Logkeeper, recorded apart from `logkeeper`.
 `proof.logkeeper` is the commit the RTDB Lean package declares in `verification/rtdb/lakefile.lean` (`declared`) and the one its frozen `lake-manifest.json` resolved (`resolved`).
 `proof.evidence` names Logkeeper's evidence store, the Git ref `refs/logkeeper/evidence`, the store `commit` every record was read at (absent only when no store was read, and then every assumption is `unknown`), the `trust_revision` whose live and retired evidence keys were trusted, the verified head `statement`, the `history` state and the `checkpoint` a later reader must find.
-`proof.assumptions` has one entry per foreign contract in link:../../verification/verus/foreign_contracts/leaves.json[`foreign_contracts/leaves.json`], sorted by `contract`: the RTDB Verus units that select it (`relied_by`), its RTDB `model`, the Logkeeper proof unit (`verus/<area>`) that must discharge it for `file` and `functions`, `revision` (always `logkeeper.revision`), the judged `state` with a `detail` naming the next action, and `reliance`, the RTDB sources whose code names those functions.
-`reliance.complete` is always `false`: a name scan follows no alias, wrapper or method, so RTDB has not observed its full reliance.
+`proof.assumptions` has one entry per claim RTDB makes on a Logkeeper proof unit, each foreign contract in link:../../verification/verus/foreign_contracts/leaves.json[`foreign_contracts/leaves.json`] and each entry of link:logkeeper-reliance.json[`logkeeper-reliance.json`], sorted by `contract`: the RTDB Verus units that select it (`relied_by`), its RTDB `model`, the Logkeeper proof unit (`verus/<area>`) that must discharge it for `file` and `functions`, `revision` (always `logkeeper.revision`), the judged `state` with a `detail` naming the next action, and `reliance`, the RTDB sources whose code names those functions.
+`reliance.complete` is always `false`: the scan follows no alias, wrapper, re-export or method, so RTDB has not observed its full reliance.
+`logkeeper-reliance.json` declares the functions that shipped code calls and no RTDB proof models, so `relied_by` is empty and `model` is the shipped caller.
+It is apart from the leaves because their bytes are an input of every RTDB proof that selects one.
+Its `reliance` lists only sources that name the function in a path through a Logkeeper crate (`path-scan`), since `stamp` or `record_at` alone names many other items.
+Functions share an entry only when one caller needs them and their unit has a negative control on each: a function without one reads `missing` and must not hold the others.
+Shipped code also calls Logkeeper functions that no Logkeeper unit covers, such as the clock bounds and mutation settlement rules, and rules it reaches only through a method, such as `Lease::grant`, which arms with `arm_deadline`.
+No entry can name those, and an absent entry is never a discharge.
 
 Four Logkeeper identities stay apart, and a consumer must not substitute one for another:
 
@@ -114,7 +120,7 @@ RTDB's Lean claims carry over to `logkeeper.revision` only when `declared`, `res
 The store's `head` names one signed statement, `history/<H>/statement.json`, that digests the list of all its ancestors and, per unit, every record they admitted or withdrew.
 Verifying that one signature makes the stored listing complete: an absent record is signed absence, and removed statements, records or transcripts read `truncated`.
 The statements must be that head and everything it descends from, and a judged unit's stored listing must be exactly what those statements, each by its own signed content, admitted and withdrew.
-So a later signer who drops an earlier failure reads `truncated`, also on first contact; the listings of units no foreign contract names are left to Logkeeper's full audit (`run.py --retain`), which a manifest never claims ran.
+So a later signer who drops an earlier failure reads `truncated`, also on first contact; the listings of units no RTDB claim names are left to Logkeeper's full audit (`run.py --retain`), which a manifest never claims ran.
 `proof.evidence.history.state` is `first-contact` (no head is retained, so what was dropped before this read cannot be detected) or `extends` (the history holds every retained head); any other state judges nothing, and every assumption takes it: `unreadable`, `truncated`, `untrusted` (no trusted key signed the head) or `rewound` (a retained head is not in the history; a rewind and a replacement cannot be told apart).
 `history.retained` lists those heads: the reviewed `{genesis, head}` in link:logkeeper-evidence.json[`logkeeper-evidence.json`], the `checkpoint` of every earlier release manifest given with `--previous FILE`, the one Logkeeper retains at the trust revision, and the boundary of every key retired there, which names no genesis.
 Every earlier manifest counts, not only the newest: two releases assembled side by side can each have read a head that the other did not.
@@ -143,7 +149,7 @@ Every counted record is in `records`, and every admitted record of the linked cl
 A record's `unchecked` lists what its proof trusts rather than checks, and `callers_changed` the attributed Logkeeper callers whose bytes differ at the linked commit; neither changes the state.
 `premises` lists the caller obligations the records leave open, each identified by the SHA-256 of its exact statement with the upstream `functions` it binds (none: the whole unit).
 A premise binds the claim when it names a relied function or the whole unit.
-It is met only by a cited caller claim that states it; no foreign contract cites one, so a premised unit holds its assumption, as Bijection's `rtdbProofSources` judges it.
+It is met only by a cited caller claim that states it; no RTDB claim cites one, so a premised unit holds its assumption, as Bijection's `rtdbProofSources` judges it.
 Only `current` discharges an assumption; a record that ran at another commit over equal closure bytes counts (version-only drift).
 RTDB's own Verus evidence never discharges an upstream assumption, and a missing or stale upstream record holds the claim without refusing the manifest.
 `python3 rust/release/upstream_evidence.py --logkeeper-git DIR` prints the same judgement for the current checkout.

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Judge the Logkeeper proof records that RTDB's foreign contracts rest on, at the Logkeeper commit RTDB links.
+"""Judge the Logkeeper proof records that RTDB's proofs and shipped code rest on, at the Logkeeper commit RTDB links.
 
 Each leaf of `verification/verus/foreign_contracts/leaves.json` whose model calls Logkeeper names a `discharge`: the
 Logkeeper Verus unit (`verus/<area>`) and the shipped file and functions the unit must cover. The revision is not
 stored in the leaf: it is the Logkeeper commit `Cargo.toml` pins and `Cargo.lock` resolves, the code RTDB links.
+`rust/release/logkeeper-reliance.json` declares the same for the functions that shipped code calls and no RTDB proof
+models. It is apart from the leaves, whose bytes are an input of the proofs that select one.
 
 Records live in Logkeeper's evidence store, the tree of the Git ref `refs/logkeeper/evidence`, never in the source
 tree. `head` names the current signed statement `history/<H>/statement.json`. That statement names its ancestors and,
@@ -71,7 +73,10 @@ PIN = "verification/verus/toolchain.json"
 LEAVES = "verification/verus/foreign_contracts/leaves.json"
 AREAS = "verification/verus"
 RETAINED = "rust/release/logkeeper-evidence.json"
+RELIANCE = "rust/release/logkeeper-reliance.json"
 SOURCES = "rust/crates/*/src/**/*.rs"
+# What follows a Logkeeper crate's name: one path, or everything a use declaration lists to its semicolon.
+KEEPER_PATH = re.compile(r"\blogkeeper_\w+::([\w:]*(?:\{[^;]*)?)")
 MAX_RECORD_BYTES = 1024 * 1024
 REVISION = re.compile(r"[0-9a-f]{40}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -103,11 +108,21 @@ class Refused(Exception):
         self.state = state
 
 
-def discharges(repository):
-    """Every foreign contract's declared discharge, with the RTDB Verus units that select it, keyed by contract.
+def well_formed(source, name, discharge):
+    """The declared discharge of one claim. A malformed one is RTDB's own source error and raises."""
+    if not isinstance(discharge, dict) or set(discharge) != {"unit", "file", "functions"}:
+        raise ValueError(f"{source}: {name} must name its upstream discharge (unit, file, functions)")
+    functions = discharge["functions"]
+    if (not isinstance(discharge["unit"], str) or UNIT.fullmatch(discharge["unit"]) is None
+            or not isinstance(discharge["file"], str) or not discharge["file"].endswith(".rs")
+            or not isinstance(functions, list) or not functions or functions != sorted(set(functions))
+            or not all(isinstance(function, str) and FUNCTION.fullmatch(function) for function in functions)):
+        raise ValueError(f"{source}: {name} has a malformed discharge")
+    return discharge
 
-    A malformed declaration is RTDB's own source error and raises.
-    """
+
+def discharges(repository):
+    """Every foreign contract's declared discharge, with the RTDB Verus units that select it, keyed by contract."""
     leaves = json.loads((repository / LEAVES).read_bytes())
     relied = {}
     for manifest in sorted((repository / AREAS).glob("*/area.json")):
@@ -115,49 +130,74 @@ def discharges(repository):
             relied.setdefault(name, []).append(f"verus/{manifest.parent.name}")
     declared = {}
     for name, leaf in sorted(leaves.items()):
-        discharge = leaf.get("discharge")
-        if not isinstance(discharge, dict) or set(discharge) != {"unit", "file", "functions"}:
-            raise ValueError(f"{LEAVES}: {name} must name its upstream discharge (unit, file, functions)")
-        functions = discharge["functions"]
-        if (not isinstance(discharge["unit"], str) or UNIT.fullmatch(discharge["unit"]) is None
-                or not isinstance(discharge["file"], str) or not discharge["file"].endswith(".rs")
-                or not isinstance(functions, list) or not functions or functions != sorted(set(functions))
-                or not all(isinstance(function, str) and FUNCTION.fullmatch(function) for function in functions)):
-            raise ValueError(f"{LEAVES}: {name} has a malformed discharge")
+        discharge = well_formed(LEAVES, name, leaf.get("discharge"))
         if name not in relied:
             raise ValueError(f"{LEAVES}: no Verus area selects {name}")
         declared[name] = {"model": leaf["model"], "relied_by": relied[name], **discharge}
     return declared
 
 
-def reliance(repository, functions):
+def shipped(repository):
+    """Every claim that RTDB's shipped code rests on without a foreign contract, keyed by contract.
+
+    No RTDB proof assumes one, so `relied_by` is empty and `model` is the shipped source that calls the functions.
+    """
+    declared = {}
+    for name, claim in sorted(json.loads((repository / RELIANCE).read_bytes()).items()):
+        if (not isinstance(claim, dict) or set(claim) != {"caller", "discharge"} or not isinstance(claim["caller"], str)
+                or not claim["caller"].startswith("rust/crates/") or not claim["caller"].endswith(".rs")):
+            raise ValueError(f"{RELIANCE}: {name} must name exactly its shipped caller and its upstream discharge")
+        declared[name] = {"model": claim["caller"], "relied_by": [], **well_formed(RELIANCE, name, claim["discharge"])}
+    return declared
+
+
+def words(code):
+    """Every name `code` holds."""
+    return set(re.findall(r"\w+", code))
+
+
+def path_words(code):
+    """Every name `code` writes in a path or use declaration through a Logkeeper crate."""
+    return {word for path in KEEPER_PATH.findall(code) for word in words(path)}
+
+
+def reliance(repository, functions, read=words):
     """The production sources of RTDB whose code names each function, from one pass over `SOURCES`.
 
-    A name scan is no observation of reliance: a same-named item is listed, and an alias, wrapper or method that hides
-    the name is not followed. Files of `tests` modules are left out.
+    A scan is no observation of reliance: an alias, wrapper, re-export or method that hides the name is not followed.
+    `words` also lists a same-named item, `path_words` does not. Files of `tests` modules are left out.
     """
     if not functions:
         return {}
-    word = re.compile(r"\b(?:" + "|".join(sorted(functions)) + r")\b")
     named = {function: [] for function in functions}
     for path in sorted(repository.glob(SOURCES)):
         relative = path.relative_to(repository)
         if "tests" in relative.parts or relative.name == "tests.rs":
             continue
-        code = re.sub(r"//.*", "", path.read_text(encoding="utf-8"))
-        for function in set(word.findall(code)):
+        for function in read(re.sub(r"//.*", "", path.read_text(encoding="utf-8"))) & named.keys():
             named[function].append(relative.as_posix())
     return named
 
 
-def relied(named, functions):
+def relied(named, functions, basis="name-scan"):
     """One contract's part of `reliance`, per file. `complete` is never true: nothing here establishes it."""
     files = {}
     for function in functions:
         for file in named[function]:
             files.setdefault(file, []).append(function)
-    return {"basis": "name-scan", "complete": False,
+    return {"basis": basis, "complete": False,
             "files": [{"file": file, "functions": names} for file, names in sorted(files.items())]}
+
+
+def assumed(repository):
+    """Every claim RTDB makes on Logkeeper with its `reliance`, keyed and sorted by contract."""
+    declared = {}
+    for claims, read, basis in ((discharges(repository), words, "name-scan"), (shipped(repository), path_words, "path-scan")):
+        if repeated := claims.keys() & declared.keys():
+            raise ValueError(f"{RELIANCE}: {', '.join(sorted(repeated))} is already a foreign contract")
+        named = reliance(repository, {function for claim in claims.values() for function in claim["functions"]}, read)
+        declared |= {name: {**claim, "reliance": relied(named, claim["functions"], basis)} for name, claim in claims.items()}
+    return dict(sorted(declared.items()))
 
 
 def sha(data):
@@ -695,7 +735,7 @@ def judge(history, discharge):
 
 
 def account(repository, revision, git_dir=None, previous=()):
-    """The evidence store read with its history, and one assumption per foreign contract, sorted by contract, judged at
+    """The evidence store read with its history, and one assumption per declared claim, sorted by contract, judged at
     the linked Logkeeper `revision`. `previous` holds the `evidence` accounts of earlier releases, newest last.
 
     The history must hold the checkpoint of every one: releases assembled side by side retain heads that neither
@@ -739,15 +779,12 @@ def account(repository, revision, git_dir=None, previous=()):
         evidence["checkpoint"] = held
     elif released:
         evidence["checkpoint"] = released[-1]
-    declared = discharges(repository)
-    named = reliance(repository, {function for discharge in declared.values() for function in discharge["functions"]})
     entries = []
-    for name, discharge in declared.items():
+    for name, discharge in assumed(repository).items():
         entries.append({
             "contract": name, "relied_by": discharge["relied_by"], "model": discharge["model"],
             "owner": OWNER, "unit": discharge["unit"], "revision": revision,
-            "file": discharge["file"], "functions": discharge["functions"],
-            "reliance": relied(named, discharge["functions"]),
+            "file": discharge["file"], "functions": discharge["functions"], "reliance": discharge["reliance"],
             **(unjudged("unknown" if state == "unread" else state, detail) if history is None else judge(history, discharge)),
         })
     return {"evidence": evidence, "assumptions": entries}

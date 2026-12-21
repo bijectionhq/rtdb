@@ -158,7 +158,7 @@
           }
         },
         "assumptions": {
-          "description": "One entry per foreign contract in verification/verus/foreign_contracts/leaves.json, sorted by contract: the Logkeeper proof unit that must discharge it at `logkeeper.revision` and the judged state of the store's records for that commit's input closure.",
+          "description": "One entry per claim RTDB makes on Logkeeper, its shipped code's in rust/release/logkeeper-reliance.json and each foreign contract in verification/verus/foreign_contracts/leaves.json, sorted by contract: the Logkeeper proof unit that must discharge it at `logkeeper.revision` and the judged state of the store's records for that commit's input closure.",
           "type": "array",
           "uniqueItems": true,
           "items": {"$ref": "#/$defs/assumption"}
@@ -173,20 +173,20 @@
       "required": ["contract", "relied_by", "model", "owner", "unit", "revision", "file", "functions", "reliance", "state", "detail", "records", "refused", "premises"],
       "properties": {
         "contract": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
-        "relied_by": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^verus/[a-z0-9_]+$"}},
-        "model": {"type": "string", "pattern": "^rust/crates/[^ ]+\\.rs$"},
+        "relied_by": {"description": "The RTDB Verus units that select the foreign contract. Empty for a claim of rust/release/logkeeper-reliance.json, which only shipped code rests on.", "type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^verus/[a-z0-9_]+$"}},
+        "model": {"description": "The RTDB source that restates the contract, or the shipped source that calls the functions when no RTDB unit selects it.", "type": "string", "pattern": "^rust/crates/[^ ]+\\.rs$"},
         "owner": {"const": "https://github.com/bijectionhq/logkeeper.git"},
         "unit": {"type": "string", "pattern": "^verus/[a-z0-9_]+$"},
         "revision": {"$ref": "#/$defs/revision"},
         "file": {"type": "string", "pattern": "^[a-z0-9_/]+\\.rs$"},
         "functions": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]*$"}},
         "reliance": {
-          "description": "The RTDB sources (`rust/crates/*/src`, without `tests` modules) whose code names each function. `complete` is always false: a name scan does not follow aliases, wrappers or methods, and lists a same-named item, so RTDB has not observed its full reliance.",
+          "description": "The RTDB sources (`rust/crates/*/src`, without `tests` modules) whose code names each function: anywhere (`name-scan`, for a foreign contract), or in a path through a Logkeeper crate (`path-scan`, for a claim only shipped code rests on). `complete` is always false: neither scan follows aliases, wrappers, re-exports or methods, and a name scan lists a same-named item, so RTDB has not observed its full reliance.",
           "type": "object",
           "additionalProperties": false,
           "required": ["basis", "complete", "files"],
           "properties": {
-            "basis": {"const": "name-scan"},
+            "basis": {"enum": ["name-scan", "path-scan"]},
             "complete": {"const": false},
             "files": {
               "type": "array",
