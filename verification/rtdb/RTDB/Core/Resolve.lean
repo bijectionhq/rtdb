@@ -2265,6 +2265,137 @@ theorem judge_append (s : State A) (t : Turn A) (tx : Tx A)
           exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
             window_fresh s t (miss_vacant _ _ _ prior) window⟩
 
+/-! Comparison after successful encoding, within one database.
+The native operations below are parameters, with no injectivity laws.
+See tx/src/{family/request,model,adapter/fingerprint,transact/peer}.rs.
+An ordinary Submit here excludes Publish (whose retained intent is already bound).
+The Submit bytes include the inner retry key, not the principal-scoped ledger key. -/
+structure RetryCodec where
+  canonicalDigest : List UInt8 → Digest
+  submit : List UInt8 → Option (List UInt8) → Digest
+  fence : Digest → List UInt8 → Digest
+  cover : Digest → Nat → Digest
+  tagged : Digest → Digest → Digest
+
+def bindAdmission (c : RetryCodec) (base : Digest) : Option Digest → Digest
+  | none => base
+  | some tag => c.tagged base tag
+
+/-- Plain guarded_write protobuf after feature normalization, with the
+four place bytes in wire order when away from Home. -/
+def plainCanonical (place : Option (Vector UInt8 4)) (body : List UInt8)
+    (tag : Option Digest) : List UInt8 :=
+  let payload := match tag with
+    | none => body
+    | some d => [255] ++ "rtdb.client-admission.v1".toUTF8.toList ++ [0] ++ d.toList ++ body
+  match place with
+  | none => payload
+  | some p => [255] ++ "rtdb.place.anchor.v1".toUTF8.toList ++ [0] ++ p.toList ++ payload
+
+/-- Without a session override the complete anchored encoding already
+contains any admission prefix. A session instead supplies the intent
+separately, so even identical canonical bytes do not determine its retry. -/
+def plainFingerprint (c : RetryCodec) (place : Option (Vector UInt8 4)) (body : List UInt8)
+    (tag : Option Digest) : Option Digest → Digest
+  | none => c.canonicalDigest (plainCanonical place body tag)
+  | some intent => bindAdmission c intent tag
+
+theorem session_needs_intent (c : RetryCodec) (place : Option (Vector UInt8 4)) (bytes : List UInt8)
+    (x y : Digest) (different : x ≠ y) :
+    plainFingerprint c place bytes none (some x) ≠ plainFingerprint c place bytes none (some y) :=
+  different
+
+def submitBase (c : RetryCodec) (q : Request) : Digest :=
+  let base := c.submit q.canonical q.lineage
+  let fenced := if q.fences.isEmpty then base else c.fence base q.fences
+  match q.custody with
+  | none => fenced
+  | some stamp => c.cover fenced stamp
+
+def submitFingerprint (c : RetryCodec) (q : Request) : Digest :=
+  bindAdmission c (submitBase c q) q.admission
+
+/-- After tag parsing and canonical decoding, peer.rs requires the live
+commitment to match both openings. Outer none means no permit provenance,
+some none means provenance without a client tag. -/
+def peerBound (canonical live : Option Digest) (recorded : Option (Option Digest)) : Prop :=
+  canonical = live ∧ match recorded with
+    | none => live = none
+    | some tag => tag = live
+
+theorem peer_tagged_iff (tag : Digest) (live : Option Digest)
+    (recorded : Option (Option Digest)) :
+    peerBound (some tag) live recorded ↔
+      live = some tag ∧ recorded = some (some tag) := by
+  constructor
+  · rintro ⟨eq, bound⟩
+    subst live
+    cases recorded with
+    | none => cases bound
+    | some prior => exact ⟨rfl, congrArg some bound⟩
+  · rintro ⟨rfl, rfl⟩
+    exact ⟨rfl, rfl⟩
+
+/-- Peer decode reinstalls the separately forwarded intent, if any.
+Both plain paths can use the canonical tag instead of the live payload. -/
+theorem forwarded_plain (c : RetryCodec) (place : Option (Vector UInt8 4))
+    (body : List UInt8) (canonical live intent : Option Digest)
+    (recorded : Option (Option Digest)) (bound : peerBound canonical live recorded) :
+    plainCanonical place body live = plainCanonical place body canonical ∧
+    plainFingerprint c place body live intent = plainFingerprint c place body canonical intent := by
+  rw [bound.1]
+  exact ⟨rfl, rfl⟩
+
+/-- The deciding turn supplies both the lookup slot and the comparison
+input, including for a recorded refusal. No evidence follows from a miss. -/
+theorem append_fingerprint (c : RetryCodec) (s : State A) (t : Turn A) (tx : Tx A)
+    (made : judge s t = .append tx) :
+    t.request.slot = tx.request.slot ∧ submitFingerprint c t.request = submitFingerprint c tx.request := by
+  rw [(judge_append s t tx made).2.2.1]
+  exact ⟨rfl, rfl⟩
+
+/-- A comparable body is selected by the full slot before digest equality.
+None means this row cannot be used for this query, never a proof of vacancy. -/
+def compareFingerprint (slot : Slot) (stored : Digest) (pos : Pos) (decision : Decision A)
+    (wanted : Slot) (candidate : Digest) : Option (Observation A) :=
+  if wanted = slot then some (if candidate = stored then .original pos decision else .conflict)
+  else none
+
+/-- Exactly the separation needed at a single occupied row and probe.
+This applies after the availability, floor and redaction gates. -/
+theorem comparison_iff (fp : Request → Digest) (tx : Tx A) (q : Request)
+    (same : q.slot = tx.request.slot) :
+    compareFingerprint tx.request.slot (fp tx.request) tx.pos tx.decision q.slot (fp q) =
+      some (compareBody (.retry q) tx) ↔
+    (q ≠ tx.request → fp q ≠ fp tx.request) := by
+  by_cases eq : q = tx.request
+  · subst q
+    simp [compareFingerprint, compareBody]
+  · by_cases hit : fp q = fp tx.request <;>
+      simp [compareFingerprint, compareBody, same, eq, hit]
+
+theorem other_scope (slot wanted : Slot) (stored candidate : Digest) (pos : Pos)
+    (decision : Decision A) (different : wanted ≠ slot) :
+    compareFingerprint slot stored pos decision wanted candidate = none := by
+  simp [compareFingerprint, different]
+
+/-- A forwarded tagged Submit can be compared using the live commitment
+at the producer and the canonical commitment at the committed row. -/
+theorem forwarded_append (c : RetryCodec) (s : State A) (t : Turn A) (tx : Tx A)
+    (live : Digest) (recorded : Option (Option Digest))
+    (bound : peerBound t.request.admission (some live) recorded)
+    (made : judge s t = .append tx) :
+    recorded = some (some live) ∧ tx.request.admission = some live ∧
+    compareFingerprint tx.request.slot (submitFingerprint c tx.request) tx.pos tx.decision
+      t.request.slot (c.tagged (submitBase c t.request) live) =
+        some (.original tx.pos tx.decision) := by
+  have tag := bound.1
+  rw [tag] at bound
+  have req := (judge_append s t tx made).2.2.1
+  refine ⟨((peer_tagged_iff live _ _).mp bound).2, req ▸ tag, ?_⟩
+  rw [← req]
+  simp [compareFingerprint, submitFingerprint, tag, bindAdmission]
+
 /-- The second turn may have a different prospective decision or no executable
     plan at all. The occupied row supplies the only answer, at the retry's retention. -/
 theorem retry_after_append (s : State A) (first retry : Turn A) (tx : Tx A)

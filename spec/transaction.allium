@@ -175,6 +175,11 @@
 -- Native Transact and typed Submit and Publish bind a present client admission tag's versioned payload commitment into their canonical retry comparison.
 -- An absent tag and a present empty tag name distinct requests.
 -- The canonical request retains only the commitment and a forwarded live request presents that commitment's original payload for verification.
+-- A forwarded present tag must agree with both the recorded permit and the canonical commitment.
+-- Plain retry hashes the anchored encoding unless a separate session intent supplied the base.
+-- Ordinary Submit binds lineage, fence premises and custody before the optional tag.
+-- At a comparable occupied slot, agreement with symbolic retry requires separation only for the two different requests under comparison.
+-- Fingerprint equality alone never establishes the database, anchor, namespace or principal-scoped retry key.
 -- Native Transact and the first Data Submit validate the public tag before routing or opening write work.
 -- Publish and PublishPages validate the same tag before they route and compare its commitment against the original retained publication intent.
 -- A refusal for a malformed tag is definite and does not cause a hold, wake or transaction effect.
