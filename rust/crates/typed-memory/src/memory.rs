@@ -65,6 +65,19 @@ use rtdb_history::certificate::CutEvidence;
 
 type Result<T, E = Anomaly> = std::result::Result<T, E>;
 
+/// Infrequently edited registers shared with a frozen checkpoint.
+#[derive(Clone, Default)]
+struct Shared<T>(Arc<T>);
+
+impl<T> std::ops::Deref for Shared<T> {
+    type Target = T;
+    fn deref(&self) -> &T { &self.0 }
+}
+
+impl<T: Clone> std::ops::DerefMut for Shared<T> {
+    fn deref_mut(&mut self) -> &mut T { Arc::make_mut(&mut self.0) }
+}
+
 type CarryEvent = (SectionKey, Vec<u8>, [u8; 32]);
 
 /// A snapshot choice depends on both the selected state and the family
@@ -171,16 +184,16 @@ pub struct MemoryDatabase {
     retention: retention::Retention,
     binding_proposal_window: Option<(std::time::Duration, std::time::Duration)>,
     state: Arc<State>,
-    history: BTreeMap<u64, Entry>,
+    history: imbl::OrdMap<u64, Arc<Entry>>,
     keyed_history: KeyedHistory,
-    named_global_history: BTreeMap<Vec<u8>, BTreeSet<Version>>,
-    receipts: BTreeMap<(Digest, rtdb_value::retry_identity::RetryIdentity), MemoryReceipt>,
-    reservations: reservation::Book,
+    named_global_history: Shared<BTreeMap<Vec<u8>, BTreeSet<Version>>>,
+    receipts: imbl::OrdMap<(Digest, rtdb_value::retry_identity::RetryIdentity), MemoryReceipt>,
+    reservations: Shared<reservation::Book>,
     reservation_limits: Option<reservation::Limits>,
-    restores: Vec<(u64, u64)>,
+    restores: Shared<Vec<(u64, u64)>>,
     erasures: Arc<Mutex<purge::Family>>,
-    masked_armings: BTreeSet<uuid::Uuid>,
-    answers: Mutex<BTreeMap<AnswerHandle, HeldAnswer>>,
+    masked_armings: Shared<BTreeSet<uuid::Uuid>>,
+    answers: Mutex<Shared<BTreeMap<AnswerHandle, HeldAnswer>>>,
     member: Option<Arc<purge::MemberHistory>>,
     #[cfg(any(test, feature = "test-support"))]
     fault_hook: Option<Arc<dyn Fn(&str) -> Result<()> + Send + Sync>>,
@@ -240,6 +253,7 @@ impl MemoryReceipt {
     }
 }
 
+#[derive(Clone)]
 struct HeldAnswer {
     body: Vec<u8>,
     erasure: AnswerErasure,
@@ -498,6 +512,7 @@ impl Table {
     }
 }
 
+#[derive(Clone)]
 struct Entry {
     state: Arc<State>,
     delta: IndexDelta,
@@ -523,7 +538,7 @@ impl Entry {
 /// The embedded host purges an issued erase's payloads at its commit and a family member's on settling, so an
 /// `Unchanged` guard has the address and valid slice as evidence and nothing else, as the persisted host has of a
 /// redacted row. An erase never changes a table as a whole.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct ErasedAddresses {
     by_table: BTreeMap<TableName, Vec<(Vec<u8>, ValidTime)>>,
     /// Whether the entry settles erases another family member issued: they are not ordered on this history, so a
@@ -735,18 +750,18 @@ impl MemoryDatabase {
         id: [u8; 16], key: [u8; 32], row_iids: Arc<RowIidKey>, birth: u64, state: Arc<State>,
         erasures: Arc<Mutex<purge::Family>>, member: Arc<purge::MemberHistory>,
     ) -> Self {
-        let history = BTreeMap::from([(birth, Entry {
+        let history: imbl::OrdMap<_, _> = [(birth, Arc::new(Entry {
             state: Arc::clone(&state), delta: IndexDelta::new(), expiry_transfers: BTreeSet::new(), changes: BTreeMap::new(),
             erased: ErasedAddresses::default(), feed: Arc::default(),
-        })]);
+        }))].into_iter().collect();
         member.remember(birth, &history[&birth]);
         Self {
             id, key, row_iids, head: birth, birth, retention: retention::Retention::at(birth), state, history, erasures,
             binding_proposal_window: None,
             keyed_history: KeyedHistory::default(),
-            named_global_history: BTreeMap::new(),
-            receipts: BTreeMap::new(), reservations: reservation::Book::default(), reservation_limits: None,
-            restores: Vec::new(), masked_armings: BTreeSet::new(), answers: Mutex::default(), member: Some(member),
+            named_global_history: Shared::default(),
+            receipts: imbl::OrdMap::new(), reservations: Shared::default(), reservation_limits: None,
+            restores: Shared::default(), masked_armings: Shared::default(), answers: Mutex::default(), member: Some(member),
             #[cfg(any(test, feature = "test-support"))]
             fault_hook: None,
         }
@@ -955,10 +970,10 @@ impl MemoryDatabase {
     /// restore left in place (`find_receipt_at`). A receipt already redacted keeps that answer, which is the same one; a receipt at or
     /// below the cap survives.
     fn undo_receipts(&mut self, cap: u64) {
-        for receipt in self.receipts.values_mut() {
+        for (key, receipt) in &self.receipts.clone() {
             let position = receipt.position();
             if position.0 > cap {
-                *receipt = MemoryReceipt::Redacted { position };
+                self.receipts.insert(key.clone(), MemoryReceipt::Redacted { position });
             }
         }
     }
@@ -968,7 +983,9 @@ impl MemoryDatabase {
     pub fn reclaim_expired_receipts(&mut self) -> usize {
         let Some(floor) = self.retention.witnessed_lower() else { return 0; };
         let before = self.receipts.len();
-        self.receipts.retain(|(_, key), _| !key.expired(Some(floor)));
+        for key in self.receipts.clone().keys().filter(|(_, key)| key.expired(Some(floor))) {
+            self.receipts.remove(key);
+        }
         before - self.receipts.len()
     }
 

@@ -437,7 +437,7 @@ pub struct Reservation {
 
 /// The ordering owner holds the queue and calls this value at admission and decision.
 /// The same sequence orders every pair of intersecting turns.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Book {
     sequence: u64,
     entries: BTreeMap<u64, Reservation>,

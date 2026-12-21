@@ -427,7 +427,7 @@ impl MemoryDatabase {
         self.keyed_history.record(position, &feed, &self.row_iids);
         self.head = position;
         self.state = Arc::new(state);
-        self.history.insert(position, Entry { state: Arc::clone(&self.state), delta, expiry_transfers, changes, erased, feed: Arc::new(feed) });
+        self.history.insert(position, Arc::new(Entry { state: Arc::clone(&self.state), delta, expiry_transfers, changes, erased, feed: Arc::new(feed) }));
         self.remember_cut(position);
     }
 

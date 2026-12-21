@@ -316,6 +316,7 @@ impl MemoryDatabase {
             state.deadlines.replace(row, slots);
         }
         let entry = self.history.get_mut(&self.head).expect("the head snapshot is retained");
+        let entry = Arc::make_mut(entry);
         // The family may inspect this cut between submissions. Keep its old state
         // live until the replacement weak reference is installed.
         let previous = std::mem::replace(&mut entry.state, Arc::clone(&self.state));

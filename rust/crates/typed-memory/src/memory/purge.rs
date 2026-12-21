@@ -25,14 +25,15 @@ use rtdb_typed::{
 };
 use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity, projection::{Kind as ProjectionKind, Ordered}};
 
-use super::{CarryBook, Effects, ErasedAddresses, Event, EventList, Folded, MemoryDatabase, Result, State, StoredChange, Table, row_erased, version_at};
+use super::{Shared, CarryBook, Effects, ErasedAddresses, Event, EventList, Folded, MemoryDatabase, Result, State, StoredChange, Table, row_erased, version_at};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Family {
-    members: BTreeMap<DatabaseId, Member>,
-    erases: BTreeMap<(DatabaseId, Version), CommittedErase>,
+    members: Shared<BTreeMap<DatabaseId, Member>>,
+    erases: Shared<BTreeMap<(DatabaseId, Version), CommittedErase>>,
 }
 
+#[derive(Clone)]
 struct Member {
     parent: Option<(DatabaseId, Version)>,
     lease: Weak<MemberHistory>,
@@ -93,6 +94,7 @@ impl Member {
     fn open(&self) -> bool { !self.terminal && self.lease.strong_count() > 0 }
 }
 
+#[derive(Clone)]
 struct CommittedErase {
     sequence: usize,
     erased: TimedCut,
@@ -107,12 +109,13 @@ struct CommittedErase {
     members: BTreeMap<DatabaseId, MemberPurge>,
 }
 
+#[derive(Clone)]
 enum MemberPurge {
     Awaiting(Weak<MemberHistory>),
     Settled { observed: Timestamp, work: PurgeWork },
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct PurgeWork {
     snapshots: u64,
     sections: u64,
@@ -494,6 +497,7 @@ impl MemoryDatabase {
         }).collect::<Result<Vec<_>>>()?;
         for (position, carries) in replacements {
             let entry = self.history.get_mut(&position).expect("a reflected cut exists");
+            let entry = Arc::make_mut(entry);
             Arc::make_mut(&mut entry.state).carries = carries;
             if let Some(member) = &self.member {
                 member.replace(position, entry);
@@ -553,7 +557,8 @@ impl MemoryDatabase {
         let versions: BTreeSet<_> = self.history.values().flat_map(|entry| entry.state.erased_events(units)).map(|event| event.version).collect();
         let mut work = PurgeWork::default();
         let masked = &self.masked_armings;
-        for (position, entry) in &mut self.history {
+        for position in self.history.keys().copied().collect::<Vec<_>>() {
+            let entry = Arc::make_mut(self.history.get_mut(&position).expect("a retained cut exists"));
             let affected_tables: Vec<rtdb_typed::model::TableName> = entry.state.tables.iter()
                 .filter(|(_, table)| versions.iter().any(|version| table.version_keys.contains_key(version)))
                 .map(|(name, _)| name.clone())
@@ -607,7 +612,7 @@ impl MemoryDatabase {
                 feed.purge(units);
             }
             if let Some(member) = &self.member {
-                member.replace(*position, entry);
+                member.replace(position, entry);
             }
         }
         self.state = Arc::clone(&self.history[&self.head].state);

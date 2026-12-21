@@ -24,7 +24,7 @@ use rtdb_typed::{
 };
 use rtdb_value::labels::ReaderScope;
 
-use super::{MemoryDatabase, Result};
+use super::{MemoryDatabase, Result, Shared};
 
 #[derive(Debug)]
 pub enum IndexedSealedChanges {
@@ -70,12 +70,12 @@ impl CursorPin {
 #[derive(Default)]
 pub(super) struct Retention {
     pub(super) floor: u64,
-    holds: BTreeMap<String, HistoryPinState>,
+    holds: Shared<BTreeMap<String, HistoryPinState>>,
     /// Names of the holds armed on each submission, in register order.
     armed: BTreeMap<[u8; 32], BTreeSet<String>>,
     witnessed_lo: Option<Timestamp>,
     /// Requests a definite refusal fenced, by settling digest, until the latest expiry among the placements it freed.
-    refused: BTreeMap<[u8; 32], Timestamp>,
+    refused: Shared<BTreeMap<[u8; 32], Timestamp>>,
     /// Pins released before their acquire arrived (out-of-order `[close, acquire]`), bounded by
     /// [`rtdb_history::history_pin::MAX_CLOSED_PINS`] and pruned once their witnessed expiry lapses.
     closed: ClosedPins,
@@ -135,7 +135,7 @@ impl Retention {
     fn expire(&mut self) {
         let mut expired = Vec::new();
         let mut past = BTreeSet::new();
-        for (name, pin) in &self.holds {
+        for (name, pin) in self.holds.iter() {
             if !pin.holds(self.witnessed_lo) {
                 expired.push(name.clone());
             } else if let Some(arming) = pin.settling && past_fence(arming, self.witnessed_lo) {
@@ -262,7 +262,7 @@ impl MemoryDatabase {
     /// and each asked quota account's, at its folded witness, the same value the durable fold answers with
     /// ([`PinRegister::read`]).
     pub fn pin_register(&self, asked: &[PinAccountAsked]) -> PinRegister {
-        PinRegister::read(DEFAULT_PIN_LIMITS, &self.retention.holds, asked, self.retention.witnessed_lo)
+        PinRegister::read(DEFAULT_PIN_LIMITS, self.retention.holds.iter(), asked, self.retention.witnessed_lo)
     }
 
     /// Acquires a bounded pin in the read class of the same register as ordinary feed holds (R45, R62), charged to
@@ -302,7 +302,7 @@ impl MemoryDatabase {
             settling: None, account,
         };
         let held = rtdb_history::history_pin::fold_cursor_pin(
-            &name, held, &self.retention.holds, DEFAULT_PIN_LIMITS, opened_at, self.retention.witnessed_lo,
+            &name, held, self.retention.holds.iter(), DEFAULT_PIN_LIMITS, opened_at, self.retention.witnessed_lo,
         )?;
         self.retention.install(name.clone(), held);
         self.publish_control(opened_at, time);
@@ -329,7 +329,7 @@ impl MemoryDatabase {
         let next = HistoryPinState { time: cut_time, after: Some(cursor.version().0), ..held };
         let at = self.next_cut(time)?;
         let next = rtdb_history::history_pin::fold_cursor_pin(
-            &pin.name, next, &self.retention.holds, DEFAULT_PIN_LIMITS, at, self.retention.witnessed_lo,
+            &pin.name, next, self.retention.holds.iter(), DEFAULT_PIN_LIMITS, at, self.retention.witnessed_lo,
         )?;
         self.retention.holds.insert(pin.name.clone(), next);
         pin.cursor = cursor;
@@ -447,7 +447,7 @@ impl MemoryDatabase {
             settling: terms.settling, account: terms.account,
         };
         check_window(pin)?;
-        let pin = fold_pin(&name, pin, &self.retention.holds, DEFAULT_PIN_LIMITS, self.retention.witnessed_lo)?;
+        let pin = fold_pin(&name, pin, self.retention.holds.iter(), DEFAULT_PIN_LIMITS, self.retention.witnessed_lo)?;
         self.retention.install(name, pin);
         self.publish_control(at, time);
         let original = pin.at.expect("a logged hold has a position");
@@ -522,8 +522,9 @@ impl MemoryDatabase {
             *history = history.split_off(&floor);
             !history.is_empty()
         });
-        let retained = self.history.split_off(&self.retention.floor);
-        for (version, entry) in std::mem::replace(&mut self.history, retained) {
+        let expired: Vec<_> = self.history.range(..self.retention.floor).map(|(&at, _)| at).collect();
+        for version in expired {
+            let entry = self.history.remove(&version).expect("a collected cut exists");
             self.keyed_history.forget(version, &entry.feed, &self.row_iids);
         }
         if let Some(member) = &self.member {
