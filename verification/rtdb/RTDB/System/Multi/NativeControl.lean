@@ -49,7 +49,7 @@ def frame (n : Nat) (prev : Slot V) (body : Control (Slot V)) : Core.Framed V :=
 def codec : Codec (Slot V) where
   putTable n prev t p := some (frame e n prev (.table (t, p)))
   putSection n prev s := some (frame e n prev (.sectionAt s))
-  putCut n prev tx seal := some (frame e n prev (.cut (tx, seal)))
+  putCut n prev tx «seal» := some (frame e n prev (.cut (tx, «seal»)))
   position := Option.map Core.Framed.pos
   table_pos _ _ _ _ := rfl
   section_pos _ _ _ := rfl
@@ -63,8 +63,8 @@ theorem putSection_pos (n : Nat) (prev : Slot V) (s : NativePublication.Position
     ∃ f, (codec e).putSection n prev s = some f ∧ f.pos = n :=
   ⟨_, rfl, rfl⟩
 
-theorem putCut_pos (n : Nat) (prev : Slot V) (tx : Nat) (seal : BatchSeal (List (Slot V))) :
-    ∃ f, (codec e).putCut n prev tx seal = some f ∧ f.pos = n :=
+theorem putCut_pos (n : Nat) (prev : Slot V) (tx : Nat) («seal» : BatchSeal (List (Slot V))) :
+    ∃ f, (codec e).putCut n prev tx «seal» = some f ∧ f.pos = n :=
   ⟨_, rfl, rfl⟩
 
 theorem emit (n : Nat) (prev : Slot V) (body : Control (Slot V)) :

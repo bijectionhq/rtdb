@@ -284,7 +284,7 @@ structure Ordered : Prop where
       some r.gates.b.entry
   secondSections : r.nextRoot.sections r.later [] r.gates.late.debt r.gates.late.jobs =
     [(14, r.nextRoot.publish), (15, r.nextRoot.cover)]
-  seal : r.frozenTip = (48, r.input.seal)
+  «seal» : r.frozenTip = (48, r.input.seal)
   decoded : PublishedSuccessor.Decoded r.input
 
 theorem ordered : Ordered r := by

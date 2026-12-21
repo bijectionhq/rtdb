@@ -185,7 +185,7 @@ theorem stoppedRead (first data : R) {db : Core.Incarnation}
   have run : Steps HistoryA.hash [] t (stop i) :=
     ((Steps.tail .refl loss).trans path).tail last
   have reach := ((installed.trans reports).trans run).reachable input.reached
-  obtain ⟨_, _, ack, _, _, ⟨sr, seal, tip, _⟩, _, reported, gone, _⟩ := retained
+  obtain ⟨_, _, ack, _, _, ⟨sr, «seal», tip, _⟩, _, reported, gone, _⟩ := retained
   refine ⟨run, ack, reported, ?_, ?_⟩
   · intro A majority
     refine _root_.Logkeeper.Ideal.Membership.no_present_quorum
@@ -198,7 +198,7 @@ theorem stoppedRead (first data : R) {db : Core.Incarnation}
     · rfl
   · intro f choice
     obtain ⟨before, after, _⟩ := cuts f choice
-    have page := sealedPage reach seal (by omega : f ≤ sr.E)
+    have page := sealedPage reach «seal» (by omega : f ≤ sr.E)
     rw [tip] at page
     exact page.trans ⟨fun h => after.mp ⟨before.1, h⟩, fun h => (after.mpr h).2⟩
 

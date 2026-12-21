@@ -56,9 +56,9 @@ theorem ordered (permission : Handoff ⟨db, 11⟩ 0 11 15)
     intro loss lost
     change none = some loss at lost
     contradiction
-  have seal : (trimmed x).sealed 1 = some ⟨6, HistoryA.votes, 39⟩ := rfl
+  have «seal» : (trimmed x).sealed 1 = some ⟨6, HistoryA.votes, 39⟩ := rfl
   obtain ⟨erase, drop, _, closed, found, cover, agree⟩ :=
-    received.retire HistoryA.inj reach basis (run.tail one) kept seal covered
+    received.retire HistoryA.inj reach basis (run.tail one) kept «seal» covered
   exact ⟨one, erase, drop, closed, found, cover, agree⟩
 
 theorem path (permission : Handoff ⟨db, 11⟩ 0 11 15)

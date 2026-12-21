@@ -123,7 +123,7 @@ The application still chooses a covered cut and establishes its reader census. -
 theorem sealedTrim {a : Reclaim.State} {sr : SealRec Nat}
     (clear : Reclaim.TrimSafe a q) (applied : q ≤ a.head)
     (inj : ChainInjective H) (reach : Reachable H d0 s)
-    (seal : s.sealed S = some sr) (covered : q ≤ sr.E)
+    («seal» : s.sealed S = some sr) (covered : q ≤ sr.E)
     (gen : s.gen S = some g) (member : k ∈ g.members) (present : s.Present k S)
     (accepted : q ≤ s.acc k S) (base : s.trimBase k S ≤ q + 1) :
     let u := trimMember s k S q
@@ -133,7 +133,7 @@ theorem sealedTrim {a : Reclaim.State} {sr : SealRec Nat}
     u.wlen = s.wlen ∧ u.gen = s.gen ∧ u.keys = s.keys ∧ u.dropped = s.dropped := by
   classical
   have verified := _root_.Logkeeper.Composition.Published.verified_cut inj reach
-    (.fence S sr seal)
+    (.fence S sr «seal»)
   obtain ⟨bound, edge, moved, _, interval, frame⟩ :=
     trim clear applied verified covered gen member present accepted base
   exact ⟨bound, edge, moved, interval, frame⟩

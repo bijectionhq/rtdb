@@ -199,7 +199,7 @@ theorem liveReserve (i : Nat) (hi : i < 7) :
 theorem slots (P : Nat → R → Prop)
     (table : ∀ n prev t p, P n (r.codec.putTable n prev t p))
     (sect : ∀ n prev s, P n (r.codec.putSection n prev s))
-    (cut : ∀ n prev tx seal, P n (r.codec.putCut n prev tx seal))
+    (cut : ∀ n prev tx «seal», P n (r.codec.putCut n prev tx «seal»))
     (n : Nat) (lo : 9 ≤ n) (hi : n ≤ 15) : P n (r.suffix n) := by
   have cases' : n = 9 ∨ n = 10 ∨ n = 11 ∨ n = 12 ∨ n = 13 ∨ n = 14 ∨ n = 15 := by omega
   rcases cases' with rfl | rfl | rfl | rfl | rfl | rfl | rfl

@@ -127,7 +127,7 @@ theorem checkpoint (h : Selected run src xs) (journal : Journal V)
     suffix := slice
     own := run.input.own
     transaction := 48
-    seal := run.input.seal
+    «seal» := run.input.seal
     cut := h.cut
     endAt := rfl
     chain := rfl

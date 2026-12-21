@@ -448,10 +448,10 @@ theorem trim20 (permission : Reclaim.Replacement.Handoff ⟨db,18⟩ 11 18 22)
     left, right, ?_, loss, lostCover, missing⟩
   intro later more
   let start := ThirdTenure.installed (partialState row boundary b suffix) 22
-  have seal : start.sealed 2 = some ⟨22, votes, start.now - 1⟩ := rfl
+  have «seal» : start.sealed 2 = some ⟨22, votes, start.now - 1⟩ := rfl
   exact (_root_.Logkeeper.RecurringPublication.sealed_guard HistoryA.inj
     (opened.reachable input.reached) ((((one.trans two).trans delayed).tail step).trans more)
-    seal rfl (by decide : 20 < 22)).2
+    «seal» rfl (by decide : 20 < 22)).2
 
 open MultiRoot.Advance (candidate20 object20 disk20 header20 register20)
 open _root_.Logkeeper.RegisterObservation (Scope observe)

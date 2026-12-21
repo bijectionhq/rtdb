@@ -114,21 +114,21 @@ theorem frame :
         (payload row first data suffix).1, 48, 222, 51, 222, 12⟩ := rfl
 
 theorem seal_tip :
-    let seal := (payload row first data suffix).2
-    SuccessorRun.liveGen.base ≤ tip.lsn ∧ seal.last = tip.lsn ∧
-    (Evidence.committed 2 seal).Installed HistoryA.hash []
-      (SuccessorRun.through11 row first data suffix) tip.lsn seal.chain :=
+    let «seal» := (payload row first data suffix).2
+    SuccessorRun.liveGen.base ≤ tip.lsn ∧ «seal».last = tip.lsn ∧
+    (Evidence.committed 2 «seal»).Installed HistoryA.hash []
+      (SuccessorRun.through11 row first data suffix) tip.lsn «seal».chain :=
   ⟨show 7 ≤ 11 by decide, rfl, SuccessorRun.installed11 row first data suffix⟩
 
 /-- The signer attests a singleton after ten. A different predecessor can preserve
 the physical end while changing the payload. This is a producer constraint only. -/
 theorem singleton :
-    let seal := (payload row first data suffix).2
-    seal.previousLast = 10 ∧ seal.plainRoot = [suffix 11] ∧
-    seal.previous = suffix 10 :: suffix 9 :: (SuccessorRun.batchB row first data).chain ∧
-    ({ seal with previousLast := 9 }).last = seal.last ∧
-    ({ seal with previousLast := 9 }) ≠ seal := by
-  intro seal
+    let «seal» := (payload row first data suffix).2
+    «seal».previousLast = 10 ∧ «seal».plainRoot = [suffix 11] ∧
+    «seal».previous = suffix 10 :: suffix 9 :: (SuccessorRun.batchB row first data).chain ∧
+    ({ «seal» with previousLast := 9 }).last = «seal».last ∧
+    ({ «seal» with previousLast := 9 }) ≠ «seal» := by
+  intro «seal»
   refine ⟨rfl, rfl, rfl, rfl, ?_⟩
   intro h
   exact (by decide : (9 : Nat) ≠ 10) (congrArg BatchSeal.previousLast h)

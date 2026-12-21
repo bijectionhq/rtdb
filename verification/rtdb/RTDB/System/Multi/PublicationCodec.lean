@@ -18,7 +18,7 @@ structure Codec (R : Type) where
   position : R → Option Nat
   table_pos : ∀ n prev t p, position (putTable n prev t p) = some n
   section_pos : ∀ n prev s, position (putSection n prev s) = some n
-  cut_pos : ∀ n prev tx seal, position (putCut n prev tx seal) = some n
+  cut_pos : ∀ n prev tx «seal», position (putCut n prev tx «seal») = some n
 
 inductive Control (R : Type) where
   | table (entry : Nat × Repr.Catalog.Publication)
