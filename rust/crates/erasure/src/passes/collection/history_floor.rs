@@ -120,7 +120,7 @@ impl Reclamation<'_> {
             return Ok(true);
         }
         let retirements = records.segment_retirements(db).await?;
-        let settled_lsn = segment_collection_frontier(logkeeper_contract::Lsn(0), now, retirements);
+        let settled_lsn = segment_collection_frontier(now, &retirements);
         let Some(candidate) = certified_collection_version(
             Version(required), Version(history.collected_before), settled_lsn, archive_bound,
         ) else { return Ok(true); };

@@ -38,7 +38,12 @@ impl<H> Standing<H> {
 }
 
 /// Judges the frames at or below `through` against the drop journal.
-pub(crate) fn frames_destroyed(through: u64, now: Witnessed, retirements: Vec<(Uuid, SegmentRetirement)>) -> std::result::Result<(), FramesHeld> {
+/// A refusal carries the first undestroyed position from that same observation.
+pub(crate) fn frames_destroyed(
+    through: u64, now: Witnessed, retirements: &[(Uuid, SegmentRetirement)],
+) -> std::result::Result<(), (FramesHeld, Lsn)> {
+    let undestroyed = segment_collection_frontier(now, retirements);
+    if undestroyed.0 > through { return Ok(()); }
     let reaches = |record: &&(Uuid, SegmentRetirement)| record.1.extent.base <= through;
     let held = if retirements.iter().filter(reaches).any(|(_, record)| record.state == SegmentRetirementState::Pending) {
         FramesHeld::KeyTombstone
@@ -49,7 +54,7 @@ pub(crate) fn frames_destroyed(through: u64, now: Witnessed, retirements: Vec<(U
     } else {
         FramesHeld::Undropped
     };
-    if segment_collection_frontier(Lsn(0), now, retirements).0 > through { Ok(()) } else { Err(held) }
+    Err((held, undestroyed))
 }
 
 /// The databases whose declared loss the history of `issuer` or of one of `members` continues. Their logs hold frames
@@ -204,10 +209,9 @@ impl Collector {
         // reached. The first covered root holds no such file, so nothing after it repeats them.
         let Some(covered) = covered else { return Ok(Err(FramesHeld::Unrewritten)) };
         let through = through.max(covered);
-        let undestroyed = segment_collection_frontier(Lsn(0), now, retirements.clone());
-        Ok(match frames_destroyed(through, now, retirements) {
+        Ok(match frames_destroyed(through, now, &retirements) {
             Ok(()) => Ok(through),
-            Err(FramesHeld::Undropped) => Err(match head {
+            Err((FramesHeld::Undropped, undestroyed)) => Err(match head {
                 Some(head) => match log.held_segment(&head.value, undestroyed).await.map_err(rtdb_log::log_error)? {
                     HeldSegment::Open => FramesHeld::OpenSegment,
                     HeldSegment::Sealed => FramesHeld::Undropped,
@@ -215,7 +219,7 @@ impl Collector {
                 },
                 None => FramesHeld::Undropped,
             }),
-            Err(held) => Err(held),
+            Err((held, _)) => Err(held),
         })
     }
 

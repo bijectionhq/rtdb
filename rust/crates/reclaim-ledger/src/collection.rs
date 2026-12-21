@@ -1050,24 +1050,17 @@ fn extent_matches(stored: SegmentExtent, expected: SegmentExtent) -> bool {
 /// A pending, withdrawn, or unexpired overlapping extent (including an unsettled empty segment)
 /// can still hold its own copy of the range.
 ///
-/// Never manufactures `begins_log` from absence: when `already_collected == Lsn(0)` and no record
-/// carries an authenticated `begins_log == true`, returns `Lsn(1)` immediately (zero local positions
-/// proven destroyed).
+/// Without an authenticated beginning the frontier stays at one.
+/// Only evidence in this journal can advance the physical frontier.
 pub fn segment_collection_frontier(
-    already_collected: logkeeper_contract::Lsn,
     now: rtdb_log::Witnessed,
-    retirements: Vec<(Uuid, SegmentRetirement)>,
+    retirements: &[(Uuid, SegmentRetirement)],
 ) -> logkeeper_contract::Lsn {
-    let first_local_position = retirements
-        .iter()
+    let Some(start) = retirements.iter()
         .filter(|(_, record)| record.extent.begins_log)
         .map(|(_, record)| record.extent.base)
-        .min();
-    let start = match first_local_position {
-        Some(first) => already_collected.0.max(first),
-        None if already_collected.0 > 0 => already_collected.0,
-        None => return logkeeper_contract::Lsn(1),
-    };
+        .min()
+    else { return logkeeper_contract::Lsn(1) };
     let unsettled = retirements
         .iter()
         .filter(|(_, record)| match record.state {
@@ -1084,7 +1077,7 @@ pub fn segment_collection_frontier(
         .min()
         .unwrap_or(u64::MAX);
     let mut through = start;
-    if let Some(chain) = linked_prefix(&retirements) {
+    if let Some(chain) = linked_prefix(retirements) {
         for (_, record) in chain {
             if !matches!(record.state, SegmentRetirementState::Settled(until) if until.judge(now) == rtdb_log::DeadlineVerdict::Past) {
                 break;
@@ -1092,7 +1085,7 @@ pub fn segment_collection_frontier(
             through = record.extent.end.saturating_add(1);
         }
     }
-    logkeeper_contract::Lsn(through.min(unsettled).max(already_collected.0))
+    logkeeper_contract::Lsn(through.min(unsettled))
 }
 
 /// The extent of one segment of an ended log. A segment whose genesis no keeper answers for never begins the log: what
@@ -4644,13 +4637,13 @@ mod tests {
         let w100 = witness_at(100).await;
         // Settled row at base=1 with begins_log=false MUST NOT fabricate a log start!
         assert_eq!(
-            segment_collection_frontier(Lsn(0), w100, vec![row(1, 9, false, SegmentRetirementState::Settled(until(50)))]),
+            segment_collection_frontier(w100, &[row(1, 9, false, SegmentRetirementState::Settled(until(50)))]),
             Lsn(1),
             "begins_log=false at base=1 must never advance the live frontier"
         );
         // Unjournalled S1 (1..=9) behind settled S2 (10..=15, begins_log=false) stays honestly at Lsn(1).
         assert_eq!(
-            segment_collection_frontier(Lsn(0), w100, vec![row(10, 15, false, SegmentRetirementState::Settled(until(50)))]),
+            segment_collection_frontier(w100, &[row(10, 15, false, SegmentRetirementState::Settled(until(50)))]),
             Lsn(1),
         );
         // Authentic begins_log=true S1 + S2 advances ONLY once now.lower() reaches deadline (exact boundary).
@@ -4659,14 +4652,14 @@ mod tests {
             row(1, 9, true, SegmentRetirementState::Settled(until(100))),
             row(10, 15, false, SegmentRetirementState::Settled(until(50))),
         ];
-        assert_eq!(segment_collection_frontier(Lsn(0), at_99, tiled.clone()), Lsn(1), "deadline - 1 still holds");
-        assert_eq!(segment_collection_frontier(Lsn(0), w100, tiled.clone()), Lsn(16), "exact deadline is DeadlineVerdict::Past");
+        assert_eq!(segment_collection_frontier(at_99, &tiled), Lsn(1), "deadline - 1 still holds");
+        assert_eq!(segment_collection_frontier(w100, &tiled), Lsn(16), "exact deadline is DeadlineVerdict::Past");
 
         // An unsettled empty segment (base=8, end=7) overlapping [1..=9] blocks the frontier at Lsn(8).
         let mut with_empty = tiled;
         with_empty.push(row(8, 7, false, SegmentRetirementState::Pending));
         assert_eq!(
-            segment_collection_frontier(Lsn(0), w100, with_empty),
+            segment_collection_frontier(w100, &with_empty),
             Lsn(8),
             "unsettled empty segment must block the collection frontier at its base"
         );

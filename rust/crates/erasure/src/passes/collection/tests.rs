@@ -23,6 +23,7 @@ const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
 /// destroys nothing, and a pass that restarts reads the same answer from the journal.
 #[tokio::test]
 async fn only_settled_drops_past_their_leases_destroy_the_frames_an_erase_covers() {
+    use logkeeper_contract::Lsn;
     use rtdb_log::WitnessedDeadline;
     use rtdb_reclaim_ledger::collection::SegmentExtent;
     use crate::passes::erasure::frames::{FramesHeld, frames_destroyed};
@@ -36,20 +37,20 @@ async fn only_settled_drops_past_their_leases_destroy_the_frames_an_erase_covers
         let records = &records;
         async move {
             let rows = records.segment_retirements(DATABASE).await.unwrap();
-            frames_destroyed(through, now, rows)
+            frames_destroyed(through, now, &rows)
         }
     };
 
-    assert_eq!(judge(12).await, Err(FramesHeld::Undropped));
+    assert_eq!(judge(12).await, Err((FramesHeld::Undropped, Lsn(1))));
     records.record_segment_drop(DATABASE, first, SegmentExtent { base: 1, end: 10, begins_log: true, predecessor: None }).await.unwrap();
-    assert_eq!(judge(5).await, Err(FramesHeld::KeyTombstone), "an admitted drop is not an acknowledged one");
+    assert_eq!(judge(5).await, Err((FramesHeld::KeyTombstone, Lsn(1))), "an admitted drop is not an acknowledged one");
     records.settle_segment_drop(DATABASE, first, past).await.unwrap();
     assert_eq!(judge(10).await, Ok(()));
-    assert_eq!(judge(12).await, Err(FramesHeld::Undropped), "the segment holding 11 and 12 is not dropped");
+    assert_eq!(judge(12).await, Err((FramesHeld::Undropped, Lsn(11))), "the segment holding 11 and 12 is not dropped");
 
     records.record_segment_drop(DATABASE, leased, SegmentExtent { base: 11, end: 20, begins_log: false, predecessor: None }).await.unwrap();
     records.settle_segment_drop(DATABASE, leased, WitnessedDeadline::from_micros(i64::MAX)).await.unwrap();
-    assert_eq!(judge(12).await, Err(FramesHeld::KeyLease));
+    assert_eq!(judge(12).await, Err((FramesHeld::KeyLease, Lsn(11))));
     records.record_segment_drop(DATABASE, tail, SegmentExtent { base: 21, end: 30, begins_log: false, predecessor: None }).await.unwrap();
     assert_eq!(judge(10).await, Ok(()), "a later segment holds no covered frame");
 }
@@ -73,24 +74,24 @@ async fn history_collection_stops_at_unproved_gaps_and_overlapping_keys() {
 
     records.record_segment_drop(DATABASE, tail, SegmentExtent { base: 15, end: 20, begins_log: false, predecessor: None }).await.unwrap();
     records.settle_segment_drop(DATABASE, tail, expired).await.unwrap();
-    assert_eq!(segment_collection_frontier(Lsn(0), now, extents().await), Lsn(1));
+    assert_eq!(segment_collection_frontier(now, &extents().await), Lsn(1));
 
     records.record_segment_drop(DATABASE, birth, SegmentExtent { base: 7, end: 10, begins_log: true, predecessor: None }).await.unwrap();
     records.settle_segment_drop(DATABASE, birth, expired).await.unwrap();
-    assert_eq!(segment_collection_frontier(Lsn(0), now, extents().await), Lsn(11));
+    assert_eq!(segment_collection_frontier(now, &extents().await), Lsn(11));
 
     let extent = SegmentExtent { base: 9, end: 15, begins_log: false, predecessor: None };
     let mut withdrawn = records.record_segment_drop(DATABASE, crossing, extent).await.unwrap();
-    assert_eq!(segment_collection_frontier(Lsn(0), now, extents().await), Lsn(9));
+    assert_eq!(segment_collection_frontier(now, &extents().await), Lsn(9));
     withdrawn.state = SegmentRetirementState::Withdrawn;
     let key = CollectionKey::SegmentRetirement { database: DATABASE, segment: crossing }.encode().unwrap();
     let (_, tag) = store.get_tagged(&key).await.unwrap().unwrap();
     let bytes = Bytes::from(serde_json::to_vec(&withdrawn).unwrap());
     assert!(matches!(store.replace(&key, &tag, bytes).await.unwrap(), rtdb_blob::ReplaceOutcome::Replaced(_)));
-    assert_eq!(segment_collection_frontier(Lsn(0), now, extents().await), Lsn(9));
+    assert_eq!(segment_collection_frontier(now, &extents().await), Lsn(9));
     records.record_segment_drop(DATABASE, crossing, SegmentExtent { base: 9, end: 15, begins_log: false, predecessor: None }).await.unwrap();
     records.settle_segment_drop(DATABASE, crossing, expired).await.unwrap();
-    assert_eq!(segment_collection_frontier(Lsn(0), now, extents().await), Lsn(11));
+    assert_eq!(segment_collection_frontier(now, &extents().await), Lsn(11));
 }
 
 #[test]

@@ -28,6 +28,9 @@
 -- A lineage tombstone survives in both regions and prevents a delayed create from exposing its key there again.
 -- A secondary whose contents disagree with the observed primary fails closed with Diverged.
 
+-- The physical collection frontier comes only from the retained segment journal and the witnessed time.
+-- A journal without an authenticated beginning leaves the first unproved position at one.
+
 -- The passive family-head protocol prepares identical digest-addressed contents and all referenced material in both regions before the witness compares the predecessor and appends the successor.
 -- A family-header digest binds the storage domain, founder, revision, predecessor, operation and state root.
 -- The canonical regional header bytes are the committed digest preimage.

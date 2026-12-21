@@ -511,8 +511,8 @@ class LogShellTests(ShellCase):
              "Version(required), Version(history.collected_before), settled_lsn, settled_lsn,"),
             ("root.root_publish.writer_history_floor, position, Some(root.root_publish.reader_lease_floor.0), time.0,",
              "root.root_publish.writer_history_floor, position, None, time.0,"),
-            ("segment_collection_frontier(logkeeper_contract::Lsn(0), now, retirements)",
-             "segment_collection_frontier(logkeeper_contract::Lsn(history.collected_before), now, retirements)"),
+            ("segment_collection_frontier(now, &retirements)",
+             "logkeeper_contract::Lsn(history.collected_before)"),
         ):
             self.check_rejected_replacements("restorable-floor",
                 "the collection receipt is bounded by the settled segment frontier", original, (mutant,))
@@ -732,7 +732,7 @@ class LogShellTests(ShellCase):
              "SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn => true,",
              "SegmentRetirementState::Pending => true,\n            SegmentRetirementState::Withdrawn => false,"),
             ("the collection receipt is bounded by the settled segment frontier",
-             "let settled_lsn = segment_collection_frontier(logkeeper_contract::Lsn(0), now, retirements);",
+             "let settled_lsn = segment_collection_frontier(now, &retirements);",
              "let settled_lsn = logkeeper_contract::Lsn(u64::MAX);"),
             ("only settled extents can prepare a whole-log disposal receipt",
              "let SegmentRetirementState::Settled(until) = record.state else { return None };",

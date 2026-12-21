@@ -5905,11 +5905,7 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     assert!(interrupted.holds_unbounded(after));
     assert!(!key_leases.holds_unbounded(after));
     let far_now = rtdb_log::KeeperTime::new(&handle).witness_scope().await.unwrap();
-    let frontier = rtdb_reclaim_ledger::collection::segment_collection_frontier(
-        Lsn(0),
-        far_now,
-        retirements,
-    );
+    let frontier = rtdb_reclaim_ledger::collection::segment_collection_frontier(far_now, &retirements);
     assert_eq!(frontier, Lsn(1), "live frontier must hold honestly at Lsn(1) when S1 extent is unrecoverable");
 
     let park_err = w5.seat_lifecycle().park_cold().await.unwrap_err();
@@ -6017,14 +6013,13 @@ async fn journalled_s1_behind_purged_s2_settles_live_and_advances_collection_fro
     }));
     // Before L_KEY expires, frontier stays at Lsn(1); after L_KEY lapses, frontier advances past S2!
     let now_before = rtdb_log::KeeperTime::new(&handle).witness_scope().await.unwrap();
-    let all_rows: Vec<_> = retirements;
-    assert_eq!(segment_collection_frontier(Lsn(0), now_before, all_rows.clone()), Lsn(1));
+    assert_eq!(segment_collection_frontier(now_before, &retirements), Lsn(1));
 
     log.set_time(1_000_000_000);
     let now_after = rtdb_log::KeeperTime::new(&handle).witness_scope().await.unwrap();
     let s2_end = s3.genesis.predecessor_end();
     assert!(
-        segment_collection_frontier(Lsn(0), now_after, all_rows).0 > s2_end.0,
+        segment_collection_frontier(now_after, &retirements).0 > s2_end.0,
         "journalled authentic S1 discharges the live collection frontier once L_KEY lapses"
     );
 

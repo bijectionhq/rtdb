@@ -590,6 +590,10 @@ Purge also depends on regional key settlement and expiry of outstanding leases.
 
 ### Pending segment attempts
 
+The [retirement journal](../../rust/crates/reclaim-ledger/src/collection.rs) and keeper witness determine the first physical position whose destruction remains unproved.
+Only the journal can establish the authenticated beginning.
+[Frame review](../../rust/crates/erasure/src/passes/erasure/frames.rs) computes that position once and carries it with a refusal into the held-segment lookup.
+
 The passive collection ledger keeps one scheduling position per overflowing database until journal disposal.
 A completed scan orders pending extents by the suffix after that position followed by the wrapped prefix.
 Only the smallest 16 cyclic ranks survive selection.
