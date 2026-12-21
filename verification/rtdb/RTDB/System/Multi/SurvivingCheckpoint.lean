@@ -377,7 +377,7 @@ theorem Publication.retained_catalog {Value W B D X V A : Type} [DecidableEq D]
     (ordered : start < x.j) (put : run.action start = .object writer (.put key bytes true))
     (current : (run.state x.j).store.ledgers key.incarnation = some ledger)
     {id : Reclaim.RootId} {root : Reclaim.Root}
-    (live : ledger.image.live id root) (owner : root.owner = .recovery p.publishAt)
+    (live : ledger.image.live id root) (owner : root.owner = .recovery p.id.through)
     (names : .obj key ∈ root.target.names) (known : ledger.image.known root.target)
     (suffix : root.target.suffix = some (p.id.through + 1))
     (read : run.action x.j = .object node (.read key returned)) :
@@ -400,7 +400,7 @@ theorem Publication.retained_catalog {Value W B D X V A : Type} [DecidableEq D]
   obtain ⟨present, delivered⟩ :=
     Execution.created_read_exact run ordered initial put current reach read
   have closed : Reclaim.ClosureComplete ledger.image id p.id.through :=
-    ⟨⟨root, p.publishAt, live, owner, suffix, known⟩⟩
+    ⟨⟨root, p.id.through, live, owner, suffix, known⟩⟩
   obtain ⟨_, db, digest, through, _⟩ := RootRef.matches_exact completed.matched
   have database : got.db = source.db := db.trans (congrArg RootRef.db x.emitted)
   have position : got.through = p.id.through := through.trans (congrArg RootRef.through x.emitted)
@@ -428,5 +428,58 @@ theorem Publication.retained_catalog {Value W B D X V A : Type} [DecidableEq D]
     simp only [Logkeeper.Fold.machine_checkpoint, folded]
     rw [directory_suffix _ (coherent (events xs)), directory_suffix _ (coherent [])]
     simp [events, List.flatten_append, Retained.project]
+
+/-- Construct the witness consumed by Database.Checkpoint.opened.
+The store projections must report this fetch and this provider response.
+The caller supplies neither a successful page lookup nor a decoded view. -/
+noncomputable def Publication.openedFromRead {Value W B D X V A : Type}
+    {backend : Compose.Backend Value} (run : Compose.Run (Compose.machine backend))
+    (key : Compose.ObjectKey) (stream : Compose.DatabaseId → Nat)
+    (project : Compose.DatabaseId → backend.State → Sys Nat W B X)
+    {H : D → B → D} {d0 : D} {writerKey : W → Nat}
+    {line : Log.Logkeeper.Timeline H d0 writerKey
+      (fun t => project key.incarnation (run.state t).log)}
+    {source : Source B V A} {store : Store A D} {i : Nat} {p : Plan}
+    {image : Image A} {candidate stored : RootWitness Nat D} {loss : Option (List Nat)}
+    (x : Publication line source store i p image candidate.ref)
+    (scope : stream key.incarnation = source.db)
+    (binding : Binding store) (got : RootFetch Nat D (Header D))
+    (found : store.lookup candidate.ref = some ⟨got, stored, loss⟩)
+    (completed : RootWitness.Completed store.policy store.hash store.noRoot candidate stored loss got)
+    (valid : store.validHeader got.bytes)
+    (encode : Pages A → Option ByteArray) (decode : ByteArray → Option (Pages A))
+    (roundtrip : ∀ pages b, encode pages = some b → decode b = some pages)
+    {bytes : ByteArray} (encoded : encode (writePages image) = some bytes)
+    {start writer node : Nat} {returned : Option ByteArray} {ledger : Compose.Ledger}
+    (initial : Execution.LedgerReady ((run.state 0).store.ledgers key.incarnation))
+    (ordered : start < x.j) (put : run.action start = .object writer (.put key bytes true))
+    (current : (run.state x.j).store.ledgers key.incarnation = some ledger)
+    (reached : ledger.image.reach (.obj key))
+    (read : run.action x.j = .object node (.read key returned))
+    (located : store.pages got.bytes.catalog = returned.bind decode) :
+    { opening : Opened store candidate.ref // opening.fetched.db = stream key.incarnation } := by
+  have delivered := (Execution.created_read_exact run ordered initial put current reached read).2
+  have available : store.pages got.bytes.catalog = some (writePages image) := by
+    rw [located, delivered]
+    exact roundtrip _ _ encoded
+  obtain ⟨_, db, digest, _⟩ := RootRef.matches_exact completed.matched
+  have same := binding.header valid x.canonical (digest.trans (congrArg RootRef.root x.emitted))
+  have mask : got.bytes.mask = candidate.ref.lastMasking := congrArg Header.mask same
+  exact ⟨{
+    fetched := got
+    evidence := candidate.evidence
+    maskingBase := candidate.maskingBase
+    stored := stored
+    loss := loss
+    found := found
+    checkedBasis := completed
+    raised := Nat.le_of_eq mask
+    sealedRaise := fun lt => False.elim ((Nat.ne_of_lt lt) mask)
+    pages := writePages image
+    available := available
+    checked := (congrArg Header.catalog same).symm
+    canonical := valid
+    decoded := x.encoded
+  }, db.trans ((congrArg RootRef.db x.emitted).trans scope.symm)⟩
 
 end RTDB.System.Multi.RootPublication
