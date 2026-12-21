@@ -20,8 +20,9 @@ fn retained_rolls() {
     let tail = [None, Some((2u128, 1u128)), Some((3u128, 2u128))];
     let ghost project = |e: Option<(u128, u128)>| e;
     let link = |e: &Option<(u128, u128)>| -> (r: Option<(u128, u128)>) ensures r == *e, { *e };
+    let mut visited = Ghost(0nat);
     let all = #[verus_spec(with Ghost(project))]
-        crate::selection::between(1, &active, tail.as_slice(), link);
+        crate::selection::between(1, &active, tail.as_slice(), link, &mut visited);
     assert(crate::selection::path(1, active, tail@, project, 1)) by {
         assert forall |j: int| 1 <= j < tail@.len() implies
             #[trigger] crate::selection::connected(1, active, tail@, project, j) by {
@@ -30,26 +31,22 @@ fn retained_rolls() {
     }
     assert(all is Some);
     let path = all.unwrap();
-    assert(path@ == tail@.subrange(1, 3)) by {
-        let i = choose |i: int| #[trigger] crate::selection::path(1, active, tail@, project, i)
-            && path@ == tail@.subrange(i, tail@.len() as int);
-        assert(i == 0 || i == 1 || i == 2 || i == 3);
-        assert(i == 1);
-    }
+    assert(path@ == tail@.subrange(1, 3));
+    assert(visited@ == 3);
     assert(path@[0] == Some((2u128, 1u128)));
     assert(path@[1] == Some((3u128, 2u128)));
     let direct = #[verus_spec(with Ghost(project))]
-        crate::selection::between(3, &active, tail.as_slice(), link);
+        crate::selection::between(3, &active, tail.as_slice(), link, &mut visited);
     assert(crate::selection::path(3, active, tail@, project, 3));
-    assert(direct is Some);
+    assert(direct is Some && visited@ == 1);
     let gap = [Some((2u128, 1u128))];
     let missing = #[verus_spec(with Ghost(project))]
-        crate::selection::between(1, &active, gap.as_slice(), link);
+        crate::selection::between(1, &active, gap.as_slice(), link, &mut visited);
     assert(!crate::selection::connected(1, active, gap@, project, 0));
     assert(missing is None);
     let foreign = [Some((2u128, 1u128)), None];
     let unowned = #[verus_spec(with Ghost(project))]
-        crate::selection::between(1, &active, foreign.as_slice(), link);
+        crate::selection::between(1, &active, foreign.as_slice(), link, &mut visited);
     assert(!crate::selection::connected(1, active, foreign@, project, 1));
     assert(unowned is None);
 }

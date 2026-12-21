@@ -26,6 +26,7 @@
     "proof::selection::between": "rust/crates/log/src/seat/selection.rs",
     "proof::selection::select": "rust/crates/log/src/seat/selection.rs",
     "proof::laws::retained_rolls": "verification/verus/segment_boundary/laws.rs",
+    "proof::selection::unique": "rust/crates/log/src/seat/selection.rs",
     "proof::laws::selected_probe": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::repeated_segment_bases": "verification/verus/segment_boundary/laws.rs",
     "proof::standing::Standing::mark_uncertain": "rust/crates/session/src/txn/standing.rs",
@@ -247,6 +248,23 @@
           "file": "rust/crates/tx/src/replay/cut.rs",
           "function": "section",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roll_underprices_links": {
+      "defect": "The predecessor lookup reports only the active opening, omitting every inspected intermediate link.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/selection.rs",
+          "find": "*visited = Ghost(visited@ + 1);",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/selection.rs",
+          "function": "between",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

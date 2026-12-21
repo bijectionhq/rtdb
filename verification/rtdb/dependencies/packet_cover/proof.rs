@@ -20,6 +20,7 @@ mod identity_fields;
 mod lease;
 mod member_votes;
 mod positions;
+mod roll;
 mod segment;
 mod settlement;
 mod sign_kind;
@@ -47,5 +48,8 @@ pub use witnessed_time::*;
 
 #[path = "../../../../rust/crates/log/src/segment_log/cover.rs"]
 mod cover;
+#[path = "../../../../rust/crates/log/src/seat/selection.rs"]
+mod selection;
+mod handoff;
 
 fn main() {}

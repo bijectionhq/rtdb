@@ -1724,12 +1724,16 @@ rust/crates/value/src/timestamp.rs	segment_collection	verus	keep	r-w3-reclaim	Ex
 rust/release/build.py	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 rust/release/manifest.py	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 verification/verus/reclaim_kernel/laws.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
+rust/crates/log/src/seat.rs	packet_cover	verus	keep	r-w1-log-link	Identify owned predecessors for the retained path	design	active
+rust/crates/log/src/seat/selection.rs	packet_cover	verus	keep	r-w1-log-link	Unique retained suffix and exact predecessor probe count	design	active
 rust/crates/log/src/segment_log.rs	packet_cover	verus	keep	r-w1-log-link	Select the unspent signed path for each adjacent packet	design	active
 rust/crates/log/src/signed_time.rs	packet_cover	verus	keep	r-w1-log-link	Transfer the verified packet, votes and signed path from one reply	design	active
 rust/crates/log/src/segment_log/cover.rs	packet_cover	verus	keep	r-w1-log-link	Exact overlap, settlement across rolls and aggregate comparison cost	design	active
 verification/rtdb/RTDB/Log/PacketCover.lean	-	lean	keep	r-w1-log-link	RTDB.Log.PacketCover (agrees_iff, exact_run, final_path, histories, sharp, minimal, probe_bound, first_conflict, total, linear)	design	active
 verification/rtdb/dependencies/packet_cover/area.json	-	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
 verification/rtdb/dependencies/packet_cover/area.json	packet_cover	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
+verification/rtdb/dependencies/packet_cover/handoff.rs	-	verus	keep	r-w1-log-link	Owned suffix, verified receipt spans and Logkeeper roll traversal	design	active
+verification/rtdb/dependencies/packet_cover/handoff.rs	packet_cover	verus	keep	r-w1-log-link	Owned suffix, verified receipt spans and Logkeeper roll traversal	design	active
 verification/rtdb/dependencies/packet_cover/proof.rs	-	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
 verification/rtdb/dependencies/packet_cover/proof.rs	packet_cover	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
 verification/rtdb/dependencies/own_cut/area.json	-	verus	keep	r-w2-fold	Restore the same keeper seal and matching local key through a pending own cut	design	active

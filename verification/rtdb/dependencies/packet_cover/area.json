@@ -1,5 +1,5 @@
 {
-  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. Each incoming link is charged once to a comparison, a roll or the final path on success. Verification, adjacency, shared opening and the source of each packet and path remain caller obligations.",
+  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. Each incoming link is charged once to a comparison, a roll or the final path on success. Compose the production selector and roll traversal from two verified replies. Handle identity, authentication, opening and custody projections and binding those operations to the asynchronous caller remain external.",
   "flags": [
     "--edition",
     "2024",
@@ -27,15 +27,23 @@
     "contract/src/identity_fields.rs",
     "contract/src/member_votes.rs",
     "contract/src/positions.rs",
+    "contract/src/roll.rs",
     "contract/src/sign_kind.rs",
     "contract/src/signed_payload.rs",
     "contract/src/signed_positions.rs"
   ],
   "caller_sources": [
     "rust/crates/log/src/segment_log.rs",
+    "rust/crates/log/src/seat.rs",
     "rust/crates/log/src/signed_time.rs"
   ],
   "required_functions": {
+    "proof::handoff::receive": "verification/rtdb/dependencies/packet_cover/handoff.rs",
+    "proof::selection::between": "rust/crates/log/src/seat/selection.rs",
+    "proof::selection::unique": "rust/crates/log/src/seat/selection.rs",
+    "proof::append_packet::VerifiedPacket::across": "verification/rtdb/dependencies/packet_cover/roll.rs",
+    "proof::append_packet::VerifiedPacket::adjacent": "verification/rtdb/dependencies/packet_cover/append_packet.rs",
+    "proof::append_packet::VerifiedAppend::packet_span": "verification/rtdb/dependencies/packet_cover/append_packet.rs",
     "proof::append_packet::VerifiedPacket::expectation": "verification/rtdb/dependencies/packet_cover/append_packet.rs",
     "proof::append_packet::VerifiedAppend::packet": "verification/rtdb/dependencies/packet_cover/append_packet.rs",
     "proof::append_packet::VerifiedAppend::into_evidence": "verification/rtdb/dependencies/packet_cover/append_packet.rs",
@@ -51,6 +59,62 @@
     "proof::cover::advance_index": "rust/crates/log/src/segment_log/cover.rs"
   },
   "controls": {
+    "ignore_opening": {
+      "defect": "A replacement opening on the same segment is treated as the original.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/handoff.rs",
+          "find": "if !same_opening { return false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/handoff.rs",
+          "function": "receive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unowned_source": {
+      "defect": "A valid successor chain is enough even after the seat has disowned the sending predecessor.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/handoff.rs",
+          "find": "if !owned { return false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/handoff.rs",
+          "function": "receive",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "check_wrong_roll": {
+      "defect": "The caller supplies an empty path to Logkeeper after selecting intervening rolls.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/handoff.rs",
+          "find": "let ok = last.across(first, between, sending,",
+          "replace": "let ok = last.across(first, &[], sending,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/handoff.rs",
+          "function": "receive",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/handoff.rs",
+          "function": "receive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "drop_owned_path": {
       "defect": "The verified packet and stamp evidence is transferred without its original covering votes.",
       "mutate": [

@@ -25,6 +25,17 @@ pub(super) open spec fn path<T>(from: u128, active: T, tail: Seq<T>, link: Link<
     &&& edge(active, tail, link, start).unwrap().1 == from
     &&& forall |j: int| start <= j < tail.len() ==> #[trigger] connected(from, active, tail, link, j)
 }
+
+pub(super) proof fn unique<T>(from: u128, active: T, tail: Seq<T>, link: Link<T>, i: int, j: int)
+    requires path(from, active, tail, link, i), path(from, active, tail, link, j),
+    ensures i == j,
+{
+    if i < j {
+        assert(connected(from, active, tail, link, j - 1));
+    } else if j < i {
+        assert(connected(from, active, tail, link, i - 1));
+    }
+}
 }
 
 /// Walk owned predecessor links back to `from`. The two endpoints are
@@ -38,16 +49,22 @@ pub(super) open spec fn path<T>(from: u128, active: T, tail: Seq<T>, link: Link<
             #[trigger] link.ensures((entry,), pair) ==> pair == project(*entry),
     ensures
         (out is Some) <==> (exists |i: int| #[trigger] path(from, *active, tail@, project, i)),
+        1 <= final(visited)@ <= tail@.len() + 1,
+        out matches Some(between) ==> final(visited)@ == between@.len() + 1,
+        forall |i: int| #[trigger] path(from, *active, tail@, project, i) ==>
+            out is Some && out.unwrap()@ == tail@.subrange(i, tail@.len() as int),
         out matches Some(between) ==> exists |i: int|
             #[trigger] path(from, *active, tail@, project, i)
                 && between@ == tail@.subrange(i, tail@.len() as int),
 ))]
 pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
     from: u128, active: &T, tail: &'a [T], link: F,
+    #[cfg(verus_keep_ghost)] visited: &mut Ghost<nat>,
 ) -> Option<&'a [T]> {
     let first = link(active);
     #[cfg(verus_keep_ghost)]
     proof! {
+        *visited = Ghost(1nat);
         assert(link.ensures((active,), first));
         assert(first == project(*active));
     }
@@ -56,6 +73,7 @@ pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= tail@.len(),
+            visited@ + i == tail@.len() + 1,
             project(*active) is Some,
             edge(*active, tail@, project, i as int) is Some,
             edge(*active, tail@, project, i as int).unwrap().1 == wanted,
@@ -72,6 +90,7 @@ pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
             let value = link(entry);
             #[cfg(verus_keep_ghost)]
             proof! {
+                *visited = Ghost(visited@ + 1);
                 assert(link.ensures((entry,), value));
                 assert(value == project(*entry));
             }
@@ -102,7 +121,12 @@ pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
         }
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(path(from, *active, tail@, project, i as int)); }
+    proof! {
+        assert(path(from, *active, tail@, project, i as int));
+        assert forall |j: int| #[trigger] path(from, *active, tail@, project, j) implies i == j by {
+            unique(from, *active, tail@, project, i as int, j);
+        }
+    }
     Some(tail.split_at(i).1)
 }
 
