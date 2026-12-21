@@ -53,6 +53,9 @@
 -- A live reader starting at 19 or a still-live recovery basis at 18 separately prevents that advance.
 -- In the leaf census, retrying release of root 1 leaves reader 2 in the successor session at predecessor 18 and position 20 reachable.
 -- After recovery root 3 replaces root 0, releasing reader 2 permits 20 without completing a replica trim.
+-- Frozen replay and checkpoint resume both require the log coverage control at or before the replay cut.
+-- At 27 the publication of image 24 is pending and only its matching coverage at 28 can promote it.
+-- A fork selecting an image through 24 from already covered history may use that same later evidence.
 -- At head 28 the root owned by publication 27 covers through 24 and retains 25 through 28.
 -- Permission through 24 also requires retiring root 3 in this census.
 -- In the single-reader replica projection, publishing a later checkpoint preserves the veto until release, and authorization fences old acquisitions before completion.

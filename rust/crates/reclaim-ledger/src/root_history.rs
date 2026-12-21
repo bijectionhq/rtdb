@@ -23,6 +23,12 @@ pub(crate) struct CoveredRoot {
 }
 
 impl CoveredRoot {
+    // A replay image can precede both controls that make it usable.
+    // The writer's newest_covered limit instead constrains only the image.
+    fn coverage_visible_at(&self, through: u64) -> bool {
+        !matches!(self.evidence, Coverage::Log { covered, .. } if covered > through)
+    }
+
     pub fn valid(self) -> bool {
         match self.evidence {
             Coverage::Log { publication, covered } => self.root.0 < publication && publication < covered,
@@ -53,8 +59,8 @@ impl RootCheckpoint {
         let mut history = RootHistory::default();
         for &record in &self.covered {
             if !record.valid() || record.root.0 > through
+                || !record.coverage_visible_at(through)
                 || history.covered.last().is_some_and(|prior| prior.root.0 >= record.root.0)
-                || matches!(record.evidence, Coverage::Log { covered, .. } if covered > through)
             {
                 return Err(malformed());
             }
@@ -85,9 +91,7 @@ impl RootHistory {
     pub(crate) fn projection(&self, through: u64, required: &BTreeSet<u64>) -> Vec<CoveredRoot> {
         let end = self.covered.partition_point(|record| record.root.0 <= through);
         let prefix = &self.covered[..end];
-        let visible = |record: &&CoveredRoot| {
-            !matches!(record.evidence, Coverage::Log { covered, .. } if covered > through)
-        };
+        let visible = |record: &&CoveredRoot| record.coverage_visible_at(through);
         if required.len() >= end {
             return Self::retained(prefix.iter().filter(visible), required);
         }
@@ -227,6 +231,24 @@ mod tests {
         replacement.trim(16);
         assert_eq!(replacement.newest_covered(Some(14)), None);
         assert!(replacement.covers((15, [5; 32])));
+    }
+
+    #[test]
+    fn replay_at_publication_cannot_borrow_the_next_coverage_record() {
+        let root = (24, [7; 32]);
+        let mut history = RootHistory::default();
+        history.publish(27, root).unwrap();
+        history.cover(28, 27, root).unwrap();
+        let required = BTreeSet::from([24]);
+        let before = history.checkpoint(27, &required);
+        let after = history.checkpoint(28, &required);
+        assert_eq!(history.newest_covered(Some(24)), Some(root));
+        assert!(after.resume(27).is_err());
+        let mut interrupted = before.resume(27).unwrap();
+        assert!(!interrupted.covers(root));
+        assert!(interrupted.cover(28, 27, (24, [8; 32])).is_err());
+        interrupted.cover(28, 27, root).unwrap();
+        assert_eq!(interrupted.checkpoint(28, &required), after);
     }
 
     #[test]
