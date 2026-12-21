@@ -13,21 +13,12 @@ open _root_.Logkeeper
 open _root_.Logkeeper.Ideal (ChainInjective Reachable Snap Steps)
 open _root_.Logkeeper.Ideal.Export (WriterFaithfulTenure)
 open ThirdTenure (Keeper)
+open _root_.Logkeeper.FiniteRenewal (Free)
 
 set_option maxRecDepth 16384
 set_option maxHeartbeats 8000000
 
 variable {R : Type} {k : Keeper R} {q T key : Nat}
-
-/-- Only the four relevant projections are compared, so reporting a packet
-can change the history and acknowledgements without a transport premise. -/
-def Free (k : Keeper R) (q T key : Nat) : Prop :=
-  k.inv q = none ∧ k.gen T = none ∧ k.keys T = .absent ∧ key ∉ k.drawn
-
-theorem Free.free (h : Free k q T key) : k.inv q = none := h.1
-theorem Free.segment (h : Free k q T key) : k.gen T = none := h.2.1
-theorem Free.absent (h : Free k q T key) : k.keys T = .absent := h.2.2.1
-theorem Free.draw (h : Free k q T key) : key ∉ k.drawn := h.2.2.2
 
 theorem nextFree (capacity owner : Nat) {s : Keeper R} {S q T E key q' U key' : Nat}
     (held : Free s q' U key') (round : q' ≠ q) (segment : U ≠ T) (secret : key' ≠ key) :
@@ -68,28 +59,18 @@ theorem afterE (x : PublishedSuccessor.Input R) (capacity owner : Nat) :
 
 /-- A delayed snapshot already binds both a round and a genesis.
 Neither can coincide with the reserved names, regardless of voter identity. -/
-theorem Free.excludes {D : Type} {H : D → R → D} {d0 : D}
+theorem excludesDelayedReply {D : Type} {H : D → R → D} {d0 : D}
     (held : Free k q T key) (inj : ChainInjective H) (reach : Reachable H d0 k)
     {r voter : Nat} {sn : Snap} (reply : k.resp r voter = some sn) :
     r ≠ q ∧ sn.seg ≠ T := by
   obtain ⟨_, _, gen, inv, _⟩ := (Ideal.reachable_inv inj reach).resp_ok r voter sn reply
   constructor
   · intro same
-    rw [same, held.free] at inv
+    rw [same, held.1] at inv
     cases inv
   · intro same
-    rw [same, held.segment] at gen
+    rw [same, held.2.1] at gen
     cases gen
-
-/-- Two packet reports spend no more names. Reusing even one component
-of the opening triple prevents the next allocation. -/
-theorem afterReports (S q T E capacity owner key : Nat) (a b : R) (votes : Nat → Bool)
-    {q' U key' : Nat} :
-    let u := HotPublication.nextState k S q T E capacity owner key
-    let boundary := ControlPackets.report u T E a votes
-    let written := ControlPackets.report boundary T (E + 1) b votes
-    Free written q' U key' ↔ q' ≠ q ∧ U ≠ T ∧ key' ≠ key ∧ Free k q' U key' :=
-  RecurringPublication.nextFree k S q T E capacity owner key (q' := q') (U := U) (key' := key')
 
 /-- The survivor and the two third-tenure packets determine the next two
 fence inputs. The packets are model values, with no registration claim. -/
@@ -116,9 +97,9 @@ theorem fixedFloor (x : PublishedSuccessor.Input R)
   obtain ⟨one, two⟩ := afterD x
   have input : Ideal.RepeatedFence.Input HistoryA.hash [] d 3 3 17 :=
     ⟨path.reachable tip.reached, sync.hot, ⟨_, sync.gen, rfl⟩, sync.tip, ack,
-      one.free, sync.present₁, sync.present₂, sync.first, sync.second⟩
+      one.1, sync.present₁, sync.present₂, sync.first, sync.second⟩
   exact ⟨path, wf, RecurringPublication.fixed_floor markE dataE markF dataF HistoryA.inj
-    input sync.version ⟨one.segment, one.absent, one.draw⟩ two wf current⟩
+    input sync.version one.2 two wf current⟩
 
 /-- Issue on this follower and consume the resulting singleton at the
 keeper opening. The private delivery is still an external input. -/
@@ -181,7 +162,7 @@ theorem fixedRenewal (x : PublishedSuccessor.Input R)
   intro start boundary d e f g
   obtain ⟨path, wf, turns⟩ := fixedFloor x retired markD dataD markE dataE markF dataF
   obtain ⟨_, _, _, _, pair, enter, one, again, two, ⟨last, _, epoch⟩, _⟩ := turns
-  have fresh : FiniteRenewal.Free f 5 6 6 :=
+  have fresh : Free f 5 6 6 :=
     ⟨rfl, rfl, rfl, show 6 ∉ [5,4,3,2,1] by decide⟩
   have room : f.ver < HeadAnnex.lastVersion := by
     change 5 < HeadAnnex.lastVersion

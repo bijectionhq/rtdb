@@ -108,7 +108,7 @@ entity LogSegment {
         -- The fence bounds positions, not time. Keeper a admits 9, then a and b are fenced with end 9, then c admits 9: 9 becomes effective after the fence, and the successor keeps it.
         -- System.Multi.PriorWriter derives end six from the retained writer fact at step 29 and the absence of a later write at collection.
         -- Only fenced replies for segment 1 in invocation 1 count here, and replication through the selected end is a separate guard.
-        -- System.Multi.TenureAllocation uses separate invocation, genesis, key slot and draw history at the predecessor.
+        -- System.Multi.TenureAllocation uses Logkeeper.FiniteRenewal.Free for the predecessor invocation, genesis, key slot and draw history.
         -- The modeled two-record successor needs both positions within its genesis and the writer position bound.
         -- In fixedRenewal, a full segment stays full while the same modeled writer can open a fresh segment with a new invocation and draw.
         -- In grantPair, issuing the final proposal blocks subsequent claim emission, independently of exhaustion of the monotone head version.
@@ -510,7 +510,8 @@ invariant EncoderIdentity {
 -- These are keeper schedules under Logkeeper SPEC sections 2.2 and 4, with register authentication, key custody and service external.
 -- Multi.SuccessorInstallation.reported recovers the actual claim and decision at 29 and 30 on the full fourth segment.
 -- With invocation, segment and secret five free, seat binds the issued proposal to the fifth opener and its synchronized roster.
--- Every later keeper continuation retains both records and the fourth commitment ceiling at 30.
+-- sealedPair fixes one fourth-segment seal at installation.
+-- Every later keeper continuation retains that same seal, both records and the fourth commitment ceiling at 30.
 -- The seat supplies neither a read nor an object reservation.
 -- At the same installed ledger, createSplit exhibits the different reads and creation guards before and after a legal put.
 -- Multi.ThirdTenure.roundInput specializes Ideal.RepeatedFence to the fresh invocation after ideal retirement.

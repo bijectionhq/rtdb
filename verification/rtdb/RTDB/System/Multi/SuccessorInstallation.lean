@@ -1,6 +1,7 @@
 import Logkeeper.FiniteRenewal
+import RTDB.System.Compose.ClaimRefinement
 import RTDB.System.Multi.HistoryA
-import RTDB.System.Multi.WriterActivation
+import RTDB.System.Multi.WriterOpening
 
 set_option autoImplicit false
 
@@ -47,9 +48,7 @@ theorem seat {E : Nat} (pair : RecurringPublication.Reported HistoryA.hash [] k 
     (route : delivery db 5 5 turn.nonce = some proposal) :
     let u := HotPublication.nextState k 4 5 5 (E+2) slots 5 5
     FiniteRenewal.Fifth HistoryA.hash [] k u (E+2) slots wf ∧
-    SuccessorClaim.Won u turn delivery (emitted s action) 5 5 5 db issuer .none 5 (E+2) proposal ∧
-    u.gen 5 = some (Successor.genesis 5 (E+2) slots) ∧
-    ∀ z, Steps HistoryA.hash [] u z → history z (E+1) = b ∧ history z (E+2) = r := by
+    SuccessorClaim.Won u turn delivery (emitted s action) 5 5 5 db issuer .none 5 (E+2) proposal := by
   intro u
   have fifth := FiniteRenewal.openFifth HistoryA.inj pair wf current free slots
   obtain ⟨next, line, opener, _⟩ := fifth.tenure
@@ -58,10 +57,22 @@ theorem seat {E : Nat} (pair : RecurringPublication.Reported HistoryA.hash [] k 
     (fifth.steps.reachable pair.reached) next opener issued turn delivery observed
     (by rw [key]; exact route)).2
   rw [key] at won
-  obtain ⟨_, ready⟩ := fifth.ready
-  refine ⟨fifth, won, ready.gen, ?_⟩
-  intro z path
-  have same := (fifth.retained z path).2.2.1
+  exact ⟨fifth, won⟩
+
+/-- Fix the seal before choosing a continuation. The two records come
+from the reported predecessor of this opening, even after another fence. -/
+theorem sealedPair {E slots : Nat} {u : Sys Nat Nat R Nat} {wf : WriterFaithfulTenure k}
+    (pair : RecurringPublication.Reported HistoryA.hash [] k 4 E 4 4 2 b r)
+    (fifth : FiniteRenewal.Fifth HistoryA.hash [] k u (E+2) slots wf) :
+    ∃ sr, u.sealed 4 = some sr ∧ sr.E = E+2 ∧
+      ∀ z, Steps HistoryA.hash [] u z → z.sealed 4 = some sr ∧
+        (∀ p, Committed z 4 p ↔ p ≤ E+2) ∧
+        history z (E+1) = b ∧ history z (E+2) = r := by
+  obtain ⟨sr, found, tip⟩ := fifth.«seal»
+  refine ⟨sr, found, tip, fun z path => ?_⟩
+  obtain ⟨ceiling, _, same, _⟩ := fifth.retained z path
+  refine ⟨steps_keeps_seal HistoryA.inj (fifth.steps.reachable pair.reached) path found,
+    ceiling, ?_⟩
   exact ⟨(same (E+1) (by omega) (by omega)).trans pair.boundaryAt,
     (same (E+2) (by omega) (by omega)).trans pair.dataAt⟩
 
