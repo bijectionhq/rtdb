@@ -79,7 +79,7 @@ theorem reboot {boot : Nat} {apps : Compose.DatabaseId → Compose.Database.Repl
       exact ⟨rfl, rfl, Compose.update_at _ _ _⟩
 
 set_option maxRecDepth 16384 in
-set_option maxHeartbeats 8000000 in
+set_option maxHeartbeats 500000 in
 /-- The selected publication and the keeper read end on one timeline.
 The journal projection is an installation obligation. Neither the old
 replica, a logical checkpoint command nor a replay result is supplied. -/
@@ -213,7 +213,7 @@ abbrev CoverResult (s t : Keeper R) (n : Nat) : Prop :=
 open _root_.Logkeeper.ControlPackets (run)
 
 set_option maxRecDepth 16384 in
-set_option maxHeartbeats 8000000 in
+set_option maxHeartbeats 500000 in
 /-- Count the actual reports before the cover, including the claim and data.
 Only the final report supplies the cover certificate and its surviving voter. -/
 theorem coverReport (h : ThirdTenure.Input s 22) (rows : Nat → R) (count : Nat) (cover : R)
@@ -265,14 +265,14 @@ theorem coverReport (h : ThirdTenure.Input s 22) (rows : Nat → R) (count : Nat
     fork, committed, committed, yes, no, cp, rfl, verified, verified, verified⟩
 
 set_option maxRecDepth 16384 in
-set_option maxHeartbeats 8000000 in
+set_option maxHeartbeats 500000 in
 theorem ordinary28 (h : ThirdTenure.Input s 22) (claim data a b pub cover : R) :
     CoverResult s (RegisteredPublication.tip28 (reported24 s claim data) a b pub cover) 28 :=
   coverReport h (fun | 23 => claim | 24 => data | 25 => a | 26 => b | _ => pub)
     5 cover (by decide) (by decide)
 
 set_option maxRecDepth 16384 in
-set_option maxHeartbeats 8000000 in
+set_option maxHeartbeats 500000 in
 /-- Preserve the actual pre-loss response. Its proof walks still verify
 after either wipe order. Possessing that response is a separate premise. -/
 theorem repair28 (h : ThirdTenure.Input s 22) (claim data a b pub cover : R) :

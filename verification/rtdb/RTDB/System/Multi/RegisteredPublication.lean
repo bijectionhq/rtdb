@@ -66,12 +66,15 @@ private theorem earlier {base n p : Nat} (ready : Synchronized t base n) (r : R)
   have different : ¬ ((3 : Nat) = 3 ∧ p = n + 1) := by omega
   rw [active.tip, ite_eq_right different]
 
-theorem suffixPackets {n : Nat} (ready : Synchronized t 22 n) (room : n + 4 ≤ 22 + 49)
+/-- All four reports retain the exact prefix, including the claim, data and
+any preceding Own. Their slot positions need no fixed predecessor cut. -/
+theorem suffixPackets {base n : Nat} (ready : Synchronized t base n) (room : n + 4 ≤ base + 49)
     (a b pub cover : R) :
     let u := afterTables t n a b pub cover
-    Steps HistoryA.hash [] t u ∧ Synchronized u 22 (n+4) ∧
+    Steps HistoryA.hash [] t u ∧ Synchronized u base (n+4) ∧
     Committed u 3 (n+4) ∧ Acked u 3 (n+4) ∧ u.installed = t.installed ∧
-    u.head = .hot 3 ∧ history u (n+1) = a ∧ history u (n+2) = b ∧
+    u.head = .hot 3 ∧ (∀ p, p ≤ n → history u p = history t p) ∧
+    history u (n+1) = a ∧ history u (n+2) = b ∧
     history u (n+3) = pub ∧ history u (n+4) = cover := by
   intro u
   have one := ThirdTenure.packet ready a (by omega)
@@ -81,11 +84,14 @@ theorem suffixPackets {n : Nat} (ready : Synchronized t 22 n) (room : n + 4 ≤ 
   have three := ThirdTenure.packet y pub (by omega)
   have z := three.2.1
   have four := ThirdTenure.packet z cover room
-  have same {v : Keeper R} {m : Nat} (_ : Synchronized v 22 m) (r : R) :
+  have same {v : Keeper R} {m : Nat} (_ : Synchronized v base m) (r : R) :
       (report v 3 m r votes).installed = v.installed := rfl
   have installed := (same z cover).trans ((same y pub).trans ((same x b).trans (same ready a)))
   exact ⟨one.1.trans (two.1.trans (three.1.trans four.1)), four.2.1, four.2.2.1,
     four.2.2.2.1, installed, four.2.1.choose_spec.hot,
+    fun p le => (earlier z cover (by omega : p ≤ n + 3)).trans
+      ((earlier y pub (by omega : p ≤ n + 2)).trans
+        ((earlier x b (by omega : p ≤ n + 1)).trans (earlier ready a le))),
     (earlier z cover (by omega : n + 1 ≤ n + 3)).trans
       ((earlier y pub (Nat.le_succ _)).trans ((earlier x b (Nat.le_refl _)).trans one.2.2.2.2.2)),
     (earlier z cover (Nat.le_succ _)).trans ((earlier y pub (Nat.le_refl _)).trans two.2.2.2.2.2),
@@ -99,8 +105,10 @@ theorem packets (ready : Synchronized t 22 24) (a b pub cover : R) :
     Steps HistoryA.hash [] t u ∧ Synchronized u 22 28 ∧
     Committed u 3 28 ∧ Acked u 3 28 ∧ u.installed = t.installed ∧
     u.head = .hot 3 ∧ history u 25 = a ∧ history u 26 = b ∧
-    history u 27 = pub ∧ history u 28 = cover :=
-  suffixPackets ready (by decide) a b pub cover
+    history u 27 = pub ∧ history u 28 = cover := by
+  obtain ⟨step, done, committed, ack, same, hot, _, slots⟩ :=
+    suffixPackets ready (by decide) a b pub cover
+  exact ⟨step, done, committed, ack, same, hot, slots⟩
 
 theorem ordinary {s : Keeper R} (input : ThirdTenure.Input s 22)
     (claim data a b pub cover : R) :
@@ -111,11 +119,13 @@ theorem ordinary {s : Keeper R} (input : ThirdTenure.Input s 22)
     u.installed = v.installed ∧ history u 23 = claim ∧ history u 24 = data ∧
     Synchronized u 22 28 := by
   intro v t u
-  obtain ⟨first, active, _⟩ := ThirdTenure.packet (ThirdTenure.initial input) claim (by decide)
-  obtain ⟨second, ready, _⟩ := ThirdTenure.packet active data (by decide)
-  obtain ⟨more, done, _⟩ := packets ready a b pub cover
+  obtain ⟨first, active, _, _, _, atClaim⟩ := ThirdTenure.packet (ThirdTenure.initial input) claim (by decide)
+  obtain ⟨second, ready, _, _, _, atData⟩ := ThirdTenure.packet active data (by decide)
+  obtain ⟨more, done, _, _, same, _, prior, _⟩ := suffixPackets ready (by decide) a b pub cover
   have path : Steps HistoryA.hash [] v t := first.trans second
-  exact ⟨path, ready, path.trans more, rfl, rfl, rfl, done⟩
+  exact ⟨path, ready, path.trans more, same,
+    (prior 23 (by decide)).trans ((earlier active data (Nat.le_refl 23)).trans atClaim),
+    (prior 24 (Nat.le_refl _)).trans atData, done⟩
 
 variable {V A : Type} {states : Nat → Keeper R} {key : Nat → Nat}
   {line : Log.Logkeeper.Timeline HistoryA.hash [] key states}

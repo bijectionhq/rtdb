@@ -7,7 +7,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.FreshFlush
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
-open _root_.Logkeeper.ControlPackets (report quorum accept write)
+open _root_.Logkeeper.ControlPackets (report)
 open ThirdTenure (Keeper Synchronized)
 open HistoryA (votes)
 open RootPublication (Plan Reservation)
@@ -16,7 +16,7 @@ open ProducedSuffix (Codec)
 noncomputable section
 
 set_option maxRecDepth 8192
-set_option maxHeartbeats 4000000
+set_option maxHeartbeats 500000
 
 /-- The sealed end is unchanged by Own.
 Only the start of the table group advances. -/
@@ -175,40 +175,23 @@ positions in the single table group. They do not prove upload custody. -/
 def tip29 (t : Keeper R) (own a b pub cover : R) : Keeper R :=
   RegisteredPublication.afterTables (report t 3 24 own votes) 25 a b pub cover
 
-private theorem report_wlen3 (s : Keeper R) (k : Nat) (v : R) :
-    (report s 3 k v votes).wlen 3 = s.wlen 3 + 1 := by
-  change upd s.wlen 3 (s.wlen 3 + 1) 3 = s.wlen 3 + 1
-  simp [upd]
-private theorem report_log3 (s : Keeper R) (k : Nat) (v : R) (p : Nat) :
-    (report s 3 k v votes).log 3 p = if p = s.wlen 3 + 1 then v else s.log 3 p := by
-  change (if (3 : Nat) = 3 ∧ p = s.wlen 3 + 1 then v else s.log 3 p) = _
-  simp
-private theorem report_installed (s : Keeper R) (k : Nat) (v : R) :
-    (report s 3 k v votes).installed = s.installed := rfl
-
 theorem packets (ready : Synchronized t 22 24) (own a b pub cover : R) :
     let u := tip29 t own a b pub cover
     Steps HistoryA.hash [] t u ∧ Synchronized u 22 29 ∧
     Committed u 3 29 ∧ Acked u 3 29 ∧ u.installed = t.installed ∧
     u.head = .hot 3 ∧ history u 25 = own ∧ history u 26 = a ∧
     history u 27 = b ∧ history u 28 = pub ∧ history u 29 = cover := by
-  intro u
-  obtain ⟨one, x, _⟩ := ThirdTenure.packet ready own (by decide)
-  obtain ⟨more, done, committed, ack, same, hot, slots⟩ :=
+  obtain ⟨one, x, _, _, _, atOwn⟩ := ThirdTenure.packet ready own (by decide)
+  obtain ⟨more, done, committed, ack, same, hot, prior, slots⟩ :=
     RegisteredPublication.suffixPackets x (by decide) a b pub cover
-  obtain ⟨_, active⟩ := ready
-  refine ⟨one.trans more, done, committed, ack, same.trans (report_installed t 24 own), hot, ?_, slots⟩
-  have head : u.head = .hot 3 := hot
-  unfold history
-  rw [head]
-  simp only [u, tip29, RegisteredPublication.afterTables, report_log3, report_wlen3, active.tip]
-  simp
+  exact ⟨one.trans more, done, committed, ack, same, hot,
+    (prior 25 (Nat.le_refl _)).trans atOwn, slots⟩
 
 open RegisteredPublication.Installation (seated tables frozen published28)
 open _root_.Logkeeper.RecurringPublication (attest attested)
 
 set_option maxRecDepth 32768
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 /-- The selected occupancy projection really reaches the fresh branch.
 After the fold, even a new timed decision cannot trigger a second Own

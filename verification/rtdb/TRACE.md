@@ -1106,6 +1106,8 @@ In the unrooted replay arm even a boundary with no unflushed transaction install
 A successful own cut needs a settled reservation, a completed transaction and a committed seal at the same post-erasure prefix.
 `append_section_group` checks the epoch again after suspension.
 See `FreshFlush.same_writer`, `own_sample`, `resume_file` and `interrupted_file`.
+`RegisteredPublication.suffixPackets` proves that two table reports, publication and coverage preserve every prefix slot at any synchronized position with four slots available.
+Both the ordinary claim and data reports and the fresh Own report use this law to retain their exact bytes.
 The admission projection `Schedule.verify` alone admits more than the writer, as witnessed by `Schedule.Control.replay_not_writer`.
 At head 30 a boundary occupies 31.
 With only a claim and a transaction at 32 and 33, the unpublished boundary still blocks Own at 34 (`NativeSegment.Opened.pending`).
