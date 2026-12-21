@@ -40,9 +40,10 @@ use uuid::Uuid;
 use rtdb_fold_persisted::catalog::roots::{Catalogs, ForkPin};
 use rtdb_log::segment_log::{Entry, Retained, RetainedEnd};
 use rtdb_history::{admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory}, frame_header::{FrameCoordinates, FrameStream}};
-use crate::log_entry::{AppliedLogHead, RecordLog};
+use crate::log_entry::RecordLog;
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
+mod anchor;
 mod checkpoint;
 mod cut;
 use cut::CutReplay;
@@ -748,7 +749,7 @@ impl Committed {
             return Ok(false);
         }
         let Some(bytes) = db_log.unchanged_tail(self.head, self.log_floor).await? else { return Ok(false); };
-        if !self.replayed(db_log, self.head, &bytes).await? {
+        if self.replayed(db_log, self.head, &bytes)?.is_none() {
             return Err(log_record_regressed(self.head));
         }
         Ok(true)
@@ -774,8 +775,8 @@ impl Committed {
         }
         let mut records = db_log.records_for_replay(self.head..=self.head);
         match records.next().await {
-            Some(Ok((lsn, bytes))) if lsn == self.head => self.replayed(db_log, lsn, &bytes).await,
-            Some(Ok(_)) | None | Some(Err(ScanError::Trimmed { .. })) => Ok(false),
+            Some(Ok((lsn, bytes))) => self.replayed(db_log, lsn, &bytes).map(|digest| digest.is_some()),
+            None | Some(Err(ScanError::Trimmed { .. })) => Ok(false),
             Some(Err(error)) => Err(replay_scan_failure(error, None).into_anomaly()),
         }
     }
@@ -1021,9 +1022,9 @@ impl Committed {
                     state.log_floor = floor;
                 }
                 if let Some(at) = verify.take() {
-                    match state.replayed(db_log, lsn, &bytes).await {
-                        Ok(true) => state.tail = Some(Sha256::digest(&bytes).into()),
-                        Ok(false) => return Err(ReplayError::Regressed(log_record_regressed(at))),
+                    match state.replayed(db_log, lsn, &bytes) {
+                        Ok(Some(digest)) => state.tail = Some(digest),
+                        Ok(None) => return Err(ReplayError::Regressed(log_record_regressed(at))),
                         Err(error) => return Err(ReplayError::failed(error, Some(state))),
                     }
                     continue;
@@ -1313,19 +1314,16 @@ impl Committed {
         bytes.get(usize::try_from(start).ok()?..usize::try_from(end).ok()?)
     }
 
-    /// Whether `bytes` at `lsn`, the head, are the record this state applied there.
-    async fn replayed(&self, db_log: &SegmentLog, lsn: Lsn, bytes: &[u8]) -> Result<bool> {
-        self.applied_log_head().matches(db_log, lsn, bytes)
-    }
-
-    fn applied_log_head(&self) -> AppliedLogHead<'_> {
-        AppliedLogHead {
-            at: self.head,
-            epoch: self.epoch,
-            record: self.records.last(),
-            sections: self.entry_sections.last(),
-            digest: self.tail,
-        }
+    /// Only a match at this exact head supplies a digest for later comparisons.
+    fn replayed(&self, db_log: &SegmentLog, lsn: Lsn, bytes: &[u8]) -> Result<Option<[u8; 32]>> {
+        anchor::readback(self.head.0, lsn.0, self.epoch.0, self.tail, Sha256::digest(bytes).into(), || {
+            let entry = db_log.decode(lsn, bytes)?;
+            Ok((
+                entry.epoch.0,
+                self.records.last() == Some(&entry.record),
+                self.entry_sections.last() == Some(&entry.sections),
+            ))
+        })
     }
 
     /// Whether a transaction or control record at `version` is already folded into the opened root.

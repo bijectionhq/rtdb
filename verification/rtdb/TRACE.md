@@ -1091,7 +1091,14 @@ This bound counts a successful pass and excludes restarts, retries and transport
 `Committed::read_prefix` chooses between a regressed head, an exact checkpoint, anchor comparison and a new suffix with `replay_order::resume`.
 `link_resume` relates the production decision to `Tail.resume`, including the representable ceiling.
 `warm_anchor` and `warm_restore` account for a matched record exactly once, including a target with an empty suffix.
-The comparison result is an input until the call to `Committed::replayed` is refined.
+`Committed::replayed` passes the two ordinals, cached digest, observed digest and a lazy comparison to `anchor::readback`.
+The Verus contract admits the observed digest only at the applied ordinal.
+With a held digest the decoder requires no precondition and cannot influence the result.
+With no held digest the first decoder error propagates, and a successful comparison requires equal writer epoch, record and sections.
+`anchor_readback_is_stable` composes a decoded acceptance with a second read for which the decoder is unavailable.
+`link_anchor_matches` identifies the Verus predicate with `Tail.anchorMatches`, and `warm_identity` characterizes preservation of a successful suffix.
+The source bindings cover the comparison inputs, digest cache update, branch reuse and unchanged head callers.
+Byte acquisition, digest computation, decoding, equality of decoded Rust values and their association with the held state remain outside these proofs.
 `admitted_page_extends_the_applied_prefix` proves both directions of admission on any finite sequence of position and page bounds after a captured prefix.
 It requires a nonempty sequence unless already at the target, and identifies the greatest observed head with an actual occurrence.
 The [source rules](shells/multi-replay.json) bind the asynchronous stream to these functions.

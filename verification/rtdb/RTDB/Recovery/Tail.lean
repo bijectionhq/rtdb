@@ -138,6 +138,21 @@ def resume (applied target : Nat) (recorded : Bool) : Resume :=
   else if target = applied then .current
   else .advance (applied + 1)
 
+/-- A digest comparison settles the question when available. Otherwise
+all three decoded components must match the applied record. -/
+def anchorMatches (applied position : Nat) (digest : Option Bool)
+    (heldEpoch readEpoch : Nat) (sameRecord sameSections : Bool) : Bool :=
+  if position = applied then
+    digest.getD (decide (heldEpoch = readEpoch) && sameRecord && sameSections)
+  else false
+
+theorem anchor_matches_iff (applied position : Nat) (digest : Option Bool)
+    (heldEpoch readEpoch : Nat) (sameRecord sameSections : Bool) :
+    anchorMatches applied position digest heldEpoch readEpoch sameRecord sameSections = true ↔
+      position = applied ∧ (digest = some true ∨
+        (digest = none ∧ heldEpoch = readEpoch ∧ sameRecord = true ∧ sameSections = true)) := by
+  cases digest <;> simp [anchorMatches, and_assoc]
+
 /-- The anchor is checked before decoding any new entry. The comparison
 function projects a completed `Committed::replayed` call to its answer. -/
 def warm (applied target : Nat) (recorded : Bool) (agrees : E → Bool)
@@ -172,6 +187,29 @@ theorem warm_anchor (applied target : Nat) (agrees : E → Bool)
   by_cases done : applied = target
   · simp [done]
   · simp [done, Ne.symm done]
+
+/-- An exact criterion for a completed anchor comparison to preserve a
+successful suffix. In particular identical user records alone do not suffice. -/
+theorem warm_identity (applied target heldEpoch : Nat)
+    (digest : E → Option Bool) (epoch : E → Nat) (record sections : E → Bool)
+    (anchor : Read E) (rest : List (Read E)) (out : List (Nat × E))
+    (adm : admitsPagePosition anchor.floor anchor.head target applied anchor.position = true)
+    (suffix : warm applied target false (fun _ => false) rest = .ok out) :
+    warm applied target true
+        (fun e => anchorMatches applied anchor.position (digest e) heldEpoch (epoch e) (record e) (sections e))
+        (anchor :: rest) = .ok out ↔
+      digest anchor.entry = some true ∨
+        (digest anchor.entry = none ∧ heldEpoch = epoch anchor.entry ∧
+          record anchor.entry = true ∧ sections anchor.entry = true) := by
+  have position := (admits_iff.mp adm).2.2.2.2
+  have unaffected (comparison : E → Bool) : warm applied target false comparison rest = .ok out := by
+    have before := (admits_iff.mp adm).2.2.2.1
+    have valid : ¬target < applied := by omega
+    by_cases done : target = applied <;>
+      simp only [warm, resume, valid, done, Nat.lt_irrefl, Bool.false_eq_true, ↓reduceIte] at suffix ⊢ <;>
+        exact suffix
+  rw [warm_anchor _ _ _ _ _ adm, unaffected]
+  by_cases equal : digest anchor.entry = some true <;> simp [anchor_matches_iff, position, equal]
 
 theorem scan_cons (target expected : Nat) (r : Read E) (rest : List (Read E))
     (out : List (Nat × E)) :

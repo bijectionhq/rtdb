@@ -1178,3 +1178,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(log): verify served claims before releasing a reader.
   The new native case `cargo test --locked -p rtdb-log --lib an_untrusted_served_ack_withholds_the_read_and_requires_replay` and the keeper, scoped-head and restart cases remain unrun.
   The verifier is supplied by each log owner. The asynchronous append, replay and identity wiring remain outside RTDB's proof.
+- fix(replay): verify anchor identity and reuse the checked digest.
+  The native cases remain unrun (`cargo test --locked -p rtdb-tx --lib replay::` and `cargo test --locked -p rtdb-writer --lib prewarmed_reader`).
+  The caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_record_scan_carries_the_admitted_next_position_and_preserves_unread_results`.
+  The proof now covers the comparison and its digest result given the decoder, data projections and digest computation.

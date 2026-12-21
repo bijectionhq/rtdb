@@ -204,7 +204,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "resuming rechecks the applied record before extending the prefix": "if\\s+let\\s+Some\\(at\\)\\s+=\\s+verify\\.take\\(\\)\\s+\\{\\s+match\\s+state\\.replayed\\(db_log,\\s+lsn,\\s+\\&bytes\\)\\.await\\s+\\{\\s+Ok\\(true\\)\\s+=>\\s+state\\.tail\\s+=\\s+Some\\(Sha256::digest\\(\\&bytes\\)\\.into\\(\\)\\),\\s+Ok\\(false\\)\\s+=>\\s+return\\s+Err\\(ReplayError::Regressed\\(log_record_regressed\\(at\\)\\)\\),\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(ReplayError::failed\\(error,\\s+Some\\(state\\)\\)\\),\\s+\\}\\s+continue;\\s+\\}\\s+let\\s+\\(entry,\\s+charge\\)\\s+=\\s+match\\s+db_log\\.decode_charged\\(lsn,\\s+\\&bytes\\)\\s+\\{"
+        "resuming rechecks the applied record before extending the prefix": "if let Some\\(at\\) = verify\\.take\\(\\) \\{\\s+match state\\.replayed\\(db_log, lsn, &bytes\\) \\{\\s+Ok\\(Some\\(digest\\)\\) => state\\.tail = Some\\(digest\\),\\s+Ok\\(None\\) => return Err\\(ReplayError::Regressed\\(log_record_regressed\\(at\\)\\)\\),\\s+Err\\(error\\) => return Err\\(ReplayError::failed\\(error, Some\\(state\\)\\)\\),\\s+\\}\\s+continue;\\s+\\}\\s+let \\(entry, charge\\) = match db_log\\.decode_charged\\(lsn, &bytes\\) \\{"
       }
     },
     {
@@ -212,7 +212,9 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "replay uses the applied-record comparison": "async fn replayed\\(&self, db_log: &SegmentLog, lsn: Lsn, bytes: &\\[u8\\]\\) -> Result<bool> \\{\\s*self\\.applied_log_head\\(\\)\\.matches\\(db_log, lsn, bytes\\)\\s*\\}"
+        "replay uses the applied-record comparison": "fn replayed\\(&self, db_log: &SegmentLog, lsn: Lsn, bytes: &\\[u8\\]\\) -> Result<Option<\\[u8; 32\\]>> \\{\\s+anchor::readback\\(self\\.head\\.0, lsn\\.0, self\\.epoch\\.0, self\\.tail, Sha256::digest\\(bytes\\)\\.into\\(\\), \\|\\| \\{\\s+let entry = db_log\\.decode\\(lsn, bytes\\)\\?;\\s+Ok\\(\\(\\s+entry\\.epoch\\.0,\\s+self\\.records\\.last\\(\\) == Some\\(&entry\\.record\\),\\s+self\\.entry_sections\\.last\\(\\) == Some\\(&entry\\.sections\\),\\s+\\)\\)\\s+\\}\\)\\s+\\}",
+        "unchanged head validation requires a matching digest": "if self\\.replayed\\(db_log, self\\.head, &bytes\\)\\?\\.is_none\\(\\) \\{\\s+return Err\\(log_record_regressed\\(self\\.head\\)\\);\\s+\\}\\s+Ok\\(true\\)",
+        "branch reuse requires matching the observed position and digest": "Some\\(Ok\\(\\(lsn, bytes\\)\\)\\) => self\\.replayed\\(db_log, lsn, &bytes\\)\\.map\\(\\|digest\\| digest\\.is_some\\(\\)\\),"
       }
     },
     {

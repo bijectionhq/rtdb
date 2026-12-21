@@ -73,6 +73,14 @@ theorem link_resume (applied target : Nat) (recorded : Bool) (bounded : target <
   · have cast : ((applied : Int) + 1) = ((applied + 1 : Nat) : Int) := by omega
     rw [ite_eq_right same, ite_eq_right (Ne.symm same), cast, clipUnsigned_nat 64 _ (by omega)]
 
+theorem link_anchor_matches (applied position : Nat) (digest : Option Bool)
+    (heldEpoch readEpoch : Nat) (record sections : Bool) :
+    anchor_matches applied position digest heldEpoch readEpoch record sections ↔
+      RTDB.Recovery.Tail.anchorMatches applied position digest heldEpoch readEpoch record sections = true := by
+  rw [RTDB.Recovery.Tail.anchor_matches_iff]
+  have same : (position = applied) ↔ applied = position := eq_comm
+  cases digest <;> simp [anchor_matches, and_assoc, same]
+
 theorem link_admits_checkpoint (predecessor through : Nat) :
     admits_checkpoint predecessor through ↔
       RTDB.Recovery.Cover.admitsCheckpoint predecessor through = true := by

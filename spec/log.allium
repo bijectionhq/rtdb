@@ -694,6 +694,9 @@ rule DurablePrefixCuts {
     -- On a warm read below the applied position the head regressed.
     -- At or above it a retained anchor must match once, even at the final representable ordinal.
     -- The comparison creates no second application or receipt, and a checkpoint with no held record advances directly to its suffix (RTDB.Recovery.Tail.warm_restore, exhausted_checkpoint).
+    -- Compare at the exact applied ordinal by the stored frame digest if present.
+    -- Without it require the same epoch and a held matching record and sections, propagating a failed decode.
+    -- A successful anchor check returns the observed digest for subsequent reads (RTDB.Recovery.Tail.anchor_matches_iff, warm_identity).
     -- A missing position, a record above its page's commit evidence, a repeated position, a raised floor and reads that end below the target refuse as Gap, Corrupted, Regressed, Trimmed and Gap (RTDB.Recovery.Tail.separating).
     -- RecoveredImage.covered_frames binds those occurrences to the authenticated history in position order.
     -- Retained replay keeps the greatest head evidenced in its target pass, including across trim retries.

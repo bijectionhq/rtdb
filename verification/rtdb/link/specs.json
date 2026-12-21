@@ -31,6 +31,9 @@
     "verification/verus/fold/projections.rs": {
       "readiness_code": "RTDB.Recovery.Readiness.readiness"
     },
+    "rust/crates/tx/src/replay/anchor.rs": {
+      "anchor_matches": "RTDB.Recovery.Tail.anchorMatches"
+    },
     "rust/crates/log/src/segment_log/replay_order.rs": {
       "following": "Logkeeper.Fold.Fold.following",
       "admits_checkpoint": "RTDB.Recovery.Cover.admitsCheckpoint",

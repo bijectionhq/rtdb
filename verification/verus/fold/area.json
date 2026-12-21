@@ -14,6 +14,7 @@
   ],
   "required_functions": {
     "proof::ack::may_acknowledge": "verification/verus/fold/ack.rs",
+    "proof::anchor::readback": "rust/crates/tx/src/replay/anchor.rs",
     "proof::checkpoint::into_basis": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::checkpoint::select": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::intake::advances_coordinate": "rust/crates/fold-core/src/intake.rs",
@@ -23,6 +24,7 @@
     "proof::journal_checkpoint::physical_checkpoint_readback": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::publication_coordinates": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_pages::admitted_page_extends_the_applied_prefix": "verification/verus/fold/journal_pages.rs",
+    "proof::journal_pages::anchor_readback_is_stable": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::only_unpromised_tail_can_end": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::resume_preserves_the_anchor": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::resumed_page_uses_only_the_captured_prefix": "verification/verus/fold/journal_pages.rs",
@@ -199,6 +201,106 @@
         {
           "file": "verification/verus/fold/journal_checkpoint.rs",
           "function": "physical_checkpoint_readback",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "anchor_ignores_position": {
+      "defect": "Reuse identical bytes at a different ordinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/anchor.rs",
+          "find": "if position != applied {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/anchor.rs",
+          "function": "readback",
+          "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
+        },
+        {
+          "file": "rust/crates/tx/src/replay/anchor.rs",
+          "function": "readback",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/tx/src/replay/anchor.rs",
+          "function": "readback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anchor_ignores_sections": {
+      "defect": "Accept the same record with different sections when the digest was absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/anchor.rs",
+          "find": "epoch == held_epoch && record && sections",
+          "replace": "epoch == held_epoch && record"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/anchor.rs",
+          "function": "readback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anchor_ignores_digest": {
+      "defect": "Cache a changed frame after comparing a digest to itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/anchor.rs",
+          "find": "let equal = previous == observed;",
+          "replace": "let equal = previous == previous;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/anchor.rs",
+          "function": "readback",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "anchor_swallows_decoder_error": {
+      "defect": "Turn an unavailable comparison into a false regression.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/anchor.rs",
+          "find": "Err(error) => Err(error),",
+          "replace": "Err(error) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/anchor.rs",
+          "function": "readback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anchor_contract_discards_epoch": {
+      "defect": "Alter both the contract and implementation to ignore writer epoch across warm reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/anchor.rs",
+          "find": "held_epoch == read_epoch && same_record && same_sections",
+          "replace": "same_record && same_sections"
+        },
+        {
+          "file": "rust/crates/tx/src/replay/anchor.rs",
+          "find": "epoch == held_epoch && record && sections",
+          "replace": "record && sections"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "function": "anchor_readback_is_stable",
           "category": "assertion failed"
         }
       ]

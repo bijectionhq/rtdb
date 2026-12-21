@@ -1,5 +1,19 @@
 [
   {
+    "name": "anchor_ignores_the_decoded_sections",
+    "file": "rust/crates/tx/src/replay/anchor.rs",
+    "find": "None => held_epoch == read_epoch && same_record && same_sections,",
+    "replace": "None => held_epoch == read_epoch && same_record,",
+    "theorem": "link_anchor_matches"
+  },
+  {
+    "name": "anchor_ignores_the_position",
+    "file": "rust/crates/tx/src/replay/anchor.rs",
+    "find": "applied == position && match digest {",
+    "replace": "match digest {",
+    "theorem": "link_anchor_matches"
+  },
+  {
     "name": "bypass_the_applied_anchor",
     "file": "rust/crates/log/src/segment_log/replay_order.rs",
     "find": "} else if recorded {\n        Resume::Verify",

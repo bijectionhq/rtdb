@@ -10,7 +10,6 @@ use rtdb_value::schema::Schema;
 use rtdb_history::{Entry as HistoryEntry, lineage::{Birth, ForkCatalog, ForkFilterOpening, ForkGenesis}};
 use crate::{record_effect::{Effect, written_units}, transact::{EntryBatch, TransactionRecord}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
-use sha2::{Digest, Sha256};
 
 use rtdb_lineage::{lineage::hold_fence::FrameClass, lineage::hold_fence::GatedFrame, lineage::hold_fence::HoldWrites};
 
@@ -504,28 +503,6 @@ pub fn agrees_with_header(
             Ok(next.time == sections_time(sections, &AlignedRecordFacts, basis)? && next.commitment.is_none())
         }
         _ => Ok(false),
-    }
-}
-
-/// The applied record and its byte digest, when the caller read the log bytes at the head.
-pub struct AppliedLogHead<'a> {
-    pub at: Lsn,
-    pub epoch: WriterEpoch,
-    pub record: Option<&'a Record>,
-    pub sections: Option<&'a HistoryEntry>,
-    pub digest: Option<[u8; 32]>,
-}
-
-impl AppliedLogHead<'_> {
-    pub fn matches(&self, db_log: &SegmentLog, lsn: Lsn, bytes: &[u8]) -> Result<bool> {
-        if let Some(tail) = self.digest {
-            return Ok(<[u8; 32]>::from(Sha256::digest(bytes)) == tail);
-        }
-        // A state that applied its head without the log bytes compares the record and sections decoded.
-        let entry = db_log.decode(lsn, bytes)?;
-        Ok(entry.epoch == self.epoch
-            && self.record == Some(&entry.record)
-            && self.sections.is_none_or(|sections| sections == &entry.sections))
     }
 }
 
