@@ -79,18 +79,30 @@ impl DomainJobs {
         derived_retirement(entry.oid, catalog.at(), retirements.into_iter().map(Retirement::File).collect(), Vec::new()).map(Some)
     }
 
+    pub(super) fn cold_section_archive<'a>(
+        head: &'a HeadState, table: &TableRef,
+    ) -> Option<(&'a rtdb_catalog::ColdArchiveRoot, Version)> {
+        let catalog = head.catalog();
+        if catalog.retirement(table).is_some() { return None; }
+        Some((head.cold_archive(table)?, catalog.last_erase(table).unwrap_or(Version(0))))
+    }
+
+    pub(super) fn owes_cold_section(summary: &rtdb_catalog::ColdManifestSummary, key: &SectionKey, last_erase: Version) -> bool {
+        !summary.covers(key) && !summary.needs_erasure_settlement(last_erase)
+    }
+
     /// The manifests of `key`'s table's cold archive at `head` whose runs owe `key`'s section, at most
     /// [`COLD_SECTIONS_PER_PASS`]: each reaches the key's generation without recording it, and its erasure settlement
     /// reaches the table's latest erase (one that lags waits for settlement). Every read of the key refuses
     /// `section-missing` until each such manifest's successor lands.
-    pub(in crate::jobs) fn owed_cold_sections<'a>(head: &'a HeadState, key: &SectionKey, turn: u64) -> Vec<&'a rtdb_catalog::ColdManifestSummary> {
-        let catalog = head.catalog();
-        if catalog.retirement(&key.table).is_some() { return Vec::new(); }
-        let settled = catalog.last_erase(&key.table).unwrap_or(Version(0));
-        head.cold_archive(&key.table).map_or_else(Vec::new, |archive| crate::job::planning_order(&archive.manifests, turn)
-            .filter(|summary| summary.reaches(key.generation) && !summary.covers(key) && !summary.needs_erasure_settlement(settled))
-            .take(COLD_SECTIONS_PER_PASS)
-            .collect())
+    pub(super) fn owed_cold_sections<'a>(
+        head: &'a HeadState, key: &'a SectionKey, turn: u64,
+    ) -> impl Iterator<Item = &'a rtdb_catalog::ColdManifestSummary> {
+        Self::cold_section_archive(head, &key.table).into_iter().flat_map(move |(archive, last_erase)| {
+            crate::job::planning_order(&archive.manifests, turn)
+                .filter(move |summary| Self::owes_cold_section(summary, key, last_erase))
+                .take(COLD_SECTIONS_PER_PASS)
+        })
     }
 
     /// The missing index sections at `root`, each published independently, and the cold erase settlements cold sections

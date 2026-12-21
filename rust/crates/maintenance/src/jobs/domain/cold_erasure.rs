@@ -15,7 +15,7 @@ use std::sync::Arc;
 use rtdb_catalog::{ColdEraseSettlement, ColdManifestSummary, PublishRecord};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::Result, id::TableRef, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -68,25 +68,19 @@ impl DomainJobs {
         let catalog = head.catalog();
         let Some(erase) = catalog.last_erase(table) else { return Ok(None) };
         let Some(summary) = Self::owed_cold_erasure(head, table).into_iter()
-            .find(|summary| summary.manifest_key.as_str() == manifest).cloned()
+            .find(|summary| summary.manifest_key.as_str() == manifest)
             else { return Ok(None) };
         let lines = self.coverage.lines(
             self.store.as_ref(), self.domain.as_str(), db_id, table, summary.erase_settled_through, erase,
         ).await?;
         let Some(settled) = ColdEraseSettlement::settle(erase, lines)? else { return Ok(None) };
-        let loaded = rtdb_catalog::read_cold_manifest(self.store.as_ref(), &summary.manifest_key, &self.memory).await?;
-        if loaded.summary(summary.manifest_key.clone())? != summary {
-            return Err(Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST, "A cold manifest differs from its root's archive"));
-        }
+        let loaded = self.cold_predecessor(summary).await?;
         let successor_key = rtdb_blob::key::ObjectKey::new(store.object_allocator()?.allocate()?.to_string()).map_err(crate::invalid)?;
         let oid = catalog.table_catalog().require_entry(table)?.oid;
         let record = PublishRecord::cold_erase_settlement_of(
             oid, catalog.at(), *db_id.as_bytes(), table, root.digest, root.through, root.frontier(),
             &summary.manifest_key, &loaded, &successor_key, &settled,
         )?;
-        let successor = &record.cold_successor().expect("a cold manifest's successor").successor;
-        rtdb_catalog::put_cold_manifest(store.as_ref(), successor_key, successor).await?;
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
-        Ok(Some(record))
+        Self::stage_cold_successor(store, record, cancellation).await.map(Some)
     }
 }

@@ -704,6 +704,24 @@ impl DomainJobs {
         rtdb_catalog::index_backfill(oid, catalog.at(), file.meta.object.name, key.identity, key.generation, outcome).map(Some)
     }
 
+    async fn cold_predecessor(&self, summary: &rtdb_catalog::ColdManifestSummary) -> Result<rtdb_catalog::ColdManifest> {
+        let loaded = rtdb_catalog::read_cold_manifest(self.store.as_ref(), &summary.manifest_key, &self.memory).await?;
+        if loaded.summary(summary.manifest_key.clone())? != *summary {
+            return Err(Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST, "A cold manifest differs from its root's archive"));
+        }
+        Ok(loaded)
+    }
+
+    /// Store the exact object named by the validated publication before handing it to the writer.
+    async fn stage_cold_successor(
+        store: &UnitStore, record: PublishRecord, cancellation: &CancellationToken,
+    ) -> Result<PublishRecord> {
+        let cold = record.cold_successor().expect("a cold manifest's successor");
+        rtdb_catalog::put_cold_manifest(store, cold.successor_summary.manifest_key.clone(), &cold.successor).await?;
+        if cancellation.is_cancelled() { return Err(crate::closed()); }
+        Ok(record)
+    }
+
     /// Builds the successor of `key`'s table's cold manifest `manifest`: each of its runs that owes `key`'s section gets
     /// it, derived by the same [`section_outcome`] a hot file's backfill is, from the run as every reader views it and its
     /// rows' retained history, hot and cold. The successor manifest is stored before the publication that names it, so
@@ -717,17 +735,12 @@ impl DomainJobs {
         let catalog = head.catalog();
         let storage = self.section_storage();
         let maintained = self.maintained(head, &storage, &key.table).await?;
-        if !maintained.keys.contains(key) || catalog.retirement(&key.table).is_some() { return Ok(None); }
-        let settled = catalog.last_erase(&key.table).unwrap_or(rtdb_value::coord::Version(0));
-        let Some(summary) = head.cold_archive(&key.table)
-            .and_then(|archive| archive.manifests.iter().find(|summary| summary.manifest_key.as_str() == manifest))
-            .filter(|summary| summary.reaches(key.generation) && !summary.covers(key) && !summary.needs_erasure_settlement(settled))
-            .cloned()
+        if !maintained.keys.contains(key) { return Ok(None); }
+        let Some((archive, last_erase)) = Self::cold_section_archive(head, &key.table) else { return Ok(None) };
+        let Some(summary) = archive.manifests.iter().find(|summary| summary.manifest_key.as_str() == manifest)
+            .filter(|summary| Self::owes_cold_section(summary, key, last_erase))
             else { return Ok(None) };
-        let loaded = rtdb_catalog::read_cold_manifest(self.store.as_ref(), &summary.manifest_key, &self.memory).await?;
-        if loaded.summary(summary.manifest_key.clone())? != summary {
-            return Err(Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST, "A cold manifest differs from its root's archive"));
-        }
+        let loaded = self.cold_predecessor(summary).await?;
         let snapshot = head.snapshot();
         let repair = Repair { memory: &self.memory, derivation: maintained.derivation.as_ref() };
         let planned = publication::PlannedMark {
@@ -752,10 +765,7 @@ impl DomainJobs {
             oid, catalog.at(), *db_id.as_bytes(), &key.table, root.digest, root.through, root.frontier(),
             &summary.manifest_key, &loaded, &successor_key, runs,
         )?;
-        let successor = &record.cold_successor().expect("a cold manifest's successor").successor;
-        rtdb_catalog::put_cold_manifest(store.as_ref(), successor_key, successor).await?;
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
-        Ok(Some(record))
+        Self::stage_cold_successor(store, record, cancellation).await.map(Some)
     }
 
     /// The intrinsic entity-history jobs offered by the pinned root.
@@ -1514,7 +1524,10 @@ mod tests {
         assert!(offloaded.publication.publication().outputs.is_empty());
 
         // The immutable ColdManifest is stored and decodable from UnitStore.
-        let manifest = read_cold_manifest(&store, &cold.summary.manifest_key, &memory).await?;
+        let manifest = jobs.cold_predecessor(&cold.summary).await?;
+        let mut stale = cold.summary.clone();
+        stale.manifest_sha256[0] ^= 1;
+        assert_eq!(jobs.cold_predecessor(&stale).await.unwrap_err().code.name, rtdb_catalog::errors::COLD_MANIFEST.name);
         assert_eq!(manifest.entries.len(), 1);
         assert_eq!(manifest.entries[0].data_key, cold_data_key);
         assert_eq!(manifest.entries[0].compartment_unit, owner);
@@ -1567,8 +1580,8 @@ mod tests {
         let root4 = JobRoot::covering(4, 4, top.digest, Timestamp::MIN, 1);
         let reached = SectionKey { table: archive_table.clone(), identity: [1; 32], generation: 0 };
         let beyond = SectionKey { generation: cold.summary.max_through.0 + 1, ..reached.clone() };
-        assert!(DomainJobs::owed_cold_sections(&reopened, &beyond, 0).is_empty());
-        assert_eq!(DomainJobs::owed_cold_sections(&reopened, &reached, 0), vec![&cold.summary]);
+        assert!(DomainJobs::owed_cold_sections(&reopened, &beyond, 0).next().is_none());
+        assert!(DomainJobs::owed_cold_sections(&reopened, &reached, 0).eq([&cold.summary]));
         assert_eq!(rtdb_fold_persisted::index::cold_unsectioned(reopened.snapshot(), &reached), 1);
 
         // The successor records the key's section on the run's descriptor where it lies; no run returns to the hot catalog.
@@ -1614,16 +1627,27 @@ mod tests {
         wire.cold_successor.as_mut().unwrap().manifest = Some(successor.successor.encode()?);
         assert!(PublishRecord::try_from(wire).is_err(), "a run's section is added once");
 
-        // The head replaces the manifest by its successor; the run stays cold and the key is covered from the summary alone.
-        rtdb_catalog::put_cold_manifest(&store, successor_key.clone(), &successor.successor).await?;
-        let event = CatalogEvent::Publish(sectioned.clone());
+        let orphan = ObjectKey::new(names.allocate()?.to_string())?;
+        let mut wire = sectioned.wire().clone();
+        wire.cold_successor.as_mut().unwrap().successor_key = Some(orphan.to_string());
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        let error = DomainJobs::stage_cold_successor(&store, PublishRecord::try_from(wire)?, &cancelled).await.unwrap_err();
+        assert_eq!(error.code.name, crate::closed().code.name);
+        assert_eq!(read_cold_manifest(&store, &orphan, &memory).await?, successor.successor);
+        assert!(DomainJobs::owed_cold_sections(&reopened, &reached, 0).eq([&cold.summary]));
+
+        let event = CatalogEvent::Publish(DomainJobs::stage_cold_successor(&store, sectioned.clone(), &cancel).await?);
         let stepped = reopened.make_event_resident(&event).await?.step(Version(5), &event)?;
         assert_eq!(stepped.cold_archive(&archive_table).unwrap().manifests, vec![successor.successor_summary.clone()]);
         assert!(stepped.holds_cold_successor(successor) && !reopened.holds_cold_successor(successor));
         assert!(stepped.catalog().tries(&archive_table).await?.files().is_empty(), "no run returns to the hot catalog");
         assert_eq!(rtdb_fold_persisted::index::cold_unsectioned(stepped.snapshot(), &reached), 0);
         assert_eq!(rtdb_fold_persisted::index::cold_sectioned(stepped.snapshot(), &reached), 1);
-        assert!(DomainJobs::owed_cold_sections(&stepped, &reached, 0).is_empty());
+        assert!(DomainJobs::owed_cold_sections(&stepped, &reached, 0).next().is_none());
+        let next = SectionKey { generation: 1, ..reached.clone() };
+        assert!(DomainJobs::owed_cold_sections(&stepped, &next, 0).eq([&successor.successor_summary]));
+        assert!(!DomainJobs::owes_cold_section(&successor.successor_summary, &next, Version(5)));
         assert!(stepped.step(Version(6), &event).is_err(), "a successor whose predecessor the archive no longer holds is refused");
         let storage = jobs.section_storage();
         let cold_tries = rtdb_fold_persisted::persisted::cold_section_tries(stepped.snapshot(), &storage, &memory, &reached).await?;
