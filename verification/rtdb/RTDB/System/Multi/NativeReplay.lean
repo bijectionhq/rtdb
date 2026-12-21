@@ -248,7 +248,8 @@ theorem carrier_time (domain : Core.Incarnation) (table : Nat → Core.TableRef)
     have order : ([⟨237, [], none, none⟩, d] : List (Core.Batch V)).Pairwise
         (fun a b => a.t_c < b.t_c) := wf.1
     have lt : (237 : Int) < d.t := (List.pairwise_cons.mp order).1 d List.mem_cons_self
-    omega
+    rw [time] at lt
+    exact (by decide : ¬ (237 : Int) < 224) lt
 
 /-- Use exactly the singleton selection consumed by Cold.reader before
 forgetting the distinction between controls with no material effect. -/
