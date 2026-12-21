@@ -2145,7 +2145,7 @@ theorem granted_order (es : List (Retained.Event A))
     (turn : Retained.Turn A) (basis : StreamBasis) (p : Nat)
     (previous : Option Int) (floor : Int)
     (grant : RTDB.Writer.Sequencer.Grant) (decision : Retained.Decision A)
-    (issued : RTDB.Writer.Sequencer.grantOne .aligned ⟨basis.offset⟩ .owner floor turn.grant p
+    (issued : RTDB.Writer.Sequencer.grantOne .aligned basis .owner floor turn.grant p
       previous (RTDB.Writer.Sequencer.Request.observed floor false) = .ok grant)
     (timed : grant.time = .ok turn.assigned)
     (free : turn.pending.any (Retained.joins turn.request.slot) = false)
@@ -2171,7 +2171,7 @@ theorem granted_order (es : List (Retained.Event A))
     simp [Retained.judge, free, ready, miss, window, route, tx]
   obtain ⟨_, _, _, unique, future⟩ := new_order_after_interruption es legal turn tx made
   have assigned := stamp.symm.trans timed
-  exact ⟨made, RTDB.Writer.Sequencer.version_eq aligned, version, assigned,
+  exact ⟨made, StreamBasis.version_eq aligned, version, assigned,
     RTDB.Writer.Sequencer.observed_time_reaches_floor (observation := floor) (floor := floor)
       (previous := previous) (lead := none) assigned, unique, future⟩
 
@@ -2804,26 +2804,7 @@ theorem inquiry_boundaries (src : Source B V Nat) :
 
 end RTDB.System.Multi.RecoveredImage
 
-namespace RTDB.System.Multi.StreamBasis
-
-/-- A reservation above the recovered frontier changes the next grant.
-It cannot be forgotten to make the next physical position fit. -/
-theorem contiguous_grant (basis : StreamBasis) (head reserved : Nat) :
-    basis.resume head reserved = some (head + basis.offset, head + 1) ↔
-      reserved ≤ head + basis.offset ∧ head + basis.offset < 18446744073709551615 := by
-  constructor
-  · intro resumed
-    obtain ⟨_, decided, versioned⟩ := basis.resume_exact resumed
-    unfold version at versioned
-    split at versioned
-    · omega
-    · contradiction
-  · rintro ⟨within, room⟩
-    have mapped : basis.version head = some (head + basis.offset) := by
-      simp [version, Nat.le_of_lt room]
-    unfold resume
-    simp only [mapped, Bind.bind, Option.bind_some]
-    simp [Nat.max_eq_right within, room]
+namespace RTDB.StreamBasis
 
 theorem boundary_grant (reserved : Nat) :
     let basis : StreamBasis := ⟨40, by decide⟩
@@ -2832,7 +2813,7 @@ theorem boundary_grant (reserved : Nat) :
   intro basis
   exact ⟨by simpa [basis] using contiguous_grant basis 7 reserved, rfl⟩
 
-end RTDB.System.Multi.StreamBasis
+end RTDB.StreamBasis
 
 namespace RTDB.System.Multi.Schedule
 

@@ -1,6 +1,6 @@
 import RTDB.Core.Resolve
 import RTDB.Log.Logkeeper
-import RTDB.Log.FrameAddress
+import RTDB.Log.StreamBasis
 import RTDB.Log.FrameCommitment
 import RTDB.Reclaim.Kernel
 import RTDB.System.Assumptions
@@ -9,6 +9,27 @@ import RTDB.Writer.Suspension
 import Logkeeper.HotPublication
 
 set_option autoImplicit false
+
+namespace RTDB.StreamBasis
+
+open RTDB.Reclaim.Kernel in
+/-- With complete coverage and no unsettled retirement, the losing
+    upload can go at the physical cut. A reachable winner stays. -/
+theorem offset_upload_collection :
+    let basis : StreamBasis := ⟨40, by decide⟩
+    let remove := fun (p : Nat) (root : Option Nat) (reader : Option Db) (other : Bool) =>
+      decideRemoval (Missing := Unit) .known false (.ok reader) (pendingTail p root) other
+    basis.position 45 = some 5 ∧ basis.position 39 = none ∧
+    remove 5 none none false = .ok (.keep .liveClaim) ∧
+    remove 5 (some 4) none false = .ok (.keep .liveClaim) ∧
+    remove 5 (some 5) none false = .ok .delete ∧
+    remove 5 (some 6) none false = .ok .delete ∧
+    remove 45 (some 6) none false = .ok (.keep .liveClaim) ∧
+    remove 5 (some 6) (some 9) false = .ok (.keep (.reachableBy 9)) ∧
+    remove 5 (some 6) none true = .ok (.keep .liveClaim) := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+end RTDB.StreamBasis
 
 namespace RTDB.System.Multi
 
@@ -209,129 +230,6 @@ variable {W M C B D X V A : Type}
   {sealPayload : Nat → M → B} {authentic : W → Nat → BatchSeal D → Prop}
   {expected : AppendExpectationModel D} {inputs : List (_root_.Logkeeper.Plain.Input M C)}
   {batch : BatchSeal D} {sr : SealRec Nat} {g : Genesis Nat W}
-
-/-- Only supported alignments can index a journal. The basis comes from
-    the selected physical cut and its database frontier, never a reservation. -/
-structure StreamBasis where
-  offset : Nat
-  bounded : offset ≤ 9223372036854775807
-  deriving DecidableEq
-
-namespace StreamBasis
-
-def alignedAt (through frontier : Nat) : Option StreamBasis :=
-  if h : through ≤ frontier ∧ frontier ≤ 18446744073709551615 ∧
-      frontier - through ≤ 9223372036854775807 then
-    some ⟨frontier - through, h.2.2⟩
-  else none
-
-def coordinates (basis : StreamBasis) : FrameCoordinates := Log.FrameAddress.aligned basis.offset
-
-theorem coordinates_injective : Function.Injective coordinates := by
-  intro left right eq
-  have offsets := congrArg FrameCoordinates.offset eq
-  cases left
-  cases right
-  simp [coordinates, Log.FrameAddress.aligned] at offsets
-  cases offsets
-  rfl
-
-def version (basis : StreamBasis) (p : Nat) : Option Nat :=
-  if p + basis.offset ≤ 18446744073709551615 then some (p + basis.offset) else none
-
-/-- The fast natural-number addition is the signed address map restricted to
-    the supported Home basis, including at the physical and version limits. -/
-theorem coordinate_version (basis : StreamBasis) (p : Nat) :
-    Log.FrameAddress.version basis.coordinates p = basis.version p := by
-  apply Option.ext
-  intro v
-  rw [Log.FrameAddress.version_iff]
-  have bound := basis.bounded
-  simp only [coordinates, Log.FrameAddress.aligned, Log.FrameAddress.fits, UInt64.size, version]
-  split <;> simp <;> omega
-
-theorem aligned_iff (basis : StreamBasis) (p v : Nat) :
-    alignedAt p v = some basis ↔ basis.version p = some v := by
-  cases basis with
-  | mk d bounded =>
-    change alignedAt p v = some ⟨d, bounded⟩ ↔
-      (if p + d ≤ 18446744073709551615 then some (p + d) else none) = some v
-    unfold alignedAt
-    split <;> split <;> simp <;> omega
-
-/-- The upload captures the physical tip before the asynchronous write.
-    A census projection version is never an input to tail coverage. -/
-def position (basis : StreamBasis) (v : Nat) : Option Nat :=
-  Log.FrameAddress.position basis.coordinates v
-
-theorem position_iff (basis : StreamBasis) (p v : Nat) :
-    basis.position v = some p ↔ basis.version p = some v := by
-  rw [position, ← Log.FrameAddress.inverse, coordinate_version]
-
-def pendingTail (p : Nat) (published : Option Nat) : Bool :=
-  match published with
-  | none => true
-  | some through => decide (through < p)
-
-theorem tail_coverage {basis : StreamBasis} {p v through frontier : Nat}
-    (claimed : basis.position v = some p) (published : basis.version through = some frontier) :
-    pendingTail p (some through) = decide (frontier < v) := by
-  have mapped := (basis.position_iff p v).mp claimed
-  unfold version at mapped published
-  split at mapped
-  · split at published
-    · have value := Option.some.inj mapped
-      have root := Option.some.inj published
-      unfold pendingTail
-      by_cases h : through < p
-      · simp [h, show frontier < v by omega]
-      · simp [h, show ¬ frontier < v by omega]
-    · contradiction
-  · contradiction
-
-open RTDB.Reclaim.Kernel in
-/-- With complete coverage and no unsettled retirement, the losing
-    upload can go at the physical cut. A reachable winner stays. -/
-theorem offset_upload_collection :
-    let basis : StreamBasis := ⟨40, by decide⟩
-    let remove := fun (p : Nat) (root : Option Nat) (reader : Option Db) (other : Bool) =>
-      decideRemoval (Missing := Unit) .known false (.ok reader) (pendingTail p root) other
-    basis.position 45 = some 5 ∧ basis.position 39 = none ∧
-    remove 5 none none false = .ok (.keep .liveClaim) ∧
-    remove 5 (some 4) none false = .ok (.keep .liveClaim) ∧
-    remove 5 (some 5) none false = .ok .delete ∧
-    remove 5 (some 6) none false = .ok .delete ∧
-    remove 45 (some 6) none false = .ok (.keep .liveClaim) ∧
-    remove 5 (some 6) (some 9) false = .ok (.keep (.reachableBy 9)) ∧
-    remove 5 (some 6) none true = .ok (.keep .liveClaim) := by
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-/-- Writer recovery. A reservation changes the next grant, never the history cut. -/
-def resume (basis : StreamBasis) (head through : Nat) : Option (Nat × Nat) := do
-  let current ← basis.version head
-  let decided := max through current
-  let next := max (head + 1) (decided - basis.offset + 1)
-  if decided < 18446744073709551615 then some (decided, next) else none
-
-theorem resume_exact (basis : StreamBasis) {head through decided next : Nat}
-    (ok : basis.resume head through = some (decided, next)) :
-    head < next ∧ decided = max through (head + basis.offset) ∧
-    basis.version next = some (decided + 1) := by
-  unfold resume version at ok
-  split at ok
-  · change (if max through (head + basis.offset) < 18446744073709551615 then
-        some (max through (head + basis.offset),
-          max (head + 1) (max through (head + basis.offset) - basis.offset + 1))
-        else none) = some (decided, next) at ok
-    split at ok
-    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj ok)
-      unfold version
-      rw [ite_eq_left (by omega)]
-      exact ⟨by omega, rfl, congrArg some (by omega)⟩
-    · contradiction
-  · contradiction
-
-end StreamBasis
 
 /-- A physical slot and its logical decision are checked separately. -/
 def appliedTx (basis : StreamBasis) (decode : Nat → B → Option (Core.Framed V × Retained.Tx A))

@@ -190,7 +190,7 @@ def Input.keyedWrites (basis : StreamBasis) (through : Nat) (prior : Retained.Pr
     (sealFn : Nat → Core.Time → Retained.Request → List (Core.Op V) → Option A)
     (refusal : Writer.AdapterWindow.Side → Option A) : Option (Input V A) := do
   let frontier := through + basis.offset
-  let .ok [g] := Writer.Sequencer.grant frontier ⟨basis.offset⟩
+  let .ok [g] := Writer.Sequencer.grant frontier basis
     ⟨through + 1, some prior.time⟩ .owner [.observed observed false] | none
   let .ok time := g.time | none
   let candidate := fun (d : Retained.Decision A) (ops : List (Core.Op V)) =>

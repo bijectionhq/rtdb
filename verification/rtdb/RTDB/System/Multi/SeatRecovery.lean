@@ -22,7 +22,7 @@ Recovery and restart, `rust/crates/writer/src/pipeline/writer/recovery.rs::recov
 - after `catch_up(head)`: `state.epoch > writer_epoch.epoch || acknowledged + 1 < state.floor` withdraws, so a
   replayed prefix written under a newer authority, or trimmed past the acknowledged end, never serves;
 - `resume_position(stream, head, through)` resumes the sequencer at `max(through, version(head))`
-  (`RTDB.Writer.Sequencer.resume`) and sets `writer.acknowledged = head`.
+  (`RTDB.StreamBasis.resume`) and sets `writer.acknowledged = head`.
 
 Bound in `shells/funded-clock-range.json` (both recovery laws) with mutation controls in `shell_tests/writer.py`.
 `Schedule.recoveryAdmits` alone accepts the trimmed and the wrong-origin histories below (`head_only_admits_gap`,
@@ -209,17 +209,43 @@ theorem contiguous_admits : contiguous.admits = true := by decide
 /-- An admitted recovery: the restarted writer serves at `acknowledged := head` under its own authority; every
 position it replays above its old acknowledged end is still retained; and the sequencer that `resume_position`
 resumes at `max(through, version(head))` is aligned with the next log position. -/
-theorem restart {r : Recovery} (ok : r.admits = true) {coordinates : RTDB.Writer.Sequencer.Coordinates}
+theorem restart {r : Recovery} (ok : r.admits = true) {coordinates : StreamBasis}
     {through : Nat} {home : RTDB.Writer.Sequencer.Home}
-    (resumed : RTDB.Writer.Sequencer.resume coordinates r.head
-      (max through (r.head + coordinates.offset)) = some home) :
+    (resumed : coordinates.resume r.head through = some (home.last, home.nextLsn)) :
     r.acknowledged ≤ r.head ∧ (∀ last, r.installed = some last → last ≤ r.head) ∧
     r.prefixEpoch ≤ r.writerEpoch ∧
     (∀ p, r.acknowledged < p → p ≤ r.head → r.floor ≤ p) ∧
     home.last + 1 = home.nextLsn + coordinates.offset := by
   obtain ⟨⟨ackHead, installedHead⟩, epoch, floor⟩ := (admits_iff r).1 ok
   refine ⟨ackHead, installedHead, epoch, fun p above _ => by omega, ?_⟩
-  exact RTDB.Writer.Sequencer.a_resume_realigns (Nat.le_max_right _ _) resumed
+  exact (coordinates.resume_iff.mp resumed).2.2.symm
+
+open Writer.Sequencer Core.History.Time in
+/-- Characterize the first ordinary grant after checking recovery and
+    resuming. The assigned time may itself be a refusal. -/
+theorem first_grant_iff {r : Recovery} {basis : StreamBasis} {through : Nat}
+    {previous : Option Int} {floor : Int} {grants : List Grant} :
+    (r.admits = true ∧
+      (basis.resume r.head through).bind (fun pair =>
+        (grant pair.1 basis ⟨pair.2, previous⟩ .owner [.observed floor false]).toOption)
+        = some grants) ↔
+    ((r.acknowledged ≤ r.head ∧ ∀ last, r.installed = some last → last ≤ r.head) ∧
+     r.prefixEpoch ≤ r.writerEpoch ∧ r.floor ≤ r.acknowledged + 1) ∧
+    max through (r.head + basis.offset) < 18446744073709551615 ∧
+    grants = [⟨max through (r.head + basis.offset) + 1, none, assign none previous (.observed floor)⟩] := by
+  rw [admits_iff]
+  apply and_congr_right
+  intro _
+  cases resumed : basis.resume r.head through with
+  | none =>
+    have bound := basis.resume_none_iff.mp resumed
+    simp [show ¬ max through (r.head + basis.offset) < 18446744073709551615 by omega]
+  | some pair =>
+    obtain ⟨last, next⟩ := pair
+    obtain ⟨stamp, room, aligned⟩ := basis.resume_iff.mp resumed
+    change (grant last basis ⟨next, previous⟩ .owner [.observed floor false]).toOption = some grants ↔ _
+    rw [resumed_reservation resumed]
+    simp [reservation, aligned, ← stamp, room, eq_comm, Except.toOption]
 
 /-! ## Correspondence -/
 

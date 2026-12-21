@@ -1,4 +1,5 @@
 import RTDB.Core.History.Time
+import RTDB.Log.StreamBasis
 
 /-!
 `grant_aligned_is_reserve` (SHARD-v1 §3 step 2, §5, §10 and §11 F1, F13; engine audit A2, A3, A27): the home
@@ -46,30 +47,6 @@ theorem checkedAdd_eq {a b c : Nat} (sum : checkedAdd a b = some c) : a + b = c 
   split at sum
   · exact Option.some.inj sum
   · cases sum
-
-/-- `FrameCoordinates::aligned(d)`: every version is its record's log position plus `offset`. -/
-structure Coordinates where
-  offset : Nat
-
-/-- `FrameCoordinates::version`: `at.checked_add_signed(d)` with `d ≥ 0`. -/
-def Coordinates.version (coordinates : Coordinates) (lsn : Nat) : Option Nat :=
-  checkedAdd lsn coordinates.offset
-
-/-- `FrameCoordinates::lsn`, and so `own_lsn`: `version.checked_sub(d)`. -/
-def Coordinates.lsn (coordinates : Coordinates) (version : Nat) : Option Nat :=
-  if coordinates.offset ≤ version then some (version - coordinates.offset) else none
-
-theorem version_eq {coordinates : Coordinates} {lsn version : Nat}
-    (mapped : coordinates.version lsn = some version) : lsn + coordinates.offset = version :=
-  checkedAdd_eq mapped
-
-theorem lsn_eq {coordinates : Coordinates} {version lsn : Nat}
-    (mapped : coordinates.lsn version = some lsn) : lsn + coordinates.offset = version := by
-  unfold Coordinates.lsn at mapped
-  split at mapped
-  · have same := Option.some.inj mapped
-    omega
-  · cases mapped
 
 /-- `Slots`: a transaction's own version, and the adjacent one of a terminal. No production request
 takes a terminal slot (`Kind::framed` is false on a shard writer and the two-record timed protocol is gone, Pass E
@@ -186,7 +163,7 @@ def advance (previous : Option Int) : Except TimeRefusal Int → Option Int
   | .error _ => previous
 
 /-- One pass of `grant_on`'s loop body, up to the push. -/
-def grantOne (line : Line) (coordinates : Coordinates) (gate : Gate) (floor : Int) (version lsn : Nat)
+def grantOne (line : Line) (coordinates : StreamBasis) (gate : Gate) (floor : Int) (version lsn : Nat)
     (previous : Option Int) (request : Request) : Except Fault Grant :=
   if line = .aligned ∧ coordinates.version lsn ≠ some version then .error .misaligned else
   match terminalOf request.slots version with
@@ -197,7 +174,7 @@ def grantOne (line : Line) (coordinates : Coordinates) (gate : Gate) (floor : In
 
 /-- The batch cursor follows the same endpoint as `Speculation::after_grant`.
 Only a nonfinal grant needs a successor, checked before advancing the log position. -/
-def grantLoop (line : Line) (coordinates : Coordinates) (gate : Gate) (floor : Int) :
+def grantLoop (line : Line) (coordinates : StreamBasis) (gate : Gate) (floor : Int) :
     Nat → Nat → Option Int → List Request → Except Fault (List Grant)
   | _, _, _, [] => .ok []
   | version, lsn, previous, request :: rest =>
@@ -229,7 +206,7 @@ structure Predecessor where
   time : Option Int
 
 /-- `Sequencer::grant_on` for a sequencer whose highest taken version is `last`. -/
-def grantOn (line : Line) (last : Nat) (coordinates : Coordinates) (after : Predecessor) (gate : Gate)
+def grantOn (line : Line) (last : Nat) (coordinates : StreamBasis) (after : Predecessor) (gate : Gate)
     (batch : List Request) : Except Fault (List Grant) :=
   match maxFloor batch with
   | none => .ok []
@@ -241,12 +218,12 @@ def grantOn (line : Line) (last : Nat) (coordinates : Coordinates) (after : Pred
       grantLoop line coordinates gate floor (max above atNext) after.nextLsn after.time batch
 
 /-- `Sequencer::grant`: home's own aligned grant. -/
-def grant (last : Nat) : Coordinates → Predecessor → Gate → List Request → Except Fault (List Grant) :=
+def grant (last : Nat) : StreamBasis → Predecessor → Gate → List Request → Except Fault (List Grant) :=
   grantOn .aligned last
 
 /-- Today's reservation, before the sequencer: `Writer::frame` took the version of the writer's next log position (and
 the next version for a terminal), and the decision assigned its time against the predecessor at its floor. -/
-def reservation (coordinates : Coordinates) (after : Predecessor) (floor : Int) (terminal : Bool) : Grant :=
+def reservation (coordinates : StreamBasis) (after : Predecessor) (floor : Int) (terminal : Bool) : Grant :=
   ⟨after.nextLsn + coordinates.offset,
     if terminal then some (after.nextLsn + coordinates.offset + 1) else none,
     assign none after.time (.observed floor)⟩
@@ -258,7 +235,7 @@ theorem the_owner_gate_never_stops_a_grant (last : Nat) : Gate.owner.passes last
 /-- `grant_aligned_is_reserve`: with `last + 1 ≤ next_lsn + d`, one observed request's grant is today's reservation:
 version `stream.version(next_lsn)`, a terminal at `version + 1` exactly when it is framed, and the time `assign(None,
 time, Observed(floor))`. -/
-theorem grant_aligned_is_reserve {last : Nat} {coordinates : Coordinates} {after : Predecessor} {floor : Int}
+theorem grant_aligned_is_reserve {last : Nat} {coordinates : StreamBasis} {after : Predecessor} {floor : Int}
     {terminal : Bool}
     (behind : last + 1 ≤ after.nextLsn + coordinates.offset)
     (room : after.nextLsn + coordinates.offset + 1 < wordLimit) :
@@ -266,7 +243,7 @@ theorem grant_aligned_is_reserve {last : Nat} {coordinates : Coordinates} {after
       .ok [reservation coordinates after floor terminal] := by
   have above : checkedAdd last 1 = some (last + 1) := checkedAdd_some (by omega)
   have atNext : coordinates.version after.nextLsn = some (after.nextLsn + coordinates.offset) :=
-    checkedAdd_some (by omega)
+    StreamBasis.version_some (by unfold wordLimit at room; omega)
   have fits : checkedAdd (after.nextLsn + coordinates.offset) 1 = some (after.nextLsn + coordinates.offset + 1) :=
     checkedAdd_some room
   have start : max (last + 1) (after.nextLsn + coordinates.offset) = after.nextLsn + coordinates.offset :=
@@ -284,13 +261,13 @@ theorem maxFloor_cons (request : Request) (rest : List Request) :
 
 /-- A grant whose first version would lie above the next log position's version is refused as misaligned: at N = 1
 such a version is a hole. -/
-theorem a_grant_above_the_next_log_position_is_refused {last : Nat} {coordinates : Coordinates}
+theorem a_grant_above_the_next_log_position_is_refused {last : Nat} {coordinates : StreamBasis}
     {after : Predecessor} {gate : Gate} {request : Request} {rest : List Request}
     (ahead : after.nextLsn + coordinates.offset < last + 1) (room : last + 1 < wordLimit) :
     grant last coordinates after gate (request :: rest) = .error .misaligned := by
   have above : checkedAdd last 1 = some (last + 1) := checkedAdd_some room
   have atNext : coordinates.version after.nextLsn = some (after.nextLsn + coordinates.offset) :=
-    checkedAdd_some (by omega)
+    StreamBasis.version_some (by unfold wordLimit at room; omega)
   have start : max (last + 1) (after.nextLsn + coordinates.offset) = last + 1 :=
     Nat.max_eq_left (Nat.le_of_lt ahead)
   have differ : coordinates.version after.nextLsn ≠ some (last + 1) := by
@@ -305,7 +282,7 @@ theorem a_grant_above_the_next_log_position_is_refused {last : Nat} {coordinates
 
 /-- One request's grant on the aligned line checks its version against its log position and names its terminal and
 its time. -/
-theorem grantOne_ok {coordinates : Coordinates} {gate : Gate} {floor : Int} {version lsn : Nat}
+theorem grantOne_ok {coordinates : StreamBasis} {gate : Gate} {floor : Int} {version lsn : Nat}
     {previous : Option Int} {request : Request} {granted : Grant}
     (one : grantOne .aligned coordinates gate floor version lsn previous request = .ok granted) :
     coordinates.version lsn = some version ∧ granted.version = version ∧
@@ -326,7 +303,7 @@ theorem grantOne_ok {coordinates : Coordinates} {gate : Gate} {floor : Int} {ver
 
 /-- A loop that grants a nonempty batch granted its first request, and either stopped there or granted the rest from
 the advanced version and log position. -/
-theorem grantLoop_cons_ok {line : Line} {coordinates : Coordinates} {gate : Gate} {floor : Int}
+theorem grantLoop_cons_ok {line : Line} {coordinates : StreamBasis} {gate : Gate} {floor : Int}
     {version lsn : Nat} {previous : Option Int} {request : Request} {rest : List Request} {grants : List Grant}
     (granted : grantLoop line coordinates gate floor version lsn previous (request :: rest) = .ok grants) :
     ∃ head tail, grantOne line coordinates gate floor version lsn previous request = .ok head ∧
@@ -371,7 +348,7 @@ theorem checked_grant_successor {head : Grant} {slots : Slots}
   cases slots <;> rfl
 
 /-- After the successor check the Rust subtraction is safe and gives the required log distance. -/
-theorem grant_successor {coordinates : Coordinates} {gate : Gate} {floor : Int} {version lsn successor : Nat}
+theorem grant_successor {coordinates : StreamBasis} {gate : Gate} {floor : Int} {version lsn successor : Nat}
     {previous : Option Int} {request : Request} {head : Grant}
     (one : grantOne .aligned coordinates gate floor version lsn previous request = .ok head)
     (step : checkedAdd head.last 1 = some successor) :
@@ -387,14 +364,14 @@ theorem grant_successor {coordinates : Coordinates} {gate : Gate} {floor : Int} 
 /-- The grants of a batch from `version` at `lsn` on: each at its own version, that version its log position plus
 the offset (`check_aligned`), its terminal exactly when it is framed, and the next request's version and log position
 advanced by the required slot count. -/
-def Laid (coordinates : Coordinates) : Nat → Nat → List Request → List Grant → Prop
+def Laid (coordinates : StreamBasis) : Nat → Nat → List Request → List Grant → Prop
   | _, _, [], grants => grants = []
   | version, lsn, request :: rest, grants =>
     ∃ head tail, grants = head :: tail ∧ head.version = version ∧ version = lsn + coordinates.offset ∧
       head.terminal = request.slots.terminalAt version ∧
       Laid coordinates (version + request.slots.count) (lsn + request.slots.count) rest tail
 
-theorem loop_laid {coordinates : Coordinates} {gate : Gate} {floor : Int} (batch : List Request) :
+theorem loop_laid {coordinates : StreamBasis} {gate : Gate} {floor : Int} (batch : List Request) :
     ∀ (version lsn : Nat) (previous : Option Int) (grants : List Grant),
       grantLoop .aligned coordinates gate floor version lsn previous batch = .ok grants →
       Laid coordinates version lsn batch grants := by
@@ -409,7 +386,7 @@ theorem loop_laid {coordinates : Coordinates} {gate : Gate} {floor : Int} (batch
     obtain ⟨head, tail, one, rfl, more⟩ := grantLoop_cons_ok granted
     obtain ⟨atLsn, sameVersion, sameTerminal, _⟩ := grantOne_ok one
     simp only [Laid]
-    refine ⟨head, tail, rfl, sameVersion, (version_eq atLsn).symm, sameTerminal, ?_⟩
+    refine ⟨head, tail, rfl, sameVersion, (StreamBasis.version_eq atLsn).symm, sameTerminal, ?_⟩
     rcases more with ⟨rfl, rfl⟩ | ⟨version', lsn', versionStep, lsnStep, inner⟩
     · simp [Laid]
     · obtain ⟨nextVersion, _, width⟩ := grant_successor one versionStep
@@ -425,7 +402,7 @@ def Above (previous : Option Int) (t : Int) : Prop :=
 def Increasing (earlier later : Grant) : Prop :=
   ∀ te tl, earlier.time = .ok te → later.time = .ok tl → te < tl
 
-theorem loop_times {coordinates : Coordinates} {gate : Gate} {floor : Int} (batch : List Request) :
+theorem loop_times {coordinates : StreamBasis} {gate : Gate} {floor : Int} (batch : List Request) :
     ∀ (version lsn : Nat) (previous : Option Int) (grants : List Grant),
       grantLoop .aligned coordinates gate floor version lsn previous batch = .ok grants →
       (∀ granted ∈ grants, ∀ t, granted.time = .ok t → Above previous t) ∧ grants.Pairwise Increasing := by
@@ -473,7 +450,7 @@ theorem observed_time_reaches_floor {lead : Option Nat} {previous : Option Int} 
   | none => exact Int.le_refl floor
   | some p => exact Int.le_max_left floor (p + 1)
 
-theorem loop_floor {coordinates : Coordinates} {gate : Gate} {floor : Int} (batch : List Request) :
+theorem loop_floor {coordinates : StreamBasis} {gate : Gate} {floor : Int} (batch : List Request) :
     ∀ (version lsn : Nat) (previous : Option Int) (grants : List Grant),
       (∀ request ∈ batch, Observed request) →
       grantLoop .aligned coordinates gate floor version lsn previous batch = .ok grants →
@@ -535,7 +512,7 @@ theorem maxFloor_bounds (batch : List Request) :
 contiguous by the required slot count and each is its log position plus `d`; its assigned times strictly increase; and every
 assigned time of an observed batch is at least the batch's maximum floor. -/
 theorem a_batch_takes_contiguous_versions_and_increasing_times_from_its_maximum_floor {last : Nat}
-    {coordinates : Coordinates} {after : Predecessor} {gate : Gate} {batch : List Request} {grants : List Grant}
+    {coordinates : StreamBasis} {after : Predecessor} {gate : Gate} {batch : List Request} {grants : List Grant}
     (behind : last + 1 ≤ after.nextLsn + coordinates.offset)
     (granted : grant last coordinates after gate batch = .ok grants) :
     Laid coordinates (after.nextLsn + coordinates.offset) after.nextLsn batch grants ∧
@@ -560,7 +537,7 @@ theorem a_batch_takes_contiguous_versions_and_increasing_times_from_its_maximum_
       | some atNextVersion =>
         simp only [above, atNext] at granted
         have aboveIs := checkedAdd_eq above
-        have atNextIs := version_eq atNext
+        have atNextIs := StreamBasis.version_eq atNext
         rw [← aboveIs, ← atNextIs, Nat.max_eq_right behind] at granted
         refine ⟨loop_laid batch _ _ _ _ granted, (loop_times batch _ _ _ _ granted).2, ?_⟩
         intro observed head member t assigned request inBatch
@@ -573,14 +550,14 @@ structure Home where
   nextLsn : Nat
 
 /-- The grant precondition, `last + 1 ≤ next_lsn + d`. -/
-def Aligned (coordinates : Coordinates) (home : Home) : Prop :=
+def Aligned (coordinates : StreamBasis) (home : Home) : Prop :=
   home.last + 1 ≤ home.nextLsn + coordinates.offset
 
 /-- `Speculation::took` for a decision that appends: `check_aligned(self.next, grant.version)`, then
 `Sequencer::took(grant.last())` and `self.next = next(own_lsn(grant.last())?)?`. -/
-def took (coordinates : Coordinates) (home : Home) (granted : Grant) : Option Home :=
+def took (coordinates : StreamBasis) (home : Home) (granted : Grant) : Option Home :=
   if coordinates.version home.nextLsn = some granted.version then
-    match coordinates.lsn granted.last with
+    match coordinates.position granted.last with
     | some lsn =>
       (match checkedAdd lsn 1 with
       | some nextLsn => some ⟨max home.last granted.last, nextLsn⟩
@@ -590,15 +567,15 @@ def took (coordinates : Coordinates) (home : Home) (granted : Grant) : Option Ho
 
 /-- `Writer::took` sets `last` to `Grant::last` and `next` to `own_lsn(Grant::last) + 1`, so the precondition holds
 again, with equality. -/
-theorem took_realigns {coordinates : Coordinates} {home taken : Home} {granted : Grant}
+theorem took_realigns {coordinates : StreamBasis} {home taken : Home} {granted : Grant}
     (behind : Aligned coordinates home) (grows : granted.version ≤ granted.last)
     (taking : took coordinates home granted = some taken) :
     taken.last = granted.last ∧ taken.last + 1 = taken.nextLsn + coordinates.offset := by
   unfold took at taking
   by_cases atNext : coordinates.version home.nextLsn = some granted.version
   · rw [ite_eq_left atNext] at taking
-    have sameVersion := version_eq atNext
-    cases lsnIs : coordinates.lsn granted.last with
+    have sameVersion := StreamBasis.version_eq atNext
+    cases lsnIs : coordinates.position granted.last with
     | none => simp [lsnIs] at taking
     | some lsn =>
       cases bump : checkedAdd lsn 1 with
@@ -606,7 +583,7 @@ theorem took_realigns {coordinates : Coordinates} {home taken : Home} {granted :
       | some nextLsn =>
         simp only [lsnIs, bump] at taking
         cases taking
-        have lsnOf := lsn_eq lsnIs
+        have lsnOf := StreamBasis.position_eq lsnIs
         have bumped := checkedAdd_eq bump
         unfold Aligned at behind
         have keep : max home.last granted.last = granted.last := Nat.max_eq_right (by omega)
@@ -617,7 +594,7 @@ theorem took_realigns {coordinates : Coordinates} {home taken : Home} {granted :
   · rw [ite_eq_right atNext] at taking
     cases taking
 
-theorem a_reservation_takes_its_own_version_first {coordinates : Coordinates} {after : Predecessor} {floor : Int}
+theorem a_reservation_takes_its_own_version_first {coordinates : StreamBasis} {after : Predecessor} {floor : Int}
     {terminal : Bool} :
     (reservation coordinates after floor terminal).version ≤ (reservation coordinates after floor terminal).last := by
   cases terminal <;> simp [reservation, Grant.last] <;> omega
@@ -629,7 +606,7 @@ def reserve (home : Home) : Option Home :=
   | some nextLsn => some ⟨home.last, nextLsn⟩
   | none => none
 
-theorem a_control_record_keeps_the_precondition {coordinates : Coordinates} {home reserved : Home}
+theorem a_control_record_keeps_the_precondition {coordinates : StreamBasis} {home reserved : Home}
     (behind : Aligned coordinates home) (reserving : reserve home = some reserved) :
     Aligned coordinates reserved := by
   unfold reserve at reserving
@@ -643,50 +620,40 @@ theorem a_control_record_keeps_the_precondition {coordinates : Coordinates} {hom
     show home.last + 1 ≤ nextLsn + coordinates.offset
     omega
 
-/-- `Sequencer::resume(decided)` with `self.next = max(next(acknowledged), next(own_lsn(decided)))`: the replay resume
-of `recover_writer` and the resume of `begin_write_recovery`, where `decided` is at least `version(acknowledged)`.
-The reload (`next = next(head)`, `resume(version(head))`) and `install_writer` are the instances
-`acknowledged = own_lsn(decided)` (so was `decide_terminal`'s `Refuse`, retired with the two-record timed protocol). -/
-def resume (coordinates : Coordinates) (acknowledged decided : Nat) : Option Home :=
-  match checkedAdd acknowledged 1, coordinates.lsn decided with
-  | some afterAcknowledged, some lsn =>
-    (match checkedAdd lsn 1 with
-    | some afterDecided => some ⟨decided, max afterAcknowledged afterDecided⟩
-    | none => none)
-  | _, _ => none
-
-theorem a_resume_realigns {coordinates : Coordinates} {acknowledged decided : Nat} {home : Home}
-    (covers : acknowledged + coordinates.offset ≤ decided)
-    (resumed : resume coordinates acknowledged decided = some home) :
-    home.last + 1 = home.nextLsn + coordinates.offset := by
-  unfold resume at resumed
-  cases afterIs : checkedAdd acknowledged 1 with
-  | none => simp [afterIs] at resumed
-  | some afterAcknowledged =>
-    cases lsnIs : coordinates.lsn decided with
-    | none => simp [afterIs, lsnIs] at resumed
-    | some lsn =>
-      cases bump : checkedAdd lsn 1 with
-      | none => simp [afterIs, lsnIs, bump] at resumed
-      | some afterDecided =>
-        simp only [afterIs, lsnIs, bump] at resumed
-        cases resumed
-        have acknowledgedNext := checkedAdd_eq afterIs
-        have lsnOf := lsn_eq lsnIs
-        have decidedNext := checkedAdd_eq bump
-        have pick : max afterAcknowledged afterDecided = afterDecided := Nat.max_eq_right (by omega)
-        show decided + 1 = max afterAcknowledged afterDecided + coordinates.offset
-        rw [pick]
-        omega
+/-- A resumed writer can use the final representable version for an ordinary
+    grant. Only a framed grant needs a second version. -/
+theorem resumed_reservation {coordinates : StreamBasis} {head through last next : Nat}
+    (resumed : coordinates.resume head through = some (last, next))
+    {previous : Option Int} {floor : Int} {terminal : Bool} :
+    grant last coordinates ⟨next, previous⟩ .owner [.observed floor terminal] =
+      if terminal = true ∧ wordLimit ≤ last + 2 then .error .exhausted
+      else .ok [reservation coordinates ⟨next, previous⟩ floor terminal] := by
+  obtain ⟨_, room, aligned⟩ := coordinates.resume_iff.mp resumed
+  have above : checkedAdd last 1 = some (last + 1) :=
+    checkedAdd_some (by unfold wordLimit; omega)
+  have atNext := (coordinates.resume_exact resumed).2.2
+  unfold grant grantOn
+  cases terminal
+  · simp [maxFloor, above, atNext, aligned, grantLoop, grantOne, terminalOf, Gate.passes, Gate.ceiling,
+      Request.observed, Slots.ofTerminal, observedAt, reservation]
+  · by_cases exhausted : wordLimit ≤ last + 2
+    · have failed : checkedAdd (last + 1) 1 = none := by
+        unfold checkedAdd
+        rw [ite_eq_right (by omega)]
+      simp [maxFloor, above, atNext, failed, exhausted, grantLoop, grantOne, terminalOf,
+        Request.observed, Slots.ofTerminal]
+    · have final := checkedAdd_some (a := last + 1) (b := 1) (by omega)
+      simp [maxFloor, above, atNext, aligned, final, exhausted, grantLoop, grantOne, terminalOf,
+        Gate.passes, Gate.ceiling, Request.observed, Slots.ofTerminal, observedAt, reservation]
 
 /-- Skipping `Sequencer::resume` when `next` returns to `own_lsn(position) + 1` below a version the writer took (as
 `begin_write_recovery` does after withdrawing staged decisions it had taken; formerly also a `Refuse` that freed the
 versions after `position`) leaves `last` past it: the next grant is refused as misaligned. -/
-theorem a_refuse_without_resume_is_misaligned {coordinates : Coordinates} {taken position lsn : Nat}
+theorem a_refuse_without_resume_is_misaligned {coordinates : StreamBasis} {taken position lsn : Nat}
     {time : Option Int} {gate : Gate} {request : Request} {rest : List Request}
-    (refused : coordinates.lsn position = some lsn) (freed : position < taken) (room : taken + 1 < wordLimit) :
+    (refused : coordinates.position position = some lsn) (freed : position < taken) (room : taken + 1 < wordLimit) :
     grant taken coordinates ⟨lsn + 1, time⟩ gate (request :: rest) = .error .misaligned := by
-  have lsnOf := lsn_eq refused
+  have lsnOf := StreamBasis.position_eq refused
   exact a_grant_above_the_next_log_position_is_refused
     (show lsn + 1 + coordinates.offset < taken + 1 by omega) room
 
@@ -727,7 +694,7 @@ def decidedCut (head : Cut) (receiptPosition : Nat) (time : Option (Except TimeR
 
 /-- `decide_request` with `Some(granted)` stages the cut it staged with `None`: the grant followed
 `SpeculativeHead::predecessor`, which is `view.cut`, at the floor `now` (`GrantRequest::of(request, now, ..)`). -/
-theorem a_granted_decision_stages_the_cut_it_staged_alone (pipeline : Pipeline) (coordinates : Coordinates)
+theorem a_granted_decision_stages_the_cut_it_staged_alone (pipeline : Pipeline) (coordinates : StreamBasis)
     (nextLsn receiptPosition : Nat) (now : Int) (terminal : Bool) :
     decidedCut pipeline.viewCut receiptPosition
         (some (reservation coordinates ⟨nextLsn, previousOf pipeline.predecessor⟩ now terminal).time) now =
