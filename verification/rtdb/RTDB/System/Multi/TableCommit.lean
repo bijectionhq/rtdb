@@ -3,6 +3,7 @@ import RTDB.System.Multi.FlushSettlement
 import RTDB.System.Multi.FrozenPredecessor
 import RTDB.System.Multi.PublicationCodec
 import RTDB.System.Multi.RootPublication
+import RTDB.System.Multi.SecondFlush
 import RTDB.System.Multi.ServingReservation
 
 set_option autoImplicit false
@@ -301,6 +302,94 @@ theorem First.separation (x : First digest) :
   refine ⟨x.committed, ?_, pair.2, pair.1, (w.blocked x.reserve {} (boundaryUpload digest) _ stale).1⟩
   simp only [commitTables, if_pos (And.intro x.work.same x.work.margin_ok), x.position,
     boundary_uploaded] <;> rfl
+
+/-- The selected table projection after the two ordinary admissions.
+Physical eleven seals the prefix, while version 48 bounds the frozen batches. -/
+def l0Hot (old digest : Nat) :=
+  Repr.Catalog.applyPublication (before old) 53 (tailRecord digest)
+
+theorem l0_live (old digest : Nat) :
+    (l0Hot old digest).live = [predecessor old, tailFile digest] := rfl
+
+theorem packed_excluded (old digest packed : Nat) :
+    predecessor old ∈ (l0Hot old digest).live ∧
+    predecessor old ∉ (hot old (packedFile packed)).live ∧
+    (l0Hot old digest).live ≠ (hot old (packedFile packed)).live := by
+  have kept : predecessor old ∈ (l0Hot old digest).live := by rw [l0_live]; exact .head _
+  have gone : predecessor old ∉ (hot old (packedFile packed)).live := by
+    change predecessor old ∉ [packedFile packed]
+    simp [predecessor, packedFile]
+  exact ⟨kept, gone, fun same => gone (same ▸ kept)⟩
+
+def frozenUpload (old digest : Nat) :=
+  let hi := SecondFlush.beginCut SecondFlush.tip
+  let batches := FrozenPredecessor.frozen SecondFlush.live ⟨SecondFlush.tip.lsn, hi⟩
+  cutUpload FrozenPredecessor.table 2 digest 2 (before old).flushed hi (batches.map Prod.fst)
+
+theorem frozen_tail (old digest : Nat) :
+    frozenUpload old digest = tailUpload old digest := by
+  simp only [frozenUpload, tailUpload]
+  rw [SecondFlush.completed.2.2.1, SecondFlush.no_completion.2.2.1,
+    FrozenPredecessor.tailPositions_eq] <;> rfl
+
+/-- Only scoped work on the fresh file is required.
+The seat, cut and transaction frontier come from the promoted writer. -/
+structure L0 (old digest : Nat) where
+  work : Work 11 (tailFile digest)
+
+def L0.reserve (_x : L0 old digest) : Reservation 2 12 :=
+  FlushSettlement.reserve (Schedule.advance SecondFlush.promoted .cut) 4 rfl rfl
+
+def L0.entry (_x : L0 old digest) : Entry := (1, tailRecord digest)
+def L0.issued (x : L0 old digest) := x.work.issued
+def L0.checked (x : L0 old digest) := x.work.checked
+
+theorem L0.margin_ok (x : L0 old digest) : margin x.issued x.checked = true := x.work.margin_ok
+theorem L0.position (x : L0 old digest) : x.reserve.window.position = 13 := x.reserve.next
+
+theorem L0.committed (x : L0 old digest) :
+    x.work.commit x.reserve (before old) (frozenUpload old digest) = some x.entry := by
+  rw [Work.prepared, frozen_tail, tail_uploaded]
+  change (if effects x.work.scope 11 (tailFile digest) = effects x.work.scope 11 (tailFile digest)
+    then some x.entry else none) = some x.entry
+  exact if_pos rfl
+
+set_option maxHeartbeats 8000000 in
+theorem L0.locked (x : L0 old digest) :
+    x.reserve.writer.rs.cut = some ⟨11, SecondFlush.tip.stamp, false⟩ ∧
+    (Schedule.step Schedule.fixed x.reserve.writer (.file .batches)).frames.getLast?.map
+      (fun f => (f.lsn, (f.shift FrozenPredecessor.source.basis.offset).kind)) =
+        some (x.reserve.window.position, .publish .batches x.entry.2.base) ∧
+    x.work.commit x.reserve (before old) (frozenUpload old digest) = some x.entry :=
+  ⟨rfl, rfl, x.committed⟩
+
+theorem L0.admitted (x : L0 old digest) :
+    (x.work.commit x.reserve (before old) (frozenUpload old digest)).map (fun e =>
+      Repr.Catalog.publish (before old) (x.reserve.window.position + 40) e.2) =
+        some (l0Hot old digest, .applied) := by
+  rw [x.committed, x.position] <;> rfl
+
+theorem L0.separation (x : L0 old digest) (packed : Nat) :
+    let w := x.work
+    let attempt := fun pending checked done =>
+      commitTables x.reserve w.grant w.basis pending w.issued checked (before old) done
+        (frozenUpload old digest)
+    attempt w.pending w.checked w.done = some x.entry ∧
+    attempt none w.checked w.done = none ∧
+    attempt w.pending (w.issued + 600000000) w.done = none ∧
+    attempt w.pending w.checked (effects w.scope 11 (packedFile packed)) = none := by
+  have stop := x.work.blocked x.reserve (before old) (frozenUpload old digest) none (by simp)
+  refine ⟨x.committed, stop.1, stop.2, ?_⟩
+  simp only [commitTables, if_pos (And.intro x.work.same x.work.margin_ok),
+    x.work.cut, x.position, frozen_tail, tail_uploaded]
+  change (if effects x.work.scope 11 (packedFile packed) = effects x.work.scope 11 (tailFile digest)
+    then some x.entry else none) = none
+  apply if_neg
+  intro same
+  have eq := (List.cons.inj same).1
+  have files : Effect.put (packedFile packed) = Effect.put (tailFile digest) := congrArg Prod.snd eq
+  have file := Effect.put.inj files
+  exact (by decide : (42 : Nat) ≠ 48) (congrArg File.first file)
 
 /-- The maintained packed rewrite uses the retained file as an explicit input.
 It requires its own write and keyring evidence. -/
