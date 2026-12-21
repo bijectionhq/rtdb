@@ -1,3 +1,4 @@
+import RTDB.System.Compose.RegisterHistory
 import RTDB.System.Multi.ThirdTenure
 
 set_option autoImplicit false
@@ -141,4 +142,53 @@ theorem reenter (received : Transfer disk policy hash noRoot
   exact ⟨one.trans two, ready, ack, slot, rfl⟩
 
 end
+open Compose
+open Compose.SuccessorClaim.RegisterHistory (initial secondTurn thirdTurn lineage)
+
+set_option maxRecDepth 16384 in
+set_option maxHeartbeats 8000000 in
+/-- One register origin fixes both turns. The caller supplies the recovered
+follower and its journal binding, ticket room and private delivery. A local
+keeper report by itself identifies neither a database nor a recipient. -/
+theorem claim {A V : Type} [DecidableEq (Database.Slot A)]
+    (row : Nat → Database.Slot A) (boundary b : Database.Slot A)
+    (suffix : Nat → Database.Slot A)
+    {disk : RootDisk Nat (List (Database.Slot A)) V}
+    {policy : RootPolicy Nat (List (Database.Slot A))} {hash : V → List (Database.Slot A)}
+    {noRoot root : List (Database.Slot A)} {db mask base : Nat}
+    {obj : Object Nat (List (Database.Slot A)) V}
+    (received : Transfer disk policy hash noRoot
+      (candidate row boundary b suffix db root mask base) obj)
+    (before : _root_.Logkeeper.HeadAnnex.Observation Nat)
+    (head : before.record.head = 1) (version : before.record.version = 1)
+    (scope : Nat → DatabaseId) {backend : Backend A} {d : Compose.State backend}
+    {apps : DatabaseId → Database.Replica}
+    (journal : (backend.journal d.log (scope db)).view.history =
+      (List.range 22).map (fun i => history (controlState row boundary b suffix 22) (i+1)))
+    (live : d.nodes 0 = .running 3 apps)
+    (follower : (apps (scope db)).writer = ⟨.follower, 2, 22⟩)
+    (ticket : d.nextProposal ≤ maxProposal) (delivery : SuccessorClaim.Delivery)
+    (delivered : delivery (scope db) 3 3 (thirdTurn before).nonce = some d.nextProposal) :
+    let u := survivor row boundary b suffix
+    let v := ThirdTenure.installed u 22
+    let second := secondTurn before
+    let third := thirdTurn before
+    SuccessorClaim.RegisterHistory.Step (initial before) second 1 2 2 ∧
+    SuccessorClaim.RegisterHistory.Step ((initial before).advance second) third 2 3 3 ∧
+    (List.range 22).map (fun i => history v (i+1)) =
+      (backend.journal d.log (scope db)).view.history ∧
+    Next d (.replica (scope db) 0 (.claim .none none))
+      (d.applyCommand (scope db) ⟨0,3⟩ apps (.claim .none none)) ∧
+    SuccessorClaim.Won v third delivery (emitted d (.replica (scope db) 0 (.claim .none none)))
+      3 3 3 (scope db) ⟨0,3⟩ .none 3 22 d.nextProposal := by
+  intro u v second third
+  have h := (handoff row boundary b suffix received).2.1
+  obtain ⟨first, next, _⟩ := lineage before head version
+  refine ⟨first, next, ?_, ThirdTenure.claim (db := scope db) h live follower ticket
+    third delivery next.observed delivered⟩
+  refine Eq.trans ?_ journal.symm
+  apply List.map_congr_left
+  intro i mem
+  exact (ThirdTenure.anchor h (by decide : 18 < 22)).2.2.2 (i+1) (List.mem_range.mp mem)
+
 end RTDB.System.Multi.PublicationReentry

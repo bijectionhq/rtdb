@@ -471,6 +471,7 @@ invariant EncoderIdentity {
 -- Multi.PublicationReentry.handoff consumes the exact transferred writer attestation at 18 and reports 19 through 22 on the same segment (unchecked).
 -- The ideal trim leaves both voters holding 19 through 22, while only voter two of the pair still holds 18.
 -- Multi.PublicationReentry.reenter inherits the reported tip 22 and allocates 23 and 24 within the next segment.
+-- Multi.PublicationReentry.claim binds the installed prefix to the restored journal and derives the third observation from the second readback on one quiet register history.
 -- These keeper steps assume supplied records and establish neither ordinary cut issuance nor reader release, all-member dispatch, decoding or feedback.
 -- Multi.ThirdTenure.roundInput specializes Ideal.RepeatedFence to the fresh invocation after ideal retirement.
 -- For an acknowledged hot tip with both selected holders present at that tip, two fences and two responses supply both seal guards.
