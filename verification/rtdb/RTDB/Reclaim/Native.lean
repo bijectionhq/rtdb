@@ -573,11 +573,13 @@ def Lineage (owner : Incarnation) (prior cut head : Nat) : Prop :=
 set_option maxHeartbeats 2000000 in
 theorem lineage (owner : Incarnation) {prior cut head : Nat}
     (advance : prior < cut) (applied : cut ≤ head) : Lineage owner prior cut head := by
-  have within := advance.le.trans applied
+  have priorCut := Nat.le_of_lt advance
+  have within := Nat.le_trans priorCut applied
   simp [Lineage, active, admission, Ledger.commit, Ledger.checkLocalCoverage, SessionEdit.commit,
-    recordCoverage, rootedCuts, guard, within, applied, advance.le, Nat.not_le_of_lt advance,
+    recordCoverage, rootedCuts, guard, within, applied, priorCut, Nat.not_le_of_lt advance,
     Bind.bind, Except.bind, Pure.pure, Except.pure, List.find?, Option.elim, Option.any,
-    Option.all, Option.bind, Option.map, List.all, List.any] <;> rfl
+    Option.all, Option.bind, Option.map, List.all, List.any]
+  exact ⟨rfl, rfl⟩
 
 end ReaderSession
 

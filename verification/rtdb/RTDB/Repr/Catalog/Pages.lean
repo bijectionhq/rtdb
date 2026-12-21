@@ -48,11 +48,11 @@ theorem roundtrip (body : Bytes) : decode (encode body) = some body := by
   have size : (header body.length).length = 16 := rfl
   unfold decode encode
   simp only [List.take_left' size, List.drop_left' size]
-  exact if_pos rfl
+  exact ite_eq_left True.intro
 
 theorem malformed (h body : Bytes) (size : h.length = 16)
     (wrong : h ≠ header body.length) : decode (h ++ body) = none := by
-  simp only [decode, List.take_left' size, List.drop_left' size, if_neg wrong]
+  simp only [decode, List.take_left' size, List.drop_left' size, ite_eq_right wrong]
 
 /-- At the start of a whole leaf use the second word to find the life
 offset. No supplied length, reference answer or cut selects the split. -/
@@ -75,9 +75,8 @@ theorem split_encode (body life : Bytes) (fits : body.length < 256 ^ 8) :
   rw [List.append_assoc]
   simp only [word, inverse 8 _ fits, List.drop_left' size, List.take_left' size,
     List.length_append]
-  have ok : header body.length = header body.length ∧
-      body.length ≤ body.length + life.length := ⟨rfl, Nat.le_add_right _ _⟩
-  rw [if_pos ok, List.take_left, List.drop_left]
+  rw [ite_eq_left (And.intro True.intro (Nat.le_add_right body.length life.length)),
+    List.take_left, List.drop_left]
 
 theorem truncated (n : Nat) (rest : Bytes) (short : rest.length < n)
     (fits : n < 256 ^ 8) : splitLive (header n ++ rest) = none := by
@@ -87,7 +86,7 @@ theorem truncated (n : Nat) (rest : Bytes) (short : rest.length < n)
       List.take_left' (show (little 8 n).length = 8 from rfl)]
   simp only [splitLive, word, inverse 8 n fits,
     List.drop_left' (show (header n).length = 16 from rfl)]
-  exact if_neg (fun h => (Nat.not_le.mpr short) h.2)
+  exact ite_eq_right (fun h => (Nat.not_le.mpr short) h.2)
 
 end SingletonLive
 
@@ -199,12 +198,12 @@ theorem read_reference (hash : Bytes → Bytes) (codec : Codec Value) (key : Key
   rw [split_name name digest space fits]
   change (if digest.length = 32 then some (Entry.mk key name digest) else none).bind
     (fun ref => read hash codec ref stored) = _
-  rw [if_pos full] <;> rfl
+  rw [ite_eq_left full] <;> rfl
 
 theorem short_reference (key : Key) (name : Bytes × Nat) (digest : Bytes)
     (space : name.1.length = 32) (fits : name.2 < 256 ^ 8) (short : digest.length < 32) :
     reference key (nameBytes name ++ digest) = none := by
-  simp only [reference, split_name name digest space fits, if_neg (Nat.ne_of_lt short)]
+  simp only [reference, split_name name digest space fits, ite_eq_right (Nat.ne_of_lt short)]
 
 /-- Project the lifetime membership comparison from a singleton LeafPage.
 The caller still decodes the canonical protobuf, validates its trie key,
@@ -244,7 +243,7 @@ theorem admission_written (project : Bytes → Option (Bytes × Nat)) (body : By
     if (singletonLife name fields).take 8 = little 8 1 ∧ 48 ≤ (singletonLife name fields).length
     then some (decide (data = (splitName ((singletonLife name fields).drop 8)).1))
     else none) = _
-  simp only [if_pos valid, parsed] <;> cases project body <;> rfl
+  simp only [ite_eq_left valid, parsed] <;> cases project body <;> rfl
 
 /-- Keeping the descriptor and every other field fixed, the page with a
 different lifetime key fails the membership check that the original passes. -/

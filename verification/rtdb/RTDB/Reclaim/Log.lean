@@ -472,7 +472,7 @@ theorem handoff (image : RTDB.Core.ObjectName) (prior cut head : Nat)
     have same : root = r := Option.some.inj live.1
     subst r
     exact k
-  have held := pin_safe image prior cut head advance.le
+  have held := pin_safe image prior cut head (Nat.le_of_lt advance)
   have included : Subset b.seeds c.seeds := by
     intro x h
     rcases h with h | h | ⟨id, r, live, target⟩

@@ -1418,8 +1418,8 @@ theorem keyed_ordered_effect (port : ProgramPort S V) (m : Machine S (Batch V))
   rw [prepareSubmissionWithEraseRanges, Submission.guards] at prepared
   cases admitted : Guard.admitWithEraseRanges projection h floor guards with
   | error cause => rw [admitted] at prepared; cases prepared
-  | ok unit =>
-    cases unit
+  | ok accepted =>
+    cases accepted
     rw [admitted] at prepared
     cases selected : runProgram port (fold m (h.filterMap id)) program with
     | error cause => rw [selected] at prepared; cases prepared

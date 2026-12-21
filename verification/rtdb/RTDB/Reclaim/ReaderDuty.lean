@@ -33,8 +33,8 @@ theorem install {s : State} {old next : Epoch} (valid : s.inv)
     (op := .install next) rfl ?_ valid (fun h => h), ?_, fun _ _ => Iff.rfl, rfl⟩
   · have no : ¬ ∃ e, s.epoch = some e ∧ next < e := by
       rintro ⟨e, he, lt⟩
-      exact Nat.not_lt_of_ge later.le ((Option.some.inj (he.symm.trans current)) ▸ lt)
-    simp only [draft, if_neg no, seat]
+      exact Nat.not_lt_of_ge (Nat.le_of_lt later) ((Option.some.inj (he.symm.trans current)) ▸ lt)
+    simp only [draft, ite_eq_right no, seat]
   · intro candidates
     simp [apply, Op.fenced, Op.writerOnly, seat, Nat.ne_of_lt later]
 
@@ -137,10 +137,10 @@ theorem separation {image : RTDB.Core.ObjectName} {prior cut head : Nat}
     ¬ TrimSafe a cut ∧ TrimSafe b cut ∧ b.live 0 (recoveryRoot image cut) := by
   intro a b
   have leave := cancel path.held path.release
-  refine ⟨rfl, rfl, rfl, rfl, ?_, (trim_bound_iff (s := b) applied).mp path.releasedBound.ge,
+  refine ⟨rfl, rfl, rfl, rfl, ?_, (trim_bound_iff (s := b) applied).mp (Nat.le_of_eq path.releasedBound.symm),
     (leave.2.1 0 _ (by decide)).mpr ⟨rfl, rfl, rfl⟩⟩
   intro safe
-  exact Nat.not_le_of_lt advance ((trim_bound_max (s := a) applied safe).trans path.heldBound.le)
+  exact Nat.not_le_of_lt advance (Nat.le_trans (trim_bound_max (s := a) applied safe) (Nat.le_of_eq path.heldBound))
 
 end RTDB.Reclaim.ReaderDuty
 
@@ -196,6 +196,6 @@ theorem turnover {s : State} {id : RootId} {owner : Incarnation} {prior : Nat}
   have kept : Due (seat s next) id owner prior := held
   exact ⟨move.1, kept, discharge (apply_sound move.1).1 kept,
     (install (s := t) (apply_sound leave).1 current later).1,
-    fun _ within => residual held leave within⟩
+    fun _ within => residual (t := t) held leave within⟩
 
 end RTDB.Reclaim.ReaderDuty

@@ -29,7 +29,7 @@ theorem stored_overlap_skip {Value : Type} {original observed : Log.View (Log.St
         (overlapMatch window observed position) = .skip := by
   have same := Log.Page.overlap growth window replay lo hi start stop
   rw [replay.at_position start stop] at same
-  have bound : position ≤ observed.history.length := stop.trans replay.available
+  have bound : position ≤ observed.history.length := Nat.le_trans stop replay.available
   have index : position - 1 < observed.history.length := by omega
   have readable := Nat.lt_of_le_of_lt replay.retained start
   have matched : overlapMatch window observed position = some true := by

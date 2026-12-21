@@ -76,7 +76,7 @@ theorem overlap_of_prefix (a : Page first) (b : Page last)
 theorem overlap (growth : first.Grows last) (a : Page first) (b : Page last)
     (alo : a.after < p) (ahi : p ≤ a.through) (blo : b.after < p) (bhi : p ≤ b.through) :
     a.records[p - a.after - 1]? = b.records[p - b.after - 1]? :=
-  a.overlap_of_prefix b alo ahi blo bhi (shared_prefix growth (ahi.trans a.available))
+  a.overlap_of_prefix b alo ahi blo bhi (shared_prefix growth (Nat.le_trans ahi a.available))
 
 end Page
 

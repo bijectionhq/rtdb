@@ -95,7 +95,8 @@ theorem collection_interval (p : Pins) (forks : List Nat) (request c : Nat) :
   rw [Pins.collectThrough, reduce_min, Nat.max_le, blocker]
   have h : min request (p.reaction.getD request) ≤ c ↔
       request ≤ c ∨ p.reaction.getD request ≤ c := by omega
-  rw [h, or_assoc, and_assoc, and_comm _ (c ≤ p.head)]
+  rw [h, or_assoc, and_assoc]
+  exact and_congr Iff.rfl and_comm
 
 /-- Above the old floor a cut survives exactly when some blocker is at
 or below it, or it is the head. -/

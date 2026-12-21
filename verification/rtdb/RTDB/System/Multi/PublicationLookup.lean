@@ -20,22 +20,22 @@ theorem absent (key : K) (xs : List (K × Option D)) (h : key ∉ xs.map Prod.fs
   induction xs with
   | nil => rfl
   | cons row xs ih =>
-    obtain ⟨k, seal⟩ := row
+    obtain ⟨k, digest⟩ := row
     have ne : k ≠ key := fun eq => h (List.mem_cons.mpr (.inl eq.symm))
     have tail : key ∉ xs.map Prod.fst := fun mem => h (List.mem_cons_of_mem _ mem)
-    cases seal <;> simp [scan, ne, ih tail]
+    cases digest <;> simp [scan, ne, ih tail]
 
 theorem attached (xs : List (K × Option D)) (unique : (xs.map Prod.fst).Nodup)
     (row : K × Option D) (mem : row ∈ xs) : scan row.1 xs = row.2 := by
   induction xs with
   | nil => cases mem
   | cons head xs ih =>
-    obtain ⟨k, seal⟩ := head
+    obtain ⟨k, digest⟩ := head
     simp only [List.map_cons, List.nodup_cons] at unique
     rcases List.mem_cons.mp mem with rfl | tail
-    · cases seal <;> simp [scan, absent k xs unique.1]
+    · cases digest <;> simp [scan, absent k xs unique.1]
     · have ne : k ≠ row.1 := fun eq => unique.1 (List.mem_map.mpr ⟨row, tail, eq.symm⟩)
-      cases seal <;> simp [scan, ne, ih unique.2 tail]
+      cases digest <;> simp [scan, ne, ih unique.2 tail]
 
 /-- Any visited prefix of the descending ordering, including a stop on
 error or first segment match. Each old lookup supplies exactly the digest
