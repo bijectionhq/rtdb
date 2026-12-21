@@ -4,6 +4,15 @@ The [base persisted-family carrier freeze](history-codec-baseline.md) records th
 
 Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.History` · Crates: `rtdb-history`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`.
 
+## Comparing an occupied receipt across recovery modes
+
+`RTDB.System.Multi.RecoveredImage.SnapshotComparison.retry_iff` compares the standalone receipt decoder with the installed directory at a ready turn.
+The standalone owner in `typed-memory/src/memory/snapshot.rs` stores a fingerprint and recorded answer.
+The replicated model uses a symbolic comparison request and a decision.
+For an unmasked, unexpired ordinary key, agreement requires equality to the original to have the same truth value on this presentation.
+This leaves the native normalization, authenticated codecs, identity and disclosure checks with their owners.
+It does not identify a history floor with a retry deadline or confer a current grant.
+
 ## Scope and invariants
 
 `rtdb-history` owns ordered entry sections, passive register contracts, canonical `SignedBirth` (created, forked, declared-loss), and authenticated `ForkFilterOpening` under domain-separated derived sub-salts (`salt_r` for restore openings, `salt_f` for fork-filter openings, never revealing the record salt).

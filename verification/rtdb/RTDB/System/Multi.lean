@@ -12,5 +12,6 @@ import RTDB.System.Multi.NonemptySuffix
 import RTDB.System.Multi.RetirementA
 import RTDB.System.Multi.Restart
 import RTDB.System.Multi.SurvivingCheckpoint
+import RTDB.System.Multi.SnapshotComparison
 import RTDB.Writer.Schedule
 import RTDB.System.Multi.Ready
