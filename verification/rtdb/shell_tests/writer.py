@@ -3211,6 +3211,25 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_retained_lookahead_and_exact_replay_release(self):
+        lookahead = "open chooses a root only after reading the bounded retained frames"
+        release = "replay refuses until the applied position reaches the selected end"
+        for law, original, mutant in (
+            (lookahead, "RetainedEnd::Extension { at, .. } => Some(at.0)", "RetainedEnd::Extension { .. } => None"),
+            (lookahead, "checkpoint::clip(&mut decoded, predecessor.0, end.0, extension)",
+             "checkpoint::clip(&mut decoded, 0, end.0, extension)"),
+            (lookahead, "checkpoint::Extent::Interrupted => retained_end", "checkpoint::Extent::Interrupted => RetainedEnd::Complete"),
+            (release, "return state.finish_read(end, verify.is_some());", "return state.finish_read(end, false);"),
+            (release, "let anchor = checkpoint.as_ref().map(|(_, _, _, publication)| publication.0);",
+             "let anchor = None;"),
+            (release, "if let RetainedEnd::Extension { at, kind } = retained_end {\n"
+             "            return Err(ReplayError::extension(state, at, end, kind, anchor));",
+             "if let RetainedEnd::Extension { at, kind } = retained_end {\n"
+             "            return Err(ReplayError::extension(state, at, end, kind, None));"),
+            (release, "state.finish_read(end, false)", "Ok(state)"),
+        ):
+            self.check_rejected_replacements("multi-replay", law, original, (mutant,))
+
     def test_a_trimmed_replay_requires_a_root_or_the_adjacent_fork_basis(self):
         law = "a trimmed prefix needs a published root or a fork basis at its floor"
         for original, mutants in (

@@ -265,7 +265,9 @@
   },
   "checkpoint_readback": {
     "rust/crates/tx/src/replay/checkpoint.rs": {
-      "placement": "RTDB.Recovery.Cover.Opening.place"
+      "placement": "RTDB.Recovery.Cover.Opening.place",
+      "extent": "RTDB.Recovery.Tail.extent",
+      "resumable": "RTDB.Recovery.Tail.resumable"
     },
     "rust/crates/fold-persisted/src/catalog/readback.rs": {
       "names_publication": "RTDB.Recovery.CheckpointReadback.namesPublication",

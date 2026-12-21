@@ -20,8 +20,11 @@
   "required_functions": {
     "proof::ack::may_acknowledge": "verification/verus/fold/ack.rs",
     "proof::anchor::readback": "rust/crates/tx/src/replay/anchor.rs",
+    "proof::checkpoint::clip": "rust/crates/tx/src/replay/checkpoint.rs",
+    "proof::checkpoint::extent": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::checkpoint::into_basis": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::checkpoint::placement": "rust/crates/tx/src/replay/checkpoint.rs",
+    "proof::checkpoint::resumable": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::checkpoint::select": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::frame_index::Index::bind": "rust/crates/tx/src/replay/frame_index.rs",
     "proof::frame_index::Index::pivot": "rust/crates/tx/src/replay/frame_index.rs",
@@ -53,6 +56,7 @@
     "proof::journal_checkpoint::resident_after_trim": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_pages::admitted_page_extends_the_applied_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::anchor_readback_is_stable": "verification/verus/fold/journal_pages.rs",
+    "proof::journal_pages::clipped_deliveries": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::only_unpromised_tail_can_end": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::resume_preserves_the_anchor": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::resumed_page_uses_only_the_captured_prefix": "verification/verus/fold/journal_pages.rs",
@@ -98,6 +102,108 @@
     "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs"
   },
   "controls": {
+    "lookahead_missing": {
+      "defect": "Release a prefix that ends one frame early.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "if count < needed { return Extent::Gap; }",
+          "replace": "if count == 0 && count < needed { return Extent::Gap; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lookahead_beyond": {
+      "defect": "Accept an extension away from the first unread frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "if replay_order::following(last) != Some(at) { return Extent::Gap; }",
+          "replace": "if last >= at { return Extent::Gap; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lookahead_target": {
+      "defect": "Treat an unsupported target frame as lookahead.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "if at <= target { return Extent::Interrupted; }",
+          "replace": "if at < target { return Extent::Interrupted; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lookahead_prefix": {
+      "defect": "Discard every replay record along with the lookahead.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "frames.truncate(n as usize);",
+          "replace": "frames.truncate(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "clip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lookahead_unpublished": {
+      "defect": "Release the partial state before the selected publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "Some(publication) => applied >= publication,",
+          "replace": "Some(publication) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "resumable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lookahead_offset": {
+      "defect": "Offer the partial state for an extension after a gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "if at > target || replay_order::following(applied) != Some(at) { return false; }",
+          "replace": "if at > target || applied >= at { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "resumable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "retained_sealed_empty": {
       "defect": "Allow an empty probe before the newest segment.",
       "mutate": [
@@ -636,7 +742,7 @@
         },
         {
           "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
-          "find": "seq as int == 0xc000_0000_0000_0000u64 + through && stored@ == expected@",
+          "find": "seq as int == 13_835_058_055_282_163_712u64 + through && stored@ == expected@",
           "replace": "stored@ == expected@"
         }
       ],

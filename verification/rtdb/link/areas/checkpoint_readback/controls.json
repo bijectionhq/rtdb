@@ -1,15 +1,50 @@
 [
   {
+    "name": "accept_short_lookahead",
+    "file": "rust/crates/tx/src/replay/checkpoint.rs",
+    "find": "None => if last < target { Extent::Gap }",
+    "replace": "None => if last + 1 < target { Extent::Gap }",
+    "theorem": "link_extent"
+  },
+  {
+    "name": "misplaced_extension",
+    "file": "rust/crates/tx/src/replay/checkpoint.rs",
+    "find": "Some(at) => if at != last + 1 { Extent::Gap }",
+    "replace": "Some(at) => if at < last + 1 { Extent::Gap }",
+    "theorem": "link_extent"
+  },
+  {
+    "name": "expose_unsupported_target",
+    "file": "rust/crates/tx/src/replay/checkpoint.rs",
+    "find": "else if at <= target { Extent::Interrupted }",
+    "replace": "else if at < target { Extent::Interrupted }",
+    "theorem": "link_extent"
+  },
+  {
+    "name": "resume_before_root",
+    "file": "rust/crates/tx/src/replay/checkpoint.rs",
+    "find": "Some(publication) => publication <= applied,",
+    "replace": "Some(publication) => true,",
+    "theorem": "link_resumable"
+  },
+  {
+    "name": "resume_across_gap",
+    "file": "rust/crates/tx/src/replay/checkpoint.rs",
+    "find": "applied + 1 == at && at <= target",
+    "replace": "applied < at && at <= target",
+    "theorem": "link_resumable"
+  },
+  {
     "name": "stale_catalog_ignores_the_stored_digest",
     "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "find": "ensures out == (seq as int == 0xc000_0000_0000_0000u64 + through && stored@ == expected@),",
-    "replace": "ensures out == (seq as int == 0xc000_0000_0000_0000u64 + through),",
+    "find": "ensures out == (seq as int == 13_835_058_055_282_163_712u64 + through && stored@ == expected@),",
+    "replace": "ensures out == (seq as int == 13_835_058_055_282_163_712u64 + through),",
     "theorem": "link_names_publication"
   },
   {
     "name": "wrong_file_ignores_the_named_cut",
     "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "find": "ensures out == (seq as int == 0xc000_0000_0000_0000u64 + through && stored@ == expected@),",
+    "find": "ensures out == (seq as int == 13_835_058_055_282_163_712u64 + through && stored@ == expected@),",
     "replace": "ensures out == (stored@ == expected@),",
     "theorem": "link_names_publication"
   },

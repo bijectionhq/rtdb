@@ -1294,3 +1294,19 @@ An empty target can precede a probe at the same position only once per attempt.
 For final cut `c` and final floor `f`, at most `(c + 2) * f` passes are invoked, including discarded attempts.
 The bound assumes a completed drain and counts neither admission work within a pass nor provider waits.
 The asynchronous calls, identity of the stand, authenticity of page and trim reports, byte decoding and treatment of extensions are still separate obligations.
+
+## Recovery after a retained checkpoint
+
+`checkpoint::select` sees every decoded announcement, including those past the requested cut.
+After selection, `checkpoint::clip` truncates the original vector at the requested length.
+Verus checks the actual truncation and `clipped_deliveries` shows it preserves exactly the records at or below the cut in their original order on an admitted range.
+An unsupported frame ends lookahead when it lies beyond the target.
+Handing off an interrupted replay requires adjacency to the applied state, a stop within the target and a reached anchor.
+The links for `extent` and `resumable` connect those decisions to `Tail.interrupted_handoff`.
+`Tail.release_iff` characterizes success for both warm and cold readers.
+
+`CheckpointReadback.selected_replay` composes a completed drain, its final attempt's page cover, publication selection, physical readback, clipping and suffix replay.
+It gives the exact final position and fold, every ordered suffix receipt with its original ordinal, the lengths decoded and replayed and the page and pass bounds.
+Its publication premise concerns each published cut, even when the announcement is delivered after the target.
+The decoder, correspondence of the stored digest with the published fold, identity of the log, page evidence and association between the final drain and its pages remain trusted inputs.
+The asynchronous caller, covered-frame admission and the production receipt retention policy remain separate obligations.

@@ -45,7 +45,7 @@ fn same_digest(left: &[u8; 32], right: &[u8; 32]) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (seq as int == 0xc000_0000_0000_0000u64 + through && stored@ == expected@),
+    ensures out == (seq as int == 13_835_058_055_282_163_712u64 + through && stored@ == expected@),
 ))]
 pub(super) fn names_publication(seq: u64, through: u64, stored: &[u8; 32], expected: &[u8; 32]) -> bool {
     seq.checked_sub(TOP_PAGE_SEQ) == Some(through) && same_digest(stored, expected)

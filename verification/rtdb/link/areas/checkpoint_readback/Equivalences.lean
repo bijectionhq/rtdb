@@ -13,6 +13,33 @@ namespace RTDB.Link.checkpoint_readback
 
 open RTDB.Recovery
 
+theorem link_extent (predecessor target count : Nat) (extension : Option Nat)
+    (bounded : target < 2 ^ 64) :
+    extent predecessor target count extension = Tail.extent predecessor target count extension := by
+  have bad : target < predecessor ∨ (predecessor : Int) + count > 18446744073709551615 ↔
+      ¬ (predecessor ≤ target ∧ predecessor + count < 2 ^ 64) := by omega
+  unfold extent Tail.extent
+  dsimp only
+  split
+  · rw [ite_eq_right (bad.mp (by omega))]
+  · have valid : predecessor ≤ target ∧ predecessor + count < 2 ^ 64 := by omega
+    have cast : (target : Int) - predecessor = ((target - predecessor : Nat) : Int) := by omega
+    have fits : target - predecessor < 2 ^ 64 := by omega
+    rw [ite_eq_left valid, cast, clipUnsigned_nat 64 _ fits]
+    cases extension with
+    | none =>
+      have short : (predecessor : Int) + count < target ↔ ¬ target ≤ predecessor + count := by omega
+      simp only [short, ite_not]
+    | some atPos =>
+      have adjacent : (atPos : Int) = (predecessor : Int) + count + 1 ↔
+          atPos = predecessor + count + 1 := by omega
+      have owed : target < atPos ↔ ¬ atPos ≤ target := by omega
+      simp only [ne_eq, adjacent, ite_not, owed]
+
+theorem link_resumable (applied atPos target : Nat) (anchor : Option Nat) :
+    resumable applied atPos target anchor ↔ Tail.resumable applied atPos target anchor = true := by
+  cases anchor <;> simp [resumable, Tail.resumable] <;> omega
+
 theorem link_placement (predecessor target through announced : Nat) :
     placement predecessor target through announced =
       Cover.Opening.place predecessor target through announced := by
@@ -28,9 +55,9 @@ theorem link_placement (predecessor target through announced : Nat) :
 theorem link_names_publication (seq through : Nat) (stored expected : Vector UInt8 32) :
     names_publication seq through stored expected ↔
       CheckpointReadback.namesPublication seq through stored.toList expected.toList = true := by
-  simp only [names_publication, CheckpointReadback.namesPublication, CheckpointReadback.topPage,
-    decide_eq_true_eq]
-  constructor <;> rintro ⟨named, same⟩ <;> exact ⟨by omega, same⟩
+  rw [CheckpointReadback.namesPublication, decide_eq_true_eq]
+  unfold names_publication CheckpointReadback.topPage
+  by_cases same : stored.toList = expected.toList <;> simp [same] <;> omega
 
 theorem link_same_image (observedTop observedFold top fold : Vector UInt8 32) :
     same_image observedTop observedFold top fold ↔
@@ -48,9 +75,12 @@ theorem link_digest_match (held : Option (Vector UInt8 32)) (observed : Vector U
   cases held <;> simp [digest_match, CheckpointReadback.digestMatch]
 
 #print axioms link_placement
+#print axioms link_extent
+#print axioms link_resumable
 #print axioms link_names_publication
 #print axioms link_same_image
 #print axioms link_covered_head
 #print axioms link_digest_match
+#print axioms CheckpointReadback.selected_replay
 
 end RTDB.Link.checkpoint_readback

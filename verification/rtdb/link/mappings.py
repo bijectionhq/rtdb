@@ -55,4 +55,7 @@ ENUMS = {
         "Skip": (".skip", ()), "Gap": (".gap", ()),
         "Exact": (".exact", (ty("u64"), ty("bool"))), "Later": (".later", (ty("u64"), ty("bool"))),
     }),
+    "Extent": ("RTDB.Recovery.Tail.Extent", (), {
+        "Complete": (".complete", (ty("u64"),)), "Interrupted": (".interrupted", ()), "Gap": (".gap", ()),
+    }),
 }

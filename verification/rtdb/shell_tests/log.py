@@ -483,9 +483,16 @@ class LogShellTests(ShellCase):
              ("let frame = commitment::StoredFrame::decode(&record.bytes)?;\n"
               "        let protection = self.protection.as_deref().ok_or_else(crate::no_writer)?;",)),
             ("base replay carries the authenticated prefix and exact stop position to its caller",
-             "Err(ScanError::Read(SegmentLogError::Extension { at, kind })) =>\n"
-             "                        return Err(ReplayError::Extension { at, through: end, kind, resume: Box::new(state) }),",
-             ("Err(ScanError::Read(SegmentLogError::Extension { .. })) => return Ok(state),",)),
+             "if checkpoint::resumable(state.head.0, at.0, through.0, anchor) {",
+             ("if checkpoint::resumable(state.head.0, at.0, through.0, None) {", "if true {")),
+            ("base replay carries the authenticated prefix and exact stop position to its caller",
+             "Err(ScanError::Read(SegmentLogError::Extension { at, kind })) => {\n"
+             "                        if verify.is_some() {",
+             ("Err(ScanError::Read(SegmentLogError::Extension { at, kind })) => {\n"
+              "                        if false {",)),
+            ("base replay carries the authenticated prefix and exact stop position to its caller",
+             "return Err(ReplayError::extension(state, at, end, kind, None));",
+             ("return Ok(state);",)),
             ("a private cold rewind verifies and archives the exact source and its singleton marker",
              "if seal.previous_last != parked.through || seal.last != at || seal.chain != keeper_chain",
              ("if seal.last != at || seal.chain != keeper_chain",)),

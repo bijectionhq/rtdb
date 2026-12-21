@@ -687,6 +687,11 @@ rule DurablePrefixCuts {
     -- For an ordinary retained publication, filter on through <= target and select the last surviving announcement in delivery order.
     -- Then require through >= floor - 1 at a positive floor, without falling back to an older announcement across a gap.
     -- A later announcement can supply the image at its cut without applying the announcement before its position.
+    -- Select over the complete decoded range before truncating to target - (floor - 1) adjacent frames.
+    -- Refuse a short range without an extension and any extension outside the next position.
+    -- An extension beyond the target ends lookahead without interrupting replay.
+    -- At or below the target, return a prefix only at the extension's predecessor with the selected anchor already reached and no comparison pending (RTDB.Recovery.Tail.interrupted_handoff).
+    -- A completed drain with authentic pages and a correctly published accepted image recovers the requested fold and its ordered suffix receipts (RTDB.Recovery.CheckpointReadback.selected_replay).
     -- An applied recovery owner protects the suffix from through + 1 and therefore prevents trim beyond through.
     -- This comparison alone establishes neither the identity of the selected object nor the completeness of the retained scan.
     -- The final cursor must reach the requested cut before any filtering of receipt events or publications.
@@ -696,6 +701,7 @@ rule DurablePrefixCuts {
     -- The first accepted page's floor already satisfies the checkpoint admission, and a target at the checkpoint reads no tail (RTDB.Recovery.Tail.admitted, at_checkpoint).
     -- On a warm read below the applied position the head regressed.
     -- At or above it a retained anchor must match once, even at the final representable ordinal.
+    -- Both cold and warm replay release success only at the exact requested position with no anchor comparison pending (RTDB.Recovery.Tail.release_iff).
     -- The comparison creates no second application or receipt, and a checkpoint with no held record advances directly to its suffix (RTDB.Recovery.Tail.warm_restore, exhausted_checkpoint).
     -- Compare at the exact applied ordinal by the stored frame digest if present.
     -- Without it require the same epoch and a held matching record and sections, propagating a failed decode.

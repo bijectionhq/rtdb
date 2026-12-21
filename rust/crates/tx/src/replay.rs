@@ -38,7 +38,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use rtdb_fold_persisted::catalog::roots::{Catalogs, ForkPin};
-use rtdb_log::segment_log::{Entry, Retained, RetainedEnd};
+use rtdb_log::segment_log::{Entry, ExtensionKind, Retained, RetainedEnd};
 use rtdb_history::{admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory}, frame_header::{FrameCoordinates, FrameStream}};
 use crate::log_entry::RecordLog;
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
@@ -51,7 +51,7 @@ use cut::CutReplay;
 
 /// Why a replay stopped short of the position it was asked to reach.
 pub enum ReplayError {
-    Extension { at: Lsn, through: Lsn, kind: rtdb_log::segment_log::ExtensionKind, resume: Box<Committed> },
+    Extension { at: Lsn, through: Lsn, kind: ExtensionKind, resume: Box<Committed> },
     /// The log moved backwards (`rtdb/log-regressed`): it ends below
     /// what this process applied, or holds another record at an applied position.
     Regressed(Anomaly),
@@ -72,6 +72,14 @@ impl ReplayError {
         // A state with no records and no cold root was never seeded from the log.
         let resume = resume.filter(|state| !state.records.is_empty() || state.root.is_some()).map(Box::new);
         Self::Failed { error, resume }
+    }
+
+    fn extension(state: Committed, at: Lsn, through: Lsn, kind: ExtensionKind, anchor: Option<u64>) -> Self {
+        if checkpoint::resumable(state.head.0, at.0, through.0, anchor) {
+            Self::Extension { at, through, kind, resume: Box::new(state) }
+        } else {
+            Self::failed(kind.anomaly(), None)
+        }
     }
 }
 
@@ -1010,8 +1018,12 @@ impl Committed {
                             replay_order::TrimProgress::Unavailable => return Err(replay_scan_failure(ScanError::Trimmed { floor }, Some(state))),
                         }
                     }
-                    Err(ScanError::Read(SegmentLogError::Extension { at, kind })) =>
-                        return Err(ReplayError::Extension { at, through: end, kind, resume: Box::new(state) }),
+                    Err(ScanError::Read(SegmentLogError::Extension { at, kind })) => {
+                        if verify.is_some() {
+                            return Err(ReplayError::failed(kind.anomaly(), None));
+                        }
+                        return Err(ReplayError::extension(state, at, end, kind, None));
+                    }
                     Err(error) => return Err(replay_scan_failure(error, Some(state))),
                 };
                 if let Some(floor) = records.floor() {
@@ -1030,8 +1042,8 @@ impl Committed {
                 }
                 let (entry, charge) = match db_log.decode_charged(lsn, &bytes) {
                     Ok(entry) => entry,
-                    Err(error) => match rtdb_log::segment_log::ExtensionKind::from_anomaly(&error) {
-                        Some(kind) => return Err(ReplayError::Extension { at: lsn, through: end, kind, resume: Box::new(state) }),
+                    Err(error) => match ExtensionKind::from_anomaly(&error) {
+                        Some(kind) => return Err(ReplayError::extension(state, lsn, end, kind, None)),
                         None => return Err(ReplayError::failed(error, Some(state))),
                     },
                 };
@@ -1041,14 +1053,25 @@ impl Committed {
                     return Err(ReplayError::failed(error, Some(state)));
                 }
                 if let Err(error) = state.apply_log(db_log, lsn, entry, charge).await {
-                    if let Some(kind) = rtdb_log::segment_log::ExtensionKind::from_anomaly(&error) {
-                        return Err(ReplayError::Extension { at: lsn, through: end, kind, resume: Box::new(state) });
+                    if let Some(kind) = ExtensionKind::from_anomaly(&error) {
+                        return Err(ReplayError::extension(state, lsn, end, kind, None));
                     }
                     return Err(ReplayError::failed(error, Some(state)));
                 }
                 state.read_back(stored, opening.digest).map_err(ReplayError::Regressed)?;
             }
-            return Ok(state);
+            return state.finish_read(end, verify.is_some());
+        }
+    }
+
+    /// An exhausted stream can release a read only at its exact target
+    /// and after comparison of every required warm anchor.
+    fn finish_read(self, end: Lsn, pending_anchor: bool) -> std::result::Result<Self, ReplayError> {
+        match replay_order::resume(self.head.0, end.0, pending_anchor) {
+            replay_order::Resume::Current => Ok(self),
+            replay_order::Resume::Regressed => Err(ReplayError::Regressed(log_head_regressed(end, self.head))),
+            replay_order::Resume::Verify | replay_order::Resume::Advance(_) =>
+                Err(ReplayError::failed(segment_log_error(SegmentLogError::Unavailable), Some(self))),
         }
     }
 
@@ -1092,10 +1115,16 @@ impl Committed {
             root: rtdb_fold_persisted::catalog::roots::root(db_log.database, &image.root),
             root_publish: image.root,
         });
-        decoded.retain(|frame| frame.at <= end);
-        let retained_end = match retained_end {
-            RetainedEnd::Extension { at, .. } if at > end => RetainedEnd::Complete,
-            retained_end => retained_end,
+        // Selection needs every retained announcement, including those past the read.
+        // The ordered scan's adjacent positions then let us drop lookahead by length.
+        let extension = match &retained_end {
+            RetainedEnd::Complete => None,
+            RetainedEnd::Extension { at, .. } => Some(at.0),
+        };
+        let retained_end = match checkpoint::clip(&mut decoded, predecessor.0, end.0, extension) {
+            checkpoint::Extent::Gap => return Err(ReplayError::failed(segment_log_error(SegmentLogError::Unavailable), None)),
+            checkpoint::Extent::Complete(_) => RetainedEnd::Complete,
+            checkpoint::Extent::Interrupted => retained_end,
         };
         // A fork child with no root of its own opens from the parent root its first record pins: its log starts right
         // after that root's position.
@@ -1183,6 +1212,7 @@ impl Committed {
         }
         let scope = db_log.seat().map(|seat| seat.log.scope());
         let cell = scope.as_ref().map(|scope| scope.cell.as_str());
+        let anchor = checkpoint.as_ref().map(|(_, _, _, publication)| publication.0);
         for Retained { at, entry: (entry, charge, opening), digest } in decoded {
             let is_covered = checkpoint.as_ref().is_some_and(|(through, _, _, _)| at <= *through);
             if !is_covered {
@@ -1205,24 +1235,17 @@ impl Committed {
                 }
             }
             if let Err(error) = state.apply_checked(at, entry, charge, checked, ReplayPreparation::LoadResidency, Self::read_stream).await {
-                let nominated = checkpoint.as_ref().is_none_or(|(_, _, _, at)| state.head >= *at);
-                if nominated && let Some(kind) = rtdb_log::segment_log::ExtensionKind::from_anomaly(&error) {
-                    return Err(ReplayError::Extension { at, through: end, kind, resume: Box::new(state) });
+                if let Some(kind) = ExtensionKind::from_anomaly(&error) {
+                    return Err(ReplayError::extension(state, at, end, kind, anchor));
                 }
                 return Err(ReplayError::failed(error, None));
             }
             state.read_back(digest, exact).map_err(ReplayError::Regressed)?;
         }
         if let RetainedEnd::Extension { at, kind } = retained_end {
-            if checkpoint.as_ref().is_some_and(|(_, _, _, publication)| state.head < *publication) {
-                return Err(ReplayError::failed(kind.anomaly(), None));
-            }
-            return Err(ReplayError::Extension { at, through: end, kind, resume: Box::new(state) });
+            return Err(ReplayError::extension(state, at, end, kind, anchor));
         }
-        if state.head < end {
-            return Err(ReplayError::failed(segment_log_error(SegmentLogError::Unavailable), Some(state)));
-        }
-        Ok(state)
+        state.finish_read(end, false)
     }
 
 

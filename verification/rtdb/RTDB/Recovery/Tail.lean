@@ -138,6 +138,52 @@ def resume (applied target : Nat) (recorded : Bool) : Resume :=
   else if target = applied then .current
   else .advance (applied + 1)
 
+/-- Reusing the resume decision at stream exhaustion requires the
+requested end and no pending comparison, including for a zero-length tail. -/
+theorem release_iff (applied target : Nat) (pending : Bool) :
+    resume applied target pending = .current ↔ applied = target ∧ pending = false := by
+  by_cases same : applied = target
+  · subst target
+    cases pending <;> simp [resume]
+  · cases pending <;> simp [resume, same, Ne.symm same] <;> split <;> simp
+
+inductive Extent where
+  | complete (count : Nat)
+  | interrupted
+  | gap
+  deriving DecidableEq, Repr
+
+/-- Lookahead is available during image selection. Application receives
+only the prefix owed by the target, or the prefix before an unsupported
+position that is still owed. -/
+def extent (predecessor target count : Nat) (extension : Option Nat) : Extent :=
+  let last := predecessor + count
+  if predecessor ≤ target ∧ last < 2 ^ 64 then
+    match extension with
+    | none => if target ≤ last then .complete (target - predecessor) else .gap
+    | some atPos =>
+      if atPos = last + 1 then
+        if target < atPos then .complete (target - predecessor) else .interrupted
+      else .gap
+  else .gap
+
+def resumable (applied atPos target : Nat) (anchor : Option Nat) : Bool :=
+  decide (applied + 1 = atPos ∧ atPos ≤ target ∧ anchor.getD 0 ≤ applied)
+
+theorem interrupted_iff (predecessor target count atPos : Nat) :
+    extent predecessor target count (some atPos) = .interrupted ↔
+      predecessor + count < 2 ^ 64 ∧ predecessor + count + 1 = atPos ∧ atPos ≤ target := by
+  unfold extent
+  dsimp only
+  split <;> (try split) <;> (try split) <;> simp_all <;> omega
+
+theorem interrupted_handoff (predecessor target count atPos : Nat) (anchor : Option Nat)
+    (stop : extent predecessor target count (some atPos) = .interrupted) :
+    resumable (predecessor + count) atPos target anchor = true ↔ anchor.getD 0 < atPos := by
+  obtain ⟨_, next, owed⟩ := (interrupted_iff _ _ _ _).mp stop
+  simp [resumable, next, owed]
+  omega
+
 /-- A digest comparison settles the question when available. Otherwise
 all three decoded components must match the applied record. -/
 def anchorMatches (applied position : Nat) (digest : Option Bool)

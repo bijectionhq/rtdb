@@ -213,4 +213,103 @@ theorem hidden_basis_selected :
         ⟨28, ⟨25, 25, 0, (), ()⟩⟩]).answer =
       .image 25 true ⟨⟨25, 25, 0, (), ()⟩, 25, 27, []⟩ (some ⟨⟨24, 24, 0, (), ()⟩, 24, 27, []⟩) := rfl
 
+open _root_.Logkeeper.Fold (Fold)
+open _root_.Logkeeper.Fold.Fold (Reader Holds replay inOrder)
+
+/-- The decoder supplies the published object. Its position comes from
+the delivered frame, including a frame beyond the requested target. -/
+def announcements {E : Type} (decode : E → Option (Published D)) (rows : List (Tail.Read E)) :=
+  rows.filterMap fun row => (decode row.entry).map (fun p => Announced.mk row.position p)
+
+/-- Compose the retained pass schedule, the final attempt's page ranges,
+selection over the full lookahead, and replay at the requested cut.
+The object interpretation is required only at publication cuts. Every
+suffix position and receipt comes from the actual delivered pages. -/
+theorem selected_replay {E M R : Type} [DecidableEq D] (F : Fold E M) (answer : Nat → E → Option R)
+    (decode : E → Option (Published D)) (interpret : D → M)
+    (log : List E) (pages : List (Tail.Reply log)) (limit epoch : Nat)
+    {target floor last anchor : Nat} {charges : List Nat} {future : Bool}
+    {e : Edges (Published D) Unit} {basis : Option (Edges (Published D) Unit)} (image : Installed D)
+    (schedule : Log.Retained.Drain target 1 0 (.target target) floor last charges)
+    (representable : last < 2 ^ 64)
+    (covered : Tail.covers (floor - 1) last pages)
+    (bounded : ∀ p ∈ pages, p.page.through - p.page.after ≤ limit)
+    (published : ∀ row ∈ pages.flatMap Tail.Reply.reads, ∀ p, decode row.entry = some p →
+      p.through < row.position ∧ interpret p.fold = F.run (log.take p.through))
+    (found : (native (floor - 1) target (announcements decode (pages.flatMap Tail.Reply.reads))).answer =
+      .image anchor future e basis)
+    (accepted : accepts image e.imageRoot = true) :
+    let rows := pages.flatMap Tail.Reply.reads
+    let clipped := rows.take (target - (floor - 1))
+    let through := e.imageRoot.through
+    let suffix := clipped.drop (through - (floor - 1))
+    let out := suffix.map (fun x => (x.position, x.entry))
+    let reader : Reader M := ⟨through, epoch, interpret image.fold⟩
+    let recovered := replay F reader (out.map (Tail.deliver epoch))
+    Tail.extent (floor - 1) target rows.length none = .complete clipped.length ∧
+      rows.length = last - (floor - 1) ∧ clipped.length = target - (floor - 1) ∧
+      out.length = target - through ∧ charges.length ≤ (last + 2) * floor ∧
+      pages.length ≤ rows.length ∧ rows.length ≤ pages.length * limit ∧
+      recovered.applied = target ∧ Holds F log recovered ∧
+      recovered.summary = F.run (log.take target) ∧
+      Tail.receipts answer out = (inOrder log epoch (through + 1) (target - through)).filterMap
+        (fun d => answer d.position d.entry) := by
+  intro rows clipped through suffix out reader recovered
+  obtain ⟨lo, hi, reached, _, cost⟩ := Log.Retained.completed schedule
+  obtain ⟨_, positions, least, most⟩ := Tail.covered_range _ _ _ pages covered bounded
+  have size : rows.length = last - (floor - 1) := by
+    simpa only [List.length_map, List.length_range'] using congrArg List.length positions
+  have trimmed : clipped.length = target - (floor - 1) := by
+    rw [show clipped = rows.take (target - (floor - 1)) from rfl, List.length_take]
+    omega
+  obtain ⟨⟨a, member, object, _, _⟩, lower, upper, _, _, _, folded, _⟩ := opened image found accepted
+  change floor - 1 ≤ through at lower
+  change through ≤ target at upper
+  have length : suffix.length = target - through := by
+    unfold suffix
+    rw [List.length_drop, trimmed]
+    omega
+  refine ⟨?_, size, trimmed, by rw [show out = _ from rfl, List.length_map, length], cost,
+    by omega, by omega, ?_⟩
+  · rw [size, trimmed]
+    simp only [Tail.extent, show floor - 1 + (last - (floor - 1)) = last by omega,
+      show floor - 1 ≤ target by omega, representable, reached, and_self, ↓reduceIte]
+  have backed : ∀ r ∈ rows, Tail.Backed log r := by
+    intro r mem
+    obtain ⟨p, _, read⟩ := List.mem_flatMap.mp mem
+    exact p.backed r read
+  have holds : Holds F log reader := by
+    obtain ⟨row, mem, named⟩ := List.mem_filterMap.mp member
+    obtain ⟨p, read, rfl⟩ := Option.map_eq_some_iff.mp named
+    obtain ⟨before, correct⟩ := published row mem p read
+    have present := (backed row mem).exact.2.2.2
+    have fits := (List.getElem?_eq_some_iff.mp present).1
+    change e.imageRoot = p at object
+    change e.imageRoot.through ≤ log.length ∧ interpret image.fold = F.run (log.take e.imageRoot.through)
+    rw [folded, object]
+    exact ⟨by omega, correct⟩
+  unfold recovered out
+  rcases Nat.eq_or_lt_of_le upper with same | due
+  · have empty : suffix = [] := List.eq_nil_of_length_eq_zero (by omega)
+    rw [empty, ← same, Nat.sub_self]
+    exact ⟨rfl, holds, holds.2, rfl⟩
+  · have valid : ∀ r ∈ suffix, Tail.Backed log r :=
+      fun r mem => backed r (List.mem_of_mem_take (List.mem_of_mem_drop mem))
+    have auth : Tail.Authentic log suffix := fun r mem => (valid r mem).exact.2.2.2
+    have indices : suffix.map Tail.Read.position = List.range' (through + 1) (target - through) := by
+      unfold suffix clipped rows
+      rw [List.map_drop, List.map_take, positions, List.take_range'_of_length_ge (by omega),
+        List.drop_range', Nat.mul_one, show floor - 1 + 1 + (through - (floor - 1)) = through + 1 by omega,
+        show target - (floor - 1) - (through - (floor - 1)) = target - through by omega]
+    have scanned : Tail.scan target (through + 1) suffix = .ok out := by
+      apply (Tail.scan_range log target suffix _ _ due
+        (fun r mem => valid r (List.mem_of_mem_take mem))).mpr
+      rw [Nat.add_sub_add_right, ← length, List.take_length, length]
+      exact ⟨indices, rfl⟩
+    obtain ⟨applied, sound, result⟩ :=
+      Tail.restored F log reader epoch target suffix out holds (Nat.le_refl _) auth scanned
+    refine ⟨applied, sound, result, ?_⟩
+    exact (by simpa only [Nat.add_sub_add_right] using
+      Tail.receipts_preserved answer log epoch target _ suffix out auth scanned)
+
 end RTDB.Recovery.CheckpointReadback

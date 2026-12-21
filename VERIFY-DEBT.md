@@ -1205,3 +1205,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   The caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_retained_replay_requires_every_evidenced_position`.
   Verus checked the pass decisions and finite reply composition, and Lean checked the links and completed drain bound.
   The async caller, provider evidence and decoder remain separate obligations.
+- refactor(replay): clip retained lookahead after checkpoint selection and require exact release.
+  The new native cases await `cargo test --locked -p rtdb-tx --lib replay::checkpoint::tests`.
+  The caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_retained_lookahead_and_exact_replay_release shell_tests.native_decisions.NativeDecisions.test_native_callers shell_tests.log.LogShellTests.test_opaque_frame_admission_and_replay_keep_the_checked_prefix`.
+  The asynchronous replay callers, decoder, admission fold and physical page evidence remain separate obligations.

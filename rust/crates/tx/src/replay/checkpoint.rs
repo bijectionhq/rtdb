@@ -38,6 +38,85 @@ pub(super) enum Placement {
     Later(u64, bool),
 }
 
+/// Selection can read announcements after the requested cut. Only
+/// records through that cut may enter replay. An unsupported frame
+/// interrupts the read exactly when it is the next one still owed.
+pub(super) enum Extent {
+    Complete(u64),
+    Interrupted,
+    Gap,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == {
+        let last = predecessor + count;
+        if target < predecessor || last > u64::MAX {
+            Extent::Gap
+        } else {
+            match extension {
+                Some(at) => if at != last + 1 { Extent::Gap }
+                    else if at <= target { Extent::Interrupted }
+                    else { Extent::Complete((target - predecessor) as u64) },
+                None => if last < target { Extent::Gap }
+                    else { Extent::Complete((target - predecessor) as u64) },
+            }
+        }
+    },
+))]
+pub(super) fn extent(predecessor: u64, target: u64, count: u64, extension: Option<u64>) -> Extent {
+    let Some(last) = predecessor.checked_add(count) else { return Extent::Gap; };
+    let Some(needed) = target.checked_sub(predecessor) else { return Extent::Gap; };
+    if let Some(at) = extension {
+        if replay_order::following(last) != Some(at) { return Extent::Gap; }
+        if at <= target { return Extent::Interrupted; }
+    }
+    if count < needed { return Extent::Gap; }
+    Extent::Complete(needed)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Gap) <==> (
+        target < predecessor || predecessor + old(frames)@.len() > u64::MAX
+        || match extension {
+            Some(at) => at != predecessor + old(frames)@.len() + 1,
+            None => predecessor + old(frames)@.len() < target,
+        }
+    ),
+    out matches Extent::Complete(n) ==> (
+        n <= old(frames)@.len() && predecessor + n == target
+        && final(frames)@ == old(frames)@.take(n as int)
+        && (extension matches Some(at) ==> at > target)
+    ),
+    !(out is Complete) ==> final(frames)@ == old(frames)@,
+    out is Interrupted ==> (
+        extension is Some && extension.unwrap() <= target
+        && extension.unwrap() == predecessor + old(frames)@.len() + 1
+    ),
+))]
+pub(super) fn clip<T>(frames: &mut Vec<T>, predecessor: u64, target: u64, extension: Option<u64>) -> Extent {
+    let result = extent(predecessor, target, frames.len() as u64, extension);
+    if let Extent::Complete(n) = result {
+        frames.truncate(n as usize);
+    }
+    result
+}
+
+/// A state returned with an unsupported frame must already name the
+/// selected root and stop exactly at the frame's predecessor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (applied + 1 == at && at <= target && match anchor {
+        None => true,
+        Some(publication) => publication <= applied,
+    }),
+))]
+pub(super) fn resumable(applied: u64, at: u64, target: u64, anchor: Option<u64>) -> bool {
+    if at > target || replay_order::following(applied) != Some(at) { return false; }
+    match anchor {
+        None => true,
+        Some(publication) => applied >= publication,
+    }
+}
+
 /// The per-announcement decision, linked to `RTDB.Recovery.Cover.Opening.place`.
 /// A cut above the target is ignored, a cut below the physical predecessor is a
 /// gap, and otherwise the image is exact at the predecessor or later than it.
@@ -243,5 +322,34 @@ mod tests {
     fn a_gap_cannot_conceal_a_later_decoder_failure() {
         let rows = [Ok((23, 26, 1)), Err(2), Err(3)];
         assert!(matches!(scan(&rows, 27), Err(2)));
+    }
+
+    #[test]
+    fn select_before_clipping_keeps_a_future_publication_out_of_replay() {
+        let mut frames: Vec<Result<(u64, u64, u8), u8>> =
+            vec![Ok((2, 4, 1)), Ok((4, 5, 2)), Ok((5, 6, 3))];
+        let selected = select(&frames, 3, 4, |row| {
+            let (through, at, root) = (*row)?;
+            Ok::<_, u8>(Some(Announcement { through, at, root }))
+        });
+        assert!(matches!(selected, Ok(Scan::Later(Image { anchor: 4, before_publish: true, root: 2 }, None))));
+        assert!(matches!(clip(&mut frames, 3, 4, Some(7)), Extent::Complete(1)));
+        assert_eq!(frames, [Ok((2, 4, 1))]);
+    }
+
+    #[test]
+    fn an_interrupted_replay_releases_only_at_the_first_unread_frame_after_the_anchor() {
+        let mut frames = vec![11, 12];
+        assert!(matches!(clip(&mut frames, 10, 13, None), Extent::Gap));
+        assert!(matches!(clip(&mut frames, 10, 13, Some(14)), Extent::Gap));
+        assert!(matches!(clip(&mut frames, 10, 13, Some(13)), Extent::Interrupted));
+        assert_eq!(frames, [11, 12]);
+        assert!(resumable(12, 13, 13, Some(12)));
+        assert!(!resumable(12, 13, 13, Some(13)));
+        assert!(!resumable(11, 13, 13, Some(10)));
+        assert!(!resumable(12, 13, 12, None));
+        assert!(matches!(extent(u64::MAX, u64::MAX, 0, None), Extent::Complete(0)));
+        assert!(matches!(extent(u64::MAX, u64::MAX, 1, None), Extent::Gap));
+        assert!(!resumable(u64::MAX, 0, u64::MAX, None));
     }
 }

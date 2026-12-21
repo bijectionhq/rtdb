@@ -3,6 +3,7 @@ use crate::replay_order::{
     admits_checkpoint, admits_page_position, after_page, after_trim, deliver, following,
     observed_head, page_start, resume, retained_next, retained_retry, retained_span,
 };
+use crate::checkpoint::{Extent, clip, resumable};
 use vstd::prelude::*;
 
 verus! {
@@ -190,6 +191,62 @@ fn retained_retry_covers_partial_read(
             else { return None; };
         retained_retry(pass, from, floor, target, trimmed, head)
     }
+}
+
+// On an arbitrary sequence of page deliveries, comparing the original
+// positions with the target retains precisely the same records as clipping
+// once by length. The position ordering comes from delivery itself.
+fn clipped_deliveries(
+    records: &mut Vec<(u64, u64, u64)>, prior: u64, target: u64,
+    extension: Option<u64>, anchor: Option<u64>,
+) -> (out: Extent)
+    ensures
+        !(out is Gap) <==> (
+            ordered(u64::MAX, prior, old(records)@) && prior <= target
+            && match extension {
+                None => target <= prior + old(records)@.len(),
+                Some(at) => at == prior + old(records)@.len() + 1,
+            }
+        ),
+        !(out is Gap) ==> (
+            prior + final(records)@.len() <= target
+            && (forall|i: int| 0 <= i < old(records)@.len() ==>
+                (i < final(records)@.len() <==> (#[trigger] old(records)@[i]).0 <= target))
+            && (forall|i: int| 0 <= i < final(records)@.len() ==>
+                #[trigger] final(records)@[i] == old(records)@[i])
+        ),
+        out is Complete ==> prior + final(records)@.len() == target,
+        out is Interrupted ==> (
+            extension is Some && extension.unwrap() <= target
+            && prior + final(records)@.len() + 1 == extension.unwrap()
+        ),
+        out is Gap ==> final(records)@ == old(records)@,
+{
+    if !records.is_empty() {
+        let Some((_, _, _)) = admitted_page_extends_the_applied_prefix(u64::MAX, prior, records.as_slice())
+            else { return Extent::Gap; };
+    }
+    let ghost input = records@;
+    assert(ordered(u64::MAX, prior, input));
+    if !records.is_empty() {
+        let i = records.len() - 1;
+        assert(input[i as int].0 == prior + records@.len());
+    }
+    let verdict = clip(records, prior, target, extension);
+    if let Extent::Gap = verdict { return verdict; }
+    let applied = prior + records.len() as u64;
+    match verdict {
+        Extent::Complete(_) => {
+            let done = resume(applied, target, false);
+            assert(done is Current);
+        }
+        Extent::Interrupted => {
+            let checkpoint_ready = resumable(applied, extension.unwrap(), target, anchor);
+            assert(checkpoint_ready == (anchor matches Some(at) ==> at <= applied));
+        }
+        Extent::Gap => { assert(false); }
+    }
+    verdict
 }
 
 // If the caller must compare the anchor, accepting it leaves the exact
