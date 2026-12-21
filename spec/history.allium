@@ -15,6 +15,8 @@
 -- Regrouping the same ordered decoded records preserves material failure and the receipt fold.
 -- Each transaction retains its operation list, including an empty list, while a control contributes no transaction.
 -- A fold boundary alone does not authorize publication inside an atomic packet.
+-- For a contiguous logical suffix, every control consumes a version and every transaction requires a vacant live slot at its own predecessor.
+-- A missing version or repeated slot defeats this guarded reconstruction even when a total receipt fold could still return rows.
 
 -- A reader retaining the verified delivery through three before trim can replay from birth to six.
 -- With no intervening trim the birth reader can instead open positions one through six at the later sample.
