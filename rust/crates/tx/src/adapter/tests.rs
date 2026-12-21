@@ -438,6 +438,56 @@ fn added(view: &View, add: BoundedAdd) -> Row {
 }
 
 #[test]
+fn equal_counter_writes_preserve_the_selected_arm_and_result_site() {
+    use rtdb_typed::procedure::{ExecProcedure, Limits, Registry, Refusal as Rejected};
+    let sell = BoundedAdd { min: 1, ..counter(-1, None) };
+    let mut registry = Registry::default();
+    let digest = registry.register(vec![sell.clone()],
+        Limits { reads: 1, writes: 1, fuel: 4, memory_bytes: 4096 }, None).unwrap();
+    let call = || ExecProcedure {
+        digest, canonical_args: 1_i64.to_be_bytes(), database_id: DATABASE_ID.bytes(),
+        retry_key: submit(vec![]).retry_key, epoch: 1, within: None,
+    };
+    let registered = registry.bind(call()).unwrap();
+    assert_eq!(Registry::default().bind(call()), Err(Rejected::UnknownProcedure));
+    let fallback = Submit {
+        alternative: Some(Alternative {
+            condition: Condition::Adds(BoundedAddGroup::new(vec![BoundedAdd { min: 2, ..sell.clone() }]).unwrap()),
+            on_false: vec![Mutation::Add(sell.clone())],
+        }),
+        ..submit(vec![])
+    };
+    let field = |delta| submit(vec![Mutation::Delta(rtdb_typed::submit::FieldDelta {
+        table: table(), place: sell.place.clone(), id: sell.id.clone(), column: sell.column.clone(),
+        delta, min_bound: Some(1), max_bound: Some(10),
+    })]);
+    let two = holding(counter_row(2, None));
+    let expected = vec![Write::Put { table: table(), row: counter_row(1, None) }];
+    let result = [AddResult { mutation_ordinal: 0, effective_delta: -1 }];
+    assert!(matches!(outcome(&two, &registered),
+        BatchOutcome::Writes { branch: Branch::Primary, writes, condition_adds, adds, .. }
+            if writes == expected && condition_adds == result && adds.is_empty()));
+    assert!(matches!(outcome(&two, &fallback),
+        BatchOutcome::Writes { branch: Branch::Alternative, writes, condition_adds, adds, .. }
+            if writes == expected && condition_adds.is_empty() && adds == result));
+    assert!(matches!(outcome(&two, &field(-1)),
+        BatchOutcome::Writes { writes, adds, condition_adds, .. }
+            if writes == expected && adds.is_empty() && condition_adds.is_empty()));
+    let one = holding(counter_row(1, None));
+    assert!(matches!(outcome(&one, &registered),
+        BatchOutcome::Writes { branch: Branch::Alternative, writes, .. } if writes.is_empty()));
+    assert_eq!(decide(&one, &field(-1)).unwrap_err(), Refusal::CounterBound { mutation: 0 });
+    assert_eq!(decide(&defined(), &field(1)).unwrap_err(), Refusal::CounterBound { mutation: 0 });
+    let mut missing = counter_row(0, None);
+    missing.columns.remove("balance");
+    let view = holding(missing);
+    assert_eq!(decide(&view, &field(1)).unwrap_err(), Refusal::CounterType { mutation: 0 });
+    for opening in [&defined(), &view] {
+        assert_eq!(added(opening, counter(1, None)).columns["balance"], Value::Int64(1));
+    }
+}
+
+#[test]
 fn counter_creation_carries_its_units_and_respects_unit_closure() {
     let subject = b"unit/subject".to_vec();
     let add = BoundedAdd { units_on_create: [subject.clone()].into(), ..counter(1, None) };

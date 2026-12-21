@@ -483,30 +483,60 @@ theorem inventory_specialized_selection (cell : CounterCell) (capacity stock nex
     intro accepted
     exact inside ⟨accepted.1, accepted.2.1⟩
 
-/-- Charge dispatch, three units per cell and the inventory lookup, plus the encoded
-plan, image, argument and one signed input per cell. These are logical charges. -/
+/-- Registry.install for one cell, after checking read and write slots. -/
+def singleCellBudget (fuel memory plan : Nat) : Option (Nat × Nat) :=
+  if 4 ≤ fuel ∧ plan ≤ memory ∧ 16 ≤ memory - plan then
+    some (fuel - 4, memory - plan - 16)
+  else none
+
+/-- The installed predicate pays for the image and lookup before dispatch. -/
 def inventoryBudget (fuel memory plan image : Nat) : Option (Nat × Nat) :=
   if 1 ≤ fuel ∧ image ≤ memory then
-    if 4 ≤ fuel - 1 ∧ plan ≤ memory - image ∧ 16 ≤ memory - image - plan then
-      some (fuel - 1 - 4, memory - image - plan - 16)
-    else none
+    singleCellBudget (fuel - 1) (memory - image) plan
   else none
 
 theorem inventory_budget_exact (fuel memory plan image f m : Nat) :
     inventoryBudget fuel memory plan image = some (f, m) ↔
       fuel = f + 5 ∧ memory = m + image + plan + 16 := by
-  unfold inventoryBudget
+  unfold inventoryBudget singleCellBudget
   split
   · split <;> simp <;> omega
   · simp
     omega
 
-private def boundedWrite (port : ProgramPort S V) (s : S) (cell : CounterCell) (spec : BoundedAdd) :
+/-- The port owns clearance, liveness and row reconstruction at this cut.
+Only a successful absent counter read supplies zero.
+The three answers are refusal, alternative and primary put, respectively. -/
+private def selectedWrite (port : ProgramPort S V) (s : S) (cell : CounterCell)
+    (select : Int64 → Except ProgramRefusal (Option Int64)) :
     Except ProgramRefusal (Option (Op V)) := do
   let current ← port.counter s cell
-  if spec.max.toInt < spec.min.toInt then throw (.counterOutOfBounds cell)
-  return (spec.apply (current.getD 0)).map fun next =>
+  let selected ← select (current.getD 0)
+  return selected.map fun next =>
     .put cell.table cell.iid cell.valid (port.counterValue s cell next)
+
+private def boundedWrite (port : ProgramPort S V) (s : S) (cell : CounterCell) (spec : BoundedAdd) :
+    Except ProgramRefusal (Option (Op V)) :=
+  selectedWrite port s cell fun stock =>
+    if spec.max.toInt < spec.min.toInt then .error (.counterOutOfBounds cell)
+    else .ok (spec.apply stock)
+
+/-- At a covered point, the installed byte for stock > 1 moves the lower
+bound from zero to one on the result. No such law holds outside the image. -/
+theorem inventory_threshold (cell : CounterCell) (table : List Bool) (capacity stock : Int64)
+    (domain : 0 ≤ stock.toInt)
+    (point : table[stock.toInt.toNat]? = some (decide (1 < stock.toInt))) :
+    inventorySelection cell table capacity stock = .ok (BoundedAdd.apply ⟨-1, 1, capacity⟩ stock) := by
+  rw [inventorySelection, ite_eq_left domain, point]
+  have neg : (-1 : Int64).toInt = -1 := rfl
+  have one : (1 : Int64).toInt = 1 := rfl
+  have zero : (0 : Int64).toInt = 0 := rfl
+  by_cases passes : 1 < stock.toInt
+  · have lower : 1 ≤ stock.toInt + -1 := by omega
+    have weaker : 0 ≤ stock.toInt + -1 := by omega
+    simp only [decide_eq_true passes, BoundedAdd.apply, neg, one, zero, lower, weaker, true_and]
+  · have short : ¬ 1 ≤ stock.toInt + -1 := by omega
+    simp only [decide_eq_false passes, BoundedAdd.apply, neg, one, short, false_and, if_false]
 
 private def boundedGroupWrites (port : ProgramPort S V) (s : S) (group : BoundedAddGroup) :
     Except ProgramRefusal (Option (List (Op V))) := do
@@ -516,10 +546,8 @@ private def boundedGroupWrites (port : ProgramPort S V) (s : S) (group : Bounded
 def runProgram (port : ProgramPort S V) (s : S) : ProposedOp V → Except ProgramRefusal (List (Op V))
   | .write op => .ok [op]
   | .inventory cell table capacity => do
-    let current ← port.counter s cell
-    match ← inventorySelection cell table capacity (current.getD 0) with
-    | none => return []
-    | some next => return [.put cell.table cell.iid cell.valid (port.counterValue s cell next)]
+    let selected ← selectedWrite port s cell (inventorySelection cell table capacity)
+    return selected.toList
   | .boundedAdd cell spec => do
     match ← boundedWrite port s cell spec with
     | none => .error (.counterOutOfBounds cell)
@@ -562,6 +590,31 @@ theorem run_single_add_condition (port : ProgramPort S V) (s : S) (cell : Counte
   | ok current =>
     simp only [Bind.bind, Except.bind, if_neg (not_lt.mpr bounds), Pure.pure, Except.pure, Except.map]
     cases spec.apply (current.getD 0) <;> rfl
+
+/-- Compare one ordered opening, including an unavailable read.
+This is the operation projection only, before binding a request or charging it. -/
+theorem inventory_as_condition (port : ProgramPort S V) (s : S) (cell : CounterCell)
+    (table : List Bool) (capacity : Int64) (positive : 1 ≤ capacity.toInt)
+    (covered : ∀ current, port.counter s cell = .ok current →
+      0 ≤ (current.getD 0).toInt ∧
+      table[(current.getD 0).toInt.toNat]? = some (decide (1 < (current.getD 0).toInt))) :
+    runProgram port s (.inventory cell table capacity) =
+      runProgram port s (.assertElse (.boundedAdd cell ⟨-1, 1, capacity⟩) .empty .empty) := by
+  rw [runProgram, runProgram, boundedWrite, selectedWrite, selectedWrite]
+  cases read : port.counter s cell with
+  | error cause => rfl
+  | ok current =>
+    obtain ⟨domain, point⟩ := covered current read
+    have ordered : ¬ capacity.toInt < (1 : Int64).toInt := Int.not_lt.mpr positive
+    simp only [Bind.bind, Except.bind, inventory_threshold cell table capacity _ domain point,
+      if_neg ordered, Pure.pure, Except.pure]
+    cases BoundedAdd.apply ⟨-1, 1, capacity⟩ (current.getD 0) <;> rfl
+
+/-- A later program opens the same overlay, even when that later program refuses. -/
+theorem same_writes_same_suffix (port : ProgramPort S V) (s : S) (left right later : ProposedOp V)
+    (same : runProgram port s left = runProgram port s right) :
+    runProgram port s (.sequence left later) = runProgram port s (.sequence right later) := by
+  rw [runProgram, runProgram, same]
 
 theorem assertion_selects_fallback_at_predecessor (port : ProgramPort S V) (s : S) (predicate : Digest)
     (primary fallback : ProposedOp V) (refused : port.holds s predicate = .ok false) :
@@ -1041,6 +1094,31 @@ theorem keyed_empty_selection_records (port : ProgramPort S V) (m : Machine S (B
   simp only [prepareSubmissionWithEraseRanges, Submission.guards, admitted, writeFree, Except.mapError]
   rfl
 
+/-- The keyed empty batch is determined by the selection, in both directions.
+Neither a missing image point nor an unavailable counter prepares a denial. -/
+theorem inventory_prepared_empty_iff (port : ProgramPort S V) (m : Machine S (Batch V))
+    (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos) (t : Time)
+    (key : RetryKey) (cell : CounterCell) (table : List Bool) (capacity : Int64) :
+    prepareSubmissionWithEraseRanges port m projection h floor t (some key)
+      (.guardedWrite [] (.inventory cell table capacity)) =
+      .ok (.writes (h.length + 1) ⟨⟨t, [], some key, none⟩, .inr rfl⟩) ↔
+      (port.counter (fold m (h.filterMap id)) cell >>= fun current =>
+        inventorySelection cell table capacity (current.getD 0)) = .ok none := by
+  have admitted : Guard.admitWithEraseRanges projection h floor [] = .ok () := by
+    rw [guard_exact]
+    simp
+  simp only [prepareSubmissionWithEraseRanges, Submission.guards, admitted, runProgram, selectedWrite]
+  cases read : port.counter (fold m (h.filterMap id)) cell with
+  | error cause => exact iff_of_false (by intro h; cases h) (by intro h; cases h)
+  | ok current =>
+    simp only [Bind.bind, Except.bind, Pure.pure, Except.pure, Except.mapError]
+    cases inventorySelection cell table capacity (current.getD 0) with
+    | error cause => exact iff_of_false (by intro h; cases h) (by intro h; cases h)
+    | ok selected =>
+      cases selected with
+      | none => exact iff_of_true rfl rfl
+      | some next => exact iff_of_false (by intro h; cases h) (by intro h; cases h)
+
 /-- The input comes from the same ordered fold as the recorded position.
 Visibility, erasure and live-at-time filtering belong to the counter port. -/
 theorem inventory_denial_records (port : ProgramPort S V) (m : Machine S (Batch V))
@@ -1052,14 +1130,9 @@ theorem inventory_denial_records (port : ProgramPort S V) (m : Machine S (Batch 
     prepareSubmissionWithEraseRanges port m projection h floor t (some key)
       (.guardedWrite [] (.inventory cell table capacity)) =
       .ok (.writes (h.length + 1) ⟨⟨t, [], some key, none⟩, .inr rfl⟩) := by
-  have admitted : Guard.admitWithEraseRanges projection h floor [] = .ok () := by
-    rw [guard_exact]
-    simp
-  apply keyed_empty_selection_records port m projection h floor t key [] _ admitted
-  rw [runProgram, read]
-  have selected : inventorySelection cell table capacity (current.getD 0) = .ok none := by
-    rw [inventorySelection, ite_eq_left domain, denied]
-  simp [Bind.bind, Except.bind, selected, Pure.pure, Except.pure]
+  rw [inventory_prepared_empty_iff, read]
+  change inventorySelection cell table capacity (current.getD 0) = .ok none
+  rw [inventorySelection, ite_eq_left domain, denied]
 
 def prepareSubmission (port : ProgramPort S V) (m : Machine S (Batch V))
     (keyOf : Guard.KeyOf) (h : List (Option (Entry V))) (floor : Pos) (t : Time)
@@ -1387,6 +1460,26 @@ theorem retry_conflict_preserves_receipt (s : State Result) (ticket : Ticket) (t
     simp [answer, original, Record.expiresAt, Int.not_le.mpr openWindow, different]
   exact ⟨refused, fun _ _ _ => by simp [record, refused]⟩
 
+/-- Compare two possible records by retrying the first request before expiry.
+The answer includes any selected arm and result ordinals carried by Result.
+Affected addresses are invisible to this retry but remain inputs to applyErase. -/
+theorem same_retry_iff (s : State Result) (ticket : Ticket) (t retry : Time)
+    (leftBody rightBody : Digest) (p q : Pos) (left right : Result)
+    (xs ys : List (TableRef × Iid)) (vacant : s ticket.key = none)
+    (fresh : t < ticket.expiresAt) (live : retry < ticket.expiresAt) :
+    answer (record s ticket t leftBody p left xs) ticket retry leftBody =
+      answer (record s ticket t rightBody q right ys) ticket retry leftBody ↔
+      leftBody = rightBody ∧ p = q ∧ left = right := by
+  have first := first_execution_records_receipt s ticket t leftBody p left xs vacant fresh
+  have second := first_execution_records_receipt s ticket t rightBody q right ys vacant fresh
+  rw [(retry_one_effect _ ticket retry leftBody first live).1]
+  by_cases same : leftBody = rightBody
+  · subst rightBody
+    rw [(retry_one_effect _ ticket retry leftBody second live).1]
+    simp
+  · rw [(retry_conflict_preserves_receipt _ ticket retry leftBody second live same).1]
+    simp [same]
+
 /-- Derive the retained denial from a fresh slot and the actual record transition.
 The comparison uses the whole body including the procedure digest. -/
 theorem recorded_inventory_denial (s : State (Option Int64)) (ticket : Ticket) (t retry : Time)
@@ -1397,8 +1490,7 @@ theorem recorded_inventory_denial (s : State (Option Int64)) (ticket : Ticket) (
       answer after ticket retry other = .conflict ∧
       ∀ p next affected, record after ticket retry body p next affected = after := by
   intro after
-  have stored : after ticket.key = some (.intact pos ticket.expiresAt body none []) := by
-    simp [after, record, answer, vacant, Int.not_le.mpr fresh]
+  have stored := first_execution_records_receipt s ticket t body pos none [] vacant fresh
   exact ⟨(retry_one_effect after ticket retry body stored live).1,
     (retry_conflict_preserves_receipt after ticket retry other stored live changed).1,
     (retry_one_effect after ticket retry body stored live).2⟩

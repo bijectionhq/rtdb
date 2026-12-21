@@ -1525,6 +1525,13 @@ rule ApplyBoundedAdd {
         submit.applied = false
 }
 
+-- At a covered nonnegative opening where the installed byte equals (stock > 1),
+-- the unit decrement has the same ordered writes as a conditional decrement with minimum result one,
+-- the same capacity and empty arms, given the same authorized live row and valid expiry.
+-- A standalone failed bound refuses, whereas a false condition selects the alternative.
+-- Equality of writes preserves the row overlay for a suffix, but cannot select the original arm,
+-- determine its charge or supply the original invocation and position for retry.
+-- A missing field refuses Delta even when Add can create a counter from zero.
 entity InventoryDecision {
     -- An admitted live call whose cell evidence is available at the assigned instant.
     submit: TypedSubmit

@@ -105,6 +105,39 @@ private def counterCell : Resolve.CounterCell := ⟨guardedTable, Vector.replica
 private def counterWrite (value : Int64) : Op Int64 :=
   .put counterCell.table counterCell.iid counterCell.valid value
 
+theorem inventory_suffix_and_budget (later : Resolve.ProposedOp Int64) (plan image : Nat) :
+    let sell := Resolve.ProposedOp.inventory (V := Int64) counterCell [false, false, true] 2
+    let bounded : Resolve.ProposedOp Int64 := .assertElse (.boundedAdd counterCell ⟨-1, 1, 2⟩) .empty .empty
+    Resolve.runProgram counterPort 2 (.sequence sell later) =
+      Resolve.runProgram counterPort 2 (.sequence bounded later) ∧
+    Resolve.singleCellBudget 4 (plan + image + 16) plan = some (0, image) ∧
+    Resolve.inventoryBudget 4 (plan + image + 16) plan image = none := by
+  intro sell bounded
+  refine ⟨Resolve.same_writes_same_suffix counterPort 2 sell bounded later ?_, ?_, ?_⟩
+  · apply Resolve.inventory_as_condition
+    · decide
+    · intro current read
+      change (.ok (some 2) : Except Resolve.ProgramRefusal (Option Int64)) = .ok current at read
+      cases read
+      exact ⟨by decide, rfl⟩
+  · unfold Resolve.singleCellBudget
+    split <;> simp <;> omega
+  · simp [Resolve.inventoryBudget, Resolve.singleCellBudget]
+
+theorem inventory_is_not_an_arbitrary_interval :
+    let sell : Resolve.ProposedOp Int64 := .inventory counterCell [false, true, false, true] 3
+    let bounded : Resolve.ProposedOp Int64 := .assertElse (.boundedAdd counterCell ⟨-1, 0, 3⟩) .empty .empty
+    Resolve.runProgram counterPort 2 sell = .ok [] ∧
+    Resolve.runProgram counterPort 2 bounded = .ok [counterWrite 1] ∧
+    Resolve.runProgram counterPort 4 sell = .error (.counterOutOfBounds counterCell) ∧
+    Resolve.runProgram counterPort 4 bounded = .ok [counterWrite 3] := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
+theorem scaled_overflow_precedes_a_representable_sum :
+    Resolve.bindDelta 4611686018427387904 2 = none ∧
+    Resolve.fitsInt64 (-9223372036854775808 + 4611686018427387904 * 2) := by
+  exact ⟨rfl, by unfold Resolve.fitsInt64; decide⟩
+
 theorem inventory_reserve_at_the_ordered_predecessor :
     let sell : Resolve.ProposedOp Int64 := .inventory counterCell [false, false, true] 2
     Resolve.runProgram counterPort 2 sell = .ok [counterWrite 1] ∧
