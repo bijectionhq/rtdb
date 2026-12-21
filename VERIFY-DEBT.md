@@ -1330,3 +1330,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(log): reconstruct the sender's partition and ordered digest at settlement.
   Native coverage and digest correspondence await `cargo test --locked -p rtdb-log --lib -- prepared_claim_uses_the_original_positions_order_and_limit coverage_rejects_a_foreign_middle_even_with_matching_roots_and_endpoints matching_plain_claim_cannot_substitute_stored_bytes_or_masking`.
   Callback bindings await `cd verification/rtdb && python3 -B -m unittest shell_tests.log.LogShellTests.test_group_ranges_are_validated_before_the_first_send shell_tests.log.LogShellTests.test_completion_retains_each_committed_range_until_ordered_observation shell_tests.writer.WriterShellTests.test_settlement_survives_each_await_and_requires_the_entire_roll`.
+- refactor(log): use Logkeeper's positioned record request at 0d84e228.
+  Correspondence with the ordinary send at the largest valid final position awaits `cargo test --locked -p rtdb-log --lib keeper_limits_refuse_an_unclaimable_suffix_before_the_first_group`.
+  The new caller mutation awaits `cd verification/rtdb && python3 -B -m unittest shell_tests.log.LogShellTests.test_completion_retains_each_committed_range_until_ordered_observation`.

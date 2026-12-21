@@ -42,7 +42,7 @@ class LogShellTests(ShellCase):
             ("packet.receipt.expectation(), packet.sent_digest", "packet.receipt.expectation(), [0; 32]"),
             ("prepared::digest(group, logkeeper_contract::EMPTY_CHAIN, &logkeeper_contract::chain_step)",
              "logkeeper_contract::EMPTY_CHAIN"),
-            ("record.plain_commit), ceiling,", "record.plain_commit), None,"),
+            ("AppendExpectation::for_positioned_records,", "|_, _, _| None,"),
             ("self.origin.sent_stand.observed_reply(receipt.expectation());", ""),
             ("self.prefix.push(previous);", "drop(previous);"),
             ("&self.prefix, previous, self.covering, |group| group.reply().links(),",

@@ -1730,9 +1730,7 @@ impl PacketSettlement {
             records, packets, logkeeper_contract::EMPTY_CHAIN, ceiling, payload_size,
             |packets| Self::remaining(packets).is_some(),
             |packet| (packet.stand.segment.id, packet.receipt.expectation(), packet.sent_digest),
-            |segment, group, ceiling| AppendExpectation::for_plain_commits(
-                segment, group[0].0, group.iter().map(|(_, record)| record.plain_commit), ceiling,
-            ),
+            AppendExpectation::for_positioned_records,
             logkeeper_contract::chain_step,
         )
     }
@@ -3256,9 +3254,10 @@ mod tests {
         assert_eq!(groups, [0..MAX_APPEND_RECORDS, MAX_APPEND_RECORDS..valid.len()]);
         for range in groups {
             let group = &valid[range];
-            assert!(AppendExpectation::for_plain_commits(
-                SegmentId(1), group[0].0, group.iter().map(|(_, record)| record.plain_commit), None,
-            ).is_some());
+            let actual = AppendExpectation::for_positioned_records(SegmentId(1), group, None);
+            let rows = group.iter().map(|(_, record)| record.clone()).collect::<Vec<_>>();
+            assert!(actual.is_some());
+            assert_eq!(actual, AppendExpectation::for_records(SegmentId(1), group[0].0, &rows, None));
         }
     }
 

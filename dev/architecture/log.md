@@ -216,10 +216,13 @@ The original stand records the verified request before releasing the capability 
 Recovery takes the exclusive guard and snapshots every outstanding request, including replies queued behind an earlier hole.
 Only observation removes a queued request, so dropping it after replacement adds no new obligation to a retired opening.
 A verified request must be admitted, even when an uncertain request could legitimately be excluded.
-Observation consumes the stamps and keeps a Logkeeper `VerifiedPacket` for settlement.
-`PacketSettlement::covers` partitions the positioned records and uses Logkeeper's `AppendExpectation::for_plain_commits` and `refine` for each group.
-The sending stand supplies the segment and the prepared vector supplies the start, count and ordered commitments.
-`Prepared::acknowledge` still needs `SeatedLog::require_settlement` because cancellation or replacement can invalidate the opening without changing that claim.
+Observation transfers the packet identity, stamps and original covering links from one verified Logkeeper reply.
+The sender partitions the prepared vector into maximal contiguous groups under the keeper count and RTDB byte limits before reserving or sending any group.
+`PacketSettlement::covers` independently reconstructs those boundaries and uses Logkeeper's `AppendExpectation::for_positioned_records` and `refine` for each group.
+The sending stand supplies the segment and the prepared vector supplies every position and ordered commitment.
+The sender and settlement also fold the input bytes and masking bits in order before comparing digests.
+`Prepared::acknowledge` calls `SeatedLog::settle_prepared` to check the immutable evidence and sample each revocable sending authority.
+Publication rechecks authority because cancellation or replacement can invalidate the opening without changing that claim.
 A direct roll joins the old chain at its exact installed cut and starts the new chain from the successor genesis.
 The seat pipelines appends (Logkeeper API-v1 §5.4): `Seat::send` claims and sends without waiting, refusing `Busy` while a roll or withdrawal holds the capability or the pipeline is full, and each `Pending` shares the capability until its outcome returns, so a roll or withdrawal waits for every append in flight.
 A definite `Expired` may roll and retry an unframed Logkeeper record at the same position.
