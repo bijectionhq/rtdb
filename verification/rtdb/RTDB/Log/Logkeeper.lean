@@ -1039,6 +1039,7 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
       Install (flight x.keeper).file (flight x.keeper).names .active ∧
       (flight x.keeper).detached = (queues x.keeper).flight)
     (physical : ∀ x ∈ acks, memberStore x.keeper = signedStore x →
+      (flight x.keeper).origin = (queues x.keeper).origin →
       Barriers (flight x.keeper) →
       (flight x.keeper).visible[index x.keeper - (queues x.keeper).durable]? =
         some (encode expected.segment x) →
@@ -1081,6 +1082,7 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
             b.head = .done ∧ b.frontier = loss.through := by
   let finished := fun k => (queues k).finishFlight (flight k)
   have report : ∀ x ∈ acks, memberStore x.keeper = signedStore x ∧
+      (flight x.keeper).origin = (queues x.keeper).origin ∧
       Barriers (flight x.keeper) ∧
       (flight x.keeper).visible[index x.keeper - (queues x.keeper).durable]? =
         some (encode expected.segment x) ∧
@@ -1094,8 +1096,8 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
   obtain ⟨wf, step, ⟨ev⟩⟩ := VerifiedBatch.commit (s := a) v inj prior.tenure
     prior.rooted.syncTrace mono ordered (by
       intro x hx
-      obtain ⟨store, bars, body, _⟩ := report x hx
-      obtain ⟨bound, chain⟩ := physical x hx store bars body
+      obtain ⟨store, origin, bars, body, _⟩ := report x hx
+      obtain ⟨bound, chain⟩ := physical x hx store origin bars body
       exact prior.voteSync inj v x hx bound chain)
   have nonempty := ev.nonempty
   have last := ev.lastEq
