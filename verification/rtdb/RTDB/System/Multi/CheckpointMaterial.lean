@@ -81,6 +81,25 @@ theorem closure {V A : Type} (xs : List (Chunk V A)) (db old : Nat) (f : File)
     objects key = some runs ∧ g ∈ runs
   simp
 
+/-- The suffix still contains the publication. The catalog recognizes
+the incorporated record, while the strict material interpreter expects
+a new application and cannot consume this duplicate as a fresh change. -/
+theorem incorporated {V A : Type} (xs : List (Chunk V A)) (db old : Nat) (f : File) :
+    let s := image old f xs
+    Repr.Catalog.resumeCatalog (writePages s).catalog.1
+      [(53, .publication (output f))] = s.material.catalog.hot ∧
+    RecoveredImage.change db 1 s.material ⟨53, .catalog (.publication (output f))⟩ = none := by
+  intro s
+  have seen : Repr.Catalog.publish (hot old f) 53 (output f) =
+      (hot old f, .alreadyApplied) :=
+    Repr.Catalog.retry_idempotent (before old) 53 53 (output f) rfl
+  constructor
+  · change Repr.Catalog.resumeCatalog (Repr.Catalog.checkpoint (hot old f))
+      [(53, .publication (output f))] = hot old f
+    rw [Repr.Catalog.resumeCatalog, Repr.Catalog.checkpoint_roundtrip]
+    exact congrArg Prod.fst seen
+  · simp only [s, image, RecoveredImage.change, Repr.Catalog.step, seen] <;> rfl
+
 /-- A held sketch can remain unreadable. The only required file in the
 packed layout is still selected, even when its bytes are unavailable. -/
 theorem held_sketch (db through table : Nat) (f : File) (sketch : Nat × Nat)
@@ -93,6 +112,7 @@ theorem held_sketch (db through table : Nat) (f : File) (sketch : Nat × Nat)
 
 #print axioms admitted
 #print axioms closure
+#print axioms incorporated
 #print axioms held_sketch
 
 open RTDB.System.Multi.RecoveredImage
