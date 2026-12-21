@@ -115,6 +115,41 @@ def advance (predecessor target : Nat) (s : Scan D K) (b : AnnouncedBase D K) : 
 def scan (predecessor target : Nat) (roots : List (AnnouncedBase D K)) :=
   roots.foldl (advance predecessor target) Scan.empty
 
+/-- The scalar decision `tx::replay::checkpoint::placement` makes for one
+retained publication, before the scan attaches the image and carried basis. -/
+inductive Placement where
+  | skip
+  | gap
+  | exact (anchor : Nat) (future : Bool)
+  | later (anchor : Nat) (future : Bool)
+
+def place (predecessor target through position : Nat) : Placement :=
+  if target < through then .skip
+  else if through < predecessor then .gap
+  else if through = predecessor then
+    .exact (if target < position then through else position) (decide (target < position))
+  else .later (if target < position then through else position) (decide (target < position))
+
+def Placement.apply (predecessor target : Nat) (prior : Scan D K) (image : Edges D K) :
+    Placement → Scan D K
+  | .skip => prior
+  | .gap => .gap (if predecessor < target then prior.basis else none)
+  | .exact anchor future => .exact anchor future image
+  | .later anchor future => .later anchor future image prior.basis
+
+set_option linter.unusedSimpArgs false in
+/-- Each scan step is the scalar placement followed by attaching the image. -/
+theorem advance_place (p t : Nat) (s : Scan D K) (b : AnnouncedBase D K) :
+    advance p t s b = (place p t b.edges.through b.position).apply p t s b.edges := by
+  unfold advance place
+  by_cases beyond : t < b.edges.through
+  · simp [gt_iff_lt, beyond, Placement.apply]
+  by_cases behind : b.edges.through < p
+  · simp [gt_iff_lt, beyond, behind, Placement.apply]
+  by_cases same : b.edges.through = p
+  · simp [gt_iff_lt, beyond, behind, same, Placement.apply]
+  · simp [gt_iff_lt, beyond, behind, same, Placement.apply]
+
 theorem scan_snoc (p t : Nat) (roots : List (AnnouncedBase D K)) (b : AnnouncedBase D K) :
     scan p t (roots ++ [b]) = advance p t (scan p t roots) b := by
   simp [scan]

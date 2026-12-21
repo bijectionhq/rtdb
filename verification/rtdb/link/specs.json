@@ -259,5 +259,18 @@
     "rust/crates/fold-persisted/src/index/section_status.rs": {
       "section_status_spec": "RTDB.Read.SectionStatus.status"
     }
+  },
+  "checkpoint_readback": {
+    "rust/crates/tx/src/replay/checkpoint.rs": {
+      "placement": "RTDB.Recovery.Cover.Opening.place"
+    },
+    "rust/crates/fold-persisted/src/catalog/readback.rs": {
+      "names_publication": "RTDB.Recovery.CheckpointReadback.namesPublication",
+      "same_image": "RTDB.Recovery.CheckpointReadback.sameImage",
+      "covered_head": "RTDB.Recovery.CheckpointReadback.coveredHead"
+    },
+    "rust/crates/tx/src/replay/anchor.rs": {
+      "digest_match": "RTDB.Recovery.CheckpointReadback.digestMatch"
+    }
   }
 }

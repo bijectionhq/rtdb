@@ -697,6 +697,9 @@ rule DurablePrefixCuts {
     -- Compare at the exact applied ordinal by the stored frame digest if present.
     -- Without it require the same epoch and a held matching record and sections, propagating a failed decode.
     -- A successful anchor check returns the observed digest for subsequent reads (RTDB.Recovery.Tail.anchor_matches_iff, warm_identity).
+    -- A held digest accepts exactly the same reread bytes, absent a collision (RTDB.Recovery.CheckpointReadback.same_visited_bytes).
+    -- A cold open installs the selected image only when its object names that cut and published root, its visited pages reconstruct the published root and fold, and its metadata is covered at the published time; the first unapplied position is then the cut's successor (RTDB.Recovery.CheckpointReadback.opened).
+    -- Another cut's object, another catalog at the right name, a time mismatch and a retained cut below the physical predecessor each refuse (wrong_file, stale_catalog, time_mismatch, gap_refuses).
     -- A missing position, a record above its page's commit evidence, a repeated position, a raised floor and reads that end below the target refuse as Gap, Corrupted, Regressed, Trimmed and Gap (RTDB.Recovery.Tail.separating).
     -- RecoveredImage.covered_frames binds those occurrences to the authenticated history in position order.
     -- Retained replay keeps the greatest head evidenced in its target pass, including across trim retries.

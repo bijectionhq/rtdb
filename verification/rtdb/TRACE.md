@@ -1130,6 +1130,13 @@ Only 62 bits remain for the cut after the two high tag bits.
 `physical_checkpoint_readback` proves that acceptance at a written slot requires the same cut, the full object and reconstructed top digests, the fold digest, the recorded system time and a covered version.
 Together with admission and the signed coordinate check, the first unapplied position is the successor of that physical cut whenever a tail remains.
 The comparison assumes the supplied digest bytes. Fetch, hashing, cache identity, decoding, database ownership and the asynchronous installation caller remain separate proof obligations.
+The [readback correspondence](RTDB/Recovery/CheckpointReadback.lean) carries the native checks into Lean.
+`checkpoint::select` takes one scalar `placement` per announcement, linked to `Opening.place` in the `checkpoint_readback` [link area](link/areas/checkpoint_readback/Equivalences.lean) with `names_publication`, `same_image`, `covered_head` and the warm `digest_match`.
+`Opening.advance_place` and `CheckpointReadback.native_scan` show that folding those placements over any projected announcement list is `Opening.scan`, so the correspondence quantifies over the projection results rather than identifying the decoder callback.
+`CheckpointReadback.opened` composes an image answer with acceptance by `roots::open`: the object names that cut, its stored digest and the top reconstructed from the visited pages equal the published root, the fold digest matches, the version is covered at the published time, the cut lies between the physical predecessor and the target, and `Tail.resume` continues at its successor.
+`same_visited_bytes` shows that a held digest accepts exactly the reread bytes, given no collision between the two frames.
+`wrong_file`, `stale_catalog`, `time_mismatch` and `gap_refuses` separate another cut's object, another catalog at the right name, a moved system time and a stale retained cut; `hidden_basis_selected` is the positive history at predecessor 24 and target 27.
+The area controls drop each compared component from its Rust contract and must break the matching link.
 The [resident frame index](../../rust/crates/tx/src/replay/frame_index.rs) binds a physical position to its 32-byte slot in one contiguous run.
 `indexed_tail` composes the checked successor with inclusive lookup and takeover admission.
 Every in-range position is either an identical reread or a conflict, including the last position of the u64 domain.

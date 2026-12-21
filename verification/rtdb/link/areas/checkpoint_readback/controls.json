@@ -1,0 +1,51 @@
+[
+  {
+    "name": "stale_catalog_ignores_the_stored_digest",
+    "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "find": "ensures out == (seq as int == 0xc000_0000_0000_0000u64 + through && stored@ == expected@),",
+    "replace": "ensures out == (seq as int == 0xc000_0000_0000_0000u64 + through),",
+    "theorem": "link_names_publication"
+  },
+  {
+    "name": "wrong_file_ignores_the_named_cut",
+    "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "find": "ensures out == (seq as int == 0xc000_0000_0000_0000u64 + through && stored@ == expected@),",
+    "replace": "ensures out == (stored@ == expected@),",
+    "theorem": "link_names_publication"
+  },
+  {
+    "name": "stale_catalog_ignores_the_visited_pages",
+    "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "find": "ensures out == (observed_top@ == top@ && observed_fold@ == fold@),",
+    "replace": "ensures out == (observed_fold@ == fold@),",
+    "theorem": "link_same_image"
+  },
+  {
+    "name": "metadata_ignores_the_published_time",
+    "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "find": "ensures out == (applied <= frontier && recorded == published),",
+    "replace": "ensures out == (applied <= frontier),",
+    "theorem": "link_covered_head"
+  },
+  {
+    "name": "gap_admits_the_cut_below_the_predecessor",
+    "file": "rust/crates/tx/src/replay/checkpoint.rs",
+    "find": "    } else if through < predecessor {\n        Placement::Gap",
+    "replace": "    } else if through + 1 < predecessor {\n        Placement::Gap",
+    "theorem": "link_placement"
+  },
+  {
+    "name": "later_image_anchors_at_a_future_beacon",
+    "file": "rust/crates/tx/src/replay/checkpoint.rs",
+    "find": "Placement::Later(if target < announced { through } else { announced }, target < announced)",
+    "replace": "Placement::Later(announced, target < announced)",
+    "theorem": "link_placement"
+  },
+  {
+    "name": "warm_digest_ignores_the_reread_bytes",
+    "file": "rust/crates/tx/src/replay/anchor.rs",
+    "find": "Some(previous) => Some(previous@ == observed@),",
+    "replace": "Some(previous) => Some(true),",
+    "theorem": "link_digest_match"
+  }
+]
