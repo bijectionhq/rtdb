@@ -22,6 +22,7 @@ import RTDB.System.Multi.CustodyRun
 import RTDB.System.Multi.RetirementA
 import RTDB.System.Multi.Restart
 import RTDB.System.Multi.RootPublication
+import RTDB.System.Multi.SuccessorTenure
 import RTDB.System.Multi.SurvivingCheckpoint
 import RTDB.System.Multi.SnapshotComparison
 import RTDB.System.Multi.SuccessorRun

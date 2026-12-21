@@ -844,6 +844,9 @@ rule OwnSegmentWakeWaitsOutSilence {
 }
 
 rule HeldSeatAnswersOnlyForItsTenure {
+    -- SuccessorTenure.fence_separates keeps the Hot observation and readable record while fencing removes fresh quorum capacity.
+    -- SuccessorTenure.installed_scope binds the winning conditional write to the observed lease in one database.
+    -- This scope alone grants no ordinary write under suspension (Pass C §3.4, Amendment 8).
     -- A node's writer key outlives a tenure: the same node can release a database and win it again, and a duplicate process of the node presents the same key.
     -- A tenure is named by its writer epoch, the head version of the seal that began it (a wake, a failover or a handoff).
     -- Every roll keeps that epoch: in place, or by a fenced writer's self-seal, which only the capability of the exact predecessor segment sends, requiring identical logical database, pool, writer identity, authenticated writer node, strict version + 1, and a `Predecessor::Segment` naming the rolled segment (`log/src/scoped_head.rs` `roll_epoch`).
