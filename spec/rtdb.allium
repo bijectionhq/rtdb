@@ -1190,6 +1190,13 @@ invariant ObserverEquivalence {
 
 guarantee SerialHistory {
     -- At most one writer epoch appends at any order point and every committed record stands in one total order on its line; round-free linearizable reads under the head lease observe that order.
+    -- RTDB.System.Execution.Concurrent.serial_history projects one finite line at recorded order points, including a pending effect even if its caller never receives a response.
+    -- A definitive refusal or read orders without a new transaction, an unplaced pending call contributes nothing yet, and a retry is a distinct attempt.
+    -- Only receipt before another invocation forces a caller real-time edge between those attempts.
+    -- Writer order (writer/src/pipeline/writer.rs order) can lose the reply after FIFO transfer.
+    -- A current read needs a post-invocation round or an unfenced lease at service (writer/src/pipeline/fresh.rs confirm_cut and confirm_leased).
+    -- A historical read orders in its own interval while ExactCut still refers to its named prefix.
+    -- Matching the actual invocation, placement, release and receipt occurrences and the recovered event projection remains a correspondence obligation.
     -- premises: LogSegment.FencedAppendExclusive, LogSegment.PrefixDurable, ConditionalRegister.ConditionalCasAtomic; for head-lease reads also LogSegment.FenceRequiresQuiet, ClockInterval.RateBounded on the host lease clock and on each keeper's local clock, and ClockInterval.CountsSuspension on the host lease clock (no keeper-witnessed instant enters the lease).
     -- class: safety; host Clock (head lease) for the linearizable reading only.
     -- law: C1 (OneEpochPerPosition, InstantsStrictlyIncrease, VersionsNeverReused); log, writer, history; refined by the head register, one fenceable quorum segment per tenure and one seal rule (log.allium HeadSealIsTheOnlyAuthorityChange, UnknownSealSettledByTheHead, HeadLeaseExcludesASuccessorFence).

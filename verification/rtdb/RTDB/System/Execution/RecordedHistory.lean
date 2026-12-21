@@ -1,3 +1,4 @@
+import RTDB.Core.Resolve
 import RTDB.Core.History.Time
 import RTDB.Log.Port
 import RTDB.Log.RecordedPrefix
@@ -64,3 +65,299 @@ theorem recorded_batches_increase {Value : Type} (slots : List (Log.StoredSlot V
 end RecordedTime
 
 end RTDB.System.Execution
+
+namespace RTDB.System.Execution.Concurrent
+
+open RTDB.Core.Resolve.Retained
+
+/-- One line, in actual occurrence order. IDs distinguish attempts, including retries of one slot.
+    An order point is the recorded effect, the confirmed read/validation cut, or a definitive
+    local refusal (the last two have no effect). Interruption leaves the underlying call pending.
+    Control events can also occur outside calls. -/
+inductive Action (A : Type) where
+  | invoke (attempt : Nat)
+  | order (attempt : Nat) (effect : Option (Event A))
+  | release (attempt : Nat)
+  | receive (attempt : Nat)
+  | erase (unit : Core.Digest)
+  | restore (after through : Core.Pos)
+  | floor (effective : Core.Time)
+  deriving DecidableEq
+
+variable {A : Type}
+
+def Action.effect : Action A → Option (Event A)
+  | .order _ effect => effect
+  | .erase u => some (.erase u)
+  | .restore lo hi => some (.restore lo hi)
+  | .floor t => some (.floor t)
+  | .invoke _ | .release _ | .receive _ => none
+
+def Action.attempt : Action A → Option Nat
+  | .order i _ => some i
+  | _ => none
+
+def events (xs : List (Action A)) := xs.filterMap Action.effect
+def serial (xs : List (Action A)) := xs.filterMap Action.attempt
+
+theorem events_append (xs ys : List (Action A)) : events (xs ++ ys) = events xs ++ events ys := by
+  simp only [events, List.filterMap_append]
+
+theorem serial_append (xs ys : List (Action A)) : serial (xs ++ ys) = serial xs ++ serial ys := by
+  simp only [serial, List.filterMap_append]
+
+inductive Phase where
+  | invoked | ordered | released | received
+  deriving DecidableEq
+
+open Phase
+
+def Action.phase (i : Nat) : Action A → Option Phase
+  | .invoke j => if i = j then some invoked else none
+  | .order j _ => if i = j then some ordered else none
+  | .release j => if i = j then some released else none
+  | .receive j => if i = j then some received else none
+  | .erase _ | .restore .. | .floor _ => none
+
+/-- Local evidence only. No relation between different attempts is stipulated. -/
+def Valid (xs : List (Action A)) : Prop :=
+  ∀ i, xs.filterMap (Action.phase i) <+: [invoked, ordered, released, received]
+
+private theorem order_mem (xs : List (Action A)) (i : Nat) :
+    i ∈ serial xs ↔ ordered ∈ xs.filterMap (Action.phase i) := by
+  simp only [serial, List.mem_filterMap]
+  apply exists_congr
+  intro x
+  cases x with
+  | invoke j | release j | receive j | order j _ =>
+    by_cases same : i = j
+    · subst j
+      simp [Action.attempt, Action.phase]
+    · simp [Action.attempt, Action.phase, same, Ne.symm same]
+  | _ => simp [Action.attempt, Action.phase]
+
+private def rank : Phase → Nat
+  | invoked => 0
+  | ordered => 1
+  | released => 2
+  | received => 3
+
+private theorem increasing :
+    [invoked, ordered, released, received].Pairwise (fun p q => rank p < rank q) := by
+  simp [List.pairwise_cons, rank]
+
+/-- At every cut, phases earlier than one already seen must be on the near side. -/
+private theorem earlier {xs ys : List (Action A)} (valid : Valid (xs ++ ys)) {i : Nat}
+    {p q : Phase} (seen : q ∈ xs.filterMap (Action.phase i)) (lt : rank p < rank q) :
+    p ∈ xs.filterMap (Action.phase i) := by
+  obtain ⟨tail, h⟩ := valid i
+  rw [List.filterMap_append, List.append_assoc] at h
+  have member : p ∈ [invoked, ordered, released, received] := by cases p <;> simp
+  have inc := increasing
+  rw [← h] at member inc
+  rcases List.mem_append.mp member with left | right
+  · exact left
+  · exact False.elim (Nat.lt_irrefl _ (Nat.lt_trans lt ((List.pairwise_append.mp inc).2.2 q seen p right)))
+
+theorem received_order {xs ys : List (Action A)} (valid : Valid (xs ++ ys)) {i : Nat}
+    (done : Action.receive i ∈ xs) : i ∈ serial xs := by
+  apply (order_mem xs i).2
+  exact earlier valid (q := received)
+    (List.mem_filterMap.mpr ⟨.receive i, done, by simp [Action.phase]⟩) (by decide)
+
+theorem order_invoked {xs ys : List (Action A)} (valid : Valid (xs ++ ys)) {i : Nat}
+    (point : i ∈ serial xs) : Action.invoke i ∈ xs := by
+  have seen := earlier valid (p := invoked) ((order_mem xs i).1 point) (by decide)
+  obtain ⟨x, mem, phase⟩ := List.mem_filterMap.mp seen
+  have eq : x = .invoke i := by
+    cases x with
+    | invoke j | release j | receive j | order j _ =>
+      by_cases same : i = j
+      · subst j
+        simp [Action.phase] at phase ⊢
+      · simp [Action.phase, same] at phase
+    | _ => simp [Action.phase] at phase
+  exact eq ▸ mem
+
+private theorem phases_increase {xs : List (Action A)} (valid : Valid xs) (i : Nat) :
+    (xs.filterMap (Action.phase i)).Pairwise (fun p q => rank p < rank q) := by
+  obtain ⟨tail, h⟩ := valid i
+  have inc := increasing
+  rw [← h] at inc
+  exact (List.pairwise_append.mp inc).1
+
+theorem real_time {xs ys : List (Action A)} {a b : Nat} (valid : Valid (xs ++ ys))
+    (done : Action.receive a ∈ xs) (start : Action.invoke b ∈ ys)
+    (point : b ∈ serial (xs ++ ys)) : a ∈ serial xs ∧ b ∈ serial ys := by
+  refine ⟨received_order valid done, ?_⟩
+  rw [serial_append] at point
+  rcases List.mem_append.mp point with before | after
+  · have inc := phases_increase valid b
+    rw [List.filterMap_append] at inc
+    have impossible := (List.pairwise_append.mp inc).2.2 ordered ((order_mem xs b).1 before)
+      invoked (List.mem_filterMap.mpr ⟨.invoke b, start, by simp [Action.phase]⟩)
+    exact False.elim (Nat.not_lt_zero _ impossible)
+  · exact after
+
+/-- A current read at this split must include the particular completed effect,
+    even if later events have redacted its receipt. A historical read may name less. -/
+theorem current_after_receipt {pre post : List (Action A)} {a b : Nat} {tx : Tx A}
+    (valid : Valid (pre ++ Action.order b none :: post))
+    (done : Action.receive a ∈ pre)
+    (placed : Action.order a (some (.tx tx)) ∈ pre ++ Action.order b none :: post) :
+    Event.tx tx ∈ events pre := by
+  rcases List.mem_append.mp placed with before | after
+  · exact List.mem_filterMap.mpr ⟨_, before, rfl⟩
+  · have inc := phases_increase valid a
+    rw [List.filterMap_append] at inc
+    have impossible := (List.pairwise_append.mp inc).2.2 received
+      (List.mem_filterMap.mpr ⟨.receive a, done, by simp [Action.phase]⟩) ordered
+      (List.mem_filterMap.mpr ⟨_, after, by simp [Action.phase]⟩)
+    exact False.elim ((by decide : ¬ rank received < rank ordered) impossible)
+
+theorem unique_attempts {xs : List (Action A)} (valid : Valid xs) : (serial xs).Nodup := by
+  suffices ∀ ys : List (Action A), (∀ i, (ys.filterMap (Action.phase i)).Pairwise
+      (fun p q => rank p < rank q)) → (serial ys).Nodup from this xs (phases_increase valid)
+  intro ys
+  induction ys with
+  | nil => simp [serial]
+  | cons x ys ih =>
+    intro inc
+    have tail := ih (fun i => by
+      have h := inc i
+      cases e : Action.phase i x <;> simp [List.filterMap_cons, e, List.pairwise_cons] at h <;>
+        first | exact h | exact h.2)
+    cases x with
+    | order i effect =>
+      have h := inc i
+      simp only [List.filterMap_cons, Action.phase, if_pos rfl, List.pairwise_cons] at h
+      change (i :: serial ys).Nodup
+      exact List.nodup_cons.mpr ⟨fun mem =>
+        Nat.lt_irrefl _ (h.1 ordered ((order_mem ys i).1 mem)), tail⟩
+    | _ => exact tail
+
+/-- No control action can smuggle an original transaction past the invocation boundary. -/
+theorem transaction_invoked {xs : List (Action A)} {tx : Tx A} (valid : Valid xs)
+    (recorded : Event.tx tx ∈ events xs) :
+    ∃ i, Action.invoke i ∈ xs ∧ Action.order i (some (.tx tx)) ∈ xs ∧ i ∈ serial xs := by
+  obtain ⟨x, mem, effect⟩ := List.mem_filterMap.mp recorded
+  cases x with
+  | order i e =>
+    change e = some (.tx tx) at effect
+    subst e
+    have point : i ∈ serial xs := List.mem_filterMap.mpr ⟨_, mem, rfl⟩
+    exact ⟨i, order_invoked (ys := []) (by simpa using valid) point, mem, point⟩
+  | _ => simp [Action.effect] at effect
+
+/-- The order projection and the recovered transaction projection use the same split.
+    For a recovered image, rewrite the event projection and use Run.valid.serialized. -/
+theorem serial_history {orders : Orders A} {root : State A} {xs : List (Action A)}
+    (valid : Valid xs) (run : Serialized orders root (events xs)) :
+    (serial xs).Nodup ∧ (∀ a, Action.receive a ∈ xs → a ∈ serial xs) ∧
+    (∀ pre post a b, xs = pre ++ post → Action.receive a ∈ pre → Action.invoke b ∈ post →
+      b ∈ serial xs → a ∈ serial pre ∧ b ∈ serial post) ∧
+    ∀ pre post a tx, xs = pre ++ Action.order a (some (.tx tx)) :: post →
+      ∃ t, orders tx.pos = some t ∧ judge ((events pre).foldl step root) t = .append tx ∧
+        freshAt ((events pre).foldl step root) tx.request.slot tx.admittedAt t.window := by
+  refine ⟨unique_attempts valid, fun _ done => received_order (ys := []) (by simpa using valid) done,
+    ?_, ?_⟩
+  · rintro pre post a b rfl
+    exact real_time valid
+  · rintro pre post a tx rfl
+    rw [events_append] at run
+    exact original_turn (es := events post) ((serialized_append _ _ _ _).mp run).2
+
+/-- A named historical read orders now and consults a prefix selected then.
+    The gap can contain calls completed before the read was invoked.
+    The index below counts projected events, never physical log positions.
+    Snapshot authorization, retention and decoding are separate obligations. -/
+theorem historical_read {E S : Type} (root : State A) (m : Core.Machine S (Tx A × E))
+    (writes : A → List E) (named gap later : List (Action A)) (i : Nat) :
+    let trace := named ++ gap ++ Action.order i none :: later
+    serial trace = serial named ++ serial gap ++ i :: serial later ∧
+    (ownerMachine root m writes).run ((events trace).take (events named).length) =
+      ((events named).foldl step root, m.run (replayMutations writes (events named))) := by
+  dsimp only
+  constructor
+  · rw [serial_append, serial_append] <;> rfl
+  · rw [events_append, events_append, List.append_assoc, List.take_left' rfl]
+    exact owner_run root m writes (events named)
+
+/-- The retained order already fixes the answer before the reply.
+    Attempt 2 has not reached an order point. Attempt 1 can be a retry or a local refusal. -/
+theorem delayed_reply (tx : Tx A) :
+    let xs : List (Action A) := [.invoke 0, .order 0 (some (.tx tx)), .release 0, .invoke 2,
+      .invoke 1, .order 1 none, .release 1, .receive 1]
+    Valid xs ∧ Valid (xs ++ [.receive 0]) ∧ serial xs = [0, 1] ∧
+      serial (xs ++ [.receive 0]) = [0, 1] ∧ events xs = [.tx tx] ∧
+      events (xs ++ [.receive 0]) = [.tx tx] := by
+  refine ⟨?_, ?_, rfl, rfl, rfl, rfl⟩
+  · intro i
+    by_cases a : i = 0
+    · subst i
+      exact ⟨[received], rfl⟩
+    by_cases b : i = 1
+    · subst i
+      exact ⟨[], rfl⟩
+    by_cases c : i = 2
+    · subst i
+      exact ⟨[ordered, released, received], rfl⟩
+    simp [List.filterMap_cons, Action.phase, a, b, c]
+  · intro i
+    by_cases a : i = 0
+    · subst i
+      exact ⟨[], rfl⟩
+    by_cases b : i = 1
+    · subst i
+      exact ⟨[], rfl⟩
+    by_cases c : i = 2
+    · subst i
+      exact ⟨[ordered, released, received], rfl⟩
+    simp [List.filterMap_cons, Action.phase, a, b, c]
+
+/-- Same invocations and deliveries, opposite order at the owner.
+    A forward simulation can emit at the recorded point. With just endpoints it
+    must keep both possibilities. A backward simulation can use the returned
+    floor to select the matching predecessor, even when both final folds agree. -/
+theorem overlapping_orders :
+    let start : List (Action Unit) := [.invoke 0, .invoke 1]
+    let finish : List (Action Unit) := [.release 1, .receive 1, .release 0, .receive 0]
+    let left := start ++ [.order 0 (some (.floor 7)), .order 1 none] ++ finish
+    let right := start ++ [.order 1 none, .order 0 (some (.floor 7))] ++ finish
+    Valid left ∧ Valid right ∧ serial left = [0, 1] ∧ serial right = [1, 0] ∧
+      events left = events right ∧
+      (project (events (start ++ [.order 0 (some (.floor 7))]))).floor = some 7 ∧
+      (project (events start)).floor = none := by
+  refine ⟨?_, ?_, rfl, rfl, rfl, rfl, rfl⟩ <;> intro i <;>
+    by_cases a : i = 0
+  all_goals
+    first
+    | subst i; exact ⟨[], rfl⟩
+    | by_cases b : i = 1
+      · subst i
+        exact ⟨[], rfl⟩
+      · simp [List.filterMap_cons, Action.phase, a, b]
+
+theorem historical_after_completion :
+    let done : List (Action Unit) := [.invoke 0, .order 0 (some (.floor 7)), .release 0, .receive 0]
+    let xs := done ++ [.invoke 1, .order 1 none, .release 1, .receive 1]
+    Valid xs ∧ serial xs = [0, 1] ∧ (project (events done)).floor = some 7 ∧
+      (project ((events xs).take 0)).floor = none := by
+  refine ⟨?_, rfl, rfl, rfl⟩
+  intro i
+  by_cases a : i = 0
+  · subst i
+    exact ⟨[], rfl⟩
+  by_cases b : i = 1
+  · subst i
+    exact ⟨[], rfl⟩
+  simp [List.filterMap_cons, Action.phase, a, b]
+
+theorem receipt_without_order :
+    ¬ Valid (A := Unit) [.invoke 0, .release 0, .receive 0] := by
+  intro valid
+  have point := received_order (xs := ([.invoke 0, .release 0, .receive 0] : List (Action Unit)))
+    (ys := []) (i := 0) (by simpa using valid) (by simp)
+  simp [serial, Action.attempt] at point
+
+end RTDB.System.Execution.Concurrent
