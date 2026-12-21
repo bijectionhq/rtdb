@@ -1160,8 +1160,8 @@
         },
         {
           "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "select",
-          "category": "invariant not satisfied at end of loop body"
+          "function": "placement",
+          "category": "postcondition not satisfied"
         }
       ]
     },
