@@ -12,10 +12,14 @@ Spec: [reclamation.allium](../../spec/reclamation.allium) · Lean namespace: `RT
 Custody groups and per-group keys are application concerns outside RTDB (cross-pass X13).
 
 The [two-publication model](../../verification/rtdb/RTDB/System/Multi/LawfulReclamation.lean) reads both selected slots after the second edit and uses the [reader succession](../../verification/rtdb/RTDB/Reclaim/ReaderDuty.lean) graph.
-The actor record does not enumerate reclamation roots.
-Authorization requires a complete census at the same database and head matching the pre-release projection.
+The journal and the versioned [ledger image](../../verification/rtdb/RTDB/System/Compose/Resources.lean) record their heads separately.
+The single-reader authorization requires an external census matching the pre-release projection.
+It does not identify this census with the stored ledger.
+For a general ledger at the same head, the release uses its actual version and tests every remaining dependency.
+A journal at fifteen cannot supply the ledger head or its roots.
 In its single-image projection a reader starting at one blocks the sealed segment ending at six.
 After its release, a second such hold still blocks six.
+A second hold starting at seven instead allows six, then permits eleven when it too leaves.
 With only the recovery root left, completion advances the inclusive floor to eleven and preserves controls twelve through fifteen.
 The [archive gate](../../verification/rtdb/RTDB/System/Multi/RetirementA.lean) additionally needs the recorded suspension reading and issued pack coverage.
 Neither a logical floor nor a journal decision establishes physical cleanup.

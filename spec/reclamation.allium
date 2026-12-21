@@ -37,6 +37,8 @@
 -- Keeper manifest durability alone cannot release a reader.
 -- In the two-publication projection the sealed predecessor and the replacement must both remain selected in the final inventory.
 -- The two-publication release requires the complete pre-operation reader census for the same database and head.
+-- The journal head alone cannot establish that the versioned reclamation ledger has reached the same head.
+-- A surviving hold starting at seven can allow trimming through six while still blocking eleven.
 -- A pending upload at the append lease margin cannot supply the replacement winner.
 -- Completion projects the authorized inclusive floor onto the released graph without changing the installed epoch or the recovery suffix.
 -- Custody groups leave RTDB per cross-pass X13.

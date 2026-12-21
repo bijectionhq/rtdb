@@ -1,4 +1,5 @@
 import RTDB.Reclaim.ReaderDuty
+import RTDB.System.Compose.Resources
 import RTDB.System.Multi.ProducedSuffix
 import RTDB.System.Multi.RetirementA
 
@@ -75,7 +76,7 @@ theorem permit (run : ProducedSuffix.Run R) (db : Core.Incarnation) : Permission
     exact .seed (.inr (.inr ⟨0, recoveryRoot ⟨db, 11⟩ 11, live,
       .inr (.inr ⟨12, p, rfl, rfl, lo, hi⟩)⟩))
 
-/-- The actor model has no field enumerating reclamation roots.
+/-- The journal alone does not determine the separately stored ledger image.
 The consumer must bind the complete pre-operation census for the same
 database and head. A projection of the log alone cannot supply this equality. -/
 structure Authorization (run : ProducedSuffix.Run R) (db : Core.Incarnation)
@@ -142,6 +143,167 @@ theorem second_pin (h : Permission run db) :
   refine ⟨(h.exactFloor 6).mpr (by decide), both, after, enter, leave, ended, live, ?_⟩
   intro allowed
   exact (by decide : ¬ 6 ≤ 0) (Nat.le_trans allowed.2.2.2.2.2 (Nat.le_of_eq cap))
+
+private theorem release_reader {s : Reclaim.State} {i : RootId} {r : Root}
+    (legal : s.inv) (held : s.live i r) (ordinary : recoveryOwner r.owner = false) :
+    Reclaim.apply s none (.release i .released) =
+      .ok { s with released := put i (some .released) s.released } := by
+  let t := { s with released := put i (some .released) s.released }
+  have prior : ∀ j root, t.live j root → j ≠ i ∧ s.live j root := by
+    intro j root live
+    have free := live.2.2
+    by_cases same : j = i
+    · simp [t, same] at free
+    · exact ⟨same, live.1, live.2.1, by simpa [t, put, same] using free⟩
+  have seeds : Subset t.seeds s.seeds := by
+    intro x h
+    rcases h with h | h | ⟨j, root, live, expansion⟩
+    · exact .inl h
+    · exact .inr (.inl h)
+    · exact .inr (.inr ⟨j, root, (prior j root live).2, expansion⟩)
+  have subset : Subset t.reach s.reach := closure_mono (fun _ _ edge => edge) seeds
+  refine apply_of_draft (s := s) (after := t) (epoch := none) (op := .release i .released)
+    rfl ?_ ⟨fun x h => legal.1 x (subset x h),
+      fun p pos hi h => legal.2.1 p pos hi (subset _ h), legal.2.2⟩ ?_
+  · simp [draft, held.1, held.2.2, t]
+  · rintro ⟨j, root, cut, live, own, known⟩
+    have other : j ≠ i := by
+      intro same
+      subst j
+      have eq := Option.some.inj (held.1.symm.trans live.1)
+      rw [eq, own] at ordinary
+      cases ordinary
+    exact ⟨j, root, cut, ⟨live.1, live.2.1, by simpa [t, put, other] using live.2.2⟩,
+      own, known⟩
+
+/-- Use the store's actual version, owner and root table.
+The journal head requires independent correspondence to the ledger.
+Neither a successful publication nor reader cancellation establishes it.
+All other roots, in-flight allocations and graph edges enter the residual test. -/
+theorem ledger_release (run : ProducedSuffix.Run R) (store : Compose.Store)
+    (db : Core.Incarnation) (ledger : Compose.Ledger) (stored : store.ledgers db = some ledger)
+    (legal : ledger.image.inv) (head : ledger.image.head = 15)
+    (held : ReaderDuty.Due ledger.image 1 db 0)
+    (basis : ledger.image.live 0 (recoveryRoot ⟨db, 11⟩ 11)) :
+    ∃ after, Compose.Ledger.Next (store.ledgers db)
+        (.update ledger.version none (.release 1 .released)) (some ⟨ledger.version + 1, after⟩) ∧
+      after.database = db ∧ after.roots = ledger.image.roots ∧
+      after.live 0 (recoveryRoot ⟨db, 11⟩ 11) ∧
+      (∀ p : Nat, 11 < p → p ≤ 15 → after.reach (.pos p)) ∧
+      ∀ n : Nat, n ≤ 11 → (Eligible run.input after n ↔
+        ∀ p, 0 < p → p ≤ n → ¬ Reach ledger.image.edges (ReaderDuty.remaining ledger.image 1) (.pos p)) := by
+  let after := { ledger.image with released := put 1 (some .released) ledger.image.released }
+  have release : Reclaim.apply ledger.image none (.release 1 .released) = .ok after :=
+    release_reader legal held rfl
+  have frame := ReaderDuty.cancel held release
+  have live := (frame.2.1 0 (recoveryRoot ⟨db, 11⟩ 11) (by decide)).mpr basis
+  refine ⟨after, ?_, store.ledgerKeys db ledger stored, rfl, live, ?_, ?_⟩
+  · rw [stored]
+    exact .update release
+  · intro p lo hi
+    exact .seed (.inr (.inr ⟨0, _, live,
+      .inr (.inr ⟨12, p, rfl, rfl, lo, Nat.le_trans hi (Nat.le_of_eq head.symm)⟩)⟩))
+  · intro n below
+    have applied := Nat.le_trans below (Nat.le_trans (show 11 ≤ 15 by decide) (Nat.le_of_eq head.symm))
+    rw [← ReaderDuty.residual held release applied]
+    let x := run.input
+    obtain ⟨old, _, current⟩ := PublishedSuccessor.readback x run.decoded
+    obtain ⟨priorSlot, slot, _⟩ := guarded_pair x.old x.base.catalog (x.tag x.old)
+      x.written.catalog x.earlier x.later run.decoded.early run.decoded.late
+    exact ⟨fun h => h.2.2.2.2.2, fun safe => ⟨old, current, priorSlot, slot, below, safe⟩⟩
+
+/-- Two starts in the same epoch. The later hold permits the predecessor
+sweep but keeps position seven until its own cancellation.
+The comparison graph at six is only an upper bound on reachability. -/
+theorem staggered_release (h : Permission run db) :
+    ∃ both middle last,
+      Reclaim.apply (heldGraph db) (some 2) (.retain (.hold 3) 3 (replayTarget 6)) = .ok both ∧
+      Reclaim.apply both none (.release 1 .released) = .ok middle ∧
+      middle.live 3 ⟨.hold 3, replayTarget 6⟩ ∧ trimBound middle = 6 ∧
+      Eligible run.input middle 6 ∧ ¬ Eligible run.input middle 11 ∧
+      Reclaim.apply middle none (.release 3 .released) = .ok last ∧
+      last.released 1 = some .released ∧ last.released 3 = some .released ∧
+      last.roots = both.roots ∧ Eligible run.input last 11 := by
+  let s := heldGraph db
+  let hold : Root := ⟨.hold 3, replayTarget 6⟩
+  let both := { s with roots := put 3 (some hold) s.roots }
+  let middle := dropReader both
+  let last := { middle with released := put 3 (some .released) middle.released }
+  have covered : Subset (s.expand hold.target) s.reach := by
+    intro x expanded
+    rcases expanded with direct | ⟨_, _, bad, _⟩ | ⟨first, p, start, rfl, lo, hi⟩
+    · cases x <;> simp [Reclaim.State.explicitName, hold, replayTarget] at direct
+    · cases bad
+    · have eq : 7 = first := Option.some.inj start
+      exact .seed (.inr (.inr ⟨1, ⟨.session db, replayTarget 0⟩, h.reader.held, .inr (.inr ⟨1, p, rfl, rfl,
+        by omega, hi⟩)⟩))
+  have valid : hold.target.valid s := by
+    refine ⟨?_, by simp [hold, replayTarget], by simp [hold, replayTarget]⟩
+    intro p same
+    have eq : 7 = p := Option.some.inj same
+    subst p
+    exact (by decide : 0 < 7)
+  have takeHold : Reclaim.apply s (some 2) (.retain hold.owner 3 hold.target) = .ok both :=
+    held_targets_admit s hold.owner 3 hold.target (some 2) (apply_sound h.reader.transfer).1
+      rfl rfl rfl valid rfl (by intro bad; cases bad) covered
+  have first : both.live 1 ⟨.session db, replayTarget 0⟩ := ⟨rfl, rfl, rfl⟩
+  have leave : Reclaim.apply both none (.release 1 .released) = .ok middle :=
+    release_reader (apply_sound takeHold).1 first rfl
+  have live : middle.live 3 hold := ⟨rfl, rfl, rfl⟩
+  have finish : Reclaim.apply middle none (.release 3 .released) = .ok last :=
+    release_reader (apply_sound leave).1 live rfl
+  let cmp := pinned ⟨db, 11⟩ 6 11 15
+  have seeds : Subset middle.seeds cmp.seeds := by
+    intro x seed
+    rcases seed with a | b | ⟨j, r, alive, target⟩
+    · exact .inl a
+    · exact .inr (.inl b)
+    · by_cases three : j = 3
+      · subst j
+        have eq : hold = r := Option.some.inj alive.1
+        subst r
+        exact .inr (.inr ⟨1, ⟨.session db, replayTarget 6⟩, ⟨rfl, rfl, rfl⟩, target⟩)
+      · by_cases one : j = 1
+        · subst j
+          have bad := alive.2.2
+          cases bad
+        · by_cases zero : j = 0
+          · subst j
+            exact .inr (.inr ⟨0, r, ⟨alive.1, rfl, rfl⟩, target⟩)
+          · have entry := alive.1
+            simp [middle, dropReader, both, s, heldGraph, ReaderDuty.seat, pinned,
+              reading, Replacement.staged, put, three, one, zero] at entry
+  have six : TrimSafe cmp 6 :=
+    (trim_bound_iff (s := cmp) (through := 6) (show 6 ≤ 15 by decide)).mp
+      (Nat.le_of_eq (handoff ⟨db, 11⟩ 6 11 15 (by decide) (by decide)).heldBound.symm)
+  have safe : TrimSafe middle 6 := fun p pos hi reached =>
+    six p pos hi (closure_mono (fun _ _ edge => edge) seeds _ reached)
+  have bound : trimBound middle = 6 := Nat.le_antisymm
+    (Nat.le_of_lt_succ (remaining_pin (first := 7) live rfl (by decide) (show 7 ≤ 15 by decide)))
+    (trim_bound_max (show 6 ≤ 15 by decide) safe)
+  have finalSeeds : Subset last.seeds (releasedGraph db).seeds := by
+    intro x seed
+    rcases seed with a | b | ⟨j, r, alive, target⟩
+    · exact .inl a
+    · exact .inr (.inl b)
+    · by_cases three : j = 3
+      · subst j
+        have bad := alive.2.2
+        cases bad
+      · have entry : put 3 (some hold) s.roots j = some r := alive.1
+        have free : put 3 (some Reason.released) middle.released j = none := alive.2.2
+        rw [put, if_neg three] at entry free
+        exact .inr (.inr ⟨j, r, ⟨entry, rfl, free⟩, target⟩)
+  obtain ⟨old, current, priorSlot, slot, cap, bound11⟩ := (h.exactFloor 11).mpr (Nat.le_refl _)
+  have safeLast : TrimSafe last 11 := fun p pos hi reached =>
+    trim_bound_safe (releasedGraph db) p pos (Nat.le_trans hi bound11)
+      (closure_mono (fun _ _ edge => edge) finalSeeds _ reached)
+  refine ⟨both, middle, last, takeHold, leave, live, bound,
+    ⟨old, current, priorSlot, slot, h.covered, Nat.le_of_eq bound.symm⟩, ?_, finish,
+    rfl, rfl, rfl, old, current, priorSlot, slot, cap,
+    trim_bound_max (show 11 ≤ 15 by decide) safeLast⟩
+  intro allowed
+  exact (by decide : ¬ 11 ≤ 6) (Nat.le_trans allowed.2.2.2.2.2 (Nat.le_of_eq bound))
 
 /-- Delay only the last lease check. The pending put still protects its
 catalog, but even the released graph cannot promote it to a trim basis. -/
@@ -223,6 +385,8 @@ end
 #print axioms competing_reader
 #print axioms floor_projection
 #print axioms second_pin
+#print axioms ledger_release
+#print axioms staggered_release
 #print axioms delayed_upload
 #print axioms segment_gate
 
