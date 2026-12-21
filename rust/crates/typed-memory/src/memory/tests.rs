@@ -9957,3 +9957,57 @@ fn aligned_page_borrows_the_selected_answer() {
     assert!(read.aligned_page(0, "payload", &mut builder).unwrap().frame().is_empty());
     assert_eq!(read.aligned_page(1, "payload", &mut builder).unwrap().frame().len(), 2);
 }
+
+#[test]
+fn hot_delta_history_matches_serial_balance_and_never_resurrects_a_row() {
+    use rtdb_typed::filter::{Column, OrderKey};
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns = vec![ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: false, backfill: None }];
+    def.indexes = vec![IndexDef { name: "by_n".into(), kind: IndexKind::Ordered { columns: vec!["n".into()] } }];
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let seed = |n| {
+        let mut op = put(1, "", b"unit/account");
+        let Mutation::Put { row, .. } = &mut op else { unreachable!() };
+        row.columns = [("n".into(), Term::Value(Value::Int64(n)))].into();
+        op
+    };
+    apply(&mut db, 2, vec![seed(48)]);
+    let initial = db.head;
+    let debit = |db: &mut MemoryDatabase, time: u8| db.submit(&Submit {
+        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+        fence_lineage: None, alternative: None, within: None, guards: vec![],
+        ops: vec![Mutation::Delta(rtdb_typed::submit::FieldDelta {
+            table: table(), place: b"one".to_vec(), id: vec![1], column: "n".into(),
+            delta: -1, min_bound: Some(0), max_bound: None,
+        })],
+    }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)));
+    let mut cuts = vec![(initial, 48)];
+    for i in 0..64 {
+        let result = debit(&mut db, i + 3);
+        if i < 48 {
+            assert!(matches!(result, Ok(Evidence::Applied { .. })), "{result:?}");
+            cuts.push((db.head, 47 - i64::from(i)));
+        } else {
+            assert_eq!(result, Err(Refusal::CounterBound { mutation: 0 }));
+        }
+    }
+    assert!(matches!(unchanged_guard(&mut db, 67, &text().predicate, initial), Err(Refusal::AssertFailed { .. })));
+    apply(&mut db, 68, vec![seed(9)]);
+    debit(&mut db, 69).unwrap();
+    cuts.push((db.head, 8));
+    apply(&mut db, 70, vec![Mutation::Delete {
+        table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default(),
+    }]);
+    assert_eq!(debit(&mut db, 71), Err(Refusal::CounterBound { mutation: 0 }));
+    let order = vec![OrderKey { column: Column::Field("n".into()), descending: false }];
+    let query = Query { shape: Shape::Rows { project: Projection::All, order, limit: 1, after: None }, ..text() };
+    for (cut, balance) in cuts {
+        let read = complete(db.read(std::slice::from_ref(&query), Some(cut), &ReaderScope::Unrestricted, 1 << 20, Timestamp(72), None)).unwrap();
+        let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("rows") };
+        assert_eq!(rows[0].0.columns["n"], Value::Int64(balance));
+    }
+    apply(&mut db, 73, vec![seed(1)]);
+    apply(&mut db, 74, vec![erase_unit(b"unit/account")]);
+    assert_eq!(debit(&mut db, 75), Err(Refusal::CounterBound { mutation: 0 }));
+}

@@ -84,6 +84,7 @@ fn mutations(
             Some(Op::Retract(retract)) => {
                 table(retract.row.as_ref().and_then(|row| row.table.as_ref()))?
             }
+            Some(Op::Delta(d)) => table(d.table.as_ref())?,
             Some(Op::Add(add)) => {
                 bounded_add(add)?;
                 if !add.bindings.is_empty() {

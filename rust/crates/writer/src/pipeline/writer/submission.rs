@@ -2271,6 +2271,109 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn hot_delta_single_seal_stops_at_zero() {
+        hot_delta_burst(false, 48).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "release throughput comparison with 64 outstanding requests"]
+    async fn hot_delta_compare_guarded_put() {
+        hot_delta_burst(true, 64).await;
+        hot_delta_burst(false, 64).await;
+    }
+
+    async fn hot_delta_burst(guarded: bool, balance: i64) {
+        use super::super::decisions::tests::{typed_items_def, typed_items_table, typed_put, typed_submit};
+        use crate::pipeline::cut_evidence::HomeFrameLookup;
+        use rtdb_typed::{filter::{Predicate, ValidSelect}, submit::{Evidence, FieldDelta, Guard, Mutation, Refusal}};
+        use std::sync::Mutex;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        cell.at(10_000);
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let id = writer.database_id();
+        let vis = rtdb_value::labels::DecisionVisibility::unrestricted();
+        let define = typed_submit(id, 1, vec![Mutation::Define(typed_items_def())], None);
+        writer.writes().adapter_submit(epoch, [4; 32], define, vis.clone()).await.unwrap();
+        let put = |n| typed_put(b"p", b"hot", b"same", n);
+        let seed = typed_submit(id, 2, vec![put(balance)], None);
+        let (send, mut input) = mpsc::channel(64);
+        let (_control, mut controls) = mpsc::channel(1);
+        let status = Observations {
+            status: watch::channel(WriterStatus::of(&writer)).0,
+            fresh: Arc::new(Mutex::new(None)),
+            register: Arc::new(Mutex::new(None)),
+            snapshot: watch::channel(None).0,
+        };
+        let mut revocations = RevocationPoll::new(writer.monotonic().now());
+        // A cold writer admits at most 32 requests until it measures a group's retained bytes.
+        let seed_request = GuardedWrite::adapter_admitted([4; 32], seed, vis.clone());
+        let (first, mut seeded) = work(seed_request, epoch, writer.seat.phase.writer().unwrap().pipeline.generation());
+        burst(&mut writer, &status, &mut input, &mut None, &mut controls, &mut None,
+            &mut revocations, first, Turn::Foreground(None)).await;
+        let since = seeded.try_recv().unwrap().unwrap().0.basis.position();
+        assert!(decision_window(&writer, writer.write_view().burst_capacity()) >= 64);
+        let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
+        let delta = |amount, max_bound| Mutation::Delta(FieldDelta {
+            table: typed_items_table(), place: b"p".to_vec(), id: b"hot".to_vec(), column: "count".into(),
+            delta: amount, min_bound: Some(0), max_bound,
+        });
+        let mut replies = Vec::new();
+        for i in 0..64 {
+            let op = if guarded { put(balance - 1) } else { delta(-1, None) };
+            let mut submit = typed_submit(id, 3 + i, vec![op], None);
+            if guarded {
+                submit.guards.push(Guard::Unchanged { since, predicate: Predicate {
+                    table: typed_items_table(), places: [b"p".to_vec()].into(),
+                    families: Default::default(), valid: ValidSelect::All, filter: None,
+                } });
+            }
+            let request = GuardedWrite::adapter_admitted([4; 32], submit, vis.clone());
+            let (client, reply) = work(request, epoch, basis);
+            send.try_send(Submission::Write(client)).unwrap();
+            replies.push(reply);
+        }
+        cell.at(20_000);
+        let Submission::Write(first) = input.try_recv().unwrap() else { unreachable!() };
+        let start = std::time::Instant::now();
+        burst(&mut writer, &status, &mut input, &mut None, &mut controls, &mut None,
+            &mut revocations, first, Turn::Foreground(None)).await;
+        let elapsed = start.elapsed();
+        assert!(input.is_empty());
+        let mut accepted = Vec::new();
+        for (i, mut reply) in replies.into_iter().enumerate() {
+            let receipt = reply.try_recv().unwrap().unwrap().0;
+            match receipt.adapter {
+                Some(Evidence::Applied { .. }) => {
+                    assert_eq!(i, accepted.len());
+                    accepted.push(receipt.basis);
+                }
+                Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. })) if guarded => {}
+                Some(Evidence::Unrecorded(Refusal::CounterBound { mutation: 0 })) if !guarded => {}
+                other => panic!("client {i}: {other:?}"),
+            }
+        }
+        assert_eq!(accepted.len(), if guarded { 1 } else { balance as usize });
+        let view = writer.write_view();
+        let mut seal = None;
+        for (i, cut) in accepted.iter().copied().enumerate() {
+            assert_eq!(cut.position(), accepted[0].position() + i as u64);
+            let frame = view.original_home_frame(cut, view.cut_lsn(cut.version()).unwrap(), HomeFrameLookup::Acknowledged, None)
+                .await.unwrap().unwrap();
+            assert_eq!(seal.get_or_insert_with(|| frame.witness.clone()), &frame.witness);
+        }
+        let expected = balance - accepted.len() as i64;
+        let probe = typed_submit(id, 90, vec![delta(-expected, Some(0))], None);
+        let exact = writer.writes().adapter_submit(epoch, [4; 32], probe, vis).await.unwrap();
+        assert!(matches!(exact.adapter, Some(Evidence::Applied { .. })), "{:?}", exact.adapter);
+        let conflicts = if guarded { 64 - accepted.len() } else { 0 };
+        eprintln!("guarded={guarded} initial={balance} conflicts={conflicts}/64 applied={} elapsed_ns={} commits/s={:.2}",
+            accepted.len(), elapsed.as_nanos(), accepted.len() as f64 / elapsed.as_secs_f64());
+    }
+
+    #[tokio::test]
     async fn burst_groups_arrivals_during_decision_up_to_the_first_barrier() {
         use std::sync::Mutex;
 

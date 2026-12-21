@@ -1062,6 +1062,10 @@ pub(crate) fn mutation(mutation: &Mutation) -> proto::Mutation {
             table: Some(table(retracted)), place: Some(place.clone()), id: Some(id.clone()),
             from: from.map(instant), to: to.map(instant), units: set(units),
         }),
+        Mutation::Delta(d) => Kind::Delta(proto::FieldDelta {
+            table: Some(table(&d.table)), place: Some(d.place.clone()), id: Some(d.id.clone()),
+            column: Some(d.column.clone()), delta: Some(d.delta), min_bound: d.min_bound, max_bound: d.max_bound,
+        }),
         Mutation::Add(add) => Kind::Add(bounded_add(add)),
         Mutation::InstantSeries(edit) => Kind::InstantSeries(rtdb_fold_persisted::persisted::timeseries_store::encode_edit(edit)),
         Mutation::SetGlobal { key, value_digest } => Kind::SetGlobal(proto::SetGlobal {
@@ -1155,6 +1159,11 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             to: retract.to.map(instant_of).transpose()?,
             units: removal_units(retract.units)?,
         },
+        Kind::Delta(d) => Mutation::Delta(rtdb_typed::submit::FieldDelta {
+            table: table_name_of(d.table)?, place: required(d.place, "delta place")?, id: required(d.id, "delta id")?,
+            column: required(d.column, "delta column")?, delta: required(d.delta, "delta amount")?,
+            min_bound: d.min_bound, max_bound: d.max_bound,
+        }),
         Kind::Add(add) => Mutation::Add(bounded_add_of(add)?),
         Kind::InstantSeries(edit) => Mutation::InstantSeries(rtdb_fold_persisted::persisted::timeseries_store::decode_edit(edit)?),
         Kind::SetGlobal(wire) => Mutation::SetGlobal {
@@ -2005,6 +2014,18 @@ mod tests {
             bound.bindings[0].proposed_unit.as_mut().unwrap()[8..16].copy_from_slice(b"RTDBIND1");
             assert_eq!(mutation_of(encoded).unwrap_err().code, invalid("").code);
         }
+    }
+
+    #[test]
+    fn hot_delta_round_trips_present_zero_and_absent_bounds() {
+        let mut sent = submit_value();
+        sent.ops = vec![Mutation::Delta(rtdb_typed::submit::FieldDelta {
+            table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(),
+            delta: -1, min_bound: Some(0), max_bound: None,
+        })];
+        let bytes = submit(&sent).encode_to_vec();
+        let received = submit_of(Some(proto::Submit::decode(bytes.as_slice()).unwrap())).unwrap();
+        assert_eq!(received, sent);
     }
 
     #[test]

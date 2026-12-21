@@ -65,3 +65,8 @@ fn epochs_are_checked_at_the_requested_cut_before_scanning() {
 fn unchanged_guards_distinguish_disjoint_writes_from_conflicts() {
     engine_equivalence::unchanged_guards_distinguish_disjoint_writes_from_conflicts::<Embedded>();
 }
+
+#[test]
+fn hot_delta_ordered_cuts() {
+    engine_equivalence::hot_delta_ordered_cuts::<Embedded>();
+}

@@ -1531,7 +1531,7 @@ pub(in crate::pipeline) struct SerialReceipt {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
 
@@ -1969,11 +1969,11 @@ mod tests {
         );
     }
 
-    fn typed_items_table() -> rtdb_typed::model::TableName {
+    pub(in super::super) fn typed_items_table() -> rtdb_typed::model::TableName {
         rtdb_typed::model::TableName::new("app", "items").unwrap()
     }
 
-    fn typed_items_def() -> rtdb_typed::model::TableDef {
+    pub(in super::super) fn typed_items_def() -> rtdb_typed::model::TableDef {
         use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef};
         let col = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
         TableDef {
@@ -1987,7 +1987,7 @@ mod tests {
         }
     }
 
-    fn typed_put(place: &[u8], id: &[u8], val: &[u8], count: i64) -> rtdb_typed::submit::Mutation {
+    pub(in super::super) fn typed_put(place: &[u8], id: &[u8], val: &[u8], count: i64) -> rtdb_typed::submit::Mutation {
         use rtdb_typed::{model::Value as TypedValue, submit::{Mutation, PutRow, Term}};
         Mutation::Put {
             table: typed_items_table(),
@@ -2007,7 +2007,7 @@ mod tests {
         }
     }
 
-    fn typed_submit(
+    pub(in super::super) fn typed_submit(
         database_id: [u8; 16], retry: u8, ops: Vec<rtdb_typed::submit::Mutation>, within: Option<rtdb_typed::submit::HistoryWindow>,
     ) -> rtdb_typed::submit::Submit {
         rtdb_typed::submit::Submit {

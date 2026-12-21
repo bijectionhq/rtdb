@@ -179,6 +179,10 @@ impl WriteCall {
         let (writer, id) = self.publication_binding(Verb::AdmitPublicationPart, &target).await?;
         let lease = request.lease_until_micros.map(|until| StageLease::Requested { until: Timestamp(until) });
         let part = stage_body(&target, body, wire_bytes)?.with_stage_lease(lease);
+        if part.carries_delta() {
+            self.authorize_submit(RightSet::only(Right::Write).with(Right::Read))
+                .map_err(|reason| refusal(Verb::AdmitPublicationPart, reason, false))?;
+        }
         self.admit_writer_guard(part.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))
             .map_err(|reason| refusal(Verb::AdmitPublicationPart, reason, false))?;
         let bindings = part.stage_binding_refs().map(|(location, binding)| (location, binding.clone())).collect();

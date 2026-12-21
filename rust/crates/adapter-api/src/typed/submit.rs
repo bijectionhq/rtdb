@@ -320,6 +320,11 @@ fn mutations_to_wire<'a>(
             }
             Mutation::InstantSeries(edit) => Op::InstantSeries(super::instant_edit_to_wire(edit)),
             Mutation::Delete { table, place, id, units } => Op::DeleteRow(proto::Delete { row: Some(row_id(table, place, id)), units: units_to_wire(units) }),
+            Mutation::Delta(d) => Op::Delta(proto::FieldDelta {
+                table: Some(table_to_wire(&d.table)), place: Bytes::copy_from_slice(&d.place),
+                id: Bytes::copy_from_slice(&d.id), column: d.column.clone(), delta: d.delta,
+                min_bound: d.min_bound, max_bound: d.max_bound,
+            }),
             Mutation::Add(add) => Op::Add(add_to_wire(add)),
             Mutation::Erase(erase) => Op::Erase(proto::EraseUnits {
                 units: erase.units.iter().filter(|unit| GenerationUnit::from_unit(unit).is_none())

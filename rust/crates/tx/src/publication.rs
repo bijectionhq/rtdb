@@ -269,6 +269,10 @@ impl Part {
         })
     }
 
+    pub fn carries_delta(&self) -> bool {
+        self.ops().any(|op| matches!(op, Mutation::Delta(_)))
+    }
+
     pub fn carries_erasure(&self) -> bool {
         self.ops().any(|op| matches!(op, Mutation::Erase(_)))
     }

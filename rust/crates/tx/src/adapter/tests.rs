@@ -2446,3 +2446,35 @@ fn registered_delta_must_fit_before_an_opening_can_offset_it() {
     for amount in [-1, 0, 2] { assert_eq!(bind(amount), Err(Rejected::InvalidArgs)); }
     assert_eq!(bind(1).unwrap().selected_adds(Branch::Primary)[0].delta, delta);
 }
+
+#[test]
+fn hot_delta_requires_read_clearance_before_testing_bounds_and_preserves_the_carrier() {
+    let mut row = counter_row(8, Some(200));
+    row.units.insert(b"unit/account".to_vec());
+    let mut view = holding(row.clone());
+    view.label_columns.insert(table(), "_place".into());
+    let request = |delta| submit(vec![Mutation::Delta(rtdb_typed::submit::FieldDelta {
+        table: table(), place: row.place.clone(), id: row.id.clone(), column: "balance".into(),
+        delta, min_bound: Some(0), max_bound: None,
+    })]);
+    assert_eq!(judge_scoped(&view, &scoped(b"home", b"other"), &request(-1)).unwrap_err(),
+        Refusal::ProtectedRowUnreadable);
+    for delta in [-8, -9, i64::MAX] {
+        assert_eq!(judge_scoped(&view, &scoped(b"other", b"home"), &request(delta)).unwrap_err(),
+            Refusal::ProtectedRowUnreadable);
+    }
+    for delta in [-9, i64::MAX] {
+        assert_eq!(decide(&view, &request(delta)).unwrap_err(), Refusal::CounterBound { mutation: 0 });
+    }
+    let mut absent = defined();
+    absent.label_columns.insert(table(), "_place".into());
+    assert_eq!(judge_scoped(&absent, &scoped(b"other", b"home"), &request(-1)).unwrap_err(),
+        Refusal::ProtectedRowUnreadable);
+    let mut erased = holding(row.clone());
+    erased.erased.insert(b"unit/account".to_vec());
+    assert_eq!(decide(&erased, &request(-9)).unwrap_err(),
+        Refusal::Erased { mutation: 0, unit: b"unit/account".to_vec() });
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &request(-8)) else { panic!("writes") };
+    row.columns.insert("balance".into(), Value::Int64(0));
+    assert_eq!(writes, vec![Write::Put { table: table(), row }]);
+}

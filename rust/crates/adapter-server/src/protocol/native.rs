@@ -335,7 +335,9 @@ impl SubmitTransaction {
         {
             rights = rights.with(Right::Erase);
         }
-        if !self.guards.is_empty() || self.alternative.is_some() {
+        if !self.guards.is_empty() || self.alternative.is_some()
+            || self.ops.iter().any(|op| matches!(op, tx::Mutation::Delta(_)))
+        {
             rights = rights.with(Right::Read);
         }
         rights
@@ -702,6 +704,10 @@ fn lower_mutations(
                 })
             }
             Some(Op::Retract(retract)) => Ok(lower_retract(retract)?),
+            Some(Op::Delta(d)) => Ok(tx::Mutation::Delta(tx::FieldDelta {
+                table: typed_wire::table(d.table.as_ref())?, place: d.place.to_vec(), id: d.id.to_vec(),
+                column: d.column.clone(), delta: d.delta, min_bound: d.min_bound, max_bound: d.max_bound,
+            })),
             Some(Op::Add(add)) => Ok(tx::Mutation::Add(lower_add(add)?)),
             Some(Op::Erase(erase)) => Ok(tx::Mutation::Erase(tx::EraseUnits {
                 units: erase.units.iter().map(|unit| Ok(unit.to_vec()))
@@ -959,6 +965,19 @@ mod tests {
             units_on_create: [b"unit/unit".to_vec()].into(),
             bindings: Vec::new(),
         };
+        let delta = tx::Mutation::Delta(tx::FieldDelta {
+            table: table.clone(), place: b"home".to_vec(), id: b"counter".to_vec(), column: "counter".into(),
+            delta: -2, min_bound: Some(0), max_bound: None,
+        });
+        let single = tx::Submit {
+            fence_lineage: None, database_id: db_log.bytes(),
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(),
+            guards: vec![], ops: vec![delta.clone()], alternative: None, within: None,
+        };
+        let wire = typed_wire::submit_to_wire(&single, database, "named", Some(4), proto::SealKind::Exact, None).unwrap();
+        let decoded = DecodedSubmit::decode(&wire, wire.encoded_len()).unwrap();
+        assert_eq!(decoded.required_rights(), RightSet::only(Right::Write).with(Right::Read));
+        assert_eq!(decoded.order.unwrap().transaction.unwrap().bind(db_log), single);
         let add_condition = tx::Condition::Adds(tx::BoundedAddGroup::new(vec![bounded.clone()]).unwrap());
         let guard_condition = tx::Condition::Guards(tx::AssertionGroup::new(vec![guard.clone()]).unwrap());
         let unique_condition = tx::Condition::RequireUnique(tx::UniqueCondition {
@@ -985,6 +1004,7 @@ mod tests {
                         lease: StageLease { owner: b"builder".to_vec(), expires_at_micros: 120 },
                     },
                     tx::Mutation::Add(bounded.clone()),
+                    delta.clone(),
                     tx::Mutation::Erase(tx::EraseUnits { units: [generation.to_unit(), second.to_unit()].into(), permit: [9; 32], hold: None }),
                 ],
                 alternative: Some(tx::Alternative {

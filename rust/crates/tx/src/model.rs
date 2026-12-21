@@ -673,6 +673,7 @@ impl GuardedWrite {
             use rtdb_typed::submit::Mutation;
             ops.iter().filter_map(|op| match op {
                 Mutation::InstantSeries(edit) => Some(edit.table.table_ref()),
+                Mutation::Delta(d) => Some(d.table.table_ref()),
                 Mutation::Put { table, .. } | Mutation::PutBound { table, .. }
                 | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => Some(table.table_ref()),
                 _ => None,

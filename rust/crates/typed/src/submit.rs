@@ -400,6 +400,18 @@ pub struct EraseUnits {
     pub hold: Option<Hold>,
 }
 
+/// Checked addition to an existing live Int64 field. Missing endpoints span the i64 domain.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct FieldDelta {
+    pub table: TableName,
+    pub place: Vec<u8>,
+    pub id: Vec<u8>,
+    pub column: String,
+    pub delta: i64,
+    pub min_bound: Option<i64>,
+    pub max_bound: Option<i64>,
+}
+
 /// One mutation of an application's guarded batch ([`Submit`]), as `rtdb.data.v1` names it (`Mutation.op`).
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum Mutation {
@@ -434,6 +446,7 @@ pub enum Mutation {
     SettleOwnerCounter(crate::owner_counter::Settlement),
     /// A predecessor guard required only if this operation's arm is selected.
     Observe(Guard),
+    Delta(FieldDelta),
 }
 
 impl Mutation {
@@ -897,6 +910,7 @@ pub fn row_addresses<'a>(
                 }
             }
             Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
+            Mutation::Delta(d) => { rows.insert((d.table.clone(), row_key(&d.place, &d.id))); }
             Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_)
             | Mutation::RequireUnique(_) | Mutation::Reaction(_)
@@ -1110,6 +1124,7 @@ impl Submit {
                         tables.insert(crate::erase::binding::attachment_table());
                     }
                 }
+                Mutation::Delta(d) => { tables.insert(d.table.clone()); }
                 Mutation::Add(add) if !add.bindings.is_empty() => {
                     tables.insert(crate::erase::binding::table());
                     if add.bindings.iter().any(|binding| binding.intent.descendant().is_some()) {
@@ -1192,7 +1207,7 @@ impl Submit {
                 Some((table.clone(), Some(row_key(place, id)))),
             Mutation::InstantSeries(_) => None,
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
-            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Add(_) | Mutation::Erase(_)
+            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delta(_) | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
             | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))

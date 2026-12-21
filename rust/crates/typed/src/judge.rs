@@ -274,6 +274,7 @@ impl WrittenKeys {
             match op {
                 Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => write(table, row.place.as_slice(), row.id.as_slice(), Some(row)),
                 Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => write(table, place.as_slice(), id.as_slice(), None),
+                Mutation::Delta(d) => write(&d.table, d.place.as_slice(), d.id.as_slice(), None),
                 Mutation::Add(add) => write(&add.table, add.place.as_slice(), add.id.as_slice(), None),
                 _ => {}
             }
@@ -976,6 +977,7 @@ fn writes_bounds(op: &Mutation) -> bool {
         Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::PutBound { table, .. }
         | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
         Mutation::InstantSeries(edit) => &edit.table,
+        Mutation::Delta(d) => &d.table,
         Mutation::Add(add) => &add.table,
         Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Reaction(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => return false,
@@ -1107,6 +1109,7 @@ fn scoped_candidate_edit(op: &Mutation, tables: &BTreeSet<&TableName>) -> bool {
         | Mutation::PutBound { table, .. } | Mutation::Delete { table, .. }
         | Mutation::Retract { table, .. } => tables.contains(&table),
         Mutation::InstantSeries(edit) => tables.contains(&&edit.table),
+        Mutation::Delta(d) => tables.contains(&&d.table),
         Mutation::Add(add) => tables.contains(&&add.table),
         Mutation::Erase(_) | Mutation::RequireUnique(_) => true,
         Mutation::ExpireIndexStage(_) | Mutation::RowDeadline(_) | Mutation::Reaction(_)
@@ -1533,6 +1536,40 @@ fn materialize<'v, V: Predecessor>(
                 emitted.extend(intervals.into_iter().map(|valid| Write::Delete {
                     table: table.clone(), key: key.clone(), valid: DeleteValidTime::Interval(valid), units: units.clone(),
                 }));
+            }
+            Mutation::Delta(d) => {
+                let def = overlay.defined(&d.table)?;
+                if def.instant_series() || crate::erase::binding::is_system_table(&d.table) || d.table.is_legal_hold()
+                    || d.place.is_empty() || d.place.len() > crate::model::MAX_KEY_BYTES
+                    || d.id.is_empty() || d.id.len() > crate::model::MAX_KEY_BYTES
+                {
+                    return Err(Refusal::InvalidMutation { mutation });
+                }
+                int64_column(&def, &d.column, mutation)?;
+                let governed = overlay.label_column(&d.table);
+                if let Some(column) = governed {
+                    // Clear the address before revealing whether it has a live value.
+                    if column == crate::model::PLACE {
+                        judged.visibility.require(true, Some(&d.place)).map_err(|_| Refusal::ProtectedRowUnreadable)?;
+                        if !judged.visibility.admits_write_label(&d.place) { return Err(Refusal::ProtectedRowUnreadable); }
+                    } else {
+                        judged.visibility.clear(true, DecisionSupport::Open).map_err(|_| Refusal::ProtectedRowUnreadable)?;
+                    }
+                }
+                let mut row = with_row_key(&d.place, &d.id, |key| overlay.row(&d.table, key))?
+                    .ok_or(Refusal::CounterBound { mutation })?;
+                if let Some(column) = governed
+                    && !row.visibility_label(column).is_some_and(|label| !label.is_empty() && judged.visibility.admits_write_label(label))
+                {
+                    return Err(Refusal::ProtectedRowUnreadable);
+                }
+                unclosed(view, &closing, &row.units, mutation)?;
+                let Some(Value::Int64(value)) = row.columns.get_mut(&d.column) else {
+                    return Err(Refusal::CounterType { mutation });
+                };
+                *value = bounded_add::checked(*value, d.delta, d.min_bound.unwrap_or(i64::MIN), d.max_bound.unwrap_or(i64::MAX))
+                    .ok_or(Refusal::CounterBound { mutation })?;
+                emitted.push(Write::Put { table: d.table.clone(), row });
             }
             Mutation::Add(add) => {
                 let def = overlay.defined(&add.table)?;
@@ -2164,6 +2201,7 @@ impl SubmitJudge {
             | Mutation::Put { .. }
             | Mutation::PutBound { .. }
             | Mutation::Delete { .. }
+            | Mutation::Delta(_)
             | Mutation::Add(_)
             | Mutation::Erase(_)
             | Mutation::RowDeadline(_)

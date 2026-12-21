@@ -24,3 +24,17 @@ pub(super) fn checked(current: i64, delta: i64, minimum: i64, maximum: i64) -> O
         _ => None,
     }
 }
+
+#[test]
+fn hot_delta_checks_each_partial_sum_including_machine_limits() {
+    for (before, delta, min, max, expected) in [
+        (i64::MAX, 1, i64::MIN, i64::MAX, None),
+        (i64::MIN, -1, i64::MIN, i64::MAX, None),
+        (1, -1, 0, 0, Some(0)),
+        (0, -1, 0, i64::MAX, None),
+        (1, 1, 0, 1, None),
+        (1, 0, 2, 1, None),
+    ] {
+        assert_eq!(checked(before, delta, min, max), expected);
+    }
+}

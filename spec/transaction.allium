@@ -1060,6 +1060,7 @@ entity TypedSubmit {
     unchanged_conflict: Boolean
     -- Only a selected mutation can refuse this way. A condition miss selects its alternative.
     add_out_of_bounds: Boolean
+    selected_delta_refused: Boolean
     overflow: Overflow
     -- A put or a bounded add of the selected arm writes a row already expired at the batch's commit time.
     writes_expired_row: Boolean
@@ -1411,6 +1412,19 @@ invariant ASweepNeverChangesAnAnswer {
     -- cut at or after the sweep, and no guard judged after it, answers differently than it would have without it.
     for sweep in ExpirySweep:
         sweep.removed_live_rows == 0
+}
+
+rule ApplyFieldDelta {
+    -- A FieldDelta requires a readable, live row and an existing non-null Int64 column at the ordered predecessor including earlier operations of this submission.
+    -- It never creates a row or changes its expiry, erasure units, validity or other fields.
+    -- Missing rows, arithmetic overflow and results outside either inclusive endpoint refuse this submission with CounterBound.
+    -- A missing endpoint extends to the corresponding Int64 limit.
+    -- Every accepted delta, including zero, writes the full resulting row at its own cut under ordinary put checks.
+    -- Admission requires read and write authority before testing the bounds.
+    when: TypedSubmitJudged(submit)
+    requires: submit.selected_delta_refused
+    ensures:
+        submit.applied = false
 }
 
 rule ApplyBoundedAdd {

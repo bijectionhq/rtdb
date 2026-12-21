@@ -545,3 +545,39 @@ fn instant_series_writer_cuts_and_compacted_arrow_pages_agree() {
         assert_eq!(scan(cuts[3]), [(20, cuts[1])]);
     });
 }
+
+pub fn hot_delta_ordered_cuts<R: Reference>() {
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        pair.apply(vec![define(false)]).await;
+        let seed = pair.apply(vec![put(1, 48, None)]).await;
+        let delta = |amount| Mutation::Delta(rtdb_typed::submit::FieldDelta {
+            table: table(), place: PLACE.to_vec(), id: 1u32.to_be_bytes().to_vec(), column: "seq".into(),
+            delta: amount, min_bound: Some(0), max_bound: None,
+        });
+        assert_eq!(pair.submit(vec![delta(-1), delta(-48)], vec![]).await,
+            Evidence::Unrecorded(Refusal::CounterBound { mutation: 1 }));
+        let mut cuts = vec![(seed, 48)];
+        for i in 0..64 {
+            if i < 48 {
+                cuts.push((pair.apply(vec![delta(-1)]).await, 47 - i));
+            } else {
+                assert_eq!(pair.submit(vec![delta(-1)], vec![]).await,
+                    Evidence::Unrecorded(Refusal::CounterBound { mutation: 0 }));
+            }
+        }
+        let guard = Guard::Unchanged { predicate: point(1).predicate, since: seed };
+        assert!(matches!(pair.submit(vec![put(1, 47, None)], vec![guard]).await,
+            Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. })));
+        pair.apply(vec![put(1, 7, None)]).await;
+        cuts.push((pair.apply(vec![delta(1)]).await, 8));
+        pair.apply(vec![Mutation::Delete {
+            table: table(), place: PLACE.to_vec(), id: 1u32.to_be_bytes().to_vec(), units: Default::default(),
+        }]).await;
+        assert_eq!(pair.submit(vec![delta(1)], vec![]).await,
+            Evidence::Unrecorded(Refusal::CounterBound { mutation: 0 }));
+        for (cut, balance) in cuts {
+            let Answer::Rows { rows, .. } = pair.page(point(1), Some(cut), false).await.unwrap() else { panic!("rows") };
+            assert_eq!(rows[0].0.columns["seq"], Value::Int64(balance));
+        }
+    });
+}

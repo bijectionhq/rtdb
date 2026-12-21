@@ -117,6 +117,18 @@ message Delete {
   repeated bytes units = 2;
 }
 
+// Update only an existing live Int64 field. Bounds are inclusive.
+// Missing bounds extend to the respective Int64 limit. Overflow refuses.
+message FieldDelta {
+  Table table = 1;
+  bytes place = 2;
+  bytes id = 3;
+  string column = 4;
+  sint64 delta = 5;
+  optional sint64 min_bound = 6;
+  optional sint64 max_bound = 7;
+}
+
 // A store-applied add to an Int64 column of one row. A null column reads as
 // zero; an absent row is created at place with only this column set. A row
 // whose _expires is at or before the batch's commit time is absent: the add
@@ -214,6 +226,7 @@ message Mutation {
     TableDef define = 1;
     DropTable drop_table = 2;
     Put put = 3;
+    FieldDelta delta = 30;
     BoundedAdd add = 5;
     EraseUnits erase = 6;
     Floor floor = 7;

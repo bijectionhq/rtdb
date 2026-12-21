@@ -447,6 +447,7 @@ impl OrderedWrites<'_> {
             let end = self.mutation_starts.get(i + 1).map_or(self.writes.len(), |entry| entry.1);
             let client = match op {
                 Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => Some((table, &row.bound_debits)),
+                Mutation::Delta(d) => Some((&d.table, &empty)),
                 Mutation::Add(add) => Some((&add.table, &add.bound_debits)),
                 _ => None,
             };

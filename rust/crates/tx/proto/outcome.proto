@@ -1135,6 +1135,18 @@ enum Overflow {
   OVERFLOW_CLAMP = 2;
 }
 
+// Update only an existing live Int64 field. Bounds are inclusive.
+// Missing bounds extend to the respective Int64 limit. Overflow refuses.
+message FieldDelta {
+  optional TypedTable table = 1;
+  optional bytes place = 2;
+  optional bytes id = 3;
+  optional string column = 4;
+  optional sint64 delta = 5;
+  optional sint64 min_bound = 6;
+  optional sint64 max_bound = 7;
+}
+
 message BoundedAdd {
   optional TypedTable table = 1;
   optional bytes place = 2;
@@ -1385,6 +1397,7 @@ message Mutation {
     DropTable drop_table = 2;
     Put put = 3;
     Delete delete = 4;
+    FieldDelta delta = 25;
     BoundedAdd add = 5;
     EraseUnits erase = 6;
     RowDeadlineEdit row_deadline = 7;
