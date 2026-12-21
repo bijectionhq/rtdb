@@ -1,0 +1,50 @@
+#![feature(proc_macro_hygiene)]
+
+// The dependency runner mounts these law and contract modules from
+// the commit selected jointly by Cargo and Lake.
+extern crate self as logkeeper_law;
+extern crate self as logkeeper_contract;
+mod acceptance;
+mod acknowledged;
+mod append_checks;
+mod append_claim;
+mod append_packet;
+mod append_path;
+mod batch_seal;
+mod big_endian;
+mod clock_bounds;
+mod duration;
+mod head;
+mod identity_fields;
+mod lease;
+mod member_votes;
+mod positions;
+mod segment;
+mod settlement;
+mod sign_kind;
+mod signed_payload;
+mod signed_positions;
+mod witnessed_time;
+
+use clock_bounds as clock;
+use identity_fields as identity;
+pub use acceptance::{digest_eq, store_answer_counts};
+pub use append_claim::{AppendCommitment, AppendExpectation, Digest32, MAX_APPEND_RECORDS};
+pub use append_packet::{Appended, VerifiedPacket};
+pub use batch_seal::BatchSeal;
+pub use identity::Replication;
+pub use lease::head_lease_holds;
+pub use positions::{Lsn, SegmentId};
+pub use segment::{
+    ResealAdmission, SealSpan, accepted_coverage, accepted_seal_end, advances, commit_after, readable_spans,
+    reseal_admission, seal_holds, seal_link, seal_span_valid, seals_equivocate, stamp_in_ends, stamp_on_path,
+    stored_coverage,
+};
+pub use settlement::*;
+pub use signed_positions::{SignedPosition, Stamps, ZERO_NONCE};
+pub use witnessed_time::*;
+
+#[path = "../../../../rust/crates/log/src/segment_log/cover.rs"]
+mod cover;
+
+fn main() {}

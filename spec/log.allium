@@ -1284,6 +1284,9 @@ invariant DeclaredLossCoversSuffix {
 -- A covering vote names an exact signed endpoint and never extends the acknowledged packet.
 -- Until settlement, compare all overlapping same-segment covering links with subsequent replies.
 -- The longest outstanding path survives a shorter reply, allowing only commit re-signing.
+-- The prefix borrows that path from the latest reply reaching its end.
+-- Each subsequent packet consumes one link while the path is nonempty.
+-- A source outside the prefix or a consumed count beyond its path cannot establish coverage in this segment.
 -- A conflicting seal stops observation at the preceding prefix and leaves the suffix unknown.
 -- A roll ends comparison of speculative links in the predecessor, whose installed end still governs its committed packets.
 -- Each contiguous group reconstructs the pre-send claim from its sending segment, first position, ordered commitments and original ceiling.

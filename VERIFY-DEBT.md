@@ -1281,3 +1281,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Native cases await `cargo test --locked -p rtdb-log --lib consecutive_packets_cross_only_the_complete_owned_path_of_empty_rolls`, `cargo test --locked -p rtdb-log --lib rolled_end_derives_authentic_predecessor_end_and_refuses_evicted_or_unrelated_segments` and `cargo test --locked -p rtdb-log --lib recovery_history::segments::tests`.
   Caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.log.LogShellTests.test_packet_adjacency_uses_the_owned_path_from_the_sending_stand shell_tests.log.LogShellTests.test_completion_retains_each_committed_range_until_ordered_observation`.
   The Verus slice proof takes the owned link projection as input. Opening custody and authenticated keeper observations remain external.
+- refactor(log): select the exact unspent seal path during ordered packet observation.
+  Native cases await `cargo test --locked -p rtdb-log --lib a_shorter_reply_cannot_hide_a_conflicting_covering_seal` and `cargo test --locked -p rtdb-log --lib covering_reply_index_refuses_invalid_offsets_and_resets_at_a_roll`.
+  Caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.log.LogShellTests.test_completion_retains_each_committed_range_until_ordered_observation shell_tests.log.LogShellTests.test_packet_adjacency_uses_the_owned_path_from_the_sending_stand`.
+  Packet custody, same-segment classification, authority and adjacency remain outside the checked overlap and source selection.

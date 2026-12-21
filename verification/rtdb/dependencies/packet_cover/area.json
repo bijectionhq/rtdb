@@ -1,0 +1,168 @@
+{
+  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. Within one opening, each successful reply preserves the longer outstanding path and rejects every conflicting common seal. Verification, shared opening and the source of each packet and path remain caller obligations.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "logkeeper_sources": [
+    "law/src/acceptance.rs",
+    "law/src/big_endian.rs",
+    "law/src/clock_bounds.rs",
+    "law/src/head.rs",
+    "law/src/lease.rs",
+    "law/src/segment.rs",
+    "law/src/settlement.rs",
+    "law/src/witnessed_time.rs",
+    "contract/src/acknowledged.rs",
+    "contract/src/append_checks.rs",
+    "contract/src/append_claim.rs",
+    "contract/src/append_packet.rs",
+    "contract/src/append_path.rs",
+    "contract/src/batch_seal.rs",
+    "contract/src/duration.rs",
+    "contract/src/identity_fields.rs",
+    "contract/src/member_votes.rs",
+    "contract/src/positions.rs",
+    "contract/src/sign_kind.rs",
+    "contract/src/signed_payload.rs",
+    "contract/src/signed_positions.rs"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/segment_log.rs"
+  ],
+  "required_functions": {
+    "proof::append_packet::VerifiedPacket::expectation": "verification/rtdb/dependencies/packet_cover/append_packet.rs",
+    "proof::append_claim::AppendExpectation::at": "verification/rtdb/dependencies/packet_cover/append_claim.rs",
+    "proof::append_claim::AppendExpectation::last": "verification/rtdb/dependencies/packet_cover/append_claim.rs",
+    "proof::append_claim::AppendExpectation::commitment": "verification/rtdb/dependencies/packet_cover/append_claim.rs",
+    "proof::batch_seal::BatchSeal::reseals": "verification/rtdb/dependencies/packet_cover/batch_seal.rs",
+    "proof::cover::Cover::seals": "rust/crates/log/src/segment_log/cover.rs",
+    "proof::cover::advance_cover": "rust/crates/log/src/segment_log/cover.rs",
+    "proof::cover::survivor": "rust/crates/log/src/segment_log/cover.rs",
+    "proof::cover::advance_index": "rust/crates/log/src/segment_log/cover.rs"
+  },
+  "controls": {
+    "erase_chain": {
+      "defect": "A reply changes the promised ciphertext chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "find": " || first.chain != chain",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "function": "advance_cover",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "miss_interior": {
+      "defect": "Only the first pair of outstanding seals is compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "find": "if !links[i].reseals(&rest[i])",
+          "replace": "if i == 0 && !links[i].reseals(&rest[i])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "function": "advance_cover",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "winner": {
+      "defect": "The prefix always selects the latest reply even after verified overlap with a longer path.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "find": "Cover::Held(_) => covering",
+          "replace": "Cover::Held(_) => next"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "function": "advance_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_end": {
+      "defect": "The next claim can change the promised end position.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "find": "|| first.last.0 != claim.last().0",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "function": "advance_cover",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "stale_segment": {
+      "defect": "A roll rejects the new segment by trying to spend a predecessor's links.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "find": "if !same { return Some(next); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "function": "advance_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spent_source": {
+      "defect": "A cached reply can be used after all of its links have been consumed.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "find": "if spent > source.len() { return None; }",
+          "replace": "if spent > source.len() { return Some(next); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "function": "advance_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_longer": {
+      "defect": "A shorter reply erases earlier evidence about later packets.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "find": "{ Cover::Held(rest) }",
+          "replace": "{ Cover::Reply(links) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "function": "advance_cover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1700,6 +1700,12 @@ rust/crates/value/src/timestamp.rs	segment_collection	verus	keep	r-w3-reclaim	Ex
 rust/release/build.py	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 rust/release/manifest.py	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 verification/verus/reclaim_kernel/laws.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
+rust/crates/log/src/segment_log.rs	packet_cover	verus	keep	r-w1-log-link	Select the unspent signed path for each adjacent packet	design	active
+rust/crates/log/src/segment_log/cover.rs	packet_cover	verus	keep	r-w1-log-link	Exact overlap, progress and longest signed suffix under re-signing	design	active
+verification/rtdb/dependencies/packet_cover/area.json	-	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
+verification/rtdb/dependencies/packet_cover/area.json	packet_cover	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
+verification/rtdb/dependencies/packet_cover/proof.rs	-	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
+verification/rtdb/dependencies/packet_cover/proof.rs	packet_cover	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
 verification/rtdb/dependencies/receipt_lifetime/area.json	-	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 verification/rtdb/dependencies/receipt_lifetime/area.json	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 verification/rtdb/dependencies/receipt_lifetime/proof.rs	-	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active

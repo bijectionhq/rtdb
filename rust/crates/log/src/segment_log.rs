@@ -10,7 +10,7 @@ use std::{fmt, future::Future};
 use bytes::Bytes;
 use futures::{StreamExt, stream::FuturesOrdered};
 use logkeeper_contract::{
-    AppendCommitment, AppendExpectation, AppendVerificationError, BatchSeal, Fresh, Lsn, Record as KeeperRecord,
+    AppendExpectation, AppendVerificationError, BatchSeal, Fresh, Lsn, Record as KeeperRecord,
     Refusal, SegmentId, SegmentRef, Stamps, Unknown, UnknownCause, VerifiedAppend, VerifiedAppendError,
     VerifiedPacket, WriteError, WriteResult,
 };
@@ -187,6 +187,8 @@ const PAGE_SIZE: usize = 128;
 const APPEND_RECORDS: usize = 4096;
 pub(crate) const APPEND_BYTES: usize = 4 * 1024 * 1024;
 pub mod commitment;
+mod cover;
+use cover::{advance_cover, advance_index};
 mod packet;
 mod record_frame;
 pub mod replay_order;
@@ -1689,28 +1691,6 @@ fn adjacent_packets(
     next.follows(previous, between, &sending.segment)
 }
 
-// Both paths have already passed Appended::verify. Compare their common
-// packets, allowing commit re-signing. Keep the longer suffix, including
-// when the next reply itself carries no covering votes.
-fn advance_cover<'a>(
-    outstanding: &'a [BatchSeal], packet: VerifiedPacket, links: &'a [BatchSeal],
-) -> Option<&'a [BatchSeal]> {
-    let Some((first, rest)) = outstanding.split_first() else { return Some(links) };
-    // The covering seal never carried the next send's wall ceiling.
-    // Compare exactly the signed span and chain under the common opening.
-    let claim = packet.expectation();
-    let sealed = AppendCommitment::Sealed {
-        plain_root: first.plain_root, previous: first.previous, chain: first.chain,
-    };
-    if first.previous_last.0.checked_add(1) != Some(claim.at().0)
-        || first.last != claim.last() || sealed != claim.commitment()
-        || rest.iter().zip(links).any(|(held, next)| !next.reseals(held))
-    {
-        return None;
-    }
-    Some(if rest.len() > links.len() { rest } else { links })
-}
-
 impl PacketSettlement {
     fn remaining(packets: &[Self]) -> Option<&[BatchSeal]> {
         let mut outstanding = packets.first()?.links.as_slice();
@@ -1718,7 +1698,7 @@ impl PacketSettlement {
             let (before, next) = (&pair[0], &pair[1]);
             if !next.adjacent(before) { return None; }
             if before.stand.segment.id != next.stand.segment.id { outstanding = &[]; }
-            outstanding = advance_cover(outstanding, next.receipt, &next.links)?;
+            outstanding = advance_cover(outstanding, next.receipt, &next.links)?.seals();
         }
         Some(outstanding)
     }
@@ -2033,25 +2013,25 @@ impl VerifiedPrefix {
 
     fn push(&mut self, observation: VerifiedGroupObservation) -> std::result::Result<(), ()> {
         if let Some(previous) = &self.last {
-            let source = self.prefix.get(self.covering).unwrap_or(previous);
-            let remaining = if previous.segment() == observation.segment() {
-                &source.reply().links()[(self.prefix.len() - self.covering)..]
-            } else {
-                &[]
-            };
-            if !previous.origin.same_seat(&observation.origin)
-                || !adjacent_packets(
+            let selected = if previous.origin.same_seat(&observation.origin)
+                && adjacent_packets(
                     &previous.origin.sent_stand, previous.reply().packet(),
                     &observation.origin.sent_stand, observation.reply().packet(),
                 )
-                || advance_cover(remaining, observation.reply().packet(), observation.reply().links()).is_none()
             {
+                let source = self.prefix.get(self.covering).unwrap_or(previous);
+                advance_index(
+                    source.reply().links(), self.covering, self.prefix.len(),
+                    previous.segment() == observation.segment(), observation.reply().packet(), observation.reply().links(),
+                )
+            } else {
+                None
+            };
+            let Some(index) = selected else {
                 observation.origin.sent_stand.mark_unknown();
                 return Err(());
-            }
-            if remaining.len().saturating_sub(1) <= observation.reply().links().len() {
-                self.covering = self.prefix.len() + 1;
-            }
+            };
+            self.covering = index;
         }
         if let Some(previous) = self.last.replace(observation) {
             self.prefix.push(previous);
@@ -3108,7 +3088,9 @@ mod tests {
         let mut prefix = VerifiedPrefix::default();
         prefix.push(first(false)).unwrap();
         prefix.push(group(2)).unwrap();
+        assert_eq!(prefix.covering, 0);
         prefix.push(group(3)).unwrap();
+        assert_eq!(prefix.covering, 2);
         let good = prefix.observe_all().unwrap();
         assert_eq!(good.head, Lsn(3));
         assert!(PacketSettlement::remaining(&good.packets).is_some());
@@ -3127,6 +3109,20 @@ mod tests {
         assert!(!group(3).follows(&prior));
         let packets = [prior[0].clone(), prior[1].clone(), good.packets[2].clone()];
         assert!(PacketSettlement::remaining(&packets).is_none());
+    }
+
+    #[test]
+    fn covering_reply_index_refuses_invalid_offsets_and_resets_at_a_roll() {
+        let f = VerifiedFixture::new();
+        let group = f.verify_observation(
+            Lsn(1), Lsn(1), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None,
+        ).unwrap();
+        let packet = group.reply().packet();
+        assert_eq!(advance_index(&[], 3, 2, true, packet, &[]), None);
+        assert_eq!(advance_index(&[], 0, 2, true, packet, &[]), None);
+        assert_eq!(advance_index(&[], 2, 2, true, packet, &[]), Some(3));
+        assert_eq!(advance_index(&[], 0, 2, false, packet, &[]), Some(3));
+        assert_eq!(advance_index(&[], 0, usize::MAX, false, packet, &[]), None);
     }
 
     #[test]

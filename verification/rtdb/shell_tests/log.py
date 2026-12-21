@@ -18,6 +18,10 @@ class LogShellTests(ShellCase):
             ("record.plain_commit), ceiling,", "record.plain_commit), None,"),
             ("self.origin.sent_stand.observed_reply(receipt.expectation());", ""),
             ("self.prefix.push(previous);", "drop(previous);"),
+            ("source.reply().links(), self.covering, self.prefix.len(),",
+             "previous.reply().links(), self.covering, self.prefix.len(),"),
+            ("previous.segment() == observation.segment(),", "false,"),
+            ("self.covering = index;", "self.covering = self.prefix.len() + 1;"),
             ("&observation.origin.sent_stand, observation.reply().packet(),",
              "&previous.origin.sent_stand, observation.reply().packet(),"),
             ("self.prefix.into_iter().chain(self.last)", "self.last.into_iter().chain(self.prefix)"),
@@ -44,6 +48,14 @@ class LogShellTests(ShellCase):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
 
     def test_packet_adjacency_uses_the_owned_path_from_the_sending_stand(self):
+        law = "settlement spends the entire outstanding path until the next segment"
+        for original, replacement in (
+            ("if !next.adjacent(before) { return None; }", ""),
+            ("if before.stand.segment.id != next.stand.segment.id { outstanding = &[]; }", "outstanding = &[];"),
+            ("advance_cover(outstanding, next.receipt, &next.links)?.seals()",
+             "advance_cover(&before.links, next.receipt, &next.links)?.seals()"),
+        ):
+            self.check_rejected_replacements("append-witness", law, original, (replacement,))
         law = "every packet pair checks the opening and signed intervening rolls"
         for original, replacement in (
             ("if !before.same_opening(sending)", "if false"),
