@@ -433,7 +433,7 @@ theorem first_only (n : Nat) (lo : 8 ≤ n) (hi : n ≤ 64) :
   have late := counted k member yes
   rw [old] at late
   exact Nat.not_succ_le_self n (Nat.le_trans late
-    (Nat.le_trans bounds.2.1 (bounds.2.2.1.trans (Nat.le_of_eq h.tip))))
+    (Nat.le_trans bounds.2.1 (Nat.le_trans bounds.2.2.1 (Nat.le_of_eq h.tip))))
 
 /-- A competing dispatch can produce the same voter fact. Its byte
 attribution fails even with the same predecessor and event time. -/
@@ -644,19 +644,42 @@ def sealLine : Log.Logkeeper.Timeline HistoryA.hash [] id (sealStates row bounda
     | 7 => (headHistory row boundary b suffix).path
     | _ + 8 => HistoryRunSteps.refl _ _
 
+/- Transfer every page along agreeing observations. This keeps the page's
+   decoded records independent of the later states of either timeline. -/
+private theorem transferPage {W B D X : Type} {H : D → B → D} {d0 : D}
+    {s t : _root_.Logkeeper.Ideal.Sys Nat W B X} (same : s = t)
+    (page : Log.Logkeeper.VerifiedPage H d0 s) :
+    ∃ moved : Log.Logkeeper.VerifiedPage H d0 t,
+      moved.after = page.after ∧ moved.records = page.records := by
+  subst t
+  exact ⟨page, rfl, rfl⟩
+
+open RecoveredImage in
+private theorem transferRun {W B D X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
+    {states other : Nat → _root_.Logkeeper.Ideal.Sys Nat W B X}
+    {line : Log.Logkeeper.Timeline H d0 key states} {src : Source B V A}
+    {i n : Nat} {xs : List (Chunk V A)} (run : Run line src i n xs)
+    (toLine : Log.Logkeeper.Timeline H d0 key other)
+    (same : ∀ j ≤ i, states j = other j) : Run toLine src i n xs := by
+  induction run with
+  | birth => exact .birth
+  | @next _ _ j _ _ _ prior page ih =>
+    cases page with
+    | checked response later read decoded legal =>
+      have prev := ih (fun h le => same h (Nat.le_trans le later))
+      obtain ⟨moved, after, records⟩ := transferPage (same j (Nat.le_refl _)) response
+      rw [← after] at prev
+      rw [← after, ← records] at read ⊢
+      exact .next prev (.checked (line := toLine) moved later read decoded legal)
+
 theorem atPublication {V A : Type} {src : RecoveredImage.Source R V A}
     {i n : Nat} {xs : List (RecoveredImage.Chunk V A)}
     (run : RecoveredImage.Run (line row boundary b suffix) src i n xs) (early : i ≤ 6) :
     RecoveredImage.Run (sealLine row boundary b suffix) src i n xs := by
-  induction run with
-  | birth => exact .birth
-  | next prior page ih =>
-    cases page with
-    | @checked j response later frames items read decoded legal =>
-      have prev := ih (Nat.le_trans later early)
-      have casesAt : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 := by omega
-      rcases casesAt with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-        exact .next prev (.checked response later read decoded legal)
+  apply transferRun run (sealLine row boundary b suffix)
+  intro j before
+  have casesAt : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 := by omega
+  rcases casesAt with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
 
 theorem terminal
     (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel (List R)))
@@ -759,7 +782,10 @@ theorem control_durability (n : Nat) (lo : 8 ≤ n) (hi : n ≤ 14) :
     ∀ candidate : Nat → R, chainTo HistoryA.hash [] candidate (n+1) = op.chainDigest →
       candidate (n+1) = suffix (n+1) := by
   intro op binding
-  refine ⟨binding.acknowledged HistoryA.inj, ?_⟩
+  refine ⟨?_, ?_⟩
+  · have ack := binding.acknowledged HistoryA.inj
+    rw [show binding.gen = liveGen from rfl, show liveGen.members.length / 2 + 1 = 2 by decide] at ack
+    exact ack
   intro candidate digest
   have same := binding.content_unique HistoryA.inj (r := candidate) digest
   obtain ⟨_,_,_,_,_,_,slot,_⟩ := control_step row boundary b suffix n lo hi
