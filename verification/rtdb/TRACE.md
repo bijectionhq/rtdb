@@ -1004,6 +1004,8 @@ Only an unwritten segment continuing a sealed segment owes a boundary at the suc
 `Opened.fromPackets` obtains the clock from predecessor packets at the History A offset, tracks the counted control and rules out a second boundary after a lost reply.
 `FrozenPredecessor.version_not_time` exhibits two reachable clocks that accept the same version but recover different times.
 The [production boundary proof](../verus/segment_boundary/laws.rs) imports the actual `TransactionKey`, `TxId` and `Timestamp` declarations.
+`StagedWrite::new` uses `TransactionKey::advances` to require strictly increasing positions and nondecreasing times.
+`TransactionKey::at_or_before` allows equality only at the same position and time.
 `select` compares the absorbed and latest transaction identifiers directly.
 `Boundary` stores only the selected key, so its projected version and local time cannot come from separate inputs.
 `transfer` proves that replay of a matching version recovers the writer's key exactly when the two local times agree.

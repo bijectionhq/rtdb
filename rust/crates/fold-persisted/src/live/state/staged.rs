@@ -65,7 +65,7 @@ pub struct StagedWrite {
 }
 impl StagedWrite {
     pub fn new(tx_key: TransactionKey, predecessor: Option<TransactionKey>, tables: BTreeMap<TableRef, TableWrite>) -> Result<Self> {
-        if predecessor.is_some_and(|previous| previous.tx_id >= tx_key.tx_id || previous.system_time > tx_key.system_time) {
+        if !tx_key.advances(predecessor) {
             return Err(invalid("Transaction key does not advance its predecessor"));
         }
         for write in tables.values() {

@@ -2135,6 +2135,7 @@ rust/crates/value/src/position/key.rs	segment_boundary	verus	keep	r-w2-fold	Prod
 rust/crates/value/src/timestamp.rs	segment_boundary	verus	keep	r-w2-fold	Production system time retained on boundary replay	design	active
 rust/crates/fold-persisted/src/live/boundary.rs	segment_boundary	verus	keep	r-w2-fold	Live boundary selection and replay [rtdb-fold-persisted]	design	active
 rust/crates/fold-persisted/src/live/state/index.rs	segment_boundary	verus	keep	r-w2-fold	Caller passes the completed and absorbed keys to the verified selector	design	active
+rust/crates/fold-persisted/src/live/state/staged.rs	segment_boundary	verus	keep	r-w2-fold	Caller requires a later position and nondecreasing system time on every staged write	design	active
 rust/crates/tx/src/replay.rs	segment_boundary	verus	keep	r-w2-fold	Caller checks the exact optional version on fresh boundary replay	design	active
 rust/crates/tx/src/replay.rs	fold	verus	keep	r-w2-fold	Caller projects retained frame announcements for the checkpoint scan and reopens the prior admission basis	design	active
 rust/crates/tx/src/replay/checkpoint.rs	fold	verus	keep	r-w2-fold	Production scan selects the last eligible image and exact predecessor or the first decoder error (Recovery.Cover.Opening)	design	active

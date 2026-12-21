@@ -5,10 +5,13 @@
   ],
   "caller_sources": [
     "rust/crates/fold-persisted/src/live/state/index.rs",
+    "rust/crates/fold-persisted/src/live/state/staged.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
     "rust/crates/tx/src/replay.rs"
   ],
   "required_functions": {
+    "proof::position::TransactionKey::advances": "rust/crates/value/src/position/key.rs",
+    "proof::position::TransactionKey::at_or_before": "rust/crates/value/src/position/key.rs",
     "proof::boundary::select": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::boundary::Boundary::through_tx": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::boundary::Boundary::replay": "rust/crates/fold-persisted/src/live/boundary.rs",
@@ -16,6 +19,57 @@
     "proof::laws::transfer": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
+    "repeat_position": {
+      "defect": "Admit a second transaction at the same log position.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/position/key.rs",
+          "find": "previous.tx_id.0 < self.tx_id.0",
+          "replace": "previous.tx_id.0 <= self.tx_id.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/position/key.rs",
+          "function": "advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "backward_clock": {
+      "defect": "Admit an increasing log position with a decreasing system time.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/position/key.rs",
+          "find": " && previous.system_time.0 <= self.system_time.0,",
+          "replace": ","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/position/key.rs",
+          "function": "advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equate_distinct_times": {
+      "defect": "Compare different system times at the same position as equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/position/key.rs",
+          "find": " && self.system_time.0 == through.system_time.0)",
+          "replace": " )"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/position/key.rs",
+          "function": "at_or_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "refreeze_absorbed": {
       "defect": "Freeze the last batch a second time at equality.",
       "mutate": [
