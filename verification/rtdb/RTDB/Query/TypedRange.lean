@@ -452,11 +452,11 @@ theorem valid_extension_protects_capture (q : OrderedGuard) (old : GuardCut)
   obtain ⟨absent, stable⟩ := apart (added, retained) member
   exact ⟨fun hit => absent ⟨h.1, hit, inside⟩, fun hit => stable ⟨h.1, hit, inside⟩⟩
 
-private def threshold (n : Int) : OrderedGuard := ⟨n, 12, none, 3, fun _ _ _ => true⟩
+def threshold (n : Int) : OrderedGuard := ⟨n, 12, none, 3, fun _ _ _ => true⟩
 
-private def initialCut : GuardCut := ⟨[], 1, 0, 1, 0, fun _ => none, fun _ => 7⟩
+def initialCut : GuardCut := ⟨[], 1, 0, 1, 0, fun _ => none, fun _ => 7⟩
 
-private def inserted : GuardCut :=
+def inserted : GuardCut :=
   { initialCut with log := [(1, ⟨2, ⟨0, 1⟩, .put 10⟩)], systemAt := 2, clock := 2 }
 
 theorem empty_thresholds_diverge :
