@@ -102,6 +102,8 @@
 -- A boundary cut supersedes any unpublished cut and freezes every row not yet in files through E; its through_tx is absent exactly when it freezes none.
 -- A fresh boundary selects the latest completed batch strictly above the absorbed position, including a recorded decision with no application writes.
 -- The writer refuses a selected negative position and replay requires the exact optional version, retaining the selected key's local system time.
+-- An own cut records the nonnegative version of the completed live head.
+-- Replaying an unpublished own cut requires that same version and retains the matching local key, including its system time.
 -- In the single-table projection the continuing claim freezes completed batches 42 through 46, including keyed decisions with no application writes.
 -- The timed batch at 48 advances the live head while the pending boundary still selects 46 for the file at physical nine (RTDB.System.Multi.FrozenPredecessor.pending, partition).
 -- This projection supplies neither a serving grant nor a count of native files.

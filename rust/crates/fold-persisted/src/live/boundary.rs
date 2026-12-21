@@ -22,6 +22,11 @@ pub struct Boundary(Option<TransactionKey>);
 verus! {
     impl Boundary {
         pub closed spec fn frozen(&self) -> Option<TransactionKey> { self.0 }
+
+        #[verifier::type_invariant]
+        closed spec fn in_log(&self) -> bool {
+            self.0 matches Some(key) ==> key.tx_id.0 >= 0
+        }
     }
 }
 
@@ -105,7 +110,7 @@ impl BatchClock {
         if matches!(self.flushed, Some(p) if p.tx_id.0 >= key.tx_id.0) {
             return Ok(Boundary(None));
         }
-        if key.tx_id.0 < 0 {
+        if key.version().is_none() {
             return Err(BoundaryError::BeforeLog);
         }
         Ok(Boundary(Some(key)))
@@ -114,12 +119,14 @@ impl BatchClock {
 
 impl Boundary {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == match self.frozen() { None => None, Some(key) => Some(key.tx_id.0 as u64) },
+        out == match self.frozen() { None => None, Some(key) => Some(Version(key.tx_id.0 as u64)) },
     ))]
-    fn through_tx(&self) -> Option<u64> {
+    fn through_tx(&self) -> Option<Version> {
+        #[cfg(verus_keep_ghost)]
+        proof! { use_type_invariant(self); }
         match self.0 {
             None => None,
-            Some(key) => Some(key.tx_id.0 as u64),
+            Some(key) => key.version(),
         }
     }
 
@@ -134,10 +141,7 @@ impl Boundary {
         }),
     ))]
     pub fn section(&self, end: Lsn) -> FlushCut {
-        let through_tx = match self.through_tx() {
-            None => None,
-            Some(version) => Some(Version(version)),
-        };
+        let through_tx = self.through_tx();
         FlushCut::Boundary { end, through_tx }
     }
 
@@ -148,13 +152,10 @@ impl Boundary {
         },
     ))]
     pub fn replay(self, recorded: Option<Version>) -> Result<Option<TransactionKey>, BoundaryError> {
-        let version = match recorded {
-            None => None,
-            Some(through) => Some(through.0),
-        };
-        if self.through_tx() != version {
-            return Err(BoundaryError::WrongVersion);
+        match (self.through_tx(), recorded) {
+            (None, None) => Ok(None),
+            (Some(local), Some(through)) if local.0 == through.0 => Ok(self.0),
+            _ => Err(BoundaryError::WrongVersion),
         }
-        Ok(self.0)
     }
 }

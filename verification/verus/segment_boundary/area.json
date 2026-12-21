@@ -7,7 +7,8 @@
     "rust/crates/fold-persisted/src/live/state/index.rs",
     "rust/crates/fold-persisted/src/live/state/staged.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
-    "rust/crates/tx/src/replay.rs"
+    "rust/crates/tx/src/replay.rs",
+    "rust/crates/writer/src/flush_cut.rs"
   ],
   "required_functions": {
     "proof::position::TransactionKey::advances": "rust/crates/value/src/position/key.rs",
@@ -28,7 +29,9 @@
     "proof::cut::classify": "rust/crates/tx/src/replay/cut.rs",
     "proof::boundary::Boundary::section": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::laws::opening": "verification/verus/segment_boundary/laws.rs",
-    "proof::cut::covered": "rust/crates/tx/src/replay/cut.rs"
+    "proof::cut::covered": "rust/crates/tx/src/replay/cut.rs",
+    "proof::position::TransactionKey::version": "rust/crates/value/src/position/key.rs",
+    "proof::cut::own": "rust/crates/tx/src/replay/cut.rs"
   },
   "controls": {
     "repeat_position": {
@@ -103,15 +106,15 @@
       "defect": "Encode a position before the log as a large unsigned version.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
-          "find": "if key.tx_id.0 < 0 {\n            return Err",
-          "replace": "if false {\n            return Err"
+          "file": "rust/crates/value/src/position/key.rs",
+          "find": "if self.tx_id.0 < 0 { return None; }",
+          "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
-          "function": "select",
+          "file": "rust/crates/value/src/position/key.rs",
+          "function": "version",
           "category": "postcondition not satisfied"
         }
       ]
@@ -121,7 +124,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
-          "find": "Some(key) => Some(key.tx_id.0 as u64),",
+          "find": "Some(key) => key.version(),",
           "replace": "Some(_) => None,"
         }
       ],
@@ -155,8 +158,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
-          "find": "self.through_tx() != version",
-          "replace": "self.through_tx().is_some() != version.is_some()"
+          "find": "if local.0 == through.0 => Ok(self.0)",
+          "replace": "=> Ok(self.0)"
         }
       ],
       "expect": [
@@ -367,6 +370,23 @@
         {
           "file": "rust/crates/tx/src/replay/cut.rs",
           "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "own_substitution": {
+      "defect": "Accept a different completed version on an own cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "if version.0 == through.0",
+          "replace": "if version.0 <= through.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "own",
           "category": "postcondition not satisfied"
         }
       ]

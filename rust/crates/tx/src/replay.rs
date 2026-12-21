@@ -1940,8 +1940,7 @@ impl Committed {
                     if matches!(action, CutReplay::Pending) {
                         let (head, tip, hi) = match cut {
                             rtdb_fold_persisted::sections::FlushCut::Own { through_tx, seal } => {
-                                let hi = self.transactions.head().live().latest_completed_tx()
-                                    .filter(|hi| u64::try_from(hi.tx_id.0).ok() == Some(through_tx.0))
+                                let hi = cut::own(self.transactions.head().live().latest_completed_tx(), through_tx)
                                     .ok_or_else(|| invalid("A flush cut must freeze the live head"))?;
                                 if self.cut.is_some() {
                                     return Err(invalid("A flush cut begins while another is unpublished"));

@@ -1,5 +1,6 @@
 #![allow(unexpected_cfgs)]
 
+use crate::coord::Version;
 use crate::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -13,6 +14,15 @@ pub struct TxId(pub i64);
 pub struct TransactionKey { pub tx_id: TxId, pub system_time: Timestamp }
 
 impl TransactionKey {
+    /// A signed position before the log has no database version.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if self.tx_id.0 < 0 { None } else { Some(Version(self.tx_id.0 as u64)) },
+    ))]
+    pub fn version(self) -> Option<Version> {
+        if self.tx_id.0 < 0 { return None; }
+        Some(Version(self.tx_id.0 as u64))
+    }
+
     /// A later log position may share its predecessor's system time.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == match predecessor {

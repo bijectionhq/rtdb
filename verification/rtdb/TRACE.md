@@ -1079,6 +1079,9 @@ Only an unwritten segment continuing a sealed segment owes a boundary at the suc
 The [production boundary proof](../verus/segment_boundary/laws.rs) imports the actual `TransactionKey`, `TxId` and `Timestamp` declarations.
 `StagedWrite::new` uses `TransactionKey::advances` to require strictly increasing positions and nondecreasing times.
 `TransactionKey::at_or_before` allows equality only at the same position and time.
+`TransactionKey::version` maps every nonnegative signed transaction position to the same unsigned version and rejects negative positions.
+The writer uses it when sampling an own cut, uploading files and comparing their version with the frozen batch.
+`cut::own` returns the complete local key exactly when the sampled version matches its position.
 `LiveIndex` uses one `BatchClock` for opening, applying one or many writes, absorbing cuts and selecting the boundary.
 `BatchClock::advance` checks the complete staged predecessor, including its time.
 `BatchClock::absorb` leaves the completed head unchanged and rejects a second absorption at the same position.
@@ -1089,6 +1092,7 @@ Both orders select the later key, reject the earlier version and yield an empty 
 `transfer` proves that replay of a matching version recovers the writer's key exactly when the two local times agree.
 The Lean clock uses natural versions.
 The Rust selector also rejects an unabsorbed negative position.
+A type invariant on `Boundary` proves that every key it contains has a version, so projecting it cannot silently erase a selected transaction.
 The writer uses `Boundary::section` to construct the actual `FlushCut::Boundary`.
 It keeps the physical `Lsn` independent of the optional logical `Version`.
 The recovery code uses `cut::covered` for both transaction and control records at or below the opened version frontier.

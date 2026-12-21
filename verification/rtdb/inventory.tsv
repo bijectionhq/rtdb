@@ -2195,8 +2195,8 @@ verification/verus/pin_budget/proof.rs	-	verus	retire	r-w4-query	moved to Logkee
 verification/verus/pin_budget/proof.rs	pin_budget	verus	retire	r-w4-query	moved to Logkeeper law/src/budget.rs (Verus area budget) by Phase 21 lane 15; was: Logkeeper.Budget.slots, classes (slots_admit_one, classes_admit_one)	design	retired
 rust/crates/value/src/coord/line.rs	segment_boundary	verus	keep	r-w2-fold	Distinct logical version and physical end of the recorded boundary	design	active
 rust/crates/fold-persisted/src/sections/catalog/cut.rs	segment_boundary	verus	keep	r-w2-fold	Typed flush cut and optional logical version projection	design	active
-rust/crates/tx/src/replay/cut.rs	segment_boundary	verus	keep	r-w2-fold	Production decision for covered, opening and pending cuts	design	active
-rust/crates/value/src/position/key.rs	segment_boundary	verus	keep	r-w2-fold	Production transaction identifier and completed key for boundary selection	design	active
+rust/crates/tx/src/replay/cut.rs	segment_boundary	verus	keep	r-w2-fold	Production decision for covered, opening and pending cuts and own version matching	design	active
+rust/crates/value/src/position/key.rs	segment_boundary	verus	keep	r-w2-fold	Production completed key, ordering and checked conversion to the logical version	design	active
 rust/crates/value/src/timestamp.rs	segment_boundary	verus	keep	r-w2-fold	Production system time retained on boundary replay	design	active
 rust/crates/fold-persisted/src/live/boundary.rs	segment_boundary	verus	keep	r-w2-fold	Exact completed and absorbed key updates, boundary selection and replay [rtdb-fold-persisted]	design	active
 rust/crates/fold-persisted/src/live/state/index.rs	segment_boundary	verus	keep	r-w2-fold	Caller opens, advances and absorbs the same batch clock for singleton and grouped writes	design	active
@@ -2213,6 +2213,7 @@ rust/crates/history/src/frame_header/placement.rs	fold	verus	keep	r-w2-fold	Phys
 rust/crates/history/src/frame_header/version_line.rs	fold	verus	keep	r-w2-fold	Signed frame version and position are partial inverses, and a publication must name its earlier image cut at that offset	design	active
 rust/crates/fold-persisted/src/catalog/readback.rs	fold	verus	keep	r-w2-fold	Physical top-page sequence and publication cut, object and fold digest equality, restored version and time (physical_checkpoint_readback)	design	active
 rust/crates/fold-persisted/src/catalog/readback.rs	checkpoint_readback	verus	merge	r-w2-fold	fold (checkpoint_readback is a link area, not a Verus area)	design	retired
+rust/crates/writer/src/flush_cut.rs	segment_boundary	verus	keep	r-w2-fold	Caller checks the frozen transaction against the file publication version	design	active
 rust/crates/writer/src/pipeline/flush.rs	segment_boundary	verus	keep	r-w2-fold	Caller constructs the typed live boundary section at the sealed physical end	design	active
 verification/verus/segment_boundary/area.json	-	verus	keep	r-w2-fold	Live boundary selection and replay	design	active
 verification/verus/segment_boundary/area.json	segment_boundary	verus	keep	r-w2-fold	Live boundary selection and replay	design	active

@@ -86,7 +86,7 @@ pub async fn flush_cut(
     seed: StatsSeed,
 ) -> Result<Vec<PublishRecord>> {
     let hi = frozen.hi();
-    if u64::try_from(hi.tx_id.0) != Ok(through.0) {
+    if hi.version() != Some(through) {
         return Err(invalid(
             "The frozen transaction is at a different log position",
         ));

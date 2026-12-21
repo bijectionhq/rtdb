@@ -645,8 +645,8 @@ impl CutUpload {
         let publications = match frozen.filter(|frozen| !frozen.is_empty() || !frozen.batches().is_empty()) {
             None => Vec::new(),
             Some(frozen) => {
-                let tx_through = Version(u64::try_from(frozen.hi().tx_id.0)
-                    .map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?);
+                let tx_through = frozen.hi().version()
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?;
                 let records = flush_cut(&frozen, tx_through, &catalog, &stores, &self.memory, self.seed).await?;
                 let keys = records.iter().map(published_keys).collect::<Result<Vec<_>>>()?.concat();
                 CollectionRecords::new(self.store.as_ref()).claim_log_tail(self.database, self.through, &keys).await?;
@@ -1221,8 +1221,8 @@ impl FlushWriter<'_> {
     async fn seal_tip(&self) -> Result<Option<rtdb_fold_persisted::sections::FlushCut>> {
         let state = self.database.state();
         let Some(hi) = state.transactions.head().live().latest_completed_tx() else { return Ok(None) };
-        let through_tx = u64::try_from(hi.tx_id.0).map(Version)
-            .map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?;
+        let through_tx = hi.version()
+            .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?;
         let head = state.head;
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         if head < seat.segment().genesis.base {
