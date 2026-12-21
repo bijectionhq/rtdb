@@ -572,25 +572,55 @@ theorem select_refusal (cell : CounterCell) (encode : Int64 → V) (cause : Prog
     This is the representation premise, independent of the program result.
     The live request, authority check, fixed schema and units, and absence
     of restores or erasures affecting this stock are source obligations. -/
-def ReserveInputs (p : Producer V (Option Int64)) (root : Retained.State (Option Int64))
+structure ReserveInputs (p : Producer V (Option Int64)) (root : Retained.State (Option Int64))
     (initial : Int64) (cell : CounterCell) (encode : Int64 → V)
-    (rs : List (Item V (Option Int64) C)) : Prop :=
-  ∃ (catalog point : Nat)
-    (read : Retained.Request → Retained.Predecessor → Core.Time → CounterCell →
-      Except ProgramRefusal (Option Int64)),
-    catalog ≠ point ∧ ∀ xs tx ops ys i, rs = xs ++ .tx tx ops :: ys → p.input tx.pos = some i →
-      catalog ∈ i.turn.required ∧ point ∈ i.turn.required ∧
-      (∀ value, read i.turn.request i.turn.predecessor i.turn.assigned cell = .ok value →
-        value.getD 0 = ((Retained.stockMachine root initial).run (xs.map Item.events).flatten).2) ∧
-      ∀ r, i.turn.reads = some r → catalog ∈ r.dependencies → point ∈ r.dependencies →
-        match selectReserve cell encode (read i.turn.request r.cut i.turn.assigned cell) with
-        | .error _ => i.turn.result = none
-        | .ok (answer, writes) => i.turn.result = some (.applied answer) ∧ i.selected = writes
+    (rs : List (Item V (Option Int64) C)) where
+  catalog : Nat
+  point : Nat
+  /-- Projection of the native ReadKey dictionary. Only the definitions
+      scan and row points are in scope. Other keys project to none. -/
+  keyAt : Nat → Option (Unit ⊕ (Core.TableRef × Core.Iid))
+  definitions : keyAt catalog = some (.inl ())
+  address : keyAt point = some (.inr (cell.table, cell.iid))
+  read : Retained.Request → Retained.Predecessor → Core.Time → Nat →
+    Except ProgramRefusal (Option Int64)
+  /-- Native projection obligation at each original input. The dictionary
+      and protected read must come from the producer. Record.Valid alone
+      can establish neither their provenance nor SQL footprint coverage. -/
+  inputs : ∀ xs tx ops ys i, rs = xs ++ .tx tx ops :: ys → p.input tx.pos = some i →
+    catalog ∈ i.turn.required ∧ point ∈ i.turn.required ∧
+    (∀ key value, keyAt key = some (.inr (cell.table, cell.iid)) →
+      read i.turn.request i.turn.predecessor i.turn.assigned key = .ok value →
+      value.getD 0 = ((Retained.stockMachine root initial).run (xs.map Item.events).flatten).2) ∧
+    ∀ r, i.turn.reads = some r → catalog ∈ r.dependencies → point ∈ r.dependencies →
+      match selectReserve cell encode (read i.turn.request r.cut i.turn.assigned point) with
+      | .error _ => i.turn.result = none
+      | .ok (answer, writes) => i.turn.result = some (.applied answer) ∧ i.selected = writes
 
 variable {p : Producer V (Option Int64)} {root : Retained.State (Option Int64)}
   {initial : Int64} {cell : CounterCell} {encode : Int64 → V}
   {rs xs ys : List (Item V (Option Int64) C)} {tx : Retained.Tx (Option Int64)}
   {ops : List (Core.Op V)}
+
+/-- A producer with an empty demand list, a single aliased key or a
+    stale read round cannot witness these two dependencies at this slot. -/
+theorem Valid.reserve_footprint (valid : Valid p root (xs ++ .tx tx ops :: ys))
+    (route : ReserveInputs p root initial cell encode (xs ++ .tx tx ops :: ys)) :
+    route.catalog ≠ route.point ∧ ∃ i r, p.input tx.pos = some i ∧ i.turn.reads = some r ∧
+      r.cut = i.turn.predecessor ∧ r.slot = tx.request.slot ∧
+      route.catalog ∈ r.dependencies ∧ route.point ∈ r.dependencies ∧
+      (r.cut.pos, r.cut.time) =
+        ((xs.map Item.events).flatten.foldl Retained.step root).lastTx.getD p.birth ∧
+      i.globalThrough + 1 = tx.pos := by
+  obtain ⟨i, input, previous, through, made, _⟩ := original valid
+  obtain ⟨definition, row, _⟩ := route.inputs xs tx ops ys i rfl input
+  obtain ⟨r, reads, cut, slot, complete, _⟩ := Retained.ordered_read _ _ _ made
+  refine ⟨?_, i, r, input, reads, cut, slot, complete _ definition, complete _ row, ?_, through⟩
+  · intro sameKey
+    have wrong := route.definitions
+    rw [sameKey, route.address] at wrong
+    cases wrong
+  · rw [cut, previous]
 
 /-- Invert the retained judge and revalidate the opening before computing
     either projection. Controls need not emit events or advance lastTx. -/
@@ -600,16 +630,15 @@ theorem Valid.reserve_step (valid : Valid p root (xs ++ .tx tx ops :: ys))
     tx.decision = Retained.reserveDecision stock ∧ ops = reserveOps cell encode stock := by
   intro stock
   obtain ⟨i, input, _, _, made, _, _, selected, _⟩ := original valid
-  obtain ⟨catalog, point, read, _, inputs⟩ := route
-  obtain ⟨definition, row, faithful, produce⟩ := inputs xs tx ops ys i rfl input
+  obtain ⟨definition, row, faithful, produce⟩ := route.inputs xs tx ops ys i rfl input
   obtain ⟨round, reads, cut, _, complete, _⟩ := Retained.ordered_read _ _ _ made
-  have ran := produce round reads (complete catalog definition) (complete point row)
+  have ran := produce round reads (complete route.catalog definition) (complete route.point row)
   rw [cut] at ran
   obtain ⟨_, _, _, _, _, decision, _⟩ := Retained.judge_append _ _ _ made
-  cases opened : read i.turn.request i.turn.predecessor i.turn.assigned cell with
+  cases opened : route.read i.turn.request i.turn.predecessor i.turn.assigned route.point with
   | error cause => simp [opened, select_refusal, decision] at ran
   | ok value =>
-    have current : value.getD 0 = stock := faithful value opened
+    have current : value.getD 0 = stock := faithful route.point value route.address opened
     rw [opened, select_opening, current] at ran
     exact ⟨Option.some.inj (decision.symm.trans ran.1), selected.symm.trans ran.2⟩
 
@@ -719,14 +748,16 @@ theorem empty_arm_control :
       fun writes => [.tx record writes]
     let forged : List (Core.Op Int64) := [.put cell.table cell.iid cell.valid 0]
     let start : Retained.State (Option Int64) := Retained.project []
-    Valid (producer []) start (items []) ∧ ReserveInputs (producer []) start 1 cell id (items []) ∧
+    Valid (producer []) start (items []) ∧ Nonempty (ReserveInputs (producer []) start 1 cell id (items [])) ∧
     Valid (producer forged) start (items forged) ∧
-    ¬ ReserveInputs (producer forged) start 1 cell id (items forged) := by
+    ¬ Nonempty (ReserveInputs (producer forged) start 1 cell id (items forged)) := by
   intro cell pred turn record producer items forged start
   have valid (writes : List (Core.Op Int64)) : Valid (producer writes) start (items writes) :=
     ⟨⟨rfl, rfl, rfl, rfl⟩, trivial⟩
   refine ⟨valid [], ?_, valid forged, ?_⟩
-  · refine ⟨1, 2, fun _ _ _ _ => .ok (some 1), by decide, ?_⟩
+  · refine ⟨⟨1, 2, (fun k => if k = 1 then some (.inl ()) else
+        if k = 2 then some (.inr (cell.table, cell.iid)) else none),
+        rfl, rfl, fun _ _ _ _ => .ok (some 1), ?_⟩⟩
     intro left t effects right i split found
     cases left with
     | cons =>
@@ -739,13 +770,13 @@ theorem empty_arm_control :
       change some (Input.mk turn [] 44) = some i at found
       cases found
       refine ⟨List.mem_cons_self .., List.mem_cons_of_mem _ (List.mem_cons_self ..), ?_, ?_⟩
-      · intro value opened
+      · intro key value _ opened
         cases opened
         rfl
       · intro r _ _ _
         rw [select_opening]
         exact ⟨rfl, rfl⟩
-  · intro route
+  · rintro ⟨route⟩
     have wrong := (Valid.reserve_step (xs := []) (ys := []) (tx := record)
       (ops := forged) (valid forged) route).2
     change forged = [] at wrong

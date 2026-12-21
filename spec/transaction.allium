@@ -1460,6 +1460,7 @@ rule ApplyFieldDelta {
 
 rule ApplyBoundedAdd {
     -- In the registered one-cell bounds plan the definition and addressed row belong to the final read round.
+    -- Their read keys are distinct, and the point identifies the condition's own table and row.
     -- A changed predecessor requires revalidation or a fresh opening, including when a disjoint put leaves the same answer.
     -- For delta -1, amount 1 and minimum 1, an opening of 2 selects the put of 1, while 1 selects a retained empty alternative.
     -- A failed protected opening supplies neither branch.
