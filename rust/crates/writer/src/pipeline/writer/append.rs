@@ -799,6 +799,9 @@ impl Writes<'_> {
             database.require_live_seat()
         };
         still_owned(self.database)?;
+        // The served identity of this group is the segment and end its own send and poll verified.
+        let observed = self.database.db_log.seat().ok_or_else(no_writer)?.acknowledged(&packets)
+            .map_err(rtdb_log::segment_log::segment_log_error)?;
         if frame_digests.len() != writes.len() {
             return Err(order_error("The acknowledged group does not index every frame"));
         }
@@ -900,7 +903,7 @@ impl Writes<'_> {
         let installing = now();
         // The claim on the unended tail is made durable before any reader can see the position; a claim that cannot be
         // kept serves nothing.
-        if let Err(error) = self.database.install_committed(state).await {
+        if let Err(error) = self.database.install_committed(state, observed).await {
             if let Some(occupant) = occupant { occupant.withdraw(); }
             return Err(error);
         }

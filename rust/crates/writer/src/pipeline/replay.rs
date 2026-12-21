@@ -123,6 +123,7 @@ impl WriterCore {
         };
         let mut catalogs = self.catalogs.clone();
         catalogs.store = std::sync::Arc::new(catalogs.store.with_read_context(&ReadContext::new(class)));
+        let observed = self.db_log.observe();
         let result = match end {
             Some(end) => Committed::read_through(&self.db_log, &catalogs, self.options.adapter_receipt_retention, end, previous).await,
             None => Committed::read_head(&self.db_log, &catalogs, self.options.adapter_receipt_retention, previous).await,
@@ -139,7 +140,7 @@ impl WriterCore {
             self.seat.phase.reoccupy(occupant);
             return Err(error);
         }
-        self.install_committed(replayed).await?;
+        self.install_committed(replayed, observed).await?;
         self.seat.phase.reoccupy(occupant);
         if let Some(state) = self.seat.phase.ready() {
             let captured = state.capture_basis(state.transactions.head().clone())?;

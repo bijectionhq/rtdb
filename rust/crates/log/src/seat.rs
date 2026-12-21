@@ -4380,6 +4380,47 @@ mod tests {
         assert_eq!(seat.recover_append(&log, s2.id, 1).await, Err(WriteError::Definite(Refusal::Fenced)));
     }
 
+    #[tokio::test]
+    async fn a_served_claim_names_the_segment_its_position_was_observed_on() {
+        use crate::segment_log::SeatedLog;
+
+        let (world, handle, capability) = hot_writer().await;
+        let verifier = identities(&world);
+        let db = capability.segment().db().clone();
+        let scope = logkeeper_contract::Scope { cell: db.cell.clone(), pool: db.pool.clone() };
+        let database = uuid::Uuid::from_u128(db.db.0);
+        let log = {
+            let state = world.lock().unwrap();
+            crate::PoolLog::over(
+                rtdb_effects::system::monotonic(),
+                Arc::new(handle), state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope,
+            )
+            .database(database)
+        };
+        let seat = Arc::new(Seat::new(capability, Vec::new(), std::time::Instant::now));
+        let seated = SeatedLog {
+            log: log.clone(), writer: Arc::clone(&seat), epoch: rtdb_value::coord::WriterEpoch(1),
+            witnessed: Arc::new(crate::WitnessedTime::new()),
+        };
+        let s1 = seat.segment();
+        seat.append(s1.genesis.base, record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
+        let read_on_s1 = seated.observe();
+        let end1 = seat.roll(s1.id, None).await.unwrap();
+        let s2 = seat.segment();
+        seat.append(s2.genesis.base, record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
+
+        read_on_s1.serve(end1).await.unwrap();
+        assert_eq!(log.revocations().open_databases(), vec![database]);
+        assert_eq!(log.revocations().open_count(), 1);
+
+        let refused = read_on_s1.serve(s2.genesis.base).await.unwrap_err();
+        assert_eq!(refused.code.name, crate::errors::LOG_UNAVAILABLE.name);
+        assert_eq!(log.revocations().open_count(), 1, "an ambiguous position raises no claim on either segment");
+
+        seated.observe().serve(s2.genesis.base).await.unwrap();
+        assert_eq!(log.revocations().open_count(), 2);
+    }
+
     #[test]
     fn late_verified_reply_after_fence_or_withdraw_never_extends_head_lease() {
         let det = rtdb_effects::deterministic::DeterministicEffects::new(

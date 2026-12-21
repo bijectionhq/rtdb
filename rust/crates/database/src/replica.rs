@@ -34,7 +34,7 @@ use logkeeper_contract::effects::{Monotonic, Tick};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_log::{
     sealed_frame::SealedFrame,
-    segment_log::{AppliedWatch, SegmentLog},
+    segment_log::{AppliedWatch, Observed, SegmentLog},
 };
 use rtdb_tx::follower::Follower;
 use rtdb_value::{
@@ -421,6 +421,8 @@ enum ReplicaCommand {
 /// Active Object driving a single database's passive [`Follower`] over its log.
 struct Replica {
     follower: Follower,
+    /// What the follower's latest fold observed, captured before it read: the served identity of its position.
+    observed: Observed,
     services: Arc<FollowedServices>,
     monotonic: Arc<dyn Monotonic>,
     applied: watch::Sender<AppliedHead>,
@@ -441,8 +443,7 @@ impl Replica {
         // that, the claim on the unended tail is in the node's served log before any reader can see the position; a
         // claim that cannot be kept leaves the published head where it was, and the next turn publishes again.
         if !self.ended && snapshot.fault.is_none() && snapshot.head.is_some()
-            && let Some(seat) = self.follower.db_log().seat()
-            && let Err(error) = seat.serve(snapshot.position).await
+            && let Err(error) = self.observed.serve(snapshot.position).await
         {
             tracing::warn!(code = %error.code.name, "The replica's claim could not be kept in the served log; it publishes nothing new");
             return;
@@ -568,6 +569,7 @@ impl Replica {
     }
 
     async fn catch_up(&mut self, target: Option<Lsn>) -> Result<()> {
+        self.observed = self.follower.db_log().observe();
         if let Some(lsn) = target {
             if rtdb_effects::buggify!("database::delay_target_fetch") {
                 rtdb_effects::yield_now().await;
@@ -584,6 +586,7 @@ impl Replica {
     /// Catches up to the log head now and answers the writer head's basis and stream version. A fenced log still
     /// answers the prefix the follower holds: a successor's records are not this follower's to wait for.
     async fn progress(&mut self) -> Result<(Basis, u64)> {
+        self.observed = self.follower.db_log().observe();
         match self.follower.catch_up_head().await.map(drop) {
             Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) && self.follower.committed().is_some() => {}
             other => other?,
@@ -631,7 +634,7 @@ impl ReplicaHandle {
     }
 
     fn spawn_inner(seed: FollowerSeed, monotonic: Arc<dyn Monotonic>, push: Option<PushSubscription>) -> Self {
-        let FollowerSeed { follower, services } = seed;
+        let FollowerSeed { follower, observed, services } = seed;
         let ended = follower.db_log().seat().is_none();
         let initial = AppliedHead::of(&follower, &services, ended);
         let db_log = follower.db_log().clone();
@@ -641,6 +644,7 @@ impl ReplicaHandle {
         let (certified, hints) = watch::channel(0);
         let replica = Replica {
             follower,
+            observed,
             services: Arc::clone(&services),
             monotonic: Arc::clone(&monotonic),
             applied: applied_tx,

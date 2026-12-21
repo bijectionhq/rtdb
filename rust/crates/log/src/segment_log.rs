@@ -232,21 +232,22 @@ impl SeatedLog {
     /// Its segment and the tail below it, as one value.
     pub fn stand(&self) -> Arc<crate::seat::Stand> { self.writer.stand() }
 
-    /// Keeps `position`, about to be served from this seat's database, as a claim on its segment's unended tail
-    /// ([`crate::served`]): returns once the claim is in the node's served log, and refuses otherwise, in which case the
-    /// position must not be served. A position below the segment's base was read from sealed predecessors and is no
-    /// claim on it. A fenced seat still keeps what it serves: a writer installs what a quorum acknowledged before the
-    /// fence, and a reader sees it, so refusing would leave a served position unclaimed; a tail its loss already revoked
-    /// adds nothing.
-    pub async fn serve(&self, position: Lsn) -> rtdb_value::error::Result<()> {
-        let segment = self.segment();
-        if position < segment.genesis.base {
-            return Ok(());
+    /// The stand a read through this seat is about to observe. Capture it before the read whose position will be served.
+    pub fn observe(&self) -> Observed {
+        Observed(Observation::Read { seat: self.clone(), stand: self.stand() })
+    }
+
+    /// The stand and end a verified append acknowledged, from the packets this seat's send and poll settled: the last
+    /// packet names the segment holding the acknowledged end. Authority is not sampled again: a fence after the
+    /// acknowledgement leaves the acknowledged prefix served, and its claim kept. A packet another seat minted, or none,
+    /// acknowledges nothing here.
+    pub fn acknowledged(&self, packets: &[PacketSettlement]) -> SegmentLogResult<Observed> {
+        let mine = Arc::downgrade(&self.writer);
+        let last = packets.last().ok_or(SegmentLogError::Unavailable)?;
+        if packets.iter().any(|packet| !packet.writer.ptr_eq(&mine) || packet.stand.segment.db() != &self.log.db) {
+            return Err(SegmentLogError::Unavailable);
         }
-        self.log
-            .revocations()
-            .serve(self.log.database(), segment.id, segment.genesis.base, logkeeper_contract::ServedClaim { position })
-            .await
+        Ok(Observed(Observation::Acknowledged { seat: self.clone(), stand: Arc::clone(&last.stand), end: last.end() }))
     }
 
     /// Local settlement gate. A verified historical observation stays historical even
@@ -730,6 +731,11 @@ impl SegmentLog {
     }
 
     pub fn seat(&self) -> Option<&SeatedLog> { self.seat.as_ref() }
+
+    /// What a read through this log is about to observe: its seat's stand, or sealed storage alone.
+    pub fn observe(&self) -> Observed {
+        self.seat.as_ref().map_or(Observed(Observation::Sealed), SeatedLog::observe)
+    }
 
     pub fn replication(&self) -> logkeeper_contract::Replication {
         self.seat.as_ref().map_or(self.replication, |seat| seat.log.verifier.replication())
@@ -1577,6 +1583,71 @@ pub enum ObservedAuthority {
     /// The sending stand was fenced, marked unknown, withdrawn, or displaced; the reply explains its originating
     /// committed history only and grants zero current serving, append, or head-lease authority.
     HistoricalOnly,
+}
+
+/// Passive: where a position about to be released to readers was observed, so its served claim names the segment that
+/// position was read or acknowledged on, never whichever segment the seat stands on when the claim is made
+/// ([`crate::served`]). Only a log mints it: [`SegmentLog::observe`] and [`SeatedLog::observe`] before a read,
+/// [`SeatedLog::acknowledged`] from a verified append's settled packets.
+#[derive(Clone)]
+pub struct Observed(Observation);
+
+#[derive(Clone)]
+enum Observation {
+    /// Read with no seat: only what storage holds, below every unended tail.
+    Sealed,
+    /// Read through `seat` while it stood at `stand`.
+    Read { seat: SeatedLog, stand: Arc<crate::seat::Stand> },
+    /// Acknowledged by a quorum on `stand`'s segment through `end`, as `seat`'s send and poll verified it.
+    Acknowledged { seat: SeatedLog, stand: Arc<crate::seat::Stand>, end: Lsn },
+}
+
+impl Observed {
+    /// Keeps `position`, a committed position this observation produced and about to be released to readers, as a claim
+    /// on the unended tail it was observed on: returns once the claim is in the node's served log, and refuses
+    /// otherwise, in which case the position must not be released.
+    ///
+    /// - Read with no seat, or below the observed segment's base: the position lies on sealed predecessors, no claim.
+    /// - Acknowledged: only a position at or below the acknowledged end is this observation's; the claim names the
+    ///   acknowledged segment.
+    /// - Read: the seat must still stand on the observed segment, or have rolled off it in place with a recorded end at
+    ///   or above the position. Otherwise the read may have reached a later segment whose base a loss rewound, so the
+    ///   position is ambiguous and refused; the caller observes again.
+    ///
+    /// A fenced or withdrawn seat still keeps what it serves: the position was installed from what a quorum
+    /// acknowledged before the fence, and refusing would leave it unclaimed; a tail its loss already revoked adds
+    /// nothing ([`crate::served::Revocations::serve`]).
+    pub async fn serve(&self, position: Lsn) -> Result<()> {
+        let (seat, stand) = match &self.0 {
+            Observation::Sealed => return Ok(()),
+            Observation::Acknowledged { end, .. } if position > *end => return Err(ambiguous_served(position)),
+            Observation::Acknowledged { seat, stand, .. } => (seat, stand),
+            Observation::Read { seat, stand } => {
+                let current = seat.stand();
+                let on_observed = current.segment.id == stand.segment.id
+                    || current.rolled_end(stand.segment.id).is_some_and(|end| position <= end);
+                if position >= stand.segment.genesis.base && !on_observed {
+                    return Err(ambiguous_served(position));
+                }
+                (seat, stand)
+            }
+        };
+        let segment = &stand.segment;
+        if position < segment.genesis.base {
+            return Ok(());
+        }
+        seat.log
+            .revocations()
+            .serve(seat.log.database(), segment.id, segment.genesis.base, logkeeper_contract::ServedClaim { position })
+            .await
+    }
+}
+
+fn ambiguous_served(position: Lsn) -> Anomaly {
+    Anomaly::from_code(
+        crate::errors::LOG_UNAVAILABLE,
+        format!("Position {} was not observed on the segment its served claim would name", position.0),
+    )
 }
 
 // This is the input to Logkeeper encryption, not the signed ciphertext chain.

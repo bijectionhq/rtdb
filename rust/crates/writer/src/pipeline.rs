@@ -711,6 +711,7 @@ impl WriterCore {
         let recorded_cut = state.recorded_cut();
         let mut catalogs = self.catalogs.clone();
         catalogs.store = Arc::new(catalogs.store.with_read_context(&rtdb_unit_store::ReadContext::new(rtdb_unit_store::IoClass::Replay)));
+        let observed = self.db_log.observe();
         let mut follower = match &self.seat.opening_root {
             Some(opening) => rtdb_tx::follower::Follower::from_cold(
                 &opening.root,
@@ -731,6 +732,7 @@ impl WriterCore {
         follower.set_recorded_cut(recorded_cut);
         Ok(FollowerSeed {
             follower,
+            observed,
             services: Arc::new(FollowedServices {
                 archive: crate::cut_evidence::ArchiveSource {
                     store: self.store.clone(), domain: self.options.domain.clone(), units: self.options.units.clone(),
@@ -846,14 +848,13 @@ impl WriterCore {
         *self.on_progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(notify));
     }
 
-    async fn install_committed(&mut self, state: Committed) -> Result<()> {
+    /// Installs `state`, whose head `observed` produced. What a quorum acknowledged before the segment's end is recorded
+    /// is served from an unended tail: its claim, on the segment `observed` names, is in the node's served log before any
+    /// reader can see the position, or the position is not installed.
+    async fn install_committed(&mut self, state: Committed, observed: rtdb_log::segment_log::Observed) -> Result<()> {
         let state = state.with_frame_facts(self.db_log.facts());
         let head = state.head;
-        if let Some(seat) = self.db_log.seat() {
-            // What a quorum acknowledged before the segment's end is recorded is served from an unended tail: its claim
-            // is in the node's served log before any reader can see the position, or the position is not installed.
-            seat.serve(head).await?;
-        }
+        observed.serve(head).await?;
         self.write_state.unpublished.set_live(state.transactions.head().live().live_batch_bytes());
         self.seat.phase.install(state);
         self.publish_exact_mirror();
@@ -1015,6 +1016,8 @@ impl FollowedServices {
 /// Passive follower fold and read services handed to the replica.
 pub struct FollowerSeed {
     pub follower: rtdb_tx::follower::Follower,
+    /// What the seed's fold observed, captured before it read: the replica serves the seed's position under it.
+    pub observed: rtdb_log::segment_log::Observed,
     pub services: Arc<FollowedServices>,
 }
 

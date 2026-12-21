@@ -6,7 +6,7 @@
 //! installs what a quorum acknowledged, and a followed database's replica folds what a quorum answered. Both count
 //! keepers' answers without any loss certificate, so a position served may rest on a returning, revoked store.
 //!
-//! **Write-ahead.** Before a position is served ([`crate::segment_log::SeatedLog::serve`]), the claim it raises is
+//! **Write-ahead.** Before a position is served ([`crate::segment_log::Observed::serve`]), the claim it raises is
 //! appended to the node's served log, a Logkeeper database of its own ([`logkeeper::served_log::ServedLog`]): a
 //! [`ServedRecord::Claim`] for the segment through the highest position served, which implies every lower one, so a
 //! claim already kept appends nothing. A claim that cannot be made durable is refused, and the position is not served.

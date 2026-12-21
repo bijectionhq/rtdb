@@ -750,6 +750,7 @@ impl SeatLifecycle<'_> {
             Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => return Err(Anomaly::ended()),
             Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
         };
+        let observed = database.db_log.observe();
         let (opening, mut state) = database.hydrate_reader(log.database(), root).await?;
         state.set_recorded_cut(recorded_cut);
         let seated = database.db_log.seat().map(|_| &database.db_log);
@@ -763,7 +764,7 @@ impl SeatLifecycle<'_> {
         };
         database.hold_birth_erases(&opening.root)?;
         database.seat.opening_root = Some(opening);
-        database.install_committed(state).await?;
+        database.install_committed(state, observed).await?;
         database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log.clone()));
         if read_head == ReadHead::Recorded {
             if database.db_log.seat().is_some() && database.state().head < through {
@@ -806,6 +807,7 @@ impl SeatLifecycle<'_> {
                 (image, Some((*end, segment, tail)))
             }
         };
+        let observed = database.db_log.observe();
         let (opening, mut state) = database.hydrate_reader(log.database(), image).await?;
         let reader;
         if let Some((through, segment, tail)) = suffix {
@@ -822,7 +824,7 @@ impl SeatLifecycle<'_> {
         database.hold_birth_erases(&opening.root)?;
         database.seat.opening_root = Some(opening);
         database.seat.register = Some(log);
-        database.install_committed(state).await?;
+        database.install_committed(state, observed).await?;
         database.erasure_work().refresh_ledgers_now().await?;
         Ok(())
     }
@@ -945,6 +947,7 @@ impl SeatLifecycle<'_> {
         let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
         let mut parked_checked: Option<Option<rtdb_log::SegmentRetirementProbe>> = None;
         let needs_cold_put = matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_));
+        let observed = self.database.db_log.observe();
         let (state, through, ledgers_preloaded) = if clean_cold {
             let db_id = self.database.options.database;
             let cell = rtdb_store::register::Cell::new(log.db.cell.as_str());
@@ -1045,7 +1048,7 @@ impl SeatLifecycle<'_> {
         };
         let masks_current = ledgers_preloaded && through == opened && state.transactions.head().meta.ancestors().is_empty();
         let state = state.with_frame_facts(self.database.db_log.facts());
-        self.database.install_committed(state).await?;
+        self.database.install_committed(state, observed).await?;
         if let Some(basis) = &named {
             self.check_root_basis(&cold, basis).await?;
         }

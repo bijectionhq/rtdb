@@ -823,9 +823,14 @@ rule DeclaredLossRestsOnItsCertificate {
     -- Only a nonempty contiguous short prefix permits a single-position reread of the missing endpoint.
     -- Resume the reverse walk immediately before the requested start on complete coverage, or immediately before the endpoint after its exact singleton reread.
     -- Open the consumed suffix through the first decisive time and any referenced pending record in that segment.
-    -- Each seat that served the segment first made its claim a record of the node's served log (log/src/served.rs Revocations, SeatedLog::serve; Logkeeper ServedRecord in logkeeper::served_log::ServedLog), and every checked head read, the restart replay and the settler's head reads settle it, walking the lineage back to the served segment's end: a revoked claim raises exactly one incident, once its Revoked record is in the served log (Logkeeper Served.served_run_once, served_restart; rtdb.allium LossDeclaration.UnendedTailClaimSettlesByFrontier).
+    -- Each seat that served the segment first made its claim a record of the node's served log (log/src/served.rs Revocations, segment_log::Observed::serve; Logkeeper ServedRecord in logkeeper::served_log::ServedLog), and every checked head read, the restart replay and the settler's head reads settle it, walking the lineage back to the served segment's end: a revoked claim raises exactly one incident, once its Revoked record is in the served log (Logkeeper Served.served_run_once, served_restart; rtdb.allium LossDeclaration.UnendedTailClaimSettlesByFrontier).
     -- An interrupted lineage pass leaves the active and unvisited walks queued and wakes the next pass.
     -- The reader orders claim admission and settlement appends with their ledger updates.
+    -- A served claim names the segment its position was observed on, never the seat's segment when the claim is made (log/src/segment_log.rs Observed).
+    -- A writer's acknowledged group is observed by its own send and poll: the last settled packet's stand and end, and only a position at or below that end is served under it.
+    -- A read is observed by the seat's stand captured before the read; a position at or above that segment's base is served only while the seat still stands on that segment or rolled off it in place with a recorded end at or above the position.
+    -- Any other position is ambiguous, since a loss may have rewound a later segment's base below it: it is refused, nothing is released, and the caller observes again.
+    -- A read with no seat reaches only sealed storage and raises no claim.
     -- Logkeeper checks each served-log acknowledgment against the pool's keeper identities before RTDB folds its records or releases the read.
     -- An unverifiable acknowledgment leaves the append outcome unknown even when the claim reached durable storage.
     -- A failed or interrupted append requires a fenced replay before any further claim decision, including one implied by the previous ledger.

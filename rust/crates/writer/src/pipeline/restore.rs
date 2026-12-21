@@ -1035,9 +1035,10 @@ impl Forks<'_> {
 
     /// Installs `cold` with no writer seated, holding the family erases it still owes so that every read masks them.
     async fn install_cold(&mut self, cold: &ColdRoot) -> Result<()> {
+        let observed = self.database.db_log.observe();
         let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, cold).await?;
         self.database.hold_birth_erases(cold)?;
-        self.database.install_committed(state).await?;
+        self.database.install_committed(state, observed).await?;
         Ok(())
     }
 }
