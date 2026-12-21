@@ -262,10 +262,15 @@ def view (s : Store A D) (db : Nat) (book : Tagged D) : Store A D :=
 def media (s : Store A D) (db digest : Nat) (im : Image A) : Store A D :=
   view s db ((plan digest).finish (s.digest (writePages im)) (prior D) checks)
 
+theorem other_database (s : Store A D) (db digest : Nat) (im : Image A)
+    {other : Nat} (different : other ≠ db) :
+    (media s db digest im).register other = s.register other := by
+  simp only [media, view, if_neg different]
+
 theorem sample (s : Store A D) (db digest : Nat) (im : Image A) :
     (media s db digest im).register db 24 =
       ((plan digest).finish (s.digest (writePages im)) (prior D) checks).value.roots 24 := by
-  simp only [media, view, ↓reduceIte]
+  simp only [media, view, if_pos (Eq.refl db)]
 
 theorem binding {s : Store A D} (db digest : Nat) (im : Image A) (b : Binding s) :
     Binding (media s db digest im) := ⟨b.header, b.catalog⟩
@@ -309,7 +314,7 @@ theorem stale (s : Store A (List R)) (im : Image A) (digest : Nat)
   refine ⟨refused, held.1, ?_⟩
   rintro ⟨pub⟩
   have won := pub.won
-  simp only [view, refused, ↓reduceIte] at won
+  simp only [view, refused, if_pos (Eq.refl source.db)] at won
   have vacant : (stage.value.roots 24).winner = none := held.2.trans (free (List R))
   have impossible := vacant.symm.trans won
   cases impossible
