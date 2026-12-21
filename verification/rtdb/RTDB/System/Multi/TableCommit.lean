@@ -140,6 +140,18 @@ structure Work (through : Nat) (file : File) where
 
 variable {through ack : Nat} {file : File}
 
+/-- Construct the successful model history with a stable basis and the three
+ordered effects. Realizing this history in a store remains an IO obligation. -/
+def Work.ofSamples (db : Compose.DatabaseId) (current : ServingAuthority.Current)
+    (grant : ServingAuthority.Eligible current db ⟨0, 2⟩ 2)
+    (tip meta catalog : Nat) (mark : List (Nat × Nat)) (issued checked : Nat)
+    (ordered : issued ≤ checked) (finite : issued + 900000000 < 2 ^ 63)
+    (timely : checked + 300000000 < issued + 900000000) : Work through file :=
+  let captured : Basis := ⟨through + 1, tip, meta, catalog, mark⟩
+  ⟨db, current, grant, captured, rfl, some captured, rfl,
+    [.put file, .claim through file.name, .keyring file.name], rfl,
+    issued, checked, ordered, finite, timely⟩
+
 theorem Work.margin_ok (w : Work through file) : margin w.issued w.checked = true :=
   decide_eq_true ⟨w.finite, w.timely⟩
 
@@ -216,6 +228,26 @@ theorem First.admitted (x : First digest) :
       Repr.Catalog.publish {} (x.reserve.window.position + 40) e.2) =
         some (before digest, .applied) := by
   rw [x.committed, x.position] <;> rfl
+
+/-- Use the very writer that emitted the boundary and then B.
+The batch control carries the cut's transaction version, not B's version. -/
+theorem First.locked (x : First digest) :
+    x.reserve.writer.rs.cut =
+      some ⟨FrozenPredecessor.selected.stop, FrozenPredecessor.recovered.stamp, true⟩ ∧
+    (Schedule.step Schedule.fixed x.reserve.writer (.file .batches)).frames.getLast?.map
+      (fun f => (f.lsn, (f.shift FrozenPredecessor.source.basis.offset).kind)) =
+        some (x.reserve.window.position, .publish .batches x.entry.2.base) ∧
+    x.work.commit x.reserve {} (boundaryUpload digest) = some x.entry := by
+  obtain ⟨_, _, _, cut, kept, _, _, _, frame⟩ := FrozenPredecessor.pending
+  rw [FrozenPredecessor.nextSlot_eq] at frame
+  rw [x.position]
+  exact ⟨kept.trans cut, frame, x.committed⟩
+
+theorem incomplete_custody (through : Nat) (file : File) (table : Nat) (pub : Publication)
+    (one : pub.outputs = [file]) :
+    prepare through [.put file] (some (table, pub)) = none ∧
+    prepare through [.put file, .claim through file.name] (some (table, pub)) = none := by
+  simp [prepare, one, effects]
 
 theorem erase_during_upload (digest : Nat) :
     Repr.Catalog.decide { erased := [47] } 49 (boundaryOutput digest) =
