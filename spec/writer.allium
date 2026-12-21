@@ -956,6 +956,8 @@ rule FlushOnBytesOrAge {
     -- Resuming that catalog preserves the incorporated file without a second fresh admission.
     -- The following register edit projects replayed coverage without consuming a log position.
     -- A catalog winner alone does not determine the full stored reference or establish continuing custody of the object.
+    -- A replacement completes a root request only from the delivered object under the exact selected reference.
+    -- With that same root and its pages, omission of a required file still prevents opening the catalog.
     -- A lost reply to that edit does not remove a durable winner, and a pending object cannot replace the incumbent.
     -- A tag conflict requires recomputing the projection against the newly read register, preserving a competing winner at the same required cut.
     -- A delayed success cannot replace the current publication check against the carried catalog and any sealed object identity in that register.
