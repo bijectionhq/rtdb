@@ -250,5 +250,60 @@ theorem carrier_time (domain : Core.Incarnation) (table : Nat → Core.TableRef)
     have lt : (237 : Int) < d.t := (List.pairwise_cons.mp order).1 d List.mem_cons_self
     omega
 
+/-- Use exactly the singleton selection consumed by Cold.reader before
+forgetting the distinction between controls with no material effect. -/
+def openedSection (c : Cold V) (e : Encoding V) (slot : Slot V) :
+    Option ControlOpening.Section := do
+  let f ← slot
+  let x ← c.openEntry f
+  ControlOpening.select c.db c.epoch e f x
+
+def sections (c : Cold V) (e : Encoding V) (bytes : List (Slot V)) :=
+  bytes.mapM (openedSection c e)
+
+private theorem declaration (same : run.codec = codec e) (c : Cold V)
+    (faithful : Faithful run c) (n : Nat) (lo : 12 ≤ n) (hi : n ≤ 15)
+    (prev : Slot V) (body : Control (Slot V))
+    (owned : owner run n = some (prev, body))
+    (sent : run.input.suffix n = run.codec.emit n prev body) :
+    openedSection c e (run.input.suffix n) = some (ControlOpening.project body) := by
+  rw [same, emit] at sent
+  have opened := faithful.2.2 n lo hi prev body _ owned sent
+  rw [sent]
+  change ((c.openEntry (frame e n prev body)).bind
+    (ControlOpening.select c.db c.epoch e (frame e n prev body))) = _
+  rw [opened]
+  apply (ControlOpening.selected c.db c.epoch e (frame e n prev body)
+    (paired c.db c.epoch (frame e n prev body) body) (ControlOpening.project body)).mpr
+  refine ⟨rfl, rfl, rfl, rfl, ?_⟩
+  cases body <;> rfl
+
+theorem declarations (same : run.codec = codec e) (c : Cold V) (faithful : Faithful run c) :
+    sections c e [run.input.suffix 12, run.input.suffix 13,
+      run.input.suffix 14, run.input.suffix 15] =
+      some [.own 48, .table 1 (CheckpointMaterial.output run.input.file),
+        .root (.publish ⟨11,run.input.base.catalog⟩ 51),
+        .root (.cover ⟨11,run.input.base.catalog⟩ 14)] := by
+  have a := declaration run e same c faithful 12 (by decide) (by decide)
+    run.eleven (.cut run.frozenTip) rfl rfl
+  have b := declaration run e same c faithful 13 (by decide) (by decide)
+    run.twelve (.table run.gates.b.entry) rfl rfl
+  have d := declaration run e same c faithful 14 (by decide) (by decide)
+    run.thirteen (.sectionAt run.nextRoot.publish) rfl rfl
+  have g := declaration run e same c faithful 15 (by decide) (by decide)
+    run.fourteen (.sectionAt run.nextRoot.cover) rfl rfl
+  simp only [sections, List.mapM_cons, a, b, d, g]
+  <;> rfl
+
+/-- A backlink to the predecessor publication has the same material effect.
+The singleton declarations still distinguish the two histories. -/
+theorem wrong_backlink (digest : Nat) :
+    let a := ControlOpening.Section.root (.cover ⟨11,digest⟩ 14)
+    let b := ControlOpening.Section.root (.cover ⟨11,digest⟩ 10)
+    a.material = b.material ∧ a ≠ b := by
+  refine ⟨rfl, ?_⟩
+  intro eq
+  cases eq
+
 end
 end RTDB.System.Multi.NativeReplay
