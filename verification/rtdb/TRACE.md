@@ -1034,6 +1034,9 @@ See `FreshFlush.same_writer`, `own_sample`, `resume_file` and `interrupted_file`
 The admission projection `Schedule.verify` alone admits more than the writer, as witnessed by `Schedule.Control.replay_not_writer`.
 At head 30 a boundary occupies 31.
 With only a claim and a transaction at 32 and 33, the unpublished boundary still blocks Own at 34 (`NativeSegment.Opened.pending`).
+`SuccessorFlush.native` derives the same schedule at any opened predecessor end n, not only 30.
+Settlement publishes through n at n+6 and covers at n+7, Own occupies n+8, and its root is published at n+11 and covered at n+12.
+The Own frontier n+7 differs from the frozen newest decision n+3 (`SuccessorFlush.frontier`).
 Successful publication requires its own records, and interrupted publication leaves work pending.
 A matching head or report count supplies no discharge.
 
