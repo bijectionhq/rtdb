@@ -12,7 +12,7 @@ theorem quiet {epoch tip : Nat} (r : Reservation epoch tip)
     (free : r.writer.rs.cut = none) (clean : r.writer.rs.dirty = false) :
     Schedule.advance r.writer .cut = r.writer := by
   change r.writer.onFlush fixed = _
-  simp [W.onFlush, clean]
+  simp [W.onFlush, free, clean]
 
 /-- The Own record occupies the next slot.
 The pending cut captures the old physical end and the old transaction stamp. -/
@@ -27,7 +27,9 @@ theorem fresh {epoch tip : Nat} (r : Reservation epoch tip)
     ⟨seatPhase_serving r.held.1, Or.inl clear⟩
   have emitted : w = r.writer.emit .cut := by
     change r.writer.onFlush fixed = _
-    rw [W.onFlush, if_pos ⟨allowed, free, dirty⟩]
+    have ready : canAppend fixed r.writer ∧ r.writer.rs.cut = none ∧ r.writer.rs.dirty = true :=
+      ⟨allowed, free, dirty⟩
+    rw [W.onFlush, if_pos ready]
   rw [emitted]
   change r.writer.rs.lsn + 1 = tip + 1 ∧
     some (Cut.mk r.writer.rs.lsn r.writer.rs.stamp false) = _ ∧ _
