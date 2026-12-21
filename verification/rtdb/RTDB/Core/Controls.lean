@@ -212,6 +212,16 @@ private def clampAdd : Resolve.CounterAdd := ⟨counterCell, 1, 0, 5, .clamp⟩
 
 private def refuseAdd : Resolve.CounterAdd := ⟨counterCell, 1, 0, 5, .refuse⟩
 
+theorem field_prefix_determines_charges_and_counter_output :
+    let step := Resolve.fieldThenAdd counterPort 4 counterCell ⟨1, 0, 5⟩
+    let absent := { counterPort with counter := fun _ _ => .ok none }
+    Resolve.fieldThenAdd absent 4 counterCell ⟨1, 0, 5⟩ clampAdd = (1, .error (.counterOutOfBounds counterCell)) ∧
+    step refuseAdd = (2, .error (.counterOutOfBounds counterCell)) ∧
+    step clampAdd = (2, .ok ⟨[counterWrite 5], [⟨1, 0⟩]⟩) ∧
+    Resolve.fieldThenAdd counterPort 5 counterCell ⟨0, 0, 5⟩ clampAdd =
+      (2, .ok ⟨[counterWrite 5], [⟨1, 0⟩]⟩) := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
 /-- Two clamping adds of 1 from 4 under the maximum 5: the second reads the first's write and records 0; the
 mutant that judges headroom on the predecessor 4 (`view.row` for `overlay.row`) records 1 again. -/
 theorem headroom_on_the_predecessor_changes_the_result :

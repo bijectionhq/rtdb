@@ -1463,6 +1463,9 @@ rule ApplyFieldDelta {
     -- A FieldDelta requires a readable, live row and an existing non-null Int64 column at the ordered predecessor including earlier operations of this submission.
     -- It never creates a row or changes its expiry, erasure units, validity or other fields.
     -- Missing rows, arithmetic overflow and results outside either inclusive endpoint refuse this submission with CounterBound.
+    -- An absent, null or non-Int64 field on a live row refuses with CounterType for a declared Int64 column.
+    -- Each reached field or counter mutation incurs one mutation check per materialization pass, including the refusing step.
+    -- An overflowing intermediate value refuses before any compensating later mutation can run.
     -- A missing endpoint extends to the corresponding Int64 limit.
     -- Every accepted delta, including zero, writes the full resulting row at its own cut under ordinary put checks.
     -- Admission requires read and write authority before testing the bounds.
@@ -1504,7 +1507,10 @@ rule ApplyBoundedAdd {
     -- Replay requires the complete result sequence and a leading put at each selected condition address in order.
     -- Each put carries a live in-range counter with a representable opening after reversing its requested delta.
     -- This structural check does not recover the predecessor or repeat the condition.
-    -- The selected arm records its own effective deltas by mutation index.
+    -- The selected arm records its own effective deltas by mutation index, including zero.
+    -- A missing or null counter value starts at zero.
+    -- Omit the selected counter put exactly when its row exists, its value and expiry do not move and it has no bindings.
+    -- The next selected operation sees every earlier staged put, including condition puts.
     -- A false condition contributes no add result, and replay returns the original results.
     -- A conditional submission identifies whether the add condition, primary mutations or alternative mutations refused.
     -- Refusals to read protected rows disclose no branch information.

@@ -25,9 +25,19 @@ pub(super) fn checked(current: i64, delta: i64, minimum: i64, maximum: i64) -> O
     }
 }
 
+/// A live, unchanged, unbound counter still records its result but needs no carrier put.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (before != next || carrier_changed || bound),
+))]
+pub(super) fn counter_put(before: i64, next: i64, carrier_changed: bool, bound: bool) -> bool {
+    before != next || carrier_changed || bound
+}
+
 #[test]
 fn hot_delta_checks_each_partial_sum_including_machine_limits() {
     for (before, delta, min, max, expected) in [
+        (0, i64::MIN, i64::MIN, i64::MIN, Some(i64::MIN)),
+        (0, i64::MAX, i64::MAX, i64::MAX, Some(i64::MAX)),
         (i64::MAX, 1, i64::MIN, i64::MAX, None),
         (i64::MIN, -1, i64::MIN, i64::MAX, None),
         (1, -1, 0, 0, Some(0)),

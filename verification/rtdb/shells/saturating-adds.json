@@ -5,8 +5,8 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "a counter created from zero starts with its supplied erasure units": "let mut row = live\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\| Row \\{[\\s\\S]*?units: add\\.units_on_create\\.clone\\(\\),",
-        "condition bounds read the predecessor and the resulting writes compose within each row": "let live = view\\.row\\(&add\\.table, &key\\)\\?;\\s*let live = live\\.as_ref\\(\\);\\s*let previous = counter_value\\(live, &add\\.column, mutation\\)\\?;[\\s\\S]*?let accumulated = rows\\.get\\(&address\\);[\\s\\S]*?let row = added_row\\(accumulated\\.or\\(live\\), add, next, expires\\);\\s*rows\\.insert\\(address, row\\.clone\\(\\)\\);"
+        "a counter created from zero starts with its supplied erasure units": "let mut row = live\\.unwrap_or_else\\(\\|\\| Row \\{[\\s\\S]*?units: add\\.units_on_create\\.clone\\(\\),",
+        "condition bounds read the predecessor and the resulting writes compose within each row": "let opening = view.row\\(def, &entry.key\\(\\).1\\)\\?;\\s*entry.insert\\(\\(opening, None\\)\\)[\\s\\S]*?let live = opening.as_ref\\(\\);[\\s\\S]*?let previous = counter_value\\(live, &add.column, mutation\\)\\?;[\\s\\S]*?let Some\\(next\\) = bounded_add::checked\\(previous, add.delta, add.min, add.max\\)[\\s\\S]*?let accumulated = match \\*last[\\s\\S]*?let row = added_row\\(accumulated.or\\(live\\).cloned\\(\\), add, next, expires\\);\\s*\\*last = Some\\(writes.len\\(\\)\\);\\s*writes.push\\(Write::Put \\{ table: add.table.clone\\(\\), row \\}\\);"
       }
     },
     {
@@ -23,9 +23,11 @@
       ],
       "require": {
         "the effective delta is saturatingDelta computed in 128 bits": "fn\\s+effective_delta\\(current:\\s*i64,\\s*requested:\\s*i64,\\s*min:\\s*i64,\\s*max:\\s*i64\\)\\s*\\->\\s*i64\\s*\\{\\s*let\\s+current\\s*=\\s*i128::from\\(current\\);\\s*let\\s+requested\\s*=\\s*i128::from\\(requested\\);\\s*let\\s+delta\\s*=\\s*if\\s+requested\\s*>\\s*0\\s*\\{\\s*requested\\.min\\(\\(i128::from\\(max\\)\\s*\\-\\s*current\\)\\.max\\(0\\)\\)\\s*\\}\\s*else\\s*\\{\\s*requested\\.max\\(\\(i128::from\\(min\\)\\s*\\-\\s*current\\)\\.min\\(0\\)\\)\\s*\\};\\s*delta\\s+as\\s+i64\\s*\\}",
-        "a bounded add's headroom and refusal read the evolving state": "let\\s+current\\s*=\\s*overlay\\.row\\(&add\\.table,\\s*&row_key\\(&add\\.place,\\s*&add\\.id\\)\\)\\?;\\s*let\\s+expires\\s*=\\s*added_expiry\\(current\\.as_ref\\(\\),\\s*add\\.expires\\);\\s*if\\s*!expiry_live_at\\(expires,\\s*identity\\.time\\.0\\)\\s*\\{\\s*return\\s+Err\\(Refusal::Expired\\s*\\{\\s*mutation\\s*\\}\\);\\s*\\}\\s*let\\s+before\\s*=\\s*counter_value\\(current\\.as_ref\\(\\),\\s*&add\\.column,\\s*mutation\\)\\?;\\s*let\\s+delta\\s*=\\s*match\\s+add\\.overflow\\s*\\{\\s*Overflow::Refuse\\s*=>\\s*\\{\\s*bounded_add::checked\\(before,\\s*add\\.delta,\\s*add\\.min,\\s*add\\.max\\)\\.ok_or\\(Refusal::CounterBound\\s*\\{\\s*mutation\\s*\\}\\)\\?;\\s*add\\.delta\\s*\\}\\s*Overflow::Clamp\\s*=>\\s*effective_delta\\(before,\\s*add\\.delta,\\s*add\\.min,\\s*add\\.max\\),\\s*\\};",
-        "every selected bounded add records its result, including a zero delta, before its write": "Overflow::Clamp\\s*=>\\s*effective_delta\\(before,\\s*add\\.delta,\\s*add\\.min,\\s*add\\.max\\),\\s*\\};\\s*adds\\.push\\(AddResult\\s*\\{\\s*mutation_ordinal:\\s*ordinal,\\s*effective_delta:\\s*delta\\s*\\}\\);\\s*if\\s+delta\\s*!=\\s*0\\s*\\|\\|\\s*current\\.as_ref\\(\\)\\.is_none_or\\(\\|row\\|\\s*row\\.expires\\s*!=\\s*expires\\)\\s*\\{\\s*emitted\\.push\\(Write::Put\\s*\\{\\s*table:\\s*add\\.table\\.clone\\(\\),\\s*row:\\s*added_row\\(current\\.as_ref\\(\\),\\s*add,\\s*before\\s*\\+\\s*delta,\\s*expires\\)\\s*\\}\\);",
-        "inverted bounds are refused": "fn\\s+checked_add\\(def:\\s*&TableDef,\\s*add:\\s*&BoundedAdd,\\s*mutation:\\s*usize\\)\\s*->\\s*Result<\\(\\),\\s*Refusal>\\s*\\{\\s*int64_column\\(def,\\s*&add\\.column,\\s*mutation\\)\\?;\\s*if\\s+add\\.min\\s*>\\s*add\\.max\\s*\\{\\s*return\\s+Err\\(Refusal::CounterBound\\s*\\{\\s*mutation\\s*\\}\\);\\s*\\}[\\s\\S]*?Mutation::Add\\(add\\)\\s*=>\\s*\\{\\s*let\\s+def\\s*=\\s*overlay\\.defined\\(&add\\.table\\)\\?;\\s*checked_add\\(&def,\\s*add,\\s*mutation\\)\\?;\\s*let\\s+current\\s*=\\s*overlay\\.row\\(&add\\.table,\\s*&row_key\\(&add\\.place,\\s*&add\\.id\\)\\)\\?;"
+        "a bounded add's headroom and refusal read the evolving state": "let current = with_row_key\\(&add.place, &add.id, \\|key\\| overlay.row\\(&add.table, key\\)\\)\\?;\\s*let expires = added_expiry\\(current.as_ref\\(\\), add.expires\\);\\s*if !expiry_live_at\\(expires, identity.time.0\\) \\{ return Err\\(Refusal::Expired \\{ mutation \\}\\); \\}\\s*let before = counter_value\\(current.as_ref\\(\\), &add.column, mutation\\)\\?;\\s*let \\(next, delta\\) = match add.overflow \\{\\s*Overflow::Refuse => \\(required_sum\\(before, add.delta, add.min, add.max, mutation\\)\\?, add.delta\\),\\s*Overflow::Clamp => \\{\\s*let delta = effective_delta\\(before, add.delta, add.min, add.max\\);\\s*\\(before \\+ delta, delta\\)",
+        "every selected bounded add records its result, including a zero delta, before its write": "adds.push\\(AddResult \\{ mutation_ordinal: ordinal, effective_delta: delta \\}\\);\\s*let carrier_changed = current.as_ref\\(\\).is_none_or\\(\\|row\\| row.expires != expires\\);\\s*if !bounded_add::counter_put\\(before, next, carrier_changed, !add.bindings.is_empty\\(\\)\\) \\{\\s*continue;\\s*\\}[\\s\\S]*?let mut row = added_row\\(current, add, next, expires\\);[\\s\\S]*?emitted.push\\(Write::Put \\{ table: add.table.clone\\(\\), row \\}\\);",
+        "inverted bounds are refused": "fn checked_add\\([^)]*\\) -> Result<\\(\\), Refusal> \\{[\\s\\S]*?int64_column\\(def, &add.column, mutation\\)\\?;\\s*if add.min > add.max \\{ return Err\\(Refusal::CounterBound \\{ mutation \\}\\); \\}[\\s\\S]*?Mutation::Add\\(add\\) => \\{\\s*let def = overlay.defined\\(&add.table\\)\\?;\\s*checked_add\\(&def, add, mutation\\)\\?;\\s*let current = with_row_key",
+        "field and refusing counter share the checked result": "fn required_sum\\([^)]*\\) -> Result<i64, Refusal> \\{\\s*bounded_add::checked\\(before, delta, min, max\\).ok_or\\(Refusal::CounterBound \\{ mutation \\}\\)\\s*\\}",
+        "each reached selected field or add is charged before evaluation and its puts enter the overlay": "if let Some\\(work\\) = judged.work \\{ work.mutation_checked\\(\\); \\}\\s*let ordinal = u32::try_from\\(mutation\\)[\\s\\S]*?Mutation::Delta\\(d\\) => \\{[\\s\\S]*?unclosed\\(view, &closing, &row.units, mutation\\)\\?;\\s*let Some\\(Value::Int64\\(value\\)\\) = row.columns.get_mut\\(&d.column\\) else \\{\\s*return Err\\(Refusal::CounterType \\{ mutation \\}\\);\\s*\\};\\s*\\*value = required_sum\\(\\*value, d.delta, d.min_bound.unwrap_or\\(i64::MIN\\), d.max_bound.unwrap_or\\(i64::MAX\\), mutation\\)\\?;\\s*emitted.push\\(Write::Put \\{ table: d.table.clone\\(\\), row \\}\\);\\s*\\}\\s*Mutation::Add\\(add\\) => \\{[\\s\\S]*?for write in emitted \\{[\\s\\S]*?append\\(&mut overlay, &mut writes, write\\)\\?;"
       }
     },
     {
@@ -59,7 +61,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "recorded condition deltas agree with every member of the authenticated condition": "let condition = submit\\.selected_adds\\(\\*branch\\);\\s*if !condition_adds\\.is_empty\\(\\) && \\(condition_adds\\.len\\(\\) != condition\\.len\\(\\)\\s*\\|\\| condition_adds\\.iter\\(\\)\\.zip\\(condition\\)\\.any\\(\\|\\(result, spec\\)\\| result\\.effective_delta != spec\\.delta\\)\\)"
+        "recorded condition deltas agree with every member of the authenticated condition": "check_condition_adds\\(submit.selected_adds\\(\\*branch\\), condition_adds, writes, receipt.system_time\\)\\?;[\\s\\S]*?fn check_condition_adds\\([\\s\\S]*?if condition.len\\(\\) != results.len\\(\\) \\|\\| writes.len\\(\\) < condition.len\\(\\) \\{ return Err\\(invalid_record\\(\\)\\); \\}\\s*for \\(\\(add, result\\), write\\) in condition.iter\\(\\).zip\\(results\\).zip\\(writes\\) \\{[\\s\\S]*?if result.effective_delta != add.delta \\|\\| table != &add.table \\|\\| row.place != add.place \\|\\| row.id != add.id\\s*\\|\\| !row.live_at\\(time.0\\) \\|\\| !\\(add.min..=add.max\\).contains\\(next\\) \\|\\| next.checked_sub\\(add.delta\\).is_none\\(\\)\\s*\\{\\s*return Err\\(invalid_record\\(\\)\\);"
       }
     },
     {
@@ -67,7 +69,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "a condition refusal addresses the group and keeps that site when the selected arm is attached": "Condition::Adds\\(group\\) => conditional_adds\\(view, group\\.adds\\(\\)\\)\\.map_err\\(\\|cause\\| cause\\.at\\(SubmitSite::Condition\\)\\)\\?,[\\s\\S]*?unerased\\(view, &closing, &write, mutation\\)\\.map_err\\(\\|cause\\| \\{\\s*if condition\\.is_empty\\(\\) \\{ cause \\} else \\{ cause\\.at\\(SubmitSite::Condition\\) \\}\\s*\\}\\)\\?;"
+        "a condition refusal addresses the group and keeps that site when the selected arm is attached": "Condition::Adds\\(group\\) => conditional_adds\\(view, group\\)\\.map_err\\(\\|cause\\| cause\\.at\\(SubmitSite::Condition\\)\\)\\?,[\\s\\S]*?unerased\\(view, &closing, &write, mutation\\)\\.map_err\\(\\|cause\\| \\{\\s*if condition\\.is_empty\\(\\) \\{ cause \\} else \\{ cause\\.at\\(SubmitSite::Condition\\) \\}\\s*\\}\\)\\?;"
       }
     },
     {
@@ -83,6 +85,7 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
+        "reported refusal work carries the reached mutation checks": "if let \\(Outcome::Refusal\\(refusal\\), Some\\(work\\)\\) = \\(&mut outcome, work\\) \\{\\s*refusal.work.push\\(proto::QueryWork \\{\\s*submit: Some\\(proto::SubmitWork \\{[^}]*mutation_checks: work.mutation_checks,",
         "the public submission reply carries the refusal site alongside the existing reason": "Ok\\(SubmitResult::Refused \\{ recorded_at, reason, site, effect \\}\\) => \\{\\s*refusal_site = site\\.map\\(\\|site\\| site as i32\\);[\\s\\S]*?reply: proto::SubmitReply \\{ database_id: database, outcome: Some\\(outcome\\), refusal_site \\},"
       }
     }

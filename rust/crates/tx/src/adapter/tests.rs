@@ -2491,3 +2491,88 @@ fn hot_delta_requires_read_clearance_before_testing_bounds_and_preserves_the_car
     row.columns.insert("balance".into(), Value::Int64(0));
     assert_eq!(writes, vec![Write::Put { table: table(), row }]);
 }
+
+fn balance_delta(delta: i64) -> Mutation {
+    Mutation::Delta(rtdb_typed::submit::FieldDelta {
+        table: table(), place: b"home".to_vec(), id: b"c".to_vec(), column: "balance".into(),
+        delta, min_bound: None, max_bound: None,
+    })
+}
+
+fn measured_balance(view: &View, request: &Submit) -> (Result<Resolution, Refusal>, u64) {
+    let work = rtdb_typed::submit::SubmitWork::default();
+    let result = SubmitJudge::judge_at_reporting(view, &DecisionVisibility::unrestricted(), PRINCIPAL, request,
+        Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)), Some(&work));
+    (result, work.report().mutation_checks)
+}
+
+#[test]
+fn field_requires_an_integer_where_a_counter_can_start_at_zero() {
+    let field = submit(vec![balance_delta(1)]);
+    assert_eq!(decide(&defined(), &field).unwrap_err(), Refusal::CounterBound { mutation: 0 });
+    for value in [None, Some(Value::Null)] {
+        let mut row = counter_row(0, None);
+        row.columns.remove("balance");
+        if let Some(value) = value { row.columns.insert("balance".into(), value); }
+        let view = holding(row);
+        assert_eq!(decide(&view, &field).unwrap_err(), Refusal::CounterType { mutation: 0 });
+        assert_eq!(added(&view, counter(1, None)).columns["balance"], Value::Int64(1));
+    }
+    let mut wrong = balance_delta(1);
+    let Mutation::Delta(d) = &mut wrong else { unreachable!() };
+    d.column = "owner".into();
+    let wrong_add = Mutation::Add(BoundedAdd { column: "owner".into(), ..counter(1, None) });
+    for op in [wrong, wrong_add] {
+        assert_eq!(decide(&defined(), &submit(vec![op])).unwrap_err(), Refusal::CounterType { mutation: 0 });
+    }
+}
+
+#[test]
+fn an_overflowing_prefix_refuses_before_compensation_and_charges_only_reached_checks() {
+    for (opening, step) in [(i64::MAX - 1, 1), (i64::MIN + 1, -1)] {
+        let view = holding(counter_row(opening, None));
+        let add = Mutation::Add(BoundedAdd { min: i64::MIN, max: i64::MAX, ..counter(step, None) });
+        for (first, second) in [(balance_delta(step), add.clone()), (add, balance_delta(step))] {
+            let request = submit(vec![first, second, balance_delta(-step)]);
+            let (result, checks) = measured_balance(&view, &request);
+            assert_eq!(result.unwrap_err(), Refusal::CounterBound { mutation: 1 });
+            assert_eq!(checks, 2);
+        }
+    }
+}
+
+#[test]
+fn alternative_charges_the_condition_and_selected_updates_even_when_only_the_field_writes() {
+    let mut row = counter_row(2, Some(200));
+    row.units.insert(b"unit/account".to_vec());
+    let view = holding(row.clone());
+    let request = Submit {
+        alternative: Some(Alternative {
+            condition: Condition::Adds(BoundedAddGroup::new(vec![counter(-3, None)]).unwrap()),
+            on_false: vec![balance_delta(-1), Mutation::Add(BoundedAdd {
+                min: 1, overflow: Overflow::Clamp, ..counter(-1, Some(180))
+            }), balance_delta(0)],
+        }),
+        ..submit(vec![balance_delta(i64::MAX)])
+    };
+    let (result, checks) = measured_balance(&view, &request);
+    assert_eq!(checks, 4);
+    let Resolution::Append(batch) = result.unwrap() else { panic!("append") };
+    let BatchOutcome::Writes { branch, writes, adds, condition_adds, .. } = batch.into_outcome() else { panic!("writes") };
+    assert_eq!(branch, Branch::Alternative);
+    assert!(condition_adds.is_empty());
+    assert_eq!(adds, vec![AddResult { mutation_ordinal: 1, effective_delta: 0 }]);
+    row.columns.insert("balance".into(), Value::Int64(1));
+    assert_eq!(writes, vec![Write::Put { table: table(), row: row.clone() }, Write::Put { table: table(), row }]);
+}
+
+#[test]
+fn zero_add_writes_creation_and_expiry_extension() {
+    let unit = b"unit/stock".to_vec();
+    let create = BoundedAdd { units_on_create: [unit.clone()].into(), ..counter(0, Some(200)) };
+    let row = added(&with_lifetime(), create);
+    assert_eq!(row.units, BTreeSet::from([unit]));
+    assert_eq!(row.columns["balance"], Value::Int64(0));
+    let extended = added(&holding(row.clone()), counter(0, Some(210)));
+    assert_eq!(extended, Row { expires: Some(210), ..row });
+}

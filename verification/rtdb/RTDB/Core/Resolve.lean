@@ -719,6 +719,54 @@ theorem add_step_eq_ok {port : ProgramPort S V} {s : S} {ordinal : Nat} {add : C
         cases h
         exact ⟨current, delta, rfl, hd, rfl⟩
 
+/-- A selected field followed by a counter in one ordinary materialization pass.
+Restrict the port to absent rows and authorized non-null Int64 fields.
+A null field cannot use the counter port's zero projection and is refused before arithmetic.
+Count reached mutation checks even when the pass returns no writes.
+The counter here is unbound with unchanged expiry, as in addStep. -/
+def fieldThenAdd (port : ProgramPort S V) (s : S) (cell : CounterCell) (field : BoundedAdd)
+    (add : CounterAdd) : Nat × Except ProgramRefusal (Run V) :=
+  match port.counter s cell with
+  | .error cause => (1, .error cause)
+  | .ok opening =>
+    match opening.bind field.apply with
+    | none => (1, .error (.counterOutOfBounds cell))
+    | some next =>
+      let put := Op.put cell.table cell.iid cell.valid (port.counterValue s cell next)
+      (2, runThen (.ok (Run.ofWrites [put])) fun _ => addStep port (port.apply s put) 1 add)
+
+/-- The first put is staged even for a zero field change.
+The second check uses that image and a refusal discards the whole prefix. -/
+theorem field_then_add_exact (port : ProgramPort S V) (s : S) (cell : CounterCell)
+    (field : BoundedAdd) (opening : Int64) (add : CounterAdd)
+    (read : port.counter s cell = .ok (some opening))
+    (fits : field.min.toInt ≤ opening.toInt + field.delta.toInt ∧
+      opening.toInt + field.delta.toInt ≤ field.max.toInt) :
+    ∃ next : Int64, next.toInt = opening.toInt + field.delta.toInt ∧
+      let put := Op.put cell.table cell.iid cell.valid (port.counterValue s cell next)
+      fieldThenAdd port s cell field add =
+        (2, (addStep port (port.apply s put) 1 add).map (Run.append (Run.ofWrites [put]))) := by
+  let next := Int64.ofInt (opening.toInt + field.delta.toInt)
+  have applied : field.apply opening = some next := by simp [BoundedAdd.apply, fits, next]
+  exact ⟨next, ((bounded_add_exact field opening next).mp applied).2.2,
+    by simp [fieldThenAdd, read, applied, runThen]⟩
+
+theorem field_refuses_before_counter (port : ProgramPort S V) (s : S) (cell : CounterCell)
+    (field : BoundedAdd) (opening : Option Int64) (add : CounterAdd)
+    (read : port.counter s cell = .ok opening)
+    (outside : ∀ value, opening = some value →
+      value.toInt + field.delta.toInt < field.min.toInt ∨ field.max.toInt < value.toInt + field.delta.toInt) :
+    fieldThenAdd port s cell field add = (1, .error (.counterOutOfBounds cell)) := by
+  cases opening with
+  | none => simp [fieldThenAdd, read]
+  | some value =>
+    have bounds := outside value rfl
+    have failed : field.apply value = none := by
+      have bad : ¬ (field.min.toInt ≤ value.toInt + field.delta.toInt ∧
+          value.toInt + field.delta.toInt ≤ field.max.toInt) := by omega
+      simp [BoundedAdd.apply, bad]
+    simp [fieldThenAdd, read, failed]
+
 /-- Headroom and refusal are judged on the evolving state: a selected add's delta is `addDelta` of the evolving
 counter, its result is recorded even when that delta is zero, and a zero delta on a present row writes nothing. -/
 theorem a_bounded_add_records_its_result_from_the_evolving_state {port : ProgramPort S V} {s : S}

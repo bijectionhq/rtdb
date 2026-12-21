@@ -419,6 +419,10 @@ fn counter_value(row: Option<&Row>, column: &str, mutation: usize) -> Result<i64
     }
 }
 
+fn required_sum(before: i64, delta: i64, min: i64, max: i64, mutation: usize) -> Result<i64, Refusal> {
+    bounded_add::checked(before, delta, min, max).ok_or(Refusal::CounterBound { mutation })
+}
+
 fn effective_delta(current: i64, requested: i64, min: i64, max: i64) -> i64 {
     let current = i128::from(current);
     let requested = i128::from(requested);
@@ -1577,8 +1581,7 @@ fn materialize<'v, V: Predecessor>(
                 let Some(Value::Int64(value)) = row.columns.get_mut(&d.column) else {
                     return Err(Refusal::CounterType { mutation });
                 };
-                *value = bounded_add::checked(*value, d.delta, d.min_bound.unwrap_or(i64::MIN), d.max_bound.unwrap_or(i64::MAX))
-                    .ok_or(Refusal::CounterBound { mutation })?;
+                *value = required_sum(*value, d.delta, d.min_bound.unwrap_or(i64::MIN), d.max_bound.unwrap_or(i64::MAX), mutation)?;
                 emitted.push(Write::Put { table: d.table.clone(), row });
             }
             Mutation::Add(add) => {
@@ -1588,18 +1591,21 @@ fn materialize<'v, V: Predecessor>(
                 let expires = added_expiry(current.as_ref(), add.expires);
                 if !expiry_live_at(expires, identity.time.0) { return Err(Refusal::Expired { mutation }); }
                 let before = counter_value(current.as_ref(), &add.column, mutation)?;
-                let delta = match add.overflow {
-                    Overflow::Refuse => {
-                        bounded_add::checked(before, add.delta, add.min, add.max).ok_or(Refusal::CounterBound { mutation })?;
-                        add.delta
+                let (next, delta) = match add.overflow {
+                    Overflow::Refuse => (required_sum(before, add.delta, add.min, add.max, mutation)?, add.delta),
+                    Overflow::Clamp => {
+                        let delta = effective_delta(before, add.delta, add.min, add.max);
+                        (before + delta, delta)
                     }
-                    Overflow::Clamp => effective_delta(before, add.delta, add.min, add.max),
                 };
                 adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: delta });
-                let write = delta != 0 || current.as_ref().is_none_or(|row| row.expires != expires) || !add.bindings.is_empty();
+                let carrier_changed = current.as_ref().is_none_or(|row| row.expires != expires);
+                if !bounded_add::counter_put(before, next, carrier_changed, !add.bindings.is_empty()) {
+                    continue;
+                }
                 let bind = !add.bindings.is_empty() && !defer_bindings;
                 let prior_units = current.as_ref().filter(|_| bind).map(|row| row.units.clone());
-                let mut row = added_row(current, add, before + delta, expires);
+                let mut row = added_row(current, add, next, expires);
                 // An add's bindings are judged on every add, as a bound put's are on every put. A created counter
                 // carries their units. A live counter keeps its own, which must already include each of them.
                 if bind {
@@ -1610,9 +1616,7 @@ fn materialize<'v, V: Predecessor>(
                     }
                 }
                 // A bound add always writes its carrier, as a bound put does, so its binding premises name a put.
-                if write {
-                    emitted.push(Write::Put { table: add.table.clone(), row });
-                }
+                emitted.push(Write::Put { table: add.table.clone(), row });
             }
             Mutation::Erase(erase) => {
                 // An erase is issued at the root of its fork family, whence its ledger entry reaches every descendant.
