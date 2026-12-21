@@ -10,42 +10,80 @@ use zeroize::Zeroizing;
 pub const GCM_NONCE_BYTES: usize = 12;
 pub const GCM_TAG_BYTES: usize = 16;
 
-pub struct Aes256Gcm(
-    #[cfg(not(any(test, feature = "test-support")))] LessSafeKey,
-    #[cfg(any(test, feature = "test-support"))] std::sync::Arc<LessSafeKey>,
-);
+pub struct Aes256Gcm(FrameCipher);
+
+enum FrameCipher {
+    #[cfg(not(any(test, feature = "test-support")))]
+    Real(LessSafeKey),
+    #[cfg(any(test, feature = "test-support"))]
+    Real(std::sync::Arc<LessSafeKey>),
+    #[cfg(all(feature = "dst-fast-crypto", any(test, feature = "test-support")))]
+    Simulation(crate::simulation::fast::Frame),
+}
 
 impl Aes256Gcm {
     pub fn new(key: &[u8; 32]) -> Self {
+        #[cfg(all(feature = "dst-fast-crypto", any(test, feature = "test-support")))]
+        if crate::simulation::enabled() {
+            return Self(FrameCipher::Simulation(crate::simulation::fast::Frame::new(key)));
+        }
         let expand = || LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).expect("AES-256 uses a 32-byte key"));
         #[cfg(any(test, feature = "test-support"))]
         let cipher = crate::simulation::frame_key(key, expand);
         #[cfg(not(any(test, feature = "test-support")))]
         let cipher = expand();
-        Self(cipher)
+        Self(FrameCipher::Real(cipher))
     }
 
     pub fn seal_in_place_append_tag(&self, nonce: [u8; GCM_NONCE_BYTES], aad: &[u8], plaintext: &mut Vec<u8>) -> Result<(), Unspecified> {
-        self.0.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(aad), plaintext)
+        let cipher = match &self.0 {
+            FrameCipher::Real(cipher) => cipher,
+            #[cfg(all(feature = "dst-fast-crypto", any(test, feature = "test-support")))]
+            FrameCipher::Simulation(frame) => {
+                let tag = frame.seal(nonce, aad, plaintext)?;
+                plaintext.extend_from_slice(&tag);
+                return Ok(());
+            }
+        };
+        cipher.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(aad), plaintext)
     }
 
     pub fn open<'a>(
         &self, nonce: [u8; GCM_NONCE_BYTES], aad: &[u8], encrypted: &'a mut [u8],
     ) -> Result<&'a mut [u8], Unspecified> {
-        self.0.open_in_place(Nonce::assume_unique_for_key(nonce), Aad::from(aad), encrypted)
+        let cipher = match &self.0 {
+            FrameCipher::Real(cipher) => cipher,
+            #[cfg(all(feature = "dst-fast-crypto", any(test, feature = "test-support")))]
+            FrameCipher::Simulation(frame) => {
+                let (body, tag) = encrypted.split_last_chunk_mut::<GCM_TAG_BYTES>().ok_or(Unspecified)?;
+                frame.open(nonce, aad, tag, body)?;
+                return Ok(body);
+            }
+        };
+        cipher.open_in_place(Nonce::assume_unique_for_key(nonce), Aad::from(aad), encrypted)
     }
 
     pub fn seal_detached(
         &self, nonce: [u8; GCM_NONCE_BYTES], aad: &[u8], plaintext: &mut [u8],
     ) -> Result<[u8; GCM_TAG_BYTES], Unspecified> {
-        let tag = self.0.seal_in_place_separate_tag(Nonce::assume_unique_for_key(nonce), Aad::from(aad), plaintext)?;
+        let cipher = match &self.0 {
+            FrameCipher::Real(cipher) => cipher,
+            #[cfg(all(feature = "dst-fast-crypto", any(test, feature = "test-support")))]
+            FrameCipher::Simulation(frame) => return frame.seal(nonce, aad, plaintext),
+        };
+        let tag = cipher.seal_in_place_separate_tag(Nonce::assume_unique_for_key(nonce), Aad::from(aad), plaintext)?;
         Ok(tag.as_ref().try_into().expect("AES-GCM uses a 16-byte tag"))
     }
 
     pub fn open_detached(
         &self, nonce: [u8; GCM_NONCE_BYTES], aad: &[u8], tag: &[u8; GCM_TAG_BYTES], ciphertext: &mut [u8],
     ) -> Result<(), Unspecified> {
-        self.0.open_in_place_separate_tag(Nonce::assume_unique_for_key(nonce), Aad::from(aad), tag, ciphertext).map(drop)
+        let cipher = match &self.0 {
+            FrameCipher::Real(cipher) => cipher,
+            #[cfg(all(feature = "dst-fast-crypto", any(test, feature = "test-support")))]
+            FrameCipher::Simulation(frame) => return frame.open(nonce, aad, tag, ciphertext),
+        };
+        cipher.open_in_place_separate_tag(Nonce::assume_unique_for_key(nonce), Aad::from(aad), tag, ciphertext).map(drop)
     }
 
 }

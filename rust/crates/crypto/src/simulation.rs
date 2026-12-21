@@ -1,18 +1,28 @@
 //! Per-run crypto for the deterministic current-thread executor.
-//! Frames and signatures remain interoperable. Record tags retain their prefix
-//! and width, but a simulated record belongs to the run that produced it.
+//! Simulated records and, with dst-fast-crypto, frames are local to a sweep.
+//! The opt-in accelerator is non-cryptographic, off by default and must never
+//! be enabled in production. Only guarded deterministic tests can select it.
 
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc, sync::Arc};
 
 use aws_lc_rs::{
-    aead::{AES_256_GCM_SIV, Aad, LessSafeKey, Nonce, UnboundKey},
+    aead::LessSafeKey,
     digest::{Context, SHA256},
     error::Unspecified,
 };
 use rtdb_effects::entropy::is_deterministic_thread;
 use zeroize::Zeroizing;
 
-use crate::symmetric::{GCM_NONCE_BYTES, HmacSha256, SIV_TAG_BYTES};
+use crate::symmetric::SIV_TAG_BYTES;
+#[cfg(any(test, not(feature = "dst-fast-crypto")))]
+use crate::symmetric::GCM_NONCE_BYTES;
+#[cfg(not(feature = "dst-fast-crypto"))]
+use aws_lc_rs::aead::{AES_256_GCM_SIV, Aad, Nonce, UnboundKey};
+#[cfg(not(feature = "dst-fast-crypto"))]
+use crate::symmetric::HmacSha256;
+
+#[cfg(feature = "dst-fast-crypto")]
+pub(super) use fast::RecordCipher;
 
 struct FrameKey {
     material: Zeroizing<[u8; 32]>,
@@ -161,11 +171,13 @@ pub(super) fn verify_ed25519(
 
 /// AWS-LC's deterministic, nonce-misuse-resistant AEAD stands in for AES-SIV.
 /// Keep the two halves of the record key and all AAD boundaries distinct.
+#[cfg(not(feature = "dst-fast-crypto"))]
 pub(super) struct RecordCipher {
     context: HmacSha256,
     cipher: LessSafeKey,
 }
 
+#[cfg(not(feature = "dst-fast-crypto"))]
 impl RecordCipher {
     pub(super) fn new(key: &[u8; 64]) -> Self {
         Self {
@@ -203,6 +215,163 @@ impl RecordCipher {
         let mut plaintext = Zeroizing::new(vec![0; body.len()]);
         self.cipher.open_separate_gather(nonce, binding, body, tag, &mut plaintext)?;
         Ok(plaintext)
+    }
+}
+
+/// Non-cryptographic test double. No confidentiality or forgery resistance.
+#[cfg(feature = "dst-fast-crypto")]
+pub(super) mod fast {
+    use super::{SIV_TAG_BYTES, Unspecified, Zeroizing, enabled};
+    use crate::symmetric::{GCM_NONCE_BYTES, GCM_TAG_BYTES};
+
+    const STEP: u64 = 0x9e37_79b9_7f4a_7c15;
+
+    // SplitMix64 finalizer. Each operation is a permutation of a word.
+    fn mix(mut x: u64) -> u64 {
+        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        x ^ (x >> 31)
+    }
+
+    fn apply_stream(seed: u64, bytes: &mut [u8]) {
+        let (words, tail) = bytes.as_chunks_mut::<8>();
+        let mask = |i: usize| mix(seed.wrapping_add(STEP.wrapping_mul(i as u64)));
+        for (i, word) in words.iter_mut().enumerate() {
+            *word = (u64::from_le_bytes(*word) ^ mask(i)).to_le_bytes();
+        }
+        for (byte, pad) in tail.iter_mut().zip(mask(words.len()).to_le_bytes()) {
+            *byte ^= pad;
+        }
+    }
+
+    struct Binding(u64, u64);
+
+    impl Binding {
+        fn new(domain: [u8; 8], key: &[u8], nonce: &[u8]) -> Result<Self, Unspecified> {
+            if !enabled() {
+                return Err(Unspecified);
+            }
+            let mut state = Self(u64::from_le_bytes(domain), STEP);
+            state.field(key);
+            state.field(nonce);
+            Ok(state)
+        }
+
+        // XOR, rotations and odd multipliers preserve a single input difference
+        // through every subsequent equal block. Lengths delimit padded fields.
+        fn block(&mut self, left: u64, right: u64) {
+            self.0 = (self.0 ^ left).rotate_left(27).wrapping_mul(STEP);
+            self.1 = (self.1 ^ right).rotate_left(31).wrapping_mul(0xc2b2_ae3d_27d4_eb4f);
+        }
+
+        fn field(&mut self, bytes: &[u8]) {
+            self.block(bytes.len() as u64, !(bytes.len() as u64));
+            let (blocks, tail) = bytes.as_chunks::<16>();
+            let mut absorb = |block: &[u8; 16]| {
+                let words = block.as_chunks::<8>().0;
+                self.block(u64::from_le_bytes(words[0]), u64::from_le_bytes(words[1]));
+            };
+            for block in blocks {
+                absorb(block);
+            }
+            if !tail.is_empty() {
+                let mut padded = [0; 16];
+                padded[..tail.len()].copy_from_slice(tail);
+                absorb(&padded);
+            }
+        }
+
+        fn seed(&self) -> u64 {
+            mix(self.0 ^ mix(self.1))
+        }
+
+        fn tag(mut self, body: &[u8]) -> [u8; 16] {
+            self.field(body);
+            // Reversible cross-lane mixing keeps both words of the result.
+            let left = self.seed();
+            let right = mix(self.1 ^ left);
+            let mut tag = [0; 16];
+            tag[..8].copy_from_slice(&mix(left ^ right).to_le_bytes());
+            tag[8..].copy_from_slice(&right.to_le_bytes());
+            tag
+        }
+    }
+
+    pub(crate) struct Frame(Zeroizing<[u8; 32]>);
+
+    impl Frame {
+        pub(crate) fn new(key: &[u8; 32]) -> Self {
+            Self(Zeroizing::new(*key))
+        }
+
+        fn binding(&self, nonce: [u8; GCM_NONCE_BYTES], aad: &[u8]) -> Result<(u64, Binding), Unspecified> {
+            let mut state = Binding::new(*b"frameGCM", self.0.as_slice(), &nonce)?;
+            let seed = state.seed();
+            state.field(aad);
+            Ok((seed, state))
+        }
+
+        pub(crate) fn seal(
+            &self, nonce: [u8; GCM_NONCE_BYTES], aad: &[u8], body: &mut [u8],
+        ) -> Result<[u8; GCM_TAG_BYTES], Unspecified> {
+            let (seed, state) = self.binding(nonce, aad)?;
+            apply_stream(seed, body);
+            Ok(state.tag(body))
+        }
+
+        pub(crate) fn open(
+            &self, nonce: [u8; GCM_NONCE_BYTES], aad: &[u8], tag: &[u8; GCM_TAG_BYTES], body: &mut [u8],
+        ) -> Result<(), Unspecified> {
+            let (seed, state) = self.binding(nonce, aad)?;
+            if state.tag(body) != *tag {
+                return Err(Unspecified);
+            }
+            apply_stream(seed, body);
+            Ok(())
+        }
+    }
+
+    pub(crate) struct RecordCipher(Zeroizing<[u8; 64]>);
+
+    impl RecordCipher {
+        pub(crate) fn new(key: &[u8; 64]) -> Self {
+            Self(Zeroizing::new(*key))
+        }
+
+        fn binding(&self, aad: &[&[u8]]) -> Result<Binding, Unspecified> {
+            if aad.len() > aes_siv::siv::MAX_HEADERS {
+                return Err(Unspecified);
+            }
+            let mut state = Binding::new(*b"recordSV", self.0.as_slice(), &[])?;
+            state.block(aad.len() as u64, 0);
+            for part in aad {
+                state.field(part);
+            }
+            Ok(state)
+        }
+
+        pub(crate) fn seal(&self, aad: &[&[u8]], plaintext: &[u8]) -> Result<Vec<u8>, Unspecified> {
+            let state = self.binding(aad)?;
+            let mut sealed = Vec::with_capacity(SIV_TAG_BYTES + plaintext.len());
+            sealed.extend_from_slice(&[0; SIV_TAG_BYTES]);
+            sealed.extend_from_slice(plaintext);
+            let (tag, body) = sealed.split_at_mut(SIV_TAG_BYTES);
+            apply_stream(state.seed(), body);
+            tag.copy_from_slice(&state.tag(body));
+            Ok(sealed)
+        }
+
+        pub(crate) fn open(&self, aad: &[&[u8]], sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Unspecified> {
+            let (tag, body) = sealed.split_first_chunk::<SIV_TAG_BYTES>().ok_or(Unspecified)?;
+            let state = self.binding(aad)?;
+            let seed = state.seed();
+            if state.tag(body) != *tag {
+                return Err(Unspecified);
+            }
+            let mut plaintext = Zeroizing::new(body.to_vec());
+            apply_stream(seed, &mut plaintext);
+            Ok(plaintext)
+        }
     }
 }
 
@@ -340,7 +509,76 @@ mod tests {
             cached.open_detached(nonce, aad, tag, &mut plain).unwrap();
             assert_eq!(plain, b"chunk");
             let _production = sim_fast_crypto_guard(false);
+            #[cfg(feature = "dst-fast-crypto")]
+            {
+                assert!(cached.open(nonce, aad, &mut wire.clone()).is_err());
+                assert!(Aes256Gcm::new(&key).open(nonce, aad, &mut wire).is_err());
+            }
+            #[cfg(not(feature = "dst-fast-crypto"))]
             assert_eq!(Aes256Gcm::new(&key).open(nonce, aad, &mut wire).unwrap(), b"chunk");
+        });
+    }
+
+    #[cfg(feature = "dst-fast-crypto")]
+    #[test]
+    fn simulated_frames_and_records_bind_every_context_bit() {
+        fn flips<const N: usize>(input: [u8; N], mut reject: impl FnMut([u8; N]) -> bool) {
+            for bit in 0..N * 8 {
+                let mut changed = input;
+                changed[bit / 8] ^= 1 << (bit % 8);
+                assert!(reject(changed), "accepted flip at bit {bit}");
+            }
+        }
+
+        run(|| {
+            let _guard = sim_fast_crypto_guard(true);
+            let key = [7; 32];
+            let nonce = [9; GCM_NONCE_BYTES];
+            let aad = [11; 19];
+            let frame = Aes256Gcm::new(&key);
+            let mut wire = vec![3; 33];
+            frame.seal_in_place_append_tag(nonce, &aad, &mut wire).unwrap();
+            flips(key, |other| Aes256Gcm::new(&other).open(nonce, &aad, &mut wire.clone()).is_err());
+            flips(nonce, |other| frame.open(other, &aad, &mut wire.clone()).is_err());
+            flips(aad, |other| frame.open(nonce, &other, &mut wire.clone()).is_err());
+            reject_damage(&wire, |bytes| frame.open(nonce, &aad, &mut bytes.to_vec()).is_err());
+
+            let record_key = [7; 64];
+            let mut record = Aes256Siv::new(&record_key);
+            let sealed = record.seal(&[&aad], &[3; 33]).unwrap();
+            flips(record_key, |other| Aes256Siv::new(&other).open(&[&aad], &sealed).is_err());
+            flips(aad, |other| record.open(&[&other], &sealed).is_err());
+            reject_damage(&sealed, |bytes| record.open(&[&aad], bytes).is_err());
+            let (body, tag) = wire.split_last_chunk::<GCM_TAG_BYTES>().unwrap();
+            assert!(record.open(&[&aad], &[tag.as_slice(), body].concat()).is_err());
+            let (tag, body) = sealed.split_first_chunk::<SIV_TAG_BYTES>().unwrap();
+            assert!(frame.open_detached(nonce, &aad, tag, &mut body.to_vec()).is_err());
+        });
+    }
+
+    #[cfg(feature = "dst-fast-crypto")]
+    #[test]
+    fn simulated_tags_and_streams_cover_partial_words_and_empty_payloads() {
+        run(|| {
+            let _guard = sim_fast_crypto_guard(true);
+            let frame = Aes256Gcm::new(&[1; 32]);
+            let nonce = [2; GCM_NONCE_BYTES];
+            let mut record = Aes256Siv::new(&[1; 64]);
+            for len in 0..=33 {
+                let message = vec![0; len];
+                let mut wire = message.clone();
+                frame.seal_in_place_append_tag(nonce, &[], &mut wire).unwrap();
+                let mut body = message.clone();
+                let tag = frame.seal_detached(nonce, &[], &mut body).unwrap();
+                assert_eq!(wire.len(), len + GCM_TAG_BYTES);
+                assert_eq!(wire[..len], body);
+                assert_eq!(wire[len..], tag);
+                assert_eq!(frame.open(nonce, &[], &mut wire).unwrap(), message);
+                let sealed = record.seal(&[], &message).unwrap();
+                assert_eq!(sealed.len(), len + SIV_TAG_BYTES);
+                assert!(record.open(&[b""], &sealed).is_err());
+                assert_eq!(record.open(&[], &sealed).unwrap().as_slice(), message);
+            }
         });
     }
 
