@@ -26,6 +26,8 @@
 -- Erasure and rollback may remove the body but leave the slot occupied, including for a recorded refusal.
 -- Eligibility alone supplies neither route authority nor a valid ordering turn.
 -- A boundary root includes the frozen material and receipt pages at the covered tip.
+-- In the single-table projection the packed output names its last data version separately from the covered control tip.
+-- An unreadable optional sketch retains its reference, while a missing live data file prevents opening the packed output.
 -- Replay consumes the boundary cut, file publications and root publication above that tip in order, applying already incorporated catalog effects only once.
 -- Row origins and transaction time survive maintenance positions that advance the ordering predecessor.
 -- A boundary can cover a later control version than the last transaction whose rows it freezes.
