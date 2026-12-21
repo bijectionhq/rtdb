@@ -1,6 +1,9 @@
 import RTDB.Reclaim.Log
 import RTDB.System.Multi.CheckpointCuts
 import RTDB.System.Multi.SnapshotComparison
+import RTDB.System.Multi.RetirementA
+import RTDB.System.Multi.RootPublication
+import RTDB.System.Multi.SuccessorRun
 
 set_option autoImplicit false
 
@@ -132,6 +135,103 @@ theorem wrong_pair (claim x y : B) (later : List B) :
 #print axioms Delivery.relocated_retry
 #print axioms surviving_birth
 #print axioms wrong_pair
+
+end
+end RTDB.System.Multi.RecoveredImage
+
+namespace RTDB.System.Multi.RecoveredImage
+
+open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
+open RTDB.Reclaim.Replacement
+open RetirementA (TailSegment StepDisposition dropTail)
+open SuccessorRun (through15 attested11 liveGen)
+
+noncomputable section
+
+/-- On the decided suspension branch the old floor was one, so the
+writer's release limit is exactly the recorded read-through. Even a
+successful attempt cannot bypass either bound. -/
+theorem replacement_sweep {image : Core.ObjectName} (path : Handoff image 0 11 15)
+    (readThrough : Nat) (attempt : TailSegment → StepDisposition) :
+    let first : TailSegment := ⟨1, 1, 6⟩
+    dropTail 11 (min (Reclaim.trimBound (pinned image 0 11 15)) readThrough)
+      attempt [first] = [] ∧
+    (dropTail 11 (min (Reclaim.trimBound (drained image 0 11 15)) readThrough)
+      attempt [first] = [1] ↔ 6 ≤ readThrough ∧ attempt first = .dropped) := by
+  intro first
+  rw [path.heldBound, path.releasedBound]
+  have last : first.«end» = 6 := rfl
+  have name : first.id = 1 := rfl
+  cases result : attempt first <;>
+    by_cases read : 6 ≤ readThrough <;>
+      simp [dropTail, result, last, name, Nat.le_min, read]
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 8000000 in
+/-- Ideal member steps on the actual one-table extension. The two register
+slots are observations of the same four writes. The old winning catalog
+protects the new segment base. Its replacement covers the live trim.
+The third member was never created. This does not model a completed
+all-member RPC, native pack preparation, key lease expiry or unlink. -/
+theorem replacement_disposal {R : Type} (row : Nat → R) (boundary b : R) (suffix : Nat → R)
+    (image : Core.ObjectName) (a digest : Nat) :
+    let s := through15 row boundary b suffix
+    let batch := attested11 row boundary b suffix
+    let reg := (RootPublication.pair a digest a digest).value
+    let cp : Checkpoint (List R) R := ⟨11, batch.chain,
+      history (SuccessorRun.through11 row boundary b suffix), .committed 2 batch⟩
+    Handoff image 0 cp.through 15 ∧
+    (reg.roots 6).winner = some a ∧
+    (reg.roots cp.through).winner = some digest ∧
+    cp.Verified HistoryA.hash [] s ∧
+    ∃ t, Steps HistoryA.hash [] s t ∧ Reachable HistoryA.hash [] t ∧
+      t.keys 1 = .deleted ∧ t.dropped 1 = true ∧
+      (∀ p, ¬ SegmentOpenable t 1 p) ∧
+      t.trimBase 1 2 = (finished 0 11).floor + 1 ∧
+      t.trimBase 2 2 = (finished 0 11).floor + 1 ∧ ¬ t.Present 3 2 ∧
+      (∀ p, p ≤ cp.through → ¬ SegmentOpenable t 2 p) ∧
+      (∀ p, cp.through < p → p ≤ 15 → SegmentOpenable t 2 p) ∧
+      history t = history s := by
+  intro s batch reg cp
+  have path := handoff image 0 11 15 (by decide) (by decide)
+  obtain ⟨old, current, _⟩ :=
+    RootPublication.both_slots a digest a digest
+  have verified : cp.Verified HistoryA.hash [] s := by
+    refine ⟨(SuccessorRun.verified11 row boundary b suffix).1, rfl, Nat.le_refl 11, rfl,
+      ⟨⟨liveGen, rfl, show 7 ≤ 11 by decide⟩, rfl,
+        .inr ⟨⟨2, 15, HistoryA.votes, 75, .writer⟩, List.mem_cons_self, rfl, rfl,
+          show 11 ≤ 15 by decide⟩⟩, ?_⟩
+    intro loss lost
+    cases lost
+  have coverage : (finished 0 11).floor ≤ cp.through := path.floor.le
+  have one := Step.trim s 1 2 cp (finished 0 11).floor liveGen rfl (by decide)
+    ⟨rfl, rfl⟩ verified coverage (show 11 ≤ 15 by decide) (show 7 ≤ 12 by decide)
+  have both := (Steps.tail Steps.refl one).tail
+    (.trim _ 2 2 cp (finished 0 11).floor liveGen rfl (by decide)
+      ⟨rfl, rfl⟩ verified coverage (show 11 ≤ 15 by decide) (show 7 ≤ 12 by decide))
+  have sealedAt : s.sealed 1 = some ⟨6, HistoryA.votes, 39⟩ := rfl
+  have covered : 6 ≤ cp.through := show 6 ≤ 11 by decide
+  have erased := both.tail (.dropKey _ 1 cp _ sealedAt verified covered)
+  have steps := erased.tail (.drop _ 1 cp _ sealedAt verified covered rfl)
+  have reach := SuccessorRun.reachable15 row boundary b suffix
+  refine ⟨path, old, current, verified, _, steps, ?_, rfl, rfl,
+    fun _ => key_deleted_not_openable rfl, rfl, rfl, ?_, ?_, ?_, rfl⟩
+  · exact steps.reachable reach
+  · intro present
+    have impossible : false = true := present.1
+    cases impossible
+  · rintro p hi ⟨_, _, g, hg, k, hk, created, _, floor, _⟩
+    have same : liveGen = g := Option.some.inj hg
+    subst g
+    change k ∈ [1, 2, 3] at hk
+    simp at hk
+    rcases hk with rfl | rfl | rfl
+    · exact Nat.not_succ_le_self 11 (Nat.le_trans (show 12 ≤ p from floor) hi)
+    · exact Nat.not_succ_le_self 11 (Nat.le_trans (show 12 ≤ p from floor) hi)
+    · have impossible : false = true := created
+      cases impossible
+  · intro p lo hi
+    exact ⟨rfl, ⟨2, rfl⟩, liveGen, rfl, 1, by decide, rfl, rfl, lo, hi⟩
 
 end
 end RTDB.System.Multi.RecoveredImage

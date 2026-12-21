@@ -27,6 +27,9 @@
 -- Its recorded release removes that root alone, leaving independent pins, erase reads and recovery dependencies intact.
 -- Replica trim authorization bounds physical completion, including across a lost release.
 -- A completed storage trim neither expires a retry claim nor unmasks an erased result.
+-- For a decided suspension, the recorded segment reading and the already dropped prefix bound the permitted sweep.
+-- Releasing the reader cannot substitute for that reading or for the protected predecessor basis.
+-- Trimming present members gives no acknowledgement from a member that was never created.
 -- Keeper manifest durability alone cannot release a reader.
 -- Custody groups leave RTDB per cross-pass X13.
 
