@@ -2,7 +2,7 @@ use crate::boundary::{AdvanceError, BatchClock, stage};
 use crate::coord::{Lsn, Version};
 use crate::cut::{classify, opens, CutReplay, FrameSegment, Misplaced};
 use crate::position::{TransactionKey, TxId};
-use crate::refresh::{empty_at, Refresh};
+use crate::refresh::{empty_at, AfterFailure, Refresh};
 use crate::sections::FlushCut;
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
@@ -32,6 +32,43 @@ pub fn admission(serving: bool, recovering: bool) {
     assert(!recovering ==> current == Some(Refresh::Current));
     assert(read == Some(Refresh::Read));
     assert(write == if serving { Some(Refresh::Write) } else { read });
+}
+
+// Inspect the whole refresh decision with the original request, error
+// and seat. A possible expiry requires that the exact boundary the
+// writer could append there would itself pass the reader's cut check.
+pub fn failed_refresh<E, S: Copy>(
+    request: Refresh, serving: bool, recovering: bool, error: E, fenced: bool,
+    applied: Option<u64>, active: Option<(u64, S)>, position: Version,
+) {
+    let Some(purpose) = request.start(serving, recovering) else {
+        assert(request is Current && recovering);
+        return;
+    };
+    let result = purpose.failed(error, fenced, applied, active);
+    assert((result is Stop) == (!fenced || applied is None));
+    if !fenced || applied.is_none() {
+        assert(result == AfterFailure::Stop(error));
+        return;
+    }
+    let end = Lsn(applied.unwrap());
+    let probe = match active {
+        Some((base, seat)) => {
+            let first = FrameSegment::First { boundary: Some(end) };
+            let cut = FlushCut::Boundary { end, through_tx: None };
+            let trial = first.replay(&cut, Lsn(base), position, None, false);
+            if trial.is_ok() { Some(seat) } else { None }
+        }
+        None => None,
+    };
+    assert(result == match request {
+        Refresh::Current => AfterFailure::Withdraw(Err(error)),
+        Refresh::Write if serving && probe is Some => AfterFailure::Probe(probe->Some_0),
+        _ => AfterFailure::Withdraw(Ok(())),
+    });
+    assert((result is Probe) == (
+        request is Write && serving && (active matches Some((base, _)) && end.0 + 1 == base)
+    ));
 }
 
 // The live clock can contain an already absorbed head. A receipt-only

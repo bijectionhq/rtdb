@@ -709,6 +709,10 @@ rule GroupCommitQueuedWrites {
     -- After handoff loss of the reply sender reports CompletionUnknown for a transaction or terminal publication.
     -- Losing the receiver cannot cancel an enqueued decision or establish how far its batch reached.
     -- Recovery in progress or a fenced refresh prevents receipt status from using the old prefix as a current answer.
+    -- A fenced refresh with a local prefix withdraws the writer before returning the original error to a current lookup.
+    -- Ordinary reads may keep that prefix after withdrawal.
+    -- Only a mutating refresh serving both before and after replay may defer withdrawal to distinguish expiry from a fence at append.
+    -- It requires the applied position immediately before the segment base and a Hot head naming that same segment.
     -- Only a selected-history UnknownTransaction without prior uncertainty projects to an empty lookup.
     -- Decided is advisory: a later terminal reply may report a withdrawal or an unknown outcome.
     -- The decided writes append as one batch at consecutive positions; each keeps its own receipt, matched by position and retry key.

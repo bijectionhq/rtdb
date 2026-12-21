@@ -1,5 +1,5 @@
 {
-  "summary": "The writer records a physical end and an optional logical transaction version. Replay checks segment placement and adjacency before consulting the opened root. A fresh empty boundary remains pending. A matching version recovers the local transaction key.",
+  "summary": "A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A current lookup refuses a fenced or recovering prefix. Replay checks placement before opening a root, retains an empty boundary and recovers the matching local transaction key.",
   "flags": [
     "--no-external-by-default"
   ],
@@ -16,6 +16,8 @@
   "required_functions": {
     "proof::refresh::empty_at": "rust/crates/writer/src/pipeline/refresh.rs",
     "proof::refresh::Refresh::start": "rust/crates/writer/src/pipeline/refresh.rs",
+    "proof::refresh::Refresh::failed": "rust/crates/writer/src/pipeline/refresh.rs",
+    "proof::laws::failed_refresh": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::opening_at_prefix": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::admission": "verification/verus/segment_boundary/laws.rs",
     "proof::position::TransactionKey::advances": "rust/crates/value/src/position/key.rs",
@@ -52,6 +54,118 @@
     "proof::laws::version_not_time": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
+    "probe_over_hole": {
+      "defect": "Leave a writer eligible for an expiry probe despite a gap before its segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "find": "if empty_at(head, base) => AfterFailure::Probe(seat)",
+          "replace": "if head < base => AfterFailure::Probe(seat)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "function": "failed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "probe_over_hole_contract": {
+      "defect": "Weaken both the refresh implementation and its contract to allow a gap refused by the reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "find": "if empty_at(head, base) => AfterFailure::Probe(seat)",
+          "replace": "if head < base => AfterFailure::Probe(seat)"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "find": "applied->Some_0 + 1 == base",
+          "replace": "applied->Some_0 < base"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "failed_refresh",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "hide_current_fence": {
+      "defect": "Let a fenced current request continue with its local receipt view.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "find": "Self::Current => AfterFailure::Withdraw(Err(error)),",
+          "replace": "Self::Current => AfterFailure::Withdraw(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "function": "failed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hide_current_fence_contract": {
+      "defect": "Hide a fenced current request error in the production function and its contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "find": "Self::Current => AfterFailure::Withdraw(Err(error)),",
+          "replace": "Self::Current => AfterFailure::Withdraw(Ok(())),"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "find": "AfterFailure::Withdraw(Err(error))\n        } else {",
+          "replace": "AfterFailure::Withdraw(Ok(()))\n        } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "failed_refresh",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "withdraw_unrelated": {
+      "defect": "Treat an unrelated replay failure as a successor fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "find": "if !fenced { return AfterFailure::Stop(error); }",
+          "replace": "if !fenced { return AfterFailure::Withdraw(Err(error)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "function": "failed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "absent_prefix": {
+      "defect": "Use a retained prefix even when replay supplied none.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "find": "let Some(head) = applied else { return AfterFailure::Stop(error) };",
+          "replace": "let Some(head) = applied else { return AfterFailure::Withdraw(Ok(())) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "function": "failed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "skip_predecessor": {
       "defect": "Treat every earlier prefix as the end of the sealed segment.",
       "mutate": [
@@ -88,6 +202,11 @@
           "file": "verification/verus/segment_boundary/laws.rs",
           "function": "opening_at_prefix",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "function": "failed",
+          "category": "postcondition not satisfied"
         }
       ]
     },

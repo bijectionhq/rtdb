@@ -1229,3 +1229,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(writer): prove admission and exact segment opening against replay.
   Run `cargo test --locked -p rtdb-writer --lib a_takeover_flushes_only_the_sibling_above_the_interrupted_publication` and `cd verification/rtdb && python3 -B -m unittest shell_tests.native_decisions.NativeDecisions.test_opening_and_reservation`.
   The proof compares physical adjacency with replay of the actual boundary cut. Projection from the live seat and the asynchronous refresh remain outside that proof.
+- fix(writer): require the exact predecessor before probing an empty fenced segment.
+  Run `cargo test --locked -p rtdb-writer --lib a_fenced_`, `cargo test --locked -p rtdb-writer --lib an_expired_segment_refuses_every_write_without_withdrawing_its_writer_until_it_reseals` and `cd verification/rtdb && python3 -B -m unittest shell_tests.native_decisions.NativeDecisions.test_failed_refresh`.
+  The failure decision handles arbitrary supplied prefix, writer and error observations. Live projections, the Hot register read, actual withdrawal and subsequent ledger refresh remain caller obligations.

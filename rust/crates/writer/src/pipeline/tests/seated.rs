@@ -3751,6 +3751,44 @@ async fn an_expired_segment_refuses_every_write_without_withdrawing_its_writer_u
 }
 
 #[tokio::test]
+async fn a_fenced_empty_segment_cannot_establish_a_current_receipt_answer() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut database = wake(&cell, &handle, cold).await;
+    let parked = database.seat_lifecycle().park_cold().await.unwrap();
+    let cold = database.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let mut database = wake(&cell, &handle, cold).await;
+    let before = database.head().cut();
+    handle.maintenance.fence(&segment(&handle).await).await.unwrap();
+
+    let refused = database.refresh_receipts().await.unwrap_err();
+    assert_eq!(refused.code, rtdb_log::errors::WRITER_FENCED);
+    assert!(refused.prior_use_unknown());
+    assert!(database.seat.phase.writer().is_none());
+    assert_eq!(database.head().cut(), before);
+}
+
+#[test]
+fn a_fenced_refresh_probes_only_at_the_exact_predecessor() {
+    use crate::pipeline::refresh::{AfterFailure, Refresh};
+
+    let write = Refresh::Write.start(true, false).unwrap();
+    let active = Some((10, SegmentId(7)));
+    let failed = |head| write.failed("fenced", true, Some(head), active);
+    assert!(matches!(failed(9), AfterFailure::Probe(SegmentId(7))));
+    for head in [0, 8, 10, u64::MAX] {
+        assert!(matches!(failed(head), AfterFailure::Withdraw(Ok(()))));
+    }
+    let idle = Refresh::Write.start(false, false).unwrap();
+    assert!(matches!(idle.failed("fenced", true, Some(9), active), AfterFailure::Withdraw(Ok(()))));
+    assert!(matches!(write.failed("fenced", true, Some(9), None::<(u64, SegmentId)>),
+        AfterFailure::Withdraw(Ok(()))));
+    assert!(matches!(write.failed("fenced", true, None, active), AfterFailure::Stop("fenced")));
+    assert!(matches!(write.failed("other", false, Some(9), active), AfterFailure::Stop("other")));
+}
+
+#[tokio::test]
 async fn a_fenced_empty_post_birth_segment_still_withdraws_its_writer_while_keeping_its_cold_root_prefix() {
     let cell = Cell::new();
     let log = Mem::new();

@@ -4,6 +4,19 @@ from shell_tests.base import ShellCase
 
 
 class NativeDecisions(ShellCase):
+    def test_failed_refresh(self):
+        law = "a failed refresh probes only the surviving seat and withdraws before returning a fenced current error"
+        for before, after in (
+            ("let applied = self.seat.phase.prefix().map(|state| state.head.0);", "let applied = Some(0);"),
+            ("self.seat.phase.serving().and(self.db_log.seat())", "self.db_log.seat()"),
+            ("purpose.failed(error, fenced, applied, active)", "purpose.failed(error, true, applied, active)"),
+            ("AfterFailure::Withdraw(result) => Some(result)", "AfterFailure::Withdraw(_) => Some(Ok(()))"),
+            ("if segment == expected", "if segment != expected"),
+            ("if same { None } else { Some(Ok(())) }", "None"),
+            ("self.writes().withdraw_writer();\n                result?;", "result?;\n                self.writes().withdraw_writer();"),
+        ):
+            self.check_rejected_replacements("multi-replay", law, before, (after,))
+
     def test_opening_and_reservation(self):
         self.check_rejected_replacements(
             "boundary-basis", "the applied prefix selects the segment opening",

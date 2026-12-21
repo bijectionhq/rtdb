@@ -13,7 +13,7 @@ use rtdb_unit_store::{IoClass, ReadContext};
 use rtdb_tx::replay::{Committed, ReplayError};
 use rtdb_value::error::{Anomaly, ConflictKind, FaultKind, InterruptedKind, Kind, Result};
 
-use super::{WriterCore, refresh::Refresh, seat::{Health, WriterMode}};
+use super::{WriterCore, refresh::{AfterFailure, Refresh}, seat::{Health, WriterMode}};
 
 impl WriterCore {
     pub async fn refresh(&mut self) -> Result<()> {
@@ -43,15 +43,28 @@ impl WriterCore {
         if self.db_log.seat().is_none() && self.seat.phase.ready().is_some() {
             return self.erasure_work().refresh_ledgers().await;
         }
-        match self.replay(None).await {
-            // A successor fenced the seat: this database keeps the prefix it has and no longer writes.
-            Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) && self.seat.phase.prefix().is_some() => {
-                if purpose != Refresh::Write || !self.seat_holds_empty_head().await {
-                    self.writes().withdraw_writer();
+        if let Err(error) = self.replay(None).await {
+            let fenced = error.is(&Kind::Conflict(ConflictKind::Fenced));
+            let applied = self.seat.phase.prefix().map(|state| state.head.0);
+            let active = self.seat.phase.serving().and(self.db_log.seat()).map(|seat| {
+                let stand = seat.stand();
+                (stand.segment.genesis.base.0, (seat, stand.segment.id))
+            });
+            let withdrawal = match purpose.failed(error, fenced, applied, active) {
+                AfterFailure::Stop(error) => return Err(error),
+                AfterFailure::Withdraw(result) => Some(result),
+                AfterFailure::Probe((seat, expected)) => {
+                    let same = matches!(
+                        seat.log.head().await,
+                        Ok(head) if matches!(head.value, Head::Hot { segment, .. } if segment == expected)
+                    );
+                    if same { None } else { Some(Ok(())) }
                 }
-                if purpose == Refresh::Current { return Err(error); }
+            };
+            if let Some(result) = withdrawal {
+                self.writes().withdraw_writer();
+                result?;
             }
-            replayed => replayed?,
         }
         self.erasure_work().refresh_ledgers().await?;
         if self.seat.phase.writer().is_some_and(|writer| self.state().epoch > writer.writer_epoch.epoch) {
@@ -59,20 +72,6 @@ impl WriterCore {
         }
         Ok(())
         }).await
-    }
-
-    /// Whether the head register still names this seat's current segment and nothing was applied on it yet.
-    async fn seat_holds_empty_head(&self) -> bool {
-        let Some(seat) = self.db_log.seat() else { return false };
-        let Some(state) = self.seat.phase.prefix() else { return false };
-        let segment = seat.segment();
-        if state.head >= segment.genesis.base {
-            return false;
-        }
-        matches!(
-            seat.log.head().await,
-            Ok(head) if matches!(head.value, Head::Hot { segment: id, .. } if id == segment.id)
-        )
     }
 
     pub(super) async fn catch_up(&mut self, end: Lsn) -> Result<()> {

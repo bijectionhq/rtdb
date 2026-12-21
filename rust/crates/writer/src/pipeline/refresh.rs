@@ -1,6 +1,6 @@
 #![allow(unexpected_cfgs)]
 
-//! Admission to replay and the physical position at an empty segment.
+//! Admission to replay and settlement of a failed refresh.
 
 #[cfg(not(verus_keep_ghost))]
 use rtdb_log::segment_log::replay_order;
@@ -19,7 +19,6 @@ pub(super) fn empty_at(applied: u64, base: u64) -> bool {
 
 /// What a refresh does when the keepers report this writer's segment fenced.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(PartialEq, Eq))]
 pub(super) enum Refresh {
     /// Withdraw the writer and keep the applied prefix.
     Read,
@@ -28,6 +27,15 @@ pub(super) enum Refresh {
     /// An empty segment can still be named by the head when a keeper expires it.
     /// The upcoming append distinguishes expiry from a successor's pre-CAS fence.
     Write,
+}
+
+pub(super) enum AfterFailure<E, S> {
+    /// Propagate the original failure without reinterpreting it as a fence.
+    Stop(E),
+    /// Withdraw this writer before exposing the result.
+    Withdraw(Result<(), E>),
+    /// Ask whether the register still names this exact seat and segment.
+    Probe(S),
 }
 
 impl Refresh {
@@ -45,6 +53,37 @@ impl Refresh {
             Self::Current if recovering => None,
             Self::Write if !serving => Some(Self::Read),
             _ => Some(self),
+        }
+    }
+
+    /// Only a serving writer exactly at the predecessor can still be
+    /// seeing expiry on an empty segment. Carry the observed seat through
+    /// to the probe so the caller cannot accidentally select a new one.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if !fenced || applied is None {
+            AfterFailure::Stop(error)
+        } else if self is Current {
+            AfterFailure::Withdraw(Err(error))
+        } else {
+            match active {
+                Some((base, seat)) if self is Write && applied->Some_0 + 1 == base =>
+                    AfterFailure::Probe(seat),
+                _ => AfterFailure::Withdraw(Ok(())),
+            }
+        },
+    ))]
+    pub(super) fn failed<E, S>(
+        self, error: E, fenced: bool, applied: Option<u64>, active: Option<(u64, S)>,
+    ) -> AfterFailure<E, S> {
+        let Some(head) = applied else { return AfterFailure::Stop(error) };
+        if !fenced { return AfterFailure::Stop(error); }
+        match self {
+            Self::Current => AfterFailure::Withdraw(Err(error)),
+            Self::Write => match active {
+                Some((base, seat)) if empty_at(head, base) => AfterFailure::Probe(seat),
+                _ => AfterFailure::Withdraw(Ok(())),
+            },
+            Self::Read => AfterFailure::Withdraw(Ok(())),
         }
     }
 }
