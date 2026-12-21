@@ -123,6 +123,17 @@ theorem unique_end {F : Nat → Bool} {E : Nat} (other : Cert (fenced row) 1 F E
     (reached row) (ack row) other
   exact Nat.le_antisymm hi lo
 
+/-- The quorum underlying the retained writer fact remains a witness.
+This concerns historical append admission, even after a wipe. -/
+theorem effective_iff {t : Sys Nat Nat R Nat} {p : Nat}
+    (run : Steps HistoryA.hash [] (fenced row) t) : Committed t 1 p ↔ p ≤ 6 := by
+  refine ⟨upper run, fun hi => ?_⟩
+  have fact : HistoryA.retainedFact ∈ (fenced row).facts := List.mem_cons_self
+  have six : Committed (fenced row) 1 6 :=
+    (reachable_inv HistoryA.inj (reached row)).fact_committed fact
+  obtain ⟨g, gen, A, votesAtSix, admitted⟩ := run.keeps_commit HistoryA.inj (reached row) six
+  exact ⟨g, gen, A, votesAtSix, fun k hk yes => Nat.le_trans hi (admitted k hk yes)⟩
+
 /-- The budget is evaluated at the later cut. A surviving majority
 excludes declared loss and preserves *all* six positions in history.
 Opening the bytes after trim still needs separate evidence. -/
@@ -137,11 +148,7 @@ theorem kept {t : Sys Nat Nat R Nat} (run : Steps HistoryA.hash [] (fenced row) 
     cases eq
     exact budget
   intro p lo hi
-  have admitted : Committed (fenced row) 1 p := by
-    refine ⟨genesis, gen, votes, majority, ?_⟩
-    intro k _ h
-    unfold votes at h
-    rcases of_decide_eq_true h with rfl | rfl <;> exact hi
+  have admitted := (effective_iff row (t := fenced row) (p := p) .refl).mpr hi
   exact effective_is_history HistoryA.inj (reached row) (time := 4) rfl admitted lo run safe
 
 private theorem others : Quorum genesis.members HistoryA.survivors := by unfold Quorum; decide
@@ -219,7 +226,7 @@ theorem outstanding :
     rcases hf with rfl | rfl | rfl <;> cases pos
   refine ⟨b, ((continuedLine row fresh).interval (show 30 ≤ 32 by decide)).steps, path, ?_, ?_,
     noFact b rfl, ?_, (HistoryA.continued_step row fresh (show 32 < 34 by decide)).step,
-    ?_, noFact _ rfl, (HistoryA.continued_step row fresh (show 33 < 34 by decide)).step,
+    ?_, noFact (continued row fresh 33) rfl, (HistoryA.continued_step row fresh (show 33 < 34 by decide)).step,
     33, HistoryA.seventhFact, List.mem_cons_self, rfl, rfl, rfl, rfl⟩
   · let read := fun k : Nat => if k = 1 then Snap.mk 1 7 6 true else Snap.mk 1 6 3 true
     have answers : ∀ k ∈ genesis.members, votes k = true →
