@@ -99,17 +99,18 @@ pub(super) async fn retire_root_objects(
             },
         })
         .collect();
-    let replacement = if let Some(raised) = meta.as_ref().and_then(|meta| meta.raised_floor())
-        && meta.as_ref().is_some_and(|meta| !meta.placed())
-        && restorable.time_micros.is_some_and(|time| time >= raised.time.0)
-        && scoped_hold_floor.is_none_or(|held| held >= raised.time)
-        && pin_floor.is_none_or(|held| held >= raised.time)
+    let replacement = if let Some(meta) = meta.as_ref()
+        && let Some(raised) = meta.raised_floor()
+        && let Some(required) = rtdb_reclaim::history::replacement_version(
+            raised.position, raised.time.0, meta.placed(), restorable.position, restorable.time_micros,
+            pin_floor.map(|pin| pin.0), scoped_hold_floor.map(|held| held.0),
+        )
         && present_recovery_basis(head, newest)?
-        && root_serves_pruned_floor(newest, &catalog, raised.position.min(restorable.position), raised.time).await?
+        && root_serves_pruned_floor(newest, &catalog, required, raised.time).await?
         && rtdb_reclaim_ledger::seal_archive::Archive::new(store.as_ref(), domain, db, replication)
-            .signed_floor(rtdb_value::coord::Version(raised.position.min(restorable.position)), newest.through, facts).await?.is_some()
+            .signed_floor(Version(required), newest.through, facts).await?.is_some()
     {
-        let materialized_birth = if meta.as_ref().is_some_and(|meta| meta.fork_edge().is_none()) {
+        let materialized_birth = if meta.fork_edge().is_none() {
             objects.iter().find_map(|(key, root)| matches!(root, ColdRoot::Fork(_) | ColdRoot::Imported(_)).then(|| key.clone()))
         } else {
             None

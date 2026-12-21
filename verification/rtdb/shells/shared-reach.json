@@ -103,7 +103,7 @@
         "rust/crates/erasure/src/passes/collection/root_objects.rs"
       ],
       "require": {
-        "a raised floor can replace local root evidence only under aligned admission": "if let Some\\(raised\\) = meta\\.as_ref\\(\\)\\.and_then\\(\\|meta\\| meta\\.raised_floor\\(\\)\\)\\s*&& meta\\.as_ref\\(\\)\\.is_some_and\\(\\|meta\\| !meta\\.placed\\(\\)\\)"
+        "a raised floor can replace local root evidence only under aligned admission": "if let Some\\(meta\\) = meta\\.as_ref\\(\\)\\s+&& let Some\\(raised\\) = meta\\.raised_floor\\(\\)\\s+&& let Some\\(required\\) = rtdb_reclaim::history::replacement_version\\(\\s+raised\\.position, raised\\.time\\.0, meta\\.placed\\(\\), restorable\\.position, restorable\\.time_micros,\\s+pin_floor\\.map\\(\\|pin\\| pin\\.0\\), scoped_hold_floor\\.map\\(\\|held\\| held\\.0\\),\\s+\\)"
       }
     },
     {

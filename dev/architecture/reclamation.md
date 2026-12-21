@@ -27,6 +27,13 @@ Only the second occurrence is the adjacent fallback, so the first would allow it
 The proof assumes this uniqueness, stable lookup for each ordered identity, history point and hold, and the set semantics of the standard library.
 Listing completeness, ordering by the caller, the replacement certificate and the collector’s revalidation before physical retirement remain separate obligations.
 
+The [shared history-floor rule](../../rust/crates/reclaim/src/history.rs) compares version and time both for read admission and for a replacement checkpoint’s writer frontier and reader lease.
+The [replacement and collection proofs](../../verification/verus/reclaim_kernel/laws.rs) check the common prefix of the raised and committed versions, local placement, the actual committed time and all live pins and holds.
+The pruned image and archived seal use that same prefix.
+A collection receipt advances only when the settled physical frontier reaches the authenticated archive bound.
+A later physical frontier preserves that decision, and a retry at the recorded version makes no further advance.
+The register reread, archive authentication and provider settlement are caller obligations.
+
 The [two-publication model](../../verification/rtdb/RTDB/System/Multi/LawfulReclamation.lean) reads both selected slots after the second edit and uses the [reader succession](../../verification/rtdb/RTDB/Reclaim/ReaderDuty.lean) graph.
 The journal and the versioned [ledger image](../../verification/rtdb/RTDB/System/Compose/Resources.lean) record their heads separately.
 The [single-reader projection](../../verification/rtdb/RTDB/System/Multi/LiveProtection.lean) pairs a session registered at zero with replay root one.

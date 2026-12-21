@@ -1,5 +1,5 @@
 {
-  "summary": "History-floor read refusal and S3 version identity.",
+  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only through a settled physical archive prefix and is idempotent on retry. S3 version identity.",
   "flags": [
     "--edition",
     "2024",
@@ -16,6 +16,10 @@
     "provider_laws"
   ],
   "required_functions": {
+    "proof::production::replacement_version": "rust/crates/reclaim/src/history.rs",
+    "proof::production::certified_history_version": "rust/crates/reclaim/src/history.rs",
+    "proof::laws::replacement_covers_exactly_the_common_prefix": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::certification_is_monotone_and_idempotent": "verification/verus/reclaim_kernel/laws.rs",
     "proof::production::below_history_floor": "rust/crates/reclaim/src/history.rs",
     "proof::laws::a_cap_below_the_floor_refuses_at_the_floor_cut": "verification/verus/reclaim_kernel/laws.rs",
     "proof::provider_version::valid_object_version": "rust/crates/s3/src/version_step.rs",
@@ -24,6 +28,108 @@
     "proof::provider_laws::other_nonempty_versions_are_accepted": "verification/verus/reclaim_kernel/provider_laws.rs"
   },
   "controls": {
+    "replacement_ignores_placement": {
+      "defect": "Authorize a placed history from one local root.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "find": "if placed || time < raised_time",
+          "replace": "if time < raised_time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "function": "replacement_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replacement_ignores_held_time": {
+      "defect": "Release an earlier live hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "find": "|| matches!(hold, Some(held) if held < raised_time)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "function": "replacement_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replacement_rejects_equal_pin": {
+      "defect": "A pin exactly at the requested time spuriously blocks replacement.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "find": "|| matches!(pin, Some(held) if held < raised_time)",
+          "replace": "|| matches!(pin, Some(held) if held <= raised_time)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "function": "replacement_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replacement_ignores_commit": {
+      "defect": "Prune beyond the committed version.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "find": "Some(raised.min(committed))",
+          "replace": "Some(raised)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "function": "replacement_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "certify_against_logical_origin": {
+      "defect": "Use a logical version in place of the settled physical prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "find": "if settled_lsn >= archive_bound && candidate > previous",
+          "replace": "if candidate >= archive_bound && candidate > previous"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "function": "certified_history_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "certify_repeated_version": {
+      "defect": "Issue another advancing receipt for the same version.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "find": "if settled_lsn >= archive_bound && candidate > previous",
+          "replace": "if settled_lsn >= archive_bound && candidate >= previous"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "function": "certified_history_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "s3_allow_empty": {
       "defect": "An empty provider header is counted as evidence of an immutable version.",
       "mutate": [
@@ -119,5 +225,9 @@
         }
       ]
     }
-  }
+  },
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/collection/history_floor.rs",
+    "rust/crates/erasure/src/passes/collection/root_objects.rs"
+  ]
 }

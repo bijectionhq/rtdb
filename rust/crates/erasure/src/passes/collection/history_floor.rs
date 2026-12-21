@@ -9,7 +9,7 @@ use super::*;
 fn certified_collection_version(
     candidate: Version, already_collected: Version, settled: logkeeper_contract::Lsn, bound: logkeeper_contract::Lsn,
 ) -> Option<Version> {
-    (settled >= bound && candidate > already_collected).then_some(candidate)
+    rtdb_reclaim::history::certified_history_version(candidate.0, already_collected.0, settled.0, bound.0).map(Version)
 }
 
 impl ByReachability {
@@ -160,7 +160,9 @@ pub(super) fn root_identity(root: &RootRef) -> RegisteredRoot {
 pub(super) async fn root_serves_pruned_floor(
     root: &RootRef, catalog: &BoundedCatalog, position: u64, time: Timestamp,
 ) -> Result<bool> {
-    if root.root_publish.writer_history_floor < position || root.root_publish.reader_lease_floor < time {
+    if rtdb_reclaim::history::below_history_floor(
+        root.root_publish.writer_history_floor, position, Some(root.root_publish.reader_lease_floor.0), time.0,
+    ) {
         return Ok(false);
     }
     catalog.history_pruned_through(time).await

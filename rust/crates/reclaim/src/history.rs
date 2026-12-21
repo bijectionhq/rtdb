@@ -1,4 +1,4 @@
-//! Pure history-floor read-capture check (Pass D §3.6, Verus `reclaim_kernel`).
+//! History-floor admission, checkpoint replacement and collection progress (Pass D §3.6, Verus `reclaim_kernel`).
 
 #![allow(unexpected_cfgs)]
 
@@ -22,7 +22,7 @@ pub enum Refusal {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(crate) open spec fn history_floor_refuses(
+pub open spec fn history_floor_refuses(
     cut: u64, floor: u64, cap: Option<int>, floor_time: int,
 ) -> bool {
     cut < floor || (match cap {
@@ -33,18 +33,56 @@ pub(crate) open spec fn history_floor_refuses(
 
 }
 
+/// A logical cut and its optional time cap must both reach the floor.
+/// Reads may omit a cap. A replacement checkpoint always supplies its lease.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == history_floor_refuses(cut, floor, (match cap {
         Some(time) => Some(time as int),
         None => None,
     }), floor_time as int),
 ))]
-pub(crate) fn below_history_floor(cut: u64, floor: u64, cap: Option<i64>, floor_time: i64) -> bool {
+pub fn below_history_floor(cut: u64, floor: u64, cap: Option<i64>, floor_time: i64) -> bool {
     cut < floor
         || match cap {
             Some(time) => time < floor_time,
             None => false,
         }
+}
+
+/// The same checked logical position must be used for the pruned image
+/// and its archived floor seal. A local checkpoint cannot discharge a
+/// placed database's obligations, and the annex must carry an actual time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) == (!placed && (annex matches Some(t) && raised_time <= t)
+            && !(pin matches Some(t) && t < raised_time) && !(hold matches Some(t) && t < raised_time)),
+        out matches Some(v) ==> v <= raised && v <= committed && (v == raised || v == committed),
+))]
+pub fn replacement_version(
+    raised: u64, raised_time: i64, placed: bool, committed: u64,
+    annex: Option<i64>, pin: Option<i64>, hold: Option<i64>,
+) -> Option<u64> {
+    let time = annex?;
+    if placed || time < raised_time
+        || matches!(hold, Some(held) if held < raised_time)
+        || matches!(pin, Some(held) if held < raised_time)
+    {
+        return None;
+    }
+    Some(raised.min(committed))
+}
+
+/// A logical receipt advances only once the settled physical prefix reaches
+/// the archive bound. Version and log positions are compared only in pairs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) == (previous < candidate && archive_bound <= settled_lsn),
+        out matches Some(v) ==> v == candidate,
+))]
+pub fn certified_history_version(
+    candidate: u64, previous: u64, settled_lsn: u64, archive_bound: u64,
+) -> Option<u64> {
+    if settled_lsn >= archive_bound && candidate > previous { Some(candidate) } else { None }
 }
 
 /// Checks every table the read can touch against its floors in the same applied database.
@@ -90,6 +128,20 @@ mod tests {
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;
+
+    #[test]
+    fn replacement_requires_an_aligned_committed_raise_below_every_live_bound() {
+        assert_eq!(replacement_version(60, 12, false, 50, Some(12), Some(12), Some(12)), Some(50));
+        assert_eq!(replacement_version(35, 12, false, 50, Some(15), None, None), Some(35));
+        assert_eq!(replacement_version(60, 12, true, 50, Some(12), None, None), None);
+        assert_eq!(replacement_version(60, i64::MIN, false, 50, None, None, None), None);
+        assert_eq!(replacement_version(60, 12, false, 50, Some(11), None, None), None);
+        assert_eq!(replacement_version(60, 12, false, 50, Some(12), Some(11), None), None);
+        assert_eq!(replacement_version(60, 12, false, 50, Some(12), None, Some(11)), None);
+        assert!(below_history_floor(49, 50, Some(12), 12));
+        assert!(below_history_floor(50, 50, Some(11), 12));
+        assert!(!below_history_floor(50, 50, Some(12), 12));
+    }
 
     #[test]
     fn check_history_floor_refuses_below_position_or_time_cap_and_reports_max_floor() {

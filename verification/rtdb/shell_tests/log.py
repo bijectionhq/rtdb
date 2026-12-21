@@ -506,8 +506,11 @@ class LogShellTests(ShellCase):
 
     def test_collection_requires_the_settled_physical_prefix(self):
         for original, mutant in (
-            ("(settled >= bound && candidate > already_collected).then_some(candidate)",
-             "(settled.0 >= candidate.0 && candidate > already_collected).then_some(candidate)"),
+            ("candidate.0, already_collected.0, settled.0, bound.0", "candidate.0, already_collected.0, settled.0, candidate.0"),
+            ("Version(required), Version(history.collected_before), settled_lsn, archive_bound,",
+             "Version(required), Version(history.collected_before), settled_lsn, settled_lsn,"),
+            ("root.root_publish.writer_history_floor, position, Some(root.root_publish.reader_lease_floor.0), time.0,",
+             "root.root_publish.writer_history_floor, position, None, time.0,"),
             ("segment_collection_frontier(logkeeper_contract::Lsn(0), now, retirements)",
              "segment_collection_frontier(logkeeper_contract::Lsn(history.collected_before), now, retirements)"),
         ):
@@ -669,7 +672,12 @@ class LogShellTests(ShellCase):
             ("replacing the prior root requires a pruned recovery basis and archived floor seal",
              "&& present_recovery_basis(head, newest)?", "&& true"),
             ("replacing the prior root requires a pruned recovery basis and archived floor seal",
-             ".signed_floor(rtdb_value::coord::Version(raised.position.min(restorable.position)), newest.through, facts).await?.is_some()", ".signed_floor(rtdb_value::coord::Version(raised.position.min(restorable.position)), newest.through, facts).await?.is_none()"),
+             "pin_floor.map(|pin| pin.0), scoped_hold_floor.map(|held| held.0),", "None, None,"),
+            ("replacing the prior root requires a pruned recovery basis and archived floor seal",
+             "root_serves_pruned_floor(newest, &catalog, required, raised.time)",
+             "root_serves_pruned_floor(newest, &catalog, 0, raised.time)"),
+            ("replacing the prior root requires a pruned recovery basis and archived floor seal",
+             ".signed_floor(Version(required), newest.through, facts).await?.is_some()", ".signed_floor(Version(required), newest.through, facts).await?.is_none()"),
             ("root retirement receives the confirmed head", "self.witnessed_lower(db).await, head,",
              "self.witnessed_lower(db).await, &unconfirmed_head,"),
             ("archive retirement uses only the confirmed annex",
