@@ -948,6 +948,9 @@ rule FlushOnBytesOrAge {
     -- A later ordinary flush of that table retains its predecessor even when a packed rewrite could represent the same rows.
     -- Successive clock files preserve batch positions and times without supplying application or retry rows.
     -- An additional eligible data table consumes another position before the root even when it shares the append group.
+    -- When the group spans packets, a reported prefix does not establish a report for its remaining entries.
+    -- A missing cut abandons the prepared vector, and a moved erase mark requires a retry.
+    -- An erase overtaking the plan requires the reuploaded file's own receipts and the catalog's erase witness.
     -- The empty unkeyed carrier alone cannot recover the writer's seal.
     -- When the opened root already includes the own cut, material replay needs only the retained singleton projections.
     -- Native entry authentication and equality of the complete opened root publication remain separate obligations.

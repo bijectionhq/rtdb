@@ -33,6 +33,186 @@ variable {R : Type} (r : ProducedSuffix.L0 R)
 
 def image := MultiCatalog.tree r.material.db r.material.oldDigest r.material.fileDigest
 
+open FrozenGroup TableCommit
+open _root_.Logkeeper.Ideal
+
+/-- The clock-only projection has no data-table census.
+Use the retained log to compute the cut rather than assuming a second batch at 47. -/
+def clockFile (digest : Nat) : FrozenGroup.Run :=
+  ⟨⟨1, 46, 2, digest, 2, []⟩, [.batch 0 48 222 []], 48, 48⟩
+
+def request (old digest : Nat) (w : Work 11 (tailFile digest))
+    (recorded : List Receipt) :=
+  submit w.scope w.pending w.checked 48 (tail old digest)
+    (FrozenGroup.ready w.scope 11 [clockFile digest]) recorded
+
+theorem receipt_iff (old digest : Nat) (w : Work 11 (tailFile digest))
+    (recorded : List Receipt) :
+    request old digest w recorded = .append [clockFile digest] ↔ recorded = w.done := by
+  have planned : plan 48 (tail old digest) = some [clockFile digest] := rfl
+  unfold request submit
+  rw [planned, w.same]
+  change commit w.scope (some w.scope.basis) w.checked (w.basis.cutAt - 1)
+    [clockFile digest] (FrozenGroup.ready w.scope 11 [clockFile digest]) recorded = _ ↔ _
+  rw [w.cut, Nat.add_sub_cancel, atomic _ _ _ _ _ (List.Perm.refl _) recorded]
+  have recorded_eq : receipts w.scope 11 [clockFile digest] = w.done := w.recorded.symm
+  have room : RootPublication.margin w.scope.issued w.checked = true := w.margin_ok
+  by_cases same : recorded = w.done <;> simp [recorded_eq, room, same]
+
+/-- At the reachable cut, the same scoped receipts authorize the ordered group
+and the reserved table slot. Neither the table record nor its live set is an input. -/
+theorem grouped :
+    let s := SuccessorRun.controlState r.row r.first r.data r.suffix 12
+    let t := SuccessorRun.controlState r.row r.first r.data r.suffix 13
+    let w := r.gates.b.work
+    let start := r.gates.b.reserve.window.position
+    let f := tail r.material.oldDigest r.material.fileDigest
+    Reachable HistoryA.hash [] s ∧ Steps HistoryA.hash [] s t ∧ Committed t 2 13 ∧
+    r.codec.read r.owner (history s 12) = some (.cut r.frozenTip) ∧
+    (entries 48 f).map (fun es => (es.map Prod.fst, start, start + es.length)) =
+      some ([1], 13, 14) ∧
+    request r.material.oldDigest r.material.fileDigest w w.done =
+      .append [clockFile r.material.fileDigest] ∧
+    (entries 48 f).bind List.head? = r.readTable (history t 13) ∧
+    (r.readTable (history t 13)).map (fun e =>
+      (e.2.inputs, (Repr.Catalog.publish (before r.material.oldDigest) (start + 40) e.2).1.live)) =
+        some ([], required (image r)) := by
+  intro s t w start f
+  have pos : start = 13 := r.gates.b.position
+  have read : r.readTable (history t 13) = some (1, tailRecord r.material.fileDigest) :=
+    r.admitted.1
+  refine ⟨(SuccessorRun.control_prefix r.row r.first r.data r.suffix 12 (by decide)).reachable
+    (SuccessorRun.reachable r.row r.first r.data),
+    (SuccessorRun.control_step r.row r.first r.data r.suffix 12 (by decide) (by decide)).1,
+    r.committed, r.codec.read_emit r.owner 12 r.eleven (.cut r.frozenTip) rfl, ?_,
+    (receipt_iff r.material.oldDigest r.material.fileDigest w w.done).2 rfl, ?_, ?_⟩
+  · rw [pos] <;> rfl
+  · rw [read] <;> rfl
+  · rw [read, pos] <;> rfl
+
+/-- Read the clock from physical slots 1 through 8. Missing bytes abort the
+observation, while a decoded untimed control still advances the version.
+The first catalog result, reopened from slot 9, supplies the lower endpoint. -/
+def fromHistory {V : Type} (p : ProducedSuffix.L0 (RecoveredImage.Packet V)) :
+    Option (List Entry) := do
+  let s := SuccessorRun.throughB p.row p.first p.data
+  let packets := (List.range 8).map (fun i => history s (i + 1))
+  let times ← (packets.map FrozenPredecessor.observe).mapM id
+  let state := FrozenPredecessor.live times
+  let hi ← FrozenPredecessor.completed state
+  let prior ← p.readTable p.nine
+  let (catalog, .applied) := Repr.Catalog.publish {} 49 prior.2 | none
+  let rows : List (Nat × Core.Time × List Nat) := (Repr.Flush.tailAfter catalog.flushed state.live).map fun b => (b.1, b.2, [])
+  entries hi ⟨0, hi, rows, ⟨prior.1, catalog.flushed, 2, p.material.fileDigest, 2, []⟩, []⟩
+
+theorem from_packets {V : Type} (p : ProducedSuffix.L0 (RecoveredImage.Packet V))
+    (prior : (RecoveredA.retained p.row).records.map FrozenPredecessor.observe =
+      FrozenPredecessor.clocks.map some)
+    (control : FrozenPredecessor.observe p.first = some none)
+    (batch : FrozenPredecessor.observe p.data = some (some 222)) :
+    fromHistory p = some [(1, tailRecord p.material.fileDigest)] ∧
+    (fromHistory p).bind List.head? = p.readTable p.thirteen ∧
+    request p.material.oldDigest p.material.fileDigest p.gates.b.work p.gates.b.work.done =
+      .append [clockFile p.material.fileDigest] := by
+  have observed := (FrozenPredecessor.throughB p.row p.first p.data prior control batch).2.1
+  have nine : p.readTable p.nine = some (1, boundaryOutput p.material.oldDigest) := by
+    rw [ProducedSuffix.L0.readTable, p.readNine] <;> rfl
+  have computed : fromHistory p = some [(1, tailRecord p.material.fileDigest)] := by
+    unfold fromHistory
+    simp only [observed, nine] <;> rfl
+  exact ⟨computed, by rw [computed, p.admitted.1] <;> rfl, (grouped p).2.2.2.2.2.1⟩
+
+/-- If the data census also contains one row at 48, the second publication
+takes the slot otherwise used by RootPublish. Stop before its report.
+This is a keeper packet schedule, not an assertion about native packet splitting. -/
+theorem interrupted :
+    let f := { tail r.material.oldDigest r.material.fileDigest with
+      tables := [⟨5, other, [(48, 0, 60)]⟩] }
+    let w := r.gates.b.work
+    let rs := [clockFile r.material.fileDigest, lastRun]
+    let next := r.codec.putTable 14 r.thirteen 4 (lastRun.entry 48).2
+    let logs := fun n => if n = 14 then next else r.suffix n
+    let s := SuccessorRun.controlState r.row r.first r.data logs 13
+    entries 48 f = some [(1, tailRecord r.material.fileDigest), lastRun.entry 48] ∧
+    (entries 48 f).map (fun es => 13 + es.length) = some 15 ∧
+    submit w.scope w.pending w.checked 48 f
+      (FrozenGroup.ready w.scope 11 [lastRun, clockFile r.material.fileDigest])
+      (receipts w.scope 11 rs) = .append rs ∧
+    Reachable HistoryA.hash [] s ∧ Acked s 2 13 ∧
+    r.readTable (history s 13) = some (1, tailRecord r.material.fileDigest) ∧
+    ∃ w v q, Step HistoryA.hash [] s w ∧ Step HistoryA.hash [] w v ∧
+      Step HistoryA.hash [] v q ∧ w.log 2 14 = next ∧ Committed q 2 14 ∧ ¬ Acked q 2 14 := by
+  intro f work rs next logs s
+  have orderedRequest : submit work.scope work.pending work.checked 48 f
+      (FrozenGroup.ready work.scope 11 [lastRun, clockFile r.material.fileDigest])
+      (receipts work.scope 11 rs) = .append rs := by
+    have planned : plan 48 f = some rs := rfl
+    have perm : (FrozenGroup.ready work.scope 11 [lastRun, clockFile r.material.fileDigest]).Perm
+        (FrozenGroup.ready work.scope 11 rs) :=
+      List.Perm.swap ⟨work.scope, 11, clockFile r.material.fileDigest⟩ ⟨work.scope, 11, lastRun⟩ []
+    unfold submit
+    rw [planned, work.same]
+    change commit work.scope (some work.scope.basis) work.checked (work.basis.cutAt - 1)
+      rs _ _ = _
+    rw [work.cut, Nat.add_sub_cancel, atomic _ _ _ _ _ perm (receipts work.scope 11 rs)]
+    have room : RootPublication.margin work.scope.issued work.checked = true := work.margin_ok
+    simp [room, rs]
+  obtain ⟨w, v, q, sent, accepted, quorum, _, slot, durable, pending⟩ :=
+    SuccessorRun.control_edges r.row r.first r.data logs 13 (by decide) (by decide)
+  exact ⟨rfl, rfl, orderedRequest,
+    (SuccessorRun.control_prefix r.row r.first r.data logs 13 (by decide)).reachable
+      (SuccessorRun.reachable r.row r.first r.data),
+    (SuccessorRun.control_step r.row r.first r.data logs 12 (by decide) (by decide)).2.2.2.2.2.1,
+    r.admitted.1, w, v, q, sent, accepted, quorum, slot, durable, pending⟩
+
+/-- A different catalog sample at planning time. The replacement descriptor
+belongs to a separately reuploaded file. The witness cannot produce masked bytes. -/
+theorem remask (old digest replacement : Nat) :
+    let c := { before old with erased := [52] }
+    let fresh := { tailFile replacement with name := 3, descriptor := 3 }
+    let masked := { tailRecord replacement with outputs := [fresh], absorbsErase := some 52 }
+    Repr.Catalog.decide c 53 (tailRecord digest) = .refused (.erasedSincePlan 52) ∧
+    planTables c 53 (tailUpload old digest) = none ∧
+    planTables c 53 (some (1, masked)) = some (1, masked) ∧
+    (Repr.Catalog.publish c 53 masked).1.live = [predecessor old, fresh] ∧
+    prepare r.gates.b.work.scope 11 (effects r.gates.b.work.scope 11 (tailFile digest))
+      (some (1, masked)) = none ∧
+    prepare r.gates.b.work.scope 11 (effects r.gates.b.work.scope 11 fresh)
+      (some (1, masked)) = some (1, masked) := by
+  intro c fresh masked
+  refine ⟨rfl, rfl, rfl, rfl, ?_, ?_⟩
+  · have different : effects r.gates.b.work.scope 11 (tailFile digest) ≠
+        effects r.gates.b.work.scope 11 fresh := by
+      intro h
+      have impossible : (2 : Nat) = 3 := congrArg
+        (fun xs : List Receipt => ((xs[1]?).map fun e => match e.2 with
+          | .claim _ name => name
+          | _ => 0).getD 0) h
+      cases impossible
+    change (if effects r.gates.b.work.scope 11 (tailFile digest) =
+      effects r.gates.b.work.scope 11 fresh then some (1, masked) else none) = _
+    exact if_neg different
+  · change (if effects r.gates.b.work.scope 11 fresh =
+      effects r.gates.b.work.scope 11 fresh then some (1, masked) else none) = _
+    exact if_pos rfl
+
+theorem abandoned :
+    let w := r.gates.b.work
+    let rs := [clockFile r.material.fileDigest]
+    let done := FrozenGroup.ready w.scope 11 rs
+    commit w.scope none w.checked 11 rs done w.done = .stale ∧
+    commit w.scope (some { w.basis with tip := w.basis.tip + 1 })
+      w.checked 11 rs done w.done = .stale ∧
+    commit w.scope (some { w.basis with erase := (1, 52) :: w.basis.erase })
+      w.checked 11 rs done w.done = .retry := by
+  intro w rs done
+  refine ⟨rfl, (stale w.scope w.checked 11 rs done w.done).1, ?_⟩
+  have moved : (1, 52) :: w.basis.erase ≠ w.basis.erase := by
+    intro h
+    have length := congrArg List.length h
+    simp at length
+  simp [commit, Work.scope, moved]
+
 /-- Match the whole group to the retained control before taking its singleton projection. -/
 theorem submitted :
     let f := FrozenGroup.tail r.material.oldDigest r.material.fileDigest
@@ -43,7 +223,11 @@ theorem submitted :
       (Repr.Catalog.publish (before r.material.oldDigest) 53 e.2).1.live) =
         some (required (image r)) := by
   intro f
-  rw [r.admitted.1]
+  have slot : (entries 48 f).bind List.head? = r.readTable r.thirteen :=
+    (grouped r).2.2.2.2.2.2.1
+  have read : r.readTable r.thirteen = some (1, tailRecord r.material.fileDigest) :=
+    slot.symm
+  rw [read]
   exact ⟨FrozenGroup.tail_group _ _,
     FrozenGroup.tail_commit _ _ r.gates.b.work r.gates.b.reserve, rfl⟩
 
