@@ -436,6 +436,21 @@ theorem Run.journal (run : Run line src i n xs) :
       simpa [events, List.flatten_append] using JournalPrefix.extend response ih later read
         (Multi.Record.decoded decoded) legal.serialized
 
+theorem opened_length {α β : Type} (f : α → Option β) {us : List α} {vs : List β}
+    (read : us.mapM f = some vs) : vs.length = us.length := by
+  induction us generalizing vs with
+  | nil => simp at read; subst vs; rfl
+  | cons a rest ih =>
+    cases h : f a with
+    | none => simp [List.mapM_cons, h] at read
+    | some b =>
+      cases more : rest.mapM f with
+      | none => simp [List.mapM_cons, h, more] at read
+      | some bs =>
+        simp [List.mapM_cons, h, more] at read
+        subst vs
+        simp only [List.length_cons, ih more]
+
 theorem Run.valid (run : Run line src i n xs) :
     Multi.Record.Valid src.producer (Retained.project []) xs.flatten := by
   induction run with

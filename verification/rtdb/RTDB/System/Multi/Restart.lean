@@ -2461,21 +2461,6 @@ theorem Suffix.effective_inquiry (tail : Suffix line src i n xs j k ys)
   · exact .inl ⟨loss, lost, frontier, above, Nat.lt_of_le_of_lt
       (Nat.le_trans limit (Nat.le_of_eq frontier)) above⟩
 
-private theorem opened_length {α β : Type} (f : α → Option β) {us : List α} {vs : List β}
-    (read : us.mapM f = some vs) : vs.length = us.length := by
-  induction us generalizing vs with
-  | nil => simp at read; subst vs; rfl
-  | cons a rest ih =>
-    cases h : f a with
-    | none => simp [List.mapM_cons, h] at read
-    | some b =>
-      cases more : rest.mapM f with
-      | none => simp [List.mapM_cons, h, more] at read
-      | some bs =>
-        simp [List.mapM_cons, h, more] at read
-        subst vs
-        simp only [List.length_cons, ih more]
-
 /-- Every recovered member maps back to the physical interval in order.
 The right hand side counts neither transactions nor callbacks. -/
 theorem Run.physical_order (run : Run line src i n xs) (inj : ChainInjective H)
