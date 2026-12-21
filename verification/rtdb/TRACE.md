@@ -1519,8 +1519,12 @@ The [stored length prefix](../../rust/crates/log/src/segment_log/charge.rs) give
 `charged_lengths` proves that different declared lengths give different charges except at zero and one, which each cost a byte.
 The parser refuses truncated prefixes and different markers and returns the unchanged tail for the opening decoder.
 `StoredFrame::opened` returns the decoded frame and charge together so `RecordLog::decode_charged` does not parse the opening twice.
-The writer supplies the sealed length and readback supplies the length of the retained record.
-The proof of this prefix does not validate the enclosing opening or the origin of the declared length.
+The writer passes the sealed record itself and readback passes the retained record itself.
+`pack` checks the entire header budget including the length fields and refuses a combined size beyond the buffer limit before allocating.
+`stored` and `accepted` recognize the exact version tags and reject an opening length extending beyond the available bytes.
+`envelope_pair` writes both forms with the same encoded opening and arbitrary, independently sized ciphertext and plaintext.
+It recovers the original opening bytes and respective payloads, excludes reading either form as the other, and identifies the charge with the entire length of the retained record.
+Header encoding and validation, the caller's choice of budget, authentication and the relation between plaintext and ciphertext remain separate obligations.
 The transfer into the deque, frame order, the caller's cancellation and drop paths, and allocation remain outside the deque proof.
 
 `checkpoint::prepare` runs `select` over the entire input vector, including announcements past the requested cut.

@@ -145,3 +145,71 @@ fn charged_lengths(a: u32, b: u32) {
 }
 
 }
+
+verus! {
+
+proof fn split_exact(rest: Seq<u8>, opening: Seq<u8>, payload: Seq<u8>)
+    requires
+        opening.len() <= u32::MAX,
+        rest == entry::word(opening.len() as u32) + opening + payload,
+    ensures
+        charge::well_framed(rest),
+        forall|a: Seq<u8>, b: Seq<u8>| #[trigger] charge::parts(rest, a, b) ==>
+            a == opening && b == payload,
+{
+    assert(rest.take(4) =~= entry::word(opening.len() as u32));
+    entry::word_number(rest);
+    entry::number_word(opening.len() as u32);
+    entry::number_word(entry::number(rest));
+    assert(entry::number(rest) == opening.len());
+    assert forall|a: Seq<u8>, b: Seq<u8>| #[trigger] charge::parts(rest, a, b)
+        implies a == opening && b == payload by {
+        assert(a =~= rest.subrange(4, 4 + opening.len() as int));
+        assert(opening =~= rest.subrange(4, 4 + opening.len() as int));
+        assert(b =~= rest.skip(4 + opening.len() as int));
+        assert(payload =~= rest.skip(4 + opening.len() as int));
+    }
+}
+
+/// Place one opening on both sides of decryption. The retained length
+/// determines the charge even if the opened payload has a different size.
+#[verifier::spinoff_prover]
+fn envelope_pair(opening: &[u8], sealed: &[u8], plain: &[u8], budget: usize)
+    requires
+        opening@.len() + 20 <= budget,
+        opening@.len() + 16 + sealed@.len() <= u32::MAX,
+        opening@.len() + 16 + sealed@.len() <= isize::MAX,
+        opening@.len() + 20 + plain@.len() <= isize::MAX,
+{
+    let record = charge::pack(charge::RECORD, opening, sealed, budget).unwrap();
+    assert(charge::RECORD@ =~= seq![82u8, 84u8, 68u8, 66u8, 45u8, 82u8, 69u8, 67u8, 79u8, 82u8, 68u8, 3u8]);
+    assert(charge::RECORD@[5] != charge::OPENED@[5]);
+    assert(record@.len() == 16 + opening@.len() + sealed@.len());
+    proof {
+        assert(record@.take(12) =~= charge::RECORD@);
+        assert(record@.skip(12) =~= entry::word(opening@.len() as u32) + opening@ + sealed@);
+        split_exact(record@.skip(12), opening@, sealed@);
+    }
+    let (a, cipher) = charge::stored(record.as_slice()).unwrap();
+    assert(a@ == opening@ && cipher@ == sealed@);
+    let misplaced = charge::accepted(record.as_slice());
+    assert(misplaced is None);
+    let admitted = charge::retained_charge(record.len());
+    let tag = charge::prefix(record.len()).unwrap();
+    let replay = charge::pack(&tag, a, plain, budget).unwrap();
+    assert(replay@.len() == 20 + opening@.len() + plain@.len());
+    proof {
+        assert(replay@.take(12) =~= charge::OPENED@);
+        assert(replay@.subrange(12, 16) =~= entry::word(record@.len() as u32));
+        entry::number_word(record@.len() as u32);
+        assert(replay@.skip(16) =~= entry::word(opening@.len() as u32) + opening@ + plain@);
+        split_exact(replay@.skip(16), opening@, plain@);
+    }
+    let (held, b, body) = charge::accepted(replay.as_slice()).unwrap();
+    assert(held == admitted && held == record@.len());
+    assert(b@ == opening@ && body@ == plain@);
+    let confused = charge::stored(replay.as_slice());
+    assert(confused is None);
+}
+
+}

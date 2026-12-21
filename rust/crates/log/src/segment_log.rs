@@ -629,7 +629,7 @@ impl PreparedPlain {
         let mut witnessed = self.witnessed;
         witnessed.extend(idle_intervals(&opening.header));
         let sealed = commitment::StoredFrame { opening: opening.clone(), ciphertext: &ciphertext }.encode()?;
-        let accepted = commitment::StoredFrame { opening, ciphertext: &self.bytes }.encode_opened(sealed.len())?;
+        let accepted = commitment::StoredFrame { opening, ciphertext: &self.bytes }.encode_opened(&sealed)?;
         let record = if masking { KeeperRecord::masking(sealed, commit) } else { KeeperRecord::plain(sealed, commit) };
         Ok(PreparedFrame { record, accepted, digest, witnessed, restore_opening })
     }
@@ -1240,7 +1240,7 @@ impl SegmentLog {
     ) -> SegmentLogResult<Option<Bytes>> {
         let (frame, protection) = self.verified_record(at, record, segment, batch).await?;
         let Some(plain) = self.open_verified(at, record, segment, batch, &frame, protection, purpose).await? else { return Ok(None); };
-        commitment::StoredFrame { opening: frame.opening, ciphertext: &plain }.encode_opened(record.bytes.len())
+        commitment::StoredFrame { opening: frame.opening, ciphertext: &plain }.encode_opened(&record.bytes)
             .map(Some).map_err(|_| SegmentLogError::Corrupted)
     }
 

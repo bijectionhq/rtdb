@@ -58,3 +58,87 @@ pub(super) fn opened(bytes: &[u8]) -> Option<(u64, &[u8])> {
     }
     Some((retained_charge(n as usize), tail))
 }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const RECORD: &[u8; 12] = &[b'R', b'T', b'D', b'B', b'-', b'R', b'E', b'C', b'O', b'R', b'D', 3];
+
+/// Both the retained and opened forms put the encoded opening before
+/// the payload. Enforce the header budget before any allocation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == (opening@.len() <= u32::MAX &&
+        mark@.len() + 4 + opening@.len() <= overhead_limit &&
+        mark@.len() + 4 + opening@.len() + payload@.len() <= isize::MAX),
+    out matches Some(bytes) ==> bytes@ == mark@ +
+        record_frame::word(opening@.len() as u32) + opening@ + payload@,
+))]
+pub(super) fn pack(
+    mark: &[u8], opening: &[u8], payload: &[u8], overhead_limit: usize,
+) -> Option<Vec<u8>> {
+    if opening.len() > u32::MAX as usize { return None; }
+    let overhead = mark.len().checked_add(4)?.checked_add(opening.len())?;
+    if overhead > overhead_limit { return None; }
+    let size = overhead.checked_add(payload.len())?;
+    if size > isize::MAX as usize { return None; }
+    let mut bytes = Vec::with_capacity(size);
+    bytes.extend_from_slice(mark);
+    bytes.extend_from_slice(&record_frame::length(opening.len() as u32));
+    bytes.extend_from_slice(opening);
+    bytes.extend_from_slice(payload);
+    Some(bytes)
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn well_framed(rest: Seq<u8>) -> bool {
+        rest.len() >= 4 && 4 + record_frame::number(rest) <= rest.len()
+    }
+
+    pub(super) open spec fn parts(rest: Seq<u8>, opening: Seq<u8>, payload: Seq<u8>) -> bool {
+        &&& opening.len() == record_frame::number(rest)
+        &&& rest == record_frame::word(opening.len() as u32) + opening + payload
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == well_framed(bytes@),
+    out matches Some((opening, payload)) ==> parts(bytes@, opening@, payload@),
+))]
+fn split(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+    let (length, rest) = record_frame::split_length(bytes)?;
+    let n = length as usize;
+    if n > rest.len() { return None; }
+    let opening = &rest[..n];
+    let payload = &rest[n..];
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(rest@ =~= opening@ + payload@);
+        assert(bytes@ =~= record_frame::word(length) + opening@ + payload@);
+    }
+    Some((opening, payload))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == (bytes@.len() >= 12 && bytes@.take(12) == RECORD@ && well_framed(bytes@.skip(12))),
+    out matches Some((opening, payload)) ==> parts(bytes@.skip(12), opening@, payload@),
+))]
+pub(super) fn stored(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+    if bytes.len() < 12 || !bytes.starts_with(RECORD) { return None; }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@.take(12) =~= RECORD@); }
+    split(&bytes[12..])
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == (bytes@.len() >= 16 && bytes@.take(12) == OPENED@ && well_framed(bytes@.skip(16))),
+    out matches Some((held, opening, payload)) ==> {
+        let n = record_frame::number(bytes@.subrange(12, 16));
+        &&& held == if n == 0 { 1 } else { n as u64 }
+        &&& held > 0
+        &&& parts(bytes@.skip(16), opening@, payload@)
+    },
+))]
+pub(super) fn accepted(bytes: &[u8]) -> Option<(u64, &[u8], &[u8])> {
+    let (held, rest) = opened(bytes)?;
+    let (opening, payload) = split(rest)?;
+    Some((held, opening, payload))
+}

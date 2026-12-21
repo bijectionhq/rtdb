@@ -1,5 +1,5 @@
 {
-  "summary": "Production journal entry framing, witness order, stored-length charges, exact size and decoding, and the checkpoint image version model.",
+  "summary": "Prove stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, and the checkpoint image version model.",
   "caller_sources": [
     "rust/crates/log/src/segment_log.rs",
     "rust/crates/log/src/signed_time.rs",
@@ -34,7 +34,13 @@
     "proof::charge::prefix": "rust/crates/log/src/segment_log/charge.rs",
     "proof::charge::opened": "rust/crates/log/src/segment_log/charge.rs",
     "proof::laws::charged_roundtrip": "verification/verus/codec/laws.rs",
-    "proof::laws::charged_lengths": "verification/verus/codec/laws.rs"
+    "proof::laws::charged_lengths": "verification/verus/codec/laws.rs",
+    "proof::charge::pack": "rust/crates/log/src/segment_log/charge.rs",
+    "proof::charge::split": "rust/crates/log/src/segment_log/charge.rs",
+    "proof::charge::stored": "rust/crates/log/src/segment_log/charge.rs",
+    "proof::charge::accepted": "rust/crates/log/src/segment_log/charge.rs",
+    "proof::laws::split_exact": "verification/verus/codec/laws.rs",
+    "proof::laws::envelope_pair": "verification/verus/codec/laws.rs"
   },
   "controls": {
     "entry_tag": {
@@ -361,6 +367,108 @@
         {
           "file": "rust/crates/log/src/segment_log/charge.rs",
           "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_tag": {
+      "defect": "Change the stored record version while retaining the same reader and writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "find": "b'O', b'R', b'D', 3];",
+          "replace": "b'O', b'R', b'D', 2];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "function": "envelope_pair",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "frame_limit": {
+      "defect": "Reject a header exactly at its overhead limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "find": "if overhead > overhead_limit",
+          "replace": "if overhead >= overhead_limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "function": "pack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_body": {
+      "defect": "Copy the opening a second time instead of the payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "find": "bytes.extend_from_slice(payload);",
+          "replace": "bytes.extend_from_slice(opening);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "function": "pack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_size": {
+      "defect": "Reject the opening when it takes the entire remaining envelope.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "find": "if n > rest.len()",
+          "replace": "if n >= rest.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_reverse": {
+      "defect": "Swap the decoded opening and payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "find": "Some((opening, payload))\n}",
+          "replace": "Some((payload, opening))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_held": {
+      "defect": "Return one byte for every decoded frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "find": "Some((held, opening, payload))\n}",
+          "replace": "Some((1u64, opening, payload))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "function": "accepted",
           "category": "postcondition not satisfied"
         }
       ]
