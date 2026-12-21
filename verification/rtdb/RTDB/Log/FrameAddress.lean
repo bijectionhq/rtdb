@@ -21,17 +21,21 @@ Source, bound in `shells/frame-address.json`:
 The shell binds the fixed-width hex formatting of `record_object`. Here a name is its fields.
 -/
 
-namespace RTDB.Log.FrameAddress
+namespace RTDB
 
 /-- `FrameCoordinates`: the stream's ordinal, `version − lsn`, and the frame's ordinal at its version. -/
-structure Coordinates where
+structure FrameCoordinates where
   stream : Nat
   offset : Int
   ordinal : Nat
   deriving DecidableEq
 
 /-- `FrameCoordinates::default()`: home's stream, offset 0, ordinal 0. -/
-def Coordinates.home : Coordinates := ⟨0, 0, 0⟩
+def FrameCoordinates.home : FrameCoordinates := ⟨0, 0, 0⟩
+
+end RTDB
+
+namespace RTDB.Log.FrameAddress
 
 /-- `FrameAddress`. -/
 structure Address where
@@ -53,15 +57,15 @@ private theorem checked_iff {n : Int} {i : Nat} :
   · simp; omega
 
 /-- Reject unrepresentable inputs and both directions of overflow. -/
-def version (coordinates : Coordinates) (lsn : Nat) : Option Nat :=
+def version (coordinates : FrameCoordinates) (lsn : Nat) : Option Nat :=
   if lsn < UInt64.size ∧ fits coordinates.offset then checked (lsn + coordinates.offset)
   else none
 
-def position (coordinates : Coordinates) (v : Nat) : Option Nat :=
+def position (coordinates : FrameCoordinates) (v : Nat) : Option Nat :=
   if v < UInt64.size ∧ fits coordinates.offset then checked (v - coordinates.offset)
   else none
 
-theorem version_iff {c : Coordinates} {lsn v : Nat} :
+theorem version_iff {c : FrameCoordinates} {lsn v : Nat} :
     version c lsn = some v ↔ lsn < UInt64.size ∧ fits c.offset ∧
       v < UInt64.size ∧ (v : Int) = lsn + c.offset := by
   unfold version
@@ -70,7 +74,7 @@ theorem version_iff {c : Coordinates} {lsn v : Nat} :
     exact ⟨fun h => ⟨bound.1, bound.2, h⟩, fun h => h.2.2⟩
   · exact ⟨(fun h => nomatch h), fun h => False.elim (bound ⟨h.1, h.2.1⟩)⟩
 
-theorem inverse {c : Coordinates} {lsn v : Nat} :
+theorem inverse {c : FrameCoordinates} {lsn v : Nat} :
     version c lsn = some v ↔ position c v = some lsn := by
   rw [version_iff]
   unfold position
@@ -108,7 +112,7 @@ theorem singleton_iff :
 
 /-- Reading a packet by index and opening a logical version agree even
 when the stream offset is negative. The inverse point is uniquely bound. -/
-theorem packet_version_iff {c : Coordinates} {v : Nat} :
+theorem packet_version_iff {c : FrameCoordinates} {v : Nat} :
     (member base allowed previous last index false).bind (version c) = some v ↔
       ∃ p, position c v = some p ∧ 0 < base ∧ base ≤ previous + 1 ∧
         previous < p ∧ p ≤ last ∧ last ≤ allowed ∧ allowed < UInt64.size ∧
@@ -116,7 +120,7 @@ theorem packet_version_iff {c : Coordinates} {v : Nat} :
   simp only [Option.bind_eq_some_iff, member_iff, inverse]
   exact exists_congr fun _ => and_comm
 
-theorem packet_slot_unique {c : Coordinates} {v i j : Nat}
+theorem packet_slot_unique {c : FrameCoordinates} {v i j : Nat}
     (a : (member base allowed previous last i false).bind (version c) = some v)
     (b : (member base allowed previous last j false).bind (version c) = some v) : i = j := by
   obtain ⟨p, hp, _, _, _, _, _, _, hi⟩ := packet_version_iff.mp a
@@ -126,10 +130,10 @@ theorem packet_slot_unique {c : Coordinates} {v i j : Nat}
 
 end
 
-def earlierCut (c : Coordinates) (publication through frontier : Nat) : Option Bool :=
+def earlierCut (c : FrameCoordinates) (publication through frontier : Nat) : Option Bool :=
   if through < publication then (version c through).map (· == frontier) else some false
 
-theorem earlier_cut_iff {c : Coordinates} {publication through frontier : Nat} :
+theorem earlier_cut_iff {c : FrameCoordinates} {publication through frontier : Nat} :
     earlierCut c publication through frontier = some true ↔
       through < publication ∧ position c frontier = some through := by
   rw [← inverse]
@@ -137,7 +141,7 @@ theorem earlier_cut_iff {c : Coordinates} {publication through frontier : Nat} :
   split <;> rename_i h <;> simp [h]
 
 /-- `FrameCoordinates::address`. -/
-def address (coordinates : Coordinates) (lsn : Nat) : Option Address :=
+def address (coordinates : FrameCoordinates) (lsn : Nat) : Option Address :=
   (version coordinates lsn).map fun at_version => ⟨coordinates.stream, at_version, coordinates.ordinal⟩
 
 /-- `FrameAddress::birth`: home's frame at the version of its log position. -/
@@ -156,7 +160,7 @@ def recordObject {Database : Type} (database : Database) (frame : Address) : Uni
 
 /-- A frame header, as far as naming reads it: the coordinates it was built with (`FrameHeader::coordinates`). -/
 structure Header where
-  coordinates : Coordinates
+  coordinates : FrameCoordinates
   genesis : Bool
 
 /-- `FrameHeader::address`. -/
@@ -165,10 +169,10 @@ def Header.address (header : Header) (lsn : Nat) : Option Address := FrameAddres
 variable {Database : Type}
 
 /-- The unit `LogRecordProtection::seal` names, and the header it builds. -/
-def sealName (database : Database) (coordinates : Coordinates) (lsn : Nat) : Option (UnitName Database) :=
+def sealName (database : Database) (coordinates : FrameCoordinates) (lsn : Nat) : Option (UnitName Database) :=
   (address coordinates lsn).map (recordObject database)
 
-def sealHeader (coordinates : Coordinates) (genesis : Bool) : Header := ⟨coordinates, genesis⟩
+def sealHeader (coordinates : FrameCoordinates) (genesis : Bool) : Header := ⟨coordinates, genesis⟩
 
 /-- The unit `open_payload` and `puncture` name: the header's address at the frame's log position. -/
 def openName (database : Database) (header : Header) (lsn : Nat) : Option (UnitName Database) :=
@@ -185,7 +189,7 @@ theorem the_unit_name_is_injective {first second : Database} {one other : Addres
   exact ⟨rfl, rfl⟩
 
 /-- The version of a frame is its log position plus its stream's offset. -/
-theorem an_address_is_at_its_position_plus_the_offset {coordinates : Coordinates} {lsn : Nat} {frame : Address}
+theorem an_address_is_at_its_position_plus_the_offset {coordinates : FrameCoordinates} {lsn : Nat} {frame : Address}
     (addressed : address coordinates lsn = some frame) :
     (frame.version : Int) = lsn + coordinates.offset ∧ frame.stream = coordinates.stream ∧
       frame.ordinal = coordinates.ordinal := by
@@ -194,7 +198,7 @@ theorem an_address_is_at_its_position_plus_the_offset {coordinates : Coordinates
 
 /-- The name does not depend on the log position: two frames of one stream and ordinal at one version, whatever their
 log positions and offsets, name one unit. -/
-theorem the_name_does_not_depend_on_the_log_position (database : Database) {first second : Coordinates}
+theorem the_name_does_not_depend_on_the_log_position (database : Database) {first second : FrameCoordinates}
     {lsn lsn' : Nat} {one other : Address}
     (sameStream : first.stream = second.stream) (sameOrdinal : first.ordinal = second.ordinal)
     (oneAt : address first lsn = some one) (otherAt : address second lsn' = some other)
@@ -212,7 +216,7 @@ theorem the_name_does_not_depend_on_the_log_position (database : Database) {firs
 
 /-- Seal, open and puncture of one frame name one unit: seal names its coordinates' address at the frame's log
 position, and open and puncture name the address of the header seal built from those coordinates. -/
-theorem seal_open_and_puncture_name_one_unit (database : Database) (coordinates : Coordinates) (genesis : Bool)
+theorem seal_open_and_puncture_name_one_unit (database : Database) (coordinates : FrameCoordinates) (genesis : Bool)
     (lsn : Nat) : openName database (sealHeader coordinates genesis) lsn = sealName database coordinates lsn :=
   rfl
 
@@ -220,16 +224,16 @@ theorem seal_open_and_puncture_name_one_unit (database : Database) (coordinates 
 genesis frame's home coordinates, share one unit, so puncturing the record erases both. -/
 theorem a_fork_birth_s_filter_and_record_share_a_unit (database : Database) (lsn : Nat)
     (valid : lsn < UInt64.size) :
-    sealName database Coordinates.home lsn = some (recordObject database (birth lsn)) := by
-  have zero : version Coordinates.home lsn = some lsn :=
-    version_iff.mpr ⟨valid, by decide, valid, by simp [Coordinates.home]⟩
+    sealName database FrameCoordinates.home lsn = some (recordObject database (birth lsn)) := by
+  have zero : version FrameCoordinates.home lsn = some lsn :=
+    version_iff.mpr ⟨valid, by decide, valid, by simp [FrameCoordinates.home]⟩
   unfold sealName address
   rw [zero]
   rfl
 
 /-- Control: naming the unit by the log position, as before F3, names another unit than the address does whenever
 the offset is not zero, so a frame sealed at its address does not open under the position's name. -/
-theorem a_position_name_misses_the_address_under_an_offset (database : Database) {coordinates : Coordinates}
+theorem a_position_name_misses_the_address_under_an_offset (database : Database) {coordinates : FrameCoordinates}
     {lsn : Nat} {frame : Address} (offset : coordinates.offset ≠ 0)
     (addressed : address coordinates lsn = some frame) :
     recordObject database ⟨coordinates.stream, lsn, coordinates.ordinal⟩ ≠ recordObject database frame := by
@@ -241,7 +245,7 @@ theorem a_position_name_misses_the_address_under_an_offset (database : Database)
 
 /-- Control: opening at an address that ignores the offset (`FrameAddress::birth(at)` for a frame whose offset is
 not zero) names another unit than the one the frame was sealed as, so the open is refused. -/
-theorem an_open_ignoring_the_offset_names_another_unit (database : Database) {coordinates : Coordinates}
+theorem an_open_ignoring_the_offset_names_another_unit (database : Database) {coordinates : FrameCoordinates}
     {lsn : Nat} {frame : Address} (offset : coordinates.offset ≠ 0)
     (addressed : address coordinates lsn = some frame) :
     recordObject database (birth lsn) ≠ recordObject database frame := by
@@ -266,9 +270,9 @@ theorem a_name_without_the_ordinal_is_not_injective :
   decide
 
 /-- Home at ordinal zero. The offset is measured in versions. -/
-def aligned (offset : Int) : Coordinates := ⟨0, offset, 0⟩
+def aligned (offset : Int) : FrameCoordinates := ⟨0, offset, 0⟩
 
-def requireAligned (coordinates : Coordinates) : Option Coordinates :=
+def requireAligned (coordinates : FrameCoordinates) : Option FrameCoordinates :=
   if 0 ≤ coordinates.offset ∧ coordinates = aligned coordinates.offset then some coordinates else none
 
 /-- Coordinate inputs after checking the birth, fork catalog and optional filter.
@@ -290,12 +294,12 @@ def Genesis.starts : Genesis → Nat → Int → Bool
 
 /-- The coordinate checks of `encode_genesis` and `open_import`.
 Only an unfiltered point can be placed above its physical position. -/
-def acceptsGenesis (kind : Genesis) (stream : Coordinates) (lsn : Nat) : Option Coordinates := do
+def acceptsGenesis (kind : Genesis) (stream : FrameCoordinates) (lsn : Nat) : Option FrameCoordinates := do
   let c ← requireAligned stream
   let v ← version c lsn
   if kind.starts lsn c.offset && (v == lsn || (kind.placed && v > lsn)) then some c else none
 
-theorem genesis_coordinates {kind : Genesis} {stream c : Coordinates} {lsn : Nat}
+theorem genesis_coordinates {kind : Genesis} {stream c : FrameCoordinates} {lsn : Nat}
     (accepted : acceptsGenesis kind stream lsn = some c) :
     stream = c ∧ c = aligned c.offset ∧ 0 ≤ c.offset ∧ kind.starts lsn c.offset = true ∧
       ∃ v, version c lsn = some v ∧ (v = lsn ∨ (kind.placed = true ∧ lsn < v)) := by
@@ -314,9 +318,9 @@ theorem genesis_coordinates {kind : Genesis} {stream c : Coordinates} {lsn : Nat
   · contradiction
 
 /-- Every filtered fork, ordinary creation and empty loss starts at zero offset. -/
-theorem unplaced_home {kind : Genesis} {stream c : Coordinates} {lsn : Nat}
+theorem unplaced_home {kind : Genesis} {stream c : FrameCoordinates} {lsn : Nat}
     (accepted : acceptsGenesis kind stream lsn = some c) (unplaced : kind.placed = false) :
-    c = Coordinates.home ∧ lsn < UInt64.size := by
+    c = FrameCoordinates.home ∧ lsn < UInt64.size := by
   obtain ⟨_, shape, _, _, v, atVersion, equal | ⟨placed, _⟩⟩ := genesis_coordinates accepted
   · have bound := version_iff.mp atVersion
     have zero : c.offset = 0 := by omega
@@ -324,14 +328,14 @@ theorem unplaced_home {kind : Genesis} {stream c : Coordinates} {lsn : Nat}
     exact ⟨shape, bound.1⟩
   · simp [unplaced] at placed
 
-theorem filtered_fork_names_staged_unit (database : Database) {stream c : Coordinates} {lsn : Nat}
+theorem filtered_fork_names_staged_unit (database : Database) {stream c : FrameCoordinates} {lsn : Nat}
     (accepted : acceptsGenesis (.forked true) stream lsn = some c) :
     sealName database c lsn = some (recordObject database (birth lsn)) := by
   obtain ⟨rfl, valid⟩ := unplaced_home accepted rfl
   exact a_fork_birth_s_filter_and_record_share_a_unit database lsn valid
 
 /-- Import uses physical position one and preserves the surviving line. -/
-theorem imported_successor {basis lsn : Nat} {stream c : Coordinates}
+theorem imported_successor {basis lsn : Nat} {stream c : FrameCoordinates}
     (accepted : acceptsGenesis (.imported basis) stream lsn = some c) :
     lsn = 1 ∧ 0 < basis ∧ c = aligned basis ∧ version c lsn = some (basis + 1) := by
   obtain ⟨_, shape, _, start, v, atVersion, _⟩ := genesis_coordinates accepted
@@ -363,7 +367,7 @@ theorem import_iff (basis : Nat) :
 /-- An arbitrary observed first frame opens exactly at the one admissible
 position, offset, Home stream and ordinal. The typed result retains that
 same address, including at the largest representable signed offset. -/
-theorem imported_at_iff {basis lsn : Nat} {stream c : Coordinates} :
+theorem imported_at_iff {basis lsn : Nat} {stream c : FrameCoordinates} :
     acceptsGenesis (.imported basis) stream lsn = some c ↔
       0 < basis ∧ basis < 2^63 ∧ lsn = 1 ∧ stream = aligned basis ∧ c = stream := by
   constructor

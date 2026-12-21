@@ -1351,6 +1351,10 @@ The distinction between retryable unavailability, mismatch and regression is out
 The async reader, current seat, actual position projection, digest computation and head freshness remain caller obligations.
 
 The [address model](RTDB/Log/FrameAddress.lean) checks both numeric bounds in `inverse` and `earlier_cut_iff`.
+The journal and the address model share `RTDB.FrameCoordinates`.
+`StreamBasis.coordinate_version` proves that the natural addition used during replay is exactly the signed map at a supported Home alignment.
+The inverse in `StreamBasis.position` is the address model's inverse.
+`HistoryA.transfer_address_iff` characterizes a successful imported transfer by this same genesis placement decision plus the observed authority, predecessor and signed birth.
 For signed path membership, `member_iff` and `singleton_iff` relate point lookup to the packet position and the unique birth slot.
 `packet_version_iff` and `packet_slot_unique` carry the correspondence through signed version translation.
 Verus checks the [production scalar decisions](../../rust/crates/history/src/frame_header/placement.rs) in `signed_member` and `birth_identity`.

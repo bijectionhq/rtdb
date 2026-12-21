@@ -1,5 +1,6 @@
 import RTDB.Core.Resolve
 import RTDB.Log.Logkeeper
+import RTDB.Log.FrameAddress
 import RTDB.Log.FrameCommitment
 import RTDB.Reclaim.Kernel
 import RTDB.System.Assumptions
@@ -209,13 +210,6 @@ variable {W M C B D X V A : Type}
   {expected : AppendExpectationModel D} {inputs : List (_root_.Logkeeper.Plain.Input M C)}
   {batch : BatchSeal D} {sr : SealRec Nat} {g : Genesis Nat W}
 
-/-- The signed frame header, before single-stream admission. -/
-structure FrameCoordinates where
-  stream : Nat
-  offset : Int
-  ordinal : Nat
-  deriving DecidableEq
-
 /-- Only supported alignments can index a journal. The basis comes from
     the selected physical cut and its database frontier, never a reservation. -/
 structure StreamBasis where
@@ -231,10 +225,30 @@ def alignedAt (through frontier : Nat) : Option StreamBasis :=
     some ⟨frontier - through, h.2.2⟩
   else none
 
-def coordinates (basis : StreamBasis) : FrameCoordinates := ⟨0, Int.ofNat basis.offset, 0⟩
+def coordinates (basis : StreamBasis) : FrameCoordinates := Log.FrameAddress.aligned basis.offset
+
+theorem coordinates_injective : Function.Injective coordinates := by
+  intro left right eq
+  have offsets := congrArg FrameCoordinates.offset eq
+  cases left
+  cases right
+  simp [coordinates, Log.FrameAddress.aligned] at offsets
+  cases offsets
+  rfl
 
 def version (basis : StreamBasis) (p : Nat) : Option Nat :=
   if p + basis.offset ≤ 18446744073709551615 then some (p + basis.offset) else none
+
+/-- The fast natural-number addition is the signed address map restricted to
+    the supported Home basis, including at the physical and version limits. -/
+theorem coordinate_version (basis : StreamBasis) (p : Nat) :
+    Log.FrameAddress.version basis.coordinates p = basis.version p := by
+  apply Option.ext
+  intro v
+  rw [Log.FrameAddress.version_iff]
+  have bound := basis.bounded
+  simp only [coordinates, Log.FrameAddress.aligned, Log.FrameAddress.fits, UInt64.size, version]
+  split <;> simp <;> omega
 
 theorem aligned_iff (basis : StreamBasis) (p v : Nat) :
     alignedAt p v = some basis ↔ basis.version p = some v := by
@@ -248,12 +262,11 @@ theorem aligned_iff (basis : StreamBasis) (p v : Nat) :
 /-- The upload captures the physical tip before the asynchronous write.
     A census projection version is never an input to tail coverage. -/
 def position (basis : StreamBasis) (v : Nat) : Option Nat :=
-  if basis.offset ≤ v ∧ v ≤ 18446744073709551615 then some (v - basis.offset) else none
+  Log.FrameAddress.position basis.coordinates v
 
 theorem position_iff (basis : StreamBasis) (p v : Nat) :
     basis.position v = some p ↔ basis.version p = some v := by
-  unfold position version
-  split <;> split <;> simp <;> omega
+  rw [position, ← Log.FrameAddress.inverse, coordinate_version]
 
 def pendingTail (p : Nat) (published : Option Nat) : Bool :=
   match published with
@@ -1272,12 +1285,7 @@ theorem page_basis_unique {left right : StreamBasis}
     | none => simp [pageFrames, List.zipIdx_cons, List.mapM_cons, k] at b
     | some g =>
       have same := (openSlot_exact h).2.1.symm.trans (openSlot_exact k).2.1
-      have eq := (Prod.mk.inj (Option.some.inj same)).1
-      cases left
-      cases right
-      simp [StreamBasis.coordinates] at eq
-      cases Int.ofNat.inj eq
-      rfl
+      exact StreamBasis.coordinates_injective (Prod.mk.inj (Option.some.inj same)).1
 
 /-- Reopen at a derived checkpoint, extend at its exact successor and
     recover the same receipt state as uninterrupted replay. -/

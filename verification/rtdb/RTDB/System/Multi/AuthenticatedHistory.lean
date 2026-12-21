@@ -342,18 +342,71 @@ def Transfer.opening (a : Transfer) (image : ImageBinding) (root : ImportedRoot)
       (importBasis image root owner 0 image.version image.recorded)
   else none
 
+theorem transfer_opening_iff {a : Transfer} {image root owner signed stream} :
+    a.opening image root owner signed = some stream ↔
+    a.authorized owner root ∧ root.image = image ∧ owner ≠ 0 ∧ owner ≠ image.source ∧
+    0 < image.version ∧ stream.offset = image.version ∧ a.predecessor = some .empty ∧
+    a.position = 1 ∧ a.header = some stream.coordinates ∧ signed = some (.succeedsLoss image.source
+      ⟨⟨owner, image.source, image.version, some image.recorded⟩, none⟩ root) := by
+  have aligned : StreamBasis.alignedAt 0 image.version = some stream ↔ stream.offset = image.version := by
+    rw [StreamBasis.aligned_iff]
+    have bound := stream.bounded
+    simp [StreamBasis.version, show stream.offset ≤ 18446744073709551615 by omega]
+  unfold Transfer.opening
+  constructor
+  · intro hit
+    split at hit
+    · rename_i authority
+      obtain ⟨birth, observed, opened⟩ := Option.bind_eq_some_iff.mp hit
+      obtain ⟨pred, pos, _, header, sameBirth⟩ := opened_predecessor observed
+      unfold importBasis at opened
+      split at opened
+      · rename_i valid
+        obtain ⟨same, nonzero, different, _, _, _, positive, exactBirth⟩ := valid
+        rw [same] at different exactBirth
+        rw [opened] at header
+        rw [exactBirth] at sameBirth
+        exact ⟨authority, same, nonzero, different, positive, aligned.mp opened, pred, pos, header, sameBirth⟩
+      · contradiction
+    · contradiction
+  · rintro ⟨authority, same, nonzero, different, positive, offset, pred, pos, header, sameBirth⟩
+    have mapped := aligned.mpr offset
+    rw [ite_eq_left authority, openSingleton, pred, pos, header, mapped, sameBirth]
+    simp [importBasis, same, nonzero, different, positive, mapped]
+
+/-- Imported placement is precisely the signed address law. The journal's
+    extra observations are the transfer authority and the signed lineage. -/
+theorem transfer_address_iff {a : Transfer} {image root owner signed stream} :
+    a.opening image root owner signed = some stream ↔
+    a.authorized owner root ∧ root.image = image ∧ owner ≠ 0 ∧ owner ≠ image.source ∧
+    a.predecessor = some .empty ∧
+    (a.header.bind fun coords =>
+      Log.FrameAddress.acceptsGenesis (.imported image.version) coords a.position) =
+        some stream.coordinates ∧
+    signed = some (.succeedsLoss image.source
+      ⟨⟨owner, image.source, image.version, some image.recorded⟩, none⟩ root) := by
+  rw [transfer_opening_iff]
+  constructor
+  · rintro ⟨auth, same, ownerOk, distinct, positive, offset, pred, pos, header, birth⟩
+    refine ⟨auth, same, ownerOk, distinct, pred, ?_, birth⟩
+    rw [header, Option.bind_some, Log.FrameAddress.imported_at_iff]
+    have bound := stream.bounded
+    exact ⟨positive, by omega, pos, by rw [StreamBasis.coordinates, offset], rfl⟩
+  · rintro ⟨auth, same, ownerOk, distinct, pred, addr, birth⟩
+    obtain ⟨header, present, opened⟩ := Option.bind_eq_some_iff.mp addr
+    obtain ⟨positive, _, pos, placed, agrees⟩ := Log.FrameAddress.imported_at_iff.mp opened
+    have offset := congrArg FrameCoordinates.offset (agrees.trans placed)
+    simp [StreamBasis.coordinates, Log.FrameAddress.aligned] at offset
+    exact ⟨auth, same, ownerOk, distinct, positive, Int.ofNat.inj offset, pred, pos,
+      by rw [agrees, present], birth⟩
+
 theorem transfer_opening {a : Transfer} {image root owner signed stream}
     (hit : a.opening image root owner signed = some stream) :
     a.authorized owner root ∧ root.image = image ∧ a.predecessor = some .empty ∧
     a.position = 1 ∧ signed = some (.succeedsLoss image.source
       ⟨⟨owner, image.source, image.version, some image.recorded⟩, none⟩ root) := by
-  unfold Transfer.opening at hit
-  split at hit
-  · rename_i authority
-    obtain ⟨same, _, _, _, opened⟩ := imported_identity hit
-    obtain ⟨pred, pos, _, _, birth⟩ := opened_predecessor opened
-    exact ⟨authority, same, pred, pos, birth⟩
-  · contradiction
+  obtain ⟨authority, same, _, _, _, _, pred, pos, _, birth⟩ := transfer_opening_iff.mp hit
+  exact ⟨authority, same, pred, pos, birth⟩
 
 /-- The imported cut is local position zero. Even if the source used
 the same numeric LSN, no local transaction frame at a positive position
@@ -364,33 +417,17 @@ theorem transfer_coordinates {a : Transfer} {image root owner signed stream}
     ∀ {V A C : Type} (codec : Record.Codec V A C) (frame : Core.Framed V)
       (tx : Retained.Tx A) ops, 0 < frame.pos →
       codec.read stream frame = some (.tx tx ops) → image.version < tx.pos := by
-  have opened : owner ≠ image.source ∧ StreamBasis.alignedAt 0 image.version = some stream := by
-    unfold Transfer.opening at hit
-    split at hit
-    · cases singleton : openSingleton a.predecessor a.position a.header image.version signed with
-      | none => simp [singleton] at hit
-      | some birth =>
-        rw [singleton] at hit
-        change importBasis image root owner 0 image.version image.recorded birth = some stream at hit
-        unfold importBasis at hit
-        split at hit
-        · rename_i valid
-          obtain ⟨same, _, different, _⟩ := valid
-          exact ⟨by rw [← same]; exact different, hit⟩
-        · contradiction
-    · contradiction
-  have zero := (stream.aligned_iff 0 image.version).mp opened.2
-  refine ⟨opened.1, (stream.position_iff 0 image.version).mpr zero, ?_⟩
+  obtain ⟨_, _, _, different, _, offset, _⟩ := transfer_opening_iff.mp hit
+  have zero : stream.version 0 = some image.version := by
+    have bound := stream.bounded
+    simp [StreamBasis.version, offset, show image.version ≤ 18446744073709551615 by omega]
+  refine ⟨different, (stream.position_iff 0 image.version).mpr zero, ?_⟩
   intro V A C codec frame tx ops positive decoded
   have mapped := (Record.transaction decoded).1
-  unfold StreamBasis.version at zero mapped
-  split at zero
-  · split at mapped
-    · have offset := Option.some.inj zero
-      have version := Option.some.inj mapped
-      rw [← offset, ← version]
-      exact Nat.add_lt_add_right positive stream.offset
-    · contradiction
+  unfold StreamBasis.version at mapped
+  split at mapped
+  · rw [← Option.some.inj mapped, ← offset]
+    simpa using Nat.add_lt_add_right positive stream.offset
   · contradiction
 
 /-- The first committed slot of the old Hot survives an arbitrary interval
