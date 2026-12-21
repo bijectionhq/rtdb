@@ -1254,6 +1254,12 @@ guarantee DurableAcknowledgement {
 guarantee ReferenceAnswer {
     -- Every answer lies in the admissible outcome set of the reference evaluation over the captured, masked, σ-projected prefix, independent of compaction layout and side-index artefact availability.
     -- Representation independence covers answers only, not refusals, budgets or disclosure.
+    -- For point reads compare the same line extensions, captured heads, retention floors and effective IID grants.
+    -- At each permitted cut the compacted prefix plus intervening slots must yield the full fold’s masked winner set, even after a later erase.
+    -- The comparison is between layouts at that observation, not between answers before and after the erase.
+    -- A missing reply, a suppressed answer and an admitted empty set are distinct in this projection.
+    -- A current overwrite cannot justify clipping a version still visible to a permitted historical reader.
+    -- RTDB.System.Execution.catalog_future_equivalence takes the applied catalog trace and decoder coordinates as premises.
     -- Approximate answers carry a certified exact prefix and a flagged tail; text statistics are a function of the snapshot or a recorded object.
     -- premises: StoredObject.ImmutablePublication, ReplayingBinary.EncoderIdentity.
     -- class: safety.

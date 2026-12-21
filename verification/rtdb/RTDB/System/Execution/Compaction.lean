@@ -300,4 +300,155 @@ theorem inert_slot_keeps_compaction_commit_coordinates :
     (physicalPieces fixturePieces 1 [none, some frame]).map
       (fun piece => (piece.event.pos, piece.event.prec.system)) = [(2, 7)] := rfl
 
+open PointTrace
+
+/-- An IID grant is supplied at each observation by the enclosing policy.
+The outer option records delivery, the inner option records admission.
+An admitted empty answer is the empty winner predicate. -/
+def LegalFuture {Image : Type} {n : Nat}
+    (floor : Fin n → Floor) (head : Fin n → Nat) (scope : Fin n → List Nat)
+    (point : Fin n → Point) (rows : Fin n → Den Image)
+    (reply : Fin n → Option (Option (Event Image → Prop))) : Prop :=
+  ∀ i, reply i = none ∨
+    ((point i).iid ∈ scope i ∧ (floor i).admits (head i) (point i) ∧
+      reply i = some (some ((point i).wins (rows i)))) ∨
+    (¬ ((point i).iid ∈ scope i ∧ (floor i).admits (head i) (point i))) ∧ reply i = some none
+
+/-- Quantifying over all loss patterns still detects every permitted difference.
+The reverse implication needs no agreement on inaccessible versions. -/
+theorem future_observations_iff {Image : Type} {n : Nat}
+    (floor : Fin n → Floor) (head : Fin n → Nat) (scope : Fin n → List Nat)
+    (point : Fin n → Point) (left right : Fin n → Den Image) :
+    (∀ reply, LegalFuture floor head scope point left reply ↔
+      LegalFuture floor head scope point right reply) ↔
+    ∀ i, (point i).iid ∈ scope i → (floor i).admits (head i) (point i) →
+      SamePoint (point i) (left i) (right i) := by
+  constructor
+  · intro same i granted admitted
+    let reply : Fin n → Option (Option (Event Image → Prop)) :=
+      fun j => if j = i then some (some ((point i).wins (left i))) else none
+    have possible : LegalFuture floor head scope point left reply := by
+      intro j
+      by_cases equal : j = i
+      · subst j
+        exact Or.inr (Or.inl ⟨granted, admitted, by simp [reply]⟩)
+      · exact Or.inl (if_neg equal)
+    have delivered := (same reply).mp possible i
+    have eq : (point i).wins (left i) = (point i).wins (right i) := by
+      simpa [reply, granted, admitted] using delivered
+    intro event
+    rw [eq]
+  · intro same reply
+    constructor <;> intro possible i <;>
+      rcases possible i with lost | ⟨granted, admitted, delivered⟩ | blocked
+    · exact Or.inl lost
+    · have eq : (point i).wins (left i) = (point i).wins (right i) :=
+        funext fun event => propext (same i granted admitted event)
+      exact Or.inr (Or.inl ⟨granted, admitted, by rw [← eq]; exact delivered⟩)
+    · exact Or.inr (Or.inr blocked)
+    · exact Or.inl lost
+    · have eq : (point i).wins (left i) = (point i).wins (right i) :=
+        funext fun event => propext (same i granted admitted event)
+      exact Or.inr (Or.inl ⟨granted, admitted, by rw [eq]; exact delivered⟩)
+    · exact Or.inr (Or.inr blocked)
+
+/-- Substitute a catalog once, then use the actual intervening slots at every
+observation of the same line. The instantiation for a deployment is logPort run db grows.
+Arbitrary sampling also covers repeated observations, stutter and interleaved readers. -/
+theorem catalog_future_equivalence {Value Image : Type} {n : Nat}
+    (port : Log.Port (Database.Slot Value)) (start : Nat)
+    {decode : Nat → Core.Batch Value → List (Piece Image)}
+    {contents : Catalog.File → List (Piece Image)}
+    (first : CatalogAt (port.view start) decode contents)
+    (coordinates : ∀ position batch, ∀ piece ∈ decode position batch,
+      piece.event.pos = position ∧ piece.event.prec.system = batch.t_c)
+    (bounded : first.floor.position ≤ (port.view start).head)
+    (timed : first.floor.system ≤ recordedTimeThrough (port.view start) first.floor.position)
+    (time : Fin n → Nat) (later : ∀ i, start ≤ time i)
+    (valid : ∀ i, Core.WF ((port.view (time i)).history.filterMap Core.frameEntry))
+    (floor : Fin n → Floor) (position : ∀ i, first.floor.position ≤ (floor i).position)
+    (system : ∀ i, first.floor.system ≤ (floor i).system)
+    (scope : Fin n → List Nat) (point : Fin n → Point)
+    (seen : ∀ i, (point i).seen = (port.view (time i)).head) :
+    let prior := port.view start
+    let view := fun i => port.view (time i)
+    let compacted := Catalog.represented contents first.catalog first.tail
+    ∀ reply, LegalFuture floor (fun i => (view i).head) scope point
+      (fun i => compacted.join (den (physicalPieces decode (1 + prior.head)
+        ((view i).history.drop prior.head)))) reply ↔
+      LegalFuture floor (fun i => (view i).head) scope point
+        (fun i => compactionDenotation decode (view i)) reply := by
+  intro prior view compacted
+  apply (future_observations_iff _ _ _ _ _ _).mpr
+  intro i _ admitted
+  have growth : prior.Grows (view i) := port.grows (later i)
+  have extended : prior.history ++ (view i).history.drop prior.head = (view i).history := by
+    obtain ⟨suffix, history⟩ := growth.1
+    rw [← history, List.drop_left' (show prior.history.length = prior.head from rfl)]
+  have clock : first.floor.system ≤ recordedTimeThrough (view i) first.floor.position := by
+    rw [recorded_time_stable_at_old_cut growth bounded]
+    exact timed
+  have same := first.retry_after_suffix (later := view i) _ extended (valid i) coordinates bounded clock
+  exact same.observe ⟨Nat.le_trans (position i) admitted.1,
+    Int.le_trans (system i) admitted.2.1, (seen i).symm.le, admitted.2.2.2⟩
+
+/-- A reader lacking a retained cut or a grant cannot force retention
+through this projection. A future regrant is assessed at its own observation. -/
+theorem inaccessible_versions_are_irrelevant {Image : Type} {n : Nat}
+    (floor : Fin n → Floor) (head : Fin n → Nat) (scope : Fin n → List Nat)
+    (point : Fin n → Point) (left right : Fin n → Den Image)
+    (blocked : ∀ i, (point i).iid ∉ scope i ∨ (point i).cut < (floor i).position ∨
+      (point i).system < (floor i).system) :
+    ∀ reply, LegalFuture floor head scope point left reply ↔
+      LegalFuture floor head scope point right reply := by
+  apply (future_observations_iff _ _ _ _ _ _).mpr
+  intro i granted admitted
+  rcases blocked i with revoked | pastCut | pastTime
+  · exact False.elim (revoked granted)
+  · exact False.elim (Nat.not_lt_of_ge admitted.1 pastCut)
+  · exact False.elim (Int.not_lt_of_ge admitted.2.1 pastTime)
+
+private def stockVersion (position : Nat) (system : Int) (units : Nat) : Piece Nat :=
+  ⟨⟨7, position, ⟨system, 0⟩, ⟨0, 1⟩, .put units⟩, ⟨0, 1⟩,
+    fun _ => ⟨Int.le_refl _, Int.le_refl _⟩, by simp [Repr.Op.isErase]⟩
+
+theorem retained_reader_separates_equal_heads :
+    let old := stockVersion 1 1 2
+    let current := stockVersion 2 2 1
+    let full := den [current, old]
+    let clipped := den (clipStream ⟨2, 2⟩ [current] [old])
+    let past : Point := ⟨1, 2, 7, 2, 1, 0⟩
+    let retained : Fin 1 → Floor := fun _ => ⟨1, 1⟩
+    let granted : Fin 1 → List Nat := fun _ => [7]
+    SamePoint ⟨2, 2, 7, 3, 2, 0⟩ clipped full ∧
+    ¬ (∀ reply, LegalFuture retained (fun _ => 2) granted (fun _ => past) (fun _ => full) reply ↔
+      LegalFuture retained (fun _ => 2) granted (fun _ => past) (fun _ => clipped) reply) := by
+  intro old current full clipped past retained granted
+  constructor
+  · exact (clip_stream_preserves_admitted_points ⟨2, 2⟩ 2 [current] [old]).observe
+      ⟨by decide, by decide, by decide, by decide, by decide⟩
+  · intro indistinguishable
+    have same : SamePoint past full clipped :=
+      (future_observations_iff _ _ _ _ _ _).mp indistinguishable 0
+        (by simp [granted, past]) ⟨by decide, by decide, by decide, by decide, by decide⟩
+    have wins : past.wins full old.event := by
+      refine ⟨⟨rfl, by decide, ⟨⟨rfl, old, by simp, rfl, by decide, by decide⟩,
+        by decide, by decide⟩, ?_⟩, ?_⟩
+      · rintro ⟨_, ⟨erase, piece, member, rfl⟩, _⟩
+        rcases List.mem_cons.mp member with rfl | rest
+        · exact Bool.noConfusion (show false = true from erase)
+        · obtain rfl := List.mem_singleton.mp rest
+          exact Bool.noConfusion (show false = true from erase)
+      · intro other candidate
+        obtain ⟨_, piece, member, rfl, _⟩ := candidate.2.2.1.1
+        rcases List.mem_cons.mp member with rfl | rest
+        · exact False.elim ((by decide : ¬ current.event.pos ≤ past.cut) candidate.2.1)
+        · obtain rfl := List.mem_singleton.mp rest
+          decide
+    have clippedWrite : (den [current]).writes past.valid old.event :=
+      ((same old.event).mp wins).1.2.2.1.1
+    obtain ⟨_, piece, member, equal, _⟩ := clippedWrite
+    obtain rfl := List.mem_singleton.mp member
+    exact (by decide : current.event.pos ≠ old.event.pos) (congrArg Event.pos equal)
+
 end RTDB.System.Execution
