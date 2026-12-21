@@ -2226,4 +2226,48 @@ theorem tied_ranked_changes :
 #print axioms ranked_frontier_delivery
 #print axioms tied_ranked_changes
 
+/-- For signed text replay, one extra resolved occurrence suffices even
+when that occurrence does not beat the pending score bound.
+Only the count prefix must beat it. Recheck the charged boundary on
+the complete selection, since a repeated position can still refuse.
+Here residual includes any exclusive incoming position, and the order
+and projections use the same complete corpus on both paths. -/
+theorem signed_text_delivery {Event Scope Value : Type}
+    (advance : List α → Event → List α) (owns : Event → Bool)
+    (visible edited residual : α → Bool) (runs : List (List Event))
+    (iid : α → Nat) (rank : List α → α → Int) (delivered : α → Bool)
+    (order : Order α) (windows : List Int) (frontier : Int)
+    (image cursor : α → Nat) (base side limit bytes : Nat)
+    (encode : List α × Option α → List UInt8)
+    (before current : Scope) (project replay : α → Value) (page : List α × Option α) :
+    let corpus := runs.flatMap (fun events =>
+      (events.foldl advance []).filter (fun x => visible x && !edited x))
+    let posted := runs.flatMap (signedPieces advance owns visible edited)
+    let score := rank corpus
+    let selected := corpus.filter residual
+    let seen := selected.filter delivered
+    let complete := fun i => (selected.filter (fun x => iid x == i)).all delivered
+    let kept := chargedPrefix image limit (bytes - base) (selected.mergeSort order.le)
+    (∀ a b, order.le a b = true → score b ≤ score a) →
+    RankCutoff.rankFrontier (unseenBest iid (rank posted) complete posted) windows = some frontier →
+    limit ≤ (seen.filter (fun x => decide (frontier < score x))).length →
+    limit < seen.length →
+    distinctFront order kept.1 kept.2 = true →
+    before = current →
+    (∀ x ∈ page.1, project x = replay x) →
+    encodedPage encode bytes (checkedRanked order image cursor base side limit bytes seen) =
+      some page →
+    encodedPage encode bytes (checkedRanked order image cursor base side limit bytes selected) =
+      some page ∧
+    (before, page.1.map project, page.2) = (current, page.1.map replay, page.2) := by
+  intro corpus posted score selected seen complete kept refines bound enough extra distinct scope values sent
+  have front := signed_text_prefix advance owns visible edited residual runs iid rank delivered
+    order limit windows frontier refines bound enough
+  have full : limit < selected.length :=
+    Nat.lt_of_lt_of_le extra (List.length_filter_le delivered selected)
+  exact ranked_frontier_delivery order image cursor base side limit bytes encode seen selected
+    before current project replay page sent scope front ⟨fun _ => full, fun _ => extra⟩ distinct values
+
+#print axioms signed_text_delivery
+
 end RTDB.Query
