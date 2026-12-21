@@ -7,7 +7,7 @@
 
 use prost::Message;
 use rtdb_format::log_record::RecordFacts;
-use rtdb_value::{coord::{DatabaseId, LogCut, LogId, Version as LogVersion}, id::Iid};
+use rtdb_value::{coord::{LogCut, LogId}, id::Iid};
 
 use {
     rtdb_typed::submit::{Evidence, Head},
@@ -215,7 +215,7 @@ pub(super) fn receipt(receipt: &Receipt) -> Result<proto::Receipt> {
 // or a reader projects the adapter answer without the native outcome.
 pub(super) fn check_adapter_receipt(receipt: &Receipt) -> Result<()> {
     let Some(answer) = &receipt.adapter else { return Ok(()) };
-    if !answer.matches_recorded_head(evidence_head(receipt.basis, receipt.system_time)) {
+    if !answer.matches_recorded_head(evidence_head(receipt.timed_cut())) {
         return Err(invalid_record().with_prior_use_unknown());
     }
     match (answer, &receipt.outcome) {
@@ -245,7 +245,7 @@ pub(super) fn receipt_of(receipt: Option<proto::Receipt>) -> Result<Receipt> {
     let receipt = required(receipt, "a receipt")?;
     let basis = cut_of(receipt.basis)?;
     let system_time = timestamp_of(receipt.system_time, "a receipt's system time")?;
-    let head = evidence_head(basis, system_time);
+    let head = evidence_head(Cut { basis, system_time });
     let decoded = Receipt {
         key: rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(&required(receipt.key, "a receipt's key")?)
             .map_err(|_| crate::errors::invalid_record())?,
@@ -396,9 +396,9 @@ fn evidence(evidence: &Evidence) -> Result<proto::AdapterEvidence> {
     Ok(proto::AdapterEvidence { kind: Some(kind) })
 }
 
-pub(super) fn evidence_head(basis: rtdb_value::coord::Cut, system_time: Timestamp) -> Head {
+pub(super) fn evidence_head(Cut { basis, system_time }: Cut) -> Head {
     Head {
-        cut: LogCut { log: LogId::of(DatabaseId(basis.database_id())), through: LogVersion(basis.position()) },
+        cut: LogCut { log: LogId::of(basis.database), through: basis.version() },
         time: Some(system_time),
     }
 }
@@ -657,7 +657,7 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
 #[cfg(test)]
 mod tests {
     use rtdb_index::lifecycle::SectionCoverage;
-    use rtdb_value::{id::PlacementClass, unit_digest::UnitDigest};
+    use rtdb_value::{coord::{DatabaseId, Version as LogVersion}, id::PlacementClass, unit_digest::UnitDigest};
 
     use super::*;
     use rtdb_typed::submit::{AddResult, Branch, Key, Refusal, RowDeadlineAddress, RowDeadlineEdited, SubmitSite};
@@ -1072,7 +1072,7 @@ mod tests {
     fn a_receipt_round_trips_its_recorded_adapter_evidence_and_refuses_an_unrecorded_answer() {
         let original = record(Vec::new(), Metadata::default()).receipt;
         let applied = Evidence::Applied {
-            head: super::evidence_head(original.basis, original.system_time),
+            head: super::evidence_head(original.timed_cut()),
             branch: Branch::Primary, batch_digest: [3; 32],
             adds: vec![AddResult { mutation_ordinal: 1, effective_delta: -4 }],
             condition_adds: vec![AddResult { mutation_ordinal: 0, effective_delta: 2 }],
@@ -1092,7 +1092,7 @@ mod tests {
             fences: Vec::new(),
         };
         let conditional_denial = Evidence::Applied {
-            head: super::evidence_head(original.basis, original.system_time),
+            head: super::evidence_head(original.timed_cut()),
             branch: Branch::Alternative, batch_digest: [4; 32],
             adds: Vec::new(), condition_adds: Vec::new(), row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(),
             fit_denials: vec![rtdb_typed::submit::BoundGroup {

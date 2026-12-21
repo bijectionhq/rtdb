@@ -464,7 +464,7 @@ impl ResolvedTransact {
             return Err(invalid_record());
         }
         if let Some(delta) = &self.metadata.instant_series {
-            delta.require_cut(rtdb_value::coord::TimedCut { basis: self.receipt.basis, system_time: self.receipt.system_time })?;
+            delta.require_cut(self.receipt.timed_cut())?;
             if self.adapter_frame.is_none() || matches!(self.receipt.outcome, super::Outcome::Refused { .. }) {
                 return Err(invalid_record());
             }

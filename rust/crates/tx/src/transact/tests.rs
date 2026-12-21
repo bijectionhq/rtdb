@@ -1959,6 +1959,8 @@ async fn adoption_rejects_write_or_metadata_from_a_competing_grant() -> Result<(
     let (append, staged) = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
     let (rival, other) = prepare_typed(&seats.author, &seats.buffers, &request, 3, None).await?;
     let TransactionRecord::Tx(tx) = append.record();
+    let wrong_time = Cut { system_time: Timestamp(append.cut().system_time.0 + 1), ..append.cut() };
+    assert!(seats.author.adopt_staged(tx, Arc::clone(&staged), Arc::clone(append.meta()), wrong_time).is_err());
     assert!(seats.author.adopt_staged(tx, Arc::clone(&other), Arc::clone(rival.meta()), rival.cut()).is_err());
     assert!(seats.author.adopt_staged(tx, Arc::clone(&staged), Arc::clone(rival.meta()), append.cut()).is_err());
     assert!(seats.author.adopt_staged(tx, other, Arc::clone(append.meta()), append.cut()).is_err());
@@ -2385,6 +2387,8 @@ async fn empty_selected_arm_records_a_receipt_while_guard_only_validation_does_n
     assert!(applied.effects.is_empty());
     let receipt = applied.receipt.unwrap();
     assert_eq!(receipt.basis.position(), 1);
+    assert_eq!(receipt.timed_cut(), installed);
+    assert_eq!(receipt.key, write.key);
     assert!(matches!(receipt.outcome, Outcome::Otherwise { failed } if failed == [0]));
     let staged = applied.staged.unwrap();
     assert!(staged.tables().contains_key(&receipts_table()));

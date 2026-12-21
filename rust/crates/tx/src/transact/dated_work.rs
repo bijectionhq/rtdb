@@ -53,7 +53,7 @@ impl ResolvedTransact {
             key: self.receipt.key.as_bytes(),
             fingerprint: self.fingerprint,
         };
-        let decision = TimedCut { basis: self.receipt.basis, system_time: self.receipt.system_time };
+        let decision = self.receipt.timed_cut();
         let written: BTreeSet<_> = crate::record_effect::written_units(&self.effects).map(UnitDigest)
             .chain(self.metadata.instant_units().map(|unit| UnitDigest::of(unit))).collect();
         let (admissions, admit_before) = admit(request, founder, decision, &written, evidence)?.into_parts();

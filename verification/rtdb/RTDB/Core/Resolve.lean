@@ -1398,6 +1398,37 @@ theorem read_back_can_publish_without_append_reply (p : Pipeline V) (head : Stag
       some ⟨p.applied ++ [some (.batch head.batch)], tail⟩ := by
   simp [Pipeline.publish, queue, predecessor, confirms]
 
+/-- Invert the actual prepared record before asking whether its read-back
+can publish it.
+The ordered fold selects the full vector, even for an empty conditional arm.
+The drained pipeline counts every predecessor slot, including non-batches.
+The grant time and digest are external inputs, independent of the slot. -/
+theorem keyed_ordered_effect (port : ProgramPort S V) (m : Machine S (Batch V))
+    (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos)
+    (t : Time) (key : RetryKey) (guards : List Guard) (program : ProposedOp V)
+    (pos : Pos) (batch : { b : Batch V // b.ops ≠ [] ∨ b.key.isSome = true })
+    (digest : Digest) (seen : ReadBack)
+    (prepared : prepareSubmissionWithEraseRanges port m projection h floor t (some key)
+      (.guardedWrite guards program) = .ok (.writes pos batch)) :
+    pos = h.length + 1 ∧ batch.val = ⟨t, batch.val.ops, some key, none⟩ ∧
+    Guard.admitWithEraseRanges projection h floor guards = .ok () ∧
+    runProgram port (fold m (h.filterMap id)) program = .ok batch.val.ops ∧
+    (((Pipeline.mk h []).stage ⟨h.length, digest, batch.val⟩).bind (fun p => p.publish seen) =
+      some ⟨h ++ [some (.batch batch.val)], []⟩ ↔ confirms pos digest seen = true) := by
+  rw [prepareSubmissionWithEraseRanges, Submission.guards] at prepared
+  cases admitted : Guard.admitWithEraseRanges projection h floor guards with
+  | error cause => rw [admitted] at prepared; cases prepared
+  | ok unit =>
+    cases unit
+    rw [admitted] at prepared
+    cases selected : runProgram port (fold m (h.filterMap id)) program with
+    | error cause => rw [selected] at prepared; cases prepared
+    | ok ops =>
+      rw [selected] at prepared
+      cases ops <;> cases prepared <;> refine ⟨rfl, rfl, rfl, rfl, ?_⟩ <;>
+        cases confirmed : confirms (h.length + 1) digest seen <;>
+          simp [Pipeline.stage, Pipeline.resolverView, Pipeline.publish, confirmed]
+
 /-- One fresh, single-arm literal request, without procedure, settlement or
 ancillary effects. Classify the complete vector before running the program.
 An empty application projection need not mean an empty vector. -/
@@ -2848,6 +2879,64 @@ theorem owner_run (root : State A) (m : Machine S (Tx A × E)) (writes : A → L
       (es.foldl step root, m.run (replayMutations writes es)) := by
   rw [ownerMachine, product_fold]
   exact Prod.ext rfl (arms_in_order m writes m.init es)
+
+/-- Single-database, drained order with the full selected vector as the
+application projection of the answer.
+The caller supplies slot encoding, the common predecessor, ledger readiness
+and authentic read-back, but no receipt coordinates or replay answer.
+No claim is made about delivery, disclosure, or an unopened directory. -/
+theorem ordered_receipt_replay (port : ProgramPort S V) (m : Machine S (Batch V))
+    (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos)
+    (keyOf : Slot → RetryKey) (guards : List Guard) (program : ProposedOp V)
+    (s : State (List (Op V))) (turn : Turn (List (Op V)))
+    (batch : { b : Batch V // b.ops ≠ [] ∨ b.key.isSome = true })
+    (digest : Digest) (seen : ReadBack)
+    (prepared : prepareSubmissionWithEraseRanges port m projection h floor turn.assigned
+      (some (keyOf turn.request.slot)) (.guardedWrite guards program) =
+      .ok (.writes turn.grant batch))
+    (prior : turn.predecessor.pos = h.length)
+    (alone : turn.pending.any (joins turn.request.slot) = false)
+    (ready : turn.ready s = true) (window : checkWindow s turn = .valid)
+    (vacant : s.rows turn.request.slot = none)
+    (confirmed : confirms turn.grant digest seen = true) :
+    let ordered := { turn with result := some (.applied batch.val.ops) }
+    let tx : Tx (List (Op V)) :=
+      ⟨turn.request, seen.pos, batch.val.t, .applied batch.val.ops, turn.units, turn.sample⟩
+    seen.pos = turn.predecessor.pos + 1 ∧
+    batch.val.key = some (keyOf turn.request.slot) ∧
+    runProgram port (fold m (h.filterMap id)) program = .ok batch.val.ops ∧
+    ((Pipeline.mk h []).stage ⟨h.length, digest, batch.val⟩).bind (fun p => p.publish seen) =
+      some ⟨h ++ [some (.batch batch.val)], []⟩ ∧
+    judge s ordered = .append tx ∧
+    mutations id tx = batch.val.ops.map (fun op => (tx, op)) ∧
+    observe (step s (.tx tx)) (.retry turn.request) turn.retention false true = .unavailable ∧
+    ∀ retry : Turn (List (Op V)), retry.request.slot = turn.request.slot →
+      retry.pending.any (joins retry.request.slot) = false →
+      retry.ready (step s (.tx tx)) = true →
+      judge (step s (.tx tx)) retry =
+        if lapsed s.floor turn.request.slot batch.val.t retry.retention then .answer .expired
+        else if retry.request = turn.request then .answer (.original seen.pos tx.decision)
+        else .answer .conflict := by
+  intro ordered tx
+  obtain ⟨pos, shape, _, selected, publish⟩ := keyed_ordered_effect port m projection h floor
+    turn.assigned (keyOf turn.request.slot) guards program turn.grant batch digest seen prepared
+  have slot : seen.pos = turn.grant := by
+    simp only [confirms, decide_eq_true_eq] at confirmed
+    exact confirmed.1
+  have time : batch.val.t = turn.assigned := congrArg Batch.t shape
+  have made : judge s ordered = .append tx := by
+    refine (judge_append_iff s ordered tx).mpr ⟨alone, ready,
+      (miss_iff_vacant_of_window s turn window turn.retention).mpr vacant, window, rfl, ?_⟩
+    dsimp only [ordered, tx]
+    rw [slot, time]
+  refine ⟨slot.trans (pos.trans (congrArg Nat.succ prior.symm)), congrArg Batch.key shape,
+    selected, publish.mpr confirmed, made, rfl, ?_, ?_⟩
+  · obtain ⟨_, _, _, _, _, _, _, _, admitted⟩ := judge_append s ordered tx made
+    have fresh := admitted.1
+    change observe (step s (.tx tx)) (.retry tx.request) turn.retention false true = .unavailable
+    simp [observe, Query.slot, step, fresh, fresh.1]
+  intro retry same waiting next
+  exact retry_after_append s ordered retry tx made same waiting next
 
 /-- A duplicate would change the actual accumulator even though the
     receipt projection ignores it. The refusal contributes no increment. -/

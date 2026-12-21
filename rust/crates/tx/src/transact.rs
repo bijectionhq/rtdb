@@ -403,14 +403,18 @@ impl ResolvedTransact {
         (guards_ok && requires_ok).then_some(table)
     }
 
-    fn rebind_order(
-        &mut self, cut: rtdb_value::coord::TimedCut, now: Timestamp, census_moment: Timestamp,
-        valid_times: Option<&[Interval]>,
-    ) {
+    fn bind_order(&mut self, cut: Cut, now: Timestamp, census_moment: Timestamp) {
         self.receipt.basis = cut.basis;
         self.receipt.system_time = cut.system_time;
         self.admitted_at = now;
         self.census_moment = census_moment;
+    }
+
+    fn rebind_order(
+        &mut self, cut: Cut, now: Timestamp, census_moment: Timestamp,
+        valid_times: Option<&[Interval]>,
+    ) {
+        self.bind_order(cut, now, census_moment);
         let basis_value = matches!(self.effects.first(), Some(Effect::Put { .. }))
             .then(|| Value::Binary(cut.basis.to_bytes().to_vec()));
         for (index, effect) in self.effects.iter_mut().enumerate() {
@@ -432,32 +436,23 @@ impl ResolvedTransact {
     #[allow(clippy::too_many_arguments)]
     fn rebind_adapter_order(
         &mut self,
-        cut: rtdb_value::coord::TimedCut,
+        cut: Cut,
         now: Timestamp,
         census_moment: Timestamp,
         encoded_frame: Vec<u8>,
         from_commit: Interval,
         changes_effect_offsets: &[(usize, usize)],
         index_effect_indices: &[usize],
-        appended: Option<MetadataSections>,
     ) {
         let digest = rtdb_typed::submit::batch_digest(&encoded_frame);
-        self.receipt.basis = cut.basis;
-        self.receipt.system_time = cut.system_time;
+        self.bind_order(cut, now, census_moment);
         if let Some(rtdb_typed::submit::Evidence::Applied { batch_digest, head, .. }) = &mut self.receipt.adapter {
             *batch_digest = digest;
-            *head = rtdb_typed::submit::Head {
-                cut: rtdb_value::coord::LogCut {
-                    log: rtdb_value::coord::LogId::of(cut.basis.database),
-                    through: rtdb_value::coord::Version(cut.basis.position()),
-                },
-                time: Some(cut.system_time),
-            };
+            *head = outcome::evidence_head(cut);
         }
-        self.admitted_at = now;
-        self.census_moment = census_moment;
         self.adapter_frame = Some(encoded_frame);
-        self.appended = appended;
+        // Rebuild any row addresses from the rebound staged headers.
+        self.appended = None;
         let basis_value = Value::Binary(cut.basis.to_bytes().to_vec());
         for effect in &mut self.effects {
             if let Effect::Put { cells, .. } = effect {
@@ -526,7 +521,7 @@ impl ResolvedTransact {
 
     /// The rows it removes, whose row deadlines end with it ([`db_writer::row_removals`]).
     pub fn row_removals(&self) -> rtdb_row_deadlines::RowRemovals {
-        let cut = Cut { basis: self.receipt.basis, system_time: self.receipt.system_time };
+        let cut = self.receipt.timed_cut();
         db_writer::row_removals(cut, &self.metadata, &self.effects)
     }
 
@@ -606,7 +601,7 @@ impl ResolvedTransact {
         (self.receipt.erasure.is_none()
             && self.receipt_namespace.is_none()
             && matches!(self.receipt.outcome, Outcome::Then | Outcome::Otherwise { .. } | Outcome::Refused { .. }))
-            .then_some(Cut { basis: self.receipt.basis, system_time: self.receipt.system_time })
+            .then_some(self.receipt.timed_cut())
     }
 
     pub fn receipt_namespace(&self) -> Option<[u8; 32]> { self.receipt_namespace }

@@ -67,6 +67,8 @@
 -- A swap below the inclusive closure uses GenerationBelowFloor without fabricating a row mutation or wrapping.
 -- A mismatched applied head or contradictory native outcome is invalid evidence.
 -- The exclusive local fold installs a checked transaction or staged group only after every catalog taint succeeds.
+-- Rebinding replaces the speculative receipt basis and system time together from the ordered grant.
+-- The admission sample and census moment retain their separate meanings.
 -- A staged write must carry the transaction key of the receipt cut, and its metadata must name that cut.
 -- Failure leaves the previous head and owed notice installed and releases no new receipt from that fold.
 -- Replay exposes the checked record's effects in order, even when the selected arm has no row effects.
@@ -832,6 +834,9 @@ invariant ReplayRequiresTheRetainedCommitment {
 -- At a drained predecessor, Resolve.literal_publication_iff requires exactly a nonempty vector, admitted ranges and effective read-back at the next position with the staged digest.
 -- With no writes, the same admitted guards return the predecessor cut even with a retry key.
 -- An ordinary keyed write that selects an empty arm still records its decision at the assigned cut.
+-- Resolve.keyed_ordered_effect recovers the key, time and complete selected vector from that preparation before confirmation.
+-- Missing confirmation supplies neither a published cut nor evidence of absence.
+-- Resolve.Retained.ordered_receipt_replay uses the confirmed position and batch time for the original decision, even if a retry proposes different effects.
 -- A missed internal session resolution instead answers at the predecessor without deciding the logical key.
 -- Application consumes the selected mutations of the authenticated transaction in their original order, once per decided slot.
 -- A recorded refusal occupies that slot without applying either arm, even if it carries retirement bookkeeping.

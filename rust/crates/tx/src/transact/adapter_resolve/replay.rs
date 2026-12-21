@@ -54,7 +54,7 @@ pub(in crate::transact) fn check_record(
         || frame.predecessor().cut != (LogCut { log: db_log, through: Version(predecessor) })
         || (local_predecessor && frame.predecessor().time != (head.basis.position() > 0).then_some(head.system_time))
         || frame.predecessor().time.is_some_and(|time| time > receipt.system_time)
-        || applied != crate::transact::outcome::evidence_head(receipt.basis, receipt.system_time)
+        || applied != crate::transact::outcome::evidence_head(receipt.timed_cut())
         || receipt.adapter != Some(frame.evidence(adapter::batch_digest(frame_bytes)))
     {
         return Err(invalid_record());
@@ -81,7 +81,7 @@ pub(in crate::transact) fn check_record(
     }
     match frame.outcome() {
         BatchOutcome::Writes { branch, writes, adds: added, condition_adds, row_deadlines, cancelled, erasures, fit_denials, .. } => {
-            let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
+            let cut = receipt.timed_cut();
             if let Some(fit) = submit.fit_condition().filter(|_| *branch == adapter::Branch::Alternative) {
                 let denied = fit_denials.iter().map(adapter::BoundGroup::bound_key).collect::<BTreeSet<_>>();
                 let in_request_order = fit.groups().filter(|group| denied.contains(&group.bound_key()));
@@ -531,7 +531,7 @@ pub(in crate::transact) fn check_record(
             }
         }
         BatchOutcome::Refused(cause) => {
-            let mut effects = reclaim_effects(frame.reclaimed_bounds(), Cut { basis: receipt.basis, system_time: receipt.system_time })?;
+            let mut effects = reclaim_effects(frame.reclaimed_bounds(), receipt.timed_cut())?;
             if let Some(shard) = tx.kept_owner {
                 effects.retain(|effect| crate::typed::bound_places::effect_owner(view, effect) == Some(shard));
             }

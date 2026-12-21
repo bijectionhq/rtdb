@@ -1167,7 +1167,7 @@ class TransactionShellTests(ShellCase):
              "if codec().serialize(&value).map_err(|_| invalid())? != bytes {",
              ("if false {",)),
             ("text erase replay checks the section admission and the erase cut before folding",
-             "|| evidence.cut() != (Cut { basis: receipt.basis, system_time: receipt.system_time })",
+             "|| evidence.cut() != receipt.timed_cut()",
              ("",)),
             ("text erase replay checks the section admission and the erase cut before folding",
              "id == TextEraseCorrections::ID",
@@ -5080,7 +5080,7 @@ class TransactionShellTests(ShellCase):
             ("only first mints get a new expiry at the ordered stamp and class window",
              "fixed_expiry(decision.system_time, window)", "fixed_expiry(lower, window)"),
             ("the transaction derives request and written units from the selected ordered effect",
-             "crate::record_effect::written_units(&self.effects).map(UnitDigest).collect();\n        let (admissions, admit_before)",
-             "crate::record_effect::written_units(&[]).map(UnitDigest).collect();\n        let (admissions, admit_before)"),
+             "crate::record_effect::written_units(&self.effects).map(UnitDigest)",
+             "crate::record_effect::written_units(&[]).map(UnitDigest)"),
         ):
             self.check_rejected_replacements("dated-work-admission", law, original, (mutant,))

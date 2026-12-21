@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/model.rs"],
+      "require": {
+        "receipt coordinates keep the original basis and assigned time together": "impl Receipt \\{\\s*pub\\(crate\\) fn timed_cut\\(&self\\) -> Cut \\{\\s*Cut \\{ basis: self\\.basis, system_time: self\\.system_time \\}\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/fold-persisted/src/persisted/batch_times.rs"
       ],

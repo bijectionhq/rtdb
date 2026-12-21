@@ -81,6 +81,10 @@ pub struct Receipt {
 }
 
 impl Receipt {
+    pub(crate) fn timed_cut(&self) -> Cut {
+        Cut { basis: self.basis, system_time: self.system_time }
+    }
+
     pub(crate) fn original_at(&self, database: [u8; 16], position: u64) -> bool {
         !self.replayed && self.basis == Basis::new(database, position)
     }

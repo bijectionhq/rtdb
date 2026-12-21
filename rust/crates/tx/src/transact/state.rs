@@ -34,12 +34,6 @@ pub enum Resolved {
     NeedReads(BTreeSet<ReadKey>),
 }
 
-impl Receipt {
-    fn timed_cut(&self) -> Cut {
-        Cut { basis: self.basis, system_time: self.system_time }
-    }
-}
-
 pub struct PreparedAppend {
     pub(super) record: TransactionRecord,
     /// The metadata once the record publishes.
@@ -1035,7 +1029,7 @@ impl RebindableAppend {
                         MeasuredCensusKind::Put { bucket, counter_slots, counter, size } => {
                             census.apply_measured_put(
                                 row_id, bucket, &counter_slots, counter, size,
-                                cut.system_time, valid_time, frame.position.0, ordinal as u64,
+                                cut.system_time, valid_time, cut.basis.position(), ordinal as u64,
                             )?;
                         }
                         MeasuredCensusKind::Delete => {
@@ -1044,7 +1038,7 @@ impl RebindableAppend {
                         MeasuredCensusKind::ChangesPut { .. } => return Ok(None),
                     }
                 }
-                footprint.rebind_position(frame.position.0);
+                footprint.rebind_position(cut.basis.position());
                 prepared.meta = Arc::new(next_meta);
                 Ok(Some((prepared, Arc::new(write), footprint)))
             }
@@ -1188,9 +1182,9 @@ impl RebindableAppend {
             TimeReq::Hint { hint, observed } => (Some(observed), Some(hint)),
         };
         let encoded_frame = split_frame.encode_rebound(
-            Some(frame.position.0 - 1),
+            Some(cut.basis.position() - 1),
             predecessor_time.map(|t| t.0),
-            Some(frame.position.0),
+            Some(cut.basis.position()),
             Some(cut.system_time.0),
             Some(now.0),
             effective_observed,
@@ -1199,15 +1193,14 @@ impl RebindableAppend {
             time.predecessor.map(|t| t.0),
         );
 
-        let old_position = tx.receipt.basis.position();
-        let old_system_time = tx.receipt.system_time;
+        let old_cut = tx.receipt.timed_cut();
         let basis_bytes = cut.basis.to_bytes();
         let key = db_writer::tx_key(cut)?;
 
         // Update tx (receipt, adapter_frame, effects, admitted_at, census_moment) first so StoredReceipt encodes the new receipt.
         tx.rebind_adapter_order(
             cut, now, census_moment, encoded_frame, from_commit,
-            &changes_effect_offsets, &index_effect_indices, None,
+            &changes_effect_offsets, &index_effect_indices,
         );
         let receipt_encoded = StoredReceipt::new(tx.receipt.clone(), tx, None).encode()?;
         let mut data_tables = Vec::new();
@@ -1228,8 +1221,8 @@ impl RebindableAppend {
             &changes_tables,
             key,
             tx_basis,
-            old_position,
-            old_system_time,
+            old_cut.basis.position(),
+            old_cut.system_time,
             &receipt_encoded,
             &basis_bytes,
             &lineage_keys,
@@ -1254,7 +1247,7 @@ impl RebindableAppend {
             }
             row_slots.sort_unstable_by_key(|slot| slot.writer_receipt);
             let addresses = rtdb_fold_persisted::sections::RowAddresses::from_local_slots(
-                cut.basis.database_id(), frame.position, row_slots,
+                cut.basis.database_id(), cut.basis.version(), row_slots,
             )?.with_keyed_rows(keyed_rows)?;
             prepared.sections.row_addresses = Some(addresses.clone());
             tx.appended = Some(prepared.sections.clone());
@@ -1266,7 +1259,7 @@ impl RebindableAppend {
         // Pre-compute every census operation and rebound `$changes` footprint rows using the
         // immutable census register (verified identical to live `meta` by `catalog_matches`).
         let register = prepared.meta.census_fold().aggregate().register();
-        let new_pos_bytes = frame.position.0.to_be_bytes();
+        let new_pos_bytes = cut.basis.position().to_be_bytes();
         let mut census_ops = Vec::new();
         for table_meta in tables {
             let include_census = rtdb_fold_persisted::census::includes(&table_meta.table);
@@ -1343,7 +1336,7 @@ impl RebindableAppend {
                 }
             }
         }
-        footprint.rebind_position(frame.position.0);
+        footprint.rebind_position(cut.basis.position());
         Ok(Some(ReboundAdapterPayload {
             prepared,
             write: Arc::new(write),

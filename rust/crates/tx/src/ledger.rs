@@ -11,7 +11,7 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_value::{
-    coord::{Cut, TimedCut},
+    coord::Cut,
     error::{Anomaly, Result},
     labels::LabelScope,
     retry_identity::RetryIdentity,
@@ -57,7 +57,7 @@ impl ProjectedReceipt {
         mut receipt: Receipt, labels: Option<&LabelScope>,
     ) -> Result<Self> {
         if let Some(labels) = labels {
-            let cut = TimedCut { basis: receipt.basis, system_time: receipt.system_time };
+            let cut = receipt.timed_cut();
             let position = Box::pin(rtdb_fold_persisted::persisted::projected_basis(head, buffers, memory, cut, labels)).await?;
             receipt.basis = Cut::new(receipt.basis.database_id(), position);
         }
