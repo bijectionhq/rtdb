@@ -60,7 +60,7 @@ theorem restart_interpreter_iff (trial : List Step) :
     | nil => rfl
     | cons step tail =>
       cases step with
-      | refuse => contradiction
+      | refuse _ => simp [observe] at empty
       | reach event =>
         cases h : observe tail with
         | mk events failure => simp [observe, h] at empty
@@ -242,14 +242,14 @@ theorem stock_selection_exact (floor : Int64) (column : StockColumn R) (rows : L
     by_cases fits : max (truthBytes lane rows) (bitmap rows.length) ≤ free
     · have held : truthBytes lane rows ≤ free := by omega
       have growth : bitmap rows.length - truthBytes lane rows ≤ free - truthBytes lane rows := by omega
-      rw [if_pos held, if_pos growth, if_pos fits]
+      rw [ite_eq_left held, ite_eq_left growth, ite_eq_left fits]
     · have denied : ¬ 3 * bitmap rows.length + extra ≤ free := by omega
-      rw [if_neg fits]
+      rw [ite_eq_right fits]
       split
       · split
         · omega
-        · exact if_neg denied
-      · exact if_neg denied
+        · rfl
+      · rfl
 
 open RTDB.Recovery.OrderedIndex (Hit admitted eventsFor indexedRows indexed_eq_scan indexed_mem
   resume scanRows tableAt)
@@ -284,10 +284,15 @@ theorem ordered_stock_selection
       simp [StockColumn.read, stockTruth, lane, value, truth]
   rw [stock_selection_exact, residual, ← indexed_eq_scan]
   by_cases fits : max (truthBytes lane rows) (bitmap rows.length) ≤ free
-  · simp only [fits, if_true, Option.map_some, Option.some.injEq]
+  · simp only [ite_eq_left fits, Option.map_some, Option.some.injEq]
     unfold rows indexedRows
     apply congrArg (resume cursor)
-    simp [resume, admitted, List.filter_filter, Bool.and_comm]
+    have htrue : ∀ (xs : List Hit), List.filter (fun _ => true) xs = xs :=
+      fun xs => List.filter_eq_self.mpr fun _ _ => rfl
+    simp only [resume, Option.all_none, htrue, List.filter_filter]
+    apply List.filter_congr
+    intro row _
+    simp [admitted, Bool.and_comm]
   · simp [fits]
 
 #print axioms ordered_stock_selection

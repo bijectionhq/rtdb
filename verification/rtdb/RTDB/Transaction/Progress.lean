@@ -1,5 +1,4 @@
 import RTDB.Writer.Outcome
-import RTDB.System.Assumptions.RetryScope
 import RTDB.Reclaim.State
 import RTDB.Log.Logkeeper
 
@@ -219,7 +218,7 @@ theorem renewed_outcome {capacity budget admitted published : Nat}
   obtain ⟨r, cost, result⟩ := eventual_outcome run
   exact ⟨run, r, by omega, result⟩
 
-open RTDB.System.Assumptions
+open RTDB.Core.Resolve (RetryWait retryFloor retry_floor_spends_waits)
 
 /-- A first send costs a resolution round. Every further send in that
 round follows a completed wait. A pending call has no time bound. -/

@@ -1,5 +1,6 @@
 import Std
 import RTDB.Multi.ClaimCut
+import RTDB.Query.TypedRange
 import RTDB.Writer.Window
 
 namespace RTDB.Writer.SessionClaim
@@ -278,3 +279,34 @@ theorem a_distinct_retry_key_can_force_the_next_grant_over_a_boundary :
   simp [validHistory, later, boundary, crosses]
 
 end RTDB.Writer.SessionClaim
+
+namespace RTDB.Query.TypedRange
+
+open RTDB.Recovery.OrderedIndex (Hit)
+open RTDB.Writer.SessionClaim (Version validRange later boundary disjoint_extension_iff)
+
+/-- Compare supports on the same ordered key domain. The conservative
+history validator also watches keys beyond the typed page frontier.
+A retained captured key rules out *any* new version of that IID,
+including a keyless delete, and any newly crossed valid boundary. -/
+theorem valid_extension_protects_capture (q : OrderedGuard) (old : GuardCut)
+    {position : Nat} {cut start stop : Int} {edits : List (List Version × List Version)}
+    (prior : cut ≤ start) (advance : start ≤ stop)
+    (fresh : ∀ e ∈ edits, ∀ v ∈ e.1, later position cut v)
+    (pending : validRange (some q.lower) (some q.upper) position cut start (edits.map Prod.snd))
+    (valid : validRange (some q.lower) (some q.upper) position cut stop
+      (edits.map fun e => e.1 ++ e.2))
+    (h : Hit) (held : captured q (route q old)[q.limit]? h = true)
+    (added retained : List Version) (member : (added, retained) ∈ edits) :
+    h.1 ∉ added.filterMap Version.key ∧
+      (h.1 ∈ retained.filterMap Version.key →
+        added = [] ∧ ∀ v ∈ retained, ¬ boundary start stop v) := by
+  simp only [captured, insideRun, Bool.and_eq_true, decide_eq_true_eq] at held
+  have inside := held.1.1
+  have apart := (disjoint_extension_iff prior advance fresh pending).mp valid
+  obtain ⟨absent, stable⟩ := apart (added, retained) member
+  exact ⟨fun hit => absent ⟨h.1, hit, inside⟩, fun hit => stable ⟨h.1, hit, inside⟩⟩
+
+#print axioms valid_extension_protects_capture
+
+end RTDB.Query.TypedRange

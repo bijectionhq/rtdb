@@ -202,7 +202,10 @@ def CatalogAt.merge {Value Image : Type} {view : Log.View (Database.Slot Value)}
   tail := first.tail.filter (fun piece => !Catalog.absorbedBy publication.tail piece)
   floor := first.floor
   applied := Catalog.AppliedTrace.publication first.applied publication position [] planned (by simp)
-    applied (by simpa [maskBeforeAll] using kept) origin
+    applied (by
+      have htrue : ∀ (xs : List (Piece Image)), xs.filter (fun _ => true) = xs :=
+        fun xs => List.filter_eq_self.mpr fun _ _ => rfl
+      simpa [maskBeforeAll, htrue] using kept) origin
 
 /-- Appending the actual retry prefix gives the same winners as folding from genesis.
 A newly observed erase may change both answers. -/
@@ -332,7 +335,7 @@ theorem future_observations_iff {Image : Type} {n : Nat}
       by_cases equal : j = i
       · subst j
         exact Or.inr (Or.inl ⟨granted, admitted, by simp [reply]⟩)
-      · exact Or.inl (if_neg equal)
+      · exact Or.inl (ite_eq_right equal)
     have delivered := (same reply).mp possible i
     have eq : (point i).wins (left i) = (point i).wins (right i) := by
       simpa [reply, granted, admitted] using delivered
@@ -390,7 +393,7 @@ theorem catalog_future_equivalence {Value Image : Type} {n : Nat}
     exact timed
   have same := first.retry_after_suffix (later := view i) _ extended (valid i) coordinates bounded clock
   exact same.observe ⟨Nat.le_trans (position i) admitted.1,
-    Int.le_trans (system i) admitted.2.1, (seen i).symm.le, admitted.2.2.2⟩
+    Int.le_trans (system i) admitted.2.1, Nat.le_of_eq (seen i).symm, admitted.2.2.2⟩
 
 /-- A reader lacking a retained cut or a grant cannot force retention
 through this projection. A future regrant is assessed at its own observation. -/

@@ -177,7 +177,7 @@ theorem selection_cardinality (table : Table) (column : List Bytes)
         | some bs =>
           simp [List.mapM_cons, h, more] at selected
           subst bits
-          simp only [List.length_cons, ih more]
+          simp only [List.length_cons, ih bs more]
   · rw [selection_loaded] at selected
     cases opened : offsets.mapM (fun i => (column[i]?).bind (decode table)) with
     | none => simp [opened] at selected

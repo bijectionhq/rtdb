@@ -161,9 +161,9 @@ theorem exchange (a b : RetryKey) (i x j y : Bool) (items : i ≠ j) (tokens : x
     have separate : claims ≠ stock := by decide
     by_cases c : t = claims
     · have away : t ≠ stock := fun eq => separate (c.symm.trans eq)
-      simp only [away, false_and, if_false]
+      simp only [away, false_and, ite_false]
       exact same_value _ _ _ _
-    · simp only [c, false_and, if_false]
+    · simp only [c, false_and, ite_false]
       exact same_value _ _ _ _
 
 def resolver : Resolver Rows (ProposedOp Int64) Int64 ProgramRefusal :=

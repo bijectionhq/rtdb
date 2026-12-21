@@ -321,7 +321,7 @@ theorem disjoint (allocation : Nat) (s : Shares) (events : List (Nat × Event))
     have outside := other e List.mem_cons_self
     have tail := ih (fun x hx => other x (List.mem_cons_of_mem _ hx))
     unfold run at tail ⊢
-    rw [List.foldl_cons, if_neg outside]
+    rw [List.foldl_cons, ite_eq_right outside]
     exact tail
 
 theorem frame (s : Shares) (h : Nat) (ev : Event) (old : h < s.next) :
@@ -363,6 +363,7 @@ theorem last_release (s : Shares) (events : List Event) :
       (if s.live = [] then 0 else 1) := by
   induction events generalizing s with
   | nil => simp [releases]
+           rfl
   | cons e rest ih =>
     rw [releases, List.foldl_cons, Nat.add_assoc, ih]
     by_cases empty : s.live = []

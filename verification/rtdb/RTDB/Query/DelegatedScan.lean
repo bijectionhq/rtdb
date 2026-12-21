@@ -97,11 +97,13 @@ theorem restart_iff {E : Type} (before attempt answer : List E)
     have lengths := congrArg List.length eq
     simp only [List.length_append] at lengths
     refine ⟨List.length_eq_zero_iff.mp (by omega), ?_, ?_⟩
-    · by_contra extra
+    · apply Classical.byContradiction
+      intro extra
       obtain ⟨yes, no⟩ := residual_gap limit direct (direct + spent) (by omega) live
       rw [cpu, no] at yes
       contradiction
-    · by_contra extra
+    · apply Classical.byContradiction
+      intro extra
       have fits : resident + (capacity - resident) ≤ capacity := by omega
       have full : ¬ resident + held + (capacity - resident) ≤ capacity := by omega
       have child : capacity - resident ≤ capacity := by omega

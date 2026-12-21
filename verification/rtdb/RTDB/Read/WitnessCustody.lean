@@ -566,7 +566,7 @@ theorem stalled_reader (backing paid deadline now : Nat) :
     openScan now none (some (2 - live.length)) = .saturated ∧
     openScan now none (some (2 - stalled.length)) = .proceed ∧
     openScan deadline (some b.deadline) (some (2 - stalled.length)) = .expired := by
-  simp [release, resident, openScan]
+  simp [release, resident, openScan, List.filter_cons]
 
 end Response
 

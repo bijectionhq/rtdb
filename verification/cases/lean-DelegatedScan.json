@@ -13,7 +13,7 @@
       "order": 271,
       "name": "lean-delegated-scan-baseline",
       "expect": {
-        "axiom_reports": 3
+        "axiom_reports": 8
       }
     },
     {
@@ -21,14 +21,15 @@
       "name": "lean-delegated-scan-allow-later-head",
       "expect": {
         "failed_theorems": [
+          "route_controls",
           "successful_fragment_agrees_with_capture"
         ]
       },
       "mutations": [
         {
           "file": "verification/rtdb/RTDB/Query/DelegatedScan.lean",
-          "find": "if worker = coordinator ∧ privateEvents = [] then",
-          "replace": "if coordinator ≤ worker ∧ privateEvents = [] then"
+          "find": "if overlays = false ∧ cap = some requested ∧ recorded = some requested then cap.map answerAt",
+          "replace": "if overlays = false ∧ cap.any (requested ≤ ·) = true ∧ recorded = some requested then cap.map answerAt"
         }
       ]
     },
@@ -37,14 +38,15 @@
       "name": "lean-delegated-scan-accept-private-overlay",
       "expect": {
         "failed_theorems": [
+          "route_controls",
           "successful_fragment_agrees_with_capture"
         ]
       },
       "mutations": [
         {
           "file": "verification/rtdb/RTDB/Query/DelegatedScan.lean",
-          "find": "if worker = coordinator ∧ privateEvents = [] then",
-          "replace": "if worker = coordinator then"
+          "find": "if overlays = false ∧ cap = some requested ∧ recorded = some requested then cap.map answerAt",
+          "replace": "if cap = some requested ∧ recorded = some requested then cap.map answerAt"
         }
       ]
     },

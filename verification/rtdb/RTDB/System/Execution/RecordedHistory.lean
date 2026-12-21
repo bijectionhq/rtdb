@@ -310,12 +310,12 @@ theorem unique_attempts {xs : List (Action A)} (valid : Valid xs) : (serial xs).
     intro inc
     have tail := ih (fun i => by
       have h := inc i
-      cases e : Action.phase i x <;> simp [List.filterMap_cons, e, List.pairwise_cons] at h <;>
+      cases e : Action.phase i x <;> simp [e, List.pairwise_cons] at h <;>
         first | exact h | exact h.2)
     cases x with
     | order i effect =>
       have h := inc i
-      simp only [List.filterMap_cons, Action.phase, if_pos rfl, List.pairwise_cons] at h
+      simp only [List.filterMap_cons, Action.phase, ite_true, List.pairwise_cons] at h
       change (i :: serial ys).Nodup
       exact List.nodup_cons.mpr ⟨fun mem =>
         Nat.lt_irrefl _ (h.1 ordered ((order_mem ys i).1 mem)), tail⟩
@@ -387,7 +387,7 @@ theorem delayed_reply (tx : Tx A) :
     by_cases c : i = 2
     · subst i
       exact ⟨[ordered, released, received], rfl⟩
-    simp [List.filterMap_cons, Action.phase, a, b, c]
+    simp [Action.phase, a, b, c]
   · intro i
     by_cases a : i = 0
     · subst i
@@ -398,7 +398,7 @@ theorem delayed_reply (tx : Tx A) :
     by_cases c : i = 2
     · subst i
       exact ⟨[ordered, released, received], rfl⟩
-    simp [List.filterMap_cons, Action.phase, a, b, c]
+    simp [Action.phase, a, b, c]
 
 /-- Two interruptions of the same attempt, with identical caller endpoints.
     Only the second has consumed the slot. This is a lifecycle example,
@@ -446,7 +446,7 @@ theorem overlapping_orders :
     | by_cases b : i = 1
       · subst i
         exact ⟨[], rfl⟩
-      · simp [List.filterMap_cons, Action.phase, a, b]
+      · simp [Action.phase, a, b]
 
 theorem historical_after_completion :
     let done : List (Action Unit) := [.invoke 0, .order 0 (some (.floor 7)), .release 0, .receive 0]
@@ -461,7 +461,7 @@ theorem historical_after_completion :
   by_cases b : i = 1
   · subst i
     exact ⟨[], rfl⟩
-  simp [List.filterMap_cons, Action.phase, a, b]
+  simp [Action.phase, a, b]
 
 theorem receipt_without_order :
     ¬ Valid (A := Unit) [.invoke 0, .release 0, .receive 0] := by

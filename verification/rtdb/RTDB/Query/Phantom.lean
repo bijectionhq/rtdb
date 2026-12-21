@@ -62,7 +62,7 @@ theorem epoch_append_iff (suffix : List (Tx Int)) (t : Turn Int) (tx : Tx Int) :
   · rintro ⟨issued, hit⟩
     have domain := hit (.domain, 1) (by simp [expected])
     refine ⟨issued, ?_⟩
-    simp only [whole, if_pos rfl] at domain
+    simp only [whole, ite_true] at domain
     split at domain
     · have length : (puts suffix).length = 0 := by
         have eq := Option.some.inj domain
@@ -88,7 +88,9 @@ theorem epoch_append_sound (suffix : List (Tx Int)) (t : Turn Int) (tx : Tx Int)
       page q (snapshot suffix t.predecessor scope) (literal q (snapshot suffix t.predecessor scope)) := by
     unfold snapshot
     rw [quiet]
-    rfl
+    simp [page, literal, initialCut, RTDB.Recovery.OrderedIndex.scanRows,
+      RTDB.Recovery.OrderedIndex.postings, RTDB.Recovery.OrderedIndex.nominations,
+      RTDB.Repr.Layout.DistinctPage.distinctRuns]
   exact ⟨fun h => h.1, fun h => ⟨h, same⟩⟩
 
 private def order (ticket : UInt8) (head : Predecessor) (key : Int) : Turn Int :=
@@ -125,7 +127,7 @@ theorem empty_submit_pair :
     judge s (checkedTurn [putTen] reader) = .unrecorded := by
   intro s now a b
   obtain ⟨emptyA, emptyB, _, _, _, changed, stable, _, _⟩ := empty_thresholds_diverge
-  refine ⟨?_, rfl, emptyA, emptyB, rfl, rfl, changed, stable, rfl, ?_, ?_, ?_⟩
+  refine ⟨?_, rfl, emptyA, emptyB, by decide_cbv, by decide_cbv, changed, stable, by decide_cbv, ?_, ?_, ?_⟩
   · rfl
   · exact (judge_append s reader proposal (by rfl)).2.2.2.2.2.2.2.2
   · rfl
@@ -145,8 +147,7 @@ theorem two_ids :
     let q := { threshold 10 with upper := 11 }
     let point := fun id : Nat => { q with allow := fun _ i _ => decide (i = id) }
     let rival := { inserted with log := [(2, ⟨2, ⟨0, 1⟩, .put 10⟩)] }
-    let both := { inserted with log := inserted.log ++ [(2, ⟨3, ⟨0, 1⟩, .put 10⟩)],
-      systemAt := 3, clock := 3 }
+    let both := { inserted with log := inserted.log ++ [(2, ⟨3, ⟨0, 1⟩, .put 10⟩)], systemAt := 3, clock := 3 }
     route q initialCut = [] ∧
     validate (point 2) initialCut inserted = some true ∧
     validate (point 1) initialCut rival = some true ∧

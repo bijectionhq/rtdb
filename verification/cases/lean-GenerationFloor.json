@@ -12,21 +12,22 @@
     {
       "name": "lean-generation-floor-baseline",
       "expect": {
-        "axiom_reports": 12
+        "axiom_reports": 14
       }
     },
     {
       "name": "lean-generation-floor-retry-misses-the-fence-instant",
       "expect": {
         "failed_theorems": [
+          "retry_material",
           "retry_requires_payments"
         ]
       },
       "mutations": [
         {
           "file": "verification/rtdb/RTDB/Erase/Ledger.lean",
-          "find": "(monotone : fence ≤ readAt → cut ∈ past)",
-          "replace": "(monotone : fence < readAt → cut ∈ past)"
+          "find": "    {version cut readAt fence start stop : Nat}\n    (old : version ≤ cut) (writing : a.writing ≤ readAt)\n    (monotone : fence ≤ readAt → cut ∈ past)",
+          "replace": "    {version cut readAt fence start stop : Nat}\n    (old : version ≤ cut) (writing : a.writing ≤ readAt)\n    (monotone : fence < readAt → cut ∈ past)"
         }
       ]
     },

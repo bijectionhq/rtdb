@@ -255,7 +255,9 @@ theorem indexed_resume (front tail : List Hit) (last : Hit)
   let rows := (postings ids read).filter (admitted within permit)
   have split : rows.mergeSort hitOrder.le = front ++ last :: tail := by
     rw [indexed_eq_scan] at issued
-    simpa [scanRows, resume, rows, read] using issued
+    have htrue : ∀ (xs : List Hit), xs.filter (fun _ => true) = xs :=
+      fun xs => List.filter_eq_self.mpr fun _ _ => rfl
+    simpa [scanRows, resume, rows, read, htrue] using issued
   have sorted := List.pairwise_mergeSort hitOrder.trans hitOrder.total rows
   have unique : (rows.mergeSort hitOrder.le).Nodup :=
     (List.mergeSort_perm _ _).nodup_iff.mpr (List.Pairwise.filter _ (postings_unique ids read))
@@ -335,7 +337,7 @@ private theorem surviving_count (point key : Int) (spans : List (Span Int))
       have empty : (rest.filter (atKey point key)).length = 0 := by omega
       have selected : atKey point key span = decide (span.key = key) := by simp [atKey, inside]
       by_cases same : span.key = key <;>
-        simp [List.filter_cons, selected, inside, same, seekSpan, empty] <;> omega
+        simp [selected, inside, same, seekSpan, empty] <;> omega
     · have skipped : atKey point key span = false := by simp [atKey, inside]
       simpa [List.filter_cons, skipped, inside, seekSpan] using And.intro le count
 
@@ -377,7 +379,10 @@ theorem stock_rows (stock : Int64) (within : Int → Bool) (permit : Nat → Int
     indexedRows [0] (fun _ => [⟨0, ⟨0, 1⟩, .put stock.toInt⟩]) 0 0 within permit none =
       if within stock.toInt && permit 0 stock.toInt then [(stock.toInt, 0)] else [] := by
   rw [indexed_eq_scan]
-  change resume none (([(stock.toInt, 0)].filter (admitted within permit)).mergeSort hitOrder.le) = _
+  have post : postings [0] (fun _ => tableAt [⟨0, ⟨0, 1⟩, .put stock.toInt⟩] 0 0) = [(stock.toInt, 0)] := by
+    have hruns : distinctRuns none [0] = [0] := by decide
+    simp [postings, nominations, hruns, tableAt, step, Interval.contains]
+  simp only [scanRows, post]
   cases h : within stock.toInt <;> cases p : permit 0 stock.toInt <;>
     simp [resume, admitted, h, p]
 

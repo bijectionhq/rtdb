@@ -294,7 +294,7 @@ theorem interrupted_install (epoch cover applied basis : Nat) (behind : applied 
     Session.step waiting (.submit basis) = (waiting, []) ∧
     Session.step waiting (.applied cover) =
       (⟨.writable epoch cover, epoch, cover⟩, [.serve cover]) := by
-  simp [Session.step, Session.ready_eq, Nat.ne_of_lt behind, Nat.not_lt_of_ge behind.le,
-    Nat.max_eq_right behind.le]
+  simp [Session.step, Session.ready_eq, Nat.ne_of_lt behind, Nat.not_lt_of_ge (Nat.le_of_lt behind),
+    Nat.max_eq_right (Nat.le_of_lt behind)]
 
 end RTDB.Writer.Handoff

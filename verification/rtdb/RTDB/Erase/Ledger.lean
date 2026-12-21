@@ -213,7 +213,7 @@ theorem retry_material {book : Attempts} {domain child id : Nat}
     intro late
     exact review (Or.inl ⟨Or.inl ⟨by omega, late⟩, dirty⟩)
   have sealed : c.sealedAt ≤ leases := by
-    rcases handoff.2 with direct | ⟨adopt, retire, seal⟩
+    rcases handoff.2 with direct | ⟨adopt, retire, sealed'⟩
     · omega
     have moved : c.unroot ≤ roots := by
       apply Nat.le_of_not_gt

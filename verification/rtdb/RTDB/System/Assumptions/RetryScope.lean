@@ -18,26 +18,13 @@ relative to key admission. Each entry ends at a completed sleep. The
 non-wait intervals include resolution, admission and the preceding send.
 Wall observations can only advance this lower bound. The actual backoff
 and retry-after floor can only increase the initial 10 ms charge. -/
-structure RetryWait where
-  beforeNs : Nat
-  wall : Nat
-  requestedUs : Nat
-  asleepNs : Nat
+abbrev RetryWait := RTDB.Core.Resolve.RetryWait
 
-def retryFloor : List RetryWait → Nat → Nat
-  | [], floor => floor
-  | w :: rest, floor =>
-    retryFloor rest (max (floor + (w.beforeNs + 999) / 1000) w.wall +
-      max (max 10000 w.requestedUs) ((w.asleepNs + 999) / 1000))
+abbrev retryFloor := RTDB.Core.Resolve.retryFloor
 
 theorem retry_floor_spends_waits (waits : List RetryWait) (floor : Nat) :
-    floor + waits.length * 10000 ≤ retryFloor waits floor := by
-  induction waits generalizing floor with
-  | nil => simp [retryFloor]
-  | cons w rest ih =>
-    rw [retryFloor, List.length_cons]
-    refine Nat.le_trans ?_ (ih _)
-    omega
+    floor + waits.length * 10000 ≤ retryFloor waits floor :=
+  RTDB.Core.Resolve.retry_floor_spends_waits waits floor
 
 /-- Two author sessions provisioned with the database principal use one retry receipt key. -/
 theorem provisioned_retry_keeps_first_outcome

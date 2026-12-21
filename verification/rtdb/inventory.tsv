@@ -249,6 +249,7 @@ rust/crates/tenure/src/activation_rules.rs	activation	verus	retire	r-w6-tenure	R
 rust/crates/tenure/src/policy_rules.rs	takeover_policy	verus	retire	r-w6-tenure	RTDB.Writer / RTDB.Serve	design	retired
 rust/crates/tenure/src/session_rules.rs	writer_session	verus	retire	r-w6-tenure	RTDB.Writer.Session	design	retired
 rust/crates/trust/src/receipt_namespace/f2/preimage.rs	receipt_f2	verus	keep	eg-w8-access	Candidate preimage commits authority and exact birth coordinates [rtdb-trust]	design	active
+rust/crates/typed/src/judge.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
 rust/crates/typed/src/judge/bounded_add.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve bounded add and selected carrier emission (checked, counter_put)	design	active
 rust/crates/typed/src/judge/judge_step.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
 rust/crates/tx/src/control_order.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	area owned_flight_decision deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
@@ -268,7 +269,12 @@ rust/crates/tx/src/transact/address_close/settlement/admission.rs	erase_kernel	v
 rust/crates/tx/src/transact/checkpoint_input.rs	fold	verus	retire	r-w4-temporal	whole-state checkpoint decoder retired at 8075cc1083	design	retired
 rust/crates/tx/src/transact/checkpoint_input.rs	hosted_checkpoint_replay	verus	merge	r-w2-fold	fold	design	retired
 rust/crates/tx/src/transact/checkpoint_input.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w4-temporal	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
+rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
+rust/crates/tx/src/transact/decide.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
+rust/crates/tx/src/transact/decide/resolve.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
+rust/crates/tx/src/transact/decide/router.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
 rust/crates/tx/src/transact/publication.rs	apply_before_observe	verus	keep	r-w4-temporal	RTDB.Core.Resolve publication_excludes_reentry, checked TransactionRecord handoff and ordered catalog fold	design	active
+rust/crates/tx/src/transact/receipts.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
 rust/crates/tx/src/transact/publication.rs	hosted_held_index_apply	verus	retire	r-w4-temporal	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
 rust/crates/tx/src/transact/publication.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w4-temporal	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/tx/src/transact/publication.rs	hosted_ordinary_multikey_replay	verus	retire	r-w4-temporal	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired

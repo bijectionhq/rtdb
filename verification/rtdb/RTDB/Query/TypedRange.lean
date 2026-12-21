@@ -1,6 +1,5 @@
 import RTDB.Core.Values
 import RTDB.Recovery.OrderedIndex
-import RTDB.Writer.SessionClaim
 
 namespace RTDB.Query.TypedRange
 
@@ -428,30 +427,6 @@ theorem indexed_guard_iff (q : OrderedGuard) (old now : GuardCut) :
       page q old (literal q old) = page q now (literal q now) :=
   indexed_path_iff q old now []
 
-open RTDB.Writer.SessionClaim (Version validRange later boundary disjoint_extension_iff)
-
-/-- Compare supports on the same ordered key domain. The conservative
-history validator also watches keys beyond the typed page frontier.
-A retained captured key rules out *any* new version of that IID,
-including a keyless delete, and any newly crossed valid boundary. -/
-theorem valid_extension_protects_capture (q : OrderedGuard) (old : GuardCut)
-    {position : Nat} {cut start stop : Int} {edits : List (List Version × List Version)}
-    (prior : cut ≤ start) (advance : start ≤ stop)
-    (fresh : ∀ e ∈ edits, ∀ v ∈ e.1, later position cut v)
-    (pending : validRange (some q.lower) (some q.upper) position cut start (edits.map Prod.snd))
-    (valid : validRange (some q.lower) (some q.upper) position cut stop
-      (edits.map fun e => e.1 ++ e.2))
-    (h : Hit) (held : captured q (route q old)[q.limit]? h = true)
-    (added retained : List Version) (member : (added, retained) ∈ edits) :
-    h.1 ∉ added.filterMap Version.key ∧
-      (h.1 ∈ retained.filterMap Version.key →
-        added = [] ∧ ∀ v ∈ retained, ¬ boundary start stop v) := by
-  simp only [captured, insideRun, Bool.and_eq_true, decide_eq_true_eq] at held
-  have inside := held.1.1
-  have apart := (disjoint_extension_iff prior advance fresh pending).mp valid
-  obtain ⟨absent, stable⟩ := apart (added, retained) member
-  exact ⟨fun hit => absent ⟨h.1, hit, inside⟩, fun hit => stable ⟨h.1, hit, inside⟩⟩
-
 def threshold (n : Int) : OrderedGuard := ⟨n, 12, none, 3, fun _ _ _ => true⟩
 
 def initialCut : GuardCut := ⟨[], 1, 0, 1, 0, fun _ => none, fun _ => 7⟩
@@ -474,8 +449,7 @@ theorem empty_thresholds_diverge :
 theorem short_page_dependencies :
     let q := threshold 10
     let removed := { inserted with log := inserted.log ++ [(1, ⟨3, ⟨0, 1⟩, .delete⟩)], systemAt := 3, clock := 3 }
-    let replaced := { inserted with log := inserted.log ++ [(1, ⟨3, ⟨0, 1⟩, .put 10⟩)],
-      systemAt := 3, clock := 3, payload := fun _ => 8 }
+    let replaced := { inserted with log := inserted.log ++ [(1, ⟨3, ⟨0, 1⟩, .put 10⟩)], systemAt := 3, clock := 3, payload := fun _ => 8 }
     let live := { inserted with expires := fun _ => some 3 }
     validate q inserted removed = some false ∧
     validate q inserted replaced = some false ∧
@@ -492,7 +466,6 @@ theorem lookahead_is_part_of_the_guard :
     captured q (route q extra)[1]? (11, 2) = true ∧
     captured q (route q extra)[1]? (11, 3) = false := by decide_cbv
 
-#print axioms valid_extension_protects_capture
 #print axioms touches_iff_signed
 #print axioms indexed_path_iff
 #print axioms indexed_guard_iff

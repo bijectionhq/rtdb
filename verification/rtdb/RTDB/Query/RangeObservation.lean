@@ -1,4 +1,5 @@
 import RTDB.Query.TypedRange
+import RTDB.Writer.SessionClaim
 
 set_option autoImplicit false
 
@@ -71,6 +72,7 @@ theorem suffix_validation (q r : OrderedGuard) (old now : GuardCut) (cuts : List
   rw [validatePath_replay, validatePath_replay]
   simp only [replayAnswer, retainedAnswer, page, suffix_route q r old suffix permission,
     suffix_route q r now suffix permission, size]
+  rfl
 
 /-- For a row-limited forward page the outgoing position is derived.
 No next request is issued on exhaustion or without a delivered row. -/
@@ -112,8 +114,7 @@ theorem empty_answer_needs_suffix :
     by rw [rejected, accepted]; decide⟩
 
 private def appendTie (c : GuardCut) (id : Nat) : GuardCut :=
-  { c with log := c.log ++ [(id, ⟨c.systemAt + 1, ⟨0, 1⟩, .put 10⟩)],
-    systemAt := c.systemAt + 1, clock := c.clock + 1 }
+  { c with log := c.log ++ [(id, ⟨c.systemAt + 1, ⟨0, 1⟩, .put 10⟩)], systemAt := c.systemAt + 1, clock := c.clock + 1 }
 
 -- In this example each IID has exactly one put and system ranks are positions.
 private def singlePutHistories (c : GuardCut) : List (List Version) :=
@@ -143,7 +144,10 @@ theorem tied_insertion :
     second.bind OrderedGuard.cursor = some (10, 2) ∧
     readAt first pinned = some ([((10, 3), 7)], false) ∧
     readAt first now = some ([((10, 2), 7)], true) ∧
-    readAt second now = some ([((10, 3), 7)], false) := by decide_cbv
+    readAt second now = some ([((10, 3), 7)], false) := by
+  dsimp only
+  exact ⟨by decide_cbv, by decide_cbv, by decide_cbv, by decide_cbv, by decide_cbv,
+    by decide_cbv, by decide_cbv, by decide_cbv⟩
 
 /-- The writer sees the new version even though replay accepts.
 The history projection below is confined to the three distinct puts. -/

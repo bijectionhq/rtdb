@@ -448,18 +448,22 @@ theorem inventory_installed {capacity : Int64} {answer : Nat → Option Bool} {t
     (table.length : Int) = capacity.toInt + 1 ∧ table[0]? = some false ∧
       ∀ i ≤ capacity.toInt.toNat, table[i]? = answer i := by
   by_cases valid : 1 ≤ capacity.toInt ∧ capacity.toInt ≤ 4095
-  · cases collected : (List.range (capacity.toInt.toNat + 1)).mapM answer with
-    | none => simp [specializeInventory, valid, collected] at installed
+  · unfold specializeInventory at installed
+    rw [ite_eq_left valid] at installed
+    cases collected : (List.range (capacity.toInt.toNat + 1)).mapM answer with
+    | none => rw [collected] at installed; cases installed
     | some result =>
+      rw [collected] at installed
       by_cases zero : result[0]? = some false
-      · simp [specializeInventory, valid, collected, zero] at installed
+      · simp [zero] at installed
         subst table
         obtain ⟨len, points⟩ := inventory_points collected
         rw [List.length_range] at len
         refine ⟨by omega, zero, ?_⟩
         intro i inside
-        simpa only [List.getElem_range] using points i (by rw [List.length_range]; omega)
-      · simp [specializeInventory, valid, collected, zero] at installed
+        have hi := points i (by rw [List.length_range]; omega)
+        rwa [List.getElem_range] at hi
+      · simp [zero] at installed
   · simp [specializeInventory, valid] at installed
 
 theorem inventory_specialized_selection (cell : CounterCell) (capacity stock next : Int64)
@@ -536,7 +540,7 @@ theorem inventory_threshold (cell : CounterCell) (table : List Bool) (capacity s
     have weaker : 0 ≤ stock.toInt + -1 := by omega
     simp only [decide_eq_true passes, BoundedAdd.apply, neg, one, zero, lower, weaker, true_and]
   · have short : ¬ 1 ≤ stock.toInt + -1 := by omega
-    simp only [decide_eq_false passes, BoundedAdd.apply, neg, one, short, false_and, if_false]
+    simp only [decide_eq_false passes, BoundedAdd.apply, neg, one, short, false_and, ite_false]
 
 private def boundedGroupWrites (port : ProgramPort S V) (s : S) (group : BoundedAddGroup) :
     Except ProgramRefusal (Option (List (Op V))) := do
@@ -598,7 +602,7 @@ theorem run_refusing_read (port : ProgramPort S V) (s : S) (cell : CounterCell)
       | none => .error (.counterOutOfBounds cell)
       | some next => .ok [Op.put cell.table cell.iid cell.valid (port.counterValue s cell next)] := by
   rw [runProgram, boundedWrite, selectedWrite, read]
-  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure, if_neg (not_lt.mpr bounds)]
+  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure, ite_eq_right (Int.not_lt.mpr bounds)]
   cases spec.apply (current.getD 0) <;> rfl
 
 /-- The singleton condition of a live registered add, with neither arm
@@ -609,11 +613,11 @@ theorem run_single_add_condition (port : ProgramPort S V) (s : S) (cell : Counte
       (port.counter s cell).map (fun current =>
         ((spec.apply (current.getD 0)).map fun next =>
           Op.put cell.table cell.iid cell.valid (port.counterValue s cell next)).toList) := by
-  rw [runProgram, boundedWrite]
+  rw [runProgram, boundedWrite, selectedWrite]
   cases read : port.counter s cell with
   | error => rfl
   | ok current =>
-    simp only [Bind.bind, Except.bind, if_neg (not_lt.mpr bounds), Pure.pure, Except.pure, Except.map]
+    simp only [Bind.bind, Except.bind, ite_eq_right (Int.not_lt.mpr bounds), Pure.pure, Except.pure, Except.map]
     cases spec.apply (current.getD 0) <;> rfl
 
 /-- Compare one ordered opening, including an unavailable read.
@@ -632,7 +636,7 @@ theorem inventory_as_condition (port : ProgramPort S V) (s : S) (cell : CounterC
     obtain ⟨domain, point⟩ := covered current read
     have ordered : ¬ capacity.toInt < (1 : Int64).toInt := Int.not_lt.mpr positive
     simp only [Bind.bind, Except.bind, inventory_threshold cell table capacity _ domain point,
-      if_neg ordered, Pure.pure, Except.pure]
+      ite_eq_right ordered, Pure.pure, Except.pure]
     cases BoundedAdd.apply ⟨-1, 1, capacity⟩ (current.getD 0) <;> rfl
 
 /-- A later program opens the same overlay, even when that later program refuses. -/
@@ -1372,7 +1376,8 @@ theorem publication_excludes_reentry {p q later : Pipeline V} {seen rival : Read
     have first := (publication_position made).2
     have second := (publication_position h).1
     have monotone := delay.applied_mono
-    omega
+    rw [second, ← first] at old
+    exact False.elim (Nat.not_lt.mpr monotone (Nat.lt_of_succ_le old))
 
 /-- Before installation a discard alone cannot revoke evidence of the identical durable batch.
     Restaging at that position still requires the exact digest and an effective read-back. -/
@@ -2783,7 +2788,7 @@ theorem last_unit_prefix (legal : ReserveHistory orders root 2 es) (split : es =
         rw [full]
         decide
     exact ⟨fun h => False.elim (h tx (by simp)), fun _ _ => post.trans one⟩
-  | erase _ | restore .. | floor _ =>
+  | erase _ | restore _ _ | floor _ =>
     exact ⟨fun h => empty (fun t mem => h t (List.mem_append_left _ mem)),
       fun t mem => prior t (by simpa using mem)⟩
 
@@ -2838,7 +2843,7 @@ private theorem stock_nonincreasing {initial : Int64}
           | some next =>
             simpa [applyArm, mutations, arm, Option.toList] using noRefill [] tx rest next rfl arm
         | refused _ | sourcesRetired => simp [applyArm, mutations, arm]
-      | erase _ | restore .. | floor _ => exact Int.le_refl _
+      | erase _ | restore _ _ | floor _ => exact Int.le_refl _
 
 /-- Two admitted reserve turns may straddle arbitrary other transactions.
 Only the two turns use the registered rule. The prefix may include refills. -/
@@ -2853,8 +2858,9 @@ theorem last_unit_mixed {initial : Int64} {first second : Turn (Option Int64)}
     a.decision = .applied (some 1) ∧ b.decision = .applied none := by
   obtain ⟨win, _, post⟩ := reserve_append root initial xs first a earlier
   rw [last] at win post
-  have limit := stock_nonincreasing (root := root) (initial := initial)
-    (xs := xs ++ [.tx a]) (mid := mid) noRefill
+  have limit : ((stockMachine root initial).run ((xs ++ [.tx a]) ++ mid)).2.toInt ≤
+      ((stockMachine root initial).run (xs ++ [.tx a])).2.toInt :=
+    stock_nonincreasing noRefill
   rw [post] at limit
   change _ ≤ (1 : Int64).toInt at limit
   have answer := (reserve_append root initial _ second b later).1
@@ -2952,3 +2958,33 @@ theorem stale_second_primary :
 
 end LastUnit
 end RTDB.Core.Resolve.Retained
+
+namespace RTDB.Core.Resolve
+
+/-- Successful retry prefixes at the session boundary, in microseconds
+relative to key admission. Each entry ends at a completed sleep. The
+non-wait intervals include resolution, admission and the preceding send.
+Wall observations can only advance this lower bound. The actual backoff
+and retry-after floor can only increase the initial 10 ms charge. -/
+structure RetryWait where
+  beforeNs : Nat
+  wall : Nat
+  requestedUs : Nat
+  asleepNs : Nat
+
+def retryFloor : List RetryWait → Nat → Nat
+  | [], floor => floor
+  | w :: rest, floor =>
+    retryFloor rest (max (floor + (w.beforeNs + 999) / 1000) w.wall +
+      max (max 10000 w.requestedUs) ((w.asleepNs + 999) / 1000))
+
+theorem retry_floor_spends_waits (waits : List RetryWait) (floor : Nat) :
+    floor + waits.length * 10000 ≤ retryFloor waits floor := by
+  induction waits generalizing floor with
+  | nil => simp [retryFloor]
+  | cons w rest ih =>
+    rw [retryFloor, List.length_cons]
+    refine Nat.le_trans ?_ (ih _)
+    omega
+
+end RTDB.Core.Resolve

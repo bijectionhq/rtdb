@@ -191,7 +191,7 @@ theorem confined_seek (keys : List Nat) (lo hi first last : Nat)
   | cons i rest ih =>
     obtain ⟨later, tail⟩ := List.pairwise_cons.mp sorted
     by_cases small : i < max lo first
-    · simp only [List.dropWhile, decide_eq_true small, ↓reduceIte, ih tail]
+    · simp only [List.dropWhile, decide_eq_true small, ih tail]
       constructor
       · rintro ⟨j, hj, inside⟩
         exact ⟨j, List.mem_cons_of_mem _ hj, inside⟩
@@ -199,7 +199,7 @@ theorem confined_seek (keys : List Nat) (lo hi first last : Nat)
         rcases List.mem_cons.mp hj with rfl | member
         · omega
         · exact ⟨j, member, inside⟩
-    · simp only [List.dropWhile, decide_eq_false small, Bool.false_eq_true, ↓reduceIte,
+    · simp only [List.dropWhile, decide_eq_false small,
         List.head?_cons, Option.any_some, decide_eq_true_eq]
       constructor
       · intro reaches
