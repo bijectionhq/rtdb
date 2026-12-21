@@ -81,6 +81,9 @@ private theorem maxPrefix_le (safe : Nat → Prop) (n : Nat) : maxPrefix safe n 
     · exact Nat.le_refl _
     · exact Nat.le_succ_of_le ih
 
+/-- The bound never passes the applied head. -/
+theorem trim_bound_le_head (s : State) : trimBound s ≤ s.head := maxPrefix_le _ _
+
 /-- An empty tail also has a bound. At head the limit comes from the
 applied history itself. Earlier, the first suffix position witnesses it. -/
 theorem replacement_bound {s : State} {id : RootId} {cut : Position}

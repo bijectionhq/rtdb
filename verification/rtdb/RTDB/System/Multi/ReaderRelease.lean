@@ -1,6 +1,7 @@
 import Logkeeper.Fold
 import RTDB.Reclaim.Native
 import RTDB.Reclaim.ReaderDuty
+import RTDB.System.Multi.ReaderCensus
 import RTDB.System.Multi.RecoveredImage
 
 set_option autoImplicit false
@@ -213,6 +214,45 @@ theorem Released.reacquire (receipt : Released pub read name prior head)
   · simp [afterTrim, receipt.applied]
   · intro p pos hi
     exact (apply_sound take).1.2.1 p pos (Nat.le_trans hi (Nat.le_of_eq floor.symm))
+
+/-- The complete reader census on the winner's own image: the old reader at
+the predecessor, a writer hold from `mid` and a fresh session at the cut. -/
+def Released.shape (receipt : Released pub read name prior head) (fresh : Core.Incarnation)
+    (mid : Nat) (early : prior ≤ mid) (late : mid < cut) : ReaderCensus.Shape :=
+  ⟨name src.db cut read.fetched.bytes.catalog, fresh, prior, mid, cut, head, early, late,
+    receipt.applied⟩
+
+/-- Handover on the published winner. The census starts from exactly the
+handoff this receipt carries, after the epoch-two install of `windows`. Its
+bounds move from the predecessor through `mid` to the cut, the hold-first order
+moves nothing, and the successor census keeps only the recovery basis and the
+fresh reader at floor `cut`. Past the cut only a further rotation lifts the veto. -/
+theorem Released.census (receipt : Released pub read name prior head) (fresh : Core.Incarnation)
+    (mid : Nat) (early : prior ≤ mid) (late : mid < cut) :
+    let c := receipt.shape fresh mid early late
+    let image := name src.db cut read.fetched.bytes.catalog
+    ReaderCensus.heldGraph c = ReaderDuty.seat (pinned image prior cut head) 2 ∧
+    Reclaim.apply (pinned image prior cut head) none (.install 2) =
+      .ok (ReaderCensus.heldGraph c) ∧
+    Reclaim.apply (ReaderCensus.heldGraph c) (some 1) (.retain (.hold 3) 3 (replayTarget mid)) =
+      .error .notInstalled ∧
+    Reclaim.apply (ReaderCensus.heldGraph c) (some 2) (.retain (.hold 3) 3 (replayTarget mid)) =
+      .ok (ReaderCensus.withHold c) ∧
+    Reclaim.apply (ReaderCensus.withHold c) none (.retain (.session fresh) 4 (replayTarget cut)) =
+      .ok (ReaderCensus.census c) ∧
+    trimBound (ReaderCensus.census c) = prior ∧
+    trimBound (ReaderCensus.holdLeft c) = prior ∧
+    trimBound (ReaderCensus.oldLeft c) = mid ∧
+    trimBound (ReaderCensus.vacated c) = cut ∧
+    (∀ j r, (ReaderCensus.successor c).live j r ↔
+      (j = 0 ∧ r = recoveryRoot image cut) ∨ (j = 4 ∧ r = ⟨.session fresh, replayTarget cut⟩)) ∧
+    (ReaderCensus.successor c).floor = cut ∧
+    (cut < head → ¬ TrimSafe (ReaderCensus.successor c) (cut + 1)) := by
+  intro c image
+  exact ⟨rfl, (ReaderCensus.path c).transfer, ReaderCensus.stale_grant c,
+    ReaderCensus.enter_hold c, ReaderCensus.enter_new c, ReaderCensus.census_bound c,
+    ReaderCensus.hold_left_bound c, ReaderCensus.old_left_bound c, ReaderCensus.vacated_bound c,
+    ReaderCensus.successor_live_iff c, rfl, ReaderCensus.further c⟩
 
 end
 end RTDB.System.Multi.ReaderRelease

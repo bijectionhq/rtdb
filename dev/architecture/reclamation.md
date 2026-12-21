@@ -134,6 +134,7 @@ The source anchors below are relative to RTDB `rust/crates/` or the Logkeeper re
   Either the prior recovery root or the new reader can still reach 20.
   `Replica.next_floor` schedules release and completion in the admission model alone.
   Physical correspondence requires a new durable opening, a complete census and evidence that the reader's IO has drained.
+  [ReaderCensus](../../verification/rtdb/RTDB/System/Multi/ReaderCensus.lean) states the multi-reader census over any handoff, and `ReaderRelease.Released.census` instantiates it on a published winner's own image, so no position is fixed in the census itself.
   The incarnation-to-numeric database mapping, sampled authority, scope authentication and actual storage outcomes remain external.
   Native recovery still needs faithful WAL replay and separate evidence for the sealed predecessor and its archive gates.
   Restart through `keeper/src/store.rs` and `keeper/src/store/wal.rs` (`Wal::recover`) depends on durable storage and faithful replay.

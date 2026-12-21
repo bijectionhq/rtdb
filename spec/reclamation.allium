@@ -98,9 +98,12 @@
 -- Keeper manifest durability alone cannot release a reader.
 -- In the two-publication projection the sealed predecessor and the replacement must both remain selected in the final inventory.
 -- The two-publication release requires the complete pre-operation reader census for the same database and head.
--- On the second deployment an old session at predecessor zero, a writer-granted hold from six and a new session from checkpoint eleven are live together beside the recovery root.
--- Releasing the old session alone leaves the bound at exactly six, and releasing both old readers in either order leaves exactly the recovery root and the new session with bound eleven.
--- A reader enrolled at the checkpoint adds no reachability while the recovery root is live, so it never vetoes trim through the checkpoint.
+-- On any published winner with predecessor p, hold position m and cut c, p <= m < c <= head, an old session at p, a hold from m granted under the installed successor epoch and a new session from c are live together beside the recovery root.
+-- The predecessor writer epoch cannot grant that hold, while a session reader needs no epoch.
+-- The census allows exactly p, releasing the hold first still allows exactly p, and releasing the old session alone allows exactly m.
+-- Releasing both old readers in either order leaves exactly the recovery root and the new session, with bound and completed floor c.
+-- A reader enrolled at the cut adds no reachability while the recovery root is live, so it never vetoes trim through the cut.
+-- Past the cut the live recovery root vetoes every trim whichever readers remain, so only a further rotation to a later recovery root lifts it.
 -- A release of a spent or never issued ID is an identity step and cannot discharge a reader that the same session enrolled again under a new ID.
 -- An expired session cannot enrol again under any ID, its spent ID cannot pass to a successor session, and the successor enrols at the floor under a fresh ID.
 -- The journal head alone cannot establish that the versioned reclamation ledger has reached the same head.
