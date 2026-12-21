@@ -5,11 +5,20 @@ import RTDB.System.Multi.ResidualReplay
 
 set_option autoImplicit false
 
+/-!
+The native branch in maintenance/src/job.rs (plan_compaction_jobs) needs
+two distinct names in actual sort order, no other eligible L0 or current
+root L1, and no purge, pruning or erasure override.
+RecencyMode::Partition must emit no historical partition.
+The current file projection requires content correspondence separately.
+It establishes neither a new registered root nor retirement authority.
+-/
+
 namespace RTDB.System.Multi.RewriteRefinement
 
 open RTDB.Repr.Catalog.Pages (Bytes Codec)
 open RTDB.Core.Resolve
-open RecoveredImage.Compact (Row retry withdraw)
+open RecoveredImage.Compact (retry withdraw)
 open CheckpointMaterial (Payload predecessor)
 open ExplicitCompaction (after job file published)
 
@@ -49,6 +58,32 @@ theorem joint (version : E → Nat) (hash : Bytes → Nat) (codec : Codec (Paylo
   have opened := TwoFile.opened version db old tail a b ok
   exact ⟨opened, (reopened hash codec files old tail _ stored).trans opened.symm⟩
 
+/-- For canonical stored pages this content obligation is necessary,
+even when the digest fails to distinguish two pages. A collision may
+admit another page but cannot make distinct decoded pages equal. -/
+theorem content_iff (version : E → Nat) (hash : Bytes → Nat) (codec : Codec (Payload A E))
+    (files : Nat → Option Bytes) (db old tail : Nat) (a b actual : Payload A E)
+    (ok : TwoFile.valid version a b = true) (stored : files 3 = some (codec.encode actual)) :
+    readOutput hash codec files old tail (hash (codec.encode (TwoFile.combine a b))) =
+      TwoFile.openFiles version (some (MultiCatalog.tree db old tail, [a,b])) ↔
+      actual = TwoFile.combine a b := by
+  rw [TwoFile.opened version db old tail a b ok]
+  constructor
+  · intro same
+    unfold readOutput at same
+    simp only [published, ExplicitCompaction.live] at same
+    change RootOpening.readFile hash codec.decode files
+      (file (hash (codec.encode (TwoFile.combine a b)))) = some (TwoFile.combine a b) at same
+    unfold RootOpening.readFile at same
+    rw [show files (file (hash (codec.encode (TwoFile.combine a b)))).name =
+      some (codec.encode actual) from stored, Option.bind_some] at same
+    split at same
+    · rw [codec.decode_encode] at same
+      exact Option.some.inj same
+    · contradiction
+  · rintro rfl
+    exact reopened hash codec files old tail _ stored
+
 /-- At the old root consume precisely the original controls, even when
 comparing with a new layout. Keep the entire remaining word in order.
 A later rewrite is not a substitute for the incorporated tail admission. -/
@@ -68,8 +103,9 @@ theorem residual {V : Type} (version : E → Nat) (hash : Bytes → Nat)
       items = Incorporation.controls 51 53 output ++ rest := by
   intro old tail digest media output
   obtain ⟨opened, same⟩ := joint version hash codec files db a b ok stored
+  dsimp only [media, output]
   rw [same, opened, ← ResidualReplay.consume_exact]
-  cases ResidualReplay.consume 51 53 output items <;> simp
+  cases ResidualReplay.consume 51 53 (TableCommit.tailRecord tail) items <;> simp
 
 /-- A later restore or erasure must still find the original units.
 The same floor, availability and catch-up decision are supplied on both sides. -/
@@ -125,6 +161,7 @@ theorem held (old tail digest : Nat) :
 
 #print axioms reopened
 #print axioms joint
+#print axioms content_iff
 #print axioms residual
 #print axioms masked_slot
 #print axioms held
