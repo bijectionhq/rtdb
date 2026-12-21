@@ -2144,8 +2144,8 @@ verification/verus/pin_budget/proof.rs	-	verus	retire	r-w4-query	moved to Logkee
 verification/verus/pin_budget/proof.rs	pin_budget	verus	retire	r-w4-query	moved to Logkeeper law/src/budget.rs (Verus area budget) by Phase 21 lane 15; was: Logkeeper.Budget.slots, classes (slots_admit_one, classes_admit_one)	design	retired
 rust/crates/value/src/position/key.rs	segment_boundary	verus	keep	r-w2-fold	Production transaction identifier and completed key for boundary selection	design	active
 rust/crates/value/src/timestamp.rs	segment_boundary	verus	keep	r-w2-fold	Production system time retained on boundary replay	design	active
-rust/crates/fold-persisted/src/live/boundary.rs	segment_boundary	verus	keep	r-w2-fold	Live boundary selection and replay [rtdb-fold-persisted]	design	active
-rust/crates/fold-persisted/src/live/state/index.rs	segment_boundary	verus	keep	r-w2-fold	Caller passes the completed and absorbed keys to the verified selector	design	active
+rust/crates/fold-persisted/src/live/boundary.rs	segment_boundary	verus	keep	r-w2-fold	Exact completed and absorbed key updates, boundary selection and replay [rtdb-fold-persisted]	design	active
+rust/crates/fold-persisted/src/live/state/index.rs	segment_boundary	verus	keep	r-w2-fold	Caller opens, advances and absorbs the same batch clock for singleton and grouped writes	design	active
 rust/crates/fold-persisted/src/live/state/staged.rs	segment_boundary	verus	keep	r-w2-fold	Caller requires a later position and nondecreasing system time on every staged write	design	active
 rust/crates/tx/src/replay.rs	segment_boundary	verus	keep	r-w2-fold	Caller checks the exact optional version on fresh boundary replay	design	active
 rust/crates/tx/src/replay.rs	fold	verus	keep	r-w2-fold	Caller projects retained frame announcements for the checkpoint scan and reopens the prior admission basis	design	active

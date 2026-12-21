@@ -406,7 +406,30 @@ fn boundary_freezes_only_the_unabsorbed_head_and_rejoins_its_clock() {
     assert_eq!(applied(local).boundary().unwrap().replay(written), Ok(Some(local)));
     assert_eq!(live.seal().absorb(key(70)).unwrap().boundary().unwrap().replay(None), Ok(None));
 
-    let mut fresh = LiveIndex::new(None, TrieConfig::default());
-    fresh.latest_completed_tx = Some(key(-1));
-    assert!(matches!(fresh.boundary(), Err(BoundaryError::BeforeLog)));
+    let fresh = crate::live::boundary::opened(None).advance(None, key(-1)).unwrap();
+    assert!(matches!(fresh.select(), Err(BoundaryError::BeforeLog)));
+}
+
+#[test]
+fn grouped_boundary_requires_the_exact_predecessor_and_keeps_later_writes() {
+    use rtdb_value::position::TxId;
+
+    let key = |n, t| TransactionKey { tx_id: TxId(n), system_time: Timestamp(t) };
+    let stage = |tx, prior| StagedWrite::new(tx, Some(prior), BTreeMap::new()).unwrap();
+    let (a, b, c) = (key(64, 224), key(70, 224), key(72, 226));
+    let base = LiveIndex::new(Some(a), TrieConfig::default());
+    let first = stage(b, a);
+    let stale = stage(c, key(70, 225));
+    assert!(base.apply_group(&[&first, &stale]).is_err());
+    let sealed = base.apply(&first).unwrap().seal();
+    assert!(sealed.apply(&stale).is_err());
+    let last = stage(c, b);
+    let grouped = base.apply_group(&[&first, &last]).unwrap();
+    let observed = grouped.boundary().unwrap().through_tx();
+    assert_eq!(observed, Some(72));
+    let pending = sealed.apply(&last).unwrap().absorb(b).unwrap();
+    assert_eq!(pending.flushed(), Some(b));
+    assert_eq!(pending.latest_completed_tx(), Some(c));
+    assert_eq!(pending.absorb(b).unwrap().boundary().unwrap().replay(observed), Ok(Some(c)));
+    assert_eq!(pending.seal().absorb(c).unwrap().boundary().unwrap().replay(None), Ok(None));
 }

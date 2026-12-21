@@ -1,5 +1,5 @@
 {
-  "summary": "The live index selects the exact unabsorbed transaction at a segment boundary. Replay requires the same optional version and retains its local transaction key.",
+  "summary": "The live batch clock checks complete predecessors and preserves a later transaction across absorption. Replay selects the exact unabsorbed key if and only if the optional recorded version matches.",
   "flags": [
     "--no-external-by-default"
   ],
@@ -12,11 +12,18 @@
   "required_functions": {
     "proof::position::TransactionKey::advances": "rust/crates/value/src/position/key.rs",
     "proof::position::TransactionKey::at_or_before": "rust/crates/value/src/position/key.rs",
-    "proof::boundary::select": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::boundary::Boundary::through_tx": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::boundary::Boundary::replay": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::laws::exact_boundary": "verification/verus/segment_boundary/laws.rs",
-    "proof::laws::transfer": "verification/verus/segment_boundary/laws.rs"
+    "proof::laws::transfer": "verification/verus/segment_boundary/laws.rs",
+    "proof::boundary::opened": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::boundary::BatchClock::flushed": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::boundary::BatchClock::latest": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::boundary::BatchClock::advance": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::boundary::BatchClock::absorb": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::boundary::BatchClock::select": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::laws::staged": "verification/verus/segment_boundary/laws.rs",
+    "proof::laws::pending_cut": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
     "repeat_position": {
@@ -59,7 +66,7 @@
         {
           "file": "rust/crates/value/src/position/key.rs",
           "find": " && self.system_time.0 == through.system_time.0)",
-          "replace": " )"
+          "replace": ")"
         }
       ],
       "expect": [
@@ -92,8 +99,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
-          "find": "if key.tx_id.0 < 0 {\n        return Err",
-          "replace": "if false {\n        return Err"
+          "find": "if key.tx_id.0 < 0 {\n            return Err",
+          "replace": "if false {\n            return Err"
         }
       ],
       "expect": [
@@ -151,6 +158,91 @@
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
           "function": "replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_opened_head": {
+      "defect": "Forget the completed key when opening the flushed prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "BatchClock { flushed, latest: flushed }",
+          "replace": "BatchClock { flushed, latest: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stale_predecessor": {
+      "defect": "Accept a stale staged predecessor with the right position and wrong time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": " && a.system_time.0 == b.system_time.0,",
+          "replace": ","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_receipt": {
+      "defect": "Leave the completed key unchanged on apply.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "Some(Self { flushed: self.flushed, latest: Some(key) })",
+          "replace": "Some(self)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_later_write": {
+      "defect": "Reset the completed head to an earlier cut during absorption.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "Some(Self { flushed: Some(hi), latest: self.latest })",
+          "replace": "Some(Self { flushed: Some(hi), latest: Some(hi) })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "absorb",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "absorb_twice": {
+      "defect": "Apply an already absorbed cut twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "Some(p) if p.tx_id.0 >= hi.tx_id.0",
+          "replace": "Some(p) if p.tx_id.0 > hi.tx_id.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "absorb",
           "category": "postcondition not satisfied"
         }
       ]

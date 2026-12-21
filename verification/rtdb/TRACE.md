@@ -1010,7 +1010,12 @@ Only an unwritten segment continuing a sealed segment owes a boundary at the suc
 The [production boundary proof](../verus/segment_boundary/laws.rs) imports the actual `TransactionKey`, `TxId` and `Timestamp` declarations.
 `StagedWrite::new` uses `TransactionKey::advances` to require strictly increasing positions and nondecreasing times.
 `TransactionKey::at_or_before` allows equality only at the same position and time.
-`select` compares the absorbed and latest transaction identifiers directly.
+`LiveIndex` uses one `BatchClock` for opening, applying one or many writes, absorbing cuts and selecting the boundary.
+`BatchClock::advance` checks the complete staged predecessor, including its time.
+`BatchClock::absorb` leaves the completed head unchanged and rejects a second absorption at the same position.
+`pending_cut` proves that absorbing the earlier publication commutes with applying a later write.
+Both orders select the later key, reject the earlier version and yield an empty boundary once the later key is absorbed.
+`BatchClock::select` compares the absorbed and latest transaction identifiers directly.
 `Boundary` stores only the selected key, so its projected version and local time cannot come from separate inputs.
 `transfer` proves that replay of a matching version recovers the writer's key exactly when the two local times agree.
 The Lean clock uses natural versions.

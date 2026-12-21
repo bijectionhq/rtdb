@@ -1,11 +1,11 @@
 use super::*;
+use crate::live::boundary::BatchClock;
 
 /// The rows above the last absorbed flush cut, in segments: each sealed segment ends at the cut that sealed it, and the
 /// active segment takes every later apply. A flush cut freezes one segment and absorbs it once its files are published.
 #[derive(Clone, Debug)]
 pub struct LiveIndex {
-    pub(super) flushed: Option<TransactionKey>,
-    pub(super) latest_completed_tx: Option<TransactionKey>,
+    clock: BatchClock,
     pub(super) sealed: imbl::Vector<LiveSegment>,
     pub(super) active: LiveSegment,
     pub(super) last_writes: Arc<BTreeMap<TableRef, TransactionKey>>,
@@ -209,15 +209,15 @@ impl FrozenLive {
 impl LiveIndex {
     /// An empty live index above `flushed`, the cut whose rows the catalog already holds.
     pub fn new(flushed: Option<TransactionKey>, config: TrieConfig) -> Self {
-        Self { flushed, latest_completed_tx: flushed, sealed: imbl::Vector::new(), active: LiveSegment::default(),
+        Self { clock: crate::live::boundary::opened(flushed), sealed: imbl::Vector::new(), active: LiveSegment::default(),
             last_writes: Arc::default(), batches: imbl::OrdMap::new(), batch_times: imbl::OrdMap::new(), config, history: Arc::default(), point_routes: Arc::default() }
     }
-    pub fn flushed(&self) -> Option<TransactionKey> { self.flushed }
-    pub fn latest_completed_tx(&self) -> Option<TransactionKey> { self.latest_completed_tx }
+    pub fn flushed(&self) -> Option<TransactionKey> { self.clock.flushed() }
+    pub fn latest_completed_tx(&self) -> Option<TransactionKey> { self.clock.latest() }
 
     /// The same selection supplies the writer's cut and checks the replayed section.
     pub fn boundary(&self) -> std::result::Result<crate::live::Boundary, crate::live::BoundaryError> {
-        crate::live::boundary::select(self.flushed, self.latest_completed_tx)
+        self.clock.select()
     }
 
     pub(crate) fn without_split_table(&self, table: &TableRef) -> Self {
@@ -319,7 +319,8 @@ impl LiveIndex {
     }
 
     pub fn apply(&self, staged: &StagedWrite) -> Result<Self> {
-        if staged.predecessor != self.latest_completed_tx { return Err(invalid("Staged transaction no longer follows this live index")); }
+        let clock = self.clock.advance(staged.predecessor, staged.tx_key)
+            .ok_or_else(|| invalid("Staged transaction no longer follows this live index"))?;
         let mut next = self.clone();
         let at = position(staged.tx_key)?;
         let system_time = staged.tx_key.system_time;
@@ -352,7 +353,7 @@ impl LiveIndex {
         next.active.span = Some((self.active.span.map_or(staged.tx_key, |(first, _)| first), staged.tx_key));
         next.batches.insert(at, LiveBatch { t: system_time, labels: staged.labels.clone() });
         next.batch_times.insert(at, system_time);
-        next.latest_completed_tx = Some(staged.tx_key);
+        next.clock = clock;
         Ok(next)
     }
 
@@ -366,14 +367,12 @@ impl LiveIndex {
         if staged_writes.len() == 1 {
             return self.apply(first);
         }
-        let mut expected_prev = self.latest_completed_tx;
+        let mut clock = self.clock;
         let mut positions = Vec::with_capacity(staged_writes.len());
         for &staged in staged_writes {
-            if staged.predecessor != expected_prev {
-                return Err(invalid("Staged transaction no longer follows this live index"));
-            }
+            clock = clock.advance(staged.predecessor, staged.tx_key)
+                .ok_or_else(|| invalid("Staged transaction no longer follows this live index"))?;
             positions.push(position(staged.tx_key)?);
-            expected_prev = Some(staged.tx_key);
         }
         let mut next = self.clone();
         let mut by_table: BTreeMap<&TableRef, Vec<(&TableWrite, Timestamp)>> = BTreeMap::new();
@@ -468,7 +467,7 @@ impl LiveIndex {
             next.batches.insert(at, LiveBatch { t: system_time, labels: staged.labels.clone() });
             next.batch_times.insert(at, system_time);
         }
-        next.latest_completed_tx = Some(last.tx_key);
+        next.clock = clock;
         Ok(next)
     }
 
@@ -504,12 +503,12 @@ impl LiveIndex {
             if last.tx_id > hi.tx_id { return Err(invalid("A flush cut must end a live segment")); }
             if frozen.replace(segment).is_some() { return Err(invalid("An earlier flush cut has not been absorbed")); }
         }
-        if self.latest_completed_tx.is_none_or(|head| head.tx_id < hi.tx_id) {
+        if self.latest_completed_tx().is_none_or(|head| head.tx_id < hi.tx_id) {
             return Err(invalid("A flush cut cannot lie above the live head"));
         }
         let batches = self.batches.range(..=position(hi)?).map(|(position, batch)| (*position, batch.clone())).collect();
         Ok(FrozenLive {
-            flushed: self.flushed, hi,
+            flushed: self.flushed(), hi,
             tables: frozen.map(|segment| segment.tables.clone()).unwrap_or_default(),
             sections: frozen.into_iter().flat_map(|segment| &segment.sections)
                 .filter(|(_, section)| section.complete)
@@ -520,7 +519,7 @@ impl LiveIndex {
 
     /// Drops exactly the rows at or below `hi` (FL-1, FL-2); rows above stay.
     pub fn absorb(&self, hi: TransactionKey) -> Result<LiveIndex> {
-        if self.flushed.is_some_and(|flushed| flushed.tx_id >= hi.tx_id) { return Ok(self.clone()); }
+        let Some(clock) = self.clock.absorb(hi) else { return Ok(self.clone()) };
         if self.segments().filter_map(|segment| segment.span).any(|(first, last)| first.tx_id <= hi.tx_id && last.tx_id > hi.tx_id) {
             return Err(invalid("An absorbed cut must end a live segment"));
         }
@@ -539,7 +538,7 @@ impl LiveIndex {
             end = at.saturating_sub(1);
         }
         next.history = Arc::new(parking_lot::Mutex::new(history));
-        next.flushed = Some(hi);
+        next.clock = clock;
         Ok(next)
     }
 
@@ -580,7 +579,7 @@ impl LiveIndex {
     pub(crate) fn indexed_batch(&self, at: u64) -> Option<Option<(u64, Timestamp)>> {
         use rtdb_fold_core::temporal::time_map::TimeLookup;
 
-        let flushed = self.flushed.map(position).transpose().ok()?.unwrap_or(0);
+        let flushed = self.flushed().map(position).transpose().ok()?.unwrap_or(0);
         match self.lookup_batch_time(flushed, at) {
             TimeLookup::Live { position, time } => Some(Some((position, time))),
             TimeLookup::Predecessor { .. } => self.history.lock().lookup(at.min(flushed)),
@@ -588,7 +587,7 @@ impl LiveIndex {
     }
 
     pub(crate) fn remember_batch(&self, at: u64, row: Option<(u64, Timestamp)>) {
-        if let Ok(flushed) = self.flushed.map(position).transpose() {
+        if let Ok(flushed) = self.flushed().map(position).transpose() {
             self.history.lock().remember(at.min(flushed.unwrap_or(0)), row);
         }
     }
