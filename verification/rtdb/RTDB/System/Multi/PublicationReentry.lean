@@ -46,6 +46,85 @@ theorem installed18 :
   (attest HistoryA.inj (reachable17 row boundary b suffix)
     (readyAt row boundary b suffix 17 (by decide)) (suffix 18) (by decide)).2.2.2.2.2
 
+def seal20 := attested HistoryA.hash [] (controlState row boundary b suffix 19)
+  2 19 (suffix 20) votes
+
+theorem reachable19 : Reachable HistoryA.hash [] (controlState row boundary b suffix 19) :=
+  ((readyAt row boundary b suffix 18 (by decide)).steps HistoryA.hash [] suffix 1
+    (by decide)).reachable (reachable18 row boundary b suffix)
+
+theorem reachable20 : Reachable HistoryA.hash [] (controlState row boundary b suffix 20) :=
+  ((readyAt row boundary b suffix 19 (by decide)).steps HistoryA.hash [] suffix 1
+    (by decide)).reachable (reachable19 row boundary b suffix)
+
+theorem installed20 :
+    (Evidence.committed 2 (seal20 row boundary b suffix)).Installed HistoryA.hash []
+      (controlState row boundary b suffix 20) 20 (seal20 row boundary b suffix).chain :=
+  (attest HistoryA.inj (reachable19 row boundary b suffix)
+    (readyAt row boundary b suffix 19 (by decide)) (suffix 20) (by decide)).2.2.2.2.2
+
+/-- The proof walk is over the untrimmed writer history. It reads exactly
+the new records, including the two predecessors of the rewrite. -/
+def page18 : Log.Logkeeper.VerifiedPage HistoryA.hash [] (controlState row boundary b suffix 18) where
+  checkpoint := ⟨18, (seal18 row boundary b suffix).chain,
+    history (controlState row boundary b suffix 18), .committed 2 (seal18 row boundary b suffix)⟩
+  verified := by
+    classical
+    exact verified_cut HistoryA.inj (reachable18 row boundary b suffix)
+      (installed18 row boundary b suffix)
+  after := 15
+  records := [suffix 16, suffix 17, suffix 18]
+  available := Nat.le_refl 18
+  proofAt := by
+    intro i hi
+    change i < 3 at hi
+    let log := history (controlState row boundary b suffix 18)
+    refine ⟨chainTo HistoryA.hash [] log (15+i), log, ?_⟩
+    have slots : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+    rcases slots with rfl | rfl | rfl <;> rfl
+
+def page20 : Log.Logkeeper.VerifiedPage HistoryA.hash [] (controlState row boundary b suffix 20) where
+  checkpoint := ⟨20, (seal20 row boundary b suffix).chain,
+    history (controlState row boundary b suffix 20), .committed 2 (seal20 row boundary b suffix)⟩
+  verified := by
+    classical
+    exact verified_cut HistoryA.inj (reachable20 row boundary b suffix)
+      (installed20 row boundary b suffix)
+  after := 18
+  records := [suffix 19, suffix 20]
+  available := Nat.le_refl 20
+  proofAt := by
+    intro i hi
+    change i < 2 at hi
+    let log := history (controlState row boundary b suffix 20)
+    refine ⟨chainTo HistoryA.hash [] log (18+i), log, ?_⟩
+    have slots : i = 0 ∨ i = 1 := by omega
+    rcases slots with rfl | rfl <;> rfl
+
+open RecoveredImage (Source Chunk events)
+
+theorem decoded18 {V A : Type} (src : Source R V A)
+    {a c d e : Chunk V A} {fs : List (Core.Framed V)}
+    (prior : RecoveredImage.Run (SuccessorRun.line row boundary b suffix) src 6 15 [a,c,d])
+    (read : pageFrames src.basis src.openFrame 15 (page18 row boundary b suffix).records = some fs)
+    (decoded : fs.mapM (src.codec.read src.basis) = some e)
+    (legal : Record.Valid src.producer (Core.Resolve.Retained.project (events [a,c,d])) e) :
+    RecoveredImage.Run (SuccessorRun.sealLine row boundary b suffix) src 7 18 [a,c,d,e] :=
+  .next (chunk := e) (SuccessorRun.atPublication row boundary b suffix prior le_rfl)
+    (.checked (line := SuccessorRun.sealLine row boundary b suffix) (j := 7)
+      (page18 row boundary b suffix) (Nat.le_succ 6) read decoded legal)
+
+theorem decoded20 {V A : Type} (src : Source R V A)
+    {a c d e f : Chunk V A} {fs : List (Core.Framed V)}
+    (prior : RecoveredImage.Run (SuccessorRun.sealLine row boundary b suffix) src 7 18 [a,c,d,e])
+    (read : pageFrames src.basis src.openFrame 18 (page20 row boundary b suffix).records = some fs)
+    (decoded : fs.mapM (src.codec.read src.basis) = some f)
+    (legal : Record.Valid src.producer (Core.Resolve.Retained.project (events [a,c,d,e])) f) :
+    RecoveredImage.Run (SuccessorRun.sealLine row boundary b suffix) src 8 20 [a,c,d,e,f] :=
+  .next (chunk := f) prior
+    (.checked (line := SuccessorRun.sealLine row boundary b suffix) (j := 8)
+      (page20 row boundary b suffix) (Nat.le_succ 7) read decoded legal)
+
 theorem steps22 :
     Steps HistoryA.hash [] (controlState row boundary b suffix 18)
       (controlState row boundary b suffix 22) :=

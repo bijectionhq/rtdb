@@ -355,7 +355,7 @@ private theorem localSeat :
   rw [same] at held
   exact ⟨core,sent,held,rfl⟩
 
-theorem control_step (n : Nat) (lo : 8 ≤ n) (hi : n ≤ 14) :
+theorem control_report (n : Nat) (lo : 8 ≤ n) (room : n + 1 ≤ liveGen.lastAllowed) :
     let s := controlState row boundary b suffix n
     let t := controlState row boundary b suffix (n+1)
     Steps HistoryA.hash [] s t ∧ t.head = .hot 2 ∧ t.ver = 2 ∧ t.installed 2 = some 39 ∧
@@ -366,7 +366,7 @@ theorem control_step (n : Nat) (lo : 8 ≤ n) (hi : n ≤ 14) :
   have h := readyAt row boundary b suffix n lo
   let r := suffix (n+1)
   obtain ⟨core,seen,held,_⟩ := localSeat row
-  obtain ⟨_,_,_,_,_,path,ack⟩ := h.issue HistoryA.hash [] r (show n+1 ≤ 64 by omega)
+  obtain ⟨_,_,_,_,_,path,ack⟩ := h.issue HistoryA.hash [] r room
     core seen (2,2) 2 held held
     (_root_.Logkeeper.ControlPackets.seal HistoryA.hash [] (controlState row boundary b suffix n) 2 n r) rfl
   have done := h.advance r
@@ -376,6 +376,14 @@ theorem control_step (n : Nat) (lo : 8 ≤ n) (hi : n ≤ 14) :
   unfold history
   rw [done.hot]
   exact h.slot r
+
+theorem control_step (n : Nat) (lo : 8 ≤ n) (hi : n ≤ 14) :
+    let s := controlState row boundary b suffix n
+    let t := controlState row boundary b suffix (n+1)
+    Steps HistoryA.hash [] s t ∧ t.head = .hot 2 ∧ t.ver = 2 ∧ t.installed 2 = some 39 ∧
+    Committed t 2 (n+1) ∧ Acked t 2 (n+1) ∧ t.log 2 (n+1) = suffix (n+1) ∧
+    history t (n+1) = suffix (n+1) :=
+  control_report row boundary b suffix n lo (show n+1 ≤ 64 by omega)
 
 def through11 := controlState row boundary b suffix 11
 def through15 := controlState row boundary b suffix 15
@@ -589,6 +597,65 @@ def line : Log.Logkeeper.Timeline HistoryA.hash [] id (states row boundary b suf
     | 4 => (cutHistory row boundary b suffix).path
     | 5 => (publishedHistory row boundary b suffix).path
     | _ + 6 => HistoryRunSteps.refl _ _
+
+private def rewriteHistory :=
+  extendPackets (readyAt row boundary b suffix 15 (by decide)) suffix
+    (publishedHistory row boundary b suffix).result 3 (by decide)
+
+private def headHistory :=
+  extendPackets (readyAt row boundary b suffix 18 (by decide)) suffix
+    (rewriteHistory row boundary b suffix).result 2 (by decide)
+
+/-- Continue the same observations through the intervening reports and
+rewrite, then observe the head publication and cover separately. -/
+def sealStates : Nat → Sys Nat Nat R Nat
+  | 0 => states row boundary b suffix 0
+  | 1 => states row boundary b suffix 1
+  | 2 => states row boundary b suffix 2
+  | 3 => states row boundary b suffix 3
+  | 4 => states row boundary b suffix 4
+  | 5 => states row boundary b suffix 5
+  | 6 => states row boundary b suffix 6
+  | 7 => controlState row boundary b suffix 18
+  | _ + 8 => controlState row boundary b suffix 20
+
+private def sealPrefixes : (i : Nat) → PrefixAt (sealStates row boundary b suffix i)
+  | 0 => prefixes row boundary b suffix 0
+  | 1 => prefixes row boundary b suffix 1
+  | 2 => prefixes row boundary b suffix 2
+  | 3 => prefixes row boundary b suffix 3
+  | 4 => prefixes row boundary b suffix 4
+  | 5 => prefixes row boundary b suffix 5
+  | 6 => prefixes row boundary b suffix 6
+  | 7 => (rewriteHistory row boundary b suffix).result
+  | _ + 8 => (headHistory row boundary b suffix).result
+
+def sealLine : Log.Logkeeper.Timeline HistoryA.hash [] id (sealStates row boundary b suffix) where
+  prefixAt := sealPrefixes row boundary b suffix
+  adjacent
+    | 0 => (line row boundary b suffix).adjacent 0
+    | 1 => (line row boundary b suffix).adjacent 1
+    | 2 => (line row boundary b suffix).adjacent 2
+    | 3 => (line row boundary b suffix).adjacent 3
+    | 4 => (line row boundary b suffix).adjacent 4
+    | 5 => (line row boundary b suffix).adjacent 5
+    | 6 => (rewriteHistory row boundary b suffix).path
+    | 7 => (headHistory row boundary b suffix).path
+    | _ + 8 => HistoryRunSteps.refl _ _
+
+theorem atPublication {V A : Type} {src : RecoveredImage.Source R V A}
+    {i n : Nat} {xs : List (RecoveredImage.Chunk V A)}
+    (run : RecoveredImage.Run (line row boundary b suffix) src i n xs) (early : i ≤ 6) :
+    RecoveredImage.Run (sealLine row boundary b suffix) src i n xs := by
+  induction run with
+  | birth => exact .birth
+  | next prior page ih =>
+    cases page with
+    | @checked j response later frames items read decoded legal =>
+      have prev := ih (Nat.le_trans later early)
+      have casesAt : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 := by omega
+      rcases casesAt with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+        exact .next prev (.checked response later read decoded legal)
 
 theorem terminal
     (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel (List R)))
