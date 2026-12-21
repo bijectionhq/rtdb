@@ -22,6 +22,7 @@
 -- A reader retaining the verified delivery through three before trim can replay from birth to six.
 -- With no intervening trim the birth reader can instead open positions one through six at the later sample.
 -- A segment sized for seven can continue from the untrimmed sixth position.
+-- Until its seventh write, changing the proposed seventh payload leaves every earlier keeper state unchanged.
 -- The seventh writer observation follows both keeper acceptances and does not authorize a replica submission.
 -- The same terminal chain after trim does not restore access to positions one through three.
 -- For whole-packet recovery the segment base cursor and the ends of the original packets are the candidate cuts.

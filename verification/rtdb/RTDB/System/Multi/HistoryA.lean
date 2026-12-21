@@ -1457,6 +1457,30 @@ theorem continued_early {n : Nat} (h : n ≤ 16) : continued row fresh n = nativ
 
 theorem continued_six : continued row fresh 30 = untrimmed row 15 := rfl
 
+/-- The state before writing seven is independent of every possible
+choice for that payload, including at a cut inside an earlier packet. -/
+theorem continued_independent (other : R) {n : Nat} (early : n ≤ 30) :
+    continued row fresh n = continued row other n := by
+  have prior (v : R) : (extendedPath row v).cut n = (retainedPath row).cut n := by
+    let w := write (retainedPath row) v rfl rfl (Nat.le_refl 7)
+    let x := accept w 1 7 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 7)
+    let y := accept x 2 7 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 7)
+    calc
+      (extendedPath row v).cut n = y.cut n := by
+        change (if n ≤ 33 then y.cut n else (extendedPath row v).b) = y.cut n
+        exact if_pos (by omega)
+      _ = x.cut n := by
+        change (if n ≤ 32 then x.cut n else y.b) = x.cut n
+        exact if_pos (by omega)
+      _ = w.cut n := by
+        change (if n ≤ 31 then w.cut n else x.b) = w.cut n
+        exact if_pos (by omega)
+      _ = (retainedPath row).cut n := by
+        change (if n ≤ 30 then (retainedPath row).cut n else w.b) = (retainedPath row).cut n
+        exact if_pos early
+  unfold continued retainedCut
+  rw [prior fresh, prior other]
+
 private theorem continuedTicket {n k p cut : Nat} {d : List R}
     (h : n < 34) (le : n + 1 ≤ cut)
     (hg : (continued row fresh (n+1)).gen 1 = some genesis) (lo : 1 ≤ p)
