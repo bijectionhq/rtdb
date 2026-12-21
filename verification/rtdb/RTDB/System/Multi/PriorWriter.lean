@@ -35,7 +35,7 @@ private def advance (x : Round start) {t : State R}
     x.path.tail (.other HistoryA.inj reach step installed
       (fun _ _ _ => by rw [accepted]) (fun _ _ h => by rw [gen]; exact h)
       (fun _ _ h e => by rw [gen, h] at e; cases e)
-      (fun _ _ => by rw [len]) (fun _ _ _ _ => by rw [log]) tick
+      (fun _ _ => by rw [len]; exact Nat.le_refl _) (fun _ _ _ _ => by rw [log]) tick
       (fun _ h => .inl (by rw [facts] at h; exact h)))⟩
 
 private def collect (a : Log.Logkeeper.Prefix HistoryA.hash [] id s)

@@ -94,8 +94,8 @@ theorem fresh_only :
   refine ⟨wf, current, votes, succession.2.2.1 opener, ?_,
     HistoryA.retained_exclusivity row steps.steps current.1 rfl⟩
   intro s ws grant earlier past seen pool fresh
-  exact Writer.Tenure.exclusive HistoryA.inj earlier reach past steps seen current pool
-    current.2.1 fresh votes
+  exact Writer.Tenure.exclusive HistoryA.inj earlier (steps.steps.reachable reach) past
+    (.refl wf) seen current pool current.2.1 fresh votes
 
 /-- At the actual second singleton, even a later quorum on another
 installed segment cannot substitute a different local record.

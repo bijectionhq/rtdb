@@ -186,7 +186,8 @@ theorem single_boot {R : Type} [DecidableEq R]
       simp [List.mapM_cons, one]
     have pub : decode (history t 14) = some (.publish (single b).id 51) := published
     have cover : decode (history t 15) = some (.cover (single b).id (single b).publishAt) := covered
-    rw [Plan.readback, if_pos ⟨files, pub, cover⟩, Plan.finish, if_pos accepted] <;> rfl
+    simp only [Plan.readback, files, pub, cover, and_self, ite_true, Plan.finish, accepted]
+    rfl
   have cuts := registered_transfer (p := single b) (catalog := current) (obj := obj)
     (candidate := candidate) fresh free
     (by decide : 11 ≤ 12) resolve cut names store [] [] pending (by simp) checked keys
@@ -202,7 +203,7 @@ theorem single_boot {R : Type} [DecidableEq R]
     rw [basis]
     intro loss lost
     change none = some loss at lost
-    contradiction
+    cases lost
   obtain ⟨read, proof, step⟩ := (available.mpr delivered).trim
     (k := 1) (S := 2) (g := liveGen) (q := 11) HistoryA.inj
     (SuccessorRun.reachable11 row claim data suffix) installed

@@ -132,7 +132,7 @@ theorem read_written {t : Tree} {bytes : Bytes} {p : P}
   have checks : h.through = through ∧ h.mask = mask ∧ mask ≤ through ∧ floor ≤ through ∧
       winner = some h.catalog ∧ tag (hash (checkpointPages hash enc t).top) = h.catalog :=
     ⟨cut, current, bounded, held, won, checked⟩
-  rw [if_pos checks]
+  simp only [checks]
   have restored := pages_roundtrip hash enc t
   unfold rootDigest at restored
   rw [restored]
@@ -240,6 +240,7 @@ theorem pair_open {bytes : Bytes} {p : P}
     simp [Repr.Catalog.Cold.follow, allowed, direct, Repr.Catalog.Cold.terminal, descriptor]
   simp [directRead, retained, read, one, terminal]
 
+omit [DecidableEq D] in
 theorem pending_patch (store : Repr.Catalog.Cold.Storage) (reader : Header D → Option (Tree × List P))
     {t : Tree} {p : P} {key : Nat} (read : reader h = some (t, [p])) (one : required t = [f])
     (moved : store.successor db f.name = some key) :
@@ -384,8 +385,10 @@ theorem publication_open (project : D → Nat) (fp : Retained.Request → Core.D
   have decoded : fromRegister project hash enc codec.decode src.db 11 mask floor winner
       (trees lineage) (objects lineage) written = some (t, [payload]) := by
     unfold fromRegister
-    rw [if_pos won, retained]
-    exact read
+    split
+    · rw [retained]
+      exact read
+    · contradiction
   simp [directRead, decoded, one, terminal]
 
 #print axioms projected_rival

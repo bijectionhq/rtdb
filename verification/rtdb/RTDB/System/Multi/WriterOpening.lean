@@ -35,7 +35,7 @@ theorem atCover (r : Database.Replica) (epoch cover p : Nat)
   subst cover
   simp [Database.Command.effects, Database.Command.step, Database.Command.event,
     Writer.Session.step, Writer.Session.ready_eq, phase, writable,
-    Database.Command.logRequest]
+    Database.Command.logRequest, List.filterMap_cons, List.filterMap_nil]
 
 theorem catchUp (r : Database.Replica) (epoch cover p : Nat)
     (phase : r.writer.phase = .install epoch cover) (behind : r.writer.applied < cover) :
@@ -47,7 +47,7 @@ theorem catchUp (r : Database.Replica) (epoch cover p : Nat)
   simp [Database.Command.effects, Database.Command.step, Database.Command.event,
     Writer.Session.step, Writer.Session.ready_eq, phase, Nat.ne_of_lt behind,
     Nat.not_lt_of_ge (Nat.le_of_lt behind), Nat.max_eq_right (Nat.le_of_lt behind),
-    installed, writable, Database.Command.logRequest]
+    installed, writable, Database.Command.logRequest, List.filterMap_cons, List.filterMap_nil]
 
 variable {V : Type} {backend : Backend V}
 
@@ -90,7 +90,7 @@ theorem activate (s : State backend) (db : DatabaseId) (id : SessionId)
     simp [b, State.applyCommand, a, install, waiting]
   have next : b.nextProposal = s.nextProposal := by
     simp [b, State.applyCommand, a, install]
-  refine ⟨a, b, c, .ledger running ⟨cover, phase⟩ cas (by trivial), ?_, ?_,
+  refine ⟨a, b, c, .ledger (action := op) running ⟨cover, phase⟩ cas (by trivial), ?_, ?_,
     read, serve, ?_, current, rfl, ?_, ?_⟩
   · apply Next.replica (s := a) (replicas := rs) (boot := id.boot) running
     · exact ⟨advance before epoch, current, rfl⟩
@@ -100,7 +100,7 @@ theorem activate (s : State backend) (db : DatabaseId) (id : SessionId)
     · rw [waitingAt]
       exact ⟨⟨floor, decoded⟩, Nat.le_of_lt behind, visible⟩
     · simp [next, waitingAt, replay]
-  · simp [c, State.applyCommand, next, waitingAt, replay]
+  · simp [c, State.applyCommand, next, replay, waiting]
   · have unchanged : b.pending = s.pending := by simp [b, State.applyCommand, a, install]
     simp [c, State.applyCommand, next, waitingAt, replay, unchanged]
   · simp [c, State.applyCommand, next, waitingAt, replay]
@@ -162,7 +162,8 @@ theorem claimedAtSix (s : State backend) (db : DatabaseId) (id : SessionId)
     exact ticket
   have writableNow : (ready db).writer.phase = .writable 2 6 := by rw [same] <;> rfl
   have applied : (ready db).writer.applied = 6 := by rw [same] <;> rfl
-  refine ⟨a, b, c, ready, accepted, .ledger live ⟨6, by rw [active]⟩ cas (by trivial),
+  refine ⟨a, b, c, ready, accepted,
+    .ledger (action := .update before.version none (.install 2)) live ⟨6, by rw [active]⟩ cas (by trivial),
     .replica (s := b) live ⟨_, current, rfl⟩ (by simp [done]), ?_, ?_,
     writableNow, applied, ticket', current, rfl, ?_, ?_, ?_⟩
   · rw [show apps db = r from update_at _ _ _] at serve

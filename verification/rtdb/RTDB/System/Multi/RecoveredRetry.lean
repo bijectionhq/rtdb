@@ -274,27 +274,26 @@ theorem retry_eq (fp : Retained.Request → Core.Digest) (d : Directory A)
   cases caughtUp with
   | false => rfl
   | true =>
-    cases live : Retained.reached d.floor r.slot.horizon with
-    | true => rfl
-    | false =>
+    by_cases live : Retained.reached d.floor r.slot.horizon = true
+    · simp [live]
+    · have hlive : Retained.reached d.floor r.slot.horizon = false := Bool.eq_false_iff.mpr live
       cases available with
-      | false => rfl
+      | false => simp [hlive]
       | true =>
         cases hit : d.lookup r.slot with
-        | none => rfl
+        | none => simp [hlive]
         | some e =>
           rcases e with ⟨p, t, body⟩
-          simp only [Option.map_some, project]
-          cases held : Retained.lapsed d.floor r.slot t duration with
-          | true => rfl
-          | false =>
+          by_cases held : Retained.lapsed d.floor r.slot t duration = true
+          · simp [hlive, project, held]
+          · have hheld : Retained.lapsed d.floor r.slot t duration = false := Bool.eq_false_iff.mpr held
             cases body with
-            | none => rfl
+            | none => simp [hlive, project, hheld]
             | some b =>
               by_cases same : r = b.fingerprint
-              · simp [Retained.compareBody, same]
-              · have different := separate p t b hit rfl live rfl held same
-                simp [Retained.compareBody, same, different]
+              · simp [project, Retained.compareBody, same]
+              · have different := separate p t b hit rfl hlive rfl hheld same
+                simp [hlive, project, hheld, Retained.compareBody, same, different]
 
 /-- A checkpoint reader can use its own lookup. For the original caller,
 even a constant comparison function suffices for this one observation. -/

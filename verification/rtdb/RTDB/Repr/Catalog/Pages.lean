@@ -269,7 +269,7 @@ private theorem children_unique (f : Ref → Obj → Option Val) (refs : List Re
   induction refs generalizing xs ys a b with
   | nil =>
     cases xs <;> cases ys <;> simp [openChildren] at left right
-    exact left.symm.trans right
+    exact left.trans right.symm
   | cons r rs ih =>
     cases xs with
     | nil => simp [openChildren] at left

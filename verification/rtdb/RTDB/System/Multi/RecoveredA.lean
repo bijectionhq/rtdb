@@ -147,7 +147,7 @@ private theorem fence23 {s : Sys Nat Nat R Nat}
     (reach : Reachable HistoryA.hash [] s) (gen : s.gen 1 = some genesis)
     (two : s.Present 2 1) (three : s.Present 3 1)
     (a : s.aacc 2 1 = 6) (b : s.aacc 3 1 = 3) (held : s.acc 2 1 = 6) :
-    ∃ t, Reachable HistoryA.hash [] t ∧ Cert t 1 survivors 6 ∧
+    ∃ t : Sys Nat Nat R Nat, Reachable HistoryA.hash [] t ∧ Cert t 1 survivors 6 ∧
       t.log = s.log ∧ t.acc = s.acc ∧ t.aacc = s.aacc ∧ t.facts = s.facts := by
   have first := reach.step (Step.fence _ 2 1 genesis gen (by decide) two)
   have both := first.step (Step.fence _ 3 1 genesis gen (by decide) three)
@@ -172,7 +172,7 @@ theorem unseen (fresh : R) :
       Agree (a.log 1) (b.log 1) 6 ∧ a.facts = b.facts ∧
       a.aacc 1 1 = 6 ∧ b.aacc 1 1 = 7 ∧ b.log 1 7 = fresh ∧
       ¬ Committed b 1 7 := by
-  let line := continuedLine row fresh
+  let line := continuedLine (fun _ => fresh) fresh
   obtain ⟨a, ra, ca, la, sa, aa, fa⟩ := fence23
     (line.prefixAt 30).rooted.syncTrace.reachable rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl rfl
   obtain ⟨b, rb, cb, lb, sb, ab, fb⟩ := fence23

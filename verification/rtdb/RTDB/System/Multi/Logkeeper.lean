@@ -117,8 +117,11 @@ theorem grant_cut {K W D R X : Type} [DecidableEq K] {H : D → R → D} {d0 : D
   have positive : 0 < epoch := by omega
   refine ⟨prior, sent, core, put, started, seated, ?_⟩
   dsimp only
-  refine ⟨?_, .beginFirst _ positive, ?_, .decide _ _, rfl,
-    .clear _ _ _ (Nat.zero_le _) visible, a_writer_seen_at_clear_is_gone _ _ _ visible⟩
+  let request : RTDB.Writer.Suspension.Request := ⟨epoch, suspendKey⟩
+  let receipt : RTDB.Writer.Suspension.Receipt := ⟨request, fence⟩
+  let resume : Resume := ⟨receipt, resumeKey, fence⟩
+  refine ⟨?_, .beginFirst request positive, ?_, .decide receipt 0, rfl,
+    .clear resume 0 observedVersion (Nat.zero_le _) visible, a_writer_seen_at_clear_is_gone _ _ _ visible⟩
   · simp [routeScope, scopeDecision, Record.retiredThrough, Record.blocksCommits, Nat.ne_of_gt positive]
   · simp [routeScope, scopeDecision, Record.retiredThrough, Record.blocksCommits, Nat.ne_of_gt positive]
 

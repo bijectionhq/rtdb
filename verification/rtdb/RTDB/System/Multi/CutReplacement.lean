@@ -202,13 +202,16 @@ theorem replacement_disposal {R : Type} (row : Nat → R) (boundary b : R) (suff
     intro loss lost
     change none = some loss at lost
     contradiction
-  have later := _root_.Logkeeper.Composition.Published.installed_later HistoryA.inj
-    (SuccessorRun.reachable11 row boundary b suffix) (SuccessorRun.installed11 row boundary b suffix)
-    (SuccessorRun.steps15 row boundary b suffix) kept
-  have verified : cp.Verified HistoryA.hash [] s :=
-    ⟨(SuccessorRun.verified11 row boundary b suffix).1,
+  have later := by
+    letI : DecidableEq (List R) := fun a b => Classical.propDecidable (a = b)
+    exact _root_.Logkeeper.Composition.Published.installed_later HistoryA.inj
+      (SuccessorRun.reachable11 row boundary b suffix) (SuccessorRun.installed11 row boundary b suffix)
+      (SuccessorRun.steps15 row boundary b suffix) kept
+  have verified : cp.Verified HistoryA.hash [] s := by
+    letI : DecidableEq (List R) := fun a b => Classical.propDecidable (a = b)
+    exact ⟨(SuccessorRun.verified11 row boundary b suffix).1,
       (_root_.Logkeeper.Composition.Published.verified_cut HistoryA.inj reach later).2⟩
-  have coverage : (finished 0 11).floor ≤ cp.through := path.floor.le
+  have coverage : (finished 0 11).floor ≤ cp.through := Nat.le_of_eq path.floor
   have one := Step.trim s 1 2 cp (finished 0 11).floor liveGen rfl (by decide)
     ⟨rfl, rfl⟩ verified coverage (show 11 ≤ 15 by decide) (show 7 ≤ 12 by decide)
   have both := (Steps.tail Steps.refl one).tail

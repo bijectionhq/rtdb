@@ -49,7 +49,7 @@ theorem covered_iff (p : Plan) (ordered : p.id.through ≤ p.start) :
       ⟨before, rfl, rfl, later⟩
     simp [Plan.closed, RTDB.Writer.RootLife.replay, Plan.observations, h, first, accepted]
   | some mark =>
-    simp [Plan.closed, RTDB.Writer.RootLife.replay, Plan.observations, h, first, project, observe, before]
+    simp [Plan.closed, RTDB.Writer.RootLife.replay, Plan.observations, h, project, observe, before]
 
 variable {D : Type}
 
@@ -97,7 +97,8 @@ theorem withheld (fresh : prior.value.epoch ≤ p.epoch)
     (owed : p.unrooted ≠ none) (ordered : p.id.through ≤ p.start) :
     ((p.registered catalog prior).value.roots p.id.through).winner =
       (prior.value.roots p.id.through).winner := by
-  rw [projection fresh, if_neg (mt (covered_iff p ordered).1 owed)]
+  rw [projection fresh]
+  simp [mt (covered_iff p ordered).1 owed]
 
 /-- The mark remains in place throughout cover_unrooted. These are the
 results of the complete issuer walk. A failed run with a durable due item
@@ -123,8 +124,8 @@ theorem pass_result (mark : Nat) (jobs : List NativePublication.Job)
   have vacant : (prior.value.roots q.id.through).winner = none := free
   rw [vacant]
   by_cases done : NativePublication.covered jobs = true
-  · rw [if_pos (settledPass.2 done), if_pos done] <;> rfl
-  · rw [if_neg (mt settledPass.1 done), if_neg done]
+  · simp [settledPass.2 done, done]
+  · simp [mt settledPass.1 done, done]
 
 theorem armed_and_owed (p : Plan) (mark : Nat) :
     (p.afterPass mark [.ran, .armed]).endAt = p.publishAt + p.punctures.length + 1 ∧
@@ -219,7 +220,9 @@ theorem guarded_pair (a b : Nat) (old current : D) (u v : Checks)
       ⟨0, NativePublication.empty D⟩ u) v
     (book.value.roots 6).winner = some old ∧ (book.value.roots 11).winner = some current ∧
       book.tag = 4 := by
-  simpa only [Plan.finish, if_pos hu, if_pos hv] using both_slots a b old current
+  dsimp only
+  simp only [Plan.finish, hu, hv, ite_true]
+  exact both_slots a b old current
 
 theorem margin_equality (issued : Nat) : margin issued (issued + 600000000) = false := by
   simp [margin, Nat.add_assoc]
@@ -244,7 +247,7 @@ theorem orphan_or_lost_reply (c : Checks) (fresh : prior.value.epoch ≤ p.epoch
   have noAppend : ({ c with refreshed := mark } : Checks).accepts ≠ true := by
     rw [refused]
     decide
-  simp only [Plan.finish, if_neg noAppend, if_pos same, if_pos ok]
+  simp only [Plan.finish, noAppend, same, ok, ite_true]
   exact ⟨h.1, h.2.trans free, winner fresh free ready ordered⟩
 
 /-- Each append_section_group needs its own settled prefix. The original
@@ -258,7 +261,8 @@ structure Reservation (epoch ack : Nat) where
 theorem Reservation.next {epoch ack : Nat} (r : Reservation epoch ack) :
     r.window.position = ack + 1 := by
   obtain ⟨_, _, _, atTip, position, _⟩ := r.held
-  rw [position, atTip]
+  rw [position]
+  exact congrArg (· + 1) atTip.symm
 
 open _root_.Logkeeper.Ideal (Sys Evidence Checkpoint Committed history)
 open _root_.Logkeeper.Composition (RootRef)
@@ -289,8 +293,7 @@ theorem Plan.readback_exact (p : Plan) (frontier : Nat) (catalog : D) (prior : T
     p.readback frontier catalog prior checks rows table decode
       (p.start + 1) p.publishAt p.endAt =
       some ((p.finish catalog prior checks).value.roots p.id.through) := by
-  unfold Plan.readback
-  exact if_pos ⟨files, publication, coverage⟩
+  simp [Plan.readback, files, publication, coverage]
 
 /-- Successful quiet flush at a previously unoccupied slot.
 The put names the full header and the installed evidence, independently
@@ -355,7 +358,8 @@ def published (x : Publication line src store i p image ref) :
     rw [x.tables.next, x.publish.next, x.cover.next, pubPos, coverPos,
       p.readback_exact x.frontier _ x.prior x.checks _ x.table x.decode
         x.files x.publication x.coverage] at receipt
-    rw [Option.some.inj receipt, Plan.finish, if_pos x.accepted]
+    rw [Option.some.inj receipt, Plan.finish]
+    simp only [x.accepted, ite_true]
     exact winner x.current x.free x.ready x.ordered
   exact {
     cp := ⟨p.id.through, ref.chain, records, x.evidence⟩

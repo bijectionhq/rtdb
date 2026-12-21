@@ -56,17 +56,17 @@ theorem firstBoot_at (row : Nat → Joint V S) {xs ys}
     (recovered : xs = (HistoryA.birthPage row).records) (opened : firstBoot xs = some ys)
     {p : Nat} (lo : 0 < p) (hi : p ≤ 6) :
     ∃ f s, ys[p - 1]? = some (f, s) ∧ f.pos = p ∧ row p = (some f, s) ∧
-      ∃ seal, PacketRun.Holds (HistoryA.packets row) p seal ∧
-        seal.plainRoot[p - seal.previousLast - 1]? = some (some f, s) ∧
-        ∀ other, PacketRun.Holds (HistoryA.packets row) p other → seal = other := by
+      ∃ pkt, PacketRun.Holds (HistoryA.packets row) p pkt ∧
+        pkt.plainRoot[p - pkt.previousLast - 1]? = some (some f, s) ∧
+        ∀ other, PacketRun.Holds (HistoryA.packets row) p other → pkt = other := by
   obtain ⟨f, s, hit, pos, member⟩ := indexed opened lo hi
-  obtain ⟨seal, held, unique⟩ := (HistoryA.packet_run row).cover lo hi
+  obtain ⟨pkt, held, unique⟩ := (HistoryA.packet_run row).cover lo hi
   have leaf := HistoryA.packet_record row held
   rw [recovered] at member
   have casesP : p = 1 ∨ p = 2 ∨ p = 3 ∨ p = 4 ∨ p = 5 ∨ p = 6 := by omega
   have same : row p = (some f, s) := by
     rcases casesP with rfl | rfl | rfl | rfl | rfl | rfl <;> exact Option.some.inj member
-  refine ⟨f, s, hit, pos, same, seal, held, ?_, unique⟩
+  refine ⟨f, s, hit, pos, same, pkt, held, ?_, unique⟩
   rw [← same]
   rcases casesP with rfl | rfl | rfl | rfl | rfl | rfl <;> exact leaf
 
@@ -113,7 +113,9 @@ theorem swapped (row : Nat → Joint V S) (different : (row 2).2 ≠ (row 3).2) 
     (HistoryA.batch3 row).plainRoot ≠
       [((row 2).1, (row 3).2), ((row 3).1, (row 2).2)] := by
   intro same
-  exact different (congrArg Prod.snd (List.cons.inj same).1)
+  have h := (List.cons.inj same).1
+  have hsnd := congrArg Prod.snd h
+  exact different hsnd
 
 open Multi.Record.ExampleA DurableOutcome
 

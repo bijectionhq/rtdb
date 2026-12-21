@@ -54,9 +54,9 @@ theorem fenced_at (row : Nat → Joint V S) {ys}
     {p : Nat} (lo : 0 < p) (hi : p ≤ 6) :
     SegmentOpenable (PriorWriter.fenced row) 1 p ∧
       ∃ f s, ys[p - 1]? = some (f, s) ∧ f.pos = p ∧ row p = (some f, s) ∧
-        ∃ seal, PacketRun.Holds (HistoryA.packets row) p seal ∧
-          seal.plainRoot[p - seal.previousLast - 1]? = some (some f, s) ∧
-          ∀ other, PacketRun.Holds (HistoryA.packets row) p other → seal = other := by
+        ∃ pkt, PacketRun.Holds (HistoryA.packets row) p pkt ∧
+          pkt.plainRoot[p - pkt.previousLast - 1]? = some (some f, s) ∧
+          ∀ other, PacketRun.Holds (HistoryA.packets row) p other → pkt = other := by
   rw [birth_input] at opened
   obtain ⟨_, _, _, _, available⟩ := RecoveredA.member row lo hi
   exact ⟨available, firstBoot_at row rfl opened lo hi⟩
@@ -98,8 +98,8 @@ theorem inherited_input (row : Nat → Joint V S) (boundary b : Joint V S)
         [boundary, b] ∧
       ∃ a ∈ HistoryA.reports (HistoryA.batch3 row), lost a.keeper = false ∧
         let bytes := input.packet.body input.codec
-        let seal := HistoryA.batch3 row
-        let g := Receipt.pairFlight (HistoryA.stamp seal 1) (HistoryA.stamp seal 2)
+        let pkt := HistoryA.batch3 row
+        let g := Receipt.pairFlight (HistoryA.stamp pkt 1) (HistoryA.stamp pkt 2)
           (fun _ _ => bytes) a.keeper
         ∃ old, Positioned input.codec.writePacked g 24 (36 + bytes.length)
             (g.image input.codec 24) old ∧
@@ -123,22 +123,22 @@ theorem successor_at (row : Nat → Joint V S) (boundary b : Joint V S) :
       (throughB row boundary b).log 2 7 = boundary ∧
       (throughB row boundary b).log 2 8 = b ∧
       (batchB row boundary b).plainRoot = [b] ∧
-      (∀ seal, PacketRun.Holds seals 7 seal ↔ seal = batchBoundary row boundary) ∧
-      (∀ seal, PacketRun.Holds seals 8 seal ↔ seal = batchB row boundary b) := by
+      (∀ pkt, PacketRun.Holds seals 7 pkt ↔ pkt = batchBoundary row boundary) ∧
+      (∀ pkt, PacketRun.Holds seals 8 pkt ↔ pkt = batchB row boundary b) := by
   have run := live_run row boundary b
   refine ⟨committed row boundary b, rfl, rfl, rfl, ?_, ?_⟩
   · have held : PacketRun.Holds [batchB row boundary b, batchBoundary row boundary] 7
         (batchBoundary row boundary) :=
       ⟨List.mem_cons_of_mem _ List.mem_cons_self, show 6 < 7 by decide, Nat.le_refl _⟩
     obtain ⟨_, _, unique⟩ := run.cover (p := 7) (by decide) (by decide)
-    intro seal
-    exact ⟨fun h => (unique seal h).symm.trans (unique _ held), fun h => h.symm ▸ held⟩
+    intro pkt
+    exact ⟨fun h => (unique pkt h).symm.trans (unique _ held), fun h => h.symm ▸ held⟩
   · have held : PacketRun.Holds [batchB row boundary b, batchBoundary row boundary] 8
         (batchB row boundary b) :=
       ⟨List.mem_cons_self, show 7 < 8 by decide, Nat.le_refl _⟩
     obtain ⟨_, _, unique⟩ := run.cover (p := 8) (by decide) (by decide)
-    intro seal
-    exact ⟨fun h => (unique seal h).symm.trans (unique _ held), fun h => h.symm ▸ held⟩
+    intro pkt
+    exact ⟨fun h => (unique pkt h).symm.trans (unique _ held), fun h => h.symm ▸ held⟩
 
 /-- The checkpoint consumer gets exactly the selected operations with
 the decoded outcome. The prior and input belong only to agreement. -/

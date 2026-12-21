@@ -47,7 +47,7 @@ theorem Request.consume_fresh (old : List Request) (req : Request) (fresh : req 
     | cons first rest ih =>
       have different : first ≠ req := fun same => fresh (by simp [same])
       have tail : req ∉ rest := fun member => fresh (List.mem_cons_of_mem _ member)
-      simp [List.erase_cons, different, Ne.symm different, ih tail]
+      simp [different, ih tail]
   simp [Request.consume, erased]
 
 namespace Database
@@ -99,12 +99,12 @@ structure Incorporated {V A W D X : Type} {H : D → Slot V → D} {d0 : D} {key
     (historySlots (states publication.j) through (through + 4)).map Prod.fst
   own : Slot V → Option (Nat × _root_.Logkeeper.Ideal.BatchSeal D)
   transaction : Nat
-  seal : _root_.Logkeeper.Ideal.BatchSeal D
+  batchSeal : _root_.Logkeeper.Ideal.BatchSeal D
   cut : own (_root_.Logkeeper.Ideal.history (states publication.j) (through + 1)) =
-    some (transaction, seal)
-  endAt : seal.last = through
-  chain : seal.chain = ref.chain
-  attested : publication.evidence = .committed publication.segment seal
+    some (transaction, batchSeal)
+  endAt : batchSeal.last = through
+  chain : batchSeal.chain = ref.chain
+  attested : publication.evidence = .committed publication.segment batchSeal
   readTable : Slot V → Option (Nat × Repr.Catalog.Publication)
   table : publication.table = fun r => (readTable r).map Prod.fst
   output : Repr.Catalog.Publication
@@ -270,12 +270,15 @@ theorem Command.submit_iff (r : Replica) (basis : Nat) (digest : Core.Digest) (n
   cases phase : r.writer.phase with
   | writable current cover =>
     by_cases valid : basis = r.writer.applied ∧ basis < 2 ^ 64 - 1
-    · cases ballot : r.ballot with
-      | none => simp [Command.step, Command.event, Writer.Session.step, phase, valid, Command.logRequest, ballot]
+    · have hlt : r.writer.applied < 18446744073709551615 := by omega
+      cases ballot : r.ballot with
+      | none => simp [Command.step, Command.event, Writer.Session.step, phase, valid, hlt, Command.logRequest, ballot]
       | some ticket =>
-        by_cases same : ticket.epoch = current <;>
-          simp [Command.step, Command.event, Writer.Session.step, phase, valid, Command.logRequest,
-            ballot, same] <;> grind
+        cases ticket with
+        | mk te tp =>
+          by_cases same : te = current <;>
+            simp [Command.step, Command.event, Writer.Session.step, phase, valid, hlt, Command.logRequest,
+              ballot, same] <;> grind
     · simp [Command.step, Command.event, Writer.Session.step, phase, valid] <;> grind
   | _ => simp [Command.step, Command.event, Writer.Session.step, phase]
 

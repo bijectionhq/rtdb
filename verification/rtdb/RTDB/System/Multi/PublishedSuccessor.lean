@@ -124,7 +124,8 @@ theorem readback (h : Decoded x) :
       a h.publishA h.coverA
     rw [show (boundary x.old).readback 46 (x.tag x.old)
       ⟨0, NativePublication.empty (List R)⟩ x.earlier x.rows x.table x.sectionAt
-      (8 + 1) (9 + 1) (10 + 1) = _ from read, Plan.finish, if_pos h.early]
+      (8 + 1) (9 + 1) (10 + 1) = _ from read]
+    simp only [Plan.finish, h.early, ite_true]
     exact winner (p := boundary x.old) (prior := ⟨0, NativePublication.empty (List R)⟩)
       (catalog := x.tag x.old) (Nat.zero_le _) rfl rfl (by decide : 6 ≤ 8)
   · rw [Reservation.next]
@@ -133,8 +134,15 @@ theorem readback (h : Decoded x) :
     rw [Reservation.next, Reservation.next, Reservation.next]
     have read := (single x.base.catalog).readback_exact 51 x.written.catalog x.prior
       x.later x.rows x.table x.sectionAt b h.publishB h.coverB
-    rw [show (single x.base.catalog).readback 51 x.written.catalog x.prior
-      x.later x.rows x.table x.sectionAt (12 + 1) (13 + 1) (14 + 1) = _ from read]
+    have h12 : (single x.base.catalog).start + 1 = 12 + 1 := rfl
+    have h13 : (single x.base.catalog).publishAt = 13 + 1 := rfl
+    have h14 : (single x.base.catalog).endAt = 14 + 1 := rfl
+    have h11 : (single x.base.catalog).id.through = 11 := rfl
+    rw [h12, h13, h14, h11] at read
+    rw [read, Option.bind_some]
+    have hp : x.prior = (boundary x.old).finish (x.tag x.old)
+        ⟨0, NativePublication.empty (List R)⟩ x.earlier := rfl
+    rw [hp]
     exact (guarded_pair x.old x.base.catalog (x.tag x.old) x.written.catalog
       x.earlier x.later h.early h.late).2.1
 
@@ -189,7 +197,7 @@ def publication {V A : Type} (h : Decoded x)
   have prior : x.prior = (boundary x.old).registered (x.tag x.old)
       ⟨0, NativePublication.empty (List R)⟩ := by
     unfold Input.prior
-    rw [Plan.finish, if_pos h.early]
+    simp only [Plan.finish, h.early, ite_true]
   have closed := (covered_iff (boundary x.old) (by decide : 6 ≤ 8)).2 rfl
   refine {
     evidence := x.candidate.evidence

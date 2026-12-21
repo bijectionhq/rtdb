@@ -22,8 +22,9 @@ theorem readback (r : Replica) (epoch cover basis : Nat) (f : Core.Framed V)
     (reply epoch basis f).effects r =
       (if basis + 1 ≤ r.writer.applied then [.ack (basis + 1)] else []) ∧
     (Command.reply (.readBack epoch (basis + 1) f.stored.digest false)).effects r = [] := by
-  simp [reply, Command.effects, Command.event, Database.Observation.event,
-    Writer.Session.step, phase, Writer.Session.ackIfApplied, Read.Ack.mayAcknowledge]
+  by_cases h : basis + 1 ≤ r.writer.applied <;>
+    simp [reply, Command.effects, Command.event, Database.Observation.event,
+      Writer.Session.step, phase, Writer.Session.ackIfApplied, Read.Ack.mayAcknowledge, h]
 
 /-- A single routed demand suffices even with unrelated requests left by a crash.
 The proposal comes from the seated ballot, never the next allocation counter. -/
@@ -118,6 +119,7 @@ theorem execute (s : State backend) (db : DatabaseId) (id : SessionId)
       Writer.Session.step, still, Writer.Session.ackIfApplied, Read.Ack.mayAcknowledge,
       applied, Command.logRequest]
   · unfold answer
-    rw [(readback _ _ _ n f still).1, applied, if_pos (Nat.le_refl _)]
+    rw [(readback _ _ _ n f still).1, applied]
+    simp
 
 end RTDB.System.Compose.SuccessorAppend

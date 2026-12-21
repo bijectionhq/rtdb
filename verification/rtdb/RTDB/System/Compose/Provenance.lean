@@ -292,10 +292,15 @@ theorem accept {epoch a cover proposal : Nat}
       (cmd.step (apps db) s.nextProposal).1.writer = ⟨.install epoch cover, epoch, a⟩ ∧
       (cmd.step (apps db) s.nextProposal).1.ballot = some ⟨epoch, proposal⟩ ∧
       cmd.effects (apps db) = [.ledgerInstall epoch] := by
-  refine ⟨.replica live ⟨ballot, observed⟩ ?_, ?_⟩ <;>
-    simp [Database.Command.step, Database.Command.effects, Database.Command.event,
+  refine ⟨.replica live ⟨ballot, observed⟩ ?_, ?_⟩
+  · simp [Database.Command.step, Database.Command.event,
       Database.Observation.event, waiting, Writer.Session.step, Writer.Session.claimAdmission,
-      Writer.Session.handoffOk, Nat.not_lt.mpr covered, Database.Command.logRequest, ballot]
+      Writer.Session.handoffOk, Nat.not_lt.mpr covered, Database.Command.logRequest, ballot,
+      List.filterMap_cons, List.filterMap_nil]
+  · simp [Database.Command.step, Database.Command.effects, Database.Command.event,
+      Database.Observation.event, waiting, Writer.Session.step, Writer.Session.claimAdmission,
+      Writer.Session.handoffOk, Nat.not_lt.mpr covered, Database.Command.logRequest, ballot,
+      List.filterMap_cons, List.filterMap_nil]
 
 theorem reply_requires_origin {journal : Database.Journal V} {ledger : Option Ledger}
     {replica : Database.Replica} {epoch cover p : Nat}

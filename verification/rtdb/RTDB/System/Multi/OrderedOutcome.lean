@@ -113,7 +113,7 @@ theorem guarded (c : Retained.RetryCodec) (key : Retained.Slot → Core.RetryKey
       i.turn.result = some tx.decision ∧ i.turn.units = tx.units ∧
       i.turn.sample = tx.admittedAt ∧ i.turn.assigned = tx.time ∧
       «section» fp prior i = some w ∧
-      decodeRecord aligned w = some (tx, fp i.turn.request, none) ∧
+      DurableOutcome.decodeRecord aligned w = some (tx, fp i.turn.request, none) ∧
       read fp key basis f (some w) = some (tx, i.selected) ∧
       Record.writesAt r.slot (xs ++ .tx tx ops :: ys) = i.selected ∧
       (recover aligned r.slot tx.pos tx.time w).map (fun body => body.retry (fp i.turn.request)) =

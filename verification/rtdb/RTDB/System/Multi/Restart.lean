@@ -585,12 +585,12 @@ theorem read_debt (header : R → Option Frame) (decode : R → Option (Retained
   | none => simp [read, headers] at success
   | some frames =>
     unfold read at success
-    rw [headers, Option.bind_some] at success
+    simp only [headers, Bind.bind, Option.bind_some] at success
     unfold resume at success
     cases opened : reopen { s with frames := frames } with
     | none => simp [opened] at success
     | some base =>
-      rw [opened, Option.bind_some] at success
+      simp only [opened, Option.bind_some] at success
       split at success
       · unfold replayTail at success
         split at success
@@ -2850,7 +2850,7 @@ theorem contiguous_grant (basis : StreamBasis) (head reserved : Nat) :
     have mapped : basis.version head = some (head + basis.offset) := by
       simp [version, Nat.le_of_lt room]
     unfold resume
-    rw [mapped, Option.bind_some]
+    simp only [mapped, Bind.bind, Option.bind_some]
     simp [Nat.max_eq_right within, room]
 
 theorem boundary_grant (reserved : Nat) :

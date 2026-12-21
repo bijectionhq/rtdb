@@ -395,7 +395,7 @@ private theorem pin_safe (image : RTDB.Core.ObjectName) (prior cut head : Nat)
           · cases x <;> simp [State.explicitName, replayTarget] at direct
           · cases bad
           · have firstEq : prior + 1 = first := Option.some.inj start
-            exact .inr (.inr ⟨p, rfl, Nat.lt_of_succ_le (firstEq.symm ▸ lo)⟩)
+            exact .inr (.inr ⟨p, rfl, Nat.lt_of_succ_le (by rw [← firstEq] at lo; exact lo)⟩)
         · simp [s, pinned, reading, staged, put, zero, one] at value
   intro p _ hi reached
   rcases closure_least seeds (follows image prior head) _ reached with
@@ -558,7 +558,7 @@ theorem handoff (image : RTDB.Core.ObjectName) (prior cut head : Nat)
     exact safe p pos hi
   have installedBasis : ClosureComplete e 0 cut :=
     ⟨⟨root, cut, ⟨rfl, rfl, rfl⟩, rfl, rfl, known⟩⟩
-  obtain ⟨ok, live, _⟩ := reacquire installedBasis eInv floor.le image.incarnation 2 rfl rfl rfl
+  obtain ⟨ok, live, _⟩ := reacquire installedBasis eInv (Nat.le_of_eq floor) image.incarnation 2 rfl rfl rfl
   refine ⟨enter, retain, bound, release, exactBound, waitReach, blocked, leave, auth, done,
     ((waitReach.next leave).next auth).next done, floor,
     stale_reacquire (s := e) (after := prior) (by rw [floor]; exact advance)
@@ -650,7 +650,7 @@ theorem Handoff.successor {image : RTDB.Core.ObjectName} {prior cut head : Nat}
   have basis : ClosureComplete s 0 cut := by
     obtain ⟨r, ckpt, live, own, suffix, known⟩ := (complete image cut head).root
     exact ⟨⟨r, ckpt, ⟨live.1, live.2.1, rfl⟩, own, suffix, known⟩⟩
-  obtain ⟨ok, live, subset⟩ := reacquire basis inv floor.le session 2 rfl rfl rfl
+  obtain ⟨ok, live, subset⟩ := reacquire basis inv (Nat.le_of_eq floor) session 2 rfl rfl rfl
   refine ⟨built, rfl, Nat.not_le_of_lt advance,
     path.completed.next (.acquire _ 2 cut rfl (Nat.le_refl _) (Nat.le_refl _)),
     stale_reacquire (s := s) (after := prior) (by rw [floor]; exact advance) session 2 rfl rfl rfl,

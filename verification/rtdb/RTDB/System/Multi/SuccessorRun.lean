@@ -452,8 +452,9 @@ def attested11 : BatchSeal (List R) :=
 
 theorem installed11 :
     (Evidence.committed 2 (attested11 row boundary b suffix)).Installed HistoryA.hash []
-      (through11 row boundary b suffix) 11 (attested11 row boundary b suffix).chain :=
-  _root_.Logkeeper.Composition.Published.writer_installed
+      (through11 row boundary b suffix) 11 (attested11 row boundary b suffix).chain := by
+  letI : DecidableEq (List R) := fun a b => Classical.propDecidable (a = b)
+  exact _root_.Logkeeper.Composition.Published.writer_installed
     (batch := attested11 row boundary b suffix) (g := liveGen) (S := 2)
     HistoryA.inj (reachable11 row boundary b suffix) rfl rfl (show 7 ≤ 11 by decide)
     rfl (Nat.le_refl 11) ⟨⟨2,11,HistoryA.votes,59,.writer⟩, List.mem_cons_self, rfl, rfl, Nat.le_refl 11⟩
@@ -462,8 +463,9 @@ theorem verified11 :
     (Checkpoint.mk 11 (attested11 row boundary b suffix).chain
       (history (through11 row boundary b suffix))
       (.committed 2 (attested11 row boundary b suffix))).Verified HistoryA.hash []
-        (through11 row boundary b suffix) :=
-  _root_.Logkeeper.Composition.Published.verified_cut HistoryA.inj
+        (through11 row boundary b suffix) := by
+  letI : DecidableEq (List R) := fun a b => Classical.propDecidable (a = b)
+  exact _root_.Logkeeper.Composition.Published.verified_cut HistoryA.inj
     (reachable11 row boundary b suffix) (installed11 row boundary b suffix)
 
 theorem publication_records :
@@ -482,7 +484,7 @@ private def quiet {s t : State R} (a : PrefixAt s) (step : Step HistoryA.hash []
   advance a (.other HistoryA.inj a.rooted.syncTrace.reachable step inst
     (fun _ _ _ => by rw [acc]) (fun _ _ h => by rw [gen]; exact h)
     (fun _ _ h e => by rw [gen, h] at e; cases e)
-    (fun _ _ => by rw [len]) (fun _ _ _ _ => by rw [log]) tick
+    (fun _ _ => by rw [len]; exact Nat.le_refl _) (fun _ _ _ _ => by rw [log]) tick
     (fun _ h => .inl (by rw [facts] at h; exact h)))
 
 private def handoff : Extension (PriorWriter.fencedPrefix row) (takeover row) := by
@@ -497,7 +499,7 @@ private def handoff : Extension (PriorWriter.fencedPrefix row) (takeover row) :=
       by_cases eq : i = 2
       · subst i; exact False.elim (old rfl)
       · change (if i = 2 then 6 else s.aacc k i) = s.aacc k i
-        exact if_neg eq)
+        simp [eq])
     (by
       intro i g old
       change s.gen i = some g at old
@@ -778,12 +780,14 @@ def attested15 : BatchSeal (List R) :=
 def page15 : Log.Logkeeper.VerifiedPage HistoryA.hash [] (through15 row boundary b suffix) where
   checkpoint := ⟨15, (attested15 row boundary b suffix).chain, history (through15 row boundary b suffix),
     .committed 2 (attested15 row boundary b suffix)⟩
-  verified := _root_.Logkeeper.Composition.Published.verified_cut HistoryA.inj
-    (reachable15 row boundary b suffix)
-    (_root_.Logkeeper.Composition.Published.writer_installed
-      (batch := attested15 row boundary b suffix) (g := liveGen) (S := 2)
-      HistoryA.inj (reachable15 row boundary b suffix) rfl rfl (show 7 ≤ 15 by decide)
-      rfl (Nat.le_refl 15) ⟨⟨2,15,HistoryA.votes,75,.writer⟩, List.mem_cons_self, rfl, rfl, Nat.le_refl 15⟩)
+  verified := by
+    letI : DecidableEq (List R) := fun a b => Classical.propDecidable (a = b)
+    exact _root_.Logkeeper.Composition.Published.verified_cut HistoryA.inj
+      (reachable15 row boundary b suffix)
+      (_root_.Logkeeper.Composition.Published.writer_installed
+        (batch := attested15 row boundary b suffix) (g := liveGen) (S := 2)
+        HistoryA.inj (reachable15 row boundary b suffix) rfl rfl (show 7 ≤ 15 by decide)
+        rfl (Nat.le_refl 15) ⟨⟨2,15,HistoryA.votes,75,.writer⟩, List.mem_cons_self, rfl, rfl, Nat.le_refl 15⟩)
   after := 11
   records := [suffix 12,suffix 13,suffix 14,suffix 15]
   available := Nat.le_refl 15
@@ -803,25 +807,29 @@ theorem decoded_cut {V A : Type} (src : Source R V A)
     {a c : Chunk V A} {fs gs : List (Core.Framed V)}
     (first : pageFrames src.basis src.openFrame 0 (HistoryA.birthPage row).records = some fs)
     (decodeA : fs.mapM (src.codec.read src.basis) = some a)
-    (legalA : Record.Valid src.producer (Retained.project []) a)
+    (legalA : Record.Valid src.producer (Core.Resolve.Retained.project []) a)
     (next : pageFrames src.basis src.openFrame 6 (page11 row boundary b suffix).records = some gs)
     (decodeB : gs.mapM (src.codec.read src.basis) = some c)
-    (legalB : Record.Valid src.producer (Retained.project (events [a])) c) :
+    (legalB : Record.Valid src.producer (Core.Resolve.Retained.project (events [a])) c) :
     RecoveredImage.Run (line row boundary b suffix) src 5 11 [a,c] := by
-  have birth : RecoveredImage.Run (line row boundary b suffix) src 0 6 [a] :=
-    .next (chunk := a) .birth (.checked (j := 0) (HistoryA.birthPage row) (Nat.le_refl 0) first decodeA legalA)
-  exact .next (chunk := c) birth
-    (.checked (j := 5) (page11 row boundary b suffix) (Nat.zero_le 5) next decodeB legalB)
+  have base : RecoveredImage.Run (line row boundary b suffix) src 0 6 [a] :=
+    .next (chunk := a) .birth
+      (.checked (line := line row boundary b suffix) (xs := []) (j := 0)
+        (HistoryA.birthPage row) (Nat.le_refl 0) first decodeA legalA)
+  exact .next (chunk := c) base
+    (.checked (line := line row boundary b suffix) (j := 5)
+      (page11 row boundary b suffix) (Nat.zero_le 5) next decodeB legalB)
 
 theorem decoded_run {V A : Type} (src : Source R V A)
     {a c d : Chunk V A} {hs : List (Core.Framed V)}
     (cut : RecoveredImage.Run (line row boundary b suffix) src 5 11 [a,c])
     (tail : pageFrames src.basis src.openFrame 11 (page15 row boundary b suffix).records = some hs)
     (decodeTail : hs.mapM (src.codec.read src.basis) = some d)
-    (legalTail : Record.Valid src.producer (Retained.project (events [a,c])) d) :
+    (legalTail : Record.Valid src.producer (Core.Resolve.Retained.project (events [a,c])) d) :
     RecoveredImage.Run (line row boundary b suffix) src 6 15 [a,c,d] :=
-  .next (chunk := d) cut (.checked (j := 6) (page15 row boundary b suffix)
-    (Nat.le_succ 5) tail decodeTail legalTail)
+  .next (chunk := d) cut
+    (.checked (line := line row boundary b suffix) (j := 6)
+      (page15 row boundary b suffix) (Nat.le_succ 5) tail decodeTail legalTail)
 
 end
 end RTDB.System.Multi.SuccessorRun
