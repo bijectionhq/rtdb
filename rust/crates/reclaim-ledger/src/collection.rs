@@ -3191,6 +3191,42 @@ mod tests {
         assert!(reopened.segment_retirements(Uuid::from_u128(4)).await.unwrap().is_empty());
     }
 
+    #[test]
+    fn a_delayed_refusal_never_withdraws_a_readmitted_or_shared_drop() {
+        use rtdb_log::WitnessedDeadline;
+        use SegmentRetirementState::{First, Settled, Shared, Terminal, Withdrawn};
+
+        let span = SegmentExtent { base: 7, end: 15, begins_log: true, predecessor: None };
+        let apply = |row: Option<SegmentRetirement>, edit| match retirement::decide(row, edit) {
+            Ok(Some(next)) => Some(next),
+            Ok(None) => row,
+            Err(_) => panic!("a valid span was refused"),
+        };
+        let run = |edits: &[DropEdit<WitnessedDeadline>]| {
+            edits.iter().fold(None, |row, edit| apply(row, *edit)).map(|row| row.state)
+        };
+        let prepared = DropEdit::Send(span, LiveDrop::Prepared);
+        let retry = DropEdit::Send(span, LiveDrop::Retry);
+        let deadline = WitnessedDeadline::from_micros(20);
+
+        assert_eq!(run(&[retry]), None);
+        assert_eq!(run(&[prepared, DropEdit::Withdraw(0), retry]), Some(Withdrawn(0)));
+        assert_eq!(run(&[prepared, DropEdit::Withdraw(0), prepared, DropEdit::Withdraw(0)]), Some(First(1)));
+        assert_eq!(run(&[prepared, retry, DropEdit::Withdraw(0)]), Some(Shared));
+        assert_eq!(run(&[prepared, DropEdit::Withdraw(0), DropEdit::Settle(span, deadline)]), Some(Withdrawn(0)));
+        assert_eq!(
+            run(&[prepared, DropEdit::Withdraw(0), DropEdit::End(span), DropEdit::Settle(span, deadline)]),
+            Some(Settled(deadline)),
+        );
+        assert_eq!(run(&[prepared, DropEdit::End(span), prepared, DropEdit::Withdraw(0)]), Some(Terminal));
+        let settled = [prepared, DropEdit::Settle(span, deadline)];
+        for edit in [prepared, retry, DropEdit::Withdraw(0), DropEdit::End(span), DropEdit::Settle(span, WitnessedDeadline::from_micros(60))] {
+            assert_eq!(run(&[settled[0], settled[1], edit]), Some(Settled(deadline)));
+        }
+        let exhausted = SegmentRetirement { format: SEGMENT_RETIREMENT_FORMAT, extent: span, state: Withdrawn(u128::MAX) };
+        assert!(matches!(retirement::decide(Some(exhausted), prepared), Ok(None)));
+    }
+
     #[tokio::test]
     async fn fork_staging_stays_closed_across_disposal_handoffs() {
         let store = rtdb_unit_store::memory::units();
