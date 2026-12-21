@@ -448,7 +448,7 @@ rust/crates/log/src/segment_log.rs	codec	verus	keep	r-w2-fold	Caller supplies bo
 rust/crates/log/src/signed_time.rs	codec	verus	keep	r-w2-fold	Folded witness intervals supplied to and recovered from the journal entry	design	active
 rust/crates/tx/src/log_entry.rs	codec	verus	keep	r-w2-fold	Caller projects either the entry and charge or just the entry from one decode	design	active
 rust/crates/writer/src/image_export.rs	codec	verus	keep	r-w2-fold	Caller reads decoded bodies without the quota projection	design	active
-rust/crates/log/src/segment_log/record_frame.rs	codec	verus	keep	r-w2-fold	RTDB.System.Multi.unpackRecord and entry_round_trip for raw and compressed payloads	design	active
+rust/crates/log/src/segment_log/record_frame.rs	codec	verus	keep	r-w2-fold	RTDB.System.Multi.unpackRecord, select_frame and entry_round_trip for raw and compressed payloads	design	active
 rust/crates/value/src/big_endian.rs	codec	verus	keep	r-w2-fold	Epoch and position-indexed witness words in entry_round_trip	design	active
 verification/verus/codec/area.json	-	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip, charged_lengths, envelope_pair and framed_replay	design	active
 verification/verus/codec/area.json	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip, charged_lengths, envelope_pair and framed_replay	design	active

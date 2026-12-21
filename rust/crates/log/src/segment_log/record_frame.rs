@@ -277,6 +277,23 @@ proof fn field(data: Seq<u8>, p: int, n: u64)
 }
 }
 
+/// Choose the representation using only the entry tag. A length word
+/// is meaningful only on the compressed branch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == (plain || (rest@.len() >= 4 &&
+        0 < number(rest@) <= MAX_DECODED_RECORD_BYTES)),
+    out matches Some(Frame::Plain(bytes)) ==> plain && bytes@ == rest@,
+    out matches Some(Frame::Compressed { bytes, length }) ==>
+        !plain && length == number(rest@) && bytes@ == rest@.skip(4),
+))]
+fn select_frame(plain: bool, rest: &[u8]) -> Option<Frame<'_>> {
+    if plain { return Some(Frame::Plain(rest)); }
+    let (size, bytes) = split_length(rest)?;
+    let length = size as usize;
+    if length == 0 || length > MAX_DECODED_RECORD_BYTES { return None; }
+    Some(Frame::Compressed { bytes, length })
+}
+
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     with Ghost(project): Ghost<Restore<T>>
@@ -356,11 +373,8 @@ fn split<'a, T, F: Fn(Witness) -> Option<T>>(
             assert(project(row(data@, i)) == Some(items@[i]));
         }
     };
-    if plain { return Ok((epoch, items, Frame::Plain(rest))); }
-    let Some((size, bytes)) = split_length(rest) else { return Err(Issue::Compression) };
-    let length = size as usize;
-    if length == 0 || length > MAX_DECODED_RECORD_BYTES { return Err(Issue::Compression); }
-    Ok((epoch, items, Frame::Compressed { bytes, length }))
+    let Some(frame) = select_frame(plain, rest) else { return Err(Issue::Compression) };
+    Ok((epoch, items, frame))
 }
 
 #[cfg(verus_keep_ghost)]

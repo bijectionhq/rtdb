@@ -1338,6 +1338,8 @@ These checks use the production page, append, index backfill and read functions.
 The async read loop, provider delivery, native ordinal projection and correctness of the supplied decoder remain separate.
 Verus `codec` checks the [plaintext entry codec](../../rust/crates/log/src/segment_log/record_frame.rs).
 The restored epoch, each signed interval at its original position and all record bytes follow from [entry_round_trip](../verus/codec/laws.rs).
+`select_frame` receives the tag decision once the witness loop has succeeded.
+It preserves the entire raw suffix and reads the declared length only for a compressed record.
 Raw bytes can start with any prefix, including the former compression marker.
 The fixed overhead is 16 bytes plus 24 per folded witness.
 Only a shorter compressed candidate including its four-byte expanded length can replace the record.

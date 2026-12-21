@@ -43,7 +43,8 @@
     "proof::charge::accepted": "rust/crates/log/src/segment_log/charge.rs",
     "proof::laws::split_exact": "verification/verus/codec/laws.rs",
     "proof::laws::envelope_pair": "verification/verus/codec/laws.rs",
-    "proof::charge::reopen": "rust/crates/log/src/segment_log/charge.rs"
+    "proof::charge::reopen": "rust/crates/log/src/segment_log/charge.rs",
+    "proof::record_frame::select_frame": "rust/crates/log/src/segment_log/record_frame.rs"
   },
   "controls": {
     "reopen_charge": {
@@ -299,14 +300,14 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/segment_log/record_frame.rs",
-          "find": "if plain { return Ok((epoch, items, Frame::Plain(rest))); }",
-          "replace": "if plain || rest.len() > 0 { return Ok((epoch, items, Frame::Plain(rest))); }"
+          "find": "if plain { return Some(Frame::Plain(rest)); }",
+          "replace": "if plain || rest.len() > 0 { return Some(Frame::Plain(rest)); }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/log/src/segment_log/record_frame.rs",
-          "function": "split",
+          "function": "select_frame",
           "category": "postcondition not satisfied"
         }
       ]
@@ -323,7 +324,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/segment_log/record_frame.rs",
-          "function": "split",
+          "function": "select_frame",
           "category": "postcondition not satisfied"
         }
       ]
