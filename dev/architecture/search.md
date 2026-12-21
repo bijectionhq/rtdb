@@ -43,6 +43,16 @@ For V scored versions and I candidate IIDs the two maps need O(V + I) entries, c
 A missing or stale projection cannot certify an empty suffix.
 The ordered partition head retains its window bound while it has undelivered batches, then exposes the buffered next entry.
 Both heap and sorted run call `batches::cutoff_precedes` on occurrence offset plus fetch, counting only resolved residual matches.
+For a parallel batch, `TopKHeap::push_batch` cuts each worker at that same width under the full SQL key followed by original input position.
+A worker can reject against the previous full heap when its worst row already beats the candidate.
+Equal inline keys alone suffice for that rejection only on a single exact key because every prior batch precedes this one.
+Within the batch, heap slots may arrive in any order, so even exact ties compare original positions.
+`RTDB.Query.worker_page_with_cutoff` combines this threshold with `worker_page` and `local_prefix_merge`.
+A union of worker prefixes suffices for the page only with occurrence coverage, including repeated IIDs and equal projected values.
+Two postings for one nomination cannot buy two slots before resolution.
+An absent worker range cannot stand for an empty range.
+Soft fallback replays the original batch and errors abort the sort.
+These are scoped in-process workers and imply no distributed placement or remote completeness protocol.
 A strictly earlier primary key wins even with a non-IID secondary order.
 For example, at cutoff score eight an unread seven cannot enter, but an unread eight with a smaller ascending secondary key can.
 Only the sole same-direction IID tail can use the bound IID to settle equality.

@@ -364,7 +364,6 @@ fn compare_col_cells(
 #[derive(Clone, Copy)]
 struct LocalItem {
     row: u32,
-    seq: u64,
     primary_valid: bool,
     primary_key: u64,
 }
@@ -395,7 +394,7 @@ fn compare_local_items(
             return ord;
         }
     }
-    a.seq.cmp(&b.seq)
+    a.row.cmp(&b.row)
 }
 
 fn local_sift_up(heap: &mut [LocalItem], mut pos: usize, dirs: &[KeyDir], cols: &[BoundCol<'_>]) {
@@ -547,9 +546,9 @@ impl TopKHeap {
             && self.limit <= 65_536
             && self.limit.saturating_mul(workers) <= batch.len;
 
-        let mut handled_parallel = false;
-        if use_parallel {
-            let base_seq = self.next_seq;
+        let base_seq = self.next_seq;
+        let next_seq = base_seq.checked_add(batch.len as u64).ok_or_else(sort_size_error)?;
+        let worker_heaps = if use_parallel {
             let limit = self.limit;
             let dirs = &self.dirs;
             let existing_cutoff = (self.heap.len() == limit).then(|| {
@@ -582,7 +581,6 @@ impl TopKHeap {
                     let work = ScopedMorselWork::new(context, aborted);
                     for row in range.start..range.end {
                         work.check_cancelled_at(row)?;
-                        let seq = base_seq + row as u64;
                         let (p_valid, p_key) = primary_col.inline_key(row);
 
                         if let Some((cut_valid, cut_key)) = existing_cutoff {
@@ -606,7 +604,6 @@ impl TopKHeap {
                             }
                             state.items.push(LocalItem {
                                 row: row as u32,
-                                seq,
                                 primary_valid: p_valid,
                                 primary_key: p_key,
                             });
@@ -627,12 +624,10 @@ impl TopKHeap {
                         let strictly_better = if p_ord != Ordering::Equal {
                             p_ord == Ordering::Less
                         } else if single_exact {
-                            // Local worker claims morsels in strictly increasing row order -> seq > worst.seq.
-                            false
+                            row < worst.row as usize
                         } else {
                             let cand = LocalItem {
                                 row: row as u32,
-                                seq,
                                 primary_valid: p_valid,
                                 primary_key: p_key,
                             };
@@ -644,7 +639,6 @@ impl TopKHeap {
                         }
                         state.items[0] = LocalItem {
                             row: row as u32,
-                            seq,
                             primary_valid: p_valid,
                             primary_key: p_key,
                         };
@@ -654,157 +648,92 @@ impl TopKHeap {
                 },
             )?;
 
-            if let MorselOutcome::Done(worker_heaps) = outcome {
-                handled_parallel = true;
-                self.next_seq += batch.len as u64;
-                let total_survivors: usize = worker_heaps.iter().map(|h| h.items.len()).sum();
-                let mut survivors = Vec::with_capacity(total_survivors);
-                for h in worker_heaps {
-                    survivors.extend(h.items);
-                }
-                // Sort survivors by exact global arrival `seq` so Phase 2 merge
-                // preserves 100% identical tie-breaking to single-threaded execution.
-                survivors.sort_unstable_by_key(|it| it.seq);
-
-                for cand in survivors {
-                    let row = cand.row as usize;
-                    let seq = cand.seq;
-                    let (p_valid, p_key) = (cand.primary_valid, cand.primary_key);
-
-                    if self.heap.len() < self.limit {
-                        let b_idx = *source_idx.get_or_insert(incoming);
-                        accepted_from_batch += 1;
-                        let item = HeapItem {
-                            batch: b_idx,
-                            row: cand.row,
-                            seq,
-                            primary_valid: p_valid,
-                            primary_key: p_key,
-                        };
-                        if self.heap.len() == self.heap.capacity() {
-                            let target = self.limit.min(self.heap.len().saturating_mul(2).max(16));
-                            self.heap.reserve_exact(target - self.heap.len());
-                        }
-                        self.heap.push(item);
-                        let pos = self.heap.len() - 1;
-                        self.sift_up_with_incoming(pos, b_idx, &incoming_cols);
-                        continue;
-                    }
-
-                    let worst = self.heap[0];
-                    let p_ord = compare_null_and_u64(
-                        p_valid,
-                        p_key,
-                        worst.primary_valid,
-                        worst.primary_key,
-                        primary_dir.descending,
-                        primary_dir.nulls_first,
-                    );
-                    let strictly_better = if p_ord != Ordering::Equal {
-                        p_ord == Ordering::Less
-                    } else if single_exact {
-                        false
-                    } else {
-                        let start_key = usize::from(primary_exact);
-                        self.compare_incoming_to_item(row, seq, &incoming_cols, worst, start_key, source_idx)
-                            == Ordering::Less
-                    };
-                    if !strictly_better {
-                        continue;
-                    }
-
-                    let b_idx = *source_idx.get_or_insert(incoming);
-                    accepted_from_batch += 1;
-                    let evicted = self.heap[0];
-                    if evicted.batch == b_idx {
-                        accepted_from_batch -= 1;
-                    } else {
-                        self.decrement_source(evicted.batch as usize, plan)?;
-                    }
-                    self.heap[0] = HeapItem {
-                        batch: b_idx,
-                        row: cand.row,
-                        seq,
-                        primary_valid: p_valid,
-                        primary_key: p_key,
-                    };
-                    self.sift_down_with_incoming(0, b_idx, &incoming_cols);
-                }
+            match outcome {
+                MorselOutcome::Done(heaps) => Some(heaps),
+                MorselOutcome::Fallback => None,
             }
-        }
+        } else {
+            None
+        };
 
-        if !handled_parallel {
-            for row in 0..batch.len {
-                context.check_cancelled_at(row)?;
-                let seq = self.next_seq;
-                self.next_seq += 1;
-                let (p_valid, p_key) = primary_col.inline_key(row);
-
-                if self.heap.len() < self.limit {
-                    let b_idx = *source_idx.get_or_insert(incoming);
-                    accepted_from_batch += 1;
-                    let item = HeapItem {
-                        batch: b_idx,
-                        row: row as u32,
-                        seq,
-                        primary_valid: p_valid,
-                        primary_key: p_key,
-                    };
-                    if self.heap.len() == self.heap.capacity() {
-                        let target = self.limit.min(self.heap.len().saturating_mul(2));
-                        self.heap.reserve_exact(target - self.heap.len());
-                    }
-                    self.heap.push(item);
-                    let pos = self.heap.len() - 1;
-                    self.sift_up_with_incoming(pos, b_idx, &incoming_cols);
-                    continue;
-                }
-
-                // Fast O(1) rejection test against heap[0] (the worst row in the current Top-K).
-                let worst = self.heap[0];
-                let p_ord = compare_null_and_u64(
-                    p_valid,
-                    p_key,
-                    worst.primary_valid,
-                    worst.primary_key,
-                    primary_dir.descending,
-                    primary_dir.nulls_first,
-                );
-                let strictly_better = if p_ord != Ordering::Equal {
-                    p_ord == Ordering::Less
-                } else if single_exact {
-                    // Exact primary key tie: incoming `seq > worst.seq`, so incoming loses stably.
-                    false
-                } else {
-                    // Prefix/primary tie with byte primary or multi-key sort: resolve full comparison.
-                    let start_key = usize::from(primary_exact);
-                    self.compare_incoming_to_item(row, seq, &incoming_cols, worst, start_key, source_idx)
-                        == Ordering::Less
-                };
-
-                if !strictly_better {
-                    continue;
-                }
-
-                // Incoming row beats heap[0]: evict heap[0] and sift down.
+        // Worker and heap iteration order are unrelated to SQL arrival. Keep the
+        // reservations with their items and compare the original occurrence last.
+        let survivors = worker_heaps.iter().flatten().flat_map(|heap| heap.items.iter().copied());
+        let serial_rows = if worker_heaps.is_none() { batch.len } else { 0 };
+        let serial = (0..serial_rows).map(|row| {
+            let (primary_valid, primary_key) = primary_col.inline_key(row);
+            LocalItem { row: row as u32, primary_valid, primary_key }
+        });
+        for (index, item) in survivors.chain(serial).enumerate() {
+            context.check_cancelled_at(index)?;
+            let row = item.row as usize;
+            let seq = base_seq + row as u64;
+            let (p_valid, p_key) = (item.primary_valid, item.primary_key);
+            if self.heap.len() < self.limit {
                 let b_idx = *source_idx.get_or_insert(incoming);
                 accepted_from_batch += 1;
-                let evicted = self.heap[0];
-                if evicted.batch == b_idx {
-                    accepted_from_batch -= 1;
-                } else {
-                    self.decrement_source(evicted.batch as usize, plan)?;
-                }
-                self.heap[0] = HeapItem {
+                let item = HeapItem {
                     batch: b_idx,
                     row: row as u32,
                     seq,
                     primary_valid: p_valid,
                     primary_key: p_key,
                 };
-                self.sift_down_with_incoming(0, b_idx, &incoming_cols);
+                if self.heap.len() == self.heap.capacity() {
+                    let target = self.limit.min(self.heap.len().saturating_mul(2));
+                    self.heap.reserve_exact(target - self.heap.len());
+                }
+                self.heap.push(item);
+                let pos = self.heap.len() - 1;
+                self.sift_up_with_incoming(pos, b_idx, &incoming_cols);
+                continue;
             }
+
+            // Fast O(1) rejection test against heap[0] (the worst row in the current Top-K).
+            let worst = self.heap[0];
+            let p_ord = compare_null_and_u64(
+                p_valid,
+                p_key,
+                worst.primary_valid,
+                worst.primary_key,
+                primary_dir.descending,
+                primary_dir.nulls_first,
+            );
+            let strictly_better = if p_ord != Ordering::Equal {
+                p_ord == Ordering::Less
+            } else if single_exact {
+                seq < worst.seq
+            } else {
+                // Prefix/primary tie with byte primary or multi-key sort: resolve full comparison.
+                let start_key = usize::from(primary_exact);
+                self.compare_incoming_to_item(row, seq, &incoming_cols, worst, start_key, source_idx)
+                    == Ordering::Less
+            };
+
+            if !strictly_better {
+                continue;
+            }
+
+            // Incoming row beats heap[0]: evict heap[0] and sift down.
+            let b_idx = *source_idx.get_or_insert(incoming);
+            accepted_from_batch += 1;
+            let evicted = self.heap[0];
+            if evicted.batch == b_idx {
+                accepted_from_batch -= 1;
+            } else {
+                self.decrement_source(evicted.batch as usize, plan)?;
+            }
+            self.heap[0] = HeapItem {
+                batch: b_idx,
+                row: row as u32,
+                seq,
+                primary_valid: p_valid,
+                primary_key: p_key,
+            };
+            self.sift_down_with_incoming(0, b_idx, &incoming_cols);
         }
+        drop(worker_heaps);
+        self.next_seq = next_seq;
 
         // Only retain `batch` if at least one of its rows survived in the heap!
         if accepted_from_batch > 0 {

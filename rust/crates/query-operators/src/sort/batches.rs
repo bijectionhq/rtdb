@@ -1433,6 +1433,65 @@ mod bound_tests {
     }
 
     #[tokio::test]
+    async fn full_worker_prefix_cannot_replace_an_unavailable_tail() {
+        struct Interrupted(Option<ColumnBatch>);
+
+        #[async_trait]
+        impl BatchCursor for Interrupted {
+            async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+                self.0.take().map(Some).ok_or_else(crate::expression_execution::cancelled)
+            }
+        }
+
+        let memory = MemoryBudget::new(1 << 20);
+        let key = rtdb_plan::Field {
+            id: rtdb_plan::ColumnId(0), name: "score".into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::I64),
+        };
+        let order = vec![SortExpr { expr: key.expression(), descending: true, nulls_first: false }];
+        let input = Interrupted(Some(page(&[8; 64], &memory)));
+        let config = MorselConfig::with_threads(2).with_morsel_rows(2).with_min_parallel_rows(1);
+        let mut sort = BatchSort::new(BatchInput::native(Box::new(input)), Schema::new(vec![key]).unwrap(),
+            order, Arc::new(TestWork(memory)), 1, 4).unwrap().with_morsel_config(config);
+        let Err(error) = sort.next_batch().await else { panic!("expected input cancellation") };
+        assert_eq!(error.code, crate::errors::QUERY_CANCELLED);
+    }
+
+    #[tokio::test]
+    async fn worker_heap_order_preserves_occurrences_through_offset_and_full_ties() {
+        let memory = MemoryBudget::new(1 << 20);
+        let fields = ["score", "group", "arrival"].into_iter().enumerate().map(|(i, name)| rtdb_plan::Field {
+            id: rtdb_plan::ColumnId(i as u32), name: name.into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::I64),
+        }).collect::<Vec<_>>();
+        let schema = Schema::new(fields.clone()).unwrap();
+        let rows = |start: i64, end: i64| ColumnBatch::from_rows(&(start..end).map(|i| {
+            vec![Value::I64(if i == 0 { 10 } else { 9 }), Value::I64(i % 2), Value::I64(i)]
+        }).collect::<Vec<_>>(), &memory).unwrap();
+        for threads in [1, 2, 4] {
+            for (keys, expected) in [(1, [1, 2, 3]), (2, [2, 4, 6])] {
+                let order = fields[..keys].iter().enumerate().map(|(i, field)| SortExpr {
+                    expr: field.expression(), descending: i == 0, nulls_first: false,
+                }).collect();
+                let pages = Pages {
+                    pages: VecDeque::from([(rows(0, 2), None), (rows(2, 66), None)]),
+                    remaining: None,
+                    polls: Arc::new(AtomicUsize::new(0)),
+                };
+                let config = MorselConfig::with_threads(threads).with_morsel_rows(2).with_min_parallel_rows(1);
+                let mut sort = BatchSort::new(BatchInput::native(Box::new(pages)), schema.clone(), order,
+                    Arc::new(TestWork(Arc::clone(&memory))), 1, 4).unwrap().with_morsel_config(config);
+                let result = sort.next_batch().await.unwrap().unwrap();
+                assert_eq!(result.len, expected.len());
+                for (row, arrival) in expected.into_iter().enumerate() {
+                    assert_eq!(result.columns[2].value(row).unwrap(), Value::I64(arrival));
+                }
+                assert!(sort.next_batch().await.unwrap().is_none());
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn a_late_secondary_winner_competes_with_both_equal_occurrences() {
         let memory = MemoryBudget::new(1 << 20);
         let fields = ["score", "secondary"].into_iter().enumerate().map(|(i, name)| rtdb_plan::Field {

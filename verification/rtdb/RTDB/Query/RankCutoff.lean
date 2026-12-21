@@ -573,6 +573,91 @@ theorem merge_exact (order : Order α) (runs : List (List α)) :
       simp only [List.map_cons, List.flatten_cons]
       exact (List.mergeSort_perm run order.le).append ih
 
+private theorem merge_prefix_congr (order : Order α) (n : Nat) (a b c d : List α)
+    (left : a.take n = c.take n) (right : b.take n = d.take n) :
+    (List.merge a b order.le).take n = (List.merge c d order.le).take n := by
+  induction n generalizing a b c d with
+  | zero => simp
+  | succ n ih =>
+    have shorter (x y : List α) (same : x.take (n + 1) = y.take (n + 1)) :
+        x.take n = y.take n := by
+      simpa [List.take_take, Nat.min_eq_left (Nat.le_succ n)] using
+        congrArg (List.take n) same
+    have l := shorter _ _ left
+    have r := shorter _ _ right
+    cases a with
+    | nil =>
+      cases c with
+      | nil => simpa using right
+      | cons => simp at left
+    | cons x xs =>
+      cases c with
+      | nil => simp at left
+      | cons z zs =>
+        simp only [List.take_succ_cons, List.cons.injEq] at left
+        obtain ⟨eq, lt⟩ := left
+        subst z
+        cases b with
+        | nil =>
+          cases d with
+          | nil => simp [lt]
+          | cons => simp at right
+        | cons y ys =>
+          cases d with
+          | nil => simp at right
+          | cons w ws =>
+            simp only [List.take_succ_cons, List.cons.injEq] at right
+            obtain ⟨eq, rt⟩ := right
+            subst w
+            cases h : order.le x y with
+            | true => simp [h, ih xs (y :: ys) zs (y :: ws) lt r]
+            | false => simp [h, ih (x :: xs) ys (x :: zs) ws l rt]
+
+/-- Every merge step asks for at most n from either child, even on ties. -/
+theorem local_prefix_merge (order : Order α) (n : Nat) (streams : List (List α)) :
+    (mergeStreams order (streams.map (List.take n))).take n =
+      (mergeStreams order streams).take n := by
+  induction streams with
+  | nil => rfl
+  | cons stream rest ih =>
+    simp only [List.map_cons, mergeStreams]
+    exact merge_prefix_congr order n _ _ _ _ (by simp [List.take_take]) ih
+
+/-- Runs contain resolved, residual-passing occurrences with the original
+arrival ordinal last in the SQL order. Workers may return heap slots in
+any order. Coverage counts occurrences, including repeated IIDs. -/
+theorem worker_page {β : Type} (order : Order α) (project : α → β)
+    (offset fetch : Nat) (runs : List (List α)) (input survivors : List α)
+    (covered : runs.flatten.Perm input)
+    (returned : survivors.Perm
+      (((runs.map fun run => run.mergeSort order.le).map (List.take (offset + fetch))).flatten)) :
+    (((survivors.mergeSort order.le).take (offset + fetch)).drop offset).map project =
+      (((input.mergeSort order.le).take (offset + fetch)).drop offset).map project := by
+  let sorted := runs.map fun run => run.mergeSort order.le
+  let cuts := sorted.map (List.take (offset + fetch))
+  have merged : survivors.mergeSort order.le = mergeStreams order cuts := by
+    apply List.Perm.eq_of_pairwise (le := fun a b => order.le a b = true)
+    · exact fun a b _ _ => order.antisymm a b
+    · exact List.pairwise_mergeSort order.trans order.total _
+    · apply mergeStreams_sorted
+      intro stream member
+      obtain ⟨run, belongs, rfl⟩ := List.mem_map.mp member
+      obtain ⟨rows, _, rfl⟩ := List.mem_map.mp belongs
+      exact List.Pairwise.sublist (List.take_sublist _ _)
+        (List.pairwise_mergeSort order.trans order.total rows)
+    · exact (List.mergeSort_perm _ _).trans (returned.trans (mergeStreams_perm order cuts).symm)
+  have full : runs.flatten.mergeSort order.le = input.mergeSort order.le := by
+    apply List.Perm.eq_of_pairwise (le := fun a b => order.le a b = true)
+    · exact fun a b _ _ => order.antisymm a b
+    · exact List.pairwise_mergeSort order.trans order.total _
+    · exact List.pairwise_mergeSort order.trans order.total _
+    · exact (List.mergeSort_perm _ _).trans (covered.trans (List.mergeSort_perm _ _).symm)
+  rw [merged]
+  unfold cuts
+  rw [local_prefix_merge]
+  unfold sorted
+  rw [merge_exact, full]
+
 /-- Staged additions are already scope-admitted. A staged edit shadows
 the stored point even when its replacement fails the residual. -/
 def admittedRuns (masked edited : α → Bool) (staged : List α) (runs : List (List α)) :=
@@ -678,6 +763,20 @@ theorem native_score_edges :
 of the signed instant order, including negative instants. -/
 private def textKey (score id place start version : Int) (ordinal : Nat) : HitKey :=
   (-score, 0, id, place, start, version, ordinal)
+
+/-- Equal score and IID leave arrival as the last distinguishing key.
+A repeated nomination, a rejected row or a missing partition can each
+consume a slot that would otherwise expose the next winner. -/
+theorem worker_cut_controls :
+    let a := textKey 9 2 0 0 0 0
+    let b := textKey 9 2 0 0 0 1
+    let c := textKey 8 3 0 0 0 2
+    let page := fun xs : List HitKey => ((xs.mergeSort hitOrder.le).take 2).drop 1
+    page [c,b,a] = [b] ∧ page [b,a,c] = [b] ∧
+    page [a,c] = [c] ∧ page [a] = [] ∧
+    page (([a,a,b].take 2).eraseDups) = [] ∧ page ([a,a,b].eraseDups) = [b] ∧
+    page (([a,b,c].take 2).filter (· != a)) = [] ∧
+    page ([a,b,c].filter (· != a)) = [c] := by cbv
 
 private def vectorKey (distance id place start version : Int) (ordinal : Nat) : HitKey :=
   (distance, 0, id, place, start, version, ordinal)
@@ -1005,6 +1104,40 @@ theorem strict_occurrence_prefix (opened strict : α → Bool) (count : Nat) (or
       simp [wins] at enough
       have rest := ih xs tail (fun y member => covered y (by simp [member])) enough
       simp [present, rest]
+
+/-- The previous full heap supplies n witnesses at or before its worst
+occurrence. A worker can skip a later occurrence before cutting its run.
+For an exact single key, equal new rows have later input ordinals. -/
+theorem worker_page_with_cutoff {β : Type} (order : Order α) (project : α → β)
+    (offset fetch : Nat) (runs : List (List α)) (input survivors : List α)
+    (keep : α → Bool) (worst : α)
+    (enough : offset + fetch ≤ (input.filter (fun x => order.le x worst)).length)
+    (reject : ∀ x ∈ input, keep x = false → order.le x worst = false)
+    (covered : runs.flatten.Perm (input.filter keep))
+    (returned : survivors.Perm
+      (((runs.map fun run => run.mergeSort order.le).map (List.take (offset + fetch))).flatten)) :
+    (((survivors.mergeSort order.le).take (offset + fetch)).drop offset).map project =
+      (((input.mergeSort order.le).take (offset + fetch)).drop offset).map project := by
+  rw [worker_page order project offset fetch runs (input.filter keep) survivors covered returned]
+  have perm := List.mergeSort_perm input order.le
+  have sorted := List.pairwise_mergeSort order.trans order.total input
+  have filtered : (input.filter keep).mergeSort order.le =
+      (input.mergeSort order.le).filter keep := by
+    apply List.Perm.eq_of_pairwise (le := fun a b => order.le a b = true)
+    · exact fun a b _ _ => order.antisymm a b
+    · exact List.pairwise_mergeSort order.trans order.total _
+    · exact List.Pairwise.filter keep sorted
+    · exact (List.mergeSort_perm _ _).trans (perm.filter keep).symm
+  have prefixEq := strict_occurrence_prefix keep (fun x => order.le x worst)
+    (offset + fetch) (input.mergeSort order.le)
+    (sorted.imp (fun {a b} before => order.trans a b worst before))
+    (by
+      intro x member before
+      cases h : keep x with
+      | true => rfl
+      | false => exact absurd before (by simp [reject x (perm.mem_iff.mp member) h]))
+    (by rw [(perm.filter (fun x => order.le x worst)).length_eq]; exact enough)
+  rw [filtered, prefixEq]
 
 /-- Count only opened scores strictly better than the first unopened
 bound. Full keys may order equal distances arbitrarily. -/

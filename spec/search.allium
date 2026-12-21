@@ -129,6 +129,10 @@ rule SortWithBoundStatistics {
     -- Pattern expansion requires full document evaluation.
     -- Keep the best bound per IID over all selected versions, including zero and possible null scores.
     -- A page needs offset plus fetch residual occurrences, even if several share one IID.
+    -- Worker cuts use this whole width after visibility, identity resolution and residual evaluation.
+    -- Keep every SQL occurrence, including equal projected rows, and break complete key ties by input ordinal.
+    -- Merge in any worker order only with all ranges accounted for and the same complete comparison.
+    -- On soft worker fallback discard all partial heaps and process the original batch.
     -- Both heap and sorted run compare the worst required occurrence against pending and unread work.
     -- A strictly better primary key settles any tail order.
     -- At equality only a known, strictly earlier IID in the supported direction can settle a single IID tail.
