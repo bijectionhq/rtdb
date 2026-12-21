@@ -917,6 +917,10 @@ rule FlushOnBytesOrAge {
     -- Explicit drains disable this overlap and segment settlement precedes successor table publication.
     -- Withdrawal cancels both workers and recovery resumes the logged successor.
     -- Publication order keeps the batch-time table first and the other tables in catalog key order.
+    -- A flush L0 extends the table's flushed tail through the frozen batch version without replacing an earlier file.
+    -- Its base is that batch version even when later controls precede the cut.
+    -- The writer rechecks catalog allocation identity and the lineage ledger mark before ordering a nonempty group.
+    -- Equality at the reserved upload margin leaves the group uncommitted.
     -- Each new L0 run seals the exact physical IIDs measured from the same pages it publishes, including deletes and erases.
     -- Prepared leaf statistics retain the same funded membership through serialization.
     -- The writer resolves lineage erases after upload and selects the exact table erase witnesses required by the current catalog.
