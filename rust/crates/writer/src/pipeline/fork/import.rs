@@ -24,7 +24,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_keys::family_head::recovery::image::{CertifiedImage, ImageBinding};
 use rtdb_log::segment_log::SegmentLog;
-use rtdb_tx::{log_entry::RecordLog, replay::Committed};
+use rtdb_tx::{log_entry::{DecodedEntry, RecordLog}, replay::Committed};
 use rtdb_unit_store::publication::{UploadTag, WriterEpoch};
 use rtdb_value::{
     coord::{Lsn as RootLsn, Version},
@@ -98,7 +98,7 @@ impl WriterCore {
         let mut reached = (base.cut.basis.version(), base.cut.system_time);
         for record in image.suffix() {
             let at = Lsn(record.position);
-            let (entry, charge) = source_log.decode_charged(at, &record.batch)?;
+            let DecodedEntry { entry, charge, .. } = source_log.decode_charged(at, &record.batch)?;
             if entry.fork.is_some() {
                 return Err(mismatch("An image suffix carries a genesis"));
             }

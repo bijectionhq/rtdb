@@ -29,7 +29,7 @@ use super::{AppendAuthority, fork::{ForkHistory, Forks}};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{Entry, next}};
 use rtdb_log::scoped_head::{HeadObservation, RecordedCut, RestoreTurn};
 use super::cut_evidence::{HomeFrameLookup, archive_range};
-use rtdb_tx::log_entry::RecordLog;
+use rtdb_tx::log_entry::{DecodedEntry, RecordLog};
 
 use rtdb_tx::replay::Committed;
 
@@ -451,7 +451,7 @@ impl Forks<'_> {
             }
         };
         let expected_previous = self.database.state().transactions.head().meta.last_restore_marker();
-        let (entry, charge) = self.database.db_log.decode_charged(at, &accepted)?;
+        let DecodedEntry { entry, charge, digest, .. } = self.database.db_log.decode_charged(at, &accepted)?;
         let Some(restored_section) = entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME) else {
             return Err(invalid_restore());
         };
@@ -468,7 +468,6 @@ impl Forks<'_> {
             return Err(invalid_restore());
         }
         let stored = rtdb_fold_core::digest::stored_frame_digest(&accepted);
-        let digest = rtdb_log::segment_log::commitment::frame_digest(&accepted)?;
         let state = self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
         state.apply_log(&self.database.db_log, at, entry, charge).await?;
         state.read_back(stored, digest)?;
@@ -691,12 +690,11 @@ impl Forks<'_> {
             private = Some(seat);
             (frame.record, frame.accepted)
         };
-        let (entry, charge) = self.database.db_log.decode_charged(at, &accepted)?;
+        let DecodedEntry { entry, charge, digest, .. } = self.database.db_log.decode_charged(at, &accepted)?;
         if frame.masking || entry.record != Record::Beacon || EdepHeadRestore::read(&entry.sections)? != Some((marker, cover)) {
             return Err(invalid_restore());
         }
         let stored = rtdb_fold_core::digest::stored_frame_digest(&accepted);
-        let digest = rtdb_log::segment_log::commitment::frame_digest(&accepted)?;
         let state = self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
         state.apply_log(&self.database.db_log, at, entry, charge).await?;
         state.read_back(stored, digest)?;

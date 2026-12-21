@@ -5,6 +5,9 @@
     "rust/crates/log/src/signed_time.rs",
     "rust/crates/log/src/segment_log/commitment.rs",
     "rust/crates/tx/src/log_entry.rs",
+    "rust/crates/tx/src/replay.rs",
+    "rust/crates/writer/src/pipeline/restore.rs",
+    "rust/crates/writer/src/pipeline/fork/import.rs",
     "rust/crates/writer/src/image_export.rs"
   ],
   "flags": [

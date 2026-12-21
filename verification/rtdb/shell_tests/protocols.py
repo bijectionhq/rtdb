@@ -735,7 +735,11 @@ class ProtocolsShellTests(ShellCase):
              "charge::reopen(retained, &opening, plain, self.max_overhead())",
              "charge::reopen(plain, &opening, plain, self.max_overhead())"),
             ("ordinary and priced decodes share one projection",
-             "fork, sections, coordinates }, charge))", "fork, sections, coordinates }, 0))"),
+             "entry, charge, digest: header.digest(), imported", "entry, charge: 0, digest: header.digest(), imported"),
+            ("ordinary and priced decodes share one projection",
+             "digest: header.digest(), imported", "digest: [0; 32], imported"),
+            ("ordinary and priced decodes share one projection",
+             "sections, Some(Box::new(birth))", "sections, None"),
         ):
             self.check_rejected_replacements("standing", law, original, (changed,))
 

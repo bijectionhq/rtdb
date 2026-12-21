@@ -91,6 +91,16 @@ pub enum OpenedBody {
     Extension(Operation),
 }
 
+/// One accepted opening supplies both the logical entry and its physical evidence.
+/// Imported images project to a beacon, so keep their birth until replay chooses a
+/// checkpoint. Ordinary records need no allocation for a birth.
+pub struct DecodedEntry {
+    pub entry: Entry<Record>,
+    pub charge: u64,
+    pub digest: [u8; 32],
+    pub(crate) imported: Option<Box<rtdb_history::lineage::ForkedBirth>>,
+}
+
 /// A database log read and written in the writer's records.
 #[async_trait::async_trait]
 pub trait RecordLog {
@@ -107,10 +117,10 @@ pub trait RecordLog {
         &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, genesis: &GenesisAppend,
     ) -> Result<PreparedFrame>;
 
-    fn decode_charged(&self, at: Lsn, bytes: &[u8]) -> Result<(Entry<Record>, u64)>;
+    fn decode_charged(&self, at: Lsn, bytes: &[u8]) -> Result<DecodedEntry>;
 
     fn decode(&self, at: Lsn, bytes: &[u8]) -> Result<Entry<Record>> {
-        self.decode_charged(at, bytes).map(|(entry, _)| entry)
+        self.decode_charged(at, bytes).map(|opened| opened.entry)
     }
 }
 
@@ -180,16 +190,17 @@ impl RecordLog for SegmentLog {
         Ok(frame)
     }
 
-    fn decode_charged(&self, at: Lsn, bytes: &[u8]) -> Result<(Entry<Record>, u64)> {
+    fn decode_charged(&self, at: Lsn, bytes: &[u8]) -> Result<DecodedEntry> {
         let (header, coordinates, framed, charge) = self.decode_record_frame(bytes)?;
         if !created_header_matches(self.database, at, framed.epoch, &header)? {
             return Err(invalid_genesis());
         }
-        let (record, fork, sections) = if header.is_genesis() {
+        let (record, fork, sections, imported) = if header.is_genesis() {
             match decode_body(&framed.record, &header, at)? {
-                OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) | OpenedBody::Imported(_, sections) =>
-                    (Record::Beacon, None, sections),
-                OpenedBody::Forked { genesis, sections, .. } => (Record::Beacon, Some(genesis), sections),
+                OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) =>
+                    (Record::Beacon, None, sections, None),
+                OpenedBody::Imported(birth, sections) => (Record::Beacon, None, sections, Some(Box::new(birth))),
+                OpenedBody::Forked { genesis, sections, .. } => (Record::Beacon, Some(genesis), sections, None),
                 OpenedBody::Sections(_) | OpenedBody::Reservation(_, _) | OpenedBody::Extension(_) => return Err(invalid_genesis()),
             }
         } else {
@@ -206,10 +217,11 @@ impl RecordLog for SegmentLog {
                     (Record::Extension(operation), HistoryEntry::default())
                 }
             };
-            (record, None, sections)
+            (record, None, sections, None)
         };
         check_idle_witness(&header, at, &framed.witnessed, &record, &sections)?;
-        Ok((Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork, sections, coordinates }, charge))
+        let entry = Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork, sections, coordinates };
+        Ok(DecodedEntry { entry, charge, digest: header.digest(), imported })
     }
 }
 

@@ -40,7 +40,7 @@ use uuid::Uuid;
 use rtdb_fold_persisted::catalog::roots::{Catalogs, ForkPin};
 use rtdb_log::segment_log::{Entry, ExtensionKind, Retained, RetainedEnd};
 use rtdb_history::{admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory}, frame_header::{FrameCoordinates, FrameStream}};
-use crate::log_entry::RecordLog;
+use crate::log_entry::{DecodedEntry, RecordLog};
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
 mod anchor;
@@ -566,21 +566,7 @@ fn imported_root(imported: &rtdb_fold_persisted::durable_roots::ImportedRoot) ->
     RootPublished { at: Lsn(0), root_publish: imported.root_publish.clone(), root: imported.catalog_root() }
 }
 
-/// Decoding projects an imported singleton to a Beacon. Keep its authenticated origin
-/// until replay selects the image. Only the singleton needs storage for a birth.
-struct ReplayOpening {
-    digest: [u8; 32],
-    imported: Option<Box<ForkedBirth>>,
-}
-
-impl ReplayOpening {
-    fn read(bytes: &[u8], entry: &Entry<Record>) -> Result<Self> {
-        let header = rtdb_log::segment_log::commitment::StoredFrame::opening(bytes)?.header;
-        let imported = header.birth().and_then(|birth| birth.forked())
-            .filter(|birth| entry.fork.is_none() && birth.point().is_some()).map(Box::new);
-        Ok(Self { digest: header.digest(), imported })
-    }
-
+impl DecodedEntry {
     fn check_import(&self, at: Lsn, state: &Committed) -> Result<()> {
         if at != Lsn(1) {
             return Ok(());
@@ -1043,19 +1029,18 @@ impl Committed {
                     }
                     continue;
                 }
-                let (entry, charge) = match db_log.decode_charged(lsn, &bytes) {
-                    Ok(entry) => entry,
+                let opening = match db_log.decode_charged(lsn, &bytes) {
+                    Ok(opening) => opening,
                     Err(error) => match ExtensionKind::from_anomaly(&error) {
                         Some(kind) => return Err(ReplayError::extension(state, lsn, end, kind, None)),
                         None => return Err(ReplayError::failed(error, Some(state))),
                     },
                 };
                 let stored = Sha256::digest(&bytes).into();
-                let opening = ReplayOpening::read(&bytes, &entry).map_err(|error| ReplayError::failed(error, None))?;
                 if let Err(error) = opening.check_import(lsn, &state) {
                     return Err(ReplayError::failed(error, Some(state)));
                 }
-                if let Err(error) = state.apply_log(db_log, lsn, entry, charge).await {
+                if let Err(error) = state.apply_log(db_log, lsn, opening.entry, opening.charge).await {
                     if let Some(kind) = ExtensionKind::from_anomaly(&error) {
                         return Err(ReplayError::extension(state, lsn, end, kind, None));
                     }
@@ -1087,11 +1072,7 @@ impl Committed {
         db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn,
         expected: Option<FrameCoordinates>,
     ) -> std::result::Result<Self, ReplayError> {
-        let (floor, mut decoded, retained_end) = db_log.read_retained_prefix(end, |lsn, bytes| {
-            let (entry, charge) = db_log.decode_charged(lsn, bytes)?;
-            let opening = ReplayOpening::read(bytes, &entry)?;
-            Ok((entry, charge, opening))
-        }).await
+        let (floor, mut decoded, retained_end) = db_log.read_retained_prefix(end, |lsn, bytes| db_log.decode_charged(lsn, bytes)).await
             .map_err(|error| ReplayError::failed(error, None))?;
         let predecessor = Lsn(floor.0.checked_sub(1).ok_or_else(|| ReplayError::failed(no_retained_admission_basis(), None))?);
         let extension = match &retained_end {
@@ -1099,7 +1080,7 @@ impl Committed {
             RetainedEnd::Extension { at, .. } => Some(at.0),
         };
         let (scan, extent) = checkpoint::prepare(&mut decoded, predecessor.0, end.0, extension, |frame| {
-            let entry = &frame.entry.0;
+            let entry = &frame.entry.entry;
             let Some(published) = entry.sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()?
                 else { return Ok(None); };
             let root = published.0;
@@ -1129,7 +1110,7 @@ impl Committed {
         };
         // A fork child with no root of its own opens from the parent root its first record pins: its log starts right
         // after that root's position.
-        let forked = decoded.first().filter(|first| first.at == floor).and_then(|first| first.entry.0.fork)
+        let forked = decoded.first().filter(|first| first.at == floor).and_then(|first| first.entry.entry.fork)
             .filter(|fork| fork.catalog().through.0.checked_add(1) == Some(floor.0))
             .map(|fork| (Uuid::from(fork.parent()), ForkPin {
                 root_lsn: fork.catalog().through, root: fork.catalog().root, cap: fork.catalog().cap_time.map(Timestamp), exact: None,
@@ -1214,7 +1195,7 @@ impl Committed {
         let scope = db_log.seat().map(|seat| seat.log.scope());
         let cell = scope.as_ref().map(|scope| scope.cell.as_str());
         let anchor = checkpoint.as_ref().map(|(_, _, _, publication)| publication.0);
-        for Retained { at, entry: (entry, charge, opening), digest } in decoded {
+        for Retained { at, entry: opening, digest } in decoded {
             let is_covered = checkpoint.as_ref().is_some_and(|(through, _, _, _)| at <= *through);
             if !is_covered {
                 opening.check_import(at, &state).map_err(|error| ReplayError::failed(error, None))?;
@@ -1225,6 +1206,7 @@ impl Committed {
             } else {
                 Some(state.transactions.head().meta.admitted_schemas())
             };
+            let DecodedEntry { entry, charge, .. } = opening;
             let mut checked = state.check_entry(at, &entry, previous, cell)
                 .map_err(|error| ReplayError::failed(error, None))?;
             checked.segment = FrameSegment::of(db_log, at);
@@ -2731,7 +2713,13 @@ mod stream_index_tests {
         let source = Uuid::from_u128(2);
         let cut = TimedCut { basis: rtdb_value::coord::Cut::new(source.into_bytes(), 40), system_time: Timestamp(100) };
         let birth = ForkedBirth::imported(child.into(), source.into(), ForkPoint { cut, filter: None }, [8; 32])?;
-        let opening = ReplayOpening { digest: [7; 32], imported: Some(Box::new(birth)) };
+        let opening = DecodedEntry {
+            entry: Entry {
+                epoch: WriterEpoch(1), record: Record::Beacon, witnessed: Vec::new(), fork: None,
+                sections: rtdb_history::Entry::default(), coordinates: FrameCoordinates::aligned_at(Lsn(0), Version(40))?,
+            },
+            charge: 1, digest: [7; 32], imported: Some(Box::new(birth)),
+        };
         let child = child.into_bytes();
         let source = source.into_bytes();
         opening.require_origin([8; 32], child, source, Version(40), Timestamp(100))?;
@@ -2741,7 +2729,7 @@ mod stream_index_tests {
         }
         assert!(opening.require_origin([8; 32], child, [3; 16], Version(40), Timestamp(100)).is_err());
         assert!(opening.require_origin([8; 32], child, source, Version(41), Timestamp(100)).is_err());
-        let missing = ReplayOpening { imported: None, ..opening };
+        let missing = DecodedEntry { imported: None, ..opening };
         assert!(missing.require_origin([8; 32], child, source, Version(40), Timestamp(100)).is_err());
         Ok(())
     }

@@ -49,7 +49,7 @@ fn staged_docs(writer: &WriterCore, first: Version) -> Arc<rtdb_fold_persisted::
 
 #[tokio::test]
 async fn promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledged_frames() {
-    use rtdb_tx::log_entry::RecordLog;
+    use rtdb_tx::log_entry::{DecodedEntry, RecordLog};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -85,9 +85,11 @@ async fn promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledge
     let mut frames = writer.db_log.records_for_replay(first..=through);
     let mut expected = Vec::new();
     while let Some((at, bytes)) = frames.try_next().await.unwrap() {
-        let (entry, charge) = writer.db_log.decode_charged(at, &bytes).unwrap();
+        let DecodedEntry { entry, charge, digest, .. } = writer.db_log.decode_charged(at, &bytes).unwrap();
         if at == first { assert!(!entry.witnessed.is_empty()); }
-        let digest = rtdb_log::segment_log::commitment::frame_digest(&bytes).unwrap();
+        let stored = u32::from_be_bytes(bytes[12..16].try_into().unwrap());
+        assert_eq!(charge, u64::from(stored.max(1)));
+        assert_eq!(digest, rtdb_log::segment_log::commitment::frame_digest(&bytes).unwrap());
         expected.push(replay.apply_log(&writer.db_log, at, entry, charge).await.unwrap().unwrap());
         replay.read_back(Sha256::digest(&bytes).into(), digest).unwrap();
     }

@@ -15,7 +15,7 @@
     {
       "paths": ["rust/crates/tx/src/log_entry.rs"],
       "require": {
-        "ordinary and priced decodes share one projection": "(?s)pub trait RecordLog.*?fn decode\\(&self, at: Lsn, bytes: &\\[u8\\]\\).*?self\\.decode_charged\\(at, bytes\\)\\.map\\(\\|\\(entry, _\\)\\| entry\\).*?impl RecordLog for SegmentLog.*?fn decode_charged\\(.*?let \\(header, coordinates, framed, charge\\) = self\\.decode_record_frame\\(bytes\\)\\?;.*?check_idle_witness\\(&header, at, &framed\\.witnessed, &record, &sections\\)\\?;\\s*Ok\\(\\(Entry \\{ epoch: framed\\.epoch, record, witnessed: framed\\.witnessed, fork, sections, coordinates \\}, charge\\)\\)"
+        "ordinary and priced decodes share one projection": "(?s)pub trait RecordLog.*?fn decode_charged\\(&self, at: Lsn, bytes: &\\[u8\\]\\) -> Result<DecodedEntry>;.*?fn decode\\(&self, at: Lsn, bytes: &\\[u8\\]\\).*?self\\.decode_charged\\(at, bytes\\)\\.map\\(\\|opened\\| opened\\.entry\\).*?impl RecordLog for SegmentLog.*?fn decode_charged\\(.*?let \\(header, coordinates, framed, charge\\) = self\\.decode_record_frame\\(bytes\\)\\?;.*?OpenedBody::Imported\\(birth, sections\\) => \\(Record::Beacon, None, sections, Some\\(Box::new\\(birth\\)\\)\\),.*?check_idle_witness\\(&header, at, &framed\\.witnessed, &record, &sections\\)\\?;\\s*let entry = Entry \\{ epoch: framed\\.epoch, record, witnessed: framed\\.witnessed, fork, sections, coordinates \\};\\s*Ok\\(DecodedEntry \\{ entry, charge, digest: header\\.digest\\(\\), imported \\}\\)"
       }
     },
     {
