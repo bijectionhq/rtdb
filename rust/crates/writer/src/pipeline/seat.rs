@@ -545,18 +545,24 @@ pub(super) enum SegmentOpening {
     Beacon,
 }
 
-impl WriterCore {
-    pub(super) fn segment_opening(&self) -> Result<SegmentOpening> {
-        let segment = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.segment();
-        let head = self.seat.phase.prefix().ok_or_else(rtdb_log::no_writer)?.head;
-        if head >= segment.genesis.base { return Ok(SegmentOpening::Written); }
-        if head != segment.genesis.predecessor_end() {
+impl SegmentOpening {
+    pub(super) fn at(genesis: &logkeeper_contract::SegmentGenesis, head: Lsn) -> Result<Self> {
+        if head >= genesis.base { return Ok(Self::Written); }
+        if head != genesis.predecessor_end() {
             return Err(Anomaly::from_code(crate::errors::ROOT_UNSETTLED, "The applied prefix does not reach the segment"));
         }
-        Ok(match segment.genesis.predecessor {
-            Predecessor::Segment { .. } => SegmentOpening::Boundary(head),
-            Predecessor::Checkpoint(_) | Predecessor::Root { .. } | Predecessor::Empty => SegmentOpening::Beacon,
+        Ok(match &genesis.predecessor {
+            Predecessor::Segment { .. } => Self::Boundary(head),
+            Predecessor::Checkpoint(_) | Predecessor::Root { .. } | Predecessor::Empty => Self::Beacon,
         })
+    }
+}
+
+impl WriterCore {
+    pub(super) fn segment_opening(&self) -> Result<SegmentOpening> {
+        let stand = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
+        let head = self.seat.phase.prefix().ok_or_else(rtdb_log::no_writer)?.head;
+        SegmentOpening::at(&stand.segment.genesis, head)
     }
 
     /// Owes the chain's erase jobs over files the replayed log published and no root names. The writer that published them

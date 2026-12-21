@@ -4439,6 +4439,13 @@ async fn a_takeover_flushes_only_the_sibling_above_the_interrupted_publication()
     assert_eq!(opened.root.through, covered);
     let segment = segment(&handle).await;
     assert_eq!(boundary_of(&segment).0, end.0);
+    use crate::pipeline::seat::SegmentOpening;
+    assert!(matches!(SegmentOpening::at(&segment.genesis, Lsn(end.0 - 1)),
+        Err(error) if error.code.name == crate::errors::ROOT_UNSETTLED.name));
+    assert!(matches!(SegmentOpening::at(&segment.genesis, end),
+        Ok(SegmentOpening::Boundary(stop)) if stop == end));
+    assert_eq!(third.state().head, segment.genesis.base);
+    assert!(matches!(third.segment_opening(), Ok(SegmentOpening::Written)));
     assert_eq!(first_cut(&third, &segment), Some(FlushCut::Boundary {
         end: boundary_of(&segment), through_tx: Some(fallback.basis.version()),
     }));

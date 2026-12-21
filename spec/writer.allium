@@ -1063,6 +1063,11 @@ rule FlushOnBytesOrAge {
 
 -- A claim opens its writer in this order: catch up to the boundary its segment continues, install the writer, append the boundary cut as the segment's first record, then open fence enrollment and admit writes.
 -- A segment with an applied record owes no opening.
+-- Inspection borrows one installed genesis and compares the applied prefix with its base.
+-- Below base, only base minus one is admissible, and cut execution samples the head again before append.
+-- A successful boundary advances the physical cursor once, even when it freezes no batch.
+-- Replaying that record suppresses a duplicate opening, but its pending cut still blocks Own until publication.
+-- The writer report and current grant remain separate service conditions (RTDB.System.Multi.NativeSegment).
 -- After birth handling, an empty segment continuing a sealed segment owes its boundary cut before service.
 -- Any other empty segment may take its first ordinary write or must order one bare Beacon before a direct, background or parking checkpoint.
 -- No current-head checkpoint bypasses an owed or pending cut.
