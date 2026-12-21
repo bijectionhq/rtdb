@@ -89,6 +89,14 @@ The source anchors below are relative to RTDB `rust/crates/` or the Logkeeper re
   The last direct source for eighteen disappears, while one retains nineteen through twenty-two.
   [RegisteredTrim](../../verification/rtdb/RTDB/System/Multi/RegisteredTrim.lean) uses the generation-six winner, its exact receiver key, and the fresh session at revision nine.
   The repaired pair supports the next opening before any wipe.
+  At head 22, `advance_iff` requires the selected key, delivery of file three and absence of position 18 from the full dependency closure under the stated register and policy conditions.
+  The catalog pages are fixed in this comparison.
+  In `protected_restart` the unrepaired query defers and member three still holds eighteen after the first trim.
+  The log chain propagates every earlier dependency to the applied cut, so one endpoint test suffices once the closure is complete.
+  At head 24, `twenty` uses that test at 20 given a complete recovery basis there.
+  Either the prior recovery root or the new reader can still reach 20.
+  `Replica.next_floor` schedules release and completion in the admission model alone.
+  Physical correspondence requires a new durable opening, a complete census and evidence that the reader's IO has drained.
   The incarnation-to-numeric database mapping, sampled authority, scope authentication and actual storage outcomes remain external.
   Native recovery still needs faithful WAL replay and separate evidence for the sealed predecessor and its archive gates.
   Restart through `keeper/src/store.rs` and `keeper/src/store/wal.rs` (`Wal::recover`) depends on durable storage and faithful replay.

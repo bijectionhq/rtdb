@@ -41,6 +41,10 @@
 -- The selected reservation uses the registered database incarnation as its session name, and the post-expiry admission names a distinct session.
 -- Retiring the old basis and cancelling its sole reader leaves file three and the replacement catalog pages at physical cut 18, with replay through 22.
 -- A second hold at replay cut 11 and version 53 prevents both releases even after the first reader cancels.
+-- For any positive applied cut, replay permission is equivalent to absence of the cut itself from the full dependency closure.
+-- At head 24 a complete recovery basis at 20 retains 21 through 24 and gives trim bound 20 exactly when position 20 is unreachable.
+-- A live reader starting at 19 or a still-live recovery basis at 18 separately prevents that advance.
+-- In the single-reader replica projection, publishing a later checkpoint preserves the veto until release, and authorization fences old acquisitions before completion.
 -- The matching session expires against its own renewal revision.
 -- Closing the local slot excludes new IO and dropping it requires both started operations to finish, independently of session expiry.
 -- After expiry, the successor uses a distinct session registered at the completed cut and cites its own coverage revision on admission.
