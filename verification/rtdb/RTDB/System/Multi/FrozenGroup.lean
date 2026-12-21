@@ -196,6 +196,7 @@ def tail (old digest : Nat) : Frozen :=
 
 theorem tail_group (old digest : Nat) :
     entries 48 (tail old digest) = some [(1, tailRecord digest)] := by
+  simp only [entries, plan, inputs, tail, List.mergeSort_nil]
   rfl
 
 theorem tail_live (old digest : Nat) :
@@ -233,13 +234,25 @@ def tied : Run := ⟨indexed, [.data 47 0 50, .data 47 1 51], 47, 47⟩
 def lastRun : Run := ⟨other, [.data 48 0 60], 48, 48⟩
 def runs := [clockRun, tied, lastRun]
 
+private theorem sortFour {α : Type} (a b c d : α) (le : α → α → Bool)
+    (ab : le a b = false) (cd : le c d = true)
+    (bc : le b c = false) (bd : le b d = false) :
+    [a, b, c, d].mergeSort le = [c, d, b, a] := by
+  change ([a, b] ++ [c, d]).mergeSort le = _
+  rw [List.mergeSort_append [a, b] [c, d] (Nat.le_refl 2) (Nat.le_succ 2)]
+  simp [List.mergeSort_pair, ab, cd, bc, bd]
+
 theorem multi_group :
     plan 48 sample = some runs ∧
     entries 48 sample = some
       [(1, ⟨48, [], some ⟨46, 48⟩, [⟨2, 102, 2, 47, 48, true⟩], none, none⟩),
        (9, ⟨48, [], some ⟨45, 48⟩, [⟨3, 103, 3, 47, 47, true⟩], none, none⟩),
        (4, ⟨48, [], some ⟨46, 48⟩, [⟨4, 104, 4, 48, 48, true⟩], none, none⟩)] :=
-  ⟨rfl, rfl⟩
+  by
+    have result : plan 48 sample = some runs := by
+      simp (disch := decide) only [plan, inputs, sample, sortFour]
+      rfl
+    exact ⟨result, by rw [entries, result]; rfl⟩
 
 theorem skip_controls :
     plan 47 sample = none ∧
@@ -248,7 +261,10 @@ theorem skip_controls :
     plan 48 { sample with clock := { clockTarget with flushed := 48 } } =
       some [tied, lastRun] ∧
     plan 48 { sample with batches := [], tables := [] } = some [] :=
-  ⟨rfl, rfl, rfl, rfl, rfl⟩
+  by
+    simp (disch := decide) only [plan, inputs, sample, sortFour,
+        List.mergeSort_nil, List.mergeSort_singleton]
+    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Through is the physical tip in custody receipts, distinct from the version in the file.
 The worker hands the actor a whole vector before any reservation is consumed. -/
@@ -266,7 +282,7 @@ theorem interleaving (s : Scope) (checked : Nat)
     submit s (some s.basis) checked 48 sample done [] = .incomplete := by
   intro tip done
   have perm : done.Perm (ready s tip runs) :=
-    List.Perm.swap ⟨s, tip, clockRun⟩ ⟨s, tip, tied⟩ [⟨s, tip, lastRun⟩]
+    List.Perm.swap (α := Ready) ⟨s, tip, clockRun⟩ ⟨s, tip, tied⟩ [⟨s, tip, lastRun⟩]
   have result := atomic s checked tip runs done perm
   unfold submit
   rw [multi_group.1]
@@ -288,7 +304,7 @@ theorem omitted_completion (s : Scope) (tip : Nat) (bad : Run) (different : bad 
     collect (ready s tip [tied]) (ready s tip [bad]) = none := by
   have mismatch : (⟨s, tip, tied⟩ : Ready) ≠ ⟨s, tip, bad⟩ :=
     fun h => different (congrArg Ready.run h.symm)
-  simp [ready, collect, takeOne, mismatch, Ne.symm different]
+  simp [ready, collect, takeOne, mismatch]
 
 theorem omission_refused (s : Scope) (tip : Nat) :
     collect (ready s tip [tied]) (ready s tip [missingRow]) = none ∧
@@ -300,7 +316,7 @@ theorem omission_refused (s : Scope) (tip : Nat) :
 The catalog is sampled independently of the frozen rows. -/
 def admitted (catalog : Nat → TableCat) (hi start : Nat) (d : Disposition) :=
   match d with
-  | .append rs => rs.zipIdx.map fun pair =>
+  | .append rs => rs.zipIdx.map fun pair : Run × Nat =>
     let e := pair.1.entry hi
     let pos := start + pair.2
     let result := Repr.Catalog.publish (catalog e.1) pos e.2
@@ -331,7 +347,10 @@ theorem extra_table (old digest : Nat) :
     entries 48 withData = some [(1, tailRecord digest), lastRun.entry 48] ∧
     (entries 48 f).map (fun es => 13 + es.length) = some 14 ∧
     (entries 48 withData).map (fun es => 13 + es.length) = some 15 :=
-  ⟨rfl, rfl, rfl⟩
+  by
+    intro f withData
+    simp only [entries, plan, inputs, f, withData, tail, List.mergeSort_nil, List.mergeSort_singleton]
+    exact ⟨rfl, rfl, rfl⟩
 
 end
 

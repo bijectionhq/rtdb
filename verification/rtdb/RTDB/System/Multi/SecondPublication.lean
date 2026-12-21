@@ -127,6 +127,16 @@ structure Result (cut : Reservation 2 11) (t : TableCommit.Second old digest)
     (book.value.roots 6).winner = some (tag a) ∧
     (book.value.roots 11).winner = some (tag q.id.digest) ∧ book.tag = 4
 
+private theorem winningPair (a b : Nat) (old current : List R)
+    (e : early.accepts = true) (l : late.accepts = true)
+    (prior done : NativePublication.Tagged (List R))
+    (start : prior = (boundary a).finish old ⟨0, NativePublication.empty (List R)⟩ early)
+    (finish : done = (single b).finish current prior late) :
+    (done.value.roots 6).winner = some old ∧
+    (done.value.roots 11).winner = some current ∧ done.tag = 4 := by
+  rw [finish, start]
+  exact guarded_pair a b old current early late e l
+
 theorem complete (e : RootAppend.Fences early) (l : RootAppend.Fences late)
     (cut : Reservation 2 11) (t : TableCommit.Second old digest)
     (pub : Reservation 2 13) (cover : Reservation 2 14) :
@@ -142,7 +152,14 @@ theorem complete (e : RootAppend.Fences early) (l : RootAppend.Fences late)
       l debt jobs done pub cover).1
     rw [pub.next, cover.next] at sections
     exact sections
-  · exact guarded_pair a q.id.digest (tag a) (tag q.id.digest) early late e.accepts l.accepts
+  · intro prior req final
+    let old := SecondFlush.book prior (tag prior) early
+    have finish : final = (single req.id.digest).finish (tag req.id.digest) old late := by
+      have plan : req.plan = single req.id.digest := rfl
+      unfold final
+      rw [RootAppend.Request.register, plan]
+    exact winningPair early late prior req.id.digest (tag prior) (tag req.id.digest)
+      e.accepts l.accepts old final rfl finish
 
 /-- Same held seat on the selected trace. Only the environmental table work and
 root fences remain. Match the table clocks to the actual second upload. -/
