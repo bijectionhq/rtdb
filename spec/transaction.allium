@@ -86,6 +86,8 @@
 -- ReceiptReplay.installed_row follows the first locally routed grant through the jointly installed suffix.
 -- Only a covering erase or restore removes its body in this fold, even if a duplicate appears in the input.
 -- A missing owner section cannot be reconstructed from the application operations.
+-- Direct Submit replay checks the ordered fingerprint and principal-scoped retry key without a native receipt namespace.
+-- A plain guarded write keeps its own branch or refusal, including ordered failed guard indices on Otherwise.
 -- On read the independently persisted key and namespace must agree with the decoded body.
 -- For ordered slot admission alone every future guard follows from current admissibility.
 -- A grant closes its slot, a floor closes reached horizons, and restore and erase reopen none.

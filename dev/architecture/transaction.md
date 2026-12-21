@@ -162,6 +162,16 @@ Publish supplies the retained publication intent instead, so an inline body with
 The Verus boundary starts at these operands and the recorded value.
 Slot selection, retention, decoding, canonical request construction, digest collision resistance and durable ordering remain separate obligations.
 
+For request recovery (RG-215, `llm-wiki/wiki/kernel/writes.md`), `ReceiptReplay.FirstPacket.packet_stored` starts with a separate claim and an ordinary two-member WAL ticket.
+Each member opens into its logical frame and its own typed outcome fields under one authentication boundary.
+In `tx/src/transact/entry.rs`, `encode_tx_entry` writes owner sections alongside `TxBatch`, and `EntryBatch::read_with_trust_admission` checks the reassembled metadata and qualifiers.
+For an uncovered application record, `replay.rs` calls `apply_prefetched`, and `transact/state.rs` stages the row from `StoredReceipt::of` only on the owning route.
+The example models direct adapter Submit with no extension or publication intent.
+Its comparison function represents `adapter/fingerprint.rs` ordered submission premises, including the admission tag.
+Ordinary native writes have a separate comparison and outcome encoding.
+The example assumes the same-member opening, local route and ordered producer binding, independently of the typed decoder checks.
+It projects the symbolic directory to stored comparison evidence without recovering canonical bytes from a fingerprint.
+
 A matching comparison returns the borrowed `Recorded` in memory or the decoded `Receipt` in TX, including its original cut and selected results.
 Only the winner is copied for delivery.
 Only a vacant slot proceeds to reservation admission, family reflection and fresh predecessor validation.
