@@ -140,6 +140,7 @@ python3 rust/release/manifest.py --version 0.1.0 \
 
 Each `--…-config` is `docker buildx imagetools inspect REF --format '{{json .Image}}'` of that image.
 The `release-manifest` job of `.github/workflows/rtdb.yml`, dispatched on a `v<version>` tag with `node_image` and `keeper_image`, runs the same after the tag's `release` job has attached the issuer, and attaches the manifest to that release.
+It fetches the locked Logkeeper commit and, when Logkeeper publishes it, `refs/logkeeper/evidence`; while that ref does not exist every assumption is `unknown` and the manifest is still assembled.
 A consumer verifies the exact received file bytes against the accepted manifest digest before decoding the JSON.
 It checks each deployed component against the manifest and checks the node capabilities against its required features.
 

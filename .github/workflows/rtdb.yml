@@ -420,7 +420,13 @@ jobs:
           logkeeper="$(python3 -I -B -c 'import sys; sys.path.insert(0, "rust/release"); from build import selected_logkeeper_revision; from release_support import REPOSITORY; print(selected_logkeeper_revision(REPOSITORY))')"
           git init -q --bare "$work/logkeeper.git"
           git -C "$work/logkeeper.git" fetch -q --depth=1 https://github.com/bijectionhq/logkeeper.git "$logkeeper"
-          git -C "$work/logkeeper.git" fetch -q --depth=1 https://github.com/bijectionhq/logkeeper.git refs/logkeeper/evidence:refs/logkeeper/evidence
+          # A Logkeeper without the store yet leaves every assumption `unknown`; any other ls-remote failure fails the job.
+          if git ls-remote --exit-code https://github.com/bijectionhq/logkeeper.git refs/logkeeper/evidence > /dev/null; then
+            git -C "$work/logkeeper.git" fetch -q --depth=1 https://github.com/bijectionhq/logkeeper.git refs/logkeeper/evidence:refs/logkeeper/evidence
+          else
+            status=$?
+            [ "$status" -eq 2 ] || exit "$status"
+          fi
           python3 -I -B rust/release/manifest.py --version "$version" \
             --node-image "$NODE_IMAGE" --node-image-config "$work/node-image.json" \
             --issuer "$work/dist/$issuer" \
