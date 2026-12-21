@@ -782,19 +782,21 @@ fn clock_restart_replaces_only_the_faulted_unreadable_store() {
     assert!(sim.admit_process(keeper).is_ok());
 }
 
-#[tokio::test(start_paused = true)]
-async fn fork_snapshot_replays_signed_replies_and_isolates_media() {
+#[test]
+fn fork_snapshot_replays_signed_replies_and_isolates_media() {
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
     let cell = CellId::new("cell").unwrap();
     let caller = Caller {
         key: [1; 32], node: NodeId(1), cell: cell.clone(), role: Role::Pool(logkeeper_testkit::test_pool("pool")),
     };
-    let effects = || DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap().effects();
-    let open = |effects: &Effects| {
-        super::in_process_simulated(cell.clone(), 3, 3, 1000, ClockBounds::DEFAULT, effects).unwrap()
+    let original = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+    let branch = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+    let open = |driver: &DeterministicEffects| {
+        let _entered = driver.handle().enter();
+        super::in_process_simulated(cell.clone(), 3, 3, 1000, ClockBounds::DEFAULT, &driver.effects()).unwrap()
     };
-    let (_, ports) = open(&effects());
+    let (_, ports) = open(&original);
     let KeeperBackend::Simulated(source) = &ports.backend else { unreachable!() };
     let replay = |sim: &SimulatedKeepers, nonce| {
         [KeeperId(1), KeeperId(2)].map(|keeper| {
@@ -805,19 +807,24 @@ async fn fork_snapshot_replays_signed_replies_and_isolates_media() {
             logkeeper_proto::wire::encode_reply(&reply)
         })
     };
-    replay(source, 1);
+    original.block_on(async { replay(source, 1) });
     assert!(source.stop(KeeperId(3)));
-    let branch = effects();
     // Replay key generation and store initialization to align the independent entropy cursor.
     drop(open(&branch));
-    let (_, fork_ports) = ports.fork_snapshot(&branch).unwrap();
+    let (_, fork_ports) = ports.fork_snapshot(&branch.effects()).unwrap();
     let KeeperBackend::Simulated(fork) = &fork_ports.backend else { unreachable!() };
     assert_eq!(source.disk_stats(), fork.disk_stats());
     for nonce in [2, 3] {
-        tokio::time::advance(std::time::Duration::from_millis(1)).await;
-        assert_eq!(replay(source, nonce), replay(fork, nonce));
+        let step = |driver: &DeterministicEffects, sim: &SimulatedKeepers| {
+            driver.block_on(async {
+                tokio::time::advance(std::time::Duration::from_millis(1)).await;
+                replay(sim, nonce)
+            })
+        };
+        assert_eq!(step(&original, source), step(&branch, fork));
     }
     let before = source.disk_stats();
+    let entered = branch.handle().enter();
     fork.start(KeeperId(3), KeeperMedia::Retained, Skew::NONE).unwrap();
     assert!(source.admit_process(KeeperId(3)).is_err());
     assert!(fork.stop(KeeperId(1)));
@@ -826,6 +833,8 @@ async fn fork_snapshot_replays_signed_replies_and_isolates_media() {
     fork.start(KeeperId(1), KeeperMedia::Fresh, Skew::NONE).unwrap();
     assert_ne!(source.members()[0].store, fork.members()[0].store);
     assert_eq!(source.disk_stats(), before);
+    drop(entered);
+    let _entered = original.handle().enter();
     assert!(source.stop(KeeperId(1)));
     source.start(KeeperId(1), KeeperMedia::Retained, Skew::NONE).unwrap();
 }
