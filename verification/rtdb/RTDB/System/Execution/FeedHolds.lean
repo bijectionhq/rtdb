@@ -1,3 +1,4 @@
+import RTDB.Read.CutView
 import RTDB.Core.Resolve
 import RTDB.Log.Port
 import RTDB.Reclaim.Log
@@ -52,6 +53,34 @@ theorem feed_hold_ends_at_recorded_time {s : Reclaim.State} {name : Reclaim.Root
   have active : s.ended (.hold hold) = none := owner ▸ live.2.1
   refine ⟨?_, Reclaim.feed_hold_expires_at_assigned_time active recorded reached⟩
   simp [Reclaim.State.live, Reclaim.expireFeedHolds, owner, live.1, live.2.2, active, recorded, Int.not_le.mpr early]
+
+/-- Use the same physical position for cut selection and the hold's dependency
+    closure. At the deadline only this owner ends. Other roots may still protect
+    every dependency, and advancing the readable floor is a separate act. -/
+theorem held_historical_cut {s : Reclaim.State} {name : Reclaim.RootId} {root : Reclaim.Root}
+    {hold cut : Nat} {deadline : Nat → Option Time} {due before now : Time}
+    (owner : root.owner = .hold hold) (live : s.live name root) (recorded : deadline hold = some due)
+    (early : before < due) (reached : due ≤ now)
+    (covers : s.expand root.target (s.cutName cut)) (applied : cut ≤ s.head) :
+    Read.CutView.select s.cutFloor s.head cut = .admitted ∧
+    (∀ x, Reclaim.ReaderRetention.cutUses s x cut →
+      ¬ (Reclaim.expireFeedHolds s (some before) deadline).grantable x) ∧
+    ¬ (Reclaim.expireFeedHolds s (some now) deadline).live name root ∧
+    ∀ floor, cut < floor → Read.CutView.select floor s.head cut = .retired := by
+  obtain ⟨held, ended⟩ := feed_hold_ends_at_recorded_time owner live recorded early reached
+  have retained : s.cutFloor ≤ cut := by
+    rcases covers with direct | ⟨cuts, c, _, same, lower, _⟩ | ⟨_, _, _, impossible, _⟩
+    · exact direct.2
+    · exact (Reclaim.cut_name_identifies_database same).2.symm ▸ lower
+    · cases impossible
+  refine ⟨(Read.CutView.select_admitted_iff _ _ _).mpr ⟨retained, applied⟩, ?_, ?_,
+    fun floor below => (Read.CutView.select_retired_iff _ _ _).mpr below⟩
+  · intro x used grant
+    exact grant.2.1 (Reclaim.ReaderRetention.cut_uses_is_reached held covers used)
+  · intro still
+    have active := still.2.1
+    rw [owner, ended] at active
+    contradiction
 
 private def entries {Value : Type} (history : List (Option (Framed Value))) : List (Option (Entry Value)) :=
   history.map Core.frameEntry

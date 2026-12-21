@@ -248,6 +248,42 @@ theorem real_time {xs ys : List (Action A)} {a b : Nat} (valid : Valid (xs ++ ys
     exact False.elim (Nat.not_lt_zero _ impossible)
   · exact after
 
+theorem Valid.prefix {pre rest : List (Action A)} (valid : Valid (pre ++ rest)) :
+    Valid pre := by
+  intro i
+  obtain ⟨tail, h⟩ := valid i
+  rw [List.filterMap_append, List.append_assoc] at h
+  exact ⟨_, h⟩
+
+/-- The order point supplies its own invocation and rules out any earlier
+    order for that attempt. The read need never deliver a response. -/
+theorem read_boundary {pre later : List (Action A)} {reader : Nat}
+    (valid : Valid (pre ++ Action.order reader none :: later)) :
+    Action.invoke reader ∈ pre ∧ reader ∉ serial pre ∧
+    ∀ before rest writer, pre = before ++ rest → Action.receive writer ∈ before →
+      Action.invoke reader ∈ rest → writer ∈ serial before ∧ reader ∉ serial before := by
+  have point : reader ∈ serial (pre ++ [Action.order reader none]) := by
+    rw [serial_append]
+    exact List.mem_append_right _ (List.mem_cons_self ..)
+  have started := order_invoked (ys := later) (by simpa using valid) point
+  have absent : reader ∉ serial pre := by
+    intro seen
+    have inc := phases_increase valid reader
+    rw [List.filterMap_append] at inc
+    exact Nat.lt_irrefl _ ((List.pairwise_append.mp inc).2.2 ordered
+      ((order_mem pre reader).mp seen) ordered
+      (List.mem_filterMap.mpr ⟨.order reader none, List.mem_cons_self .., by simp [Action.phase]⟩))
+  refine ⟨by simpa using started, absent, ?_⟩
+  rintro before rest writer rfl done start
+  have split : Valid (before ++ (rest ++ Action.order reader none :: later)) := by
+    simpa only [List.append_assoc] using valid
+  have placed : reader ∈ serial (before ++ (rest ++ Action.order reader none :: later)) := by
+    rw [serial_append, serial_append]
+    exact List.mem_append_right _ (List.mem_append_right _ (List.mem_cons_self ..))
+  have edge := real_time split done (List.mem_append_left _ start) placed
+  rw [serial_append] at absent
+  exact ⟨edge.1, fun h => absent (List.mem_append_left _ h)⟩
+
 /-- A current read at this split must include the particular completed effect,
     even if later events have redacted its receipt. A historical read may name less. -/
 theorem current_after_receipt {pre post : List (Action A)} {a b : Nat} {tx : Tx A}
@@ -363,6 +399,31 @@ theorem delayed_reply (tx : Tx A) :
     · subst i
       exact ⟨[ordered, released, received], rfl⟩
     simp [List.filterMap_cons, Action.phase, a, b, c]
+
+/-- Two interruptions of the same attempt, with identical caller endpoints.
+    Only the second has consumed the slot. This is a lifecycle example,
+    independent of whether the producer admits this transaction. -/
+theorem silent_cuts (tx : Tx A) :
+    let pending : List (Action A) := [.invoke 0]
+    let lost := pending ++ [.order 0 (some (.tx tx)), .release 0]
+    Valid pending ∧ Valid lost ∧ Action.receive 0 ∉ pending ∧ Action.receive 0 ∉ lost ∧
+      serial pending = [] ∧ serial lost = [0] ∧ events pending = [] ∧ events lost = [.tx tx] ∧
+      admissible (project (events pending)) tx.request.slot ∧
+      ∀ suffix : List (Event A), ¬ admissible (suffix.foldl step (project (events lost))) tx.request.slot := by
+  dsimp only
+  have fresh : admissible (project (A := A) []) tx.request.slot := ⟨rfl, rfl⟩
+  refine ⟨?_, ?_, by simp, by simp, rfl, rfl, rfl, rfl, fresh,
+    fun suffix => not_fresh_again (project []) tx suffix fresh⟩
+  · intro i
+    by_cases h : i = 0
+    · subst i
+      exact ⟨[ordered, released, received], rfl⟩
+    simp [List.filterMap_cons, Action.phase, h]
+  · intro i
+    by_cases h : i = 0
+    · subst i
+      exact ⟨[received], rfl⟩
+    simp [List.filterMap_cons, Action.phase, h]
 
 /-- Same invocations and deliveries, opposite order at the owner.
     A forward simulation can emit at the recorded point. With just endpoints it

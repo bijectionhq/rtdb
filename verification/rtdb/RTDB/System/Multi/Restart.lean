@@ -2467,10 +2467,7 @@ theorem Run.physical_order (run : Run line src i n xs) (inj : ChainInjective H)
     {stop current : Nat} (seen : i ≤ stop) (hot : (states stop).head = .hot current) :
     xs.flatten.map (fun item => src.basis.position item.version) =
       (List.range' 1 n).map some := by
-  obtain ⟨frames, opened, parsed⟩ := run.physical inj hot seen
-  have size : xs.flatten.length = n := by
-    rw [opened_length _ parsed, opened_length _ opened]
-    simp [historySlots]
+  have size := run.slot_count
   apply List.ext_getElem
   · rw [List.length_map, List.length_map, List.length_range', size]
   intro k left right

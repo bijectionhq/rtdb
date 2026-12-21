@@ -1,3 +1,4 @@
+import RTDB.Read.CutView
 import RTDB.System.Execution.RecordedHistory
 import RTDB.Erase.Ledger
 import Logkeeper.Fold
@@ -450,6 +451,17 @@ theorem opened_length {α β : Type} (f : α → Option β) {us : List α} {vs :
         simp [List.mapM_cons, h, more] at read
         subst vs
         simp only [List.length_cons, ih more]
+
+/-- Each successful page preserves physical ordinals through both decoders.
+    No later Hot observation is needed to count an already installed prefix. -/
+theorem Run.slot_count (run : Run line src i n xs) : xs.flatten.length = n := by
+  induction run with
+  | birth => rfl
+  | next prior page ih =>
+    cases page with
+    | checked response later read decoded legal =>
+      unfold pageFrames at read
+      simp [List.flatten_append, ih, opened_length _ decoded, opened_length _ read]
 
 theorem Run.valid (run : Run line src i n xs) :
     Multi.Record.Valid src.producer (Retained.project []) xs.flatten := by
@@ -2747,6 +2759,96 @@ theorem Placement.serial_extension {other : Store A D}
     apply absorbed_retry _ newRun.journal.ordered _ _ _ _ tx _ same
     rw [delta]
     exact List.mem_append_left _ member
+
+/-- Split the installed stream at a physical cut, even inside a recovered page.
+    This constructs the historical fold without a second checkpoint or a claim
+    that the historical bytes can still be fetched. -/
+theorem Placement.named_prefix (head : Placement line src store i n xs s)
+    (binding : Binding store) {floor cut : Nat}
+    (selected : Read.CutView.select floor n cut = .admitted) :
+    let front := xs.flatten.take cut
+    let back := xs.flatten.drop cut
+    front.length = cut ∧ Multi.Record.Valid src.producer (Retained.project []) front ∧
+    (∃ material, advance src (some src.birth) front = some material ∧
+      advance src (some material) back = some s.material) ∧
+    events xs = events [front] ++ events [back] ∧
+    s.receipts = (events [back]).foldl Retained.step (Retained.project (events [front])) := by
+  dsimp only
+  obtain ⟨run, mat, rows⟩ := head.sound binding
+  have within := ((Read.CutView.select_admitted_iff _ _ _).mp selected).2
+  have split := (List.take_append_drop cut xs.flatten).symm
+  have legal := run.valid
+  rw [split] at legal
+  have delta : events xs = events [xs.flatten.take cut] ++ events [xs.flatten.drop cut] := by
+    unfold events
+    conv => lhs; rw [split]
+    simp only [List.map_append, List.flatten_append, List.flatten_cons, List.flatten_nil,
+      List.append_nil]
+  refine ⟨by rw [List.length_take, run.slot_count, Nat.min_eq_left within],
+    ((Multi.Record.valid_append _ _ _ _).mp legal).1, ?_, delta, ?_⟩
+  · rw [material_flat, split] at mat
+    unfold advance applyChunk at mat
+    rw [List.foldl_append] at mat
+    change advance src (advance src (some src.birth) (xs.flatten.take cut))
+      (xs.flatten.drop cut) = some s.material at mat
+    cases folded : advance src (some src.birth) (xs.flatten.take cut) with
+    | none => rw [folded, advance_failed] at mat; contradiction
+    | some material =>
+      rw [folded] at mat
+      exact ⟨material, rfl, mat⟩
+  · rw [rows, delta, Retained.checkpoint]
+
+open Execution.Concurrent (Action serial) in
+/-- Match only the actions through the current read. Its invocation and the
+    named event prefix follow, even when intervening pages have no effects.
+    A silent ordered transaction still excludes a miss at the current head.
+    Neither the historical state nor the head grants disclosure authority. -/
+theorem Placement.historical_read (head : Placement line src store i n xs s)
+    (binding : Binding store) {floor cut : Nat}
+    (selected : Read.CutView.select floor n cut = .admitted)
+    {pre later : List (Action A)} {reader : Nat}
+    (valid : Execution.Concurrent.Valid (pre ++ Action.order reader none :: later))
+    (aligned : Execution.Concurrent.events pre = events xs) (q : Retained.Query) (duration : Nat) :
+    let front := xs.flatten.take cut
+    Action.invoke reader ∈ pre ∧ reader ∉ serial pre ∧
+    (∀ before rest writer, pre = before ++ rest → Action.receive writer ∈ before →
+      Action.invoke reader ∈ rest → writer ∈ serial before ∧ reader ∉ serial before) ∧
+    (∃ named gap, pre = named ++ gap ∧ Execution.Concurrent.events named = events [front] ∧
+      Execution.Concurrent.events gap = events [xs.flatten.drop cut] ∧
+      (∀ available caughtUp, (directory (Retained.project (events [front]))).observe
+        q duration available caughtUp = Retained.observe
+          (Retained.project (Execution.Concurrent.events named)) q duration available caughtUp) ∧
+      s.receipts = (Execution.Concurrent.events gap).foldl Retained.step
+        (Retained.project (Execution.Concurrent.events named))) ∧
+    (∀ writer (tx : Retained.Tx A),
+      (Action.order writer (some (.tx tx)) ∈ pre ∨
+        (Action.receive writer ∈ pre ∧
+          Action.order writer (some (.tx tx)) ∈ pre ++ Action.order reader none :: later)) →
+      ∀ duration available caughtUp,
+        (directory s.receipts).observe (.retry tx.request) duration available caughtUp ≠ .miss) ∧
+    ∀ available, Retained.reached s.receipts.floor q.slot.horizon = true →
+      (directory s.receipts).observe q duration available true = .expired ∧
+      ¬ Retained.admissible s.receipts q.slot := by
+  dsimp only
+  obtain ⟨started, absent, edge⟩ := Execution.Concurrent.read_boundary valid
+  obtain ⟨_, _, _, delta, rows⟩ := head.named_prefix binding selected
+  obtain ⟨named, gap, split, left, right, _, _, _, answers, _⟩ :=
+    head.concurrent_cut binding (Execution.Concurrent.Valid.prefix valid) aligned delta q duration
+  refine ⟨started, absent, edge, ⟨named, gap, split, left, right, answers, ?_⟩, ?_, ?_⟩
+  · rw [left, right]
+    exact rows
+  · intro writer tx placed duration available caughtUp
+    have member : Retained.Event.tx tx ∈ Execution.Concurrent.events pre := by
+      rcases placed with before | ⟨done, recorded⟩
+      · exact List.mem_filterMap.mpr ⟨_, before, rfl⟩
+      · exact Execution.Concurrent.current_after_receipt valid done recorded
+    rw [aligned] at member
+    rw [head.observe binding, (head.sound binding).2.2]
+    exact (absorbed_retry _ (head.sound binding).1.journal.ordered tx.request
+      duration available caughtUp tx member rfl).1
+  · intro available passed
+    rw [head.observe binding]
+    exact Retained.expired_without_row s.receipts [] q duration available passed
 
 /-- Invert a physical opening, rather than assuming a member of the
 abstract event list. The predecessor includes every preceding control. -/
