@@ -1,5 +1,7 @@
 //! Settles interrupted appends and restores the writer from its fenced durable prefix.
 
+mod cursor;
+
 use super::*;
 use super::super::quarantine::WriterEquivocation;
 use super::super::seat::{RecoveryCause, WriterMode};
@@ -7,10 +9,11 @@ use super::super::seat::{RecoveryCause, WriterMode};
 /// A durable decision can reserve a slot beyond the last log frame.
 pub(super) fn resume_position(stream: FrameCoordinates, head: Lsn, through: Version) -> Result<(Version, Lsn)> {
     let stream = stream.require_aligned()?;
-    let decided = through.max(stream.version(head)?);
-    let next_lsn = next(head)?.max(next(stream.own_lsn(decided)?)?);
-    stream.version(next_lsn)?;
-    Ok((decided, next_lsn))
+    let current = stream.version(head)?;
+    let (decided, next) = cursor::after(head.0, current.0, through.0)
+        .ok_or_else(rtdb_log::segment_log::log_exhausted)?;
+    stream.version(Lsn(next))?;
+    Ok((Version(decided), Lsn(next)))
 }
 
 /// Pure classification of an [`AttemptError`] before inspecting the mapped anomaly or seat stand.
@@ -567,6 +570,27 @@ mod tests {
         assert_eq!(resume_position(stream, Lsn(7), Version(29)).unwrap(), (Version(29), Lsn(10)));
         assert!(resume_position(stream, Lsn(u64::MAX), Version(29)).is_err());
         assert!(resume_position(FrameCoordinates::default(), Lsn(7), Version(u64::MAX)).is_err());
+    }
+
+    #[test]
+    fn recovery_distinguishes_an_exhausted_log_from_an_unmapped_version() {
+        let home = FrameCoordinates::default();
+        let shifted = FrameCoordinates::aligned(40);
+        let limit = u64::MAX;
+        for (stream, head, reserve, expected) in [
+            (home, limit, 0, rtdb_log::errors::LOG_EXHAUSTED),
+            (home, 0, limit, rtdb_log::errors::LOG_EXHAUSTED),
+            (shifted, limit, limit, rtdb_history::errors::VERSION_UNMAPPED),
+            (shifted, limit - 40, 0, rtdb_history::errors::VERSION_UNMAPPED),
+            (shifted, 0, limit, rtdb_history::errors::VERSION_UNMAPPED),
+            (FrameCoordinates::aligned(-1), limit, limit, rtdb_history::errors::SHARD_FRAME_UNSUPPORTED),
+        ] {
+            assert_eq!(resume_position(stream, Lsn(head), Version(reserve)).unwrap_err().code, expected);
+        }
+        for head in [0, limit - 41] {
+            assert_eq!(resume_position(shifted, Lsn(head), Version(limit - 1)).unwrap(),
+                (Version(limit - 1), Lsn(limit - 40)));
+        }
     }
 
     #[test]

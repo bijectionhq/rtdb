@@ -827,6 +827,8 @@ rule GroupCommitQueuedWrites {
     -- The next grant follows both the settled head's version and every durable decision.
     -- Initial seating and resumption both map the physical head on the selected Home line before taking this maximum.
     -- The next reservation follows its inverse position and must itself map to a representable version.
+    -- On that line the physical advance is one plus the excess of the decision bound over the mapped head, or one when the head covers it.
+    -- After mapping the head, exhaustion of the physical position is checked before mapping the next version.
     -- A reservation advances neither the physical replay cut nor the acknowledged tail.
     -- An append outside a burst (a flush cut, its catalog-only root or a derived publication) that is interrupted leaves the writer recovering, and the writer recovers right after it.
     -- A recovery that does not finish is retried in the background while the writer holds its seat and before the next write batch is decided, so linearizable reads and idle writers do not stay wedged on an uncommitted tail and a recovering writer never refuses writes as having no writer while it still holds its seat.

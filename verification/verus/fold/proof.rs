@@ -28,6 +28,9 @@ mod frame_index;
 #[path = "../../../rust/crates/writer/src/pipeline/flush/resident.rs"]
 mod resident;
 
+#[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"]
+mod cursor;
+
 mod journal_checkpoint;
 
 mod journal_pages;

@@ -1,5 +1,5 @@
 {
-  "summary": "Intake ordering, the SHARD-v1 acknowledgement and readiness models, signed frame coordinates and the Multi journal replay cut, checkpoint scan, contiguity, exact byte charges and trim rules.",
+  "summary": "Intake ordering, the SHARD-v1 acknowledgement and readiness models, signed frame coordinates, writer recovery position and the Multi journal replay cut, checkpoint scan, contiguity, exact byte charges and trim rules.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/catalog/pages.rs",
     "rust/crates/fold-persisted/src/catalog/pages/root.rs",
@@ -21,12 +21,16 @@
     "rust/crates/writer/src/pipeline/replay.rs",
     "rust/crates/writer/src/pipeline/restore.rs",
     "rust/crates/writer/src/pipeline/seat.rs",
-    "rust/crates/writer/src/pipeline/writer/append.rs"
+    "rust/crates/writer/src/pipeline/writer/append.rs",
+    "rust/crates/writer/src/pipeline/writer/recovery.rs",
+    "rust/crates/writer/src/pipeline/writer.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::cursor::after": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::journal_checkpoint::resume_cursor": "verification/verus/fold/journal_checkpoint.rs",
     "proof::packet::next": "rust/crates/log/src/segment_log/packet.rs",
     "proof::packet::page": "rust/crates/log/src/segment_log/packet.rs",
     "proof::packet::point": "rust/crates/log/src/segment_log/packet.rs",
@@ -144,6 +148,96 @@
     "proof::laws::retained_after_retry": "verification/verus/fold/laws.rs"
   },
   "controls": {
+    "cursor_unreserved": {
+      "defect": "A durable decision beyond the head is ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "let decided = through.max(current);",
+          "replace": "let decided = current;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cursor_distance": {
+      "defect": "The absolute decision version replaces the reservation distance.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "head.checked_add(decided - current)?",
+          "replace": "head.checked_add(decided)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cursor_no_successor": {
+      "defect": "Resumption reuses the decided position itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": ".checked_add(1)?;",
+          "replace": ".checked_add(0)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cursor_undecided": {
+      "defect": "The returned sequencer position loses the mapped head.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "Some((decided, next))\n}",
+          "replace": "Some((through, next))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cursor_bound_contract": {
+      "defect": "Both the cursor and its contract report an exhausted log when only the next version is unrepresentable.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "head < u64::MAX && head + through",
+          "replace": "through < u64::MAX && head < u64::MAX && head + through"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "let decided = through.max(current);",
+          "replace": "if through == u64::MAX { return None; }\n    let decided = through.max(current);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "resume_cursor",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "packet_decode_reversed": {
       "defect": "Consume each page in reverse order.",
       "mutate": [

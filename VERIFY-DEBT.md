@@ -1333,3 +1333,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(log): use Logkeeper's positioned record request at 0d84e228.
   Correspondence with the ordinary send at the largest valid final position awaits `cargo test --locked -p rtdb-log --lib keeper_limits_refuse_an_unclaimable_suffix_before_the_first_group`.
   The new caller mutation awaits `cd verification/rtdb && python3 -B -m unittest shell_tests.log.LogShellTests.test_completion_retains_each_committed_range_until_ordered_observation`.
+- refactor(writer): reserve once beyond the mapped head and durable decisions.
+  Run `cargo test --locked -p rtdb-writer --lib recovery::tests` and `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_the_home_grant_is_todays_reservation`.
+  The Verus result uses supplied head and decision values. Native alignment, anomaly mapping and actual selection of the pipeline cut remain separate.

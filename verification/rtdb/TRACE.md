@@ -1354,6 +1354,10 @@ The [address model](RTDB/Log/FrameAddress.lean) checks both numeric bounds in `i
 The journal and the address model share `RTDB.FrameCoordinates`.
 `StreamBasis.coordinate_version` proves that the natural addition used during replay is exactly the signed map at a supported Home alignment.
 The inverse in `StreamBasis.position` is the address model's inverse.
+The [writer cursor](../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs) advances the physical head by the unrepresented decisions plus one.
+Verus `fold.resume_cursor` proves that this is the maximum of the old two successors for every admitted alignment.
+It preserves exhaustion of the physical log and failure of the signed version map as distinct outcomes.
+The native alignment check, typed projections, pipeline watermark, error mapping and asynchronous writer state still require separate correspondence.
 `HistoryA.transfer_address_iff` characterizes a successful imported transfer by this same genesis placement decision plus the observed authority, predecessor and signed birth.
 For signed path membership, `member_iff` and `singleton_iff` relate point lookup to the packet position and the unique birth slot.
 `packet_version_iff` and `packet_slot_unique` carry the correspondence through signed version translation.

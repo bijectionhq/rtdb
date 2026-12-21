@@ -193,6 +193,45 @@ fn packet_trace(previous: u64, last: u64, count: usize, pages: Vec<Response>)
     Some(opened)
 }
 
+// The maximum of two physical successors is redundant. A reservation
+// on or above version(head) already covers the physical head. An
+// exhausted physical successor and an unrepresentable next version are
+// separate failures, in that order after the head's version is known.
+fn resume_cursor(head: u64, through: u64, offset: i64)
+    requires offset >= 0,
+{
+    let mapped = crate::version_line::version(head, offset);
+    let Some(current) = mapped else {
+        assert(head + offset > u64::MAX);
+        return;
+    };
+    let decided = through.max(current);
+    let covered = crate::version_line::position(decided, offset);
+    assert(covered is Some);
+    let last = covered.unwrap();
+    assert(last >= head);
+    let head_next = crate::replay_order::following(head);
+    let covered_next = crate::replay_order::following(last);
+    let cursor = crate::cursor::after(head, current, through);
+    assert((cursor is Some) == (head_next is Some && covered_next is Some));
+    let Some((selected, next)) = cursor else {
+        assert(offset == 0 && decided == u64::MAX);
+        return;
+    };
+    assert(selected == decided && head < next);
+    assert(next == covered_next->Some_0 && next >= head_next->Some_0);
+    assert((next as int == head + 1) == (through <= current));
+    let version = crate::version_line::version(next, offset);
+    assert((version is Some) == (head + offset < u64::MAX && through < u64::MAX));
+    let Some(v) = version else {
+        assert(offset > 0 && decided == u64::MAX);
+        return;
+    };
+    assert(v as int == decided + 1);
+    let inverse = crate::version_line::position(v, offset);
+    assert(inverse == Some(next));
+}
+
 // Complete packets and single-frame proofs must address the same member
 // of the signed span. This direction starts with the path index. The reverse
 // starts from any held physical point, including the final u64 position.
