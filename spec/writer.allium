@@ -1286,12 +1286,16 @@ entity CensusFencedAppend {
 -- In a partitioned domain it advances the bucket of the row's key and the bucket of each partition column's value in the image a put writes: 64-bit FNV-1a over a tagged encoding, modulo 64 (rtdb_value::domain::DomainBucket).
 -- A put whose image carries no readable row key names no bucket, so it advances every bucket of the domain, never none.
 -- A reader that depends on rows it read depends on their keys' buckets, and one that depends on the rows a value selects, including their absence, on that value's bucket; a collision only invalidates more.
+-- A departing partition value need not advance its former bucket, so a positive selection needs every returned row key as well as the value bucket for arrivals.
+-- Equal images written twice, label changes and A to B to A writes advance by committed record even when the final answer agrees.
 -- A record that writes only tables declaring no domain advances no domain.
 -- A record advances each epoch at most once, however many of its rows touch it.
+-- Each coordinate saturates at 18446744073709551615, including through restore, history replay and successor birth.
+-- A checked coordinate at that limit refuses Unsupported even on equality, while observation alone can report the limit.
 -- The epochs advance as the head stages each committed record, and the leader's resolve and every replica's apply stage it over the same head and the same declarations, so leaders, followers and recovery agree on every epoch at every version.
 -- The head's root images persist the epochs, so they never restart from zero on a reopen, a failover or a follower attach.
 -- A restore advances every epoch the head holds, every bucket of each partitioned domain, because the state it rewinds to differs from every state a client observed since.
--- A fork child or loss successor starts with its parent's head epochs advanced in the same way, so no successor reuses an epoch its parent published.
+-- A fork child or loss successor starts with its parent's head epochs advanced in the same way, so no successor can pass on an exhausted coordinate or reuse its immediate parent head as evidence of freshness.
 -- A domain the head does not hold has never had a define, a drop or a write, so its contents are empty on both sides of a restore or a fork.
 -- A fork child's epoch history starts at its birth: at an inherited cut before it, the child answers its birth epochs, so an expectation formed on the parent at that cut mismatches, which a client treats as a re-plan, never as a pass.
 -- A domain is declared at a version when the epochs in force there hold it; a checked expectation naming one they do not hold, or any entry naming a bucket of a whole domain or no bucket of a partitioned one, is refused Unsupported, never answered with a default.
@@ -1341,10 +1345,12 @@ entity StructuralEpochAdvance {
             and after.erasure >= before.erasure
     }
 
-    invariant StructuralEpochsAdvanceByOne {
-        (advanced_catalog implies after.catalog == before.catalog + 1)
+    invariant StructuralEpochsAdvanceUntilExhausted {
+        ((advanced_catalog and before.catalog < 18446744073709551615) implies after.catalog == before.catalog + 1)
+            and (before.catalog == 18446744073709551615 implies after.catalog == before.catalog)
             and (not advanced_catalog implies after.catalog == before.catalog)
-            and (advanced_erasure implies after.erasure == before.erasure + 1)
+            and ((advanced_erasure and before.erasure < 18446744073709551615) implies after.erasure == before.erasure + 1)
+            and (before.erasure == 18446744073709551615 implies after.erasure == before.erasure)
             and (not advanced_erasure implies after.erasure == before.erasure)
     }
 

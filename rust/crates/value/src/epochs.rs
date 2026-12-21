@@ -52,13 +52,13 @@ impl DomainEpoch {
     /// advances the whole domain, so a mismatch can only invalidate more.
     fn advance(&mut self, advance: DomainAdvance) {
         match (self, advance) {
-            (Self::Whole(epoch), _) => *epoch += 1,
+            (Self::Whole(epoch), _) => *epoch = epoch.saturating_add(1),
             (Self::Partitioned(buckets), DomainAdvance::Partitioned { buckets: bits }) => {
                 for (index, bucket) in buckets.iter_mut().enumerate() {
-                    *bucket += (bits >> index) & 1;
+                    *bucket = bucket.saturating_add((bits >> index) & 1);
                 }
             }
-            (Self::Partitioned(buckets), DomainAdvance::Whole) => buckets.iter_mut().for_each(|bucket| *bucket += 1),
+            (Self::Partitioned(buckets), DomainAdvance::Whole) => buckets.iter_mut().for_each(|bucket| *bucket = bucket.saturating_add(1)),
         }
     }
 }
@@ -154,8 +154,8 @@ impl StructuralEpochs {
 
     /// Advances every epoch `mask` names by one. A domain these epochs do not hold yet starts at zero.
     pub fn advance(&mut self, mask: &StructuralMask) {
-        self.catalog += u64::from(mask.catalog);
-        self.erasure += u64::from(mask.erasure);
+        self.catalog = self.catalog.saturating_add(u64::from(mask.catalog));
+        self.erasure = self.erasure.saturating_add(u64::from(mask.erasure));
         for (name, advance) in &mask.domains {
             self.domains.entry(name.clone()).or_insert_with(|| DomainEpoch::zero(advance.shape())).advance(*advance);
         }
@@ -179,21 +179,46 @@ impl StructuralEpochs {
         }
     }
 
-    /// A commit needs the observation only on refusal. The hit path touches only the bounded
-    /// requested coordinates, without constructing an observation or inspecting any rows.
-    pub fn require(&self, expected: &EpochExpectation, complete_erasure: bool) -> Result<(), EpochRefusal> {
+    // MAX remains observable for diagnostics, but cannot distinguish a further write.
+    fn checked_coordinate(expected: Option<u64>, observed: u64) -> Result<u64, EpochRefusal> {
+        if expected.is_some() && observed == u64::MAX {
+            return Err(EpochRefusal::Refused(Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_EXHAUSTED,
+                "A saturated structural epoch cannot certify freshness")));
+        }
+        Ok(observed)
+    }
+
+    fn intrinsic(&self, expected: &EpochExpectation, complete_erasure: bool) -> Result<(), EpochRefusal> {
         expected.require_complete_erasure(complete_erasure)?;
+        Self::checked_coordinate(expected.catalog, self.catalog)?;
+        Self::checked_coordinate(expected.erasure, self.erasure)?;
+        Ok(())
+    }
+
+    fn coordinate(&self, entry: &DomainExpectation) -> Result<Option<u64>, EpochRefusal> {
+        let unsupported = |message: String| EpochRefusal::Refused(Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_UNDECLARED, message));
+        let epoch = match (self.domain(&entry.domain), entry.bucket) {
+            (Some(DomainEpoch::Whole(epoch)), None) => *epoch,
+            (Some(DomainEpoch::Partitioned(buckets)), Some(bucket)) => buckets[bucket.index()],
+            (None, _) if entry.epoch.is_none() => return Ok(None),
+            (None, _) => return Err(unsupported(format!("No table declares the dependency domain {} at this cut", entry.domain))),
+            (Some(_), _) => return Err(unsupported(format!("The dependency domain {} takes a bucket exactly when it is partitioned", entry.domain))),
+        };
+        Self::checked_coordinate(entry.epoch, epoch).map(Some)
+    }
+
+    /// The hit path touches only the bounded requested coordinates and allocates no observation.
+    pub fn require(&self, expected: &EpochExpectation, complete_erasure: bool) -> Result<(), EpochRefusal> {
+        self.intrinsic(expected, complete_erasure)?;
         if expected.catalog.is_none_or(|epoch| self.catalog == epoch)
             && expected.erasure.is_none_or(|epoch| self.erasure == epoch)
-            && expected.domains.iter().all(|entry| {
-                let Some(domain) = self.domain(&entry.domain) else { return entry.epoch.is_none() };
-                let observed = match entry.bucket {
-                    Some(bucket) => domain.bucket(bucket),
-                    None => domain.whole(),
-                };
-                observed.is_some_and(|epoch| entry.epoch.is_none_or(|want| want == epoch))
-            })
         {
+            for entry in &expected.domains {
+                let observed = self.coordinate(entry)?;
+                if entry.epoch.is_some() && entry.epoch != observed {
+                    return self.check(expected, complete_erasure).map(drop);
+                }
+            }
             return Ok(());
         }
         self.check(expected, complete_erasure).map(drop)
@@ -206,20 +231,12 @@ impl StructuralEpochs {
     /// `complete_erasure` is whether this database's erasure epoch is complete (an independent root): otherwise no
     /// erasure epoch is observed, and an expectation of one is refused.
     pub fn check(&self, expected: &EpochExpectation, complete_erasure: bool) -> std::result::Result<ObservedEpochs, EpochRefusal> {
-        expected.require_complete_erasure(complete_erasure)?;
-        let unsupported = |message: String| EpochRefusal::Refused(Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_UNDECLARED, message));
-        let domains = expected.domains.iter().map(|entry| {
-            match (self.domains.get(&entry.domain), entry.bucket) {
-                (Some(DomainEpoch::Whole(epoch)), None) => Ok(Some(*epoch)),
-                (Some(DomainEpoch::Partitioned(buckets)), Some(bucket)) => Ok(Some(buckets[bucket.index()])),
-                (None, _) if entry.epoch.is_none() => Ok(None),
-                (None, _) => Err(unsupported(format!("No table declares the dependency domain {} at this cut", entry.domain))),
-                (Some(_), _) => Err(unsupported(format!("The dependency domain {} takes a bucket exactly when it is partitioned", entry.domain))),
-            }
-        }).collect::<std::result::Result<Vec<_>, _>>()?;
+        self.intrinsic(expected, complete_erasure)?;
+        let domains = expected.domains.iter().map(|entry| self.coordinate(entry)).collect::<Result<Vec<_>, _>>()?;
         let observed = ObservedEpochs { catalog: self.catalog, erasure: complete_erasure.then_some(self.erasure), domains };
         let changed = expected.changes(&observed)
-            .ok_or_else(|| unsupported("An epoch observation omitted a checked coordinate".into()))?;
+            .ok_or_else(|| EpochRefusal::Refused(Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_UNDECLARED,
+                "An epoch observation omitted a checked coordinate")))?;
         if changed.is_empty() { Ok(observed) } else { Err(EpochRefusal::Mismatch(EpochMismatch { observed, changed })) }
     }
 }

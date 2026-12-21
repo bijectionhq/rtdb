@@ -284,6 +284,40 @@ mod tests {
     fn name(name: &str) -> DomainName { DomainName::new(name).unwrap() }
 
     #[test]
+    fn restore_and_reopen_cannot_reuse_exhausted_coordinates() -> Result<()> {
+        let almost = u64::MAX - 1;
+        let mut history = StructuralEpochHistory::inherited(StructuralEpochs::new(almost, almost, BTreeMap::from([
+            (name("grants"), DomainEpoch::Whole(almost)),
+            (name("labels"), DomainEpoch::Partitioned(Box::new([almost; DOMAIN_BUCKETS]))),
+        ])));
+        history.advance_all(Version(1));
+        history.advance_all(Version(2));
+        let reopened: StructuralEpochHistory = Framed::encode(&history)?.into_untyped().decode()?;
+        let initial = reopened.at(Version(0)).unwrap();
+        let exhausted = reopened.at(Version(1)).unwrap();
+        assert_eq!(reopened.head(), &exhausted);
+        assert_eq!((exhausted.catalog, exhausted.erasure), (u64::MAX, u64::MAX));
+        for (domain, bucket) in [(name("grants"), None), (name("labels"), DomainBucket::new(0))] {
+            let entry = DomainExpectation { domain, bucket, epoch: None };
+            let observe = EpochExpectation::new(None, None, vec![entry.clone()]).unwrap();
+            assert_eq!(exhausted.check(&observe, true).unwrap().domains, vec![Some(u64::MAX)]);
+            for expected in [
+                EpochExpectation::new(Some(u64::MAX), None, vec![]),
+                EpochExpectation::new(None, Some(u64::MAX), vec![]),
+                EpochExpectation::new(None, None, vec![DomainExpectation { epoch: Some(u64::MAX), ..entry }]),
+            ] {
+                let expected = expected.unwrap();
+                assert!(matches!(initial.require(&expected, true), Err(EpochRefusal::Mismatch(_))));
+                let refused = exhausted.require(&expected, true);
+                assert_eq!(refused, exhausted.check(&expected, true).map(drop));
+                assert!(matches!(refused, Err(EpochRefusal::Refused(error))
+                    if error.code == rtdb_value::errors::STRUCTURAL_EPOCHS_EXHAUSTED));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn the_history_answers_each_cut_with_its_own_epochs_and_retires_beyond_its_bound() -> Result<()> {
         let mut history = StructuralEpochHistory::default();
         history.advance(Version(3), StructuralMask::CATALOG_ONLY);

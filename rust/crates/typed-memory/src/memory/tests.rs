@@ -8271,6 +8271,25 @@ mod structural_epochs {
     }
 
     #[test]
+    fn a_whole_domain_remembers_absence_aba_and_identical_writes() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![define("grants", Some(domain("grants", None)))]);
+        let absent = expect(&[("grants", None, Some(1))]);
+        apply(&mut db, 2, vec![put_in("grants", 1, "alice")]);
+        apply(&mut db, 3, vec![put_in("grants", 1, "alice")]);
+        apply(&mut db, 4, vec![put_in("grants", 1, "bob")]);
+        apply(&mut db, 5, vec![put_in("grants", 1, "alice")]);
+        apply(&mut db, 6, vec![Mutation::Delete {
+            table: TableName::new("app", "grants").unwrap(), place: b"one".to_vec(),
+            id: vec![1], units: BTreeSet::from([b"fixture/unit".to_vec()]),
+        }]);
+        for version in 1..=6 {
+            assert_eq!(observe(&db, Some(version), &[("grants", None)]).domains, vec![Some(version)]);
+        }
+        assert!(matches!(db.check_structural_epochs(None, &absent), Err(EpochRefusal::Mismatch(_))));
+    }
+
+    #[test]
     fn a_partitioned_domain_advances_the_row_and_the_value_a_put_writes() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![define("grants", Some(domain("grants", Some(&["body"]))))]);

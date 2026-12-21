@@ -89,6 +89,8 @@ pub const UNRESOLVABLE_OBJECT_NAME: Code = Code::new(
 );
 /// A fresh decision or read whose structural epoch expectation differs from the epochs in force; nothing was applied.
 pub const STRUCTURAL_EPOCHS_MOVED: Code = Code::new("rtdb.epochs/moved", Kind::Conflict(ConflictKind::HeadMoved));
+/// A checked structural coordinate no longer distinguishes successive writes.
+pub const STRUCTURAL_EPOCHS_EXHAUSTED: Code = Code::new("rtdb.epochs/exhausted", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// An erasure epoch expectation on a database with ancestors, whose masks can change it without a local commit.
 pub const STRUCTURAL_EPOCHS_ANCESTRY: Code = Code::new("rtdb.epochs/ancestor-erasure", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// An expectation naming a dependency domain no table declares at the checked cut, or naming it in a shape it does not
