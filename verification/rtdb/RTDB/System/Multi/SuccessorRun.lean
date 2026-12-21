@@ -2,6 +2,7 @@ import Logkeeper.HotPublication
 import Logkeeper.Ideal.SealedRead
 import RTDB.System.Compose.Provenance
 import RTDB.System.Multi.RecoveredA
+import RTDB.System.Multi.Restart
 
 set_option autoImplicit false
 
@@ -59,6 +60,40 @@ theorem cuts :
 
 private abbrev State (R : Type) := Sys Nat Nat R Nat
 
+open _root_.Logkeeper.Composition (AppendOp HistoryStep HistoryRunSteps)
+
+private abbrev PrefixAt (s : State R) := Log.Logkeeper.Prefix HistoryA.hash [] id s
+
+private structure Extension {s : State R} (a : PrefixAt s) (t : State R) where
+  result : PrefixAt t
+  path : a.Extends result
+
+private def advance {s t : State R} (a : PrefixAt s) {wf : WriterFaithfulTenure t}
+    {sync : AppendOp (List R) → Nat → Option Nat}
+    (step : HistoryStep HistoryA.hash [] s a.tenure a.sync t wf sync) : Extension a t :=
+  let path := (HistoryRunSteps.refl _ _).tail step
+  ⟨⟨wf, sync, a.rooted.extend path⟩, path⟩
+
+private def Extension.thenDo {s t u : State R} {a : PrefixAt s}
+    (x : Extension a t) (y : Extension x.result u) : Extension a u :=
+  ⟨y.result, HistoryRunSteps.trans x.path y.path⟩
+
+private def vote {s : State R} (a : PrefixAt s) (k p : Nat)
+    (gen : s.gen 2 = some liveGen) (member : k ∈ liveGen.members)
+    (present : s.Present k 2) (unfenced : s.fenced k 2 = false)
+    (next : p = s.acc k 2 + 1) (within : p ≤ s.wlen 2) :
+    Extension a { s with
+      acc := fun j i => if j = k ∧ i = 2 then p else s.acc j i
+      aacc := fun j i => if j = k ∧ i = 2 then p else s.aacc j i
+      cseen := fun j i => if j = k ∧ i = 2 then max (s.cseen k 2) (s.wcommit 2) else s.cseen j i
+      now := s.now + 1 } := by
+  classical
+  let op : AppendOp (List R) := ⟨2, p, chainTo HistoryA.hash [] (s.log 2) p⟩
+  let times := fun o i => if o = op ∧ i = k then some s.now else a.sync o i
+  exact advance a (.accept (syncTime' := times) HistoryA.inj a.rooted.syncTrace.reachable
+    k 2 2 p (s.log 2 p) liveGen gen member rfl present unfenced next within rfl
+    (ite_eq_left ⟨rfl,rfl⟩) (fun _ _ h => ite_eq_right h))
+
 private structure Edge (s : State R) where
   last : State R
   step : Step HistoryA.hash [] s last
@@ -71,6 +106,7 @@ private structure Path (s : State R) where
   first : Edge write.last
   second : Edge first.last
   report : Edge second.last
+  lift : ∀ a : PrefixAt s, Extension a report.last
 
 private def Path.last {s : State R} (x : Path s) := x.report.last
 
@@ -102,8 +138,40 @@ private def singleton (s : State R) (p : Nat) (r : R)
     rfl a one first (Nat.le_of_eq next) rfl)
   let y := push x.last (.accept _ 2 2 2 p (x.last.log 2 p) liveGen gen (by decide)
     rfl c two second (Nat.le_of_eq next) rfl)
-  ⟨w, x, y, push y.last (.commit _ 2 p HistoryA.votes liveGen 39 gen installed majority
-    (voters (P := fun k => p ≤ y.last.aacc k 2) (Nat.le_refl p) (Nat.le_refl p)) lo mono)⟩
+  let counted := voters (P := fun k => p ≤ y.last.aacc k 2) (Nat.le_refl p) (Nat.le_refl p)
+  let z := push y.last (.commit _ 2 p HistoryA.votes liveGen 39 gen installed majority counted lo mono)
+  ⟨w, x, y, z, fun start => by
+    let written : Extension start w.last := advance start (.other HistoryA.inj
+      start.rooted.syncTrace.reachable w.step rfl (fun _ _ _ => rfl) (fun _ _ h => h)
+      (fun i g h e => by change s.gen i = some g at e; rw [h] at e; cases e)
+      (by
+        intro i _
+        change s.wlen i ≤ upd s.wlen 2 (s.wlen 2 + 1) i
+        by_cases same : i = 2
+        · subst i; exact Nat.le_succ _
+        · simp [upd, same])
+      (by
+        intro i n _ bound
+        apply chainTo_congr
+        intro j _ hj
+        change (if i = 2 ∧ j = s.wlen 2 + 1 then r else s.log i j) = _
+        rw [ite_eq_right]
+        rintro ⟨rfl, eq⟩
+        omega)
+      rfl (fun _ h => .inl h))
+    let left : Extension written.result x.last :=
+      vote written.result 1 p gen (by decide) a one first (Nat.le_of_eq next)
+    let right : Extension left.result y.last :=
+      vote left.result 2 p gen (by decide) c two second (Nat.le_of_eq next)
+    let done : Extension right.result z.last := advance right.result (.other HistoryA.inj
+      right.result.rooted.syncTrace.reachable z.step rfl (fun _ _ _ => rfl) (fun _ _ h => h)
+      (fun i g h e => by change s.gen i = some g at e; change s.gen i = none at h; rw [h] at e; cases e)
+      (fun _ _ => Nat.le_refl _) (fun _ _ _ _ => rfl) rfl (by
+        intro f h
+        rcases List.mem_cons.mp h with rfl | old
+        · exact .inr ⟨rfl, liveGen, gen, counted⟩
+        · exact .inl old))
+    exact written.thenDo (left.thenDo (right.thenDo done))⟩
 
 private def firstPacket : Path (takeover row) :=
   singleton (takeover row) 7 boundary rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl rfl rfl rfl
@@ -296,6 +364,169 @@ theorem publication_records :
         [boundary,b,suffix 9,suffix 10,suffix 11,suffix 12,suffix 13,suffix 14,suffix 15] ∧
     Acked (through15 row boundary b suffix) 2 15 :=
   ⟨rfl, 75, ⟨2,15,HistoryA.votes,75,.writer⟩, List.mem_cons_self, rfl, rfl, rfl, rfl⟩
+
+/- Keep the same sync map through preparation. Only the two actual accept
+   events of each packet may write the corresponding operation tickets. -/
+private def quiet {s t : State R} (a : PrefixAt s) (step : Step HistoryA.hash [] s t)
+    (inst : t.installed = s.installed) (acc : t.aacc = s.aacc) (gen : t.gen = s.gen)
+    (len : t.wlen = s.wlen) (log : t.log = s.log)
+    (tick : t.now = s.now + 1) (facts : t.facts = s.facts) : Extension a t :=
+  advance a (.other HistoryA.inj a.rooted.syncTrace.reachable step inst
+    (fun _ _ _ => by rw [acc]) (fun _ _ h => by rw [gen]; exact h)
+    (fun _ _ h e => by rw [gen, h] at e; cases e)
+    (fun _ _ => by rw [len]) (fun _ _ _ _ => by rw [log]) tick
+    (fun _ h => .inl (by rw [facts] at h; exact h)))
+
+private def handoff : Extension (PriorWriter.fencedPrefix row) (takeover row) := by
+  let start := PriorWriter.fencedPrefix row
+  let s := PriorWriter.fenced row
+  let key := quiet start (.createKey _ 2 2 (some 1) rfl (show 2 ∉ [1] by decide))
+    rfl rfl rfl rfl rfl rfl rfl
+  let declare := advance key.result (.other HistoryA.inj key.result.rooted.syncTrace.reachable
+    (.genesis _ 2 liveGen (fun i => if i ≤ 6 then s.log 1 i else s.log 2 i) rfl (by decide)) rfl
+    (by
+      intro k i old
+      by_cases eq : i = 2
+      · subst i; exact False.elim (old rfl)
+      · change (if i = 2 then 6 else s.aacc k i) = s.aacc k i
+        exact if_neg eq)
+    (by
+      intro i g old
+      change s.gen i = some g at old
+      change upd s.gen 2 (some liveGen) i = some g
+      by_cases eq : i = 2
+      · subst i; change none = some g at old; cases old
+      · simpa [upd, eq] using old)
+    (by
+      intro i g absent new
+      change s.gen i = none at absent
+      change upd s.gen 2 (some liveGen) i = some g at new
+      by_cases eq : i = 2
+      · subst i
+        have same : liveGen = g := Option.some.inj new
+        subst g
+        exact ⟨by decide, fun _ => rfl⟩
+      · simp [upd, eq, absent] at new)
+    (by
+      intro i old
+      by_cases eq : i = 2
+      · subst i; exact False.elim (old rfl)
+      · change s.wlen i ≤ upd s.wlen 2 6 i
+        simp [upd, eq])
+    (by
+      intro i n old _
+      by_cases eq : i = 2
+      · subst i; exact False.elim (old rfl)
+      · change chainTo HistoryA.hash [] (upd s.log 2
+          (fun j => if j ≤ 6 then s.log 1 j else s.log 2 j) i) n = chainTo HistoryA.hash [] (s.log i) n
+        simp [upd, eq])
+    rfl (fun _ h => .inl h))
+  let one := quiet declare.result (.createMember _ 1 2 liveGen rfl (by decide) rfl rfl)
+    rfl rfl rfl rfl rfl rfl rfl
+  let two := quiet one.result (.createMember _ 2 2 liveGen rfl (by decide) rfl rfl)
+    rfl rfl rfl rfl rfl rfl rfl
+  have inputs := Successor.seal_inputs (T := 2) 58 2 2 HistoryA.inj
+    (PriorWriter.reached row) (RecoveredA.recoverSix row).2.2.1 (RecoveredA.recoverSix row).2.2.2 rfl
+  let win : Extension two.result (takeover row) := advance two.result
+    (.newEpochSeal HistoryA.inj two.result.rooted.syncTrace.reachable 1 HistoryA.votes 6 2 0 2
+      liveGen rfl inputs.2.1 inputs.2.2.1 inputs.2.2.2.1 inputs.2.2.2.2 rfl rfl (PriorWriter.strict row))
+  exact key.thenDo (declare.thenDo (one.thenDo (two.thenDo win)))
+
+private def boundaryHistory := (firstPacket row boundary).lift (handoff row).result
+private def dataHistory := (secondPacket row boundary b).lift (boundaryHistory row boundary).result
+
+private def cutHistory :=
+  let x := (ninth row boundary b suffix).lift (dataHistory row boundary b).result
+  let y := (tenth row boundary b suffix).lift x.result
+  let z := (eleventh row boundary b suffix).lift y.result
+  x.thenDo (y.thenDo z)
+
+private def publishedHistory :=
+  let x := (twelfth row boundary b suffix).lift (cutHistory row boundary b suffix).result
+  let y := (thirteenth row boundary b suffix).lift x.result
+  let z := (fourteenth row boundary b suffix).lift y.result
+  let w := (fifteenth row boundary b suffix).lift z.result
+  x.thenDo (y.thenDo (z.thenDo w))
+
+/-- Indices count observation blocks, independently of keeper ticks and log positions. -/
+def states : Nat → Sys Nat Nat R Nat
+  | 0 => HistoryA.untrimmed row 15
+  | 1 => PriorWriter.fenced row
+  | 2 => takeover row
+  | 3 => atBoundary row boundary
+  | 4 => throughB row boundary b
+  | 5 => through11 row boundary b suffix
+  | _ + 6 => through15 row boundary b suffix
+
+private def prefixes : (i : Nat) → PrefixAt (states row boundary b suffix i)
+  | 0 => (HistoryA.untrimmedLine row).prefixAt 15
+  | 1 => PriorWriter.fencedPrefix row
+  | 2 => (handoff row).result
+  | 3 => (boundaryHistory row boundary).result
+  | 4 => (dataHistory row boundary b).result
+  | 5 => (cutHistory row boundary b suffix).result
+  | _ + 6 => (publishedHistory row boundary b suffix).result
+
+def line : Log.Logkeeper.Timeline HistoryA.hash [] id (states row boundary b suffix) where
+  prefixAt := prefixes row boundary b suffix
+  adjacent
+    | 0 => PriorWriter.history_steps row
+    | 1 => (handoff row).path
+    | 2 => (boundaryHistory row boundary).path
+    | 3 => (dataHistory row boundary b).path
+    | 4 => (cutHistory row boundary b suffix).path
+    | 5 => (publishedHistory row boundary b suffix).path
+    | _ + 6 => HistoryRunSteps.refl _ _
+
+theorem terminal
+    (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel (List R)))
+    (guardAt : Nat → Option Writer.Guard) :
+    let timeline := line row boundary b suffix
+    let start := (timeline.prefixAt 2).terminal HistoryA.inj route guardAt
+    let data := (timeline.prefixAt 4).terminal HistoryA.inj route guardAt
+    start.claimed ⟨2,2,6⟩ ∧ data.effective 2 2 8 ∧ data.acknowledged 2 2 8 := by
+  intro timeline start data
+  obtain ⟨⟨owner,epoch,cover⟩, claim, same⟩ :=
+    RecoveredImage.hot_claim timeline HistoryA.inj (stop := 2) (current := 2) rfl route guardAt
+  change epoch = 2 at same
+  subst epoch
+  have current := claim
+  obtain ⟨i,g,opener,owns,gen,base⟩ := claim
+  change some 2 = some i at opener
+  have eq := Option.some.inj opener
+  subst i
+  change some liveGen = some g at gen
+  have eq := Option.some.inj gen
+  subst g
+  change 2 = owner at owns
+  change cover = 6 at base
+  subst owner
+  subst cover
+  exact ⟨current,
+    ⟨2,39,liveGen,rfl,rfl,rfl,rfl,Nat.le_succ 7,committed row boundary b⟩,
+    ⟨2,39,liveGen,rfl,rfl,rfl,rfl,Nat.le_succ 7,ack row boundary b⟩⟩
+
+/-- The route can be fixed from the predecessor and the proposed payload,
+    before either acceptance. It is independent of every publication control. -/
+def expectation : _root_.Logkeeper.Composition.AppendExpectationModel (List R) :=
+  let prior := (batchBoundary row boundary).chain
+  ⟨2, 8, 8, [b], some (prior, b :: prior), none⟩
+
+theorem routed
+    (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel (List R)))
+    (guardAt : Nat → Option Writer.Guard) (call : Nat) :
+    let data := ((line row boundary b suffix).prefixAt 4).terminal HistoryA.inj route guardAt
+    (route call = some (expectation row boundary b) → data.appended ⟨call,2,2,8⟩ 8) ∧
+    (route call = none → ¬ data.appended ⟨call,2,2,8⟩ 8) := by
+  intro data
+  constructor
+  · intro sent
+    exact ⟨expectation row boundary b, sent, rfl, Nat.le_refl 8, Nat.le_refl 8,
+      39,liveGen,rfl,rfl,rfl,rfl,Nat.le_succ 7,committed row boundary b⟩
+  · rintro absent ⟨e, sent, _⟩
+    change route call = some e at sent
+    rw [absent] at sent
+    cases sent
 
 end
 end RTDB.System.Multi.SuccessorRun
