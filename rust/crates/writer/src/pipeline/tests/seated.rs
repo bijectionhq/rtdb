@@ -1516,16 +1516,16 @@ async fn sixteen_failed_secondary_follows_cannot_starve_the_seventeenth_after_re
     let log = reopen();
     let records = CollectionRecords::new(cell.store.as_ref());
     records.recover_segment_leases(&log).await.unwrap();
-    for id in (1..=17).map(SegmentId) {
+    for id in (1..=18).map(SegmentId) {
         records.register_segment_lease(DATABASE, id, Lsn(3), Lsn(5)).await.unwrap();
         keys.mark_unsettled_retirement(&log.db, id);
     }
-    let original = records.retired_key_leases(DATABASE).await.unwrap();
+    assert!(matches!(port.home.reconcile(log.db.db, SegmentId(18)).await, KeyTombstone::Retired));
     tokio::select! {
-        _ = tokio::time::sleep(std::time::Duration::from_secs(10)) => panic!("pending follow blocked rotation"),
+        _ = tokio::time::sleep(std::time::Duration::from_secs(10)) => panic!("pending follow blocked confirmed sibling"),
         _ = async {
             port.interrupted.notified().await;
-            while records.retired_key_leases(DATABASE).await.unwrap() == original {
+            while records.retired_key_leases(DATABASE).await.unwrap().pending_segments.contains(&Uuid::from_u128(18)) {
                 tokio::task::yield_now().await;
             }
         } => {},
@@ -1535,13 +1535,12 @@ async fn sixteen_failed_secondary_follows_cannot_starve_the_seventeenth_after_re
     let due = records.retired_key_leases(DATABASE).await.unwrap();
     assert_eq!(due.pending_segments.len(), 17);
     assert_eq!(due.pending_segments[0], Uuid::from_u128(17));
-    assert!(due.entries.is_empty());
+    assert_eq!(due.entries.len(), 1);
+    assert_eq!(due.entries[0].scope, LeaseScope::Unbounded);
+    assert!(!due.pending_segments.contains(&Uuid::from_u128(18)));
 
     let restarted = CollectionRecords::new(cell.store.as_ref());
     restarted.register_segment_lease(DATABASE, SegmentId(17), Lsn(3), Lsn(5)).await.unwrap();
-    restarted.register_segment_lease(DATABASE, SegmentId(18), Lsn(3), Lsn(5)).await.unwrap();
-    keys.mark_unsettled_retirement(&log.db, SegmentId(18));
-    assert!(matches!(port.home.reconcile(log.db.db, SegmentId(18)).await, KeyTombstone::Retired));
     restarted.recover_segment_leases(&reopen()).await.unwrap();
     let interrupted = restarted.retired_key_leases(DATABASE).await.unwrap();
     assert!(keys.is_deleted(SegmentId(17)));

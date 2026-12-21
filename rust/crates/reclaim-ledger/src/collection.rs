@@ -2270,7 +2270,7 @@ impl<'a> CollectionRecords<'a> {
         use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
         use rtdb_log::SegmentKeyState;
         let mut in_flight = FuturesUnordered::new();
-        let mut confirmed = BTreeSet::new();
+        let mut confirmed = Vec::new();
         let mut follows = 0;
         for (index, &id) in pending.iter().enumerate() {
             let segment = SegmentId(id.as_u128());
@@ -2285,13 +2285,13 @@ impl<'a> CollectionRecords<'a> {
                     state = probe => break state,
                     result = in_flight.next() => {
                         if let Some(Some(id)) = result {
-                            confirmed.insert(id);
+                            confirmed.push(id);
                         }
                     }
                 }
             };
             match state {
-                SegmentKeyState::Tombstoned => { confirmed.insert(id); }
+                SegmentKeyState::Tombstoned => { confirmed.push(id); }
                 SegmentKeyState::Unsettled => {
                     // Poll in row order. A pending follow owns its slot but cannot
                     // withhold the remaining slots or the rotation from this pass.
@@ -2317,18 +2317,21 @@ impl<'a> CollectionRecords<'a> {
                 SegmentKeyState::Live | SegmentKeyState::Missing | SegmentKeyState::Inaccessible(_) => {}
             }
         }
-        while let Some(result) = in_flight.next().await {
-            confirmed.extend(result);
+        // A pending sibling can delay the caller, but cannot veto an
+        // independently confirmed batch. Never reuse an earlier upper bound.
+        let mut batches = futures::stream::iter(confirmed)
+            .chain(in_flight.filter_map(futures::future::ready))
+            .ready_chunks(rtdb_log::MAX_KEY_DISCOVERY_PAGE);
+        while let Some(batch) = batches.next().await {
+            let confirmed: BTreeSet<_> = batch.into_iter().collect();
+            let lease_deadline = log.segment_key_lease_deadline().await?;
+            self.update_key_leases(database, |next| {
+                next.pending_segments.retain(|id| !confirmed.contains(id));
+                next.merge(&[RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }], None);
+                Ok(())
+            }).await?;
         }
-        if confirmed.is_empty() {
-            return Ok(());
-        }
-        let lease_deadline = log.segment_key_lease_deadline().await?;
-        self.update_key_leases(database, |next| {
-            next.pending_segments.retain(|id| !confirmed.contains(id));
-            next.merge(&[RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }], None);
-            Ok(())
-        }).await
+        Ok(())
     }
 
     async fn tagged_lease_row(&self, key: &ObjectKey) -> Result<(LeaseRow, Option<Tag>)> {

@@ -276,7 +276,12 @@ rule EraseFrameDestruction {
     -- The ordered pending array admits distinct new registrations at its tail and keeps a retried name in place.
     -- First-poll each of the first 16 Unsettled reconciliations inline in probe order, without waiting for earlier follows to return.
     -- After the sixteenth first poll with names left to scan, rotate through the last attempted name only if that exact prefix still heads the CAS row.
-    -- Join outstanding follows before writing any witnessed deadline, so a stuck follow can still prevent settlement by this invocation.
+    -- After every probe and any rotation return, drain buffered confirmations and ready follow results through the first Pending or end.
+    -- Publish each nonempty batch with its own subsequent witnessed deadline before waiting for another result.
+    -- Only a fresh two-region confirmation can enter a batch, including a reread after a successful follow.
+    -- A stalled sibling can prevent the final return without withholding this batch.
+    -- A stalled later probe, failed rotation, unavailable clock or interrupted row update can still prevent publication.
+    -- At most one initial batch plus 16 distinct follow completions and one rotation cost at most 144 tagged comparison attempts.
     -- Rotation neither removes a hold nor witnesses a lease and precedes any deadline request.
     -- With fresh continuously Unsettled observations and a polled reconciliation port, each committed bypass moves at least 16 predecessors behind the target.
     -- At most three such bypasses precede dispatch in the next serviced scan, even with tail arrivals and removals.

@@ -202,10 +202,18 @@ The same 17 debts before and after 16 failed calls need different next choices, 
 Registration appends once, duplicate registration keeps position and settlement filters in place.
 Poll each eligible follow inline before spending its slot.
 Keep at most 16 pending futures on the caller’s task and drive them while waiting for later probes.
-On the sixteenth first poll with a remaining suffix, rotate the scanned prefix behind the current suffix before joining outstanding follows.
+On the sixteenth first poll with a remaining suffix, rotate the scanned prefix behind the current suffix before draining outstanding follows.
 If the first follow hangs, a restart after that write can reach name 17 while a restart before it can repeat the same prefix.
 A stuck probe, exhausted I/O capacity or an unavailable row store can still prevent the write.
-The join precedes the deadline request, so even a landed rotation does not promise settlement on this call.
+After all probes and any rotation return, drain buffered confirmations followed by ready results up to the first Pending or end.
+The 64-name row fits one ready chunk, and only a newly returned follow can supply another chunk.
+The row decoder rejects duplicates and oversize inputs, and a probe contributes either its own tombstone or a follow result, never both.
+Each nonempty chunk requests a fresh upper bound and publishes its own tagged merge before waiting again.
+Thus a stalled first follow can leave 1 pending while 18 already has a deadline, even if cancellation prevents the caller from seeing success.
+A blocked probe after 18, a missing rotation reply or an unavailable clock can still prevent that merge.
+At most 17 batches plus one rotation each use at most eight comparison attempts.
+An error stops the invocation without undoing earlier writes or turning absent observations into permission.
+No extra durable cursor, completion bit or scheduler task is needed.
 Each CAS retry compares that entire prefix again, so a delayed pass cannot apply its offset to a different queue.
 A matching prefix after a complete circuit still represents those same calls by immutable identity.
 Concurrent arrivals join the tail and rotation never resurrects a removed name.
@@ -462,6 +470,12 @@ The idle projection fixes the database, address, raw listing source, reservation
 Each winning reservation names its own earlier listing cut, even when concurrent listings finish in a different order.
 A restart after every target reservation can consume every opportunity.
 A permit alone does not ensure that the collector gets past an earlier stalled read.
+Logkeeper owner journal maintenance spends a separate budget from KeyHome retirement.
+For a continuously due current or rekeyed stream, count the cohort at entry and subtract other cancellations and actual pops, including stale skips.
+A full batch pays 16 pops, a reduced batch one, and interruption pays only the reached slots.
+For next-round work count the cohort again at swap because arrivals before that cut can enlarge it without bound.
+A live due recheck and handoff preparation still precede journal work.
+Neither a pop nor a successful journal sync supplies a KeyHome comparison.
 At the first primary retirement, let P be the previous primary revision and S the secondary revision when service begins.
 While lag persists, each disjoint interval with a completed follow comparison either installs the tombstone or consumes at least one of the P − S possible live revision advances.
 The same absent secondary can face a delayed create from a previously live primary or no such create after direct retirement from absence.

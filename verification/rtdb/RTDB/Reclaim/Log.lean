@@ -982,6 +982,56 @@ theorem joint_retirement_progress {run : Run} {p healed : Nat}
     exact openAt (send+1) (by omega)
       ((applyCopy copy unchanged).trans (primary read (by omega)))
 
+/-- One ready_chunks poll after the probe loop and any rotation return.
+The first cut includes buffered probes. Later cuts contain only newly
+returned follows. Stop at Pending or end, even if other calls never wake.
+A failed read contributes no sample. A pending call is absent from ready. -/
+def readyBatch (runs : Nat → Address → Run) (db home : Nat)
+    (ready : List Nat) (samples : Nat → Option (Nat × Nat)) : List Nat :=
+  (ready.filter fun id => retirementAfter (runs db ⟨home, id⟩) 0 (samples id)).take 64
+
+/-- Each row identity can contribute at most one final observation.
+No premise about draining the other identities or returning to the caller. -/
+theorem readyBatch_mem (runs : Nat → Address → Run) (db home : Nat)
+    (row ready : List Nat) (samples : Nat → Option (Nat × Nat))
+    (distinct : ready.Nodup) (source : ready ⊆ row) (capacity : row.length ≤ 64) (id : Nat) :
+    id ∈ readyBatch runs db home ready samples ↔
+      id ∈ ready ∧ retirementAfter (runs db ⟨home, id⟩) 0 (samples id) = true := by
+  have bound := Nat.le_trans (distinct.length_le_of_subset source) capacity
+  unfold readyBatch
+  have fits := Nat.le_trans (List.length_filter_le
+    (fun id => retirementAfter (runs db ⟨home, id⟩) 0 (samples id)) ready) bound
+  rw [List.take_of_length_le fits]
+  exact List.mem_filter
+
+/-- Only the first batch can draw on the probe buffer. Each further
+nonempty emission consumes at least one of the remaining follow results.
+A finite prefix suffices even if the stream never terminates. -/
+theorem drain_work (eligible : Nat → Bool) (row : List Nat) (later : List (List Nat))
+    (emitted : ∀ batch ∈ later, batch ≠ [])
+    (once : later.flatten.Nodup) (returned : later.flatten ⊆ firstPolls eligible row 16) :
+    1 + later.length ≤ 17 ∧ 8 * (2 + later.length) ≤ 144 := by
+  have charged := once.length_le_of_subset returned
+  rw [firstPolls_eq, List.length_take] at charged
+  have bound : later.length ≤ later.flatten.length := by
+    clear charged once returned
+    induction later with
+    | nil => simp
+    | cons batch rest ih =>
+      have nonempty := emitted batch (by simp)
+      have tail := ih (fun b h => emitted b (by simp [h]))
+      cases batch with
+      | nil => contradiction
+      | cons x xs =>
+        simp only [List.length_cons, List.flatten_cons, List.length_append]
+        omega
+  omega
+
+example (runs : Nat → Address → Run) (db home : Nat) (samples : Nat → Option (Nat × Nat))
+    (seen : retirementAfter (runs db ⟨home, 18⟩) 0 (samples 18) = true) :
+    18 ∈ readyBatch runs db home [18] samples ∧ 1 ∉ readyBatch runs db home [18] samples := by
+  simp [readyBatch, seen]
+
 /-- recover_segment_leases probes by identity even beyond the follow budget.
 Use the final confirmation GETs and the upper sample taken afterwards.
 A matched replacement removes confirmed names and joins the maximum in

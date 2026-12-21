@@ -583,6 +583,8 @@ The source correspondence to `MemoryReceipt`, `ErasureReader::owe_from_birth` an
   `IdleWindow.attempt` consumes `Sweep.primary_coverage` across effective shared pages, including ambiguous landings after child polls, or one worker’s local frontier.
   Neither lane carries unused service credit across replacement.
   `joint_retirement_progress` uses KeyHome `Run.{lag_limit,lag_intervals,quiet_secondary}` to bound stale copies from the primary history or consume tighter observed interference.
+  `readyBatch_mem` and `drain_work` project post-scan ready chunks, with at most 17 witnessed batches even when the final join hangs.
+  A blocked later probe can still withhold the first chunk.
   `delivered_recovery` separates the first matching lease comparison from its return after the earlier conflicts.
   `lease_window_match` and `delivered_recovery` project the bounded tagged update and separate a durable deadline from the later keeper lower bound.
   `retired_key_leases_merge_prune_and_bound_entries` distinguishes a shorter retry, stale publication after extension and a new pending hold at equality.
