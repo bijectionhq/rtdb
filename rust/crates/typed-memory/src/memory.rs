@@ -754,7 +754,7 @@ impl MemoryDatabase {
         id: [u8; 16], key: [u8; 32], row_iids: Arc<RowIidKey>, birth: u64, state: Arc<State>,
         erasures: Arc<Mutex<purge::Family>>, member: Arc<purge::MemberHistory>,
     ) -> Self {
-        let history: imbl::OrdMap<_, _> = [(birth, Arc::new(Entry {
+        let history: imbl::OrdMap<u64, Arc<Entry>> = [(birth, Arc::new(Entry {
             state: Arc::clone(&state), delta: IndexDelta::new(), expiry_transfers: BTreeSet::new(), changes: BTreeMap::new(),
             erased: ErasedAddresses::default(), feed: Arc::default(),
         }))].into_iter().collect();
