@@ -137,20 +137,12 @@ theorem catchup {start : Nat} {packets : List (BatchSeal D)}
   have path : Steps HistoryA.hash [] s t :=
     c.tail (.accept _ 3 2 2 22 (s.log 2 22) liveGen rfl (by decide) rfl
       ⟨rfl, rfl⟩ rfl rfl (by decide : 22 ≤ 22) rfl)
-  have trim : ∀ j ∈ liveGen.members, (both t).Present j 2 → 22 ≤ (both t).acc j 2 →
-      (both t).trimBase j 2 ≤ 18 + 1 := by
-    intro j member _ _
-    change j ∈ [1,2,3] at member
-    simp at member
-    rcases member with rfl | rfl | rfl
-    · exact Nat.le_refl 19
-    · exact (by decide : 7 ≤ 19)
-    · exact (by decide : 7 ≤ 19)
+  have third : Whole (both t) 3 2 18 22 :=
+    ⟨⟨rfl, rfl⟩, (by decide : 7 ≤ 19), Nat.le_refl 22⟩
   refine ⟨t, path, losses t rfl, rfl,
     (doubleLoss (D := D) row boundary b suffix).2.2.2.2.2 start packets,
-    (direct_iff (s := both t) (segment := 2) (g := liveGen) (tip := 22)
-      rfl (by decide : 18 < 22) trim).mpr
-      ⟨cut, rfl, ⟨2, rfl⟩, 3, by decide, ⟨rfl, rfl⟩, (by decide : 7 ≤ 19), Nat.le_refl 22⟩, ?_⟩
+    ⟨cut, open_suffix (g := liveGen) (s := both t) (S := 2) (k := 3)
+      rfl rfl ⟨2, rfl⟩ (by decide) third⟩, ?_⟩
   intro input
   have pair : Quorum liveGen.members HistoryA.votes := by unfold Quorum; decide
   apply both_no_quorum t pair
