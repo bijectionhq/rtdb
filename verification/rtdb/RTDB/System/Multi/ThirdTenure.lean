@@ -1,3 +1,4 @@
+import Logkeeper.Ideal.RepeatedFence
 import Logkeeper.ControlPackets
 import Logkeeper.PhysicalRetirement
 import RTDB.System.Compose.ClaimRefinement
@@ -40,30 +41,17 @@ structure Input (s : Keeper R) (n : Nat) : Prop where
   prior : ∃ wf : WriterFaithfulTenure s, wf.writerKey = id ∧
     ∀ i t, s.installed i = some t → wf.epochOf i < 3
 
-private def invoke (s : Keeper R) :=
-  { s with inv := upd s.inv 2 (some s.now), now := s.now + 1 }
+theorem roundInput (h : Input s n) : RepeatedFence.Input HistoryA.hash [] s 2 2 n :=
+  ⟨h.reached, h.hot, ⟨liveGen, h.header, rfl⟩, h.tip, h.ack, h.free,
+    h.left, h.right, h.first, h.second⟩
 
-private def fence (s : Keeper R) (k : Nat) :=
-  { s with fenced := fun j i => if j = k ∧ i = 2 then true else s.fenced j i
-           now := s.now + 1 }
-
-private def answer (s : Keeper R) (k : Nat) :=
-  { s with
-    resp := fun q j => if q = 2 ∧ j = k then
-      some ⟨2, s.acc k 2, s.cseen k 2, s.fenced k 2⟩ else s.resp q j
-    now := s.now + 1 }
-
-def collected (s : Keeper R) := answer (answer (fence (fence (invoke s) 1) 2) 1) 2
+def collected (s : Keeper R) := RepeatedFence.collected s 2 2
 
 def installed (s : Keeper R) (n : Nat) :=
   Successor.installed (collected s) 2 3 n 49 3 3 votes
 
-theorem collect (h : Input s n) : Steps HistoryA.hash [] s (collected s) := by
-  have a : Steps HistoryA.hash [] s (invoke s) := .tail .refl (.invoke s 2 h.free)
-  have b := a.tail (.fence _ 1 2 liveGen h.header (by decide) h.left)
-  have c := b.tail (.fence _ 2 2 liveGen h.header (by decide) h.right)
-  have d := c.tail (.respond _ 2 1 2 liveGen s.now rfl h.header (by decide) h.left)
-  exact d.tail (.respond _ 2 2 2 liveGen s.now rfl h.header (by decide) h.right)
+theorem collect (h : Input s n) : Steps HistoryA.hash [] s (collected s) :=
+  RepeatedFence.collect (roundInput h)
 
 private theorem voters {P : Nat → Prop} (one : P 1) (two : P 2) :
     ∀ k ∈ [1,2,3], votes k = true → P k := by
@@ -74,27 +62,11 @@ private theorem voters {P : Nat → Prop} (one : P 1) (two : P 2) :
   · exact two
 
 theorem guards (h : Input s n) :
-    Cert (collected s) 2 votes n ∧ Replicated (collected s) 2 n := by
-  have majority : Quorum liveGen.members votes := by unfold Quorum; decide
-  let read := fun k => (⟨2, s.acc k 2, s.cseen k 2, true⟩ : Snap)
-  have a := _root_.Logkeeper.Ideal.PriorWriter.at_tip (q := 2) (g := liveGen)
-    (S := 2) (p := n) HistoryA.inj ((collect h).reachable h.reached)
-    h.header h.ack h.tip majority read (by
-      intro k _ yes
-      unfold votes at yes
-      rcases of_decide_eq_true yes with rfl | rfl <;> exact ⟨rfl, rfl, rfl⟩)
-  refine ⟨a.1, a.2 (majority.mono ?_)⟩
-  intro k _ yes
-  unfold votes at yes
-  rcases of_decide_eq_true yes with rfl | rfl
-  · change (true && (2 : Nat) == 2 && decide (n ≤ s.acc 1 2)) = true
-    simp [h.first]
-  · change (true && (2 : Nat) == 2 && decide (n ≤ s.acc 2 2)) = true
-    simp [h.second]
+    Cert (collected s) 2 votes n ∧ Replicated (collected s) 2 n :=
+  RepeatedFence.guards HistoryA.inj (roundInput h)
 
 theorem path (h : Input s n) : Steps HistoryA.hash [] s (installed s n) :=
-  (collect h).trans (Successor.install_steps 49 3 3 HistoryA.inj
-    ((collect h).reachable h.reached) h.hot (guards h).1 (guards h).2 h.fresh h.absent h.unused)
+  (RepeatedFence.successor 49 3 3 HistoryA.inj (roundInput h) h.fresh h.absent h.unused).1
 
 theorem opened (h : Input s n) :
     _root_.Logkeeper.HotPublication.Opened HistoryA.hash [] (installed s n) 2 3 n 3 3 := by
@@ -122,18 +94,29 @@ theorem tenure (h : Input s n) :
     ∃ wf : WriterFaithfulTenure (installed s n), wf.epochOf 3 = 3 ∧
       wf.opener 3 = some 3 ∧ wf.ownerOf 3 = 3 := by
   obtain ⟨old, key, strict⟩ := h.prior
-  let prior := retain (t := collected s) old rfl rfl
+  obtain ⟨prior, round⟩ := RepeatedFence.collect_history HistoryA.inj (roundInput h) old
+  have above : ∀ i t, (collected s).installed i = some t → prior.epochOf i < 3 := by
+    intro i t active
+    rw [round.extends.keepsEpoch i t active]
+    exact strict i t active
   obtain ⟨wf, _, epoch, opener, owner⟩ := Successor.takeover (T := 3) 49 3 3 HistoryA.inj
     ((collect h).reachable h.reached) h.hot (guards h).1 (guards h).2 h.fresh h.absent h.unused
-    prior 3 strict
-  exact ⟨wf, epoch, opener, owner.trans (congrFun key 3)⟩
+    prior 3 above
+  exact ⟨wf, epoch, opener, owner.trans (congrFun (round.extends.sameWriterKey.trans key) 3)⟩
+
+/-- All future tenures keep the original tip fact and logical prefix.
+The quorum predicate below the base does not imply a physical copy there. -/
+theorem predecessor (h : Input s n) {t : Keeper R}
+    (later : Steps HistoryA.hash [] (installed s n) t) :
+    (∀ p, Committed t 2 p ↔ p ≤ n) ∧ Acked t 2 n ∧
+    Agree (history t) (history s) n ∧ n ≤ t.frontier ∧
+    (∀ f ∈ s.facts, f ∈ t.facts) :=
+  (RepeatedFence.successor 49 3 3 HistoryA.inj (roundInput h)
+    h.fresh h.absent h.unused).2.2.2 t later
 
 theorem excluded (h : Input s n) {t : Keeper R} {p : Nat}
     (later : Steps HistoryA.hash [] (installed s n) t) (commit : Committed t 2 p) : p ≤ n :=
-  _root_.Logkeeper.Ideal.PriorWriter.ceiling (guards h).1
-    ((Successor.install_steps (T := 3) 49 3 3 HistoryA.inj
-      ((collect h).reachable h.reached) h.hot (guards h).1 (guards h).2
-      h.fresh h.absent h.unused).trans later) commit
+  ((predecessor h later).1 p).mp commit
 
 theorem anchor (h : Input s n) {cut : Nat} (behind : cut < n) :
     (installed s n).frontier = n ∧
