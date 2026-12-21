@@ -2,7 +2,7 @@
 // over the kernel's pure decisions. The callers bound by `shells/reclaim-kernel-step.json` translate their evidence
 // into these steps; `RTDB.Reclaim.Kernel` proves the sequence laws (runs of cert-compactions and of disposer passes).
 // Obligation 1's missing-evidence abort is `reach(..)?`'s; its walk is `reach_step`'s, whose laws close the file:
-// iterated to an empty frontier it visits exactly the ids reachable from the start, and `removal_step` deletes only
+// on a closed graph it terminates after visiting each reachable id once, and `removal_step` deletes only
 // when no kept id among them reaches the object (obligations 1 and 7 end to end).
 use crate::production::{
     ClaimStep, Disposal, DisposalFacts, EndingStep, Removal, claim_collectable_step, compact_through, disposal_step,
@@ -629,15 +629,58 @@ proof fn lemma_closed_contains(graph: Seq<Vec<u64>>, start: u64, visited: Seq<u6
     }
 }
 
-/// `reach`'s loop over `reach_step`, each step given the previously returned id's successors. If it reaches an empty
-/// frontier (partial correctness: termination is `reach`'s, which visits each interned id once), the visited set is
-/// exactly the set of ids reachable from `start`.
-#[verifier::exec_allows_no_decreases_clause]
+/// Count the unvisited member indices.
+/// Forks, cycles and duplicate edges can grow the queue as this count falls.
+spec fn remaining(size: nat, seen: Seq<u64>) -> nat
+    decreases size,
+{
+    if size == 0 { 0 } else {
+        remaining((size - 1) as nat, seen)
+            + if seen.contains((size - 1) as u64) { 0nat } else { 1nat }
+    }
+}
+
+proof fn remaining_empty(size: nat)
+    ensures remaining(size, Seq::empty()) == size,
+    decreases size,
+{
+    if size > 0 {
+        remaining_empty((size - 1) as nat);
+    }
+}
+
+proof fn visit_one(size: nat, seen: Seq<u64>, id: u64)
+    requires
+        size <= u64::MAX as nat,
+        !seen.contains(id),
+    ensures
+        remaining(size, seen.push(id)) + (if id < size { 1nat } else { 0nat }) == remaining(size, seen),
+    decreases size,
+{
+    if size > 0 {
+        visit_one((size - 1) as nat, seen, id);
+        let last = (size - 1) as u64;
+        assert(last as int == size - 1);
+        if last == id || seen.contains(last) {
+            lemma_push_keeps(seen, id, last);
+        } else if seen.push(id).contains(last) {
+            let k = choose|k: int| 0 <= k < seen.push(id).len() && seen.push(id)[k] == last;
+            assert(k < seen.len());
+            assert(seen[k] == last);
+            assert(seen.contains(last));
+        }
+    }
+}
+
+/// On a finite closed graph the walk terminates after one successful
+/// `reach_step` per reachable member and one final empty result.
 pub fn walk_to_an_empty_frontier(graph: &Vec<Vec<u64>>, start: u64) -> (visited: Vec<u64>)
     requires
         (start as int) < graph@.len(),
         closed_graph(graph@),
     ensures
+        visited@.len() <= graph@.len(),
+        visited@.no_duplicates(),
         forall|x: u64| #[trigger] visited@.contains(x) <==> reachable(graph@, start, x),
         forall|x: u64| #[trigger] visited@.contains(x) ==> (x as int) < graph@.len(),
 {
@@ -648,6 +691,9 @@ pub fn walk_to_an_empty_frontier(graph: &Vec<Vec<u64>>, start: u64) -> (visited:
     let mut last: Option<u64> = None;
     proof {
         lemma_start_reachable(graph@, start);
+        remaining_empty(graph@.len());
+        let size: usize = graph.len();
+        assert(size as int <= u64::MAX as int);
         assert(frontier@[0] == start);
     }
     loop
@@ -655,6 +701,9 @@ pub fn walk_to_an_empty_frontier(graph: &Vec<Vec<u64>>, start: u64) -> (visited:
             (start as int) < graph@.len(),
             closed_graph(graph@),
             empty@.len() == 0,
+            graph@.len() <= u64::MAX as nat,
+            remaining(graph@.len(), visited@) + visited@.len() == graph@.len(),
+            visited@.no_duplicates(),
             visited@.contains(start) || frontier@.contains(start),
             forall|x: u64| #[trigger] visited@.contains(x) ==> (x as int) < graph@.len() && reachable(graph@, start, x),
             forall|x: u64| #[trigger] frontier@.contains(x) ==> (x as int) < graph@.len() && reachable(graph@, start, x),
@@ -666,9 +715,12 @@ pub fn walk_to_an_empty_frontier(graph: &Vec<Vec<u64>>, start: u64) -> (visited:
             },
         ensures
             frontier@.len() == 0,
+            visited@.len() <= graph@.len(),
+            visited@.no_duplicates(),
             visited@.contains(start),
             forall|x: u64| #[trigger] visited@.contains(x) ==> (x as int) < graph@.len() && reachable(graph@, start, x),
             forall|v: u64, s: u64| visited@.contains(v) && #[trigger] edge(graph@, v, s) ==> visited@.contains(s),
+        decreases graph@.len() - visited@.len(),
     {
         let ghost graph_len: usize = graph.len();
         let successors: &Vec<u64> = match last {
@@ -752,6 +804,8 @@ pub fn walk_to_an_empty_frontier(graph: &Vec<Vec<u64>>, start: u64) -> (visited:
                         }
                     }
                     lemma_push_keeps(old_visited, id, id);
+                    visit_one(graph@.len(), old_visited, id);
+                    assert(visited@.no_duplicates());
                 }
                 last = Some(id);
             }
