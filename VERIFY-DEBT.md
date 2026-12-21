@@ -1324,3 +1324,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - feat(release): declare what shipped code relies on in Logkeeper's proof units.
   Written and unrun: `cd rust/release && python3 -I -B -m unittest test_upstream_evidence test_manifest` (needs `git` and `ssh-keygen`).
   `rust/release/upstream_evidence.py` is an input of `verification/rtdb/dependencies/receipt_lifetime`, whose evidence awaits its rerun.
+- fix(history): open canonical writer receipts under their typed batch.
+  Run `cargo test --locked -p rtdb-history --lib writer_receipts_open_the_birth_and_agree_with_continuing_certificates` and `cd verification/rtdb && python3 -B -m unittest shell_tests.protocols.ProtocolsShellTests.test_exact_frame_coordinates_require_seal_inclusion`.
+  Bijection receipt integration, caller projections, header codec and supplied inclusion evidence still need independent correspondence.

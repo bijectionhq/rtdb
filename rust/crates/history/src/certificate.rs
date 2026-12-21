@@ -1339,6 +1339,50 @@ mod tests {
         );
     }
     #[test]
+    fn writer_receipts_open_the_birth_and_agree_with_continuing_certificates() {
+        use crate::{lineage::Birth, writer_evidence::WriterSegment};
+        use rtdb_value::coord::{DatabaseId, WriterEpoch};
+        let signer = Signer::from_seed(&[34u8; 32]);
+        let genesis = test_genesis(31, Lsn(1), Lsn(1000), 3, &signer, TestVerifier::standard().members());
+        let database = 31u128.to_be_bytes();
+        let segment = genesis.id();
+        let writer = WriterSegment::decode(database, segment.0.to_be_bytes(), &genesis.bytes()).unwrap();
+        let birth = FrameHeader::Genesis {
+            segment,
+            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(1) },
+            coordinates: FrameCoordinates::default(),
+            digest: [0x88; 32],
+        };
+        let mut next = untimed_header(segment);
+        if let FrameHeader::Continuing(header) = &mut next { header.coordinates = FrameCoordinates::aligned(17); }
+        let mut previous = writer.genesis_chain();
+        for (at, header, version) in [(Lsn(1), birth, 1), (Lsn(2), next, 19)] {
+            let opening = FrameOpening { header, record_leaf: [0x44; 32] };
+            let root = plain_root(at, std::iter::once(opening.commitment().unwrap())).unwrap();
+            let seal = BatchSeal::sign_batch(&signer, segment, at, Lsn(at.0 - 1), previous, [at.0 as u8; 32], root, at);
+            previous = seal.chain;
+            let path = PlainCommitmentPath { index: 0, siblings: Vec::new() };
+            let frame = SealedFrame { genesis: genesis.clone(), seal, opening, path };
+            let mut bytes = Vec::new();
+            frame.seal.put(&mut bytes);
+            let batch = writer.verify_exact(at.0, &bytes).unwrap();
+            let encoded = frame.opening.header.encode().unwrap();
+            let leaf = frame.opening.record_leaf;
+            let opened = writer.open_frame(&batch, &encoded, leaf, 0, &[]).unwrap();
+            assert_eq!((opened.database, opened.at, opened.version), (database, at.0, version));
+            assert_eq!(opened.header, frame.opening.header);
+            if at == Lsn(1) {
+                assert_eq!(frame.open(), Err(Invalid::Malformed));
+            } else {
+                assert_eq!(frame.open(), Ok(opened));
+            }
+            assert_eq!(writer.open_frame(&batch, &encoded, leaf, 1, &[]), Err(Invalid::Seal));
+            assert_eq!(writer.open_frame(&batch, &encoded, leaf, 0, &[[0; 32]; 65]), Err(Invalid::Seal));
+            assert_eq!(writer.open_frame(&batch, &[], leaf, 0, &[]), Err(Invalid::Malformed));
+        }
+    }
+
+    #[test]
     fn single_log_opening_agrees_across_a_replacement_segment_and_refuses_a_substituted_genesis() {
         let verifier = TestVerifier::standard();
         let db_u128 = 31u128;

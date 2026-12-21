@@ -928,6 +928,15 @@ class ProtocolsShellTests(ShellCase):
 
     def test_exact_frame_coordinates_require_seal_inclusion(self):
         for law, original, replacement in (
+            ("a writer receipt uses the canonical header and verified membership of its own batch",
+             "batch.seal.segment != self.0.id() || siblings.len()", "siblings.len()"),
+            ("a writer receipt uses the canonical header and verified membership of its own batch",
+             "decoded.encode().map_err(|_| Invalid::Malformed)? != header", "false"),
+            ("a writer receipt uses the canonical header and verified membership of its own batch",
+             "opening.batch_position(&self.0, seal, index).ok_or(Invalid::Seal)?", "seal.last"),
+            ("a writer receipt uses the canonical header and verified membership of its own batch",
+             "VerifiedOpening::verify(at, opening, &self.0, seal, &path, self.1)?",
+             "VerifiedOpening::verify(at, opening, &self.0, seal, &path, Replication::LocalSingleKeeper)?"),
             ("an Exact frame opening authenticates the seal and inclusion at the supplied position",
              "opening.matches_seal(genesis, seal, at, path, replication).map_err(|_| Invalid::Malformed)?", "true"),
             ("an Exact frame opening authenticates the seal and inclusion at the supplied position",

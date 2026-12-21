@@ -280,6 +280,8 @@
 -- Collection takes the physical position for archive retirement from that opening, while its receipt advances the logical version.
 -- Move adoption checks carried floor evidence against the observed database, floor version and moved log extent.
 -- Original receipt lookup checks the original Home frame at its nominated physical position against the receipt database and version.
+-- Writer receipts open a canonical birth or continuing header under the verified batch at its path index.
+-- A single-log read certificate uses the same position and version projection and admits only continuing frames.
 -- A floor truncates the restore chain strictly below its signed version.
 -- Root collection and pool adoption resolve archived floor evidence by the signed version.
 -- For adoption the physical floor frame must lie at or below the moved log cut.

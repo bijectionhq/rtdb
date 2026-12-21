@@ -5,8 +5,9 @@ use logkeeper_contract::{
 };
 
 use crate::{
-    certificate::Invalid,
-    frame_header::FrameOpening,
+    certificate::{Invalid, OpenedFrame},
+    frame_facts::VerifiedOpening,
+    frame_header::{FrameHeader, FrameOpening},
 };
 
 /// R79 §3.2: the domain-separated SHA-256 of a segment's canonical genesis bytes.
@@ -223,6 +224,27 @@ impl WriterSegment {
         batch.seal.segment == self.0.id()
             && batch.previous_end() == self.before_first_batch()
             && batch.seal.seal.previous == self.genesis_chain()
+    }
+
+    /// Opens a receipt from a verified writer batch. Unlike a single-log
+    /// read certificate, the receipt can name the segment's birth.
+    pub fn open_frame(
+        &self, batch: &VerifiedBatch, header: &[u8], record_leaf: [u8; 32],
+        index: u64, siblings: &[[u8; 32]],
+    ) -> Result<OpenedFrame, Invalid> {
+        if batch.seal.segment != self.0.id() || siblings.len() > u64::BITS as usize {
+            return Err(Invalid::Seal);
+        }
+        let decoded = FrameHeader::decode(header).map_err(|_| Invalid::Malformed)?;
+        if decoded.encode().map_err(|_| Invalid::Malformed)? != header {
+            return Err(Invalid::Malformed);
+        }
+        let opening = FrameOpening { header: decoded, record_leaf };
+        let seal = batch.seal.seal();
+        let at = opening.batch_position(&self.0, seal, index).ok_or(Invalid::Seal)?;
+        let path = PlainCommitmentPath { index, siblings: siblings.to_vec() };
+        let verified = VerifiedOpening::verify(at, opening, &self.0, seal, &path, self.1)?;
+        OpenedFrame::from_authenticated(verified.at(), verified.into_opening().header, batch.database())
     }
 }
 
