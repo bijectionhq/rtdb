@@ -1,5 +1,5 @@
 {
-  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. Time validity, duration projection, row ordering, body decoding and the authoritative restore spans remain caller obligations.",
+  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, body decoding, field projections and physical authority over the restore records remain caller obligations.",
   "flags": [
     "--edition",
     "2024",
@@ -27,7 +27,11 @@
     "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs",
     "rust/crates/fold-persisted/src/persisted/read_set.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
-    "rust/crates/tx/src/transact/db_writer.rs"
+    "rust/crates/tx/src/transact/db_writer.rs",
+    "rust/crates/fold-persisted/src/history/restore.rs",
+    "rust/crates/fold-persisted/src/history/lineage.rs",
+    "rust/crates/fold-persisted/src/history/snapshots.rs",
+    "rust/crates/history/src/basis.rs"
   ],
   "required_functions": {
     "proof::tight_deadline": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
@@ -78,7 +82,31 @@
     "proof::judge_step::same_commitment": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::judge_step::decide_receipt": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::event::Operation::erases_history": "rust/crates/format/src/event/operation.rs",
-    "proof::event::Operation::document": "rust/crates/format/src/event/operation.rs"
+    "proof::event::Operation::document": "rust/crates/format/src/event/operation.rs",
+    "proof::interval::UndoneSpan::contains": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::UndoneSpan::advance": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::UndoneSpan::newest": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::RestoreMark::span": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::RestoreMark::cap_time_micros": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::RestoreMark::link": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::RestoreLink::span": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::RestoreLink::mark": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::RestoreLink::follows": "rust/crates/history/src/basis/interval.rs",
+    "proof::chain::subsumed": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+    "proof::chain::extend": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+    "proof::chain::prefix": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+    "proof::chain::advance": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+    "proof::chain::visit": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+    "proof::chain::valid": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+    "proof::lookup::local": "verification/verus/restore_spans/lookup.rs",
+    "proof::lookup::split": "verification/verus/restore_spans/lookup.rs",
+    "proof::lookup::masked": "verification/verus/restore_spans/lookup.rs",
+    "proof::interval::UndoneSpan::valid": "rust/crates/history/src/basis/interval.rs",
+    "proof::chain::extension": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+    "proof::Restores::checked": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+    "proof::exact_mask_observation": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+    "proof::imposed": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+    "proof::additional_restore": "verification/rtdb/dependencies/receipt_lifetime/proof.rs"
   },
   "controls": {
     "truncate": {
@@ -349,6 +377,91 @@
         {
           "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
           "function": "retry_after_reopen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "absent_inheritance": {
+      "defect": "A descendant discloses an inherited undone answer.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/lookup.rs",
+          "find": "|| UndoneSpan::newest(inherited, position, project, Ghost(inherited@)).is_some()",
+          "replace": "|| false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/lookup.rs",
+          "function": "masked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "crossed_boundary": {
+      "defect": "An entry in the evicted prefix can no longer mask an earlier receipt.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/lookup.rs",
+          "find": "split(evicted, kept, position).is_some()",
+          "replace": "split(evicted, kept, 0).is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/lookup.rs",
+          "function": "masked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_restore_position": {
+      "defect": "The restore lookup consults the genesis cap instead of the selected receipt position.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "find": "(lookup(body.position), body.position, body.time)",
+          "replace": "(lookup(0), body.position, body.time)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "function": "deliver",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "skip_snapshot": {
+      "defect": "A malformed restore chain is silently treated as a reopened checkpoint.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "find": "if !restores.checked() { return Err(Invalid::Checkpoint); }",
+          "replace": "if false { return Err(Invalid::Checkpoint); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "function": "retry_after_reopen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "gap_at_empty": {
+      "defect": "An inherited gap with equal endpoints passes reopening.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "find": "pub fn valid(self) -> bool {\n        self.cap < self.marker",
+          "replace": "pub fn valid(self) -> bool {\n        self.cap <= self.marker"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "function": "valid",
           "category": "postcondition not satisfied"
         }
       ]

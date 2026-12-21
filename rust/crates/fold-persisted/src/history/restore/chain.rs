@@ -183,6 +183,26 @@ proof fn prefix(history: Seq<Named>, n: int)
     }
 }
 
+pub(super) proof fn extension(history: Seq<Named>, pair: Named)
+    requires legal(history),
+    ensures legal(history.push(pair)) == accepts(links(history), pair.0, pair.1),
+{
+    reveal(legal);
+    let extended = history.push(pair);
+    assert(extended.take(history.len() as int) =~= history);
+    if accepts(links(history), pair.0, pair.1) {
+        assert forall|i: int| 0 <= i < extended.len() implies
+            accepts(links(extended.take(i)), (#[trigger] extended[i]).0, extended[i].1) by {
+            if i < history.len() {
+                assert(extended[i] == history[i]);
+                assert(extended.take(i) =~= history.take(i));
+            }
+        }
+    } else {
+        assert(extended[history.len() as int] == pair);
+    }
+}
+
 proof fn advance(
     before: Seq<UndoneSpan>, history: Seq<Named>, pair: Named, after: Seq<UndoneSpan>, ok: bool,
 )
@@ -198,18 +218,10 @@ proof fn advance(
         ok == legal(history.push(pair)),
         ok ==> represents(after, history.push(pair)),
 {
-    reveal(legal);
+    extension(history, pair);
     let extended = history.push(pair);
     assert(ok == accepts(links(history), pair.0, pair.1));
-    assert(extended.take(history.len() as int) =~= history);
     if ok {
-        assert forall|i: int| 0 <= i < extended.len() implies
-            accepts(links(extended.take(i)), (#[trigger] extended[i]).0, extended[i].1) by {
-            if i < history.len() {
-                assert(extended[i] == history[i]);
-                assert(extended.take(i) =~= history.take(i));
-            }
-        }
         history.lemma_filter_push(pair, contributes());
         assert(after.len() <= extended.filter(contributes()).len());
         let older = links(history);
@@ -229,8 +241,6 @@ proof fn advance(
                 }
             }
         }
-    } else {
-        assert(extended[history.len() as int] == pair);
     }
 }
 

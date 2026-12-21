@@ -1,5 +1,5 @@
 {
-  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix allocates at most one span per restore with a nonempty interior.",
+  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior.",
   "flags": [
     "--edition",
     "2024",
@@ -21,9 +21,6 @@
     "rust/crates/adapter-server/src/cell/heads/route/seal_history.rs"
   ],
   "required_functions": {
-    "proof::local": "verification/verus/restore_spans/proof.rs",
-    "proof::split": "verification/verus/restore_spans/proof.rs",
-    "proof::masked": "verification/verus/restore_spans/proof.rs",
     "proof::projected_time": "verification/verus/restore_spans/proof.rs",
     "proof::exact_span": "verification/verus/restore_spans/proof.rs",
     "proof::adjacent_marker": "verification/verus/restore_spans/proof.rs",
@@ -56,7 +53,12 @@
     "proof::admission::checkpoint": "verification/verus/restore_spans/admission.rs",
     "proof::admission::boundary": "verification/verus/restore_spans/admission.rs",
     "proof::admission::canonical_stack": "verification/verus/restore_spans/admission.rs",
-    "proof::admission::exact_stack": "verification/verus/restore_spans/admission.rs"
+    "proof::admission::exact_stack": "verification/verus/restore_spans/admission.rs",
+    "proof::lookup::local": "verification/verus/restore_spans/lookup.rs",
+    "proof::lookup::split": "verification/verus/restore_spans/lookup.rs",
+    "proof::lookup::masked": "verification/verus/restore_spans/lookup.rs",
+    "proof::interval::UndoneSpan::valid": "rust/crates/history/src/basis/interval.rs",
+    "proof::chain::extension": "rust/crates/fold-persisted/src/history/restore/chain.rs"
   },
   "controls": {
     "hide_cap": {
@@ -547,6 +549,57 @@
           "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
           "function": "visit",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "absent_inheritance": {
+      "defect": "A descendant discloses an inherited undone answer.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/lookup.rs",
+          "find": "|| UndoneSpan::newest(inherited, position, project, Ghost(inherited@)).is_some()",
+          "replace": "|| false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/lookup.rs",
+          "function": "masked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "crossed_boundary": {
+      "defect": "An entry in the evicted prefix can no longer mask an earlier receipt.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/lookup.rs",
+          "find": "split(evicted, kept, position).is_some()",
+          "replace": "split(evicted, kept, 0).is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/lookup.rs",
+          "function": "masked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "gap_at_empty": {
+      "defect": "An inherited gap with equal endpoints passes reopening.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "find": "pub fn valid(self) -> bool {\n        self.cap < self.marker",
+          "replace": "pub fn valid(self) -> bool {\n        self.cap <= self.marker"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "function": "valid",
+          "category": "postcondition not satisfied"
         }
       ]
     }

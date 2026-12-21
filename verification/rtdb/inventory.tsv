@@ -868,6 +868,8 @@ rust/crates/value/src/coord/line.rs	restore_spans	verus	keep	r-w1-core	Restore m
 rust/crates/value/src/timestamp.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 verification/verus/restore_spans/admission.rs	-	verus	keep	r-w1-core	Exact observational equivalence for arbitrary restore admissions [N-T, A9]	design	active
 verification/verus/restore_spans/admission.rs	restore_spans	verus	keep	r-w1-core	Exact observational equivalence for arbitrary restore admissions [N-T, A9]	design	active
+verification/verus/restore_spans/lookup.rs	-	verus	keep	r-w1-core	Restore masks from evicted and live records [N-T, A9]	design	active
+verification/verus/restore_spans/lookup.rs	restore_spans	verus	keep	r-w1-core	Restore masks from evicted and live records [N-T, A9]	design	active
 verification/verus/restore_spans/area.json	-	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 verification/verus/restore_spans/area.json	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 verification/verus/restore_spans/proof.rs	-	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
@@ -1663,6 +1665,14 @@ verification/rtdb/RTDB/System/Execution/HeldEvidence.lean	-	lean	keep	r-w10-syst
 verification/rtdb/RTDB/System/Execution/Port.lean	-	lean	keep	r-w10-system	committed_op_refuses, grouped_guard_verdict, transient_insert_and_guard_order. Guard validation scans the actual committed physical slots and refuses overlapping authenticated erase ranges. SessionBasis.home_guard_iff, floors_separate, restored_catalog, resident_limit, scan_inventory_iff, cap_exact, opened_event_without_cap_copy, held_window_after_growth, compacted_then_exact, controls_overlay_and_late_erase [spec/read.allium, spec/transaction.allium, query, session, fold-persisted]	design	active
 verification/rtdb/RTDB/System/Execution/Sessions.lean	-	lean	keep	r-w10-system	Idle replay sessions create no demand and exposed replies follow the current log contract	design	active
 rust/crates/tx/src/transact/receipts/retained.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
+verification/verus/restore_spans/lookup.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
+rust/crates/history/src/basis/interval.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
+rust/crates/fold-persisted/src/history/restore/chain.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
+rust/crates/value/src/coord/line.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
+rust/crates/fold-persisted/src/history/restore.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
+rust/crates/fold-persisted/src/history/lineage.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
+rust/crates/fold-persisted/src/history/snapshots.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
+rust/crates/history/src/basis.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 verification/verus/receipt_visibility/delivery.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/fold-persisted/src/persisted/visible/receipt.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/typed/src/judge/judge_step.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active

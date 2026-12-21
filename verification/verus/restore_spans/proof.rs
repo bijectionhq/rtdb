@@ -20,107 +20,15 @@ pub mod basis {
 mod chain;
 
 mod admission;
+mod lookup;
+
+use lookup::{spans, split};
 
 use interval::{RestoreLink, RestoreMark, UndoneSpan, clear, covers, wins};
 use timestamp::Timestamp;
 use vstd::prelude::*;
 
 verus! {
-
-spec fn spans(rows: Seq<RestoreLink>) -> Seq<UndoneSpan> {
-    rows.map_values(|link: RestoreLink| UndoneSpan { cap: link.cap.0, marker: link.marker.0 })
-}
-
-fn local(links: &[RestoreLink], position: u64) -> (out: Option<&RestoreLink>)
-    ensures
-        out is None <==> clear(spans(links@), position, 0),
-        forall|i: int| #[trigger] wins(spans(links@), position, i) ==> out == Some(&links@[i]),
-{
-    let project = |link: &RestoreLink| -> (span: UndoneSpan)
-        ensures span == (UndoneSpan { cap: link.cap.0, marker: link.marker.0 }),
-    {
-        link.span()
-    };
-    UndoneSpan::newest(links, position, project, Ghost(spans(links@)))
-}
-
-/// An arbitrary eviction boundary. Neither selection nor the reported
-/// cap time can observe where full records gave way to compact links.
-fn split<'a>(
-    evicted: &'a [RestoreLink], kept: &'a [RestoreLink], position: u64,
-) -> (out: Option<&'a RestoreLink>)
-    ensures
-        out is None <==> clear(spans(evicted@ + kept@), position, 0),
-        forall|i: int| #[trigger] wins(spans(evicted@ + kept@), position, i)
-            ==> out == Some(&(evicted@ + kept@)[i]),
-{
-    let ghost a = spans(evicted@);
-    let ghost b = spans(kept@);
-    let ghost full = spans(evicted@ + kept@);
-    assert(full =~= a + b);
-    assert(clear(full, position, 0) <==> clear(a, position, 0) && clear(b, position, 0)) by {
-        if clear(full, position, 0) {
-            assert forall|i: int| 0 <= i < a.len() implies !covers(#[trigger] a[i], position) by {
-                assert(full[i] == a[i]);
-            }
-            assert forall|i: int| 0 <= i < b.len() implies !covers(#[trigger] b[i], position) by {
-                assert(full[a.len() + i] == b[i]);
-            }
-        } else {
-            let i = choose|i: int| 0 <= i < full.len() && covers(#[trigger] full[i], position);
-            if i < a.len() {
-                assert(full[i] == a[i]);
-            } else {
-                assert(full[i] == b[i - a.len()]);
-            }
-        }
-    }
-    let recent = local(kept, position);
-    let winner = match recent {
-        Some(_) => recent,
-        None => local(evicted, position),
-    };
-    assert forall|i: int| #[trigger] wins(full, position, i)
-        implies winner == Some(&(evicted@ + kept@)[i]) by {
-        if i < a.len() {
-            assert(full[i] == a[i]);
-            assert forall|j: int| i < j < a.len() implies !covers(#[trigger] a[j], position) by {
-                assert(full[j] == a[j]);
-            }
-            assert forall|j: int| 0 <= j < b.len() implies !covers(#[trigger] b[j], position) by {
-                assert(full[a.len() + j] == b[j]);
-            }
-            assert(wins(a, position, i));
-        } else {
-            let j = i - a.len();
-            assert(b[j] == full[i]);
-            assert forall|k: int| j < k < b.len() implies !covers(#[trigger] b[k], position) by {
-                assert(full[a.len() + k] == b[k]);
-            }
-            assert(wins(b, position, j));
-        }
-    }
-    winner
-}
-
-/// Descendant inheritance adds occupancy masks but cannot conceal any
-/// decision recorded above every inherited marker.
-fn masked(
-    evicted: &[RestoreLink], kept: &[RestoreLink], inherited: &[UndoneSpan], position: u64,
-) -> (out: bool)
-    ensures
-        out == (!clear(spans(evicted@ + kept@), position, 0) || !clear(inherited@, position, 0)),
-        (forall|i: int| 0 <= i < inherited@.len() ==> (#[trigger] inherited@[i]).marker <= position)
-            ==> out == !clear(spans(evicted@ + kept@), position, 0),
-{
-    let project = |span: &UndoneSpan| -> (out: UndoneSpan)
-        ensures out == *span,
-    {
-        *span
-    };
-    split(evicted, kept, position).is_some()
-        || UndoneSpan::newest(inherited, position, project, Ghost(inherited@)).is_some()
-}
 
 fn projected_time(mark: RestoreMark, commit: Option<Timestamp>) {
     let saved = mark.link(commit);
@@ -210,14 +118,14 @@ fn nested_intervals(position: u64) {
     let a = RestoreMark { position: 1, cap: Timestamp(10), at: 4 }.link(Some(Timestamp(20)));
     let b = RestoreMark { position: 0, cap: Timestamp(i64::MIN), at: 6 }.link(Some(Timestamp(30)));
     let accepted = b.follows(Some(a), Some(4));
-    let older = [a];
-    let newer = [b];
+    let older = [(None, a)];
+    let newer = [(Some(4), b)];
     let order = [a.span(), b.span()];
     let winner = split(&older, &newer, 2);
     let at = first_surviving(&order, 2);
     assert(accepted && !covers(order@[0], b.cap.0));
     assert(wins(spans(older@ + newer@), 2, 1));
-    assert(winner == Some(&b));
+    assert(winner == Some(&(Some(4), b)));
     assert(!covers(order@[1], at) && clear(order@, 6, 0));
     assert(at == 6);
     assert(covers(order@[0], position) ==> covers(order@[1], position));
@@ -235,9 +143,8 @@ fn install(
         full@.len() <= 64 && (compact@.len() == 0 || full@.len() == 64),
     ensures ok == chain::accepts(chain::links(before@), pair.0, pair.1),
 {
-    reveal(chain::legal);
     let ghost rows = chain::links(before@);
-    let ghost positions = spans(rows);
+    let ghost positions = spans(before@);
     let project = |e: &chain::Named| -> (span: UndoneSpan)
         ensures span == (UndoneSpan { cap: e.1.cap.0, marker: e.1.marker.0 }),
     {
@@ -268,19 +175,7 @@ fn install(
         *e
     };
     let reopened = chain::valid(compact, full, id, id, Ghost(compact@), Ghost(full@));
-    let ghost all = before@.push(pair);
-    assert(all.take(before@.len() as int) =~= before@);
-    if online {
-        assert forall|i: int| 0 <= i < all.len() implies
-            chain::accepts(chain::links(all.take(i)), (#[trigger] all[i]).0, all[i].1) by {
-            if i < before@.len() {
-                assert(all[i] == before@[i]);
-                assert(all.take(i) =~= before@.take(i));
-            }
-        }
-    } else {
-        assert(all[before@.len() as int] == pair);
-    }
+    proof { chain::extension(before@, pair); }
     assert(online == reopened);
     reopened
 }

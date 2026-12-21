@@ -89,6 +89,13 @@ impl RestoreLink {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl UndoneSpan {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (self.cap < self.marker),
+    ))]
+    pub fn valid(self) -> bool {
+        self.cap < self.marker
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == covers(self, position),
     ))]
     pub fn contains(self, position: u64) -> bool {

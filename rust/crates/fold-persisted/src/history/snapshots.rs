@@ -257,7 +257,7 @@ impl Schema for Lineage {
                 cap: required(span.cap, "an inherited restore's cap")?,
                 marker: required(span.marker, "an inherited restore's marker")?,
             };
-            if span.cap >= span.marker {
+            if !span.valid() {
                 return Err(invalid("An inherited restore's cap must precede its marker"));
             }
             Ok(span)
