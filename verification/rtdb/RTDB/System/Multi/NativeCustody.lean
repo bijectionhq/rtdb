@@ -100,4 +100,43 @@ theorem successor {R : Type} [DecidableEq R] (x : PublishedSuccessor.Input R)
     policy noRoot h bound admits named received floor held bytes matchesFile decode p decoded delivered
   exact registered_open (f := x.file) transfer (opened present) x.project h.projected access rfl
 
+/-- Use the fresh held head at upload and the current register read at
+opening. No resolver, decoder result on the selected object, or positive
+access verdict is supplied. The file codec applies to the uploaded bytes. -/
+theorem sampled_ready {R : Type} [DecidableEq R] (x : PublishedSuccessor.Input R)
+    (mark₆ : Nat) (pending : List (UploadedSuccessor.Upload R))
+    (keys : List (RootRef Nat (List R)))
+    (policy : RootPolicy Nat (List R)) (noRoot : List R) (h : PublishedSuccessor.Decoded x)
+    (freshHead : _root_.Logkeeper.RegisterObservation.Scope Nat → Option Nat)
+    (atPut : freshHead (RegisterObservation.putScope x) = some x.mark)
+    (sample : _root_.Logkeeper.RegisterObservation.Scope Nat)
+    (same : sample = RegisterObservation.scope x)
+    (pin : Option (List R)) (pinned : pin = none ∨ pin = some x.candidate.ref.root)
+    (admits : policy.admits x.db x.candidate.evidence 11 x.seal.chain)
+    (named : x.digest x.written ≠ noRoot) (received : x.candidate.ref ∈ keys)
+    (floor : Nat) (held : floor ≤ 11) (bytes : Bytes) (matchesFile : x.fileDigest = x.hash bytes)
+    (decode : Bytes → Option P) (p : P) (decoded : decode bytes = some p)
+    (delivered : List (Nat × Nat)) (present : (x.db, x.file.name) ∈ delivered)
+    (access : Repr.Catalog.Cold.Storage)
+    (permitted : access.permitted x.file.name = true)
+    (direct : access.successor x.db x.file.name = none)
+    (descriptor : access.metadata x.file.name = some x.file.descriptor) :
+    let t := tree x.db 11 1 x.file
+    let d := UploadedSuccessor.disk x mark₆ pending (RegisterObservation.resolveAt x sample pin) keys
+    let reader := directRead access x.db (fromRegister x.project x.hash x.enc decode x.db 11
+      x.base.mask floor (UploadedSuccessor.winner x) (some (checkpointPages x.hash x.enc t))
+      (UploadedSuccessor.files x bytes delivered))
+    (freshHead (RegisterObservation.putScope x)).map (fun n => min n 11) =
+      some x.candidate.ref.lastMasking ∧
+    ready (selected d x.candidate.ref reader) = some p := by
+  intro t d reader
+  obtain ⟨_, _, clipped, marker, resolved⟩ :=
+    RegisterObservation.sampled x h freshHead atPut sample same pin pinned
+  have terminal : Repr.Catalog.Cold.follow access x.db 0 x.file = .opened x.file := by
+    simp [Repr.Catalog.Cold.follow, permitted, direct, Repr.Catalog.Cold.terminal, descriptor]
+  have opened := (successor x mark₆ pending (RegisterObservation.resolveAt x sample pin) keys
+    policy noRoot h resolved admits named received floor held bytes matchesFile decode p decoded
+    delivered present access).2 terminal
+  exact ⟨clipped.trans (congrArg some marker), selected_ready opened⟩
+
 end RTDB.System.Multi.NativeCustody
