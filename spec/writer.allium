@@ -212,6 +212,10 @@
 -- Equal selected operations confer no equality of receipt versions, clock evidence, availability, signatures or permission to disclose.
 -- A write admitted above a nonempty cut belongs to the next live segment even when it precedes the cut's file publications.
 -- Absorb through the frozen transaction only after every required table has a covering tail.
+-- For every live watermark and reader horizon, that per-table bound is necessary and sufficient to preserve the change-posting candidate test when clearing live marks through the cut.
+-- A later cut accounts for the rows still live after the earlier absorption, preserving the ordered suffix and whole batches.
+-- Separate table replay at one target shares the ordered transaction arms and receipt events at each ordinal, including erase, while each table retains its own catalog, pins and outstanding obligations.
+-- An identical receipt directory alone cannot establish that the last required file landed.
 -- When a successor opens the resulting checkpoint, it skips the file effects already incorporated and retains later live decisions.
 -- Even an empty keyed fallback leaves its batch time and receipt to flush at the next boundary.
 -- A landed publication or coverage with a missing reply consumes its own position independently of projection.
