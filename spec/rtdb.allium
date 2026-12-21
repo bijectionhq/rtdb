@@ -1415,6 +1415,10 @@ guarantee ReclamationProgress {
 }
 
 guarantee ExactRecovery {
+    -- ResidualReplay.installed relates an incorporated single-table opening to the historical fold.
+    -- The retained page still opens the cut, table publication, root and coverage in order.
+    -- Only the matching group is consumed as evidence, with seal and section agreement supplied by publication.
+    -- ResidualReplay.split_tail folds any remaining decoded records in order, preserving refusal and receipt effects.
     -- Installing any eligible published root image and replaying its log suffix yields the fold of the full prefix modulo the family closure, with readiness decided by the recovered cut.
     -- premises: LogSegment.PrefixDurable, StoredObject.ImmutablePublication, ReplayingBinary.EncoderIdentity.
     -- class: safety.
