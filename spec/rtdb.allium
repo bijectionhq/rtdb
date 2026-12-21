@@ -1419,6 +1419,8 @@ guarantee ExactRecovery {
     -- The retained page still opens the cut, table publication, root and coverage in order.
     -- Only the matching group is consumed as evidence, with seal and section agreement supplied by publication.
     -- ResidualReplay.split_tail folds any remaining decoded records in order, preserving refusal and receipt effects.
+    -- ResidualReplay.checked derives an ordered run from verified page deliveries and valid producer decisions.
+    -- A later lineage comparison extends only through the surviving end of any declared loss.
     -- Installing any eligible published root image and replaying its log suffix yields the fold of the full prefix modulo the family closure, with readiness decided by the recovered cut.
     -- premises: LogSegment.PrefixDurable, StoredObject.ImmutablePublication, ReplayingBinary.EncoderIdentity.
     -- class: safety.

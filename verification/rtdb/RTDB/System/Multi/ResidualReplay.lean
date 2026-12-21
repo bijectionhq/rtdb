@@ -165,6 +165,31 @@ theorem unlinked {frames : List (Core.Framed V)}
   unfold decode readPage
   split <;> simp [opened, broken]
 
+theorem evidence {rest : Chunk V A}
+    (ok : decode src linked floor after target frontier version output bytes = some rest) :
+    floor ≤ after ∧ after + bytes.length = target ∧ bytes.all Option.isSome = true ∧
+      ∃ frames, pageFrames src.basis src.openFrame after bytes = some frames ∧
+        linked after frames = true ∧ frames.mapM (src.codec.read src.basis) =
+          some (controls frontier version output ++ rest) := by
+  unfold decode readPage at ok
+  split at ok
+  · rename_i bounds
+    refine ⟨bounds.1, bounds.2.1, bounds.2.2, ?_⟩
+    cases opened : pageFrames src.basis src.openFrame after bytes with
+    | none => simp [opened] at ok
+    | some frames =>
+      refine ⟨frames, rfl, ?_⟩
+      cases links : linked after frames with
+      | false => simp [opened, links] at ok
+      | true =>
+        refine ⟨rfl, ?_⟩
+        cases parsed : frames.mapM (src.codec.read src.basis) with
+        | none => simp [opened, links, parsed] at ok
+        | some items =>
+          simp [opened, links, parsed, consume_exact] at ok
+          exact congrArg some ok
+  · contradiction
+
 /-- Splits are in decoded occurrence order. Neither a transport boundary
 nor a failed first fold entitles the caller to consume a second group. -/
 theorem split_tail {frames : List (Core.Framed V)} (left right : List (Chunk V A))
@@ -285,6 +310,49 @@ theorem stale (flush : Incorporated journal line source store i through xs m ref
   have material := congrArg Prod.fst (Option.some.inj same)
   rw [(RootPublication.published flush.publication).opened binding read] at material
   exact (Incorporation.admission flush.admitted).1 material.symm
+
+/-- Physical pages may split inside the consumed group. Recover the historical
+suffix from those pages, without a proposed split, residual list or successful
+material fold. A later declared loss bounds the lineage claim. -/
+theorem checked (flush : Incorporated journal line source store i through xs m ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : RecoveredImage.Run line source i through xs)
+    (page : Log.Page journal.view) (start : page.after = through)
+    {first last limit : Nat}
+    (pages : ReadPages H d0 states first last through page.records limit)
+    (later : i ≤ first)
+    (producer : ∀ frames items,
+      pageFrames source.basis source.openFrame through page.records = some frames →
+      frames.mapM (source.codec.read source.basis) = some items →
+      Record.Valid source.producer (Retained.project (events xs)) items) :
+    let result := resume source linkedA journal.view.floor page.after page.through
+      flush.publication.frontier flush.version flush.output read.view page.records
+    result = none ∨ ∃ ys, RecoveredImage.Run line source last page.through (xs ++ ys) ∧
+      result = full source (xs ++ ys) ∧ page.through ≤ limit ∧
+      ∀ t, ChainInjective H → last ≤ t →
+        (∀ s loss, (states t).lost s = some loss → page.through ≤ loss.through) →
+        page.records.zipIdx (through + 1) = historySlots (states t) through page.through := by
+  dsimp only
+  rw [start]
+  unfold resume
+  cases ok : decode source linkedA journal.view.floor through page.through
+      flush.publication.frontier flush.version flush.output page.records with
+  | none => exact .inl rfl
+  | some rest =>
+    obtain ⟨_, terminal, _, frames, opened, _, parsed⟩ :=
+      evidence source linkedA journal.view.floor through page.through
+        flush.publication.frontier flush.version flush.output page.records ok
+    have initial : Suffix line source i through xs i through [] := .start
+    obtain ⟨ys, suffix, flat⟩ := pages.extend_suffix initial later opened parsed
+      (by simpa using producer _ _ opened parsed)
+    rw [List.nil_append, terminal] at suffix
+    refine .inr ⟨ys, suffix.run prior, ?_, terminal ▸ pages.available,
+      fun _ inj le keep => pages.occurrences line inj le terminal keep⟩
+    change replay source read.view [rest] = _
+    rw [Incorporation.opened flush binding read]
+    unfold full
+    rw [← NonemptySuffix.replay_flat, ← NonemptySuffix.replay_flat source _ (xs ++ ys)]
+    simp [List.flatten_append, flat, List.append_assoc]
 
 end Publication
 
