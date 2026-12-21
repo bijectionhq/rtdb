@@ -8,7 +8,11 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::retry_identity::RetryIdentity;
 use rtdb_value::unit_digest::UnitDigest;
 
-use rtdb_typed::judge::judge_step::{ReceiptState, ReceiptStep, decide_receipt};
+use rtdb_typed::judge::judge_step::ReceiptStep;
+
+mod retained;
+pub(crate) use retained::Retained;
+pub(super) use retained::from_read;
 
 use super::db_writer::{ReceiptRow, Reads};
 use super::*;
@@ -98,20 +102,6 @@ impl StoredReceipt {
     }
 }
 
-/// A retained receipt row as a reader finds it: its body, or the occupancy a family erase left of it
-/// (`spec/erasure.allium` `ReceiptsRedactWhatErasureCovers`). A redacted row is never absent: it still occupies its key,
-/// so a retry under the key cannot execute again, and it discloses no outcome, fingerprint or branch.
-#[derive(Clone, Debug)]
-pub(crate) enum Retained<T> {
-    Body(T),
-    /// Recorded at `position` and system time `system_time`, its body redacted.
-    Redacted { position: u64, system_time: Timestamp },
-    /// An expired adapter answer carries its armed deadline here too.
-    /// A bounded key reached its `horizon` at the head's folded witnessed bound. It is judged from the key before its row is
-    /// read: a row compaction dropped, one it has not reached and one that never existed answer alike.
-    Expired { horizon: Timestamp },
-}
-
 impl<T> Retained<T> {
     /// The body; a redacted row refuses `RetryUnverifiable` at its position, and an expired key `KeyExpired`.
     pub(crate) fn body(self) -> Result<T> {
@@ -120,22 +110,6 @@ impl<T> Retained<T> {
             Self::Redacted { position, .. } => Err(crate::ledger::retry_unverifiable(position)),
             Self::Expired { horizon } => Err(crate::ledger::expired_key(horizon)),
         }
-    }
-
-    pub(crate) fn as_ref(&self) -> Retained<&T> {
-        match self {
-            Self::Body(body) => Retained::Body(body),
-            Self::Redacted { position, system_time } => Retained::Redacted { position: *position, system_time: *system_time },
-            Self::Expired { horizon } => Retained::Expired { horizon: *horizon },
-        }
-    }
-
-    fn try_map<U>(self, f: impl FnOnce(T) -> Result<U>) -> Result<Retained<U>> {
-        Ok(match self {
-            Self::Body(body) => Retained::Body(f(body)?),
-            Self::Redacted { position, system_time } => Retained::Redacted { position, system_time },
-            Self::Expired { horizon } => Retained::Expired { horizon },
-        })
     }
 }
 
@@ -187,19 +161,18 @@ pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdent
         // Direct adapter answers, including frameless firing refusals, are
         // staged at the decision itself. A valid older basis in this lineage
         // does not authenticate a body transplanted into another event.
-        if (stored.receipt.adapter.is_some() || retired_sources_evidence(&stored.receipt).is_some())
-            && (stored.receipt.basis.position() != position || stored.receipt.system_time != system_time)
-        {
+        if !retained::origin_matches(
+            stored.receipt.adapter.is_some(), retired_sources_evidence(&stored.receipt).is_some(),
+            (stored.receipt.basis.position(), stored.receipt.system_time), (position, system_time),
+        ) {
             return Err(invalid_record().with_prior_use_unknown());
         }
         Ok(stored)
     })?;
-    Ok(Some(match retained {
-        Retained::Body(stored) if meta.receipt_undone(stored.receipt.basis.position()) => Retained::Redacted {
-            position: stored.receipt.basis.position(), system_time: stored.receipt.system_time,
-        },
-        retained => retained,
-    }))
+    Ok(Some(retained.after_restore(|stored| {
+        let position = stored.receipt.basis.position();
+        (meta.receipt_undone(position), position, stored.receipt.system_time)
+    })))
 }
 
 impl ResolvedTransact {
@@ -308,14 +281,7 @@ pub fn require_retained_staging_release(
 /// Carry the very receipt compared by the judge into replay. Only a
 /// completed lookup can expose Proceed. Missing reads take precedence in lookup.
 pub(super) fn publication_step(row: Option<Retained<&StoredReceipt>>, intent: [u8; 32]) -> ReceiptStep<&Receipt> {
-    decide_receipt(match row {
-        None => ReceiptState::Absent,
-        Some(Retained::Body(stored)) => ReceiptState::Comparable {
-            retained: stored.publication_intent, requested: intent, recorded: &stored.receipt,
-        },
-        Some(Retained::Redacted { position, .. }) => ReceiptState::Redacted { position },
-        Some(Retained::Expired { .. }) => ReceiptState::Expired,
-    })
+    retained::publication(row, intent, |stored| (stored.publication_intent, &stored.receipt))
 }
 
 fn expired_publication() -> Anomaly {

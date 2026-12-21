@@ -118,7 +118,12 @@
       "paths": ["rust/crates/tx/src/transact/receipts.rs"],
       "require": {
         "repair precedes disclosure or absence": "let result = read\\(&reads\\);\\s*let misses = reads\\.misses\\(\\);\\s*if !misses\\.is_empty\\(\\) \\{ return Ok\\(Lookup::NeedReads\\(misses\\)\\); \\}\\s*result\\.map\\(Lookup::Found\\)",
-        "the read footprint seeds the attachment": "(?s)fn bind_receipt_units\\([^{]+\\{[^}]*let mut entries = set\\.dependencies\\(\\);.*?self\\.receipt_units = entries;",
+        "the read footprint seeds the attachment": "(?s)fn bind_receipt_units\\([^{]+\\{[^}]*let mut entries = set\\.dependencies\\(\\);.*?self\\.receipt_units = entries;"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/receipts/retained.rs"],
+      "require": {
         "redaction cannot enter the absent arm": "Some\\(Retained::Redacted \\{ position, \\.\\. \\}\\) => ReceiptState::Redacted \\{ position \\},"
       }
     },

@@ -790,6 +790,10 @@ The [event precedence key](../../rust/crates/value/src/time/event_order.rs) is s
 `smallest_bucket` derives the minimal nonnegative transaction rank under that ordering. `unsigned_word_insufficient` shows why a single unsigned 64-bit rank cannot also reserve a bucket for unpositioned commits.
 `tied_unpositioned_events` exhibits opposite document and occupancy answers when the commit order of two such rows is lost. This is a witness over input events to the reader.
 The caller supplies the coordinates, masking, order and cut. Checking the sort key does not establish the sort implementation or that every physical reader supplied all relevant rows.
+The [delivery proof](../verus/receipt_visibility/delivery.rs) follows a selected adapter receipt through [retained decoding and projection](../../rust/crates/tx/src/transact/receipts/retained.rs) and the [production judge](../../rust/crates/typed/src/judge/judge_step.rs).
+For a live slot, `retry_at` reaches `Proceed` exactly when no put or redaction wins. It compares all bytes of the requested intent with the selected body's own publication intent.
+An address error or mismatched recording position or time cannot become a vacancy. A matching live request obtains the original answer, including a refusal. Redaction or undo gives only the original position.
+The harness models a direct adapter answer or a frameless firing refusal, with identity verification, decoded body and restore membership supplied by the caller. It does not check the body codec, derivation of the rollback set, retention or final disclosure.
 
 For every byte sequence the borrowed inspection and the owned decoder agree on validity, class and horizon.
 Both compositions of the constructors and decoder preserve all bytes, and changing a bounded horizon, class or payload changes the canonical word.

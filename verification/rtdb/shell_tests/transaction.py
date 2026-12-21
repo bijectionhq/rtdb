@@ -2241,9 +2241,9 @@ class TransactionShellTests(ShellCase):
 
     def test_adapter_retries_use_the_recorded_receipt_anchor(self):
         for law, original, mutants in (
-            ("retained decoding gets its anchor from the stored row (receipt anchor ruling)",
-             "StoredReceipt::decode(&row.encoded, row.anchor, reads.record_facts())",
-             ("StoredReceipt::decode(&row.encoded, Place::Home, reads.record_facts())",)),
+            ("retained decoding borrows the body at the checked slot",
+             "StoredReceipt::decode(body, anchor, reads.record_facts())",
+             ("StoredReceipt::decode(body, Place::Home, reads.record_facts())",)),
         ):
             self.check_rejected_replacements("anchored-receipts", law, original, mutants)
 
@@ -2254,8 +2254,8 @@ class TransactionShellTests(ShellCase):
              "Place::At(place) => self.placed(place, id),", "Place::At(_) => self.of(id),"),
             ("a receipt row is staged at its anchor's iid of its id",
              "let iid = buffer.iids(&table).at(self.anchor, &self.id());", "let iid = buffer.iids(&table).of(&self.id());"),
-            ("from_cells recovers the anchor from _id alone",
-             "Some(Value::Binary(id)) => receipt_anchor(&EntityId::Binary(id.clone()), namespace, &key),",
+            ("columns recovers the anchor from _id alone",
+             "Some(Value::Binary(id)) => receipt_anchor(&EntityId::Binary(id.clone()), namespace, key.as_bytes()),",
              "Some(Value::Binary(_)) => Some(Place::Home),"),
             ("a home request's canonical bytes are its encoding and an anchored one's are the tag, its place and its encoding",
              "Place::At(place) => [ANCHOR_CANONICAL, place.as_slice(), payload.as_slice()].concat(),",
@@ -2349,8 +2349,8 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a redacted receipt occupies its key and returns the original position as unverifiable",
-            "Some(Retained::Redacted { position, .. }) => ReceiptState::Redacted { position },",
-            ("Some(Retained::Redacted { .. }) => ReceiptState::Absent,",),
+            "ReceiptStep::RetryUnverifiable { position } => Refusal::RetryUnverifiable { position: rtdb_value::coord::Version(position) },",
+            ("ReceiptStep::RetryUnverifiable { .. } => return Ok(None),",),
         )
 
     def test_publication_replay_binds_the_manifest_and_fence_premises(self):
@@ -2453,7 +2453,7 @@ class TransactionShellTests(ShellCase):
              "ReceiptStep::Replay(original) => return Ok(Some(replay(original))),",
              "ReceiptStep::Replay(original) => return Ok(None),"),
             ("the retained Publish intent must match before the original receipt is returned",
-             "retained: stored.publication_intent,", "retained: Some(stored.fingerprint),"),
+             "(stored.publication_intent, &stored.receipt)", "(Some(stored.fingerprint), &stored.receipt)"),
             ("only a successful publication settles its directory at the transaction cut",
              "decided.metadata.settle_staging(settlement.clone());", ""),
             ("the sealed receipt and the ordered request bind the same manifest",
@@ -3288,12 +3288,18 @@ class TransactionShellTests(ShellCase):
         for law, original, mutants in (
             ("recovery compares the exact unexpired adapter receipt at the requested anchor",
              "&& retired_sources_evidence(&stored.receipt).is_none()", ("",)),
-            ("retained decoding gets its anchor from the stored row (receipt anchor ruling)",
-             "stored.receipt.key != row.key || stored.receipt_namespace != row.namespace", ("false",)),
-            ("retained decoding gets its anchor from the stored row (receipt anchor ruling)",
+            ("retained decoding borrows the body at the checked slot",
+             "&stored.receipt.key != key || stored.receipt_namespace != namespace", ("false",)),
+            ("retained decoding borrows the body at the checked slot",
              "!meta.contains_origin(stored.receipt.basis)", ("false",)),
+            ("adapter body position and time must match the selected event",
+             "(stored.receipt.basis.position(), stored.receipt.system_time), (position, system_time),",
+             ("(position, system_time), (position, system_time),",)),
+            ("the decision holds the receipt read at the anchor it reads",
+             "let row = self.set.receipt(anchor, namespace.as_ref(), key.as_bytes())?;",
+             ("let row = self.set.receipt(Place::Home, namespace.as_ref(), key.as_bytes())?;",)),
             ("a receipt an in-place restore undid answers as a redacted row at its recorded position, never its body (N-T)",
-             "meta.receipt_undone(stored.receipt.basis.position())", ("false",)),
+             "meta.receipt_undone(position)", ("false",)),
             ("recovery compares the exact unexpired adapter receipt at the requested anchor",
              "stored.compare(fingerprint)", ("stored.compare(stored.fingerprint)",)),
             ("a retained native body compares its own fingerprint with the requested commitment",

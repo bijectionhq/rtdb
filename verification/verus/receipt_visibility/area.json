@@ -1,5 +1,5 @@
 {
-  "summary": "At the chosen system cut the first covering row ahead of an active erase wins. A covering row, an active erase or an unrepresentable upper endpoint settles all possible older suffixes. The actual stored operation and receipt projection recover the selected position, system time and present body, preserving occupancy after redaction. The event precedence key preserves signed transactions and full-width ordinals, including the commit order of unpositioned rows.",
+  "summary": "At the chosen system cut the first covering row ahead of an active erase wins. A covering row, an active erase or an unrepresentable upper endpoint settles all possible older suffixes. The actual stored operation and receipt projection recover the selected position, system time and present body, preserving occupancy after redaction. The event precedence key preserves signed transactions and full-width ordinals, including the commit order of unpositioned rows. The publication judge compares the selected receipt after validation and restore. Redacted and restored bodies supply only the original position, while invalid addresses or coordinates cannot become a fresh decision.",
   "flags": [
     "--edition",
     "2024",
@@ -19,7 +19,9 @@
     "rust/crates/fold-persisted/src/persisted/read_set.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/histories.rs",
-    "rust/crates/value/src/time.rs"
+    "rust/crates/value/src/time.rs",
+    "rust/crates/tx/src/transact/receipts.rs",
+    "rust/crates/tx/src/transact/db_writer.rs"
   ],
   "required_functions": {
     "proof::selected": "verification/verus/receipt_visibility/proof.rs",
@@ -38,7 +40,17 @@
     "proof::order_embedding": "verification/verus/receipt_visibility/proof.rs",
     "proof::smallest_bucket": "verification/verus/receipt_visibility/proof.rs",
     "proof::unsigned_word_insufficient": "verification/verus/receipt_visibility/proof.rs",
-    "proof::tied_unpositioned_events": "verification/verus/receipt_visibility/proof.rs"
+    "proof::tied_unpositioned_events": "verification/verus/receipt_visibility/proof.rs",
+    "proof::retained::Retained::as_ref": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::retained::Retained::try_map": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::retained::Retained::after_restore": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::retained::origin_matches": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::retained::from_read": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::retained::publication": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::judge_step::same_commitment": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::judge_step::decide_receipt": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::delivery::deliver": "verification/verus/receipt_visibility/delivery.rs",
+    "proof::delivery::retry_at": "verification/verus/receipt_visibility/delivery.rs"
   },
   "controls": {
     "drop_same_cut": {
@@ -326,6 +338,176 @@
         {
           "file": "rust/crates/value/src/time/event_order.rs",
           "function": "transaction_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_redacted_as_vacant": {
+      "defect": "A redacted row disappears while decoding stored columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "Some(ReceiptVersion::Redacted { position, system_time }) => Ok(Some(Retained::Redacted { position, system_time })),",
+          "replace": "Some(ReceiptVersion::Redacted { position, system_time }) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "from_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replace_coordinates": {
+      "defect": "Opening the body resets its recorded position.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "decode(cells)?, position, system_time",
+          "replace": "decode(cells)?, 0, system_time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "from_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retired_firing_transplant": {
+      "defect": "A frameless firing refusal accepts another event's coordinates.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "!(adapter || frameless)",
+          "replace": "!adapter"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "origin_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_origin_time": {
+      "defect": "A direct answer at the right position accepts the wrong recording time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "body.0 == event.0 && body.1.0 == event.1.0",
+          "replace": "body.0 == event.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "origin_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "undo_exposes_body": {
+      "defect": "A restore leaves a previously comparable body visible.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "if undone { return Self::Redacted",
+          "replace": "if false { return Self::Redacted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "after_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "map_changes_time": {
+      "defect": "A redacted body receives a new recording time on conversion.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "Self::Redacted { position, system_time } => Retained::Redacted { position, system_time },",
+          "replace": "Self::Redacted { position, system_time } => Retained::Redacted { position, system_time: Timestamp(0) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "try_map",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expired_loses_deadline": {
+      "defect": "Borrowing resets an expired deadline to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "Self::Expired { horizon } => Retained::Expired { horizon: *horizon },",
+          "replace": "Self::Expired { horizon } => Retained::Expired { horizon: Timestamp(0) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "as_ref",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fresh_after_redaction": {
+      "defect": "A publication can execute again after redaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "Some(Retained::Redacted { position, .. }) => ReceiptState::Redacted { position },",
+          "replace": "Some(Retained::Redacted { position, .. }) => ReceiptState::Absent,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_publish_intent": {
+      "defect": "The retained body compares against a manufactured commitment.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "retained, requested: intent, recorded",
+          "replace": "retained, requested: [0; 32], recorded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fresh_after_expiry": {
+      "defect": "An expired key can proceed with a fresh publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "Some(Retained::Expired { .. }) => ReceiptState::Expired,",
+          "replace": "Some(Retained::Expired { .. }) => ReceiptState::Absent,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "publication",
           "category": "postcondition not satisfied"
         }
       ]

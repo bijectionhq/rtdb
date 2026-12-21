@@ -64,7 +64,7 @@
         "columns recovers the anchor from _id alone": "let\\s+anchor\\s+=\\s+match\\s+cells\\.get\\(\"_id\"\\)\\s+\\{\\s+Some\\(Value::Binary\\(id\\)\\)\\s+=>\\s+receipt_anchor\\(&EntityId::Binary\\(id\\.clone\\(\\)\\),\\s+namespace,\\s+key\\.as_bytes\\(\\)\\),\\s+_\\s+=>\\s+None,\\s+\\}\\.ok_or_else\\(invalid\\)\\?;",
         "a receipt row is staged at its anchor's iid of its id": "let\\s+iid\\s+=\\s+buffer\\.iids\\(\\&table\\)\\.at\\(self\\.anchor,\\s+\\&self\\.id\\(\\)\\);",
         "staging routes every receipt-table put through the receipt row": "Effect::Put\\s+\\{\\s+table,\\s+cells,\\s+\\.\\.\\s+\\}\\s+if\\s+\\*table\\s+==\\s+receipts_table\\(\\)\\s+=>\\s+ReceiptRow::from_cells\\(cells\\)\\?\\.append\\(cut,\\s+\\&mut\\s+buffer\\)\\?,",
-        "the decision holds the receipt read at the anchor it reads": "self\\.held\\(ReadKey::Receipt\\s+\\{\\s+anchor,\\s+namespace,\\s+key:\\s+key\\.as_bytes\\(\\)\\.to_vec\\(\\)\\s+\\}\\)\\?;\\s+let\\s+\\(cells, position, system_time\\)\\s+=\\s+match\\s+self\\.set\\.receipt\\(anchor,\\s+namespace\\.as_ref\\(\\),\\s+key\\.as_bytes\\(\\)\\)\\?\\s+\\{[\\s\\S]*?let \\(place, scope, identity, body\\) = ReceiptRow::columns\\(cells\\)\\?;\\s*if\\s+\\(place,\\s+scope,\\s+&identity\\)\\s+!=\\s+\\(anchor,\\s+namespace,\\s+key\\)\\s+\\{"
+        "the decision holds the receipt read at the anchor it reads": "self\\.held\\(ReadKey::Receipt\\s+\\{\\s+anchor,\\s+namespace,\\s+key:\\s+key\\.as_bytes\\(\\)\\.to_vec\\(\\)\\s+\\}\\)\\?;\\s+let row = self\\.set\\.receipt\\(anchor, namespace\\.as_ref\\(\\), key\\.as_bytes\\(\\)\\)\\?;\\s*super::receipts::from_read\\(row, \\|cells\\| \\{\\s*let \\(place, scope, identity, body\\) = ReceiptRow::columns\\(cells\\)\\?;\\s*if\\s+\\(place,\\s+scope,\\s+&identity\\)\\s+!=\\s+\\(anchor,\\s+namespace,\\s+key\\)\\s+\\{"
       }
     },
     {
@@ -112,9 +112,9 @@
         "rust/crates/tx/src/transact/receipts.rs"
       ],
       "require": {
-        "adapter body position and time must match the selected event": "if \\(stored\\.receipt\\.adapter\\.is_some\\(\\) \\|\\| retired_sources_evidence\\(&stored\\.receipt\\)\\.is_some\\(\\)\\)\\s*&& \\(stored\\.receipt\\.basis\\.position\\(\\) != position \\|\\| stored\\.receipt\\.system_time != system_time\\)\\s*\\{\\s*return Err\\(invalid_record\\(\\)\\.with_prior_use_unknown\\(\\)\\);",
+        "adapter body position and time must match the selected event": "if !retained::origin_matches\\(\\s*stored\\.receipt\\.adapter\\.is_some\\(\\), retired_sources_evidence\\(&stored\\.receipt\\)\\.is_some\\(\\),\\s*\\(stored\\.receipt\\.basis\\.position\\(\\), stored\\.receipt\\.system_time\\), \\(position, system_time\\),\\s*\\) \\{\\s*return Err\\(invalid_record\\(\\)\\.with_prior_use_unknown\\(\\)\\);",
         "retained decoding borrows the body at the checked slot": "let Some\\(row\\) = reads\\.receipt_at\\(anchor, namespace, key\\)\\? else \\{ return Ok\\(None\\) \\};\\s*let retained = row\\.try_map\\(\\|\\(body, position, system_time\\)\\| \\{\\s*let stored = StoredReceipt::decode\\(body, anchor, reads\\.record_facts\\(\\)\\)\\?;\\s*if &stored\\.receipt\\.key != key \\|\\| stored\\.receipt_namespace != namespace\\s*\\|\\| !meta\\.contains_origin\\(stored\\.receipt\\.basis\\)\\s*\\{\\s*return Err\\(invalid_record\\(\\)\\);",
-        "a receipt an in-place restore undid answers as a redacted row at its recorded position, never its body (N-T)": "Retained::Body\\(stored\\) if meta\\.receipt_undone\\(stored\\.receipt\\.basis\\.position\\(\\)\\) => Retained::Redacted \\{\\s*position: stored\\.receipt\\.basis\\.position\\(\\), system_time: stored\\.receipt\\.system_time,"
+        "a receipt an in-place restore undid answers as a redacted row at its recorded position, never its body (N-T)": "retained\\.after_restore\\(\\|stored\\| \\{\\s*let position = stored\\.receipt\\.basis\\.position\\(\\);\\s*\\(meta\\.receipt_undone\\(position\\), position, stored\\.receipt\\.system_time\\)"
       }
     },
     {

@@ -2,6 +2,24 @@
 
 extern crate self as rtdb_format;
 extern crate self as rtdb_value;
+extern crate self as rtdb_fold_persisted;
+extern crate self as rtdb_typed;
+
+mod persisted {
+    pub use crate::receipt::ReceiptVersion;
+}
+
+mod judge {
+    pub use crate::judge_step;
+}
+
+#[path = "../../../rust/crates/typed/src/judge/judge_step.rs"]
+pub mod judge_step;
+
+#[path = "../../../rust/crates/tx/src/transact/receipts/retained.rs"]
+mod retained;
+
+mod delivery;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
