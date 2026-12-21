@@ -13,6 +13,8 @@ pub mod submessage;
 mod wire;
 #[path = "../../../rust/crates/history/src/entry/placement.rs"]
 mod placement;
+#[path = "../../../rust/crates/history/src/entry/validation.rs"]
+mod validation;
 
 use placement::{Entry, admitted, admitted_join, admitted_side, concatenated, lookup, on_side};
 use schema::{Framed, Mismatch, SchemaId};

@@ -1395,7 +1395,12 @@ Both use the production decoding loop and require the UTF-8 callback to return p
 An invalid outer envelope precedes section processing, and the first malformed section or name determines the inner refusal.
 The section body takes 38–56 bytes beyond the name and payload.
 The wrapped section takes 40–67 beyond them and exactly 41 total at a one-byte family with empty payload.
-The [history caller](../../rust/crates/history/src/entry.rs) delegates name decoding to the standard library and disallows empty, retired and duplicate names.
+The [history caller](../../rust/crates/history/src/entry.rs) delegates name decoding to the standard library and maps typed refusals.
+[Family admission](../../rust/crates/history/src/entry/validation.rs) checks the first empty, retired or repeated name in section order.
+Every refusal identifies its index, the exact original frame and a prefix containing only distinct accepted names.
+Success retains precisely the input sequence and is equivalent to that condition on the complete list.
+The proof uses the standard library set model and requires `obeys_cmp::<&str>()`.
+`names_compare` derives equivalence of ordering equality and character equality from that contract.
 The [continuing log reader](../../rust/crates/tx/src/log_entry.rs) and [checkpoint reader](../../rust/crates/fold-persisted/src/catalog/pages/root.rs) use this same decoder.
 [Entry placement](../../rust/crates/history/src/entry/placement.rs) splits by membership in the supplied list of names, preserving both relative orders and the sum of section counts.
 `placed` checks the production split, join and lookup together.
@@ -1404,7 +1409,7 @@ Every lookup returns the same first matching frame, including its schema and pay
 The pages preserve uniqueness and any per-family admission predicate through both operations.
 This permits the [page caller](../../rust/crates/fold-persisted/src/catalog/pages/root.rs) to move sections and skip a repeated set scan.
 Cross-page order is intentionally absent after the join.
-The caller's UTF-8 conversion, initial section admission, choice of names and top page presence, successful allocations and authenticated total length remain separate obligations.
+The caller's UTF-8 conversion and borrowed string ordering, choice of names and top page presence, successful allocations and authenticated total length remain separate obligations.
 The shared parser catches an incomplete field, while dropping a whole section can leave another valid entry.
 
 Verus `varint` checks the [shared unsigned field reader and writer](../../rust/crates/value/src/varint.rs).

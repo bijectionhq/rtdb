@@ -1,5 +1,5 @@
 {
-  "summary": "Prove ordered section encoding, canonical field admission, storage bounds, family and schema decisions, and lookup-preserving page placement.",
+  "summary": "Prove ordered entry encoding, canonical field admission, storage bounds, the first invalid family, schema decisions and lookup-preserving page placement.",
   "caller_sources": [
     "rust/crates/value/src/schema.rs",
     "rust/crates/history/src/entry.rs",
@@ -58,9 +58,98 @@
     "proof::placement::Entry::split": "rust/crates/history/src/entry/placement.rs",
     "proof::placement::Entry::join": "rust/crates/history/src/entry/placement.rs",
     "proof::placed": "verification/verus/entry/proof.rs",
-    "proof::joined": "verification/verus/entry/proof.rs"
+    "proof::joined": "verification/verus/entry/proof.rs",
+    "proof::placement::Entry::as_frames": "rust/crates/history/src/entry/placement.rs",
+    "proof::validation::first": "rust/crates/history/src/entry/validation.rs",
+    "proof::validation::names_compare": "rust/crates/history/src/entry/validation.rs",
+    "proof::placement::Entry::checked": "rust/crates/history/src/entry/validation.rs"
   },
   "controls": {
+    "duplicate_reason": {
+      "defect": "Treat a repeated live name as retired.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/validation.rs",
+          "find": "{ Some(Invalid::Duplicate) }",
+          "replace": "{ Some(Invalid::Retired) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/validation.rs",
+          "function": "checked",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "retired_reason": {
+      "defect": "Blame a retired section on an empty family.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/validation.rs",
+          "find": "Some(Invalid::Retired)\n",
+          "replace": "Some(Invalid::Empty)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/validation.rs",
+          "function": "checked",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "empty_reason": {
+      "defect": "Report an empty family as a repeated one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/validation.rs",
+          "find": "{ Some(Invalid::Empty) }",
+          "replace": "{ Some(Invalid::Duplicate) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/validation.rs",
+          "function": "checked",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "bad_slot": {
+      "defect": "Report slot zero after a failure later in the input.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/validation.rs",
+          "find": "Err((i, bad, rejected.swap_remove(i)))",
+          "replace": "Err((0, bad, rejected.swap_remove(i)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/validation.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_frame": {
+      "defect": "Return an earlier frame for the right rejected slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/validation.rs",
+          "find": "rejected.swap_remove(i)",
+          "replace": "rejected.swap_remove(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/validation.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "lost_name": {
       "defect": "Ignore the exact listed family.",
       "mutate": [

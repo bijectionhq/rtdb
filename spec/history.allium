@@ -1255,6 +1255,7 @@ rule RaiseFloor {
 -- Each section requires one UTF-8 family name, one 32-byte schema identity and one payload in that order.
 -- A present empty payload is distinct from a missing payload.
 -- Empty, retired or duplicate family names and unknown, reordered, repeated or noncanonical fields make the entry invalid.
+-- After structural decoding, family admission reports the first offending section in order, distinguishing empty, retired and repeated names.
 -- A malformed continuing envelope reports the history invalid-entry refusal before any operation dispatch.
 -- The surrounding authenticated length determines whether an entire section is missing.
 

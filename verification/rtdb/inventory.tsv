@@ -464,11 +464,12 @@ verification/verus/entry/area.json	-	verus	keep	r-w2-fold	Exact history section 
 verification/verus/entry/area.json	entry	verus	keep	r-w2-fold	Exact history section family, schema identity and body	design	active
 verification/verus/entry/proof.rs	-	verus	keep	r-w2-fold	Exact history section family, schema identity and body	design	active
 verification/verus/entry/proof.rs	entry	verus	keep	r-w2-fold	Exact history section family, schema identity and body	design	active
+rust/crates/history/src/entry/validation.rs	entry	verus	keep	r-w2-fold	First empty, retired or repeated family by slot and exact offending frame under standard borrowed string ordering	design	active
 rust/crates/history/src/entry/placement.rs	entry	verus	keep	r-w2-fold	Stable partition, disjoint page admission, unique families and preservation of every register lookup	design	active
 rust/crates/history/src/entry/wire.rs	entry	verus	keep	r-w2-fold	Canonical insertion and decoding of every entry slot, exact re-encoding and first malformed section or name	design	active
 rust/crates/value/src/varint.rs	entry	verus	keep	r-w2-fold	Shared minimal unsigned field lengths and their width bound	design	active
 rust/crates/value/src/submessage.rs	entry	verus	keep	r-w2-fold	Shared checked length-delimited fields and total consumption of the ordered body list	design	active
-rust/crates/history/src/entry.rs	entry	verus	keep	r-w2-fold	Caller checks UTF-8, section family admission and uniqueness and constructs an entry	design	active
+rust/crates/history/src/entry.rs	entry	verus	keep	r-w2-fold	Caller supplies UTF-8 conversion, invokes admission and maps its typed errors	design	active
 rust/crates/tx/src/log_entry.rs	entry	verus	keep	r-w2-fold	Caller uses the shared canonical entry decoder for continuing records and genesis payloads	design	active
 rust/crates/fold-persisted/src/catalog/pages/root.rs	entry	verus	keep	r-w2-fold	Caller splits head registers by family, encodes the two pages, decodes them and joins with placement checks	design	active
 rust/crates/value/src/schema/frame.rs	entry	verus	keep	r-w2-fold	Check the requested family before the exact schema and release all and only the stored payload	design	active

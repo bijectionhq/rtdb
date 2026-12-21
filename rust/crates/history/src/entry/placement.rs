@@ -17,6 +17,10 @@ pub struct Entry {
 verus! {
     impl Entry {
         pub closed spec fn frames(&self) -> Seq<Framed> { self.sections@ }
+
+        pub(super) proof fn as_frames(&self)
+            ensures self.frames() == self.sections@,
+        {}
     }
 
     pub open spec fn member(key: Seq<char>, names: Seq<&str>) -> bool {

@@ -1,12 +1,12 @@
-use std::collections::BTreeSet;
-
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_value::error::{Anomaly, Result};
 
 mod placement;
+mod validation;
 mod wire;
 
 pub use placement::Entry;
+use validation::Invalid;
 
 use crate::schemas::{ENTRY_ID, ENTRY_NAME};
 
@@ -14,22 +14,11 @@ pub type Section = Framed;
 
 impl Entry {
     pub fn new(sections: Vec<Section>) -> Result<Self> {
-        let mut families = BTreeSet::new();
-        for section in &sections {
-            if section.family().is_empty() {
-                return Err(invalid("Section family is empty"));
-            }
-            if matches!(section.family(),
-                "rtdb.fold.SlicedDefinitions" | "rtdb.fold.SlicedDefinitionsSnapshot"
-                | "rtdb.fold.TenancyEdits" | "rtdb.fold.TenancySnapshot")
-            {
-                return Err(invalid(format!("Retired C9 section family: {}", section.family())));
-            }
-            if !families.insert(section.family()) {
-                return Err(invalid(format!("Duplicate section family: {}", section.family())));
-            }
-        }
-        Ok(Self { sections })
+        Self::checked(sections).map_err(|(_, why, frame)| match why {
+            Invalid::Empty => invalid("Section family is empty"),
+            Invalid::Retired => invalid(format!("Retired C9 section family: {}", frame.family())),
+            Invalid::Duplicate => invalid(format!("Duplicate section family: {}", frame.family())),
+        })
     }
 
     pub fn single<T: Schema>(value: &T) -> Result<Self> {
@@ -194,6 +183,16 @@ mod tests {
         for entry in [repeated, absent] {
             assert_eq!(Entry::try_decode(&entry.encode_to_vec()).unwrap_err().code.name, "rtdb.history/invalid-entry");
         }
+    }
+
+    #[test]
+    fn first_invalid_family_in_order_determines_the_refusal() {
+        let retired = "rtdb.fold.TenancyEdits";
+        let result = |names: &[&str]| Entry::checked(names.iter().map(|name| section(name)).collect());
+        assert!(matches!(result(&["ok", "", retired]), Err((1, Invalid::Empty, name)) if name.family().is_empty()));
+        assert!(matches!(result(&["ok", retired, "ok"]), Err((1, Invalid::Retired, name)) if name.family() == retired));
+        assert!(matches!(result(&["ok", "Δ", "ok", retired]), Err((2, Invalid::Duplicate, name)) if name.family() == "ok"));
+        assert!(result(&["A", "A\u{301}", "Á", "a"]).is_ok());
     }
 
     #[test]
