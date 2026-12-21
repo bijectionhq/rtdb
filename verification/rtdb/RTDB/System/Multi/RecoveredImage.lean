@@ -1766,6 +1766,14 @@ theorem Suffix.run (tail : Suffix line src i n xs j k ys) (prior : Run line src 
   | start => simpa using prior
   | next _ page ih => simpa only [List.append_assoc] using Run.next ih page
 
+/-- A run already supplies every page for installation from birth.
+No checkpoint selection or second interpretation is required. -/
+theorem Run.from_birth (run : Run line src i n xs) :
+    Suffix line src 0 0 [] i n xs := by
+  induction run with
+  | birth => exact .start
+  | next _ page ih => exact .next ih page
+
 private theorem advance_failed (source : Source B V A) (chunk : Chunk V A) :
     advance source none chunk = none := by
   unfold advance applyChunk
@@ -3676,16 +3684,12 @@ theorem RecoveredA.cuts {source : Source (Packet V) V A}
         (emptyMaterial, directory (initialA xs).receipts) [row 4, row 5, row 6] =
           some (emptyMaterial, directory (Retained.project (events [xs,ys]))) := by
   obtain ⟨w⟩ := h.surviving
-  obtain ⟨base, restored, _⟩ := w.placements
+  have direct := w.prior.from_birth.place .birth w.binding (m := emptyMaterial) w.folded
+  have restored := w.placements.2.1
   have opened := w.publication.opened w.binding w.read
   have live := w.live
   rw [opened, w.installed.2] at live
-  refine ⟨w.store, w.binding, ?_, restored, live⟩
-  rw [opened] at base
-  change Placement (HistoryA.line row) source w.store 0 3 [xs] ⟨emptyMaterial,
-    annotate (directory (Retained.project (events [xs]))) (Retained.project (events [xs]))⟩ at base
-  rw [annotate_self _ (coherent _)] at base
-  exact base
+  exact ⟨w.store, w.binding, direct, restored, live⟩
 
 /-- Every later full read uses the very same suffix, even when the
 response arrived in fragments. No separate producer run is needed. -/
@@ -4361,6 +4365,7 @@ end Witnesses
 
 #print axioms Election.cut
 #print axioms Suffix.run
+#print axioms Run.from_birth
 #print axioms Suffix.place
 #print axioms Suffix.installed
 #print axioms Suffix.observe
