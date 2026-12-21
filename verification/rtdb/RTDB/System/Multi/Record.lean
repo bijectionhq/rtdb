@@ -331,6 +331,53 @@ theorem original {xs ys : List (Item V A C)}
     exact ⟨i, rfl, pred, guardPos, made, sample, fresh, selected,
       (valid.writes (List.mem_append.mpr (.inr (List.mem_cons_self ..)))).trans selected.symm⟩
 
+/-- Interrupting immediately before the original leaves no occurrence
+    under its slot. Even an empty arm changes this list from [] to [[]]. -/
+theorem Valid.arm_cut {xs ys : List (Item V A C)}
+    (valid : Valid p s (xs ++ .tx tx ops :: ys)) :
+    xs.filterMap (operationsAt tx.request.slot) = [] ∧
+    (xs ++ .tx tx ops :: ys).filterMap (operationsAt tx.request.slot) = [ops] := by
+  have bound := ordered_decisions (serialized_ordered valid.serialized) tx.request.slot
+  rw [← count] at bound
+  have head : (Item.tx tx ops :: ys).filterMap (operationsAt tx.request.slot) =
+      ops :: ys.filterMap (operationsAt tx.request.slot) := by simp [operationsAt]
+  rw [List.filterMap_append, head, List.length_append, List.length_cons] at bound
+  have before : (xs.filterMap (operationsAt tx.request.slot)).length = 0 := by omega
+  have after : (ys.filterMap (operationsAt tx.request.slot)).length = 0 := by omega
+  have left : xs.filterMap (operationsAt tx.request.slot) = [] := by simpa using before
+  have right : ys.filterMap (operationsAt tx.request.slot) = [] := by simpa using after
+  exact ⟨left, by rw [List.filterMap_append, head, left, right]⟩
+
+/-- The receipt, every declared dependency and the entire ordered arm
+    belong to one read round and one original. In particular any charge
+    and application ordinals in the arm have the same issuer. -/
+theorem Valid.joint_opening {xs ys : List (Item V A C)}
+    (valid : Valid p s (xs ++ .tx tx ops :: ys))
+    (read : codec.read basis f = some (.tx tx ops)) :
+    ∃ i r b, p.input tx.pos = some i ∧ i.turn.request = tx.request ∧
+      i.turn.reads = some r ∧ r.cut = i.turn.predecessor ∧ r.slot = tx.request.slot ∧
+      (∀ key ∈ i.turn.required, key ∈ r.dependencies) ∧
+      (r.cut.pos, r.cut.time) =
+        ((xs.map Item.events).flatten.foldl Retained.step s).lastTx.getD p.birth ∧
+      i.globalThrough + 1 = tx.pos ∧ basis.version f.pos = some tx.pos ∧
+      f.stored.entry = .batch b ∧ b.ops = i.selected ∧
+      xs.filterMap (operationsAt r.slot) = [] ∧
+      (xs ++ .tx tx ops :: ys).filterMap (operationsAt r.slot) = [b.ops] ∧
+      (∀ answer, tx.decision = .refused answer → b.ops = []) := by
+  obtain ⟨i, input, previous, through, made, _, _, selected, _⟩ := original valid
+  obtain ⟨r, reads, cut, slot, complete, _⟩ := Retained.ordered_read _ _ _ made
+  obtain ⟨_, _, request, _⟩ := Retained.judge_append _ _ _ made
+  obtain ⟨version, _, b, entry, _, _, arm, operations⟩ := transaction read
+  have whole := selected.trans operations
+  refine ⟨i, r, b, input, request, reads, cut, slot, complete, ?_, through, version,
+    entry, whole.symm, ?_, ?_, ?_⟩
+  · rw [cut, previous]
+  · rw [slot]
+    exact valid.arm_cut.1
+  · rw [slot, valid.arm_cut.2, operations]
+  · intro answer refused
+    simpa [application, refused] using arm
+
 /-- The selected operation at each ordinal, including an absent ordinal,
 comes from the same turn as the opened issuer, tag and version.
 The split is by recorded items, before dropping control events. -/
@@ -340,10 +387,9 @@ theorem original_operations {xs ys : List (Item V A C)}
     ∃ i b, p.input tx.pos = some i ∧ i.turn.request = tx.request ∧
       basis.version f.pos = some tx.pos ∧ f.stored.entry = .batch b ∧
       ∀ n : Nat, b.ops[n]? = i.selected[n]? := by
-  obtain ⟨i, input, _, _, made, _, _, selected, _⟩ := original valid
-  obtain ⟨_, _, request, _⟩ := Retained.judge_append _ _ _ made
-  obtain ⟨version, _, b, entry, _, _, _, operations⟩ := transaction read
-  exact ⟨i, b, input, request, version, entry, fun n => by rw [selected, operations]⟩
+  obtain ⟨i, _, b, input, request, _, _, _, _, _, _, version, entry, whole, _⟩ :=
+    valid.joint_opening read
+  exact ⟨i, b, input, request, version, entry, fun n => by rw [whole]⟩
 
 /-- Missing, joined, unrecorded and answered attempts cannot account
     for a transaction, even if the request and proposed grant match. -/
@@ -1004,6 +1050,8 @@ end Reserve
 #print axioms decoded
 #print axioms Valid.serialized
 #print axioms original
+#print axioms Valid.arm_cut
+#print axioms Valid.joint_opening
 #print axioms ExampleA.interpreted
 
 end RTDB.System.Multi.Record

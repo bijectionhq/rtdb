@@ -32,6 +32,15 @@ The counter encoding requires a stable key per claim and no reset during the rac
 It supplies no correspondence to secondary-index `RequireUnique` or to a registered procedure.
 The signed range example projects only claim puts and holds payload and visibility fixed.
 
+`guarded_exchange_iff` requires admission on both sides of the exchange for each guard list.
+The row fold then agrees through any common replay suffix, but a reader whose basis splits the two turns can distinguish them.
+In `crossed_claims` both requests win in the same order and the full row images agree, yet the first debit receives a different claim.
+`System.Multi.Record.Valid.joint_opening` uses the actual anchored slot to recover one complete list and the final prefetch for all declared reads.
+`Valid.arm_cut` counts an empty arm as one occurrence and an interruption before that original as zero.
+This identifies any charge encoded in the selected operations with its original transaction and ordinal.
+The mapping from logical reads to declared dependencies and the physical encoding of charges remain producer obligations.
+In particular the R126 deciding-owner counter in `spec/transaction.allium` has its own metering address and cannot be inferred from a stock key or a receipt slot.
+
 ## Registered counter procedures
 
 The passive registry retains a checked group and either bounds alone, a trusted metered adapter, or the exhaustive boolean table of an inventory export.

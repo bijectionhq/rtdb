@@ -18,6 +18,11 @@
 -- A free stock row cannot justify a partial debit when the claim is taken, and a free claim cannot be taken when stock is exhausted.
 -- With both addresses disjoint the turns exchange their positions while preserving selected writes per request and final rows.
 -- A stale common guard on the inserted claim refuses before alternative selection.
+-- Exchanging two primaries requires each guard list to pass both at the seed and after the other complete batch.
+-- A disjoint debit and claim can still touch a declared read of the other request.
+-- At a cut before an original, its anchored slot contributes no arm.
+-- At a cut including it, that slot contributes one whole ordered arm, even if the arm is empty.
+-- Matching final rows and winner keys cannot identify which claim accompanied which debit.
 -- An installed inventory predicate binds the IR, runtime, export and exhaustive boolean table for a unit decrement.
 -- Its capacity is 1 through 4095 and its zero byte must deny.
 -- The deployment owner authenticates the target and supplies bounded export answers for its exact domain.

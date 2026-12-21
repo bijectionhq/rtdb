@@ -230,6 +230,147 @@ theorem claim_phantom (a : RetryKey) :
   obtain ⟨_, _, _, _, _, hit, miss, _, _⟩ := empty_thresholds_diverge
   exact ⟨rfl, rfl, rfl, hit, miss⟩
 
+/-- A guard refusal preempts even the keyed empty arm. -/
+private theorem gated (bs : List (Batch Int64)) (key : RetryKey) (i x : Bool)
+    (gs : List Guard) (pos : Nat) (ops : List (Op Int64)) :
+    submit bs key i x gs = recorded pos key ops ↔
+      Guard.admitWithEraseRanges projection (history bs) 0 gs = .ok () ∧
+      submit bs key i x [] = recorded pos key ops := by
+  have empty : Guard.admitWithEraseRanges projection (history bs) 0 [] = .ok () :=
+    (guard_exact _ _ _ _).mpr (by simp)
+  cases gate : Guard.admitWithEraseRanges projection (history bs) 0 gs with
+  | error cause =>
+    simp [submit, prepareSubmissionWithEraseRanges, Submission.guards, gate,
+      Except.mapError, recorded, Functor.map, Except.map]
+  | ok done =>
+    cases done
+    simp [submit, prepareSubmissionWithEraseRanges, Submission.guards, gate, empty]
+
+/-- All recorded outcomes, including a keyed denial. The second admission
+    is at the predecessor containing the first pair, never at the seed. -/
+theorem guarded_selection_iff (a b : RetryKey) (i x j y : Bool) (ga gb : List Guard)
+    (ops : List (Op Int64)) :
+    let first := record 2 a (writes i x)
+    (submit [] a i x ga = recorded 2 a (writes i x) ∧
+      submit [first] b j y gb = recorded 3 b ops) ↔
+    Guard.admitWithEraseRanges projection (history []) 0 ga = .ok () ∧
+    Guard.admitWithEraseRanges projection (history [first]) 0 gb = .ok () ∧
+    ops = (if i = j ∨ x = y then [] else writes j y) := by
+  intro first
+  have pair := serial_pair a b i x j y
+  rw [gated [] a i x ga, gated [first] b j y gb, pair.1, pair.2]
+  constructor
+  · rintro ⟨⟨ha, _⟩, hb, recordedEq⟩
+    refine ⟨ha, hb, ?_⟩
+    exact congrArg (fun result : Except SubmissionRefusal (PreparedSubmission Int64) =>
+      match result with
+      | .ok (.writes _ batch) => batch.val.ops
+      | _ => []) recordedEq.symm
+  · rintro ⟨ha, hb, rfl⟩
+    exact ⟨⟨ha, rfl⟩, hb, rfl⟩
+
+/-- Exact criterion for two primaries in this order. A basis valid only at
+    the later cut is allowed for the second request. -/
+theorem guarded_pair_iff (a b : RetryKey) (i x j y : Bool) (ga gb : List Guard) :
+    let first := record 2 a (writes i x)
+    (submit [] a i x ga = recorded 2 a (writes i x) ∧
+      submit [first] b j y gb = recorded 3 b (writes j y)) ↔
+    Guard.admitWithEraseRanges projection (history []) 0 ga = .ok () ∧
+    Guard.admitWithEraseRanges projection (history [first]) 0 gb = .ok () ∧
+    i ≠ j ∧ x ≠ y := by
+  intro first
+  rw [guarded_selection_iff a b i x j y ga gb]
+  by_cases clash : i = j ∨ x = y
+  · rw [if_pos clash]
+    constructor
+    · rintro ⟨_, _, impossible⟩
+      cases impossible
+    · exact fun h => False.elim ((not_or.mpr h.2.2) clash)
+  · obtain ⟨items, tokens⟩ := not_or.mp clash
+    simp [items, tokens]
+
+/-- Exchange at the preparation boundary includes both crossed guard checks.
+    The carried suffix is a row replay, with no promise about later guards
+    that inspect positions inside the exchanged block. -/
+theorem guarded_exchange_iff (a b : RetryKey) (i x j y : Bool) (ga gb : List Guard) :
+    let left := record 2 a (writes i x)
+    let right := record 2 b (writes j y)
+    ((submit [] a i x ga = recorded 2 a (writes i x) ∧
+      submit [left] b j y gb = recorded 3 b (writes j y)) ∧
+     (submit [] b j y gb = recorded 2 b (writes j y) ∧
+      submit [right] a i x ga = recorded 3 a (writes i x)) ∧
+     ∀ tail : List (Entry Int64),
+       tail.foldl (applyEntry machine) (rowsAt [left, record 3 b (writes j y)]) =
+       tail.foldl (applyEntry machine) (rowsAt [right, record 3 a (writes i x)])) ↔
+    i ≠ j ∧ x ≠ y ∧
+    Guard.admitWithEraseRanges projection (history []) 0 ga = .ok () ∧
+    Guard.admitWithEraseRanges projection (history []) 0 gb = .ok () ∧
+    Guard.admitWithEraseRanges projection (history [left]) 0 gb = .ok () ∧
+    Guard.admitWithEraseRanges projection (history [right]) 0 ga = .ok () := by
+  intro left right
+  rw [guarded_pair_iff a b i x j y ga gb, guarded_pair_iff b a j y i x gb ga]
+  constructor
+  · rintro ⟨⟨ha, hb', items, tokens⟩, ⟨hb, ha', _⟩, _⟩
+    exact ⟨items, tokens, ha, hb, hb', ha'⟩
+  · rintro ⟨items, tokens, ha, hb, hb', ha'⟩
+    refine ⟨⟨ha, hb', items, tokens⟩, ⟨hb, ha', Ne.symm items, Ne.symm tokens⟩, ?_⟩
+    intro tail
+    exact congrArg (fun rows => tail.foldl (applyEntry machine) rows)
+      (exchange a b i x j y items tokens).2.2.2.2
+
+/-- At the interrupt after the first complete turn both stock and claim
+    are visible. A disjoint contender still cannot cross its declared read. -/
+theorem interrupted_guard (a b : RetryKey) :
+    let first := record 2 a (writes false false)
+    let guard : Guard := ⟨claims, ⟨[1], some [2], rfl⟩, 1⟩
+    submit [] a false false = recorded 2 a (writes false false) ∧
+    submit [] b true true [guard] = recorded 2 b (writes true true) ∧
+    submit [first] b true true [] = recorded 3 b (writes true true) ∧
+    submit [first] b true true [guard] = .error (.guard (.touched 0 2)) ∧
+    rowsAt [first] stock (iid false) = some 1 ∧
+    rowsAt [first] claims (iid false) = some 10 ∧
+    rowsAt [first] stock (iid true) = some 2 ∧
+    rowsAt [first] claims (iid true) = none := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Even the full row image and the ordered winner list forget which
+    claim went with which debit. The two prefixes distinguish the pairing. -/
+theorem crossed_claims (a b : RetryKey) :
+    let l := record 2 a (writes false false)
+    let r := record 2 a (writes false true)
+    let ls := [l, record 3 b (writes true true)]
+    let rs := [r, record 3 b (writes true false)]
+    (submit [] a false false = recorded 2 a (writes false false) ∧
+      submit [l] b true true = recorded 3 b (writes true true)) ∧
+    (submit [] a false true = recorded 2 a (writes false true) ∧
+      submit [r] b true false = recorded 3 b (writes true false)) ∧
+    rowsAt ls = rowsAt rs ∧ winners ls = winners rs ∧
+    rowsAt [l] claims (iid false) = some 10 ∧ rowsAt [r] claims (iid false) = none := by
+  intro l r ls rs
+  refine ⟨serial_pair a b false false true true, serial_pair a b false true true false,
+    ?_, rfl, rfl, rfl⟩
+  funext t k
+  let before := rowsAt [] t k
+  change (if t = claims ∧ k = iid true then some 10 else
+           if t = stock ∧ k = iid true then some 1 else
+           if t = claims ∧ k = iid false then some 10 else
+           if t = stock ∧ k = iid false then some 1 else before) =
+         (if t = claims ∧ k = iid false then some 10 else
+           if t = stock ∧ k = iid true then some 1 else
+           if t = claims ∧ k = iid true then some 10 else
+           if t = stock ∧ k = iid false then some 1 else before)
+  by_cases c : t = claims
+  · have away : t ≠ stock := fun eq => (show claims ≠ stock by decide) (c.symm.trans eq)
+    simp only [away, false_and, ite_false]
+    exact same_value _ _ _ _
+  · simp only [c, false_and, ite_false]
+
+#print axioms guarded_selection_iff
+#print axioms guarded_pair_iff
+#print axioms guarded_exchange_iff
+#print axioms interrupted_guard
+#print axioms crossed_claims
+
 #print axioms serial_pair
 #print axioms original_winner
 #print axioms neither_point_suffices
