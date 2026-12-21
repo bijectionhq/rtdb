@@ -152,7 +152,7 @@ theorem Step.target {a b : World} (s : Step a b) : b.record.target = a.record.ta
 theorem Step.generation {a b : World} (s : Step a b) :
     a.record.generation ≤ b.record.generation := by
   cases s with
-  | rotate w next newer => exact Nat.le_of_lt newer
+  | rotate next newer => exact Nat.le_of_lt newer
   | send => exact Nat.le_refl _
   | land => exact Nat.le_refl _
   | drop => exact Nat.le_refl _
@@ -161,7 +161,7 @@ theorem Step.generation {a b : World} (s : Step a b) :
 theorem Step.retains {a b : World} (s : Step a b) (h : Holder) (p : Publication)
     (other : p.identity ≠ a.record.target) : p ∈ b.copies h ↔ p ∈ a.copies h := by
   cases s with
-  | land w request => exact removeAt_retains w.record.target request.2 h w.copies p other
+  | land request _ => exact removeAt_retains a.record.target request.2 h a.copies p other
   | send => exact Iff.rfl
   | drop => exact Iff.rfl
   | rotate => exact Iff.rfl
@@ -170,7 +170,7 @@ theorem Step.retains {a b : World} (s : Step a b) (h : Holder) (p : Publication)
 theorem Step.shrinks {a b : World} (s : Step a b) (h : Holder) (p : Publication)
     (kept : p ∈ b.copies h) : p ∈ a.copies h := by
   cases s with
-  | land w request => exact removeAt_subset w.record.target request.2 h w.copies p kept
+  | land request _ => exact removeAt_subset a.record.target request.2 h a.copies p kept
   | send => exact kept
   | drop => exact kept
   | rotate => exact kept
@@ -178,10 +178,10 @@ theorem Step.shrinks {a b : World} (s : Step a b) (h : Holder) (p : Publication)
 
 theorem Step.settled {a b : World} (s : Step a b) (ok : Settled a) : Settled b := by
   cases s with
-  | land w request =>
+  | land request _ =>
     intro j free p kept
-    exact ok j free p (removeAt_subset w.record.target request.2 j w.copies p kept)
-  | settle w h _ listed _ complete absent =>
+    exact ok j free p (removeAt_subset a.record.target request.2 j a.copies p kept)
+  | settle h _ listed _ complete absent =>
     intro j free p kept
     by_cases same : j = h
     · subst same
@@ -197,17 +197,17 @@ theorem Step.fresh_current {a b : World} (s : Step a b) (request : Nat × Holder
     (now : request ∈ b.inflight) (new : request ∉ a.inflight) :
     request.1 = a.record.generation := by
   cases s with
-  | send w generation h current _ =>
-    change request ∈ (generation, h) :: w.inflight at now
+  | send generation h current _ =>
+    change request ∈ (generation, h) :: a.inflight at now
     rcases List.mem_cons.mp now with same | old
     · subst same
       exact current
     · exact absurd old new
-  | land w r _ =>
-    change request ∈ w.inflight.erase r at now
+  | land r _ =>
+    change request ∈ a.inflight.erase r at now
     exact absurd (List.mem_of_mem_erase now) new
-  | drop w r _ =>
-    change request ∈ w.inflight.erase r at now
+  | drop r _ =>
+    change request ∈ a.inflight.erase r at now
     exact absurd (List.mem_of_mem_erase now) new
   | rotate => exact absurd now new
   | settle => exact absurd now new
@@ -429,7 +429,7 @@ theorem stale_send_refused {b : World} (s : Step w7 b) (h : Holder) : (1, h) ∉
   have empty : w7.inflight = [] := by decide
   have two : w7.record.generation = 2 := by decide
   have fresh := Step.fresh_current s (1, h) now (by rw [empty]; simp)
-  exact absurd (fresh.trans two) (by decide)
+  exact absurd (fresh.trans two) (by decide : (1 : Nat) ≠ 2)
 
 /-- Unknown closure: landing and losing one request leave the same record and
 network but different copies. Settling without a listing is unsafe in the second. -/
@@ -487,14 +487,14 @@ theorem keyed_land (w : World) (generation : Nat) (key : Nat × Nat)
   rw [← atKey, eraseKey_eq_deleteExact _ _ (fun p member same => only p member (same.trans atKey))]
   simp [World.land, removeAt]
 
-/-- The campaign's root objects: the first image at key 7, then the second and the successor. -/
+/-- The campaign's root objects: the first image at key 7, then the boundary and the second image. -/
 def rootKeys : List (Nat × Nat) := [providerKey retired.identity, (1, 9), (1, 12)]
 
 /-- 16's released ranking grants exactly the first image's key. -/
 theorem ranked :
     retiredKeys rootKeys
-        (rank [RootRetention.Campaign.first, RootRetention.Campaign.second,
-            RootRetention.Campaign.successor]
+        (rank [RootRetention.Campaign.image1, RootRetention.Campaign.boundary,
+            RootRetention.Campaign.image2]
           (RootRetention.Campaign.floor RootRetention.Campaign.releasedLease none) false false) =
       [providerKey retired.identity] := by
   rw [RootRetention.Campaign.released_first]
@@ -503,8 +503,8 @@ theorem ranked :
 /-- With 12's pin still live the ranking grants no key and nothing is removed. -/
 theorem pinned_grants_nothing :
     retiredKeys rootKeys
-        (rank [RootRetention.Campaign.first, RootRetention.Campaign.second,
-            RootRetention.Campaign.successor]
+        (rank [RootRetention.Campaign.image1, RootRetention.Campaign.boundary,
+            RootRetention.Campaign.image2]
           (RootRetention.Campaign.floor RootRetention.Campaign.releasedLease (some 30)) false false) =
       [] := by
   rw [RootRetention.Campaign.pin_keeps_first]
@@ -523,8 +523,8 @@ certified version, the production key erase equals its exact landing, and settle
 leaves the other namespace and the shared page. -/
 theorem ranked_removal :
     retiredKeys rootKeys
-        (rank [RootRetention.Campaign.first, RootRetention.Campaign.second,
-            RootRetention.Campaign.successor]
+        (rank [RootRetention.Campaign.image1, RootRetention.Campaign.boundary,
+            RootRetention.Campaign.image2]
           (RootRetention.Campaign.floor RootRetention.Campaign.releasedLease none) false false) =
       [providerKey keyed.record.target] ∧
     SoleAt (providerKey keyed.record.target) keyed.record.target (keyed.copies .provider) ∧
