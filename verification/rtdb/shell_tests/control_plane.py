@@ -3713,8 +3713,8 @@ class ControlPlaneShellTests(ShellCase):
              "log.adopt_move_at(&old, fence.id()?).await",
              "from_log.adopt_move_at(&old, fence.id()?).await"),
             ("a moved cut retains its time and digest from the checked source observation",
-             "let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;",
-             "let encoded = encode_with_birth(epoch, RecordedCut::default(), &bytes, birth, next.version)?;"),
+             "let encoded = encode_with_birth(self.entropy.as_ref(), epoch, cut, &bytes, birth, next.version)?;",
+             "let encoded = encode_with_birth(self.entropy.as_ref(), epoch, RecordedCut::default(), &bytes, birth, next.version)?;"),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
 
@@ -3810,8 +3810,8 @@ class ControlPlaneShellTests(ShellCase):
             ("a pool move carries the source's birth slot to the destination head",
              "split_birth(working).ok_or_else(malformed)?.0", "BirthEvidence::default()"),
             ("a pool move carries the source's birth slot to the destination head",
-             "let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;",
-             "let encoded = encode_with_birth(epoch, cut, &bytes, BirthEvidence::default(), next.version)?;"),
+             "let encoded = encode_with_birth(self.entropy.as_ref(), epoch, cut, &bytes, birth, next.version)?;",
+             "let encoded = encode_with_birth(self.entropy.as_ref(), epoch, cut, &bytes, BirthEvidence::default(), next.version)?;"),
         ):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
         for original, replacement in (

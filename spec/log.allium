@@ -362,6 +362,12 @@
 -- An inline annex whose control section or namespace count exceeds its 16-bit length field refuses TooLarge and is never written.
 -- Every annex change opens the current annex, neutral record included, and writes it back through the one annex update.
 -- That update refuses a moving head, encodes through the scoped register, and compare-and-sets at the observed head version.
+-- A direct conditional update keeps the same open head, owner, feed key and seal nonce and advances the register version by exactly one.
+-- The old tag, writer epoch, cut, birth evidence and last seal survive as the comparison basis and carried metadata.
+-- Invalid direct updates cannot become seals. Every seal presents its own envelope.
+-- Ambiguous annex readback decides only at the exact successor version.
+-- Matching bytes on that open successor with the original nonce prove the proposed result, even if an equivalent sender delivered it.
+-- Later versions leave the outcome unknown even if the same bytes appear again.
 -- A caller retrying over competing annex writes makes at most sixteen attempts before answering Busy.
 -- Every stored log frame is bounded by the size of its ciphertext plus FRAME_OVERHEAD_MAX, including genesis with its signed birth, except an idle Beacon whose signed position evidence is bounded by the append limit.
 -- Continuing frames have a smaller overhead bound because their headers carry no birth.

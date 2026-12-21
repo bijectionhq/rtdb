@@ -831,11 +831,17 @@ class LogShellTests(ShellCase):
             ("a retry reads the original receipt position", "self.cut_lsn(receipt.basis.version())?",
              "self.cut_lsn(receipt.basis.position() + 1)?"),
             ("an annex only cas reuses the cut epoch and last seal without an event",
-             "let annex = encode_with_birth(*epoch, *cut, &bytes, birth, *last_seal)?;",
-             "let annex = encode_with_birth(next.version.0, *cut, &bytes, birth, *last_seal)?;"),
+             "let annex = encode_with_birth(self.entropy.as_ref(), *epoch, *cut, &bytes, birth, *last_seal)?;",
+             "let annex = encode_with_birth(self.entropy.as_ref(), next.version.0, *cut, &bytes, birth, *last_seal)?;"),
+            ("an annex only cas reuses the cut epoch and last seal without an event",
+             "= &before && envelope.is_none() {", "= &before {"),
+            ("an annex only cas reuses the cut epoch and last seal without an event",
+             "(next.version.0, next.nonce),", "(next.version.0, current.nonce),"),
+            ("an annex only cas reuses the cut epoch and last seal without an event",
+             "current.feed_key == next.feed_key,", "true,"),
             ("writes without events go directly to the per-database register",
-             "CasOutcome::of_put(self.store.put_if(key, bytes.clone(), condition).await)?",
-             "CasOutcome::of_put(self.store.put_if(key, bytes.clone(), Condition::Absent).await)?"),
+             "put_if_exact(self.store.as_ref(), key, bytes, condition).await",
+             "put_if_exact(self.store.as_ref(), key, bytes, Condition::Absent).await"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 

@@ -23,6 +23,9 @@ mod lapse_deadline;
 #[path = "../../../../rust/crates/log/src/restorable_floor/release.rs"]
 mod release;
 
+#[path = "../../../../rust/crates/log/src/scoped_head/annex_step.rs"]
+mod annex_step;
+
 #[path = "../../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
 
@@ -57,6 +60,49 @@ use timestamp::Timestamp;
 use vstd::prelude::*;
 
 verus! {
+
+/// A delayed direct write names the exact next version of the
+/// snapshot it was prepared from. At the receiver this is admissible
+/// only over that snapshot's version and nonce on the same open head.
+fn annex_delivery(
+    shape: head::HeadShape, current: (u64, u128), source: (u64, u128),
+    offered: (u64, u128), same_owner: bool, same_feed: bool, same_head: bool,
+) -> (accepted: bool)
+    requires offered.0 == source.0 + 1, offered.1 == source.1,
+    ensures accepted == (
+        !(shape is End) && current == source && same_owner && same_feed && same_head
+    ),
+{
+    let keep = head::transition(shape, head::NextShape::SetAnnex, head::Recovered::NotRun);
+    let admitted = annex_step::accepts(
+        current, offered, matches!(shape, head::HeadShape::End { .. }), same_owner, same_feed, same_head,
+    );
+    proof {
+        assert((keep == Ok(head::Transition::KeepHead)) == !(shape is End));
+        assert(admitted == (keep == Ok(head::Transition::KeepHead) && current == source
+            && same_owner && same_feed && same_head));
+    }
+    admitted
+}
+
+/// Apply the pinned head settlement law exactly as an ambiguous
+/// set_annex does. An equal annex at a still later version cannot
+/// identify this write. A seal with identical content has a new nonce.
+fn annex_reply(
+    expected: (u64, u128), observed: (u64, u128), shape: head::HeadShape, same_bytes: bool,
+) -> (reply: Verdict<segment::CasDecision>)
+    ensures
+        ((reply is Decided) == (observed.0 == expected.0 + 1)),
+        (reply == Verdict::Decided(segment::CasDecision::Won)) == (
+            observed.0 == expected.0 + 1 && observed.1 == expected.1 && !(shape is End) && same_bytes
+        ),
+        observed.0 != expected.0 + 1 ==> reply == Verdict::Pending,
+{
+    let same_seal = observed.1 == expected.1;
+    let recorded = same_seal && !matches!(shape, head::HeadShape::End { .. }) && same_bytes;
+    let settlement = head::settle_unknown_seal(expected.0, observed.0, observed.0, false, recorded);
+    head::settled_write(settlement)
+}
 
 /// This is the journal admission check, before a fresh head witness.
 /// The two bounds of a single keeper round need no ordering assumption.

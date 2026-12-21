@@ -196,6 +196,21 @@ A rootless live move keeps the final genesis and its sealed checkpoint in the so
 `DatabaseLog::take_over_from` uses the scoped register's passive `TakeOver` port to call Logkeeper as the receiving pool and resumes an interrupted live move from its source end.
 The scoped head register checks the source end's destination, epoch and fenced predecessor before it lets the receiving pool create the successor.
 The successor carries the source feed key, annex, recorded cut and birth and restore evidence in that same create-only CAS.
+The scoped register distinguishes a direct conditional annex write from a seal by the operation sent.
+The [annex check](../../rust/crates/log/src/scoped_head/annex_step.rs) accepts only the version immediately after the current open head, with the same database, pool, feed key, head value and seal nonce.
+A skipped version, a reused version or an attempted advance at the version limit fails.
+The scoped wrapper retains the writer epoch, cut, birth evidence and last seal and applies the original tag comparison.
+A selected move or resume still fences the write, and a private restore keeps it busy.
+An explicit seal always follows seal admission.
+
+If the write has an unknown outcome, Logkeeper can settle it from the exact successor version.
+An open successor with the original nonce and the proposed bytes witnesses a win.
+Another successor at that version proves a loss.
+Matching bytes after intervening changes leave the outcome unknown.
+The [joint proof](../../verification/rtdb/dependencies/segment_collection/proof.rs) uses the pinned transition and settlement laws on the decoded fields.
+It assumes faithful identity and byte comparisons, seal nonce freshness and the single-register compare-and-set contract.
+An indistinguishable write of the very same annex witnesses the proposed result without identifying a network delivery.
+
 An empty head annex is encoded as zero bytes.
 A nondefault annex without a version ceiling or stamp namespaces starts with `rtdb/head-annex/v4\0`.
 An annex with a ceiling uses `rtdb/head-annex/v5\0` followed by the eight-byte big-endian ceiling and the same body.

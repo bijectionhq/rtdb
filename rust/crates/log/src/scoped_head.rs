@@ -1,4 +1,5 @@
 mod annex_records;
+mod annex_step;
 pub use annex_records::{checked_control_body, control_record_key};
 
 use std::{future::Future, sync::{Arc, Mutex, OnceLock, Weak}};
@@ -1766,6 +1767,30 @@ impl ScopedHeadRegisters {
             } else {
                 None
             };
+            let birth = if let Some(prior) = prior.as_deref() {
+                let working = PendingRestore::decode(prior).map_or(prior, |pending| pending.working);
+                split_birth(working).ok_or_else(malformed)?.0
+            } else { BirthEvidence::default() };
+            // The sender chooses the operation. Never reinterpret
+            // malformed direct bytes as a seal, or a seal as an annex.
+            if let Some((current, epoch, cut, last_seal)) = &before && envelope.is_none() {
+                if !annex_step::accepts(
+                    (current.version.0, current.nonce),
+                    (next.version.0, next.nonce),
+                    matches!(&current.head, Head::End { .. }),
+                    current.db == next.db,
+                    current.feed_key == next.feed_key,
+                    current.head == next.head,
+                ) {
+                    return Err(malformed());
+                }
+                if prior.as_deref().is_some_and(|prior| prior.starts_with(RESTORE_TAG)) {
+                    return Err(RegisterError::Busy);
+                }
+                let annex = encode_with_birth(self.entropy.as_ref(), *epoch, *cut, &bytes, birth, *last_seal)?;
+                self.require_unfenced_write(current).await?;
+                return self.commit_head(key, annex, condition).await;
+            }
             let roll_epoch = match (roll, before.as_ref(), &next.head) {
                 (
                     Some(segment),
@@ -1836,21 +1861,6 @@ impl ScopedHeadRegisters {
                     (Some(bytes), Some(batch)) if BatchSeal::decode(&bytes).as_ref() == Some(batch) => {}
                     _ => return Err(RegisterError::Lost),
                 }
-            }
-            let birth = if let Some(prior) = prior.as_deref() {
-                let working = PendingRestore::decode(prior).map_or(prior, |pending| pending.working);
-                split_birth(working).ok_or_else(malformed)?.0
-            } else { BirthEvidence::default() };
-            if let Some((current, epoch, cut, last_seal)) = &before
-                && current.nonce == next.nonce
-                && Versioned::from(current.clone()).differs_only_by_annex(&Versioned::from(next.clone()))
-            {
-                if prior.as_deref().is_some_and(|prior| prior.starts_with(RESTORE_TAG)) {
-                    return Err(RegisterError::Busy);
-                }
-                let annex = encode_with_birth(self.entropy.as_ref(), *epoch, *cut, &bytes, birth, *last_seal)?;
-                self.require_unfenced_write(current).await?;
-                return self.commit_head(key, annex, condition).await;
             }
             let fork_evidence = match &next.head {
                 Head::Cold(image) if condition == Condition::Absent
@@ -2228,6 +2238,33 @@ mod tests {
             registers.put_cursor(&db, Orphan, zero, Condition::Matches(saved)).await.unwrap();
             assert_eq!(registers.read(&db, None).await.unwrap().head, head);
         });
+    }
+
+    #[tokio::test]
+    async fn direct_head_updates_require_the_exact_annex_successor() {
+        use logkeeper::HeadRegister;
+
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
+        let registers = ScopedHeadRegisters::new(rtdb_effects::system::entropy(), Arc::new(MemoryRegisters::new()));
+        let current = HeadRecord {
+            db: db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(db.db),
+            version: HeadVersion(1), nonce: 1, annex: Bytes::new(),
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
+        };
+        let key = head_key(&db);
+        let tag = registers.put_if(&key, current.bytes().into(), Condition::Absent).await.unwrap();
+        let direct = |next: &HeadRecord| registers.put_if(&key, next.bytes().into(), Condition::Matches(tag.clone()));
+        let next = HeadRecord { version: HeadVersion(2), ..current.clone() };
+        for invalid in [
+            current.clone(),
+            HeadRecord { version: HeadVersion(3), ..next.clone() },
+            HeadRecord { nonce: 2, ..next.clone() },
+            HeadRecord { feed_key: logkeeper_contract::FeedKey::for_database(DbId(2)), ..next.clone() },
+        ] {
+            assert_eq!(direct(&invalid).await, Err(malformed()));
+        }
+        direct(&next).await.unwrap();
+        assert_eq!(direct(&next).await, Err(RegisterError::Lost));
     }
 
     #[tokio::test]

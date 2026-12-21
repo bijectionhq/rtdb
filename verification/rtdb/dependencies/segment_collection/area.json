@@ -1,5 +1,5 @@
 {
-  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A candidate exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external. The collection section uses zero, eight or twenty-four bytes in both head layouts. A restart recovers its exact fields with any bounded suffix. A clean pass at a signed point separates any two held claims if all such probes are permitted.",
+  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A candidate exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external. The collection section uses zero, eight or twenty-four bytes in both head layouts. A restart recovers its exact fields with any bounded suffix. A clean pass at a signed point separates any two held claims if all such probes are permitted. A direct conditional update must preserve the open head, placement, feed and seal nonce and offer the exact successor version. The pinned head transition and settlement laws decide admission and ambiguous readback on those projections. Scope, head decoding, authentic identity comparisons and the object comparison remain external.",
   "flags": [
     "--edition",
     "2024",
@@ -74,7 +74,13 @@
     "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
     "proof::deadline::WitnessedDeadline::from_instant": "rust/crates/log/src/time/deadline.rs",
     "proof::reopen": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::claim_probe": "verification/rtdb/dependencies/segment_collection/proof.rs"
+    "proof::claim_probe": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::annex_step::accepts": "rust/crates/log/src/scoped_head/annex_step.rs",
+    "proof::head::transition": "verification/rtdb/dependencies/segment_collection/head.rs",
+    "proof::head::settle_unknown_seal": "verification/rtdb/dependencies/segment_collection/head.rs",
+    "proof::head::settled_write": "verification/rtdb/dependencies/segment_collection/head.rs",
+    "proof::annex_delivery": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::annex_reply": "verification/rtdb/dependencies/segment_collection/proof.rs"
   },
   "controls": {
     "strict": {
@@ -458,10 +464,102 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "annex_jump": {
+      "defect": "Accept a skipped or older version on a direct write.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "&& current.0.checked_add(1) == Some(next.0)",
+          "replace": "&& current.0 != next.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "function": "accepts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "annex_feed": {
+      "defect": "Allow the direct update to replace the feed key.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "        && same_feed\n        && same_head",
+          "replace": "        && same_head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "function": "accepts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "annex_nonce": {
+      "defect": "Allow a direct update to replace the seal nonce in code and contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "        && next.1 == current.1\n        && current.0.checked_add(1)",
+          "replace": "        && current.0.checked_add(1)"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "&& next.1 == current.1 && next.0 == current.0 + 1",
+          "replace": "&& next.0 == current.0 + 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "annex_delivery",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "seal_as_reply": {
+      "defect": "Treat the same bytes from an intervening seal as this annex update.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "let recorded = same_seal && !matches!",
+          "replace": "let recorded = !matches!"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "annex_reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "annex_aba": {
+      "defect": "Count matching bytes at a later revision as success of this original write.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "head::settle_unknown_seal(expected.0, observed.0, observed.0, false, recorded)",
+          "replace": "head::settle_unknown_seal(expected.0, observed.0, expected.0.saturating_add(1), false, recorded)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "annex_reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   },
   "caller_sources": [
     "rust/crates/log/src/time.rs",
+    "rust/crates/log/src/scoped_head.rs",
+    "rust/crates/log/src/database_scope.rs",
     "rust/crates/log/src/restorable_floor.rs",
     "rust/crates/log/src/head_annex.rs",
     "rust/crates/log/src/head_annex/bounded.rs",
