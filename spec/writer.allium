@@ -780,6 +780,11 @@ rule GroupCommitQueuedWrites {
     -- Each released ordinary publication permits at most one intake window under current pressure.
     -- An expiry order checks settlement before staging and rechecks its permit with its own reservation outstanding.
     -- Each flush section group reacquires the prefix before its first reservation, including RootCovered after RootPublish.
+    -- RegisteredPublication.Installation projects these reservations at 25, 27 and 28 from one recorder, after a settled seat at 24.
+    -- Schedule's flush handler instead spends 25 on a cut before admitting any files (Installation.handler_gap).
+    -- The quiet catalog recording starts empty, stages at tag zero and publishes at tag one.
+    -- Reading tag two selects the registered winner, while a promotion using tag zero leaves only pending protection.
+    -- This inventory is distinct from the writer seal register and does not authenticate checkpoint bytes.
     -- Without it the actor skips idle and byte triggers, offers no job root and refuses pending maintenance while preserving withdrawal and recovery.
     -- On every schedule a recovering writer owes no boundary cut and has a retry armed that needs no client write, from which a recovered retry serves and a fenced one withdraws (RTDB.System.Multi.Schedule.recovering_armed, retry_progress; Schedule.Control.idle_unarmed, 5a7d4a81c4).
     -- Progress is stated given a witnessed time advance: a retry of an unknown append resolves, resumed or fenced, at the first keeper time round past its undecided deadline (RTDB.Log.Settle.progress_given_witnessed_advance, Premise ledger X-20), so no host timer decides when the writer settles; X-17 remains only for an armed retry running at all.

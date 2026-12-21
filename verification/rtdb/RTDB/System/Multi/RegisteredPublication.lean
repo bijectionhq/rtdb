@@ -196,6 +196,126 @@ theorem checkpoint {states : Nat → Keeper (Compose.Database.Slot V)}
   rw [extended, List.take_append_of_le_length (Nat.le_of_eq size.symm),
     List.take_of_length_le (Nat.le_of_eq size), same]
 
+namespace Installation
+
+set_option maxRecDepth 32768
+set_option maxHeartbeats 8000000
+
+open NativePublication (Tagged cas)
+
+/-- This is the local recording of a new inventory, independent of the
+HeadAnnex seal cursor. No prior checkpoint bytes or winner are imported. -/
+def prior (D : Type) : Tagged D := ⟨0, NativePublication.empty D⟩
+
+theorem current (D : Type) : (prior D).value.epoch ≤ 3 := Nat.zero_le _
+theorem free (D : Type) : ((prior D).value.roots 24).winner = none := rfl
+
+/-- A quiet lease schedule in keeper microseconds with one unchanged issuer. -/
+def checks : Checks := ⟨100, 101, 102, 103, 104, [(3, 24)], [(3, 24)], []⟩
+
+theorem accepted : checks.accepts = true := by decide
+
+/-- Only the seat, settled ticket domain and physical cursor are projected.
+The prehistory witnesses occupancy, not the application contents at 22. -/
+def prefixEvents : List Schedule.Event :=
+  List.replicate 22 (.tx .imported) ++ [.tx (.at .claim 23), .tx (.at .terminal 24)]
+
+def seated := Schedule.exec Schedule.fixed Schedule.init prefixEvents
+
+def filed := (seated.emit (.file .batches)).emit (.file .receipts)
+def landed := filed.emit (.publish seated.rs.current)
+
+private def reserve (w : Schedule.W) (n : Nat) (serving : w.phase = .serving)
+    (tip : w.rs.lsn = n) : Reservation 3 n :=
+  ⟨w, ⟨fun _ => none, fun _ => none, w.rs.lsn + 1, none⟩, 3,
+    ⟨by simp [Schedule.W.seatPhase, serving], rfl, Nat.le_refl _, tip.symm,
+      rfl, fun _ => rfl⟩⟩
+
+def tables : Reservation 3 24 := reserve seated 24 rfl rfl
+def publish : Reservation 3 26 := reserve filed 26 rfl rfl
+def coverage : Reservation 3 27 := reserve landed 27 rfl rfl
+
+theorem reservations :
+    Schedule.Reachable Schedule.fixed tables.writer ∧
+    publish.writer = (tables.writer.emit (.file .batches)).emit (.file .receipts) ∧
+    coverage.writer = publish.writer.emit (.publish tables.writer.rs.current) ∧
+    tables.window.position = 25 ∧ publish.window.position = 27 ∧
+    coverage.window.position = 28 ∧ (coverage.writer.emit .beacon).rs.lsn = 28 :=
+  ⟨⟨prefixEvents, rfl⟩, rfl, rfl, tables.next, publish.next, coverage.next, rfl⟩
+
+/-- The recorder projection does not license a native flush at the same
+positions. The handler needs an extra cut before accepting the files. -/
+theorem handler_gap :
+    Schedule.step Schedule.fixed seated (.file .batches) = seated ∧
+    (Schedule.advance seated .cut).rs.lsn = 25 ∧
+    (Schedule.advance seated .cut).rs.cut.map Schedule.Cut.through = some 24 ∧
+    (Schedule.advance seated .cut).rs.lsn ≠ tables.writer.rs.lsn :=
+  ⟨rfl, rfl, rfl, by change 25 ≠ 24; decide⟩
+
+variable {D : Type}
+
+/-- Read the durable result of the two edits. No independent read oracle
+chooses a register at the selected database. -/
+def view (s : Store A D) (db : Nat) (book : Tagged D) : Store A D :=
+  { s with register := fun k => if k = db then book.value.roots else s.register k }
+
+def media (s : Store A D) (db digest : Nat) (im : Image A) : Store A D :=
+  view s db ((plan digest).finish (s.digest (writePages im)) (prior D) checks)
+
+theorem sample (s : Store A D) (db digest : Nat) (im : Image A) :
+    (media s db digest im).register db 24 =
+      ((plan digest).finish (s.digest (writePages im)) (prior D) checks).value.roots 24 := by
+  simp only [media, view, ↓reduceIte]
+
+theorem binding {s : Store A D} (db digest : Nat) (im : Image A) (b : Binding s) :
+    Binding (media s db digest im) := ⟨b.header, b.catalog⟩
+
+def opened {s : Store A D} {r : RootRef Nat D} (db digest : Nat) (im : Image A)
+    (read : Opened s r) : Opened (media s db digest im) r :=
+  ⟨read.fetched, read.evidence, read.maskingBase, read.stored, read.loss, read.found,
+    read.checkedBasis, read.raised, read.sealedRaise, read.pages, read.available,
+    read.checked, read.canonical, read.decoded⟩
+
+theorem installed (s : Store A D) (db digest : Nat) (im : Image A) :
+    let d := s.digest (writePages im)
+    let stage := (plan digest).pending d (prior D)
+    let book := (plan digest).finish d (prior D) checks
+    cas (prior D) 0 3 (.hot [0, 6, 24] .absent (some (24, d))) = (.applied, stage) ∧
+    (stage.value.roots 24).protects d ∧ (stage.value.roots 24).winner = none ∧
+    cas stage 1 3 (.hot [0, 6, 24] (.covered (24, d)) none) = (.applied, book) ∧
+    book.tag = 2 ∧ (media s db digest im).register db 24 = book.value.roots 24 ∧
+    ((media s db digest im).register db 24).winner = some d := by
+  intro d stage book
+  have staged := RootPublication.staged (p := plan digest) (catalog := d) (current D)
+  refine ⟨rfl, staged.1, staged.2.trans (free D), ?_, ?_, sample s db digest im, ?_⟩
+  · simp only [book, Plan.finish, accepted, ite_true, Plan.registered, (positions digest).1] <;> rfl
+  · simp only [book, Plan.finish, accepted, ite_true, Plan.registered, (positions digest).1] <;> rfl
+  · rw [sample, Plan.finish, if_pos accepted]
+    exact RootPublication.winner (p := plan digest) (current D) (free D) rfl (Nat.le_refl 24)
+
+/-- A delayed promotion still holds the tag of the empty book. Protection
+survives conflict, but the committed checkpoint cannot claim a winner. -/
+theorem stale (s : Store A (List R)) (im : Image A) (digest : Nat)
+    (timeline : Log.Logkeeper.Timeline HistoryA.hash [] key states)
+    (source : Source R V A) (atIndex : Nat) (reference : RootRef Nat (List R)) :
+    let d := s.digest (writePages im)
+    let stage := (plan digest).pending d (prior (List R))
+    let reply := cas stage 0 3 (.hot [0, 6, 24] (.covered (24, d)) none)
+    reply = (.conflict, stage) ∧ (reply.2.value.roots 24).protects d ∧
+    ¬ Nonempty (Published timeline source (view s source.db reply.2) atIndex 24 im reference) := by
+  intro d stage reply
+  have refused : reply = (.conflict, stage) := rfl
+  have held := RootPublication.staged (p := plan digest) (catalog := d) (current (List R))
+  refine ⟨refused, held.1, ?_⟩
+  rintro ⟨pub⟩
+  have won := pub.won
+  simp only [view, refused, ↓reduceIte] at won
+  have vacant : (stage.value.roots 24).winner = none := held.2.trans (free (List R))
+  have impossible := vacant.symm.trans won
+  cases impossible
+
+end Installation
+
 end
 
 end RTDB.System.Multi.RegisteredPublication
