@@ -1630,7 +1630,7 @@ proof fn prepared_delivery_before_send<D>(
 }
 
 
-/// Before the permanent seal, every deadline read from the journal
+/// Before the first physical sweep, every deadline read from the journal
 /// comes from the first actually installed settlement for that span.
 /// No later observation, delayed write or failed request changes it.
 proof fn settlement_from_delivery<D>(
@@ -1639,7 +1639,7 @@ proof fn settlement_from_delivery<D>(
     requires
         0 <= n <= deliveries.len() == leases.len(),
         issued_history(deliveries),
-        !(lease_before(leases, n) is Sealed),
+        forall|i: int| 0 <= i < n ==> !#[trigger] swept(leases, i),
         journal(leases, deliveries, n) == Some(row),
         row.state == Settled(deadline),
     ensures
@@ -1656,9 +1656,6 @@ proof fn settlement_from_delivery<D>(
         forall|k: int| source < k <= n ==>
             phase(#[trigger] journal(leases, deliveries, k)) == Some(Settled(deadline)),
 {
-    assert forall|i: int| 0 <= i < n implies !#[trigger] swept(leases, i) by {
-        if swept(leases, i) { sealed_lease_cannot_reopen(leases, i, n); }
-    }
     before_sweep(leases, deliveries, n);
     delivery_refines_replay(deliveries, n, n);
     let edits = committed(deliveries, n);
@@ -1686,6 +1683,221 @@ proof fn settlement_from_delivery<D>(
     i
 }
 
+/// A read and a later check may be separated by any number of further
+/// comparisons, refinements, lost replies and duplicate deliveries.
+proof fn settlement_through_readback<D>(
+    leases: Seq<LeaseEvent>, deliveries: Seq<Option<Proposal<D>>>,
+    at: int, n: int, row: Row<D>, deadline: D,
+)
+    requires
+        0 <= at <= n <= deliveries.len() == leases.len(),
+        issued_history(deliveries),
+        forall|i: int| 0 <= i < n ==> !#[trigger] swept(leases, i),
+        journal(leases, deliveries, at) == Some(row),
+        row.state == Settled(deadline),
+    ensures
+        journal(leases, deliveries, n) matches Some(after)
+            && after.state == Settled(deadline) && refines(after.extent, row.extent),
+{
+    before_sweep(leases, deliveries, at);
+    before_sweep(leases, deliveries, n);
+    delivery_refines_replay(deliveries, at, n);
+    delivery_refines_replay(deliveries, n, n);
+    let edits = committed(deliveries, n);
+    terminal_and_settlement_persist(edits, committed(deliveries, at).len() as int, edits.len() as int);
+}
+
+/// An asynchronous listing supplies keys. Each fresh object read can
+/// observe a different prefix of the same delivery history for that key.
+#[verifier::reject_recursive_types(I)]
+pub(crate) struct Scan<I, D> {
+    leases: Seq<LeaseEvent>,
+    deliveries: spec_fn(I) -> Seq<Option<Proposal<D>>>,
+    reads: Seq<int>,
+    through: int,
+}
+
+spec fn observed<I, D>(scan: Scan<I, D>, item: (I, Row<D>), i: int) -> bool {
+    let calls = (scan.deliveries)(item.0);
+    &&& calls.len() == scan.leases.len()
+    &&& issued_history(calls)
+    &&& 0 <= scan.reads[i] <= scan.through
+    &&& journal(scan.leases, calls, scan.reads[i]) == Some(item.1)
+}
+
+/// Only read provenance is assumed. The lease may already have sealed,
+/// but the evidence must be used before the first physical sweep.
+pub(crate) closed spec fn sampled<I, D>(scan: Scan<I, D>, entries: Seq<(I, Row<D>)>) -> bool {
+    &&& 0 <= scan.through <= scan.leases.len()
+    &&& forall|k: int| 0 <= k < scan.through ==> !#[trigger] swept(scan.leases, k)
+    &&& scan.reads.len() == entries.len()
+    &&& forall|i: int| 0 <= i < entries.len() ==> observed(scan, #[trigger] entries[i], i)
+}
+
+/// The matching CAS delivered a settlement on this span before the
+/// read. Its deadline remains installed through the stated endpoint,
+/// even if an observation has since supplied more ancestry.
+spec fn installed<I, D>(
+    scan: Scan<I, D>, item: (I, Row<D>), i: int, past: spec_fn(D) -> bool, source: int,
+) -> bool {
+    let calls = (scan.deliveries)(item.0);
+    &&& 0 <= source < scan.reads[i]
+    &&& calls[source] matches Some(request)
+        && request.expected == journal(scan.leases, calls, source)
+        && journal(scan.leases, calls, source + 1) == Some(request.proposed)
+        && (request.edit matches Edit::Settle(span, d)
+            && valid(span) && refines(item.1.extent, span)
+            && item.1.state == Settled(d) && request.proposed.state == Settled(d) && past(d))
+    &&& forall|k: int| 0 <= k <= source ==>
+        !(phase(#[trigger] journal(scan.leases, calls, k)) matches Some(Settled(_)))
+    &&& forall|k: int| source < k <= scan.through ==>
+        phase(#[trigger] journal(scan.leases, calls, k)) == Some(item.1.state)
+    &&& journal(scan.leases, calls, scan.through) matches Some(after)
+        && after.state == item.1.state && refines(after.extent, item.1.extent)
+}
+
+proof fn observed_settlement<I, D>(
+    scan: Scan<I, D>, entries: Seq<(I, Row<D>)>, i: int, past: spec_fn(D) -> bool,
+) -> (source: int)
+    requires
+        sampled(scan, entries), 0 <= i < entries.len(), released(entries[i].1, past),
+    ensures installed(scan, entries[i], i, past, source),
+{
+    let item = entries[i];
+    let row = item.1;
+    let calls = (scan.deliveries)(item.0);
+    let read = scan.reads[i];
+    let d = match row.state { Settled(value) => value, _ => arbitrary() };
+    assert(observed(scan, item, i));
+    let source = settlement_from_delivery(scan.leases, calls, read, row, d);
+    settlement_through_readback(scan.leases, calls, read, scan.through, row, d);
+    assert forall|k: int| source < k <= scan.through implies
+        phase(#[trigger] journal(scan.leases, calls, k)) == Some(row.state) by {
+        if read < k { settlement_through_readback(scan.leases, calls, read, k, row, d); }
+    }
+    source
+}
+
+/// The source index belongs to the key at that same journal position.
+pub(crate) closed spec fn backed<I, D>(
+    scan: Scan<I, D>, item: (I, Row<D>), i: int, past: spec_fn(D) -> bool,
+) -> bool {
+    exists|s: int| #[trigger] installed(scan, item, i, past, s)
+}
+
+spec fn backed_position<I, D>(
+    scan: Scan<I, D>, entries: Seq<(I, Row<D>)>, past: spec_fn(D) -> bool, p: u64,
+) -> bool {
+    exists|i: int| 0 <= i < entries.len()
+        && #[trigger] entries[i].1.extent.base <= p <= entries[i].1.extent.end
+        && backed(scan, entries[i], i, past)
+}
+
+pub(crate) closed spec fn backed_range<I, D>(
+    scan: Scan<I, D>, entries: Seq<(I, Row<D>)>, past: spec_fn(D) -> bool, base: u64, cut: u64,
+) -> bool {
+    &&& forall|j: int| 0 <= j < entries.len() && #[trigger] entries[j].1.extent.base < cut
+        && (base <= entries[j].1.extent.end || base <= entries[j].1.extent.base)
+        ==> backed(scan, entries[j], j, past)
+    &&& forall|p: u64| base <= p < cut ==> #[trigger] backed_position(scan, entries, past, p)
+}
+
+/// Listing the keys is separate from looking them up. Every observed
+/// row has its own read time. No atomic snapshot is required.
+pub(crate) proof fn sampled_range<I, D>(
+    scan: Scan<I, D>, entries: Seq<(I, Row<D>)>, past: spec_fn(D) -> bool, base: u64, cut: u64,
+)
+    requires sampled(scan, entries), released_range(entries, past, base, cut),
+    ensures backed_range(scan, entries, past, base, cut),
+{
+    assert forall|j: int| 0 <= j < entries.len() && #[trigger] entries[j].1.extent.base < cut
+        && (base <= entries[j].1.extent.end || base <= entries[j].1.extent.base)
+        implies backed(scan, entries[j], j, past) by {
+        observed_settlement(scan, entries, j, past);
+    }
+    assert forall|p: u64| base <= p < cut implies
+        #[trigger] backed_position(scan, entries, past, p) by {
+        assert(released_position(entries, past, p));
+        let i = choose|i: int| 0 <= i < entries.len()
+            && #[trigger] entries[i].1.extent.base <= p <= entries[i].1.extent.end
+            && released(entries[i].1, past);
+        assert(backed(scan, entries[i], i, past));
+    }
+}
+
+/// The listing sees both keys before either settles. The first gains
+/// a predecessor between reads and the second settles afterwards.
+/// Both reads support the range although the observed rows never coexist.
+/// A seal preserves evidence, and a later sweep can remove it.
+#[verifier::spinoff_prover]
+proof fn staggered_reads_cover_a_frame() {
+    let a = SegmentExtent { base: 1, end: 2, begins_log: false, predecessor: None };
+    let stronger = SegmentExtent { base: 1, end: 2, begins_log: false, predecessor: Some(23) };
+    let b = SegmentExtent { base: 1, end: 2, begins_log: true, predecessor: None };
+    let old_a = fixed_span(a, Terminal);
+    let old_b = fixed_span(b, Terminal);
+    let row_a = fixed_span(a, Settled(5));
+    let row_b = fixed_span(b, Settled(9));
+    let new_a = fixed_span(stronger, Settled(5));
+    let create_a = Proposal { expected: None, edit: Edit::End(a), proposed: old_a };
+    let settle_a = Proposal { expected: Some(old_a), edit: Edit::Settle(a, 5), proposed: row_a };
+    let observe_a = Proposal { expected: Some(row_a), edit: Edit::Observe(stronger), proposed: new_a };
+    let create_b = Proposal { expected: None, edit: Edit::End(b), proposed: old_b };
+    let settle_b = Proposal { expected: Some(old_b), edit: Edit::Settle(b, 9), proposed: row_b };
+    let calls_a = seq![None, Some(create_a), None, Some(settle_a), Some(observe_a), None, None, None];
+    let calls_b = seq![None, None, Some(create_b), None, None, Some(settle_b), None, None];
+    let leases = seq![
+        LeaseEvent::CreateOpen, LeaseEvent::Other, LeaseEvent::Other, LeaseEvent::Other,
+        LeaseEvent::Other, LeaseEvent::Other, LeaseEvent::Seal, LeaseEvent::Sweep,
+    ];
+    let scan = Scan {
+        leases, deliveries: |id: u128| if id == 7 { calls_a } else { calls_b },
+        reads: seq![4int, 6int], through: 7,
+    };
+    let entries = seq![(7u128, row_a), (8u128, row_b)];
+    let past = |d: i64| d <= 9;
+    assert(issued(create_a) && issued(settle_a) && issued(observe_a));
+    assert(issued(create_b) && issued(settle_b));
+    assert forall|i: int| 0 <= i < 8 implies (
+        #[trigger] calls_a[i] matches Some(request) ==> issued(request)) by {
+        assert(calls_a[i] == Some(create_a) || calls_a[i] == Some(settle_a)
+            || calls_a[i] == Some(observe_a) || calls_a[i] is None);
+    }
+    assert forall|i: int| 0 <= i < 8 implies (
+        #[trigger] calls_b[i] matches Some(request) ==> issued(request)) by {
+        assert(calls_b[i] == Some(create_b) || calls_b[i] == Some(settle_b) || calls_b[i] is None);
+    }
+    reveal_with_fuel(lease_before, 9);
+    reveal_with_fuel(journal, 9);
+    assert forall|k: int| 0 <= k < 7 implies !#[trigger] swept(leases, k) by {
+        assert(!(leases[k] is Sweep));
+    }
+    assert(journal(leases, calls_a, 3) == Some(old_a) && journal(leases, calls_b, 3) == Some(old_b));
+    assert(journal(leases, calls_a, 4) == Some(row_a));
+    assert(journal(leases, calls_b, 6) == Some(row_b));
+    assert forall|i: int| 0 <= i < entries.len() implies observed(scan, #[trigger] entries[i], i) by {
+        assert(i == 0 || i == 1);
+    }
+    assert(sampled(scan, entries));
+    assert forall|k: int| 0 <= k <= 7 implies
+        !(#[trigger] journal(leases, calls_a, k) == Some(row_a)
+            && journal(leases, calls_b, k) == Some(row_b)) by {
+        if k <= 4 { assert(k == 0 || k == 1 || k == 2 || k == 3 || k == 4); }
+        else { assert(k == 5 || k == 6 || k == 7); }
+    }
+    assert forall|i: int| 0 <= i < entries.len() implies released(#[trigger] entries[i].1, past) by {
+        assert(i == 0 || i == 1);
+    }
+    assert forall|p: u64| 1 <= p < 3 implies #[trigger] released_position(entries, past, p) by {
+        assert(entries[1].1.extent.base <= p <= entries[1].1.extent.end);
+    }
+    sampled_range(scan, entries, past, 1, 3);
+    assert(backed(scan, entries[0], 0, past) && backed(scan, entries[1], 1, past));
+    assert(lease_before(leases, 7) is Sealed);
+    assert(journal(leases, calls_a, 7) == Some(new_a));
+    assert(journal(leases, calls_b, 7) == Some(row_b));
+    assert(journal(leases, calls_a, 8) is None && journal(leases, calls_b, 8) is None);
+}
 
 /// The source theorem applies both to a retry that changes the row and
 /// to the next retry that reuses it. The same schedule can recreate a

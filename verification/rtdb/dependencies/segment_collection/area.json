@@ -1,5 +1,5 @@
 {
-  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external.",
+  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment.",
   "flags": [
     "--edition",
     "2024",
@@ -34,7 +34,12 @@
     "proof::production::certified_history_version": "rust/crates/reclaim/src/history.rs",
     "proof::witnessed_time::RelayWitness::judge": "verification/rtdb/dependencies/segment_collection/witnessed_time.rs",
     "proof::read_terminal": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::terminal_probe": "verification/rtdb/dependencies/segment_collection/proof.rs"
+    "proof::terminal_probe": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::laws::settlement_from_delivery": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::settlement_through_readback": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::observed_settlement": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::sampled_range": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::staggered_reads_cover_a_frame": "verification/verus/reclaim_kernel/laws.rs"
   },
   "controls": {
     "strict": {

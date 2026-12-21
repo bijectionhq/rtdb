@@ -678,7 +678,19 @@ The initial sender can have lost its reply.
 A later registration still has continuous authority back to the original preparation.
 The checked witness in `registration_survives_lost_reply_but_not_sweep` also delivers a late creation after cleanup.
 Its apparent First state cannot supply a new live permit.
-Before the permanent seal, `settlement_from_delivery` identifies the first actually installed acknowledgment on the exact range and proves its deadline persists.
+Until the first physical sweep, `settlement_from_delivery` identifies the first installed acknowledgment on the exact range and proves its deadline persists.
+This includes the time between the permanent seal and journal cleanup.
+
+The [collector](../../rust/crates/reclaim-ledger/src/collection.rs) lists keys and reads each object separately.
+For a certified range, `sampled_range` identifies a matching settlement write on each observed key in range and proves its deadline is still present when the scan ends.
+This works for different read times on different keys.
+An extent can gain authenticated ancestry between two reads.
+In `staggered_reads_cover_a_frame`, the listing sees two keys before either settles.
+The first settles, is read and gains a link before the second settles.
+Both readings supply evidence although the two observed rows never coexist.
+An ensuing sweep removes both.
+The result concerns the keys returned by the listing.
+Completeness of the inventory, including rivals created concurrently, still requires a provider and caller argument.
 
 The delivery proof assumes well-issued proposals, faithful serialization and comparisons whose matching tags identify the expected decoded bytes.
 The asynchronous implementation, lease register, authenticated extents, sender preparation, regional acknowledgments and keeper time still need refinement.

@@ -28,7 +28,9 @@ mod laws;
 
 use deadline::WitnessedDeadline;
 use frontier::{ends_at, first_in, follows, projects, row_deadlines, row_links, terminal};
-use laws::{collection_receipt_matches_journal, released_range, terminal_trace};
+use laws::{
+    Scan, backed_range, collection_receipt_matches_journal, released_range, sampled, sampled_range, terminal_trace,
+};
 use retirement::{Row, SegmentRetirementState::Settled};
 use timestamp::Timestamp;
 use vstd::prelude::*;
@@ -40,13 +42,16 @@ verus! {
 fn witnessed_receipt(
     entries: &[(u128, Row<WitnessedDeadline>)], lower: Timestamp, upper: Timestamp,
     candidate: u64, previous: u64, archive_bound: u64,
+    Ghost(scan): Ghost<Scan<u128, WitnessedDeadline>>,
 ) -> (receipt: Option<u64>)
     ensures receipt matches Some(version) ==> {
         let links = row_links(entries@, |id: u128| id);
+        let past = |d: WitnessedDeadline| d.instant().0 <= lower.0;
         &&& version == candidate && previous < version
         &&& (archive_bound <= 1 || (exists|base: u64|
             #[trigger] first_in(links, links.len() as int, Some(base))
-                && released_range(entries@, |until: WitnessedDeadline| until.instant().0 <= lower.0, base, archive_bound)))
+                && released_range(entries@, past, base, archive_bound)
+                && (sampled(scan, entries@) ==> backed_range(scan, entries@, past, base, archive_bound))))
     },
 {
     let key = |id: u128| -> (value: u128)
@@ -61,10 +66,22 @@ fn witnessed_receipt(
         assert(projects(key, |id: u128| id));
         assert(projects(expired, |until: WitnessedDeadline| until.instant().0 <= lower.0));
     }
-    collection_receipt_matches_journal(
+    let receipt = collection_receipt_matches_journal(
         entries, key, expired, candidate, previous, archive_bound, 0,
         Ghost(|id: u128| id), Ghost(|until: WitnessedDeadline| until.instant().0 <= lower.0),
-    )
+    );
+    proof {
+        if receipt is Some && archive_bound > 1 {
+            let links = row_links(entries@, |id: u128| id);
+            let past = |d: WitnessedDeadline| d.instant().0 <= lower.0;
+            let base = choose|base: u64| #[trigger] first_in(links, links.len() as int, Some(base))
+                && released_range(entries@, past, base, archive_bound);
+            if sampled(scan, entries@) {
+                sampled_range(scan, entries@, past, base, archive_bound);
+            }
+        }
+    }
+    receipt
 }
 
 /// Evaluate the persisted scalar in the same interval as a direct read.

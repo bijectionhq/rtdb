@@ -264,7 +264,9 @@ entity SegmentRetirement {
     -- A tagged miss, a lost creation reply or a conflict with the permanent disposal seal withholds the send.
     -- A late segment journal write after sweep cannot pass this gate.
     -- Both a changed registration and an unchanged Shared retry require a continuously active preparation on this range.
-    -- Before the permanent seal the first installed acknowledgement fixes the deadline through every later pre-seal read.
+    -- The first installed acknowledgement fixes the deadline through every read before the first physical sweep, including reads after the permanent seal.
+    -- Each observed copy in a released range has an installation before its read, and a settlement on that span with the same deadline when the scan finishes.
+    -- Journal reads may observe different prefixes of the delivery history for each key.
     -- Pending and Withdrawn require fresh preparation before a live send.
     -- Terminal work and positive tombstone observation revoke live authority and cannot prepare a retry.
     -- A withdrawn extent blocks collection until a fresh admission or independently confirmed disposal reaches settlement.
