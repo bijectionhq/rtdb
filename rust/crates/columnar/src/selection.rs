@@ -87,6 +87,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sliced_null_positions_never_contribute_to_selection_or_count() {
+        use arrow_buffer::NullBuffer;
+
+        let memory = MemoryBudget::new(1 << 20);
+        for hidden in [false, true] {
+            let mask = BooleanArray::new(
+                BooleanBuffer::from(vec![true, true, hidden, true, false, true]),
+                Some(NullBuffer::from(vec![true, true, false, true, true, true])),
+            ).slice(1, 4);
+            let selection = PredicateSelection::from_arrow(mask, memory.reserve(512).unwrap()).unwrap();
+            selection.validate_len(4).unwrap();
+            assert_eq!(selection.count(), 2);
+            assert_eq!(selection.contiguous_span(), None);
+            assert_eq!([0, 1, 2, 3].map(|i| selection.contains(i)), [true, false, true, false]);
+        }
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
     fn only_logical_bits_count_and_incomplete_masks_refuse() {
         let memory = MemoryBudget::new(4096);
         let bits = BooleanBuffer::from(vec![true, false, true, true, false, true]);
