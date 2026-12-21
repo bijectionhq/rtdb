@@ -608,6 +608,56 @@ theorem overlapping_hold {image : RTDB.Core.ObjectName} {prior cut head : Nat}
   exact ⟨both, after, takeHold, leave, rfl, live, Nat.le_antisymm (Nat.le_of_lt_succ cap)
     (trim_bound_max (Nat.le_trans (Nat.le_of_lt advance) applied) safe)⟩
 
+/-- A new session need not equal the object producer. The replica already
+rejects the old start between authorization and completion. The graph
+changes floor only at the projection of completion, between two Builds. -/
+theorem Handoff.successor {image : RTDB.Core.ObjectName} {prior cut head : Nat}
+    (path : Handoff image prior cut head) (advance : prior < cut) (session : Incarnation) :
+    let s := installed image prior cut head
+    let owner := Owner.session session
+    Build (staged image prior cut head) (drained image prior cut head) ∧
+    (authorized prior cut).floor = prior ∧
+    ¬ ReplicaTrimAdmission.mayAcquire (authorized prior cut) prior ∧
+    ReplicaTrimAdmission.Reachable (ReplicaTrimAdmission.setHold (finished prior cut) 2 (some cut)) ∧
+    apply s none (.retain owner 2 (replayTarget prior)) = .error .belowFloor ∧
+    ∃ next, apply s none (.retain owner 2 (replayTarget cut)) = .ok next ∧
+      Build s next ∧ next.database = image.incarnation ∧ next.floor = cut ∧
+      next.live 2 ⟨owner, replayTarget cut⟩ ∧ next.reach (.obj image) ∧
+      Subset next.reach s.reach ∧ ∀ p, cut < p → p ≤ head → next.reach (.pos p) := by
+  intro s owner
+  let a := staged image prior cut head
+  let b := reading image prior cut head
+  have seeds : Subset a.seeds b.seeds := by
+    intro x h
+    rcases h with h | h | ⟨_, _, live, _⟩
+    · exact .inl h
+    · exact .inr (.inl h)
+    · have impossible := live.1
+      cases impossible
+  have first : a.inv := by
+    refine ⟨fun _ _ h => h.elim id id, ?_, fun _ h => h⟩
+    intro p pos hi h
+    exact (apply_sound path.enter).1.2.1 p pos hi (closure_mono (fun _ _ edge => edge) seeds _ h)
+  have built : Build a (drained image prior cut head) :=
+    .next (.next (.next (.start first) ⟨_, _, path.enter⟩) ⟨_, _, path.retain⟩) ⟨_, _, path.release⟩
+  have floor : s.floor = cut := path.floor
+  have inv : s.inv := by
+    refine ⟨fun _ _ h => h.elim id id, ?_, fun _ h => h⟩
+    intro p pos hi
+    rw [floor, ← path.releasedBound] at hi
+    exact trim_bound_safe (drained image prior cut head) p pos hi
+  have basis : ClosureComplete s 0 cut := by
+    obtain ⟨r, ckpt, live, own, suffix, known⟩ := (complete image cut head).root
+    exact ⟨⟨r, ckpt, ⟨live.1, live.2.1, rfl⟩, own, suffix, known⟩⟩
+  obtain ⟨ok, live, subset⟩ := reacquire basis inv floor.le session 2 rfl rfl rfl
+  refine ⟨built, rfl, Nat.not_le_of_lt advance,
+    path.completed.next (.acquire _ 2 cut rfl (Nat.le_refl _) (Nat.le_refl _)),
+    stale_reacquire (s := s) (after := prior) (by rw [floor]; exact advance) session 2 rfl rfl rfl,
+    _, ok, .next (.start inv) ⟨_, _, ok⟩, rfl, floor, live, ?_, subset, ?_⟩
+  · exact .seed (.inr (.inr ⟨0, recoveryRoot image cut, ⟨rfl, rfl, rfl⟩, .inl List.mem_cons_self⟩))
+  · intro p lo hi
+    exact .seed (.inr (.inr ⟨2, _, live, .inr (.inr ⟨cut + 1, p, rfl, rfl, lo, hi⟩)⟩))
+
 end Replacement
 
 theorem authenticated_checkpoint_dependencies {s : State} {id : RootId} {root : Root}
