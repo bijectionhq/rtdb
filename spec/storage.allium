@@ -117,6 +117,9 @@
 -- Each Arrow data, fixed metadata and index section descriptor takes its name from the upload key and its stored digest, plaintext length, seal and page count from that same completed write.
 -- A missing publication seal or incomplete required upload withholds the file from the cut.
 -- Restart draws a fresh producer namespace and cannot infer publication or permission to delete from a reservation.
+-- A checkpoint image opens only through its root-authenticated tables and the named objects they reference.
+-- A torn, truncated, missing or swapped object at a referenced name withholds the whole image rather than exposing any table.
+-- A reserved name already holding other bytes refuses the write, and an identical retry adopts the stored object.
 -- A new speculative head draws its incarnation at open. Its conflict window only advances generations.
 -- A private publication draws one identity on first tag or assignment. Refusal leaves no identity,
 -- ordinal, tag or key-home write. Compartment publications retain their assigned identity.
