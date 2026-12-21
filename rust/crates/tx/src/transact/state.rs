@@ -972,9 +972,7 @@ impl RebindableAppend {
                                         continue;
                                     }
                                 }
-                                if (snapshot_cut.system_time < event.valid_time.lower() && event.valid_time.lower() <= cut.system_time)
-                                    || (snapshot_cut.system_time < event.valid_time.upper() && event.valid_time.upper() <= cut.system_time)
-                                {
+                                if decide::crosses_valid_boundary(snapshot_cut.system_time, cut.system_time, event.valid_time) {
                                     return Ok(None);
                                 }
                             }

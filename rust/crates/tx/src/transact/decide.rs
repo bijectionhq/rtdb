@@ -316,6 +316,11 @@ impl WrittenRows {
     }
 }
 
+pub(super) fn crosses_valid_boundary(start: Timestamp, end: Timestamp, valid: Interval) -> bool {
+    let crossed = |at: Timestamp| start < at && at <= end;
+    crossed(valid.lower()) || crossed(valid.upper())
+}
+
 /// Nothing in the claim's footprint changed between its cut and `now`: no write, no erase, no
 /// redeclaration, and no valid-time boundary crossed the reader's clock.
 /// A restricted caller's claim is judged only over rows it writes; a footprint over a table, an index range or the whole
@@ -340,13 +345,12 @@ pub(super) fn claim_unchanged(
     let basis = claim.basis;
     let cut = state::claim_cut(rows.meta(), rows.reads(), rows.head(), basis)?;
     let meta = rows.meta();
-    let crossed = |at: Timestamp| cut.system_time < at && at <= now;
     let changed = |table, history: &[db_writer::Version]| -> Result<bool> {
         for version in history {
             require_version(visibility, rows.meta(), table, version)?;
         }
         Ok(history.iter().any(|version| {
-            version.written_after(cut) || crossed(version.valid.lower()) || crossed(version.valid.upper())
+            version.written_after(cut) || crosses_valid_boundary(cut.system_time, now, version.valid)
         }))
     };
     let redeclared = |table: &TableRef| meta.defined_at(table).is_some_and(|at| at.order(basis).is_none_or(std::cmp::Ordering::is_gt));

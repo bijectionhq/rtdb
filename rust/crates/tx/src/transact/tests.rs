@@ -734,6 +734,23 @@ fn an_expired_interval_reads_as_absent_while_the_put_interval_is_visible() {
     assert!(visible(&history, Timestamp(25)).is_none());
 }
 
+#[test]
+fn claim_clock_intervals_compose_at_both_valid_boundaries() -> Result<()> {
+    let valid = Interval::new(Timestamp(11), Timestamp(13))?;
+    let crossed = |a, b| decide::crosses_valid_boundary(Timestamp(a), Timestamp(b), valid);
+    assert!(!crossed(11, 12));
+    assert!(crossed(10, 11));
+    assert!(crossed(12, 13));
+    for start in 10..=14 {
+        for split in start..=14 {
+            for end in split..=14 {
+                assert_eq!(crossed(start, end), crossed(start, split) || crossed(split, end));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Result<()> {
     use std::collections::BTreeSet;
@@ -759,6 +776,7 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
         tx.put(table.clone(), row(&keep), Interval::ALL)?;
         if version == 1 {
             tx.put(table.clone(), row(&erase), Interval::ALL)?;
+            tx.put(table.clone(), row(&EntityId::Integer(3)), Interval::new(Timestamp(12), Timestamp(15))?)?;
         } else {
             tx.erase(table.clone(), &erase)?;
         }
@@ -793,6 +811,18 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
     let visibility = DecisionVisibility::unrestricted();
     assert!(!decide::claim_unchanged(&view, &database_claim(1), Timestamp(10), &visibility, &decide::WrittenRows::default())?);
     assert!(decide::claim_unchanged(&view, &database_claim(2), Timestamp(10), &visibility, &decide::WrittenRows::default())?);
+    let table_claim = ClaimEvidence {
+        basis: cut(2).basis, footprint: ClaimFootprint::from_regions([ClaimRegion::Table(table.clone())]),
+        binding: Default::default(),
+    };
+    let point_claim = ClaimEvidence {
+        basis: cut(2).basis, footprint: ClaimFootprint::from_regions([ClaimRegion::Row { table, iid: iids[0] }]),
+        binding: Default::default(),
+    };
+    let written = decide::WrittenRows::default();
+    assert!(decide::claim_unchanged(&view, &table_claim, Timestamp(11), &visibility, &written)?);
+    assert!(!decide::claim_unchanged(&view, &table_claim, Timestamp(12), &visibility, &written)?);
+    assert!(decide::claim_unchanged(&view, &point_claim, Timestamp(12), &visibility, &written)?);
     Ok(())
 }
 
