@@ -572,6 +572,11 @@ invariant EncoderIdentity {
 --   Logkeeper verifies that the checkpoint is certified and cannot see whether its root is published (CONTRACT section 4, Certified is not published). Certification, replication and publication are three facts, and none implies another.
 --   RTDB: durable_roots::publication::PublishedCheckpoint for drops and handovers (PROOF-TASKS P5-06-published-evidence), durable_point for losses and forks.
 --   Dropped: flush X is certified at E and abandoned before its RootPublish applies; the segment through E is dropped under X's checkpoint, or a loss ends at it; X's object is reclaimed as unpublished, and acknowledged records through E are in no root and no segment (RetentionSafety and ExactRecovery fail).
+--   A staged catalog protects files while the slot can still have no winner.
+--   After RootCovered and before the register edit, replay can see the new root without authorizing retirement.
+--   If the edit lands but the reply is lost, the next boot reads the winner and obtains the checked object anew.
+--   A pending regional retirement keeps the oldest segment in the sweep even with both winners present.
+--   Regional key settlement does not confirm physical deletion at every keeper.
 --   Replay is not publication. A failover may open from the newest certified root listed, and that root stays pending unless the register already publishes it or a segment genesis names it (writer/src/pipeline/seat.rs, 13 F5-4).
 --   Dropped (opening registers the root): an erase overtook X before it was published, the writer dies, and its successor opens X and registers it live; X, whose rows the erase should have rewritten, becomes a durable point and drop coverage (PhysicalErasure fails).
 --
