@@ -909,12 +909,13 @@ fn committed_routers_masks_fork_router_whose_training_unit_is_closed_in_family_l
 async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders() -> Result<()> {
     use crate::publication::{self, Part};
     use adapter::{Alternative, AssertionGroup, Branch, Condition, Guard, Instant, Mutation, PutRow};
+    use rtdb_fold_persisted::history::{StagingRoot, StagingRootEdit};
     use rtdb_fold_persisted::persisted::read_admission;
     use rtdb_typed::filter::ValidSelect;
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::coord::{DatabaseId, SpaceId};
 
-    const DATABASE: DatabaseId = DatabaseId([7; 16]);
+    const DATABASE: DatabaseId = DatabaseId(*uuid::Uuid::from_u128(0x00000000000040008000000000000007).as_bytes());
     const PRINCIPAL: [u8; 32] = [8; 32];
 
     async fn commit(state: &mut TransactState, buffers: &Arc<BufferPool>, at: u64, ops: Vec<Mutation>) -> Result<()> {
@@ -942,13 +943,13 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
     let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
     let head = HeadState::empty(SpaceId([3; 32]), DbHead::genesis(DATABASE.0), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
-    let mut state = TransactState::new(head, memory);
+    let mut state = TransactState::new(head, Arc::clone(&memory));
     let mut def = TableDef {
         table: table(), columns: vec![], indexes: vec![], valid_mode: true.into(),
         expires: false, place_by: None, domain: None,
     };
     commit(&mut state, &buffers, 1, vec![Mutation::Define(def.clone())]).await?;
-    commit(&mut state, &buffers, 2, vec![put(b"here", 1, 10, 40), put(b"away", 2, 70, 90)]).await?;
+    commit(&mut state, &buffers, 2, vec![put(b"here", 1, 10, 40), put(b"away", 2, 70, 90), put(b"chosen", 4, 10, 40)]).await?;
 
     let predicate = Predicate { places: [b"here".to_vec()].into(), valid: ValidSelect::Present(40), ..every_place(None) };
     let part = |since, reverse, observe_change| {
@@ -966,7 +967,11 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
             TransactState::staged_guard_reads(), |reads| state.check_staged_guards(reads, part)).await?;
         let prefix = prefix.expect("at least one certified guard");
         let submit = publication::join(LogId::of(DATABASE), RetryIdentity::perpetual([9; 16]).unwrap(), None, [part]).unwrap();
-        GuardedWrite::publication_admitted(PRINCIPAL, submit, [2; 32], None, DecisionVisibility::unrestricted())
+        let address = publication::PartKey { cell: publication::PartCell::HOME, name: b"guards".to_vec() };
+        let digest = rtdb_fold_persisted::history::StagingPartRef::digest_body(&part.encode());
+        let manifest = publication::manifest_digest([(&address, &digest)]);
+        GuardedWrite::publication_admitted(PRINCIPAL, submit, manifest, None, DecisionVisibility::unrestricted())
+            .with_publication_premises([part])?
             .reuse_staged_guards([(part, &prefix)])
     };
     let judge = async |head: &HeadState, request: &GuardedWrite, time: i64, since: u64| {
@@ -1048,6 +1053,71 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
         assert_eq!(judge(&masked, &request, 80, 1).await?,
             ((BTreeSet::new(), vec![], None, Ok(Branch::Primary)), false));
         staged.push(request);
+    }
+
+    // Stage controls advance the applied log position while leaving the transaction cut at two.
+    let directory = rtdb_format::cow_page::RootRef {
+        address: rtdb_value::object::PhysicalObjectName {
+            database_id: uuid::Uuid::from_bytes(DATABASE.0), sequence: 3,
+        },
+        digest: rtdb_format::cow_page::PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
+    };
+    let held = StagingRoot::new(Some(directory), 2048, None, None)?;
+    let open = StagingRootEdit::new(StagingRoot::EMPTY, held.clone());
+    let meta = state.head().meta.fold_control(&rtdb_value::schema::Framed::encode(&open)?.into_untyped(), 3)?;
+    let opened = state.head().clone().with_meta(Arc::new(meta)).with_applied_version(Version(3));
+    for reverse in [false, true] {
+        let mut publication = part(1, reverse, false);
+        let observe = |place: &[u8]| Mutation::Observe(Guard::Absent {
+            predicate: Predicate { places: [place.to_vec()].into(), ..predicate.clone() },
+        });
+        publication.primary.push(observe(b"chosen"));
+        publication.on_false.push(observe(b"away"));
+        let request = stage(&state, &publication).await?
+            .settle_publication(StagingRootEdit::new(held.clone(), StagingRoot::EMPTY))?;
+        let intent = request.retained_publication_intent().unwrap();
+        let mut writer = TransactState::new(opened.clone(), Arc::clone(&memory));
+        let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+        let ((append, write), _) = read_until(writer.head(), &buffers, &mut read_admission(4 << 20)?,
+            writer.read_keys(&request, None), |reads| {
+                Ok(match writer.resolve(&request, reads, 4, Timestamp(80), &[], &claims)? {
+                    Resolved::NeedReads(keys) => Lookup::NeedReads(keys),
+                    Resolved::Decided(append, write) => Lookup::Found((append, write)),
+                    Resolved::Answered(_) | Resolved::NotYet { .. } => panic!("expected publication"),
+                })
+            }).await?;
+        let TransactionRecord::Tx(tx) = append.record();
+        let original = writer.adopt_staged(tx, write, Arc::clone(append.meta()), append.cut())?;
+        assert_eq!(original.outcome, Outcome::Then);
+        assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
+        let retry = async |reader: &TransactState, requested| -> Result<Receipt> {
+            let first = BTreeSet::from([TransactState::receipt_read_key(&request.key, None)]);
+            let (answer, _) = read_until(reader.head(), &buffers, &mut read_admission(4 << 20)?, first,
+                |reads| reader.retry_publication(reads, &request.key, requested)).await?;
+            Ok(answer.expect("occupied publication key"))
+        };
+        let replayed = retry(&writer, intent).await?;
+        assert!(replayed.replayed);
+        assert!(replayed.same_recorded_decision(&original));
+        let mut changed = intent;
+        changed[0] ^= 1;
+        assert!(matches!(retry(&writer, changed).await?.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))));
+        for (place, id, redacts) in [(b"here".as_slice(), 1, true), (b"chosen".as_slice(), 4, true), (b"away".as_slice(), 2, false)] {
+            let table = predicate.table.table_ref();
+            let iid = crate::typed::placer::row_iid(writer.head().snapshot().lineage_keys(),
+                &rtdb_value::id::PlacementClass::Home, &table, &rtdb_value::place::row_key(place, &[id]))?;
+            let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
+            masks.erase_through(&table, iid, EraseMark { time: Timestamp(100), version: 5, ordinal: 0 });
+            let reader = TransactState::new(writer.head().with_lineage_erasures(Arc::new(masks)), Arc::clone(&memory));
+            if redacts {
+                for requested in [intent, changed] {
+                    assert!(matches!(retry(&reader, requested).await?.adapter,
+                        Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: Version(4) }))));
+                }
+            } else {
+                assert_eq!(retry(&reader, intent).await?, replayed);
+            }
+        }
     }
 
     commit(&mut state, &buffers, 3, vec![put(b"here", 3, 70, 80)]).await?;

@@ -181,11 +181,12 @@ pub(super) fn definition_at_or_before(view: &View<'_>, table: &TableRef, through
     })
 }
 
-/// A checked absence only needs the current versions of keys changed since its known-empty cut.
+/// Fill one vacant predicate slot. Only a revalidated absence narrows the ordinary seek.
+/// Missing reads propagate to the next round, and an empty suffix is a complete answer.
 pub(super) fn staged_absence_rows(
     view: &View<'_>, defined: &Defined, predicate: &Predicate, prefix: Option<&(u64, [u8; 32])>,
-) -> Result<Option<Vec<typed::Row>>> {
-    let Some(&(through, mask)) = prefix else { return Ok(None); };
+) -> Result<Vec<typed::Row>> {
+    let Some(&(through, mask)) = prefix else { return sought_rows(view, defined, predicate); };
     let table = predicate.table.table_ref();
     if through > view.cut.basis.position()
         || !prefix_eligible(view, defined)
@@ -194,10 +195,10 @@ pub(super) fn staged_absence_rows(
         || mask != view.head.snapshot().lineage_erasures().read_fingerprint()
         || change_basis_time(view, Version(through))?.is_err()
     {
-        return Ok(None);
+        return sought_rows(view, defined, predicate);
     }
     let keys = changed_rows(view, &predicate.table, predicate, Version(through))?;
-    visible_points(view, defined, &table, keys).map(Some)
+    visible_points(view, defined, &table, keys)
 }
 
 pub(super) fn staged_place_changes(

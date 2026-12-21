@@ -1530,6 +1530,11 @@ rule JudgeTypedGuards {
     -- Present Unchanged retains its ordinary selection seek even on a cache hit because nonmatching rows also bind receipt erasure dependencies.
     -- Within a chosen arm only absence can request the staged suffix when filling an empty slot.
     -- Publish revalidates the prefix before use and seeks ordinary candidates on invalidation, even after suffix prefetch.
+    -- An empty changed-key result fills the slot without another seek.
+    -- A missing read suspends the round before a slot is filled.
+    -- In either selection order the publication binds the full prefetched seek as well as reads made by the chosen arm.
+    -- Closing the sole subject of an ended nonmatching row in that seek hides even a guard-only publication's body.
+    -- While retained, the occupied key then answers RetryUnverifiable at the original position even for a changed intent.
     -- Only a separate Unchanged certificate may narrow history, retaining the original since for basis and image checks.
     -- An empty membership result removes the data scan only.
     -- After basis, clearance and registry validation, both guards still reject ordering before the requested present at their original ordinal.

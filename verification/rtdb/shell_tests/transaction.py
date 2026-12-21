@@ -2697,8 +2697,10 @@ class TransactionShellTests(ShellCase):
              "if predicate.valid.is_present() => None,", "if predicate.valid.is_present() => request.staged_absent.get(predicate),"),
             ("an invalidated absence prefix uses the ordinary range judge",
              "staged_absence_rows(view, def, predicate, prefix)?", "staged_absence_rows(view, def, predicate, None)?"),
-            ("an invalidated absence prefix uses the ordinary range judge",
-             "None => sought_rows(view, def, predicate)?,", "None => Vec::new(),"),
+            ("a certified absence reads only changed keys while its prerequisites still hold",
+             "prefix else { return sought_rows(view, defined, predicate); };", "prefix else { return Ok(Vec::new()); };"),
+            ("a certified absence reads only changed keys while its prerequisites still hold",
+             "        return sought_rows(view, defined, predicate);", "        return Ok(Vec::new());"),
             ("a checked absence ordinal can only certify its corresponding range guard",
              "if predicate.pinned_keys().is_some() { return Err(invalid_record()); }", ""),
         ):

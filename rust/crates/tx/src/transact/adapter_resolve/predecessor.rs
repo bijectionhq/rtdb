@@ -388,10 +388,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             match GuardRows::of(request, guard, predicate) {
                 GuardRows::Pinned(pinned) => ids.extend(pinned.into_iter().map(|key| (predicate.table.clone(), key))),
                 GuardRows::Seek(prefix) => if !self.sought.contains_key(predicate) {
-                    let rows = match staged_absence_rows(view, def, predicate, prefix)? {
-                        Some(rows) => rows,
-                        None => sought_rows(view, def, predicate)?,
-                    };
+                    let rows = staged_absence_rows(view, def, predicate, prefix)?;
                     self.sought.insert(predicate.clone(), rows);
                 },
                 GuardRows::None => {}

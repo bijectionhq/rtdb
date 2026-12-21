@@ -133,4 +133,74 @@ theorem publish_after_erase {A : Type} (s : Retained.State A) (tx : Tx A)
     simp [observe, Query.slot, step, fresh, fresh.1, redact, Option.filter_some,
       l, r, live, compareBody, bound]
 
+/-- The old reader returned an optional result for its caller to dispatch.
+The new reader returns the selected result directly.
+The validation result includes absence of a certificate (false) and read misses (error).
+Results may carry the entire read trace, including misses, and the continuation may
+bind those reads into a receipt and perform arbitrarily many later observations. -/
+theorem fill_slot {E R O : Type} (eligible : Except E Bool)
+    (suffix ordinary : Except E R) (finish : Except E R → O) :
+    let candidate : Except E (Option R) := match eligible with
+      | .error e => .error e
+      | .ok false => .ok none
+      | .ok true => match suffix with
+        | .error e => .error e
+        | .ok rows => .ok (some rows)
+    finish (match candidate with
+      | .error e => .error e
+      | .ok none => ordinary
+      | .ok (some rows) => .ok rows) =
+    finish (match eligible with
+      | .error e => .error e
+      | .ok false => ordinary
+      | .ok true => suffix) := by
+  cases eligible with
+  | error => rfl
+  | ok valid => cases valid <;> cases suffix <;> rfl
+
+/-- Selection seeks and suffix reads contribute to the same attachment in either
+order. Include chosen-arm reads and all other common dependencies in rest.
+The lists represent membership before canonical set encoding, for a non-erasing
+publication with no widening. Each order has its own request and intent.
+Even a changed intent cannot distinguish a redacted decision from another
+decision at the same position, and no subsequent event reopens its slot. -/
+theorem mixed_publication {A : Type} (s : Retained.State A) (tx : Tx A)
+    (intent u : Digest) (duration : Nat)
+    (bound : tx.request.intent = some intent)
+    (fresh : admissible s tx.request.slot)
+    (live : lapsed s.floor tx.request.slot tx.time duration = false)
+    (seek suffix rest : List Digest) (hit : u ∈ seek) (unique : u ∉ suffix ++ rest) :
+    ∀ units ∈ [seek ++ suffix ++ rest, suffix ++ seek ++ rest],
+      let published := step s (.tx { tx with units := units })
+      let hidden := step published (.erase u)
+      observe published (.publish tx.request.slot intent) duration true true =
+        .original tx.pos tx.decision ∧
+      (∀ requested, observe hidden (.publish tx.request.slot requested) duration true true =
+        .unverifiable tx.pos) ∧
+      (∀ later : List (Event A), ¬ admissible (later.foldl step hidden) tx.request.slot) ∧
+      observe (step (step s (.tx { tx with units := suffix ++ rest })) (.erase u))
+        (.publish tx.request.slot intent) duration true true = .original tx.pos tx.decision := by
+  intro units member published hidden
+  have included : u ∈ units := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl <;> simp [hit]
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · simp [published, observe, Query.slot, step, fresh, fresh.1, live, compareBody, bound]
+  · intro requested
+    simp [hidden, published, observe, Query.slot, step, fresh, fresh.1, redact,
+      Option.filter_some, included, live]
+  · intro later
+    exact not_fresh_again s { tx with units := units } (.erase u :: later) fresh
+  · have absent : ∀ xs : List Digest, u ∉ xs →
+        observe (step (step s (.tx { tx with units := xs })) (.erase u))
+          (.publish tx.request.slot intent) duration true true = .original tx.pos tx.decision := by
+      intro xs miss
+      have missed : xs.contains u = false := by
+        cases h : xs.contains u with
+        | false => rfl
+        | true => exact False.elim (miss (List.contains_iff_mem.mp h))
+      simp [observe, Query.slot, step, fresh, fresh.1, redact, Option.filter_some,
+        missed, live, compareBody, bound]
+    exact absent _ unique
+
 end RTDB.Transaction.GuardCorrespondence
