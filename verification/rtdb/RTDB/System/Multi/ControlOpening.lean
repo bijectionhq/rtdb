@@ -77,7 +77,9 @@ theorem selected (db epoch : Nat) (e : Encoding V) (f : Core.Framed V)
           cases eq
           rfl
       · rename_i bad
-        refine ⟨by intro eq; cases eq, ?_⟩
+        constructor
+        · intro eq
+          cases eq
         rintro ⟨d, ep, fr, eq, body⟩
         cases eq
         exact False.elim (bad ⟨d, ep, fr, body⟩)

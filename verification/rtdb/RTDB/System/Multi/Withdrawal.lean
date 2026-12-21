@@ -124,16 +124,22 @@ theorem fenced (p : Plan) (catalog : D) (prior : Tagged D) (c : Checks)
     simp [Plan.registered, pending, NativePublication.write, NativePublication.cas, stale]
   simp [Plan.finish, pending, registered]
 
+private theorem late_margin {issued now : Nat} (late : issued + 600000000 ≤ now) :
+    margin issued now = false := by
+  apply decide_eq_false
+  intro active
+  have bound := Nat.add_le_add_right late 300000000
+  rw [Nat.add_assoc] at bound
+  exact (Nat.not_lt.mpr bound) active.2
+
 theorem beforePut (p : Plan) (catalog : D) (prior : Tagged D) (c : Checks)
     (late : c.tableIssued + 600000000 ≤ c.tableCheck ∨
       c.rootIssued + 600000000 ≤ c.beforePut) :
     p.finish catalog prior c = prior := by
   have failed : c.canStage = false := by
     rcases late with table | root
-    · have h : margin c.tableIssued c.tableCheck = false := by simp [margin]; omega
-      simp [Checks.canStage, h]
-    · have h : margin c.rootIssued c.beforePut = false := by simp [margin]; omega
-      simp [Checks.canStage, h]
+    · simp [Checks.canStage, late_margin table]
+    · simp [Checks.canStage, late_margin root]
   simp [Plan.finish, Checks.accepts, failed]
 
 /-- At the final check the certified put has already happened.
@@ -152,8 +158,7 @@ theorem overtaken {p : Plan} (catalog : D) {prior : Tagged D} (c : Checks)
       ((p.registered catalog prior).value.roots p.id.through).winner = some catalog := by
   have failed : c.accepts = false := by
     rcases late with clock | mark | drops
-    · have h : margin c.rootIssued c.beforeAppend = false := by simp [margin]; omega
-      simp [Checks.accepts, h]
+    · simp [Checks.accepts, late_margin clock]
     · simp [Checks.accepts, mark]
     · simp [Checks.accepts, drops]
   have pending : p.finish catalog prior c = p.pending catalog prior := by

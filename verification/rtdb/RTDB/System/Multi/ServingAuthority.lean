@@ -56,7 +56,7 @@ theorem eligible_iff (standing : Standing) (kind : SeatKind)
        | .live (.serving r) none | .live (.resuming _ r) none => r < epoch
        | _ => False) := by
   unfold Eligible
-  rw [delivery]
+  conv => lhs; rw [delivery]
   cases standing with
   | ended => simp [grant]
   | live service quarantine =>

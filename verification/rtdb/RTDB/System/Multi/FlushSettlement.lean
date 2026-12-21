@@ -316,7 +316,7 @@ theorem opening {E : Type} (w : Schedule.W) (tip : w.rs.lsn = 8)
     apply (capture ledger family current).mpr
     intro d member
     obtain ⟨e, found, localMember, ⟨mark, seen, through⟩, covers⟩ := entries d member
-    exact ⟨e, found, localMember, through.trans (current mark seen), ⟨mark, seen, through⟩, covers⟩
+    exact ⟨e, found, localMember, Nat.le_trans through (current mark seen), ⟨mark, seen, through⟩, covers⟩
   have paid := (capture ledger family current).mp resolved
   have clear := WriterOpening.closed 1 47 ledger family paid
   have serving : w.phase = .serving := by

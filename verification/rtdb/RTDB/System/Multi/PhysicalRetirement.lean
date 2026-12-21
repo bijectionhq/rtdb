@@ -47,7 +47,7 @@ theorem ordered (permission : Handoff ⟨db, 11⟩ 0 11 15)
     intro loss lost
     change none = some loss at lost
     contradiction
-  have bound : (finished 0 11).floor ≤ x.candidate.ref.through := permission.floor.le
+  have bound : (finished 0 11).floor ≤ x.candidate.ref.through := Nat.le_of_eq permission.floor
   have one : Step HistoryA.hash [] (through15 x.row x.first x.data x.suffix) (trimmed x) :=
     (received.trim (k := 1) (S := 2) (g := liveGen) (q := (finished 0 11).floor)
       HistoryA.inj reach basis run keep rfl (by decide) ⟨rfl, rfl⟩ bound
@@ -67,6 +67,7 @@ theorem path (permission : Handoff ⟨db, 11⟩ 0 11 15)
   obtain ⟨one, erase, drop, _⟩ := ordered x permission received (by decide : 6 ≤ 11)
   exact ((Steps.tail Steps.refl one).tail erase).tail drop
 
+omit [DecidableEq R] in
 /-- Neither the key-only cut nor the final state changes the other
 voter's base. The old prefix is still physically readable there. -/
 theorem material :
@@ -216,7 +217,7 @@ theorem caught_up (permission : Handoff ⟨db, 11⟩ 0 11 15)
     HistoryA.inj (SuccessorRun.reachable11 x.row x.first x.data x.suffix)
     (SuccessorRun.installed11 x.row x.first x.data x.suffix) run
     (by intro loss lost; change none = some loss at lost; contradiction)
-    rfl (by decide) ⟨rfl, rfl⟩ permission.floor.le (by decide : 11 ≤ 15)
+    rfl (by decide) ⟨rfl, rfl⟩ (Nat.le_of_eq permission.floor) (by decide : 11 ≤ 15)
     (by decide : 7 ≤ 12)).2.2
   obtain ⟨erase, drop, _⟩ := received.retire (S := 1) (sr := ⟨6, HistoryA.votes, 39⟩)
     HistoryA.inj (SuccessorRun.reachable11 x.row x.first x.data x.suffix)
@@ -231,6 +232,8 @@ theorem caught_up (permission : Handoff ⟨db, 11⟩ 0 11 15)
       (by decide : 7 ≤ 11), Nat.le_refl 11⟩
 
 open SuccessorRun (controlState)
+
+omit [DecidableEq R]
 
 variable (row : Nat → R) (boundary b : R) (suffix : Nat → R)
 
