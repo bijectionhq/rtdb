@@ -46,6 +46,99 @@ theorem partition :
   (readyAt row boundary b suffix 18 (by decide)).partition
     (H := HistoryA.hash) (d0 := []) (start := 18) (past := []) .start suffix 4
 
+open SuccessorRun (liveGen)
+open RecoveryLoss (wipe both)
+open RecoveredImage (DirectCut)
+
+/-- This response set belongs to the selected round, independently of
+which member supplied a retained page. -/
+theorem fixedPair {s : ThirdTenure.Keeper R} {q n : Nat}
+    (h : RepeatedFence.Input HistoryA.hash [] s 2 q n) :
+    ∀ j ∈ liveGen.members, HistoryA.votes j = true → s.Present j 2 ∧ s.acc j 2 = n := by
+  intro j _ vote
+  unfold HistoryA.votes at vote
+  rcases of_decide_eq_true vote with rfl | rfl
+  · exact ⟨h.left, h.first⟩
+  · exact ⟨h.right, h.second⟩
+
+/-- Works for the invocation chosen by the next work item. Neither the
+checkpoint position nor the new writer's identity selects the voters. -/
+theorem singleRoute {s : ThirdTenure.Keeper R} {q n k : Nat}
+    (h : RepeatedFence.Input HistoryA.hash [] s 2 q n) (member : k ∈ liveGen.members) :
+    RepeatedFence.Input HistoryA.hash [] (wipe s k) 2 q n ↔ k = 3 := by
+  constructor
+  · intro after
+    change k ∈ [1,2,3] at member
+    simp at member
+    rcases member with rfl | rfl | rfl
+    · exact (Bool.noConfusion (show true = false from after.left.2))
+    · exact (Bool.noConfusion (show true = false from after.right.2))
+    · rfl
+  · rintro rfl
+    obtain ⟨g, gen, _⟩ := h.header
+    have loss : Step HistoryA.hash [] s (wipe s 3) := .wipe s 3 2 g gen
+    exact ⟨(Steps.tail .refl loss).reachable h.reached, h.hot, h.header, h.tip, h.ack,
+      h.free, h.left, h.right, h.first, h.second⟩
+
+/-- The selected transfer reports are on the earlier segment. Their
+identity alone supplies neither a protected flight nor a funding page. -/
+theorem reportAfterOne (rows : Nat → R) :
+    ∀ a ∈ HistoryA.reports (HistoryA.batch3 rows), decide (a.keeper = 1) = false →
+      a.keeper = 2 := by
+  intro a member alive
+  simp only [HistoryA.reports, List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl
+  · exact Bool.noConfusion (show true = false from alive)
+  · rfl
+
+/-- With both selected voters gone, the first and last openable positions
+must come from the same third slot. No common trim ceiling is required. -/
+theorem thirdOnly {s : ThirdTenure.Keeper R} {floor tip : Nat}
+    (gen : s.gen 2 = some liveGen) (lt : floor < tip) :
+    (∀ p, floor < p → p ≤ tip → SegmentOpenable (both s) 2 p) ↔
+      (both s).dropped 2 = false ∧ KeyOpenable (both s) 2 ∧
+        Membership.Whole (both s) 3 2 floor tip := by
+  constructor
+  · intro read
+    have unique : ∀ p, floor < p → p ≤ tip → MemberHolds (both s) 3 2 p := by
+      intro p lo hi
+      obtain ⟨_, _, g, hg, j, hj, held⟩ := read p lo hi
+      have same : g = liveGen := Option.some.inj (hg.symm.trans gen)
+      subst g
+      change j ∈ [1,2,3] at hj
+      simp at hj
+      rcases hj with rfl | rfl | rfl
+      · exact Bool.noConfusion (show true = false from held.2.1)
+      · exact Bool.noConfusion (show true = false from held.2.1)
+      · exact held
+    obtain ⟨kept, key, _⟩ := read tip lt (Nat.le_refl _)
+    obtain ⟨created, alive, low, _⟩ := unique (floor+1) (Nat.lt_succ_self _) lt
+    exact ⟨kept, key, ⟨created, alive⟩, low, (unique tip lt (Nat.le_refl _)).2.2.2⟩
+  · rintro ⟨kept, key, whole⟩
+    exact Membership.open_suffix (s := both s) gen kept key (by decide : 3 ∈ liveGen.members) whole
+
+/-- Contrast the actual four-packet suffix with identical voter losses.
+Even allowing a different majority within this genesis cannot produce
+a present quorum on the readable branch. -/
+theorem thirdRestart :
+    let s := partialState row boundary b suffix
+    let ps := sent row boundary b suffix
+    Steps HistoryA.hash [] s (both s) ∧ ¬ DirectCut (both s) 2 18 22 ps 18 ∧
+    ∃ t, Steps HistoryA.hash [] s t ∧ Steps HistoryA.hash [] t (both t) ∧
+      history (both t) = history (both s) ∧ Membership.Whole (both t) 3 2 18 22 ∧
+      DirectCut (both t) 2 18 22 ps 18 ∧ HistoryA.votes 3 = false ∧
+      (∀ q, ¬ RepeatedFence.Input HistoryA.hash [] (both t) 2 q 22) ∧
+      ∀ A, Quorum liveGen.members A → ¬ ∀ j ∈ liveGen.members, A j = true → (both t).Present j 2 := by
+  intro s ps
+  obtain ⟨t, more, losses, same, missing, direct, _⟩ :=
+    RecoveryLoss.catchup row boundary b suffix (start := 18) (packets := ps) (.inl rfl)
+  have gen : t.gen 2 = some liveGen := more.keeps_genesis rfl
+  have whole := ((thirdOnly gen (by decide : 18 < 22)).mp direct.2).2.2
+  exact ⟨(RecoveryLoss.doubleLoss (D := List R) row boundary b suffix).1, missing,
+    t, more, losses, same, whole, direct, rfl,
+    fun _ h => Bool.noConfusion (show true = false from h.left.2),
+    fun _ majority => RecoveryLoss.both_no_quorum t majority⟩
+
 variable [DecidableEq R] {V : Type} {disk : RootDisk Nat (List R) V}
   {policy : RootPolicy Nat (List R)} {hash : V → List R} {noRoot root : List R}
   {numeric mask base : Nat} {obj : Object Nat (List R) V} {db : Core.Incarnation}

@@ -491,6 +491,9 @@ invariant EncoderIdentity {
 -- Any one segment-two wipe leaves a direct suffix source, but the selected fence pair requires both voters.
 -- Wiping both voters leaves no direct suffix unless another member accepted it.
 -- Four further accepts before those wipes preserve direct access without restoring the selected fence pair.
+-- Multi.RepairedReentry.singleRoute preserves any already enabled segment-two fence invocation exactly for the loss of member three among the three members.
+-- With only member three surviving, direct access to a nonempty interval requires and suffices to have an undropped segment, an openable key and that member holding the entire interval.
+-- Multi.RepairedReentry.thirdRestart excludes every present majority of this genesis after both selected voters disappear, even on the readable branch.
 -- LossInquiry.ordinary uses the four-report partition from RepairedReentry and discharges retirement with the selected transfer and permission.
 -- LossInquiry.direct still requires an observed delivery and its application evidence at a compatible reclamation floor.
 -- A register observation and private proposal delivery are still required before projecting the new claim.
