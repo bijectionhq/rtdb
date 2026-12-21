@@ -75,7 +75,8 @@ theorem prepared_window {S V Row Key : Type}
   obtain ⟨presence, movement⟩ :=
     present_suffix valid matchesRow stage current suffix ordered empty
       (key_coverage rowKey changed stage current stable) (fun _ hx => hx.1)
-  refine ⟨next, stamp, live, by omega, by simpa [next, relevant] using clear, ?_, ?_, publish⟩
+  refine ⟨next, stamp, live, by rw [next]; exact Nat.lt_succ_of_le past,
+    by simpa [next, relevant] using clear, ?_, ?_, publish⟩
   · intro hit
     obtain ⟨x, row, selected, liveAt⟩ := presence.mp hit
     exact impossibleAt x row selected c ordered (Int.le_refl _) liveAt
@@ -129,7 +130,7 @@ theorem publish_after_erase {A : Type} (s : Retained.State A) (tx : Tx A)
     observe (step (step s (.tx { tx with units := right })) (.erase u))
       (.publish tx.request.slot intent) duration true true ↔
       left.contains u = right.contains u := by
-  cases l : left.contains u <;> cases r : right.contains u <;>
+  by_cases l : u ∈ left <;> by_cases r : u ∈ right <;>
     simp [observe, Query.slot, step, fresh, fresh.1, redact, Option.filter_some,
       l, r, live, compareBody, bound]
 
@@ -195,12 +196,8 @@ theorem mixed_publication {A : Type} (s : Retained.State A) (tx : Tx A)
         observe (step (step s (.tx { tx with units := xs })) (.erase u))
           (.publish tx.request.slot intent) duration true true = .original tx.pos tx.decision := by
       intro xs miss
-      have missed : xs.contains u = false := by
-        cases h : xs.contains u with
-        | false => rfl
-        | true => exact False.elim (miss (List.contains_iff_mem.mp h))
       simp [observe, Query.slot, step, fresh, fresh.1, redact, Option.filter_some,
-        missed, live, compareBody, bound]
+        miss, live, compareBody, bound]
     exact absent _ unique
 
 end RTDB.Transaction.GuardCorrespondence
