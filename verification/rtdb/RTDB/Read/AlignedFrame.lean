@@ -277,6 +277,143 @@ theorem refusal_controls :
     decode 0 (encode [⟨[], [], [], 0⟩]) ≠ some [] := by
   decide
 
+/-! One successful allocation, from publication until its final owner drops.
+Names are creation occurrences, never pointers or reusable slot numbers.
+A new allocation gets a fresh name even at the same address.
+The caller supplies the current admission occurrence (including reader
+incarnation and scope) or none. The parser cannot produce that evidence. -/
+namespace Lease
+
+structure Backing where
+  allocation : Nat
+  admission : Nat
+  base : Nat
+  bytes : Bytes
+
+structure Shares where
+  next : Nat
+  live : List Nat
+  deriving DecidableEq
+
+def initial : Shares := ⟨1, [0]⟩
+
+inductive Event where
+  | clone (owner : Nat)
+  | drop (owner : Nat)
+  deriving DecidableEq
+
+/-- Cancellation drops the captured share. A dispatched worker retaining
+another share has its own drop, potentially after the caller disappears. -/
+def step (s : Shares) : Event → Shares
+  | .clone h => if h ∈ s.live then ⟨s.next + 1, s.next :: s.live⟩ else s
+  | .drop h => { s with live := s.live.filter (· != h) }
+
+/-- Project a schedule by allocation identity before interpreting local
+handle numbers. An old callback cannot drop handle zero of a reused slot. -/
+def run (allocation : Nat) (s : Shares) (events : List (Nat × Event)) : Shares :=
+  events.foldl (fun t e => if e.1 = allocation then step t e.2 else t) s
+
+theorem disjoint (allocation : Nat) (s : Shares) (events : List (Nat × Event))
+    (other : ∀ e ∈ events, e.1 ≠ allocation) : run allocation s events = s := by
+  induction events with
+  | nil => rfl
+  | cons e rest ih =>
+    have outside := other e List.mem_cons_self
+    have tail := ih (fun x hx => other x (List.mem_cons_of_mem _ hx))
+    unfold run at tail ⊢
+    rw [List.foldl_cons, if_neg outside]
+    exact tail
+
+theorem frame (s : Shares) (h : Nat) (ev : Event) (old : h < s.next) :
+    h < (step s ev).next ∧
+    (h ∈ (step s ev).live ↔ h ∈ s.live ∧ ev ≠ .drop h) := by
+  cases ev with
+  | clone source =>
+    by_cases held : source ∈ s.live
+    · simp [step, held, Nat.ne_of_lt old, Nat.lt_succ_of_lt old]
+    · simp [step, held, old]
+  | drop k => simp [step, old, ne_comm]
+
+/-- No suffix can resurrect an old handle, even by cloning a sibling. -/
+theorem dropped (allocation h : Nat) (s : Shares) (old : h < s.next)
+    (events : List (Nat × Event)) :
+    h ∉ (run allocation (step s (.drop h)) events).live := by
+  suffices ∀ t : Shares, h < t.next → h ∉ t.live → h ∉ (run allocation t events).live by
+    exact this _ (frame s h (.drop h) old).1 (by simp [step])
+  induction events with
+  | nil => exact fun _ _ absent => absent
+  | cons e rest ih =>
+    intro t prior absent
+    unfold run
+    rw [List.foldl_cons]
+    split
+    · have law := frame t h e.2 prior
+      exact ih _ law.1 (fun seen => absent (law.2.mp seen).1)
+    · exact ih t prior absent
+
+/-- Count actual nonempty-to-empty edges, including repeated cancellation
+and attempts to clone a dead handle. No fairness or eventual drop premise. -/
+def releases (s : Shares) : List Event → Nat
+  | [] => 0
+  | e :: es =>
+    (if s.live ≠ [] ∧ (step s e).live = [] then 1 else 0) + releases (step s e) es
+
+theorem last_release (s : Shares) (events : List Event) :
+    releases s events + (if (events.foldl step s).live = [] then 0 else 1) =
+      (if s.live = [] then 0 else 1) := by
+  induction events generalizing s with
+  | nil => simp [releases]
+  | cons e rest ih =>
+    rw [releases, List.foldl_cons, Nat.add_assoc, ih]
+    by_cases empty : s.live = []
+    · have dead : (step s e).live = [] := by cases e <;> simp [step, empty]
+      simp [empty, dead]
+    · by_cases final : (step s e).live = [] <;> simp [empty, final]
+
+/-- The slot offsets used by the arena. Native arithmetic additionally
+requires checked total allocation size and both indices below slot count. -/
+theorem slot_separation (i j size len : Nat) (ordered : i < j) (fits : len ≤ size) :
+    i * size + len ≤ j * size := by
+  have bound : i.succ * size ≤ j * size := Nat.mul_le_mul_right size ordered
+  rw [Nat.succ_mul] at bound
+  omega
+
+def access (b : Backing) (events : List (Nat × Event)) (handle : Nat × Nat)
+    (permit : Option Nat) : Option (List Row) :=
+  if handle.1 = b.allocation ∧ handle.2 ∈ (run b.allocation initial events).live ∧
+      permit = some b.admission then decode b.base b.bytes else none
+
+/-- A partial visitor on the owned rows and on the reopened lease,
+including refusal on either missing permission or missing handle. -/
+theorem access_project {α : Type} (allocation admission base : Nat) (rows : List Row)
+    (events : List (Nat × Event)) (handle : Nat × Nat) (permit : Option Nat)
+    (visit : List Row → Option α) (aligned : base % 8 = 0) (fits : Fits rows) :
+    (access ⟨allocation, admission, base, encode rows⟩ events handle permit).bind visit =
+      if handle.1 = allocation ∧ handle.2 ∈ (run allocation initial events).live ∧
+          permit = some admission then visit rows else none := by
+  by_cases allowed : handle.1 = allocation ∧ handle.2 ∈ (run allocation initial events).live ∧
+      permit = some admission <;> simp [access, allowed, roundtrip rows base aligned fits]
+
+theorem cancellation_control :
+    let delayed : List (Nat × Event) := [(7, .clone 0), (7, .drop 0)]
+    let b : Backing := ⟨7, 9, 0, encode []⟩
+    access b delayed (7, 0) (some 9) = none ∧ access b delayed (7, 1) (some 9) = some [] ∧
+    access b delayed (7, 1) none = none ∧ access b delayed (7, 1) (some 10) = none ∧
+    access { b with allocation := 8 } [] (7, 0) (some 9) = none ∧
+    releases initial [.clone 0, .drop 0] = 0 ∧
+    releases initial [.clone 0, .drop 0, .drop 1, .drop 1] = 1 ∧
+    run 8 initial [(7, .drop 0)] = initial := by decide
+
+end Lease
+
+#print axioms Lease.disjoint
+#print axioms Lease.frame
+#print axioms Lease.dropped
+#print axioms Lease.last_release
+#print axioms Lease.slot_separation
+#print axioms Lease.access_project
+#print axioms Lease.cancellation_control
+
 #print axioms aligned_end
 #print axioms roundtrip
 #print axioms project

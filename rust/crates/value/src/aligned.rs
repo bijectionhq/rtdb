@@ -294,6 +294,28 @@ mod tests {
     }
 
     #[test]
+    fn cancelled_consumer_leaves_a_sibling_on_the_original_allocation() {
+        use std::sync::Arc;
+
+        let mut builder = AlignedFrameBuilder::default();
+        let frame = builder.build(std::iter::once(sample(19))).unwrap();
+        let address = frame.row(0).unwrap().value.as_ptr();
+        let original = Arc::new(builder);
+        let mut reader = original.clone();
+        let cancelled = async move {
+            std::future::pending::<()>().await;
+            drop(original);
+        };
+        assert!(Arc::get_mut(&mut reader).is_none());
+        drop(cancelled);
+        let old = AlignedFrameRef::parse(&reader.storage[reader.start..]).unwrap().row(0).unwrap();
+        assert_eq!(old.value.as_ptr(), address);
+        assert_eq!(old.epoch, &19u64.to_le_bytes());
+        let replacement = Arc::get_mut(&mut reader).unwrap().build(std::iter::once(sample(20))).unwrap();
+        assert_eq!(replacement.row(0).unwrap().epoch, &20u64.to_le_bytes());
+    }
+
+    #[test]
     fn exclusive_end_distinguishes_data_zero_from_padding() {
         let mut builder = AlignedFrameBuilder::default();
         let encode = |value: &'static [u8]| FrameRow { key: b"", value, label: b"", epoch: 1 };

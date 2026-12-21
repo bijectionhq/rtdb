@@ -7,6 +7,10 @@
 -- The ordinary answer retains table, cursor kind and exact optional erasure dependencies, including examined lookahead.
 -- The read retains the cut and corresponding witness slots under the original admission.
 -- Projection grants no release authority, retry, lease extension or independent cursor.
+-- A detached transport copy keeps its own immutable allocation until its last owning share drops.
+-- Cancellation releases only shares actually dropped, including a worker share when that worker exits.
+-- A new allocation at the same address cannot inherit a handle or release from its predecessor.
+-- A surviving slice permits byte inspection but cannot restore a withdrawn read or redeem a fill across purge rotation.
 -- RTDBAF01 stores little-endian u32 version 1 and count followed by one directory entry of four u32 offsets per row.
 -- Entries give key start and exclusive ends of key, value and label, followed in the payload by a little-endian u64 epoch.
 -- Each field starts at the next eight-byte boundary with zero padding.

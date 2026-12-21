@@ -423,6 +423,34 @@ theorem selected_slot {Answer Result : Type} (answers : List Answer) (query : Na
     rw [selected] at built
     exact borrowed_observation answer (observe query) column (hits answer) rows base built aligned fits
 
+/-- For a successfully projected ordinary answer, even a rejecting visitor
+sees exactly the original occurrences. Losing the handle or the enclosing
+read permission suppresses the entire observation. -/
+theorem leased_observation {Result : Type} (column : String) (hits : List Hit)
+    (rows : List Row) (allocation admission base : Nat)
+    (events : List (Nat × Lease.Event)) (handle : Nat × Nat) (permit : Option Nat)
+    (observe : List (Option Row) → Option Result)
+    (built : project column hits = some rows) (aligned : base % 8 = 0) (fits : Fits rows) :
+    (Lease.access ⟨allocation, admission, base, encode rows⟩ events handle permit).bind
+        (fun decoded => observe (decoded.map some)) =
+      if handle.1 = allocation ∧ handle.2 ∈ (Lease.run allocation Lease.initial events).live ∧
+          permit = some admission then observe (hits.map (cell column)) else none := by
+  rw [Lease.access_project _ _ _ _ _ _ _ _ aligned fits, (project_exact _ _ _).mp built]
+
+/-- At witness redemption the generation comparison remains necessary
+even if a cloned transport still carries an identical page. This is a
+condition on reuse, never a claim that the byte visitor performs an I/O. -/
+theorem late_fill {Body : Type} [DecidableEq Body] (expected : Body)
+    {g : Nat → Nat} {sample advance reply : Nat}
+    (monotone : ∀ i j, i ≤ j → g i ≤ g j)
+    (rotate : g advance = g (advance - 1) + 1)
+    (old : sample < advance) (late : advance ≤ reply)
+    (floor cut : Nat) (loaded : Option Body) (b : Lease.Backing)
+    (events : List (Nat × Lease.Event)) (handle : Nat × Nat) (permit : Option Nat) :
+    (redeem expected (g sample) (g reply) floor cut loaded).bind
+      (fun _ => Lease.access b events handle permit) = none := by
+  simp [redeem, generation_separates monotone rotate old late]
+
 theorem late_foreign_refuses (column : String) (prior : List Hit)
     (key place database value : Bytes) (position : Nat) :
     project column (prior ++ [⟨key, place, fun _ => some value,

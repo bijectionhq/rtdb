@@ -32,6 +32,17 @@
       ]
     },
     {
+      "name": "lean-aligned-frame-release-reused-slot",
+      "expect": {"failed_theorems": ["cancellation_control"]},
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Read/AlignedFrame.lean",
+          "find": "run 8 initial [(7, .drop 0)] = initial",
+          "replace": "run 8 initial [(8, .drop 0)] = initial"
+        }
+      ]
+    },
+    {
       "name": "lean-aligned-frame-count-padding-as-data",
       "expect": {"failed_theorems": ["wire_example"]},
       "mutations": [
