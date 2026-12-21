@@ -28,6 +28,7 @@
 -- In the replay graph, installing a successor fences older writer grants and preserves session roots and their trim bound.
 -- Count a cancellation against a reader only with a live match on root ID, session and predecessor cut.
 -- The release operation names only the ID, so authenticating the caller remains external.
+-- At an applied cut, trim after that release is safe exactly when no dependency from the head, in-flight allocations or other live roots reaches a positive position through the cut.
 -- Replica trim authorization bounds physical completion, including across a lost release.
 -- A completed storage trim neither expires a retry claim nor unmasks an erased result.
 -- For a decided suspension, the recorded segment reading and the already dropped prefix bound the permitted sweep.

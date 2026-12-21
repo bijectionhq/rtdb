@@ -29,13 +29,21 @@ theorem install {s : State} {old next : Epoch} (valid : s.inv)
       .error .notInstalled) ∧
     (∀ id root, (seat s next).live id root ↔ s.live id root) ∧
     trimBound (seat s next) = trimBound s := by
-  refine ⟨apply_of_draft (s := s) (after := seat s next) (epoch := none) (op := .install next) rfl ?_ valid (fun h => h), ?_, fun _ _ => Iff.rfl, rfl⟩
+  refine ⟨apply_of_draft (s := s) (after := seat s next) (epoch := none)
+    (op := .install next) rfl ?_ valid (fun h => h), ?_, fun _ _ => Iff.rfl, rfl⟩
   · have no : ¬ ∃ e, s.epoch = some e ∧ next < e := by
       rintro ⟨e, he, lt⟩
       exact Nat.not_lt_of_ge later.le ((Option.some.inj (he.symm.trans current)) ▸ lt)
     simp only [draft, if_neg no, seat]
   · intro candidates
     simp [apply, Op.fenced, Op.writerOnly, seat, Nat.ne_of_lt later]
+
+theorem release_state {s t : State} {id : RootId} {owner : Incarnation} {prior : Nat}
+    (held : Due s id owner prior)
+    (released : apply s none (.release id .released) = .ok t) :
+    t = { s with released := put id (some .released) s.released } := by
+  have step := (apply_sound released).2.2
+  simpa [draft, held.1, held.2.2] using step.symm
 
 /-- The caller can count one discharge only for a live matching reservation.
 An idempotent retry lacks that premise. Other roots, even of this session,
@@ -46,17 +54,48 @@ theorem cancel {s t : State} {id : RootId} {owner : Incarnation} {prior : Nat}
     ¬ Due t id owner prior ∧
     (∀ j root, j ≠ id → (t.live j root ↔ s.live j root)) ∧
     t.epoch = s.epoch ∧ t.head = s.head ∧ t.graph = s.graph ∧ t.roots = s.roots := by
-  have step := (apply_sound released).2.2
-  have entry := held.1
-  have openId := held.2.2
-  simp [draft, entry, openId] at step
-  subst t
+  rw [release_state held released]
   refine ⟨?_, ?_, rfl, rfl, rfl, rfl⟩
   · intro still
     have impossible := still.2.2
     simp [put] at impossible
   · intro j root other
     simp [State.live, put, other]
+
+/-- Pre-release census excluding exactly one root. Retain all other
+owners, in-flight allocations, the head and all supplied edges. -/
+def remaining (s : State) (id : RootId) : Names := fun x =>
+  x = s.cutName s.head ∨ s.inflight x ∨
+    ∃ j root, j ≠ id ∧ s.live j root ∧ s.expand root.target x
+
+theorem residual {s t : State} {id : RootId} {owner : Incarnation} {prior cut : Nat}
+    (held : Due s id owner prior)
+    (released : apply s none (.release id .released) = .ok t) (within : cut ≤ s.head) :
+    cut ≤ trimBound t ↔
+      ∀ p, 0 < p → p ≤ cut → ¬ Reach s.edges (remaining s id) (.pos p) := by
+  have frame := (cancel held released).2.1
+  have shape := release_state held released
+  subst t
+  let after := { s with released := put id (some .released) s.released }
+  have seeds : after.seeds = remaining s id := by
+    funext x
+    apply propext
+    constructor
+    · rintro (head | flight | ⟨j, root, live, expanded⟩)
+      · exact .inl head
+      · exact .inr (.inl flight)
+      · have other : j ≠ id := by
+          intro same
+          have unpaid := live.2.2
+          simp [after, put, same] at unpaid
+        exact .inr (.inr ⟨j, root, other, (frame j root other).mp live, expanded⟩)
+    · rintro (head | flight | ⟨j, root, other, live, expanded⟩)
+      · exact .inl head
+      · exact .inr (.inl flight)
+      · exact .inr (.inr ⟨j, root, (frame j root other).mpr live, expanded⟩)
+  rw [trim_bound_iff (s := after) within]
+  change (∀ p, 0 < p → p ≤ cut → ¬ Reach s.edges after.seeds (.pos p)) ↔ _
+  rw [seeds]
 
 structure Succession (image : RTDB.Core.ObjectName) (prior cut head : Nat) : Prop where
   handoff : Handoff image prior cut head
