@@ -3,7 +3,8 @@
 //! Each trial owns its mask and runs a fresh deterministic scenario on the original worker.
 
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
     convert::Infallible,
     env,
     panic::{self, AssertUnwindSafe},
@@ -84,9 +85,25 @@ enum Capture {
     Trial,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct Failure {
+    panic: String,
+    observations: BTreeMap<(&'static str, u64), String>,
+}
+
 thread_local! {
+    static OBSERVED: RefCell<BTreeMap<(&'static str, u64), String>> = const { RefCell::new(BTreeMap::new()) };
     static CAPTURE: Cell<Option<Capture>> = const { Cell::new(None) };
-    static FAILURE: Cell<Option<String>> = const { Cell::new(None) };
+    static FAILURE: Cell<Option<Failure>> = const { Cell::new(None) };
+}
+
+// Only reached actors contribute. Keep their latest actual target or outcome,
+// independently of how many turns the candidate requested for each actor.
+pub fn observe(phase: &'static str, actor: u64, value: impl std::fmt::Debug) {
+    if CAPTURE.get().is_some() {
+        let detail = format!("{value:?}");
+        OBSERVED.with_borrow_mut(|seen| seen.insert((phase, actor), detail));
+    }
 }
 
 // Preserve libtest's diagnostics on every thread except the worker replaying candidates.
@@ -100,7 +117,10 @@ fn install_hook() {
             let capture = CAPTURE.get();
             if capture.is_some() {
                 let first = FAILURE.take();
-                FAILURE.set(first.or_else(|| info.payload_as_str().map(|_| info.to_string())));
+                FAILURE.set(first.or_else(|| info.payload_as_str().map(|_| Failure {
+                    panic: info.to_string(),
+                    observations: OBSERVED.with_borrow(Clone::clone),
+                })));
             }
             if capture != Some(Capture::Trial) {
                 previous(info);
@@ -109,15 +129,20 @@ fn install_hook() {
     });
 }
 
-fn minimize<T>(count: u64, original: String, scenario: impl Fn(Mask) -> T) -> Option<Vec<u64>> {
+fn minimize<T>(count: u64, original: Failure, scenario: impl Fn(Mask) -> T) -> Option<Vec<u64>> {
     let trial = |ids: &[u64]| {
         FAILURE.take();
+        OBSERVED.with_borrow_mut(BTreeMap::clear);
         CAPTURE.set(Some(Capture::Trial));
         let result = panic::catch_unwind(AssertUnwindSafe(|| scenario(Mask::Only(ids.into()))));
         CAPTURE.set(None);
         result.err().and_then(|_| FAILURE.take())
     };
-    let reduced = replay::reduce((0..count).collect(), &original, |ids| {
+    let all: Vec<_> = (0..count).collect();
+    if trial(&all).as_ref() != Some(&original) {
+        return None;
+    }
+    let reduced = replay::reduce(all, &original, |ids| {
         Ok::<_, Infallible>(trial(ids))
     }).unwrap();
     (trial(&reduced) == Some(original)).then_some(reduced)
@@ -136,6 +161,7 @@ pub fn run<T>(
     if shrink {
         install_hook();
         FAILURE.take();
+        OBSERVED.with_borrow_mut(BTreeMap::clear);
         CAPTURE.set(Some(Capture::Initial));
     }
     let result = panic::catch_unwind(AssertUnwindSafe(|| scenario(mask.unwrap_or_default())));
@@ -178,6 +204,7 @@ fn shrink_requires_the_same_panic_and_rechecks_the_reproducer() {
         panic!("different");
     };
     FAILURE.take();
+    OBSERVED.with_borrow_mut(BTreeMap::clear);
     CAPTURE.set(Some(Capture::Trial));
     let result = panic::catch_unwind(|| scenario(Mask::All));
     CAPTURE.set(None);
@@ -185,4 +212,25 @@ fn shrink_requires_the_same_panic_and_rechecks_the_reproducer() {
     let original = FAILURE.take().unwrap();
     assert_eq!(minimize(8, original.clone(), scenario), Some(vec![1, 6]));
     assert_eq!(minimize(8, original, |_| ()), None);
+}
+
+#[test]
+fn same_panic_needs_both_clients_and_the_original_update_target() {
+    install_hook();
+    let scenario = |mask: Mask| {
+        if mask.keeps(1) {
+            observe("insert", 0, 7);
+        }
+        if mask.keeps(2) {
+            observe("update", 1, if mask.keeps(3) { 7 } else { 8 });
+        }
+        panic!("same assertion");
+    };
+    FAILURE.take();
+    OBSERVED.with_borrow_mut(BTreeMap::clear);
+    CAPTURE.set(Some(Capture::Trial));
+    let result = panic::catch_unwind(|| scenario(Mask::All));
+    CAPTURE.set(None);
+    assert!(result.is_err());
+    assert_eq!(minimize(5, FAILURE.take().unwrap(), scenario), Some(vec![1, 2, 3]));
 }

@@ -648,6 +648,7 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
     deterministic.block_on(async move {
         let buggify_guard = BuggifyGuard::enter(seed, buggify_cfg);
         let plan = WirePlan::new(&mask);
+        shrink::observe("wire setup", 0, (plan.initial, plan.drain, plan.wide.contains(&true)));
         let [simple, insert, select] = plan.initial;
         let [oversized, short, corrupt, startup_reset, copy_reset] = plan.protocol;
         let pipelines = usize::from(insert) + usize::from(select);
@@ -668,6 +669,7 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
         let verbose = std::env::var_os("RTDB_SIM_VERBOSE").is_some();
         macro_rules! phase {
             ($msg:expr) => {
+                shrink::observe("wire phase", 0, $msg);
                 if verbose {
                     eprintln!("[sim_wire seed={seed}] {}", $msg);
                 }
@@ -826,6 +828,7 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
                 writer = w_sel.await.unwrap();
                 check_query_frames(seed, &frames, !plan.wide.contains(&true));
                 let rows = decode_rows(&frames);
+                shrink::observe("drain", 0, &rows);
                 assert_eq!(rows.len(), plan.wide_rows().count(), "seed {seed}: backpressure SELECT row count mismatch");
                 for (row, i) in rows.iter().zip(plan.wide_rows()) {
                     assert_eq!(row[0].as_deref().unwrap().parse::<usize>().unwrap(), 10 + i);
@@ -981,6 +984,7 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
             if !ops.contains(&true) {
                 continue;
             }
+            shrink::observe("worker", worker_id as u64, ());
             let duplex_cap = [24usize, 32, 48, 64][worker_id % 4];
             let server_prof = if worker_id == 0 {
                 WireFaultProfile::one_byte_fragmented()
@@ -1043,6 +1047,7 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
             if !plan.peers[bad_id] {
                 continue;
             }
+            shrink::observe("peer", bad_id as u64, ());
             let bad = server.connect_duplex(
                 32,
                 seed.wrapping_add(500 + bad_id as u64),
@@ -1684,6 +1689,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
     deterministic.block_on(async move {
         let buggify_guard = BuggifyGuard::enter(seed ^ 0xAD4F_0000, buggify_cfg);
         let plan = WirePlan::new(&mask);
+        shrink::observe("wire setup", 0, (plan.initial, plan.drain, plan.wide.contains(&true)));
         let [bad_preface, oversized, raw_reset, submit_reset, flight_query] = plan.protocol;
         let mut expected = BTreeMap::new();
         let mut rng = WireRng::new(seed, 0xAD4F_5749);
@@ -1766,6 +1772,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
             }
             if plan.drain {
                 let rows = adapter_read_all(&mut client, &bp_table, 64, true).await;
+                shrink::observe("drain", 0, &rows);
                 assert_eq!(rows.len(), plan.wide_rows().count(), "seed {seed}: adapter backpressure Read row count mismatch");
                 for i in plan.wide_rows() {
                     assert_eq!(rows[&format!("bp-{i:03}")], format!("bp-s{seed}-{i}-{pad}"));
@@ -1988,6 +1995,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
             if !ops.contains(&true) {
                 continue;
             }
+            shrink::observe("worker", worker_id as u64, ());
             let duplex_cap = [64usize, 96, 128, 64][worker_id % 4];
             let server_prof = if worker_id == 0 {
                 WireFaultProfile::one_byte_fragmented()
@@ -2028,6 +2036,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
             if !plan.peers[bad_id] {
                 continue;
             }
+            shrink::observe("peer", bad_id as u64, ());
             let (mut raw, _) = server.connect_raw_duplex(
                 64,
                 seed.wrapping_add(500 + bad_id as u64),

@@ -460,6 +460,7 @@ impl LinearizabilityOracle {
             final_read: final_read.law(),
         };
         if let Err(violation) = law.judge() {
+            shrink::observe("linearized", 0, (&self.writes, &self.reads, &self.in_doubt_values, final_read));
             panic!("seed {seed}: {violation}");
         }
     }
@@ -1231,6 +1232,7 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
 
         let verbose = std::env::var_os("RTDB_SIM_VERBOSE").is_some();
         let log_phase = |msg: &str| {
+            shrink::observe("cluster", 0, msg);
             if verbose {
                 eprintln!("[sim seed={seed}] {msg}");
             }
@@ -1363,6 +1365,7 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
             let eff = effects.clone();
             let cons = consultation.clone();
             phase1_tasks.spawn(async move {
+                shrink::observe("phase1", client_id as u64, ());
                 let mut local_writes = Vec::new();
                 let mut local_reads = Vec::new();
                 let mut local_unsettled = Vec::new();
@@ -1488,6 +1491,7 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
         .await;
         let post_takeover_keys: Arc<std::collections::BTreeSet<i64>> =
             Arc::new(post_takeover_read.rows.keys().copied().collect());
+        shrink::observe("takeover", 0, &post_takeover_read);
         oracle.record_read(post_takeover_read);
 
         // Phase 3: Post-takeover chaos with a TigerBeetle-style un-fsynced keeper crash (discarding deferred
@@ -1523,6 +1527,7 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
             let cons = consultation.clone();
             let existing_keys = Arc::clone(&post_takeover_keys);
             phase3_tasks.spawn(async move {
+                shrink::observe("phase3", client_id as u64, ());
                 let mut local_writes = Vec::new();
                 let mut local_reads = Vec::new();
                 let mut local_unsettled = Vec::new();
@@ -1569,6 +1574,9 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
                 } else {
                     None
                 };
+                if update {
+                    shrink::observe("update", client_id as u64, target_upd_key);
+                }
                 if update && let Some(upd_key) = target_upd_key {
                     let upd_val = format!("p3-s{seed}-c{client_id}-upd");
                     let upd_nonce = write_key(&format!("s{seed}-p3-c{client_id}-upd"), &eff);

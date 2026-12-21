@@ -658,6 +658,7 @@ impl World {
     /// audit, which only a run with no writer mid-upload can judge.
     async fn judge_storage(&self, phase: &str, quiescent: bool) {
         let cell = &self.placed.cell;
+        shrink::observe("storage", 0, phase);
         let incidents = cell.take_incidents();
         let recorded: Vec<storage_law::ErasureIncident<'_>> = incidents
             .iter()
@@ -1028,7 +1029,9 @@ async fn client(world: Arc<World>, journal: Arc<Mutex<Journal>>, plan: Arc<Plan>
             continue;
         }
         if verbose { eprintln!("[sim_model seed={}] {actor} seq={seq} start {op:?}", world.seed); }
+        shrink::observe("client", id, (seq, &op));
         for outcome in world.settle(&op).await {
+            shrink::observe("outcome", id, (seq, &outcome));
             if verbose { eprintln!("[sim_model seed={}] {actor} seq={seq} outcome={outcome:?}", world.seed); }
             journal.lock().unwrap().attempts.push(Attempt { actor: actor.clone(), op: op.clone(), outcome });
         }
@@ -1151,9 +1154,11 @@ fn judge(seed: u64, journal: &Journal, history: &[Version], phase: &str) {
 }
 
 async fn final_checks(world: &World, journal: &Mutex<Journal>, phase: &str) {
+    shrink::observe("final", 0, phase);
     let history = world.history().await;
     let current = world.rows_at(None).await;
     if let Err(violation) = history_law::current_is_open(&history, &current) {
+        shrink::observe("open", 0, (&history, &current));
         panic!("seed {} [{phase}]: {violation}", world.seed);
     }
     let open: Vec<Row> = {
