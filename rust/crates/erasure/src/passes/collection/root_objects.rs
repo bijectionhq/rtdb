@@ -66,11 +66,10 @@ pub(super) async fn retire_root_objects(
     }
     let catalog = BoundedCatalog::install(root_ref(db, newest.root_publish.through, newest.root_publish.root), store.clone(), names, cache, codec).await?;
     let meta = catalog.head_image_with(codec, &codec.inventory()?)?;
-    let restorable_time = [
-        restorable.time_micros.map_or(Timestamp::MIN, Timestamp),
-        unpinned_floor(catalog.fold().read_floor(), newest.root_publish.t_through, meta.as_ref()),
-        newest.root_publish.reader_lease_floor,
-    ].into_iter().min();
+    let restorable_time = Some(Timestamp(rtdb_reclaim::kernel_step::root_restore_time(
+        restorable.time_micros, catalog.fold().read_floor().0, newest.root_publish.t_through.0,
+        meta.as_ref().map(|meta| meta.readable_window().as_micros()), newest.root_publish.reader_lease_floor.0,
+    )));
     let scoped_hold_floor = meta.as_ref().and_then(|meta| meta.live_scoped_hold_floor(witnessed));
     let pin_floor = meta.as_ref().and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min());
     let tagged: BTreeSet<ObjectKey> = records.claims(db).await?.into_keys().collect();
@@ -176,15 +175,6 @@ fn present_recovery_basis(head: &Versioned<Head>, newest: &durable_roots::RootRe
             && image.root == ColdRoot::Root(newest.clone()).encode()?),
         Head::End { .. } => Ok(false),
     }
-}
-
-/// The read floor the newest root's `RootPublish` would have folded with no pin in force (`FoldImage::fold_publish`):
-/// a pin held `read_floor` down when it was folded, and the pins still live are lowered in again by the caller, so an
-/// expired one keeps nothing.
-fn unpinned_floor(read_floor: Timestamp, t_through: Timestamp, meta: Option<&rtdb_fold_persisted::history::DbHead>) -> Timestamp {
-    let Some(meta) = meta else { return read_floor };
-    let window = i64::try_from(meta.readable_window().as_micros()).unwrap_or(i64::MAX);
-    read_floor.max(Timestamp(t_through.0.saturating_sub(window)))
 }
 
 async fn lineage_protected_roots(

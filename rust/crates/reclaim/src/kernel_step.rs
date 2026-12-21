@@ -105,6 +105,18 @@ pub(crate) open spec fn publication_bounds(entries: Seq<bool>, window: Option<Pu
     }
 }
 
+/// A timestamp is admissible under the committed annex and the reader
+/// lease when the folded floor or the unpinned window also covers it.
+/// Use unbounded arithmetic for the window comparison.
+pub open spec fn root_time_permitted(
+    annex: Option<i64>, folded: i64, published: i64, window: Option<u128>, lease: i64, at: int,
+) -> bool {
+    &&& at <= match annex { Some(t) => t, None => i64::MIN }
+    &&& at <= lease
+    &&& at <= folded || (window matches Some(width)
+        && at + (if width > i64::MAX { i64::MAX as int } else { width as int }) <= published)
+}
+
 pub(crate) open spec fn time_covered(time: Option<i64>, bound: Option<i64>) -> bool {
     match bound {
         None => true,
@@ -501,6 +513,29 @@ pub(crate) fn published_roots<P: Fn(usize) -> bool + Copy>(
         oldest += 1;
     }
     Some(PublishedRoots { oldest, newest, previous })
+}
+
+/// Greatest timestamp at or below both the annex and reader lease that
+/// the folded floor or the current unpinned window allows. In the absence of
+/// a committed annex time only the unbounded lower endpoint is usable.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        root_time_permitted(annex, folded, published, window, lease, out as int),
+        forall|at: int| #[trigger] root_time_permitted(annex, folded, published, window, lease, at)
+            <==> at <= out,
+))]
+pub fn root_restore_time(
+    annex: Option<i64>, folded: i64, published: i64, window: Option<u128>, lease: i64,
+) -> i64 {
+    let unpinned = match window {
+        None => folded,
+        Some(width) => {
+            let micros = if width > i64::MAX as u128 { i64::MAX as i128 } else { width as i128 };
+            let lower = published as i128 - micros;
+            if lower > folded as i128 { lower as i64 } else { folded }
+        }
+    };
+    annex.unwrap_or(i64::MIN).min(unpinned).min(lease)
 }
 
 /// Coordinates of a listed checkpoint, independent of its physical position.
@@ -1013,6 +1048,17 @@ mod tests {
             lineage_holds: false,
             inventory_empty: false,
         }
+    }
+
+    #[test]
+    fn restore_time_respects_the_committed_lease_and_unpinned_window() {
+        assert_eq!(root_restore_time(None, 80, 100, Some(10), 95), i64::MIN);
+        assert_eq!(root_restore_time(Some(92), 80, 100, Some(10), 95), 90);
+        assert_eq!(root_restore_time(Some(89), 80, 100, Some(10), 95), 89);
+        assert_eq!(root_restore_time(Some(92), 80, 100, Some(10), 82), 82);
+        assert_eq!(root_restore_time(Some(92), 80, 100, None, 95), 80);
+        assert_eq!(root_restore_time(Some(0), -42, i64::MIN, Some(1), 0), -42);
+        assert_eq!(root_restore_time(Some(9), -1, i64::MAX, Some(u128::MAX), 10), 0);
     }
 
     #[test]

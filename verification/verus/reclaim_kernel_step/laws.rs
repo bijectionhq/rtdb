@@ -6,7 +6,8 @@
 // when no kept id among them reaches the object (obligations 1 and 7 end to end).
 use crate::production::{
     PublishedRoots, Replacement, RootDecision, RootHolds, RootListing, RootPoint, RootRetention, RestoreFloor,
-    candidate, covered_by, rank_roots, ranked_prefix, root_deletion_key, root_may_retire, selected_policy,
+    below_restorable, candidate, covered_by, rank_roots, ranked_prefix, root_deletion_key, root_may_retire,
+    root_restore_time, root_time_permitted, selected_policy,
     ClaimStep, Disposal, DisposalFacts, EndingStep, Removal, claim_collectable_step, compact_through, disposal_step,
     hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step, own_roots_withheld, project_step,
     index_map, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
@@ -43,6 +44,38 @@ pub fn one_witness_alone_withholds_nothing() {
     let retirement_only = own_roots_withheld(true, false);
     let ending_only = own_roots_withheld(false, true);
     assert(!retirement_only && !ending_only);
+}
+
+/// A live point meets the collector's combined floor exactly when its
+/// coordinates satisfy the original bounds. Express window age as an
+/// unbounded difference, even when the signed subtraction would overflow.
+pub(crate) fn root_time_and_history_bounds_are_exact(
+    annex: Option<i64>, folded: i64, published: i64, window: Option<u128>, lease: i64,
+    point: RootPoint, version: u64, pin: Option<i64>, hold: Option<i64>,
+) {
+    let time = root_restore_time(annex, folded, published, window, lease);
+    assert(time <= lease);
+    assert(annex is None ==> time == i64::MIN);
+    assert(annex matches Some(t) ==> time <= t);
+    let floor = RestoreFloor { version, time: Some(time), pin, hold };
+    let covered = below_restorable(point, floor);
+    if point.birth_or_empty {
+        assert(covered);
+    } else if let Some(at) = point.time {
+        let ghost age = published as int - at as int;
+        let ghost unpinned = at <= folded || (window matches Some(width) && (age >= width || age >= i64::MAX));
+        let ghost in_annex = at == i64::MIN || (annex matches Some(t) && at <= t);
+        assert(root_time_permitted(annex, folded, published, window, lease, at as int)
+            == (in_annex && unpinned && at <= lease));
+        assert(covered == (
+            (point.version matches Some(v) && v <= version)
+            && in_annex && unpinned && at <= lease
+            && !(pin matches Some(t) && t < at)
+            && !(hold matches Some(t) && t < at)
+        ));
+    } else {
+        assert(!covered);
+    }
 }
 
 /// The failover window starts at the last publication strictly before

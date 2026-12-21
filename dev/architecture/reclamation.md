@@ -16,6 +16,9 @@ The [production scan](../../rust/crates/reclaim/src/kernel_step.rs) finds the fa
 The [Verus laws](../../verification/verus/reclaim_kernel_step/laws.rs) compose the production ranking loop with the collector filter that returns the key paired with a deletion verdict.
 The ranking returns every listed key once per input occurrence in the same order, applying one policy to the whole listing.
 The restore scan and independent protections read the same claim evidence.
+The collector computes the greatest time covered by the annex, reader lease and unpinned read floor.
+A missing annex time contributes the minimum timestamp.
+The time proof compares window age in mathematical integers, including underflow at the minimum timestamp.
 An independent hold survives a checked ending or replacement.
 Projection to a set of deletion keys is exact if and only if equal keys agree on permission.
 The proof gives a three-entry counterexample where the same physical predecessor appears twice before a sole publication.

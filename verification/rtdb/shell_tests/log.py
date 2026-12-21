@@ -660,7 +660,12 @@ class LogShellTests(ShellCase):
         for law, original, replacement in (
             ("every pack at the inclusive floor stays", "pack.range.last < position", "pack.range.last <= position"),
             ("root retirement excludes the restore basis at the floor",
-             "anchor: restorable_anchor_index,", "anchor: None,"),
+             "ordered.len(), floor,", "ordered.len(), kernel_step::RestoreFloor { version: u64::MAX, ..floor },"),
+            ("root retirement is bounded by the annex position and time",
+             "restorable.time_micros, catalog.fold().read_floor().0,", "None, catalog.fold().read_floor().0,"),
+            ("root retirement is bounded by the annex position and time",
+             "meta.as_ref().map(|meta| meta.readable_window().as_micros()), newest.root_publish.reader_lease_floor.0,",
+             "None, newest.root_publish.t_through.0,"),
             ("replacing the prior root requires a pruned recovery basis and archived floor seal",
              "&& present_recovery_basis(head, newest)?", "&& true"),
             ("replacing the prior root requires a pruned recovery basis and archived floor seal",

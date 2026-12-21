@@ -715,6 +715,9 @@ rule CollectBelowARaisedFloor {
     -- With only one publication, retain the immediately preceding object if present.
     -- With none, all listed roots remain above the newest until the checked final retirement releases own-root protections.
     -- Root ranking compares each catalog's version frontier with the restorable version and uses the physical root coordinate to order and address root objects.
+    -- The restore time is the greatest timestamp allowed by the committed annex, the reader lease and the unpinned read floor.
+    -- An absent annex time contributes the minimum timestamp.
+    -- The unpinned read floor is the folded read floor raised, when metadata is present, to publication time minus the window capped at the largest signed microsecond count.
     -- The restore anchor is the last eligible object through the newest publication.
     -- A birth or empty object qualifies without coordinates.
     -- Otherwise a checkpoint must be published or be unclaimed and strictly before the first publication.
