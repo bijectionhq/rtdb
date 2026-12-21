@@ -66,7 +66,12 @@ Premises (external, not theorems here).
   newest root serves the pruned floor and the floor seal is archived.
   `replacement_version` does not take the reader lease floor; `spec/reclamation.allium` `CollectBelowARaisedFloor`
   requires the replacement's own reader lease to reach the requested time, which this model takes as given.
-- Why failover needs the predecessor is a design rule of `published_roots`, not derived here.
+- P-FW: once the newest publication is covered, a `PreviousRoot` object is catalog custody and segment-retirement
+  evidence only, never a head restart basis, so it needs no keeper suffix; the cold open after reclamation uses the
+  covered newest (image2) and never falls back to the boundary root through 5.
+  Keeper trim above the previous root is lawful only after the newest is covered, which on the campaign path follows
+  from the second election's sealed endpoint 18 being image2's cover.
+  Why failover needs the predecessor beyond coverage is a design rule of `published_roots`, not derived here.
 -/
 
 namespace RTDB.Reclaim.RootRetention
