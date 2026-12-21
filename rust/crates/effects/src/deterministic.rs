@@ -1097,6 +1097,113 @@ pub mod replay {
         }
         Ok(plan)
     }
+
+    /// Two-stage, complement-first ddmin for an ordered plan known to reproduce `first_failure`.
+    /// First minimize up to eight contiguous buckets, then refine only survivors down to steps.
+    /// Zero allows unlimited trials and yields a 1-minimal plan for deterministic replays.
+    /// A positive cap counts every replay, including the empty plan, and returns the smallest
+    /// reproducing plan found so far, which may still contain removable steps.
+    pub fn reduce_hierarchical<Step, Failure: PartialEq, Error>(
+        mut plan: Vec<Step>,
+        first_failure: &Failure,
+        max_trials: usize,
+        mut replay: impl FnMut(&[Step]) -> std::result::Result<Option<Failure>, Error>,
+    ) -> std::result::Result<Vec<Step>, Error> {
+        let len = plan.len();
+        if len == 0 || replay(&[])?.as_ref() == Some(first_failure) {
+            return Ok(Vec::new());
+        }
+
+        // A failed deletion stays failed only until the plan changes. Avoid
+        // replaying it when checking minimality at the end of a stage.
+        let mut rejected = std::collections::HashSet::new();
+        let mut trials = 1;
+        let mut discard = |plan: &mut Vec<Step>, start: usize, width: usize| {
+            if rejected.contains(&(start, width)) {
+                return Ok(Some(false));
+            }
+            if max_trials != 0 && trials == max_trials {
+                return Ok::<_, Error>(None);
+            }
+            trials += 1;
+            let kept = plan.len() - width;
+            plan[start..].rotate_left(width);
+            if replay(&plan[..kept])?.as_ref() == Some(first_failure) {
+                plan.truncate(kept);
+                rejected.clear();
+                Ok(Some(true))
+            } else {
+                plan[start..].rotate_right(width);
+                rejected.insert((start, width));
+                Ok(Some(false))
+            }
+        };
+
+        // Keep partition widths in plan order. Three bisections give eight balanced
+        // buckets. Continuing from those widths avoids rediscovering cross-bucket causes.
+        let mut widths = vec![len];
+        for rounds in [3, usize::BITS] {
+            for _ in 0..rounds {
+                if widths.len() == plan.len() {
+                    break;
+                }
+                let mut next = Vec::new();
+                let mut start = 0;
+                for width in widths {
+                    if width == 1 {
+                        next.push(1);
+                        start += 1;
+                        continue;
+                    }
+                    let left = width.div_ceil(2);
+                    let right = width - left;
+                    // Keep the other partitions as context. If neither half can be
+                    // dropped, both need finer examination in the next round.
+                    let Some(drop_right) = discard(&mut plan, start + left, right)? else {
+                        return Ok(plan);
+                    };
+                    if drop_right {
+                        next.push(left);
+                        start += left;
+                        continue;
+                    }
+                    let Some(drop_left) = discard(&mut plan, start, left)? else {
+                        return Ok(plan);
+                    };
+                    if !drop_left {
+                        next.push(left);
+                        start += left;
+                    }
+                    next.push(right);
+                    start += right;
+                }
+                widths = next;
+            }
+
+            // Removing another partition can invalidate a previous rejection for
+            // non-monotone failures. Finish each stage with a full unchanged pass.
+            let mut index = 0;
+            let mut start = 0;
+            while widths.len() > 1 && index < widths.len() {
+                match discard(&mut plan, start, widths[index])? {
+                    None => return Ok(plan),
+                    Some(true) => {
+                        widths.remove(index);
+                        index = 0;
+                        start = 0;
+                    }
+                    Some(false) => {
+                        start += widths[index];
+                        index += 1;
+                    }
+                }
+            }
+            if widths.len() == plan.len() {
+                break;
+            }
+        }
+        Ok(plan)
+    }
 }
 
 #[cfg(any(test, feature = "deterministic"))]
@@ -1579,6 +1686,65 @@ mod tests {
             assert!(reduced.is_empty());
         }
         assert_eq!(replay::reduce(vec![1], &(), |_| Ok::<_, ()>(None)), Ok(vec![1]));
+    }
+
+    #[test]
+    fn hierarchical_ddmin_isolates_two_distant_steps_in_under_25_trials() {
+        let plan: Vec<_> = (0..128).collect();
+        let failure = |ids: &[usize]| {
+            Ok::<_, ()>((ids.contains(&19) && ids.contains(&100)).then_some(()))
+        };
+        let mut flat_trials = 0;
+        let flat = replay::reduce(plan.clone(), &(), |ids| {
+            flat_trials += 1;
+            failure(ids)
+        })
+        .unwrap();
+        let mut trials = 0;
+        let reduced = replay::reduce_hierarchical(plan, &(), 0, |ids| {
+            trials += 1;
+            assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
+            failure(ids)
+        })
+        .unwrap();
+        assert_eq!(reduced, [19, 100]);
+        assert_eq!(reduced, flat);
+        assert!(trials < 25 && trials < flat_trials, "{trials} hierarchical, {flat_trials} flat");
+    }
+
+    #[test]
+    fn hierarchical_ddmin_shares_one_budget_and_keeps_the_last_matching_plan() {
+        for (limit, expected) in [(1, 128), (2, 64), (4, 16), (5, 8), (6, 8)] {
+            let mut trials = 0;
+            let reduced = replay::reduce_hierarchical((0..128).collect(), &true, limit, |ids| {
+                trials += 1;
+                Ok::<_, ()>(Some(ids.contains(&7)))
+            })
+            .unwrap();
+            assert_eq!(trials, limit);
+            assert_eq!(reduced, (0..expected).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn hierarchical_ddmin_revisits_rejected_deletions_after_the_context_changes() {
+        let reduced = replay::reduce_hierarchical(vec![0, 1, 2, 3], &(), 0, |ids| {
+            Ok::<_, ()>(matches!(ids, [0, 1, 2, 3] | [0, 1, 2] | [1, 2]).then_some(()))
+        })
+        .unwrap();
+        assert_eq!(reduced, [1, 2]);
+    }
+
+    #[test]
+    fn hierarchical_ddmin_handles_empty_reproducers_and_propagates_errors() {
+        for plan in [vec![], vec![1], vec![1, 2]] {
+            let reduced = replay::reduce_hierarchical(plan, &(), 1, |_| Ok::<_, ()>(Some(()))).unwrap();
+            assert!(reduced.is_empty());
+        }
+        let error = replay::reduce_hierarchical(vec![0, 1, 2], &(), 2, |ids| {
+            if ids.is_empty() { Ok(None) } else { Err("replay") }
+        });
+        assert_eq!(error, Err("replay"));
     }
 
     #[test]

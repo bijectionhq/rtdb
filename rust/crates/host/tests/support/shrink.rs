@@ -1,6 +1,7 @@
 //! Minimize the first failing seed of a sweep unless RTDB_DST_NO_SHRINK=1.
 //! Replay the same test with RTDB_DST_SEED and the printed comma-separated retained step IDs.
 //! Each trial owns its mask and runs a fresh deterministic scenario on the original worker.
+//! RTDB_DST_SHRINK_MAX_TRIALS defaults to 48 replays including validation, or 0 for unlimited.
 
 use std::{
     cell::{Cell, RefCell},
@@ -144,7 +145,24 @@ fn failure(payload: &(dyn std::any::Any + Send)) -> Option<Vec<Failure>> {
         && panics.iter().all(|panic| panic.payload.is_some())).then_some(panics)
 }
 
-fn minimize<T>(count: u64, original: Vec<Failure>, scenario: impl Fn(Mask) -> T) -> Option<Vec<u64>> {
+const DEFAULT_MAX_TRIALS: usize = 48;
+
+fn max_trials() -> usize {
+    let Some(value) = env::var_os("RTDB_DST_SHRINK_MAX_TRIALS") else {
+        return DEFAULT_MAX_TRIALS;
+    };
+    value.to_str().and_then(|s| s.parse().ok()).unwrap_or_else(|| {
+        eprintln!("Invalid RTDB_DST_SHRINK_MAX_TRIALS={value:?}, using {DEFAULT_MAX_TRIALS}");
+        DEFAULT_MAX_TRIALS
+    })
+}
+
+fn minimize<T>(
+    count: u64,
+    original: Vec<Failure>,
+    max_trials: usize,
+    scenario: impl Fn(Mask) -> T,
+) -> Option<Vec<u64>> {
     let trial = |ids: &[u64]| {
         PANICS.with_borrow_mut(Vec::clear);
         OBSERVED.with_borrow_mut(Vec::clear);
@@ -157,7 +175,14 @@ fn minimize<T>(count: u64, original: Vec<Failure>, scenario: impl Fn(Mask) -> T)
     if trial(&all).as_ref() != Some(&original) {
         return None;
     }
-    let reduced = replay::reduce(all, &original, |ids| {
+    // Reserve the first and last replay for validating the mask. With a tiny
+    // budget the full mask is already confirmed and no candidate can be tried.
+    let budget = match max_trials {
+        0 => 0,
+        1 | 2 => return Some(all),
+        limit => limit - 2,
+    };
+    let reduced = replay::reduce_hierarchical(all, &original, budget, |ids| {
         Ok::<_, Infallible>(trial(ids))
     }).unwrap();
     (trial(&reduced) == Some(original)).then_some(reduced)
@@ -191,7 +216,7 @@ pub fn run<T>(
             reproducer.push_str(&format!(" RTDB_DST_MASK={ids}"));
         } else if shrink
             && let Some(original) = failure(payload.as_ref())
-            && let Some(ids) = minimize(count, original, scenario)
+            && let Some(ids) = minimize(count, original, max_trials(), scenario)
         {
             reproducer.push_str(&format!(" RTDB_DST_MASK={}", encode(&ids)));
         }
@@ -229,8 +254,25 @@ fn shrink_requires_the_same_panic_and_rechecks_the_reproducer() {
         panic!("different");
     };
     let original = original_failure(&scenario);
-    assert_eq!(minimize(8, original.clone(), scenario), Some(vec![1, 6]));
-    assert_eq!(minimize(8, original, |_| ()), None);
+    assert_eq!(minimize(8, original.clone(), 0, scenario), Some(vec![1, 6]));
+    assert_eq!(minimize(8, original, 0, |_| ()), None);
+}
+
+#[test]
+fn shrink_budget_includes_validation_and_rechecks_the_last_accepted_mask() {
+    let trials = Cell::new(0);
+    let scenario = |mask: Mask| {
+        trials.set(trials.get() + 1);
+        if mask.keeps(0) {
+            panic!("original");
+        }
+    };
+    let original = original_failure(&scenario);
+    for (limit, expected, calls) in [(1, 128, 1), (2, 128, 1), (3, 128, 3), (4, 64, 4)] {
+        trials.set(0);
+        assert_eq!(minimize(128, original.clone(), limit, scenario), Some((0..expected).collect()));
+        assert_eq!(trials.get(), calls);
+    }
 }
 
 #[test]
@@ -245,7 +287,7 @@ fn same_panic_needs_both_clients_and_the_original_update_target() {
         panic!("same assertion");
     };
     let original = original_failure(&scenario);
-    assert_eq!(minimize(5, original, scenario), Some(vec![1, 2, 3]));
+    assert_eq!(minimize(5, original, 0, scenario), Some(vec![1, 2, 3]));
 }
 
 #[test]
@@ -258,7 +300,7 @@ fn caught_panic_cannot_replace_the_terminal_observation() {
         panic!("setup refused");
     };
     let original = original_failure(&scenario);
-    assert_eq!(minimize(3, original, scenario), Some(vec![1]));
+    assert_eq!(minimize(3, original, 0, scenario), Some(vec![1]));
 }
 
 #[test]
@@ -278,8 +320,8 @@ fn the_same_last_attempt_cannot_hide_a_lost_or_reordered_acquisition() {
         panic!("same final error");
     };
     let original = original_failure(&scenario);
-    assert_eq!(minimize(5, original.clone(), scenario), Some(vec![0, 1, 2]));
+    assert_eq!(minimize(5, original.clone(), 0, scenario), Some(vec![0, 1, 2]));
     let mut reordered = original;
     reordered[0].observations.swap(0, 1);
-    assert_eq!(minimize(5, reordered, scenario), None);
+    assert_eq!(minimize(5, reordered, 0, scenario), None);
 }
