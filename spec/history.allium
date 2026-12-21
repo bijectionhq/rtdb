@@ -1,4 +1,6 @@
 -- allium: 3
+-- An in-memory string column encodes each row independently with its own column dictionary of up to 255 symbols of one to eight bytes.
+-- Code 255 escapes the following literal byte and longest matching symbols take precedence.
 -- A table fixes its valid mode at definition, with wire values zero for None, one for Period and two for Instant.
 -- A merged instant block records the original version of every sample, including masked starts retained for holds.
 -- Its physical creation version is the newest input version and cannot exceed the raised floor.

@@ -7,7 +7,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 use rtdb_query_operators::{Predicates, expressions::{BatchFilter, admitted_predicate_selection}};
 use rtdb_query_scan::{
-    IidProbe, PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan,
+    IidProbe, PartitionFilter, TextPredicate, PartitionNarrowing, PartitionRead, PartitionScan,
     ScanEvaluator, ScanFragment, ScanParts, ScanPolicy,
     basis::ScanBasis,
 };
@@ -27,6 +27,7 @@ use rtdb_query_scan::ScanPart;
 pub(crate) struct ScanFilter {
     schema: Schema,
     compiled: rtdb_eval::Program,
+    text: Option<TextPredicate>,
     _reservation: Arc<MemoryReservation>,
 }
 
@@ -55,7 +56,8 @@ impl ScanFilter {
                 _ => false,
             };
         });
-        if !range && !total { return Ok(None); }
+        let text = TextPredicate::bind(predicate);
+        if !range && !total && text.is_none() { return Ok(None); }
         let referenced = predicate.referenced_columns();
         if referenced.is_empty() || referenced.len() >= input.len() { return Ok(None); }
         let schema = Schema::new(input.fields().iter()
@@ -72,7 +74,7 @@ impl ScanFilter {
             Err(error) if !range && error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => return Ok(None),
             result => result?,
         };
-        Ok(Some(Self { schema, compiled, _reservation: reservation }))
+        Ok(Some(Self { schema, compiled, text, _reservation: reservation }))
     }
 
     fn total_scalar(data_type: &rtdb_value::logical::LogicalType) -> bool {
@@ -260,6 +262,7 @@ impl PartitionNarrowing for PushdownFilters {
 }
 
 impl PartitionFilter for ScanFilter {
+    fn text_predicate(&self) -> Option<&TextPredicate> { self.text.as_ref() }
     fn schema(&self) -> &Schema { &self.schema }
 }
 

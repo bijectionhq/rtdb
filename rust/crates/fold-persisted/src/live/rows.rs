@@ -21,6 +21,9 @@ pub struct IndexBatch {
     retained_bytes: u64,
     /// The first canonical-iid proof made, with the iids it was made under.
     canonical_iids: OnceLock<(TableIids, bool)>,
+    // At most one hot text projection per immutable batch. A rebound batch
+    // always starts cold, even when it shares the Arrow schema.
+    text: OnceLock<(usize, Box<rtdb_format::fsst::FsstStringColumn>, Arc<MemoryReservation>)>,
     packing_level: u8,
     /// Every row's header, decoded once with the batch: a scan reads each row's several times, and a batch is shared by every query.
     headers: (Box<[EventHeader]>, Arc<MemoryReservation>),
@@ -85,7 +88,7 @@ impl IndexBatch {
             put_field_types: Arc::clone(&original.put_field_types),
             system_times,
             retained_bytes,
-            canonical_iids: OnceLock::new(),
+            canonical_iids: OnceLock::new(), text: OnceLock::new(),
             packing_level: 0,
             headers: (headers.into_boxed_slice(), header_reservation),
         }))
@@ -108,7 +111,7 @@ impl IndexBatch {
         let system_times = headers.iter().map(|header| header.system_from)
             .fold(None, |times: Option<(Timestamp, Timestamp)>, time| Some(times.map_or((time, time), |(first, last)| (first.min(time), last.max(time)))));
         let retained_bytes = (funded.retained_bytes() as u64).saturating_add(header_reservation.bytes() as u64);
-        Ok(Arc::new(Self { funded, events, put_types, put_field_types, system_times, retained_bytes, canonical_iids: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation) }))
+        Ok(Arc::new(Self { funded, events, put_types, put_field_types, system_times, retained_bytes, canonical_iids: OnceLock::new(), text: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation) }))
     }
     /// As `from_funded`, for `funded` holding the rows of `parts` in order with their event columns unchanged, such as their
     /// concatenation or a copy with a column added: the parts' decoded headers and put types are taken rather than derived again.
@@ -140,7 +143,7 @@ impl IndexBatch {
         let retained_bytes = (funded.retained_bytes() as u64).saturating_add(header_reservation.bytes() as u64);
         Ok(Arc::new(Self {
             funded, events, put_types: Arc::clone(&first.put_types), put_field_types: Arc::clone(&first.put_field_types), system_times,
-            retained_bytes, canonical_iids: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation),
+            retained_bytes, canonical_iids: OnceLock::new(), text: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation),
         }))
     }
     pub fn from_events(events: &[StoredEvent], declared: &StructFields<LogicalType>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
@@ -282,6 +285,33 @@ impl IndexBatch {
         let _ = self.canonical_iids.set((iids.clone(), true));
         Some(true)
     }
+    /// Optional physical put-column acceleration. The batch owns both the
+    /// compressed bytes and their budget lease, independently of query lifetime.
+    pub fn compressed_text(&self, name: &str) -> Option<&rtdb_format::fsst::FsstStringColumn> {
+        use rtdb_value::logical::ScalarType;
+        let put = self.events.put_document().ok()??;
+        let index = put.fields().iter().position(|field| field.name() == name)?;
+        if let Some((cached, column, _)) = self.text.get() {
+            return (*cached == index).then_some(column.as_ref());
+        }
+        let ty = self.put_field_type(index)?;
+        let scalar = match ty { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
+        if *scalar != LogicalType::Scalar(ScalarType::Utf8) { return None; }
+        let strings = put.column(index).as_any().downcast_ref::<arrow_array::StringArray>()?;
+        if strings.null_count() != 0 || strings.len() < 128 { return None; }
+        // Cover the bounded training map and ranking vector, borrowed slices,
+        // offsets, and worst-case escaped payload including Vec growth.
+        let bytes = strings.value_data().len().checked_mul(4)?
+            .checked_add(strings.len().checked_mul(32)?)?.checked_add(2 << 20)?;
+        let mut lease = self.arrow_reservation().budget().try_reserve(bytes)?;
+        let rows: Vec<_> = (0..strings.len()).map(|i| strings.value(i).as_bytes()).collect();
+        let column = rtdb_format::fsst::FsstStringColumn::new(&rows);
+        drop(rows);
+        Arc::get_mut(&mut lease)?.shrink_to(column.retained_bound()).ok()?;
+        let (cached, column, _) = self.text.get_or_init(|| (index, Box::new(column), lease));
+        (*cached == index).then_some(column.as_ref())
+    }
+
     pub fn view(&self) -> &EventBatch { &self.events }
     pub fn headers(&self) -> &[EventHeader] { &self.headers.0 }
 

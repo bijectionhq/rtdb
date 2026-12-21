@@ -6,6 +6,8 @@
 -- Entries give key start and exclusive ends of key, value and label, followed in the payload by a little-endian u64 epoch.
 -- Each field starts at the next eight-byte boundary with zero padding.
 -- Admission requires an aligned base, contiguous canonical layout and exact exhaustion before borrowing any row.
+-- After visibility resolution, UTF-8 equality and case-sensitive literal prefix scans may compare compressed put cells directly.
+-- A prefix ending inside a symbol matches that symbol when all bytes through the end of the prefix agree.
 -- At every retained cut the point index and ordered row scan expose the same event history, including deletes and purged slots.
 -- When replica admission observes progress or closure together with its timer, it consumes the watch result first.
 -- A native instant scan seeks the newest incarnation at the retained cut and prunes by the probe extent and applicable sample labels.

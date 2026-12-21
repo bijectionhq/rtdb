@@ -43,7 +43,61 @@ pub trait PartitionNarrowing: Clone + Send + Sync {
     fn sorted_iid_probe(&self, schema: &[Field], canonical: bool, lower: Iid) -> Option<impl IidProbe>;
 }
 
+/// A single total comparison on a UTF-8 field, after temporal resolution.
+pub enum TextPredicate {
+    Equal(String),
+    Prefix(String),
+}
+
+impl TextPredicate {
+    pub fn bind(expr: &Expr) -> Option<Self> {
+        use rtdb_plan::BinaryOp;
+        use rtdb_value::logical::{LogicalType, ScalarType};
+        let utf8 = |expr: &Expr| {
+            let Expr::Column { data_type, .. } = expr else { return false };
+            let scalar = match data_type { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
+            *scalar == LogicalType::Scalar(ScalarType::Utf8)
+        };
+        match expr {
+            Expr::Binary { op: BinaryOp::Eq, left, right } => {
+                let (column, literal) = if utf8(left) { (left, right) } else { (right, left) };
+                let Expr::Literal(Value::Utf8(text)) = literal.as_ref() else { return None };
+                utf8(column).then(|| Self::Equal(text.clone()))
+            }
+            Expr::Like { expr, pattern, escape: None, case_insensitive: false, negated: false } if utf8(expr) => {
+                let Expr::Literal(Value::Utf8(text)) = pattern.as_ref() else { return None };
+                let prefix = text.strip_suffix('%')?;
+                (!prefix.contains(['%', '_'])).then(|| Self::Prefix(prefix.to_owned()))
+            }
+            _ => None,
+        }
+    }
+
+    fn select(&self, name: &str, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
+        memory: &Arc<MemoryBudget>) -> Option<PredicateSelection> {
+        let handle = rows.first()?.source.0;
+        if rows.iter().any(|row| row.source.0 != handle) { return None; }
+        let batch = batches.get(handle as usize)?;
+        let operations = batch.view().operations().ok()?;
+        let DataType::Union(fields, _) = operations.data_type() else { return None };
+        let (put, _) = fields.iter().find(|(_, field)| field.name() == "put")?;
+        if rows.iter().any(|row| {
+            let at = row.source.1 as usize;
+            at >= operations.len() || operations.type_id(at) != put
+        }) { return None; }
+        let (literal, prefix) = match self {
+            Self::Equal(text) => (text, false),
+            Self::Prefix(text) => (text, true),
+        };
+        let _scratch = memory.try_reserve(literal.len().checked_mul(4)?.checked_add(4096)?)?;
+        let column = batch.compressed_text(name)?;
+        let matches = column.prepare(literal.as_bytes(), prefix);
+        PredicateSelection::from_bits(rows.iter().map(|row| matches(operations.value_offset(row.source.1 as usize))), memory).ok()
+    }
+}
+
 pub trait PartitionFilter: Send + Sync {
+    fn text_predicate(&self) -> Option<&TextPredicate> { None }
     fn schema(&self) -> &Schema;
 }
 
@@ -292,13 +346,22 @@ impl<F: PartitionFilter> FilteredScan<F> {
                 if rows.is_empty() { continue; }
                 let filter = &self.filter;
                 let memory = scan.read.evaluator.memory();
-                let input = gather(&rows, &task.batches, filter.schema().fields(), memory, |_| Ok(None))?;
-                let selection = scan.read.evaluator.select_filter(filter, &input).await?;
+                let compressed = match (filter.text_predicate(), filter.schema().fields()) {
+                    (Some(test), [field]) => test.select(&field.name, &rows, &task.batches, memory),
+                    _ => None,
+                };
+                let (selection, input) = if let Some(selection) = compressed {
+                    (selection, None)
+                } else {
+                    let input = gather(&rows, &task.batches, filter.schema().fields(), memory, |_| Ok(None))?;
+                    let selection = scan.read.evaluator.select_filter(filter, &input).await?;
+                    (selection, Some(input))
+                };
                 selection.validate_len(rows.len())?;
                 scan.read.evaluator.check_cancelled()?;
                 if selection.is_empty() { continue; }
                 let predicate_page = if selection.is_all() {
-                    Some(input)
+                    input
                 } else {
                     drop(input);
                     let mut row = 0;
@@ -1647,6 +1710,51 @@ mod pruning_tests {
             );
         }
         fields
+    }
+
+    #[test]
+    fn only_literal_text_prefixes_bind_for_like() {
+        let like = |pattern: &str, escape, case_insensitive, negated| Expr::Like {
+            expr: Box::new(Expr::Column { id: ColumnId(1), data_type: LogicalType::Scalar(ScalarType::Utf8) }),
+            pattern: Box::new(Expr::Literal(Value::Utf8(pattern.into()))),
+            escape, case_insensitive, negated,
+        };
+        assert!(matches!(TextPredicate::bind(&like("café%", None, false, false)),
+            Some(TextPredicate::Prefix(prefix)) if prefix == "café"));
+        for expr in [
+            like("a_b%", None, false, false), like("a%b%", None, false, false),
+            like("abc", None, false, false), like("abc%", Some('!'), false, false),
+            like("abc%", None, true, false), like("abc%", None, false, true),
+        ] {
+            assert!(TextPredicate::bind(&expr).is_none());
+        }
+    }
+
+    #[test]
+    fn compressed_predicates_follow_resolved_offsets_and_reuse_the_batch() {
+        let memory = MemoryBudget::new(8 << 20);
+        let mut fields = schema_fields(false);
+        fields.insert("text".into(), LogicalType::Scalar(ScalarType::Utf8));
+        let events: Vec<_> = (0..128u8).map(|i| {
+            let mut event = put_event(Iid([i; 16]), 1, (0, 10), b"a", 1, &[]);
+            let StoredOperation::Put(cells) = &mut event.operation else { unreachable!() };
+            let text = if i % 2 == 0 { "alphabet" } else { "beta" };
+            cells.insert("text".into(), Value::Utf8(text.into()));
+            event
+        }).collect();
+        let batch = IndexBatch::new(build_event_batch(&events, Some(fields), None).unwrap(), &memory).unwrap();
+        let batches = [batch];
+        let rows = [127, 2, 0, 127].map(|i| ResolvedRow {
+            source: (0, i), valid_time: Interval::from_micros(0, 10).unwrap(),
+            system_time: Interval::from_micros(1, 10).unwrap(),
+        });
+        for (predicate, bits) in [
+            (TextPredicate::Prefix("alph".into()), [false, true, true, false]),
+            (TextPredicate::Equal("beta".into()), [true, false, false, true]),
+        ] {
+            let selected = predicate.select("text", &rows, &batches, &memory).unwrap();
+            for (i, keep) in bits.into_iter().enumerate() { assert_eq!(selected.contains(i), keep); }
+        }
     }
 
     fn published_trie(key: &TrieKey, seq: u64, stats: rtdb_format::trie::proto::TrieMetadata) -> CatalogTrie {
