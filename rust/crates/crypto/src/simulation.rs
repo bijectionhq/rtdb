@@ -22,7 +22,52 @@ struct FrameKey {
 #[derive(Default)]
 struct Run {
     frames: [Option<FrameKey>; 32],
+    #[cfg(feature = "dst-fast-crypto")]
+    derivations: [Option<Derivation>; 32],
     verified: BTreeSet<[u8; 32]>,
+}
+
+/// Bounded to short page, frame and record inputs for deterministic sweeps only.
+/// The slot is a hint. Every input and the requested output length must match.
+#[cfg(feature = "dst-fast-crypto")]
+struct Derivation {
+    key: Zeroizing<[u8; 32]>,
+    salt: Zeroizing<Vec<u8>>,
+    info: Vec<Zeroizing<Vec<u8>>>,
+    output: Zeroizing<Vec<u8>>,
+}
+
+#[cfg(feature = "dst-fast-crypto")]
+pub(super) fn derive<const N: usize>(
+    salt: &[u8], key: &[u8], info: &[&[u8]],
+    expand: impl Fn() -> Result<Zeroizing<[u8; N]>, Unspecified>,
+) -> Result<Zeroizing<[u8; N]>, Unspecified> {
+    let Ok(key) = <&[u8; 32]>::try_from(key) else { return expand() };
+    if !matches!(N, 32 | 64) || salt.len() > 64 || info.len() > 2 || info.iter().any(|part| part.len() > 64) {
+        return expand();
+    }
+    with_run(|run| {
+        let index = usize::from(key[0] ^ salt.len() as u8) % run.derivations.len();
+        let slot = &mut run.derivations[index];
+        if let Some(entry) = slot
+            && entry.output.len() == N
+            && *entry.key == *key
+            && entry.salt.as_slice() == salt
+            && entry.info.iter().map(|part| part.as_slice()).eq(info.iter().copied())
+        {
+            let mut output = Zeroizing::new([0; N]);
+            output.copy_from_slice(&entry.output);
+            return Ok(output);
+        }
+        let output = expand()?;
+        *slot = Some(Derivation {
+            key: Zeroizing::new(*key),
+            salt: Zeroizing::new(salt.to_vec()),
+            info: info.iter().map(|part| Zeroizing::new(part.to_vec())).collect(),
+            output: Zeroizing::new(output.to_vec()),
+        });
+        Ok(output)
+    }).unwrap_or_else(expand)
 }
 
 struct Scope {
@@ -210,6 +255,37 @@ mod tests {
         run(|| assert!(!enabled()));
     }
 
+    #[cfg(feature = "dst-fast-crypto")]
+    #[test]
+    fn derivations_reuse_only_exact_inputs_in_the_current_sweep() {
+        use crate::symmetric::hkdf_sha256;
+
+        let key = [7; 32];
+        let mut other = key;
+        other[31] ^= 1;
+        let inputs: &[(&[u8], &[u8], &[&[u8]])] = &[
+            (b"salt", &key, &[b"page", b"one"]),
+            (b"salt", &other, &[b"page", b"one"]),
+            (b"salt", &other, &[b"page", b"two"]),
+            (b"sAlt", &other, &[b"page", b"two"]),
+        ];
+        let expected: Vec<_> = inputs.iter().map(|(salt, key, info)| {
+            (hkdf_sha256::<32>(salt, key, info).unwrap(), hkdf_sha256::<64>(salt, key, info).unwrap())
+        }).collect();
+        run(|| {
+            let _guard = sim_fast_crypto_guard(true);
+            for (&(salt, key, info), (short, long)) in inputs.iter().zip(expected) {
+                assert_eq!(hkdf_sha256::<32>(salt, key, info).unwrap(), short);
+                assert_eq!(derive::<32>(salt, key, info, || panic!("cache miss")).unwrap(), short);
+                assert_eq!(hkdf_sha256::<64>(salt, key, info).unwrap(), long);
+                assert_eq!(derive::<64>(salt, key, info, || panic!("cache miss")).unwrap(), long);
+                assert_eq!(hkdf_sha256::<32>(salt, key, info).unwrap(), short);
+                let _nested = sim_fast_crypto_guard(true);
+                assert!(derive::<32>(salt, key, info, || Err(Unspecified)).is_err());
+            }
+        });
+    }
+
     #[test]
     fn record_authentication_binds_both_key_halves_and_delimited_aad() {
         let key = [5; 64];
@@ -249,6 +325,9 @@ mod tests {
             let aad = b"frame";
             let mut wire = b"chunk".to_vec();
             Aes256Gcm::new(&key).seal_in_place_append_tag(nonce, aad, &mut wire).unwrap();
+            let mut repeated = b"chunk".to_vec();
+            Aes256Gcm::new(&key).seal_in_place_append_tag(nonce, aad, &mut repeated).unwrap();
+            assert_eq!(wire, repeated);
             let cached = Aes256Gcm::new(&key);
             let mut other = key;
             other[31] ^= 1;

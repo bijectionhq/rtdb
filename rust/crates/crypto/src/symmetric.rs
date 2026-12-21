@@ -99,6 +99,13 @@ impl<const N: usize> KeyType for Length<N> {
 }
 
 pub fn hkdf_sha256<const N: usize>(salt: &[u8], key: &[u8], info: &[&[u8]]) -> Result<Zeroizing<[u8; N]>, Unspecified> {
+    #[cfg(all(feature = "dst-fast-crypto", any(test, feature = "test-support")))]
+    return crate::simulation::derive(salt, key, info, || expand_sha256(salt, key, info));
+    #[cfg(not(all(feature = "dst-fast-crypto", any(test, feature = "test-support"))))]
+    expand_sha256(salt, key, info)
+}
+
+fn expand_sha256<const N: usize>(salt: &[u8], key: &[u8], info: &[&[u8]]) -> Result<Zeroizing<[u8; N]>, Unspecified> {
     let extract = Salt::new(HKDF_SHA256, salt).extract(key);
     let mut output = Zeroizing::new([0; N]);
     extract.expand(info, Length::<N>)?.fill(output.as_mut())?;

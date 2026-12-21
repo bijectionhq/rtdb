@@ -695,6 +695,33 @@ mod tests {
     }
 
     #[test]
+    fn frame_authentication_refuses_wrong_key_binding_and_every_body_or_tag_bit() {
+        let key = KeyMaterial::<UnitSource>::new([7; 32]);
+        let other = KeyMaterial::<UnitSource>::new([8; 32]);
+        let binding = Binding::new("test/unit");
+        let body = b"chunk";
+        let layout = PageLayout::fixed(body.len() as u64);
+        let sealed = Frames::seal(&key, &binding, &layout, SaltMode::Derived([1; 16]), body)
+            .unwrap()
+            .unwrap();
+        let refused = |key: &KeyMaterial<UnitSource>, binding: &Binding, bytes: &Sealed<UnitSource>| {
+            assert!(matches!(Frames::open(key, binding, bytes),
+                Err(FrameError::Envelope(error)) if error.code == INVALID_ENVELOPE));
+        };
+        refused(&other, &binding, &sealed);
+        refused(&key, &Binding::new("test/other"), &sealed);
+        let start = frame_header_bytes(sealed.as_bytes()).unwrap();
+        assert_eq!(sealed.len() - start, body.len() + GCM_TAG_BYTES);
+        for index in start..sealed.len() {
+            for bit in 0..8 {
+                let mut bytes = sealed.as_bytes().to_vec();
+                bytes[index] ^= 1 << bit;
+                refused(&key, &binding, &Sealed::<UnitSource>::from_bytes(bytes));
+            }
+        }
+    }
+
+    #[test]
     fn frames_refuse_wrong_binding_wrong_source_and_truncation() {
         let key = KeyMaterial::<UnitSource>::new([0x99; 32]);
         let binding = Binding::new("test/unit").with_str("a");
