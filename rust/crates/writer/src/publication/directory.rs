@@ -129,7 +129,7 @@ impl<'a> Directory<'a> {
         let key = entry_key(id, &address);
         let units = body.units();
         let old_charge = match previous {
-            Some(part) => part_charge(&address, &key, part.body_bytes, part.units.len(), part.extension_bytes()).ok_or_else(exhausted)?,
+            Some(part) => part_charge(&address, &key, part.body_bytes, part.units().len(), part.extension_bytes()).ok_or_else(exhausted)?,
             None => 0,
         };
         let remaining = root.charged_bytes().checked_sub(old_charge).ok_or_else(|| invalid("The part exceeds its staging balance"))?;
@@ -148,8 +148,8 @@ impl<'a> Directory<'a> {
         part.decision_fold_set = decision_fold_set;
         part.lease_until = lease.map(|(until, _)| until);
         let empty = BTreeSet::new();
-        let previous_units = previous.map_or(&empty, |part| &part.units);
-        let custody = custody_edits(&key, previous_units, &part.units);
+        let previous_units = previous.map_or(&empty, StagingPartRef::units);
+        let custody = custody_edits(&key, previous_units, part.units());
         let edit = self.edit(root, vec![Edit::Put(Row { key, value: part.encode() })], custody,
             next_charge, root.release_ledger().cloned()).await?;
         parts.insert(address, part);
@@ -275,10 +275,10 @@ impl<'a> Directory<'a> {
         let mut keys = BTreeSet::new();
         let mut custody = BTreeSet::new();
         for (key, address, part) in parts {
-            let charge = part_charge(address, &key, part.body_bytes, part.units.len(), part.extension_bytes())
+            let charge = part_charge(address, &key, part.body_bytes, part.units().len(), part.extension_bytes())
                 .ok_or_else(|| invalid("The staged part charge overflowed"))?;
             remaining = remaining.checked_sub(charge).ok_or_else(|| invalid("The staged parts exceed their staging balance"))?;
-            custody.extend(part.units.iter().map(|unit| custody_key(*unit, &key)));
+            custody.extend(part.units().iter().map(|unit| custody_key(*unit, &key)));
             if !keys.insert(key) { return Err(invalid("The same staged part is being retired twice")); }
         }
         let released = root.charged_bytes() - remaining;
@@ -295,7 +295,7 @@ impl<'a> Directory<'a> {
         within: Option<HistoryWindow>, visibility: DecisionVisibility, snapshot: &Snapshot, predecessor_position: u64,
     ) -> Result<GuardedWrite> {
         let entries = self.require_manifest(root, id, expected).await?;
-        if entries.values().any(|entry| entry.units.iter().any(|unit| snapshot.lineage_erasures().closes(&unit.0))) {
+        if entries.values().any(|entry| entry.units().iter().any(|unit| snapshot.lineage_erasures().closes(&unit.0))) {
             let kind = Kind::Conflict(ConflictKind::StagedErased { position: predecessor_position, released_bytes: None });
             return Err(Anomaly::from_code(kind.code(), "The staged manifest carries a closed unit"));
         }
@@ -371,7 +371,7 @@ impl<'a> Directory<'a> {
         for (key, indexed) in matches {
             let (receipt_key, address) = parse_entry(&key)?;
             let part = self.leaf(root, &key).await?.ok_or_else(|| invalid("Staging custody names an absent part"))?;
-            if !indexed.is_subset(&part.units) {
+            if !indexed.is_subset(part.units()) {
                 return Err(invalid("Staging custody names a part outside its units"));
             }
             accumulate_release(&mut affected, receipt_key, &key, &address, &part)?;
@@ -447,7 +447,7 @@ impl<'a> Directory<'a> {
     async fn read_body(&self, part: &StagingPartRef) -> Result<Part> {
         let body = part.open_body(self.pages, self.memory).await?;
         let decoded = Part::decode(&body).map_err(|_| invalid("A staged part body does not decode"))?;
-        if decoded.units() != part.units {
+        if &decoded.units() != part.units() {
             return Err(invalid("The staged part body differs from its unit custody"));
         }
         Ok(decoded)
@@ -488,7 +488,7 @@ fn release_fact(
 fn accumulate_release(
     affected: &mut BTreeMap<Vec<u8>, u64>, receipt_key: &[u8], key: &[u8], address: &PartKey, part: &StagingPartRef,
 ) -> Result<()> {
-    let charge = part_charge(address, key, part.body_bytes, part.units.len(), part.extension_bytes()).ok_or_else(exhausted)?;
+    let charge = part_charge(address, key, part.body_bytes, part.units().len(), part.extension_bytes()).ok_or_else(exhausted)?;
     let total = affected.entry(receipt_key.to_vec()).or_default();
     *total = total.checked_add(charge).ok_or_else(exhausted)?;
     Ok(())

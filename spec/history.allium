@@ -1303,6 +1303,8 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- The live rows' snapshot is their census summary: the rows live in the image's census pages and are installed into the restored head, refused unless they count to that summary.
     -- A database with open staged publications checkpoints their immutable directory root and charged byte count.
     -- A protected part's directory leaf names every sealed payload page in order.
+    -- Exactly the protected alternative owns a nonempty set of unit digests.
+    -- A descriptor naming an ordinary body tree and a protected unit is invalid even if the protobuf representation is canonical.
     -- Reachability reads the authenticated inventory without opening those payloads, even after key puncture.
     -- Opening a staged body authenticates every page and the complete byte digest.
     -- Its fixed-size chunks form one canonical sequence, including an explicit empty chunk for a zero-byte body.

@@ -444,7 +444,7 @@ class ReadShellTests(ShellCase):
             ("custody without units cannot be read back: a record naming none, or written before units were recorded, is refused (SHARD-v2 R53, R37)",
              "if *version != 2 {", ("if *version > 2 {",)),
             ("a protected body is stored only with its units: the page store takes them with every payload it holds the key of (SHARD-v2 R53, R37) (body)",
-             "if let Some(protected) = ProtectedUnits::new(units.clone()) {", ("if !units.is_empty() {",)),
+             "if let Some(protected) = ProtectedUnits::new(units) {", ("if !units.is_empty() {",)),
             ("a protected body is stored only with its units: the page store takes them with every payload it holds the key of (SHARD-v2 R53, R37) (port)",
              "async fn put_staged_payload(\n        &self, _page: PageDescriptor, _bytes: Bytes, _units: &rtdb_value::unit_digest::ProtectedUnits,",
              ("async fn put_staged_payload(\n        &self, _page: PageDescriptor, _bytes: Bytes,",)),

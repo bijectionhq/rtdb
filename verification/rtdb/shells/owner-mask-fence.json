@@ -63,7 +63,7 @@
         "rust/crates/fold-persisted/src/history/staging/body.rs"
       ],
       "require": {
-        "a protected body is stored only with its units: the page store takes them with every payload it holds the key of (SHARD-v2 R53, R37) (body)": "if let Some\\(protected\\) = ProtectedUnits::new\\(units\\.clone\\(\\)\\) \\{[\\s\\S]*?put_staged_payload\\(descriptor, Bytes::copy_from_slice\\(chunk\\), &protected\\)"
+        "a protected body is stored only with its units: the page store takes them with every payload it holds the key of (SHARD-v2 R53, R37) (body)": "if let Some\\(protected\\) = ProtectedUnits::new\\(units\\) \\{[\\s\\S]*?put_staged_payload\\(descriptor, Bytes::copy_from_slice\\(chunk\\), &protected\\)"
       }
     },
     {

@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, num::NonZeroU64};
 
 use prost::Message as _;
 use rtdb_format::cow_page::RootRef;
-use rtdb_value::{error::{Anomaly, Result}, hash::Digest, schema::{Schema, SchemaId}, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{error::{Anomaly, Result}, hash::Digest, schema::{Schema, SchemaId}, timestamp::Timestamp, unit_digest::{ProtectedUnits, UnitDigest}};
 
 use crate::{proto, schemas::{STAGING_ROOT_EDIT_ID, STAGING_ROOT_EDIT_NAME, STAGING_ROOT_ID, STAGING_ROOT_NAME}};
 
@@ -26,7 +26,6 @@ pub struct StagingPartRef {
     body: PartBody,
     pub digest: Digest,
     pub body_bytes: u64,
-    pub units: BTreeSet<UnitDigest>,
     pub unchanged_prefix: Option<StagedUnchangedPrefix>,
     pub decision_fold_set: Option<StagedFoldSet>,
     pub lease_until: Option<Timestamp>,
@@ -34,6 +33,15 @@ pub struct StagingPartRef {
 
 impl StagingPartRef {
     pub const LEASE_BYTES: u64 = 9;
+
+    /// A clear tree never carries protected units.
+    pub fn units(&self) -> &BTreeSet<UnitDigest> {
+        static EMPTY: BTreeSet<UnitDigest> = BTreeSet::new();
+        match &self.body {
+            PartBody::Tree(_) => &EMPTY,
+            PartBody::Protected { units, .. } => units.units(),
+        }
+    }
 }
 
 /// A checked prefix of the named part's Unchanged and Absent guards, at its staged predecessor.
@@ -81,20 +89,20 @@ impl StagedUnchangedPrefix {
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum PartBody {
     Tree(RootRef),
-    Protected(Vec<RootRef>),
+    Protected { chunks: Vec<RootRef>, units: ProtectedUnits },
 }
 
 impl StagingPartRef {
     pub fn encode(&self) -> Vec<u8> {
         let (root, protected_pages) = match &self.body {
             PartBody::Tree(root) => (Some(root.encode()), Vec::new()),
-            PartBody::Protected(chunks) => (None, chunks.iter().map(RootRef::encode).collect()),
+            PartBody::Protected { chunks, .. } => (None, chunks.iter().map(RootRef::encode).collect()),
         };
         part_proto::PublicationPartRef {
             root,
             digest: Some(self.digest.to_vec()),
             body_bytes: Some(self.body_bytes),
-            units: self.units.iter().map(|unit| unit.0.to_vec()).collect(),
+            units: self.units().iter().map(|unit| unit.0.to_vec()).collect(),
             protected_pages,
             unchanged_prefix: self.unchanged_prefix.as_ref().map(StagedUnchangedPrefix::wire),
             decision_fold_set: self.decision_fold_set.as_ref().map(StagedFoldSet::wire),
@@ -106,12 +114,12 @@ impl StagingPartRef {
         let wire = part_proto::PublicationPartRef::decode(bytes).map_err(|_| invalid())?;
         let units: BTreeSet<_> = wire.units.into_iter().map(|unit| unit.try_into().map(UnitDigest).map_err(|_| invalid())).collect::<Result<_>>()?;
         let body_bytes = wire.body_bytes.ok_or_else(invalid)?;
-        let body = match wire.root {
-            Some(root) if wire.protected_pages.is_empty() => PartBody::Tree(RootRef::decode(&root)?),
-            None if !units.is_empty() => {
+        let body = match (wire.root, ProtectedUnits::new(units)) {
+            (Some(root), None) if wire.protected_pages.is_empty() => PartBody::Tree(RootRef::decode(&root)?),
+            (None, Some(units)) => {
                 let pages = wire.protected_pages.into_iter().map(|page| RootRef::decode(&page)).collect::<Result<Vec<_>>>()?;
                 body::validate_protected_pages(body_bytes, &pages)?;
-                PartBody::Protected(pages)
+                PartBody::Protected { chunks: pages, units }
             }
             _ => return Err(invalid()),
         };
@@ -119,7 +127,6 @@ impl StagingPartRef {
             body,
             digest: wire.digest.and_then(|digest| digest.try_into().ok()).ok_or_else(invalid)?,
             body_bytes,
-            units,
             unchanged_prefix: wire.unchanged_prefix.map(StagedUnchangedPrefix::from_wire).transpose()?,
             decision_fold_set: wire.decision_fold_set.map(StagedFoldSet::from_wire).transpose()?,
             lease_until: wire.lease_until_micros.map(Timestamp),
@@ -433,10 +440,14 @@ mod tests {
         original.extend_from_slice(&[0x12, 32]);
         original.extend_from_slice(&[5; 32]);
         original.extend_from_slice(&[0x18, 19]);
-        let part = StagingPartRef { body: PartBody::Tree(root), digest: [5; 32], body_bytes: 19, units: BTreeSet::new(),
+        let part = StagingPartRef { body: PartBody::Tree(root), digest: [5; 32], body_bytes: 19,
             unchanged_prefix: None, decision_fold_set: None, lease_until: None };
         assert_eq!(StagingPartRef::decode(&original).unwrap(), part);
         assert_eq!(part.encode(), original);
+        assert!(part.units().is_empty());
+        let mut mixed = part_proto::PublicationPartRef::decode(original.as_slice()).unwrap();
+        mixed.units.push(vec![1; 32]);
+        assert!(StagingPartRef::decode(&mixed.encode_to_vec()).is_err());
     }
 
     #[test]
@@ -446,7 +457,7 @@ mod tests {
                 address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
                 digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
             }),
-            digest: [5; 32], body_bytes: 19, units: BTreeSet::new(), unchanged_prefix: None, decision_fold_set: None, lease_until: None,
+            digest: [5; 32], body_bytes: 19, unchanged_prefix: None, decision_fold_set: None, lease_until: None,
         };
         let prefix = StagedUnchangedPrefix { through: 7, mask: [8; 32], guards: [0, 7, 192].into(), absent_guards: [2, 6].into() };
         let with_prefix = StagingPartRef { unchanged_prefix: Some(prefix.clone()), ..part.clone() };
@@ -468,7 +479,7 @@ mod tests {
                 address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
                 digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
             }),
-            digest: [5; 32], body_bytes: 19, units: BTreeSet::new(), unchanged_prefix: None, decision_fold_set: None, lease_until: None,
+            digest: [5; 32], body_bytes: 19, unchanged_prefix: None, decision_fold_set: None, lease_until: None,
         };
         let fold_set = StagedFoldSet::capture([12], Some(11), rtdb_fold_core::erasure::LedgerMark(vec![([6; 16], None)])).unwrap();
         let recorded = StagingPartRef { decision_fold_set: Some(fold_set.clone()), ..part.clone() };

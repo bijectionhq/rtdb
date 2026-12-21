@@ -39,7 +39,7 @@ impl StagingRoot {
             while let Some((_, rows)) = walk.next(pages).await? {
                 if let Some(rows) = rows {
                     for row in rows.into_rows(None) {
-                        if let PartBody::Protected(chunks) = StagingPartRef::decode(&row.value)?.body {
+                        if let PartBody::Protected { chunks, .. } = StagingPartRef::decode(&row.value)?.body {
                             held.extend(chunks.into_iter().map(|chunk| chunk.address));
                         }
                     }
@@ -90,7 +90,7 @@ impl StagingRoot {
                             PartBody::Tree(root) => {
                                 if !visit_tree_pages(pages, &root, &mut visit).await? { return Ok(false); }
                             }
-                            PartBody::Protected(chunks) => {
+                            PartBody::Protected { chunks, .. } => {
                                 for chunk in chunks {
                                     if !visit(ObjectKey::new(chunk.object_key())?).await? { return Ok(false); }
                                 }
@@ -112,7 +112,7 @@ impl StagingPartRef {
     pub async fn reachable_pages(&self, pages: &dyn PageReader) -> Result<Vec<RootRef>> {
         match &self.body {
             PartBody::Tree(root) => rtdb_cow_tree::reachable(pages, root).await,
-            PartBody::Protected(chunks) => Ok(chunks.clone()),
+            PartBody::Protected { chunks, .. } => Ok(chunks.clone()),
         }
     }
 }

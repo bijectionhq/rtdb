@@ -22,7 +22,7 @@ impl StagingPartRef {
     pub fn protected_reference_bytes(&self) -> u64 {
         match self.body {
             PartBody::Tree(_) => 0,
-            PartBody::Protected(_) => Self::charge_protected_references(self.body_bytes),
+            PartBody::Protected { .. } => Self::charge_protected_references(self.body_bytes),
         }
     }
 
@@ -40,7 +40,7 @@ impl StagingPartRef {
     pub async fn store_body(
         pages: &dyn AllocatedPageStore, memory: &Arc<MemoryBudget>, bytes: &[u8], digest: Digest, units: BTreeSet<UnitDigest>,
     ) -> Result<Self> {
-        if let Some(protected) = ProtectedUnits::new(units.clone()) {
+        if let Some(protected) = ProtectedUnits::new(units) {
             let mut chunks = Vec::new();
             for chunk in bytes.chunks(BODY_PAGE_BYTES) {
                 let descriptor = PageDescriptor {
@@ -52,7 +52,7 @@ impl StagingPartRef {
                 });
             }
             validate_protected_pages(bytes.len() as u64, &chunks)?;
-            return Ok(Self { body: PartBody::Protected(chunks), digest, body_bytes: bytes.len() as u64, units,
+            return Ok(Self { body: PartBody::Protected { chunks, units: protected }, digest, body_bytes: bytes.len() as u64,
                 unchanged_prefix: None, decision_fold_set: None, lease_until: None });
         }
         let edits = bytes.chunks(BODY_PAGE_BYTES).chain(bytes.is_empty().then_some(&[][..])).enumerate()
@@ -60,7 +60,7 @@ impl StagingPartRef {
             .collect();
         let root = rtdb_cow_tree::apply(pages, None, edits, memory).await?
             .ok_or_else(|| invalid("A staged part has no body pages"))?;
-        Ok(Self { body: PartBody::Tree(root), digest, body_bytes: bytes.len() as u64, units,
+        Ok(Self { body: PartBody::Tree(root), digest, body_bytes: bytes.len() as u64,
             unchanged_prefix: None, decision_fold_set: None, lease_until: None })
     }
 
@@ -69,7 +69,7 @@ impl StagingPartRef {
     pub async fn open_body(&self, pages: &dyn PageReader, memory: &Arc<MemoryBudget>) -> Result<Vec<u8>> {
         let body = match &self.body {
             PartBody::Tree(root) => self.open_tree(root, pages, memory).await?,
-            PartBody::Protected(chunks) => {
+            PartBody::Protected { chunks, .. } => {
                 let mut body = Vec::new();
                 for page in chunks {
                     let _page_memory = memory.reserve(page.length as usize)?;
@@ -169,6 +169,7 @@ mod tests {
         let units = [UnitDigest::of(b"subject")].into();
         let held = StagingPartRef::store_body(&pages, &memory, &bytes, digest, units).await.unwrap();
         let decoded = StagingPartRef::decode(&held.encode()).unwrap();
+        assert_eq!(decoded.units(), &BTreeSet::from([UnitDigest::of(b"subject")]));
         assert_eq!(decoded.open_body(&pages, &memory).await.unwrap(), bytes);
 
         let unavailable = PackedPageStore::default();
@@ -176,10 +177,10 @@ mod tests {
         assert_eq!(decoded.reachable_pages(&unavailable).await.unwrap().len(), 3);
 
         let mut reordered = decoded.clone();
-        let PartBody::Protected(chunks) = &mut reordered.body else { panic!("protected staged body") };
+        let PartBody::Protected { chunks, .. } = &mut reordered.body else { panic!("protected staged body") };
         chunks.swap(0, 1);
         assert!(StagingPartRef::decode(&reordered.encode()).unwrap().open_body(&pages, &memory).await.is_err());
-        let PartBody::Protected(chunks) = &mut reordered.body else { unreachable!() };
+        let PartBody::Protected { chunks, .. } = &mut reordered.body else { unreachable!() };
         chunks.pop();
         assert!(StagingPartRef::decode(&reordered.encode()).is_err());
     }
