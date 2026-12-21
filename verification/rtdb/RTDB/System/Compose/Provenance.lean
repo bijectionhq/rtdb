@@ -378,6 +378,85 @@ theorem pending_lower (run : Run (machine backend)) {j epoch p : Nat} {guard : W
   obtain ⟨i, before, issued⟩ := pending_previously_emitted run queued
   exact earlier_ticket run before issued
 
+private def incarnation : Node (DatabaseId → Database.Replica) → Nat
+  | .stopped boot | .running boot _ => boot
+
+private theorem incarnation_mono {t : State backend} {action : Action backend}
+    (step : Next s action t) (node : NodeId) :
+    incarnation (s.nodes node) ≤ incarnation (t.nodes node) := by
+  cases step with
+  | @crash target boot rs live =>
+    by_cases same : node = target <;> simp [same, live, incarnation]
+  | @restart target boot stopped =>
+    by_cases same : node = target <;> simp [same, stopped, incarnation]
+  | @replica db target boot rs cmd live _ _ =>
+    by_cases same : node = target <;> simp [State.applyCommand, same, live, incarnation]
+  | _ => exact Nat.le_refl _
+
+private theorem pending_boot (run : Run (machine backend)) {i : Nat} {r : Request}
+    (queued : r ∈ (run.state i).pending) :
+    r.issuer.boot ≤ incarnation ((run.state i).nodes r.issuer.node) := by
+  induction i with
+  | zero => simp [run.initial.2.1] at queued
+  | succ i ih =>
+    refine Nat.le_trans ?_ (incarnation_mono (run.next i) r.issuer.node)
+    rcases (run.next i).pending_source queued with prior | sent
+    · exact ih prior
+    · cases action : run.action i with
+      | replica db node cmd =>
+        cases live : (run.state i).nodes node with
+        | stopped => simp [emitted, action, live] at sent
+        | running boot rs =>
+          simp only [emitted, action, live, List.mem_map] at sent
+          obtain ⟨kind, _, rfl⟩ := sent
+          simp [live, incarnation]
+      | _ => simp [emitted, action] at sent
+
+/-- At the pre-crash cut neither a freshness comparison nor a census of
+outstanding invocations is needed from the environment. The active ballot
+identifies an earlier issue and no request yet belongs to the next boot. -/
+theorem restart_inputs (run : Run (machine backend)) {i node boot epoch p : Nat}
+    (live : (run.state i).nodes node = .running boot apps)
+    (ballot : (apps db).ballot = some ⟨epoch, p⟩) :
+    p < (run.state i).nextProposal ∧
+      ∀ r ∈ (run.state i).pending, r.issuer ≠ ⟨node, boot + 1⟩ := by
+  obtain ⟨j, before, _, issued⟩ := ballot_previously_claimed run live ballot
+  refine ⟨earlier_ticket run before issued, ?_⟩
+  intro r queued same
+  have bound := pending_boot run queued
+  rw [same] at bound
+  change boot + 1 ≤ incarnation ((run.state i).nodes node) at bound
+  rw [live] at bound
+  exact Nat.not_succ_le_self boot bound
+
+/-- A sampled head is paid for by a real inquiry, even in the presence of
+delayed calls from earlier boots. Sampling does not allocate a proposal. -/
+theorem inquire {action : backend.Action} {log : backend.State} {a : Nat}
+    (live : s.nodes id.node = .running id.boot apps)
+    (follower : (apps db).writer = ⟨.follower, 0, a⟩) (first : (apps db).nextHead = 0)
+    (unused : ∀ r ∈ s.pending, r.issuer ≠ id)
+    (step : backend.machine.next s.log action log)
+    (demand : backend.requires s.log action log = [⟨db, id, .head 0 a 0⟩]) :
+    let asked := s.applyCommand db id apps .head
+    let sampled := { asked with log, pending := s.pending }
+    Next s (.replica db id.node .head) asked ∧
+      emitted s (.replica db id.node .head) = [⟨db, id, .head 0 a 0⟩] ∧
+      asked.pending = s.pending ++ [⟨db, id, .head 0 a 0⟩] ∧
+      Next asked (.log action) sampled ∧ sampled.nextProposal = s.nextProposal ∧
+      sampled.nodes id.node = .running id.boot
+        (update apps db { apps db with nextHead := 1 }) := by
+  intro asked sampled
+  have queued : asked.pending = s.pending ++ [⟨db, id, .head 0 a 0⟩] := by
+    simp [asked, State.applyCommand, Database.Command.step, Database.Command.event, follower, first]
+  refine ⟨.replica live trivial (by intro h; cases h), ?_, queued, ?_, ?_, ?_⟩
+  · simp [emitted, live, Database.Command.step, Database.Command.event, follower, first]
+  · apply Next.log (s := asked) step
+    change Request.consume asked.pending (backend.requires s.log action log) = some s.pending
+    rw [queued, demand]
+    exact Request.consume_fresh _ _ (fun member => unused _ member rfl)
+  · rfl
+  · simp [sampled, asked, State.applyCommand, Database.Command.step, Database.Command.event, first]
+
 end SuccessorClaim
 
 end RTDB.System.Compose

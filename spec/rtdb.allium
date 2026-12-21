@@ -481,6 +481,8 @@ invariant EncoderIdentity {
 -- SuccessorClaim.respondKeeping spends the matching demand and preserves unrelated requests in order through delivery to the issuing boot.
 -- A delayed claim response with a lower ticket has no replica edge even if the journal records both responses (SuccessorClaim.delayed).
 -- Neither allocation space nor delivery follows from this exclusion.
+-- At a run cut the live ballot supplies an earlier issue and queued issuers cannot outrun their own node (SuccessorClaim.restart_inputs).
+-- Thus the next boot can pay its own inquiry without deleting a delayed predecessor request when the backend admits the matching sample (SuccessorClaim.inquire).
 -- The installation CAS consumes no log position.
 -- SuccessorClaim.next_issued continues one faithful tenure history from a hot segment whose epoch is at most the register version.
 -- With a fresh fence round on members 1 and 2 of [1,2,3] holding the acknowledged writer end, fresh segment and key resources and version room, the same installation supplies the opener and the issued claim's cover.
