@@ -29,7 +29,7 @@ mod laws;
 use deadline::WitnessedDeadline;
 use frontier::{ends_at, first_in, follows, projects, row_deadlines, row_links, terminal};
 use laws::{
-    Scan, backed_range, collection_receipt_matches_journal, released_range, sampled, sampled_range, terminal_trace,
+    Scan, admissible_cut, backed_range, collection_receipt_matches_journal, released_range, sampled, sampled_range, terminal_trace,
 };
 use retirement::{Row, SegmentRetirementState::Settled};
 use timestamp::Timestamp;
@@ -44,15 +44,18 @@ fn witnessed_receipt(
     candidate: u64, previous: u64, archive_bound: u64,
     Ghost(scan): Ghost<Scan<u128, WitnessedDeadline>>,
 ) -> (receipt: Option<u64>)
-    ensures receipt matches Some(version) ==> {
-        let links = row_links(entries@, |id: u128| id);
-        let past = |d: WitnessedDeadline| d.instant().0 <= lower.0;
-        &&& version == candidate && previous < version
-        &&& (archive_bound <= 1 || (exists|base: u64|
-            #[trigger] first_in(links, links.len() as int, Some(base))
-                && released_range(entries@, past, base, archive_bound)
-                && (sampled(scan, entries@) ==> backed_range(scan, entries@, past, base, archive_bound))))
-    },
+    ensures
+        (receipt is Some) == (previous < candidate && admissible_cut(entries@, |id: u128| id,
+            |until: WitnessedDeadline| until.instant().0 <= lower.0, archive_bound)),
+        receipt matches Some(version) ==> {
+            let links = row_links(entries@, |id: u128| id);
+            let past = |d: WitnessedDeadline| d.instant().0 <= lower.0;
+            &&& version == candidate && previous < version
+            &&& (archive_bound <= 1 || (exists|base: u64|
+                #[trigger] first_in(links, links.len() as int, Some(base))
+                    && released_range(entries@, past, base, archive_bound)
+                    && (sampled(scan, entries@) ==> backed_range(scan, entries@, past, base, archive_bound))))
+        },
 {
     let key = |id: u128| -> (value: u128)
         ensures value == id,
@@ -74,14 +77,87 @@ fn witnessed_receipt(
         if receipt is Some && archive_bound > 1 {
             let links = row_links(entries@, |id: u128| id);
             let past = |d: WitnessedDeadline| d.instant().0 <= lower.0;
-            let base = choose|base: u64| #[trigger] first_in(links, links.len() as int, Some(base))
-                && released_range(entries@, past, base, archive_bound);
+            let (base, order) = choose|b: u64, o: Seq<usize>| {
+                &&& first_in(links, links.len() as int, Some(b))
+                &&& #[trigger] follows(links, Some(b), o)
+                &&& frontier::walked(links, b, o)
+                &&& archive_bound <= frontier::after_chain(b, frontier::last_end(links, o))
+                &&& released_range(entries@, past, b, archive_bound)
+            };
             if sampled(scan, entries@) {
                 sampled_range(scan, entries@, past, base, archive_bound);
             }
         }
     }
     receipt
+}
+
+/// The local beginning at one forces the receipt to release every
+/// observed copy starting there, including a zero-length rival.
+proof fn at_origin(
+    rows: Seq<(u128, Row<WitnessedDeadline>)>, floor: Timestamp, i: int,
+)
+    requires
+        0 <= i < rows.len(), rows[0].1.extent.begins_log, rows[0].1.extent.base == 1,
+        rows[i].1.extent.base == 1,
+        admissible_cut(rows, |id: u128| id, |d: WitnessedDeadline| d.instant().0 <= floor.0, 3),
+    ensures rows[i].1.state matches Settled(d) && d.instant().0 <= floor.0,
+{
+    let links = row_links(rows, |id: u128| id);
+    let past = |d: WitnessedDeadline| d.instant().0 <= floor.0;
+    let (b, o) = choose|b: u64, o: Seq<usize>| {
+        &&& first_in(links, links.len() as int, Some(b))
+        &&& #[trigger] follows(links, Some(b), o)
+        &&& frontier::walked(links, b, o)
+        &&& 3 <= frontier::after_chain(b, frontier::last_end(links, o))
+        &&& released_range(rows, past, b, 3)
+    };
+    assert(links[0].begins_log && b <= 1);
+    assert(laws::released(rows[i].1, past));
+}
+
+/// The same certified prefix is held immediately before the deadline
+/// and released at equality. Omitting a single unsettled empty extent
+/// turns a refusal into a receipt even at the same witnessed time.
+#[verifier::spinoff_prover]
+fn missing_copy_changes_the_receipt(Ghost(scan): Ghost<Scan<u128, WitnessedDeadline>>) {
+    let origin = Row {
+        format: retirement::SEGMENT_RETIREMENT_FORMAT,
+        extent: retirement::SegmentExtent { base: 1, end: 2, begins_log: true, predecessor: None },
+        state: Settled(WitnessedDeadline::from_micros(20)),
+    };
+    let rival = Row {
+        format: retirement::SEGMENT_RETIREMENT_FORMAT,
+        extent: retirement::SegmentExtent { base: 1, end: 0, begins_log: false, predecessor: None },
+        state: retirement::SegmentRetirementState::Pending,
+    };
+    let listed = [(1u128, origin)];
+    let both = [(1u128, origin), (2u128, rival)];
+    let before = witnessed_receipt(&listed, Timestamp(19), Timestamp(25), 2, 1, 3, Ghost(scan));
+    let exact = witnessed_receipt(&listed, Timestamp(20), Timestamp(25), 2, 1, 3, Ghost(scan));
+    let held = witnessed_receipt(&both, Timestamp(20), Timestamp(25), 2, 1, 3, Ghost(scan));
+    proof {
+        if before is Some { at_origin(listed@, Timestamp(19), 0); }
+        if held is Some { at_origin(both@, Timestamp(20), 1); }
+        assert(before is None && held is None);
+        let id = |id: u128| id;
+        let past = |d: WitnessedDeadline| d.instant().0 <= 20;
+        let links = row_links(listed@, id);
+        let order = seq![0usize];
+        assert(links[0].begins_log && links[0].base == 1);
+        assert(first_in(links, 1, Some(1)));
+        assert(follows(links, Some(1), order));
+        assert(frontier::walked(links, 1, order));
+        assert(frontier::last_end(links, order) == Some(2));
+        assert(laws::released(listed@[0].1, past));
+        assert forall|p: u64| 1 <= p < 3 implies
+            #[trigger] laws::released_position(listed@, past, p) by {
+            assert(listed@[0].1.extent.base <= p <= listed@[0].1.extent.end);
+        }
+        assert(released_range(listed@, past, 1, 3));
+        assert(admissible_cut(listed@, id, past, 3));
+        assert(exact == Some(2u64));
+    }
 }
 
 /// Evaluate the persisted scalar in the same interval as a direct read.

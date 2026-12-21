@@ -713,11 +713,20 @@ It rejects duplicate identities, competing successors and multiple beginnings.
 An extent with neither an authenticated beginning nor a predecessor still contributes its lease bound but cannot supply a link.
 The walk checks each position, the predecessor identity, the authenticated beginning and the exact boundary between adjacent extents.
 A missing successor or a numeric gap ends the prefix.
+A valid gap ends it before computing the successor of the next extent.
+A terminal position of `u64::MAX` therefore invalidates an adjacent extension but leaves the preceding prefix intact across a gap.
 An invalid proposal, duplicate identity or ambiguous link supplies no coverage beyond the local beginning.
 The [coverage proof](../../verification/verus/reclaim_kernel/laws.rs) derives contiguous coverage and maximality of the cut for the observed walk.
 The production collection, predecessor and terminal decisions read identity, ancestry, span and settlement from the same borrowed row at each index.
 Each certified local frame has a settled covering segment with an expired key lease.
 Every competing copy in that range also has an expired settlement, including empty spans and rows outside the linked walk.
+The converse holds as well.
+After a strict logical advance, the collector grants the receipt exactly when the physical bound lies within the recovered prefix and every local position and competing copy meets these conditions.
+Without a beginning, the only admissible bounds are at or below position one.
+The [omitted-copy example](../../verification/rtdb/dependencies/segment_collection/proof.rs) reads one settled segment covering positions one and two.
+The receipt to position three is refused just before expiry and granted at expiry.
+Including a pending empty segment at one forces refusal even at expiry.
+That last change demonstrates why a provider guarantee or separate argument for completeness is essential.
 Every unsettled linked segment already contributes its own base to the global bound, so a separate lease scan of the linked chain cannot change the result.
 The [deadline decision](../../rust/crates/log/src/time/deadline.rs) consumes the same keeper code selected by Cargo and Lean.
 Its lower and upper observations can cross, and the proof covers all three verdicts.

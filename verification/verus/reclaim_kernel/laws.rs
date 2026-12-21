@@ -1,7 +1,7 @@
 use crate::frontier::{
     Link, SegmentCopy, after_chain, blocks, clear_through, copies, distinct, ends_at, exact, expected_at,
-    collection, first_in, follows, indexed_link, last_end, malformed, matched, max_deadline,
-    observed_barrier, parent_at, predecessor_settled, projects, proposed, row_holds, row_links, sound_index, stopped, supported,
+    collection, first_in, follows, gap_stops, indexed_link, last_end, linked_indices, malformed, matched, max_deadline,
+    observed_barrier, observed_frontier, parent_at, predecessor_settled, projects, proposed, row_holds, row_links, sound_index, stopped, supported,
     terminal_result, tight, tiled_deadline, walked,
 };
 use crate::production::{below_history_floor, certified_history_version, replacement_version};
@@ -261,6 +261,109 @@ proof fn release_covers_rows<I, D>(
     }
 }
 
+/// An admissible physical cut has both a connected local prefix and a
+/// released covering copy at every local position. Every other observed
+/// copy in range must be released, including empty and unlinked copies.
+pub(crate) open spec fn admissible_cut<I, D>(
+    entries: Seq<(I, Row<D>)>, identity: spec_fn(I) -> u128, past: spec_fn(D) -> bool, cut: u64,
+) -> bool {
+    let links = row_links(entries, identity);
+    ||| first_in(links, links.len() as int, None) && cut <= 1
+    ||| exists|base: u64, order: Seq<usize>| {
+        &&& first_in(links, links.len() as int, Some(base))
+        &&& #[trigger] follows(links, Some(base), order)
+        &&& walked(links, base, order)
+        &&& cut <= after_chain(base, last_end(links, order))
+        &&& released_range(entries, past, base, cut)
+    }
+}
+
+/// A valid stopping point and a rejected proposal cannot coexist.
+/// This also rules out choosing a shorter valid prefix to change an answer.
+proof fn unique_walk(links: Seq<Link>, base: u64, left: Seq<usize>, right: Seq<usize>)
+    requires
+        follows(links, Some(base), left), walked(links, base, left),
+        follows(links, Some(base), right), walked(links, base, right),
+    ensures left == right,
+{
+    if malformed(links, Some(base)) {
+        if left.len() > 0 { complete_trace_recovered(links, Some(base), left); }
+        if right.len() > 0 { complete_trace_recovered(links, Some(base), right); }
+        assert(left =~= right);
+    } else {
+        complete_trace_recovered(links, Some(base), left);
+    }
+}
+
+proof fn same_beginning(links: Seq<Link>, a: u64, b: u64)
+    requires first_in(links, links.len() as int, Some(a)), first_in(links, links.len() as int, Some(b)),
+    ensures a == b,
+{
+    let i = choose|i: int| 0 <= i < links.len() && #[trigger] links[i].begins_log && links[i].base == a;
+    let j = choose|j: int| 0 <= j < links.len() && #[trigger] links[j].begins_log && links[j].base == b;
+}
+
+proof fn released_rows_suffice<I, D>(
+    entries: Seq<(I, Row<D>)>, identity: spec_fn(I) -> u128, past: spec_fn(D) -> bool,
+    base: u64, cut: u64, limit: u64,
+)
+    requires released_range(entries, past, base, cut), cut <= limit,
+    ensures ({
+        let rows = copies(row_links(entries, identity), row_holds(entries, past));
+        supported(rows, rows.len() as int, base, limit, cut)
+    }),
+{
+    let rows = copies(row_links(entries, identity), row_holds(entries, past));
+    assert forall|i: int| 0 <= i < rows.len() && blocks(#[trigger] rows[i], base)
+        implies cut <= rows[i].base by {
+        if rows[i].base < cut {
+            assert(entries[i].1.extent.base < cut);
+            assert(released(entries[i].1, past));
+            row_release_iff(entries, past, i);
+        }
+    }
+}
+
+proof fn exact_release<I, D>(
+    entries: Seq<(I, Row<D>)>, identity: spec_fn(I) -> u128, past: spec_fn(D) -> bool,
+    frontier: u64, cut: u64,
+)
+    requires ({
+        let links = row_links(entries, identity);
+        observed_frontier(links, copies(links, row_holds(entries, past)), frontier)
+    }),
+    ensures (cut <= frontier) == admissible_cut(entries, identity, past, cut),
+{
+    let links = row_links(entries, identity);
+    let rows = copies(links, row_holds(entries, past));
+    if first_in(links, links.len() as int, None) {
+        assert(forall|b: u64| !#[trigger] first_in(links, links.len() as int, Some(b)));
+    } else {
+        let (base, order) = choose|b: u64, o: Seq<usize>| {
+            &&& first_in(links, links.len() as int, Some(b))
+            &&& #[trigger] follows(links, Some(b), o)
+            &&& walked(links, b, o)
+            &&& tight(rows, rows.len() as int, b, after_chain(b, last_end(links, o)), frontier)
+        };
+        let limit = after_chain(base, last_end(links, order));
+        maximal_frontier(rows, base, limit, frontier, cut);
+        if cut <= frontier {
+            release_covers_rows(entries, identity, past, base, cut, order);
+        } else if admissible_cut(entries, identity, past, cut) {
+            let (other, trace) = choose|b: u64, o: Seq<usize>| {
+                &&& first_in(links, links.len() as int, Some(b))
+                &&& #[trigger] follows(links, Some(b), o)
+                &&& walked(links, b, o)
+                &&& cut <= after_chain(b, last_end(links, o))
+                &&& released_range(entries, past, b, cut)
+            };
+            same_beginning(links, base, other);
+            unique_walk(links, base, order, trace);
+            released_rows_suffice(entries, identity, past, base, cut, limit);
+        }
+    }
+}
+
 /// Compose the installed rows and history admission. The archive bound
 /// is exclusive. The receipt is a logical version.
 pub(crate) fn collection_receipt_matches_journal<I: Copy, D: Copy, K: Fn(I) -> u128 + Copy, P: Fn(D) -> bool>(
@@ -269,17 +372,14 @@ pub(crate) fn collection_receipt_matches_journal<I: Copy, D: Copy, K: Fn(I) -> u
     Ghost(identity): Ghost<spec_fn(I) -> u128>, Ghost(past): Ghost<spec_fn(D) -> bool>,
 ) -> (receipt: Option<u64>)
     requires projects(key, identity), projects(expired, past),
-    ensures receipt matches Some(version) ==> {
-        let links = row_links(entries@, identity);
-        &&& version == candidate && previous < version
-        &&& (archive_bound <= 1 || (exists|base: u64|
-            #[trigger] first_in(links, links.len() as int, Some(base))
-                && released_range(entries@, past, base, archive_bound)))
-    },
+    ensures
+        (receipt is Some) == (previous < candidate && admissible_cut(entries@, identity, past, archive_bound)),
+        receipt matches Some(version) ==> version == candidate,
 {
     let frontier = collection(entries, key, expired, Ghost(identity), Ghost(past));
     let receipt = certified_history_version(candidate, previous, frontier, archive_bound);
     proof {
+        exact_release(entries@, identity, past, frontier, archive_bound);
         let links = row_links(entries@, identity);
         let unsettled = row_holds(entries@, past);
         let rows = copies(links, unsettled);
@@ -300,9 +400,6 @@ pub(crate) fn collection_receipt_matches_journal<I: Copy, D: Copy, K: Fn(I) -> u
             linked_rows_tile(links, unsettled, order, Some(base), base);
             let chain = selected_rows(rows, order);
             let n = chain.len() as int;
-            if receipt is Some {
-                release_covers_rows(entries@, identity, past, base, archive_bound, order);
-            }
             if stop <= n && (stop < n ==> chain[stop as int].unsettled) {
                 chain_lease_rescan_is_redundant(rows, chain, base, stop as int, archive_bound);
                 assert((receipt is Some) == (previous < candidate && supported(
@@ -399,59 +496,160 @@ proof fn same_successor(links: Seq<Link>, parent: Option<u128>, i: usize, j: usi
 {
 }
 
-proof fn same_request(links: Seq<Link>, expected: Seq<usize>, order: Seq<usize>, n: int)
+proof fn same_request(links: Seq<Link>, start: Option<u64>, expected: Seq<usize>, order: Seq<usize>, n: int)
     requires
         0 <= n <= order.len() <= expected.len(),
-        distinct(links, links.len() as int), follows(links, None, expected), follows(links, None, order),
+        distinct(links, links.len() as int), follows(links, start, expected), follows(links, start, order),
     ensures
         n > 0 ==> order[n - 1] == expected[n - 1],
         parent_at(links, order, n) == parent_at(links, expected, n),
-        expected_at(links, None, order, n) == expected_at(links, None, expected, n),
+        expected_at(links, start, order, n) == expected_at(links, start, expected, n),
     decreases n,
 {
     if n > 0 {
-        same_request(links, expected, order, n - 1);
+        same_request(links, start, expected, order, n - 1);
         same_successor(links, parent_at(links, expected, n - 1), order[n - 1], expected[n - 1]);
     }
 }
 
-/// Completeness follows from the observed rows. No external lookup
-/// contract or oracle supplies the successor answers.
-proof fn complete_trace_recovered(links: Seq<Link>, expected: Seq<usize>)
+/// A prefix ending at a missing successor or a valid gap cannot be
+/// extended by any other walk from the same starting position.
+proof fn stopped_prefix(links: Seq<Link>, start: Option<u64>, stop: Seq<usize>, other: Seq<usize>)
     requires
-        follows(links, None, expected), expected.len() == links.len(),
+        distinct(links, links.len() as int),
+        follows(links, start, stop), stopped(links, start, stop), follows(links, start, other),
+    ensures
+        other.len() <= stop.len(),
+        parent_at(links, other, other.len() as int) == parent_at(links, stop, other.len() as int),
+        expected_at(links, start, other, other.len() as int) == expected_at(links, start, stop, other.len() as int),
+{
+    if stop.len() < other.len() {
+        let n = stop.len() as int;
+        let parent = parent_at(links, stop, n);
+        same_request(links, start, other, stop, n);
+        assert(proposed(links, parent, other[n]));
+        let index = choose|i: usize| #[trigger] proposed(links, parent, i)
+            && gap_stops(links, start, stop, i);
+        same_successor(links, parent, index, other[n]);
+    }
+    same_request(links, start, stop, other, other.len() as int);
+}
+
+/// Every proposal at an observed prefix is either a valid next link
+/// or the gap ending the validated walk.
+proof fn proposal_at_prefix(
+    links: Seq<Link>, start: Option<u64>, stop: Seq<usize>, prefix: Seq<usize>, index: usize,
+)
+    requires
+        distinct(links, links.len() as int),
+        follows(links, start, stop), stopped(links, start, stop),
+        prefix.len() < links.len(), follows(links, start, prefix),
+        proposed(links, parent_at(links, prefix, prefix.len() as int), index),
+    ensures
+        sound_index(links, parent_at(links, prefix, prefix.len() as int), index)
+            || gap_stops(links, start, prefix, index),
+{
+    let n = prefix.len() as int;
+    stopped_prefix(links, start, stop, prefix);
+    let parent = parent_at(links, stop, n);
+    assert(proposed(links, parent, index));
+    if n < stop.len() {
+        assert(sound_index(links, parent, stop[n]));
+        same_successor(links, parent, index, stop[n]);
+    } else {
+        assert(n == stop.len());
+        let gap = choose|i: usize| #[trigger] proposed(links, parent, i) && gap_stops(links, start, stop, i);
+        same_successor(links, parent, index, gap);
+        assert(gap_stops(links, start, stop, index));
+        assert(gap_stops(links, start, prefix, index));
+    }
+}
+
+/// Recover the unique completed walk, including a walk that stops
+/// before consuming the whole listing. No successor oracle is needed.
+proof fn complete_trace_recovered(links: Seq<Link>, start: Option<u64>, expected: Seq<usize>)
+    requires
+        follows(links, start, expected), stopped(links, start, expected),
         distinct(links, links.len() as int),
     ensures
-        !malformed(links, None),
-        forall|order: Seq<usize>| #[trigger] follows(links, None, order)
-            && stopped(links, None, order) ==> order == expected,
+        !malformed(links, start),
+        forall|order: Seq<usize>| #[trigger] follows(links, start, order)
+            && stopped(links, start, order) ==> order == expected,
 {
-    if malformed(links, None) {
+    if malformed(links, start) {
         let (prefix, index) = choose|o: Seq<usize>, i: usize| {
             &&& o.len() < links.len()
-            &&& #[trigger] follows(links, None, o)
+            &&& #[trigger] follows(links, start, o)
             &&& #[trigger] proposed(links, parent_at(links, o, o.len() as int), i)
             &&& !sound_index(links, parent_at(links, o, o.len() as int), i)
+            &&& !gap_stops(links, start, o, i)
         };
-        let n = prefix.len() as int;
-        same_request(links, expected, prefix, n);
-        same_successor(links, parent_at(links, expected, n), index, expected[n]);
+        proposal_at_prefix(links, start, expected, prefix, index);
     }
-    assert forall|o: Seq<usize>| #[trigger] follows(links, None, o)
-        && stopped(links, None, o) implies o == expected by {
-        let n = o.len() as int;
-        same_request(links, expected, o, n);
-        if n < expected.len() {
-            let parent = parent_at(links, expected, n);
-            assert(proposed(links, parent, expected[n]));
-            let index = choose|i: usize| #[trigger] proposed(links, parent, i)
-                && (expected_at(links, None, o, n) matches Some(b) && b != links[i as int].base);
-            same_successor(links, parent, index, expected[n]);
-        }
+    assert forall|o: Seq<usize>| #[trigger] follows(links, start, o)
+        && stopped(links, start, o) implies o == expected by {
+        stopped_prefix(links, start, expected, o);
+        stopped_prefix(links, start, o, expected);
         assert(o =~= expected) by {
-            assert forall|i: int| 0 <= i < n implies o[i] == expected[i] by {
-                same_request(links, expected, o, i + 1);
+            assert forall|i: int| 0 <= i < o.len() implies o[i] == expected[i] by {
+                same_request(links, start, expected, o, i + 1);
             }
+        }
+    }
+}
+
+/// The first unrepresentable next position still lies beyond a gap.
+/// No arithmetic on that position is needed to preserve the prefix.
+proof fn gap_excludes_overflow(origin: Link, tail: Link)
+    requires
+        origin.end == 2, !tail.begins_log, tail.predecessor == Some(origin.id),
+        tail.base > 3, tail.end == u64::MAX,
+    ensures gap_stops(seq![origin, tail], Some(1), seq![0usize], 1),
+{
+}
+
+/// A segment ending at the largest position has no representable
+/// successor. This invalidates an adjacent extension. Across a gap the
+/// very same end leaves the already covered prefix intact.
+#[verifier::spinoff_prover]
+fn gap_before_overflow(base: u64)
+    requires base == 3 || base == 4,
+{
+    let links = [
+        Link { id: 1, predecessor: None, begins_log: true, base: 1, end: 2 },
+        Link { id: 2, predecessor: Some(1), begins_log: false, base, end: u64::MAX },
+    ];
+    let read = |i: usize| -> (answer: Link)
+        requires i < links@.len(),
+        ensures answer == links@[i as int],
+    { links[i] };
+    let result = linked_indices(2, Some(1), read, Ghost(links@));
+    proof {
+        let prefix = seq![0usize];
+        assert(follows(links@, Some(1), prefix));
+        assert(distinct(links@, 2)) by {
+            assert forall|i: int, j: int| 0 <= i < j < 2 implies {
+                &&& (#[trigger] links@[i]).id != (#[trigger] links@[j]).id
+                &&& indexed_link(links@[i]) && indexed_link(links@[j])
+                    ==> links@[i].predecessor != links@[j].predecessor
+            } by {
+                assert(i == 0 && j == 1);
+            }
+        }
+        assert(proposed(links@, parent_at(links@, prefix, 1), 1));
+        assert(!sound_index(links@, parent_at(links@, prefix, 1), 1));
+        if base == 4 {
+            gap_excludes_overflow(links@[0], links@[1]);
+            assert(links@ =~= seq![links@[0], links@[1]]);
+            assert(gap_stops(links@, Some(1), prefix, 1));
+            assert(stopped(links@, Some(1), prefix));
+            complete_trace_recovered(links@, Some(1), prefix);
+            assert(result matches Some(o) && o@ == prefix);
+        } else {
+            assert(!gap_stops(links@, Some(1), prefix, 1));
+            assert(malformed(links@, Some(1)));
+            if result is Some { complete_trace_recovered(links@, Some(1), result.unwrap()@); }
+            assert(result is None);
         }
     }
 }
@@ -504,7 +702,7 @@ pub(crate) proof fn terminal_trace(
         } else {
             result is None
         } by {
-        complete_trace_recovered(links, o);
+        complete_trace_recovered(links, None, o);
     }
 }
 
@@ -684,7 +882,7 @@ fn checked_predecessor(
                 && observed_barrier(links@, links@.len() as int, id, base, end)
             ) by {
             full_order_covers_journal(links@, o);
-            complete_trace_recovered(links@, o);
+            complete_trace_recovered(links@, None, o);
         }
         if admitted {
             let order = choose|o: Seq<usize>| {

@@ -437,6 +437,10 @@ rule EraseFrameDestruction {
     -- Each proposed successor must identify an observed journal entry whose parent matches the previous identity and whose base follows the previous end.
     -- The walk begins at an authenticated origin and takes at most one step per journal row.
     -- Absence or a gap ends coverage, and an invalid proposal or ambiguous index gives no linked coverage.
+    -- A valid gap stops the walk before forming the successor of the next end, even if that end is u64::MAX.
+    -- An adjacent extension to u64::MAX fails because its successor cannot be represented.
+    -- At a strictly newer version, the physical cut is admissible exactly when the connected prefix and released copies support it.
+    -- Without a beginning the only admissible bounds are at or below one.
     -- A complete chain with unique identities and unambiguous links determines the exact order recovered by the walk.
     -- An empty copy can still cover a rival frame at its own base.
     -- A logical collection receipt never supplies a starting position for a physical frontier.

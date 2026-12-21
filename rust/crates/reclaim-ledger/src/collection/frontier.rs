@@ -286,13 +286,24 @@ pub(super) open spec fn follows(
     }
 }
 
+/// The walker validates the header before testing adjacency. A gap
+/// stops the walk before the next end needs a representable successor.
+pub(super) open spec fn gap_stops(
+    links: Seq<Link>, start: Option<u64>, order: Seq<usize>, index: usize,
+) -> bool {
+    let n = order.len() as int;
+    let row = links[index as int];
+    &&& row.begins_log == (parent_at(links, order, n) is None)
+    &&& 1 <= row.base <= row.end + 1
+    &&& expected_at(links, start, order, n) matches Some(b) && b != row.base
+}
+
 pub(super) open spec fn stopped(links: Seq<Link>, start: Option<u64>, order: Seq<usize>) -> bool {
     let parent = parent_at(links, order, order.len() as int);
-    let expected = expected_at(links, start, order, order.len() as int);
     ||| order.len() == links.len()
     ||| forall|i: usize| !(#[trigger] proposed(links, parent, i))
     ||| exists|i: usize| #[trigger] proposed(links, parent, i)
-        && (expected matches Some(b) && b != links[i as int].base)
+        && gap_stops(links, start, order, i)
 }
 
 pub(super) open spec fn malformed(links: Seq<Link>, start: Option<u64>) -> bool {
@@ -303,6 +314,7 @@ pub(super) open spec fn malformed(links: Seq<Link>, start: Option<u64>) -> bool 
         &&& #[trigger] follows(links, start, order)
         &&& #[trigger] proposed(links, parent_at(links, order, order.len() as int), index)
         &&& !sound_index(links, parent, index)
+        &&& !gap_stops(links, start, order, index)
     }
 }
 

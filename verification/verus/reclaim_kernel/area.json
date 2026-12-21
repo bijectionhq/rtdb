@@ -1,5 +1,5 @@
 {
-  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only through a settled physical archive prefix and is idempotent on retry. The physical frontier is the largest cut bounded by the authenticated chain and every unsettled copy. The BTree index accepts exactly unambiguous rows and resolves every named successor, rejecting duplicate identities and competing links. The bounded walk validates origin and geometry. It can stop early only at a missing successor or a gap. Each certified local frame has an expired settlement and so does every overlapping copy, including unlinked and empty segments. Rescanning chain leases is redundant. Terminal disposal requires the exact last identity and position. A full walk covers each journal row exactly once and returns the latest settled lease. Completeness is derived from the observed rows. Live predecessor admission checks the exact linked barrier and all relevant unsettled copies. These checks imply settlement of the entire prefix, including repeated empty spans. S3 version identity. One row orders live admission, retry, withdrawal, terminal deletion and settlement. Every live retry has an uninterrupted prepared source. A terminal operation grants no live authority, and the first settlement deadline survives every later edit. Every accepted edit preserves precisely the complete descriptions common to the earlier row and offered evidence. Live sends require all known ancestry. Settlement rechecks the acknowledged recovery span. Complete reads, pending work, lease readback, later send decisions and a delayed withdrawal distinguish every pair of valid rows. A positive lease observation after registration places that decision in the original unswept row lifetime. A generation counts successful new authority intervals. A row changes monotonically, conditional deliveries refine one logical history and a delayed duplicate cannot apply twice. Exactly 2^128 single-sender intervals are reachable on one span before live exhaustion. A combined delivery and lease trace recovers the actual prepared write before every live send and the first installed acknowledgement for every pre-seal deadline. Collection, live admission and terminal receipts derive links and settlement from one borrowed journal. Only value conversion and the keeper deadline judgement remain external projections. Under separately timed reads, the first installed settlement for every observed copy in a released range persists through an unswept endpoint. The rows need never have coexisted.",
+  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only through a settled physical archive prefix and is idempotent on retry. The physical frontier is the largest cut bounded by the authenticated chain and every unsettled copy. The BTree index accepts exactly unambiguous rows and resolves every named successor, rejecting duplicate identities and competing links. The bounded walk validates origin and geometry. It can stop early only at a missing successor or a gap. Each certified local frame has an expired settlement and so does every overlapping copy, including unlinked and empty segments. Rescanning chain leases is redundant. Terminal disposal requires the exact last identity and position. A full walk covers each journal row exactly once and returns the latest settled lease. Completeness is derived from the observed rows. Live predecessor admission checks the exact linked barrier and all relevant unsettled copies. These checks imply settlement of the entire prefix, including repeated empty spans. S3 version identity. One row orders live admission, retry, withdrawal, terminal deletion and settlement. Every live retry has an uninterrupted prepared source. A terminal operation grants no live authority, and the first settlement deadline survives every later edit. Every accepted edit preserves precisely the complete descriptions common to the earlier row and offered evidence. Live sends require all known ancestry. Settlement rechecks the acknowledged recovery span. Complete reads, pending work, lease readback, later send decisions and a delayed withdrawal distinguish every pair of valid rows. A positive lease observation after registration places that decision in the original unswept row lifetime. A generation counts successful new authority intervals. A row changes monotonically, conditional deliveries refine one logical history and a delayed duplicate cannot apply twice. Exactly 2^128 single-sender intervals are reachable on one span before live exhaustion. A combined delivery and lease trace recovers the actual prepared write before every live send and the first installed acknowledgement for every pre-seal deadline. Collection, live admission and terminal receipts derive links and settlement from one borrowed journal. Only value conversion and the keeper deadline judgement remain external projections. Under separately timed reads, the first installed settlement for every observed copy in a released range persists through an unswept endpoint. The rows need never have coexisted. A receipt exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position.",
   "flags": [
     "--edition",
     "2024",
@@ -113,7 +113,15 @@
     "proof::laws::settlement_through_readback": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::observed_settlement": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::sampled_range": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::laws::staggered_reads_cover_a_frame": "verification/verus/reclaim_kernel/laws.rs"
+    "proof::laws::staggered_reads_cover_a_frame": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::same_beginning": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::unique_walk": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::released_rows_suffice": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::exact_release": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::stopped_prefix": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::proposal_at_prefix": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::gap_before_overflow": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::gap_excludes_overflow": "verification/verus/reclaim_kernel/laws.rs"
   },
   "controls": {
     "rows_invent_origin": {
@@ -1552,6 +1560,28 @@
           "file": "verification/verus/reclaim_kernel/laws.rs",
           "function": "staggered_reads_cover_a_frame",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "gap_loses_prefix_and_contract": {
+      "defect": "Move the successor overflow check ahead of a valid gap in the walker and its stopping rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "if gap(expected, row.base) { return Some(order); }",
+          "replace": "if row.end == u64::MAX { return None; }\n        if gap(expected, row.base) { return Some(order); }"
+        },
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "&&& expected_at(links, start, order, n) matches Some(b) && b != row.base",
+          "replace": "&&& row.end < u64::MAX\n    &&& expected_at(links, start, order, n) matches Some(b) && b != row.base"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "gap_excludes_overflow",
+          "category": "postcondition not satisfied"
         }
       ]
     }
