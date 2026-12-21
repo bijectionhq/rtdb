@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::timestamp::Timestamp;
+use crate::{big_endian, timestamp::Timestamp};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -96,23 +96,11 @@ pub enum ReceiptKey<'a> {
 verus! {
 
 pub open spec fn prefix(h: i64) -> Seq<u8> {
-    let n = h as u64;
-    seq![
-        ((n >> 56u64) as u8) | 0x80u8, (n >> 48u64) as u8, (n >> 40u64) as u8,
-        (n >> 32u64) as u8, (n >> 24u64) as u8, (n >> 16u64) as u8,
-        (n >> 8u64) as u8, n as u8,
-    ]
+    big_endian::bytes((h as u64) | 0x8000000000000000u64)
 }
 
 pub open spec fn opens(bytes: Seq<u8>) -> i64 {
-    (((((bytes[0] & 0x7fu8) as u64) << 56u64)
-        | ((bytes[1] as u64) << 48u64)
-        | ((bytes[2] as u64) << 40u64)
-        | ((bytes[3] as u64) << 32u64)
-        | ((bytes[4] as u64) << 24u64)
-        | ((bytes[5] as u64) << 16u64)
-        | ((bytes[6] as u64) << 8u64)
-        | (bytes[7] as u64)) as i64)
+    (big_endian::value(bytes) & 0x7fffffffffffffffu64) as i64
 }
 
 }
@@ -122,14 +110,7 @@ pub open spec fn opens(bytes: Seq<u8>) -> i64 {
     ensures out@ == prefix(horizon.0),
 ))]
 fn header(horizon: Timestamp) -> [u8; HORIZON_BYTES] {
-    let n = horizon.0 as u64;
-    let bytes = [
-        ((n >> 56) as u8) | BOUNDED_BIT, (n >> 48) as u8, (n >> 40) as u8, (n >> 32) as u8,
-        (n >> 24) as u8, (n >> 16) as u8, (n >> 8) as u8, n as u8,
-    ];
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(bytes@ =~= prefix(horizon.0)); };
-    bytes
+    big_endian::encode((horizon.0 as u64) | 0x8000_0000_0000_0000)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -137,16 +118,8 @@ fn header(horizon: Timestamp) -> [u8; HORIZON_BYTES] {
     ensures out.0 == opens(bytes@),
 ))]
 fn open_horizon(bytes: &[u8]) -> Timestamp {
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(!0x80u8 == 0x7fu8) by (bit_vector); };
-    Timestamp((((bytes[0] & !BOUNDED_BIT) as u64) << 56
-        | (bytes[1] as u64) << 48
-        | (bytes[2] as u64) << 40
-        | (bytes[3] as u64) << 32
-        | (bytes[4] as u64) << 24
-        | (bytes[5] as u64) << 16
-        | (bytes[6] as u64) << 8
-        | bytes[7] as u64) as i64)
+    let (word, _) = big_endian::split(bytes).unwrap();
+    Timestamp((word & i64::MAX as u64) as i64)
 }
 
 #[cfg(verus_keep_ghost)]
@@ -266,52 +239,22 @@ pub(super) proof fn prefix_opens(h: i64)
     requires h >= 0,
     ensures prefix(h).len() == 8, prefix(h)[0] >= 128, opens(prefix(h)) == h,
 {
-    let n = h as u64;
-    assert((((n >> 56u64) as u8) | 0x80u8) >= 128u8) by (bit_vector);
-    assert(
-        ((((((((n >> 56u64) as u8) | 0x80u8) & 0x7fu8) as u64) << 56u64)
-            | (((n >> 48u64) as u8 as u64) << 48u64)
-            | (((n >> 40u64) as u8 as u64) << 40u64)
-            | (((n >> 32u64) as u8 as u64) << 32u64)
-            | (((n >> 24u64) as u8 as u64) << 24u64)
-            | (((n >> 16u64) as u8 as u64) << 16u64)
-            | (((n >> 8u64) as u8 as u64) << 8u64)
-            | (n as u8 as u64)) as i64) == h
-    ) by (bit_vector) requires h >= 0, n == h as u64;
+    let n = (h as u64) | 0x8000000000000000u64;
+    big_endian::value_bytes(n);
+    assert((n >> 56u64) as u8 >= 128 && (n & 0x7fffffffffffffffu64) as i64 == h)
+        by (bit_vector) requires h >= 0, n == (h as u64) | 0x8000000000000000u64;
 }
 
 pub(super) proof fn opens_prefix(bytes: Seq<u8>)
     requires bytes.len() >= 8, bytes[0] >= 128,
     ensures opens(bytes) >= 0, prefix(opens(bytes)) == bytes.take(8),
 {
-    let a = bytes[0];
-    let b = bytes[1];
-    let c = bytes[2];
-    let d = bytes[3];
-    let e = bytes[4];
-    let f = bytes[5];
-    let g = bytes[6];
-    let h = bytes[7];
-    let word = opens(bytes);
-    assert(word >= 0
-        && (((word as u64 >> 56u64) as u8) | 0x80u8) == a
-        && (word as u64 >> 48u64) as u8 == b
-        && (word as u64 >> 40u64) as u8 == c
-        && (word as u64 >> 32u64) as u8 == d
-        && (word as u64 >> 24u64) as u8 == e
-        && (word as u64 >> 16u64) as u8 == f
-        && (word as u64 >> 8u64) as u8 == g
-        && word as u8 == h
-    ) by (bit_vector) requires a >= 128u8,
-        word == (((((a & 0x7fu8) as u64) << 56u64)
-            | ((b as u64) << 48u64)
-            | ((c as u64) << 40u64)
-            | ((d as u64) << 32u64)
-            | ((e as u64) << 24u64)
-            | ((f as u64) << 16u64)
-            | ((g as u64) << 8u64)
-            | (h as u64)) as i64);
-    assert(prefix(word) =~= bytes.take(8));
+    big_endian::bytes_value(bytes);
+    let n = big_endian::value(bytes);
+    assert((n >> 56u64) as u8 >= 128);
+    assert((n & 0x7fffffffffffffffu64) as i64 >= 0
+        && (((n & 0x7fffffffffffffffu64) as i64 as u64) | 0x8000000000000000u64) == n)
+        by (bit_vector) requires (n >> 56u64) as u8 >= 128;
 }
 
 }

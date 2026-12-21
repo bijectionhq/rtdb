@@ -81,7 +81,11 @@
     "proof::expiry_after_restart": "verification/verus/retry_identity/proof.rs",
     "proof::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/history/witness.rs",
     "proof::witness::HeadWitness::persisted": "rust/crates/fold-persisted/src/history/witness.rs",
-    "proof::witness::reopened": "rust/crates/fold-persisted/src/history/witness.rs"
+    "proof::witness::reopened": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::split": "rust/crates/value/src/big_endian.rs"
   },
   "controls": {
     "untagged_opens_as_perpetual": {
@@ -140,15 +144,15 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/retry_identity/ledger.rs",
-          "find": "(n >> 8) as u8, n as u8,",
-          "replace": "(n >> 8) as u8, 0,"
+          "find": "(horizon.0 as u64) | 0x8000_0000_0000_0000",
+          "replace": "((horizon.0 as u64) & !1) | 0x8000_0000_0000_0000"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/value/src/retry_identity/ledger.rs",
           "function": "header",
-          "category": "assertion failed"
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -157,8 +161,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/retry_identity/ledger.rs",
-          "find": "bytes[0] & !BOUNDED_BIT",
-          "replace": "bytes[0] & 0x3f"
+          "find": "word & i64::MAX as u64",
+          "replace": "word & 0x3fff_ffff_ffff_ffff"
         }
       ],
       "expect": [
@@ -635,6 +639,40 @@
         {
           "file": "rust/crates/fold-persisted/src/history/witness.rs",
           "function": "reopened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_low_word": {
+      "defect": "A cell range or deadline loses a low byte during encoding.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/big_endian.rs",
+          "find": "(n >> 8) as u8, n as u8,",
+          "replace": "(n >> 8) as u8, 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/big_endian.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "duplicate_word_byte": {
+      "defect": "Reading a cell endpoint repeats the penultimate byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/big_endian.rs",
+          "find": "| data[7] as u64;",
+          "replace": "| data[6] as u64;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/big_endian.rs",
+          "function": "split",
           "category": "postcondition not satisfied"
         }
       ]

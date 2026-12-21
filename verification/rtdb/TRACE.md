@@ -743,6 +743,7 @@ Read.Fresh.WireClock.applyRetryFloor projects Core.FoldMetaLaws.State.witnessLow
 silent_fold and folded_equality connect DbHead.effective_retry_floor to receipt observation at equality.
 `Retained.expired_without_row` extends that answer to every later floor, whether or not the receipt row survives.
 The [retry_identity](../verus/retry_identity/area.json) Verus area mounts [the ledger codec](../../rust/crates/value/src/retry_identity/ledger.rs) and the production timestamp.
+The [big-endian words](../../rust/crates/value/src/big_endian.rs) used by horizons and publication ranges round-trip all 64 bits and preserve any following bytes.
 For every byte sequence the borrowed inspection and the owned decoder agree on validity, class and horizon.
 Both compositions of the constructors and decoder preserve all bytes, and changing a bounded horizon, class or payload changes the canonical word.
 `RetryIdentity::check_window` implements `Retained.checkWindow` using an exact positive difference across the signed timestamp range.
