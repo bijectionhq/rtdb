@@ -344,7 +344,7 @@ theorem publication_open (project : D → Nat) (fp : Retained.Request → Core.D
     let plan := RootPublication.single (rootDigest hash enc t)
     let snapshot := image predecessorDigest outputFile xs
     ∀ x : RootPublication.Publication line src store i plan snapshot candidate.ref,
-    x.tag = project →
+    project (x.tag plan.id.digest) = plan.id.digest →
     winner = (store.register src.db 11).winner →
     trees lineage = some (checkpointPages hash enc t) →
     objects lineage 2 = some (codec.encode payload) →
@@ -363,8 +363,7 @@ theorem publication_open (project : D → Nat) (fp : Retained.Request → Core.D
     binding _ _ valid x.canonical (transfer.lookup_exact.2.2.trans emitted.symm)
   have won : winner = some written.catalog := now.trans (RootPublication.published x).won
   have named : project written.catalog = rootDigest hash enc t := by
-    rw [← aligned]
-    exact x.named
+    exact (congrArg project x.named).trans aligned
   have bounded : mask ≤ 11 := current ▸ (show candidate.ref.lastMasking ≤ 11 from x.bounded)
   let projected : Header Nat :=
     ⟨written.through, written.frontier, written.mask, project written.catalog, written.owed⟩
