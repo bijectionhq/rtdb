@@ -10,7 +10,7 @@ use rtdb_index_witness::footprint::Footprint;
 use rtdb_index::section::SectionKey;
 use rtdb_value::{
     index_key::{KeyRange, ordered_bytes, ordered_place, prefix_range, split_ordered_place, successor},
-    place::row_key,
+    place::{row_key, with_row_key},
 };
 use rtdb_text::{
     query::Query,
@@ -324,7 +324,7 @@ impl<'a> TextRead<'a> {
                         false
                     } else {
                         let (id, _) = split_ordered_place(rest).ok_or_else(corrupt_posting)?;
-                        staged.edits(&row_key(source.place(), &id))
+                        with_row_key(source.place(), &id, |key| staged.edits(key))
                     };
                     range.0 = if masked {
                         successor(sliced_entry_key(&entry.key).ok_or_else(corrupt_posting)?)
@@ -518,7 +518,7 @@ impl<'a> TextRead<'a> {
             let range = prefix_range([prefix.as_slice(), &[TEXT_DOCUMENT]].concat());
             for entry in read.scan_valid_slices(&range, self.window, self.now) {
                 let (place, id) = document_key(entry)?;
-                if staged.edits(&row_key(&place, &id)) { continue; }
+                if with_row_key(&place, &id, |key| staged.edits(key)) { continue; }
                 if !self.covered.matches(&id, &entry.payload).ok_or_else(corrupt_document)? { continue; }
                 let length = u32::try_from(entry.summary.length).map_err(|_| corrupt_document())?;
                 let (_, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt_document)?;
@@ -529,7 +529,7 @@ impl<'a> TextRead<'a> {
             let range = prefix_range([prefix.as_slice(), term.prefix.as_slice()].concat());
             for entry in read.scan_valid_slices(&range, self.window, self.now) {
                 let Posting { place, id, frequency, length, fields } = posting(entry)?;
-                if !staged.is_empty() && staged.edits(&row_key(&place, &id)) { continue; }
+                if !staged.is_empty() && with_row_key(&place, &id, |key| staged.edits(key)) { continue; }
                 if !self.covered.matches(&id, fields).ok_or_else(corrupt_posting)? { continue; }
                 let (_, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt_posting)?;
                 let (score, candidate) = scores.entry((id, place, entry.version, slice))

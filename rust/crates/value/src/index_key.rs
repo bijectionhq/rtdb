@@ -42,6 +42,18 @@ impl FieldValue<'_> {
 mod ordered;
 pub use ordered::{ordered_bytes, ordered_place};
 
+/// Validate and skip an escaped place without materializing its bytes.
+pub fn skip_ordered_place(mut key: &[u8]) -> Option<&[u8]> {
+    loop {
+        let zero = key.iter().position(|byte| *byte == 0)?;
+        match *key.get(zero + 1)? {
+            0xff => key = &key[zero + 2..],
+            1 => return Some(&key[zero + 2..]),
+            _ => return None,
+        }
+    }
+}
+
 /// The place an ordered form names, and what follows it in the key.
 pub fn split_ordered_place(key: &[u8]) -> Option<(Vec<u8>, &[u8])> {
     let mut place = Vec::new();
@@ -179,17 +191,7 @@ pub fn skip_ordered_field(key: &[u8]) -> Option<&[u8]> {
         1 => Some(rest),
         2 => rest.get(1..),
         3 | 4 | 7 => rest.get(8..),
-        5 | 6 | 8 => {
-            let mut index = 0;
-            loop {
-                match (rest.get(index)?, rest.get(index + 1)) {
-                    (0, Some(0xFF)) => index += 2,
-                    (0, Some(1)) => return rest.get(index + 2..),
-                    (0, _) => return None,
-                    _ => index += 1,
-                }
-            }
-        }
+        5 | 6 | 8 => skip_ordered_place(rest),
         _ => None,
     }
 }
@@ -272,6 +274,10 @@ mod tests {
         for place in [b"".as_slice(), b"\0", b"a\0\0b", b"\xff\0"] {
             let mut key = ordered_place(place);
             key.extend_from_slice(b"rest");
+            assert_eq!(skip_ordered_place(&key), Some(b"rest".as_slice()));
+            for end in 0..key.len() - 4 {
+                assert!(skip_ordered_place(&key[..end]).is_none());
+            }
             assert_eq!(split_ordered_place(&key), Some((place.to_vec(), b"rest".as_slice())));
         }
         let (lo, hi) = prefix_range(ordered_place(b"a"));

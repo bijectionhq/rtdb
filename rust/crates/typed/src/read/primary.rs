@@ -742,13 +742,15 @@ fn place_range(predicate: &Predicate, place: &[u8]) -> KeyRange {
         let (lower, upper) = match term {
             Filter::Compare { column: Column::Id, op, value: Value::Id(id) } => {
                 let key = row_key(place, id);
-                let after = seek::row_point(&key).1;
                 match op {
-                    Compare::Eq => (Some(key), Some(after)),
-                    Compare::Gt => (Some(after), None),
+                    Compare::Eq => {
+                        let after = seek::after_row(&key);
+                        (Some(key), Some(after))
+                    }
+                    Compare::Gt => (Some(seek::after_row(&key)), None),
                     Compare::Ge => (Some(key), None),
                     Compare::Lt => (None, Some(key)),
-                    Compare::Le => (None, Some(after)),
+                    Compare::Le => (None, Some(seek::after_row(&key))),
                     Compare::Ne => continue,
                 }
             }
@@ -771,8 +773,10 @@ fn ranges(
 ) -> Vec<RowRange> {
     let predicate = &query.predicate;
     let mut ranges: Vec<_> = if let Some(keys) = super::point_keys(query, placed) {
-        keys.into_iter().map(|(place, id)| RowRange {
-            keys: seek::row_point(&row_key(&place, &id)), place: Some(place), reverse,
+        keys.into_iter().map(|(place, id)| {
+            let key = row_key(&place, &id);
+            let end = seek::after_row(&key);
+            RowRange { keys: (key, end), place: Some(place), reverse }
         }).collect()
     } else if predicate.every_place() && destinations.is_none() {
         vec![RowRange { place: None, keys: seek::whole_range(), reverse }]
@@ -783,12 +787,12 @@ fn ranges(
     };
     if let Some((key, valid_start)) = after {
         if reverse {
-            let upper = if valid_start.is_some() { seek::row_point(key).1 } else { key.to_vec() };
+            let upper = if valid_start.is_some() { seek::after_row(key) } else { key.to_vec() };
             for range in &mut ranges {
                 if range.keys.1.is_empty() || range.keys.1 > upper { range.keys.1.clone_from(&upper); }
             }
         } else {
-            let lower = if valid_start.is_some() { key.to_vec() } else { seek::row_point(key).1 };
+            let lower = if valid_start.is_some() { key.to_vec() } else { seek::after_row(key) };
             for range in &mut ranges {
                 if range.keys.0 < lower { range.keys.0.clone_from(&lower); }
             }

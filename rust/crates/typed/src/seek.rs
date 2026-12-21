@@ -34,7 +34,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_value::index_key::{
-    KeyRange, ordered_bytes, ordered_field, ordered_instant, ordered_place, split_ordered_place, successor,
+    KeyRange, ordered_bytes, ordered_field, ordered_instant, ordered_place, skip_ordered_place, split_ordered_place, successor,
 };
 use rtdb_value::place::{family_of, row_key, split_key};
 use rtdb_value::id::TableRef;
@@ -400,7 +400,7 @@ impl AggregateIndex<'_> {
 }
 
 fn aggregate_prefix<'a>(entry: &'a [u8], columns: &[String], includes_id: bool) -> Option<AggregatePrefix<'a>> {
-    let (_, mut rest) = split_ordered_place(entry)?;
+    let mut rest = skip_ordered_place(entry)?;
     let mut fields = std::collections::BTreeMap::new();
     for column in columns {
         let (value, end) = super::index_projection::ordered_value(rest)?;
@@ -535,9 +535,15 @@ pub(crate) fn ordered_tuple_key<'a>(place: &[u8], values: impl IntoIterator<Item
 
 /// The storage keys of exactly the row at `key`: a point read as a key range.
 pub fn row_point(key: &[u8]) -> KeyRange {
-    let mut hi = key.to_vec();
-    hi.push(0);
-    (key.to_vec(), hi)
+    (key.to_vec(), after_row(key))
+}
+
+/// Exclusive end of a single storage key, even when another id extends it.
+pub(crate) fn after_row(key: &[u8]) -> Vec<u8> {
+    let mut end = Vec::with_capacity(key.len() + 1);
+    end.extend_from_slice(key);
+    end.push(0);
+    end
 }
 
 /// The most leading-value prefixes one query seeks an ordered index with; a query pinning more seeks fewer columns.
@@ -592,15 +598,22 @@ impl OrderedWindow {
 
 /// Conjunction leaves in predicate order. Disjunctions and negations remain indivisible.
 pub fn conjuncts(filter: &Filter) -> impl Iterator<Item = &Filter> {
-    let mut pending = vec![filter];
-    std::iter::from_fn(move || {
-        while let Some(term) = pending.pop() {
-            match term {
-                Filter::And(terms) => pending.extend(terms.iter().rev()),
-                other => return Some(other),
-            }
+    // Flat conjunctions need only a slice cursor. Save siblings only
+    // when descending into a nested conjunction with more terms to visit.
+    let mut pending = std::slice::from_ref(filter);
+    let mut siblings = Vec::new();
+    std::iter::from_fn(move || loop {
+        let Some((term, rest)) = pending.split_first() else {
+            pending = siblings.pop()?;
+            continue;
+        };
+        pending = rest;
+        if let Filter::And(terms) = term {
+            if !pending.is_empty() { siblings.push(pending); }
+            pending = terms.as_slice();
+        } else {
+            return Some(term);
         }
-        None
     })
 }
 
@@ -962,6 +975,15 @@ mod tests {
     }
 
     #[test]
+    fn point_range_excludes_even_the_shortest_extension() {
+        let key = row_key(b"p", b"a");
+        let range = row_point(&key);
+        assert!(within(&range, &key));
+        assert_eq!(range.1, row_key(b"p", b"a\0"));
+        assert!(!within(&range, &range.1));
+    }
+
+    #[test]
     fn a_place_range_holds_only_its_own_place() {
         let place = place_entries(b"a\0b");
         assert!(within(&place, &changes_key(b"a\0b", 7, b"id")));
@@ -1276,6 +1298,18 @@ mod tests {
             let (key, _) = ordered_prefix(b"home", &[part(name)]).unwrap();
             assert_eq!(ranges.iter().any(|range| within(range, &key)), name != b'b');
         }
+    }
+
+    #[test]
+    fn conjunction_cursor_resumes_siblings_after_empty_and_nested_groups() {
+        let leaf = Filter::IsNull(Column::Id);
+        let other = Filter::IsNull(Column::Field("x".into()));
+        let filter = Filter::And(vec![
+            Filter::And(vec![leaf.clone(), Filter::And(vec![])]),
+            other.clone(),
+            Filter::And(vec![leaf.clone()]),
+        ]);
+        assert_eq!(conjuncts(&filter).collect::<Vec<_>>(), vec![&leaf, &other, &leaf]);
     }
 
     #[test]

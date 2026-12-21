@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::{section::{ContributorDigest, SignedEntry, WideSummary}, total::Overflow};
 use rtdb_index_witness::{footprint::Effect, witness::{SummaryMatch, TotalWitness}};
-use rtdb_value::{error::{Anomaly, Result}, index_key::{KeyRange, ordered_field, skip_ordered_field, split_ordered_place, successor}};
+use rtdb_value::{error::{Anomaly, Result}, index_key::{KeyRange, ordered_field, skip_ordered_field, skip_ordered_place, successor}};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -65,7 +65,7 @@ impl MinimumWitness {
         let Some(value) = &self.value else { return Ok(None); };
         let invalid = || Anomaly::from_code(crate::errors::ORDERED_SUMMARY, "The minimum witness has an invalid ordered prefix");
         let (lo, hi) = range;
-        let (_, mut suffix) = split_ordered_place(lo).ok_or_else(invalid)?;
+        let mut suffix = skip_ordered_place(lo).ok_or_else(invalid)?;
         for _ in 1..self.fields.width() {
             suffix = skip_ordered_field(suffix).ok_or_else(invalid)?;
         }

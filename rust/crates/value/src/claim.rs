@@ -75,16 +75,38 @@ fn oversized_or_invalid(region: &ClaimRegion) -> bool {
     {
         return true;
     }
-    serde_json::to_vec(region).is_ok_and(|bytes| bytes.len() > MAX_REGION_BYTES)
+    encoded_len(region).is_ok_and(|len| len > MAX_REGION_BYTES)
 }
 
 fn fits_footprint(regions: &BTreeSet<ClaimRegion>) -> bool {
-    serde_json::to_vec(regions).is_ok_and(|bytes| bytes.len() <= MAX_FOOTPRINT_BYTES)
+    encoded_len(regions).is_ok_and(|len| len <= MAX_FOOTPRINT_BYTES)
+}
+
+fn encoded_len(value: &impl Serialize) -> serde_json::Result<usize> {
+    crate::scratch::with_bytes(|bytes| {
+        serde_json::to_writer(&mut *bytes, value)?;
+        Ok(bytes.len())
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn escaped_region_size_is_independent_of_previous_encodings() {
+        for width in [256, 1, 200, 0] {
+            let region = ClaimRegion::IndexRange {
+                table: TableRef::new("public", "docs"),
+                index: "\0".repeat(width),
+                lower: None,
+                upper: None,
+            };
+            let size = serde_json::to_vec(&region).unwrap().len();
+            assert_eq!(encoded_len(&region).unwrap(), size);
+            assert_eq!(oversized_or_invalid(&region), size > MAX_REGION_BYTES);
+        }
+    }
 
     #[test]
     fn a_claim_footprint_keeps_its_json_bytes() {

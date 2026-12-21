@@ -10,7 +10,7 @@ use crate::generation_floor::{GenerationFloors, LiveGenerations};
 use rtdb_index::{lifecycle::{Preparation, StageLease, stage_live_at}, total::Overflow};
 use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead};
 use crate::{erase::{HELD_IMAGE, HOLD_ID, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect}, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
-use rtdb_value::place::row_key;
+use rtdb_value::place::{row_key, with_row_key};
 use sha2::{Digest as _, Sha256};
 
 mod bounded_add;
@@ -431,8 +431,8 @@ fn added_expiry(live: Option<&Row>, requested: Option<i64>) -> Option<i64> {
 }
 
 /// The row an add writes: the live row with the column moved, or a fresh row at the add's place, expiring at `expires`.
-fn added_row(live: Option<&Row>, add: &BoundedAdd, next: i64, expires: Option<i64>) -> Row {
-    let mut row = live.cloned().unwrap_or_else(|| Row {
+fn added_row(live: Option<Row>, add: &BoundedAdd, next: i64, expires: Option<i64>) -> Row {
+    let mut row = live.unwrap_or_else(|| Row {
         id: add.id.clone(),
         place: add.place.clone(),
         units: add.units_on_create.clone(),
@@ -443,6 +443,24 @@ fn added_row(live: Option<&Row>, add: &BoundedAdd, next: i64, expires: Option<i6
     row.expires = expires;
     row.columns.insert(add.column.clone(), Value::Int64(next));
     row
+}
+
+#[test]
+fn updating_an_owned_counter_keeps_other_fields_and_live_units() {
+    let add = BoundedAdd {
+        table: TableName::new("public", "notes").unwrap(),
+        place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(),
+        delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None,
+        units_on_create: BTreeSet::new(), bindings: Vec::new(), bound_debits: Default::default(),
+    };
+    let mut row = added_row(None, &add, 1, Some(10));
+    row.columns.insert("text".into(), Value::Utf8("kept".into()));
+    row.units.insert(b"live".to_vec());
+    let updated = added_row(Some(row), &add, 2, Some(20));
+    assert_eq!(updated.columns["n"], Value::Int64(2));
+    assert_eq!(updated.columns["text"], Value::Utf8("kept".into()));
+    assert_eq!(updated.units, BTreeSet::from([b"live".to_vec()]));
+    assert_eq!(updated.expires, Some(20));
 }
 
 /// The writes of a `Condition::Adds`, or `None` when it is false: an add leaves its bounds, or would write a row already
@@ -469,7 +487,7 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, adds: &[BoundedAdd])
             return Err(Refusal::InvalidMutation { mutation });
         }
         let expires = added_expiry(accumulated.or(live), add.expires);
-        let row = added_row(accumulated.or(live), add, next, expires);
+        let row = added_row(accumulated.or(live).cloned(), add, next, expires);
         rows.insert(address, row.clone());
         writes.push(Write::Put { table: add.table.clone(), row });
     }
@@ -1458,7 +1476,7 @@ fn materialize<'v, V: Predecessor>(
             Mutation::Add(add) => {
                 let def = overlay.defined(&add.table)?;
                 checked_add(&def, add, mutation)?;
-                let current = overlay.row(&add.table, &row_key(&add.place, &add.id))?;
+                let current = with_row_key(&add.place, &add.id, |key| overlay.row(&add.table, key))?;
                 let expires = added_expiry(current.as_ref(), add.expires);
                 if !expiry_live_at(expires, identity.time.0) { return Err(Refusal::Expired { mutation }); }
                 let before = counter_value(current.as_ref(), &add.column, mutation)?;
@@ -1470,18 +1488,21 @@ fn materialize<'v, V: Predecessor>(
                     Overflow::Clamp => effective_delta(before, add.delta, add.min, add.max),
                 };
                 adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: delta });
-                let mut row = added_row(current.as_ref(), add, before + delta, expires);
+                let write = delta != 0 || current.as_ref().is_none_or(|row| row.expires != expires) || !add.bindings.is_empty();
+                let bind = !add.bindings.is_empty() && !defer_bindings;
+                let prior_units = current.as_ref().filter(|_| bind).map(|row| row.units.clone());
+                let mut row = added_row(current, add, before + delta, expires);
                 // An add's bindings are judged on every add, as a bound put's are on every put. A created counter
                 // carries their units. A live counter keeps its own, which must already include each of them.
-                if !add.bindings.is_empty() && !defer_bindings {
+                if bind {
                     if add.table.is_legal_hold() { return Err(Refusal::InvalidMutation { mutation }); }
                     bind_carrier(&overlay, &add.table, &add.bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation, identity.position)?;
-                    if current.as_ref().is_some_and(|live| live.units != row.units) {
+                    if prior_units.is_some_and(|units| units != row.units) {
                         return Err(Refusal::InvalidMutation { mutation });
                     }
                 }
                 // A bound add always writes its carrier, as a bound put does, so its binding premises name a put.
-                if delta != 0 || current.as_ref().is_none_or(|row| row.expires != expires) || !add.bindings.is_empty() {
+                if write {
                     emitted.push(Write::Put { table: add.table.clone(), row });
                 }
             }

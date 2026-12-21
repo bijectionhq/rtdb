@@ -18,6 +18,14 @@ pub fn row_key(place: &[u8], id: &[u8]) -> Vec<u8> {
     key
 }
 
+/// Use a storage key for one lookup without retaining its bytes.
+pub fn with_row_key<R>(place: &[u8], id: &[u8], lookup: impl FnOnce(&[u8]) -> R) -> R {
+    crate::scratch::with_bytes(|key| {
+        row_key_into(place, id, key);
+        lookup(key)
+    })
+}
+
 /// Replace a scratch buffer with one storage key.
 pub fn row_key_into(place: &[u8], id: &[u8], key: &mut Vec<u8>) {
     key.clear();
@@ -141,6 +149,15 @@ impl Selector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_lookups_preserve_the_outer_storage_key() {
+        with_row_key(b"p\0m", b"id", |outer| {
+            with_row_key(b"q", b"", |inner| assert_eq!(inner, row_key(b"q", b"")));
+            assert_eq!(outer, row_key(b"p\0m", b"id"));
+        });
+        with_row_key(b"", b"x", |key| assert_eq!(key, &[0, 0, b'x']));
+    }
 
     #[test]
     fn ranges_of_whole_places_select_those_places_and_any_other_range_selects_none() {

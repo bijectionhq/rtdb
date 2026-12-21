@@ -591,7 +591,7 @@ impl KeyedHistory {
 }
 
 fn row_id_coordinate(keys: &RowIidKey, change: &RowChange) -> u32 {
-    keys.row_coordinate(&change.table.table_ref(), &rtdb_value::place::row_key(&change.place, &change.id))
+    rtdb_value::place::with_row_key(&change.place, &change.id, |key| keys.row_coordinate(&change.table.table_ref(), key))
 }
 
 #[derive(Clone, Copy)]
@@ -767,8 +767,7 @@ impl MemoryDatabase {
     /// The IID subkey is shared by the embedded fork family.
     pub fn binding_cell(&self, place: &[u8], subject: &Digest) -> u64 {
         let table = rtdb_typed::erase::binding::table().table_ref();
-        let key = rtdb_value::place::row_key(place, subject);
-        let digest = self.row_iids.row_digest(&table, &key);
+        let digest = rtdb_value::place::with_row_key(place, subject, |key| self.row_iids.row_digest(&table, key));
         u64::from_be_bytes(*digest.first_chunk().expect("a row digest contains eight bytes"))
     }
 

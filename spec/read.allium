@@ -310,6 +310,7 @@ value Basis {
     version: history/Version
 }
 
+-- A recorded footprint owns its contents independently of subsequent key and region encodings on the same worker.
 value Footprint {
     tables: Set<String>
     key_ranges_covered: Boolean
