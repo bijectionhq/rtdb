@@ -1250,7 +1250,7 @@ verification/rtdb/RTDB/Repr/Exec/MergeKeys.lean	-	lean	keep	r-w5-compaction	RTDB
 verification/rtdb/RTDB/Repr/Exec/MergeStream.lean	-	lean	keep	r-w5-compaction	RTDB.Repr.Exec.MergeStream [spec/compaction.allium; rtdb-maintenance]	design	active
 verification/rtdb/RTDB/Repr/Exec.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Exec (observe_sound, run_fn_sound, catalogScenario_sound, catalogObservations_sound, catalogFixture_sound) [spec/catalog.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Repr/Floor.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Floor (kept_erases, drop_markers_keeps_writes) [spec/catalog.allium; rtdb-fold-persisted]	design	active
-verification/rtdb/RTDB/Repr/Flush.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Flush (tailAfter_tailAfter, live_is_suffix) [spec/catalog.allium; rtdb-fold-persisted]	design	active
+verification/rtdb/RTDB/Repr/Flush.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Flush (tailAfter_tailAfter, live_is_suffix, boundary_key, live_boundary) [spec/catalog.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Repr/Heap.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Heap (eligible_from_heads, take_accounts_for_one_occurrence) [spec/catalog.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Repr/HistoryTime.lean	-	lean	keep	r-w2-fold	RTDB.Repr.HistoryTime (batch_time_at_or_before_cut_iff, belongs_if_entry) [spec/catalog.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Repr/HomeFlush.lean	-	lean	keep	r-w2-fold	RTDB.Repr.HomeFlush (a_published_home_root_is_complete, an_incomplete_home_image_appends_nothing_and_keeps_the_head) [rust/crates/fold-persisted/src/catalog/pages/tables.rs; rtdb-writer]	design	active
@@ -2122,6 +2122,16 @@ verification/verus/pin_budget/laws.rs	-	verus	retire	r-w4-query	moved to Logkeep
 verification/verus/pin_budget/laws.rs	pin_budget	verus	retire	r-w4-query	moved to Logkeeper law/src/budget.rs (Verus area budget) by Phase 21 lane 15; was: Logkeeper.Budget.slots, classes (slots_admit_one, classes_admit_one)	design	retired
 verification/verus/pin_budget/proof.rs	-	verus	retire	r-w4-query	moved to Logkeeper law/src/budget.rs (Verus area budget) by Phase 21 lane 15; was: Logkeeper.Budget.slots, classes (slots_admit_one, classes_admit_one)	design	retired
 verification/verus/pin_budget/proof.rs	pin_budget	verus	retire	r-w4-query	moved to Logkeeper law/src/budget.rs (Verus area budget) by Phase 21 lane 15; was: Logkeeper.Budget.slots, classes (slots_admit_one, classes_admit_one)	design	retired
+rust/crates/fold-persisted/src/live/boundary.rs	segment_boundary	verus	keep	r-w2-fold	Live boundary selection and replay [rtdb-fold-persisted]	design	active
+rust/crates/fold-persisted/src/live/state/index.rs	segment_boundary	verus	keep	r-w2-fold	Caller projects the completed and absorbed transaction keys	design	active
+rust/crates/tx/src/replay.rs	segment_boundary	verus	keep	r-w2-fold	Caller checks the exact optional version on fresh boundary replay	design	active
+rust/crates/writer/src/pipeline/flush.rs	segment_boundary	verus	keep	r-w2-fold	Caller records the live boundary version	design	active
+verification/verus/segment_boundary/area.json	-	verus	keep	r-w2-fold	Live boundary selection and replay	design	active
+verification/verus/segment_boundary/area.json	segment_boundary	verus	keep	r-w2-fold	Live boundary selection and replay	design	active
+verification/verus/segment_boundary/laws.rs	-	verus	keep	r-w2-fold	Exact boundary version and local key recovery	design	active
+verification/verus/segment_boundary/laws.rs	segment_boundary	verus	keep	r-w2-fold	Exact boundary version and local key recovery	design	active
+verification/verus/segment_boundary/proof.rs	-	verus	keep	r-w2-fold	Live boundary proof harness	design	active
+verification/verus/segment_boundary/proof.rs	segment_boundary	verus	keep	r-w2-fold	Live boundary proof harness	design	active
 verification/verus/section_status/area.json	-	verus	keep	r-w4-query	RTDB.Read.SectionStatus	design	active
 verification/verus/section_status/area.json	section_status	verus	keep	r-w4-query	RTDB.Read.SectionStatus	design	active
 verification/verus/section_status/laws.rs	-	verus	keep	r-w4-query	RTDB.Read.SectionStatus	design	active

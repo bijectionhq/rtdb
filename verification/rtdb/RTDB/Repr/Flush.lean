@@ -68,6 +68,50 @@ theorem live_is_suffix {state : State Row} {history : List (Positioned Row)}
   | absorb previous hi forward frozen flushed published ih =>
     exact ⟨by simp only [State.absorb, ih.1, tailAfter_tailAfter _ _ _ forward], frozen, ih.2.2⟩
 
+/-- The latest completed batch suffices to select a boundary, even if a
+control advanced the head, or publication absorbed all the live rows.
+The key, including its clock, comes from the same history. -/
+theorem boundary_key {state : State Row} {history : List (Positioned Row)}
+    (reached : Reached Row state history) (through : Pos) :
+    (tailAfter through history).getLast? =
+      history.getLast?.filter (fun key => through < key.1) := by
+  induction reached with
+  | start => rfl
+  | note _ _ _ ih => exact ih
+  | absorb _ _ _ _ _ _ ih => exact ih
+  | @batch prev past reach position rows ordered ih =>
+    cases last : rows.getLast? with
+    | none =>
+      rw [List.getLast?_eq_none_iff.mp last, List.map_nil, List.append_nil]
+      exact ih
+    | some row =>
+      have tip : (past ++ rows.map (position, ·)).getLast? = some (position, row) := by
+        rw [List.getLast?_append, List.getLast?_map, last]
+        rfl
+      rw [tip]
+      by_cases above : through < position
+      · obtain ⟨front, eq⟩ := List.getLast?_eq_some_iff.mp tip
+        rw [eq, tailAfter, List.filter_append]
+        simp [Option.filter_some, above]
+      · have empty : tailAfter through (past ++ rows.map (position, ·)) = [] := by
+          apply List.filter_eq_nil_iff.mpr
+          intro key mem
+          rw [decide_eq_true_eq]
+          rcases List.mem_append.mp mem with old | new
+          · have bound := Nat.lt_of_le_of_lt ((live_is_suffix reach).2.2 _ old) ordered
+            exact fun h => above (Nat.lt_trans h bound)
+          · obtain ⟨_, _, rfl⟩ := List.mem_map.mp new
+            exact above
+        rw [empty]
+        simp [Option.filter_some, above]
+
+theorem live_boundary {state : State Row} {history : List (Positioned Row)}
+    (reached : Reached Row state history) :
+    state.live.getLast? = history.getLast?.filter (fun key => state.absorbed < key.1) := by
+  rw [(live_is_suffix reached).1, boundary_key reached]
+
+#print axioms live_boundary
+
 theorem freeze_equals_journal_window {state : State Row} {history : List (Positioned Row)}
     (reached : Reached Row state history) (lo hi : Pos) (available : state.absorbed ≤ lo) :
     freeze lo hi state.live = freeze lo hi history := by

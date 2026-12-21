@@ -400,10 +400,14 @@ theorem Valid.overlap_coordinates
     change (frames[j]?).map some = some (some f) at hit
     cases h : frames[j]? <;> simp [h] at hit ⊢
     exact hit
-  have position : f.pos = b.after + j + 1 := by dsimp [j]; omega
+  have position : f.pos = b.after + j + 1 := by
+    unfold j
+    rw [Nat.add_right_comm, Nat.sub_sub]
+    exact (Nat.add_sub_of_le start).symm
   obtain ⟨located, mapped, version, _, i, issued, guardPos, pred, made, chosen⟩ :=
     valid.packet_coordinates parsed member position read
-  exact ⟨located, mapped, version, i, issued, by omega, pred, made, chosen⟩
+  refine ⟨located, mapped, version, i, issued, ?_, pred, made, chosen⟩
+  rw [guardPos, version, position, Nat.add_right_comm]
 
 /-- Interrupting immediately before the original leaves no occurrence
     under its slot. Even an empty arm changes this list from [] to [[]]. -/

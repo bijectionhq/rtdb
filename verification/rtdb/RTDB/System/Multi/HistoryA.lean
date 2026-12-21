@@ -1608,7 +1608,7 @@ def line : Log.Logkeeper.Timeline hash [] id (states row) where
 
 theorem stable {t : Nat} (h : 12 ≤ t) : states row t = states row 13 := by
   unfold states sample
-  rw [if_neg (show ¬ t < 3 by omega), if_neg (show ¬ t < 8 by omega), if_neg (Nat.not_lt.mpr h)] <;> rfl
+  rw [ite_eq_right (show ¬ t < 3 by omega), ite_eq_right (show ¬ t < 8 by omega), ite_eq_right (Nat.not_lt.mpr h)] <;> rfl
 
 def fact2 : Fact Nat := ⟨1, 2, votes, 12, .writer⟩
 def fact3 : Fact Nat := ⟨1, 3, votes, 16, .writer⟩
@@ -1695,6 +1695,15 @@ def Reported (s : Sys Nat Nat R Nat) (sync : AppendOp (List R) → Nat → Optio
 def Reported2 := Reported (states row 9) ((line row).prefixAt 9).sync (batch2 row) fact2
 def Reported3 := Reported (states row 13) ((line row).prefixAt 13).sync (batch3 row) fact3
 
+private def ReportedOpening (cut : Point R) (b : BatchSeal (List R)) (xs : List (Input R R))
+    (encode : Nat → SignedAcceptance (List R) → List UInt8) : Prop :=
+    (b.previous = chainTo hash [] (cut.s.log 1) ((expectation b).atPos - 1) ∧
+      (let stored := _root_.Logkeeper.Plain.encrypt (fun _ r => r) (expectation b).atPos xs
+       ∀ i (hi : i < stored.length),
+         cut.s.log 1 ((expectation b).atPos + i) = (stored[i]'hi).bytes)) ∧
+    Reported (recordBatch cut.s (expectation b) (reports b)) cut.sync b
+      (writerFact cut.s (expectation b) (reports b)) encode
+
 /-- Produce the opening and the report from the same precommit cut.
 The encoder labels symbolic keeper pushes. It supplies no authentication. -/
 private theorem produce (cut : Point R) (b : BatchSeal (List R)) (xs : List (Input R R))
@@ -1705,12 +1714,7 @@ private theorem produce (cut : Point R) (b : BatchSeal (List R)) (xs : List (Inp
     (held : cut.sync ⟨1, b.last, b.chain⟩ 1 = some left ∧
       cut.sync ⟨1, b.last, b.chain⟩ 2 = some right)
     (encode : Nat → SignedAcceptance (List R) → List UInt8) :
-    (b.previous = chainTo hash [] (cut.s.log 1) ((expectation b).atPos - 1) ∧
-      (let stored := _root_.Logkeeper.Plain.encrypt (fun _ r => r) (expectation b).atPos xs
-       ∀ i (hi : i < stored.length),
-         cut.s.log 1 ((expectation b).atPos + i) = (stored[i]'hi).bytes)) ∧
-    Reported (recordBatch cut.s (expectation b) (reports b)) cut.sync b
-      (writerFact cut.s (expectation b) (reports b)) encode := by
+    ReportedOpening cut b xs encode := by
   have released : ∀ a ∈ reports b, ∃ t, cut.sync ⟨1, a.accepted, a.chain⟩ a.keeper = some t := by
     intro a ha
     simp only [reports, List.mem_cons, List.not_mem_nil, or_false] at ha
@@ -1729,11 +1733,13 @@ private theorem produce (cut : Point R) (b : BatchSeal (List R)) (xs : List (Inp
   exact ⟨⟨ev.prevChainMatches, ev.logMatchesEncrypted⟩,
     quorum, committed, synced, cancelled, interrupted, delivered⟩
 
-private def produce2 (encode : Nat → SignedAcceptance (List R) → List UInt8) :=
+private theorem produce2 (encode : Nat → SignedAcceptance (List R) → List UInt8) :
+    ReportedOpening (paidVotes row).b (batch2 row) (inputs2 row) encode :=
   produce row (paidVotes row).b (batch2 row) (inputs2 row) (checked2 row) rfl
     (Nat.le_succ 1) (tickets2 row) encode
 
-private def produce3 (encode : Nat → SignedAcceptance (List R) → List UInt8) :=
+private theorem produce3 (encode : Nat → SignedAcceptance (List R) → List UInt8) :
+    ReportedOpening (recordedVotes row).b (batch3 row) (inputs3 row) encode :=
   produce row (recordedVotes row).b (batch3 row) (inputs3 row) (checked3 row) rfl
     (Nat.le_succ 2) (tickets3 row) encode
 

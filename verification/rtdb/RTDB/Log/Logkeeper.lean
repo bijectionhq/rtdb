@@ -1647,7 +1647,8 @@ theorem Timeline.reported_page (line : Timeline H d0 key states)
   · have bytes := ev.logMatchesEncrypted (p - expected.atPos) within
     rw [Nat.add_sub_of_le lo] at bytes
     exact same.trans bytes
-  · rw [kept] at loss
+  · have notLost : (states j).lost (ev.opAt p).seg = none := kept
+    rw [notLost] at loss
     contradiction
 
 /-- Two adjacent groups in one segment. At the second reply the first
