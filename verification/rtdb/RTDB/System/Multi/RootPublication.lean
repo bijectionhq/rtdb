@@ -247,6 +247,19 @@ def Plan.readback (p : Plan) (frontier : Nat) (catalog : D) (prior : Tagged D)
     some ((p.finish catalog prior checks).value.roots p.id.through)
   else none
 
+theorem Plan.readback_exact (p : Plan) (frontier : Nat) (catalog : D) (prior : Tagged D)
+    (checks : Checks) (rows : Nat → B) (table : B → Option Nat)
+    (decode : B → Option NativePublication.Positioned.Section)
+    (files : (List.range' (p.start + 1) p.tables.length).mapM
+      (fun n => table (rows n)) = some p.tables)
+    (publication : decode (rows p.publishAt) = some (.publish p.id frontier))
+    (coverage : decode (rows p.endAt) = some (.cover p.id p.publishAt)) :
+    p.readback frontier catalog prior checks rows table decode
+      (p.start + 1) p.publishAt p.endAt =
+      some ((p.finish catalog prior checks).value.roots p.id.through) := by
+  unfold Plan.readback
+  exact if_pos ⟨files, publication, coverage⟩
+
 /-- Successful quiet flush at a previously unoccupied slot.
 The put names the full header and the installed evidence, independently
 of the register's catalog projection. The decoder sees committed records.
@@ -262,8 +275,8 @@ structure Publication (line : Log.Logkeeper.Timeline H d0 key states) (src : Sou
     store.hash (header store image p.id.through frontier ref.lastMasking), ref.lastMasking⟩
   canonical : store.validHeader (header store image p.id.through frontier ref.lastMasking)
   encoded : store.validPages (writePages image)
-  tag : D → Nat
-  named : tag (store.digest (writePages image)) = p.id.digest
+  tag : Nat → D
+  named : store.digest (writePages image) = tag p.id.digest
   checks : Checks
   accepted : checks.accepts = true
   ordered : p.id.through ≤ p.start
@@ -308,7 +321,8 @@ def published (x : Publication line src store i p image ref) :
       unfold Plan.endAt Plan.publishAt
       omega
     rw [x.tables.next, x.publish.next, x.cover.next, pubPos, coverPos,
-      Plan.readback, if_pos ⟨x.files, x.publication, x.coverage⟩] at receipt
+      p.readback_exact x.frontier _ x.prior x.checks _ x.table x.decode
+        x.files x.publication x.coverage] at receipt
     rw [Option.some.inj receipt, Plan.finish, if_pos x.accepted]
     exact winner x.current x.free x.ready x.ordered
   exact {
@@ -332,12 +346,12 @@ reference. Only then can its catalog be identified with the winning slot. -/
 theorem selected (x : Publication line src store i p image ref) (binding : Binding store)
     (read : Opened store ref) :
     (store.register src.db p.id.through).winner = some read.fetched.bytes.catalog ∧
-    x.tag read.fetched.bytes.catalog = p.id.digest ∧
+    read.fetched.bytes.catalog = x.tag p.id.digest ∧
     read.pages = writePages image := by
   have pub := published x
   have selectedWinner := pub.winner binding read
   have same := Option.some.inj (selectedWinner.symm.trans pub.won)
-  exact ⟨selectedWinner, (congrArg x.tag same).trans x.named,
+  exact ⟨selectedWinner, same.trans x.named,
     (pub.toProtected.selected binding read).2.1⟩
 
 end
