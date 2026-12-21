@@ -485,6 +485,9 @@ invariant EncoderIdentity {
 -- This does not supply a third slot, a physical read or the complete native query round required for trim.
 -- The next genesis starts one position beyond that tip, including retained controls, independently of the checkpoint floor.
 -- Multi.RecoveryLoss uses the partial delivery to member one after member three accepts through 18 at tip 22.
+-- RecoveryLoss.direct_iff separates packet alignment from physical availability for a nonempty suffix.
+-- When no present tip holder trimmed past the first requested position, direct availability requires and follows from a live key, an undropped segment and one holder of the entire suffix.
+-- RecoveryLoss.both_no_quorum excludes every responding majority of that genesis after both wipes, even after catch-up.
 -- Any one segment-two wipe leaves a direct suffix source, but the selected fence pair requires both voters.
 -- Wiping both voters leaves no direct suffix unless another member accepted it.
 -- Four further accepts before those wipes preserve direct access without restoring the selected fence pair.

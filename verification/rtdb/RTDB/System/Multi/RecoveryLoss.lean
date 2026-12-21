@@ -1,3 +1,4 @@
+import Logkeeper.Ideal.Membership
 import RTDB.System.Multi.CheckpointCuts
 import RTDB.System.Multi.PhysicalRetirement
 import RTDB.System.Multi.PublicationReentry
@@ -9,6 +10,7 @@ namespace RTDB.System.Multi.RecoveryLoss
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
 open _root_.Logkeeper.ControlPackets (accept)
+open _root_.Logkeeper.Ideal.Membership
 open SuccessorRun (controlState liveGen)
 open PhysicalRetirement (repair18 repair_steps)
 open RecoveredImage (DirectCut PacketCut)
@@ -26,6 +28,26 @@ def wipe (s : Keeper R) (k : Nat) : Keeper R :=
     now := s.now + 1 }
 
 def both (s : Keeper R) := wipe (wipe s 1) 2
+
+/-- The nonempty suffix can be read from one slot when no present
+tip holder trimmed beyond its first position. Packet alignment remains
+independent, including for a reader with the full storage interval. -/
+theorem direct_iff {s : Keeper R} {g : Genesis Nat Nat} {segment start floor tip : Nat}
+    {packets : List (BatchSeal D)} (gen : s.gen segment = some g) (nonempty : floor < tip)
+    (trim : ∀ j ∈ g.members, s.Present j segment → tip ≤ s.acc j segment → s.trimBase j segment ≤ floor + 1) :
+    DirectCut s segment start tip packets floor ↔ PacketCut start packets floor ∧
+      s.dropped segment = false ∧ KeyOpenable s segment ∧
+      ∃ j ∈ g.members, Whole s j segment floor tip :=
+  and_congr Iff.rfl (suffix_iff gen nonempty trim)
+
+/-- Even reselecting signers from this roster cannot supply a majority. -/
+theorem both_no_quorum (s : Keeper R) {A : Nat → Bool} (majority : Quorum liveGen.members A) :
+    ¬ ∀ j ∈ liveGen.members, A j = true → (both s).Present j 2 := by
+  refine no_present_quorum (g := liveGen) (s := both s) (S := 2) ?_ majority
+  have pair : Quorum liveGen.members HistoryA.votes := by unfold Quorum; decide
+  refine pair.mono fun j _ yes => ?_
+  unfold HistoryA.votes at yes
+  rcases of_decide_eq_true yes with rfl | rfl <;> rfl
 
 private theorem losses (s : Keeper R) (gen : s.gen 2 = some liveGen) :
     Steps HistoryA.hash [] s (both s) :=
@@ -47,16 +69,22 @@ theorem single {start : Nat} {packets : List (BatchSeal D)}
     (∃ j ∈ liveGen.members, ∀ p, 18 < p → p ≤ 22 → MemberHolds t j 2 p) ∧
     DirectCut t 2 start 22 packets 18 ∧ (k ≠ 3 → ¬ ThirdTenure.Input t 22) := by
   intro s t
-  have held : ∃ j ∈ liveGen.members, ∀ p, 18 < p → p ≤ 22 → MemberHolds t j 2 p := by
-    by_cases first : k = 1
-    · subst k
-      exact ⟨2, by decide, fun _ lo hi => ⟨rfl, rfl, Nat.le_trans (by decide : 7 ≤ 19) lo, hi⟩⟩
-    · refine ⟨1, by decide, fun p lo hi => ⟨rfl, ?_, lo, hi⟩⟩
-      change (if 1 = k ∧ (2 : Nat) = 2 then true else false) = false
-      rw [if_neg (fun h => first h.1.symm)]
-  refine ⟨.wipe _ k 2 liveGen rfl, rfl, held, ⟨cut, ?_⟩, ?_⟩
-  · obtain ⟨j, hj, source⟩ := held
-    exact fun p lo hi => ⟨rfl, ⟨2, rfl⟩, liveGen, rfl, j, hj, source p lo hi⟩
+  have few : ¬ Quorum liveGen.members (fun j => t.gone j 2) := by
+    change k ∈ [1,2,3] at member
+    simp at member
+    unfold Quorum
+    rcases member with rfl | rfl | rfl <;>
+      exact (by decide : ¬ 3 < 2 * 1)
+  have pair : Quorum liveGen.members HistoryA.votes := by unfold Quorum; decide
+  obtain ⟨j, hj, _, whole⟩ := surviving_copy (g := liveGen) (s := t) (S := 2)
+    (floor := 18) (tip := 22) pair few (by
+      intro i _ yes
+      unfold HistoryA.votes at yes
+      rcases of_decide_eq_true yes with rfl | rfl
+      · exact ⟨rfl, Nat.le_refl 19, Nat.le_refl 22⟩
+      · exact ⟨rfl, (by decide : 7 ≤ 19), Nat.le_refl 22⟩)
+  refine ⟨.wipe _ k 2 liveGen rfl, rfl, ⟨j, hj, whole.holds⟩,
+    ⟨cut, open_suffix (s := t) (S := 2) (g := liveGen) rfl rfl ⟨2, rfl⟩ hj whole⟩, ?_⟩
   · intro other input
     change k ∈ [1,2,3] at member
     simp at member
@@ -109,11 +137,28 @@ theorem catchup {start : Nat} {packets : List (BatchSeal D)}
   have path : Steps HistoryA.hash [] s t :=
     c.tail (.accept _ 3 2 2 22 (s.log 2 22) liveGen rfl (by decide) rfl
       ⟨rfl, rfl⟩ rfl rfl (by decide : 22 ≤ 22) rfl)
+  have trim : ∀ j ∈ liveGen.members, (both t).Present j 2 → 22 ≤ (both t).acc j 2 →
+      (both t).trimBase j 2 ≤ 18 + 1 := by
+    intro j member _ _
+    change j ∈ [1,2,3] at member
+    simp at member
+    rcases member with rfl | rfl | rfl
+    · exact Nat.le_refl 19
+    · exact (by decide : 7 ≤ 19)
+    · exact (by decide : 7 ≤ 19)
   refine ⟨t, path, losses t rfl, rfl,
-    (doubleLoss (D := D) row boundary b suffix).2.2.2.2.2 start packets, ⟨cut, ?_⟩, ?_⟩
-  · exact fun _ lo hi => ⟨rfl, ⟨2, rfl⟩, liveGen, rfl, 3, by decide, rfl, rfl,
-      Nat.le_trans (by decide : 7 ≤ 19) lo, hi⟩
-  · exact fun input => Bool.noConfusion (show true = false from input.left.2)
+    (doubleLoss (D := D) row boundary b suffix).2.2.2.2.2 start packets,
+    (direct_iff (s := both t) (segment := 2) (g := liveGen) (tip := 22)
+      rfl (by decide : 18 < 22) trim).mpr
+      ⟨cut, rfl, ⟨2, rfl⟩, 3, by decide, ⟨rfl, rfl⟩, (by decide : 7 ≤ 19), Nat.le_refl 22⟩, ?_⟩
+  intro input
+  have pair : Quorum liveGen.members HistoryA.votes := by unfold Quorum; decide
+  apply both_no_quorum t pair
+  intro j _ yes
+  unfold HistoryA.votes at yes
+  rcases of_decide_eq_true yes with rfl | rfl
+  · exact input.left
+  · exact input.right
 
 /-- Derive the new invocation on the actual repaired and retired keeper.
 The caller supplies the trim and Drop edges, including their release and
