@@ -232,7 +232,25 @@ theorem supersededCollected (x : Publication line src store i p image ref) {d : 
 
 end
 
-/-- Positive construction. Whatever the census floor, and in particular
+/-- What a retirement at a later continuation of the trimmed keeper
+consumes (Logkeeper `Again.whole`), all at the publication's own keeper
+state: the selected transfer, the installed and retained evidence of the
+publication's reference, and that reference's cut. Custody is taken at
+the state that reached the plan, never at an earlier trim state. -/
+theorem Custody.atPublication {x : Publication line src store i p image ref}
+    (c : Custody x disk obj m (states i)) :
+    Transfer disk store.policy store.hash store.noRoot (candidate x m) obj ∧
+    (candidate x m).evidence.Installed H d0 (states i) (candidate x m).ref.through
+      (candidate x m).ref.chain ∧
+    (candidate x m).evidence.Retained (states i) (candidate x m).ref.through ∧
+    (candidate x m).ref.through = p.id.through :=
+  ⟨c.transfer, installed x m, c.retained, through_eq x⟩
+
+/-- Custody at the trims' own end state. When custody first exists at a
+later state, as for a settlement published after the trims, use
+`Custody.atPublication` with `Again.whole` instead.
+
+Positive construction. Whatever the census floor, and in particular
 below the sealed end where the end-guarded retirement is refused, the
 predecessor is retired through the installed replacement: key deletion
 and segment removal are steps, the replacement is still found by lookup
