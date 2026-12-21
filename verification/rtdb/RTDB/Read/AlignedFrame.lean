@@ -1,5 +1,5 @@
 import Std
-import RTDB.Read.CutView
+import RTDB.Read.EpochView
 
 set_option autoImplicit false
 
@@ -212,6 +212,48 @@ theorem project {α : Type} (rows : List Row) (loaded borrowed : Nat)
   rw [roundtrip rows loaded hl fits, roundtrip rows borrowed hb fits]
   exact ⟨rfl, rfl⟩
 
+/-- Fixed read authority, query, scope and lifetime. The observer sees the epoch
+hit bit and, on a hit, either a failed opening or the complete ordered page.
+Detailed epoch and frame diagnostics remain with the respective owners. -/
+theorem checked_iff {E : Type} (F : Logkeeper.Fold.Fold E Nat) (position : E → Nat)
+    (v w : Logkeeper.Catalog.CutView.View) (s t : List E)
+    (a b : Nat) (left right : Bytes) :
+    (∀ e, (if EpochView.fresh F position v e s then some (decode a left) else none) =
+          (if EpochView.fresh F position w e t then some (decode b right) else none)) ↔
+      Logkeeper.Catalog.CutView.read F position v s = Logkeeper.Catalog.CutView.read F position w t ∧
+      (Logkeeper.Catalog.CutView.read F position v s ≠ none → decode a left = decode b right) := by
+  constructor
+  · intro agree
+    have hits : ∀ e, EpochView.fresh F position v e s = true ↔
+        EpochView.fresh F position w e t = true := by
+      intro e
+      have h := agree e
+      cases l : EpochView.fresh F position v e s <;>
+        cases r : EpochView.fresh F position w e t <;> simp [l, r] at h ⊢
+    refine ⟨(EpochView.substitute_iff F position v w s t).mp hits, ?_⟩
+    intro available
+    cases read : Logkeeper.Catalog.CutView.read F position v s with
+    | none => exact (available read).elim
+    | some e =>
+      have hit := (EpochView.fresh_read_iff F position v e s).mpr read
+      simpa only [hit, (hits e).mp hit, ↓reduceIte, Option.some.injEq] using agree e
+  · rintro ⟨same, payloads⟩ e
+    have hits := (EpochView.substitute_iff F position v w s t).mpr same e
+    by_cases hit : EpochView.fresh F position v e s = true
+    · have read := (EpochView.fresh_read_iff F position v e s).mp hit
+      have visible := payloads (by rw [read]; simp)
+      rw [if_pos hit, if_pos (hits.mp hit), visible]
+    · rw [if_neg hit, if_neg (mt hits.mpr hit)]
+
+/-- A sibling advance can leave a stale advisory hit. Refreshing the mirror
+then produces a false miss for the still-readable historical cut. -/
+theorem mirror_disagrees :
+    let F := Logkeeper.Fold.tally (fun _ : Nat => 1)
+    EpochView.fresh F id ⟨1, 0, 1⟩ 1 [1] = true ∧
+    EpochView.fresh F id ⟨2, 0, 2⟩ 1 [1, 2] = false ∧
+    EpochView.fresh F id ⟨1, 0, 2⟩ 1 [1, 2] = true := by
+  decide
+
 /-- Cut admission belongs to the enclosing read. Even a complete frame can
 survive retirement of its original cut. A newer mirror would admit the wrong cut. -/
 theorem advisory_control :
@@ -229,6 +271,8 @@ theorem refusal_controls :
 #print axioms aligned_end
 #print axioms roundtrip
 #print axioms project
+#print axioms checked_iff
+#print axioms mirror_disagrees
 #print axioms advisory_control
 #print axioms refusal_controls
 
