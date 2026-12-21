@@ -1254,10 +1254,15 @@ a claim that a collected directory still contains every marker. -/
 noncomputable def Directory.resumeState (d : Directory A) : Retained.State A :=
   { annotate d (Retained.project []) with lastTx := Classical.epsilon d.Latest }
 
+theorem directory_latest {orders : Retained.Orders A} {es : List (Retained.Event A)}
+    (legal : Retained.Serialized orders (Retained.project []) es) :
+    (directory (Retained.project es)).Latest (Retained.project es).lastTx :=
+  latest_fold legal ⟨(by intro k p hit; cases hit), (by intro q hit; cases hit)⟩
+
 theorem directory_head {orders : Retained.Orders A} {es : List (Retained.Event A)}
     (legal : Retained.Serialized orders (Retained.project []) es) :
     (directory (Retained.project es)).resumeState.lastTx = (Retained.project es).lastTx := by
-  have h := latest_fold legal ⟨(by intro k p hit; cases hit), (by intro q hit; cases hit)⟩
+  have h := directory_latest legal
   have existsHead : ∃ head, (directory (Retained.project es)).Latest head := ⟨_, h⟩
   exact Directory.Latest.unique (Classical.epsilon_spec existsHead) h
 
@@ -5233,6 +5238,7 @@ theorem equal_guards_lose_debt :
 
 end Witnesses
 
+#print axioms directory_latest
 #print axioms Election.cut
 #print axioms Suffix.run
 #print axioms Run.version_at

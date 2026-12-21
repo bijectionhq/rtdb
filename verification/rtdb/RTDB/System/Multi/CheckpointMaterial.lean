@@ -152,6 +152,22 @@ private def findRow (key : Retained.Slot) :
 
 def Payload.lookup (p : Payload A E) (key : Retained.Slot) := findRow key p.receipts
 
+/-- Lookup always returns a stored row. A payload with duplicate slots
+could also contain other rows hidden behind that first match. -/
+theorem lookup_mem {p : Payload A E} {k : Retained.Slot} {v : Compact.Row A}
+    (h : p.lookup k = some v) : (k, v) ∈ p.receipts := by
+  unfold Payload.lookup at h
+  generalize p.receipts = rows at h ⊢
+  induction rows with
+  | nil => cases h
+  | cons pair rows ih =>
+    rcases pair with ⟨key, row⟩
+    rw [findRow] at h
+    split at h
+    · rename_i same
+      exact List.mem_cons.mpr (.inl (Prod.ext same (Option.some.inj h).symm))
+    · exact List.mem_cons.mpr (.inr (ih h))
+
 private def collect (read : Retained.Slot → Option (Compact.Row A)) :
     List Retained.Slot → List (Retained.Slot × Compact.Row A)
   | [] => []
@@ -197,6 +213,32 @@ theorem lookup_pack (fp : Retained.Request → Core.Digest) (es : List (Retained
         ⟨.tx tx, member, congrArg some same.symm⟩))
     simp [directory, empty]
 
+private theorem collect_sound {read : Retained.Slot → Option (Compact.Row A)}
+    {ks : List Retained.Slot} {k : Retained.Slot} {v : Compact.Row A}
+    (h : (k, v) ∈ collect read ks) : read k = some v := by
+  induction ks with
+  | nil => cases h
+  | cons key ks ih =>
+    rw [collect] at h
+    cases found : read key with
+    | none => exact ih (by simpa [found] using h)
+    | some row =>
+      simp only [found, List.mem_cons] at h
+      rcases h with same | tail
+      · cases same
+        exact found
+      · exact ih tail
+
+/-- In a packed checkpoint every membership witness is observable,
+because each occurrence was sampled from the same final directory. -/
+theorem mem_pack {fp : Retained.Request → Core.Digest} {es : List (Retained.Event A)}
+    {effects : List E} {k : Retained.Slot} {v : Compact.Row A}
+    (h : (k, v) ∈ (pack fp es effects).receipts) :
+    (pack fp es effects).lookup k = some v := by
+  rw [lookup_pack]
+  simp only [pack] at h
+  exact collect_sound h
+
 theorem retry_pack (fp : Retained.Request → Core.Digest) (es : List (Retained.Event A))
     (effects : List E) (r : Retained.Request) (duration : Nat) (available caughtUp : Bool)
     (separate : ∀ p t b, (directory (Retained.project es)).lookup r.slot = some ⟨p, t, some b⟩ →
@@ -232,7 +274,9 @@ theorem substitution (hash : Bytes → Nat) (enc : Encoding) (codec : Codec (Pay
   exact different (congrArg Payload.effects
     (codec.encode_binds (bindFile (congrArg File.digest matchFile))))
 
+#print axioms lookup_mem
 #print axioms lookup_pack
+#print axioms mem_pack
 #print axioms retry_pack
 #print axioms substitution
 
