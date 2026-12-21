@@ -269,7 +269,7 @@ def verifyLocal (rows : List LocalObservation) : Except String Unit := do
       | throw s!"invalid local slot transition at observation {row.sequence}"
     state := next
 
-private def Ledger.checkLocalCoverage (ledger : Ledger) (observation : LocalObservation)
+def Ledger.checkLocalCoverage (ledger : Ledger) (observation : LocalObservation)
     (coverage : LocalCoverage) : Except String Unit := do
   let entry := ledger.sessions.find? fun entry => entry.1 == observation.slot.session
   let some (_, .active session) := entry | throw "local admission lacks an active session at its revision"

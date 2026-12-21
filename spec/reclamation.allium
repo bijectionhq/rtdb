@@ -51,6 +51,9 @@
 -- In the single-reader replica projection, publishing a later checkpoint preserves the veto until release, and authorization fences old acquisitions before completion.
 -- The matching session expires against its own renewal revision.
 -- Equal committed expiry observations can leave different local IO counts and opposite answers to dropping the successor slot.
+-- At applied head 28 the revision-seven registration admits slot two at 24, with two starts before close.
+-- Drain both before dropping the slot and moving the suffix to 28, keeping independent object holds.
+-- Installing epoch four and expiring renewal seven instead leaves any outstanding local IO to finish.
 -- Acceptance of a native trim observation does not discharge the replica admission or replay clearance obligations.
 -- Closing the local slot excludes new IO and dropping it requires both started operations to finish, independently of session expiry.
 -- After expiry, the successor uses a distinct session registered at the completed cut and cites its own coverage revision on admission.

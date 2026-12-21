@@ -737,3 +737,81 @@ theorem outstanding :
   ⟨rfl, rfl, rfl, rfl, rfl, Admission.gates.2.2.1, (readerPath session).blocked.1⟩
 
 end RTDB.System.Multi.RewriteDrain
+
+namespace RTDB.System.Multi.RewriteDrain.OrdinarySlot
+
+open RTDB.Reclaim RTDB.Reclaim.Native
+
+set_option maxRecDepth 16384
+set_option maxHeartbeats 8000000
+
+/-- Suffix of the applied ledger. No native writes before revision five
+are reconstructed from the two allocation records. -/
+def start : Ledger := { revision := 5, epoch := some 3, head := 28 }
+def held : Ledger := { start with revision := 6 }
+def coverage : SessionCoverage := ⟨7, [⟨24, none⟩]⟩
+def registered : Ledger :=
+  { held with revision := 7, sessions := [(successorSession, .active coverage)] }
+def moved : Ledger :=
+  { registered with revision := 8, sessions := [(successorSession, .active ⟨8, [⟨28, none⟩]⟩)] }
+
+def retainCAS : CAS := ⟨6, 5, 6, some 3, 28, .retain⟩
+def registerCAS : CAS := ⟨7, 6, 7, some 3, 28, .session successorSession (.register coverage)⟩
+def moveCAS : CAS :=
+  ⟨15, 7, 8, some 3, 28, .session successorSession (.replace ⟨8, [⟨28, none⟩]⟩)⟩
+
+def row (seq : Nat) (edit : LocalEdit) (atCut : Option LocalCoverage := none) :
+    LocalObservation := ⟨seq, ⟨successorSession, 2⟩, edit, atCut⟩
+
+def admission := row 8 .admitSlot (some ⟨7, 24⟩)
+def pending := [admission, row 9 .beginIO, row 10 .beginIO, row 11 .close, row 12 .drain]
+def finished := pending ++ [row 13 .drain, row 14 .drop]
+
+/-- Admission consumes the registration revision. The local verifier alone
+does not check the session coverage or the revision cited by the slot. -/
+theorem enrollment :
+    start.commit retainCAS = .ok held ∧ held.commit registerCAS = .ok registered ∧
+    admission.coverage = some ⟨registered.revision, 24⟩ ∧
+    registered.checkLocalCoverage admission ⟨7, 24⟩ = .ok () ∧
+    (held.checkLocalCoverage admission ⟨6, 24⟩).toOption = none ∧
+    Native.verifyLocal pending = .ok () ∧
+    (Native.verifyLocal (pending ++ [row 13 .beginIO])).toOption = none ∧
+    (Native.verifyLocal (pending ++ [row 13 .drop])).toOption = none :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- The suffix can move without expiring the session. Even at an admitted
+new cut, the exact dropped local identity cannot be assigned again. -/
+theorem drain :
+    Native.verifyLocal finished = .ok () ∧ registered.commit moveCAS = .ok moved ∧
+    (moved.checkLocalCoverage admission ⟨8, 24⟩).toOption = none ∧
+    moved.checkLocalCoverage (row 16 .admitSlot (some ⟨8, 28⟩)) ⟨8, 28⟩ = .ok () ∧
+    (Native.verifyLocal (finished ++ [row 16 .admitSlot (some ⟨8, 28⟩)])).toOption = none ∧
+    Native.verifyLocal (finished ++ [⟨16, ⟨successorSession, 3⟩, .admitSlot,
+      some ⟨8, 28⟩⟩]) = .ok () :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Alternative continuation at the same registration. An epoch-four
+expiry compares renewal seven, independently of local completions. -/
+theorem expiry :
+    let successor := { registered with revision := 8, epoch := some 4 }
+    let expired := { successor with revision := 9, sessions := [(successorSession, .expired)] }
+    registered.commit ⟨15, 7, 8, some 4, 28, .install⟩ = .ok successor ∧
+    successor.commit ⟨16, 8, 9, some 4, 28, .session successorSession (.expire 7)⟩ = .ok expired ∧
+    (expired.checkLocalCoverage (row 17 .admitSlot (some ⟨9, 28⟩)) ⟨9, 28⟩).toOption = none ∧
+    (Native.verifyLocal (pending ++ [row 17 .drop])).toOption = none ∧
+    Native.verifyLocal (pending ++ [row 13 .drain, row 17 .drop]) = .ok () :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+/-- A reader can be the last dependency on the replay interval without
+being the last dependency on either object. -/
+theorem clear {s : State} (leaves : ∀ x, s.graph.decode x = none ∨ s.graph.decode x = some [])
+    (scope : ∀ x y, ¬ s.graph.scope x y) (external : ∀ x y, ¬ s.supplied x y)
+    (positions : ∀ p, ¬ s.born (.pos p))
+    (remaining : ∀ i r, s.live i r → (∀ p, Core.Name.pos p ∉ r.target.names) ∧
+      r.target.suffix = none) : TrimSafe s s.head := by
+  refine safePrefix (leafEdges leaves scope external) positions ?_
+  intro i r live
+  obtain ⟨names, suffix⟩ := remaining i r live
+  exact ⟨names, fun _ h => by rw [suffix] at h; cases h⟩
+
+end RTDB.System.Multi.RewriteDrain.OrdinarySlot
