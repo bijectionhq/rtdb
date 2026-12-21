@@ -40,6 +40,94 @@ theorem direct_iff {s : Keeper R} {g : Genesis Nat Nat} {segment start floor tip
       ∃ j ∈ g.members, Whole s j segment floor tip :=
   and_congr Iff.rfl (suffix_iff gen nonempty trim)
 
+/-- Use a particular voter even beyond the uniform loss budget, or use
+the combined bound without knowing which voters survived. Neither branch
+supplies packet authentication, decoding, or a responding majority. -/
+theorem voterCut {s : Keeper R} {g : Genesis Nat Nat} {segment start floor tip : Nat}
+    {packets : List (BatchSeal D)} {f : Fact Nat}
+    (reach : Reachable HistoryA.hash [] s) (gen : s.gen segment = some g)
+    (recorded : f ∈ s.facts) (writer : f.src = .writer) (seg : f.seg = segment)
+    (pos : f.pos = tip) (cut : PacketCut start packets floor)
+    (kept : s.dropped segment = false) (key : KeyOpenable s segment)
+    (budget : (∃ j ∈ g.members, f.A j = true ∧ s.gone j segment = false ∧
+        s.trimBase j segment ≤ floor + 1) ∨
+      ¬ Quorum g.members (fun j => s.gone j segment || decide (floor + 1 < s.trimBase j segment))) :
+    (∃ j ∈ g.members, f.A j = true ∧ Whole s j segment floor tip) ∧
+      DirectCut s segment start tip packets floor := by
+  have source : ∃ j ∈ g.members, f.A j = true ∧ Whole s j segment floor tip := by
+    rcases budget with ⟨j, member, yes, safe⟩ | few
+    · exact ⟨j, member, yes,
+        (committed_survivor HistoryA.inj reach gen recorded writer seg pos member yes).mpr safe⟩
+    · exact committed_suffix HistoryA.inj reach gen recorded writer seg pos few
+  refine ⟨source, cut, ?_⟩
+  obtain ⟨j, member, _, whole⟩ := source
+  exact open_suffix gen kept key member whole
+
+/-- The selected transfer and its uninterrupted installation record.
+The old writer fact keeps its own time and voting set. The successor
+starts at n+1 and supplies no stored copy of the preceding interval. -/
+structure DurableHandoff (s : Keeper R) (n : Nat) (t : Keeper R) : Prop where
+  initial : ThirdTenure.Input s n
+  continuation : Steps HistoryA.hash [] (ThirdTenure.installed s n) t
+  sameInstallations : t.installed = (ThirdTenure.installed s n).installed
+  reached : Reachable HistoryA.hash [] t
+  priorGen : t.gen 2 = some liveGen
+  nextGen : t.gen 3 = some (Successor.genesis 3 n 49)
+  committed : ∀ p, Committed t 2 p ↔ p ≤ n
+  agreement : Agree (history t) (history s) n
+  frontier : n ≤ t.frontier
+  facts : ∀ f ∈ s.facts, f ∈ t.facts
+  ack : ∃ f ∈ s.facts, f.src = .writer ∧ f.seg = 2 ∧ f.pos = n ∧
+    f ∈ t.facts ∧ Quorum liveGen.members f.A
+  lift : ∀ old : WriterFaithfulTenure s, old.writerKey = id →
+    (∀ i time, s.installed i = some time → old.epochOf i < 3) →
+    ∃ mid wf, TenureHistorySteps HistoryA.hash [] s old (ThirdTenure.installed s n) mid ∧
+      TenureHistorySteps HistoryA.hash [] (ThirdTenure.installed s n) mid t wf ∧
+      wf.writerKey = id ∧ wf.epochOf 3 = 3 ∧ wf.opener 3 = some 3 ∧ wf.ownerOf 3 = 3
+
+theorem DurableHandoff.tenure {s t : Keeper R} {n : Nat} (h : DurableHandoff s n t) :
+    ∃ old wf, TenureHistorySteps HistoryA.hash [] s old t wf ∧
+      wf.writerKey = id ∧ wf.epochOf 3 = 3 ∧ wf.opener 3 = some 3 ∧ wf.ownerOf 3 = 3 := by
+  obtain ⟨old, key, strict⟩ := h.initial.prior
+  obtain ⟨_, wf, before, after, props⟩ := h.lift old key strict
+  exact ⟨old, wf, before.trans after, props⟩
+
+theorem durableHandoff {s t : Keeper R} {n : Nat} (h : ThirdTenure.Input s n)
+    (later : Steps HistoryA.hash [] (ThirdTenure.installed s n) t)
+    (same : t.installed = (ThirdTenure.installed s n).installed) :
+    DurableHandoff s n t := by
+  have start := (ThirdTenure.path h).reachable h.reached
+  have gen := ((ThirdTenure.path h).trans later).keeps_genesis h.header
+  obtain ⟨committed, _, agreement, bound, facts⟩ := ThirdTenure.predecessor h later
+  have next : (ThirdTenure.installed s n).gen 3 = some (Successor.genesis 3 n 49) := rfl
+  refine ⟨h, later, same, later.reachable start, gen, later.keeps_genesis next,
+    committed, agreement, bound, facts, ?_, ?_⟩
+  · obtain ⟨_, f, recorded, writer, seg, pos, _⟩ := h.ack
+    obtain ⟨g, _, header, _, _, _, majority, _⟩ :=
+      (reachable_inv HistoryA.inj h.reached).facts_ok f recorded
+    rw [seg, h.header] at header
+    have eq := Option.some.inj header
+    subst g
+    exact ⟨f, recorded, writer, seg, pos, facts f recorded, majority⟩
+  · intro old key strict
+    obtain ⟨wf, path, keys, epoch, opener, owner⟩ := ThirdTenure.tenurePath h old key strict
+    obtain ⟨final, rest⟩ :=
+      TenureHistorySteps.of_same_installations HistoryA.inj start wf later same
+    obtain ⟨time, active⟩ := (ThirdTenure.opened h).installed
+    exact ⟨wf, final, path, rest, rest.extends.sameWriterKey.trans keys,
+      (rest.extends.keepsEpoch 3 time active).trans epoch,
+      rest.extends.keepsOpener 3 3 opener, (rest.extends.keepsOwner 3 time active).trans owner⟩
+
+/-- A packet-aligned read of the predecessor uses the original writer
+observation. No post-transfer copy inventory or fresh election is needed. -/
+theorem DurableHandoff.direct {s t : Keeper R} {n start floor : Nat}
+    {packets : List (BatchSeal D)} (h : DurableHandoff s n t)
+    (cut : PacketCut start packets floor) (kept : t.dropped 2 = false) (key : KeyOpenable t 2)
+    (few : ¬ Quorum liveGen.members (fun j => t.gone j 2 || decide (floor + 1 < t.trimBase j 2))) :
+    DirectCut t 2 start n packets floor := by
+  obtain ⟨_, _, writer, seg, pos, recorded, _⟩ := h.ack
+  exact (voterCut h.reached h.priorGen recorded writer seg pos cut kept key (.inr few)).2
+
 /-- Even reselecting signers from this roster cannot supply a majority. -/
 theorem both_no_quorum (s : Keeper R) {A : Nat → Bool} (majority : Quorum liveGen.members A) :
     ¬ ∀ j ∈ liveGen.members, A j = true → (both s).Present j 2 := by
@@ -196,6 +284,32 @@ theorem reentry (retired : Steps HistoryA.hash [] (repair18 row boundary b suffi
       h.counted, h.ack, h.free, h.left, h.right, h.first, h.second, h.fresh, h.absent,
       h.unused, ThirdTenure.retain (t := t) wf rfl rfl, key, prior⟩
   exact ⟨loss, next, ThirdTenure.path next, ThirdTenure.opened next, ThirdTenure.initial next⟩
+
+open _root_.Logkeeper.ControlPackets (report)
+
+/-- After the two successor reports, wipe the first old voter. The old
+suffix still opens on the same path that lost the selected fence pair. -/
+theorem afterPair (retired : Steps HistoryA.hash [] (repair18 row boundary b suffix)
+    (partialState row boundary b suffix)) (first data : R)
+    {start : Nat} {packets : List (BatchSeal D)} (cut : PacketCut start packets 18) :
+    let s := partialState row boundary b suffix
+    let u := ThirdTenure.installed s 22
+    let t := wipe (report (report u 3 22 first HistoryA.votes) 3 23 data HistoryA.votes) 1
+    DurableHandoff s 22 t ∧ DirectCut t 2 start 22 packets 18 ∧
+      history t 23 = first ∧ history t 24 = data ∧
+      ∀ q, ¬ RepeatedFence.Input HistoryA.hash [] t 2 q 22 := by
+  intro s u t
+  have h := input row boundary b suffix retired
+  obtain ⟨one, ready, _, _, _, at23⟩ := ThirdTenure.packet (ThirdTenure.initial h) first (by decide)
+  obtain ⟨two, _, _, _, _, at24⟩ := ThirdTenure.packet ready data (by decide)
+  have path : Steps HistoryA.hash [] u t :=
+    (one.trans two).tail (.wipe _ 1 2 liveGen rfl)
+  have handoff := durableHandoff h path rfl
+  refine ⟨handoff, handoff.direct cut rfl ⟨2, rfl⟩ ?_, ?_, at24, ?_⟩
+  · exact (by decide : ¬ 3 < 2 * 1)
+  · exact at23
+  · intro q round
+    exact Bool.noConfusion (show true = false from round.left.2)
 
 end
 end RTDB.System.Multi.RecoveryLoss

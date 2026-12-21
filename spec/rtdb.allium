@@ -500,6 +500,13 @@ invariant EncoderIdentity {
 -- Old quorum admission holds exactly through the tip, even if an unfenced third member can accept a delayed append locally.
 -- This does not supply a third slot, a physical read or the complete native query round required for trim.
 -- The next genesis starts one position beyond that tip, including retained controls, independently of the checkpoint floor.
+-- ThirdTenure.tenurePath retains the predecessor writer mapping across collection and the epoch-three installation.
+-- RecoveryLoss.durableHandoff extends that path through any keeper continuation with unchanged installation map.
+-- The old genesis, writer fact with its original voters, and history through the seal remain tied to that continuation.
+-- RecoveryLoss.voterCut derives the whole slot interval for an original writer voter that survives without trimming the requested suffix.
+-- Alternatively, a non-majority union of wiped and over-trimmed members guarantees such a voter.
+-- DirectCut still requires an undropped segment, an openable key and packet alignment, with packet provenance and read delivery separate.
+-- RecoveryLoss.afterPair loses old slot one after reports 23 and 24 and retains the direct suffix above 18 without the old selected pair.
 -- Multi.RecoveryLoss uses the partial delivery to member one after member three accepts through 18 at tip 22.
 -- RecoveryLoss.direct_iff separates packet alignment from physical availability for a nonempty suffix.
 -- When no present tip holder trimmed past the first requested position, direct availability requires and follows from a live key, an undropped segment and one holder of the entire suffix.

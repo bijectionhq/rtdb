@@ -90,19 +90,31 @@ def retain {t : Keeper R} (wf : WriterFaithfulTenure s)
   writerKeyInjective := wf.writerKeyInjective
   ownerMatchesGenesis := by rw [times, gens]; exact wf.ownerMatchesGenesis
 
-theorem tenure (h : Input s n) :
-    ∃ wf : WriterFaithfulTenure (installed s n), wf.epochOf 3 = 3 ∧
-      wf.opener 3 = some 3 ∧ wf.ownerOf 3 = 3 := by
-  obtain ⟨old, key, strict⟩ := h.prior
+/-- Preserve the chosen predecessor partition across the actual collection
+and seal. A later consumer may supply the partition of its own trace. -/
+theorem tenurePath (h : Input s n) (old : WriterFaithfulTenure s) (key : old.writerKey = id)
+    (strict : ∀ i t, s.installed i = some t → old.epochOf i < 3) :
+    ∃ wf : WriterFaithfulTenure (installed s n),
+      TenureHistorySteps HistoryA.hash [] s old (installed s n) wf ∧
+      wf.writerKey = id ∧ wf.epochOf 3 = 3 ∧ wf.opener 3 = some 3 ∧ wf.ownerOf 3 = 3 := by
   obtain ⟨prior, round⟩ := RepeatedFence.collect_history HistoryA.inj (roundInput h) old
   have above : ∀ i t, (collected s).installed i = some t → prior.epochOf i < 3 := by
     intro i t active
     rw [round.extends.keepsEpoch i t active]
     exact strict i t active
-  obtain ⟨wf, _, epoch, opener, owner⟩ := Successor.takeover (T := 3) 49 3 3 HistoryA.inj
+  obtain ⟨wf, install, epoch, opener, owner⟩ := Successor.takeover (T := 3) 49 3 3 HistoryA.inj
     ((collect h).reachable h.reached) h.hot (guards h).1 (guards h).2 h.fresh h.absent h.unused
     prior 3 above
-  exact ⟨wf, epoch, opener, owner.trans (congrFun (round.extends.sameWriterKey.trans key) 3)⟩
+  have path := round.trans install
+  exact ⟨wf, path, path.extends.sameWriterKey.trans key, epoch, opener,
+    owner.trans (congrFun (round.extends.sameWriterKey.trans key) 3)⟩
+
+theorem tenure (h : Input s n) :
+    ∃ wf : WriterFaithfulTenure (installed s n), wf.epochOf 3 = 3 ∧
+      wf.opener 3 = some 3 ∧ wf.ownerOf 3 = 3 := by
+  obtain ⟨old, key, strict⟩ := h.prior
+  obtain ⟨wf, _, _, props⟩ := tenurePath h old key strict
+  exact ⟨wf, props⟩
 
 /-- All future tenures keep the original tip fact and logical prefix.
 The quorum predicate below the base does not imply a physical copy there. -/
@@ -143,11 +155,9 @@ theorem claim {V : Type} {backend : Backend V} {d : State backend}
       (emitted d (.replica db 0 (.claim .none none))) 3 3 3 db ⟨0,3⟩ .none 3 n d.nextProposal := by
   obtain ⟨step, issued, _⟩ := SuccessorClaim.issue (s := d) (id := ⟨0,3⟩) (db := db)
     (v := 2) (a := n) .none live follower (by decide) ticket
-  obtain ⟨wf, _, opener, owner⟩ := tenure h
-  have key : wf.writerKey 3 = 3 := by
-    obtain ⟨g, gen, own, _⟩ := (opened h).genesis
-    obtain ⟨time, inst⟩ := (opened h).installed
-    exact ((wf.ownerMatchesGenesis 3 time g inst gen).trans (congrArg wf.writerKey own)).symm.trans owner
+  obtain ⟨old, identity, strict⟩ := h.prior
+  obtain ⟨wf, _, keys, _, opener, _⟩ := tenurePath h old identity strict
+  have key : wf.writerKey 3 = 3 := congrFun keys 3
   have won := (SuccessorClaim.refine_issued (opened h) HistoryA.inj
     ((path h).reachable h.reached) wf opener issued turn delivery observed
     (by rw [key]; exact delivered)).2
