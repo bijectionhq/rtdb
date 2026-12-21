@@ -73,13 +73,16 @@ pub enum TrimProgress {
         },
 ))]
 pub fn after_trim(requested_from: u64, verify: Option<u64>, target: u64, floor: u64) -> TrimProgress {
-    if verify == Some(requested_from) && requested_from <= target && following(requested_from) == Some(floor) {
-        TrimProgress::RetainPrefix
-    } else if requested_from < floor && floor - 1 <= target {
-        // The checkpoint at `floor - 1` serves every read from it on (`Logkeeper.Fold.Fold.clean_reads`).
-        TrimProgress::Restart
-    } else {
+    if requested_from >= floor {
+        return TrimProgress::Unavailable;
+    }
+    let checkpoint = floor - 1;
+    if checkpoint > target {
         TrimProgress::Unavailable
+    } else if requested_from == checkpoint && verify == Some(checkpoint) {
+        TrimProgress::RetainPrefix
+    } else {
+        TrimProgress::Restart
     }
 }
 
@@ -141,6 +144,17 @@ mod fold_oracle {
                 }
             }
         }
+    }
+
+    #[test]
+    fn only_a_verified_checkpoint_survives_a_trim_without_reopening() {
+        let checkpoint = u64::MAX - 1;
+        assert!(matches!(after_trim(checkpoint, Some(checkpoint), checkpoint, u64::MAX), TrimProgress::RetainPrefix));
+        for verify in [None, Some(checkpoint - 1)] {
+            assert!(matches!(after_trim(checkpoint, verify, checkpoint, u64::MAX), TrimProgress::Restart));
+        }
+        assert!(matches!(after_trim(0, Some(0), 0, 0), TrimProgress::Unavailable));
+        assert!(matches!(after_trim(u64::MAX, Some(u64::MAX), u64::MAX, u64::MAX), TrimProgress::Unavailable));
     }
 
     /// The oracle of `Logkeeper.Fold.Fold.afterTrim_reads`: once a trim cleaned the reader's next position, the reader
