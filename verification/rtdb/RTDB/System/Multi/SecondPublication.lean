@@ -52,13 +52,15 @@ theorem writer :
       SecondFlush.published.register ∧ Schedule.step Schedule.fixed registered .flush = registered :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- The modeled upload trace forgets incarnation and pointer identities.
+/-- Projecting receipts to bare effects forgets incarnation and pointer identities.
 Matching effects cannot establish which scope produced them. Basis.tip is an
 identity token for the sealed cut, not the physical end. -/
 theorem scope (digest : Nat) (u v : TableCommit.Work 11 (TableCommit.packedFile digest))
     (different : u.db ≠ v.db) :
-    u.done = v.done ∧ (u.db, u.done) ≠ (v.db, v.done) :=
-  ⟨u.recorded.trans v.recorded.symm, fun h => different (congrArg Prod.fst h)⟩
+    u.done.map Prod.snd = v.done.map Prod.snd ∧ u.done ≠ v.done := by
+  rw [u.recorded, v.recorded]
+  exact ⟨rfl, fun h => different
+    (congrArg TableCommit.Scope.db (congrArg Prod.fst (List.cons.inj h).1))⟩
 
 variable {R : Type} (row : Nat → R) (first data : R) (suffix : Nat → R)
 
