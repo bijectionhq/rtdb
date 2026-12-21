@@ -1172,6 +1172,12 @@ The mounted `Index` has private ordered runs.
 Verus checks the empty representation and the search, buffer updates, range assembly and trim against a partial map over u64 positions.
 `backfilled_tail` establishes a hit after inserting an older frame immediately before an existing run, even after an attempted conflicting reread.
 `resident_after_trim` lifts exact byte preservation to every range of any well-formed index.
+The [takeover reader](../../rust/crates/writer/src/pipeline/cut_evidence.rs) requests the original batch from [the log](../../rust/crates/log/src/segment_log/commitment.rs) with the closed segment end.
+The log opens the complete signed span before the writer passes its frame slice to `Index::backfill`.
+Verus proves that every successful step binds just the requested intersection and either finishes or resumes at the next physical position.
+The first conflict preserves that slot and every later one, including when a previously missing earlier position was filled.
+`takeover_packet` compares the assembled resident bytes with the original packet at each position, including partial intervals and a terminal u64 position.
+The joint mutation admits a surplus member in both the span check and its contract, breaking that composition.
 The joint singleton control weakens the read implementation, loop and contract together and still fails the two-frame law.
 The [frame index law](RTDB/Recovery/FrameIndex.lean) asks for contiguous reads across physical runs with no observable allocation boundaries.
 `first_wins` derives the binding from the actual sequence of observations and trims that keep the position live.
@@ -1187,7 +1193,7 @@ The native read contract covers nonempty inclusive intervals that fit one native
 It relies on Verus's standard vector and slice specifications and successful allocation.
 The [resident chain fold](../../rust/crates/writer/src/pipeline/flush/resident.rs) rejects a partial digest before consuming any frame.
 `link_resident_suffix` composes the checked successor, index read and ordered fold through the target for any total link operation matching its projection.
-The bit-level hash function, the correspondence between the mathematical option map and the Verus byte projection, the caller's digest authentication and propagation through the asynchronous writer remain separate obligations.
+The bit-level hash function, the correspondence between the mathematical option map and the Verus byte projection, the log's batch authentication, the caller's header projection and propagation through the asynchronous writer remain separate obligations.
 The caller bindings live in `root-chain` and `multi-replay`.
 The [address model](RTDB/Log/FrameAddress.lean) checks both numeric bounds in `inverse` and `earlier_cut_iff`.
 A filtered fork seals at the staged unit. An unfiltered point may have a positive offset.

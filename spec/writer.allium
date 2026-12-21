@@ -1405,6 +1405,10 @@ invariant SpeculativeReadObservesDecided {
 -- A root links authenticated frame digests already indexed by the applied prefix and reads the log if the index does not cover the range.
 -- A resident run binds exactly one digest per positive physical position.
 -- A takeover read of an indexed position is idempotent on identical evidence and refuses a different digest before installation.
+-- For an unarchived prefix, the replacement opens each whole signed packet under the database's writer and closed segment end.
+-- It indexes only the requested positions through the opened head, even if the request starts or ends inside a packet.
+-- A conflicting slot stops the scan before that slot and preserves all later slots.
+-- A missing packet requires a fresh opening. An explicit history loss remains a loss.
 -- A resident read returns the whole nonempty inclusive interval if it fits one native buffer and every position is present.
 -- A physical gap requires a log read. Adjacent runs count as contiguous even if installed in reverse order.
 -- Starting from the prior chain, each complete resident digest links exactly once in increasing physical order.

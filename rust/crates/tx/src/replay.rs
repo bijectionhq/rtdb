@@ -1322,6 +1322,31 @@ impl Committed {
         Ok(())
     }
 
+    /// Fill a recovered prefix from the packet that covers `first`. Each
+    /// physical position comes from the signed span and its frame index.
+    /// Return the next packet's first position only if more work remains.
+    pub fn index_retained_batch(
+        &mut self, packet: &rtdb_log::sealed_frame::SealedFrames, first: Lsn, through: Lsn,
+    ) -> Result<Option<Lsn>> {
+        use frame_index::Backfill;
+        use rtdb_log::seal_pack::malformed;
+
+        let witness = packet.witness();
+        if through > self.head || witness.genesis.db.db.0.to_be_bytes() != self.transactions.cut().basis.database_id() {
+            return Err(malformed());
+        }
+        let seal = witness.seal.ok_or_else(malformed)?;
+        match self.resident_frames.backfill(
+            seal.previous_last.0, seal.last.0, packet.frames(), first.0, through.0,
+            |frame| frame.opening.header.digest(),
+        ) {
+            Backfill::Invalid => Err(malformed()),
+            Backfill::Conflict(at) => Err(log_record_regressed(Lsn(at))),
+            Backfill::Continue(at) => Ok(Some(Lsn(at))),
+            Backfill::Done => Ok(None),
+        }
+    }
+
     /// Gather a complete interval in physical order for the next checkpoint.
     pub fn frame_digests(&self, first: Lsn, last: Lsn) -> Option<Vec<u8>> {
         self.resident_frames.read(first.0, last.0)
@@ -2097,6 +2122,30 @@ mod schema_admission_tests {
     use rtdb_value::error::Result;
     use rtdb_value::schema::{Framed, SchemaId};
     use rtdb_history::admission::SchemaAdmitted;
+
+    #[test]
+    fn takeover_binds_only_the_requested_part_of_each_packet() {
+        use super::frame_index::{Backfill, empty};
+
+        let mut index = empty();
+        let packet = [[4; 32], [5; 32], [6; 32], [7; 32]];
+        for (previous, last, first, through) in [(3, 6, 4, 6), (3, 7, 3, 5), (3, 7, 8, 8), (3, 7, 6, 5)] {
+            assert!(matches!(index.backfill(previous, last, &packet, first, through, |d| *d), Backfill::Invalid));
+        }
+        assert!(index.read(4, 4).is_none());
+        assert!(matches!(index.backfill(3, 7, &packet, 5, 6, |d| *d), Backfill::Done));
+        assert_eq!(index.read(5, 6), Some([[5; 32], [6; 32]].concat()));
+        assert!(index.read(4, 4).is_none() && index.read(7, 7).is_none());
+        let mut changed = packet;
+        changed[2] = [9; 32];
+        assert!(matches!(index.backfill(3, 7, &changed, 4, 8, |d| *d), Backfill::Conflict(6)));
+        assert_eq!(index.read(4, 6), Some(packet[..3].concat()));
+        assert!(index.read(7, 7).is_none());
+        assert!(matches!(index.backfill(3, 7, &packet, 4, 8, |d| *d), Backfill::Continue(8)));
+        let end = u64::MAX;
+        assert!(matches!(index.backfill(end - 4, end, &packet, end, end, |d| *d), Backfill::Done));
+        assert_eq!(index.read(end, end), Some(vec![7; 32]));
+    }
 
     #[tokio::test]
     async fn recovered_frames_cannot_shadow_or_displace_a_resident_digest() -> Result<()> {

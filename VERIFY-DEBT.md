@@ -1209,3 +1209,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   The new native cases await `cargo test --locked -p rtdb-tx --lib replay::checkpoint::tests`.
   The caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_retained_lookahead_and_exact_replay_release shell_tests.native_decisions.NativeDecisions.test_native_callers shell_tests.log.LogShellTests.test_opaque_frame_admission_and_replay_keep_the_checked_prefix`.
   The asynchronous replay callers, decoder, admission fold and physical page evidence remain separate obligations.
+- fix(writer): authenticate retained packets before backfilling the recovered prefix.
+  The new native case `cargo test --locked -p rtdb-tx --lib takeover_binds_only_the_requested_part_of_each_packet`, takeover integration cases and `shell_tests.writer.WriterShellTests.test_root_chain_requires_exact_resident_digests` remain unrun.
+  The proof covers index operations on supplied packet projections and readback. The log verifier, actual header projection and asynchronous takeover caller remain separate obligations.

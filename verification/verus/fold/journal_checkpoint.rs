@@ -1,5 +1,5 @@
 use crate::checkpoint::{Announcement, Image, Scan, last};
-use crate::frame_index::{Admission, Index, admit, empty, retain, window};
+use crate::frame_index::{Admission, Backfill, Index, admit, empty, retain, window};
 use crate::readback::{covered_head, names_publication, representable, same_image, sequence};
 use crate::resident::{Step, frames};
 use crate::replay_order::{admits_entry, following};
@@ -39,6 +39,62 @@ fn link_resident_suffix<C: Copy, F: Fn(C, [u8; 32]) -> C>(
         }
     } else {
         assert(target <= through);
+    }
+}
+
+// The signed batch supplies all its digests. The archive and the root
+// may each cut inside it. Test the read against the original signed
+// sequence, independently of the index's logical representation.
+fn takeover_packet(
+    mut index: Index, packet: &[[u8; 32]], previous: u64, last: u64, first: u64, through: u64,
+)
+    requires index.valid(),
+{
+    let ghost before = index;
+    let ghost project = |d: [u8; 32]| d@;
+    let digest = |d: &[u8; 32]| -> (out: [u8; 32])
+        ensures out == *d,
+    {
+        *d
+    };
+    let result = #[verus_spec(with Ghost(project))]
+        index.backfill(previous, last, packet, first, through, digest);
+    assert((result is Invalid) == !(previous < first <= last && first <= through
+        && last == previous + packet@.len()));
+    let stop = if through < last { through } else { last };
+    let ghost agrees = forall |p: u64| first <= p <= stop ==> (#[trigger] before.get(p)).is_none()
+        || before.get(p) == Some(packet@[p - previous - 1]@);
+    match result {
+        Backfill::Invalid => {
+            assert(index == before);
+            return;
+        }
+        Backfill::Conflict(p) => {
+            assert(index.get(p) == before.get(p));
+            assert(!agrees);
+            assert forall |q: u64| first <= q < p implies #[trigger] index.get(q)
+                == Some(packet@[q - previous - 1]@) by {}
+            assert forall |q: u64| p <= q implies #[trigger] index.get(q) == before.get(q) by {}
+            return;
+        }
+        Backfill::Continue(next) => { assert(first < next <= through && next == stop + 1); }
+        Backfill::Done => { assert(stop == through); }
+    }
+    assert forall |p: u64| first <= p <= stop implies (#[trigger] before.get(p)).is_none()
+        || before.get(p) == Some(packet@[p - previous - 1]@) by {
+        assert(index.get(p) == Some(packet@[p - previous - 1]@));
+    }
+    assert(agrees);
+    assert forall |p: u64| p < first || stop < p implies #[trigger] index.get(p) == before.get(p) by {}
+    let resident = index.read(first, stop);
+    assert forall |p: u64| first <= p <= stop implies #[trigger] index.get(p).is_some() by {}
+    assert(resident.is_some() == ((stop - first + 1) * 32 <= isize::MAX));
+    if let Some(bytes) = resident {
+        assert forall |i: int| 0 <= i <= stop - first implies
+            #[trigger] bytes@.subrange(i * 32, (i + 1) * 32) == packet@[first - previous - 1 + i]@ by {
+            let p = (first + i) as u64;
+            assert(index.get(p) == Some(packet@[p - previous - 1]@));
+        }
     }
 }
 

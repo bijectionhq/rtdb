@@ -16,6 +16,13 @@ pub(super) struct Index {
     runs: Vec<Run>,
 }
 
+pub(super) enum Backfill {
+    Invalid,
+    Conflict(u64),
+    Continue(u64),
+    Done,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -290,6 +297,21 @@ impl Index {
     }
 }
 
+pub(super) type Digest<T> = spec_fn(T) -> Seq<u8>;
+
+pub(super) open spec fn filled<T>(
+    before: Index, after: Index, frames: Seq<T>, project: Digest<T>, previous: u64,
+    first: u64, until: int,
+) -> bool {
+    forall |p: u64| #![trigger after.get(p)] if first <= p < until {
+        let d = project(frames[p - previous - 1]);
+        &&& after.get(p) == Some(d)
+        &&& (before.get(p).is_none() || before.get(p) == Some(d))
+    } else {
+        after.get(p) == before.get(p)
+    }
+}
+
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -479,6 +501,70 @@ impl Index {
         proof! { inserted(self.runs@, p, pivot as int, run); }
         self.runs.insert(pivot, run);
         true
+    }
+
+    /// A signed packet may straddle either edge of the requested prefix.
+    /// Only bind the intersection, stopping before the first conflict.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        with Ghost(project): Ghost<Digest<T>>
+        requires
+            old(self).valid(),
+            forall |frame: &T| #[trigger] digest.requires((frame,)),
+            forall |frame: &T, d: [u8; 32]| #[trigger] digest.ensures((frame,), d)
+                ==> d@ == project(*frame),
+        ensures
+            final(self).valid(),
+            (out is Invalid) == !(previous < first <= last && first <= through
+                && frames@.len() == last - previous),
+            match out {
+                Backfill::Invalid => *final(self) == *old(self),
+                Backfill::Conflict(p) => first <= p <= last && p <= through
+                    && old(self).get(p).is_some()
+                    && old(self).get(p) != Some(project(frames@[p - previous - 1]))
+                    && filled(*old(self), *final(self), frames@, project, previous, first, p as int),
+                Backfill::Continue(next) => last < through && next == last + 1
+                    && filled(*old(self), *final(self), frames@, project, previous, first, next as int),
+                Backfill::Done => through <= last
+                    && filled(*old(self), *final(self), frames@, project, previous, first, through + 1),
+            },
+    ))]
+    pub(super) fn backfill<T, F: Fn(&T) -> [u8; 32]>(
+        &mut self, previous: u64, last: u64, frames: &[T], first: u64, through: u64, digest: F,
+    ) -> Backfill {
+        if previous >= first || first > last || first > through || frames.len() as u64 != last - previous {
+            return Backfill::Invalid;
+        }
+        let mut at = first;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                self.valid(),
+                previous < first <= last,
+                first <= at <= through,
+                at <= last + 1,
+                frames@.len() == last - previous,
+                filled(*old(self), *self, frames@, project, previous, first, at as int),
+                forall |frame: &T| #[trigger] digest.requires((frame,)),
+                forall |frame: &T, d: [u8; 32]| #[trigger] digest.ensures((frame,), d)
+                    ==> d@ == project(*frame),
+            decreases last + 1 - at,
+        ))]
+        while at <= last {
+            let frame = &frames[(at - previous - 1) as usize];
+            let d = digest(frame);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(digest.ensures((frame,), d));
+                assert(self.get(at) == old(self).get(at));
+            }
+            if !self.bind(at, &d) { return Backfill::Conflict(at); }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(filled(*old(self), *self, frames@, project, previous, first, at + 1));
+            }
+            if at == through { return Backfill::Done; }
+            at += 1;
+        }
+        Backfill::Continue(at)
     }
 
     /// Partition at the first run strictly after `p`. The usual ordered

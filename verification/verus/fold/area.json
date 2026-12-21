@@ -6,12 +6,15 @@
     "rust/crates/fold-persisted/src/catalog/roots.rs",
     "rust/crates/fold-persisted/src/sections/catalog.rs",
     "rust/crates/history/src/frame_header.rs",
+    "rust/crates/log/src/sealed_frame.rs",
+    "rust/crates/log/src/segment_log/commitment.rs",
     "rust/crates/log/src/segment_log/retained.rs",
     "rust/crates/log/src/segment_log/scan.rs",
     "rust/crates/tx/src/replay.rs",
     "rust/crates/writer/src/pipeline/cut_evidence.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
     "rust/crates/writer/src/pipeline/restore.rs",
+    "rust/crates/writer/src/pipeline/seat.rs",
     "rust/crates/writer/src/pipeline/writer/append.rs"
   ],
   "flags": [
@@ -26,6 +29,7 @@
     "proof::checkpoint::placement": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::checkpoint::resumable": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::checkpoint::select": "rust/crates/tx/src/replay/checkpoint.rs",
+    "proof::frame_index::Index::backfill": "rust/crates/tx/src/replay/frame_index.rs",
     "proof::frame_index::Index::bind": "rust/crates/tx/src/replay/frame_index.rs",
     "proof::frame_index::Index::pivot": "rust/crates/tx/src/replay/frame_index.rs",
     "proof::frame_index::Index::read": "rust/crates/tx/src/replay/frame_index.rs",
@@ -54,6 +58,7 @@
     "proof::journal_checkpoint::physical_checkpoint_readback": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::publication_coordinates": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::resident_after_trim": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::takeover_packet": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_pages::admitted_page_extends_the_applied_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::anchor_readback_is_stable": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::clipped_deliveries": "verification/verus/fold/journal_pages.rs",
@@ -201,6 +206,123 @@
           "file": "rust/crates/tx/src/replay/checkpoint.rs",
           "function": "resumable",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packet_rejects_last_member": {
+      "defect": "Reject a request for just one packet member.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "first > through || frames.len()",
+          "replace": "first >= through || frames.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "backfill",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packet_stops_at_first": {
+      "defect": "Mark the first member as the end of the requested prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "if at == through { return Backfill::Done; }",
+          "replace": "if at == first || at == through { return Backfill::Done; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "backfill",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packet_repeats_position": {
+      "defect": "Return a cursor that makes no progress.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "Backfill::Continue(at)",
+          "replace": "Backfill::Continue(first)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "backfill",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packet_swallows_conflict": {
+      "defect": "Report successful completion when a prewarmed slot disagrees.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "return Backfill::Conflict(at);",
+          "replace": "return Backfill::Done;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "backfill",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packet_reuses_first_digest": {
+      "defect": "Bind the first member at every position.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "&frames[(at - previous - 1) as usize]",
+          "replace": "&frames[(first - previous - 1) as usize]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "backfill",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "backfill",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packet_contract_accepts_surplus": {
+      "defect": "Accept a longer packet in both the span check and its contract. The readback law requires the exact signed length.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "frames.len() as u64 != last - previous",
+          "replace": "(frames.len() as u64) < last - previous"
+        },
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "&& frames@.len() == last - previous),",
+          "replace": "&& frames@.len() >= last - previous),"
+        },
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "                frames@.len() == last - previous,",
+          "replace": "                frames@.len() >= last - previous,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "takeover_packet",
+          "category": "assertion failed"
         }
       ]
     },
@@ -492,6 +614,11 @@
         {
           "file": "verification/verus/fold/journal_checkpoint.rs",
           "function": "backfilled_tail",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "takeover_packet",
           "category": "assertion failed"
         },
         {

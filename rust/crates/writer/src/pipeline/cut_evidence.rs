@@ -692,17 +692,15 @@ impl super::WriterCore {
             if segment.genesis.base > through || below_archive_floor(&head, end)? { continue; }
             let archive = Archive::new(self.store.as_ref(), &self.options.domain, self.options.database, seat.log.verifier.replication());
             let Some(first) = archive.first_unarchived(archive_range(segment, through)).await? else { continue; };
-            let mut next = first;
-            while next <= through {
-                let page = seat.log.segments.read(segment, next, ARCHIVE_PAGE).await.map_err(log_error)?;
-                let start = next;
-                for (at, record) in page.records.into_iter().take_while(|(at, _)| *at <= through) {
-                    if at != next { return Err(invalid_evidence()); }
-                    let digest = rtdb_log::segment_log::commitment::frame_digest(&record.bytes)?;
-                    self.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?.index_frame(at, digest)?;
-                    next = rtdb_log::segment_log::next(at)?;
-                }
-                if next == start { return Err(invalid_evidence()); }
+            // Authenticate the entire signed packet even when the opening
+            // falls inside it. A release raced with the archive observation
+            // requires a fresh opening, never a partial index hit.
+            let mut next = Some(first);
+            while let Some(at) = next {
+                let packet = seat.log.retained_frame_batch(segment, at, Some(end)).await?
+                    .into_option_or_loss()?.ok_or_else(|| log_error(Refusal::Busy))?;
+                next = self.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?
+                    .index_retained_batch(&packet, at, through)?;
             }
         }
         Ok(())
