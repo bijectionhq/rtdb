@@ -1,5 +1,5 @@
 {
-  "summary": "At the chosen system cut the first covering row ahead of an active erase wins. A covering row, an active erase or an unrepresentable upper endpoint settles all possible older suffixes. The actual stored operation and receipt projection recover the selected position, system time and present body, preserving occupancy after redaction. The event precedence key preserves signed transactions and full-width ordinals, including the commit order of unpositioned rows. The publication judge compares the selected receipt after validation and restore. Redacted and restored bodies supply only the original position, while invalid addresses or coordinates cannot become a fresh decision. A first expiry is terminal. Adapter retention uses the recording time of either a body or a redaction and never overrides a live bounded identity. A position-indexed lookup supplies the undo decision after origin validation. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs.",
+  "summary": "At the chosen system cut the first covering row ahead of an active erase wins. A covering row, an active erase or an unrepresentable upper endpoint settles all possible older suffixes. The actual stored operation and receipt projection recover the selected position, system time and present body, preserving occupancy after redaction. The event precedence key preserves signed transactions and full-width ordinals, including the commit order of unpositioned rows. The publication judge compares the selected receipt after validation and restore. Redacted and restored bodies supply only the original position, while invalid addresses or coordinates cannot become a fresh decision. A first expiry is terminal. Adapter retention uses the recording time of either a body or a redaction and never overrides a live bounded identity. A position-indexed lookup supplies the undo decision after origin validation. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history.",
   "flags": [
     "--edition",
     "2024",
@@ -25,7 +25,8 @@
     "rust/crates/fold-persisted/src/meta/fold_meta.rs",
     "rust/crates/value/src/coord.rs",
     "rust/crates/fold-core/src/temporal/time_map.rs",
-    "rust/crates/value/src/id.rs"
+    "rust/crates/value/src/id.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs"
   ],
   "required_functions": {
     "proof::selected": "verification/verus/receipt_visibility/proof.rs",
@@ -69,7 +70,16 @@
     "proof::address::decode": "rust/crates/fold-core/src/temporal/time_map/address.rs",
     "proof::retained::same_row": "rust/crates/tx/src/transact/receipts/retained.rs",
     "proof::address_bijection": "verification/verus/receipt_visibility/proof.rs",
-    "proof::check_row": "verification/verus/receipt_visibility/proof.rs"
+    "proof::check_row": "verification/verus/receipt_visibility/proof.rs",
+    "proof::slot::address": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+    "proof::slot::probe": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+    "proof::slot::store": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+    "proof::query::require": "rust/crates/tx/src/transact/receipts/query.rs",
+    "proof::query::answer": "rust/crates/tx/src/transact/receipts/query.rs",
+    "proof::round::fetch": "verification/verus/receipt_visibility/round.rs",
+    "proof::round::suppress": "verification/verus/receipt_visibility/round.rs",
+    "proof::round::install": "verification/verus/receipt_visibility/round.rs",
+    "proof::round::one_round": "verification/verus/receipt_visibility/round.rs"
   },
   "controls": {
     "drop_same_cut": {
@@ -821,6 +831,125 @@
         {
           "file": "verification/verus/receipt_visibility/delivery.rs",
           "function": "accepts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prefetch_key": {
+      "defect": "The prefetch drops the request's retry word.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "find": "bytes.extend_from_slice(key);",
+          "replace": "let _ = key;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "function": "address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prefetch_namespace": {
+      "defect": "All prefetch namespaces are combined.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "find": "(anchor, namespace, bytes)",
+          "replace": "(anchor, None, bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "function": "address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_prefetch": {
+      "defect": "The cache never installs a fetched history.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "find": "rows.insert(address(anchor, namespace, key), value);",
+          "replace": "let _ = value;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "function": "store",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "invent_miss": {
+      "defect": "The map reports a miss even for an installed lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "find": "let result = match rows.get(&slot) {",
+          "replace": "let result = match None {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "function": "probe",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "ignore_missing": {
+      "defect": "An unfetched dependency is never requested.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/query.rs",
+          "find": "misses.insert(key);",
+          "replace": "let _ = key;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/query.rs",
+          "function": "require",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "early_error": {
+      "defect": "An incomplete read discloses a provisional error.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/query.rs",
+          "find": "if !misses.is_empty()",
+          "replace": "if !misses.is_empty() && result.is_ok()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/query.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "early_success": {
+      "defect": "An incomplete read discloses a provisional success.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/query.rs",
+          "find": "if !misses.is_empty()",
+          "replace": "if !misses.is_empty() && result.is_err()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/query.rs",
+          "function": "answer",
           "category": "postcondition not satisfied"
         }
       ]

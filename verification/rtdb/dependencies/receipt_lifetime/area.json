@@ -1,5 +1,5 @@
 {
-  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, body decoding, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs.",
+  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, body decoding, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none.",
   "flags": [
     "--edition",
     "2024",
@@ -35,7 +35,8 @@
     "rust/crates/fold-persisted/src/meta/fold_meta.rs",
     "rust/crates/value/src/coord.rs",
     "rust/crates/fold-core/src/temporal/time_map.rs",
-    "rust/crates/value/src/id.rs"
+    "rust/crates/value/src/id.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs"
   ],
   "required_functions": {
     "proof::tight_deadline": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
@@ -119,7 +120,19 @@
     "proof::place::Place::is_home": "rust/crates/value/src/id/place.rs",
     "proof::address::encode": "rust/crates/fold-core/src/temporal/time_map/address.rs",
     "proof::address::decode": "rust/crates/fold-core/src/temporal/time_map/address.rs",
-    "proof::retained::same_row": "rust/crates/tx/src/transact/receipts/retained.rs"
+    "proof::retained::same_row": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::slot::address": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+    "proof::slot::probe": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+    "proof::slot::store": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+    "proof::query::require": "rust/crates/tx/src/transact/receipts/query.rs",
+    "proof::query::answer": "rust/crates/tx/src/transact/receipts/query.rs",
+    "proof::round::fetch": "verification/verus/receipt_visibility/round.rs",
+    "proof::round::suppress": "verification/verus/receipt_visibility/round.rs",
+    "proof::round::install": "verification/verus/receipt_visibility/round.rs",
+    "proof::round::one_round": "verification/verus/receipt_visibility/round.rs",
+    "proof::read_request": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+    "proof::repaired_read": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+    "proof::need_for_information": "verification/rtdb/dependencies/receipt_lifetime/proof.rs"
   },
   "controls": {
     "truncate": {
@@ -684,6 +697,159 @@
         {
           "file": "verification/verus/receipt_visibility/delivery.rs",
           "function": "accepts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prefetch_key": {
+      "defect": "The prefetch drops the request's retry word.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "find": "bytes.extend_from_slice(key);",
+          "replace": "let _ = key;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "function": "address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prefetch_namespace": {
+      "defect": "All prefetch namespaces are combined.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "find": "(anchor, namespace, bytes)",
+          "replace": "(anchor, None, bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "function": "address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_prefetch": {
+      "defect": "The cache never installs a fetched history.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "find": "rows.insert(address(anchor, namespace, key), value);",
+          "replace": "let _ = value;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "function": "store",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "invent_miss": {
+      "defect": "The map reports a miss even for an installed lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "find": "let result = match rows.get(&slot) {",
+          "replace": "let result = match None {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "function": "probe",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "ignore_missing": {
+      "defect": "An unfetched dependency is never requested.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/query.rs",
+          "find": "misses.insert(key);",
+          "replace": "let _ = key;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/query.rs",
+          "function": "require",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "early_error": {
+      "defect": "An incomplete read discloses a provisional error.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/query.rs",
+          "find": "if !misses.is_empty()",
+          "replace": "if !misses.is_empty() && result.is_ok()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/query.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "early_success": {
+      "defect": "An incomplete read discloses a provisional success.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/query.rs",
+          "find": "if !misses.is_empty()",
+          "replace": "if !misses.is_empty() && result.is_err()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/query.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expired_lookup": {
+      "defect": "An expired key requires loading a reclaimed slot.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "find": "if restores.checked() && key.expired_horizon(floor).is_none() {",
+          "replace": "if restores.checked() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "function": "read_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_provisional": {
+      "defect": "A missing dependency is treated as empty.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "find": "let response = query::answer(provisional, misses);",
+          "replace": "let response = query::answer(provisional, BTreeSet::new());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "function": "read_request",
           "category": "postcondition not satisfied"
         }
       ]

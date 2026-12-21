@@ -12,14 +12,24 @@ use vstd::prelude::*;
 /// owner at a cut is read by asking that owner (`sole_owner_at`); a place several shards own is read by asking each of
 /// `owners_at`. `Home` has no cells and cannot be split.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, Hash, serde::Serialize, serde::Deserialize))]
 pub enum Place {
     #[cfg_attr(not(verus_keep_ghost), default)]
     Home,
     At([u8; 4]),
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl vstd::view::DeepView for Place {
+    type V = Place;
+    open spec fn deep_view(&self) -> Place { *self }
+}
+
+} // verus!
 
 impl Place {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self is Home)))]

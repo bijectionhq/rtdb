@@ -40,6 +40,7 @@ mod prefetch;
 mod reader;
 mod scan;
 mod seek;
+mod slot;
 #[cfg(test)]
 mod tests;
 
@@ -58,7 +59,7 @@ pub struct ReadSet {
     counted: BTreeMap<(TableRef, CountRange), Counted>,
     clearance: BTreeMap<(TableRef, CountRange), GroupSupport>,
     clearance_seeds: BTreeMap<(TableRef, CountRange), ClearanceSection>,
-    receipts: BTreeMap<(rtdb_value::id::Place, Option<[u8; 32]>, Vec<u8>), ReceiptRead>,
+    receipts: BTreeMap<slot::Slot<rtdb_value::id::Place>, ReceiptRead>,
     batch_times: BTreeMap<u64, Option<Timestamp>>,
     cut_times: BTreeMap<u64, Option<Timestamp>>,
     coverages: BTreeMap<(TableRef, [u8; 32], u64), crate::index::SectionCoverage>,
@@ -164,7 +165,7 @@ impl ReadSet {
                     _ => self.counts.contains_key(&key),
                 }
             }
-            ReadKey::Receipt { anchor, namespace, key } => self.receipts.contains_key(&(*anchor, *namespace, key.clone())),
+            ReadKey::Receipt { anchor, namespace, key } => slot::probe(&self.receipts, *anchor, *namespace, key).is_ok(),
             ReadKey::BatchTime { pos } => self.batch_times.contains_key(pos),
             ReadKey::CutTime { pos } => self.cut_times.contains_key(pos),
             ReadKey::Coverage { table, identity, generation } => self.coverages.contains_key(&(table.clone(), *identity, *generation)),
@@ -320,9 +321,14 @@ impl ReadSet {
         self.clearance_seeds.get(&(key.table.clone(), range)).cloned().ok_or_else(miss)
     }
 
-    /// The receipt row at `anchor` visible at the cut, its body or its redacted occupancy, or `None` where there is none.
-    pub fn receipt(&self, anchor: rtdb_value::id::Place, namespace: Option<&[u8; 32]>, key: &[u8]) -> Result<Option<ReceiptVersion<&StructFields<Value>>>> {
-        self.receipts.get(&(anchor, namespace.copied(), key.to_vec())).map(ReceiptRead::visible).ok_or_else(miss)
+    /// Only a fetched slot can report absence. An unfetched slot
+    /// returns its exact prefetch key, reusing the lookup allocation.
+    pub fn receipt(
+        &self, anchor: rtdb_value::id::Place, namespace: Option<&[u8; 32]>, key: &[u8],
+    ) -> std::result::Result<Option<ReceiptVersion<&StructFields<Value>>>, ReadKey> {
+        let row = slot::probe(&self.receipts, anchor, namespace.copied(), key)
+            .map_err(|(anchor, namespace, key)| ReadKey::Receipt { anchor, namespace, key })?;
+        Ok(row.visible())
     }
 
     pub fn batch_time(&self, pos: u64) -> Result<Option<Timestamp>> {

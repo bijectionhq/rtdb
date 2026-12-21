@@ -10,8 +10,10 @@ use rtdb_value::unit_digest::UnitDigest;
 
 use rtdb_typed::judge::judge_step::ReceiptStep;
 
+mod query;
 mod retained;
 mod status;
+pub(super) use query::require;
 pub(crate) use retained::Retained;
 pub(super) use retained::{from_read, same_row};
 
@@ -228,10 +230,7 @@ impl ResolvedTransact {
 }
 
 /// A read-only query's answer, or the keys to prefetch before asking again.
-pub enum Lookup<T> {
-    Found(T),
-    NeedReads(BTreeSet<rtdb_fold_persisted::persisted::ReadKey>),
-}
+pub type Lookup<T> = query::Lookup<T, ReadKey>;
 
 /// A durable comparison whose receipt still needs the caller's projection.
 pub enum RetryVerdict {
@@ -262,9 +261,7 @@ pub async fn read_until<T>(
 fn lookup<T>(set: &rtdb_fold_persisted::persisted::ReadSet, head: &HeadState, facts: &dyn RecordFacts, read: impl FnOnce(&Reads<'_>) -> Result<T>) -> Result<Lookup<T>> {
     let reads = Reads::new(set, head, facts);
     let result = read(&reads);
-    let misses = reads.misses();
-    if !misses.is_empty() { return Ok(Lookup::NeedReads(misses)); }
-    result.map(Lookup::Found)
+    query::answer(result, reads.into_misses())
 }
 
 pub(crate) fn lookup_view<T>(

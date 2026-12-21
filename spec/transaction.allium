@@ -603,6 +603,9 @@ rule CommitTransaction {
 -- The hosted write and terminal Publish compare retained receipts before admitting that ticket for fresh ordering.
 -- A surviving retained receipt replays without spending a turn or assigning a new position, including after restore.
 -- RecoveredImage.Directory.occupied_judge uses the installed floor and checks the current prefetch against the recovered predecessor after pending joins.
+-- A prefetched receipt can establish vacancy. A missing read returns its exact anchor, namespace and retry key for repair at the same cut.
+-- A read-only query with any missing dependency defers its provisional result, including a refusal or a vacancy.
+-- A bounded identity already expired at the restored floor settles without fetching a row, even when reclamation has removed the slot.
 -- Neither failed readiness nor loss of the comparable body licenses a new append at an occupied slot.
 -- For a live comparable direct Submit, ReceiptReplay.stored_retry_iff relates the aligned StoredReceipt comparison to that judgment under separation of the two comparison inputs.
 -- A missed receipt followed by a restored or succeeded ticket returns its typed reason with MAY_HAVE_APPLIED for the key.

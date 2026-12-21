@@ -429,6 +429,27 @@ fn retained_range_and_seek_histories_accept_new_keys_only_with_their_base_point(
 }
 
 #[test]
+fn an_unfetched_receipt_requests_the_exact_place_namespace_and_key_even_next_to_an_empty_slot() {
+    let mut reads = read_at(4);
+    let anchor = rtdb_value::id::Place::At([0; 4]);
+    let namespace = Some([0; 32]);
+    let key = b"retry";
+    let missing = ReadKey::Receipt { anchor, namespace, key: key.to_vec() };
+    for (place, owner, bytes) in [
+        (rtdb_value::id::Place::Home, namespace, key.to_vec()),
+        (anchor, None, key.to_vec()),
+        (anchor, namespace, b"retry2".to_vec()),
+    ] {
+        reads.receipts.insert((place, owner, bytes), ReceiptRead { iid: Iid::MIN, events: vec![], at: Timestamp(4) });
+    }
+    assert!(!reads.contains(&missing));
+    assert_eq!(reads.receipt(anchor, namespace.as_ref(), key), Err(missing.clone()));
+    reads.receipts.insert((anchor, namespace, key.to_vec()), ReceiptRead { iid: Iid::MIN, events: vec![], at: Timestamp(4) });
+    assert!(reads.contains(&missing));
+    assert_eq!(reads.receipt(anchor, namespace.as_ref(), key), Ok(None));
+}
+
+#[test]
 fn a_receipt_is_resolved_at_the_new_cut_even_without_another_write_of_its_key() {
     let budget = MemoryBudget::new(1 << 20);
     let mut admission = Admission::read(&budget).unwrap();

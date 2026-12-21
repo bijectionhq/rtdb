@@ -80,6 +80,15 @@ mod judge {
     pub use crate::judge_step;
 }
 
+#[path = "../../../../rust/crates/tx/src/transact/receipts/query.rs"]
+mod query;
+
+#[path = "../../../../verification/verus/receipt_visibility/round.rs"]
+mod round;
+
+#[path = "../../../../rust/crates/fold-persisted/src/persisted/read_set/slot.rs"]
+mod slot;
+
 #[path = "../../../../rust/crates/tx/src/transact/receipts/retained.rs"]
 mod retained;
 
@@ -106,6 +115,9 @@ use receipt::{ReceiptVersion, selected_receipt};
 use retained::Retained;
 use timestamp::Timestamp;
 use vstd::prelude::*;
+use vstd::view::DeepView;
+use std::collections::BTreeSet;
+use query::Lookup;
 
 verus! {
 
@@ -481,6 +493,115 @@ fn additional_restore<'a, R, U>(
         imposed(before, after, edge, rows@[i].position);
     }
     out
+}
+
+
+/// A successful read can disclose an answer only at an admitted
+/// checkpoint. A bounded key already settled by that checkpoint needs
+/// no row. For any other key, the first absent dependency suspends the
+/// read, even if a provisional computation treats a miss as a vacancy.
+type Round<T> = Result<Lookup<ReceiptStep<T>, round::Slot>, Invalid>;
+
+spec fn completed<T>(answer: Result<ReceiptStep<T>, Invalid>) -> Round<T> {
+    match answer {
+        Ok(step) => Ok(Lookup::Found(step)),
+        Err(error) => Err(error),
+    }
+}
+
+fn read_request<'a, R, U>(
+    scope: Scope<'_>, key: &ledger::RetryIdentity, floor: Option<Timestamp>, span: (u64, u32),
+    restores: Restores<'_>, rows: &'a round::Rows<R, U>, valid: i64, system: Option<i64>, intent: [u8; 32],
+) -> (out: Round<&'a R>)
+    requires key.valid(), round::ordered(rows),
+    ensures
+        !restores.admitted() ==> out == Err(Invalid::Checkpoint),
+        restores.admitted() && ledger::reached(ledger::deadline(key.wire()), floor)
+            ==> out == Ok(Lookup::Found(ReceiptStep::KeyExpired)),
+        out matches Ok(Lookup::NeedReads(missing)) ==> missing.deep_view() == set![round::index(scope, key.wire())],
+        (out matches Ok(Lookup::NeedReads(_))) <==>
+            restores.admitted() && !ledger::reached(ledger::deadline(key.wire()), floor)
+            && !rows.deep_view().contains_key(round::index(scope, key.wire())),
+        ({
+            let id = round::index(scope, key.wire());
+            let history = rows.deep_view()[id];
+            out == Ok(Lookup::Found(ReceiptStep::Proceed)) <==>
+                restores.admitted() && !ledger::reached(ledger::deadline(key.wire()), floor)
+                && rows.deep_view().contains_key(id)
+                && !(exists|i: int| #[trigger] wins(coordinates(history), valid, system, i)
+                     && history[i].occupied())
+        }),
+        ({
+            let id = round::index(scope, key.wire());
+            let history = rows.deep_view()[id];
+            restores.admitted() && !ledger::reached(ledger::deadline(key.wire()), floor)
+                && rows.deep_view().contains_key(id) ==>
+                forall|i: int| #[trigger] wins(coordinates(history), valid, system, i) ==>
+                    out == completed(delivery::expected_at(history[i].presentation(), intent,
+                        ledger::deadline(key.wire()), |time: Timestamp| deadline::due(time, span, floor),
+                        |p: u64| restores.undone(p), scope, key.wire()))
+        }),
+{
+    let mut misses = BTreeSet::new();
+    let history: &'a [Event<Recorded<R>, U>] = if restores.checked() && key.expired_horizon(floor).is_none() {
+        match round::fetch(rows, scope, key.as_bytes(), &mut misses) {
+            Some(row) => row.events.as_slice(),
+            None => {
+                assert(misses.deep_view() =~= set![round::index(scope, key.wire())]);
+                &[]
+            },
+        }
+    } else {
+        &[]
+    };
+    let provisional = retry_after_reopen(scope, key, floor, span, restores, history, valid, system, intent);
+    let response = query::answer(provisional, misses);
+    assert(misses@.len() == 0 ==> response == completed(provisional));
+    response
+}
+
+
+/// A successful prefetch at that same cut discharges the only
+/// dependency of this comparison. The replacement can contain an
+/// arbitrary history, including a refusal, a redaction or no events.
+fn repaired_read<R, U>(
+    scope: Scope<'_>, key: &ledger::RetryIdentity, floor: Option<Timestamp>, span: (u64, u32),
+    restores: Restores<'_>, mut rows: round::Rows<R, U>, valid: i64, system: Option<i64>,
+    intent: [u8; 32], replacement: round::Fetched<R, U>,
+)
+    requires key.valid(), round::ordered(&rows),
+{
+    let first = read_request(scope, key, floor, span, restores, &rows, valid, system, intent);
+    if let Ok(Lookup::NeedReads(request)) = first {
+        let ghost id = round::index(scope, key.wire());
+        assert(request.deep_view() == set![id]);
+        assert(!rows.deep_view().contains_key(id));
+        round::install(&mut rows, scope, key.as_bytes(), replacement);
+        let last = read_request(scope, key, floor, span, restores, &rows, valid, system, intent);
+        assert(!(last matches Ok(Lookup::NeedReads(_))));
+        assert(last == Ok(Lookup::Found(ReceiptStep::Proceed)) <==>
+            !(exists|i: int| #[trigger] wins(coordinates(replacement.events@), valid, system, i)
+                && replacement.events@[i].occupied()));
+    }
+}
+
+/// At every representable valid instant, skipping an unknown slot
+/// loses a distinction exactly when the accepted checkpoint leaves the
+/// key live. Absence and a single redacted occupancy suffice as witnesses.
+fn need_for_information(
+    scope: Scope<'_>, key: &ledger::RetryIdentity, floor: Option<Timestamp>, span: (u64, u32),
+    restores: Restores<'_>, valid: i64, time: Timestamp, position: u64, intent: [u8; 32],
+)
+    requires key.valid(), valid < i64::MAX,
+{
+    let rows: [Event<Recorded<u64>, ()>; 1] = [
+        Event { op: Operation::Redacted, position, system_time: time, lower: i64::MIN, upper: i64::MAX },
+    ];
+    let empty: [Event<Recorded<u64>, ()>; 0] = [];
+    let prior = retry_after_reopen(scope, key, floor, span, restores, &rows, valid, Some(time.0), intent);
+    let absent = retry_after_reopen(scope, key, floor, span, restores, &empty, valid, Some(time.0), intent);
+    assert(wins(coordinates(rows@), valid, Some(time.0), 0));
+    assert(prior != absent <==> restores.admitted() && !ledger::reached(ledger::deadline(key.wire()), floor));
 }
 
 }

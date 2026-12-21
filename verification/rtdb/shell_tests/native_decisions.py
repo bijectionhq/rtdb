@@ -238,7 +238,7 @@ class NativeDecisions(ShellCase):
              "visible::selected_receipt(&event.operation, event.header().version().transaction_version().0, event.system_from)",
              "visible::selected_receipt(&event.operation, 0, event.system_from)"),
             ("repair precedes disclosure or absence",
-             "if !misses.is_empty() { return Ok(Lookup::NeedReads(misses)); }", ""),
+             "query::answer(result, reads.into_misses())", "result.map(Lookup::Found)"),
             ("the read footprint seeds the attachment", "let mut entries = set.dependencies();", "let mut entries = BTreeSet::new();"),
             ("redaction cannot enter the absent arm",
              "Some(Retained::Redacted { position, .. }) => ReceiptState::Redacted { position },",

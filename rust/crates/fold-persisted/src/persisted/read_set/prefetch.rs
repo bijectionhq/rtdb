@@ -120,7 +120,7 @@ pub async fn prefetch_from(
                 let table = receipts_table();
                 let iid = reader.snapshot.iids(&table).at(*anchor, &anchored_receipt_id(*anchor, *namespace, key));
                 let events = reader.events(&table, (iid, iid), &mut |event| charge.event(event)).await?;
-                set.receipts.insert((*anchor, *namespace, key.clone()), ReceiptRead { iid, events, at: at.system_time });
+                slot::store(&mut set.receipts, *anchor, *namespace, key, ReceiptRead { iid, events, at: at.system_time });
             }
             ReadKey::BatchTime { pos } => {
                 let time = reader.batch_time(head, *pos, &mut |event| charge.event(event)).await?;

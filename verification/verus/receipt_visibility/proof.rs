@@ -32,6 +32,14 @@ mod judge {
 #[path = "../../../rust/crates/typed/src/judge/judge_step.rs"]
 pub mod judge_step;
 
+#[path = "../../../rust/crates/tx/src/transact/receipts/query.rs"]
+mod query;
+
+mod round;
+
+#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/slot.rs"]
+mod slot;
+
 #[path = "../../../rust/crates/tx/src/transact/receipts/retained.rs"]
 mod retained;
 

@@ -203,8 +203,8 @@ struct PlacedRow {
     vacated: Option<Iid>,
 }
 
-/// A decision's reads: the prefetched set, and every key it asked for that the set lacks. The
-/// set faults `rtdb/read-set-miss` on a key it never fetched, so each lookup checks first.
+/// A decision's reads include every key it asked for that the set lacks.
+/// A receipt lookup returns its own missing key. Other reads check first.
 pub(crate) struct Reads<'a> {
     record_facts: &'a dyn rtdb_format::log_record::RecordFacts,
     set: &'a ReadSet,
@@ -312,6 +312,8 @@ impl<'a> Reads<'a> {
 
     pub(crate) fn misses(&self) -> BTreeSet<ReadKey> { self.misses.borrow().clone() }
 
+    pub(super) fn into_misses(self) -> BTreeSet<ReadKey> { self.misses.into_inner() }
+
     pub(crate) fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
         self.held(ReadKey::Point { table: table.clone(), iid })?;
         self.set.point(table, iid)
@@ -397,8 +399,8 @@ impl<'a> Reads<'a> {
     /// The receipt row under `(namespace, key)` at `anchor`, if one was ever recorded: its body, or the occupancy a family
     /// erase left of it once it covered a unit the receipt depends on.
     pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<super::receipts::Retained<(&[u8], u64, Timestamp)>>> {
-        self.held(ReadKey::Receipt { anchor, namespace, key: key.as_bytes().to_vec() })?;
-        let row = self.set.receipt(anchor, namespace.as_ref(), key.as_bytes())?;
+        let fetched = self.set.receipt(anchor, namespace.as_ref(), key.as_bytes());
+        let row = super::receipts::require(fetched, &mut self.misses.borrow_mut()).ok_or_else(need_reads)?;
         super::receipts::from_read(row, |cells| {
             let (place, scope, identity, body) = ReceiptRow::columns(cells)?;
             if !super::receipts::same_row(anchor, key.as_bytes(), namespace, place, identity, scope) {
