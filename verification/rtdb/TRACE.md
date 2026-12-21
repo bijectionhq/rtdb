@@ -1095,6 +1095,11 @@ The Verus law `publication_coordinates` proves that acceptance is equivalent to 
 It covers both directions of the partial translation for every u64 position and i64 offset, including i64::MIN, and reconstructs every representable nonnegative alignment.
 The joint control allows a cut to cover its own announcement in both the guard and its contract, which must fail the composition law.
 The wrapper arguments and rejection of non-singleton frames remain caller bindings.
+The [catalog readback](../../rust/crates/fold-persisted/src/catalog/readback.rs) inverts the physical sequence before opening a published object.
+Only 62 bits remain for the cut after the two high tag bits.
+`physical_checkpoint_readback` proves that acceptance at a written slot requires the same cut, the full object and reconstructed top digests, the fold digest, the recorded system time and a covered version.
+Together with admission and the signed coordinate check, the first unapplied position is the successor of that physical cut whenever a tail remains.
+The comparison assumes the supplied digest bytes. Fetch, hashing, cache identity, decoding, database ownership and the asynchronous installation caller remain separate proof obligations.
 The [address model](RTDB/Log/FrameAddress.lean) checks both numeric bounds in `inverse` and `earlier_cut_iff`.
 A filtered fork seals at the staged unit. An unfiltered point may have a positive offset.
 For catalog-free import at position one, `import_iff` accepts exactly predecessor versions from one through the signed maximum and `imported_successor` recovers the successor version.

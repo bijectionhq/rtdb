@@ -178,6 +178,9 @@ pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
 /// Every failure but unavailable storage and an unreadable schema is refused `INSTALL_REFUSED`.
 pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &dyn std::fmt::Display| install_refused(detail);
+    if !super::readback::names_publication(root.name.seq, root_publish.through.0, &root.digest, &root_publish.root) {
+        return Err(refused(&"the catalog object does not name its published cut and digest"));
+    }
     let tx_id = i64::try_from(root_publish.frontier.0).map(TxId)
         .map_err(|_| refused(&"a published position exceeds the transaction id range"))?;
     let flushed = TransactionKey { tx_id, system_time: root_publish.t_through };
@@ -192,16 +195,16 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
             _ => refused(&error),
         })?
         .with_limits(catalogs.fold_meta_limits)?;
-    if head.catalog().top_digest(root_publish.through).map_err(|error| refused(&error))? != root_publish.root
-        || head.catalog().fold_digest(root_publish.through).map_err(|error| refused(&error))? != root_publish.fold
-    {
+    if !head.catalog().matches_publication(root_publish).map_err(|error| refused(&error))? {
         return Err(refused(&"the installed catalog does not match its publication"));
     }
     if head.catalog().database_id() != database_id(Uuid::from_bytes(head.meta.head().basis.database_id())) {
         return Err(refused(&"the installed fold belongs to another database"));
     }
-    if !root_publish.covers_version(head.meta.head().basis.version()) {
-        return Err(refused(&"the installed fold metadata runs past the position its root covers"));
+    if !super::readback::covered_head(
+        head.meta.head().basis.version().0, root_publish.frontier.0, head.meta.head().system_time.0, root_publish.t_through.0,
+    ) {
+        return Err(refused(&"the installed fold metadata disagrees with the published frontier or system time"));
     }
     Ok(catalogs.following(head))
 }
@@ -396,9 +399,7 @@ pub async fn open_imported_birth(
     let mut catalog = BoundedCatalog::install(
         imported.catalog_root(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache), catalogs.head_codec(),
     ).await?;
-    if catalog.top_digest(publish.through).map_err(|error| refused(&error))? != publish.root
-        || catalog.fold_digest(publish.through).map_err(|error| refused(&error))? != publish.fold
-    {
+    if !catalog.matches_publication(publish).map_err(|error| refused(&error))? {
         return Err(refused(&"the imported catalog does not match its publication"));
     }
     let mut meta = catalogs.open_image(&catalog)?.ok_or_else(|| refused(&"the imported root records no head"))?;

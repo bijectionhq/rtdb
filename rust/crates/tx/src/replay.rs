@@ -698,10 +698,7 @@ impl Committed {
             Some(_) => Arc::clone(head.catalog()),
             None => Arc::new(self.checkpoint_image(head.catalog(), meta)?),
         };
-        if publish.t_through != meta.head().system_time
-            || image.top_digest(publish.through).ok() != Some(publish.root)
-            || image.fold_digest(publish.through).ok() != Some(publish.fold)
-        {
+        if publish.t_through != meta.head().system_time || image.matches_publication(&publish).ok() != Some(true) {
             return Err(invalid("The publication names a catalog root other than the applied one"));
         }
         let window = meta.readable_window();
@@ -2238,6 +2235,43 @@ mod schema_admission_tests {
         state.apply(Lsn(2), beacon(rtdb_history::Entry::single(&batch)?), 0).await?;
         assert!(state.apply(Lsn(3), beacon(observation), 0).await?.is_none());
         assert_eq!(state.transactions.head().meta.principal_revocations().receipt(&row.principal()), Some((&row, Version(3))));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_cached_catalog_cannot_stand_for_another_cut_or_time() -> Result<()> {
+        use rtdb_catalog::publish::RootPublish;
+        use rtdb_fold_persisted::catalog::roots;
+        use rtdb_value::{coord::{Cut, Lsn, TimedCut, Version}, timestamp::Timestamp};
+        use uuid::Uuid;
+
+        let catalogs = crate::follower::tests::test_catalogs();
+        let db = Uuid::from_u128(42);
+        let head = roots::empty(db, &catalogs);
+        let through = Lsn(7);
+        let time = Timestamp(100);
+        let meta = head.meta.advance(TimedCut { basis: Cut::new(db.into_bytes(), 47), system_time: time })?;
+        let image = head.catalog().with_head_image_with(&meta, &rtdb_fold_persisted::BaseHead, &roots::base_inventory())?;
+        let (object, sealed) = roots::write_root(&image, head.catalog(), through, &catalogs.store).await?;
+        let publish = RootPublish {
+            through, frontier: Version(47), root: object.digest, codec: 1, chain: [0; 32],
+            fold: sealed.fold_digest(through)?, t_through: time, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+        };
+        let opened = roots::open(object, &publish, &catalogs).await?;
+        assert_eq!(opened.meta.head(), meta.head());
+        let alias = Lsn((1_u64 << 62) | through.0);
+        let oversized = RootPublish { through: alias, frontier: Version(alias.0), ..publish.clone() };
+        assert_eq!(roots::root(db, &oversized), object);
+        for wrong in [
+            oversized,
+            RootPublish { through: Lsn(8), ..publish.clone() },
+            RootPublish { t_through: Timestamp(101), ..publish.clone() },
+            RootPublish { frontier: Version(46), ..publish.clone() },
+            RootPublish { fold: [1; 32], ..publish.clone() },
+        ] {
+            let error = roots::open(object, &wrong, &catalogs).await.err().expect("substituted publication");
+            assert_eq!(error.code, rtdb_fold_persisted::errors::INSTALL_REFUSED);
+        }
         Ok(())
     }
 

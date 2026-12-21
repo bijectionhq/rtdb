@@ -1,6 +1,10 @@
 {
   "summary": "Intake ordering, the SHARD-v1 acknowledgement and readiness models, signed frame coordinates and the Multi journal replay cut, checkpoint scan, contiguity and trim rules.",
   "caller_sources": [
+    "rust/crates/fold-persisted/src/catalog/pages.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/root.rs",
+    "rust/crates/fold-persisted/src/catalog/roots.rs",
+    "rust/crates/fold-persisted/src/sections/catalog.rs",
     "rust/crates/history/src/frame_header.rs",
     "rust/crates/log/src/segment_log/scan.rs",
     "rust/crates/tx/src/replay.rs"
@@ -16,6 +20,7 @@
     "proof::intake::next_ordinal": "rust/crates/fold-core/src/intake.rs",
     "proof::journal_checkpoint::admitted_step_is_one_successor": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::independent_admission_basis": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::physical_checkpoint_readback": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::publication_coordinates": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_pages::admitted_page_extends_the_applied_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::only_unpromised_tail_can_end": "verification/verus/fold/journal_pages.rs",
@@ -33,6 +38,12 @@
     "proof::laws::the_raw_log_head_regresses_a_fresh_reader": "verification/verus/fold/laws.rs",
     "proof::laws::unapplied_record_cannot_be_acknowledged": "verification/verus/fold/laws.rs",
     "proof::projections::readiness_code_commutes": "verification/verus/fold/projections.rs",
+    "proof::readback::covered_head": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::names_publication": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::representable": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::same_digest": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::same_image": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::sequence": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::ready::readiness": "verification/verus/fold/ready.rs",
     "proof::replay_order::admits_checkpoint": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::admits_entry": "rust/crates/log/src/segment_log/replay_order.rs",
@@ -49,6 +60,147 @@
     "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs"
   },
   "controls": {
+    "catalog_cut_uses_reserved_bit": {
+      "defect": "Allow the first physical cut that overlaps a top-page tag bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "TOP_PAGE_SEQ.checked_add(through).is_some()",
+          "replace": "through <= 0x4000_0000_0000_0000u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "representable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "catalog_reader_masks_oversized_cut": {
+      "defect": "Accept a name by re-encoding a cut whose high bits are discarded.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "seq.checked_sub(TOP_PAGE_SEQ) == Some(through)",
+          "replace": "seq == sequence(through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "names_publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "catalog_object_ignores_digest": {
+      "defect": "Accept a different object digest in the right slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "Some(through) && same_digest(stored, expected)",
+          "replace": "Some(through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "names_publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "catalog_ignores_fold": {
+      "defect": "Accept a matching top page without checking the fold digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "same_digest(observed_top, top) && same_digest(observed_fold, fold)",
+          "replace": "same_digest(observed_top, top)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "same_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "catalog_ignores_top": {
+      "defect": "Accept a matching fold without checking the top digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "same_digest(observed_top, top) && same_digest(observed_fold, fold)",
+          "replace": "same_digest(observed_fold, fold)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "same_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "catalog_time_mismatch": {
+      "defect": "Restore at a time differing from the published cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "    applied <= frontier && recorded == published\n",
+          "replace": "    applied <= frontier\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "covered_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "catalog_frontier_regression": {
+      "defect": "Restore metadata beyond the published version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "    applied <= frontier && recorded == published\n",
+          "replace": "    recorded == published\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "covered_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "catalog_contract_ignores_slot": {
+      "defect": "Drop slot identity from both the runtime guard and its contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "seq.checked_sub(TOP_PAGE_SEQ) == Some(through) && same_digest(stored, expected)",
+          "replace": "same_digest(stored, expected)"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "seq as int == 0xc000_0000_0000_0000u64 + through && stored@ == expected@",
+          "replace": "stored@ == expected@"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "physical_checkpoint_readback",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "empty_page_releases_promised_position": {
       "defect": "Allow ordinary reads to end early on a lower quorum.",
       "mutate": [
@@ -247,6 +399,11 @@
         {
           "file": "verification/verus/fold/journal_checkpoint.rs",
           "function": "publication_coordinates",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "physical_checkpoint_readback",
           "category": "assertion failed"
         }
       ]
@@ -521,6 +678,11 @@
         {
           "file": "verification/verus/fold/journal_pages.rs",
           "function": "trim_and_open_leave_no_hole",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "physical_checkpoint_readback",
           "category": "assertion failed"
         },
         {

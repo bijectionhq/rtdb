@@ -18,7 +18,7 @@ use super::{
     BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LEAF_PAGE_SEQ, LeafPage, MetaPage, PAGE_FORMAT, PageCache,
     PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage, encode_table,
     masks::{MaskPage, MergeImage},
-    TOP_PAGE_SEQ, TopMeta, TopPage, decode_table,
+    TopMeta, TopPage, decode_table,
     census_pages::CensusPages, corrupt, decode, decode_schema, encode, encode_schema, encode_top, root_name, sha256,
     TopTail, tables::{TableBody, TopTables},
 };
@@ -559,9 +559,21 @@ impl BoundedCatalog {
     /// floor, so replay to the same position reproduces it.
     /// Refuses as [`BoundedCatalog::top_digest`] does.
     pub fn fold_digest(&self, through: Lsn) -> Result<Digest> {
-        Ok(sigma_cat(&CatalogMetadata {
-            catalog: self.top_digest(through)?, intake: &self.root.fold.intake(), history_floor: Version(self.root.fold.history_floor),
-        }))
+        Ok(self.publication_digests(through)?.1)
+    }
+
+    fn publication_digests(&self, through: Lsn) -> Result<(Digest, Digest)> {
+        let catalog = self.top_digest(through)?;
+        let fold = sigma_cat(&CatalogMetadata {
+            catalog, intake: &self.root.fold.intake(), history_floor: Version(self.root.fold.history_floor),
+        });
+        Ok((catalog, fold))
+    }
+
+    /// Reconstruct the top page once. The fold must bind that same reconstruction.
+    pub fn matches_publication(&self, publish: &rtdb_catalog::publish::RootPublish) -> Result<bool> {
+        let (top, fold) = self.publication_digests(publish.through)?;
+        Ok(crate::catalog::readback::same_image(&top, &fold, &publish.root, &publish.fold))
     }
 
     /// The pages named since `since`, ending with the top page named for the transaction cut `through` an `RootPublish`
@@ -572,7 +584,7 @@ impl BoundedCatalog {
         if since.root.database_id != self.root.database_id || since.root.next_page > self.root.next_page {
             return Err(Anomaly::from_code(crate::errors::DELTA_BASE, "A catalog delta must start from an earlier image of the same catalog"));
         }
-        if through.0 & TOP_PAGE_SEQ != 0 {
+        if !crate::catalog::readback::representable(through.0) {
             return Err(Anomaly::from_code(crate::errors::ROOT_CUT, "A catalog root's cut exceeds the top-page name space"));
         }
         let fresh = |page: &PageRef| page.name.space == ObjectSpace::from(self.root.database_id) && page.name.seq & !LEAF_PAGE_SEQ >= since.root.next_page;

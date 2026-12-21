@@ -1,6 +1,7 @@
 mod decision;
 mod pages;
 mod placed;
+pub(crate) mod readback;
 pub mod retirement;
 pub mod roots;
 pub use decision::{BoundedCatalogDecision, CatalogRefusal};

@@ -94,6 +94,9 @@ pub struct RootPublish(pub KernelRootPublish);
 
 impl RootPublish {
     pub(crate) fn to_proto(&self) -> Result<proto::RootPublish> {
+        if !crate::catalog::readback::representable(self.0.through.0) {
+            return Err(invalid("Root publish cut exceeds the top-page name space"));
+        }
         if self.0.writer_history_floor > self.0.through.0 {
             return Err(invalid("Root publish writer history floor exceeds its covered position"));
         }
@@ -137,6 +140,9 @@ impl TryFrom<proto::RootPublish> for RootPublish {
                 .map_err(|_| invalid("A root publish digest has 32 bytes"))
         };
         let through = wire.through.ok_or_else(missing)?;
+        if !crate::catalog::readback::representable(through) {
+            return Err(invalid("Root publish cut exceeds the top-page name space"));
+        }
         let writer_history_floor = wire.writer_history_floor.ok_or_else(missing)?;
         if writer_history_floor > through {
             return Err(invalid("Root publish writer history floor exceeds its covered position"));
@@ -337,6 +343,14 @@ mod tests {
             writer_history_floor: 0,
         });
         assert_eq!(RootPublish::try_decode(&root.encode().unwrap()).unwrap(), root);
+        let last = (1_u64 << 62) - 1;
+        let upper = RootPublish(KernelRootPublish { through: Lsn(last), frontier: Version(last + 1), ..root.0.clone() });
+        assert_eq!(RootPublish::try_decode(&upper.encode().unwrap()).unwrap(), upper);
+        let oversized = RootPublish(KernelRootPublish { through: Lsn(last + 1), ..root.0.clone() });
+        assert!(oversized.encode().is_err());
+        let mut wire = root.to_proto().unwrap();
+        wire.through = Some(last + 1);
+        assert!(RootPublish::try_decode(&wire.encode_to_vec()).is_err());
         assert!(RootPublish::try_decode(&proto::RootPublish {
             through: Some(8),
             root: Some(vec![1; 32]),

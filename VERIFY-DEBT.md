@@ -1163,6 +1163,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   The revised caller bindings in `frame-address`, `multi-replay` and `native-decisions` await the shell pass.
 - fix(lean): bound frame addresses and distinguish unfiltered and imported births.
   The updated `frame-commitment` bindings and mutations covering `ForkedBirth::imported` and `opens_import` await the shell pass.
+- fix(recovery): bind catalog readback to the physical publication and recorded time.
+  The Verus fold area checks the production decisions and the physical readback composition.
+  The native cases `cargo test --locked -p rtdb-tx --lib a_cached_catalog_cannot_stand_for_another_cut_or_time` and `cargo test --locked -p rtdb-fold-persisted --lib catalog_sections_round_trip_and_refuse_malformed_wire` remain unrun.
+  The revised `multi-replay` and `boundary-basis` bindings await the shell pass.
 - refactor(log): verify page admission and cursor delivery through replay.
   The native stream cases remain unrun (`cargo test --locked -p rtdb-log --lib segment_log::scan::tests`).
   The caller substitutions in `multi-replay` and `suspension` await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_retained_replay_requires_every_evidenced_position shell_tests.writer.WriterShellTests.test_record_scan_carries_the_admitted_next_position_and_preserves_unread_results`.

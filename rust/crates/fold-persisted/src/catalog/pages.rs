@@ -73,7 +73,7 @@ pub use tables::PublicationPages;
 use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
-pub const TOP_PAGE_SEQ: u64 = 3 << 62;
+use super::readback::TOP_PAGE_SEQ;
 const PAGE_FORMAT: u32 = 27;
 const RETIRED_MASKED_FORMAT: u32 = 28;
 const RETIRED_EXTENSION_FORMAT: u32 = 29;
@@ -104,8 +104,11 @@ fn stored_key(page: PageRef, names: &ObjectNameKey) -> Result<ObjectKey> {
     if is_top(&page.name) { root_key(&page.edge(), names) } else { page_key(&page.name) }
 }
 
-/// The name of the top page an `RootPublish` with `through` names: the root's transaction id is its cut.
-pub fn root_name(database_id: SpaceId, through: Lsn) -> ObjectName { ObjectName { space: database_id.into(), seq: TOP_PAGE_SEQ | through.0 } }
+/// Encode a physical cut in the top-page subspace. The reader checks the inverse
+/// against the full published cut before opening the object.
+pub fn root_name(database_id: SpaceId, through: Lsn) -> ObjectName {
+    ObjectName { space: database_id.into(), seq: super::readback::sequence(through.0) }
+}
 
 /// The database id a database's catalog pages are named under.
 pub fn database_id(database: uuid::Uuid) -> SpaceId {

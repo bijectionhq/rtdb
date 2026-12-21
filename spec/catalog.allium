@@ -139,6 +139,11 @@
 -- Only the recorded pair of Place and adoption versions replays without another fold.
 -- Read capture, fork projection, renaming for birth and root publication refuse either side, pending returns and composed candidates.
 -- A top page with a different logical version line from its catalog identity refuses restore even without a placement tail.
+-- Two high sequence bits identify a top page, leaving a 62-bit physical cut.
+-- Refuse an oversized cut on publication and recovery even if its truncated address and digest match an earlier page.
+-- Before installing a published catalog, invert the object sequence to its physical cut and match the object digest.
+-- Reconstruct the top page once and check both its digest and the fold digest computed from it.
+-- The installed metadata may precede the publication frontier and must have the publication's exact system time.
 -- The ordinary source remains independently readable under its held cut and current erasure obligations.
 -- No candidate, lost copy or absent acknowledgement permits source retirement or distributed retry.
 -- TrieCatalog presents the live published files to scans as descriptors with physical object names.

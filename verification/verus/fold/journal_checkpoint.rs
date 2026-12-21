@@ -1,9 +1,44 @@
 use crate::checkpoint::{Announcement, Image, Scan, last};
+use crate::readback::{covered_head, names_publication, representable, same_image, sequence};
 use crate::replay_order::{admits_entry, following};
 use crate::version_line::{alignment, earlier_cut, position, version};
 use vstd::prelude::*;
 
 verus! {
+
+// Hold the database fixed. Even byte-identical images at different cuts
+// must not substitute for each other. Use the actual physical name, wire
+// bound, digest comparisons, publication check and replay successor.
+fn physical_checkpoint_readback(
+    written: u64, through: u64, publication: u64, offset: i64,
+    predecessor: u64, target: u64, applied: u64, frontier: u64, recorded: i64, published: i64,
+    object: &[u8; 32], observed: &[u8; 32], fold: &[u8; 32], expected: &[u8; 32], expected_fold: &[u8; 32],
+) {
+    let seq = sequence(written);
+    let fits = representable(written);
+    let own = names_publication(seq, written, object, object);
+    assert(own == fits);
+    if fits {
+        let address = names_publication(seq, through, object, expected);
+        let image = same_image(observed, fold, expected, expected_fold);
+        let metadata = covered_head(applied, frontier, recorded, published);
+        assert((address && image && metadata) == (
+            written == through && object@ == expected@ && observed@ == expected@ && fold@ == expected_fold@
+                && applied <= frontier && recorded == published
+        ));
+        let placed = earlier_cut(publication, through, frontier, offset);
+        let admitted = crate::replay_order::admits_checkpoint(predecessor, through);
+        if address && image && metadata && placed == Some(true) && admitted && through <= target {
+            let inverse = position(frontier, offset);
+            assert(inverse == Some(written));
+            assert(predecessor <= written <= target && written < publication);
+            if through < target {
+                let next = following(written);
+                assert(next matches Some(n) && n as int == through + 1 && n <= target);
+            }
+        }
+    }
+}
 
 // A publication check is about the image's version at its own cut.
 // In either direction the inverse recovers the original coordinate, including

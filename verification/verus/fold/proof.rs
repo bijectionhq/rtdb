@@ -20,4 +20,7 @@ mod journal_pages;
 #[path = "../../../rust/crates/history/src/frame_header/version_line.rs"]
 mod version_line;
 
+#[path = "../../../rust/crates/fold-persisted/src/catalog/readback.rs"]
+mod readback;
+
 fn main() {}

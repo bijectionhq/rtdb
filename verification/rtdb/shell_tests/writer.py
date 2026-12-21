@@ -2012,11 +2012,13 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("multi-replay", law, original, (mutant,))
 
     def test_root_install_refuses_metadata_beyond_the_published_version(self):
-        self.check_rejected_replacements(
-            "multi-replay", "root metadata stops at the position its publication covers",
-            "if !root_publish.covers_version(head.meta.head().basis.version()) {",
-            ("if false {", "if head.meta.head().basis.version().0 > root_publish.through.0 {"),
-        )
+        for original, mutant in (
+            ("head.meta.head().basis.version().0, root_publish.frontier.0", "head.meta.head().basis.version().0, root_publish.through.0"),
+            ("head.meta.head().system_time.0, root_publish.t_through.0", "root_publish.t_through.0, root_publish.t_through.0"),
+        ):
+            self.check_rejected_replacements(
+                "multi-replay", "root metadata stops at the position its publication covers", original, (mutant,),
+            )
 
     def test_the_home_writer_feeds_its_seal_archive_before_replying(self):
         for law, original, mutants in (
@@ -2245,13 +2247,19 @@ class WriterShellTests(ShellCase):
 
     def test_multi_recovery_rejects_a_substituted_catalog_or_fold_digest(self):
         shell = "multi-replay"
-        top = "head.catalog().top_digest(root_publish.through).map_err(|error| refused(&error))? != root_publish.root"
-        fold = "head.catalog().fold_digest(root_publish.through).map_err(|error| refused(&error))? != root_publish.fold"
-        for comparison in (top, fold):
+        for comparison in (
+            "!super::readback::names_publication(root.name.seq, root_publish.through.0, &root.digest, &root_publish.root)",
+            "!head.catalog().matches_publication(root_publish).map_err(|error| refused(&error))?",
+        ):
             self.check_rejected_replacements(
                 shell, "open checks the published catalog and fold digests after installation",
                 comparison, ("false",),
             )
+        self.check_rejected_replacements(
+            shell, "catalog comparison recomputes both digests from the same top page",
+            "same_image(&top, &fold, &publish.root, &publish.fold)",
+            ("same_image(&top, &fold, &top, &publish.fold)", "same_image(&top, &fold, &publish.root, &fold)"),
+        )
 
     def test_multi_replay_resume_checks_digest_epoch_and_payload(self):
         shell = "multi-replay"

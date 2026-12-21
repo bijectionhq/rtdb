@@ -46,8 +46,8 @@
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {
-        "open checks the published catalog and fold digests after installation": "(?s)fn open\\(root: ObjectRef, root_publish: &RootPublish.*?HeadState::install_with\\(.*?\\|catalog\\| catalogs\\.open_image\\(catalog\\)\\).*?if head\\.catalog\\(\\)\\.top_digest\\(root_publish\\.through\\)\\.map_err\\(\\|error\\| refused\\(&error\\)\\)\\? != root_publish\\.root\\s*\\|\\| head\\.catalog\\(\\)\\.fold_digest\\(root_publish\\.through\\)\\.map_err\\(\\|error\\| refused\\(&error\\)\\)\\? != root_publish\\.fold\\s*\\{\\s*return Err",
-        "root metadata stops at the position its publication covers": "if !root_publish\\.covers_version\\(head\\.meta\\.head\\(\\)\\.basis\\.version\\(\\)\\) \\{\\s*return Err\\(refused\\(&\"the installed fold metadata runs past the position its root covers\"\\)\\);\\s*\\}\\s*Ok\\(catalogs\\.following\\(head\\)\\)"
+        "open checks the published catalog and fold digests after installation": "(?s)fn open\\(root: ObjectRef, root_publish: &RootPublish.*?if !super::readback::names_publication\\(root\\.name\\.seq, root_publish\\.through\\.0, &root\\.digest, &root_publish\\.root\\) \\{\\s*return Err\\(refused\\(&\"[^\"]+\"\\)\\);\\s*\\}.*?HeadState::install_with\\(root, &catalogs\\.store,.*?\\|catalog\\| catalogs\\.open_image\\(catalog\\)\\).*?if !head\\.catalog\\(\\)\\.matches_publication\\(root_publish\\)\\.map_err\\(\\|error\\| refused\\(&error\\)\\)\\? \\{\\s*return Err",
+        "root metadata stops at the position its publication covers": "if !super::readback::covered_head\\(\\s*head\\.meta\\.head\\(\\)\\.basis\\.version\\(\\)\\.0, root_publish\\.frontier\\.0, head\\.meta\\.head\\(\\)\\.system_time\\.0, root_publish\\.t_through\\.0,\\s*\\) \\{\\s*return Err\\(refused\\(&\"the installed fold metadata disagrees with the published frontier or system time\"\\)\\);\\s*\\}\\s*Ok\\(catalogs\\.following\\(head\\)\\)"
       }
     },
     {
@@ -55,7 +55,8 @@
         "rust/crates/fold-persisted/src/catalog/pages/root.rs"
       ],
       "require": {
-        "catalog install resolves the exact published root through the shared cache": "cache\\.installed_image\\(\\&store,\\s+PageRef\\s+\\{\\s+name:\\s+root\\.name,\\s+digest:\\s+root\\.digest\\s+\\}\\)\\.await\\?",
+        "catalog install resolves the exact published root through the shared cache": "cache\\.installed_image\\(&store,\\s*PageRef::from\\(root\\)\\)\\.await\\?",
+        "catalog comparison recomputes both digests from the same top page": "(?s)fn publication_digests\\(&self, through: Lsn\\).*?let catalog = self\\.top_digest\\(through\\)\\?;\\s*let fold = sigma_cat\\(&CatalogMetadata \\{\\s*catalog, intake: &self\\.root\\.fold\\.intake\\(\\), history_floor: Version\\(self\\.root\\.fold\\.history_floor\\),\\s*\\}\\);\\s*Ok\\(\\(catalog, fold\\)\\).*?fn matches_publication\\(&self, publish: &rtdb_catalog::publish::RootPublish\\).*?let \\(top, fold\\) = self\\.publication_digests\\(publish\\.through\\)\\?;\\s*Ok\\(crate::catalog::readback::same_image\\(&top, &fold, &publish\\.root, &publish\\.fold\\)\\)",
         "a root cache miss opens the exact published root through the checked top reader": "(?s)fn checked_top\\(&self, root: PageRef\\).*?let \\(top, mut weight\\) = self\\.read_top\\(root\\)\\.await\\?;.*?fn read\\(store: \\&PageStore, root: PageRef\\).*?store\\.checked_top\\(root\\)\\.await\\?;"
       }
     },
