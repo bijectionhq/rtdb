@@ -1323,6 +1323,14 @@ Every admitted batch page either ends the packet or moves the next request forwa
 `packet_first_failure` checks the earliest error for arbitrary payloads, and `packet_resident` maps each slot of the clipped read back to its physical ordinal in the pages.
 These checks use the production page, append, index backfill and read functions.
 The async read loop, provider delivery, native ordinal projection and correctness of the supplied decoder remain separate.
+Verus `codec` checks the [plaintext entry codec](../../rust/crates/log/src/segment_log/record_frame.rs).
+The restored epoch, each signed interval at its original position and all record bytes follow from [entry_round_trip](../verus/codec/laws.rs).
+Raw bytes can start with any prefix, including the former compression marker.
+The fixed overhead is 16 bytes plus 24 per folded witness.
+Only a shorter compressed candidate including its four-byte expanded length can replace the record.
+The inverse assumes a selected compressed candidate inflates correctly, allocation succeeds and the projected witness pairs are ordered.
+The production conversions between those pairs and `FoldedWitness`, Zstd, the decision to request compression and the entry's enclosing storage layer require separate correspondence.
+The version-window model in this Verus area concerns checkpoint images only.
 A filtered fork seals at the staged unit. An unfiltered point may have a positive offset.
 For catalog-free import at position one, `import_iff` accepts exactly predecessor versions from one through the signed maximum and `imported_successor` recovers the successor version.
 These are coordinate checks after validating the birth and any fork catalog and filter. The byte decoders and their arguments are separate obligations.

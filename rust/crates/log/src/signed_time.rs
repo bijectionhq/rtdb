@@ -83,7 +83,7 @@ impl FoldedWitness {
         WitnessedLower::from_durable_fact(self.fact)
     }
 
-    /// Wire pair `(safe_lower_us, safe_upper_us)` persisted in `RTE\x03`.
+    /// Wire pair `(safe_lower_us, safe_upper_us)` persisted in `RTE\x04` or `RTZ\x04`.
     pub const fn wire_bounds(&self) -> (i64, i64) {
         let lo = self.fact.safe_lower_us();
         let hi = match self.fact.safe_upper_us() {
@@ -135,7 +135,7 @@ impl FoldedWitness {
         Self { through, fact }
     }
 
-    /// Restores a previously widened `RTE\x03` persisted entry without re-widening.
+    /// Restores a previously widened `RTE\x04` or `RTZ\x04` persisted entry without re-widening.
     pub(crate) fn from_persisted(through: Lsn, safe_lower_us: i64, safe_upper_us: i64) -> Option<Self> {
         let fact = DurableTimeFact::from_persisted(safe_lower_us, Some(safe_upper_us), ClockBounds::DEFAULT)?;
         Some(Self { through, fact })

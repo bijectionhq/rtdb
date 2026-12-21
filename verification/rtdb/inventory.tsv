@@ -442,6 +442,8 @@ verification/verus/checkpoint_discovery/laws.rs	-	verus	retire	r-w9-retire-docs	
 verification/verus/checkpoint_discovery/laws.rs	checkpoint_discovery	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
 verification/verus/checkpoint_discovery/proof.rs	-	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
 verification/verus/checkpoint_discovery/proof.rs	checkpoint_discovery	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
+rust/crates/log/src/segment_log/record_frame.rs	codec	verus	keep	r-w2-fold	RTDB.System.Multi.unpackRecord and entry_round_trip for raw and compressed payloads	design	active
+rust/crates/value/src/big_endian.rs	codec	verus	keep	r-w2-fold	Epoch and position-indexed witness words in entry_round_trip	design	active
 verification/verus/codec/area.json	-	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
 verification/verus/codec/area.json	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
 verification/verus/codec/codec.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Image model without a production codec version	design	active

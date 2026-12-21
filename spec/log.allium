@@ -81,6 +81,13 @@
 -- Simulation retains each wire record's stored byte charge at its original offset, independent of the fresh suffix.
 -- The writer observation uses the prepared charge at the same ordinal, before any acknowledgement.
 -- Matching aggregate sizes cannot establish per-member accounting or settlement.
+-- A v4 journal entry names its codec in the four-byte tag before the epoch and count.
+-- RTE carries opaque raw bytes. RTZ carries a four-byte expanded length and Zstd data.
+-- The first record byte follows the 16-byte header and the 24 bytes of each folded witness in order.
+-- Each witness carries its original position and signed lower and upper bounds.
+-- Only a strictly shorter representation including its length word replaces a raw record.
+-- Compression is attempted from half the append byte budget through the 64 MiB input ceiling.
+-- Opening a compressed entry requires a positive declared length within that ceiling and exactly that many recovered bytes.
 -- Replay retains one charge per applied record in physical order.
 -- The exact sum of the retained charges must fit an unsigned 64-bit byte count.
 -- An overflow refuses the candidate before advancing the applied prefix.

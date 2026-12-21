@@ -98,7 +98,7 @@ impl WitnessedLower {
     }
 
     /// Restores a lower bound that was ALREADY widened once before persistence
-    /// (for example `HeadWitness` or an `RTE\x03` folded witness).
+    /// (for example `HeadWitness` or an `RTE\x04` or `RTZ\x04` folded witness).
     pub const fn from_persisted_widened(widened: Timestamp) -> Self {
         Self(widened)
     }

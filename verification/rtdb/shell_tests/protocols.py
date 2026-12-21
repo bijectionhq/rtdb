@@ -718,6 +718,21 @@ class ProtocolsShellTests(ShellCase):
             fork_seal, (fork_seal.replace("SealEvidence", "FenceBacked"),),
         )
 
+    def test_v4_entries_preserve_epoch_witnesses_and_payload(self):
+        law = "plaintext replay preserves epoch, folded positions and the selected record length"
+        for original, changed in (
+            ("if record.len() > MAX_DECODED_RECORD_BYTES", "if false"),
+            ("encode_entry(epoch.0, &witnessed, record, candidate.as_deref())",
+             "encode_entry(epoch.0, &[], record, candidate.as_deref())"),
+            ("(folded.through.0, lo, hi)", "(folded.through.0, lo, lo)"),
+            ("crate::FoldedWitness::from_persisted(Lsn(at), lo, hi)",
+             "crate::FoldedWitness::from_persisted(Lsn(0), lo, hi)"),
+            ("zstd::bulk::decompress(encoded, length)", "zstd::bulk::decompress(encoded, 1)"),
+            ("Ok(Framed { epoch: WriterEpoch(epoch), witnessed, record })",
+             "Ok(Framed { epoch: WriterEpoch(0), witnessed, record })"),
+        ):
+            self.check_rejected_replacements("standing", law, original, (changed,))
+
     def test_signed_packet_pages_preserve_the_member_bound(self):
         law = "the signed count and predecessor bound every page before opening"
         for original, changed in (

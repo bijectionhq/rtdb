@@ -196,7 +196,7 @@ mod retained;
 pub use retained::{Retained, RetainedEnd};
 mod scan;
 pub use scan::{FindTxError, Records, ScanError};
-use record_frame::{COMPRESSED_RECORD_HEADER, Frame, MAX_DECODED_RECORD_BYTES};
+use record_frame::MAX_DECODED_RECORD_BYTES;
 
 pub fn retained_charge(payload_len: usize) -> u64 {
     payload_len.max(1) as u64
@@ -602,8 +602,16 @@ pub struct PreparedPlain {
 
 impl PreparedPlain {
     fn new(epoch: WriterEpoch, record: &[u8], witnessed: Vec<crate::FoldedWitness>) -> Result<Self> {
-        let record = pack_record(record)?;
-        let bytes = encode_entry(epoch.0, &witnessed, &record)?;
+        if record.len() > MAX_DECODED_RECORD_BYTES {
+            return Err(segment_log_error(SegmentLogError::TooLarge { max: MAX_DECODED_RECORD_BYTES }));
+        }
+        let candidate = if record.len() >= APPEND_BYTES / 2 {
+            Some(zstd::bulk::compress(record, 1)
+                .map_err(|error| Anomaly::from_code(crate::errors::LOG_RECORD_COMPRESSION, error.to_string()))?)
+        } else {
+            None
+        };
+        let bytes = encode_entry(epoch.0, &witnessed, record, candidate.as_deref())?;
         Ok(Self { bytes, witnessed })
     }
 
@@ -2396,50 +2404,17 @@ pub fn write_error(error: WriteError) -> SegmentLogError {
     }
 }
 
-/// Entry framing v3 carries each round's folded interval at its original position.
-const ENTRY_FORMAT: &[u8] = b"RTE\x03";
-
-fn encode_entry(epoch: u64, witnessed: &[crate::FoldedWitness], record: &[u8]) -> Result<Vec<u8>> {
-    let count = u32::try_from(witnessed.len()).map_err(|_| invalid_entry())?;
-    let mut bytes = ENTRY_FORMAT.to_vec();
-    bytes.extend_from_slice(&epoch.to_be_bytes());
-    bytes.extend_from_slice(&count.to_be_bytes());
-    for folded in witnessed {
+fn encode_entry(
+    epoch: u64, witnessed: &[crate::FoldedWitness], record: &[u8], compressed: Option<&[u8]>,
+) -> Result<Vec<u8>> {
+    record_frame::encode(epoch, witnessed, |folded| {
         let (lo, hi) = folded.wire_bounds();
-        bytes.extend_from_slice(&folded.through.0.to_be_bytes());
-        bytes.extend_from_slice(&lo.to_be_bytes());
-        bytes.extend_from_slice(&hi.to_be_bytes());
-    }
-    bytes.extend_from_slice(record);
-    Ok(bytes)
+        (folded.through.0, lo, hi)
+    }, record, compressed).ok_or_else(invalid_entry)
 }
 
 fn invalid_entry() -> Anomaly {
     Anomaly::from_code(crate::errors::LOG_ENTRY, "A log entry's header is malformed")
-}
-
-fn decode_entry(bytes: &[u8]) -> Result<(u64, Vec<crate::FoldedWitness>, &[u8])> {
-    fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
-        let (value, rest) = bytes.split_first_chunk().ok_or_else(invalid_entry)?;
-        *bytes = rest;
-        Ok(*value)
-    }
-
-    let mut rest = bytes.strip_prefix(ENTRY_FORMAT).ok_or_else(invalid_entry)?;
-    let epoch = u64::from_be_bytes(take(&mut rest)?);
-    let count = u32::from_be_bytes(take(&mut rest)?) as usize;
-    if count > rest.len() / 24 {
-        return Err(invalid_entry());
-    }
-    let mut witnessed = Vec::with_capacity(count);
-    for _ in 0..count {
-        let through = Lsn(u64::from_be_bytes(take(&mut rest)?));
-        let lo = i64::from_be_bytes(take(&mut rest)?);
-        let hi = i64::from_be_bytes(take(&mut rest)?);
-        let folded = crate::FoldedWitness::from_persisted(through, lo, hi).ok_or_else(invalid_entry)?;
-        witnessed.push(folded);
-    }
-    Ok((epoch, witnessed, rest))
 }
 
 /// The entry `bytes` as [`SegmentLog::frame`] laid it out.
@@ -2467,46 +2442,19 @@ fn idle_intervals(header: &FrameHeader) -> impl Iterator<Item = crate::FoldedWit
 }
 
 pub fn unframe_payload(bytes: &[u8]) -> Result<Framed> {
-    let (epoch, witnessed, record) = decode_entry(bytes)?;
-    Ok(Framed { epoch: WriterEpoch(epoch), witnessed, record: unpack_record(record)? })
+    let invalid = || Anomaly::from_code(crate::errors::LOG_RECORD_COMPRESSION, "Invalid compressed log record");
+    let (epoch, witnessed, record) = record_frame::decode(
+        bytes,
+        |(at, lo, hi)| crate::FoldedWitness::from_persisted(Lsn(at), lo, hi),
+        |encoded, length| zstd::bulk::decompress(encoded, length).ok(),
+    ).map_err(|issue| match issue {
+        record_frame::Issue::Entry => invalid_entry(),
+        record_frame::Issue::Compression => invalid(),
+    })?;
+    Ok(Framed { epoch: WriterEpoch(epoch), witnessed, record })
 }
 
 pub fn opened_charge(bytes: &[u8]) -> Result<u64> { commitment::StoredFrame::opened_charge(bytes) }
-
-fn pack_record(bytes: &[u8]) -> Result<Vec<u8>> {
-    if bytes.len() < APPEND_BYTES / 2 {
-        return Ok(bytes.to_vec());
-    }
-    if bytes.len() > MAX_DECODED_RECORD_BYTES {
-        return Err(segment_log_error(SegmentLogError::TooLarge { max: MAX_DECODED_RECORD_BYTES }));
-    }
-    let compressed = zstd::bulk::compress(&bytes, 1)
-        .map_err(|error| Anomaly::from_code(crate::errors::LOG_RECORD_COMPRESSION, error.to_string()))?;
-    let frame_length = COMPRESSED_RECORD_HEADER.len() + size_of::<u32>() + compressed.len();
-    if frame_length >= bytes.len() {
-        return Ok(bytes.to_vec());
-    }
-    let mut frame = Vec::with_capacity(frame_length);
-    frame.extend_from_slice(COMPRESSED_RECORD_HEADER);
-    frame.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
-    frame.extend_from_slice(&compressed);
-    Ok(frame)
-}
-
-fn unpack_record(bytes: &[u8]) -> Result<Vec<u8>> {
-    let invalid = || Anomaly::from_code(crate::errors::LOG_RECORD_COMPRESSION, "Invalid compressed log record");
-    match record_frame::split(bytes) {
-        Frame::Plain(bytes) => Ok(bytes.to_vec()),
-        Frame::Invalid => Err(invalid()),
-        Frame::Compressed { bytes, length } => {
-            let decoded = zstd::bulk::decompress(bytes, length).map_err(|_| invalid())?;
-            if decoded.len() != length {
-                return Err(invalid());
-            }
-            Ok(decoded)
-        }
-    }
-}
 
 pub fn next(lsn: Lsn) -> Result<Lsn> {
     replay_order::following(lsn.0).map(Lsn).ok_or_else(log_exhausted)
@@ -3690,8 +3638,10 @@ mod tests {
     #[test]
     fn raw_and_compressed_payloads_decode_to_the_same_positioned_entry() {
         let record = vec![42; APPEND_BYTES];
-        let raw = encode_entry(7, &[], &record).unwrap();
+        let raw = encode_entry(7, &[], &record, None).unwrap();
         let compressed = PreparedPlain::new(WriterEpoch(7), &record, Vec::new()).unwrap();
+        assert_eq!(&raw[..4], b"RTE\x04");
+        assert_eq!(&compressed.bytes()[..4], b"RTZ\x04");
         assert!(compressed.bytes().len() < raw.len());
         let decoded = unframe_payload(compressed.bytes()).unwrap();
         assert_eq!(decoded, unframe_payload(&raw).unwrap());
@@ -3700,28 +3650,47 @@ mod tests {
     }
 
     #[test]
-    fn compressed_log_record_requires_a_bounded_exact_expanded_length() {
-        let record = vec![42; APPEND_BYTES];
-        let mut frame = pack_record(&record).unwrap();
-        assert_eq!(unpack_record(&frame).unwrap(), record);
-        let start = COMPRESSED_RECORD_HEADER.len();
-        frame[start..start + 4].copy_from_slice(&((MAX_DECODED_RECORD_BYTES + 1) as u32).to_be_bytes());
-        assert_eq!(unpack_record(&frame).unwrap_err().code.name, "rtdb/log-record-compression");
-        frame[start..start + 4].copy_from_slice(&((record.len() + 1) as u32).to_be_bytes());
-        assert_eq!(unpack_record(&frame).unwrap_err().code.name, "rtdb/log-record-compression");
+    fn raw_record_bytes_never_select_a_codec() {
+        let mut marker = b"RTDBZ\x01".to_vec();
+        marker.extend_from_slice(&7u32.to_be_bytes());
+        marker.extend_from_slice(&zstd::bulk::compress(b"payload", 1).unwrap());
+        for record in [b"".as_slice(), b"RTDBZ\x01", b"RTZ\x04", b"RTE\x04", &marker] {
+            let frame = PreparedPlain::new(WriterEpoch(7), record, Vec::new()).unwrap();
+            assert_eq!(frame.bytes().len(), 16 + record.len());
+            assert_eq!(&frame.bytes()[..4], b"RTE\x04");
+            assert_eq!(unframe_payload(frame.bytes()).unwrap().record, record);
+        }
+        let tied = encode_entry(7, &[], b"body", Some(b"")).unwrap();
+        assert_eq!(unframe_payload(&tied).unwrap().record, b"body");
     }
 
     #[test]
-    fn the_new_frame_refuses_the_previous_plaintext_entry() {
-        let bytes = encode_entry(7, &[], b"record").unwrap();
+    fn compressed_log_record_requires_a_bounded_exact_expanded_length() {
+        let record = vec![42; APPEND_BYTES];
+        let mut frame = PreparedPlain::new(WriterEpoch(7), &record, Vec::new()).unwrap().bytes;
+        assert_eq!(unframe_payload(&frame).unwrap().record, record);
+        for size in [0, MAX_DECODED_RECORD_BYTES + 1, record.len() + 1] {
+            frame[16..20].copy_from_slice(&(size as u32).to_be_bytes());
+            assert_eq!(unframe_payload(&frame).unwrap_err().code.name, "rtdb/log-record-compression");
+        }
+        assert_eq!(unframe_payload(&frame[..19]).unwrap_err().code.name, "rtdb/log-record-compression");
+    }
+
+    #[test]
+    fn entry_and_opened_frame_refuse_other_formats() {
+        let mut bytes = encode_entry(7, &[], b"record", None).unwrap();
         assert_eq!(unframe(&bytes).unwrap_err().code.name, "rtdb.log/record-opening");
+        bytes[3] = 3;
+        assert_eq!(unframe_payload(&bytes).unwrap_err().code, crate::errors::LOG_ENTRY);
     }
 
     #[test]
     fn an_entry_carries_its_writer_epoch_ahead_of_the_record() {
-        let encoded = encode_entry(7, &[], b"record").unwrap();
-        assert_eq!(decode_entry(&encoded).unwrap(), (7, Vec::new(), &b"record"[..]));
-        assert!(decode_entry(&encoded[..7]).is_err());
+        let encoded = encode_entry(7, &[], b"record", None).unwrap();
+        assert_eq!(unframe_payload(&encoded).unwrap(), Framed {
+            epoch: WriterEpoch(7), witnessed: Vec::new(), record: b"record".to_vec(),
+        });
+        assert!(unframe_payload(&encoded[..7]).is_err());
     }
 
     #[test]
@@ -3734,16 +3703,26 @@ mod tests {
         ];
         assert_eq!(witnessed[0].safe_lower().as_micros(), 8_500_700);
         assert_eq!(witnessed[1].safe_lower().as_micros(), 8_501_100);
-        let encoded = encode_entry(7, &witnessed, b"record").unwrap();
+        let encoded = encode_entry(7, &witnessed, b"record", None).unwrap();
         assert_eq!(encoded.len() - b"record".len(), 16 + 2 * 24);
-        assert_eq!(encode_entry(7, &witnessed[..1], b"").unwrap().len(), 40);
-        assert_eq!(decode_entry(&encoded).unwrap(), (7, witnessed, &b"record"[..]));
-        assert!(decode_entry(&encoded[..20]).is_err());
+        assert_eq!(encode_entry(7, &witnessed[..1], b"", None).unwrap().len(), 40);
+        let record = vec![42; APPEND_BYTES];
+        let packed = PreparedPlain::new(WriterEpoch(7), &record, witnessed.clone()).unwrap();
+        assert_eq!(&packed.bytes()[..4], b"RTZ\x04");
+        assert_eq!(&packed.bytes()[4..64], &encoded[4..64]);
+        assert_eq!(&packed.bytes()[64..68], &(record.len() as u32).to_be_bytes());
+        assert_eq!(unframe_payload(packed.bytes()).unwrap(), Framed {
+            epoch: WriterEpoch(7), witnessed: witnessed.clone(), record,
+        });
+        assert_eq!(unframe_payload(&encoded).unwrap(), Framed {
+            epoch: WriterEpoch(7), witnessed, record: b"record".to_vec(),
+        });
+        assert!(unframe_payload(&encoded[..20]).is_err());
         let mut malformed = encoded;
         malformed[24..32].copy_from_slice(&20_000_000i64.to_be_bytes());
-        assert!(decode_entry(&malformed).is_err());
+        assert!(unframe_payload(&malformed).is_err());
         malformed[3] = 2;
-        assert!(decode_entry(&malformed).is_err());
+        assert!(unframe_payload(&malformed).is_err());
     }
 
     #[test]
@@ -3848,12 +3827,12 @@ mod tests {
         let already_accepted = round(&genesis, at, at, Some([8; 32]), raw_lo);
         assert_eq!(header(vec![already_accepted], None).checked_idle_witness(&genesis, at, &identities), None);
 
-        let plain = encode_entry(7, &[], b"record").unwrap();
+        let plain = encode_entry(7, &[], b"record", None).unwrap();
         assert_eq!(plain.len() - b"record".len(), 16);
         let folded = unframe_frame_payload(&plain, &decoded).unwrap().witnessed;
         assert_eq!(folded.iter().map(|witness| witness.safe_lower().as_micros()).collect::<Vec<_>>(), vec![widened_lo]);
         assert_eq!(folded[0].durable_fact().widened_under(), bounds);
-        let duplicate = encode_entry(7, &folded, b"record").unwrap();
+        let duplicate = encode_entry(7, &folded, b"record", None).unwrap();
         assert!(unframe_frame_payload(&duplicate, &decoded).is_err());
     }
 
@@ -3942,7 +3921,7 @@ mod tests {
         });
         assert_eq!(FrameHeader::decode(&hdr_3s.encode().unwrap()).unwrap(), hdr_3s);
         assert_eq!(hdr_3s.checked_idle_witness_bound(&genesis, at, &identities), Some(derived_3s));
-        let plain = encode_entry(1, &[], b"beacon").unwrap();
+        let plain = encode_entry(1, &[], b"beacon", None).unwrap();
         let folded = unframe_frame_payload(&plain, &hdr_3s).unwrap().witnessed;
         assert_eq!(folded[0].safe_lower().as_micros(), raw - 3_000_000);
         assert_eq!(folded[0].durable_fact().widened_under(), b_3s);

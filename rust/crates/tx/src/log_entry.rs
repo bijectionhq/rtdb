@@ -1797,8 +1797,8 @@ mod idle_witness_tests {
             |_| Ok([0; 32]),
         ).unwrap());
 
-        // Negative 6: idle Beacon carrying non-empty RTE\x03 payload witnesses rejected by unframe_frame_payload.
-        let mut with_payload_witness = b"RTE\x03".to_vec();
+        // Negative 6: idle Beacon carrying non-empty RTE\x04 payload witnesses rejected by unframe_frame_payload.
+        let mut with_payload_witness = b"RTE\x04".to_vec();
         with_payload_witness.extend_from_slice(&epoch.0.to_be_bytes());
         with_payload_witness.extend_from_slice(&1u32.to_be_bytes());
         with_payload_witness.extend_from_slice(&3u64.to_be_bytes());

@@ -1,14 +1,243 @@
 {
-  "summary": "Checkpoint replay accepts the current and previous image versions.",
+  "summary": "Production journal entry framing, witness order, exact size and decoding, and the checkpoint image version model.",
+  "caller_sources": [
+    "rust/crates/log/src/segment_log.rs",
+    "rust/crates/log/src/signed_time.rs"
+  ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::split": "rust/crates/value/src/big_endian.rs",
+    "proof::record_frame::number_word": "rust/crates/log/src/segment_log/record_frame.rs",
+    "proof::record_frame::word_number": "rust/crates/log/src/segment_log/record_frame.rs",
+    "proof::record_frame::length": "rust/crates/log/src/segment_log/record_frame.rs",
+    "proof::record_frame::split_length": "rust/crates/log/src/segment_log/record_frame.rs",
+    "proof::record_frame::keep_prefix": "rust/crates/log/src/segment_log/record_frame.rs",
+    "proof::record_frame::last_row": "rust/crates/log/src/segment_log/record_frame.rs",
+    "proof::record_frame::encode": "rust/crates/log/src/segment_log/record_frame.rs",
+    "proof::record_frame::field": "rust/crates/log/src/segment_log/record_frame.rs",
+    "proof::record_frame::split": "rust/crates/log/src/segment_log/record_frame.rs",
+    "proof::record_frame::unpack": "rust/crates/log/src/segment_log/record_frame.rs",
+    "proof::record_frame::decode": "rust/crates/log/src/segment_log/record_frame.rs",
+    "proof::laws::entry_round_trip": "verification/verus/codec/laws.rs",
     "proof::codec::supported_codec": "verification/verus/codec/codec.rs",
     "proof::laws::future_codec_refuses": "verification/verus/codec/laws.rs",
     "proof::laws::window_includes_current_and_previous": "verification/verus/codec/laws.rs"
   },
   "controls": {
+    "entry_tag": {
+      "defect": "Changing the production version byte leaves the independent wire fixture behind.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "find": "&[b'R', b'T', b'E', 4]",
+          "replace": "&[b'R', b'T', b'E', 3]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "function": "entry_round_trip",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "entry_length_word": {
+      "defect": "Lose the high byte of every encoded 32-bit length.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "find": "let bytes = [(n >> 24) as u8,",
+          "replace": "let bytes = [0u8,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "function": "length",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "entry_length_truncated": {
+      "defect": "Require a fifth byte before accepting an exact four-byte length.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "find": "if data.len() < 4 { return None; }",
+          "replace": "if data.len() <= 4 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "function": "split_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entry_neutral": {
+      "defect": "Select compression even when the candidate and length occupy exactly the raw size.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "find": "bytes.len() < raw.len() - 4",
+          "replace": "bytes.len() <= raw.len() - 4"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "entry_location": {
+      "defect": "Copy the epoch in place of each witness position.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "find": "&big_endian::encode(witness.0)",
+          "replace": "&big_endian::encode(epoch)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "function": "encode",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "entry_interval": {
+      "defect": "Substitute the lower endpoint for the upper endpoint while restoring witnesses.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "find": "restore((at, lo as i64, hi as i64))",
+          "replace": "restore((at, lo as i64, lo as i64))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "function": "split",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "entry_untagged": {
+      "defect": "Treat an explicitly packed entry as plain bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "find": "if plain { return Ok((epoch, items, Frame::Plain(rest))); }",
+          "replace": "if plain || rest.len() > 0 { return Ok((epoch, items, Frame::Plain(rest))); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entry_zero": {
+      "defect": "Permit zero as the expanded length.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "find": "if length == 0 || length > MAX_DECODED_RECORD_BYTES",
+          "replace": "if length > MAX_DECODED_RECORD_BYTES"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entry_foreign_length": {
+      "defect": "Expose a shorter decoded body than the declared size.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "find": "if body.len() != length",
+          "replace": "if body.len() > length"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "function": "unpack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entry_missing_epoch": {
+      "defect": "Accept the first epoch in place of the wire epoch in the caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "find": "Ok((epoch, items, bytes))\n}",
+          "replace": "Ok((0u64, items, bytes))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entry_skips_record": {
+      "defect": "Discard successful record bytes after a valid decode.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "find": "Ok((epoch, items, bytes))\n}",
+          "replace": "Ok((epoch, items, Vec::new()))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entry_weak_record": {
+      "defect": "Let a successful decode omit the recovered bytes from its contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "find": "&&& record(data@, expand) == Some(bytes@)",
+          "replace": "&&& record(data@, expand) is Some"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "function": "entry_round_trip",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "accept_old_codec": {
       "defect": "The codec considers every past version supported.",
       "mutate": [
