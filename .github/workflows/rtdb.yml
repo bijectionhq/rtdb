@@ -391,8 +391,10 @@ jobs:
   # (`rtdb-pool/pool-classes.json`), the Logkeeper module and keeper image the cell module composes, and the Logkeeper
   # sources RTDB's proofs rest on with Logkeeper's signed evidence store records judged at the linked Logkeeper commit.
   # The job fetches that commit by its full hash and the tip of refs/logkeeper/evidence (its tree holds the whole
-  # signed history) into a bare Git directory and only reads them, with the trust revision when
-  # rust/release/logkeeper-evidence.json pins one. The history must hold the checkpoint in the newest other release's manifest. Schema: rust/release/release-manifest.schema.json.
+  # signed history) into a bare Git directory and only reads them. The history must hold the checkpoint in every other
+  # release's manifest, since two releases assembled side by side each saw a head the other may not hold. The trust
+  # revision must contain every one those manifests or rust/release/logkeeper-evidence.json name; only when one differs
+  # from the linked commit is Logkeeper's commit history fetched. Schema: rust/release/release-manifest.schema.json.
   # The runner must be able to read both images' registries. Every intermediate file stays outside the checkout, which `manifest.py` requires clean.
   release-manifest:
     name: Release manifest
@@ -419,25 +421,35 @@ jobs:
           docker buildx imagetools inspect "$NODE_IMAGE" --format '{{json .Image}}' > "$work/node-image.json"
           docker buildx imagetools inspect "$KEEPER_IMAGE" --format '{{json .Image}}' > "$work/keeper-image.json"
           logkeeper="$(python3 -I -B -c 'import sys; sys.path.insert(0, "rust/release"); from build import selected_logkeeper_revision; from release_support import REPOSITORY; print(selected_logkeeper_revision(REPOSITORY))')"
-          git init -q --bare "$work/logkeeper.git"
-          git -C "$work/logkeeper.git" fetch -q --depth=1 https://github.com/bijectionhq/logkeeper.git "$logkeeper"
+          previous=()
+          trusted=()
+          published="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select((.draft | not) and .tag_name != env.GITHUB_REF_NAME and any(.assets[]; .name | test("^rtdb-release-manifest-[0-9a-f]{64}\\.json$"))) | [.published_at, .tag_name] | @tsv')"
+          if [ -n "$published" ]; then
+            count=0
+            while IFS=$'\t' read -r _ tag; do
+              count=$((count + 1))
+              gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$work/previous/$count" --pattern 'rtdb-release-manifest-*.json' < /dev/null
+              for earlier in "$work/previous/$count"/*.json; do
+                # A manifest without an evidence account retains no head.
+                [ "$(jq '.proof | has("evidence")' "$earlier")" = true ] || continue
+                previous+=(--previous "$earlier")
+                revision="$(jq -er '.proof.evidence.trust_revision | select(test("^[0-9a-f]{40}$"))' "$earlier")"
+                [ "$revision" = "$logkeeper" ] || trusted+=("$revision")
+              done
+            done <<< "$(sort <<< "$published")"
+          fi
           trust="$(jq -r '.trust_revision // empty' rust/release/logkeeper-evidence.json)"
-          [ -z "$trust" ] || git -C "$work/logkeeper.git" fetch -q --depth=1 https://github.com/bijectionhq/logkeeper.git "$trust"
+          [ -z "$trust" ] || [ "$trust" = "$logkeeper" ] || trusted+=("$trust")
+          git init -q --bare "$work/logkeeper.git"
+          depth=()
+          [ "${#trusted[@]}" -gt 0 ] || depth=(--depth=1)
+          git -C "$work/logkeeper.git" fetch -q "${depth[@]}" https://github.com/bijectionhq/logkeeper.git "$logkeeper" "${trusted[@]}"
           # A Logkeeper without the store yet leaves every assumption `unknown`; any other ls-remote failure fails the job.
           if git ls-remote --exit-code https://github.com/bijectionhq/logkeeper.git refs/logkeeper/evidence > /dev/null; then
             git -C "$work/logkeeper.git" fetch -q --depth=1 https://github.com/bijectionhq/logkeeper.git refs/logkeeper/evidence:refs/logkeeper/evidence
           else
             status=$?
             [ "$status" -eq 2 ] || exit "$status"
-          fi
-          previous=()
-          published="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select((.draft | not) and .tag_name != env.GITHUB_REF_NAME and any(.assets[]; .name | test("^rtdb-release-manifest-[0-9a-f]{64}\\.json$"))) | [.published_at, .tag_name] | @tsv')"
-          if [ -n "$published" ]; then
-            tag="$(sort <<< "$published" | tail -n 1 | cut -f 2)"
-            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$work/previous" --pattern 'rtdb-release-manifest-*.json'
-            retained=("$work"/previous/*.json)
-            [ "${#retained[@]}" -eq 1 ] || { echo "release $tag has ${#retained[@]} manifests; name one checkpoint" >&2; exit 1; }
-            previous=(--previous "${retained[0]}")
           fi
           python3 -I -B rust/release/manifest.py --version "$version" \
             --node-image "$NODE_IMAGE" --node-image-config "$work/node-image.json" \

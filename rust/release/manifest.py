@@ -6,7 +6,7 @@ issuer artifact, the Terraform module revision (`aws/terraform/rtdb-cell`, `aws/
 classes' default limits and sizing (`rtdb-pool`'s `pool-classes.json`), the keeper fleet's Logkeeper source and
 keeper image, and, apart from those linked and deployed identities, the Logkeeper sources RTDB's proofs rest on: the
 Lean package's declared and resolved commits, the Logkeeper evidence store commit read with its signed history against
-every retained checkpoint, and each foreign contract's upstream record state. Its schema is
+every retained head, and each foreign contract's upstream record state. Its schema is
 `release-manifest.schema.json`. The address is the SHA-256 of the exact JSON file. Assembling it publishes nothing.
 """
 
@@ -121,14 +121,17 @@ def check_evidence(evidence, assumed):
     """The rules between the evidence store read, its signed history and the assumptions judged from it."""
     history = evidence["history"]["state"]
     sound = history in SOUND_HISTORIES
-    retained = {entry["source"]: {"genesis": entry["genesis"], "head": entry["head"]} for entry in evidence["history"]["retained"]}
-    if len(retained) != len(evidence["history"]["retained"]):
-        raise ValueError("a source retains one evidence checkpoint")
+    retained = evidence["history"]["retained"]
+    released = [{"genesis": entry.get("genesis"), "head": entry["head"]} for entry in retained if entry["source"] == "previous-release"]
+    if any(("genesis" in entry) == (entry["source"] == "logkeeper-retired") for entry in retained):
+        raise ValueError("every retained checkpoint names its genesis, and a retirement boundary names none")
+    if any(sum(entry["source"] == source for entry in retained) > 1 for source in ("rtdb", "logkeeper")):
+        raise ValueError("RTDB and Logkeeper each retain one evidence checkpoint")
     if ("commit" in evidence) == (history == "unread") or ("statement" in evidence) != sound:
         raise ValueError(f"evidence history {history} contradicts the store commit or head statement it names")
     if history == "first-contact" and retained or history in ("extends", "rewound") and not retained:
-        raise ValueError(f"evidence history {history} contradicts its retained checkpoints")
-    held = {key: evidence["statement"][key] for key in ("genesis", "head")} if sound else retained.get("previous-release")
+        raise ValueError(f"evidence history {history} contradicts its retained heads")
+    held = {key: evidence["statement"][key] for key in ("genesis", "head")} if sound else released[-1] if released else None
     if evidence.get("checkpoint") != held:
         raise ValueError("only a sound evidence history moves the retained checkpoint")
     for entry in assumed:
@@ -147,7 +150,7 @@ def check_evidence(evidence, assumed):
         if ("toolchain" in entry) != bool(records):
             raise ValueError(f"{contract}: the toolchain pin is the one its counted records ran on")
         if any(record["outcome"] == "passed" and not any(one["trusted"] for one in record["admitted"]) for record in records):
-            raise ValueError(f"{contract}: a passed record counts only when a signer trusted now admitted it")
+            raise ValueError(f"{contract}: a passed record counts only when a trusted statement admitted it")
         if state in ("premised", "current") and (state == "premised") != bool(binding(entry["premises"], entry["functions"])):
             raise ValueError(f"{contract}: a claim is current only when no premise on a relied function is left to RTDB")
         results = {record["result"] for record in records}
@@ -279,16 +282,16 @@ def issuer(path, version):
     return {"file": path.name, "sha256": sha256}
 
 
-def proof(repository, logkeeper, logkeeper_git=None, previous=None):
+def proof(repository, logkeeper, logkeeper_git=None, previous=()):
     """The Logkeeper sources RTDB's proofs rest on, recorded rather than required equal to the linked `logkeeper`:
     the Lean package's declared and resolved commits, the Logkeeper evidence store commit read from `logkeeper_git`
-    with its signed history against the retained checkpoints (`previous` is the previous manifest's), and each foreign contract's upstream records judged at
-    `logkeeper` (unknown without a store)."""
+    with its signed history against every retained head (`previous` holds the `evidence` of earlier manifests, newest
+    last), and each foreign contract's upstream records judged at `logkeeper` (unknown without a store)."""
     return {"logkeeper": proof_logkeeper_selection(repository), **account(repository, logkeeper, logkeeper_git, previous)}
 
 
 def assemble(repository, version, node_reference, node_inspection, issuer_path, keeper_digest, keeper_inspection,
-             logkeeper_git=None, previous=None):
+             logkeeper_git=None, previous=()):
     if git(repository, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("a release manifest requires a clean source checkout")
     revision = git(repository, "rev-parse", "HEAD")
@@ -312,8 +315,7 @@ def assemble(repository, version, node_reference, node_inspection, issuer_path, 
             "module": {"source": LOGKEEPER_MODULE, "ref": logkeeper},
             "keeper_image": keeper_image(keeper_digest, keeper_inspection, logkeeper),
         },
-        "proof": proof(repository, logkeeper, logkeeper_git,
-                       None if previous is None else previous["proof"]["evidence"].get("checkpoint")),
+        "proof": proof(repository, logkeeper, logkeeper_git, [earlier["proof"]["evidence"] for earlier in previous]),
     }
     return manifest
 
@@ -351,15 +353,15 @@ def main():
     parser.add_argument("--keeper-image-config", type=Path, required=True,
                         help="`docker buildx imagetools inspect --format '{{json .Image}}'` of the keeper image")
     parser.add_argument("--logkeeper-git", type=Path,
-                        help="A Git database holding the Logkeeper commit Cargo.lock pins, the trust revision logkeeper-evidence.json pins and refs/logkeeper/evidence; without it every upstream proof record is unknown")
-    parser.add_argument("--previous", type=Path,
-                        help="The previous release's rtdb-release-manifest-<hex>.json, whose evidence checkpoint the store's history must hold")
+                        help="A Git database holding the Logkeeper commit Cargo.lock pins, the history up to every trust revision (logkeeper-evidence.json and each --previous) and refs/logkeeper/evidence; without it every upstream proof record is unknown")
+    parser.add_argument("--previous", type=Path, action="append", default=[],
+                        help="An earlier release's rtdb-release-manifest-<hex>.json, whose evidence checkpoint the store's history must hold and whose trust revision this one's must contain; repeat it for every release, newest last")
     parser.add_argument("--output", type=Path, required=True, help="A directory that does not exist yet")
     args = parser.parse_args()
     manifest = assemble(
         REPOSITORY, args.version, args.node_image, json.loads(args.node_image_config.read_text()), args.issuer,
         args.keeper_image_digest, json.loads(args.keeper_image_config.read_text()), args.logkeeper_git,
-        None if args.previous is None else read_manifest(args.previous),
+        [read_manifest(path) for path in args.previous],
     )
     print(write_manifest(args.output, manifest))
 

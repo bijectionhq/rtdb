@@ -105,7 +105,7 @@
           }
         },
         "evidence": {
-          "description": "Logkeeper's evidence store and its signed history as read. `commit` is absent exactly when no store was read, and then every assumption is `unknown`. `trust_revision` is the Logkeeper commit whose evidence signers were trusted. `statement` is the verified head of a sound history (`first-contact`, `extends`). `checkpoint` is what a later reader must find in the history: that head when it is sound, else the previous release's checkpoint unchanged (absent when there is none).",
+          "description": "Logkeeper's evidence store and its signed history as read. `commit` is absent exactly when no store was read, and then every assumption is `unknown`. `trust_revision` is the Logkeeper commit whose live and retired evidence keys were trusted: the later of `logkeeper.revision` and the one RTDB pins. `statement` is the verified head of a sound history (`first-contact`, `extends`). `checkpoint` is what a later reader must find in the history: that head when it is sound, else the newest previous release's checkpoint unchanged (absent when there is none).",
           "type": "object",
           "additionalProperties": false,
           "required": ["ref", "trust_revision", "history"],
@@ -125,7 +125,7 @@
               }
             },
             "history": {
-              "description": "`unread`: no store was read. `first-contact`: no checkpoint is retained, so what was dropped before this read cannot be detected. `extends`: the history holds every retained checkpoint. The rest judge nothing, and every assumption takes their state: `unreadable` (the head or a statement breaks the format), `truncated` (the stored statements are not the ancestors the head signed), `untrusted` (no evidence signer at `trust_revision` signed the head), `rewound` (a retained checkpoint is not in the history).",
+              "description": "`unread`: no store was read. `first-contact`: no head is retained, so what was dropped before this read cannot be detected. `extends`: the history holds every retained head. The rest judge nothing, and every assumption takes their state: `unreadable` (the trust root or the head breaks the format), `truncated` (the stored statements are not the ancestors the head signed), `untrusted` (no live key, nor a retired key within its boundary, signed the head), `rewound` (a retained head is not in the history).",
               "type": "object",
               "additionalProperties": false,
               "required": ["state", "detail", "retained"],
@@ -133,15 +133,15 @@
                 "state": {"enum": ["unread", "first-contact", "extends", "unreadable", "truncated", "untrusted", "rewound"]},
                 "detail": {"type": "string", "pattern": "\\S"},
                 "retained": {
-                  "description": "Every checkpoint the history was held to: `rtdb` is rust/release/logkeeper-evidence.json, `previous-release` the previous manifest's `checkpoint`, and `logkeeper` the one Logkeeper retains at `trust_revision`.",
+                  "description": "Every head the history was held to: `rtdb` is the reviewed one in rust/release/logkeeper-evidence.json, `previous-release` each distinct `checkpoint` of the earlier manifests, newest last, `logkeeper` the one Logkeeper retains at `trust_revision`, and `logkeeper-retired` each statement through which a retired key there still counts. That boundary names no `genesis`. A retained head shows loss and gives no key authority.",
                   "type": "array",
                   "uniqueItems": true,
                   "items": {
                     "type": "object",
                     "additionalProperties": false,
-                    "required": ["source", "genesis", "head"],
+                    "required": ["source", "head"],
                     "properties": {
-                      "source": {"enum": ["rtdb", "previous-release", "logkeeper"]},
+                      "source": {"enum": ["rtdb", "previous-release", "logkeeper", "logkeeper-retired"]},
                       "genesis": {"$ref": "#/$defs/sha256"},
                       "head": {"$ref": "#/$defs/sha256"}
                     }
@@ -262,7 +262,7 @@
         "closure": {"$ref": "#/$defs/sha256"},
         "outcome": {"enum": ["passed", "failed"]},
         "admitted": {
-          "description": "Every signed statement that admitted the record. `trusted` says its signature verified, at its own `time`, against the evidence signers at `trust_revision`; when false, `signer` is only what the statement claims.",
+          "description": "Every signed statement that admitted the record. `trusted` says that a live key at `trust_revision` signed it, or a retired key whose boundary contains it; when false, `signer` is only what the statement claims.",
           "type": "array",
           "uniqueItems": true,
           "items": {
@@ -293,7 +293,7 @@
     },
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "revision": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
-    "time": {"description": "The signer's claimed UTC time. It decides key validity windows only, never order.", "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "time": {"description": "The signer's claimed UTC time. It decides nothing.", "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
     "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "module": {
       "type": "object",

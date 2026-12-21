@@ -14,22 +14,26 @@ A record applies to the linked commit when the commit's bytes at every path of `
 at. This mirrors Logkeeper's reference `verification/verus/run.py`, and also compares a pass's attested tools with the
 pin. Everything is read from a supplied Git database (`git`, `ssh-keygen`); nothing is fetched.
 
-The evidence signers are read at the trust revision, which `rust/release/logkeeper-evidence.json` pins apart from the
-linked commit so that a rotated or removed key is seen; null means the linked commit. A signature is judged at its
-statement's own time and never at the wall clock.
-The history must hold every retained checkpoint `{genesis, head}`: the reviewed one in that file, the previous
-release's, and Logkeeper's own at the trust revision. With none, loss before this read cannot be detected.
-The head's signer is trusted to have carried its ancestors' records forward; only Logkeeper's own full audit
-(`run.py --retain`), which writes a checkpoint, replays that.
+The trust root is read at the trust revision: the later of the linked commit and the one
+`rust/release/logkeeper-evidence.json` pins so that a rotated, retired or removed key is seen before RTDB links it. It
+must contain the trust revision of every previous release, so an older line cannot bring a key back.
+A live key of `evidence-signers` counts wherever it signed. A key of `evidence-retired.json` counts only for its
+reviewed `through` statement and that statement's ancestors. The time a statement gives decides nothing.
+The history must hold every retained head: the reviewed checkpoint in that file, those of the previous releases,
+Logkeeper's own at the trust revision, and every retirement's `through`. They show loss and give no key authority.
+With none, loss before this read cannot be detected.
+The statements must be the head and all it descends from, and a judged unit's listing exactly what those statements
+admitted and withdrew, so no signer can drop an ancestor's record while extending it. The other units' listings and
+every intermediate statement's own table are left to Logkeeper's full audit (`run.py --retain`).
 
-Trust is asymmetric. A passed record counts when a statement that admitted it verifies now and none withdrew it; a
-failed record counts whoever admitted it, until a signer trusted now withdraws it.
+Trust is asymmetric. A passed record counts when a trusted statement admitted it and none withdrew it; a failed record
+counts whoever admitted it, until a trusted statement withdraws it.
 
 A record state discharges nothing and never says that a claim failed:
-`unknown` (no Git database, it lacks a commit or the store, or a read or `ssh-keygen` failed) · `unreadable` (the
-head, a statement or a record breaks the format) · `truncated` (what is stored is not what the history signed) ·
-`untrusted` (no evidence signer signed the head, or admitted the unit's passes) · `rewound` (the history lacks a
-retained checkpoint) · `absent` (the history admits no record of the unit) · `stale` (only for closures the commit's
+`unknown` (no Git database, it lacks a commit or the store, the trust revision is behind one it must contain, or a read
+or `ssh-keygen` failed) · `unreadable` (the trust root, the head, a statement or a record breaks the format) ·
+`truncated` (what is stored is not what the history signed) · `untrusted` (no trusted key signed the head, or admitted
+the unit's passes) · `rewound` (the history lacks a retained head) · `absent` (the history admits no record of the unit) · `stale` (only for closures the commit's
 bytes differ from) · `toolchain` (on another pin or other tools) · `partial` (cases are missing) · `withdrawn` ·
 `conflict` (counted records both passed and failed).
 A claim state judges the counted records:
@@ -60,6 +64,7 @@ from release_support import REPOSITORY
 OWNER = "https://github.com/bijectionhq/logkeeper.git"
 STORE = "refs/logkeeper/evidence"
 SIGNERS = "verification/verus/evidence-signers"
+RETIRED = "verification/verus/evidence-retired.json"
 CHECKPOINT = "verification/verus/evidence-checkpoint.json"
 NAMESPACE = "logkeeper-evidence"
 PIN = "verification/verus/toolchain.json"
@@ -75,7 +80,9 @@ LOCATION = re.compile(r"verus/[a-z0-9_]+(?:/[0-9a-f]{64}){3}")
 FUNCTION = re.compile(r"[a-z_][a-z0-9_]*")
 CASE = re.compile(r"[a-zA-Z0-9_-]+")
 PRINCIPAL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@+-]*")
-WINDOW = re.compile(r'valid-(?:after|before)="?([^",\s]*)', re.IGNORECASE)
+# Options that would let a key's authority depend on a time its holder states.
+TIMED = re.compile(r"\b(?:valid-after|valid-before|cert-authority)\b", re.IGNORECASE)
+PUBLIC_KEY = re.compile(r"[a-z0-9@.-]+ [A-Za-z0-9+/]+={0,2}")
 STATEMENT = {"schema", "genesis", "predecessors", "ancestors", "units", "admitted", "withdrawn", "signer", "time"}
 CLAIM_STATES = ("failed", "missing", "premised", "current")
 # Only over these is anything judged, and only these move the checkpoint.
@@ -212,27 +219,69 @@ def retained_evidence(repository):
     return trust, checkpoint(pinned["checkpoint"], RETAINED)
 
 
-class Logkeeper:
-    """One Logkeeper Git database: the linked commit's blobs, the trust revision's signers and the evidence store at one
-    store commit, read without fetching."""
+def signer_lines(signers):
+    """The lines of an allowed signers file that name a key."""
+    return [line for line in signers.splitlines() if line.strip() and not line.lstrip().startswith("#")]
 
-    def __init__(self, git_dir, revision, trust=None):
-        self.git_dir, self.revision, self.trust = Path(git_dir), revision, trust or revision
-        for commit in dict.fromkeys((self.revision, self.trust)):
+
+def retirements(data, signers):
+    """The retired keys that `data` lists, each `{signer, key, through}`. A key that is also live, or listed twice, has
+    no one boundary, so the whole trust root is refused."""
+    try:
+        entries = [] if data is None else json.loads(data)
+    except ValueError as error:
+        raise ValueError(f"{RETIRED} is not JSON") from error
+    if not isinstance(entries, list) or not all(
+            isinstance(entry, dict) and set(entry) == {"signer", "key", "through"}
+            and all(isinstance(value, str) for value in entry.values()) and PRINCIPAL.fullmatch(entry["signer"])
+            and PUBLIC_KEY.fullmatch(entry["key"]) and SHA256.fullmatch(entry["through"]) for entry in entries):
+        raise ValueError(f"{RETIRED} must list retired keys, each with its signer, key and through")
+    keys = [entry["key"].split()[1] for entry in entries]
+    if len(set(keys)) != len(keys):
+        raise ValueError(f"{RETIRED} retires one key twice")
+    if set(keys) & {field for line in signer_lines(signers) for field in line.split()}:
+        raise ValueError(f"{RETIRED} retires a key that {SIGNERS} still holds")
+    return entries
+
+
+class Logkeeper:
+    """One Logkeeper Git database: the linked commit's blobs, the trust revision's keys and checkpoint, and the evidence
+    store at one store commit, read without fetching. `superseded` are the revisions that earlier releases trusted."""
+
+    def __init__(self, git_dir, revision, trust=None, superseded=()):
+        self.git_dir, self.revision = Path(git_dir), revision
+        for commit in dict.fromkeys((revision, trust or revision)):
             if self._git("cat-file", "-e", f"{commit}^{{commit}}").returncode != 0:
                 raise Unavailable(f"the Logkeeper Git database {git_dir} lacks commit {commit}; fetch it")
+        self.trust = revision if trust is None or self._contains(revision, trust) else trust
+        for older in dict.fromkeys((revision, *superseded)):
+            if not self._contains(self.trust, older):
+                raise Unavailable(f"the trust revision {self.trust} does not contain {older}, which RTDB links or an earlier release "
+                                  f"trusted, so it may hold a key retired since: pin a later trust_revision in {RETAINED}, or fetch its whole history")
         store = self._git("rev-parse", "--verify", "--quiet", f"{STORE}^{{commit}}")
         if store.returncode != 0:
             raise Unavailable(f"the Logkeeper Git database {git_dir} lacks {STORE}; fetch {STORE}:{STORE}")
         self.store = store.stdout.decode().strip()
-        signers = self._object(f"{self.trust}:{SIGNERS}") or b""
-        # OpenSSH reads a window without `Z` in the reader's zone, so such a line names nobody.
-        lines = [line for line in signers.decode(errors="replace").splitlines() if line.strip() and not line.startswith("#")]
-        self.signers = "".join(f"{line}\n" for line in lines if all(end.endswith("Z") for end in WINDOW.findall(line)))
         self._statements = {}
 
     def _git(self, *args):
         return subprocess.run(["git", "--no-replace-objects", "--git-dir", str(self.git_dir), *args], capture_output=True)
+
+    def _contains(self, later, earlier):
+        """Whether `earlier` is `later` or one of its ancestors in this database."""
+        return later == earlier or self._git("merge-base", "--is-ancestor", earlier, later).returncode == 0
+
+    def _reviewed(self, path):
+        """The bytes at `path` in the trust revision, or None only when its tree was read and names no such path."""
+        listed = self._git("ls-tree", "-z", "--full-tree", self.trust, "--", path)
+        if listed.returncode != 0:
+            raise Unavailable(f"cannot list {path} at {self.trust}: {listed.stderr.decode(errors='replace').strip()}")
+        if not listed.stdout:
+            return None
+        read = self._git("cat-file", "blob", f"{self.trust}:{path}")
+        if read.returncode != 0:
+            raise Unavailable(f"cannot read {path} at {self.trust}: {read.stderr.decode(errors='replace').strip()}")
+        return read.stdout
 
     def _object(self, spec):
         if self._git("cat-file", "-e", spec).returncode != 0:
@@ -260,116 +309,175 @@ class Logkeeper:
             raise Unavailable(f"cannot list {directory} of {self.store}: {listed.stderr.decode(errors='replace').strip()}")
         return [name.decode(errors="replace").removeprefix(f"{directory}/") for name in listed.stdout.split(b"\0") if name]
 
-    def own_checkpoint(self):
-        """The checkpoint Logkeeper itself retains at the trust revision."""
-        data = self._object(f"{self.trust}:{CHECKPOINT}")
+    def trust_root(self):
+        """`(live allowed signers, retirements, checkpoint or None)`, all at the one trust revision."""
+        signers = (self._reviewed(SIGNERS) or b"").decode(errors="replace")
+        retired, kept = self._reviewed(RETIRED), self._reviewed(CHECKPOINT)
         try:
-            return None if data is None else checkpoint(json.loads(data), CHECKPOINT)
+            return ("".join(f"{line}\n" for line in signer_lines(signers) if not TIMED.search(line)), retirements(retired, signers),
+                    None if kept is None else checkpoint(json.loads(kept), CHECKPOINT))
         except ValueError as error:
             raise Refused("unreadable", f"{error} at {self.trust}") from error
 
-    def statement(self, name):
-        """`(statement, trusted)` for `history/<name>`; `trusted` when its signer verifies at its own time now."""
-        if name not in self._statements:
-            data = self.stored(f"history/{name}/statement.json")
-            statement = decoded(data, f"statement {name}")
-            if sha(data) != name:
-                raise ValueError(f"statement {name} is not filed under its digest")
-            if (set(statement) != STATEMENT or type(statement["schema"]) is not int or statement["schema"] != 1
-                    or not named_digests(statement["predecessors"])
-                    or (statement["genesis"] is None) != (statement["predecessors"] == [])
-                    or statement["genesis"] is not None and not named_digests([statement["genesis"]])
-                    or not named_digests([statement["ancestors"]])
-                    or not isinstance(statement["units"], dict) or statement["units"] and not digests(statement["units"])
-                    or not texts(statement["admitted"]) or statement["admitted"] != sorted(set(statement["admitted"]))
-                    or not isinstance(statement["withdrawn"], dict)
-                    or not all(isinstance(reason, str) and reason.strip() for reason in statement["withdrawn"].values())
-                    or not all(LOCATION.fullmatch(place) for place in [*statement["admitted"], *statement["withdrawn"]])
-                    or not isinstance(statement["signer"], str) or not PRINCIPAL.fullmatch(statement["signer"])
-                    or not isinstance(statement["time"], str)
-                    or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", statement["time"], re.ASCII)):
-                raise ValueError(f"statement {name} is not a schema 1 statement")
-            signed_at = datetime.strptime(statement["time"], "%Y-%m-%dT%H:%M:%SZ")
-            signature = self.stored(f"history/{name}/statement.json.sig")
-            self._statements[name] = statement, self._verifies(data, signature, statement["signer"], signed_at)
-        return self._statements[name]
+    def load(self, names):
+        """Read every named statement not read yet through one Git process."""
+        wanted = [name for name in names if name not in self._statements]
+        if not wanted:
+            return
+        read = subprocess.run(["git", "--no-replace-objects", "--git-dir", str(self.git_dir), "cat-file", "--batch"], capture_output=True,
+                              input="".join(f"{self.store}:history/{name}/statement.json\n" for name in wanted).encode())
+        if read.returncode != 0:
+            raise Unavailable(f"cannot read the history of {self.store}: {read.stderr.decode(errors='replace').strip()}")
+        at = 0
+        for name in wanted:
+            end = read.stdout.index(b"\n", at)
+            header, at = read.stdout[at:end].split(b" "), end + 1
+            if header[-1] == b"missing":
+                self._statements[name] = None
+                continue
+            size = int(header[-1])
+            self._statements[name] = read.stdout[at:at + size] if header[-2] == b"blob" else None
+            at += size + 1
 
-    def _verifies(self, data, signature, principal, signed_at):
-        if signature is None or not self.signers:
+    def statement(self, name):
+        """The statement `history/<name>` holds, by content alone. Whether it is trusted is `History.trusted`."""
+        held = self._statements.get(name)
+        if isinstance(held, dict):
+            return held
+        data = held if name in self._statements else self.stored(f"history/{name}/statement.json")
+        statement = decoded(data, f"statement {name}")
+        if sha(data) != name:
+            raise ValueError(f"statement {name} is not filed under its digest")
+        if (set(statement) != STATEMENT or type(statement["schema"]) is not int or statement["schema"] != 1
+                or not named_digests(statement["predecessors"])
+                or (statement["genesis"] is None) != (statement["predecessors"] == [])
+                or statement["genesis"] is not None and not named_digests([statement["genesis"]])
+                or not named_digests([statement["ancestors"]])
+                or not isinstance(statement["units"], dict) or statement["units"] and not digests(statement["units"])
+                or not texts(statement["admitted"]) or statement["admitted"] != sorted(set(statement["admitted"]))
+                or not isinstance(statement["withdrawn"], dict)
+                or not all(isinstance(reason, str) and reason.strip() for reason in statement["withdrawn"].values())
+                or not all(LOCATION.fullmatch(place) for place in [*statement["admitted"], *statement["withdrawn"]])
+                or not isinstance(statement["signer"], str) or not PRINCIPAL.fullmatch(statement["signer"])
+                or not isinstance(statement["time"], str)
+                or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", statement["time"], re.ASCII)):
+            raise ValueError(f"statement {name} is not a schema 1 statement")
+        datetime.strptime(statement["time"], "%Y-%m-%dT%H:%M:%SZ")
+        self._statements[name] = statement
+        return statement
+
+    def verifies(self, name, allowed_signers):
+        """Whether the signature stored beside the statement `name` is its signer's under `allowed_signers`."""
+        statement, signature = self.statement(name), self.stored(f"history/{name}/statement.json.sig")
+        if signature is None or not allowed_signers:
             return False
         with tempfile.TemporaryDirectory() as directory:
             allowed, sig = Path(directory) / "allowed_signers", Path(directory) / "statement.json.sig"
-            allowed.write_text(self.signers)
+            allowed.write_text(allowed_signers)
             sig.write_bytes(signature)
             try:
-                return subprocess.run(["ssh-keygen", "-Y", "verify", "-f", str(allowed), "-I", principal, "-n", NAMESPACE,
-                                       "-s", str(sig), "-O", f"verify-time={signed_at:%Y%m%d%H%M%S}"], input=data,
-                                      env={**os.environ, "TZ": "UTC0"}, capture_output=True).returncode == 0
+                return subprocess.run(["ssh-keygen", "-Y", "verify", "-f", str(allowed), "-I", statement["signer"], "-n", NAMESPACE,
+                                       "-s", str(sig)], input=canonical(statement), capture_output=True).returncode == 0
             except OSError as error:
                 raise Unavailable(f"cannot run ssh-keygen to check evidence signatures: {error}") from error
 
 
 class History:
-    """The store's signed history, opened against every retained `(source, checkpoint)`. Any fault refuses every unit."""
+    """The store's signed history, opened against every retained `(source, checkpoint)`. A checkpoint without a genesis
+    is a retirement's boundary. Any fault refuses every unit."""
 
-    def __init__(self, logkeeper, retained):
-        self.logkeeper = logkeeper
+    def __init__(self, logkeeper, live, retired, retained):
+        self.logkeeper, self.live, self.retired = logkeeper, live, retired
+        self._trusted, self._established = {}, {}
         named = re.fullmatch(rb"([0-9a-f]{64})\n", logkeeper.stored("head") or b"")
         if named is None:
             raise Refused("unreadable", f"{STORE} at {logkeeper.store} names no head statement")
         self.head = named[1].decode()
         try:
-            self.statement, trusted = logkeeper.statement(self.head)
+            self.statement = logkeeper.statement(self.head)
         except ValueError as error:
             raise Refused("unreadable", str(error)) from error
-        ancestors = {name.split("/")[0] for name in logkeeper.files("history")} - {self.head}
-        if sha(canonical(sorted(ancestors))) != self.statement["ancestors"]:
+        self.names = {name.split("/")[0] for name in logkeeper.files("history")}
+        if not all(SHA256.fullmatch(name) for name in self.names):
+            raise Refused("unreadable", f"{STORE} at {logkeeper.store} files something other than a statement under history")
+        if sha(canonical(sorted(self.names - {self.head}))) != self.statement["ancestors"]:
             raise Refused("truncated", f"the statements stored under history are not the ancestors that {self.head} signed")
         self.genesis = self.statement["genesis"] or self.head
-        if not {*self.statement["predecessors"], self.genesis} <= {*ancestors, self.head}:
+        if not {*self.statement["predecessors"], self.genesis} <= self.names:
             raise Refused("unreadable", f"statement {self.head} names a predecessor or genesis outside its ancestors")
-        if not trusted:
-            raise Refused("untrusted", f"no principal of {SIGNERS} at {logkeeper.trust} signed the head statement {self.head}"
-                          + ("" if logkeeper.signers else "; it names no signer: the Logkeeper owner must commit the verification machine's key"))
+        if self.established(self.head) != self.names:
+            raise Refused("truncated", f"{self.head} accounts for statements it does not descend from")
+        if not self.trusted(self.head):
+            raise Refused("untrusted", f"the head statement {self.head} is signed by no live key of {SIGNERS} at {logkeeper.trust}, nor by a "
+                          f"key of {RETIRED} within its boundary: "
+                          + ("the Logkeeper owner must attest it with a live key" if live else "the Logkeeper owner must commit the verification machine's key"))
         for source, kept in retained:
-            if kept["genesis"] != self.genesis or kept["head"] not in {*ancestors, self.head}:
-                raise Refused("rewound", f"the history at {self.head} does not hold the statement {kept['head']} that {source} "
-                                         "retained: it was rewound or replaced")
+            if kept.get("genesis", self.genesis) != self.genesis or kept["head"] not in self.names:
+                raise Refused("rewound", f"the history at {self.head} does not hold the statement {kept['head']} that {source} retained: "
+                                         f"it was rewound or replaced. The Logkeeper owner must restore a {STORE} that contains it, "
+                                         f"or a reviewed {RETAINED} must retain the new history")
+
+    def established(self, through):
+        """The statement `through` and its ancestors by `predecessors`, from their content alone; empty when the history
+        does not hold it."""
+        if through not in self._established:
+            found, waiting = set(), [through] if through in self.names else []
+            self.logkeeper.load(sorted(self.names))
+            while waiting:
+                name = waiting.pop()
+                if name not in found:
+                    found.add(name)
+                    try:
+                        waiting.extend(self.logkeeper.statement(name)["predecessors"])
+                    except ValueError as error:
+                        raise Refused("truncated", f"beneath {through}, {error}") from error
+            self._established[through] = found
+        return self._established[through]
+
+    def trusted(self, name):
+        """Whether a live key signed the statement, or a retired key whose boundary contains it."""
+        if name not in self._trusted:
+            signer = self.logkeeper.statement(name)["signer"]
+            bounded = [f'{signer} namespaces="{NAMESPACE}" {entry["key"]}\n' for entry in self.retired
+                       if entry["signer"] == signer and name in self.established(entry["through"])]
+            self._trusted[name] = self.logkeeper.verifies(name, self.live + "".join(bounded))
+        return self._trusted[name]
 
     def listing(self, unit):
-        """Every location of the unit with the statements that admitted and withdrew it, as the head signed it."""
-        table, ancestral = {}, {}
-        own = {"admitted": set(), "withdrawn": set()}
+        """Every location of the unit with the statements that admitted and withdrew it. It is refused unless it is what
+        the head signed and what every statement of the history, by its own signed content, admitted and withdrew."""
+        table, stated = {}, {}
         for path in self.logkeeper.files(unit):
             parts = path.split("/")
-            if len(parts) != 5 or parts[3] not in own:
-                continue
-            place, kind, name = "/".join(parts[:3]), parts[3], parts[4]
-            table.setdefault(place, {"admitted": [], "withdrawn": []})[kind].append(name)
-            if name == self.head:
-                own[kind].add(f"{unit}/{place}")
-            else:
-                ancestral.setdefault(place, {"admitted": [], "withdrawn": []})[kind].append(name)
-        for rows in (table, ancestral):
-            for row in rows.values():
-                row["admitted"].sort()
-                row["withdrawn"].sort()
-        signed = {kind: {place for place in self.statement[kind] if place.startswith(f"{unit}/")} for kind in own}
-        if own != signed or (sha(canonical(ancestral)) if ancestral else None) != self.statement["units"].get(unit):
-            raise Refused("truncated", f"the stored admissions and withdrawals of {unit} are not those the head {self.head} signed")
+            if len(parts) == 5 and parts[3] in ("admitted", "withdrawn"):
+                table.setdefault("/".join(parts[:3]), {"admitted": [], "withdrawn": []})[parts[3]].append(parts[4])
+        for name in sorted(self.names):
+            for kind in ("admitted", "withdrawn"):
+                for location in self.logkeeper.statement(name)[kind]:
+                    if location.startswith(f"{unit}/"):
+                        row = stated.setdefault(location.removeprefix(f"{unit}/"), {"admitted": [], "withdrawn": []})
+                        row[kind].append(name)
+        for row in table.values():
+            row["admitted"].sort()
+            row["withdrawn"].sort()
+        earlier = {place: before for place, row in stated.items()
+                   if any((before := {kind: [name for name in names if name != self.head] for kind, names in row.items()}).values())}
+        if table != stated or (sha(canonical(earlier)) if earlier else None) != self.statement["units"].get(unit):
+            raise Refused("truncated", f"the admissions and withdrawals of {unit} that are stored, or that the head {self.head} signed, "
+                                       "are not those its history made: ask the Logkeeper owner to audit it")
         return table
 
     def statements(self, location, names, kind):
-        """Each named statement of the record at `location`, with whether its signer is trusted now."""
+        """Each named statement of the record at `location`, with whether it is trusted."""
         found = []
         for name in names:
             try:
-                statement, trusted = self.logkeeper.statement(name)
+                statement = self.logkeeper.statement(name)
             except ValueError as error:
                 raise Refused("truncated", str(error)) from error
             if location not in statement[kind]:
                 raise Refused("truncated", f"statement {name} does not list {location} as {kind}")
-            found.append({"statement": name, "signer": statement["signer"], "time": statement["time"], "trusted": trusted})
+            found.append({"statement": name, "signer": statement["signer"], "time": statement["time"], "trusted": self.trusted(name)})
         return found
 
 
@@ -477,7 +585,7 @@ REFUSED = {
     "toolchain": "records of {unit} for this closure ran on another {pin} than {revision} pins, or observed other tools: rerun it",
     "partial": "records of {unit} for this closure lack cases its area.json at {revision} declares: rerun it",
     "withdrawn": "every other record of {unit} for this closure was withdrawn: rerun it",
-    "untrusted": "no passed record of {unit} for this closure was admitted by a principal of {signers} trusted at {trust}: rerun or re-attest it",
+    "untrusted": "no passed record of {unit} for this closure was admitted by a live key of {signers} at {trust}, or by a key of {retired} within its boundary: publish it again under a live key",
 }
 
 
@@ -552,7 +660,7 @@ def assess(history, discharge):
         return state("absent", f"the history at {history.head} admits no record of {unit}; ask Logkeeper's proof owner to publish a passed run")
     if not records:
         if reason := next((name for name in REFUSALS if name in {entry["reason"] for entry in refused}), None):
-            return state(reason, REFUSED[reason].format(unit=unit, revision=revision, trust=logkeeper.trust, pin=PIN, signers=SIGNERS))
+            return state(reason, REFUSED[reason].format(unit=unit, revision=revision, trust=logkeeper.trust, pin=PIN, signers=SIGNERS, retired=RETIRED))
         return state("stale", f"Logkeeper holds records of {unit} only for input closures whose bytes differ at {revision}: rerun it there or link a Logkeeper commit a record covers")
     outcomes = {record["outcome"] for record, _ in records}
     checked = "; ".join(f"{entry['outcome']} at {entry['source']}, admitted by "
@@ -586,28 +694,39 @@ def judge(history, discharge):
         return unjudged("unknown", str(error))
 
 
-def account(repository, revision, git_dir=None, previous=None):
+def account(repository, revision, git_dir=None, previous=()):
     """The evidence store read with its history, and one assumption per foreign contract, sorted by contract, judged at
-    the linked Logkeeper `revision`. `previous` is the `checkpoint` the previous release's account left.
+    the linked Logkeeper `revision`. `previous` holds the `evidence` accounts of earlier releases, newest last.
 
-    The `checkpoint` returned is what the next account must extend: this history's when it is sound, else `previous`
-    unchanged, so a history that lost statements never becomes the baseline."""
+    The history must hold the checkpoint of every one: releases assembled side by side retain heads that neither
+    contains. One of another genesis than the reviewed checkpoint is set aside, since that review accepted the
+    replaced history.
+    The `checkpoint` returned is this history's head when it is sound, else the newest previous one unchanged, so a
+    history that lost statements never becomes the baseline."""
     trust, reviewed = retained_evidence(repository)
-    retained = [(source, kept) for source, kept in (("rtdb", reviewed), ("previous-release", previous)) if kept is not None]
+    released = []
+    for kept in (entry.get("checkpoint") for entry in previous):
+        if kept is not None and (reviewed is None or kept["genesis"] == reviewed["genesis"]):
+            released = [*(other for other in released if other != kept), kept]
+    retained = [*([] if reviewed is None else [("rtdb", reviewed)]), *(("previous-release", kept) for kept in released)]
     evidence = {"ref": STORE, "trust_revision": trust or revision}
     history, state = None, "unread"
     if git_dir is None:
         detail = f"No Logkeeper Git database was supplied; give one holding {revision} and {STORE}"
     else:
         try:
-            logkeeper = Logkeeper(git_dir, revision, trust)
+            logkeeper = Logkeeper(git_dir, revision, trust, [entry["trust_revision"] for entry in previous])
+            evidence["trust_revision"] = logkeeper.trust
             try:
-                if (own := logkeeper.own_checkpoint()) is not None:
+                live, retired, own = logkeeper.trust_root()
+                if own is not None:
                     retained.append(("logkeeper", own))
-                history = History(logkeeper, retained)
+                for through in dict.fromkeys(entry["through"] for entry in retired):
+                    retained.append(("logkeeper-retired", {"head": through}))
+                history = History(logkeeper, live, retired, retained)
                 state = "extends" if retained else "first-contact"
-                detail = (f"{history.head} holds every retained checkpoint" if retained
-                          else f"no checkpoint is retained: what was dropped before {history.head} cannot be detected")
+                detail = (f"{history.head} holds every retained head" if retained
+                          else f"no head is retained: what was dropped before {history.head} cannot be detected")
             except Refused as error:
                 state, detail = error.state, str(error)
             evidence["commit"] = logkeeper.store
@@ -618,8 +737,8 @@ def account(repository, revision, git_dir=None, previous=None):
         held = {"genesis": history.genesis, "head": history.head}
         evidence["statement"] = {**held, "signer": history.statement["signer"], "time": history.statement["time"]}
         evidence["checkpoint"] = held
-    elif previous is not None:
-        evidence["checkpoint"] = previous
+    elif released:
+        evidence["checkpoint"] = released[-1]
     declared = discharges(repository)
     named = reliance(repository, {function for discharge in declared.values() for function in discharge["functions"]})
     entries = []

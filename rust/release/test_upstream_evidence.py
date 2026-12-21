@@ -69,12 +69,14 @@ class Logkeeper:
     def git_dir(self):
         return self.root / ".git"
 
-    def signers(self, *names, window=""):
-        lines = []
-        for name in names or ("verifier",):
-            public = self.keys[name].with_suffix(".pub").read_text().split()
-            lines.append(f'{name} namespaces="{upstream.NAMESPACE}"{window} {public[0]} {public[1]}\n')
-        return "".join(lines).encode()
+    def public(self, name):
+        return " ".join(self.keys[name].with_suffix(".pub").read_text().split()[:2])
+
+    def signers(self, *names, options=""):
+        return "".join(f'{name} namespaces="{upstream.NAMESPACE}"{options} {self.public(name)}\n' for name in names or ("verifier",)).encode()
+
+    def retired(self, name, through):
+        return json.dumps([{"signer": name, "key": self.public(name), "through": through}]).encode()
 
     def commit(self, files):
         for path, data in files.items():
@@ -201,9 +203,20 @@ class UpstreamEvidenceTest(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"trust_revision": trust, "checkpoint": {"genesis": genesis, "head": head}}))
 
-    def accounted(self, revision=None, previous=None):
-        judged = upstream.account(self.repository, revision or self.base, self.keeper.git_dir, previous)
+    def accounted(self, revision=None, previous=()):
+        earlier = [{"trust_revision": self.base, "checkpoint": kept} for kept in previous]
+        judged = upstream.account(self.repository, revision or self.base, self.keeper.git_dir, earlier)
         return judged["evidence"], {entry["unit"]: entry for entry in judged["assumptions"]}
+
+    def rewind(self, *names):
+        """Leave in the store only what the statements `names`, whose last becomes the head, made."""
+        places = tuple(f"{place}/" for name in names for place in self.keeper.statements[name]["admitted"])
+        dropped = self.keeper.statements.keys() - set(names)
+        self.keeper.files = {path: data for path, data in self.keeper.files.items()
+                             if not any(name in path for name in dropped)
+                             and (not path.startswith("verus/") or path.endswith("/paths.json") or path.startswith(places))}
+        self.keeper.files["head"], self.keeper.head = f"{names[-1]}\n".encode(), names[-1]
+        self.keeper.store()
 
     def judged(self, revision=None):
         return self.accounted(revision)[1][WITNESS]
@@ -214,7 +227,7 @@ class UpstreamEvidenceTest(unittest.TestCase):
                                           (self.keeper.git_dir, self.base, "lacks refs/logkeeper/evidence"),
                                           (self.keeper.git_dir, "1" * 40, "lacks commit")]:
             with self.subTest(reason=reason):
-                judged = upstream.account(self.repository, revision, git_dir, previous)
+                judged = upstream.account(self.repository, revision, git_dir, [{"trust_revision": revision, "checkpoint": previous}])
                 self.assertEqual(judged["evidence"]["history"]["state"], "unread")
                 self.assertNotIn("commit", judged["evidence"])
                 self.assertEqual(judged["evidence"]["checkpoint"], previous)
@@ -324,7 +337,7 @@ class UpstreamEvidenceTest(unittest.TestCase):
         joined = self.keeper.publish(predecessors=[ours, theirs], time=LATER)
         for head in (first, ours, theirs, joined):
             with self.subTest(head=head):
-                evidence, judged = self.accounted(previous={"genesis": first, "head": head})
+                evidence, judged = self.accounted(previous=[{"genesis": first, "head": head}])
                 self.assertEqual(evidence["history"]["state"], "extends")
                 self.assertEqual(evidence["checkpoint"], {"genesis": first, "head": joined})
                 self.assertEqual((judged[WITNESS]["state"], judged[BUDGET]["state"]), ("conflict", "current"))
@@ -345,12 +358,12 @@ class UpstreamEvidenceTest(unittest.TestCase):
 
         for change in (rewind, replace):
             change()
-            for retain in ({"previous": kept}, {}):
+            for retain in ({"previous": [kept]}, {}):
                 with self.subTest(change=change.__name__, retain=retain):
                     self.retain(**({} if retain else kept))
                     evidence, judged = self.accounted(**retain)
                     self.assertEqual(evidence["history"]["state"], "rewound")
-                    self.assertEqual(evidence.get("checkpoint"), retain.get("previous"))
+                    self.assertEqual(evidence.get("checkpoint"), kept if retain else None)
                     self.assertEqual({entry["state"] for entry in judged.values()}, {"rewound"})
 
     def test_the_checkpoint_logkeeper_retains_at_the_trust_revision_is_met_too(self):
@@ -389,7 +402,7 @@ class UpstreamEvidenceTest(unittest.TestCase):
         self.keeper.publish(record(WITNESS, self.base))
         evidence, judged = self.accounted(self.keeper.commit({upstream.SIGNERS: b"# none\n"}))
         self.assertEqual((evidence["history"]["state"], judged[WITNESS]["state"]), ("untrusted", "untrusted"))
-        self.assertIn("names no signer", judged[WITNESS]["detail"])
+        self.assertIn("must commit the verification machine's key", judged[WITNESS]["detail"])
         self.assertNotIn("checkpoint", evidence)
 
     def test_a_malformed_head_statement_is_unreadable(self):
@@ -399,25 +412,119 @@ class UpstreamEvidenceTest(unittest.TestCase):
         self.keeper.store()
         self.assertEqual(self.accounted()[0]["history"]["state"], "unreadable")
 
-    def test_a_retired_key_keeps_its_records_and_a_removed_key_keeps_only_its_failures(self):
+    def test_a_retired_key_counts_only_within_its_boundary_and_a_removed_key_keeps_only_its_failures(self):
         first = self.keeper.publish(record(WITNESS, self.base), record(BUDGET, self.base), signer="other")
-        self.keeper.publish(time=LATER)
-        retired = self.keeper.signers("other", window=',valid-before="20261201120000Z"') + self.keeper.signers()
-        self.assertEqual(self.judged(self.keeper.commit({upstream.SIGNERS: retired}))["state"], "current")
-        zoneless = retired.replace(b"20261201120000Z", b"20261201120000")
-        self.assertEqual(self.judged(self.keeper.commit({upstream.SIGNERS: zoneless}))["state"], "untrusted")
-        removed = self.keeper.commit({upstream.SIGNERS: self.keeper.signers()})
+        self.keeper.publish()
+        retired = self.keeper.commit({upstream.SIGNERS: self.keeper.signers(), upstream.RETIRED: self.keeper.retired("other", first)})
+        evidence, judged = self.accounted(retired)
+        self.assertEqual((evidence["history"]["state"], judged[WITNESS]["state"]), ("extends", "current"))
+        self.assertEqual(evidence["history"]["retained"], [{"source": "logkeeper-retired", "head": first}])
+        removed = self.keeper.commit({upstream.RETIRED: b"[]\n"})
         self.assertEqual(self.judged(removed)["refused"][0]["reason"], "untrusted")
 
         refuted = failed(WITNESS, self.base)
-        self.keeper.publish(refuted, signer="other", time=LATER)
-        self.keeper.publish(time=LATER)
+        self.keeper.publish(refuted, signer="other")
+        self.keeper.publish()
         judged = self.judged(removed)
         self.assertEqual(judged["state"], "failed")
         self.assertFalse(judged["records"][0]["admitted"][0]["trusted"])
         self.assertNotEqual(judged["records"][0]["admitted"][0]["statement"], first)
-        self.keeper.publish(withdraw=[place(refuted)], time=LATER)
+        self.keeper.publish(withdraw=[place(refuted)])
         self.assertEqual({entry["reason"] for entry in self.judged(removed)["refused"]}, {"withdrawn", "untrusted"})
+
+    def test_a_retired_key_extends_nothing_and_an_automatic_checkpoint_never_makes_its_fork_count(self):
+        first = self.keeper.publish(record(BUDGET, self.base), signer="other")
+        ours = self.keeper.publish(time=LATER)
+        trust = self.keeper.commit({upstream.SIGNERS: self.keeper.signers(), upstream.RETIRED: self.keeper.retired("other", first)})
+        fork = self.keeper.publish(record(WITNESS, self.base), signer="other", predecessors=[first])
+        whole = dict(self.keeper.files)
+        self.rewind(first, fork)
+        self.assertEqual(self.accounted(trust)[0]["history"]["state"], "untrusted")
+        self.keeper.files = whole
+        joined = self.keeper.publish(predecessors=[ours, fork], time=LATER)
+        for previous in ([], [{"genesis": first, "head": joined}]):
+            with self.subTest(previous=previous):
+                evidence, judged = self.accounted(trust, previous)
+                self.assertEqual(evidence["checkpoint"], {"genesis": first, "head": joined})
+                self.assertEqual((judged[WITNESS]["state"], judged[BUDGET]["state"]), ("untrusted", "current"))
+
+    def test_a_retired_keys_withdrawal_outside_its_boundary_still_stops_a_pass_but_not_a_failure(self):
+        passed, refuted = record(BUDGET, self.base), failed(WITNESS, self.base)
+        first = self.keeper.publish(passed, refuted)
+        self.keeper.publish(withdraw=[place(passed), place(refuted)], signer="other")
+        self.keeper.publish()
+        trust = self.keeper.commit({upstream.SIGNERS: self.keeper.signers(), upstream.RETIRED: self.keeper.retired("other", first)})
+        judged = self.accounted(trust)[1]
+        self.assertEqual((judged[BUDGET]["state"], judged[WITNESS]["state"]), ("withdrawn", "failed"))
+
+    def test_a_retirement_boundary_the_history_lacks_is_rewound(self):
+        self.keeper.publish(record(WITNESS, self.base))
+        trust = self.keeper.commit({upstream.RETIRED: self.keeper.retired("other", "9" * 64)})
+        evidence, judged = self.accounted(trust)
+        self.assertEqual((evidence["history"]["state"], judged[WITNESS]["state"]), ("rewound", "rewound"))
+
+    def test_a_malformed_trust_root_judges_nothing_and_a_timed_signer_line_names_nobody(self):
+        first = self.keeper.publish(record(WITNESS, self.base))
+        entry = json.loads(self.keeper.retired("other", first))[0]
+        live = json.loads(self.keeper.retired("verifier", first))[0]
+        for entries in ({}, [live], [entry, entry], [dict(entry, through="head")], [dict(entry, until=LATER)], [dict(entry, key="ssh-ed25519")]):
+            with self.subTest(entries=entries):
+                revision = self.keeper.commit({upstream.RETIRED: json.dumps(entries).encode()})
+                self.assertEqual(self.accounted(revision)[0]["history"]["state"], "unreadable")
+        for option in (',valid-before="20991231235959Z"', ',valid-after="20200101000000Z"', ",cert-authority"):
+            with self.subTest(option=option):
+                revision = self.keeper.commit({upstream.RETIRED: b"[]", upstream.SIGNERS: self.keeper.signers(options=option)})
+                self.assertEqual(self.accounted(revision)[0]["history"]["state"], "untrusted")
+
+    def test_a_trust_file_that_cannot_be_read_is_never_an_absent_one(self):
+        self.keeper.publish(record(WITNESS, self.base))
+        revision = self.keeper.commit({f"{upstream.RETIRED}/entry": b"[]"})
+        evidence, judged = self.accounted(revision)
+        self.assertEqual((evidence["history"]["state"], judged[WITNESS]["state"]), ("unread", "unknown"))
+
+    def test_a_trusted_signer_who_drops_an_ancestors_record_is_truncated_on_first_contact(self):
+        refuted = failed(WITNESS, self.base)
+        first = self.keeper.publish(refuted)
+        self.keeper.files = {path: data for path, data in self.keeper.files.items() if not path.startswith(f"{WITNESS}/")}
+        self.keeper.publish(record(WITNESS, self.base), record(BUDGET, self.base), units={})
+        evidence, judged = self.accounted()
+        self.assertEqual(evidence["history"]["state"], "first-contact")
+        self.assertIn(first, self.keeper.statements)
+        self.assertEqual((judged[WITNESS]["state"], judged[BUDGET]["state"]), ("truncated", "current"))
+
+    def test_releases_assembled_side_by_side_each_retain_a_head_the_next_history_must_hold(self):
+        first = self.keeper.publish(record(BUDGET, self.base))
+        ours = self.keeper.publish(record(WITNESS, self.base))
+        theirs = self.keeper.publish(failed(WITNESS, self.base), predecessors=[first])
+        self.keeper.publish(predecessors=[ours, theirs])
+        previous = [{"genesis": first, "head": head} for head in (theirs, ours)]
+        self.assertEqual(self.accounted(previous=previous)[1][WITNESS]["state"], "conflict")
+        self.rewind(first, ours)
+        self.assertEqual(self.accounted(previous=previous[1:])[0]["history"]["state"], "extends")
+        evidence, _ = self.accounted(previous=previous)
+        self.assertEqual((evidence["history"]["state"], evidence["checkpoint"]), ("rewound", previous[1]))
+        self.assertEqual([entry["head"] for entry in evidence["history"]["retained"]], [theirs, ours])
+
+    def test_a_reviewed_new_genesis_sets_earlier_releases_checkpoints_aside(self):
+        old = {"genesis": "1" * 64, "head": "2" * 64}
+        head = self.keeper.publish(record(WITNESS, self.base))
+        self.assertEqual(self.accounted(previous=[old])[0]["history"]["state"], "rewound")
+        self.retain(genesis=head, head=head)
+        evidence, judged = self.accounted(previous=[old])
+        self.assertEqual((evidence["history"]["state"], judged[WITNESS]["state"]), ("extends", "current"))
+        self.assertEqual([entry["source"] for entry in evidence["history"]["retained"]], ["rtdb"])
+
+    def test_the_trust_revision_is_the_later_commit_and_never_goes_back_behind_an_earlier_release(self):
+        self.keeper.publish(record(WITNESS, self.base), signer="other")
+        both = self.keeper.commit({upstream.SIGNERS: self.keeper.signers("verifier", "other")})
+        revoked = self.keeper.commit({upstream.SIGNERS: self.keeper.signers()})
+        self.retain(trust=both)
+        self.assertEqual(self.accounted(self.base)[0]["trust_revision"], both)
+        self.assertEqual(self.accounted(revoked)[0]["trust_revision"], revoked)
+        self.assertEqual(self.accounted(revoked)[0]["history"]["state"], "untrusted")
+        judged = upstream.account(self.repository, self.base, self.keeper.git_dir, [{"trust_revision": revoked}])
+        self.assertEqual(judged["evidence"]["history"]["state"], "unread")
+        self.assertIn("pin a later trust_revision", judged["evidence"]["history"]["detail"])
 
     def test_a_withdrawn_pass_does_not_count_beside_a_current_one(self):
         withdrawn, kept = record(WITNESS, self.base), record(WITNESS, self.base, observed={**OBSERVED, "launcher": "a" * 64})

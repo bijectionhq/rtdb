@@ -98,7 +98,7 @@ It names:
 * `logkeeper`: the Logkeeper revision `Cargo.lock` pins, the upstream `logkeeper-cluster` source of the cell's keeper fleet, and the keeper image digest built from it;
 * `proof`: what RTDB's proofs rest on in Logkeeper, recorded apart from `logkeeper`.
 `proof.logkeeper` is the commit the RTDB Lean package declares in `verification/rtdb/lakefile.lean` (`declared`) and the one its frozen `lake-manifest.json` resolved (`resolved`).
-`proof.evidence` names Logkeeper's evidence store, the Git ref `refs/logkeeper/evidence`, the store `commit` every record was read at (absent only when no store was read, and then every assumption is `unknown`), the `trust_revision` whose evidence signers were trusted, the verified head `statement`, the `history` state and the `checkpoint` a later reader must find.
+`proof.evidence` names Logkeeper's evidence store, the Git ref `refs/logkeeper/evidence`, the store `commit` every record was read at (absent only when no store was read, and then every assumption is `unknown`), the `trust_revision` whose live and retired evidence keys were trusted, the verified head `statement`, the `history` state and the `checkpoint` a later reader must find.
 `proof.assumptions` has one entry per foreign contract in link:../../verification/verus/foreign_contracts/leaves.json[`foreign_contracts/leaves.json`], sorted by `contract`: the RTDB Verus units that select it (`relied_by`), its RTDB `model`, the Logkeeper proof unit (`verus/<area>`) that must discharge it for `file` and `functions`, `revision` (always `logkeeper.revision`), the judged `state` with a `detail` naming the next action, and `reliance`, the RTDB sources whose code names those functions.
 `reliance.complete` is always `false`: a name scan follows no alias, wrapper or method, so RTDB has not observed its full reliance.
 
@@ -107,26 +107,35 @@ Four Logkeeper identities stay apart, and a consumer must not substitute one for
 * declared and resolved Lean: `proof.logkeeper.declared` and `proof.logkeeper.resolved`; RTDB's Lean claims are over `resolved` only;
 * linked native input: `logkeeper.revision`, which `Cargo.toml` declares and `Cargo.lock` resolves (assembly refuses when they differ) and which every assumption is judged at;
 * shipped runtime: the node image's `io.rtdb.logkeeper-revision` label and the keeper image's revision label, which assembly requires equal to `logkeeper.revision`, and the keeper module `logkeeper.module.ref`;
-* evidence: each counted record's `source` (the commit it ran at), `result`, closure path set `paths`, input closure `closure`, the signed statements that `admitted` it, each with its signer and whether that signer is trusted, and the attested executed tools `observed`, at `proof.evidence.commit`; the claim's `toolchain` is the declared pin digest, not an executed identity.
+* evidence: each counted record's `source` (the commit it ran at), `result`, closure path set `paths`, input closure `closure`, the signed statements that `admitted` it, each with its signer and whether that statement is trusted, and the attested executed tools `observed`, at `proof.evidence.commit`; the claim's `toolchain` is the declared pin digest, not an executed identity.
 
 RTDB's Lean claims carry over to `logkeeper.revision` only when `declared`, `resolved` and `logkeeper.revision` are one commit.
 
 The store's `head` names one signed statement, `history/<H>/statement.json`, that digests the list of all its ancestors and, per unit, every record they admitted or withdrew.
 Verifying that one signature makes the stored listing complete: an absent record is signed absence, and removed statements, records or transcripts read `truncated`.
-The head's signer is trusted to have carried its ancestors' records forward; only Logkeeper's full audit (`run.py --retain`, which writes a checkpoint) replays that, and a manifest never claims it ran.
-`proof.evidence.history.state` is `first-contact` (no checkpoint is retained, so what was dropped before this read cannot be detected) or `extends` (the history holds every retained checkpoint); any other state judges nothing, and every assumption takes it: `unreadable`, `truncated`, `untrusted` (no trusted signer signed the head) or `rewound` (a retained checkpoint is not in the history; a rewind and a replacement cannot be told apart).
-Three checkpoints are held to when present, each a `{genesis, head}` pair of statement digests: the reviewed one in link:logkeeper-evidence.json[`logkeeper-evidence.json`], the previous release manifest's (`--previous FILE`), and the one Logkeeper retains at the trust revision.
-Only a sound history moves `proof.evidence.checkpoint`; otherwise the previous release's is carried unchanged, so a rewound store never becomes the baseline.
-Accepting a replaced history is a reviewed act: assemble without `--previous` and change `logkeeper-evidence.json`.
+The statements must be that head and everything it descends from, and a judged unit's stored listing must be exactly what those statements, each by its own signed content, admitted and withdrew.
+So a later signer who drops an earlier failure reads `truncated`, also on first contact; the listings of units no foreign contract names are left to Logkeeper's full audit (`run.py --retain`), which a manifest never claims ran.
+`proof.evidence.history.state` is `first-contact` (no head is retained, so what was dropped before this read cannot be detected) or `extends` (the history holds every retained head); any other state judges nothing, and every assumption takes it: `unreadable`, `truncated`, `untrusted` (no trusted key signed the head) or `rewound` (a retained head is not in the history; a rewind and a replacement cannot be told apart).
+`history.retained` lists those heads: the reviewed `{genesis, head}` in link:logkeeper-evidence.json[`logkeeper-evidence.json`], the `checkpoint` of every earlier release manifest given with `--previous FILE`, the one Logkeeper retains at the trust revision, and the boundary of every key retired there, which names no genesis.
+Every earlier manifest counts, not only the newest: two releases assembled side by side can each have read a head that the other did not.
+A retained head shows loss and gives no key authority, because each release retains whatever head it observed.
+Only a sound history moves `proof.evidence.checkpoint`; otherwise the newest earlier release's is carried unchanged, so a rewound store never becomes the baseline.
+To repair `rewound`, the Logkeeper owner restores a `refs/logkeeper/evidence` that contains the named head.
+Accepting a history that began again is a reviewed change of `logkeeper-evidence.json` to its genesis and head: earlier releases' checkpoints of another genesis are then set aside.
 
-`logkeeper-evidence.json` also pins the `trust_revision`, a reviewed Logkeeper commit whose `verification/verus/evidence-signers` decides which signers are trusted; `null` means `logkeeper.revision`.
-Pinning a later one lets an older linked commit accept a rotated key and learn that a key was removed, without changing the linked code.
-A signature is checked at its statement's own `time`, never at the wall clock, so a key retired with a `valid-before` window keeps the records it signed within it; that `time` is the signer's claim and orders nothing.
+`logkeeper-evidence.json` also pins a `trust_revision`, a reviewed Logkeeper commit; `null` pins none.
+The trust root is read at the later of it and `logkeeper.revision`, which `proof.evidence.trust_revision` records.
+It must contain the linked commit and the trust revision of every earlier release; otherwise no store is read and every assumption is `unknown`, because an older trust root may still hold a key retired or removed since.
+A release from an older line therefore pins the newest released trust revision.
+Pinning a later one lets an older linked commit accept a new key and learn that a key was retired or removed, without changing the linked code.
+A key in `verification/verus/evidence-signers` there is live and counts wherever it signed.
+A key in `evidence-retired.json` counts only for its reviewed `through` statement and that statement's ancestors, so its holder can add nothing, whatever time they state.
+A key in both files, or a malformed entry, makes the history `unreadable`; a signer line with a time window or a certificate authority is ignored, and a statement's `time` decides nothing.
 
 A record is looked up by the input closure of `logkeeper.revision`, not by the commit it ran at, as Logkeeper's reference `verification/verus/run.py` does: for each closure path set `<unit>/<paths>/paths.json` that lists the unit's `area.json` and whose paths all exist at that commit, the SHA-256 of the canonical map from path to the SHA-256 of its bytes there names `<unit>/<paths>/<closure>/`.
 An admitted schema 3 record there counts when its cases are `baseline` and every control of the unit's `area.json` in order (a failed run: that sequence's prefix ending at its failed case) and it ran on that commit's `verification/verus/toolchain.json`.
-A passed record must also attest the pinned Verus, Rust and Z3 versions, have been admitted by a signer trusted now and never have been withdrawn.
-A failed record counts whoever admitted it, until a signer trusted now withdraws it: removing a key takes away its permissions, not its refusals.
+A passed record must also attest the pinned Verus, Rust and Z3 versions, have been admitted by a trusted statement and never have been withdrawn, whoever withdrew it.
+A failed record counts whoever admitted it, until a trusted statement withdraws it: retiring or removing a key takes away its permissions, not its refusals.
 A record state says no record of the unit counts: `unknown` (no Git database holding the commits and the store, or a read failed), `absent` (the history admits none), `stale` (only for other closures: rerun), `toolchain` (another pin or other tools: rerun), `partial` (declared cases are missing), `withdrawn`, `untrusted`, `unreadable` (a record breaks the format) or `truncated`.
 `conflict` says that counted records both passed and failed, and keeps them all.
 A claim state judges the counted records: `failed` (they failed), `missing` (they passed without a negative control on a named function), `premised` (they passed and cover every named function but state a premise on one that they leave to RTDB as caller), or `current` (they leave none).
@@ -140,7 +149,7 @@ RTDB's own Verus evidence never discharges an upstream assumption, and a missing
 `python3 rust/release/upstream_evidence.py --logkeeper-git DIR` prints the same judgement for the current checkout.
 
 `manifest.py` assembles the manifest from a clean checkout and checks the node image's revision and capabilities labels, the issuer's version and digest, and the keeper fleet's upstream ref and image revision against `Cargo.lock`.
-With `--logkeeper-git DIR`, a Git database holding the locked Logkeeper commit, the pinned trust revision and `refs/logkeeper/evidence`, it reads the commit's closure bytes and the store's records with `git`, checks signatures with `ssh-keygen -Y verify`, and fetches nothing; without it every assumption is `unknown`.
+With `--logkeeper-git DIR`, a Git database holding the locked Logkeeper commit, every trust revision named above with the commits between them, and `refs/logkeeper/evidence`, it reads the commit's closure bytes and the store's records with `git`, checks signatures with `ssh-keygen -Y verify`, and fetches nothing; without it every assumption is `unknown`.
 The effective issuer-backed keeper fleet is part of the recorded cell module tree.
 The node image label and release manifest both require one workspace Logkeeper revision and a matching product lock entry for each declared package.
 The observer lock covers its own dependency subset at the same revision.
@@ -162,8 +171,9 @@ python3 rust/release/manifest.py --version 0.1.0 \
 
 Each `--…-config` is `docker buildx imagetools inspect REF --format '{{json .Image}}'` of that image.
 The `release-manifest` job of `.github/workflows/rtdb.yml`, dispatched on a `v<version>` tag with `node_image` and `keeper_image`, runs the same after the tag's `release` job has attached the issuer, and attaches the manifest to that release.
-It passes the manifest of the newest other release as `--previous` when one exists.
-It fetches the locked Logkeeper commit, the pinned trust revision and, when Logkeeper publishes it, `refs/logkeeper/evidence`; while that ref does not exist every assumption is `unknown` and the manifest is still assembled.
+It passes the manifest of every other release as `--previous`, oldest first.
+It fetches the locked Logkeeper commit and, when Logkeeper publishes it, `refs/logkeeper/evidence`; when an earlier manifest or `logkeeper-evidence.json` names another trust revision it fetches that one too, with Logkeeper's commit history, to order them.
+While the evidence ref does not exist every assumption is `unknown` and the manifest is still assembled.
 A consumer verifies the exact received file bytes against the accepted manifest digest before decoding the JSON.
 It checks each deployed component against the manifest and checks the node capabilities against its required features.
 
