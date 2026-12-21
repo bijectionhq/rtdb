@@ -777,6 +777,12 @@ The `settlement` harness starts empty, applies an arbitrary finite edit stream w
 For the abstract language of arbitrary byte charges and limits, `balance_witness` distinguishes unequal totals with a free slot and `contribution_witness` distinguishes unequal held charges at one slot even at equal totals.
 These witnesses assume the stated charges are admissible inputs. The harness takes slot identity and held contributions from the caller and does not prove that the physical directory scan supplies each exactly once.
 The UUID wrapper, caller projections, allocation uniqueness, the trustworthiness of page reads and the digest and protobuf implementations remain separate.
+The [receipt visibility area](../verus/receipt_visibility/area.json) mounts the [selection loop](../../rust/crates/fold-persisted/src/persisted/visible/selection.rs) shared by receipts, ordinary point reads, scoped holds and expiry transfers.
+For a supplied newest-first history it returns precisely the first covering event visible at the system cut unless an erase at that cut blocks it. A delete or redaction can win and suppresses fallback.
+`exact_stop` proves that a prefix determines the winner against all older coordinate sequences exactly when it contains a covering row, contains a visible erase, or the valid time equals the open upper sentinel.
+`stop_after` compares the actual selector on a sufficient prefix and on the complete sequence.
+The caller supplies the coordinates, event ordering, masking and cut. The proof does not establish that every physical reader supplied all relevant rows.
+
 For every byte sequence the borrowed inspection and the owned decoder agree on validity, class and horizon.
 Both compositions of the constructors and decoder preserve all bytes, and changing a bounded horizon, class or payload changes the canonical word.
 `RetryIdentity::check_window` implements `Retained.checkWindow` using an exact positive difference across the signed timestamp range.

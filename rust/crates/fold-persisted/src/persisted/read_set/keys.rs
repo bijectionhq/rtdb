@@ -127,9 +127,7 @@ impl ReceiptRead {
     /// The receipt version visible at the read's time. Unlike an application row ([`visible_at`]), a redacted receipt is
     /// not absent: it answers its occupancy, never its body.
     pub(super) fn visible(&self) -> Option<ReceiptVersion<'_>> {
-        let event = self.events.iter()
-            .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
-            .find(|event| event.valid_time.contains(self.at))?;
+        let event = visible::selected_event(&self.events, self.at, None)?;
         match &event.operation {
             StoredOperation::Put(cells) => Some(ReceiptVersion::Body {
                 cells, position: event.header().version().transaction_version().0, system_time: event.system_from,

@@ -110,6 +110,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/persisted/read_set/keys.rs"],
       "require": {
+        "receipt reads select the winner at the requested valid time": "let event = visible::selected_event\\(&self\\.events, self\\.at, None\\)\\?;",
         "a redacted receipt remains occupied at its recorded time": "StoredOperation::Redacted => Some\\(ReceiptVersion::Redacted \\{\\s*position: event\\.header\\(\\)\\.version\\(\\)\\.transaction_version\\(\\)\\.0, system_time: event\\.system_from,\\s*\\}\\)"
       }
     },

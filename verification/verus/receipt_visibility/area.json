@@ -1,0 +1,131 @@
+{
+  "summary": "At the chosen system cut the first covering row ahead of an active erase wins. A covering row, an active erase or an unrepresentable upper endpoint settles all possible older suffixes.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/visible.rs",
+    "rust/crates/fold-persisted/src/persisted/mod.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/cells.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/keys.rs",
+    "rust/crates/fold-persisted/src/history/scoped_hold.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/expiry.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/erasure.rs"
+  ],
+  "required_functions": {
+    "proof::selected": "verification/verus/receipt_visibility/proof.rs",
+    "proof::prefix_suffices": "verification/verus/receipt_visibility/proof.rs",
+    "proof::exact_stop": "verification/verus/receipt_visibility/proof.rs",
+    "proof::stop_after": "verification/verus/receipt_visibility/proof.rs",
+    "proof::erase_respects_both_cuts": "verification/verus/receipt_visibility/proof.rs",
+    "proof::selection::select": "rust/crates/fold-persisted/src/persisted/visible/selection.rs"
+  },
+  "controls": {
+    "drop_same_cut": {
+      "defect": "An event at the system cut becomes invisible.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/selection.rs",
+          "find": "if row.system > cut {",
+          "replace": "if row.system >= cut {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/selection.rs",
+          "function": "select",
+          "category": "loop invariant not satisfied"
+        }
+      ]
+    },
+    "future_erase": {
+      "defect": "An erase beyond the cut shadows an earlier row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/selection.rs",
+          "find": "if row.system > cut {",
+          "replace": "if row.system > cut && !row.erase {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/selection.rs",
+          "function": "select",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_as_interval": {
+      "defect": "A non-covering erase is ignored at this valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/selection.rs",
+          "find": "if row.erase { return None; }",
+          "replace": "if row.erase && row.lower <= valid { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/selection.rs",
+          "function": "select",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "open_lower": {
+      "defect": "The first valid microsecond becomes unreadable.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/selection.rs",
+          "find": "if row.lower <= valid && valid < row.upper",
+          "replace": "if row.lower < valid && valid < row.upper"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/selection.rs",
+          "function": "select",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "closed_upper": {
+      "defect": "An event wins exactly at its open upper endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/selection.rs",
+          "find": "if row.lower <= valid && valid < row.upper",
+          "replace": "if row.lower <= valid && valid <= row.upper"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/selection.rs",
+          "function": "select",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "wrong_physical_row": {
+      "defect": "Every winner instead returns the newest physical row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/selection.rs",
+          "find": "return Some(&events[i]);",
+          "replace": "return Some(&events[0]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/selection.rs",
+          "function": "select",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

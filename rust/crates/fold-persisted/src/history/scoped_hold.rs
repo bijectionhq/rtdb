@@ -34,10 +34,7 @@ fn scoped_hold_address(hold: &HoldRequest, addresses: &Addresses<'_>) -> Result<
 pub fn scoped_publication_version<'e, P>(
     hold: &ScopedHold<P>, events: &'e [StoredEvent], at: Timestamp, visibility: &Visibility, labels: &LabelScope,
 ) -> Option<&'e StoredEvent> {
-    let version = events.iter()
-        .filter(|event| event.system_from <= at)
-        .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
-        .find(|event| event.valid_time.contains(hold.valid_at))?;
+    let version = crate::persisted::selected_event(events, hold.valid_at, Some(at))?;
     match &version.operation {
         StoredOperation::Put(cells) if visibility.label(cells).is_some_and(|label| labels.read.contains(label)) => Some(version),
         _ => None,

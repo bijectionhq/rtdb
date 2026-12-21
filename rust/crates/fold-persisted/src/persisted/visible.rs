@@ -6,9 +6,32 @@
 //! read that keeps only these versions answers as one that keeps the whole retained history, and its cost per key
 //! follows the key's visible timeline, not the number of times the key was written.
 
-use rtdb_format::event::StoredEvent;
+use std::borrow::Borrow;
+
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::time::{EventHeader, EventOp, EventPosition, Interval};
 use rtdb_value::timestamp::Timestamp;
+
+mod selection;
+
+/// Select the newest event covering the requested valid time before
+/// the first erase at this system cut. Omit the system bound for a
+/// history already filtered to the cut. Redactions and deletes still
+/// occupy their positions and prevent fallback to an older version.
+pub fn selected_event<E: Borrow<StoredEvent>>(
+    events: &[E], valid_at: Timestamp, system_at: Option<Timestamp>,
+) -> Option<&StoredEvent> {
+    let winner = selection::select(events, valid_at.0, system_at.map(|t| t.0), |entry| {
+        let event: &StoredEvent = entry.borrow();
+        selection::Coordinate {
+            system: event.system_from.0,
+            lower: event.valid_time.lower().0,
+            upper: event.valid_time.upper().0,
+            erase: matches!(event.operation, StoredOperation::Erase),
+        }
+    })?;
+    Some(winner.borrow())
+}
 
 /// The order of versions within one key's history: by system time, then by the position that wrote them.
 pub(super) fn recency(system_from: Timestamp, position: Option<EventPosition>) -> (Timestamp, Option<(i64, u64)>) {
@@ -185,7 +208,7 @@ fn valid_time(valid: Interval) -> rtdb_typed::model::ValidTime {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_format::event::StoredOperation;
+    use std::borrow::Cow;
     use rtdb_value::{id::Iid, position::TxId};
 
     use super::*;
@@ -204,6 +227,22 @@ mod tests {
     }
 
     const ALWAYS: (i64, i64) = (i64::MIN, i64::MAX);
+
+    #[test]
+    fn a_cut_selects_occupancy_before_the_reader_projects_its_answer() {
+        let rows = [
+            event(9, (2, 4), StoredOperation::Redacted),
+            event(8, (3, 5), StoredOperation::DELETE),
+            event(7, (0, 0), StoredOperation::Erase),
+            put(6, ALWAYS),
+        ];
+        let borrowed: Vec<_> = rows.iter().map(Cow::Borrowed).collect();
+        assert_eq!(selected_event(&rows, Timestamp(3), None), Some(&rows[0]));
+        assert_eq!(selected_event(&borrowed, Timestamp(4), None), Some(&rows[1]));
+        assert_eq!(selected_event(&rows, Timestamp(5), None), None);
+        assert_eq!(selected_event(&borrowed, Timestamp(3), Some(Timestamp(7))), None);
+        assert_eq!(selected_event(&rows, Timestamp(3), Some(Timestamp(6))), Some(&rows[3]));
+    }
 
     /// What the seek returned before: every version, newest first.
     fn retained(mut events: Vec<StoredEvent>) -> Vec<StoredEvent> {

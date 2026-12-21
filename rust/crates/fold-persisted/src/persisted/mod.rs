@@ -17,3 +17,4 @@ mod read_demand;
 pub use read_demand::{basis_ahead, projected, read_admission, read_with_limit, source_cut, visible_to_labels};
 pub use page_reader::*;
 pub use read_set::*;
+pub use visible::selected_event;

@@ -3,10 +3,7 @@ use super::*;
 /// The document an entity's newest-first `events` show at `valid_at`; an erasure ends the history below it, while a
 /// newer version written after the erase is visible.
 pub(super) fn visible_at(events: &[StoredEvent], valid_at: Timestamp) -> Option<&StructFields<Value>> {
-    match &events.iter()
-        .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
-        .find(|event| event.valid_time.contains(valid_at))?.operation
-    {
+    match &visible::selected_event(events, valid_at, None)?.operation {
         StoredOperation::Put(cells) => Some(cells),
         StoredOperation::Delete(_) | StoredOperation::Erase | StoredOperation::Redacted => None,
     }

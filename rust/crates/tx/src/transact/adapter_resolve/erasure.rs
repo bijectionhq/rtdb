@@ -171,8 +171,7 @@ pub(in crate::transact) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8;
         let table_ref = table.table_ref();
         let iid = view.reads.entity_iid(&table_ref, &entity_id(&key))?;
         let events = unmasked(view, &table_ref, view.reads.point(&table_ref, iid)?);
-        let ended = events.iter()
-            .find(|event| matches!(event.operation, StoredOperation::Erase) || event.valid_time.contains(at))
+        let ended = rtdb_fold_persisted::persisted::selected_event(&events, at, None)
             .filter(|event| versions.contains(&VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() }))
             .filter(|event| matches!(&event.operation, StoredOperation::Put(_)));
         let mut expired = Vec::new();

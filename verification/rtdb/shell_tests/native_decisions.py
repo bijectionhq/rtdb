@@ -99,6 +99,8 @@ class NativeDecisions(ShellCase):
             ("the publication row carries the bound units", "tx.bind_receipt_units(set)?;", ""),
             ("receipt closure uses the recorded position",
              "masks.closes_dependency(&unit.0, recorded)", "masks.closes_dependency(&unit.0, 0)"),
+            ("receipt reads select the winner at the requested valid time",
+             "visible::selected_event(&self.events, self.at, None)", "self.events.first()"),
             ("a redacted receipt remains occupied at its recorded time",
              "StoredOperation::Redacted => Some(ReceiptVersion::Redacted {\n"
              "                position: event.header().version().transaction_version().0, system_time: event.system_from,\n"
