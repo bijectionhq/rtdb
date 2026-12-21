@@ -182,8 +182,14 @@ impl State {
                         let changed = changes.entry(table.clone()).or_default();
                         changed.images.extend(events.iter().filter(|event| removed(event)).filter_map(|event| event.row().cloned())
                             .map(|row| (Version(at), row)));
-                        changed.images.extend(table_state.visible(events, |event| event.erased(erased)).into_iter()
-                            .filter(|(_, event)| !removed(event)).map(|(row, _)| (Version(at), row)));
+                        let mut source = None;
+                        for (row, event) in table_state.visible(events, |event| event.erased(erased)) {
+                            if !removed(event) {
+                                changed.images.push((Version(at), row.into_owned()));
+                            } else if *ends_visible && source.is_none() && row.valid.contains(time) && row.live_at(time) {
+                                source = Some(Image { row: row.into_owned(), version: event.version });
+                            }
+                        }
                         erasures.by_table.entry(table.clone()).or_default().extend(events.iter()
                             .filter(|event| removed(event)).map(|event| (key.clone(), event.valid)));
                         if let Some((place, id)) = rtdb_value::place::split_key(key) {
@@ -191,11 +197,8 @@ impl State {
                                 table: table.clone(), place: place.to_vec(), id: id.to_vec(), before: Vec::new(), action: ChangeAction::Erased,
                             } });
                         }
-                        let source = table_state.visible(events, |event| event.erased(erased)).into_iter()
-                            .find(|(row, event)| row.valid.contains(time) && row.live_at(time) && versions.contains(&version_at(event.version)));
-                        if *ends_visible && let Some((row, event)) = source {
+                        if let Some(image) = source {
                             let mut carries = Vec::new();
-                            let image = Image { row, version: event.version };
                             for (index, projection, added, section) in maintained_keys(&table_state.def, table_state.generation, time) {
                                 if !rtdb_typed::index_projection::keeps_on_erase(&projection) { continue; }
                                 let group = rtdb_typed::index_projection::kept_group(&table_state.def, &projection, &image.project(added))

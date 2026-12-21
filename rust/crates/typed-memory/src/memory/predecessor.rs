@@ -93,7 +93,7 @@ impl<'a> PredecessorView<'a> {
                 table.rows.range::<Vec<u8>, _>(lo..hi).flat_map(|(_, events)| table.visible(events, |event| event.erased(erased)))
                     .map(|(row, _)| row).collect::<Vec<_>>()
             });
-            let members = replay.take_members(&table.def.def, table.generation, &dependency, rows.iter(), access, label)?;
+            let members = replay.take_members(&table.def.def, table.generation, &dependency, rows.iter().map(Cow::as_ref), access, label)?;
             Ok((members, dependency))
         }).map_err(|_| IndexedGuardError::InvalidPredicate)?;
         let registry_changed = if since.is_some() {
@@ -140,7 +140,7 @@ impl<'a> PredecessorView<'a> {
                         let carried = event.units().filter(|carried| !carried.is_disjoint(&requested))?;
                         Some(UnitVersion {
                             table: table.clone(), key: key.clone(), version: version_at(event.version), units: carried.clone(),
-                            row: event.stored_row(&data.def), origin: event.at,
+                            row: event.stored_row(&data.def).map(Cow::into_owned), origin: event.at,
                         })
                     }));
                 }
@@ -340,9 +340,9 @@ impl<'a> PredecessorView<'a> {
                 for key in candidate_keys {
                     let Some(events) = table.rows.get(key) else { continue };
                     changes.expiring.extend(
-                        table.visible(events, |event| event.erased(erased)).into_iter()
+                        table.visible(events, |event| event.erased(erased))
                             .filter(|(row, _)| predicate.admits_place(&row.place) && row.expires.is_some() && row.live_at(since_time) && !row.live_at(commit_time.0))
-                            .map(|(row, _)| row),
+                            .map(|(row, _)| row.into_owned()),
                     );
                 }
             }
@@ -359,25 +359,6 @@ fn inherited_erase_touches(predicate: &Predicate, key: &[u8]) -> bool {
 
 impl ErasedUnits for PredecessorView<'_> {
     fn is_erased(&self, unit: &[u8]) -> Result<bool> { Ok(self.erased.contains(&UnitDigest::of(unit))) }
-}
-
-impl Table {
-    /// A complete newest put already has its read shape unless the definition
-    /// supplies backfills or the synthetic written column.
-    fn predecessor_rows<'a>(&self, events: &'a EventList, valid: ValidSelect, erased: &BTreeSet<UnitDigest>) -> Cow<'a, [Row]> {
-        if let Some(last) = events.last() && last.valid == ValidTime::ALWAYS
-            && self.def.added.is_empty() && !self.def.def.reads_written()
-        {
-            return match last.row() {
-                Some(row) if !last.erased(erased) && valid.admits(&row.valid) => Cow::Borrowed(std::slice::from_ref(row)),
-                _ => Cow::Borrowed(&[]),
-            };
-        }
-        let window = valid.section_window();
-        let overlapping = ValidTime { from: window.from, to: (window.to != i64::MAX).then_some(window.to) };
-        Cow::Owned(self.overlapping(events, overlapping, erased).into_iter()
-            .filter(|(row, _)| valid.admits(&row.valid)).map(|(row, _)| row).collect())
-    }
 }
 
 impl Predecessor for PredecessorView<'_> {
@@ -442,16 +423,21 @@ impl Predecessor for PredecessorView<'_> {
     }
     fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
         let time = self.db.state.time.unwrap_or(Timestamp::MIN).0;
-        let rows = self.versions(table, key)?;
-        Ok(match rows {
-            Cow::Borrowed(rows) => rows.iter().find(|row| row.valid.contains(time)).cloned(),
-            Cow::Owned(rows) => rows.into_iter().find(|row| row.valid.contains(time)),
-        })
+        let Some(data) = self.db.state.tables.get(table) else { return Ok(None); };
+        let Some(events) = data.rows.get(key) else { return Ok(None); };
+        let mut selected = None;
+        for (row, _) in data.visible(events, |event| event.erased(self.erased)) {
+            self.note(table, std::iter::once(row.as_ref()));
+            if selected.is_none() && row.valid.contains(time) {
+                selected = Some(row.into_owned());
+            }
+        }
+        Ok(selected)
     }
     fn versions(&self, table: &TableName, key: &[u8]) -> Result<Cow<'_, [Row]>, Refusal> {
         let Some(data) = self.db.state.tables.get(table) else { return Ok(Cow::Borrowed(&[])); };
         let Some(events) = data.rows.get(key) else { return Ok(Cow::Borrowed(&[])); };
-        let rows = data.predecessor_rows(events, ValidSelect::All, self.erased);
+        let rows = data.row_versions(events, self.erased);
         self.note(table, rows.iter());
         Ok(rows)
     }
@@ -493,8 +479,9 @@ impl Predecessor for PredecessorView<'_> {
                 .for_each(|entry| note_holder(&entry.version)),
         }
         for key in keys {
-            let rows = data.visible(&data.rows[key], |event| event.erased(self.erased));
-            self.note(&request.table, rows.iter().filter(|(_, event)| holders.contains(&event.version.iid)).map(|(row, _)| row));
+            for (row, _) in data.visible(&data.rows[key], |event| !holders.contains(&event.version.iid) || event.erased(self.erased)) {
+                self.note(&request.table, std::iter::once(row.as_ref()));
+            }
         }
         Ok(count)
     }
@@ -504,10 +491,10 @@ impl Predecessor for PredecessorView<'_> {
         let Some(data) = self.db.state.tables.get(&read.table) else { return Ok(None); };
         let Some(events) = data.rows.get(&read.key) else { return Ok(None); };
         let instant = ValidTime { from: read.time.0, to: read.time.0.checked_add(1) };
-        let held = data.overlapping(events, instant, self.erased).into_iter()
+        let held = data.overlapping(events, instant, self.erased)
             .find_map(|(row, event)| {
                 (row.valid.contains(read.time.0) && row.live_at(read.time.0))
-                    .then(|| (rtdb_typed::submit::ScopedHolder::of(&row, event.owner, event.at), row))
+                    .then(|| (rtdb_typed::submit::ScopedHolder::of(&row, event.owner, event.at), row.into_owned()))
             });
         self.note(&read.table, held.as_ref().map(|(_, row)| row));
         Ok(held)
@@ -516,11 +503,12 @@ impl Predecessor for PredecessorView<'_> {
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal> {
         let Some(data) = self.db.state.tables.get(table) else { return Ok(Vec::new()); };
         let mut rows = Vec::new();
+        let window = predicate.valid.section_window();
+        let interval = ValidTime { from: window.from, to: (window.to != i64::MAX).then_some(window.to) };
         data.visit_selected_events(predicate, |events| {
-            match data.predecessor_rows(events, predicate.valid, self.erased) {
-                Cow::Borrowed(slice) => rows.extend(slice.iter().filter(|row| predicate.admits_place(&row.place)).map(Cow::Borrowed)),
-                Cow::Owned(owned) => rows.extend(owned.into_iter().filter(|row| predicate.admits_place(&row.place)).map(Cow::Owned)),
-            }
+            rows.extend(data.overlapping(events, interval, self.erased)
+                .filter(|(row, _)| predicate.valid.admits(&row.valid) && predicate.admits_place(&row.place))
+                .map(|(row, _)| row));
         });
         self.note(table, rows.iter().map(Cow::as_ref));
         Ok(rows)
@@ -635,7 +623,7 @@ impl Predecessor for PredecessorView<'_> {
                         .flat_map(|(_, events)| registry.visible(events, |event| event.erased(self.erased)))
                         .map(|(row, _)| row).collect::<Vec<_>>()
                 });
-                let Ok(places) = registry_replay.take_members(&registry.def.def, registry.generation, membership, rows.iter(), self.scope.for_table(label.is_some()), label)
+                let Ok(places) = registry_replay.take_members(&registry.def.def, registry.generation, membership, rows.iter().map(Cow::as_ref), self.scope.for_table(label.is_some()), label)
                     else { return Ok(conflict()); };
                 members.extend(places);
             }
@@ -685,7 +673,7 @@ impl Predecessor for PredecessorView<'_> {
             .map(|(row, _)| row)
             .collect();
         let agrees = if is_total {
-            answer.agrees_total(&table.def, table.generation, rows.iter(), time, access, label, |section, until| {
+            answer.agrees_total(&table.def, table.generation, rows.iter().map(Cow::as_ref), time, access, label, |section, until| {
                 let through = self.db.cut().system_time;
                 let carries = self.reflected.kept_counts.iter().filter_map(|((key, place, at), count)| {
                     (key == section && query.predicate.admits_place(place) && members.as_ref().is_none_or(|members| members.contains(place))
@@ -710,7 +698,7 @@ impl Predecessor for PredecessorView<'_> {
                 )
             })
         } else {
-            answer.agrees(&table.def.def, rows.iter(), time, access, label)
+            answer.agrees(&table.def.def, rows.iter().map(Cow::as_ref), time, access, label)
         }.map_err(invalid)?;
         Ok(if agrees { None } else { conflict() })
     }

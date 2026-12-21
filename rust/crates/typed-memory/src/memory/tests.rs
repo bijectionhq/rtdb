@@ -19,6 +19,63 @@ fn complete<F: Future>(future: F) -> F::Output {
 }
 
 #[test]
+fn visible_rows_borrow_the_event_until_the_read_shape_changes() {
+    use rtdb_typed::model::WRITTEN_COLUMN;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition(), put(1, "body", b"unit/one")]);
+    let data = &db.state.tables[&table()];
+    let events = data.rows.values().next().unwrap();
+    let (row, event) = data.visible(events, |_| false).next().unwrap();
+    let raw = event.row().unwrap();
+    assert!(matches!(row, Cow::Borrowed(value) if std::ptr::eq(value, raw)));
+    assert!(matches!(data.row_versions(events, &BTreeSet::new()), Cow::Borrowed([value]) if std::ptr::eq(value, raw)));
+
+    let mut def = data.def.clone();
+    def.def.columns.push(ColumnDef {
+        name: "extra".into(), ty: ColumnType::Utf8, nullable: true, backfill: Some(Value::Utf8("default".into())),
+    });
+    def.added.insert("extra".into(), event.at);
+    assert!(matches!(event.stored_row(&def), Some(Cow::Borrowed(_))));
+    def.added.insert("extra".into(), event.at + 1);
+    def.def.indexes.push(IndexDef { name: "by_commit".into(), kind: IndexKind::Ordered { columns: vec![WRITTEN_COLUMN.into()] } });
+    let slice = ValidTime { from: 4, to: Some(7) };
+    let Cow::Owned(shaped) = event.stored_slice(&def, slice).unwrap() else { panic!("changed row") };
+    assert_eq!(shaped.valid, slice);
+    assert_eq!(shaped.columns["extra"], Value::Utf8("default".into()));
+    assert_eq!(shaped.columns[WRITTEN_COLUMN], Value::Int64(event.at as i64));
+    assert_eq!(raw.valid, ValidTime::ALWAYS);
+    assert!(!raw.columns.contains_key("extra"));
+    assert!(!raw.columns.contains_key(WRITTEN_COLUMN));
+}
+
+#[test]
+fn an_expired_winner_masks_its_predecessor_without_charging_the_page() {
+    use rtdb_typed::read::{Admission, SectionSource};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.expires = true;
+    apply(&mut db, 1, vec![Mutation::Define(def), put(1, "old", b"unit/one")]);
+    let Mutation::Put { table: name, mut row } = put(1, "new", b"unit/one") else { unreachable!() };
+    row.expires = Some(Instant::At(5));
+    apply(&mut db, 2, vec![Mutation::Put { table: name, row }]);
+    let data = &db.state.tables[&table()];
+    let erased = BTreeSet::new();
+    let source = source::MemorySections::new(&db, db.cut(), &ReaderScope::Unrestricted, &db.state, &db.state.carries, &erased);
+    let point = rtdb_typed::seek::row_point(&rtdb_value::place::row_key(b"one", &[1]));
+    let mut budget = source::Budget::new(4096);
+    let expired = complete(source.rows(&data.def, vec![point.clone()], Some(Timestamp(5)), &mut budget)).unwrap();
+    assert!(expired[0].is_empty());
+    assert_eq!(budget.charged(), 0);
+    let live = complete(source.rows(&data.def, vec![point], None, &mut budget)).unwrap();
+    assert_eq!(live[0].len(), 1);
+    let (_, (row, _)) = &live[0][0];
+    assert_eq!(row.columns["body"], Value::Utf8("new".into()));
+    assert_eq!(budget.charged(), row.held_bytes() as u64);
+}
+
+#[test]
 fn indexed_history_matches_scanned_windows_across_overwrites_and_gaps() {
     use rtdb_typed::changes::{ScannedVersions, window_closure};
 
@@ -44,12 +101,12 @@ fn indexed_history_matches_scanned_windows_across_overwrites_and_gaps() {
         times.push(valid);
     }
     times.reverse();
-    let all = data.visible(&events, |_| false);
+    let all: Vec<_> = data.visible(&events, |_| false).collect();
     for from in (-55..155).step_by(3) {
         for to in [from + 1, from + 19, i64::MAX] {
             assert_eq!(window_closure(&events, from, to), window_closure(&ScannedVersions(&times), from, to));
             let valid = ValidTime { from, to: (to != i64::MAX).then_some(to) };
-            let actual = data.overlapping(&events, valid, &BTreeSet::new());
+            let actual: Vec<_> = data.overlapping(&events, valid, &BTreeSet::new()).collect();
             let expected = all.iter().filter(|(row, _)| row.valid.overlaps(&valid));
             assert!(actual.iter().map(|(row, event)| (row, event.version))
                 .eq(expected.map(|(row, event)| (row, event.version))));
@@ -1695,7 +1752,7 @@ fn generation_floor_joins_exact_purges_and_spares_held_images() {
     })]);
     assert_eq!(held_count(&db), Answer::Count(1));
     let held = &db.state.tables[&legal_hold_definition().table];
-    let stored = held.rows.values().flatten().find_map(|event| event.stored_row(&held.def)).unwrap();
+    let stored = held.rows.values().flatten().find_map(|event| event.stored_row(&held.def)).unwrap().into_owned();
     let explicit = Mutation::Put { table: legal_hold_definition().table, row: PutRow {
         bound_debits: Default::default(),
         id: vec![2], place: stored.place, units: stored.units, valid_from: None, valid_to: None, expires: None,
@@ -7246,7 +7303,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
         .map(|(row, _)| row).collect::<Vec<_>>();
     for dependency in dependencies.iter().chain(&dependencies) {
         let places = replay.take_members(&grants.def.def, grants.generation, dependency,
-            rows.iter().inspect(|_| scans += 1), RowAccess::All, None).unwrap();
+            rows.iter().map(Cow::as_ref).inspect(|_| scans += 1), RowAccess::All, None).unwrap();
         union.extend(places);
     }
     assert_eq!(scans, 3);
@@ -7255,7 +7312,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     for &dependency in &dependencies {
         let mut single = read::RegistryReplay::for_ranges(std::iter::once(dependency));
         direct_union.extend(single.take_members(&grants.def.def, grants.generation, dependency,
-            rows.iter(), RowAccess::All, None).unwrap());
+            rows.iter().map(Cow::as_ref), RowAccess::All, None).unwrap());
     }
     assert_eq!(direct_union, union);
     let mut team: Vec<_> = dependencies.iter().copied().filter(|d| d.family == b"team").collect();
@@ -7264,9 +7321,9 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     both.range.1.clone_from(&team[1].range.1);
     let mut overlap = read::RegistryReplay::for_ranges([&both, team[1]].into_iter());
     assert_eq!(overlap.take_members(&grants.def.def, grants.generation, &both,
-        rows.iter(), RowAccess::All, None).unwrap(), BTreeSet::from([a.to_vec()]));
+        rows.iter().map(Cow::as_ref), RowAccess::All, None).unwrap(), BTreeSet::from([a.to_vec()]));
     assert!(overlap.take_members(&grants.def.def, grants.generation, team[1],
-        rows.iter(), RowAccess::All, None).unwrap().is_empty());
+        rows.iter().map(Cow::as_ref), RowAccess::All, None).unwrap().is_empty());
     let mut stale = (*dependencies[0]).clone();
     stale.section.generation += 1;
     assert!(replay.take_members(&grants.def.def, grants.generation, &stale,

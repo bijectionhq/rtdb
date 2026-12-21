@@ -181,9 +181,7 @@ impl Family {
         }).copied().collect();
         let time = state.time.unwrap_or(Timestamp::MIN);
         bindings.iter().map(|binding| {
-            let rows = table.rows.get(&binding.key()).into_iter()
-                .flat_map(|events| table.visible(events, |event| event.erased(&erased)))
-                .map(|(row, _)| row).collect::<Vec<_>>();
+            let rows = table.rows.get(&binding.key()).map(|events| table.row_versions(events, &erased)).unwrap_or_default();
             let point = binding.point(parent.binding_cell(&binding.place, &binding.subject));
             let state = binding::stored_unit(&rows, time.0, Some(point)).map_err(|_| Refusal::EvidenceUnavailable)?
                 .map_or(BindingState::Vacant, BindingState::Live);
@@ -315,7 +313,7 @@ impl Family {
                         copies.push(FamilyHoldVersion {
                             source: UnitVersion {
                                 table: name.clone(), key: row.key(), version: version_at(event.version), units: row.units.clone(),
-                                row: Some(row), origin: event.at,
+                                row: Some(row.into_owned()), origin: event.at,
                             },
                             database: DatabaseId(event.owner),
                             label_column: table.visibility.as_ref().map(|visibility| visibility.column.clone()),

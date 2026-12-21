@@ -6,15 +6,15 @@ use rtdb_value::{
     error::{Anomaly, BusyKind, Kind, NotFoundKind, Result},
     id::TableRef,
     index_key::KeyRange,
-    labels::ReaderScope,
+    labels::{ReaderScope, RowAccess},
     timestamp::Timestamp,
     unit_digest::UnitDigest,
 };
 
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey}};
-use rtdb_typed::{model::{Defined, TableName}, read::{AdapterRow, Admission, KeyIndex, OwnerSectionSource, ReadSections, PrimaryWalk, RowWindow, SectionSource, VectorRouting}};
+use rtdb_typed::{model::{Defined, TableName, ValidTime}, read::{AdapterRow, Admission, KeyIndex, OwnerSectionSource, ReadSections, PrimaryWalk, RowWindow, SectionSource, VectorRouting}};
 
-use super::{CarryBook, MemoryDatabase, State};
+use super::{CarryBook, Event, MemoryDatabase, State, Table, visible_slices};
 
 pub(super) struct MemorySections<'a> {
     pub(super) series_purpose: rtdb_typed::read::series::Purpose,
@@ -33,6 +33,28 @@ impl<'a> MemorySections<'a> {
         erased: &'a BTreeSet<UnitDigest>,
     ) -> Self {
         Self { series_purpose: rtdb_typed::read::series::Purpose::Record, database, cut, scope, state, carries, erased, section_mask: OnceLock::new() }
+    }
+
+    /// Expiry is stored on the event. A label can depend on a backfill, so
+    /// check it on the read shape before charging or copying the surviving slice.
+    fn admit_row(
+        &self, table: &Table, event: &Event, valid: ValidTime, live_at: Option<Timestamp>, budget: &mut Budget,
+    ) -> Result<Option<AdapterRow>> {
+        let Some(raw) = event.row() else { return Ok(None); };
+        if live_at.is_some_and(|at| !raw.live_at(at.0)) || event.erased(self.erased) {
+            return Ok(None);
+        }
+        let visibility = table.visibility.as_ref();
+        let access = self.scope.for_table(visibility.is_some());
+        if access == RowAccess::Hidden { return Ok(None); }
+        let row = event.stored_row(&table.def).expect("a put has a row");
+        if !access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
+            return Ok(None);
+        }
+        budget.charge(row.held_bytes() as u64)?;
+        let mut row = row.into_owned();
+        row.valid = valid;
+        Ok(Some((row, event.origin(self.database.id))))
     }
 }
 
@@ -213,16 +235,14 @@ impl SectionSource for MemorySections<'_> {
             rtdb_effects::yield_now().await;
         }
         let table = &self.state.tables[&def.def.table];
-        let visibility = table.visibility.as_ref();
-        let access = self.scope.for_table(visibility.is_some());
+        let live_at = Some(live_at.unwrap_or(self.cut.system_time));
         let mut entries = Vec::with_capacity(ranges.len());
         for range in ranges {
             let mut rows = Vec::new();
             for (_, history) in table.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| inside(&range, key)) {
-                for (row, event) in table.visible(history, |event| event.erased(self.erased)) {
-                    if row.live_at(live_at.unwrap_or(self.cut.system_time).0) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
-                        budget.charge(row.held_bytes() as u64)?;
-                        rows.push((event.version, (row, event.origin(self.database.id))));
+                for (valid, event) in visible_slices(history.iter().rev()) {
+                    if let Some(row) = self.admit_row(table, event, valid, live_at, budget)? {
+                        rows.push((event.version, row));
                     }
                 }
             }
@@ -238,8 +258,6 @@ impl SectionSource for MemorySections<'_> {
             rtdb_effects::yield_now().await;
         }
         let table = &self.state.tables[&def.def.table];
-        let visibility = table.visibility.as_ref();
-        let access = self.scope.for_table(visibility.is_some());
         let mut window = RowWindow::new(walk.limit());
         while let Some((range, _)) = walk.current() {
             let lower = Included(&range.keys.0);
@@ -252,10 +270,9 @@ impl SectionSource for MemorySections<'_> {
                 let kept = table.window_versions(history, valid);
                 window.admit_history(kept.len(), def.def.valid_time())?;
                 let mut live = false;
-                for (row, event) in table.images(kept.into_iter(), |event| event.erased(self.erased)) {
-                    if live_at.is_none_or(|at| row.live_at(at.0)) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
-                        budget.charge(row.held_bytes() as u64)?;
-                        window.push(event.version, (row, event.origin(self.database.id)))?;
+                for (slice, event) in visible_slices(kept.into_iter()) {
+                    if let Some(row) = self.admit_row(table, event, slice, live_at, budget)? {
+                        window.push(event.version, row)?;
                         live = true;
                     }
                 }

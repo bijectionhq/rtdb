@@ -568,13 +568,14 @@ impl KeyedHistory {
             let prior;
             let row = match &change.action {
                 ChangeAction::Put(row) => Some(row),
+                _ if !change.before.is_empty() => change.before.first(),
                 _ => {
                     prior = before.tables.get(&change.table).and_then(|table| {
                         let key = rtdb_value::place::row_key(&change.place, &change.id);
                         let history = table.rows.get(&key)?;
                         history.iter().rev().filter(|event| !event.erased(erased)).find_map(|event| event.stored_row(&table.def))
                     });
-                    change.before.first().or(prior.as_ref())
+                    prior.as_deref()
                 }
             };
             let Some(row) = row else { continue; };
@@ -1421,7 +1422,7 @@ impl MemoryDatabase {
             let Some(events) = table.rows.get(key) else { continue; };
             for (row, event) in table.visible(events, |event| event.erased(&erased)) {
                 if row.live_at(start.0) && access.admits(label.and_then(|column| row.visibility_label(column))) {
-                    rtdb_typed::index_projection::summary_slice(&target, row, event.version, cut, &mut slices);
+                    rtdb_typed::index_projection::summary_slice(&target, row.into_owned(), event.version, cut, &mut slices);
                 }
             }
         }
@@ -1484,25 +1485,52 @@ impl Event {
     }
 
     fn image(&self, def: &Defined) -> Option<Image> {
-        let mut row = self.stored_row(def)?;
+        let mut row = self.stored_row(def)?.into_owned();
         if let Ok(written) = i64::try_from(self.at) {
             row.columns.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
         }
         Some(Image { row, version: self.version })
     }
 
-    fn stored_row(&self, def: &Defined) -> Option<Row> {
-        let mut row = self.row()?.clone();
+    /// The event is already shared across snapshots. Borrow its payload until the
+    /// definition or the surviving interval actually changes what the reader sees.
+    fn stored_row(&self, def: &Defined) -> Option<Cow<'_, Row>> {
+        let mut row = Cow::Borrowed(self.row()?);
         if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {
-            row.columns.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
+            row.to_mut().columns.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
         }
-        for column in &def.def.columns {
-            if def.predates(&column.name, Some(self.at)) && let Some(backfill) = &column.backfill {
-                row.columns.entry(column.name.clone()).or_insert_with(|| backfill.clone());
+        if !def.added.is_empty() {
+            for column in &def.def.columns {
+                if let Some(backfill) = &column.backfill
+                    && def.predates(&column.name, Some(self.at))
+                    && !row.columns.contains_key(&column.name)
+                {
+                    row.to_mut().columns.insert(column.name.clone(), backfill.clone());
+                }
             }
         }
         Some(row)
     }
+
+    fn stored_slice(&self, def: &Defined, valid: ValidTime) -> Option<Cow<'_, Row>> {
+        let mut row = self.stored_row(def)?;
+        if row.valid != valid { row.to_mut().valid = valid; }
+        Some(row)
+    }
+}
+
+/// Fold before filtering so a hidden put or delete still covers older versions.
+/// A complete newest event needs neither a coverage map nor a result vector.
+fn visible_slices<'e>(mut events: impl Iterator<Item = &'e Event>) -> impl Iterator<Item = (ValidTime, &'e Event)> {
+    let (single, slices) = match events.next() {
+        Some(last) if last.valid == ValidTime::ALWAYS => (Some((last.valid, last)), Vec::new()),
+        Some(last) => {
+            let edits = std::iter::once(last).chain(events).map(|event| (event.valid, Some(event)));
+            (None, prior_images(edits, ValidTime::ALWAYS))
+        }
+        None => (None, Vec::new()),
+    };
+    single.into_iter().chain(slices)
 }
 
 fn change_bytes(change: &RowChange) -> usize {
@@ -1658,33 +1686,11 @@ impl Table {
     }
 
     fn visit_visible_rows<'e>(&'e self, events: &'e EventList, hidden: impl Fn(&Event) -> bool, mut visit: impl FnMut(&'e Row)) {
-        if let Some(last) = events.last()
-            && last.valid == ValidTime::ALWAYS
-        {
-            if !hidden(last)
-                && let Some(row) = last.row()
-            {
+        for (_, event) in visible_slices(events.iter().rev()) {
+            if !hidden(event) && let Some(row) = event.row() {
                 visit(row);
             }
-            return;
         }
-        let edits = events.iter().rev().map(|event| {
-            (event.valid, (!hidden(event)).then(|| event.row()).flatten())
-        });
-        for (_, row) in prior_images(edits, ValidTime::ALWAYS) {
-            visit(row);
-        }
-    }
-
-    /// Fold references first. Only surviving slices need a materialized row.
-    fn images<'e>(&self, events: impl Iterator<Item = &'e Event>, hidden: impl Fn(&Event) -> bool) -> Vec<(Row, &'e Event)> {
-        let edits = events.map(|event| (event.valid, Some(event)));
-        prior_images(edits, ValidTime::ALWAYS).into_iter().filter_map(|(valid, event)| {
-            if hidden(event) { return None; }
-            let mut row = event.stored_row(&self.def)?;
-            row.valid = valid;
-            Some((row, event))
-        }).collect()
     }
 
     /// The versions of one row a read over `valid` examines, newest first.
@@ -1700,25 +1706,36 @@ impl Table {
         events.window(window.from, window.to).collect()
     }
 
-    fn visible<'e>(&self, events: &'e EventList, hidden: impl Fn(&Event) -> bool) -> Vec<(Row, &'e Event)> {
-        if let Some(last) = events.last() && last.valid == ValidTime::ALWAYS {
-            if hidden(last) { return Vec::new(); }
-            return last.stored_row(&self.def).map(|row| vec![(row, last)]).unwrap_or_default();
+    fn visible<'e>(&self, events: &'e EventList, hidden: impl Fn(&Event) -> bool) -> impl Iterator<Item = (Cow<'e, Row>, &'e Event)> {
+        visible_slices(events.iter().rev()).filter_map(move |(valid, event)| {
+            if hidden(event) { return None; }
+            Some((event.stored_slice(&self.def, valid)?, event))
+        })
+    }
+
+    /// The versions port requires a contiguous slice. A single unmodified
+    /// version already lives in one, even after unrelated schema changes.
+    fn row_versions<'e>(&self, events: &'e EventList, erased: &BTreeSet<UnitDigest>) -> Cow<'e, [Row]> {
+        let mut rows = self.visible(events, |event| event.erased(erased)).map(|(row, _)| row).peekable();
+        match rows.next() {
+            None => Cow::Borrowed(&[]),
+            Some(Cow::Borrowed(row)) if rows.peek().is_none() => Cow::Borrowed(std::slice::from_ref(row)),
+            Some(first) => Cow::Owned(std::iter::once(first).chain(rows).map(Cow::into_owned).collect()),
         }
-        self.images(events.iter().rev(), hidden)
     }
 
     /// Keep the full extent of intersecting slices for guard evidence and index retractions.
-    fn overlapping<'e>(&self, events: &'e EventList, valid: ValidTime, erased: &BTreeSet<UnitDigest>) -> Vec<(Row, &'e Event)> {
-        if valid == ValidTime::ALWAYS || valid.from == i64::MAX || events.last().is_some_and(|last| last.valid == ValidTime::ALWAYS) {
-            let mut rows = self.visible(events, |event| event.erased(erased));
-            rows.retain(|(row, _)| row.valid.overlaps(&valid));
-            return rows;
-        }
+    fn overlapping<'e>(
+        &self, events: &'e EventList, valid: ValidTime, erased: &BTreeSet<UnitDigest>,
+    ) -> impl Iterator<Item = (Cow<'e, Row>, &'e Event)> {
+        let full = valid == ValidTime::ALWAYS || valid.from == i64::MAX || events.last().is_some_and(|last| last.valid == ValidTime::ALWAYS);
         let (from, to) = span(valid);
-        let mut rows = self.images(events.window(from, to), |event| event.erased(erased));
-        rows.retain(|(row, _)| row.valid.overlaps(&valid));
-        rows
+        let history = full.then(|| events.iter().rev());
+        let window = (!full).then(|| events.window(from, to));
+        visible_slices(history.into_iter().flatten().chain(window.into_iter().flatten())).filter_map(move |(slice, event)| {
+            if !slice.overlaps(&valid) || event.erased(erased) { return None; }
+            Some((event.stored_slice(&self.def, slice)?, event))
+        })
     }
 
     fn feed_before(&self, events: &EventList, valid: ValidTime, erased: &BTreeSet<UnitDigest>) -> (Vec<Row>, bool) {
@@ -1735,9 +1752,7 @@ impl Table {
         });
         let before = change_before_images(edits, valid);
         (before.readable.into_iter().map(|(valid, event)| {
-            let mut row = event.stored_row(&self.def).expect("a readable predecessor is a put");
-            row.valid = valid;
-            row
+            event.stored_slice(&self.def, valid).expect("a readable predecessor is a put").into_owned()
         }).collect(), before.masked)
     }
 
@@ -1747,7 +1762,7 @@ impl Table {
     ) {
         let existing = self.rows.get(&key);
         {
-            let visible_previous = existing.map(|history| self.overlapping(history, event.valid, erased)).unwrap_or_default();
+            let visible_previous: Vec<_> = existing.map(|history| self.overlapping(history, event.valid, erased).collect()).unwrap_or_default();
             if stats::TableStats::is_eligible(&self.def.def, &self.visibility) && !self.stats.sketches_dropped {
                 let any_erased = event.erased(erased)
                     || existing.is_some_and(|history| history.purged
@@ -1772,7 +1787,7 @@ impl Table {
                 derive_event(&mut held, span(event.valid), image, Some(stamp), &targets, delta);
             }
             for (row, _) in visible_previous {
-                changed.overwrite(Version(event.at), row, event.valid);
+                changed.overwrite(Version(event.at), row.into_owned(), event.valid);
             }
             changed.images.extend(event.row().cloned().map(|row| (Version(event.at), row)));
         }
