@@ -1,5 +1,6 @@
 import RTDB.System.Multi.SeatedOpening
 import RTDB.System.Multi.RootPublication
+import RTDB.Reclaim.ReaderDuty
 
 set_option autoImplicit false
 
@@ -213,6 +214,25 @@ theorem opening {E : Type} (w : Schedule.W) (tip : w.rs.lsn = 8)
   change outstanding 1 48 ledger family = []
   rw [← outstanding_absorb 1 (show 47 ≤ 48 by decide) ledger family, clear]
   rfl
+
+/-- Even after the last coverage record is applied and acknowledged,
+the session rooted at the first cut still prevents trimming to the second.
+Only its own release changes this bound in the transferred ledger. -/
+theorem reader (image : RTDB.Core.ObjectName) (cover : RootPublication.Reservation 2 14)
+    (w : Schedule.W) (serving : w.phase = .serving) (appliedEnd : w.rs.lsn = cover.window.position) :
+    let before := Reclaim.ReaderDuty.seat (Reclaim.Replacement.pinned image 6 11 w.rs.lsn) 2
+    let after := Reclaim.ReaderDuty.seat (Reclaim.Replacement.drained image 6 11 w.rs.lsn) 2
+    Schedule.HeldPrefix w (afterControls 7) 2 2 2 15 (some 2) ∧
+    Reclaim.ReaderDuty.Due before 1 image.incarnation 6 ∧
+    Reclaim.apply before none (.release 1 .released) = .ok after ∧
+    ¬ Reclaim.TrimSafe before 11 ∧ Reclaim.TrimSafe after 11 := by
+  intro before after
+  have tip : w.rs.lsn = 15 := appliedEnd.trans cover.next
+  have reached : 11 ≤ w.rs.lsn := by omega
+  have path := Reclaim.ReaderDuty.succession image 6 11 w.rs.lsn (by decide) reached
+  obtain ⟨_, _, _, _, blockedTrim, safe, _⟩ :=
+    Reclaim.ReaderDuty.separation path (by decide) reached
+  exact ⟨(reserve w 7 serving tip).held, path.held, path.release, blockedTrim, safe⟩
 
 end
 
