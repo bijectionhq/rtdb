@@ -2245,11 +2245,28 @@ theorem hot_claim (line : Log.Logkeeper.Timeline H d0 key states) (inj : ChainIn
   exact ⟨⟨(line.prefixAt stop).tenure.ownerOf first, (line.prefixAt stop).tenure.epochOf current,
     g.base - 1⟩, ⟨first, g, opens, rfl, genesis, rfl⟩, rfl⟩
 
+/-- The installed tenure, including an in-place roll, fixes the fence.
+An older append may still be effective at or below the opening cut. -/
+theorem hot_fence (line : Log.Logkeeper.Timeline H d0 key states) (inj : ChainInjective H)
+    {stop current : Nat} (hot : (states stop).head = .hot current)
+    (segOf : Nat → Nat) (guardAt : RTDB.Writer.Claim → RTDB.Writer.Guard → Prop) :
+    let log := (line.prefixAt stop).terminal inj segOf guardAt
+    ∃ claim, log.claimed claim ∧ claim.epoch = (line.prefixAt stop).tenure.epochOf current ∧
+      ∀ (attempt : RTDB.Writer.AppendAttempt) p,
+        attempt.epoch < claim.epoch → log.appended attempt p → p ≤ claim.cover := by
+  obtain ⟨claim, won, epoch⟩ := hot_claim line inj hot segOf guardAt
+  refine ⟨claim, won, epoch, ?_⟩
+  intro attempt p older applied
+  let log := (line.prefixAt stop).terminal inj segOf guardAt
+  exact (log.cover_bounds_earlier claim won attempt.owner attempt.epoch p older).2
+    (log.appended_effective applied)
+
 /-- Index the independently recovered prefix, even with no surviving sender
 or acceptance replies. A control consumes its own position. A transaction
 identifies the exact ordered input and the complete effect list. -/
-theorem Run.physical_member (run : Run line src i n xs) (inj : ChainInjective H)
-    {stop current p : Nat} (seen : i ≤ stop) (hot : (states stop).head = .hot current)
+theorem Run.retained_member (run : Run line src i n xs) (inj : ChainInjective H)
+    {stop p : Nat} (seen : i ≤ stop)
+    (retained : ∀ S L, (states stop).lost S = some L → n ≤ L.through)
     (positive : 0 < p) (covered : p ≤ n) :
     ∃ (frame : Core.Framed V) (item : Multi.Record.Item V A Command),
       openSlot src.basis src.openFrame (history (states stop) p, p) = some frame ∧
@@ -2259,7 +2276,7 @@ theorem Run.physical_member (run : Run line src i n xs) (inj : ChainInjective H)
         src.basis.position tx.pos = some p ∧ Multi.Record.writesAt tx.request.slot xs.flatten = ops ∧
         ∃ input, src.producer.input tx.pos = some input ∧ input.turn.request = tx.request ∧
           input.turn.sample = tx.admittedAt ∧ input.turn.assigned = tx.time ∧ input.selected = ops := by
-  obtain ⟨frames, opened, parsed⟩ := run.physical inj hot seen
+  obtain ⟨frames, opened, parsed⟩ := run.retained_physical inj seen retained
   have slot : (historySlots (states stop) 0 n)[p - 1]? = some (history (states stop) p, p) := by
     have idx : p - 1 < (historySlots (states stop) 0 n).length := by
       simp only [historySlots, List.length_map, List.length_range', Nat.sub_zero]
@@ -2295,6 +2312,154 @@ theorem Run.physical_member (run : Run line src i n xs) (inj : ChainInjective H)
   obtain ⟨input, producer, _, _, made, sample, _, selected, _⟩ := Multi.Record.original legal
   obtain ⟨_, _, req, _, stamp, _⟩ := Retained.judge_append _ _ _ made
   exact ⟨input, producer, req, sample, stamp, selected⟩
+
+theorem Run.physical_member (run : Run line src i n xs) (inj : ChainInjective H)
+    {stop current p : Nat} (seen : i ≤ stop) (hot : (states stop).head = .hot current)
+    (positive : 0 < p) (covered : p ≤ n) :
+    ∃ (frame : Core.Framed V) (item : Multi.Record.Item V A Command),
+      openSlot src.basis src.openFrame (history (states stop) p, p) = some frame ∧
+      frame.pos = p ∧ src.codec.read src.basis frame = some item ∧ xs.flatten[p - 1]? = some item ∧
+      src.basis.position item.version = some p ∧
+      ∀ tx ops, item = .tx tx ops →
+        src.basis.position tx.pos = some p ∧ Multi.Record.writesAt tx.request.slot xs.flatten = ops ∧
+        ∃ input, src.producer.input tx.pos = some input ∧ input.turn.request = tx.request ∧
+          input.turn.sample = tx.admittedAt ∧ input.turn.assigned = tx.time ∧ input.selected = ops := by
+  refine run.retained_member inj seen ?_ positive covered
+  intro S loss lost
+  have done := ((reachable_inv inj (line.prefixAt stop).rooted.syncTrace.reachable).lost_ok S loss lost).1
+  rw [hot] at done
+  contradiction
+
+/-- X-1 binds the certified source cut to this historical run.
+Project its directory at birth, then allow arbitrary local controls and
+restarts. An inherited decision has no positive local WAL position. -/
+theorem Run.imported_retry (run : Run line src i n xs)
+    {attempt : HistoryA.Transfer} {image : HistoryA.ImageBinding}
+    {root owner signed stream}
+    (opened : attempt.opening image root owner signed = some stream)
+    (source : image.source = src.db) (cut : image.position = n)
+    (version : src.basis.version image.position = some image.version)
+    (inj : ChainInjective H) {stop p : Nat} (seen : i ≤ stop)
+    (retained : ∀ S L, (states stop).lost S = some L → n ≤ L.through)
+    (positive : 0 < p) (covered : p ≤ n)
+    {tx : Retained.Tx A} {ops : List (Core.Op V)}
+    (atSource : xs.flatten[p - 1]? = some (.tx tx ops))
+    (warm delta : List (Retained.Event A)) (later : Retained.Tx A)
+    (same : later.request.slot = tx.request.slot) :
+    owner ≠ src.db ∧ tx.pos ≤ image.version ∧
+    (∀ localSlot, 0 < localSlot → stream.position tx.pos ≠ some localSlot) ∧
+    Multi.Record.writesAt tx.request.slot xs.flatten = ops ∧
+    ¬ (delta.foldl Directory.step (warm.foldl Directory.step
+      (directory (Retained.project (events xs))))).permits (.tx later) := by
+  obtain ⟨distinct, aligned, _⟩ := HistoryA.transfer_coordinates opened
+  obtain ⟨_, item, _, _, _, index, _, original⟩ :=
+    run.retained_member inj seen retained positive covered
+  have eq := Option.some.inj (index.symm.trans atSource)
+  obtain ⟨mapped, writes, _⟩ := original tx ops eq
+  have old := (src.basis.position_iff p tx.pos).mp mapped
+  have before : tx.pos ≤ image.version := by
+    rw [cut] at version
+    unfold StreamBasis.version at old version
+    split at old <;> try contradiction
+    split at version <;> try contradiction
+    have a := Option.some.inj old
+    have b := Option.some.inj version
+    omega
+  refine ⟨source ▸ distinct, before, ?_, writes, ?_⟩
+  · intro localSlot pos mappedLocal
+    have birth := (stream.position_iff 0 image.version).mp aligned
+    have localVersion := (stream.position_iff localSlot tx.pos).mp mappedLocal
+    unfold StreamBasis.version at birth localVersion
+    split at birth <;> try contradiction
+    split at localVersion <;> try contradiction
+    have a := Option.some.inj birth
+    have b := Option.some.inj localVersion
+    omega
+  · have member : Retained.Event.tx tx ∈ events xs := by
+      unfold events
+      exact List.mem_flatten.mpr ⟨[.tx tx],
+        List.mem_map.mpr ⟨_, List.mem_of_getElem? atSource, rfl⟩, List.mem_cons_self⟩
+    obtain ⟨_, row, _⟩ := absorbed_row _ run.journal.ordered tx member
+    have occupied := Retained.occupied_suffix (Retained.project (events xs)) tx.request.slot
+      (warm ++ delta) (by simp [row])
+    rw [directory_restart, directory_permits, List.append_assoc, Retained.checkpoint (events xs)]
+    change ¬ Retained.admissible ((warm ++ delta).foldl Retained.step
+      (Retained.project (events xs))) later.request.slot
+    rw [same]
+    intro free
+    have empty := free.2
+    cases h : ((warm ++ delta).foldl Retained.step (Retained.project (events xs))).rows
+      tx.request.slot <;> simp [h] at occupied empty
+
+/-- Read the old effective slot through the actual recovered directory.
+The terminal loss branch needs no opening of a discarded frame.
+Neither a short prefix nor failed materialization grants a miss. -/
+theorem Suffix.effective_inquiry (tail : Suffix line src i n xs j k ys)
+    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m)
+    {sent stop owner epoch p : Nat} (inj : ChainInjective H) (later : sent ≤ stop) (seen : j ≤ stop)
+    (segOf : Nat → Nat) (guardAt : RTDB.Writer.Claim → RTDB.Writer.Guard → Prop)
+    (effective : ((line.prefixAt sent).terminal inj segOf guardAt).effective owner epoch p)
+    (limit : k ≤ (states stop).frontier)
+    (request : Retained.Request) (duration : Nat) (keys : List Retained.Slot) :
+    let answer := (replay src read.view ys).map (fun pair =>
+      pair.2.observe (.retry request) duration (keys.contains request.slot) (decide (p ≤ k)))
+    ∃ S, (line.prefixAt sent).tenure.ownerOf S = owner ∧
+      (line.prefixAt sent).tenure.epochOf S = epoch ∧
+      (k < p → answer = (materialize src (xs ++ ys)).map (fun _ => Retained.Observation.behind)) ∧
+      ((∃ loss, (states stop).lost S = some loss ∧ (states stop).frontier = loss.through ∧
+        loss.through < p ∧ k < p) ∨
+       (history (states stop) p = (states sent).log S p ∧
+        (p ≤ k → ∃ frame item,
+          openSlot src.basis src.openFrame ((states sent).log S p, p) = some frame ∧
+          src.codec.read src.basis frame = some item ∧ (xs ++ ys).flatten[p - 1]? = some item ∧
+          ∀ tx ops, item = .tx tx ops → request.slot = tx.request.slot →
+            src.basis.position tx.pos = some p ∧
+            Multi.Record.writesAt tx.request.slot (xs ++ ys).flatten = ops ∧
+            (∃ input, src.producer.input tx.pos = some input ∧ input.turn.request = tx.request ∧
+              input.selected = ops) ∧
+            answer ≠ some .miss ∧
+            ∀ q d, answer = some (.original q d) →
+              request = tx.request ∧ q = tx.pos ∧ d = tx.decision))) := by
+  dsimp only
+  obtain ⟨S, own, ep, outcome⟩ :=
+    line.effective_survives_to_replay_page inj later segOf guardAt effective
+  refine ⟨S, own, ep, fun short => tail.short_read pub binding read prior folded
+    (.retry request) duration (keys.contains request.slot) short, ?_⟩
+  rcases outcome with ⟨same, _⟩ | ⟨loss, lost, above, frontier, _⟩
+  · refine .inr ⟨same, ?_⟩
+    intro covered
+    have retained : ∀ seg loss, (states stop).lost seg = some loss → k ≤ loss.through := by
+      intro seg loss lost
+      exact Nat.le_trans limit (Nat.le_of_eq
+        (loss_rpo inj (line.prefixAt stop).rooted.syncTrace.reachable lost).2.1)
+    have positive : 0 < p := by
+      obtain ⟨_, _, _, _, _, _, gen, base, _⟩ := effective
+      exact Nat.le_trans (_root_.Logkeeper.Ideal.Export.gen_base_pos
+        (line.prefixAt sent).rooted.syncTrace.reachable gen) base
+    have run := tail.run prior
+    obtain ⟨frame, item, opened, _, decoded, indexed, _, origin⟩ :=
+      run.retained_member inj seen retained positive covered
+    rw [same] at opened
+    refine ⟨frame, item, opened, decoded, indexed, ?_⟩
+    intro tx ops eq slot
+    obtain ⟨mapped, writes, input, produced, req, _, _, selected⟩ := origin tx ops eq
+    subst item
+    have member : Retained.Event.tx tx ∈ events (xs ++ ys) := by
+      unfold events
+      exact List.mem_flatten.mpr ⟨[.tx tx],
+        List.mem_map.mpr ⟨_, List.mem_of_getElem? indexed, rfl⟩, List.mem_cons_self⟩
+    refine ⟨mapped, writes, ⟨input, produced, req, selected⟩, ?_⟩
+    rw [tail.observe pub binding read prior folded]
+    cases materialize src (xs ++ ys) with
+    | none => simp
+    | some _ =>
+      simpa only [Option.map_some, ne_eq, Option.some.injEq] using
+        absorbed_retry _ run.journal.ordered request duration (keys.contains request.slot)
+          (decide (p ≤ k)) tx member slot
+  · exact .inl ⟨loss, lost, frontier, above, Nat.lt_of_le_of_lt
+      (Nat.le_trans limit (Nat.le_of_eq frontier)) above⟩
 
 private theorem opened_length {α β : Type} (f : α → Option β) {us : List α} {vs : List β}
     (read : us.mapM f = some vs) : vs.length = us.length := by
@@ -2589,14 +2754,41 @@ example : packetMembers 4 [10, 11] [0, 0, 0, 7, 7] = [(4, 10, some 7), (5, 11, s
     packetMembers 4 [10, 11] [0, 0, 0, 7] ≠ [(4, 10, some 7)] ∧
     packetMembers 4 [10, 11] [0, 0, 0, 7, 8] ≠ [(5, 11, some 8), (4, 10, some 7)] := by decide
 
+/-- Before any Run or Opened witness exists, distinguish the first failed
+read from a directory answer, including a successfully observed miss. -/
+theorem inquiry_failure (src : Source B V A) (ref : RootRef Nat D)
+    (base : Option (Material × Directory A)) (bytes : List B)
+    (request : Retained.Request) (duration target : Nat) (keys : List Retained.Slot) :
+    inquirePages src ref base bytes request duration target keys = none ↔
+      match base with
+      | none => True
+      | some selected =>
+        match pageFrames src.basis src.openFrame ref.through bytes with
+        | none => True
+        | some frames =>
+          match frames.mapM (src.codec.read src.basis) with
+          | none => True
+          | some items => replay src selected [items] = none := by
+  cases base with
+  | none => simp [inquirePages]
+  | some selected =>
+    cases opened : pageFrames src.basis src.openFrame ref.through bytes with
+    | none => simp [inquirePages, opened]
+    | some frames =>
+      cases decoded : frames.mapM (src.codec.read src.basis) with
+      | none => simp [inquirePages, opened, decoded]
+      | some items =>
+        cases installed : replay src selected [items] <;> simp [inquirePages, opened, decoded, installed]
+
 theorem interrupted_pages (src : Source B V A) (ref : RootRef Nat D)
     (base : Option (Material × Directory A)) (bytes : List B)
     (request : Retained.Request) (duration target : Nat) (keys : List Retained.Slot)
     (failure : base = none ∨ pageFrames src.basis src.openFrame ref.through bytes = none) :
     inquirePages src ref base bytes request duration target keys = none := by
+  rw [inquiry_failure]
   rcases failure with absent | bad
-  · rw [absent]; rfl
-  · cases base <;> simp [inquirePages, bad]
+  · simp [absent]
+  · cases base <;> simp [bad]
 
 /-- A refusal stamp survives a lost callback. A stale page, absent point
 read, changed second operation, restore, and expired key all withhold it. -/

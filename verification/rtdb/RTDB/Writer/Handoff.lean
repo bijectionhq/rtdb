@@ -53,21 +53,26 @@ private theorem reply_evidence {request : Request} {claim : Writer.Claim} {obser
       exact ⟨rfl, rfl, Classical.not_not.mp (fun different => hSeal (.inr (.inr different))),
         Classical.not_not.mp hIncarnation⟩
 
+private theorem start_evidence {request : Request} {bound : Core.Incarnation} {seen epoch : Core.Epoch}
+    (begun : start request bound seen = .ok epoch) :
+    request.incarnation = bound ∧ seen < epoch := by
+  unfold start at begun
+  split at begun
+  · cases begun
+  · rename_i same
+    refine ⟨Classical.not_not.mp same, Session.claim_fresh ?_⟩
+    split at begun
+    · cases begun
+    · split at begun <;> simp_all
+
 theorem handoff_fresh {request : Request} {claim : Writer.Claim} {observation : Observation}
     {result : Reply} {bound : Core.Incarnation} {seen : Core.Epoch}
     (begun : start request bound seen = .ok claim.epoch)
     (answered : reply request claim observation = .ok result) :
     ∀ tenure ≤ seen, tenure < result.epoch := by
   intro tenure earlier
-  have picked : Session.nextEpoch seen = some claim.epoch := by
-    unfold start at begun
-    split at begun
-    · cases begun
-    · split at begun
-      · cases begun
-      · split at begun <;> simp_all
   rw [(reply_evidence answered).1]
-  exact Nat.lt_of_le_of_lt earlier (Session.claim_fresh picked)
+  exact Nat.lt_of_le_of_lt earlier (start_evidence begun).2
 
 /-- A submit session keeps its opening tenure for the lifetime of the handle. -/
 structure Opening (incarnation : Core.Incarnation) where
@@ -248,5 +253,48 @@ theorem emit_retry_succeeds {incarnation : Core.Incarnation} {published current 
 theorem emit_refuses_early_publication (request : Request) (claim : Writer.Claim) (observation : Observation) :
     emit request claim observation claim.epoch = .error (.fenced observation.epoch) := by
   simp [emit]
+
+/-- The fence bounds earlier effects even if the new owner crashes
+before ledger installation or loses its reply. -/
+theorem fenced_recovery (log : FencedLog) {request : Request} {claim : Writer.Claim}
+    {bound : Core.Incarnation} {seen published : Core.Epoch}
+    {earlier : List (Opening request.incarnation)}
+    (history : SubmitHistory request.incarnation published earlier) (observed : published ≤ seen)
+    (begun : start request bound seen = .ok claim.epoch) (sealed : log.claimed claim) :
+    request.incarnation = bound ∧ seen < claim.epoch ∧
+    (∀ opened ∈ earlier, ∀ call first pos,
+      log.appended (opened.bind call first) pos → pos ≤ claim.cover) ∧
+    ∀ observation result, emit request claim observation published = .ok result →
+      result.cut = ⟨bound, claim.cover⟩ ∧ result.epoch = claim.epoch := by
+  obtain ⟨identity, fresh⟩ := start_evidence begun
+  refine ⟨identity, fresh, ?_, ?_⟩
+  · intro opened member call first pos applied
+    have older := Nat.lt_of_le_of_lt (Nat.le_trans (history.opened_epoch_le member) observed) fresh
+    exact (log.cover_bounds_earlier claim sealed opened.owner opened.epoch pos older).2
+      (log.appended_effective applied)
+  · intro observation result emitted
+    obtain ⟨epoch, cut, cover, same⟩ := reply_evidence (emit_evidence emitted).2
+    refine ⟨?_, epoch⟩
+    rw [cut, cover, ← identity, same]
+
+/-- Even a coincident epoch and position cannot transfer a handoff
+across database identities. This does not discard inherited receipts. -/
+theorem replacement_refuses (request : Request) (replacement : Core.Incarnation)
+    (changed : request.incarnation ≠ replacement) (seen : Core.Epoch) (claim : Writer.Claim) :
+    start request replacement seen = .error .incarnationMismatch ∧
+    reply request claim ⟨claim.epoch, ⟨replacement, claim.cover⟩, true⟩ =
+      .error .incarnationMismatch := by
+  simp [start, reply, changed]
+
+theorem interrupted_install (epoch cover applied basis : Nat) (behind : applied < cover) :
+    let pending : Session.State := ⟨.install epoch cover, epoch, applied⟩
+    let waiting : Session.State := ⟨.installed epoch cover, epoch, applied⟩
+    Session.step pending (.submit basis) = (pending, []) ∧
+    Session.step pending (.ledgerInstalled epoch) = (waiting, [.readThrough cover]) ∧
+    Session.step waiting (.submit basis) = (waiting, []) ∧
+    Session.step waiting (.applied cover) =
+      (⟨.writable epoch cover, epoch, cover⟩, [.serve cover]) := by
+  simp [Session.step, Session.ready_eq, Nat.ne_of_lt behind, Nat.not_lt_of_ge behind.le,
+    Nat.max_eq_right behind.le]
 
 end RTDB.Writer.Handoff

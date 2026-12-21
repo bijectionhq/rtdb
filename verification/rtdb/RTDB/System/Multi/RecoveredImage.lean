@@ -2449,8 +2449,9 @@ private theorem mapped_append {α β : Type} (f : α → Option β) (front back 
 
 /-- The historical fold can be identified at a common later cut without
 assuming identical chunk boundaries or fetching any trimmed bytes again. -/
-theorem Run.physical (run : Run line src i n xs) (inj : ChainInjective H)
-    {t seg : Nat} (hot : (states t).head = .hot seg) (later : i ≤ t) :
+theorem Run.retained_physical (run : Run line src i n xs) (inj : ChainInjective H)
+    {t : Nat} (later : i ≤ t)
+    (retained : ∀ S L, (states t).lost S = some L → n ≤ L.through) :
     ∃ frames, (historySlots (states t) 0 n).mapM (openSlot src.basis src.openFrame) = some frames ∧
       frames.mapM (src.codec.read src.basis) = some xs.flatten := by
   induction run with
@@ -2459,12 +2460,9 @@ theorem Run.physical (run : Run line src i n xs) (inj : ChainInjective H)
     cases page with
     | @checked j response le frames items read decoded legal =>
       obtain ⟨front, opened, parsed⟩ := ih (Nat.le_trans le later)
+        (fun S L lost => Nat.le_trans (Nat.le_add_right _ _) (retained S L lost))
       have slots := ReadPages.occurrences (.last response) line inj later
-        (target := response.after + response.records.length) rfl (by
-          intro S loss lost
-          have done := ((reachable_inv inj (line.prefixAt t).rooted.syncTrace.reachable).lost_ok S loss lost).1
-          rw [hot] at done
-          contradiction)
+        (target := response.after + response.records.length) rfl retained
       unfold pageFrames at read
       rw [slots] at read
       refine ⟨front ++ frames, ?_, ?_⟩
@@ -2472,6 +2470,16 @@ theorem Run.physical (run : Run line src i n xs) (inj : ChainInjective H)
           mapped_append _ _ _ opened, read] <;> rfl
       · rw [mapped_append _ _ _ parsed, decoded]
         simp [List.flatten_append]
+
+theorem Run.physical (run : Run line src i n xs) (inj : ChainInjective H)
+    {t seg : Nat} (hot : (states t).head = .hot seg) (later : i ≤ t) :
+    ∃ frames, (historySlots (states t) 0 n).mapM (openSlot src.basis src.openFrame) = some frames ∧
+      frames.mapM (src.codec.read src.basis) = some xs.flatten := by
+  apply run.retained_physical inj later
+  intro S loss lost
+  have done := ((reachable_inv inj (line.prefixAt t).rooted.syncTrace.reachable).lost_ok S loss lost).1
+  rw [hot] at done
+  contradiction
 
 theorem Run.extension (first : Run line src i n xs) (second : Run line src j k ys)
     (inj : ChainInjective H) {t seg : Nat} (hot : (states t).head = .hot seg)

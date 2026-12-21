@@ -21,6 +21,13 @@
 -- Above that cut an empty retained record set supplies no branch evidence.
 -- Recovery folds each subsequent physical position through the independently sampled end before answering retries from the installed directory.
 -- Each elected successor takes its predecessor cut from the installed seal and checks its own later replay end separately.
+-- An installed fence bounds older effective appends even if the successor stops before installing its ledger or answering the handoff.
+-- An ordinary handoff advances the writer epoch within one database identity.
+-- A replacement cannot complete that handoff under the source identity even at the same epoch and position.
+-- A certified import retains the original basis of a comparable receipt while fresh writes use the replacement database.
+-- A declared loss terminates the predecessor and preserves its history only through the inclusive certified frontier.
+-- A request for an occurrence beyond the recovered prefix stays behind even if the same key appears there.
+-- Failure to open the selected base, decode a frame or install its material yields no directory answer.
 -- Intermediate flushes can change the opening root and page boundaries without changing the ordered receipt events at the same physical cut.
 -- A successful directory read requires a complete material fold and matching opening evidence.
 -- Only a completed serving writer that hydrated its own checkpoint reports the installed physical suffix lower bound and catalog digest.

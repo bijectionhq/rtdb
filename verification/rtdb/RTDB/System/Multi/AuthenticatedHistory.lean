@@ -307,6 +307,43 @@ theorem transfer_opening {a : Transfer} {image root owner signed stream}
     exact ⟨authority, same, pred, pos, birth⟩
   · contradiction
 
+/-- The imported cut is local position zero. Even if the source used
+the same numeric LSN, no local transaction frame at a positive position
+can be the origin of a receipt inherited from that cut. -/
+theorem transfer_coordinates {a : Transfer} {image root owner signed stream}
+    (hit : a.opening image root owner signed = some stream) :
+    owner ≠ image.source ∧ stream.position image.version = some 0 ∧
+    ∀ {V A C : Type} (codec : Record.Codec V A C) (frame : Core.Framed V)
+      (tx : Retained.Tx A) ops, 0 < frame.pos →
+      codec.read stream frame = some (.tx tx ops) → image.version < tx.pos := by
+  have opened : owner ≠ image.source ∧ StreamBasis.alignedAt 0 image.version = some stream := by
+    unfold Transfer.opening at hit
+    split at hit
+    · cases singleton : openSingleton a.predecessor a.position a.header image.version signed with
+      | none => simp [singleton] at hit
+      | some birth =>
+        rw [singleton] at hit
+        change importBasis image root owner 0 image.version image.recorded birth = some stream at hit
+        unfold importBasis at hit
+        split at hit
+        · rename_i valid
+          obtain ⟨same, _, different, _⟩ := valid
+          exact ⟨by rw [← same]; exact different, hit⟩
+        · contradiction
+    · contradiction
+  have zero := (stream.aligned_iff 0 image.version).mp opened.2
+  refine ⟨opened.1, (stream.position_iff 0 image.version).mpr zero, ?_⟩
+  intro V A C codec frame tx ops positive decoded
+  have mapped := (Record.transaction decoded).1
+  unfold StreamBasis.version at zero mapped
+  split at zero
+  · split at mapped
+    · have offset := Option.some.inj zero
+      have version := Option.some.inj mapped
+      omega
+    · contradiction
+  · contradiction
+
 /-- The first committed slot of the old Hot survives an arbitrary interval
 ending at a different Hot. Its bytes supply the same birth on replay.
 This supplies no opening for a missing object and no authority for the old seat. -/
@@ -318,13 +355,15 @@ theorem transfer_successors {W B D X : Type} {H : D → B → D} {d0 : D}
     (committed : Committed (states i) old 1) (decode : B → Option Birth)
     {a : Transfer} {image root owner stream}
     (hit : a.opening image root owner (decode ((states i).log old 1)) = some stream) :
+    owner ≠ image.source ∧ stream.position image.version = some 0 ∧
     1 ≤ (states j).frontier ∧ (states i).installed next = none ∧
     decode (history (states j) 1) = some (.succeedsLoss image.source
       ⟨⟨owner, image.source, image.version, some image.recorded⟩, none⟩ root) := by
   have run := line.interval later
   have reached := (line.prefixAt i).rooted.syncTrace.reachable
   obtain ⟨bound, same⟩ := run.hot_committed inj reached before after changed committed (by decide)
-  refine ⟨bound, run.hot_fresh inj reached before after changed, ?_⟩
+  obtain ⟨distinct, aligned, _⟩ := transfer_coordinates hit
+  refine ⟨distinct, aligned, bound, run.hot_fresh inj reached before after changed, ?_⟩
   rw [same]
   exact (transfer_opening hit).2.2.2.2
 

@@ -502,6 +502,43 @@ async fn the_suffix_fold_preserves_versions_and_times() {
 }
 
 #[tokio::test]
+async fn resuming_an_import_before_adoption_keeps_base_and_suffix_decisions_across_handoff() {
+    let (_source_cell, image, receipts) = source().await;
+    let cell = partner().await;
+    let binding = image.binding([9; 32]);
+    let staged = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
+    let rival = image.binding([8; 32]);
+    let refused = cell.storage.import_image(REPLACEMENT, &image, &rival).await.unwrap_err();
+    assert_eq!(refused.code, Kind::Conflict(rtdb_value::error::ConflictKind::Fenced).code());
+    let resumed = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
+    assert_eq!(resumed, staged);
+    cell.logs.bear(REPLACEMENT, &resumed).await.unwrap();
+
+    let mut first = cell.writer(REPLACEMENT, 1).await;
+    let epoch = first.authority().unwrap().epoch;
+    let local = first.apply_transaction(&put(4, 4, "local")).await.unwrap();
+    assert_eq!(local.basis.database_id(), *REPLACEMENT.as_bytes());
+    let mut second = cell.writer(REPLACEMENT, 2).await;
+    assert!(second.authority().unwrap().epoch.0 > epoch.0);
+    let head = second.head().cut();
+    for (request, original) in [
+        (put(1, 1, "flushed"), &receipts[0]),
+        (put(2, 2, "suffix"), &receipts[1]),
+        (put(3, 1, "rewritten"), &receipts[2]),
+        (put(4, 4, "local"), &local),
+    ] {
+        let found = second.writes().tx_status(&request.key).await.unwrap();
+        assert!(found.same_recorded_decision(original));
+        let replay = second.apply_transaction(&request).await.unwrap();
+        assert!(replay.replayed);
+        assert!(replay.same_recorded_decision(original));
+    }
+    let conflict = second.apply_transaction(&put(2, 2, "changed")).await.unwrap_err();
+    assert_eq!(conflict.code.name, "rtdb/idempotency-key");
+    assert_eq!(second.head().cut(), head);
+}
+
+#[tokio::test]
 async fn an_exact_retry_of_a_birth_root_is_idempotent() {
     let (_source_cell, mut image, _) = source().await;
     let cell = partner().await;
