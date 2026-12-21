@@ -182,7 +182,7 @@ theorem protected_read {P : Type} (auth : Authorization run db census)
   have floor : (afterRelease db).floor = 11 := (LawfulReclamation.floor_projection auth.permission).2.2.2.1
   obtain ⟨transfer, absent, present⟩ := UploadedSuccessor.surviving_media x mark₆ pending keys
     policy noRoot run.decoded sample pin current pinned admits named received
-    (afterRelease db).floor floor.le decode pages objects
+    (afterRelease db).floor (Nat.le_of_eq floor) decode pages objects
   obtain ⟨loss, _, _, j, hj, tail⟩ := one_loss x auth.permission.handoff transfer k member
   obtain ⟨next, take, _, _, due, obj, reached⟩ := (seated_read auth).2
   exact ⟨transfer, (authorized_path auth transfer).tail loss, absent, present,
@@ -253,7 +253,7 @@ theorem surviving_restart {State : Type} (auth : Authorization run db census)
   obtain ⟨loss, cover, direct, _⟩ := one_loss x auth.permission.handoff received 2 (by decide)
   have read : t.cseen 1 2 = recovered := rfl
   refine ⟨((authorized_path auth received).tail loss).tail restart,
-    Nat.le_antisymm (Nat.le_trans read.le upper) lower, cover.step restart,
+    Nat.le_antisymm (Nat.le_trans (Nat.le_of_eq read) upper) lower, cover.step restart,
     fun bad => (direct.mp bad) rfl, ?_⟩
   intro p low high
   have holds : MemberHolds t 1 2 p := ⟨rfl, rfl, low, high⟩

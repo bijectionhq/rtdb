@@ -427,8 +427,8 @@ theorem observed :
   have delivered : r.received = some r.firstEdit := by
     unfold received
     rw [tag, ite_eq_left r.gates.delivery.received]
-  refine ⟨path.1, ?_, r.gates.delivery.returned.trans
-    (r.gates.delivery.ordered.trans r.gates.delivery.upload),
+  refine ⟨path.1, ?_, Nat.le_trans r.gates.delivery.returned
+    (Nat.le_trans r.gates.delivery.ordered r.gates.delivery.upload),
     r.gates.secondBasis.trans r.gates.late.current⟩
   rw [delivered, edit]
   exact (SecondFlush.selected r.row r.first r.data r.prefixRows r.initial.id.digest

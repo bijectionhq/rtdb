@@ -82,6 +82,13 @@ structure Decoded : Prop where
 def Input.prior :=
   (boundary x.old).finish (x.tag x.old) ⟨0, NativePublication.empty (List R)⟩ x.earlier
 
+theorem Input.priorWinner (accepted : x.earlier.accepts = true) :
+    (x.prior.value.roots 6).winner = some (x.tag x.old) := by
+  rw [Input.prior, Plan.finish, ite_eq_left accepted]
+  exact RootPublication.winner (p := boundary x.old)
+    (prior := ⟨0, NativePublication.empty (List R)⟩) (catalog := x.tag x.old)
+    (by decide : 0 ≤ 2) rfl rfl (by decide : 6 ≤ 8)
+
 def Input.previous :=
   (boundary x.old).readback 46 (x.tag x.old) ⟨0, NativePublication.empty (List R)⟩
     x.earlier x.rows x.table x.sectionAt

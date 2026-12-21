@@ -99,13 +99,8 @@ theorem first_transfer (fences : RootAppend.Fences x.earlier)
     (Transfer d policy x.digest noRoot request old ↔ request.ref ∈ keys) ∧
       ¬ Transfer d policy x.digest noRoot request x.object := by
   intro old d
-  have won : (x.prior.value.roots 6).winner = some (x.tag x.old) := by
-    rw [Input.prior, RootPublication.Plan.finish, ite_eq_left fences.accepts]
-    exact RootPublication.winner (p := RootPublication.boundary x.old)
-      (prior := ⟨0, NativePublication.empty (List R)⟩) (catalog := x.tag x.old)
-      (by decide : 0 ≤ 2) rfl rfl (by decide : 6 ≤ 8)
   have selected : (x.prior.value.roots 6).winner.bind resolve = some request.ref := by
-    rw [won]
+    rw [x.priorWinner fences.accepts]
     exact bound
   have rule := uploaded_transfer (candidate := request) (obj := old) (hash := x.digest)
     ((x.prior.value.roots 6).winner.bind resolve) keys (fun _ => none) [] [] [] (by simp)

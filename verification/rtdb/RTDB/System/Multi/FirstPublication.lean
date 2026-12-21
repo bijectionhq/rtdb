@@ -59,8 +59,7 @@ theorem complete (t : TableCommit.First x.oldDigest) (f : RootAppend.Fences x.ea
     path.1, path.2, ?_, ?_⟩
   · rw [Input.prior, Plan.finish, ite_eq_left gates.accepts, Plan.registered,
       (covered_iff (boundary x.old) (by decide : 6 ≤ 8)).2 rfl] <;> rfl
-  · exact RootAppend.registered (root x) x.tag (initial R) x.earlier gates (Nat.zero_le _)
-      rfl (by decide : 6 ≤ 8)
+  · exact x.priorWinner gates.accepts
 
 /-- Construct the checks from the very upload that supplied slot nine.
 The two samples after issuing the root lease remain independent. -/
