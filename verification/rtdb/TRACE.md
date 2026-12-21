@@ -1414,6 +1414,12 @@ The links for `extent` and `resumable` connect those decisions to `Tail.interrup
 `Tail.release_iff` characterizes success for both warm and cold readers.
 
 `Tail.readRetained` consumes the nonempty page replies and trim reports of each pass, computing the next obligation and the retained vector.
+`records_from` requests `page_limit(expected, end, PAGE_SIZE)` on every fetch, including the last representable position.
+`link_page_limit` equates this production contract to the smaller of the capacity and the remaining inclusive width in `Tail.pageLimit`.
+`bounded_response` composes that request with record delivery over arbitrary page lengths.
+`Tail.readPass_cons` derives the two admission bounds from the single requested limit on an adjacent reply.
+`Tail.empty_response` distinguishes a legitimate empty probe from a hole at a promised position using the selected segment base and the provider's empty-page contract.
+The provider must respect the request limit and supply authentic contiguous positions.
 `Tail.retained_range` derives a completed drain and its final page cover from the same successful run.
 All delivered pages split into discarded attempts followed by exactly the returned pages.
 For final cut `c`, the total decoded frame count including discarded attempts plus the number of trim restarts is at most `c`.

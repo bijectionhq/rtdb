@@ -2195,6 +2195,12 @@ class WriterShellTests(ShellCase):
     def test_record_scan_carries_the_admitted_next_position_and_preserves_unread_results(self):
         cursor = "Delivery::Record(payload, next) => (payload, next.map(Lsn)),"
         for shell, law, original, replacement in (
+            ("multi-replay", "each scan iteration resumes at the stored cursor until the inclusive end",
+             "replay_order::page_limit(expected.0, end.0, PAGE_SIZE)",
+             "replay_order::page_limit(start.0, end.0, PAGE_SIZE)"),
+            ("multi-replay", "each scan iteration resumes at the stored cursor until the inclusive end",
+             "replay_order::page_limit(expected.0, end.0, PAGE_SIZE)",
+             "replay_order::page_limit(expected.0, end.0, usize::MAX)"),
             ("multi-replay", "a warmed reader uses the resume decision for its exact cut and held record",
              "resume(state.head.0, end.0, !state.records.is_empty())", "resume(state.head.0, end.0, false)"),
             ("multi-replay", "a warmed reader uses the resume decision for its exact cut and held record",

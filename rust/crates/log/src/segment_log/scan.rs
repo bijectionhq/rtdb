@@ -122,7 +122,7 @@ where
     let scan = stream::try_unfold((read, cursor, None::<ScanPage>), move |(mut read, cursor, mut page)| async move {
         let Some(expected) = cursor else { return Ok(None) };
         if page.as_ref().is_none_or(|page| page.records.len() == 0) {
-            let limit = (end.0 - expected.0).min(PAGE_SIZE as u64 - 1) as usize + 1;
+            let limit = replay_order::page_limit(expected.0, end.0, PAGE_SIZE);
             let next = match read(expected, limit).await {
                 Ok(next) => next,
                 Err(SegmentLogError::Trimmed { base: floor }) => return Err(ScanError::Trimmed { floor }),
@@ -215,6 +215,21 @@ mod tests {
         let last = u64::MAX;
         let mut records = scan(last, last, [(last, page(1, last, &[last]))]);
         assert_eq!(records.next().await.unwrap().unwrap().0, Lsn(last));
+        assert!(records.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn record_scan_limits_full_then_singleton_requests_at_the_last_lsn() {
+        let last = u64::MAX;
+        let first = last - PAGE_SIZE as u64;
+        let page_positions = (first..last).collect::<Vec<_>>();
+        let mut records = scan(first, last, [
+            (first, page(first, last, &page_positions)),
+            (last, page(first, last, &[last])),
+        ]);
+        for expected in first..=last {
+            assert_eq!(records.next().await.unwrap().unwrap().0, Lsn(expected));
+        }
         assert!(records.next().await.is_none());
     }
 

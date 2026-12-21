@@ -21,6 +21,13 @@
     "theorem": "link_retained_next"
   },
   {
+    "name": "page_request_omits_the_endpoint",
+    "file": "rust/crates/log/src/segment_log/replay_order.rs",
+    "find": "(target - expected + 1) as usize",
+    "replace": "(target - expected) as usize",
+    "theorem": "link_page_limit"
+  },
+  {
     "name": "retry_at_the_unread_position",
     "file": "rust/crates/log/src/segment_log/replay_order.rs",
     "find": "last + 1 < trimmed && trimmed - 1 <= target",

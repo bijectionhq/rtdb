@@ -703,6 +703,9 @@ rule DurablePrefixCuts {
     -- A tail the page checks accept after a checkpoint at through is exactly the authenticated entries at through + 1 ..= target in order, so the checkpoint fold extended by it is the fold of the requested prefix and every receipt keeps its original ordinal (RTDB.Recovery.Tail.restored, receipts_preserved).
     -- Adjacent nonempty pages from prefixes of one history suffice for a successful scan, even if a later head is smaller or its floor has passed earlier records (RTDB.Recovery.Tail.covered_restore).
     -- With a per-page limit k, p successful nonempty replies covering n positions satisfy p <= n <= p * k, excluding retries (RTDB.Recovery.Tail.covered_range).
+    -- Request min(k, end - expected + 1) positions on a live cursor, including the last representable position (RTDB.Recovery.Tail.pageLimit).
+    -- An adjacent nonempty page respects that request exactly when it respects both the configured cap and the pass end (RTDB.Recovery.Tail.readPass_cons).
+    -- An empty reply past the selected segment head may stop a probe, while an empty promised page is a gap (RTDB.Recovery.Tail.empty_response).
     -- The first accepted page's floor already satisfies the checkpoint admission, and a target at the checkpoint reads no tail (RTDB.Recovery.Tail.admitted, at_checkpoint).
     -- On a warm read below the applied position the head regressed.
     -- At or above it a retained anchor must match once, even at the final representable ordinal.

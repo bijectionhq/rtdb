@@ -130,6 +130,17 @@ theorem link_admits_page_position (floor pageHead target expected position : Nat
       Logkeeper.Fold.Fold.admitsPagePosition floor pageHead target expected position = true := by
   simp [admits_page_position, Logkeeper.Fold.Fold.admitsPagePosition, and_assoc]
 
+theorem link_page_limit (expected target capacity : Nat) (fits : capacity < 2 ^ 64) :
+    page_limit expected target capacity = RTDB.Recovery.Tail.pageLimit expected target capacity := by
+  unfold page_limit RTDB.Recovery.Tail.pageLimit
+  split
+  · omega
+  · split
+    · have cast : (target : Int) - expected + 1 = ((target + 1 - expected : Nat) : Int) := by omega
+      rw [cast, clipUnsigned_nat 64 _ (by omega)]
+      omega
+    · omega
+
 theorem link_page_start (floor head expected : Nat) (probe empty : Bool) :
     page_start floor head expected probe empty =
       RTDB.Log.Page.start floor head expected probe empty := by
@@ -192,6 +203,7 @@ theorem link_after_trim (requestedFrom : Nat) (verify : Option Nat) (target floo
   simp only [same, checkpoint, and_assoc]
 
 #print axioms link_following
+#print axioms link_page_limit
 #print axioms link_retained_span
 #print axioms link_retained_next
 #print axioms link_retained_retry

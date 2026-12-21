@@ -72,6 +72,22 @@ pub fn admits_page_position(floor: u64, page_head: u64, target: u64, expected: u
     floor > 0 && floor <= position && position <= page_head && position <= target && position == expected
 }
 
+/// The inclusive distance can exceed both u64 and usize. Narrow only
+/// after comparing the distance to the caller's page capacity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if target < expected {
+        0
+    } else if target - expected < capacity {
+        (target - expected + 1) as usize
+    } else {
+        capacity
+    },
+))]
+pub(super) fn page_limit(expected: u64, target: u64, capacity: usize) -> usize {
+    let Some(distance) = target.checked_sub(expected) else { return 0; };
+    if distance < capacity as u64 { distance as usize + 1 } else { capacity }
+}
+
 pub(super) enum PageStart {
     Read,
     ProbeEnd,
@@ -398,6 +414,16 @@ pub(super) fn retained_retry(
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod fold_oracle {
     use super::*;
+
+    #[test]
+    fn page_limit_covers_the_last_position_without_overflow() {
+        assert_eq!(page_limit(7, 6, 128), 0);
+        assert_eq!(page_limit(0, u64::MAX, 0), 0);
+        assert_eq!(page_limit(0, u64::MAX, usize::MAX), usize::MAX);
+        assert_eq!(page_limit(u64::MAX - 128, u64::MAX, 128), 128);
+        assert_eq!(page_limit(u64::MAX - 127, u64::MAX, 128), 128);
+        assert_eq!(page_limit(u64::MAX, u64::MAX, 128), 1);
+    }
 
     const LOG: [u64; 4] = [1, 2, 4, 8];
 

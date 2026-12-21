@@ -1,7 +1,7 @@
 use crate::replay_order::{
     Continuation, Delivery, PageProgress, PageStart, Pass, Resume, Span, TrimProgress,
     admits_checkpoint, admits_page_position, after_page, after_trim, deliver, following,
-    observed_head, page_start, resume, retained_next, retained_retry, retained_span,
+    observed_head, page_limit, page_start, resume, retained_next, retained_retry, retained_span,
 };
 use crate::checkpoint::{Extent, clip, resumable};
 use vstd::prelude::*;
@@ -84,6 +84,39 @@ fn admitted_page_extends_the_applied_prefix(
         i += 1;
     }
     Some((applied, cursor, promise))
+}
+
+// A provider respecting the exact requested limit can supply any
+// nonempty ordered page inside the cut up to the configured capacity.
+// The bound applies to each request, including the final position.
+fn bounded_response(
+    prior: u64, target: u64, capacity: usize, records: &[(u64, u64, u64)],
+) -> (out: Option<u64>)
+    ensures
+        (out is Some) <==> (
+            0 < records@.len() <= capacity && ordered(target, prior, records@)
+        ),
+        out matches Some(last) ==> (
+            prior < last <= target && last == prior + records@.len() && last <= prior + capacity
+        ),
+{
+    if records.is_empty() {
+        return None;
+    }
+    proof {
+        if ordered(target, prior, records@) {
+            let i = records@.len() - 1;
+            assert(records@[i].0 == prior + i + 1);
+            assert(records@[i].0 <= target);
+        }
+    }
+    let Some(expected) = following(prior) else { return None; };
+    if records.len() > page_limit(expected, target, capacity) {
+        return None;
+    }
+    let Some((last, _, _)) = admitted_page_extends_the_applied_prefix(target, prior, records)
+        else { return None; };
+    Some(last)
 }
 
 spec fn promised(pass: Pass, prior: u64) -> u64 {

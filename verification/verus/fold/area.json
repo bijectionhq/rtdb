@@ -70,6 +70,7 @@
     "proof::journal_checkpoint::takeover_packet": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_pages::admitted_page_extends_the_applied_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::anchor_readback_is_stable": "verification/verus/fold/journal_pages.rs",
+    "proof::journal_pages::bounded_response": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::clipped_deliveries": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::only_unpromised_tail_can_end": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::resume_preserves_the_anchor": "verification/verus/fold/journal_pages.rs",
@@ -107,6 +108,7 @@
     "proof::replay_order::deliver": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::following": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::observed_head": "rust/crates/log/src/segment_log/replay_order.rs",
+    "proof::replay_order::page_limit": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::page_start": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::resume": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::unchanged": "rust/crates/log/src/segment_log/replay_order.rs",
@@ -1400,6 +1402,62 @@
           "file": "verification/verus/fold/journal_pages.rs",
           "function": "unchanged_verifies_one_anchor",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "page_limit_excludes_final_position": {
+      "defect": "Request the distance to the final ordinal without the inclusive endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "distance as usize + 1",
+          "replace": "distance as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "page_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_limit_short_contract": {
+      "defect": "Drop the inclusive endpoint from the request and its contract, making a valid terminal reply impossible.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "distance as usize + 1",
+          "replace": "distance as usize"
+        },
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "(target - expected + 1) as usize",
+          "replace": "(target - expected) as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "function": "bounded_response",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_limit_ignores_capacity": {
+      "defect": "Ask for an unbounded page during delivery.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "find": "page_limit(expected, target, capacity)",
+          "replace": "page_limit(expected, target, usize::MAX)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "function": "bounded_response",
+          "category": "postcondition not satisfied"
         }
       ]
     },

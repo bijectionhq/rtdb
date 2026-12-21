@@ -46,6 +46,7 @@
       "admits_checkpoint": "RTDB.Recovery.Cover.admitsCheckpoint",
       "admits_entry": "Logkeeper.Fold.Fold.admits",
       "admits_page_position": "Logkeeper.Fold.Fold.admitsPagePosition",
+      "page_limit": "RTDB.Recovery.Tail.pageLimit",
       "page_start": "RTDB.Log.Page.start",
       "observed_head": "RTDB.Log.Page.observedHead",
       "retained_span": "RTDB.Log.Retained.span",

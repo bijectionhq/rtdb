@@ -649,6 +649,54 @@ def readPass (limit bound prior : Nat) (head : Option Nat) :
       readPass limit bound p.page.through (some (Log.Page.observedHead head p.view.head)) rest
     else none
 
+/-- The scan requests only the portion of the inclusive range that
+fits in the per-page capacity. Empty ranges issue no request. -/
+def pageLimit (expected target capacity : Nat) : Nat :=
+  min capacity (target + 1 - expected)
+
+theorem page_limit_pos {expected target capacity : Nat} :
+    0 < pageLimit expected target capacity ↔ expected ≤ target ∧ 0 < capacity := by
+  unfold pageLimit
+  omega
+
+/-- An empty reply from a selected segment can stop the active probe.
+The provider may return an empty page on a zero-sized request or past
+the segment head. Neither a zero limit nor a later segment base can
+justify emptiness at an otherwise promised position. -/
+theorem empty_response {base floor head expected target capacity : Nat}
+    (selected : base ≤ expected) (requested : expected ≤ target) (positive : 0 < capacity)
+    (header : 0 < floor ∧ floor - 1 ≤ head ∧ floor ≤ expected)
+    (empty : pageLimit expected target capacity = 0 ∨ head < max expected base) :
+    head < expected ∧ Log.Page.start floor head expected true true = .probeEnd ∧
+      Log.Page.start floor head expected false true = .gap := by
+  have room := page_limit_pos.mpr ⟨requested, positive⟩
+  have low : head < expected := by omega
+  exact ⟨low, (Log.Page.probe_end_iff ..).mpr
+    ⟨header.1, header.2.1, header.2.2, rfl, rfl, low⟩,
+    Log.Page.promised_empty _ _ _ header.1 header.2.1 header.2.2⟩
+
+/-- The two admission bounds on a nonempty response are exactly the
+single limit passed to the provider by the native cursor. -/
+theorem readPass_cons {capacity target prior : Nat} {initial : Option Nat}
+    {p : Reply log} {rest : List (Reply log)} {result : Nat × Option Nat} :
+    readPass capacity target prior initial (p :: rest) = some result ↔
+      p.page.after = prior ∧ p.reads.length ≤ pageLimit (prior + 1) target capacity ∧
+        readPass capacity target p.page.through
+          (some (Log.Page.observedHead initial p.view.head)) rest = some result := by
+  have width := congrArg List.length p.positions
+  simp only [List.length_map, List.length_range'] at width
+  have progress := p.progress
+  rw [readPass]
+  unfold pageLimit
+  split
+  · rename_i valid
+    exact ⟨fun h => ⟨valid.1, by omega, h⟩, fun h => h.2.2⟩
+  · constructor
+    · intro impossible
+      cases impossible
+    · rintro ⟨same, fits, _⟩
+      omega
+
 /-- The retained reader consumes a finite sequence of passes. On a
 trim it restarts from the new floor with an empty vector and the
 obligation computed from the partially consumed pass. -/

@@ -1238,3 +1238,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(session): retain uncertainty before yielding on a returned send.
   Run `cargo test --locked -p rtdb-session --lib txn::tests`, `cargo test --locked -p rtdb-session --lib connection::write_retry::tests` and `cd verification/rtdb && python3 -B -m unittest shell_tests.native_decisions.NativeDecisions.test_pending_call`.
   The proof checks the standing transitions, in-flight state, original reply and final diagnostics for every unresolved prefix. Runtime polling and the projection of anomaly kinds to uncertain sends remain outside the proof.
+- refactor(log): derive the exact page limit at every scan cursor.
+  Native cases await `cargo test --locked -p rtdb-log --lib page_limit_covers_the_last_position_without_overflow` and `cargo test --locked -p rtdb-log --lib record_scan_limits_full_then_singleton_requests_at_the_last_lsn`.
+  Caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_record_scan_carries_the_admitted_next_position_and_preserves_unread_results`.
+  Provider compliance, the segment projection and asynchronous delivery remain separate obligations.
