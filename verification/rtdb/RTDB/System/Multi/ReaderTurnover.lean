@@ -65,6 +65,34 @@ def expire (revision : Nat) : Native.CAS :=
 def expired : Native.Ledger :=
   { renewed with revision := 10, sessions := [(successorSession, .expired)] }
 
+/-- Fix every other CAS field, including the session and installed epoch.
+The committed renewal is the unique successful comparison. -/
+theorem expiry_iff (observed : Nat) (after : Native.Ledger) :
+    renewed.commit (expire observed) = .ok after ↔ observed = 9 ∧ after = expired := by
+  -- Expose only the variable guard in the two nested Except binds.
+  let outcome (ok : Bool) : Except String Native.Ledger := do
+    let edit : Except String (Option Native.SessionState) := do
+      Native.guard ok "session expiry compares an old renewal"
+      return some .expired
+    let current ← edit
+    return { renewed with revision := 10, sessions :=
+      current.elim [] (fun state => [(successorSession, state)]) }
+  change outcome (9 == observed) = .ok after ↔ _
+  constructor
+  · intro accepted
+    cases cmp : (9 == observed) with
+    | false =>
+      rw [cmp] at accepted
+      have refused : outcome false = .error "session expiry compares an old renewal" := rfl
+      rw [refused] at accepted
+      cases accepted
+    | true =>
+      rw [cmp] at accepted
+      have success : outcome true = .ok expired := rfl
+      exact ⟨(beq_iff_eq.mp cmp).symm, Except.ok.inj (accepted.symm.trans success)⟩
+  · rintro ⟨rfl, rfl⟩
+    rfl
+
 /-- The successor compares the acknowledged renewal, not the revision
 at enrollment. The CAS does not observe elapsed time or local IO. -/
 theorem expiryAfterRenewal :
@@ -74,7 +102,7 @@ theorem expiryAfterRenewal :
     dropLocal slow = some slow ∧
     (Native.verifyLocal (pending ++ [row 19 .drop])).toOption = none ∧
     Native.verifyLocal (pending ++ [row 19 .drain, row 20 .drop]) = .ok () :=
-  ⟨adoption.2.2.1.2, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨adoption.2.2.1.2, rfl, (expiry_iff 9 expired).mpr ⟨rfl, rfl⟩, rfl, rfl, rfl, rfl⟩
 
 namespace Offset
 open ReplicaTrimAdmission
