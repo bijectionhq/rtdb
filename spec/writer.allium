@@ -966,6 +966,8 @@ rule FlushOnBytesOrAge {
     -- A tag conflict requires recomputing the projection against the newly read register, preserving a competing winner at the same required cut.
     -- A delayed success cannot replace the current publication check against the carried catalog and any sealed object identity in that register.
     -- The upload clamps the held head’s last masking position to the physical cut independently of the erase-ledger mark.
+    -- Replaying the edit with its spent tag conflicts even when a fresh read still selects that exact root.
+    -- A fresh receiver can lack the synchronized object until transfer of the selected full reference completes.
     -- After projection a worker scans checkpoint coverage and reconciles past segment sends without permission to send a new drop.
     -- The actor checks the current segment and publication before forgetting settled segments.
     -- Each new drop also requires a protected predecessor and respects the current suspension limit.

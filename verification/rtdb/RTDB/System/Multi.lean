@@ -11,6 +11,7 @@ import RTDB.System.Multi.FrozenPredecessor
 import RTDB.System.Multi.HistoryA
 import RTDB.System.Multi.PriorWriter
 import RTDB.System.Multi.InterruptedPublication
+import RTDB.System.Multi.InterruptedDurability
 import RTDB.System.Multi.Logkeeper
 import RTDB.System.Multi.Record
 import RTDB.System.Multi.ReceiptReplay
