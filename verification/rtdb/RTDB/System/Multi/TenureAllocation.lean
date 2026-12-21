@@ -129,7 +129,8 @@ theorem grant {D V : Type} {H : D → R → D} {d0 : D}
     (live : s.nodes id.node = .running id.boot apps)
     (follower : (apps db).writer = ⟨.follower, k.ver, a⟩)
     (inj : ChainInjective H) (input : Ideal.RepeatedFence.Input H d0 k S q E)
-    (held : Free k q T key) (wf : WriterFaithfulTenure k) (current : wf.epochOf S ≤ k.ver)
+    (fresh : k.gen T = none) (absent : k.keys T = .absent) (draw : key ∉ k.drawn)
+    (wf : WriterFaithfulTenure k) (current : wf.epochOf S ≤ k.ver)
     (epoch : k.ver < HeadAnnex.lastVersion) (ticket : 1 ≤ Allocation.proposals s)
     (space : E + 2 ≤ 2 ^ 64 - 1) (pair : 2 ≤ capacity)
     (observed : SuccessorClaim.Observed turn S T (k.ver + 1))
@@ -148,7 +149,7 @@ theorem grant {D V : Type} {H : D → R → D} {d0 : D}
   obtain ⟨edge, calls, advance⟩ :=
     (Allocation.issue_iff (id := id) (db := db) .none live follower).mpr ⟨epoch, room⟩
   obtain ⟨path, opened, won, _⟩ := WriterActivation.grant capacity owner key inj input
-    held.segment held.absent held.draw epoch wf current calls turn delivery observed sent
+    fresh absent draw epoch wf current calls turn delivery observed sent
   exact ⟨edge, Allocation.proposalSpent room advance, path, opened, won,
     Nat.le_min.mpr ⟨((RecurringPublication.pairRoom owner E capacity).mpr pair).2, space⟩⟩
 
@@ -214,7 +215,8 @@ theorem grantPair {D V : Type} {H : D → R → D} {d0 : D}
     (live : s.nodes id.node = .running id.boot apps)
     (follower : (apps db).writer = ⟨.follower, k.ver, a⟩)
     (inj : ChainInjective H) (input : Ideal.RepeatedFence.Input H d0 k S q E)
-    (held : Free k q T key) (wf : WriterFaithfulTenure k) (current : wf.epochOf S ≤ k.ver)
+    (fresh : k.gen T = none) (absent : k.keys T = .absent) (draw : key ∉ k.drawn)
+    (wf : WriterFaithfulTenure k) (current : wf.epochOf S ≤ k.ver)
     (epoch : k.ver < HeadAnnex.lastVersion) (ticket : 1 ≤ Allocation.proposals s)
     (space : E + 2 ≤ 2 ^ 64 - 1)
     (observed : SuccessorClaim.Observed turn S T (k.ver + 1))
@@ -236,10 +238,10 @@ theorem grantPair {D V : Type} {H : D → R → D} {d0 : D}
       Request.mk db' id' (.claim v guard p) ∉ emitted (run.state j) (run.action j)) := by
   intro cmd issued u m
   obtain ⟨edge, spent, enter, _, won, _⟩ :=
-    grant owner 2 turn delivery live follower inj input held wf current epoch ticket space
+    grant owner 2 turn delivery live follower inj input fresh absent draw wf current epoch ticket space
       (by decide) observed sent
   obtain ⟨_, writes, pair, _⟩ := RecurringPublication.openPair 2 owner key b r inj input
-    held.segment held.absent held.draw epoch (by decide) wf current
+    fresh absent draw epoch (by decide) wf current
   obtain ⟨_, ready⟩ := pair.ready
   refine ⟨edge, spent, won, enter.trans writes, pair, ?_, ?_⟩
   · intro z later
