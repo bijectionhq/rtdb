@@ -1796,6 +1796,10 @@ guarantee BoundedResources {
 -- This keeper execution takes registration independently and omits the native writer flush traffic that would consume further log slots.
 -- A missing header or a missing or substituted catalog page prevents opening that candidate even when its publication won.
 -- RestartContract.openCut binds the retained object and journal to the same incarnation across a crash and boot increment.
+-- Installation.boot_iff characterizes every intermediate deployment state of restart, checkpoint, replay and head inquiry for any backend.
+-- A certified checkpoint inside the retained interval and a clean forward replay through a bounded head suffice. Each is necessary.
+-- The new boot appends exactly one inquiry after all outstanding requests. Other nodes, the log, the store and the proposal counter remain unchanged.
+-- A successful inquiry can target an earlier head. Installation.current_afterBoot exposes its snapshot on this node only for the new session at the journal head.
 -- At the two-table publication through 24 the winner selects the catalog and its owed closures.
 -- A direct read of positions 25 through 28 additionally needs a covering checkpoint and openable holders for the exact suffix.
 -- RestartContract.ordinary28 loses voter one and compares losing voter two before or after copying to member three.
