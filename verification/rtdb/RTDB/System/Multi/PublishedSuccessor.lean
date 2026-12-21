@@ -227,6 +227,44 @@ def installation {V A : Type} (h : Decoded x)
   · rw [scope, pages]
     exact observed
 
+/-- The selected checkpoint contains the file admitted after its data cut.
+Replay the actual table record against both the predecessor and the opened
+catalog. Only the predecessor admits a fresh publication. The nested option
+distinguishes a decoded duplicate from an undecodable record. Full page
+correspondence (including predecessor lifetimes) is an external premise. -/
+theorem resumed {V A : Type} (h : Decoded x)
+    (src : RecoveredImage.Source R V A) (store : Store A (List R)) (xs : List (Chunk V A))
+    (scope : src.db = x.db) (basis : src.basis = HistoryA.basis)
+    (pages : store.digest (writePages (image x.oldDigest x.file xs)) = x.written.catalog)
+    (hash : store.hash x.written = x.digest x.written)
+    (canonical : store.validHeader x.written)
+    (encoded : store.validPages (writePages (image x.oldDigest x.file xs)))
+    (observed : some (store.register x.db 11) = x.current)
+    (binding : RecoveredImage.Binding store) (read : RecoveredImage.Opened store x.candidate.ref) :
+    let record := x.readTable (x.rows 13)
+    (store.register x.db 11).winner = some read.fetched.bytes.catalog ∧
+    record.map (fun entry => Repr.Catalog.publish (CheckpointMaterial.before x.oldDigest)
+      53 entry.2) = some (hot x.oldDigest x.file, .applied) ∧
+    record.map (fun entry => Repr.Catalog.resumeCatalog read.pages.catalog.1
+      [(53, .publication entry.2)]) = some (hot x.oldDigest x.file) ∧
+    record.map (fun entry => RecoveredImage.change x.db entry.1 read.view.1
+      ⟨53, .catalog (.publication entry.2)⟩) = some none := by
+  intro record
+  have pub := installation x h src store xs scope basis pages hash canonical encoded observed
+  have pageEq := (pub.toProtected.selected binding read).2.1
+  have viewEq := pub.opened binding read
+  have decoded : record = some (1, output x.file) := h.tableB
+  have incorporated := CheckpointMaterial.incorporated xs x.db x.oldDigest x.file
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [← scope]
+    exact pub.winner binding read
+  · rw [decoded]
+    exact congrArg some (CheckpointMaterial.admitted x.oldDigest x.fileDigest).2.1
+  · rw [decoded, pageEq]
+    exact congrArg some incorporated.1
+  · rw [decoded, viewEq]
+    exact congrArg some incorporated.2
+
 /-- Resolve in the current scope and publisher generation. A catalog
 winner cannot identify a complete reference without this separate read.
 The synchronized object is retained across all subsequent durable writes. -/

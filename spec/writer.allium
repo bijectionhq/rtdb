@@ -936,6 +936,8 @@ rule FlushOnBytesOrAge {
     -- A changed lineage mark or a required sketch drop after the put leaves the object pending without authorizing RootPublish.
     -- After erase work has run or been armed the actor orders RootCovered only if no unrooted mark remains, naming the exact publication even across punctures.
     -- The boundary checkpoint uses the installed predecessor fence, while the Own checkpoint uses the committed batch seal at the frozen physical tip.
+    -- A table publication committed after the frozen tip can already be incorporated in the root catalog.
+    -- Resuming that catalog preserves the incorporated file without a second fresh admission.
     -- The following register edit projects replayed coverage without consuming a log position.
     -- A catalog winner alone does not determine the full stored reference or establish continuing custody of the object.
     -- A lost reply to that edit does not remove a durable winner, and a pending object cannot replace the incumbent.
