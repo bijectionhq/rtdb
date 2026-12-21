@@ -683,6 +683,9 @@ rule DurablePrefixCuts {
     -- An applied recovery owner protects the suffix from through + 1 and therefore prevents trim beyond through.
     -- This comparison alone establishes neither the identity of the selected object nor the completeness of the retained scan.
     -- The final cursor must reach the requested cut before any filtering of receipt events or publications.
+    -- A tail the page checks accept after a checkpoint at through is exactly the authenticated entries at through + 1 ..= target in order, so the checkpoint fold extended by it is the fold of the requested prefix and every receipt keeps its original ordinal (RTDB.Recovery.Tail.restored, receipts_preserved).
+    -- The first accepted page's floor already satisfies the checkpoint admission, and a target at the checkpoint reads no tail (RTDB.Recovery.Tail.admitted, at_checkpoint).
+    -- A missing position, a record above its page's commit evidence, a repeated position, a raised floor and reads that end below the target refuse as Gap, Corrupted, Regressed, Trimmed and Gap (RTDB.Recovery.Tail.separating).
     -- RecoveredImage.covered_frames binds those occurrences to the authenticated history in position order.
     -- Retained replay keeps the greatest head evidenced in its target pass, including across trim retries.
     -- A missing record through that bound or before a sealed successor base refuses recovery.

@@ -267,6 +267,32 @@ mod tests {
         assert!(records.next().await.is_none());
     }
 
+    /// `RTDB.Recovery.Tail.restoredTail` and `separating`: the tail after a checkpoint at 3, read at 7.
+    #[tokio::test]
+    async fn a_checkpoint_tail_keeps_its_ordinals_and_refuses_every_hole() {
+        let mut records = scan(4, 7, [(4, page(3, 5, &[4, 5])), (6, page(3, 7, &[6, 7]))]);
+        for at in 4..=7 {
+            assert!(matches!(records.next().await, Some(Ok((Lsn(position), _))) if position == at));
+        }
+        assert!(records.next().await.is_none());
+        for (second, kept, refusal) in [
+            (page(3, 7, &[7]), &[][..], ScanError::Gap),
+            (page(3, 6, &[6, 7]), &[6][..], ScanError::Read(SegmentLogError::Corrupted)),
+            (page(3, 7, &[5]), &[][..], ScanError::Regressed),
+            (page(7, 7, &[7]), &[][..], ScanError::Trimmed { floor: Lsn(7) }),
+            (page(3, 5, &[]), &[][..], ScanError::Gap),
+        ] {
+            let mut records = scan(4, 7, [(4, page(3, 5, &[4, 5])), (6, second)]);
+            for &at in [4, 5].iter().chain(kept) {
+                assert!(matches!(records.next().await, Some(Ok((Lsn(position), _))) if position == at));
+            }
+            assert_eq!(records.next().await, Some(Err(refusal)));
+            assert!(records.next().await.is_none());
+        }
+        let mut records = scan(4, 7, [(4, page(5, 7, &[5]))]);
+        assert_eq!(records.next().await, Some(Err(ScanError::Trimmed { floor: Lsn(5) })));
+    }
+
     #[tokio::test]
     async fn only_an_empty_probe_below_the_requested_position_can_finish_early() {
         let probe = |head, positions: &'static [u64]| records_from(Demand::Probe(Lsn(4)), move |at, limit| {

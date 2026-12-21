@@ -49,6 +49,7 @@ lean_lib RTDB.Recovery where
     .one `RTDB.Recovery.Readiness,
     .one `RTDB.Recovery.Select,
     .one `RTDB.Recovery.Successor,
+    .one `RTDB.Recovery.Tail,
     .one `RTDB.Recovery.Trace,
     .one `RTDB.Recovery.TraceLegacy,
   ]
