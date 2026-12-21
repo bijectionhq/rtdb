@@ -1229,6 +1229,8 @@ guarantee SerialHistory {
     -- Writer order (writer/src/pipeline/writer.rs order) can lose the reply after FIFO transfer.
     -- If a required request was absent before the preceding deployment turn, that turn emitted it (Compose.adjacent_emission).
     -- Local journal replay alone supplies no keeper quorum or caller receipt.
+    -- Compose.SuccessorAppend.execute spends the seated ballot's request at the next journal position, including intervening controls in the basis.
+    -- An observed matching readback can arrive before application but emits the session acknowledgement only after the cursor covers that position.
     -- A current read needs a post-invocation round or an unfenced lease at service (writer/src/pipeline/fresh.rs confirm_cut and confirm_leased).
     -- A historical read orders in its own interval while ExactCut still refers to its named prefix.
     -- Matching the actual invocation, placement, release and receipt occurrences and the recovered event projection remains a correspondence obligation.
