@@ -2770,6 +2770,147 @@ theorem interrupted_suffix (source : Source B V A) (linked : Nat → List (Core.
     resumePage source.basis source.openFrame source.codec (advance source) linked after target base bytes = none := by
   simp only [resumePage, ite_eq_right wrong]
 
+section Reconstruction
+
+variable {line : Log.Logkeeper.Timeline H d0 key states} {src : Source B V A}
+  {store : Store A D} {ref : RootRef Nat D} {i n : Nat} {xs : List (Chunk V A)} {m : Material}
+
+/-- Before any run or successful opening is available, a stale page set and a
+missing page set both preclude this candidate. This says nothing about retries. -/
+theorem Protected.unreadable {s : Image A} (pub : Protected line src store i n s ref)
+    (binding : Binding store)
+    (failed : store.lookup ref = none ∨
+      store.pages (store.digest (writePages s)) ≠ some (writePages s)) :
+    ¬ Nonempty (Opened store ref) := by
+  rintro ⟨read⟩
+  rcases failed with absent | wrong
+  · have found := read.found
+    rw [absent] at found
+    contradiction
+  · exact wrong (pub.selected binding read).2.2
+
+private theorem split_decode {α β : Type} (f : α → Option β) (front back : List α)
+    {out : List β} (ok : (front ++ back).mapM f = some out) :
+    ∃ left right, front.mapM f = some left ∧ back.mapM f = some right ∧ out = left ++ right := by
+  induction front generalizing out with
+  | nil => exact ⟨[], out, rfl, ok, rfl⟩
+  | cons x xs ih =>
+    cases a : f x with
+    | none => simp [List.mapM_cons, a] at ok
+    | some y =>
+      cases b : (xs ++ back).mapM f with
+      | none => simp [List.mapM_cons, a, b] at ok
+      | some zs =>
+        obtain ⟨left, right, l, r, eq⟩ := ih b
+        simp [List.mapM_cons, a, b] at ok
+        subst out
+        exact ⟨y :: left, right, by simp [List.mapM_cons, a, l], r, by simp [eq]⟩
+
+/-- Split the operational decoder at the actual delivery boundaries.
+The producer obligation is on the uninterrupted item stream, independent
+of the number of pages, retries or controls without receipt events. -/
+theorem ReadPages.extend_suffix (pages : ReadPages H d0 states first last after bytes limit)
+    {j : Nat} {ys : List (Chunk V A)} (prior : Suffix line src i n xs j after ys)
+    (later : j ≤ first) {frames : List (Core.Framed V)} {items : Chunk V A}
+    (opened : pageFrames src.basis src.openFrame after bytes = some frames)
+    (decoded : frames.mapM (src.codec.read src.basis) = some items)
+    (legal : Multi.Record.Valid src.producer (Retained.project (events (xs ++ ys))) items) :
+    ∃ zs, Suffix line src i n xs last (after + bytes.length) (ys ++ zs) ∧ zs.flatten = items := by
+  induction pages generalizing j ys frames items with
+  | last page =>
+    exact ⟨[items], .next prior (.checked page later opened decoded legal), by simp⟩
+  | @more u v w page rest bound ordered _ _ ih =>
+    unfold pageFrames at opened
+    rw [List.zipIdx_append] at opened
+    obtain ⟨front, back, left, right, rfl⟩ := split_decode _ _ _ opened
+    obtain ⟨chunk, remaining, l, r, rfl⟩ := split_decode _ _ _ decoded
+    obtain ⟨valid, more⟩ := (Multi.Record.valid_append _ _ _ _).mp legal
+    have step := Suffix.next prior (Page.checked (j := u) page later left l valid)
+    have resumed : pageFrames src.basis src.openFrame (page.after + page.records.length) rest = some back := by
+      simpa only [pageFrames, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using right
+    have nextValid : Multi.Record.Valid src.producer
+        (Retained.project (events (xs ++ (ys ++ [chunk])))) remaining := by
+      simpa [events, List.flatten_append, Retained.project] using more
+    obtain ⟨zs, tail, same⟩ := ih step ordered resumed r nextValid
+    exact ⟨chunk :: zs, by simpa [List.length_append, Nat.add_assoc] using tail,
+      by rw [List.flatten_cons, same]⟩
+
+/-- A returned image can serve only when its fetched catalog won. No successful install,
+preassembled suffix, common later Hot head or preselected receipt is required.
+The historical writer justifies only items that actually decode. -/
+theorem Protected.resume_checked
+    (base : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m)
+    (pages : ReadPages H d0 states first last n bytes limit) (later : i ≤ first)
+    (linked : Nat → List (Core.Framed V) → Bool) (target : Nat)
+    (producer : ∀ frames items, pageFrames src.basis src.openFrame n bytes = some frames →
+      frames.mapM (src.codec.read src.basis) = some items →
+      Multi.Record.Valid src.producer (Retained.project (events xs)) items) :
+    let result := resumePage src.basis src.openFrame src.codec (advance src) linked n target read.view bytes
+    (store.register src.db n).winner ≠ some read.fetched.bytes.catalog ∨
+    result = none ∨ ∃ ys material rows,
+      result = some (material, rows) ∧ target ≤ limit ∧
+      (store.register src.db n).winner = some read.fetched.bytes.catalog ∧
+      (∀ t, ChainInjective H → last ≤ t →
+        (∀ S L, (states t).lost S = some L → target ≤ L.through) →
+        bytes.zipIdx (n + 1) = historySlots (states t) n target) ∧
+      Suffix line src i n xs last target ys ∧
+      Placement line src store last target (xs ++ ys) ⟨material, Retained.project (events (xs ++ ys))⟩ ∧
+      rows = directory (Retained.project (events (xs ++ ys))) ∧
+      ∀ q duration available caughtUp, rows.observe q duration available caughtUp =
+        Retained.observe (Retained.project (events (xs ++ ys))) q duration available caughtUp := by
+  dsimp only
+  by_cases won : (store.register src.db n).winner = some read.fetched.bytes.catalog
+  case neg => exact .inl won
+  right
+  have pub : Published line src store i n ⟨m, Retained.project (events xs)⟩ ref :=
+    ⟨base, won.trans (congrArg (fun h => some (Header.catalog h)) (base.selected binding read).1)⟩
+  by_cases terminal : n + bytes.length = target
+  · subst target
+    cases opened : pageFrames src.basis src.openFrame n bytes with
+    | none => exact .inl (by simp [resumePage, opened])
+    | some frames =>
+      cases links : linked n frames with
+      | false => exact .inl (by simp [resumePage, opened, links])
+      | true =>
+        cases decoded : frames.mapM (src.codec.read src.basis) with
+        | none => exact .inl (by simp [resumePage, opened, links, decoded])
+        | some items =>
+          have start : Suffix line src i n xs i n [] := .start
+          obtain ⟨ys, tail, same⟩ := pages.extend_suffix start later opened decoded
+            (by simpa using producer frames items opened decoded)
+          rw [List.nil_append] at tail
+          have chunks : replay src read.view [items] = replay src read.view ys := by
+            have flat : advance src (some read.view.1) ys.flatten =
+                ys.foldl (advance src) (some read.view.1) := by
+              unfold advance applyChunk
+              rw [List.foldl_flatten]
+            unfold replay
+            rw [← flat]
+            simp [events, same]
+          rw [resumePage_replay src linked _ _ _ _ rfl opened links decoded, chunks,
+            (tail.installed pub.toProtected binding read prior folded).2.1]
+          cases mat : materialize src (xs ++ ys) with
+          | none => exact .inl rfl
+          | some result =>
+            exact .inr ⟨ys, result, directory (Retained.project (events (xs ++ ys))), rfl, pages.available, won,
+              fun _ inj le keep => pages.occurrences line inj le rfl keep, tail,
+              tail.place (.root prior folded pub read) binding mat, rfl,
+              observe_directory (Retained.project (events (xs ++ ys))) (coherent _)⟩
+  · exact .inl (interrupted_suffix src linked _ _ _ _ terminal)
+
+end Reconstruction
+
+/-- Even at the requested length a failed link does not release a directory. -/
+theorem unlinked_suffix (source : Source B V A) (linked : Nat → List (Core.Framed V) → Bool)
+    (after target : Nat) (base : Material × Directory A) (bytes : List B)
+    {frames : List (Core.Framed V)}
+    (opened : pageFrames source.basis source.openFrame after bytes = some frames)
+    (wrong : linked after frames = false) :
+    resumePage source.basis source.openFrame source.codec (advance source) linked after target base bytes = none := by
+  simp [resumePage, opened, wrong]
+
 def initialA (xs : Chunk V A) : Image A :=
   ⟨emptyMaterial, Retained.project (events [xs])⟩
 
@@ -2998,6 +3139,39 @@ theorem Surviving.live {source : Source (Packet V) V A}
   have terminal : 3 + (HistoryA.suffix row).records.length = 6 := rfl
   rw [resumePage_replay source linkedA 3 6 w.read.view _ terminal opened links decoded]
   exact w.resumed
+
+/-- The same compacted reader receives one record and then two.
+Only the full response can supply the requested cut, even though the
+first fragment already has a verified checkpoint through six. -/
+theorem Surviving.split_install {source : Source (Packet V) V A}
+    (w : Surviving row source xs ys) :
+    resumePage source.basis source.openFrame source.codec (advance source) linkedA 3 6 w.read.view
+      [row 4] = none ∧
+    ∃ chunks, Suffix (HistoryA.line row) source 0 3 [xs] 22 6 chunks ∧
+      Placement (HistoryA.line row) source w.store 22 6 ([xs] ++ chunks)
+        ⟨emptyMaterial, Retained.project (events ([xs] ++ chunks))⟩ ∧
+      w.rows = directory (Retained.project (events ([xs] ++ chunks))) := by
+  refine ⟨interrupted_suffix source linkedA 3 6 w.read.view [row 4] (by decide), ?_⟩
+  have law : ∀ frames items, pageFrames source.basis source.openFrame 3 [row 4, row 5, row 6] = some frames →
+      frames.mapM (source.codec.read source.basis) = some items →
+      Multi.Record.Valid source.producer (Retained.project (events [xs])) items := by
+    intro frames items opened decoded
+    obtain ⟨back, read, _, parsed⟩ := w.interpreted
+    have same : back = frames := Option.some.inj (read.symm.trans opened)
+    subst frames
+    rw [← Option.some.inj (parsed.symm.trans decoded)]
+    exact w.legal
+  have result := Protected.resume_checked (xs := [xs]) (m := emptyMaterial) w.publication.toProtected
+    w.binding w.read w.prior w.folded (resumedA row (u := 22) (by decide)) (Nat.zero_le _) linkedA 6 law
+  have live : resumePage source.basis source.openFrame source.codec (advance source) linkedA 3 6 w.read.view
+      [row 4, row 5, row 6] = some (emptyMaterial, w.rows) := w.live
+  dsimp only at result
+  rw [live] at result
+  rcases result with pending | failed | ⟨chunks, material, rows, eq, _, _, _, tail, placed, same, _⟩
+  · exact False.elim (pending (w.publication.winner w.binding w.read))
+  · contradiction
+  · cases eq
+    exact ⟨chunks, tail, placed, same⟩
 
 /-- The selected publication and the actual suffix read determine both the winning
     catalog and the entire installed directory, including occupied redacted slots. -/
@@ -3562,6 +3736,11 @@ end Witnesses
 #print axioms Suffix.successors
 #print axioms repeated_effects
 #print axioms interrupted_absorption
+#print axioms Protected.unreadable
+#print axioms ReadPages.extend_suffix
+#print axioms Protected.resume_checked
+#print axioms unlinked_suffix
+#print axioms Surviving.split_install
 #print axioms Surviving.suffix
 #print axioms Surviving.placements
 #print axioms Published.opened

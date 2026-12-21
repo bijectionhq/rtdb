@@ -1516,6 +1516,10 @@ guarantee BoundedResources {
 -- A suffix starts at the fetched checkpoint chain and preserves the authenticated masking coordinate.
 -- All members catch up through the first transaction packet before trimming under its committed checkpoint.
 -- This keeper execution takes registration independently and omits the native writer flush traffic that would consume further log slots.
+-- A missing header or a missing or substituted catalog page prevents opening that candidate even when its publication won.
+-- Reconstruct each chunk at its verified physical offset, carrying the predecessor receipt state across every split.
+-- A shorter delivery, broken link, failed decode or refused material command supplies no directory at the requested end.
+-- A resumable earlier prefix answers only at its own cut.
 -- Surviving read authority covers the second packet only, independent of the historical writer facts.
 -- JournalPrefix extends the same ordered owner projection from genesis or an already justified checkpoint.
 -- The serial leader establishes admission at each original transaction, including after a fence that excluded an earlier packet.
