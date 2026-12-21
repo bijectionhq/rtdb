@@ -1063,6 +1063,10 @@ The Verus law `publication_coordinates` proves that acceptance is equivalent to 
 It covers both directions of the partial translation for every u64 position and i64 offset, including i64::MIN, and reconstructs every representable nonnegative alignment.
 The joint control allows a cut to cover its own announcement in both the guard and its contract, which must fail the composition law.
 The wrapper arguments and rejection of non-singleton frames remain caller bindings.
+The [address model](RTDB/Log/FrameAddress.lean) checks both numeric bounds in `inverse` and `earlier_cut_iff`.
+A filtered fork seals at the staged unit. An unfiltered point may have a positive offset.
+For catalog-free import at position one, `import_iff` accepts exactly predecessor versions from one through the signed maximum and `imported_successor` recovers the successor version.
+These are coordinate checks after validating the birth and any fork catalog and filter. The byte decoders and their arguments are separate obligations.
 It never searches backward to evade the floor check.
 `link_admits_checkpoint` compares the checked predecessor of the first retained position with the selected image cut.
 `Recovery.Cover.selected_coverage` separates this condition from application of the announcement.
