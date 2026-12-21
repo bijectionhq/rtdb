@@ -3382,6 +3382,47 @@ theorem RecoveredA.recovered {source : Source (Packet V) V A}
   have observed := congrFun (w.future [] [] duration available caughtUp) ([], some q)
   simpa [Logkeeper.Catalog.Factors.future] using observed
 
+/-- The direct installation and the checkpoint reader agree before the
+suffix is applied. The caller need not supply a matching history or
+choose a second store for the post-trim observation. -/
+theorem RecoveredA.cuts {source : Source (Packet V) V A}
+    (h : RecoveredA row source xs ys) :
+    ∃ store, Binding store ∧
+      Placement (HistoryA.line row) source store 0 3 [xs] (initialA xs) ∧
+      Placement (HistoryA.line row) source store 15 6 [xs,ys]
+        ⟨emptyMaterial, Retained.project (events [xs,ys])⟩ ∧
+      resumePage source.basis source.openFrame source.codec (advance source) linkedA 3 6
+        (emptyMaterial, directory (initialA xs).receipts) [row 4, row 5, row 6] =
+          some (emptyMaterial, directory (Retained.project (events [xs,ys]))) := by
+  obtain ⟨w⟩ := h.surviving
+  obtain ⟨base, restored, _⟩ := w.placements
+  have opened := w.publication.opened w.binding w.read
+  have live := w.live
+  rw [opened, w.installed.2] at live
+  refine ⟨w.store, w.binding, ?_, restored, live⟩
+  rw [opened] at base
+  change Placement (HistoryA.line row) source w.store 0 3 [xs] ⟨emptyMaterial,
+    annotate (directory (Retained.project (events [xs]))) (Retained.project (events [xs]))⟩ at base
+  rw [annotate_self _ (coherent _)] at base
+  exact base
+
+/-- Every later full read uses the very same suffix, even when the
+response arrived in fragments. No separate producer run is needed. -/
+theorem RecoveredA.authenticated {source : Source (Packet V) V A}
+    (h : RecoveredA row source xs ys) {t : Nat} (late : 15 ≤ t) :
+    ReadPages HistoryA.hash [] (HistoryA.states row) 15 t 3 [row 4, row 5, row 6] 6 ∧
+    ∀ frames, (historySlots (HistoryA.states row t) 3 6).mapM
+        (openSlot source.basis source.openFrame) = some frames →
+      frames.mapM (source.codec.read source.basis) = some ys ∧
+      Multi.Record.Valid source.producer (initialA xs).receipts ys := by
+  obtain ⟨w⟩ := h.surviving
+  refine ⟨resumedA row late, ?_⟩
+  intro frames opened
+  rw [HistoryA.stable row late] at opened
+  obtain ⟨back, read, _, decoded⟩ := w.covered
+  have eq := Option.some.inj (opened.symm.trans read)
+  exact ⟨eq.symm ▸ decoded, w.legal⟩
+
 theorem recoverA {front back : List (Core.Framed V)}
     (early : pageFrames HistoryA.basis HistoryA.openFrame 0 [row 1,row 2,row 3] = some front)
     (late : pageFrames HistoryA.basis HistoryA.openFrame 3 [row 4,row 5,row 6] = some back)
@@ -4027,6 +4068,8 @@ end Witnesses
 #print axioms Surviving.covered
 #print axioms Surviving.live
 #print axioms RecoveredA.recovered
+#print axioms RecoveredA.cuts
+#print axioms RecoveredA.authenticated
 #print axioms Surviving.installed
 #print axioms Surviving.future
 #print axioms Surviving.retry_not_fresh
