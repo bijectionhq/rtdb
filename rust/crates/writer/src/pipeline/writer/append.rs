@@ -433,7 +433,7 @@ impl Authority {
             return Err(AttemptError::Local(Anomaly::from_code(crate::errors::SHARD_LATE, "The batch missed its admission deadline")));
         }
         let append = if application_batch {
-            LogAppend::Transaction
+            LogAppend::Client
         } else {
             let sections = &writes[0].entry.sections;
             if sections.section(<rtdb_fold_persisted::sections::CatalogPublish as rtdb_value::schema::Schema>::NAME).is_some()
