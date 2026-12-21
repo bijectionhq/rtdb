@@ -641,6 +641,61 @@ theorem routed
 
 open _root_.Logkeeper.Composition (OperationAckBinding)
 
+/-- The synchronized extension from the observed data packet, stopped
+immediately after the selected report. -/
+def controlPrefix (n : Nat) (hi : n ≤ 14) :
+    Log.Logkeeper.Prefix HistoryA.hash [] id (controlState row boundary b suffix (n+1)) :=
+  (extendPackets (readyB row boundary b) suffix (dataHistory row boundary b).result
+    (n+1-8) (show 8+(n+1-8) ≤ 64 by omega)).result
+
+def controlOp (n : Nat) : AppendOp (List R) :=
+  let sent := _root_.Logkeeper.ControlPackets.seal HistoryA.hash []
+    (controlState row boundary b suffix n) 2 n (suffix (n+1))
+  ⟨2,n+1,sent.chain⟩
+
+/-- Count the actual writer fact after the two admissions. The operation
+digest is fixed at send and the sync map is extended from the same boot. -/
+def controlAck (n : Nat) (lo : 8 ≤ n) (hi : n ≤ 14) :
+    OperationAckBinding HistoryA.hash [] (controlState row boundary b suffix (n+1))
+      (controlPrefix row boundary b suffix n hi).tenure (controlOp row boundary b suffix n)
+      (controlPrefix row boundary b suffix n hi).sync Int.ofNat
+      ⟨2,n+1,HistoryA.votes,(controlState row boundary b suffix n).now + 3,.writer⟩ where
+  trace := (controlPrefix row boundary b suffix n hi).rooted.syncTrace
+  stepTimeMono := fun _ _ h => Int.ofNat_le.mpr h
+  gen := liveGen
+  hasGen := (readyAt row boundary b suffix (n+1) (by omega)).gen
+  inRange := (readyAt row boundary b suffix n lo).base
+  digestMatches := by
+    rw [nextState row boundary b suffix n lo]
+    exact ((readyAt row boundary b suffix n lo).sealedPacket HistoryA.hash [] (suffix (n+1))).2.2
+  factRecorded := by
+    rw [nextState row boundary b suffix n lo]
+    exact List.mem_cons_self
+  factWriter := rfl
+  factSeg := rfl
+  factCovers := Nat.le_refl _
+  tenure := 2
+  tenureMatches := by
+    let extension := extendPackets (readyB row boundary b) suffix (dataHistory row boundary b).result
+      (n+1-8) (show 8+(n+1-8) ≤ 64 by omega)
+    exact ((HistoryRunSteps.tenureExtends extension.path).keepsEpoch 2 39 rfl).symm
+
+/-- The sync bound uses ideal event ticks. A rival with the same fact
+must also supply the operation digest to pass this readback. -/
+theorem control_durability (n : Nat) (lo : 8 ≤ n) (hi : n ≤ 14) :
+    let op := controlOp row boundary b suffix n
+    let binding := controlAck row boundary b suffix n lo hi
+    _root_.Logkeeper.DurableTime.Acknowledged liveGen.members (binding.opSyncedAt op)
+      2 HistoryA.votes (Int.ofNat ((controlState row boundary b suffix n).now + 3)) ∧
+    ∀ candidate : Nat → R, chainTo HistoryA.hash [] candidate (n+1) = op.chainDigest →
+      candidate (n+1) = suffix (n+1) := by
+  intro op binding
+  refine ⟨binding.acknowledged HistoryA.inj, ?_⟩
+  intro candidate digest
+  have same := binding.content_unique HistoryA.inj (r := candidate) digest
+  obtain ⟨_,_,_,_,_,_,slot,_⟩ := control_step row boundary b suffix n lo hi
+  exact (same (n+1) (Nat.succ_pos _) (Nat.le_refl _)).trans slot
+
 /-- Use the untrimmed writer fact at 29, not the later fact of the trimmed run. -/
 def predecessorAck :
     OperationAckBinding HistoryA.hash [] (HistoryA.untrimmed row 15)
@@ -696,9 +751,7 @@ theorem survives {t : Sys Nat Nat R Nat}
     kept few (Nat.le_succ 7) (Nat.le_refl 8)
 
 theorem committed15 : Committed (through15 row boundary b suffix) 2 15 :=
-  ⟨liveGen, rfl, HistoryA.votes, majority,
-    voters (P := fun k => 15 ≤ (through15 row boundary b suffix).aacc k 2)
-      (Nat.le_refl 15) (Nat.le_refl 15)⟩
+  (controlAck row boundary b suffix 14 (by decide) (by decide)).committed HistoryA.inj
 
 /-- The page lists only the actual new rows. Prior digests and extensions
     witness their positions and never become arguments to the decoder. -/
