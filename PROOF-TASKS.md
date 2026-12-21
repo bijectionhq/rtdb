@@ -2486,9 +2486,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## One lapse law for leased claims
 
-- status: todo
-- files: `rust/crates/value/src/lapse.rs` (`lapsed`, `deadline`), `rust/crates/history/src/history_pin.rs` (`HistoryPinState::holds`), `rust/crates/tx/src/transact/adapter_resolve.rs` (`receipt_expired`), `rust/crates/cell/src/lifecycle/seats/fork.rs` (`retained_terminal_cut`), `rust/crates/reclaim/src/kernel_step.rs` (`retention_hold_step`, unchanged; mounted by `verification/verus/reclaim_kernel_step`).
-- obligation: one statement of 09 R2's lease source, `lapsed(d, w) ⇔ ∃ lo, w = some lo ∧ d ≤ lo`, of which each production lapse is an instance: a pin holds iff `¬lapsed(expires, w)`; an adapter receipt or publication key expires iff `lapsed(time + retention, w)` (saturating); an ended parent's terminal retention stops admitting forks iff `lapsed(until, lower)`; and the kernel's `hold_until` lapse clause equals `lapsed` on the integer projection. State it once beside `RTDB.Reclaim.Kernel.an_upper_bound_never_lapses_a_hold` and instantiate it for `Reclaim/ReaderRetention` pins.
+- The [cross-repository Verus area](verification/rtdb/dependencies/receipt_lifetime/proof.rs) composes RTDB's production deadline, restored time witness, retry compaction predicate and dropped-database hold with Logkeeper's actual lease, settlement and witnessed time.
+  It proves the least safe integral deadline, exact refusal past the signed range, the clock-rate margin, and the same expiry at a folded floor after reopening. Even if an observer sees only the lapse bit, unequal armings separate at a finite deadline. All overflows are indistinguishable by those observations.
+- A claim lapses at a floor exactly when the floor is present and reaches the deadline. Silence never lapses it.
+  `deadline::expired_deadline` retains the original armed time on expiry. An unrepresentable deadline never lapses.
+  `kernel_step::retention_hold_step` also permits early release on a tombstone or a destroyed lineage.
+- The projections of `Duration`, durable time and storage evidence remain inputs. Caller refinement remains open for `HistoryPinState::holds`, `retained_terminal_cut`, adapter and staged publication readers. Connect the claim instances to `RTDB.Reclaim.Kernel.an_upper_bound_never_lapses_a_hold` and the pin model.
 - maps-to: `spec/reclamation.allium` claim ends, `spec/history.allium` pin expiry, `spec/rtdb.allium` `ClaimEnd.witnessed_lease_lapse` (lane 01 vocabulary).
 - mutation-controls: lapse with no witness (`w = none` lapses, must fail); lapse on the upper bound of a keeper sample; lapse strictly after the deadline only (`d < lo`), which keeps a receipt past its retention and diverges from the kernel step.
 

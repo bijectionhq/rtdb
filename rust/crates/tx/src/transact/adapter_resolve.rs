@@ -47,11 +47,7 @@ pub fn adapter_receipt_retention(configured: std::time::Duration, history_window
     configured.min(history_window)
 }
 
-/// Keep the armed deadline only when the folded witness reaches it.
-/// An unrepresentable deadline never lapses.
-pub(super) fn expired_deadline(time: Timestamp, retention: std::time::Duration, witnessed_lo: Option<Timestamp>) -> Option<Timestamp> {
-    rtdb_value::lapse::arm(time, retention).filter(|deadline| rtdb_value::lapse::lapsed(*deadline, witnessed_lo))
-}
+pub(super) use rtdb_value::lapse::expired_deadline;
 
 fn entity_id(id: &[u8]) -> EntityId {
     EntityId::Binary(id.to_vec())

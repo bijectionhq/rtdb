@@ -4,8 +4,10 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -17,6 +19,7 @@ import run
 
 VERUS = ROOT / "verification/verus"
 FOREIGN = VERUS / "foreign_contracts"
+DEPENDENCIES = ROOT / "verification/rtdb/dependencies"
 
 
 SHARED = {
@@ -26,8 +29,47 @@ SHARED = {
 }
 
 
-def manifests():
-    return {path.parent.name: path for path in sorted(VERUS.glob("*/area.json"))}
+def manifests(include_dependencies=True):
+    roots = (VERUS, DEPENDENCIES) if include_dependencies else (VERUS,)
+    available = {}
+    for directory in roots:
+        for manifest in sorted(directory.glob("*/area.json")):
+            name = manifest.parent.name
+            if name in available:
+                raise ValueError(f"duplicate Verus area {name}")
+            available[name] = manifest
+    return available
+
+
+def pinned_law(objects, manifests):
+    """Read immutable Logkeeper blobs. Never use checkout bytes or fetch a missing revision."""
+    sys.path.insert(0, str(ROOT / "rust/release"))
+    from build import locked_logkeeper_revision, selected_logkeeper_revision
+    from manifest import proof_logkeeper_ref
+
+    revision = selected_logkeeper_revision(ROOT)
+    if (locked_logkeeper_revision(ROOT / "Cargo.lock", {"logkeeper-law"}) != revision
+            or proof_logkeeper_ref(ROOT) != revision):
+        raise ValueError("the Logkeeper Cargo and Lake revisions must agree")
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env["GIT_NO_LAZY_FETCH"] = "1"
+
+    def read(*args):
+        return subprocess.check_output(["git", "--no-replace-objects", *args], cwd=objects, env=env)
+
+    if read("cat-file", "-t", revision) != b"commit\n":
+        raise ValueError(f"expected Logkeeper commit {revision}")
+    captured = {}
+    for manifest in manifests:
+        names = json.loads(manifest.read_bytes())["logkeeper_law"]
+        if (not isinstance(names, list) or not names
+                or any(not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", name) for name in names)
+                or len(set(names)) != len(names)):
+            raise ValueError(f"invalid Logkeeper law modules in {manifest}")
+        captured[manifest] = {
+            name: read("cat-file", "blob", f"{revision}:law/src/{name}.rs") for name in names
+        }
+    return revision, captured
 
 
 def area_inputs(manifest):
@@ -54,8 +96,9 @@ def main():
     parser.add_argument("--affected", metavar="RANGE", help="git diff range or 'worktree'")
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--evidence", type=Path)
+    parser.add_argument("--logkeeper-objects", type=Path, help="include dependency areas using this local Git object store")
     args = parser.parse_args()
-    available = manifests()
+    available = manifests(args.logkeeper_objects is not None)
     selected = set(args.areas)
     if missing := selected - available.keys():
         parser.error(f"unknown Verus areas: {', '.join(sorted(missing))}")
@@ -86,10 +129,17 @@ def main():
                 with binary.open("rb") as stream:
                     tools[key] = {"path": str(binary), "sha256": hashlib.file_digest(stream, "sha256").hexdigest()}
             env["VERUS_Z3_PATH"] = env["RTDB_Z3"]
+            upstream = [available[name] for name in sorted(selected) if available[name].is_relative_to(DEPENDENCIES)]
+            dependencies = {}
+            pins = {}
+            if upstream:
+                revision, dependencies = pinned_law(args.logkeeper_objects, upstream)
+                pins["logkeeper_revision"] = revision
             (evidence / "run.json").write_text(json.dumps({
                 "revision": git("rev-parse", "HEAD"),
                 "dirty": bool(git("status", "--porcelain")),
                 "mode": "verus-in-slot", "areas": sorted(selected),
+                **pins,
                 "tools": tools, "versions": {key: versions[key] for key in ("verus", "z3")},
                 "inputs": {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest() for path in sorted(SHARED)},
             }, indent=2) + "\n")
@@ -102,7 +152,7 @@ def main():
                 verus=env["RTDB_VERUS"], evidence=evidence,
                 verus_command=in_slot, verus_env=env, verus_wait=wait_for_disk,
             )
-            run.verify_verus(options, scratch, areas=selected)
+            run.verify_verus(options, scratch, areas=selected, dependencies=dependencies)
         return 0
     except (*ERRORS, TimeoutError) as error:
         print(error, file=sys.stderr)

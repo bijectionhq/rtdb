@@ -1,0 +1,110 @@
+//! Projection from whole seconds and fractional nanoseconds to the
+//! smallest representable lease that does not shorten the requested span.
+
+#![allow(unexpected_cfgs)]
+
+use crate::timestamp::Timestamp;
+use logkeeper_law::{Lease, Verdict};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn nanoseconds(duration: (u64, u32)) -> int {
+    duration.0 as int * 1_000_000_000 + duration.1 as int
+}
+
+pub open spec fn fence(ceiling: Timestamp, duration: (u64, u32)) -> int {
+    ceiling.0 as int + (nanoseconds(duration) + 999) / 1_000
+}
+
+pub open spec fn covering_wait(duration: (u64, u32), rate: u32) -> int {
+    logkeeper_law::inflated((nanoseconds(duration) + 999) / 1_000, rate as int) + 1_000
+}
+
+pub open spec fn due(ceiling: Timestamp, duration: (u64, u32), witnessed: Option<Timestamp>) -> Option<Timestamp> {
+    let end = fence(ceiling, duration);
+    match witnessed {
+        Some(lo) if end <= lo.0 => Some(Timestamp(end as i64)),
+        _ => None,
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) == (nanoseconds(duration) <= u64::MAX as int * 1_000),
+        out matches Some(us) ==> {
+            &&& us as int == (nanoseconds(duration) + 999) / 1_000
+            &&& (us as int - 1) * 1_000 < nanoseconds(duration)
+            &&& nanoseconds(duration) <= us as int * 1_000
+        },
+))]
+pub(super) fn checked_micros_up(duration: (u64, u32)) -> Option<u64> {
+    let micros = duration.0 as u128 * 1_000_000 + (duration.1 as u128 + 999) / 1_000;
+    if micros > u64::MAX as u128 { None } else { Some(micros as u64) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) == (fence(ceiling, duration) <= i64::MAX),
+        out matches Some(deadline) ==> deadline.0 == fence(ceiling, duration),
+))]
+pub(super) fn arm(ceiling: Timestamp, duration: (u64, u32)) -> Option<Timestamp> {
+    let length = checked_micros_up(duration)?;
+    let lease = Lease::<()>::grant(Some(ceiling.0), length)?;
+    Some(Timestamp(lease.fence))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) == (rate < 1_000_000 &&
+            nanoseconds(duration) <= u64::MAX as int * 1_000 &&
+            ceiling.0 as int + covering_wait(duration, rate) <= i64::MAX),
+        out matches Some(deadline) ==> {
+            &&& deadline.0 == ceiling.0 as int + covering_wait(duration, rate)
+            &&& fence(ceiling, duration) + 1_000 <= deadline.0
+        },
+))]
+pub(super) fn with_rate_margin(
+    ceiling: Timestamp, duration: (u64, u32), rate: u32,
+) -> Option<Timestamp> {
+    #[cfg(verus_keep_ghost)]
+    proof! { logkeeper_law::timer_precision(); }
+    let length = checked_micros_up(duration)?;
+    let wait = logkeeper_law::checked_key_lease_wait_us(length, rate)?;
+    let lease = Lease::<()>::grant(Some(ceiling.0), wait)?;
+    Some(Timestamp(lease.fence))
+}
+
+/// The end half of Logkeeper's lease. Silence never ends a claim.
+/// A witnessed lower bound ends it at the deadline, including equality.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match witnessed_lo { Some(t) => deadline.0 <= t.0, None => false },
+))]
+pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
+    let floor = match witnessed_lo { Some(t) => Some(t.0), None => None };
+    let armed = Lease::<()>::pending_at(deadline.0);
+    !matches!(armed.expire(floor, ()).end, Verdict::Pending)
+}
+
+/// The holder half of Logkeeper's lease. A use is allowed only at a
+/// fresh witnessed upper bound strictly before the first arming.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (witnessed_upper.0 < deadline.0),
+))]
+pub fn before(deadline: Timestamp, witnessed_upper: Timestamp) -> bool {
+    Lease::<()>::pending_at(deadline.0).usable(Some(witnessed_upper.0))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == due(ceiling, duration, witnessed),
+))]
+pub(super) fn expired_deadline(
+    ceiling: Timestamp, duration: (u64, u32), witnessed: Option<Timestamp>,
+) -> Option<Timestamp> {
+    let deadline = arm(ceiling, duration)?;
+    if lapsed(deadline, witnessed) { Some(deadline) } else { None }
+}

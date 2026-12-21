@@ -1,0 +1,229 @@
+{
+  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Duration projections, storage authenticity and witness validity are caller obligations.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "logkeeper_law": [
+    "segment",
+    "settlement",
+    "acceptance",
+    "head",
+    "lease",
+    "witnessed_time"
+  ],
+  "caller_sources": [
+    "rust/crates/value/src/lapse.rs",
+    "rust/crates/tx/src/transact/adapter_resolve.rs",
+    "rust/crates/tx/src/transact/receipts.rs",
+    "rust/crates/value/Cargo.toml",
+    "rust/release/build.py",
+    "rust/release/manifest.py",
+    "rust/release/release_support.py",
+    "rust/release/upstream_evidence.py"
+  ],
+  "required_functions": {
+    "proof::tight_deadline": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+    "proof::exact_clock_state": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+    "proof::reopen_deadline": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+    "proof::one_lapse": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+    "proof::lease::Lease::pending_at": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
+    "proof::lease::Lease::grant": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
+    "proof::lease::Lease::usable": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
+    "proof::lease::Lease::observe": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
+    "proof::lease::Lease::expire": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
+    "proof::lease::checked_key_lease_wait_us": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
+    "proof::lease::rate_max_elapsed_us": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
+    "proof::settlement::verdict_join": "verification/rtdb/dependencies/receipt_lifetime/settlement.rs",
+    "proof::segment::timer_precision": "verification/rtdb/dependencies/receipt_lifetime/segment.rs",
+    "proof::witnessed_time::arm_deadline": "verification/rtdb/dependencies/receipt_lifetime/witnessed_time.rs",
+    "proof::witnessed_time::witness_passed": "verification/rtdb/dependencies/receipt_lifetime/witnessed_time.rs",
+    "proof::witnessed_time::witness_before": "verification/rtdb/dependencies/receipt_lifetime/witnessed_time.rs",
+    "proof::witness::HeadWitness::persisted": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::witness::reopened": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::deadline::checked_micros_up": "rust/crates/value/src/lapse/deadline.rs",
+    "proof::deadline::arm": "rust/crates/value/src/lapse/deadline.rs",
+    "proof::deadline::with_rate_margin": "rust/crates/value/src/lapse/deadline.rs",
+    "proof::deadline::lapsed": "rust/crates/value/src/lapse/deadline.rs",
+    "proof::deadline::before": "rust/crates/value/src/lapse/deadline.rs",
+    "proof::deadline::expired_deadline": "rust/crates/value/src/lapse/deadline.rs",
+    "proof::kernel_step::retention_hold_step": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::ledger::expired": "rust/crates/value/src/retry_identity/ledger.rs"
+  },
+  "controls": {
+    "truncate": {
+      "defect": "A fractional microsecond permits early expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "find": "(duration.1 as u128 + 999) / 1_000",
+          "replace": "duration.1 as u128 / 1_000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "function": "checked_micros_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "saturate": {
+      "defect": "An unrepresentable wait becomes an arming from i64::MIN.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "find": "if micros > u64::MAX as u128 { None }",
+          "replace": "if micros > u64::MAX as u128 { Some(u64::MAX) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "function": "checked_micros_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epoch": {
+      "defect": "A fresh grant forgets the recorded origin.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "find": "Lease::<()>::grant(Some(ceiling.0), length)?",
+          "replace": "Lease::<()>::grant(Some(0), length)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "function": "arm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "clock": {
+      "defect": "A stopped or slow clock is treated as exact.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "find": "logkeeper_law::checked_key_lease_wait_us(length, rate)?",
+          "replace": "logkeeper_law::checked_key_lease_wait_us(length, 0)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "function": "with_rate_margin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "silence": {
+      "defect": "Absence supplies a spurious floor at the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "find": "Some(t) => Some(t.0), None => None",
+          "replace": "Some(t) => Some(t.0), None => Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "function": "lapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reversed": {
+      "defect": "The holder judges the fence against a reversed upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "find": "Lease::<()>::pending_at(deadline.0).usable(Some(witnessed_upper.0))",
+          "replace": "Lease::<()>::pending_at(witnessed_upper.0).usable(Some(deadline.0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "function": "before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "started": {
+      "defect": "An expired answer returns the origin instead of the deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "find": "if lapsed(deadline, witnessed) { Some(deadline) }",
+          "replace": "if lapsed(deadline, witnessed) { Some(ceiling) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "function": "expired_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "strict": {
+      "defect": "The pinned keeper excludes equality from the end of a lease.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/witnessed_time.rs",
+          "find": "Some(lo) => deadline <= lo,\n        None => false,",
+          "replace": "Some(lo) => deadline < lo,\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/witnessed_time.rs",
+          "function": "witness_passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mute": {
+      "defect": "A keeper drops the folded floor before observing its verdict.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
+          "find": "if crate::witness_passed(floor, self.fence)",
+          "replace": "if crate::witness_passed(None, self.fence)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
+          "function": "expire",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pending": {
+      "defect": "Requiring a decision equality contract even on a pending slot breaks RTDB's first lease expiry.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
+          "find": "crate::verdict_comparison_valid(self.end, crate::Verdict::Decided(lapse))",
+          "replace": "crate::decides_by_equality::<D>()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "function": "lapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -148,8 +148,9 @@ def run_verus_in_slot(command):
             return VERUS_TIMEOUT_STATUS
 
 
-def verify_verus(args, scratch, areas=None, required_functions=None):
-    for manifest in sorted((ROOT / "verification/verus").glob("*/area.json")):
+def verify_verus(args, scratch, areas=None, required_functions=None, dependencies=None):
+    dependencies = dependencies or {}
+    for manifest in sorted([*(ROOT / "verification/verus").glob("*/area.json"), *dependencies]):
         area = manifest.parent.relative_to(ROOT)
         if areas is not None and area.name not in areas:
             continue
@@ -158,6 +159,17 @@ def verify_verus(args, scratch, areas=None, required_functions=None):
         harness = area / "proof.rs"
         paths = verus_paths(manifest)
         sources = {path: (ROOT / path).read_bytes() for path in sorted(paths)}
+        if manifest in dependencies:
+            if list(dependencies[manifest]) != config.get("logkeeper_law"):
+                raise ValueError(f"{area.name}: mounted modules differ from the selected Logkeeper sources")
+            if not config.get("required_functions") or not config.get("controls"):
+                raise ValueError(f"{area.name}: dependency areas require named functions and controls")
+            for name, data in dependencies[manifest].items():
+                path = area / f"{name}.rs"
+                if path in paths:
+                    raise ValueError(f"{area.name}: local source shadows pinned {name}")
+                paths.add(path)
+                sources[path] = data
         callers = {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
                    for path in config.get("caller_sources", [])}
         if "baseline" in config["controls"]:
@@ -237,14 +249,14 @@ def verus_coverage_selftest():
     class CoverageTests(unittest.TestCase):
         area = Path("verification/verus") / "fixture"
 
-        def verify_area(self, manifest, functions, *, semaphore=False, returncode=0):
+        def verify_area(self, manifest, functions, *, semaphore=False, returncode=0, pinned=None):
             report = {
                 "times-ms": {"smt": {"smt-run-module-times": [{"function-breakdown": functions}]}},
                 "verification-results": {"encountered-vir-error": False, "errors": 0, "verified": len(functions)},
             }
             with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:
                 root = Path(temp)
-                area = root / self.area
+                area = root / self.area if pinned is None else root / "dependencies/fixture"
                 area.mkdir(parents=True)
                 (area / "area.json").write_text(json.dumps({"flags": [], "controls": {}, **manifest}))
                 (area / "proof.rs").write_text("proof fn required() {}\nproof fn unrelated() {}\n")
@@ -257,13 +269,27 @@ def verus_coverage_selftest():
                 with (patch(__name__ + ".ROOT", root),
                       patch(__name__ + ".run_case", return_value=result) as case,
                       patch(__name__ + ".run_case_with_timeout", return_value=result) as queued_case):
-                    verify_verus(options, root / "scratch")
+                    dependencies = {} if pinned is None else {area / "area.json": pinned}
+                    verify_verus(options, root / "scratch", dependencies=dependencies)
                     self.scope = json.loads((root / "fixture-inputs.json").read_text())
                     if semaphore:
                         case.assert_not_called()
                         self.assertIsNone(queued_case.call_args.args[-1])
                         return queued_case.call_args.args[0]
                     return case.call_args.args[0]
+
+        def test_upstream_modules_are_exact_and_cannot_replace_the_harness(self):
+            manifest = {
+                "logkeeper_law": ["lease"],
+                "required_functions": {"proof::lease::grant": "dependencies/fixture/lease.rs"},
+                "controls": {"missing": {}},
+            }
+            with self.assertRaisesRegex(ValueError, "mounted modules differ"):
+                self.verify_area(manifest, [], pinned={"other": b""})
+            with self.assertRaisesRegex(ValueError, "shadows pinned proof"):
+                self.verify_area({**manifest, "logkeeper_law": ["proof"]}, [], pinned={"proof": b""})
+            with self.assertRaisesRegex(ValueError, "required functions lack solver evidence"):
+                self.verify_area(manifest, [], pinned={"lease": b"pub fn grant() {}"})
 
         def test_caller_is_context_only_and_baseline_cannot_be_shadowed(self):
             self.verify_area({"caller_sources": ["caller.rs"]}, [])

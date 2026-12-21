@@ -22,6 +22,9 @@
 
 use std::time::Duration;
 
+mod deadline;
+pub use deadline::{before, lapsed};
+
 /// The lease composition and its settlement line, for every RTDB lease whose fence is not a timestamp (a read witness's
 /// cut: `rtdb_reclaim_ledger::held_answers`).
 pub use logkeeper_law::{Lease, Verdict};
@@ -36,11 +39,11 @@ pub use logkeeper_law::{
 
 /// `duration` in whole microseconds, rounded up; a duration past `u64::MAX` µs saturates.
 pub(crate) fn micros_up(duration: Duration) -> u64 {
-    checked_micros_up(duration).unwrap_or(u64::MAX)
+    deadline::checked_micros_up(parts(duration)).unwrap_or(u64::MAX)
 }
 
-fn checked_micros_up(duration: Duration) -> Option<u64> {
-    u64::try_from(duration.as_micros() + u128::from(duration.subsec_nanos() % 1_000 != 0)).ok()
+fn parts(duration: Duration) -> (u64, u32) {
+    (duration.as_secs(), duration.subsec_nanos())
 }
 
 /// `duration` in whole microseconds, rounded down; a duration past `u64::MAX` µs saturates.
@@ -131,15 +134,6 @@ pub fn lapsed_deadline(deadline: IrreversibleDeadline, witnessed_lo: Option<Witn
     lapsed(Timestamp(deadline.as_micros()), witnessed_lo.map(WitnessedLower::as_timestamp))
 }
 
-/// Whether the lease armed at `deadline` has ended under `witnessed_lo`, the greatest true-time-safe keeper-witnessed
-/// lower bound on now (`earliest_end_us <= t_end`) the caller holds: the end's half of Logkeeper's lease
-/// (`logkeeper_law::Lease::expire`, Lean `Logkeeper.Lease.expire`, laws `expire_none`, `expire_true_at_decision`),
-/// "past" at the floor. The end never retracts (`line_mono_expire`), and silence never ends a lease.
-pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
-    let armed = Lease::<()>::pending_at(deadline.0);
-    armed.expire(witnessed_lo.map(|lo| lo.0), ()).end != Verdict::Pending
-}
-
 /// The deadline `duration` after `ceiling`, a keeper-witnessed upper bound on the start of the span it arms from:
 /// `logkeeper_law::arm_deadline` (Lean `Logkeeper.WitnessedTime.Witness.arm`, law `ArmSound`), so it lies at least
 /// `duration` after every start the witness admits and cannot expire early. `duration` rounds up to whole microseconds.
@@ -147,7 +141,7 @@ pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
 ///
 /// It is the lease's first arming (`logkeeper_law::Lease::grant`, law `grant_fence_sound`); `None` is a lease never granted.
 pub fn arm(ceiling: Timestamp, duration: Duration) -> Option<Timestamp> {
-    Lease::<()>::grant(Some(ceiling.0), checked_micros_up(duration)?).map(|lease| Timestamp(lease.fence))
+    deadline::arm(ceiling, parts(duration))
 }
 
 pub use logkeeper_law::Stamp;
@@ -160,15 +154,10 @@ pub fn stamp(ceiling: Option<Timestamp>, floor: Timestamp) -> Option<Stamp> {
     logkeeper_law::stamp(ceiling.map(|ceiling| ceiling.0), floor.0)
 }
 
-/// Whether every span a keeper witness with upper bound `witnessed_upper` admits began strictly before `deadline`:
-/// Logkeeper's "not yet" judgement at the ceiling (`logkeeper_law::witness_before`, Lean
-/// `Logkeeper.WitnessedTime.Witness.before`, law `BeforeSound`). The verdict is true only at its witness: drift
-/// retracts it (`before_forget_false`), so a caller judges a fresh witness each time it admits on it.
-///
-/// It is the holder's half of the lease armed at `deadline` (`logkeeper_law::Lease::usable` on `Lease::pending_at`, law
-/// `use_precedes_end`): every use it admits precedes every end [`lapsed`] decides.
-pub fn before(deadline: Timestamp, witnessed_upper: Timestamp) -> bool {
-    Lease::<()>::pending_at(deadline.0).usable(Some(witnessed_upper.0))
+/// Return the exact armed deadline only when the folded witness reaches
+/// it. Neither an unrepresentable deadline nor silence can expire a claim.
+pub fn expired_deadline(time: Timestamp, retention: Duration, witnessed: Option<Timestamp>) -> Option<Timestamp> {
+    deadline::expired_deadline(time, parts(retention), witnessed)
 }
 
 /// The true-time wait covering a local monotonic/boot clock duration `duration` (rounded up to whole microseconds):
@@ -183,8 +172,7 @@ pub fn rate_inflated(duration: Duration, max_rate_ppm: u32) -> Duration {
 /// `start_upper` (`logkeeper_law::arm_deadline`, Lean `Logkeeper.WitnessedTime.Witness.arm`). `None` past the
 /// timestamp range.
 pub fn deadline_with_rate_margin(start_upper: Timestamp, duration: Duration, max_rate_ppm: u32) -> Option<Timestamp> {
-    let wait = logkeeper_law::checked_key_lease_wait_us(checked_micros_up(duration)?, max_rate_ppm)?;
-    logkeeper_law::arm_deadline(Some(start_upper.0), wait).map(Timestamp)
+    deadline::with_rate_margin(start_upper, parts(duration), max_rate_ppm)
 }
 
 /// Whether a lease holder whose confirmed lease runs for `lease` still safely excludes any successor `elapsed`
@@ -230,6 +218,18 @@ mod tests {
         assert_eq!(arm(Timestamp(5), Duration::from_nanos(3_001)), Some(Timestamp(9)));
         assert_eq!(arm(Timestamp(i64::MAX - 1), Duration::from_micros(1)), Some(Timestamp(i64::MAX)));
         assert_eq!(arm(Timestamp(i64::MAX - 1), Duration::from_micros(2)), None);
+    }
+
+    #[test]
+    fn answer_expiry_reports_the_original_armed_time() {
+        let retention = Duration::new(1, 1);
+        let start = Timestamp(-1_000_000);
+        assert_eq!(expired_deadline(start, retention, None), None);
+        assert_eq!(expired_deadline(start, retention, Some(Timestamp(0))), None);
+        assert_eq!(expired_deadline(start, retention, Some(Timestamp(1))), Some(Timestamp(1)));
+        assert_eq!(expired_deadline(start, retention, Some(Timestamp(9))), Some(Timestamp(1)));
+        let last = Timestamp(i64::MAX);
+        assert_eq!(expired_deadline(last, retention, Some(last)), None);
     }
 
     #[test]
