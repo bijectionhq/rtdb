@@ -44,6 +44,7 @@ import RTDB.System.Multi.RegisteredPublication
 import RTDB.System.Multi.FreshFlush
 import RTDB.System.Multi.FreshRegister
 import RTDB.System.Multi.ReceiptReplay
+import RTDB.System.Multi.ReceiptReclamation
 import RTDB.System.Multi.RecoveredA
 import RTDB.System.Multi.RecoveredImage
 import RTDB.System.Multi.RecoveredRetry

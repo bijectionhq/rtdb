@@ -3311,6 +3311,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
   A different column is an error. For a redacted row the key is gone, so the proof requires faithful preservation of the column.
   The checked in-place loop returns exactly the ordered surviving rows. Any sequence of earlier rewrites at covered bounds gives the same result as one final rewrite.
   For every nonnegative planning floor, a singleton row with that deadline witnesses loss at any lower restored floor.
+  [ReceiptReclamation](verification/rtdb/RTDB/System/Multi/ReceiptReclamation.lean) proves the exact condition for arbitrary row deletion and an independent requirement to preserve the ordered predecessor.
+  From a complete installed image after trim, it handles any interleaving of covered partial rewrites and further records, including producer validity, a single decision per slot, the original operations and the next turn.
   The storage and caller obligations below remain separate.
 - note: Phase 6 lane 08. Narrows `P5-08-receipt-row-is-evidence`: its laws 1 and 3 and its storage bound (b) now hold for a key whose horizon the witnessed bound has not reached, and for every perpetual key.
 - files: `rust/crates/value/src/retry_identity.rs`; `rust/crates/tx/src/ledger.rs` (`admit_key`, `expired_key`); `rust/crates/tx/src/transact/receipts.rs` (`find_receipt_at`, `Retained::Expired`); `rust/crates/tx/src/transact/decide.rs`; `rust/crates/maintenance/src/job.rs` (`CompactionJob::retry_floor`, `plan_catalog_tables`); `rust/crates/maintenance/src/merge.rs` (`masked_page`); `rust/crates/fold-persisted/src/history.rs` (`IndexHead::witness`); `rust/crates/cell-records/src/records/principal_receipt_births.rs`; `rust/crates/host/src/key_births.rs`.

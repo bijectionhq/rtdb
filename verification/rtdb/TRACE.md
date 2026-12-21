@@ -766,6 +766,18 @@ At a fixed floor, `catalog_quotient` proves that immediate work and the next fut
 The `authz-receipt-birth` shell binds that scan to the published catalog, the quiet planner and the writer's due report.
 The proof still needs faithful event decoding, preservation of the checked column across physical redaction, and a nondecreasing recovered bound.
 Transport, serde, anomaly projection and extraction of these inputs are outside this area.
+
+[Receipt reclamation](RTDB/System/Multi/ReceiptReclamation.lean) connects deletion to the installed reader and the writer.
+`Directory.discard_iff` characterizes arbitrary deletion masks by the occupied slots whose horizons have been reached.
+`Reclamation.order_is_independent` compares a noop with a recorded refusal at the same ordinal, followed by the same witnessed floor.
+The directories agree after legal removal, and the complete lists of versions agree, yet a turn claiming the birth predecessor can append in only one history.
+The order coordinate therefore comes from the complete image before compaction and travels separately through each installation.
+`Reclamation.interleaving` equates the physical history's guard with coverage of the planning floors and validity of the actual journal entries.
+`Surviving.compacted_decisions` counts those entries after trim and preserves their ordered operations even when an application writes nothing.
+`Surviving.next_turn` covers the reconstructed predecessor, every next verdict and all future joint probes.
+The Rust counterparts are `HeadCut` and `HeadWitness` in [history snapshots](../../rust/crates/fold-persisted/src/history/snapshots.rs).
+This Lean argument needs the authenticated cut and floor from the same image, including a faithful interpretation of the birth coordinate.
+
 Cell.ReceiptRace.Clock.recurrent_batch counts missed visits to one target across intervening completed batches after the last interruption.
 
 ## Simulation oracles
