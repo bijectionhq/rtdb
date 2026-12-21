@@ -103,6 +103,10 @@
 -- An overflow refuses the candidate before advancing the applied prefix.
 -- A canceled or refused group releases every tentative charge, including charges of earlier frames in that group.
 -- Advancing the floor removes precisely the charges of the discarded prefix.
+-- A continuing seat advances that floor only to the base of its oldest retained stand segment, after an oldest-first covered drop answered Dropped is forgotten.
+-- A restorable floor raise, a keeper trim inside a retained segment, a publication, and a drop pass stopped at StillNeeded, Pending or an error leave the retained charge unchanged.
+-- A boot charges every record it reads from the keepers' trimmed base.
+-- A drop deducts its charge before the segment's bytes are known to be absent.
 -- With positive capacity and arbitrary prefix release, byte answers distinguish all ordered charge lists.
 -- If release is restricted to whole segments and only bytes are observed, one sum per segment suffices and is necessary.
 -- For all nonnegative charges at known length n and cap b, a stored code needs exactly (n+b choose n) possible values.

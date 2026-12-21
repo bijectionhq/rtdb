@@ -1,0 +1,195 @@
+/-!
+# Which acknowledgement lowers the writer's retained log charge
+
+The writer's native log stock is `Committed::retained_bytes` (rust/crates/tx/src/replay.rs), the `Charges` total
+(rust/crates/tx/src/replay/charges.rs): one row per applied record above the state's floor, each the keeper charge
+`retained_charge(len) = max 1 len` (rust/crates/log/src/segment_log/charge.rs). `LogBudget::admit`
+(`RTDB.Writer.LogHeadroom`) adds a group's charges to this stock.
+
+The stock falls in exactly one place, `Committed::trim_to`, by `Charges::trim(removed)` with
+`removed = min (φ - floor) rows`: the exact sum of the discarded front rows. `trim_to` runs only when a replay read
+reports a floor `φ` above the state's floor (`read_prefix`, replay.rs). A continuing seat's read reports
+`Stand::floor`, the base of the oldest segment still in its stand (rust/crates/log/src/seat.rs). That base rises only
+by `Seat::forget` of the oldest-first prefix of fenced tail segments whose drop answered `DropDisposition::Dropped`
+(`SegmentLog::drop_covered`, rust/crates/log/src/segment_log.rs), after which the flush pass refreshes
+(rust/crates/writer/src/pipeline/flush.rs). A boot instead reads the retained prefix from the keeper's own trimmed base
+(`SegmentLog::read_retained_prefix`, rust/crates/log/src/segment_log/retained.rs) and charges every record it reads.
+
+`Ack` names the answers a seat can see and `Prefix.observe` what each does to the stock:
+
+* `dropped base` lowers it by exactly `freed base` (`dropExact`), and by nothing when `base` is not above the floor
+  (`notAbove`);
+* `boot` replaces it by the charges of the records the keepers still retain;
+* a restorable-floor raise, a keeper's intra-segment trim, a publication, and a drop pass that stops at
+  `StillNeeded`, `Pending` or a failure leave it unchanged (`falls`);
+* the rollback of an interrupted or refused candidate restores the stock it started from (`rollbackRestores`). It is
+  not a release.
+
+`continuing` and `rebooted` are the separating history: one seat holding positions 6–20, segment 6–18 then 19–20,
+keepers trimmed through 13. The continuing seat keeps all fifteen charges, a reboot keeps seven, and the drop of
+segment 6–18 leaves two on either.
+
+Units are retained-charge bytes of one database. A drop deducts at `Dropped`, before the segment's bytes are known to
+be absent: a key tombstone, a key lease deadline, a cold page or a third copy can still hold them. This module says
+nothing about physical absence.
+-/
+
+namespace RTDB.Writer.RetainedRelease
+
+/-- `retained_charge`: at least one byte even for an empty payload. -/
+def charge (len : Nat) : Nat := if len = 0 then 1 else len
+
+theorem charge_pos (len : Nat) : 0 < charge len := by
+  unfold charge
+  split <;> omega
+
+def total : List Nat → Nat
+  | [] => 0
+  | r :: rs => r + total rs
+
+theorem total_append (a b : List Nat) : total (a ++ b) = total a + total b := by
+  induction a with
+  | nil => simp only [List.nil_append, total, Nat.zero_add]
+  | cons r rs ih =>
+    simp only [List.cons_append, total, ih]
+    omega
+
+theorem total_split (rows : List Nat) (k : Nat) :
+    total (rows.take k) + total (rows.drop k) = total rows := by
+  rw [← total_append, List.take_append_drop]
+
+theorem total_take_pos (rows : List Nat) (k : Nat) (pos : ∀ r ∈ rows, 0 < r) (hk : 0 < k)
+    (len : 0 < rows.length) : 0 < total (rows.take k) := by
+  cases rows with
+  | nil => simp at len
+  | cons r rs =>
+    cases k with
+    | zero => omega
+    | succ k =>
+      have hr := pos r (by simp)
+      simp only [List.take_succ_cons, total]
+      omega
+
+/-- `Committed`'s floor and its `Charges` rows: row `i` charges position `floor + i`. -/
+structure Prefix where
+  floor : Nat
+  rows : List Nat
+
+/-- `Charges::bytes`. -/
+def Prefix.held (p : Prefix) : Nat := total p.rows
+
+/-- The rows `trim_to φ` discards. -/
+def Prefix.removed (p : Prefix) (φ : Nat) : Nat := min (φ - p.floor) p.rows.length
+
+/-- The charge `trim_to φ` frees: the discarded front rows. -/
+def Prefix.freed (p : Prefix) (φ : Nat) : Nat := total (p.rows.take (p.removed φ))
+
+/-- `Committed::trim_to`. -/
+def Prefix.trimTo (p : Prefix) (φ : Nat) : Prefix := ⟨φ, p.rows.drop (p.removed φ)⟩
+
+/-- `Charges::add` of each row in order. -/
+def Prefix.append (p : Prefix) (cs : List Nat) : Prefix := ⟨p.floor, p.rows ++ cs⟩
+
+/-- `Charges::rollback`. -/
+def Prefix.rollback (p : Prefix) (kept : Nat) : Prefix := ⟨p.floor, p.rows.take kept⟩
+
+/-- The trim is exact: what stays plus what is freed is what was held. No truncation. -/
+theorem trimExact (p : Prefix) (φ : Nat) : (p.trimTo φ).held + p.freed φ = p.held := by
+  have h := total_split p.rows (p.removed φ)
+  simp only [Prefix.held, Prefix.trimTo, Prefix.freed]
+  omega
+
+/-- A floor above the state's floor over a nonempty prefix frees at least one byte. -/
+theorem freed_pos (p : Prefix) (φ : Nat) (pos : ∀ r ∈ p.rows, 0 < r) (above : p.floor < φ)
+    (len : 0 < p.rows.length) : 0 < p.freed φ :=
+  total_take_pos p.rows (p.removed φ) pos (Nat.lt_min.mpr ⟨by omega, len⟩) len
+
+theorem held_append (p : Prefix) (cs : List Nat) : (p.append cs).held = p.held + total cs :=
+  total_append p.rows cs
+
+/-- Rolling back an interrupted candidate restores the prefix it started from. -/
+theorem rollbackRestores (p : Prefix) (cs : List Nat) : (p.append cs).rollback p.rows.length = p := by
+  cases p
+  simp [Prefix.append, Prefix.rollback]
+
+/-- The answers a seat can see on its way to a lower stock. -/
+inductive Ack where
+  /-- `raise_restorable_floor` or `compare_hot_retention` answered with the raised annex. -/
+  | floorRaised
+  /-- A keeper acknowledged `trim` inside a segment that stays in the stand. -/
+  | keeperTrim
+  /-- A `RootPublish` or flush cut was applied. -/
+  | published
+  /-- `drop_covered` forgot an oldest-first prefix of the tail and the refresh read the stand floor `base`. -/
+  | dropped (base : Nat)
+  /-- The drop pass stopped at `DropDisposition::StillNeeded`. -/
+  | stillNeeded
+  /-- The drop pass stopped at `DropDisposition::Pending`. -/
+  | pending
+  /-- The drop pass stopped at an error, including an unknown send. -/
+  | failed
+  /-- A boot read the retained prefix from the keepers' trimmed base `base`, charging `rows`. -/
+  | boot (base : Nat) (rows : List Nat)
+
+/-- What each answer does to the stock. -/
+def Prefix.observe (p : Prefix) : Ack → Prefix
+  | .dropped base => if p.floor < base then p.trimTo base else p
+  | .boot base rows => ⟨base, rows⟩
+  | _ => p
+
+/-- Only a forgotten drop or a boot can lower the stock. -/
+theorem falls (p : Prefix) (a : Ack) (lt : (p.observe a).held < p.held) :
+    (∃ base, a = .dropped base) ∨ ∃ base rows, a = .boot base rows := by
+  cases a with
+  | dropped base => exact .inl ⟨base, rfl⟩
+  | boot base rows => exact .inr ⟨base, rows, rfl⟩
+  | floorRaised => exact absurd lt (Nat.lt_irrefl _)
+  | keeperTrim => exact absurd lt (Nat.lt_irrefl _)
+  | published => exact absurd lt (Nat.lt_irrefl _)
+  | stillNeeded => exact absurd lt (Nat.lt_irrefl _)
+  | pending => exact absurd lt (Nat.lt_irrefl _)
+  | failed => exact absurd lt (Nat.lt_irrefl _)
+
+/-- A forgotten drop above the floor deducts exactly the discarded rows. -/
+theorem dropExact (p : Prefix) (base : Nat) (above : p.floor < base) :
+    p.observe (.dropped base) = p.trimTo base ∧ (p.trimTo base).held + p.freed base = p.held :=
+  ⟨if_pos above, trimExact p base⟩
+
+/-- A drop that leaves the stand floor at or below the state's floor deducts nothing. -/
+theorem notAbove (p : Prefix) (base : Nat) (below : base ≤ p.floor) :
+    p.observe (.dropped base) = p :=
+  if_neg (Nat.not_lt.mpr below)
+
+/-- The charge a drop to `base` frees. -/
+def dropFreed (p : Prefix) (base : Nat) : Nat := if p.floor < base then p.freed base else 0
+
+theorem observeDropped (p : Prefix) (base : Nat) :
+    (p.observe (.dropped base)).held + dropFreed p base = p.held := by
+  by_cases h : p.floor < base
+  · rw [(dropExact p base h).1]
+    show (p.trimTo base).held + (if p.floor < base then p.freed base else 0) = p.held
+    rw [if_pos h]
+    exact trimExact p base
+  · rw [notAbove p base (Nat.not_lt.mp h)]
+    show p.held + (if p.floor < base then p.freed base else 0) = p.held
+    simp only [if_neg h, Nat.add_zero]
+
+/-! ## The separating history -/
+
+/-- Positions 6–20 in one charge each: segment 6–18, then 19–20. -/
+def seat : Prefix := ⟨6, List.replicate 15 1⟩
+
+/-- A continuing seat after the keepers trimmed through 13 inside segment 6–18: the trim and the floor raise are
+answered, and the stand floor is still 6. -/
+def continuing : Prefix := (seat.observe .keeperTrim).observe .floorRaised
+
+/-- A boot after the same trim reads 14–20 from the keepers. -/
+def rebooted : Prefix := seat.observe (.boot 14 (List.replicate 7 1))
+
+theorem separated :
+    continuing.held = 15 ∧ rebooted.held = 7 ∧
+      (continuing.observe (.dropped 19)).held = 2 ∧ (rebooted.observe (.dropped 19)).held = 2 ∧
+      dropFreed continuing 19 = 13 ∧ dropFreed rebooted 19 = 5 := by
+  decide
+
+end RTDB.Writer.RetainedRelease

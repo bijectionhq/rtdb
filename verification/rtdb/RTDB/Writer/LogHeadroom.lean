@@ -8,7 +8,9 @@ Quantities are bytes of one database: `T` is the keeper quota (`CellLimits::quot
 `r = min (T / 16) 4096`, and a sealed record charges `max 1 payload` bytes.
 `LogBudget::admit` takes no argument beyond the charges and the class, so a class admits a group exactly when the
 held stock plus the group's charge fits its ceiling.
-Retained bytes fall only by a keeper trim below a published root, which needs flush-class appends.
+Retained bytes fall only when a read reports a higher stand floor (`RTDB.Writer.RetainedRelease`): on a continuing
+seat, after a covered segment drop answered `Dropped` under a published root, which needs flush-class appends; a
+keeper's trim inside a retained segment lowers nothing until that drop or a boot.
 
 This is a byte budget per quota.
 It counts no positions: an abstract schedule of `k` slots costs at least `k` bytes natively, so slot
