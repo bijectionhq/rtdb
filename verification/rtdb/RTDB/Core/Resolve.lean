@@ -2258,6 +2258,40 @@ theorem window_fresh (s : State A) (t : Turn A)
         simp only [Time, Int.ofNat_eq_natCast] at *
         omega
 
+/-- The append boundary is a ready, unjoined miss with a valid window
+and a recorded result. The application patch is absent from this test.
+The producer still has to justify that result and its selected operations. -/
+theorem judge_append_iff (s : State A) (t : Turn A) (tx : Tx A) :
+    judge s t = .append tx ↔
+      t.pending.any (joins t.request.slot) = false ∧ t.ready s = true ∧
+      observe s (.retry t.request) t.retention true true = .miss ∧
+      checkWindow s t = .valid ∧ t.result = some tx.decision ∧
+      tx = ⟨t.request, t.grant, t.assigned, tx.decision, t.units, t.sample⟩ := by
+  constructor
+  · intro made
+    cases waiting : t.pending.any (joins t.request.slot) with
+    | true => simp [judge, waiting] at made
+    | false =>
+      cases ready : t.ready s with
+      | false =>
+        cases h : reached s.floor t.request.slot.horizon <;> simp [judge, waiting, ready, h] at made
+      | true =>
+        cases prior : observe s (.retry t.request) t.retention true true <;>
+          simp [judge, waiting, ready, prior] at made
+        cases window : checkWindow s t with
+        | expired | tooLong => simp [window] at made
+        | valid =>
+          cases result : t.result with
+          | none => simp [window, result] at made
+          | some d =>
+            simp [window, result] at made
+            subst tx
+            refine ⟨?_, ?_, ?_, ?_, ?_, rfl⟩ <;> first | rfl | assumption
+  · rintro ⟨waiting, ready, prior, window, result, record⟩
+    simp only [judge, waiting, ready, Bool.not_true, Bool.false_eq_true, ite_false,
+      prior, window, result]
+    exact congrArg Verdict.append record.symm
+
 /-- Output inversion recovers the original read, clock and cap. The
     equality covers every fingerprint component, grant, answer and unit. -/
 theorem judge_append (s : State A) (t : Turn A) (tx : Tx A)
@@ -2266,25 +2300,11 @@ theorem judge_append (s : State A) (t : Turn A) (tx : Tx A)
     t.request = tx.request ∧ t.grant = tx.pos ∧ t.assigned = tx.time ∧
     t.result = some tx.decision ∧ t.units = tx.units ∧ t.sample = tx.admittedAt ∧
     freshAt s tx.request.slot tx.admittedAt t.window := by
-  cases waiting : t.pending.any (joins t.request.slot) with
-  | true => simp [judge, waiting] at made
-  | false =>
-    cases ready : t.ready s with
-    | false =>
-      cases h : reached s.floor t.request.slot.horizon <;> simp [judge, waiting, ready, h] at made
-    | true =>
-      cases prior : observe s (.retry t.request) t.retention true true <;>
-        simp [judge, waiting, ready, prior] at made
-      cases window : checkWindow s t with
-      | expired | tooLong => simp [window] at made
-      | valid =>
-        cases result : t.result with
-        | none => simp [window, result] at made
-        | some d =>
-          simp [window, result] at made
-          subst tx
-          exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-            window_fresh s t (miss_vacant _ _ _ prior) window⟩
+  obtain ⟨waiting, ready, prior, window, result, record⟩ :=
+    (judge_append_iff s t tx).mp made
+  have fresh := window_fresh s t (miss_vacant _ _ _ prior) window
+  refine ⟨ready, waiting, ?_, ?_, ?_, result, ?_, ?_, ?_⟩
+  all_goals rw [record] <;> first | rfl | exact fresh
 
 /-! Comparison after successful encoding, within one database.
 The native operations below are parameters, with no injectivity laws.

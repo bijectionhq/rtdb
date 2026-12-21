@@ -788,6 +788,8 @@ entity KeyedAttempt {
 }
 
 rule ReplayRetainedReceiptBeforeFreshAdmission {
+    -- Retained.judge_append_iff requires a ready unjoined miss, valid window and recorded result for a new receipt.
+    -- An empty application patch alone establishes neither a new receipt nor replay.
     -- The comparison selects the original commit image, including its branch, ordered results, frame commitment and cut.
     -- The live procedure ingress requires current registration and routing authority even when a caller lost its reply.
     -- A decoded ordered request needs no executable plan to compare against that image.
