@@ -104,6 +104,8 @@ entity LogSegment {
         -- System.Multi.PriorWriter derives end six from the retained writer fact at step 29 and the absence of a later write at collection.
         -- Only fenced replies for segment 1 in invocation 1 count here, and replication through the selected end is a separate guard.
         -- The five provider steps give no elapsed-time evidence for FenceRequiresQuiet.
+        -- A minority admission of seven can raise the fence maximum without establishing replication, quorum admission or a writer fact at seven.
+        -- After two permanent slot losses, old fenced replies still bound admissions but cannot establish a fresh quorum.
         (for a in appends: a.acknowledged implies a.effective_step != null)
         and (for a in appends: for b in appends:
             (a.position == b.position and a.effective_step != null and b.effective_step != null) implies a.epoch == b.epoch)

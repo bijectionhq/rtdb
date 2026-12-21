@@ -123,5 +123,135 @@ theorem unique_end {F : Nat → Bool} {E : Nat} (other : Cert (fenced row) 1 F E
     (reached row) (ack row) other
   exact Nat.le_antisymm hi lo
 
+/-- The budget is evaluated at the later cut. A surviving majority
+excludes declared loss and preserves *all* six positions in history.
+Opening the bytes after trim still needs separate evidence. -/
+theorem kept {t : Sys Nat Nat R Nat} (run : Steps HistoryA.hash [] (fenced row) t)
+    (budget : Quorum genesis.members (fun k => !t.gone k 1)) :
+    Agree (history t) ((fenced row).log 1) 6 := by
+  have gen : (fenced row).gen 1 = some genesis := rfl
+  have safe : t.lost 1 = none := by
+    apply unlost_of_wipe_budget (run.reachable (reached row))
+    intro other eq
+    rw [run.keeps_genesis gen] at eq
+    cases eq
+    exact budget
+  intro p lo hi
+  have admitted : Committed (fenced row) 1 p := by
+    refine ⟨genesis, gen, votes, majority, ?_⟩
+    intro k _ h
+    unfold votes at h
+    rcases of_decide_eq_true h with rfl | rfl <;> exact hi
+  exact effective_is_history HistoryA.inj (reached row) (time := 4) rfl admitted lo run safe
+
+private theorem others : Quorum genesis.members HistoryA.survivors := by unfold Quorum; decide
+
+/-- Even two positive replies fail if one belongs to another segment.
+This is a rejection rule on candidate tables, with no assumption that
+the foreign snapshot is a legal step of the old segment. -/
+theorem mixed_generation {t : Sys Nat Nat R Nat} {q : Nat} {sn : Snap}
+    (reply : t.resp q 2 = some sn) (different : sn.seg ≠ 1)
+    (silent : t.resp q 3 = none) :
+    ¬ Quorum genesis.members (holdsThrough t q 1 0) := by
+  intro qv
+  obtain ⟨k, _, yes, hk⟩ := quorum_intersect qv others
+  unfold HistoryA.survivors at hk
+  rcases of_decide_eq_true hk with rfl | rfl
+  · simp [holdsThrough, reply, different] at yes
+  · simp [holdsThrough, silent] at yes
+
+/-- Substituting another invocation for slot two loses the quorum. -/
+theorem mixed :
+    Quorum genesis.members (holdsThrough (fenced row) 1 1 6) ∧
+    ¬ Quorum genesis.members (fun k => holdsThrough (fenced row) (if k = 2 then 2 else 1) 1 6 k) := by
+  refine ⟨majority.mono ?_, ?_⟩
+  · intro k _ h
+    unfold votes at h
+    rcases of_decide_eq_true h with rfl | rfl <;> rfl
+  · intro q
+    obtain ⟨k, _, yes, hk⟩ := quorum_intersect q others
+    unfold HistoryA.survivors at hk
+    rcases of_decide_eq_true hk with rfl | rfl <;> exact absurd yes (show false ≠ true by decide)
+
+/-- Old replies remain real after both voters lose their slots.
+They cannot show availability in a fresh round, even at position zero. -/
+theorem stale :
+    ∃ b : Sys Nat Nat R Nat, Steps HistoryA.hash [] (fenced row) b ∧
+      Quorum genesis.members (holdsThrough b 1 1 6) ∧
+      ∀ t, Steps HistoryA.hash [] b t → ¬ Quorum genesis.members (holdsThrough t 2 1 0) := by
+  have first := Step.wipe (H := HistoryA.hash) (d0 := []) (fenced row) 1 1 genesis rfl
+  have path := (Steps.tail .refl first).tail (Step.wipe _ 2 1 genesis rfl)
+  refine ⟨_, path, (mixed row).1, ?_⟩
+  intro t run
+  refine unavailable_round HistoryA.inj (path.reachable (reached row)) ?_ rfl run 0
+  intro q
+  obtain ⟨k, _, live, hk⟩ := quorum_intersect q majority
+  unfold votes at hk
+  rcases of_decide_eq_true hk with rfl | rfl <;> exact absurd live (show false ≠ true by decide)
+
+variable (fresh : R)
+
+private def oneVote := collect ((continuedLine row fresh).prefixAt 32) rfl rfl ⟨rfl, rfl⟩ ⟨rfl, rfl⟩
+
+/-- Fork after the very same local write and first acceptance.
+Fence now and the maximum is seven without a quorum at seven.
+Let the outstanding second admission land first and it becomes effective
+before the writer fact. Neither route proves delivery to the application. -/
+theorem outstanding :
+    ∃ b : Sys Nat Nat R Nat,
+      Steps HistoryA.hash [] (untrimmed row 15) (continued row fresh 32) ∧
+      Steps HistoryA.hash [] (continued row fresh 32) b ∧
+      Cert b 1 votes 7 ∧ ¬ Committed b 1 7 ∧ ¬ Acked b 1 7 ∧
+      ¬ Quorum genesis.members (holdsThrough b 1 1 7) ∧
+      Step HistoryA.hash [] (continued row fresh 32) (continued row fresh 33) ∧
+      Committed (continued row fresh 33) 1 7 ∧ ¬ Acked (continued row fresh 33) 1 7 ∧
+      Step HistoryA.hash [] (continued row fresh 33) (continued row fresh 34) ∧
+      Acked (continued row fresh 34) 1 7 := by
+  let b := (oneVote row fresh).last
+  have path := (oneVote row fresh).path.steps
+  have reach : Reachable HistoryA.hash [] b :=
+    path.reachable ((continuedLine row fresh).prefixAt 32).rooted.syncTrace.reachable
+  have noFact : ∀ a : State R, a.facts = [HistoryA.retainedFact, HistoryA.fact3, HistoryA.fact1] →
+      ¬ Acked a 1 7 := by
+    rintro a eq ⟨_, f, hf, _, _, pos, _⟩
+    rw [eq] at hf
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl | rfl <;> cases pos
+  refine ⟨b, ((continuedLine row fresh).interval (show 30 ≤ 32 by decide)).steps, path, ?_, ?_,
+    noFact b rfl, ?_, (HistoryA.continued_step row fresh (show 32 < 34 by decide)).step,
+    ?_, noFact _ rfl, (HistoryA.continued_step row fresh (show 33 < 34 by decide)).step,
+    33, HistoryA.seventhFact, List.mem_cons_self, rfl, rfl, rfl, rfl⟩
+  · let read := fun k : Nat => if k = 1 then Snap.mk 1 7 6 true else Snap.mk 1 6 3 true
+    have answers : ∀ k ∈ genesis.members, votes k = true →
+        b.resp 1 k = some (read k) ∧ (read k).seg = 1 ∧ (read k).fenced = true := by
+      intro k _ h
+      unfold votes at h
+      rcases of_decide_eq_true h with rfl | rfl <;> exact ⟨rfl, rfl, rfl⟩
+    exact (recover_guards (g := genesis) (S := 1) (q := 1) (E := 7) HistoryA.inj reach rfl .refl majority read
+      answers (by
+        intro k _ h
+        unfold votes at h
+        rcases of_decide_eq_true h with rfl | rfl
+        · exact Nat.le_refl 7
+        · exact Nat.le_succ 6)
+      ⟨1, by decide, rfl, rfl, Nat.le_refl 7⟩).1
+  · rintro ⟨g, hg, A, qa, admitted⟩
+    have eq : some genesis = some g := hg
+    cases eq
+    obtain ⟨k, hk, ak, other⟩ := quorum_intersect qa others
+    have high := admitted k hk ak
+    unfold HistoryA.survivors at other
+    rcases of_decide_eq_true other with rfl | rfl
+    · exact absurd high (show ¬ 7 ≤ 6 by decide)
+    · exact absurd high (show ¬ 7 ≤ 3 by decide)
+  · intro q
+    obtain ⟨k, _, yes, hk⟩ := quorum_intersect q others
+    unfold HistoryA.survivors at hk
+    rcases of_decide_eq_true hk with rfl | rfl <;> exact absurd yes (show false ≠ true by decide)
+  · refine ⟨genesis, rfl, votes, majority, ?_⟩
+    intro k _ h
+    unfold votes at h
+    rcases of_decide_eq_true h with rfl | rfl <;> exact Nat.le_refl 7
+
 end
 end RTDB.System.Multi.PriorWriter
