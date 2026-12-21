@@ -210,7 +210,7 @@ theorem authorize (run : ProducedSuffix.Run R) (db : Core.Incarnation) :
 
 /-- Bind both table issuers and the observed writer at the last cover.
 Mapping the external database to the catalog's numeric key remains separate. -/
-theorem scoped (run : ProducedSuffix.Run R) :
+theorem «scoped» (run : ProducedSuffix.Run R) :
     let db := run.gates.db
     Authorization run db (census db) ∧
     run.gates.a.work.db = db ∧ run.gates.b.work.db = db ∧
@@ -263,7 +263,7 @@ end
 #print axioms versioned
 #print axioms active_after_release
 #print axioms trim_keeps_session
-#print axioms scoped
+#print axioms «scoped»
 #print axioms compose_head
 #print axioms stale
 #print axioms missing_reader

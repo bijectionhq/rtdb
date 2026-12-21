@@ -361,13 +361,13 @@ theorem selected {A : Type} [DecidableEq (Database.Slot A)]
     handoff r.row r.first r.data tail (numeric := r.material.db)
       (root := r.material.digest (written r codec mark)) (mask := min mark 18)
       (base := r.material.maskingBase) permission transfer
-  have scoped : Reclaim.Replacement.Handoff ⟨scope r.material.db,18⟩ 11 18 22 := by
+  have «scoped» : Reclaim.Replacement.Handoff ⟨scope r.material.db,18⟩ 11 18 22 := by
     rw [bound]
     exact permission
   obtain ⟨opened, _, ready, _⟩ :=
     reopen r.row r.first r.data tail (numeric := r.material.db)
       (root := r.material.digest (written r codec mark)) (mask := min mark 18)
-      (base := r.material.maskingBase) scope scoped transfer
+      (base := r.material.maskingBase) scope «scoped» transfer
   have turn := (lineage before head version).2.1
   refine ⟨path, input, covers, opened, ready, ?_, rfl,
     ThirdTenure.claim (db := r.gates.db) input live follower ticket

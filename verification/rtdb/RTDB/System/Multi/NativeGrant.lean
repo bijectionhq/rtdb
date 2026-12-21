@@ -52,10 +52,10 @@ theorem exact_scope (pool : DatabaseId → Nat) (read : ReadSeat)
         seat.epoch = epoch then some seat.grant else none) = some (.serving r) at delivered
       split at delivered
       next ok =>
-        obtain ⟨_, boot, scoped, same⟩ := ok
+        obtain ⟨_, boot, «scoped», same⟩ := ok
         have grant := Option.some.inj delivered
         change some (Held.mk seat.boot seat.pool seat.epoch seat.grant) = _
-        rw [boot, scoped, same, grant]
+        rw [boot, «scoped», same, grant]
       · contradiction
   · rintro ⟨r, found, fresh⟩
     exact ⟨r, by simp [current, running, found], fresh⟩

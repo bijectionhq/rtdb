@@ -24,13 +24,13 @@ and even the issued request are identical in the two histories. -/
 theorem wrongNonce
     (won : Won target turn delivery calls T key owner db id .none epoch cover proposal)
     (other : Delivery) (n : Nat) (different : turn.nonce ≠ n)
-    (scoped : ∀ i, other db T key i = some proposal → i = n) :
+    («scoped» : ∀ i, other db T key i = some proposal → i = n) :
     turn.seat T owner (recipient delivery turn.nonce key calls T) =
       some ((T, owner), epoch) ∧
     turn.seat T owner (recipient other turn.nonce key calls T) = none ∧
     ¬ Won target turn other calls T key owner db id .none epoch cover proposal := by
   have lost : other db T key turn.nonce ≠ some proposal :=
-    fun sent => different (scoped _ sent)
+    fun sent => different («scoped» _ sent)
   exact ⟨won.leased, (won.lost_delivery other lost).2, fun bad => lost bad.delivered⟩
 
 /-- Issue on this deployment. The register history supplies the observation,

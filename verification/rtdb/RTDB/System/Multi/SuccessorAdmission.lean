@@ -24,7 +24,7 @@ theorem successor {keeper : Sys Nat Nat R Nat} {turn : Compose.SuccessorClaim.Tu
     (head : (backend.journal s.log db).view.head = 16)
     (f : Core.Framed V) (position : f.pos = 17)
     (reserved : Nat) (room : reserved ≤ 56)
-    (member : Nat) (scope : Nat → DatabaseId) (scoped : scope member = db)
+    (member : Nat) (scope : Nat → DatabaseId) («scoped» : scope member = db)
     (material : Material) (family : List Closure) (ledger : RecoveredImage.Ledger)
     (bound : ∀ mark, ledger.marked member = some mark → mark ≤ 56)
     (entries : ∀ d ∈ material.owed ++ family, ∃ e ∈ ledger.entries, e.member = member ∧
@@ -49,7 +49,7 @@ theorem successor {keeper : Sys Nat Nat R Nat} {turn : Compose.SuccessorClaim.Tu
         g.admission g.retired 3 = true) ∧
     Compose.emitted s (.replica db 0 (.submit 16 f.stored.digest)) =
       [Compose.SuccessorAppend.request db ⟨0, 3⟩ 3 16 proposal f] := by
-  rw [scoped, won.version] at issued
+  rw [«scoped», won.version] at issued
   have eligible := (eligible_iff _ _ issued).mpr ⟨rfl, fresh⟩
   have phase : postOpen 3 16 hold (some send) sample = .serving 3 := by
     simp [postOpen, held, sampled, reported]
@@ -61,7 +61,7 @@ theorem successor {keeper : Sys Nat Nat R Nat} {turn : Compose.SuccessorClaim.Tu
     congrArg Nat.succ applied.symm, installed, ordinary, ?_⟩
   · intro d owed
     obtain ⟨e, found, localMember, ⟨mark, seen, through⟩, resolves⟩ := entries d owed
-    exact ⟨e, found, localMember, through.trans (bound mark seen), ⟨mark, seen, through⟩, resolves⟩
+    exact ⟨e, found, localMember, Nat.le_trans through (bound mark seen), ⟨mark, seen, through⟩, resolves⟩
   · simpa only [head] using (ready.emit f (by rw [head]; decide)).2
 
 end RTDB.System.Multi.ServingAuthority
