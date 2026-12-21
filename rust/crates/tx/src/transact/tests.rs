@@ -2790,6 +2790,9 @@ async fn registered_denial_survives_restock_and_follower_replay() -> Result<()> 
         let Resolved::Answered(conflict) = owner.resolve(&rival, &reads, 5, Timestamp(100), &[], &claims)?
             else { panic!("changed procedure cannot append") };
         assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))));
+        let Resolved::Answered(retry) = owner.resolve(&reopened, &reads, 5, Timestamp(101), &[], &claims)?
+            else { panic!("conflict must leave the recorded arm intact") };
+        assert_eq!(retry, original);
     }
     let sold = seats.adopt_and_replay(&fresh, 5).await?;
     assert!(matches!(sold.adapter, Some(Evidence::Applied { branch: Branch::Primary, condition_adds, .. })

@@ -9940,6 +9940,7 @@ fn shard_procedure_hot_pair_refuses_atomically_and_replays() {
     }
     let transfer = registry.register(pair, limits, None).unwrap();
     let drain = registry.register(vec![cell(1, -1, 201)], limits, None).unwrap();
+    let double = registry.register(vec![cell(1, -2, 201)], limits, None).unwrap();
     let epoch = db.procedure_epoch();
     let database_id = LogId::of(DatabaseId(db.id)).bytes();
     let mut execute = |digest, tag: u8| db.exec_procedure(&registry, ExecProcedure {
@@ -9961,7 +9962,20 @@ fn shard_procedure_hot_pair_refuses_atomically_and_replays() {
     }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(207));
     assert_eq!(retry(&mut db, drain, epoch.wrapping_add(1)), Err(Rejected::Epoch));
     assert_eq!(retry(&mut db, transfer, epoch), Ok(Err(Refusal::KeyConflict)));
-    assert_eq!(retry(&mut db, drain, epoch), Ok(Ok(empty)));
+    assert_eq!(retry(&mut db, drain, epoch), Ok(Ok(empty.clone())));
+    let scoped = |db: &mut MemoryDatabase, digest, amount: i64, principal| db.exec_procedure(&registry, ExecProcedure {
+        digest, canonical_args: amount.to_be_bytes(), database_id, retry_key: perpetual_key(205), epoch, within: None,
+    }, principal, &DecisionVisibility::unrestricted(), Timestamp(208)).unwrap();
+    let head = db.head;
+    assert_eq!(scoped(&mut db, drain, 2, [4; 32]), Err(Refusal::KeyConflict));
+    assert_eq!(db.head, head);
+    let sold = scoped(&mut db, double, 1, [5; 32]).unwrap();
+    assert!(matches!(&sold, Evidence::Applied { branch: Branch::Primary, .. }));
+    let head = db.head;
+    assert_eq!(scoped(&mut db, drain, 2, [5; 32]), Err(Refusal::KeyConflict));
+    assert_eq!(scoped(&mut db, double, 1, [5; 32]), Ok(sold));
+    assert_eq!(scoped(&mut db, drain, 1, [4; 32]), Ok(empty));
+    assert_eq!(db.head, head);
 }
 
 #[test]

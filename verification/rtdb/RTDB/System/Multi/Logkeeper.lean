@@ -448,16 +448,10 @@ theorem ordered_application {s : Retained.State A} {es : List (Retained.Event A)
     (Retained.applications k es).length ≤ 1 :=
   Nat.le_trans (List.length_filter_le _ _) (ordered_decisions run k)
 
-/-- Project the actual application trace, including every occurrence,
-    at a member of this very history. The result is the complete ordered
-    mutation list for that arm, or empty for a recorded refusal. -/
-theorem ordered_mutations {E : Type} {s : Retained.State A} {es : List (Retained.Event A)}
-    (run : orderedEvents s es) (writes : A → List E)
-    {tx : Retained.Tx A} (member : Retained.Event.tx tx ∈ es) :
-    (Retained.replayMutations writes es).filter
-      (fun pair => decide (pair.1.request.slot = tx.request.slot)) =
-        Retained.mutations writes tx := by
-  rw [Retained.mutations_at]
+/-- Even an empty arm or a recorded refusal has exactly one producer. -/
+theorem ordered_decision {s : Retained.State A} {es : List (Retained.Event A)}
+    (run : orderedEvents s es) {tx : Retained.Tx A} (member : Retained.Event.tx tx ∈ es) :
+    Retained.decisionsAt tx.request.slot es = [tx] := by
   have bound := ordered_decisions run tx.request.slot
   have found : tx ∈ Retained.decisionsAt tx.request.slot es := by
     unfold Retained.decisionsAt
@@ -469,10 +463,23 @@ theorem ordered_mutations {E : Type} {s : Retained.State A} {es : List (Retained
     | nil =>
       simp [ds] at found
       subst first
-      simp
+      rfl
     | cons next more =>
       rw [ds, List.length_cons, List.length_cons] at bound
       omega
+
+/-- Project the actual application trace, including every occurrence,
+    at a member of this very history. The result is the complete ordered
+    mutation list for that arm, or empty for a recorded refusal. -/
+theorem ordered_mutations {E : Type} {s : Retained.State A} {es : List (Retained.Event A)}
+    (run : orderedEvents s es) (writes : A → List E)
+    {tx : Retained.Tx A} (member : Retained.Event.tx tx ∈ es) :
+    (Retained.replayMutations writes es).filter
+      (fun pair => decide (pair.1.request.slot = tx.request.slot)) =
+        Retained.mutations writes tx := by
+  rw [Retained.mutations_at]
+  rw [ordered_decision run member]
+  simp
 
 /-- The selected application is precisely the output of the turn at its
     mapped grant. This uses no second read of the original dependencies. -/
@@ -489,6 +496,144 @@ theorem serialized_mutations {E : Type} {orders : Retained.Orders A}
     Retained.original_turn (((Retained.serialized_append _ _ _ _).mp run).2)
   exact ⟨t, original, issued, fresh, ordered_mutations (serialized_ordered run) writes
     (List.mem_append.mpr (.inr (List.mem_cons.mpr (.inl rfl))))⟩
+
+theorem keyed_decision {orders : Retained.Orders A} {s : Retained.State A}
+    {xs ys : List (Retained.Event A)} {tx : Retained.Tx A}
+    (run : Retained.Serialized orders s (xs ++ .tx tx :: ys)) :
+    Retained.decisionsAt tx.request.slot (xs ++ .tx tx :: ys) = [tx] :=
+  ordered_decision (serialized_ordered run) (List.mem_append.mpr (.inr (List.mem_cons.mpr (.inl rfl))))
+
+/-- Only cuts covering this transaction remove its body. -/
+def coversReceipt (tx : Retained.Tx A) : Retained.Event A → Bool
+  | .erase u => tx.units.contains u
+  | .restore cap last => decide (cap < tx.pos ∧ tx.pos ≤ last)
+  | .tx _ | .floor _ => false
+
+private theorem receipt_suffix (tx : Retained.Tx A) (ys : List (Retained.Event A))
+    (s : Retained.State A) (hidden : Bool)
+    (held : s.rows tx.request.slot = some ⟨tx.pos, tx.time, if hidden then none else some tx⟩) :
+    (ys.foldl Retained.step s).rows tx.request.slot =
+      some ⟨tx.pos, tx.time, if hidden || ys.any (coversReceipt tx) then none else some tx⟩ := by
+  induction ys generalizing s hidden with
+  | nil => simpa using held
+  | cons e ys ih =>
+    rw [List.foldl_cons, List.any_cons, ← Bool.or_assoc]
+    apply ih
+    cases e with
+    | tx other =>
+      by_cases same : tx.request.slot = other.request.slot
+      · have used : ¬ Retained.admissible s other.request.slot := by
+          simp [Retained.admissible, ← same, held]
+        simp [Retained.step, used, coversReceipt, held]
+      · simp [Retained.different_slot s other _ same, coversReceipt, held]
+    | floor _ => simpa [Retained.step, coversReceipt] using held
+    | erase u =>
+      cases hidden <;> cases h : tx.units.contains u <;>
+        simp [Retained.step, Retained.redact, held, coversReceipt, h, Option.filter]
+    | restore cap last =>
+      cases hidden <;> by_cases h : cap < tx.pos ∧ tx.pos ≤ last <;>
+        simp [Retained.step, Retained.redact, held, coversReceipt, h, Option.filter]
+
+theorem keyed_row {orders : Retained.Orders A} {s : Retained.State A}
+    {xs ys : List (Retained.Event A)} {tx : Retained.Tx A}
+    (run : Retained.Serialized orders s (xs ++ .tx tx :: ys)) :
+    ((xs ++ .tx tx :: ys).foldl Retained.step s).rows tx.request.slot =
+      some ⟨tx.pos, tx.time, if ys.any (coversReceipt tx) then none else some tx⟩ := by
+  obtain ⟨_, _, _, fresh⟩ :=
+    Retained.original_turn (((Retained.serialized_append _ _ _ _).mp run).2)
+  rw [List.foldl_append, List.foldl_cons]
+  simpa only [Bool.false_or] using
+    (receipt_suffix tx ys (Retained.step (xs.foldl Retained.step s) (.tx tx)) false
+      (by simp [Retained.step, fresh.1]))
+
+/-- Absence excludes decisions only in the inspected ordered prefix.
+    It cannot exclude a concurrent grant beyond that cut. -/
+theorem keyed_miss {orders : Retained.Orders A} {s : Retained.State A}
+    {es : List (Retained.Event A)} (run : Retained.Serialized orders s es)
+    (r : Retained.Request) (duration : Nat)
+    (miss : Retained.observe (es.foldl Retained.step s) (.retry r) duration true true = .miss) :
+    Retained.decisionsAt r.slot es = [] := by
+  have vacant := (Retained.miss_vacant _ _ _ miss).2
+  clear miss
+  have ordered := serialized_ordered run
+  clear run
+  induction es generalizing s with
+  | nil => rfl
+  | cons e es ih =>
+    rw [ordered_cons] at ordered
+    rw [List.foldl_cons] at vacant
+    have later : Retained.decisionsAt r.slot es = [] := by
+      apply ih (s := Retained.step s e) <;> first | exact vacant | exact ordered.2
+    cases e with
+    | tx tx =>
+      have fresh : Retained.admissible s tx.request.slot := ordered.1
+      by_cases same : tx.request.slot = r.slot
+      · have used := Retained.occupied_suffix (Retained.step s (.tx tx)) r.slot es
+          (by simp [Retained.step, fresh, ← same])
+        cases row : (es.foldl Retained.step (Retained.step s (.tx tx))).rows r.slot <;>
+          simp [row] at used vacant
+      · unfold Retained.decisionsAt at later ⊢
+        simp [same, later]
+    | _ => exact later
+
+/-- At a readable caught-up replacement, derive the comparison from the
+    original turn and the entire suffix, without postulating a retained row.
+    The original decision includes the selected branch even for zero writes. -/
+theorem keyed_lookup {orders : Retained.Orders A} {s : Retained.State A}
+    {xs ys : List (Retained.Event A)} {tx : Retained.Tx A}
+    (run : Retained.Serialized orders s (xs ++ .tx tx :: ys))
+    (r : Retained.Request) (slot : r.slot = tx.request.slot) (duration : Nat) :
+    let final := (xs ++ .tx tx :: ys).foldl Retained.step s
+    Retained.observe final (.retry r) duration true true =
+      if Retained.reached final.floor tx.request.slot.horizon then .expired
+      else if Retained.lapsed final.floor tx.request.slot tx.time duration then .expired
+      else if ys.any (coversReceipt tx) then .unverifiable tx.pos
+      else if r = tx.request then .original tx.pos tx.decision else .conflict := by
+  intro final
+  have row : final.rows tx.request.slot =
+      some ⟨tx.pos, tx.time, if ys.any (coversReceipt tx) then none else some tx⟩ := keyed_row run
+  cases h : ys.any (coversReceipt tx) <;>
+    simp [Retained.observe, Retained.Query.slot, slot, row, h, Retained.compareBody]
+
+/-- The first add suffices because registration rejects empty plans and
+    zero deltas. The decoder projects the procedure digest and first scaled
+    delta from the canonical Submit. Registry and codec fidelity are external. -/
+theorem procedure_identity {orders : Retained.Orders A} {s : Retained.State A}
+    {xs ys : List (Retained.Event A)} {tx : Retained.Tx A}
+    (run : Retained.Serialized orders s (xs ++ .tx tx :: ys))
+    (r : Retained.Request) (slot : r.slot = tx.request.slot) (duration : Nat)
+    (decode : List UInt8 → Option (Core.Digest × Int64))
+    (registry : Core.Digest → Option Int64)
+    {id other : Core.Digest} {delta base x y a b : Int64}
+    (left : decode r.canonical = some (id, x))
+    (right : decode tx.request.canonical = some (other, y))
+    (installed : registry id = some delta) (bound : registry other = some base)
+    (nonzero : delta.toInt ≠ 0)
+    (first : bindDelta delta a = some x) (second : bindDelta base b = some y)
+    {pos : Core.Pos} {answer : Retained.Decision A}
+    (reply : Retained.observe ((xs ++ .tx tx :: ys).foldl Retained.step s)
+      (.retry r) duration true true = .original pos answer) :
+    pos = tx.pos ∧ answer = tx.decision ∧ id = other ∧ a = b := by
+  rw [keyed_lookup run r slot duration] at reply
+  split at reply
+  · contradiction
+  split at reply
+  · contradiction
+  split at reply
+  · contradiction
+  split at reply
+  case isFalse => contradiction
+  obtain ⟨rfl, rfl⟩ := Retained.Observation.original.inj reply
+  subst r
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (left.symm.trans right))
+  have equal := Option.some.inj (installed.symm.trans bound)
+  subst base
+  have product := (bound_delta_is_exact _ _ _ first).2.symm.trans
+    (bound_delta_is_exact _ _ _ second).2
+  have zero : delta.toInt * (a.toInt - b.toInt) = 0 := by
+    rw [Int.mul_sub, product, Int.sub_self]
+  have diff := (Int.mul_eq_zero.mp zero).resolve_left nonzero
+  exact ⟨rfl, rfl, rfl, Int64.toInt_inj.mp (by omega)⟩
 
 /-- Install the selected grant once in the full machine, between the
     actual preceding and succeeding effects. The second conjunct excludes
