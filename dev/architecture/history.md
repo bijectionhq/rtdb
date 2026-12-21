@@ -13,6 +13,13 @@ For an unmasked, unexpired ordinary key, agreement requires equality to the orig
 This leaves the native normalization, authenticated codecs, identity and disclosure checks with their owners.
 It does not identify a history floor with a retry deadline or confer a current grant.
 
+In `acknowledged_retry`, the retained claim and a reporting keeper’s pair supply the prefix through three before trim.
+The replacement receives only the selected catalog pages, opened header and suffix four through six.
+The catalog write barrier, keeper synchronization and register publication remain separate.
+The nonempty put at physical position two has version 42 on the imported basis.
+The comparison covers its receipt after the last grant at 46, even when standalone collection has retired historical reads at 42.
+It does not reconstruct the application table from the receipt, identify a native adapter call with an embedded submission, or simulate a linked export.
+
 ## Scope and invariants
 
 The whole-packet recovery model in [CheckpointCuts](../../verification/rtdb/RTDB/System/Multi/CheckpointCuts.lean) separates the writer partition from page boundaries.
