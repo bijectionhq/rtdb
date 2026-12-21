@@ -145,21 +145,31 @@ def observed (a ref : Nat) (read : Option (NativePublication.Tagged (List R))) :
       (beginCut tip).map fun tx => (winner, tx, SuccessorRun.attested11 row first data suffix)
   else none
 
+private theorem selectedSlot {D : Type} (p : Plan) (catalog : D) (prior image : NativePublication.Tagged D)
+    (checks : Checks) (position : Nat) (accepted : checks.accepts = true)
+    (made : image = p.finish catalog prior checks) (slot : p.id.through = position)
+    (fresh : prior.value.epoch ≤ p.epoch) (free : (prior.value.roots p.id.through).winner = none)
+    (ready : p.unrooted = none) (ordered : p.id.through ≤ p.start) :
+    (image.value.roots position).winner = some catalog := by
+  rw [made, ← slot, Plan.finish, ite_eq_left accepted]
+  exact winner fresh free ready ordered
+
+private theorem observedWinner (a : Nat) (old : List R) (image : NativePublication.Tagged (List R))
+    (won : (image.value.roots 6).winner = some old) :
+    observed row first data suffix a 10 (some image) = some (old, payload row first data suffix) := by
+  have linked : acceptsCoverage ⟨6, a⟩ 10 11 ⟨6, a⟩ 10 = true := by
+    simp [acceptsCoverage, RTDB.Writer.RootLife.precedes]
+  rw [observed, ite_eq_left linked]
+  simp only [Option.bind_some, won] <;> rfl
+
 theorem selected (a : Nat) (old : List R) (c : Checks) (ok : c.accepts = true)
     (r : Reservation 2 11) :
     observed row first data suffix a 10 (some (book a old c)) =
       some (old, payload row first data suffix) ∧
     r.window.position = 12 ∧ ((book a old c).value.roots 6).winner = some old := by
-  have won : ((book a old c).value.roots 6).winner = some old := by
-    unfold book Plan.finish
-    rw [ite_eq_left ok]
-    exact winner (p := boundary a) (prior := ⟨0, NativePublication.empty (List R)⟩)
-      (catalog := old) (Nat.zero_le 2) rfl rfl (show 6 ≤ 8 by decide)
-  refine ⟨?_, r.next, won⟩
-  have linked : acceptsCoverage ⟨6, a⟩ 10 11 ⟨6, a⟩ 10 = true := by
-    simp [acceptsCoverage, RTDB.Writer.RootLife.precedes]
-  rw [observed, ite_eq_left linked]
-  simp only [Option.bind_some, won] <;> rfl
+  have won := selectedSlot (boundary a) old ⟨0, NativePublication.empty (List R)⟩
+    (book a old c) c 6 ok rfl rfl (Nat.zero_le 2) rfl rfl (show 6 ≤ 8 by decide)
+  exact ⟨observedWinner row first data suffix a old (book a old c) won, r.next, won⟩
 
 theorem wrong_cover (a : Nat) (read : Option (NativePublication.Tagged (List R))) :
     observed row first data suffix a 9 read = none := by
