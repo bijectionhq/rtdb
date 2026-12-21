@@ -77,6 +77,15 @@ theorem lineage (s : Keeper V W X) {W' X' : Type}
     slot_at u (Nat.lt_of_lt_of_le inside within'), Nat.sub_add_cancel pos] at read
   exact Option.some.inj read
 
+/-- A head reply is observable exactly when it reports the keeper's register
+epoch and the served head. No session is chosen here; the replica's own
+outstanding inquiry (`invocation < nextHead`) selects who may consume it.
+Claim and read-back replies belong to a writer seat and are not head replies. -/
+def headReplies (epoch head : Nat) : SessionId → Observation → Prop
+  | _, .head e position _ _ _ => e = epoch ∧ position = head
+  | _, .claimed .. => False
+  | _, .readBack .. => False
+
 def view (s : Keeper V W X) (floor head : Nat) (le : floor ≤ head) : Log.View (Slot V) :=
   ⟨slots s head, floor, by rw [slots_length]; exact le⟩
 

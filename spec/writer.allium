@@ -1111,6 +1111,11 @@ rule ReactionToSegmentFenced {
 -- Every failure on the seat ends in withdrawal or in an explicit retry: a definite fence or authorization refusal, a recovery that observes the fence or a moved head, a roll that installed its fresh segment and then failed before its boundary cut, a park's fence and a shutdown withdraw the writer; an interrupted append leaves it recovering with its background retry armed.
 -- A locally withdrawn writer admits no decision or publication from its settled window before another claim attempt, even without observing a remote fence.
 -- A later application append requires reacquisition and a cleared boundary obligation.
+-- Reacquisition from a restarted follower at the served head takes six deployment steps in order: a head reply carrying the keeper's register epoch, a claim for the next epoch with that head as handoff, the keeper's answer opening the fenced successor for exactly that request, the routed claim reply, the ledger installation CAS, and the applied installation (RTDB.System.Compose.Reacquisition.reacquire).
+-- Head and claim replies are derived from the served keeper and its scoped delivery, never supplied; a lost delivery, a competitor's register write or a self-seal leaves no observable claim reply.
+-- A claim made without the head reply names epoch one and cannot match the keeper's answer at any positive register epoch.
+-- Until the ledger confirms the epoch, the installation is refused and a submit emits nothing.
+-- Reacquisition ends writable at the claim cover; the successor's boundary cut remains owed before any application append.
 -- An unchanged grant and matching writable ballot can still permit a raw transport request after local withdrawal.
 -- At each publication slot the serving occupant must belong to that same database, session and epoch.
 -- An upload that loses its final margin or erase clearance after staging can remain protected without a winner.
