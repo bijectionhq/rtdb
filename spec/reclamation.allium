@@ -38,6 +38,9 @@
 -- In the two-publication projection the sealed predecessor and the replacement must both remain selected in the final inventory.
 -- The two-publication release requires the complete pre-operation reader census for the same database and head.
 -- The journal head alone cannot establish that the versioned reclamation ledger has reached the same head.
+-- In the single-reader projection, committed native advances supply the applied head while the versioned replay reservation survives writer installation.
+-- Equal revisions, heads, replica floors, epochs and grant inventories do not identify the active sessions.
+-- A release against a stale version leaves the reservation in force.
 -- A surviving hold starting at seven can allow trimming through six while still blocking eleven.
 -- A pending upload at the append lease margin cannot supply the replacement winner.
 -- Completion projects the authorized inclusive floor onto the released graph without changing the installed epoch or the recovery suffix.

@@ -13,8 +13,15 @@ Custody groups and per-group keys are application concerns outside RTDB (cross-p
 
 The [two-publication model](../../verification/rtdb/RTDB/System/Multi/LawfulReclamation.lean) reads both selected slots after the second edit and uses the [reader succession](../../verification/rtdb/RTDB/Reclaim/ReaderDuty.lean) graph.
 The journal and the versioned [ledger image](../../verification/rtdb/RTDB/System/Compose/Resources.lean) record their heads separately.
-The single-reader authorization requires an external census matching the pre-release projection.
-It does not identify this census with the stored ledger.
+The [single-reader projection](../../verification/rtdb/RTDB/System/Multi/LiveProtection.lean) pairs a session registered at zero with replay root one.
+The [native CAS history](../../verification/rtdb/RTDB/Reclaim/Native.lean) advances to six, installs epoch two and advances to fifteen.
+Compose ledger operations preserve the head.
+At fifteen the graph retains the decoded checkpoint at eleven and its replay suffix before cancelling the reader at version six.
+Cancellation discharges that reservation alone and does not expire its native session.
+A native replica trim checks floor and head but can leave that same session active, so its record cannot establish local I/O drain or permission to retire.
+Replacing registration with an unrelated retain preserves revision, head, replica floor, epoch and issued grants while losing the session.
+External correspondence still requires complete observations for the same database and version, including every reader, other live root, in-flight allocation and transitive dependency.
+The native retain tag alone supplies no checkpoint identity.
 For a general ledger at the same head, the release uses its actual version and tests every remaining dependency.
 A journal at fifteen cannot supply the ledger head or its roots.
 In its single-image projection a reader starting at one blocks the sealed segment ending at six.
