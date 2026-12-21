@@ -262,6 +262,15 @@ theorem advisory_control :
     CutView.select 5 5 5 = .admitted ∧ CutView.select 5 5 8 = .ahead := by
   decide
 
+/-- An empty key, one byte of data, seven padding bytes and an empty label.
+The epoch uses two significant bytes to distinguish byte order. -/
+theorem wire_example :
+    encode [⟨[], [65], [], 258⟩] =
+      [82,84,68,66,65,70,48,49, 1,0,0,0, 1,0,0,0,
+       32,0,0,0, 32,0,0,0, 33,0,0,0, 40,0,0,0,
+       65,0,0,0,0,0,0,0, 2,1,0,0,0,0,0,0] := by
+  decide
+
 theorem refusal_controls :
     decode 1 (encode []) = none ∧ decode 0 [] = none ∧ decode 0 (encode []) = some [] ∧
     decode 0 (encode [] ++ [0]) = none ∧
@@ -274,6 +283,7 @@ theorem refusal_controls :
 #print axioms checked_iff
 #print axioms mirror_disagrees
 #print axioms advisory_control
+#print axioms wire_example
 #print axioms refusal_controls
 
 end RTDB.Read.AlignedFrame

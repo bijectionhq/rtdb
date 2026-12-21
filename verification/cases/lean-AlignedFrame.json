@@ -1,0 +1,46 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": ["verification/rtdb/RTDB/Read/AlignedFrame.lean"],
+    "files": ["verification/rtdb/RTDB/Read/AlignedFrame.lean"]
+  },
+  "cases": [
+    {
+      "name": "lean-aligned-frame-baseline",
+      "expect": {"axiom_reports": "at-least-one"}
+    },
+    {
+      "name": "lean-aligned-frame-accept-trailing-bytes",
+      "expect": {"failed_theorems": ["refusal_controls"]},
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Read/AlignedFrame.lean",
+          "find": "if dir = [] ∧ body = [] then some [] else none",
+          "replace": "if dir = [] then some [] else none"
+        }
+      ]
+    },
+    {
+      "name": "lean-aligned-frame-substitute-mirror-for-history",
+      "expect": {"failed_theorems": ["mirror_disagrees"]},
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Read/AlignedFrame.lean",
+          "find": "EpochView.fresh F id ⟨1, 0, 2⟩ 1 [1, 2] = true",
+          "replace": "EpochView.fresh F id ⟨2, 0, 2⟩ 1 [1, 2] = true"
+        }
+      ]
+    },
+    {
+      "name": "lean-aligned-frame-count-padding-as-data",
+      "expect": {"failed_theorems": ["wire_example"]},
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Read/AlignedFrame.lean",
+          "find": "33,0,0,0, 40,0,0,0",
+          "replace": "40,0,0,0, 40,0,0,0"
+        }
+      ]
+    }
+  ]
+}
