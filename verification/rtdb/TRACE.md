@@ -1339,6 +1339,14 @@ Every admitted batch page either ends the packet or moves the next request forwa
 `packet_first_failure` checks the earliest error for arbitrary payloads, and `packet_resident` maps each slot of the clipped read back to its physical ordinal in the pages.
 These checks use the production page, append, index backfill and read functions.
 The async read loop, provider delivery, native ordinal projection and correctness of the supplied decoder remain separate.
+Verus `varint` checks the [shared unsigned field reader and writer](../../rust/crates/value/src/varint.rs).
+For every unsigned 64-bit value and positive byte count k, the shortest base-128 encoding fits in k bytes exactly when the value is below 128^k.
+Each field takes one to ten bytes, leaves any following bytes intact and admits no other accepted encoding.
+Every strict prefix is truncated and every refusal leaves the cursor unchanged.
+The [composition laws](../verus/varint/proof.rs) also exercise two consecutive fields, interrupted output and a redundant high zero.
+The catalog unit sets, inverse segment index, segment bitmaps and cold manifests use these functions.
+Their enclosing formats, memory budgets and allocation success remain separate obligations.
+
 Verus `codec` checks the [plaintext entry codec](../../rust/crates/log/src/segment_log/record_frame.rs).
 The restored epoch, each signed interval at its original position and all record bytes follow from [entry_round_trip](../verus/codec/laws.rs).
 `select_frame` receives the tag decision once the witness loop has succeeded.

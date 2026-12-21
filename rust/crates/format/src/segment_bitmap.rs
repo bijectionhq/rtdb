@@ -16,7 +16,7 @@
 //!
 //! Every varint is minimal and the decoder refuses any other form, so one set has exactly one encoding.
 
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, varint};
 
 const MAGIC: &[u8; 4] = b"RSB1";
 /// The number of 64-bit words the identifier space spans.
@@ -178,40 +178,42 @@ impl UnitSegmentBitmap {
 
     /// Appends the set's wire form, without its magic, to `out`: the form a containing encoding embeds.
     pub fn encode_into(&self, out: &mut Vec<u8>) {
-        varint(out, self.chunks.len() as u64);
+        varint::append(out, self.chunks.len() as u64);
         let mut end = 0;
         for chunk in &self.chunks {
-            varint(out, chunk.start() - end);
+            varint::append(out, chunk.start() - end);
             match *chunk {
-                Chunk::Word { bits, .. } if bits.count_ones() == 1 => varint(out, u64::from(bits.trailing_zeros()) << 2 | SINGLE),
+                Chunk::Word { bits, .. } if bits.count_ones() == 1 => varint::append(out, u64::from(bits.trailing_zeros()) << 2 | SINGLE),
                 Chunk::Word { bits, .. } => {
-                    varint(out, LITERAL);
+                    varint::append(out, LITERAL);
                     out.extend_from_slice(&bits.to_le_bytes());
                 }
-                Chunk::Fill { words, .. } => varint(out, words << 2 | FILL),
+                Chunk::Fill { words, .. } => varint::append(out, words << 2 | FILL),
             }
             end = chunk.end();
         }
     }
 
     /// Reads one set's wire form, without its magic, from the front of `input`, advancing it past the set.
-    pub fn decode_from(input: &mut &[u8]) -> Result<Self> {
-        let count = read_varint(input)?;
+    /// On any refusal the original cursor is unchanged.
+    pub fn decode_from(cursor: &mut &[u8]) -> Result<Self> {
+        let mut input = *cursor;
+        let count = read_varint(&mut input)?;
         // Every chunk takes at least two bytes, so a count the bytes cannot carry is refused before it is allocated.
         if count > input.len() as u64 / 2 { return Err(corrupt("its chunk count exceeds its bytes")); }
         let mut chunks = Vec::with_capacity(count as usize);
         let mut end = 0u64;
         for _ in 0..count {
-            let gap = read_varint(input)?;
+            let gap = read_varint(&mut input)?;
             let word = end.checked_add(gap).filter(|&word| word < WORDS).ok_or_else(|| corrupt("a chunk starts past the identifier space"))?;
-            let header = read_varint(input)?;
+            let header = read_varint(&mut input)?;
             let (kind, payload) = (header & 3, header >> 2);
             let chunk = match kind {
                 SINGLE if payload < 64 => Chunk::Word { word, bits: 1 << payload },
                 SINGLE => return Err(corrupt("a single identifier's bit is past its word")),
                 LITERAL if payload == 0 => {
                     let (bytes, rest) = input.split_first_chunk::<8>().ok_or_else(|| corrupt("a literal word is truncated"))?;
-                    *input = rest;
+                    input = rest;
                     let bits = u64::from_le_bytes(*bytes);
                     if !(2..64).contains(&bits.count_ones()) { return Err(corrupt("a literal word is empty, single or full")); }
                     Chunk::Word { word, bits }
@@ -228,6 +230,7 @@ impl UnitSegmentBitmap {
             end = chunk.end();
             chunks.push(chunk);
         }
+        *cursor = input;
         Ok(Self { chunks })
     }
 
@@ -349,28 +352,12 @@ fn corrupt(message: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::SEGMENT_BITMAP, format!("A segment bitmap is malformed: {message}"))
 }
 
-fn varint(out: &mut Vec<u8>, mut value: u64) {
-    while value >= 0x80 {
-        out.push((value & 0x7f) as u8 | 0x80);
-        value >>= 7;
-    }
-    out.push(value as u8);
-}
-
-fn read_varint(input: &mut &[u8]) -> Result<u64> {
-    let mut value = 0u64;
-    for shift in (0..64).step_by(7) {
-        let (&byte, rest) = input.split_first().ok_or_else(|| corrupt("it ends inside a number"))?;
-        *input = rest;
-        let bits = u64::from(byte & 0x7f);
-        if shift == 63 && bits > 1 { return Err(corrupt("a number exceeds 64 bits")); }
-        value |= bits << shift;
-        if byte & 0x80 == 0 {
-            if bits == 0 && shift > 0 { return Err(corrupt("a number is not minimal")); }
-            return Ok(value);
-        }
-    }
-    Err(corrupt("a number exceeds 64 bits"))
+fn read_varint(rest: &mut &[u8]) -> Result<u64> {
+    varint::consume(rest).map_err(|why| corrupt(match why {
+        varint::Issue::Truncated => "it ends inside a number",
+        varint::Issue::Overflow => "a number exceeds 64 bits",
+        varint::Issue::NonMinimal => "a number is not minimal",
+    }))
 }
 
 #[cfg(test)]
@@ -496,6 +483,18 @@ mod tests {
         let set: UnitSegmentBitmap = (0..1_000u64).map(|n| n * 977 + 13).collect();
         let bytes = set.encode().len();
         assert!(bytes <= 4 + 2 + 1_000 * 4, "{bytes} bytes for a thousand scattered segments");
+    }
+
+    #[test]
+    fn a_refusal_preserves_the_original_cursor() {
+        for bytes in [&[0x80][..], &[1, 0, 0x80], &[1, 0, 1, 2], &[1, 0, 3], &[1, 0, 0x80, 0]] {
+            let mut cursor = bytes;
+            assert!(UnitSegmentBitmap::decode_from(&mut cursor).is_err());
+            assert_eq!(cursor, bytes);
+        }
+        let mut cursor = &[1, 0, 0, 7, 9][..];
+        UnitSegmentBitmap::decode_from(&mut cursor).unwrap();
+        assert_eq!(cursor, &[7, 9]);
     }
 
     #[test]

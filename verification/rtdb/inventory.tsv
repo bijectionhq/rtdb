@@ -454,6 +454,15 @@ rust/crates/writer/src/pipeline/fork/import.rs	codec	verus	keep	r-w2-fold	Caller
 rust/crates/writer/src/image_export.rs	codec	verus	keep	r-w2-fold	Caller reads decoded bodies without the quota projection	design	active
 rust/crates/log/src/segment_log/record_frame.rs	codec	verus	keep	r-w2-fold	RTDB.System.Multi.unpackRecord, select_frame and entry_round_trip for raw and compressed payloads	design	active
 rust/crates/value/src/big_endian.rs	codec	verus	keep	r-w2-fold	Epoch and position-indexed witness words in entry_round_trip	design	active
+verification/verus/varint/area.json	-	verus	keep	r-w2-fold	Canonical unsigned field width, consecutive decoding, exact tail and refusal	design	active
+verification/verus/varint/area.json	varint	verus	keep	r-w2-fold	Canonical unsigned field width, consecutive decoding, exact tail and refusal	design	active
+verification/verus/varint/proof.rs	-	verus	keep	r-w2-fold	Canonical unsigned field width, consecutive decoding, exact tail and refusal	design	active
+verification/verus/varint/proof.rs	varint	verus	keep	r-w2-fold	Canonical unsigned field width, consecutive decoding, exact tail and refusal	design	active
+rust/crates/value/src/varint.rs	varint	verus	keep	r-w2-fold	Prove the canonical base-128 unsigned word with a ten-byte ceiling and refusal preserving the cursor	design	active
+rust/crates/catalog/src/unit_set.rs	varint	verus	keep	r-w2-fold	Caller emits and reads a count and increasing fingerprint gaps	design	active
+rust/crates/catalog/src/unit_segments.rs	varint	verus	keep	r-w2-fold	Caller emits and reads object space counts, fingerprint counts and gaps	design	active
+rust/crates/catalog/src/cold_manifest.rs	varint	verus	keep	r-w2-fold	Caller emits and reads run count, names and descriptor lengths	design	active
+rust/crates/format/src/segment_bitmap.rs	varint	verus	keep	r-w2-fold	Caller emits and reads counts, gaps and header words in each segment bitmap	design	active
 verification/verus/codec/area.json	-	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip, charged_lengths, envelope_pair, framed_replay, imported_identity and no_import_read	design	active
 verification/verus/codec/area.json	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip, charged_lengths, envelope_pair, framed_replay, imported_identity and no_import_read	design	active
 verification/verus/codec/codec.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Image model without a production codec version	design	active

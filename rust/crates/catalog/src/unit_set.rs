@@ -21,7 +21,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_layout::FIXED;
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
-use rtdb_value::{error::{Anomaly, Result}, object::PhysicalObjectName, unit_digest::UnitDigest};
+use rtdb_value::{error::{Anomaly, Result}, object::PhysicalObjectName, unit_digest::UnitDigest, varint};
 
 use super::{Admission, PublishedObject, proto::publication};
 
@@ -69,10 +69,10 @@ impl UnitSet {
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(MAGIC.len() + 2 + self.0.len() * 2);
         bytes.extend_from_slice(MAGIC);
-        varint(&mut bytes, self.0.len() as u64);
+        varint::append(&mut bytes, self.0.len() as u64);
         let mut previous = None::<u64>;
         for &fingerprint in &self.0 {
-            varint(&mut bytes, match previous { None => fingerprint, Some(previous) => fingerprint - previous - 1 });
+            varint::append(&mut bytes, match previous { None => fingerprint, Some(previous) => fingerprint - previous - 1 });
             previous = Some(fingerprint);
         }
         bytes
@@ -137,28 +137,12 @@ pub async fn read_unit_set(store: &UnitStore, set: &PublishedUnitSet, memory: &A
     }
 }
 
-fn varint(bytes: &mut Vec<u8>, mut value: u64) {
-    while value >= 0x80 {
-        bytes.push((value & 0x7f) as u8 | 0x80);
-        value >>= 7;
-    }
-    bytes.push(value as u8);
-}
-
 fn read_varint(rest: &mut &[u8]) -> Result<u64> {
-    let mut value = 0u64;
-    for shift in (0..64).step_by(7) {
-        let (&byte, tail) = rest.split_first().ok_or_else(|| corrupt("it ends inside a number"))?;
-        *rest = tail;
-        let bits = u64::from(byte & 0x7f);
-        if shift == 63 && bits > 1 { return Err(corrupt("a number exceeds 64 bits")); }
-        value |= bits << shift;
-        if byte & 0x80 == 0 {
-            if bits == 0 && shift > 0 { return Err(corrupt("a number is not minimal")); }
-            return Ok(value);
-        }
-    }
-    Err(corrupt("a number exceeds 64 bits"))
+    varint::consume(rest).map_err(|why| corrupt(match why {
+        varint::Issue::Truncated => "it ends inside a number",
+        varint::Issue::Overflow => "a number exceeds 64 bits",
+        varint::Issue::NonMinimal => "a number is not minimal",
+    }))
 }
 
 #[cfg(test)]

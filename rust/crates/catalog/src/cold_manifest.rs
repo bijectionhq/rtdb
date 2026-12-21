@@ -37,6 +37,7 @@ use rtdb_value::{
     object::{ObjectName, ObjectSpace, PhysicalObjectName},
     timestamp::Timestamp,
     unit_digest::UnitDigest,
+    varint,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -350,7 +351,7 @@ impl ColdManifest {
         let mut out = Vec::with_capacity(64 + self.entries.len() * 192);
         out.extend_from_slice(COLD_MANIFEST_MAGIC);
         out.push(COLD_MANIFEST_VERSION);
-        write_varint(&mut out, self.entries.len() as u64);
+        varint::append(&mut out, self.entries.len() as u64);
         for entry in &self.entries {
             encode_entry(&mut out, entry)?;
         }
@@ -870,7 +871,7 @@ fn encode_entry(out: &mut Vec<u8>, entry: &ColdRunEntry) -> Result<()> {
             out.extend_from_slice(&source.source_catalog.0);
             out.extend_from_slice(&source.producer.0);
             out.extend_from_slice(&source.admitted.0.to_le_bytes());
-            write_varint(out, source.descriptor.len() as u64);
+            varint::append(out, source.descriptor.len() as u64);
             out.extend_from_slice(&source.descriptor);
             match &source.sections_view {
                 None => out.push(0),
@@ -950,37 +951,16 @@ fn decode_entry(rest: &mut &[u8]) -> Result<ColdRunEntry> {
     })
 }
 
-
-fn write_varint(out: &mut Vec<u8>, mut value: u64) {
-    while value >= 0x80 {
-        out.push((value & 0x7f) as u8 | 0x80);
-        value >>= 7;
-    }
-    out.push(value as u8);
-}
-
 fn read_varint(rest: &mut &[u8]) -> Result<u64> {
-    let mut value = 0u64;
-    for shift in (0..64).step_by(7) {
-        let (&byte, tail) = rest.split_first().ok_or_else(|| corrupt("truncated varint"))?;
-        *rest = tail;
-        let bits = u64::from(byte & 0x7f);
-        if shift == 63 && bits > 1 {
-            return Err(corrupt("varint exceeds 64 bits"));
-        }
-        value |= bits << shift;
-        if byte & 0x80 == 0 {
-            if bits == 0 && shift > 0 {
-                return Err(corrupt("non-minimal varint"));
-            }
-            return Ok(value);
-        }
-    }
-    Err(corrupt("varint exceeds 64 bits"))
+    varint::consume(rest).map_err(|why| corrupt(match why {
+        varint::Issue::Truncated => "truncated varint",
+        varint::Issue::Overflow => "varint exceeds 64 bits",
+        varint::Issue::NonMinimal => "non-minimal varint",
+    }))
 }
 
 fn write_str(out: &mut Vec<u8>, value: &str) {
-    write_varint(out, value.len() as u64);
+    varint::append(out, value.len() as u64);
     out.extend_from_slice(value.as_bytes());
 }
 

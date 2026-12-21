@@ -116,6 +116,9 @@
 -- An absent filter supplies no negative evidence, and a positive result only selects a candidate for exact inspection.
 -- A published file names its exact unit set as a physical object and records its fingerprint count.
 -- The flush or compaction writes that set with the file.
+-- Unit sets, inverse segment indexes, segment bitmaps and cold manifests encode unsigned base-128 fields in the shortest form fitting the value, at most ten bytes.
+-- The field reader consumes exactly one complete field and refuses truncation, overflow or a redundant high zero without advancing the cursor.
+-- The segment bitmap reader also leaves the cursor unchanged when it refuses a later chunk.
 -- A unit segment index inverts those sets: each fingerprint maps to the registered segments holding it, and registering, re-registering or retiring a segment keeps every fingerprint resolving to exactly the segments whose registered sets hold it.
 -- Its wire form `rtdb.unit-segment-index.v1` is canonical: registered segments and each fingerprint's non-empty segment set as `rtdb.segment-bitmap.v1` bitmaps per ascending object space, refusing a fingerprint held by an unregistered segment.
 -- An index backfill extends one live file for one projection identity and table generation.

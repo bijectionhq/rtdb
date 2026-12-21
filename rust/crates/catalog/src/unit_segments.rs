@@ -18,7 +18,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_format::segment_bitmap::UnitSegmentBitmap;
-use rtdb_value::{error::{Anomaly, Result}, object::{ObjectName, ObjectSpace}, unit_digest::UnitDigest};
+use rtdb_value::{error::{Anomaly, Result}, object::{ObjectName, ObjectSpace}, unit_digest::UnitDigest, varint};
 
 use super::{PublishedUnitSet, proto::publication, unit_set::UnitSet};
 
@@ -72,7 +72,7 @@ impl SegmentSet {
     pub fn is_subset(&self, other: &Self) -> bool { self.difference(other).is_empty() }
 
     fn encode_into(&self, out: &mut Vec<u8>) {
-        varint(out, self.0.len() as u64);
+        varint::append(out, self.0.len() as u64);
         for (space, seqs) in &self.0 {
             out.extend_from_slice(&space.bytes());
             seqs.encode_into(out);
@@ -177,10 +177,10 @@ impl UnitSegmentIndex {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = MAGIC.to_vec();
         self.segments.keys().copied().collect::<SegmentSet>().encode_into(&mut out);
-        varint(&mut out, self.units.len() as u64);
+        varint::append(&mut out, self.units.len() as u64);
         let mut previous = None::<u64>;
         for (&fingerprint, segments) in &self.units {
-            varint(&mut out, previous.map_or(fingerprint, |previous| fingerprint - previous - 1));
+            varint::append(&mut out, previous.map_or(fingerprint, |previous| fingerprint - previous - 1));
             previous = Some(fingerprint);
             segments.encode_into(&mut out);
         }
@@ -267,28 +267,12 @@ impl publication::File {
     }
 }
 
-fn varint(out: &mut Vec<u8>, mut value: u64) {
-    while value >= 0x80 {
-        out.push((value & 0x7f) as u8 | 0x80);
-        value >>= 7;
-    }
-    out.push(value as u8);
-}
-
 fn read_varint(rest: &mut &[u8]) -> Result<u64> {
-    let mut value = 0u64;
-    for shift in (0..64).step_by(7) {
-        let (&byte, tail) = rest.split_first().ok_or_else(|| corrupt("it ends inside a number"))?;
-        *rest = tail;
-        let bits = u64::from(byte & 0x7f);
-        if shift == 63 && bits > 1 { return Err(corrupt("a number exceeds 64 bits")); }
-        value |= bits << shift;
-        if byte & 0x80 == 0 {
-            if bits == 0 && shift > 0 { return Err(corrupt("a number is not minimal")); }
-            return Ok(value);
-        }
-    }
-    Err(corrupt("a number exceeds 64 bits"))
+    varint::consume(rest).map_err(|why| corrupt(match why {
+        varint::Issue::Truncated => "it ends inside a number",
+        varint::Issue::Overflow => "a number exceeds 64 bits",
+        varint::Issue::NonMinimal => "a number is not minimal",
+    }))
 }
 
 #[cfg(test)]
@@ -398,17 +382,17 @@ mod tests {
         assert_eq!(code(b"RSI0"), crate::errors::UNIT_SEGMENT_INDEX);
         let mut stray = MAGIC.to_vec();
         SegmentSet::default().encode_into(&mut stray);
-        varint(&mut stray, 1);
-        varint(&mut stray, 42);
+        varint::append(&mut stray, 1);
+        varint::append(&mut stray, 42);
         [segment(1, 1)].into_iter().collect::<SegmentSet>().encode_into(&mut stray);
         assert_eq!(code(&stray), crate::errors::UNIT_SEGMENT_INDEX, "a unit held by an unregistered segment");
         let mut descending = MAGIC.to_vec();
-        varint(&mut descending, 2);
+        varint::append(&mut descending, 2);
         for space in [2u8, 1] {
             descending.extend_from_slice(&[space; 32]);
             [0u64].into_iter().collect::<UnitSegmentBitmap>().encode_into(&mut descending);
         }
-        varint(&mut descending, 0);
+        varint::append(&mut descending, 0);
         assert_eq!(code(&descending), crate::errors::UNIT_SEGMENT_INDEX, "object spaces out of order");
     }
 

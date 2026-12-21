@@ -67,6 +67,7 @@ pub mod uri;
 pub mod utf8;
 #[cfg(feature = "arrow")]
 pub mod value;
+pub mod varint;
 pub mod zone;
 pub mod unit_digest;
 

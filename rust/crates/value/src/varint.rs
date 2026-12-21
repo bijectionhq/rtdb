@@ -1,0 +1,237 @@
+//! Canonical unsigned base-128 integers. A number consumes at most
+//! ten bytes and leaves every later byte for the next field.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum Issue {
+    Truncated,
+    Overflow,
+    NonMinimal,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub open spec fn bytes(n: u64) -> Seq<u8>
+        decreases n,
+    {
+        if n < 128 { seq![n as u8] }
+        else { seq![(128 + n % 128) as u8] + bytes(n / 128) }
+    }
+
+    pub open spec fn parse(input: Seq<u8>, limit: u64) -> Result<(u64, Seq<u8>), Issue>
+        decreases limit,
+    {
+        if input.len() == 0 { Err(Issue::Truncated) }
+        else if input[0] < 128 {
+            if input[0] > limit { Err(Issue::Overflow) }
+            else { Ok((input[0] as u64, input.skip(1))) }
+        } else if limit < 128 { Err(Issue::Overflow) }
+        else {
+            match parse(input.skip(1), limit / 128) {
+                Err(why) => Err(why),
+                Ok((high, rest)) => {
+                    let n = 128 * high + (input[0] - 128);
+                    if high == 0 { Err(Issue::NonMinimal) }
+                    else if n > limit { Err(Issue::Overflow) }
+                    else { Ok((n as u64, rest)) }
+                },
+            }
+        }
+    }
+
+    pub open spec fn capacity(width: u8) -> int
+        decreases width,
+    {
+        if width == 0 { 1 } else { 128 * capacity((width - 1) as u8) }
+    }
+
+    /// The encoding fits in k bytes iff n is below 128^k.
+    pub proof fn fits(n: u64, k: u8)
+        requires k > 0,
+        ensures
+            bytes(n).len() > 0,
+            (bytes(n).len() <= k) == (n < capacity(k)),
+        decreases k,
+    {
+        let prev = (k - 1) as u8;
+        assert(capacity(k) == 128 * capacity(prev));
+        if k == 1 {
+            assert(capacity(prev) == 1);
+            if n >= 128 { reveal_with_fuel(bytes, 2); }
+        } else {
+            fits(n / 128, prev);
+        }
+    }
+
+    pub proof fn width(n: u64)
+        ensures 1 <= bytes(n).len() <= 10,
+    {
+        assert(capacity(10) == 1180591620717411303424int) by (compute_only);
+        fits(n, 10);
+    }
+
+    /// The canonical representation followed by arbitrary bytes
+    /// decodes to exactly the supplied value and those trailing bytes.
+    pub proof fn prepend(n: u64, tail: Seq<u8>, limit: u64)
+        requires n <= limit,
+        ensures parse(bytes(n) + tail, limit) == Ok((n, tail)),
+        decreases n,
+    {
+        let input = bytes(n) + tail;
+        if n < 128 {
+            assert(input[0] == n);
+            assert(input.skip(1) =~= tail);
+        } else {
+            assert(input[0] == 128 + n % 128);
+            assert(input.skip(1) =~= bytes(n / 128) + tail);
+            prepend(n / 128, tail, limit / 128);
+            assert(128 * (n / 128) + n % 128 == n);
+        }
+    }
+
+    pub proof fn interrupted(n: u64, limit: u64, cut: int)
+        requires n <= limit, 0 <= cut < bytes(n).len(),
+        ensures parse(bytes(n).take(cut), limit) == Err(Issue::Truncated),
+        decreases n,
+    {
+        if cut > 0 {
+            assert(n >= 128);
+            let shortened = bytes(n).take(cut);
+            assert(shortened[0] >= 128);
+            assert(shortened.skip(1) =~= bytes(n / 128).take(cut - 1));
+            interrupted(n / 128, limit / 128, cut - 1);
+        }
+    }
+
+    pub proof fn canonical(input: Seq<u8>, limit: u64)
+        ensures parse(input, limit) matches Ok((n, tail)) ==>
+            n <= limit && input == bytes(n) + tail,
+        decreases limit,
+    {
+        if input.len() == 0 { return; }
+        let b = input[0];
+        let rest = input.skip(1);
+        assert(input =~= seq![b] + rest);
+        if b < 128 {
+            assert(bytes(b as u64) == seq![b]);
+        } else if limit >= 128 {
+            canonical(rest, limit / 128);
+            if let Ok((high, tail)) = parse(rest, limit / 128) {
+                let n = 128 * high + (b - 128);
+                if 0 < high && n <= limit {
+                    assert(n / 128 == high && n % 128 == b - 128);
+                    assert(bytes(n as u64) =~= seq![b] + bytes(high));
+                    assert(input =~= bytes(n as u64) + tail);
+                }
+            }
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + bytes(n),))]
+pub fn append(out: &mut Vec<u8>, n: u64) {
+    let mut value = n;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant out@ + bytes(value) == old(out)@ + bytes(n),
+        decreases value,
+    ))]
+    while value >= 128 {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(bytes); }
+        out.push(128 + (value % 128) as u8);
+        value /= 128;
+    }
+    out.push(value as u8);
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Ok((n, rest)) ==> parse(input@, limit) == Ok((n, rest@)) && n <= limit,
+        out matches Err(why) ==> parse(input@, limit) == Err(why),
+    decreases limit,
+))]
+fn take(input: &[u8], limit: u64) -> Result<(u64, &[u8]), Issue> {
+    if input.is_empty() { return Err(Issue::Truncated); }
+    let b = input[0];
+    if b < 128 {
+        if b as u64 > limit { return Err(Issue::Overflow); }
+        return Ok((b as u64, &input[1..]));
+    }
+    if limit < 128 { return Err(Issue::Overflow); }
+    let (high, rest) = take(&input[1..], limit / 128)?;
+    if high == 0 { return Err(Issue::NonMinimal); }
+    let n = 128 * high + (b - 128) as u64;
+    if n > limit { return Err(Issue::Overflow); }
+    Ok((n, rest))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Ok((n, rest)) ==> parse(input@, u64::MAX) == Ok((n, rest@)) &&
+            input@ == bytes(n) + rest@,
+        out matches Err(why) ==> parse(input@, u64::MAX) == Err(why),
+))]
+pub fn split(input: &[u8]) -> Result<(u64, &[u8]), Issue> {
+    #[cfg(verus_keep_ghost)]
+    proof! { canonical(input@, u64::MAX); }
+    take(input, u64::MAX)
+}
+
+/// Advance the cursor only on success.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Ok(n) ==> parse((*old(cursor))@, u64::MAX) == Ok((n, (*final(cursor))@)) &&
+            (*old(cursor))@ == bytes(n) + (*final(cursor))@,
+        out matches Err(why) ==> parse((*old(cursor))@, u64::MAX) == Err(why) &&
+            *final(cursor) == *old(cursor),
+))]
+pub fn consume(cursor: &mut &[u8]) -> Result<u64, Issue> {
+    let (n, tail) = split(*cursor)?;
+    *cursor = tail;
+    Ok(n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_unsigned_fields_never_borrow_from_the_next_field() {
+        for (n, expected) in [
+            (0, &[0][..]), (127, &[127]), (128, &[128, 1]), (16_383, &[255, 127]),
+            (16_384, &[128, 128, 1]), (u64::MAX, &[255, 255, 255, 255, 255, 255, 255, 255, 255, 1]),
+        ] {
+            let mut wire = vec![37];
+            append(&mut wire, n);
+            assert_eq!(&wire[1..], expected);
+            for end in 1..wire.len() {
+                let mut cursor = &wire[1..end];
+                assert_eq!(consume(&mut cursor), Err(Issue::Truncated));
+                assert_eq!(cursor, &wire[1..end]);
+            }
+            wire.extend([241, 7]);
+            let mut cursor = &wire[1..];
+            assert_eq!(consume(&mut cursor), Ok(n));
+            assert_eq!(cursor, &[241, 7]);
+        }
+    }
+
+    #[test]
+    fn malformed_fields_are_refused_without_advancing() {
+        for (input, issue) in [
+            (&[128, 0][..], Issue::NonMinimal),
+            (&[255, 128, 0], Issue::NonMinimal),
+            (&[128, 128, 128, 128, 128, 128, 128, 128, 128, 2], Issue::Overflow),
+            (&[255; 10], Issue::Overflow),
+        ] {
+            let mut cursor = input;
+            assert_eq!(consume(&mut cursor), Err(issue));
+            assert_eq!(input, cursor);
+        }
+    }
+}

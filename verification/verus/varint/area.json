@@ -1,0 +1,148 @@
+{
+  "summary": "Prove canonical unsigned integer encoding, exact width, unchanged tails and refusal of malformed fields.",
+  "caller_sources": [
+    "rust/crates/catalog/src/unit_set.rs",
+    "rust/crates/catalog/src/unit_segments.rs",
+    "rust/crates/catalog/src/cold_manifest.rs",
+    "rust/crates/format/src/segment_bitmap.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::varint::fits": "rust/crates/value/src/varint.rs",
+    "proof::varint::width": "rust/crates/value/src/varint.rs",
+    "proof::varint::prepend": "rust/crates/value/src/varint.rs",
+    "proof::varint::interrupted": "rust/crates/value/src/varint.rs",
+    "proof::varint::canonical": "rust/crates/value/src/varint.rs",
+    "proof::varint::append": "rust/crates/value/src/varint.rs",
+    "proof::varint::take": "rust/crates/value/src/varint.rs",
+    "proof::varint::split": "rust/crates/value/src/varint.rs",
+    "proof::varint::consume": "rust/crates/value/src/varint.rs",
+    "proof::prefix": "verification/verus/varint/proof.rs",
+    "proof::consecutive": "verification/verus/varint/proof.rs",
+    "proof::unfinished": "verification/verus/varint/proof.rs",
+    "proof::redundant": "verification/verus/varint/proof.rs"
+  },
+  "controls": {
+    "empty": {
+      "defect": "Classify a missing final byte as overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "if input.is_empty() { return Err(Issue::Truncated); }",
+          "replace": "if input.is_empty() { return Err(Issue::Overflow); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "redundant_zero": {
+      "defect": "Accept a redundant upper zero group.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "if high == 0 { return Err(Issue::NonMinimal); }",
+          "replace": "if high == 1 { return Err(Issue::NonMinimal); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maximum": {
+      "defect": "Refuse the largest representable final group.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "if b as u64 > limit",
+          "replace": "if b as u64 >= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overflow": {
+      "defect": "Allow a continuation on the tenth byte to masquerade as truncation.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "if limit < 128 { return Err(Issue::Overflow); }",
+          "replace": "if limit < 128 { return Err(Issue::Truncated); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tail": {
+      "defect": "Keep the terminal byte as part of the next field.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "return Ok((b as u64, &input[1..]));",
+          "replace": "return Ok((b as u64, input));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stale_cursor": {
+      "defect": "Deliver a number without advancing its caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "*cursor = tail;",
+          "replace": "*cursor = *cursor;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "consume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "low_bits": {
+      "defect": "Lose the low bits of a one-byte field.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "out.push(value as u8);",
+          "replace": "out.push(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
