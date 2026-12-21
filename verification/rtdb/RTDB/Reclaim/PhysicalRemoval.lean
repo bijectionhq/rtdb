@@ -554,7 +554,9 @@ same key breaks the sole probe, and the key erase would then remove a version th
 not name. Production root keys (`KeyFamily::RootOfPositions`, which `requires_close`) are
 fenced by the register: `RetirementProbe::close` replaces only `Open { sends: 0 }` with
 `Closed`, an upload racing before close keeps `sends ≠ 0` so the probe refuses and the key is
-skipped, and none is admitted after close. That register is the production premise behind
+skipped, and none is admitted after close, which covers the window from probe to erase.
+Root monotonicity is the matching writer-side premise: a writer publishes only newer roots,
+so a root key ranked `Delete`, such as the first image's, is never published again. That register is the production premise behind
 `SoleAt`, so this is not a production hazard. -/
 theorem reupload_breaks_probe :
     ¬ SoleAt (providerKey retired.identity) retired.identity (replacement :: probed) ∧
