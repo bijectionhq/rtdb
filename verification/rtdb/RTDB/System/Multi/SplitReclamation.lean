@@ -40,26 +40,6 @@ def Retired (start : Sys Nat Nat B Nat) : Prop :=
   (∀ p, SegmentOpenable last 2 p ↔ SegmentOpenable start 2 p) ∧
   (∀ p, 3 < p → p ≤ 5 → SegmentOpenable last 2 p)
 
-private theorem installedEvidence {u : Sys Nat Nat B Nat} {cp : Checkpoint (List B) B}
-    (verified : cp.Verified HistoryA.hash [] u) :
-    cp.evidence.Installed HistoryA.hash [] u cp.through cp.chain := by
-  rcases cp with ⟨p, chain, records, evidence⟩
-  cases evidence with
-  | committed seg batch =>
-    obtain ⟨_, last, committed, digest, signed, kept⟩ := verified
-    change batch.last = p at last
-    change batch.chain = chain at digest
-    subst p
-    subst chain
-    exact .writer seg batch signed committed kept
-  | sealed seg =>
-    obtain ⟨_, sr, present, last, digest⟩ := verified
-    change sr.E = p at last
-    subst p
-    change chainTo HistoryA.hash [] (u.log seg) sr.E = chain at digest
-    subst chain
-    exact .fence seg sr present
-
 theorem afterElection (row : Nat → B) (boundary payload : B) {src : Source B V A}
     {store : Store A (List B)} {s : Image A} {ref : RootRef Nat (List B)}
     (pub : Published (Split.line row) src store 13 3 s ref)
@@ -67,7 +47,6 @@ theorem afterElection (row : Nat → B) (boundary payload : B) {src : Source B V
     (placement : Nat → Nat → List B → Core.ObjectName)
     (path : Steps HistoryA.hash [] (Split.states row 13) (elected row boundary payload)) :
     Retired (elected row boundary payload) ∧ Post (Split.line row) src store 13 3 s ref := by
-  classical
   let start := elected row boundary payload
   let one := trimMember start 1 1 3
   let boot := reopened one 1 1 0
@@ -75,17 +54,9 @@ theorem afterElection (row : Nat → B) (boundary payload : B) {src : Source B V
   let last := reopened two 2 1 0
   have release := ReaderRelease.winner pub binding read placement (by decide : 2 < 3) (by decide : 3 ≤ 5)
   have reach := ((Split.line row).prefixAt 13).rooted.syncTrace.reachable
-  have keep : pub.cp.evidence.Retained start pub.cp.through := by
-    unfold Evidence.Retained
-    cases pub.cp.evidence with
-    | sealed => trivial
-    | committed seg batch =>
-      intro loss lost
-      change none = some loss at lost
-      contradiction
-  have installed := installed_later HistoryA.inj reach (installedEvidence pub.verified) path keep
   have current : pub.cp.Verified HistoryA.hash [] start :=
-    ⟨pub.verified.1, (verified_cut HistoryA.inj (path.reachable reach) installed).2⟩
+    (checkpoint_later_iff HistoryA.inj reach pub.verified path).2
+      (pub.verified.installed.retained.of_lost_eq rfl)
   obtain ⟨first, reboot, same, verified, gone, _, _, untouched⟩ :=
     _root_.Logkeeper.HistoryReclamation.interrupted
       (k := 1) (S := 1) (note := 0) (g := genesis) current

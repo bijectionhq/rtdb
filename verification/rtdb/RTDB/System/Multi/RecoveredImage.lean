@@ -236,25 +236,11 @@ theorem page_at_cut (line : Log.Logkeeper.Timeline H d0 key states)
     (keep : ∀ S L, (states t).lost S = some L → page.after + page.records.length ≤ L.through) :
     ∀ n (h : n < page.records.length), history (states t) (page.after + n + 1) = page.records[n] := by
   have reached := (line.prefixAt i).rooted.syncTrace.reachable
-  have evidence := page.verified.2
-  have installed : page.checkpoint.evidence.Installed H d0 (states i)
-      page.checkpoint.through page.checkpoint.chain := by
-    cases kind : page.checkpoint.evidence with
-    | committed S batch =>
-      rw [kind] at evidence
-      obtain ⟨len, bound, digest, signed, retained⟩ := evidence
-      rw [← len, ← digest]
-      exact .writer S batch signed (len.symm ▸ bound) (len.symm ▸ retained)
-    | sealed S =>
-      rw [kind] at evidence
-      obtain ⟨sr, present, len, digest⟩ := evidence
-      rw [← digest, ← len]
-      exact .fence S sr present
   have retained : page.checkpoint.evidence.Retained (states t) (page.after + page.records.length) := by
     cases page.checkpoint.evidence with
     | committed S _ => exact keep S
     | sealed => trivial
-  have same := installed.successor inj reached (line.interval later).steps page.available retained
+  have same := page.verified.installed.successor inj reached (line.interval later).steps page.available retained
   intro n h
   exact (same (page.after + n + 1) (Nat.succ_pos _) (by omega)).trans
     (Log.Logkeeper.page_record_committed inj reached page n h).1

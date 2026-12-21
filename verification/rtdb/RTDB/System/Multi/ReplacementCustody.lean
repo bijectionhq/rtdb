@@ -74,24 +74,6 @@ variable {W B D X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
 
 /-! ## Installed evidence -/
 
-/-- A verified checkpoint is installed at its own cut and chain. The
-writer case keeps its loss bound, the fence case its seal. -/
-theorem installedOf {s : Sys Nat W B X} {c : _root_.Logkeeper.Ideal.Checkpoint D B}
-    (verified : c.Verified H d0 s) :
-    c.evidence.Installed H d0 s c.through c.chain := by
-  have evidence := verified.2
-  cases kind : c.evidence with
-  | committed S batch =>
-    rw [kind] at evidence
-    obtain ⟨len, bound, digest, signed, retained⟩ := evidence
-    rw [← len, ← digest]
-    exact .writer S batch signed (len.symm ▸ bound) (len.symm ▸ retained)
-  | sealed S =>
-    rw [kind] at evidence
-    obtain ⟨sr, present, len, digest⟩ := evidence
-    rw [← digest, ← len]
-    exact .fence S sr present
-
 /-- An installed fence of `P` names exactly the end of `P`'s seal. -/
 theorem fenceEnd {s : Sys Nat W B X} {e : Evidence D} {n P : Nat} {chain : D}
     {sr : SealRec Nat} (installed : e.Installed H d0 s n chain) (kind : e = .sealed P)

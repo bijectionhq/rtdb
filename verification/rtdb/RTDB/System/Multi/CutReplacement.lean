@@ -198,19 +198,11 @@ theorem replacement_disposal {R : Type} (row : Nat → R) (boundary b : R) (suff
   obtain ⟨old, current, _⟩ :=
     RootPublication.both_slots a digest a digest
   have reach := SuccessorRun.reachable15 row boundary b suffix
-  have kept : (Evidence.committed 2 batch).Retained s 11 := by
-    intro loss lost
-    change none = some loss at lost
-    contradiction
-  have later := by
-    letI : DecidableEq (List R) := fun a b => Classical.propDecidable (a = b)
-    exact _root_.Logkeeper.Composition.Published.installed_later HistoryA.inj
-      (SuccessorRun.reachable11 row boundary b suffix) (SuccessorRun.installed11 row boundary b suffix)
-      (SuccessorRun.steps15 row boundary b suffix) kept
-  have verified : cp.Verified HistoryA.hash [] s := by
-    letI : DecidableEq (List R) := fun a b => Classical.propDecidable (a = b)
-    exact ⟨(SuccessorRun.verified11 row boundary b suffix).1,
-      (_root_.Logkeeper.Composition.Published.verified_cut HistoryA.inj reach later).2⟩
+  have initial := SuccessorRun.verified11 row boundary b suffix
+  have verified : cp.Verified HistoryA.hash [] s :=
+    (_root_.Logkeeper.Composition.Published.checkpoint_later_iff HistoryA.inj
+      (SuccessorRun.reachable11 row boundary b suffix) initial
+      (SuccessorRun.steps15 row boundary b suffix)).2 (initial.installed.retained.of_lost_eq rfl)
   have coverage : (finished 0 11).floor ≤ cp.through := Nat.le_of_eq path.floor
   have one := Step.trim s 1 2 cp (finished 0 11).floor liveGen rfl (by decide)
     ⟨rfl, rfl⟩ verified coverage (show 11 ≤ 15 by decide) (show 7 ≤ 12 by decide)
