@@ -85,6 +85,23 @@ impl PackedBoxes {
         })
     }
 
+    /// Expand the wider branch of a non-leaf pair, left first on ties.
+    /// Keep each child on its original side, even when both trees use the same node ids.
+    fn child_pairs<'a>(
+        &'a self,
+        left: usize,
+        other: &'a Self,
+        right: usize,
+    ) -> impl Iterator<Item = (usize, usize)> + 'a {
+        let (a, b) = (&self.nodes[left], &other.nodes[right]);
+        let width = |node: &Node| (node.bbox[2] - node.bbox[0]).max(node.bbox[3] - node.bbox[1]);
+        let split_left = a.item.is_none() && (b.item.is_some() || width(a) >= width(b));
+        let children = if split_left { &a.children } else { &b.children };
+        children.iter().map(move |&child| {
+            if split_left { (child, right) } else { (left, child) }
+        })
+    }
+
     /// Best-first refinement of leaf pairs under a caller-supplied conservative
     /// distance bound. Only the frontier is retained, never a pair matrix.
     pub fn closest_pairs<F>(
@@ -158,17 +175,8 @@ impl PackedBoxes {
                 if let (Some(left), Some(right)) = (a.item, b.item) {
                     best = refine(left, right, best, work)?;
                 } else {
-                    let width = |node: &Node| {
-                        (node.bbox[2] - node.bbox[0]).max(node.bbox[3] - node.bbox[1])
-                    };
-                    if a.item.is_none() && (b.item.is_some() || width(a) >= width(b)) {
-                        for &left in &a.children {
-                            enqueue(left, right, best, &mut pending, work)?;
-                        }
-                    } else {
-                        for &right in &b.children {
-                            enqueue(left, right, best, &mut pending, work)?;
-                        }
+                    for (left, right) in self.child_pairs(left, other, right) {
+                        enqueue(left, right, best, &mut pending, work)?;
                     }
                 }
             }
@@ -249,19 +257,9 @@ impl PackedBoxes {
                 }
             }
         } else {
-            let width =
-                |node: &Node| (node.bbox[2] - node.bbox[0]).max(node.bbox[3] - node.bbox[1]);
-            if a.item.is_none() && (b.item.is_some() || width(a) >= width(b)) {
-                for &child in &a.children {
-                    if self.pair_nodes(child, right, allow_nodes, visit, work)? {
-                        return Ok(true);
-                    }
-                }
-            } else {
-                for &child in &b.children {
-                    if self.pair_nodes(left, child, allow_nodes, visit, work)? {
-                        return Ok(true);
-                    }
+            for (left, right) in self.child_pairs(left, self, right) {
+                if self.pair_nodes(left, right, allow_nodes, visit, work)? {
+                    return Ok(true);
                 }
             }
         }
@@ -398,6 +396,28 @@ impl PackedEdges {
 #[cfg(test)]
 mod pair_tests {
     use super::*;
+
+    #[test]
+    fn equal_width_trees_refine_left_first_and_keep_each_leaf_on_its_side() -> anyhow::Result<()> {
+        let mut work = GeometryWork::default();
+        let bbox = [0., 0., 1., 1.];
+        let left = PackedBoxes::new(&[bbox; 2], &mut work)?;
+        let right = PackedBoxes::new(&[bbox; 3], &mut work)?;
+        let mut visited = Vec::new();
+        left.closest_pairs(
+            &right,
+            1.0,
+            |_, _| 0.0,
+            |best| best,
+            |i, j, best, _| {
+                visited.push((i, j));
+                Ok(best)
+            },
+            &mut work,
+        )?;
+        assert_eq!(visited, [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)]);
+        Ok(())
+    }
 
     #[test]
     fn unordered_pairs_equal_exhaustive_closed_box_overlap() -> anyhow::Result<()> {
