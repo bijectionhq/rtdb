@@ -45,6 +45,12 @@ pub(super) open spec fn agrees(old: Seq<BatchSeal>, packet: VerifiedPacket, link
         && forall |i: int| 0 <= i < links.len() && i + 1 < old.len() ==>
             point(old[i + 1]) == point(#[trigger] links[i]))
 }
+
+pub(super) open spec fn matches_at(
+    old: Seq<BatchSeal>, packet: VerifiedPacket, links: Seq<BatchSeal>, i: int,
+) -> bool {
+    point(old[i]) == if i == 0 { request(packet) } else { point(links[i - 1]) }
+}
 }
 
 /// Both paths have passed Appended::verify under the same opening.
@@ -52,15 +58,27 @@ pub(super) open spec fn agrees(old: Seq<BatchSeal>, packet: VerifiedPacket, link
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Some) == agrees(outstanding@, packet, links@),
     out matches Some(carry) ==> merged(outstanding@, links@, carry.path()),
+    out matches Some(carry) ==> final(scanned)@ + carry.path().len() == outstanding@.len() + links@.len(),
+    final(scanned)@ <= outstanding@.len() && final(scanned)@ <= links@.len() + 1,
+    out is Some ==> (final(scanned)@ == outstanding@.len() || final(scanned)@ == links@.len() + 1),
+    out is None ==> final(scanned)@ > 0
+        && !matches_at(outstanding@, packet, links@, final(scanned)@ - 1),
+    forall |i: int| 0 <= i < final(scanned)@ - 1 ==>
+        #[trigger] matches_at(outstanding@, packet, links@, i),
     out matches Some(Cover::Held(path)) ==> outstanding@.len() > links@.len() + 1
         && path@ == outstanding@.skip(1),
     out matches Some(Cover::Reply(path)) ==> outstanding@.len() <= links@.len() + 1 && path == links,
 ))]
 pub(super) fn advance_cover<'a>(
     outstanding: &'a [BatchSeal], packet: VerifiedPacket, links: &'a [BatchSeal],
+    #[cfg(verus_keep_ghost)] scanned: &mut Ghost<nat>,
 ) -> Option<Cover<'a>> {
+    #[cfg(verus_keep_ghost)]
+    proof! { *scanned = Ghost(0nat); }
     if outstanding.is_empty() { return Some(Cover::Reply(links)); }
     let first = &outstanding[0];
+    #[cfg(verus_keep_ghost)]
+    proof! { *scanned = Ghost(1nat); }
     let claim = packet.expectation();
     let AppendCommitment::Sealed { plain_root, previous, chain } = claim.commitment() else { return None };
     if first.previous_last.0.checked_add(1) != Some(claim.at().0)
@@ -80,6 +98,7 @@ pub(super) fn advance_cover<'a>(
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= rest.len(), i <= links.len(),
+            scanned@ == i + 1,
             outstanding@.len() == rest@.len() + 1,
             rest@ == outstanding@.skip(1),
             point(outstanding@[0]) == request(packet),
@@ -87,6 +106,8 @@ pub(super) fn advance_cover<'a>(
         decreases rest.len() - i,
     ))]
     while i < rest.len() && i < links.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! { *scanned = Ghost(scanned@ + 1); }
         if !links[i].reseals(&rest[i]) { return None; }
         i += 1;
     }
@@ -132,24 +153,35 @@ pub(super) proof fn survivor(old: Seq<BatchSeal>, packet: VerifiedPacket, links:
     (out is Some) == (last < usize::MAX && (!same || (covering <= last
         && last - covering <= source@.len()
         && agrees(source@.skip(last - covering), packet, links@)))),
+    final(scanned)@ <= links@.len() + 1,
+    !same ==> final(scanned)@ == 0,
     out matches Some(index) ==> index <= last + 1 && (index == last + 1 || index == covering),
     out matches Some(index) ==> (!same ==> index == last + 1),
     out matches Some(index) ==> (same ==> {
         let old = source@.skip(last - covering);
+        &&& final(scanned)@ <= old.len()
+        &&& (final(scanned)@ == old.len() || final(scanned)@ == links@.len() + 1)
         &&& (index == last + 1) == (old.len() <= links@.len() + 1)
         &&& index == covering ==> last + 1 - covering <= source@.len()
-        &&& merged(old, links@, if index == last + 1 { links@ } else { source@.skip(last + 1 - covering) })
+        &&& {
+            let path = if index == last + 1 { links@ } else { source@.skip(last + 1 - covering) };
+            &&& merged(old, links@, path)
+            &&& final(scanned)@ + path.len() == old.len() + links@.len()
+        }
     }),
 ))]
 pub(super) fn advance_index(
     source: &[BatchSeal], covering: usize, last: usize, same: bool, packet: VerifiedPacket, links: &[BatchSeal],
+    #[cfg(verus_keep_ghost)] scanned: &mut Ghost<nat>,
 ) -> Option<usize> {
+    #[cfg(verus_keep_ghost)]
+    proof! { *scanned = Ghost(0nat); }
     let next = last.checked_add(1)?;
     if !same { return Some(next); }
     let spent = last.checked_sub(covering)?;
     if spent > source.len() { return None; }
     let old = source.split_at(spent).1;
-    let result = advance_cover(old, packet, links)?;
+    let result = advance_cover(old, packet, links, #[cfg(verus_keep_ghost)] scanned)?;
     #[cfg(verus_keep_ghost)]
     proof! {
         if old@.len() > 0 {

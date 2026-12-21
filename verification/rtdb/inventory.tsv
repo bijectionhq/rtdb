@@ -1718,7 +1718,7 @@ rust/release/manifest.py	segment_collection	verus	keep	r-w3-reclaim	Expiry of ce
 verification/verus/reclaim_kernel/laws.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 rust/crates/log/src/segment_log.rs	packet_cover	verus	keep	r-w1-log-link	Select the unspent signed path for each adjacent packet	design	active
 rust/crates/log/src/segment_log/cover.rs	packet_cover	verus	keep	r-w1-log-link	Exact overlap, progress and longest signed suffix under re-signing	design	active
-verification/rtdb/RTDB/Log/PacketCover.lean	-	lean	keep	r-w1-log-link	RTDB.Log.PacketCover (agrees_iff, exact_run, final_path, histories, sharp, minimal)	design	active
+verification/rtdb/RTDB/Log/PacketCover.lean	-	lean	keep	r-w1-log-link	RTDB.Log.PacketCover (agrees_iff, exact_run, final_path, histories, sharp, minimal, probe_bound, first_conflict, total, linear)	design	active
 verification/rtdb/dependencies/packet_cover/area.json	-	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
 verification/rtdb/dependencies/packet_cover/area.json	packet_cover	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
 verification/rtdb/dependencies/packet_cover/proof.rs	-	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active

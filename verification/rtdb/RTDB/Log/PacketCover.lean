@@ -327,4 +327,210 @@ theorem minimal {S : Type} (a b : A) (two : a ≠ b) (encode : List A → S) (an
   obtain ⟨word, _, witness⟩ := separate a b two l r diff
   exact witness (by rw [← correct, ← correct, same])
 
+section Probes
+
+omit [DecidableEq A] in
+/-- The new packet, its links and both lengths are known. Observing the
+listed positions of the held path fixes the result for every replacement
+path. No cached summary or validity promise is provided. -/
+def DecidesAt (old : List A) (x : A) (links : List A) (probes : List Nat) : Prop :=
+  ∀ proposal : List A, proposal.length = old.length →
+    (∀ i ∈ probes, proposal[i]? = old[i]?) →
+    (agrees proposal (.same x links) ↔ agrees old (.same x links))
+
+omit [DecidableEq A] in
+theorem read_overlap (old : List A) (x : A) (links : List A) :
+    DecidesAt old x links (List.range (min old.length (links.length + 1))) := by
+  intro proposal len reads
+  have shared (i : Nat) (inside : i < old.length) (offered : i < (x :: links).length) :
+      proposal[i]'(by omega) = old[i] := by
+    have same := reads i (List.mem_range.mpr (Nat.lt_min.mpr ⟨inside, offered⟩))
+    rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem inside] at same
+    exact Option.some.inj same
+  simp only [agrees, overlap]
+  exact ⟨fun ok i h k => (shared i h k).symm.trans (ok i (by omega) k),
+    fun ok i h k => (shared i (by omega) k).trans (ok i (by omega) k)⟩
+
+/-- Every successful comparison must inspect the entire overlap.
+One changed letter at any unobserved position suffices to force refusal. -/
+theorem each_held (a b : A) (two : a ≠ b) {old links : List A} {x : A}
+    (ok : agrees old (.same x links)) {probes : List Nat} (decides : DecidesAt old x links probes) :
+    List.range (min old.length (links.length + 1)) ⊆ probes := by
+  intro i member
+  obtain ⟨inside, offered⟩ := Nat.lt_min.mp (List.mem_range.mp member)
+  by_cases seen : i ∈ probes
+  · exact seen
+  obtain ⟨fresh, diff⟩ := other a b old[i] two
+  have reads : ∀ j ∈ probes, (old.set i fresh)[j]? = old[j]? := by
+    intro j read
+    have ne : i ≠ j := fun eq => seen (eq ▸ read)
+    exact List.getElem?_set_ne ne
+  have accepted := (decides (old.set i fresh) List.length_set reads).mpr ok
+  have first := (overlap old (x :: links)).mp ok i inside offered
+  have second := (overlap _ (x :: links)).mp accepted i (by simpa) offered
+  have same := first.trans second.symm
+  rw [List.getElem_set_self] at same
+  exact False.elim (diff same)
+
+theorem probe_bound (a b : A) (two : a ≠ b) {old links : List A} {x : A}
+    (ok : agrees old (.same x links)) :
+    (∀ probes, DecidesAt old x links probes → min old.length (links.length + 1) ≤ probes.length) ∧
+    ∃ probes, probes.length = min old.length (links.length + 1) ∧ DecidesAt old x links probes := by
+  constructor
+  · intro probes decides
+    simpa using List.nodup_range.length_le_of_subset (each_held a b two ok decides)
+  · exact ⟨_, List.length_range, read_overlap old x links⟩
+
+/-- Even on rejection the result depends on some held letter. One
+disagreeing position certifies it once found. Locating that position may
+still inspect the whole overlap. -/
+theorem refusal_certificate {old links : List A} {x : A} (bad : ¬agrees old (.same x links)) :
+    ¬DecidesAt old x links [] ∧
+    ∃ i, i < min old.length (links.length + 1) ∧ DecidesAt old x links [i] := by
+  constructor
+  · intro empty
+    let offered := x :: links
+    by_cases shorter : old.length ≤ offered.length
+    · have length : (offered.take old.length).length = old.length := by
+        simp only [List.length_take, Nat.min_eq_left shorter]
+      exact bad ((empty _ length (by simp)).mp (Or.inl (List.take_prefix _ _)))
+    · have length : (offered ++ old.drop offered.length).length = old.length := by
+        rw [List.length_append, List.length_drop]
+        omega
+      exact bad ((empty _ length (by simp)).mp (Or.inr (List.prefix_append _ _)))
+  · have conflict : ∃ (i : Nat) (h : i < old.length) (k : i < (x :: links).length),
+        old[i] ≠ (x :: links)[i] := by
+      apply Classical.byContradiction
+      intro no
+      apply bad
+      rw [agrees, overlap]
+      intro i h k
+      exact Decidable.byContradiction (fun diff => no ⟨i, h, k, diff⟩)
+    obtain ⟨i, h, k, diff⟩ := conflict
+    refine ⟨i, Nat.lt_min.mpr ⟨h, k⟩, ?_⟩
+    intro proposal length reads
+    refine ⟨?_, fun ok => False.elim (bad ok)⟩
+    intro ok
+    have same := reads i List.mem_cons_self
+    rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem h] at same
+    have matching := (overlap proposal (x :: links)).mp ok i (by omega) k
+    exact False.elim (diff ((Option.some.inj same).symm.trans matching))
+
+end Probes
+
+/-- Count held letters inspected, stopping at the first discrepancy. -/
+def inspected : List A → List A → Nat
+  | x :: xs, y :: ys => if x = y then 1 + inspected xs ys else 1
+  | _, _ => 0
+
+theorem inspected_bound (old offered : List A) :
+    inspected old offered ≤ min old.length offered.length ∧
+    (old <+: offered ∨ offered <+: old →
+      inspected old offered = min old.length offered.length) := by
+  induction old generalizing offered with
+  | nil => simp [inspected]
+  | cons x xs ih =>
+    cases offered with
+    | nil => simp [inspected]
+    | cons y ys =>
+      by_cases eq : x = y
+      · subst y
+        have prior := ih ys
+        simp only [inspected, ↓reduceIte, List.length_cons, List.cons_prefix_cons,
+          true_and] at *
+        exact ⟨by omega, fun ok => by have := prior.2 ok; omega⟩
+      · simp [inspected, eq, Ne.symm eq]
+
+theorem first_conflict (old offered : List A) (bad : ¬(old <+: offered ∨ offered <+: old)) :
+    0 < inspected old offered ∧
+    (∀ i, i + 1 < inspected old offered → old[i]? = offered[i]?) ∧
+    old[inspected old offered - 1]? ≠ offered[inspected old offered - 1]? := by
+  induction old generalizing offered with
+  | nil => simp at bad
+  | cons x xs ih =>
+    cases offered with
+    | nil => simp at bad
+    | cons y ys =>
+      by_cases eq : x = y
+      · subst y
+        have badTail : ¬(xs <+: ys ∨ ys <+: xs) := by simpa using bad
+        obtain ⟨pos, before, last⟩ := ih ys badTail
+        simp only [inspected, ↓reduceIte]
+        refine ⟨by omega, ?_, ?_⟩
+        · intro i earlier
+          cases i with
+          | zero => rfl
+          | succ i => exact before i (by omega)
+        · rw [show 1 + inspected xs ys - 1 = (inspected xs ys - 1) + 1 by omega]
+          exact last
+      · simp [inspected, eq]
+
+def supplied : Reply A → Nat
+  | .same _ links | .roll _ links => links.length
+
+def charged (old : List A) : Reply A → Nat
+  | .same x links => inspected old (x :: links)
+  | .roll _ _ => 0
+
+def discarded (old : List A) : Reply A → Nat
+  | .same _ _ => 0
+  | .roll _ _ => old.length
+
+theorem conservation (old : List A) (reply : Reply A) (ok : agrees old reply) :
+    charged old reply + discarded old reply + (select old reply).length = old.length + supplied reply := by
+  cases reply with
+  | roll => simp [charged, discarded, select, supplied]
+  | same x links =>
+    rw [charged, (inspected_bound old (x :: links)).2 ok, discarded, select, supplied]
+    split <;> simp only [List.length_cons, List.length_tail] at * <;> omega
+
+def work (old : List A) : List (Reply A) → Nat
+  | [] => 0
+  | reply :: later => charged old reply +
+      if agrees old reply then work (select old reply) later else 0
+
+def retired (old : List A) : List (Reply A) → Nat
+  | [] => 0
+  | reply :: later => discarded old reply +
+      if agrees old reply then retired (select old reply) later else 0
+
+/-- Within one pass a sharper accounting than summing the per-reply caps.
+Each initially held or incoming link pays once, is discarded on a roll,
+or remains outstanding. This counts comparisons, excluding prior verification,
+retried passes, physical reads and the work of establishing a roll. -/
+theorem total {old next : List A} {future : List (Reply A)} (ok : run old future = some next) :
+    work old future + retired old future + next.length = old.length + (future.map supplied).sum := by
+  induction future generalizing old with
+  | nil =>
+    rw [run] at ok
+    cases ok
+    simp [work, retired]
+  | cons reply later ih =>
+    rw [run] at ok
+    split at ok
+    · rename_i good
+      have now := conservation old reply good
+      have after := ih ok
+      simp only [work, retired, good, ↓reduceIte, List.map_cons, List.sum_cons]
+      omega
+    · contradiction
+
+theorem linear (old : List A) (future : List (Reply A)) :
+    work old future + retired old future ≤ old.length + (future.map supplied).sum := by
+  induction future generalizing old with
+  | nil => simp [work, retired]
+  | cons reply later ih =>
+    simp only [work, retired, List.map_cons, List.sum_cons]
+    split
+    · rename_i good
+      have now := conservation old reply good
+      have after := ih (select old reply)
+      omega
+    · cases reply with
+      | roll => simp [discarded, charged]
+      | same x links =>
+        have bound := (inspected_bound old (x :: links)).1
+        simp only [charged, discarded]
+        omega
+
 end RTDB.Log.PacketCover

@@ -45,6 +45,45 @@
     "proof::cover::advance_index": "rust/crates/log/src/segment_log/cover.rs"
   },
   "controls": {
+    "omit_probe": {
+      "defect": "The cost omits the held seal compared with the incoming packet.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "find": "proof! { *scanned = Ghost(1nat); }",
+          "replace": "proof! { *scanned = Ghost(0nat); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "function": "advance_cover",
+          "category": "invariant not satisfied before loop"
+        },
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "function": "advance_cover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bypass_conflict": {
+      "defect": "The reply stops at a later seal while claiming the first conflict exactly.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "find": "if !links[i].reseals(&rest[i]) { return None; }",
+          "replace": "if !links[i].reseals(&rest[i]) { #[cfg(verus_keep_ghost)] proof! { *scanned = Ghost(scanned@ + 1); } return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "function": "advance_cover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "erase_chain": {
       "defect": "A reply changes the promised ciphertext chain.",
       "mutate": [
