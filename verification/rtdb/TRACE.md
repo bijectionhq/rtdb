@@ -1587,6 +1587,23 @@ The asynchronous calls, identity of the stand, authenticity of page and trim rep
 
 ## Recovery after a retained checkpoint
 
+[Register placement](RTDB/Recovery/RegisterPlacement.lean) asks what ordering information survives a checkpoint with top and schema registers.
+`quotient` proves that two register lists have the same future behavior exactly when their two ordered page bodies coincide.
+This language includes inspection of either page, family lookup, replacement, erasure and repeated recovery.
+`restored` preserves every first match, including absence, and `admission` preserves uniqueness and any per-family acceptance rule.
+The [production placement proof](../verus/entry/checkpoint.rs) checks the corresponding lookup and admission through the encoded pages.
+The Lean and Verus statements use separate representations.
+
+Suppose a reader already has the two pages, of lengths `m` and `n`.
+If the original interleaving is observable, `exact_codes` requires exactly $\binom{m+n}{m}$ possible extra codewords.
+Even observing just the page of origin of each slot forces that many.
+Count the schema registers preceding each successive top register, leaving the trailing count implicit.
+`recover` interleaves the pages from these `m` counts and `packed` realizes every vector of `m` natural numbers of sum at most `n`.
+This reduces both directions to the charge enumeration below.
+`valid_codes` transfers the bound to admitted histories whenever the two pages come from one admitted list.
+`bit_budget` gives the corresponding fixed-width bound and `mixed` exhibits the first missing bit on two frames.
+Storage for page bodies and decoder working memory are outside this bound.
+
 [The charge quotient](RTDB/Recovery/Charges.lean) asks how much information an owner needs to report retained bytes, refuse overflow and handle a canceled or accepted group.
 With a positive capacity and the right to remove any prefix, `quotient` forces the entire list of charges.
 Even a trailing zero is observable by releasing the common prefix, appending one byte and removing one record.
