@@ -694,7 +694,7 @@ fn types_cover_scalar(known: &LogicalType, scalar: &ScalarType) -> bool {
     }
 }
 
-pub(super) fn is_bound_comparable_type(ty: &LogicalType) -> bool {
+fn is_bound_comparable_type(ty: &LogicalType) -> bool {
     ty.legs().iter().all(|leg| {
         matches!(
             leg,
@@ -731,6 +731,57 @@ pub(super) struct MemoryRun {
     pub(super) _scratch: Arc<MemoryReservation>,
 }
 
+pub(super) fn cutoff_precedes<'a>(
+    plan: &SortPlan,
+    columns: &[usize],
+    shape: BatchShape,
+    limit: usize,
+    ordered: usize,
+    bound: &OrderBound,
+    at: impl FnOnce(usize) -> (&'a ColumnBatch, usize),
+) -> Result<bool> {
+    let [key, tail @ ..] = plan.order.as_slice() else {
+        return Ok(false);
+    };
+    let direction = Direction::new(key.descending, key.nulls_first);
+    let key_type = &plan.schema.fields()[columns[0]].data_type;
+    if !bound_cutoff::consults(
+        direction == bound.direction(),
+        is_bound_comparable_type(key_type),
+        limit,
+        ordered,
+    ) {
+        return Ok(false);
+    }
+    let (batch, row) = at(limit - 1);
+    let _scratch = plan
+        .work
+        .memory()
+        .reserve(key_bound(batch, columns, row, size_of::<Value>())?)?;
+    let value = batch.columns[columns[0]].execution_value(row, shape.admits_dates())?;
+    let key = OrderKey::from_value(&value, ZoneId::parse(plan.work.timezone())?)?;
+    let order = bound_cutoff::Comparison::from(direction.compare_key(&key, bound.key()));
+    let row_iid = match tail {
+        [] => None,
+        [tie] => {
+            let iid_column = columns[1];
+            let field = &plan.schema.fields()[iid_column];
+            let is_iid = field.name == rtdb_format::system_column::SystemColumn::Iid.name()
+                && field.data_type == LogicalType::Scalar(ScalarType::FixedSizeBinary(16));
+            if !bound_cutoff::iid_tie(direction.descending, tie.descending, is_iid) {
+                return Ok(false);
+            }
+            let Value::FixedSizeBinary(iid) = batch.columns[iid_column].execution_value(row, shape.admits_dates())? else {
+                return Ok(false);
+            };
+            Some(u128::from_be_bytes(*Iid::from_slice(&iid)?.as_bytes()))
+        }
+        _ => return Ok(false),
+    };
+    let bound_iid = bound.iid().map(|iid| u128::from_be_bytes(*iid.as_bytes()));
+    Ok(bound_cutoff::precedes(direction.descending, order, row_iid, bound_iid))
+}
+
 impl MemoryRun {
     fn prefix_precedes(
         &self,
@@ -740,48 +791,10 @@ impl MemoryRun {
         limit: usize,
         bound: &OrderBound,
     ) -> Result<bool> {
-        let [key, tail @ ..] = plan.order.as_slice() else {
-            return Ok(false);
-        };
-        let direction = Direction::new(key.descending, key.nulls_first);
-        let key_type = &plan.schema.fields()[columns[0]].data_type;
-        if !bound_cutoff::consults(
-            direction == bound.direction(),
-            is_bound_comparable_type(key_type),
-            limit,
-            self.order.len(),
-        ) {
-            return Ok(false);
-        }
-        let cutoff = self.order.as_slice()[limit - 1];
-        let (source, row) = self.positions[cutoff];
-        let batch = &self.batches[source].as_ref().expect("selected page still exists").batch;
-        let _scratch = plan
-            .work
-            .memory()
-            .reserve(key_bound(batch, columns, row, size_of::<Value>())?)?;
-        let value = batch.columns[columns[0]].execution_value(row, shape.admits_dates())?;
-        let key = OrderKey::from_value(&value, ZoneId::parse(plan.work.timezone())?)?;
-        let order = bound_cutoff::Comparison::from(direction.compare_key(&key, bound.key()));
-        let row_iid = match tail {
-            [] => None,
-            [tie] => {
-                let iid_column = columns[1];
-                let field = &plan.schema.fields()[iid_column];
-                let is_iid = field.name == rtdb_format::system_column::SystemColumn::Iid.name()
-                    && field.data_type == LogicalType::Scalar(ScalarType::FixedSizeBinary(16));
-                if !bound_cutoff::iid_tie(direction.descending, tie.descending, is_iid) {
-                    return Ok(false);
-                }
-                let Value::FixedSizeBinary(iid) = batch.columns[iid_column].execution_value(row, shape.admits_dates())? else {
-                    return Ok(false);
-                };
-                Some(u128::from_be_bytes(*Iid::from_slice(&iid)?.as_bytes()))
-            }
-            _ => return Ok(false),
-        };
-        let bound_iid = bound.iid().map(|iid| u128::from_be_bytes(*iid.as_bytes()));
-        Ok(bound_cutoff::precedes(direction.descending, order, row_iid, bound_iid))
+        cutoff_precedes(plan, columns, shape, limit, self.order.len(), bound, |index| {
+            let (source, row) = self.positions[self.order.as_slice()[index]];
+            (&self.batches[source].as_ref().expect("selected page still exists").batch, row)
+        })
     }
 
     fn next(
@@ -848,7 +861,7 @@ fn gather<'a>(
     gather_rows(&sources, &rows, columns, GatherCustody::Compact, memory)
 }
 
-pub(super) fn key_bound(batch: &ColumnBatch, columns: &[usize], row: usize, slot: usize) -> Result<usize> {
+fn key_bound(batch: &ColumnBatch, columns: &[usize], row: usize, slot: usize) -> Result<usize> {
     let base = columns
         .len()
         .checked_mul(slot)

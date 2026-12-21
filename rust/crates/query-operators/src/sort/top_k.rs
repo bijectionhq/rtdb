@@ -31,18 +31,15 @@ use rtdb_value::{
     error::Result,
     float_order::f64_key,
     logical::{LogicalType, ScalarType, TimeUnit},
-    order::{Direction, OrderBound, OrderKey, TotalF64},
-    id::Iid,
-    value::Value,
-    zone::ZoneId,
+    order::{OrderBound, TotalF64},
 };
 
 use crate::BatchShape;
 use crate::morsel::{MorselConfig, MorselOutcome, ScopedMorselWork, run_morsel_workers};
 use crate::reduction::without_nullability;
-use crate::sort::{SortPlan, bound_cutoff, sort_size_error};
+use crate::sort::{SortPlan, sort_size_error};
 
-use super::batches::{MemoryRun, Source, is_bound_comparable_type, key_bound};
+use super::batches::{MemoryRun, Source, cutoff_precedes};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TopKKeySpec {
@@ -1058,51 +1055,11 @@ impl TopKHeap {
         shape: BatchShape,
         bound: &OrderBound,
     ) -> Result<bool> {
-        let [key, tail @ ..] = plan.order.as_slice() else {
-            return Ok(false);
-        };
-        let direction = Direction::new(key.descending, key.nulls_first);
-        let key_type = &plan.schema.fields()[self.key_columns[0]].data_type;
-        if !bound_cutoff::consults(
-            direction == bound.direction(),
-            is_bound_comparable_type(key_type),
-            self.limit,
-            self.heap.len(),
-        ) {
-            return Ok(false);
-        }
-        // `heap[0]` is the maximum (worst) of the top `limit` rows = the `limit`-th ordered row.
-        let cutoff = self.heap[0];
-        let batch = &self.sources[cutoff.batch as usize].as_ref().expect("live source").batch;
-        let row = cutoff.row as usize;
-        let _scratch = plan
-            .work
-            .memory()
-            .reserve(key_bound(batch, &self.key_columns, row, size_of::<Value>())?)?;
-        let value = batch.columns[self.key_columns[0]].execution_value(row, shape.admits_dates())?;
-        let key = OrderKey::from_value(&value, ZoneId::parse(plan.work.timezone())?)?;
-        let order = bound_cutoff::Comparison::from(direction.compare_key(&key, bound.key()));
-        let row_iid = match tail {
-            [] => None,
-            [tie] => {
-                let iid_column = self.key_columns[1];
-                let field = &plan.schema.fields()[iid_column];
-                let is_iid = field.name == rtdb_format::system_column::SystemColumn::Iid.name()
-                    && field.data_type == LogicalType::Scalar(ScalarType::FixedSizeBinary(16));
-                if !bound_cutoff::iid_tie(direction.descending, tie.descending, is_iid) {
-                    return Ok(false);
-                }
-                let Value::FixedSizeBinary(iid) =
-                    batch.columns[iid_column].execution_value(row, shape.admits_dates())?
-                else {
-                    return Ok(false);
-                };
-                Some(u128::from_be_bytes(*Iid::from_slice(&iid)?.as_bytes()))
-            }
-            _ => return Ok(false),
-        };
-        let bound_iid = bound.iid().map(|iid| u128::from_be_bytes(*iid.as_bytes()));
-        Ok(bound_cutoff::precedes(direction.descending, order, row_iid, bound_iid))
+        cutoff_precedes(plan, &self.key_columns, shape, self.limit, self.heap.len(), bound, |_| {
+            let cutoff = self.heap[0];
+            let batch = &self.sources[cutoff.batch as usize].as_ref().expect("live source").batch;
+            (batch, cutoff.row as usize)
+        })
     }
 
     /// Flushes all surviving rows into a single compact `ColumnBatch` (in arrival
