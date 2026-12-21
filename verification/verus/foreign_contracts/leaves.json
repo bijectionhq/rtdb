@@ -3,12 +3,28 @@
     "model": "rust/crates/value/src/budget.rs",
     "dependency": "logkeeper-law at the workspace pin (Cargo.toml `logkeeper-law`), law/src/budget.rs",
     "contract": "count_admits_one(held, limit) iff held + 1 <= limit in mathematical integers on supported usize targets. The caller supplies the charged count from the register.",
-    "conformance": "Logkeeper verification/verus/budget counts_decide_as_slots, count_admits_one postcondition and undercount control. RTDB Link count_admits_one_spec targets Budget.slots_admit_one. The two harnesses do not share a proof environment."
+    "conformance": "Logkeeper verification/verus/budget counts_decide_as_slots, count_admits_one postcondition and undercount control. RTDB Link count_admits_one_spec targets Budget.slots_admit_one. The two harnesses do not share a proof environment.",
+    "discharge": {
+      "unit": "verus/budget",
+      "record": "verification/verus/budget/evidence.json",
+      "file": "law/src/budget.rs",
+      "functions": [
+        "count_admits_one"
+      ]
+    }
   },
   "logkeeper-witness-passed": {
     "model": "rust/crates/reclaim/src/kernel_step.rs",
     "dependency": "logkeeper-law at the workspace pin (Cargo.toml `logkeeper-law`), law/src/witnessed_time.rs",
     "contract": "witness_passed(floor, deadline) == match floor { Some(lo) => deadline <= lo, None => false }: a deadline is passed only at a keeper-witnessed floor at or past it, and silence never passes (Lean Logkeeper.WitnessedTime Witness.passed; PassedSound, PassedComplete).",
-    "conformance": "Logkeeper verification/verus/witnessed_time: witness_passed's verus_spec is this contract text; laws passed_is_sound and passed_is_complete; controls passed-one-early and silence-passes."
+    "conformance": "Logkeeper verification/verus/witnessed_time: witness_passed's verus_spec is this contract text; laws passed_is_sound and passed_is_complete; controls passed-one-early and silence-passes.",
+    "discharge": {
+      "unit": "verus/witnessed_time",
+      "record": "verification/verus/witnessed_time/evidence.json",
+      "file": "law/src/witnessed_time.rs",
+      "functions": [
+        "witness_passed"
+      ]
+    }
   }
 }

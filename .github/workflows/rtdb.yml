@@ -388,8 +388,10 @@ jobs:
   # One release manifest per source revision (round 28 G5), addressed by the SHA-256 of its canonical bytes: it names the
   # node image with its `io.rtdb.capabilities` label, the issuer artifact the tag's `release` job attached, the module
   # revision (`aws/terraform/rtdb-cell`, `aws/terraform/rtdb-pool`), each pool class's default limits and sizing
-  # (`rtdb-pool/pool-classes.json`) and the Logkeeper module and keeper image the cell module composes. Schema: rust/release/release-manifest.schema.json. The runner must be able to read both images'
-  # registries. Every intermediate file stays outside the checkout, which `manifest.py` requires clean.
+  # (`rtdb-pool/pool-classes.json`), the Logkeeper module and keeper image the cell module composes, and the Logkeeper
+  # sources RTDB's proofs rest on with each upstream proof record judged at the linked Logkeeper commit, which the job
+  # fetches by its full hash into a bare Git directory and only reads. Schema: rust/release/release-manifest.schema.json.
+  # The runner must be able to read both images' registries. Every intermediate file stays outside the checkout, which `manifest.py` requires clean.
   release-manifest:
     name: Release manifest
     if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v') && inputs.node_image != '' && inputs.keeper_image != ''
@@ -414,10 +416,14 @@ jobs:
           (cd "$work/dist" && sha256sum --check "$issuer.sha256")
           docker buildx imagetools inspect "$NODE_IMAGE" --format '{{json .Image}}' > "$work/node-image.json"
           docker buildx imagetools inspect "$KEEPER_IMAGE" --format '{{json .Image}}' > "$work/keeper-image.json"
+          logkeeper="$(python3 -I -B -c 'import sys; sys.path.insert(0, "rust/release"); from build import selected_logkeeper_revision; from release_support import REPOSITORY; print(selected_logkeeper_revision(REPOSITORY))')"
+          git init -q --bare "$work/logkeeper.git"
+          git -C "$work/logkeeper.git" fetch -q --depth=1 https://github.com/bijectionhq/logkeeper.git "$logkeeper"
           python3 -I -B rust/release/manifest.py --version "$version" \
             --node-image "$NODE_IMAGE" --node-image-config "$work/node-image.json" \
             --issuer "$work/dist/$issuer" \
             --keeper-image-digest "${KEEPER_IMAGE##*@}" --keeper-image-config "$work/keeper-image.json" \
+            --logkeeper-git "$work/logkeeper.git" \
             --output "$work/manifest" | tee "$work/manifest.digest"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

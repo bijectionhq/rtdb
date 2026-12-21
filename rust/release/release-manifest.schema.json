@@ -2,10 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/bijectionhq/rtdb/rust/release/release-manifest.schema.json",
   "title": "RTDB release manifest",
-  "description": "One RTDB source revision's release (round 28 G5). Its address is the SHA-256 of the exact published file, written `sha256:<hex>`. The publisher encodes the file as canonical JSON (sorted keys, no insignificant whitespace, UTF-8). Consumers verify the file bytes against the accepted address before decoding. It names the node image with its capabilities label, the identity issuer artifact, the module revision, every pool class's default limits and sizing, and the Logkeeper module and keeper image the cell module composes. rust/release/manifest.py assembles and checks it.",
+  "description": "One RTDB source revision's release (round 28 G5). Its address is the SHA-256 of the exact published file, written `sha256:<hex>`. The publisher encodes the file as canonical JSON (sorted keys, no insignificant whitespace, UTF-8). Consumers verify the file bytes against the accepted address before decoding. It names the node image with its capabilities label, the identity issuer artifact, the module revision, every pool class's default limits and sizing, the Logkeeper module and keeper image the cell module composes, and the Logkeeper sources and upstream evidence RTDB's proofs rest on. rust/release/manifest.py assembles and checks it.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "rtdb", "node_image", "issuer", "modules", "pool_classes", "logkeeper"],
+  "required": ["schema_version", "rtdb", "node_image", "issuer", "modules", "pool_classes", "logkeeper", "proof"],
   "properties": {
     "schema_version": {"const": 1},
     "rtdb": {
@@ -87,9 +87,54 @@
           }
         }
       }
+    },
+    "proof": {
+      "description": "What RTDB's proofs rest on in Logkeeper, kept apart from the linked and deployed `logkeeper.revision`. A record of a claim, not proof execution.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["logkeeper", "assumptions"],
+      "properties": {
+        "logkeeper": {
+          "description": "The Logkeeper commit the RTDB Lean package declares in lakefile.lean and the one its frozen lake-manifest.json resolved. RTDB Lean claims are over `resolved`.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["declared", "resolved"],
+          "properties": {
+            "declared": {"$ref": "#/$defs/revision"},
+            "resolved": {"$ref": "#/$defs/revision"}
+          }
+        },
+        "assumptions": {
+          "description": "One entry per foreign contract in verification/verus/foreign_contracts/leaves.json, sorted by contract: the Logkeeper proof unit that must discharge it at `logkeeper.revision` and the judged state of its published record.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/assumption"}
+        }
+      }
     }
   },
   "$defs": {
+    "assumption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contract", "relied_by", "model", "owner", "unit", "revision", "record", "file", "functions", "state", "detail"],
+      "properties": {
+        "contract": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+        "relied_by": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^verus/[a-z0-9_]+$"}},
+        "model": {"type": "string", "pattern": "^rust/crates/[^ ]+\\.rs$"},
+        "owner": {"const": "https://github.com/bijectionhq/logkeeper.git"},
+        "unit": {"type": "string", "pattern": "^verus/[a-z0-9_]+$"},
+        "revision": {"$ref": "#/$defs/revision"},
+        "record": {"type": "string", "pattern": "^verification/verus/[a-z0-9_]+/evidence\\.json$"},
+        "file": {"type": "string", "pattern": "^[a-z0-9_/]+\\.rs$"},
+        "functions": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]*$"}},
+        "state": {"enum": ["unknown", "absent", "conflict", "failed", "unsupported", "toolchain", "stale", "missing", "current"]},
+        "detail": {"type": "string", "pattern": "\\S"},
+        "source": {"$ref": "#/$defs/revision"},
+        "result": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "premises": {"type": "array", "items": {"type": "string", "pattern": "\\S"}}
+      }
+    },
     "revision": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
     "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "module": {

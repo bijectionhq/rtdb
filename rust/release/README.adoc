@@ -95,15 +95,27 @@ It names:
 * `issuer`: the `rtdb-identity-issuer-<version>-linux-arm64.zip` artifact and its SHA-256;
 * `modules`: the module source, the revision, and the git tree of `aws/terraform/rtdb-cell` and `aws/terraform/rtdb-pool` at it;
 * `pool_classes`: each pool class's (`cell`, `installation`) default limits (`quota_bytes`, `max_record_bytes`, `max_open_per_node`), node and worker sizing, and read follower floor, ceiling and target (`followers`: `min`, `max`, `target` bounded reads per second per follower, task `cpu` and `memory`), the `classes` of link:../../aws/terraform/rtdb-pool/pool-classes.json[`rtdb-pool/pool-classes.json`], which `rtdb-pool` runs for any limit or size its root is not given and whose `sources` cite each number;
-* `logkeeper`: the Logkeeper revision `Cargo.lock` pins, the upstream `logkeeper-cluster` source of the cell's keeper fleet, and the keeper image digest built from it.
+* `logkeeper`: the Logkeeper revision `Cargo.lock` pins, the upstream `logkeeper-cluster` source of the cell's keeper fleet, and the keeper image digest built from it;
+* `proof`: what RTDB's proofs rest on in Logkeeper, recorded apart from `logkeeper`.
+`proof.logkeeper` is the commit the RTDB Lean package declares in `verification/rtdb/lakefile.lean` (`declared`) and the one its frozen `lake-manifest.json` resolved (`resolved`).
+`proof.assumptions` has one entry per foreign contract in link:../../verification/verus/foreign_contracts/leaves.json[`foreign_contracts/leaves.json`], sorted by `contract`: the RTDB Verus units that select it (`relied_by`), its RTDB `model`, the Logkeeper proof unit (`verus/<area>`) that must discharge it for `file` and `functions`, the record path, `revision` (always `logkeeper.revision`), and the judged `state` with a `detail` naming the next action.
+A readable record adds its `source` commit, `result` digest and caller `premises`.
 
-Use the manifest's `logkeeper.revision` to select the keeper contract for the cell, dependent runtimes, and proof inputs.
+Use the manifest's `logkeeper.revision` to select the keeper contract for the cell and dependent runtimes.
+RTDB's Lean claims are over `proof.logkeeper.resolved`; they carry over to `logkeeper.revision` only when `declared`, `resolved` and `logkeeper.revision` are one commit.
+An upstream assumption discharges only in state `current`: Logkeeper's committed `verification/verus/<area>/evidence.json` at `logkeeper.revision` passed, names that unit, covers every named function with a negative control, and every input and toolchain pin digest it lists still matches that commit's bytes.
+A record made at an earlier `source` with unchanged inputs is `current` (version-only drift).
+Otherwise the state is `unknown` (no Git database holding the commit was supplied, or the record is unreadable), `absent`, `conflict`, `failed`, `unsupported`, `toolchain` (a pin changed: rerun), `stale` (an input changed: rerun) or `missing` (a named function is uncovered).
+RTDB's own Verus evidence never discharges an upstream assumption, and a missing or stale upstream record holds the claim without refusing the manifest.
+`python3 rust/release/upstream_evidence.py --logkeeper-git DIR` prints the same judgement for the current checkout.
 
 `manifest.py` assembles the manifest from a clean checkout and checks the node image's revision and capabilities labels, the issuer's version and digest, and the keeper fleet's upstream ref and image revision against `Cargo.lock`.
+With `--logkeeper-git DIR`, a Git database holding the locked Logkeeper commit, it reads each upstream proof record at that commit with `git cat-file` and fetches nothing; without it every assumption is `unknown`.
 The effective issuer-backed keeper fleet is part of the recorded cell module tree.
 The node image label and release manifest both require one workspace Logkeeper revision and a matching product lock entry for each declared package.
 The observer lock covers its own dependency subset at the same revision.
-The persisted-name declaration and the direct Logkeeper dependency in the Lake declaration and manifest must select that same revision.
+The persisted-name declaration must select that same revision.
+The Lake declaration and manifest must each name one exact direct Logkeeper commit; they are recorded in `proof.logkeeper`, not required to match.
 Assembly rejects duplicate JSON fields in either input.
 Agreement identifies source only and says nothing about proof execution or the completeness of the recorded format names.
 It writes `rtdb-release-manifest-<hex>.json` and prints the digest; assembling it publishes nothing.
@@ -114,6 +126,7 @@ python3 rust/release/manifest.py --version 0.1.0 \
   --node-image "$NODE_IMAGE" --node-image-config node-image.json \
   --issuer dist/rtdb-identity-issuer-0.1.0-linux-arm64.zip \
   --keeper-image-digest "$KEEPER_DIGEST" --keeper-image-config keeper-image.json \
+  --logkeeper-git "$LOGKEEPER_GIT" \
   --output build/release/manifest
 ----
 

@@ -3,9 +3,10 @@
 
 The manifest names, for one clean source revision: the node image with its `io.rtdb.capabilities` label, the identity
 issuer artifact, the Terraform module revision (`aws/terraform/rtdb-cell`, `aws/terraform/rtdb-pool`), the pool
-classes' default limits and sizing (`rtdb-pool`'s `pool-classes.json`), and the keeper fleet's Logkeeper source and
-keeper image. Its schema is `release-manifest.schema.json`. The address is the
-SHA-256 of the exact JSON file. Assembling it publishes nothing.
+classes' default limits and sizing (`rtdb-pool`'s `pool-classes.json`), the keeper fleet's Logkeeper source and
+keeper image, and, apart from those linked and deployed identities, the Logkeeper sources RTDB's proofs rest on: the
+Lean package's declared and resolved commits and each foreign contract's upstream record state. Its schema is
+`release-manifest.schema.json`. The address is the SHA-256 of the exact JSON file. Assembling it publishes nothing.
 """
 
 import argparse
@@ -20,6 +21,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from build import declared_capabilities, selected_logkeeper_revision
 from release_support import REPOSITORY, digest, git
+from upstream_evidence import assumptions
 
 SCHEMA = HERE / "release-manifest.schema.json"
 CAPABILITIES = HERE / "capabilities.json"
@@ -100,6 +102,11 @@ def check(manifest, schema=None):
         raise ValueError("capability features must be sorted")
     if not manifest["issuer"]["file"].startswith(f"rtdb-identity-issuer-{manifest['rtdb']['version']}-"):
         raise ValueError("the issuer artifact is another version's")
+    assumed = manifest["proof"]["assumptions"]
+    if [entry["contract"] for entry in assumed] != sorted({entry["contract"] for entry in assumed}):
+        raise ValueError("proof assumptions must be sorted and name each foreign contract once")
+    if any(entry["revision"] != manifest["logkeeper"]["revision"] for entry in assumed):
+        raise ValueError("a proof assumption is judged at another Logkeeper revision than the one RTDB links")
     for name, entry in manifest["pool_classes"].items():
         if any(entry[service]["min"] > entry[service]["max"] for service in ("node", "worker", "followers")):
             raise ValueError(f"pool class {name} scales below where it starts")
@@ -228,7 +235,18 @@ def issuer(path, version):
     return {"file": path.name, "sha256": sha256}
 
 
-def assemble(repository, version, node_reference, node_inspection, issuer_path, keeper_digest, keeper_inspection):
+def proof(repository, logkeeper, logkeeper_git=None):
+    """The Logkeeper sources RTDB's proofs rest on, recorded rather than required equal to the linked `logkeeper`:
+    the Lean package's declared and resolved commits, and each foreign contract's upstream record judged at
+    `logkeeper` from `logkeeper_git` (unknown without it)."""
+    return {
+        "logkeeper": proof_logkeeper_selection(repository),
+        "assumptions": assumptions(repository, logkeeper, logkeeper_git),
+    }
+
+
+def assemble(repository, version, node_reference, node_inspection, issuer_path, keeper_digest, keeper_inspection,
+             logkeeper_git=None):
     if git(repository, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("a release manifest requires a clean source checkout")
     revision = git(repository, "rev-parse", "HEAD")
@@ -237,8 +255,6 @@ def assemble(repository, version, node_reference, node_inspection, issuer_path, 
         raise ValueError("the keeper fleet is based on another Logkeeper revision than Cargo.lock pins")
     if persisted_logkeeper_ref(repository) != logkeeper:
         raise ValueError("the persisted-name declaration pins another Logkeeper revision than Cargo.lock")
-    if proof_logkeeper_ref(repository) != logkeeper:
-        raise ValueError("the RTDB proof manifest pins another Logkeeper revision than Cargo.lock")
     capabilities = declared_capabilities(repository / "rust/release/capabilities.json")
     manifest = {
         "schema_version": 1,
@@ -254,6 +270,7 @@ def assemble(repository, version, node_reference, node_inspection, issuer_path, 
             "module": {"source": LOGKEEPER_MODULE, "ref": logkeeper},
             "keeper_image": keeper_image(keeper_digest, keeper_inspection, logkeeper),
         },
+        "proof": proof(repository, logkeeper, logkeeper_git),
     }
     return manifest
 
@@ -277,11 +294,13 @@ def main():
     parser.add_argument("--keeper-image-digest", required=True, help="The Logkeeper keeper image index digest, sha256:<digest>")
     parser.add_argument("--keeper-image-config", type=Path, required=True,
                         help="`docker buildx imagetools inspect --format '{{json .Image}}'` of the keeper image")
+    parser.add_argument("--logkeeper-git", type=Path,
+                        help="A Git database holding the Logkeeper commit Cargo.lock pins; without it every upstream proof record is unknown")
     parser.add_argument("--output", type=Path, required=True, help="A directory that does not exist yet")
     args = parser.parse_args()
     manifest = assemble(
         REPOSITORY, args.version, args.node_image, json.loads(args.node_image_config.read_text()), args.issuer,
-        args.keeper_image_digest, json.loads(args.keeper_image_config.read_text()),
+        args.keeper_image_digest, json.loads(args.keeper_image_config.read_text()), args.logkeeper_git,
     )
     print(write_manifest(args.output, manifest))
 

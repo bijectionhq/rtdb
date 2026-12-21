@@ -7,6 +7,7 @@ from pathlib import Path
 
 import manifest as release
 from build import locked_logkeeper_revision, selected_logkeeper_revision
+from upstream_evidence import LEAVES
 from manifest import CAPABILITIES_LABEL, LOGKEEPER_LABEL, REVISION_LABEL, canonical, check, manifest_digest
 
 REVISION = "a" * 40
@@ -33,6 +34,19 @@ def sample():
         "logkeeper": {"revision": LOGKEEPER,
                       "module": {"source": "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster", "ref": LOGKEEPER},
                       "keeper_image": {"digest": "sha256:" + "9" * 64}},
+        "proof": {"logkeeper": {"declared": "7" * 40, "resolved": "8" * 40}, "assumptions": [
+            assumption("logkeeper-count-admits-one", "verus/budget", "law/src/budget.rs", "count_admits_one"),
+            assumption("logkeeper-witness-passed", "verus/witnessed_time", "law/src/witnessed_time.rs", "witness_passed"),
+        ]},
+    }
+
+
+def assumption(contract, unit, file, function):
+    return {
+        "contract": contract, "relied_by": ["verus/reclaim_kernel_step"], "model": "rust/crates/reclaim/src/kernel_step.rs",
+        "owner": "https://github.com/bijectionhq/logkeeper.git", "unit": unit, "revision": LOGKEEPER,
+        "record": f"verification/verus/{unit.removeprefix('verus/')}/evidence.json", "file": file, "functions": [function],
+        "state": "absent", "detail": "Logkeeper publishes no record",
     }
 
 
@@ -80,6 +94,15 @@ class ManifestTest(unittest.TestCase):
             lambda m: m["pool_classes"]["installation"]["followers"].update(min=-1),
             lambda m: m["pool_classes"]["installation"]["followers"].update(max=0),
             lambda m: m["pool_classes"]["installation"]["followers"].update(count=2),
+            lambda m: m.pop("proof"),
+            lambda m: m["proof"].pop("logkeeper"),
+            lambda m: m["proof"]["logkeeper"].update(resolved="HEAD"),
+            lambda m: m["proof"]["assumptions"][0].update(state="passed"),
+            lambda m: m["proof"]["assumptions"][0].update(owner="https://github.com/bijectionhq/rtdb.git"),
+            lambda m: m["proof"]["assumptions"][0].update(record="evidence.json"),
+            lambda m: m["proof"]["assumptions"][0].update(result="short"),
+            lambda m: m["proof"]["assumptions"][0].pop("detail"),
+            lambda m: m["proof"]["assumptions"][0].update(revision_of_proof="1" * 40),
         ]:
             manifest = sample()
             mutate(manifest)
@@ -93,6 +116,9 @@ class ManifestTest(unittest.TestCase):
             lambda m: m["node_image"].update(digest="sha256:" + "3" * 64),
             lambda m: m["issuer"].update(file="rtdb-identity-issuer-0.2.0-linux-arm64.zip"),
             lambda m: m["node_image"]["capabilities"].update(features=["route.moved", "cell.pool-roots"]),
+            lambda m: m["proof"]["assumptions"][1].update(revision="1" * 40),
+            lambda m: m["proof"]["assumptions"].reverse(),
+            lambda m: m["proof"]["assumptions"].append(dict(m["proof"]["assumptions"][0], state="unknown")),
         ]:
             manifest = sample()
             mutate(manifest)
@@ -147,12 +173,34 @@ class ManifestTest(unittest.TestCase):
         check(manifest)
         self.assertEqual({entry["followers"]["min"] for entry in classes.values()}, {0})
 
-    def test_the_cell_module_observer_and_proofs_share_the_product_logkeeper_revision(self):
+    def test_the_cell_module_and_observer_share_the_product_logkeeper_revision(self):
         revision = selected_logkeeper_revision(release.REPOSITORY)
         self.assertEqual(release.composed_logkeeper_ref(release.REPOSITORY), revision)
         self.assertEqual(locked_logkeeper_revision(release.REPOSITORY / "bench/Cargo.lock"), revision)
-        self.assertEqual(release.proof_logkeeper_ref(release.REPOSITORY), revision)
         self.assertEqual(release.persisted_logkeeper_ref(release.REPOSITORY), revision)
+
+    def test_a_proof_package_on_another_logkeeper_is_recorded_apart_from_the_linked_revision(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repository = Path(directory)
+            proof = repository / "verification/rtdb"
+            proof.mkdir(parents=True)
+            upstream_proof = release.REPOSITORY / "verification/rtdb"
+            resolved = release.proof_logkeeper_selection(release.REPOSITORY)["resolved"]
+            declared = release.proof_logkeeper_selection(release.REPOSITORY)["declared"]
+            (proof / "lake-manifest.json").write_bytes((upstream_proof / "lake-manifest.json").read_bytes())
+            (proof / "lakefile.lean").write_text((upstream_proof / "lakefile.lean").read_text().replace(declared, "1" * 40))
+            for path in (LEAVES, *(f"verification/verus/{area}/area.json" for area in ("pin_charge", "reclaim_kernel_step"))):
+                (repository / path).parent.mkdir(parents=True, exist_ok=True)
+                (repository / path).write_bytes((release.REPOSITORY / path).read_bytes())
+            recorded = release.proof(repository, LOGKEEPER)
+            self.assertEqual(recorded["logkeeper"], {"declared": "1" * 40, "resolved": resolved})
+            self.assertEqual({entry["revision"] for entry in recorded["assumptions"]}, {LOGKEEPER})
+            self.assertEqual({entry["state"] for entry in recorded["assumptions"]}, {"unknown"})
+            manifest = sample()
+            manifest["proof"] = recorded
+            check(manifest)
+            with self.assertRaisesRegex(ValueError, "same exact Logkeeper commit"):
+                release.proof_logkeeper_ref(repository)
 
     def test_a_matching_last_revision_cannot_hide_a_conflicting_first_revision(self):
         with tempfile.TemporaryDirectory() as directory:
