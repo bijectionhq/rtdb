@@ -70,6 +70,7 @@ import RTDB.Read.Visibility
 import RTDB.Read.VisibleWindow
 import RTDB.Read.Sections
 import RTDB.Read.CutView
+import RTDB.Read.AlignedFrame
 import RTDB.Read.EpochView
 import RTDB.Read.SeriesInstant
 import RTDB.Read.Maintenance

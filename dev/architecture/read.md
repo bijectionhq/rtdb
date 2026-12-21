@@ -1785,3 +1785,14 @@ The logical report retains mode, exactness, distance bound, examined count and b
 The execution route is diagnostic.
 For a one-hit page with distances 0, 1 and 2 and ceiling 1, moving the third candidate to 1 can preserve the winner and continuation while removing one exclusion.
 The evidence still needs complete signed inputs at the predecessor and the original custody check before any equality shortcut.
+
+## Aligned read representation
+
+`AlignedFrameBuilder::try_build` owns the mutable allocation until the last epoch and the exact row count are complete.
+A failed projection or reserve exposes no prefix, and the next build truncates to the alignment slack.
+Growth moves the entire written prefix to the new aligned start.
+The builder can therefore lend its result directly, saving one directory and padding walk.
+Incoming adapter bytes and Bijection's arena lease still require full parsing before visiting any row.
+`RTDB.Read.AlignedFrame` models this boundary on byte lists with absolute directory offsets.
+It assumes successful allocation, stable shared bytes during the borrow and an independently admitted read.
+An advisory sample can advance during staging while the returned page still belongs to the earlier cut.

@@ -13,6 +13,9 @@
 -- The exclusive end preserves trailing zero data even when the padded payload is identical.
 -- Equality of canonical frames identifies the ordered projected fields only, never the surrounding read or its authority.
 -- Admission requires an aligned base, contiguous canonical layout and exact exhaustion before borrowing any row.
+-- A builder seals directly only after writing exactly the advertised entries, checked ends, zero padding and complete epochs.
+-- Reopening the same aligned bytes preserves every occurrence including present empty fields and repeated positions.
+-- Neither an origin position nor an advisory shared epoch authenticates the surrounding read cut.
 -- After visibility resolution, UTF-8 equality and case-sensitive literal prefix scans may compare compressed put cells directly.
 -- A prefix ending inside a symbol matches that symbol when all bytes through the end of the prefix agree.
 -- At every retained cut the point index and ordered row scan expose the same event history, including deletes and purged slots.

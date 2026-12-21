@@ -221,7 +221,13 @@ impl AlignedFrameBuilder {
         if written != count {
             return Err(FrameError::Directory);
         }
-        AlignedFrameRef::parse(&self.storage[self.start..])
+        // reserve preserves the aligned prefix across relocation. Each completed
+        // entry records the previous cursor and all three ends before padding.
+        // Exact iterator exhaustion seals the directory, even for zero rows.
+        Ok(AlignedFrameRef {
+            bytes: &self.storage[self.start..],
+            count,
+        })
     }
 }
 
@@ -245,6 +251,7 @@ mod tests {
             let frame = builder.build((0..n).map(|i| sample(i as u64))).unwrap();
             let bytes = frame.as_bytes();
             assert_eq!(frame.len(), n);
+            assert_eq!(AlignedFrameRef::parse(bytes).unwrap().len(), n);
             assert!(frame.row(n).is_none());
             assert_eq!(bytes.len(), 16 + 56 * n);
             for (i, row) in frame.rows().enumerate() {
@@ -336,6 +343,37 @@ mod tests {
                 AlignedFrameRef::parse(&block.0[..128]).is_err(),
                 "{at} {bad}"
             );
+        }
+    }
+
+    #[test]
+    fn built_directory_matches_wire_after_failure_growth_and_reuse() {
+        let mut builder = AlignedFrameBuilder::default();
+        for size in [0, 7, 8, 9, 65_537, 1, 0] {
+            let value = vec![0x81; size];
+            let failed = [Ok(sample(3)), Err(FrameError::Projection)];
+            assert!(matches!(
+                builder.try_build(failed.into_iter()),
+                Err(FrameError::Projection)
+            ));
+            let rows = [3, u64::MAX, 3].into_iter().map(|epoch| FrameRow {
+                key: b"",
+                value: &value,
+                label: b"route",
+                epoch,
+            });
+            let built = builder.build(rows).unwrap();
+            let wire = AlignedFrameRef::parse(built.as_bytes()).unwrap();
+            assert_eq!(wire.len(), 3);
+            assert!(wire.rows().eq(built.rows()));
+            for (index, epoch) in [3, u64::MAX, 3].into_iter().enumerate() {
+                let row = wire.row(index).unwrap();
+                assert_eq!(row.key, b"");
+                assert_eq!(row.value, value.as_slice());
+                assert_eq!(row.label, b"route");
+                assert_eq!(row.epoch, &epoch.to_le_bytes());
+            }
+            assert!(wire.row(3).is_none());
         }
     }
 }
