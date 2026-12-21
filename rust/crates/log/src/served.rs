@@ -126,9 +126,9 @@ impl Revocations {
         let mut turn = self.log.lock().await;
         if turn.is_none() {
             let mut attempt = 0u8;
-            let (log, records) = loop {
+            let (log, replayed) = loop {
                 match ServedLog::open(
-                    Arc::clone(&self.opener.heads), Arc::clone(&self.opener.reads), self.opener.db.clone(),
+                    self.opener.heads.as_ref(), self.opener.reads.as_ref(), self.opener.db.clone(),
                 )
                 .await
                 {
@@ -146,7 +146,6 @@ impl Revocations {
                     Err(error) => return Err(served_log_error(error)),
                 }
             };
-            let replayed = ServedLedger::replay(&records);
             for incident in replayed.incidents() {
                 tracing::info!(
                     db = %Uuid::from_u128(incident.db.0), segment = %incident.segment, position = incident.claim.position.0,
@@ -164,8 +163,8 @@ impl Revocations {
         match log.append(records).await {
             Ok(()) => {}
             // Logkeeper's `Refusal::Expired` guarantees nothing landed on the expired segment, and
-            // `ServedLog::append` immediately reseals onto a fresh segment; retry once on that
-            // segment instead of abandoning the served-log turn after a committed write.
+            // only a self-seal at the same cursor leaves a seat for this retry.
+            // NoWriter discards the turn and forces fenced replay on the next call.
             Err(ServedLogError::Write(logkeeper_contract::WriteError::Definite(
                 logkeeper_contract::Refusal::Expired,
             ))) => {
@@ -587,6 +586,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_reused_position_keeps_the_old_refusal_and_the_new_settlement() {
+        let world = world();
+        let (reader, segments) = process(&world);
+        reader.serve(DB, SegmentId(5), Lsn(1), claim(4)).await.unwrap();
+        reader.settle(&database(DB), &lost_on_five());
+        reader.settle_owed(segments.as_ref()).await.unwrap();
+        let feed = reader.raised();
+        assert_eq!(feed.len(), 1);
+        drop(reader);
+
+        let (next, _) = process(&world);
+        next.serve(DB, SegmentId(6), Lsn(1), claim(4)).await.unwrap();
+        drop(next);
+
+        let (again, _) = process(&world);
+        assert_eq!(again.open().await.unwrap(), vec![DB]);
+        again.serve(DB, SegmentId(5), Lsn(1), claim(4)).await.unwrap_err();
+        again.serve(DB, SegmentId(6), Lsn(1), claim(4)).await.unwrap();
+        assert_eq!(again.raised(), feed);
+        assert_eq!(again.open_count(), 1);
+    }
+
+    #[tokio::test]
     async fn a_restarted_process_replays_its_feed_and_settles_the_claims_it_served_before_it_died() {
         let world = world();
         {
@@ -653,6 +675,12 @@ mod tests {
             .serve(DB, SegmentId(5), Lsn(1), claim(2))
             .await
             .expect("an expired served-log segment must reseal and retry transparently");
+        faults.inject(logkeeper_testkit::LogCall::Append, logkeeper_contract::Refusal::Expired.into());
+        faults.inject(logkeeper_testkit::LogCall::Reseal, logkeeper_contract::Refusal::Busy.into());
+        revocations.serve(DB, SegmentId(5), Lsn(1), claim(3)).await.unwrap_err();
+        assert!(revocations.log.lock().await.is_none());
+        revocations.serve(DB, SegmentId(5), Lsn(1), claim(2)).await.unwrap();
+        assert_eq!(revocations.ledger.lock().open(DbId(DB.as_u128())).next().unwrap().claim(), Some(claim(2)));
         let (restarted, _) = process(&world);
         let open = restarted.open().await.unwrap();
         assert_eq!(open, vec![DB]);

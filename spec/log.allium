@@ -741,7 +741,11 @@ rule DeclaredLossRestsOnItsCertificate {
     -- An interrupted lineage pass leaves the active and unvisited walks queued and wakes the next pass.
     -- The reader orders claim admission and settlement appends with their ledger updates.
     -- A failed or interrupted append requires a fenced replay before any further claim decision, including one implied by the previous ledger.
-    -- When the served log's own segment returns a definite `Refusal::Expired`, nothing landed on the expired segment and `ServedLog::append` immediately reseals onto a fresh segment; `Revocations::append` retries once on that fresh segment before abandoning the turn.
+    -- ServedLog::open folds consecutive positions from one up to the new writer base (exclusive) into a private ledger.
+    -- Revocations::log installs only the complete ledger, including ordered incidents and unsettled tails keyed by database and segment.
+    -- A hole, duplicate position, missing page or unavailable history withholds the turn even if a later record names the same position in a new segment.
+    -- When the served log's own segment returns a definite `Refusal::Expired`, nothing landed on the expired segment and Revocations::append retries once only on a successful self-seal with unchanged next position.
+    -- A failed self-seal or changed position leaves no seat and requires a fresh fenced replay.
     -- When a fast node restart reopens its own served log before the previous incarnation's silence window elapses (`Refusal::NotSilent`), `Revocations::log` waits out the reported remaining silence and retries before failing claim admission.
     -- A recorded loss refuses every position above its frontier independently of whether that attempt emits an incident.
     -- The certificate establishes neither the named keepers' termination nor any provider cancellation; the operator's terminated instances and confirmation stay statements recorded with the seal.
