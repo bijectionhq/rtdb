@@ -528,5 +528,135 @@ theorem routed
     rw [absent] at sent
     cases sent
 
+open _root_.Logkeeper.Composition (OperationAckBinding)
+
+/-- Use the untrimmed writer fact at 29, not the later fact of the trimmed run. -/
+def predecessorAck :
+    OperationAckBinding HistoryA.hash [] (HistoryA.untrimmed row 15)
+      ((line row boundary b suffix).prefixAt 0).tenure ⟨1,6,(HistoryA.batch6 row).chain⟩
+      ((line row boundary b suffix).prefixAt 0).sync Int.ofNat HistoryA.retainedFact where
+  trace := ((line row boundary b suffix).prefixAt 0).rooted.syncTrace
+  stepTimeMono := fun _ _ h => Int.ofNat_le.mpr h
+  gen := HistoryA.genesis
+  hasGen := rfl
+  inRange := show 1 ≤ 6 by decide
+  digestMatches := rfl
+  factRecorded := List.mem_cons_self
+  factWriter := rfl
+  factSeg := rfl
+  factCovers := Nat.le_refl 6
+  tenure := 1
+  tenureMatches := rfl
+
+theorem prior_not_reissued
+    (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel (List R)))
+    (guardAt : Nat → Option Writer.Guard) :
+    ¬ (((line row boundary b suffix).prefixAt 4).terminal HistoryA.inj route guardAt).effective 2 2 6 :=
+  ((line row boundary b suffix).ack_before_successor HistoryA.inj (show 0 ≤ 4 by decide)
+    (predecessorAck row boundary b suffix) route guardAt (Nat.lt_succ_self 1)
+    (terminal row boundary b suffix route guardAt).2.1).2.2
+
+def dataAck :
+    OperationAckBinding HistoryA.hash [] (throughB row boundary b)
+      ((line row boundary b suffix).prefixAt 4).tenure ⟨2,8,(batchB row boundary b).chain⟩
+      ((line row boundary b suffix).prefixAt 4).sync Int.ofNat ⟨2,8,HistoryA.votes,47,.writer⟩ where
+  trace := ((line row boundary b suffix).prefixAt 4).rooted.syncTrace
+  stepTimeMono := fun _ _ h => Int.ofNat_le.mpr h
+  gen := liveGen
+  hasGen := rfl
+  inRange := Nat.le_succ 7
+  digestMatches := rfl
+  factRecorded := List.mem_cons_self
+  factWriter := rfl
+  factSeg := rfl
+  factCovers := Nat.le_refl 8
+  tenure := 2
+  tenureMatches := rfl
+
+theorem survives {t : Sys Nat Nat R Nat}
+    (later : Steps HistoryA.hash [] (through15 row boundary b suffix) t)
+    (kept : t.lost 2 = none)
+    (few : t.erased 2 = false → ¬ Quorum liveGen.members (fun k => t.gone k 2)) :
+    history t 8 = b ∧
+      ((SegmentOpenable t 2 8 ∧ OpenableReadable t 2 8) ∨ CheckpointCovers HistoryA.hash [] t 8) :=
+  Log.Logkeeper.acknowledged_range_readable HistoryA.inj (dataAck row boundary b suffix)
+    (sent := history (throughB row boundary b)) rfl
+    (((steps11 row boundary b suffix).trans (steps15 row boundary b suffix)).trans later)
+    kept few (Nat.le_succ 7) (Nat.le_refl 8)
+
+theorem committed15 : Committed (through15 row boundary b suffix) 2 15 :=
+  ⟨liveGen, rfl, HistoryA.votes, majority,
+    voters (P := fun k => 15 ≤ (through15 row boundary b suffix).aacc k 2)
+      (Nat.le_refl 15) (Nat.le_refl 15)⟩
+
+/-- The page lists only the actual new rows. Prior digests and extensions
+    witness their positions and never become arguments to the decoder. -/
+def page11 : Log.Logkeeper.VerifiedPage HistoryA.hash [] (through11 row boundary b suffix) where
+  checkpoint := ⟨11, (attested11 row boundary b suffix).chain, history (through11 row boundary b suffix),
+    .committed 2 (attested11 row boundary b suffix)⟩
+  verified := verified11 row boundary b suffix
+  after := 6
+  records := [boundary,b,suffix 9,suffix 10,suffix 11]
+  available := Nat.le_refl 11
+  proofAt := by
+    intro i hi
+    change i < 5 at hi
+    let log := history (through11 row boundary b suffix)
+    refine ⟨chainTo HistoryA.hash [] log (6+i), log, ?_⟩
+    have slots : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 := by omega
+    rcases slots with rfl | rfl | rfl | rfl | rfl <;> rfl
+
+def attested15 : BatchSeal (List R) :=
+  let prior := suffix 14 :: suffix 13 :: suffix 12 :: (attested11 row boundary b suffix).chain
+  ⟨15,14,prior,suffix 15 :: prior,[suffix 15],(through15 row boundary b suffix).wcommit 2⟩
+
+def page15 : Log.Logkeeper.VerifiedPage HistoryA.hash [] (through15 row boundary b suffix) where
+  checkpoint := ⟨15, (attested15 row boundary b suffix).chain, history (through15 row boundary b suffix),
+    .committed 2 (attested15 row boundary b suffix)⟩
+  verified := _root_.Logkeeper.Composition.Published.verified_cut HistoryA.inj
+    (reachable15 row boundary b suffix)
+    (_root_.Logkeeper.Composition.Published.writer_installed
+      (batch := attested15 row boundary b suffix) (g := liveGen) (S := 2)
+      HistoryA.inj (reachable15 row boundary b suffix) rfl rfl (show 7 ≤ 15 by decide)
+      rfl (Nat.le_refl 15) ⟨⟨2,15,HistoryA.votes,75,.writer⟩, List.mem_cons_self, rfl, rfl, Nat.le_refl 15⟩)
+  after := 11
+  records := [suffix 12,suffix 13,suffix 14,suffix 15]
+  available := Nat.le_refl 15
+  proofAt := by
+    intro i hi
+    change i < 4 at hi
+    let log := history (through15 row boundary b suffix)
+    refine ⟨chainTo HistoryA.hash [] log (11+i), log, ?_⟩
+    have slots : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
+    rcases slots with rfl | rfl | rfl | rfl <;> rfl
+
+open RecoveredImage (Source Chunk events)
+
+/-- Re-entry at the real cut requires a physical decode including controls.
+    The authorization and application projection alone cannot supply it. -/
+theorem decoded_cut {V A : Type} (src : Source R V A)
+    {a c : Chunk V A} {fs gs : List (Core.Framed V)}
+    (first : pageFrames src.basis src.openFrame 0 (HistoryA.birthPage row).records = some fs)
+    (decodeA : fs.mapM (src.codec.read src.basis) = some a)
+    (legalA : Record.Valid src.producer (Retained.project []) a)
+    (next : pageFrames src.basis src.openFrame 6 (page11 row boundary b suffix).records = some gs)
+    (decodeB : gs.mapM (src.codec.read src.basis) = some c)
+    (legalB : Record.Valid src.producer (Retained.project (events [a])) c) :
+    RecoveredImage.Run (line row boundary b suffix) src 5 11 [a,c] := by
+  have birth : RecoveredImage.Run (line row boundary b suffix) src 0 6 [a] :=
+    .next (chunk := a) .birth (.checked (j := 0) (HistoryA.birthPage row) (Nat.le_refl 0) first decodeA legalA)
+  exact .next (chunk := c) birth
+    (.checked (j := 5) (page11 row boundary b suffix) (Nat.zero_le 5) next decodeB legalB)
+
+theorem decoded_run {V A : Type} (src : Source R V A)
+    {a c d : Chunk V A} {hs : List (Core.Framed V)}
+    (cut : RecoveredImage.Run (line row boundary b suffix) src 5 11 [a,c])
+    (tail : pageFrames src.basis src.openFrame 11 (page15 row boundary b suffix).records = some hs)
+    (decodeTail : hs.mapM (src.codec.read src.basis) = some d)
+    (legalTail : Record.Valid src.producer (Retained.project (events [a,c])) d) :
+    RecoveredImage.Run (line row boundary b suffix) src 6 15 [a,c,d] :=
+  .next (chunk := d) cut (.checked (j := 6) (page15 row boundary b suffix)
+    (Nat.le_succ 5) tail decodeTail legalTail)
+
 end
 end RTDB.System.Multi.SuccessorRun

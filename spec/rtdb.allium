@@ -496,6 +496,9 @@ invariant EncoderIdentity {
 -- The record function proves prefix agreement only and supplies no decoder input.
 -- SuccessorRun.line continues the same tenure and acceptance history through both publication groups.
 -- SuccessorRun.terminal selects the opener from the active segment and SuccessorRun.routed distinguishes an absent call route.
+-- SuccessorRun.prior_not_reissued uses the retained writer fact at step 29 to exclude an effective successor write at six.
+-- SuccessorRun.survives keeps the loss and unavailable-quorum bounds explicit.
+-- SuccessorRun.decoded_cut and decoded_run require authentication, decoding and ordered legality for every page, including controls.
 -- fenced(attempt) requires a quorum of the routed installation fenced with each voter below the first position in append admissions.
 -- A member outside that quorum may already have the packet.
 -- headLin(invoked, head) uses a position bound in the writer port.
