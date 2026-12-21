@@ -1,0 +1,180 @@
+{
+  "summary": "Count contributor selection, half-open fragment membership, signed valid-time ordering and exact cursor advancement through the delivered page.",
+  "caller_sources": [
+    "rust/crates/typed/src/count_contributors.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::cursor::collect": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "proof::cursor::finish": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "proof::cursor::first_difference": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "proof::cursor::in_fragment": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "proof::cursor::initial": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "proof::cursor::precedes": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "proof::cursor::through": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "proof::strict_page": "verification/verus/contributor_page/proof.rs",
+    "proof::transitive": "verification/verus/contributor_page/proof.rs"
+  },
+  "controls": {
+    "equal_valid_start": {
+      "defect": "Treat the same row and valid start as a second position.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "prior_start < start)",
+          "replace": "prior_start <= start)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_upper": {
+      "defect": "Admit the exclusive fragment upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "Some(hi) => precedes(key, 0, hi, 0),",
+          "replace": "Some(hi) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "in_fragment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_occurrence": {
+      "defect": "Forget the held occurrence on a committed row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "rows.push((row, Some(occurrence)));",
+          "replace": "rows.push((row, None));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "collect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admit_unreadable": {
+      "defect": "Permit unreadable rows through the adapter.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "if !readable || !select(&row)",
+          "replace": "if !select(&row)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "collect",
+          "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
+        },
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "collect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resume_at_count": {
+      "defect": "Allow a claimed cursor at the terminal count.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "Some(n) if n != 0 && n < count",
+          "replace": "Some(n) if n != 0 && n <= count"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "initial",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "continue_at_count": {
+      "defect": "Request another page after delivering the exact total.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "if taken == 0 || end >= count",
+          "replace": "if taken == 0 || end > count"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_progress": {
+      "defect": "Allow a nonterminal page with no occurrences.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "if taken == 0 || end >= count",
+          "replace": "if end >= count"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeat_delivered": {
+      "defect": "Return the old cursor count alongside a new position.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "Some((key, start)) => End::More(key, start, end),",
+          "replace": "Some((key, start)) => End::More(key, start, delivered),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_prior": {
+      "defect": "Skip the boundary comparison on the first delivered row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "Some((bound, at)) => precedes(bound, at, key.as_slice(), start),",
+          "replace": "Some((bound, at)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "finish",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

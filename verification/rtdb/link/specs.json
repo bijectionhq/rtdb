@@ -20,6 +20,12 @@
       "count_admits_one_spec": "Logkeeper.Budget.slots"
     }
   },
+  "contributor_page": {
+    "rust/crates/typed/src/count_contributors/cursor.rs": {
+      "initial": "RTDB.Read.Contributors.Cursor.initial",
+      "through": "RTDB.Read.Contributors.Cursor.through"
+    }
+  },
   "fold": {
     "rust/crates/fold-core/src/intake.rs": {
       "advances_coordinate_order": "RTDB.Core.Intake.admissible",

@@ -1,0 +1,23 @@
+[
+  {
+    "name": "repeat_origin",
+    "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "find": "Some(n) => if 0 < n && n < count { Some(n) } else { None },",
+    "replace": "Some(n) => if n < count { Some(n) } else { None },",
+    "theorem": "link_initial"
+  },
+  {
+    "name": "continue_at_count",
+    "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "find": "more && taken > 0 && delivered + taken < count",
+    "replace": "more && taken > 0 && delivered + taken <= count",
+    "theorem": "link_through"
+  },
+  {
+    "name": "finish_before_count",
+    "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "find": "!more && delivered + taken == count",
+    "replace": "!more && delivered + taken <= count",
+    "theorem": "link_through"
+  }
+]

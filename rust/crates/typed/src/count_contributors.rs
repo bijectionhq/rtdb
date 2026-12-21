@@ -15,6 +15,8 @@ use crate::{
     seek,
 };
 
+mod cursor;
+
 /// A held count is redeemed alone at the exact cut of the observation.
 pub fn redemption(queries: &[Query], exact: bool) -> Result<Option<(&Query, &Request)>> {
     match queries {
@@ -55,7 +57,7 @@ pub struct Position {
 impl Position {
     /// Whether a row sorts strictly after this position.
     fn precedes(&self, row: &Row) -> bool {
-        primary_cmp(false, &row.key(), row.valid.from, (&self.key, Some(self.valid_from))).is_gt()
+        cursor::precedes(&self.key, self.valid_from, &row.key(), row.valid.from)
     }
 }
 
@@ -87,8 +89,8 @@ pub struct Page {
 
 type Selected = (Row, Option<Occurrence>);
 
-fn primary((row, occurrence): &Selected) -> (usize, &[u8], &[u8], i64, Option<i64>, &Option<Occurrence>) {
-    (row.place.len(), &row.place, &row.id, row.valid.from, row.valid.to, occurrence)
+fn primary((row, _): &Selected) -> (usize, &[u8], &[u8], i64) {
+    (row.place.len(), &row.place, &row.id, row.valid.from)
 }
 
 /// The occurrence of an admitted committed row, which the held observation's erasure custody must name.
@@ -150,8 +152,8 @@ pub fn rebind_cursor<S: SectionSource>(
 
 /// A projection rebuilt on the pinned cut completes under the same scoped, masked row source.
 /// A page walks the selected places in storage order from its cursor, window by window, until it
-/// holds one contributor past the page or the selection ends, so a full redemption reads each
-/// selected row a bounded number of times. The terminal page proves the held count exactly.
+/// holds one contributor past the page or the selection ends. Unit selections replay the whole unit.
+/// Only a chain starting at the first page and echoing every next position establishes coverage.
 pub async fn page<S: SectionSource>(
     source: &S, defined: &Defined, budget: &mut S::Budget, scope: &ReaderScope, query: &Query,
     cut: TimedCut, answer: &TypedAnswer, observation: &RecordedAnswer, request: &Request,
@@ -171,14 +173,11 @@ pub async fn page<S: SectionSource>(
         _ => return Err(AnswerReadToken::invalid()),
     };
     let after = request.after.as_ref();
-    let delivered = match after {
-        None => 0,
-        Some(after) => {
-            let row_key = rtdb_value::place::split_key(&after.key).is_some_and(|(place, id)| !place.is_empty() && !id.is_empty());
-            if !row_key || after.delivered == 0 || after.delivered >= count { return Err(AnswerReadToken::invalid()); }
-            after.delivered
-        }
-    };
+    if let Some(after) = after {
+        let row_key = rtdb_value::place::split_key(&after.key).is_some_and(|(place, id)| !place.is_empty() && !id.is_empty());
+        if !row_key { return Err(AnswerReadToken::invalid()); }
+    }
+    let delivered = cursor::initial(count, after.map(|at| at.delivered)).ok_or_else(AnswerReadToken::invalid)?;
     let table = &query.predicate.table;
     let table_ref = table.table_ref();
     let visibility = source.visibility_column(&table_ref);
@@ -202,10 +201,13 @@ pub async fn page<S: SectionSource>(
     // Whether every selected row after the cursor has been seen.
     let mut exhausted = true;
     if access != RowAccess::Hidden {
-        let admits = |row: &Row| -> Result<bool> {
-            Ok(row.live_at(cut.system_time.0) && access.admits(visibility.and_then(|column| row.visibility_label(column)))
-                && query.predicate.matches(row) && (query.staged.is_empty() || !query.staged.edits(&row.key()))
-                && past(row) && in_fragment(row, order, lower, upper)?)
+        let collect = |selected: &mut Vec<Selected>, version, row: Row, origin| {
+            let readable = row.live_at(cut.system_time.0) && access.admits(visibility.and_then(|column| row.visibility_label(column)));
+            cursor::collect(selected, row, readable,
+                |row| query.predicate.matches(row) && (query.staged.is_empty() || !query.staged.edits(&row.key())) && past(row),
+                |row| in_fragment(row, order, lower, upper),
+                || committed(observation, &table_ref, version, origin),
+            )
         };
         let mut staged = Vec::new();
         for row in admitted_staged_rows(&query.staged, witness.cut().system_time, access, visibility).filter(|row| query.predicate.matches(row)) {
@@ -217,7 +219,7 @@ pub async fn page<S: SectionSource>(
         if crate::read::query_unit(query).is_some() {
             // A unit's rows can lie at any place: replay them all and keep those after the cursor.
             for (version, (row, origin)) in observation.admitted_data_rows(source, defined, budget).await? {
-                if admits(&row)? { selected.push((row, Some(committed(observation, &table_ref, version, origin)?))); }
+                collect(&mut selected, version, row, origin)?;
             }
         } else {
             let places = observation.selected_places(source, budget).await?;
@@ -234,7 +236,7 @@ pub async fn page<S: SectionSource>(
                     (window.into_rows(), settled)
                 };
                 for (version, (row, origin)) in rows {
-                    if admits(&row)? { selected.push((row, Some(committed(observation, &table_ref, version, origin)?))); }
+                    collect(&mut selected, version, row, origin)?;
                 }
                 let Some(settled) = settled else { break };
                 // Every candidate through the settled key is known: the walk's and the staged overlay's.
@@ -257,12 +259,10 @@ pub async fn page<S: SectionSource>(
     let known = selected.len();
     let mut contributors = Vec::new();
     let mut bytes = 0usize;
-    let mut last = None;
     for (row, occurrence) in selected.into_iter().take(PAGE_OCCURRENCES) {
         let mut size = size_of::<Contributor>().saturating_add(row.id.len()).saturating_add(row.place.len());
         let label = visibility.and_then(|column| row.visibility_label(column)).map(<[u8]>::to_vec);
         size = size.saturating_add(label.as_ref().map_or(0, Vec::len));
-        let position = (row.key(), row.valid.from);
         let units = row.units;
         size = units.iter().fold(size, |size, unit| size.saturating_add(size_of::<Vec<u8>>()).saturating_add(unit.len()));
         let mut columns = BTreeMap::new();
@@ -276,17 +276,16 @@ pub async fn page<S: SectionSource>(
         if bytes.saturating_add(size) > PAGE_BYTES { break; }
         budget.charge(size as u64)?;
         bytes += size;
-        last = Some(position);
         contributors.push(Contributor { id: row.id, place: row.place, label, units, valid: row.valid, columns, occurrence });
     }
-    let through = delivered.checked_add(contributors.len() as u64).ok_or_else(AnswerReadToken::invalid)?;
     let more = !exhausted || contributors.len() < known;
-    // The held count bounds every page, and the selection's end must meet it exactly.
-    if through > count || more != (through < count) { return Err(AnswerReadToken::invalid()); }
-    let next = match (more, last) {
-        (false, _) => None,
-        (true, Some((key, valid_from))) => Some(Position { key, valid_from, delivered: through }),
-        (true, None) => return Err(AnswerReadToken::invalid()),
+    let prior = after.map(|at| (at.key.as_slice(), at.valid_from));
+    let next = match cursor::finish(count, delivered, prior, &contributors, more, |item| {
+        (rtdb_value::place::row_key(&item.place, &item.id), item.valid.from)
+    }) {
+        cursor::End::Invalid => return Err(AnswerReadToken::invalid()),
+        cursor::End::Complete => None,
+        cursor::End::More(key, valid_from, delivered) => Some(Position { key, valid_from, delivered }),
     };
     Ok(Page { contributors, next })
 }
@@ -301,7 +300,7 @@ fn frontier(cursor: Option<&SectionCursor>) -> Option<&[u8]> {
 fn in_fragment(row: &Row, order: Option<&[String]>, lower: Option<&[u8]>, upper: Option<&[u8]>) -> Result<bool> {
     let Some(order) = order else { return Ok(true); };
     let key = seek::ordered_row_key(order, row).ok_or_else(AnswerReadToken::invalid)?;
-    Ok(lower.is_none_or(|lower| key.as_slice() >= lower) && upper.is_none_or(|upper| key.as_slice() < upper))
+    Ok(cursor::in_fragment(&key, lower, upper))
 }
 
 #[cfg(test)]
@@ -319,6 +318,33 @@ mod tests {
 
     fn at(row: &Row, delivered: u64) -> Position {
         Position { key: row.key(), valid_from: row.valid.from, delivered }
+    }
+
+    #[test]
+    fn a_terminal_count_cannot_hide_a_duplicate_or_a_cursor_regression() {
+        let earlier = row(&[3], &[4], -2);
+        let later = row(&[3], &[4], -1);
+        let project = |r: &&Row| (r.key(), r.valid.from);
+        for pair in [[&earlier, &earlier], [&later, &earlier]] {
+            assert!(matches!(cursor::finish(2, 0, None, &pair, false, project), cursor::End::Invalid));
+        }
+        let cursor::End::More(key, from, delivered) = cursor::finish(2, 0, None, &[&earlier], true, project) else {
+            panic!("the earlier valid start must leave a successor");
+        };
+        assert_eq!((&key, from, delivered), (&earlier.key(), -2, 1));
+        let prior = Some((key.as_slice(), from));
+        assert!(matches!(cursor::finish(2, delivered, prior, &[&earlier], false, project), cursor::End::Invalid));
+        assert!(matches!(cursor::finish(2, delivered, prior, &[&later], false, project), cursor::End::Complete));
+    }
+
+    #[test]
+    fn count_progress_cannot_wrap_or_continue_after_completion() {
+        assert_eq!(cursor::through(0, 0, 0, false), Some(0));
+        assert_eq!(cursor::through(2, 0, 0, true), None);
+        assert_eq!(cursor::through(2, 0, 1, false), None);
+        assert_eq!(cursor::through(u64::MAX, u64::MAX - 1, 2, false), None);
+        assert_eq!(cursor::through(u64::MAX, u64::MAX - 1, 1, true), None);
+        assert_eq!(cursor::through(u64::MAX, u64::MAX - 1, 1, false), Some(u64::MAX));
     }
 
     #[test]

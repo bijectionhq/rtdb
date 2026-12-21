@@ -1188,3 +1188,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Verus covers the run decisions and surviving bytes. The ordered map, buffer mutations, authenticated frame origin and asynchronous callers remain separate proof obligations.
 - test(replay): bind overlap controls to the live anchor caller.
   The retired `AppliedLogHead` has no caller. The replacement controls await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_multi_replay_resume_checks_digest_epoch_and_payload`.
+- fix(read): require strict Count contributor positions on every delivered page.
+  The native cases await `cargo test --locked -p rtdb-typed --lib count_contributors::` and `cargo test --locked -p rtdb-typed-memory --lib complete_count_combines_section_fragments_and_witnesses_the_last_contributor`.
+  The caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.transaction.TransactionShellTests.test_held_count_contributor_admission_and_page_boundaries`.
+  Verus checked the production cursor and Lean checked the numerical links and complete-chain coverage theorem.
+  The source projections, asynchronous selection and host consumption remain separate obligations.

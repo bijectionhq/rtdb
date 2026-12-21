@@ -407,4 +407,148 @@ theorem off_page_ceiling :
     vectorWindow 1 1 [0, 1, 1] = ([0], 3, 0) := by
   decide
 
+namespace Cursor
+
+def initial (count : Nat) (prior : Option Nat) : Option Nat :=
+  match prior with
+  | none => some 0
+  | some n => if 0 < n ∧ n < count then some n else none
+
+def through (count delivered taken : Nat) (more : Bool) : Option Nat :=
+  let total := delivered + taken
+  if more then
+    if taken = 0 ∨ count ≤ total then none else some total
+  else if total = count then some total else none
+
+theorem through_iff (count delivered taken : Nat) (more : Bool) :
+    through count delivered taken more = some (delivered + taken) ↔
+      (more = true ∧ 0 < taken ∧ delivered + taken < count) ∨
+      (more = false ∧ delivered + taken = count) := by
+  cases more <;> simp [through] <;> omega
+
+variable {T K : Type}
+
+/-- Check adjacent coordinates, starting with the predecessor's last
+actual delivery. No global ordering of the source walk is assumed. -/
+def follows (lt : T → T → Prop) (prior : Option T) : List T → Prop
+  | [] => True
+  | a :: rest => (∀ p, prior = some p → lt p a) ∧ follows lt (some a) rest
+
+theorem follows_append (lt : T → T → Prop) (prior : Option T) (xs ys : List T)
+    (populated : xs ≠ []) (left : follows lt prior xs)
+    (right : follows lt xs.getLast? ys) : follows lt prior (xs ++ ys) := by
+  induction xs generalizing prior with
+  | nil => contradiction
+  | cons a xs ih =>
+    rw [List.cons_append, follows]
+    rw [follows] at left
+    refine ⟨left.1, ?_⟩
+    cases xs with
+    | nil => exact right
+    | cons b rest => exact ih (some a) (by simp) left.2 right
+
+theorem follows_strict (lt : T → T → Prop) (trans : ∀ a b c, lt a b → lt b c → lt a c)
+    (prior : Option T) (xs : List T) (steps : follows lt prior xs) :
+    xs.Pairwise lt ∧ ∀ p, prior = some p → ∀ x ∈ xs, lt p x := by
+  induction xs generalizing prior with
+  | nil => simp
+  | cons a rest ih =>
+    rw [follows] at steps
+    obtain ⟨ordered, after⟩ := ih (some a) steps.2
+    refine ⟨List.pairwise_cons.mpr ⟨after a rfl, ordered⟩, ?_⟩
+    intro p previous x member
+    rcases List.mem_cons.mp member with rfl | later
+    · exact steps.1 p previous
+    · exact trans p a x (steps.1 p previous) (after a rfl x later)
+
+/-- A completed redemption starts at zero and echoes each next position.
+A standalone request with a caller-chosen offset is not a redemption. -/
+def drain (lt : T → T → Prop) (eligible : T → Prop) (count : Nat)
+    (prior : Option T) (delivered : Nat) : List (List T) → Prop
+  | [] => False
+  | page :: rest =>
+    (∀ x ∈ page, eligible x) ∧ follows lt prior page ∧
+      through count delivered page.length (!rest.isEmpty) = some (delivered + page.length) ∧
+      (rest = [] ∨ drain lt eligible count page.getLast? (delivered + page.length) rest)
+
+theorem drain_exact (lt : T → T → Prop) (eligible : T → Prop) (count : Nat)
+    (prior : Option T) (delivered : Nat) (pages : List (List T))
+    (ok : drain lt eligible count prior delivered pages) :
+    (∀ x ∈ pages.flatten, eligible x) ∧ follows lt prior pages.flatten ∧
+      delivered + pages.flatten.length = count := by
+  induction pages generalizing prior delivered with
+  | nil => simp [drain] at ok
+  | cons page rest ih =>
+    rw [drain, through_iff] at ok
+    obtain ⟨members, ordered, size, next⟩ := ok
+    rw [List.flatten_cons]
+    by_cases done : rest = []
+    · subst rest
+      simp only [List.flatten_nil, List.append_nil]
+      exact ⟨members, ordered, by simpa using size⟩
+    · have nonempty : rest.isEmpty = false := List.isEmpty_eq_false_iff.mpr done
+      simp only [nonempty, Bool.not_false, Bool.true_eq_false, false_and, or_false, true_and] at size
+      obtain ⟨suffix, chained, total⟩ := ih _ _ (next.resolve_left done)
+      refine ⟨?_, follows_append lt prior _ _ (List.ne_nil_of_length_pos size.1) ordered chained, ?_⟩
+      · intro x member
+        exact (List.mem_append.mp member).elim (members x) (suffix x)
+      · rw [List.length_append]
+        omega
+
+/-- Membership and strict cursor progress suffice. Exact cardinality at
+the terminal page forces coverage even for an arbitrary window schedule. -/
+theorem redeemed (key : T → K) (lt : K → K → Prop)
+    (trans : ∀ a b c, lt a b → lt b c → lt a c) (strict : ∀ a, ¬ lt a a)
+    (eligible : T → Prop) (held : List T) (pages : List (List T))
+    (members : ∀ x, eligible x → x ∈ held)
+    (canonical : held.Pairwise (fun a b => lt (key a) (key b)))
+    (ok : drain (fun a b => lt (key a) (key b)) eligible held.length none 0 pages) :
+    pages.flatten = held ∧ (pages.flatten.map key).Nodup := by
+  obtain ⟨admitted, steps, total⟩ := drain_exact _ _ _ _ _ _ ok
+  have ordered := (follows_strict _ (fun a b c => trans (key a) (key b) (key c)) _ _ steps).1
+  have different (a b : T) (less : lt (key a) (key b)) : key a ≠ key b := by
+    intro same
+    rw [same] at less
+    exact strict _ less
+  have unique : pages.flatten.Nodup :=
+    ordered.imp (fun {a b} less eq => different a b less (congrArg key eq))
+  have uniqueHeld : held.Nodup :=
+    canonical.imp (fun {a b} less eq => different a b less (congrArg key eq))
+  have subset : pages.flatten ⊆ held := fun {x} mem => members x (admitted x mem)
+  have complete : held ⊆ pages.flatten := by
+    intro x member
+    apply Classical.byContradiction
+    intro missing
+    have longer : (x :: pages.flatten).Nodup := List.nodup_cons.mpr ⟨missing, unique⟩
+    have impossible := longer.length_le_of_subset (l₂ := held) (by
+      intro y mem
+      rcases List.mem_cons.mp mem with rfl | later
+      · exact member
+      · exact subset later)
+    rw [List.length_cons] at impossible
+    omega
+  have perm := (List.perm_ext_iff_of_nodup unique uniqueHeld).mpr
+    (fun _ => ⟨fun h => subset h, fun h => complete h⟩)
+  refine ⟨List.Perm.eq_of_pairwise (fun a b _ _ ab ba =>
+    False.elim (strict _ (trans (key a) (key b) (key a) ab ba))) ordered canonical perm, ?_⟩
+  exact List.pairwise_map.mpr (ordered.imp (fun {a b} => different a b))
+
+/-- Reaching the exact total and staying within the selection still
+admits duplicate deliveries if the cursor comparison is removed. -/
+theorem repeated_boundary :
+    through 2 0 1 true = some 1 ∧ through 2 1 1 false = some 2 ∧
+      ¬ drain (· < ·) (fun n : Nat => n ∈ [1, 2]) 2 none 0 [[1], [1]] ∧
+      drain (· < ·) (fun n : Nat => n ∈ [1, 2]) 2 none 0 [[1], [2]] := by
+  simp [drain, follows, through]
+
+/-- A standalone cursor can claim a skipped prefix, even when the last
+row is genuine. The complete chain must originate at zero. -/
+theorem claimed_prefix :
+    initial 2 (some 1) = some 1 ∧
+      drain (· < ·) (fun n : Nat => n ∈ [1, 2]) 2 (some 1) 1 [[2]] ∧
+      ¬ drain (· < ·) (fun n : Nat => n ∈ [1, 2]) 2 none 0 [[2]] := by
+  simp [initial, drain, follows, through]
+
+end Cursor
+
 end RTDB.Read.Contributors

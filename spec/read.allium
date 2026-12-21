@@ -711,7 +711,11 @@ entity TypedRead {
     -- A first page starts at the beginning of the selection, and every later page starts strictly after the position its predecessor named: the last delivered row's storage key and valid start, with the number delivered through it.
     -- A position names a delivered row short of the count, so its delivered number is at least one and below the count.
     -- A page walks the selected places in storage order from its position in bounded windows until it holds one admitted row beyond the page or the selection ends, so a complete redemption visits each selected row a bounded number of times however many pages it takes.
-    -- A page that names a successor has delivered fewer than the count, and a page that names none has delivered exactly the count, so a skipped or repeated row refuses before the Count can be used.
+    -- A page refuses if two delivered rows share a storage key and valid start or fail to advance in that order, including across its predecessor boundary.
+    -- A page that names a successor contains at least one contributor and has delivered fewer than the count.
+    -- A terminal page must reach the held count exactly.
+    -- For a selection with one occurrence at each storage key and valid start, these checks and membership in the held selection force a complete chain from the first page to contain every contributor exactly once in order.
+    -- An isolated page with a caller-supplied position establishes no such coverage of the earlier pages.
     -- A unit selection, whose rows can lie at any place, replays its whole selection on every page under the same ordering and count rules.
     -- The capability is typed.count-contributor-cursor, and a client of the earlier offset form finds it absent and refuses instead of reading one page as the whole count.
     -- The projection exposes place, visibility label, erasure unit references and explicitly selected declared fields, including application authority or release metadata.

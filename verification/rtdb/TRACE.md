@@ -1210,3 +1210,19 @@ A status-only credential cannot form a new application frame.
 Pending status can enter the absence handler without authorizing execution.
 `registeredFreshArm` and `AuthorizedReplay.neverFresh` depend on the bound lookup and disclosure evidence.
 Neither a missing session page nor read-only change delivery supplies a complete negative lookup.
+
+## Held Count contributor pages
+
+The `contributor_page` harness mounts `rtdb-typed`'s `count_contributors/cursor.rs`.
+`collect` appends precisely a readable, matching, in-fragment committed row paired with its supplied occurrence, or propagates the first required opening error.
+`in_fragment` compares the ordered row key against the inclusive lower and exclusive upper frontiers.
+`finish` checks the final projection, including the boundary with the previous page, and issues a successor only at its actual last coordinate.
+`strict_page` lifts the adjacent checks to distinctness and order at every pair of indices under the byte ordering with signed valid start as its only tie breaker.
+`link_initial` and `link_through` identify the two cursor count contracts with `RTDB.Read.Contributors.Cursor`, including overflow refusal.
+
+`Cursor.redeemed` derives exact output order and coverage from a strictly ordered held list, membership of admitted rows and a complete chain of pages starting at zero.
+It does not assume that the window walk found every contributor.
+`repeated_boundary` and `claimed_prefix` distinguish a duplicate and a caller claiming an earlier prefix without reading it.
+The host must start with no position, echo each returned position and wait for completion.
+The correspondence of the held count to the canonical list, primary key encoding, scope and erasure checks, staged overlay, version opening, projection and budget charging are still caller obligations.
+The two numerical links do not translate callback contracts or the ordering relation.
