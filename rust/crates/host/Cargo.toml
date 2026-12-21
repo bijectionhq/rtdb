@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 # Deterministic sweeps only. Requires the active test-support simulation guard.
-dst-fast-crypto = ["rtdb-crypto/dst-fast-crypto"]
+dst-fast-crypto = ["rtdb-crypto/dst-fast-crypto", "logkeeper-contract/dst-fast-crypto", "logkeeper-contract/buggify"]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 # Cell-less serving nodes, which only tests open: every production node is placed in a cell.
 test-support = ["memory", "rtdb-auth/test-support", "dep:rcgen", "dep:tempfile"]
