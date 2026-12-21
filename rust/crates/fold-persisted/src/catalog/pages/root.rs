@@ -18,7 +18,7 @@ use super::{
     BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LEAF_PAGE_SEQ, LeafPage, MetaPage, PAGE_FORMAT, PageCache,
     PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage, encode_table,
     masks::{MaskPage, MergeImage},
-    TOP_PAGE_SEQ, TopMeta, TopPage, WireRef, decode_table,
+    TOP_PAGE_SEQ, TopMeta, TopPage, decode_table,
     census_pages::CensusPages, corrupt, decode, decode_schema, encode, encode_schema, encode_top, root_name, sha256,
     TopTail, tables::{TableBody, TopTables},
 };
@@ -233,7 +233,7 @@ pub(super) struct CheckedTop {
 impl PageStore {
     pub(super) async fn checked_top(&self, root: PageRef) -> Result<CheckedTop> {
         let (top, mut weight) = self.read_top(root).await?;
-        let schema_ref = top.schema.as_ref().map(WireRef::to_ref);
+        let schema_ref = top.schema;
         let (schema_bytes, page) = match schema_ref {
             Some(reference) => {
                 let bytes = self.fetch(reference).await?;
@@ -246,15 +246,14 @@ impl PageStore {
         let head = match &top.head {
             TopMeta::Inline(bytes) => HeadImage { bytes: Arc::new(bytes.clone()), pages: Arc::default() },
             TopMeta::Paged(pages) => {
-                let pages: Vec<PageRef> = pages.iter().map(WireRef::to_ref).collect();
                 let mut bytes = Vec::new();
-                for page in &pages {
+                for page in pages {
                     let raw = self.fetch(*page).await?;
                     weight = weight.saturating_add(raw.len());
                     let MetaPage { bytes: chunk } = decode(&raw)?;
                     bytes.extend_from_slice(&chunk);
                 }
-                HeadImage { bytes: Arc::new(bytes), pages: pages.into() }
+                HeadImage { bytes: Arc::new(bytes), pages: pages.as_slice().into() }
             }
         };
         let sections = head_sections(&head, &schema_page)?;
@@ -297,7 +296,7 @@ impl InstalledImage {
     pub(super) async fn read(store: &PageStore, root: PageRef) -> Result<(Self, usize)> {
         let CheckedTop { top, page, schema_page, head, mut weight } = store.checked_top(root).await?;
         let frontier = top.tail.frontier.map(Version);
-        let stats_ref = top.stats.map(WireRef::into_ref);
+        let stats_ref = top.stats;
         let (stats_bytes, counted) = match stats_ref {
             Some(reference) => {
                 let bytes = store.fetch(reference).await?;
@@ -341,12 +340,12 @@ impl InstalledImage {
         for sketch in top.sketches {
             let table = by_oid.get(&sketch.oid).filter(|table| schema.metadata(table).is_some())
                 .ok_or_else(|| corrupt("The top page names a sketch page of a table the schema page records no column types for"))?;
-            if sketches.insert(sketch.oid, (table.clone(), sketch.page.into_ref())).is_some() {
+            if sketches.insert(sketch.oid, (table.clone(), sketch.page)).is_some() {
                 return Err(corrupt(format!("The top page names two sketch pages of table oid {}", sketch.oid)));
             }
         }
         let stats_page = StatsImage { bytes: stats_bytes, page: stats_ref };
-        let census = CensusPages::read(store, top.census.map(WireRef::into_ref), &mut weight).await?;
+        let census = CensusPages::read(store, top.census, &mut weight).await?;
         let image = RootImage {
             database_id: SpaceId(root.name.space.bytes()), version_line: SpaceId(top.version_line), at: Version(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
             head, census, schema_page, stats_page, split: None, merges: MergeImage::default(),
@@ -362,7 +361,7 @@ impl BoundedCatalog {
         root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>, codec: &'static dyn HeadExtension,
     ) -> Result<Self> {
         let store = PageStore { objects: store, names, codec };
-        let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
+        let image = cache.installed_image(&store, PageRef::from(root)).await?;
         let pages = image.sketches.iter().map(|(&oid, (_, page))| (oid, *page)).collect();
         let (sketches, hlls_by_oid) = SketchImages::load(&store, pages, cache.sketch_fetches).await?;
         let mut schema = Arc::clone(&image.schema);
@@ -392,7 +391,7 @@ impl BoundedCatalog {
                     if let Some(file) = walk.files.pop() { return Ok(Some((file, walk))); }
                     if let Some(table) = &mut walk.leaf_walk {
                         if let Some((prefix, page)) = table.leaves.next() {
-                            let leaf: LeafPage = decode(&store.fetch(page.into_ref()).await?)?;
+                            let leaf: LeafPage = decode(&store.fetch(page).await?)?;
                             let mut leaf = leaf.into_leaf(&table.table)?;
                             if let Some(mask) = table.masks.get(&prefix) {
                                 let mask: MaskPage = decode(&store.fetch(PageRef::from(*mask)).await?)?;
@@ -417,7 +416,7 @@ impl BoundedCatalog {
                         continue;
                     }
                     let Some(root) = walk.root.take() else { return Ok(None); };
-                    let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
+                    let image = cache.installed_image(&store, PageRef::from(root)).await?;
                     walk.tables.extend(image.tables.keys().filter_map(|table| {
                         image.tables.get(table).map(|slot| (table.clone(), slot.clone()))
                     }));
@@ -437,7 +436,7 @@ impl BoundedCatalog {
     {
         let store = PageStore { objects: store, names, codec };
         let pages = crate::history::StagingPageReader::new(&store.objects);
-        let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
+        let image = cache.installed_image(&store, PageRef::from(root)).await?;
         image.root.staging_image()?.visit_reachable_objects(&pages, &mut visit).await
     }
 
@@ -674,10 +673,10 @@ impl BoundedCatalog {
             at: self.root.at.0, next_page: self.root.next_page,
             fold: self.root.fold.clone(),
             head: if self.root.head.pages.is_empty() { TopMeta::Inline(self.root.head.bytes.as_ref().clone()) }
-                else { TopMeta::Paged(self.root.head.pages.iter().copied().map(WireRef::of).collect()) },
-            census: self.root.census.page().map(WireRef::of),
-            schema: self.root.schema_page.page.map(WireRef::of),
-            stats: self.root.stats_page.page.map(WireRef::of),
+                else { TopMeta::Paged(self.root.head.pages.to_vec()) },
+            census: self.root.census.page(),
+            schema: self.root.schema_page.page,
+            stats: self.root.stats_page.page,
             sketches: self.sketches.top()?,
             tables: self.tables.top(&self.schema)?,
             tail: TopTail::with_frontier(self.root.fold.frontier),
@@ -699,7 +698,7 @@ struct CatalogFileWalk {
 
 struct TableFileWalk {
     table: TableRef,
-    leaves: std::vec::IntoIter<(Vec<u8>, WireRef)>,
+    leaves: std::vec::IntoIter<(Vec<u8>, PageRef)>,
     masks: Arc<BTreeMap<Vec<u8>, ObjectRef>>,
     masked: u64,
     expected_masked: u64,

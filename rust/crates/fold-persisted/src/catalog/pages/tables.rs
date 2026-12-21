@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     BoundedCatalog, BoundedCatalogDecision, CatalogRefusal, LeafPage, PageCache, PageRef, RootImage, TableCat, TablePage,
-    PageStore, TableRetirement, TableTries, WireRef, corrupt, encode, encode_table, masks::MaskPage,
+    PageStore, TableRetirement, TableTries, corrupt, encode, encode_table, masks::MaskPage,
 };
 use rtdb_catalog::TableCatalog;
 
@@ -133,7 +133,7 @@ impl TopTables {
                 floor: Version(wire.floor), retired: wire.retired.map(|(at, as_of)| TableRetirement { at: Version(at), as_of }),
                 l0: wire.l0, retiring: wire.retiring, pruned_through: None, masked: 0,
             };
-            Ok((table, TableSlot { scalars, page: wire.page.into_ref(), masks: Arc::default(), body: None }))
+            Ok((table, TableSlot { scalars, page: wire.page, masks: Arc::default(), body: None }))
         }).collect::<Result<_>>()?;
         Ok(Self { slots: tables, ..Self::default() })
     }
@@ -146,7 +146,7 @@ impl TopTables {
             last_erase: slot.scalars.last_erase.map(|pos| pos.0), floor: slot.scalars.floor.0,
             retired: slot.scalars.retired.map(|retirement| (retirement.at.0, retirement.as_of)),
             l0: slot.scalars.l0, retiring: slot.scalars.retiring,
-            page: WireRef::of(slot.page),
+            page: slot.page,
         })).collect()
     }
 
@@ -522,5 +522,5 @@ pub(super) struct TopTable {
     retired: Option<(u64, Timestamp)>,
     l0: u32,
     retiring: u64,
-    pub(super) page: WireRef,
+    pub(super) page: PageRef,
 }

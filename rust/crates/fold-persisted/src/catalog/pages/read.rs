@@ -47,8 +47,7 @@ impl PageStore {
         page.require_masks(&slot.masks)?;
         let mut partitions = OrdMap::new();
         let mut leaves = OrdMap::new();
-        for (prefix, wire) in page.leaves {
-            let reference = wire.into_ref();
+        for (prefix, reference) in page.leaves {
             let raw = self.fetch(reference).await?;
             weight = weight.saturating_add(raw.len());
             let leaf: LeafPage = decode(&raw)?;
@@ -133,7 +132,7 @@ impl ReachWalk {
                 self.ready = match cache.table(&store.cache_key(table)) {
                     Some(body) if body.masks.is_empty() => body.leaves.values().copied().collect(),
                     _ => decode_table(&store.fetch(table).await?)?
-                        .leaves.into_iter().map(|(_, page)| page.into_ref()).collect(),
+                        .leaves.into_iter().map(|(_, page)| page).collect(),
                 };
                 self.ready.push(table);
                 continue;

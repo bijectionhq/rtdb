@@ -44,8 +44,8 @@ class HistoryShellTests(ShellCase):
     def test_s3e_refuses_retired_artifacts_before_interpreting_them(self):
         for law, original, mutant in (
             ("a top page refuses the retired anchor-table reference",
-             "let _: WireRef = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;\n                if !rest.is_empty() {\n                    return Err(corrupt(\"Bytes follow a top page's anchor table\"));\n                }\n                return Err(super::extension::retired_layout());",
-             "let _: WireRef = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;"),
+             "let _: PageRef = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;\n                if !rest.is_empty() {\n                    return Err(corrupt(\"Bytes follow a top page's anchor table\"));\n                }\n                return Err(super::extension::retired_layout());",
+             "let _: PageRef = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;"),
             ("a reserved protobuf field is refused before decode",
              'return Err(Status::invalid_argument("Message carries a retired protobuf field"));',
              'return Ok(());'),

@@ -52,13 +52,65 @@ fn l0(seq: u64) -> publication::File {
 }
 
 #[test]
-fn a_catalog_leaf_refuses_a_missing_or_malformed_file_coordinate() {
+fn page_references_bind_space_sequence_and_digest_in_place() {
+    let reference = PageRef { name: root_name(database_id(), Lsn(24)), digest: [7; 32] };
+    let mut bytes = vec![3; 32];
+    bytes.extend_from_slice(&[24, 0, 0, 0, 0, 0, 0, 0xc0]);
+    bytes.extend_from_slice(&[7; 32]);
+    assert_eq!(encode(&reference).unwrap().as_ref(), bytes.as_slice());
+    assert_eq!(decode::<PageRef>(&bytes).unwrap(), reference);
+    assert!(decode::<PageRef>(&bytes[..71]).is_err());
+}
+
+#[test]
+fn a_catalog_leaf_reopens_its_descriptor_and_requires_its_own_lifetime() {
+    let mut leaf = Leaf::default();
+    let name = output(100).name;
+    leaf.live.insert(name, LiveFile::new(l0(100)).unwrap());
+    leaf.life.insert(name, Life {
+        admitted: Version(101), removed: None, first: Version(1),
+        producer: database_id(), source_catalog: SpaceId([4; 32]),
+    });
+    let bytes = encode(&LeafPage::of(&leaf)).unwrap();
+    let body = l0(100).descriptor_body();
+    let mut expected = 1u64.to_le_bytes().to_vec();
+    expected.extend_from_slice(&(body.len() as u64).to_le_bytes());
+    expected.extend_from_slice(&body);
+    expected.extend_from_slice(&1u64.to_le_bytes());
+    expected.extend_from_slice(&name.space.bytes());
+    expected.extend_from_slice(&name.seq.to_le_bytes());
+    expected.extend_from_slice(&101u64.to_le_bytes());
+    expected.push(0);
+    expected.extend_from_slice(&1u64.to_le_bytes());
+    expected.extend_from_slice(&[3; 32]);
+    expected.extend_from_slice(&[4; 32]);
+    assert_eq!(bytes.as_ref(), expected.as_slice());
+    let mut page: LeafPage = decode(&bytes).unwrap();
+    assert_eq!(page.life_edges().unwrap(), vec![output(100), output(1100)]);
+    assert_eq!(decode::<LeafPage>(&bytes).unwrap().into_leaf(&table()).unwrap(), leaf);
+    page.life[0].seq += 1;
+    assert!(page.into_leaf(&table()).is_err());
+
+    let mut incomplete = LeafPage::of(&leaf);
+    incomplete.live[0] = publication::File { metadata: None, ..l0(100) }.descriptor_body();
+    assert!(incomplete.life_edges().is_err());
+    assert_eq!(incomplete.into_leaf(&table()).unwrap().live[&name].meta().object, output(100));
+
+    let mut short = l0(100);
+    short.data.as_mut().unwrap().sha256 = Some(vec![1; 31]);
+    let mut page = LeafPage::of(&leaf);
+    page.live[0] = short.descriptor_body();
+    assert!(page.life_edges().is_err());
+    assert!(page.into_leaf(&table()).is_err());
+
     for trie_key in [None, Some("invalid".to_owned())] {
-        let file = publication::File { trie_key, ..l0(100) };
-        let leaf = LeafPage { live: vec![file.descriptor_body()], life: Vec::new() };
-        assert!(leaf.into_leaf(&table()).is_err());
+        let mut page = LeafPage::of(&leaf);
+        page.live[0] = publication::File { trie_key, ..l0(100) }.descriptor_body();
+        assert_eq!(page.life_edges().unwrap(), vec![output(100), output(1100)]);
+        assert!(page.into_leaf(&table()).is_err());
     }
 }
+
 fn flush(lo: u64, hi: u64, out: u64) -> CatalogEvent { flush_of(oid(&table()), lo, hi, out) }
 /// [`flush`] into the table `table_oid` names.
 fn flush_of(table_oid: u32, lo: u64, hi: u64, out: u64) -> CatalogEvent {
@@ -891,7 +943,7 @@ fn a_catalog_top_page_refuses_a_retired_anchor_reference() {
     let mut bytes = encode_top(&page).unwrap().to_vec();
     bincode::serialize_into(&mut bytes, &TopTail::default()).unwrap();
     bincode::serialize_into(&mut bytes, &page.pruning_frontiers).unwrap();
-    let anchor = WireRef::of(PageRef { name: ObjectName { space: database_id().into(), seq: 5 }, digest: [1; 32] });
+    let anchor = PageRef { name: ObjectName { space: database_id().into(), seq: 5 }, digest: [1; 32] };
     bincode::serialize_into(&mut bytes, &anchor).unwrap();
     assert_eq!(decode_top(&bytes).err().unwrap().code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
 }

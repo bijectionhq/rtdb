@@ -101,7 +101,7 @@ pub fn root_key(root: &ObjectRef, names: &ObjectNameKey) -> Result<ObjectKey> {
 }
 
 fn stored_key(page: PageRef, names: &ObjectNameKey) -> Result<ObjectKey> {
-    if is_top(&page.name) { root_key(&ObjectRef { name: page.name, digest: page.digest }, names) } else { page_key(&page.name) }
+    if is_top(&page.name) { root_key(&page.edge(), names) } else { page_key(&page.name) }
 }
 
 /// The name of the top page an `RootPublish` with `through` names: the root's transaction id is its cut.
@@ -175,7 +175,7 @@ impl CatalogDelta {
         if pages.len() != self.pages.len() {
             return Err(corrupt("A catalog delta repeats a page name"));
         }
-        let top = delta_top(&pages, PageRef { name: root.name, digest: root.digest })?
+        let top = delta_top(&pages, PageRef::from(root))?
             .ok_or_else(|| corrupt("A catalog delta does not contain its root"))?;
         if top.extension_refs.is_some() {
             return Err(extension::missing_admission());
@@ -208,9 +208,8 @@ impl CatalogDelta {
         for table in tables {
             let Some(bytes) = delta_bytes(&pages, table)? else { continue };
             let page = decode_table(bytes)?;
-            let leaves: Vec<_> = page.leaves.into_iter().map(|(_, leaf)| leaf.into_ref()).collect();
-            edges.insert(table.name, leaves.iter().copied().map(PageRef::edge).collect());
-            for leaf in leaves {
+            edges.insert(table.name, page.leaves.iter().map(|(_, leaf)| leaf.edge()).collect());
+            for (_, leaf) in page.leaves {
                 let Some(page): Option<LeafPage> = delta_page(&pages, leaf)? else { continue };
                 edges.insert(leaf.name, page.life_edges()?);
             }
@@ -294,8 +293,20 @@ impl FoldImage {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// Bincode stores the object space, little-endian sequence and full digest inline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(from = "(Digest, u64, Digest)", into = "(Digest, u64, Digest)")]
 struct PageRef { name: ObjectName, digest: Digest }
+
+impl From<(Digest, u64, Digest)> for PageRef {
+    fn from((space, seq, digest): (Digest, u64, Digest)) -> Self {
+        Self { name: ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes(space), seq }, digest }
+    }
+}
+
+impl From<PageRef> for (Digest, u64, Digest) {
+    fn from(page: PageRef) -> Self { (page.name.space.bytes(), page.name.seq, page.digest) }
+}
 
 impl From<ObjectRef> for PageRef {
     fn from(reference: ObjectRef) -> Self {

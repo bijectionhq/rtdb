@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::census::{CensusFold, CensusSummary, Row, RowId};
-use super::{PageRef, PageStore, WireRef, corrupt, decode, delta_page, encode, hex, root::RootImage, sha256};
+use super::{PageRef, PageStore, corrupt, decode, delta_page, encode, hex, root::RootImage, sha256};
 
 const LEAF_ROWS: usize = 64;
 const KEY_BYTES: usize = 32;
@@ -37,14 +37,14 @@ struct Node {
 #[derive(Serialize, Deserialize)]
 pub(super) enum CensusPage {
     Leaf(Vec<(RowId, Row)>),
-    Branch(Vec<(u8, WireRef)>),
+    Branch(Vec<(u8, PageRef)>),
 }
 
 impl CensusPage {
     pub(super) fn children(self) -> Vec<(u8, PageRef)> {
         match self {
             Self::Leaf(_) => Vec::new(),
-            Self::Branch(children) => children.into_iter().map(|(key, page)| (key, page.into_ref())).collect(),
+            Self::Branch(children) => children,
         }
     }
 }
@@ -117,7 +117,7 @@ impl Node {
     }
 
     fn branch(names: &mut RootImage, children: BTreeMap<u8, Arc<Self>>) -> Result<Arc<Self>> {
-        let wire = children.iter().map(|(&key, node)| (key, WireRef::of(node.page))).collect();
+        let wire = children.iter().map(|(&key, node)| (key, node.page)).collect();
         Self::record(names, CensusPage::Branch(wire), children)
     }
 
@@ -185,7 +185,7 @@ impl Node {
                     }
                     for (key, child) in branch {
                         path.push(key);
-                        let child = Self::read(store, child.into_ref(), path, rows, weight).await?;
+                        let child = Self::read(store, child, path, rows, weight).await?;
                         path.pop();
                         children.insert(key, child);
                     }

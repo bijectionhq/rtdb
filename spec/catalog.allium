@@ -18,9 +18,16 @@
 -- Only a sealed checkpoint may raise the marker encoded in the root, never above the cut.
 -- After trim a reader authenticates the selected header and catalog and resumes strictly above its physical cut.
 -- At the winning checkpoint the catalog digest of the surviving named pages must match the fetched header and the promoted register.
+-- Each embedded page reference occupies 72 bytes: 32 object-space bytes, eight little-endian sequence bytes and the full 32-byte digest.
+-- A root uses the catalog space and the physical cut with its two high bits set, with the lineage-keyed digest in the storage key.
+-- The rtdb.fold.RootCovered section identifies the earlier rtdb.fold.RootPublish by publication position, cut and digest.
 -- In a singleton live vector, two fixed little-endian u64 counts precede the descriptor body at byte 16.
 -- Its byte count locates the following life vector.
--- Opening this field alone establishes neither descriptor validity nor the required matching admission evidence.
+-- Each lifetime records the object space and sequence, admission, optional removal, first version, producer and source catalog.
+-- A leaf load requires a canonical descriptor, a valid trie coordinate, the data reference, any required held-unit evidence and lifetime membership by data name.
+-- Membership alone does not establish that the lifetime is open.
+-- The dependency walk requires both data and metadata and a consistent full digest for each named object, independently of lifetime membership and trie coordinates.
+-- Table load checks ordered partitions and mask references separately before restoring ownership for live files.
 -- In the uncontended register recording, staging and promotion advance the prior tag twice at the selected cut.
 -- For a created immutable catalog object, reachability at readback excludes any intervening deletion because its grant would persist.
 -- The protected suffix begins immediately above that cut, even when the publication itself occupies a later position.

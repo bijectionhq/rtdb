@@ -12,7 +12,7 @@ use rtdb_blob::key::ObjectKey;
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace}};
 use serde::{Deserialize, Serialize};
 
-use super::{BoundedCatalog, PageRef, PageStore, RootImage, WireRef, corrupt, decode, encode, page_key};
+use super::{BoundedCatalog, PageRef, PageStore, RootImage, corrupt, decode, encode, page_key};
 use rtdb_catalog::TableCatalog;
 
 /// One table's sketch page as this replica holds it.
@@ -160,7 +160,7 @@ impl SketchImages {
         self.0.iter().map(|(oid, image)| {
             let page = image.page().ok_or_else(|| Anomaly::from_code(crate::errors::SKETCH_UNSEALED,
                 format!("Table oid {oid}'s sketch page is not stored yet, so its root has no digest for it")))?;
-            Ok(TopSketch { oid: *oid, page: WireRef::of(page) })
+            Ok(TopSketch { oid: *oid, page })
         }).collect()
     }
 
@@ -184,7 +184,7 @@ impl SketchImages {
     async fn adopted(&self, store: &PageStore, root: ObjectRef)
         -> Result<(Self, Vec<(u32, BTreeMap<String, Vec<u8>>)>)> {
         let super::root::CheckedTop { top, .. } = store.checked_top(PageRef::from(root)).await?;
-        let named: BTreeMap<u32, PageRef> = top.sketches.into_iter().map(|sketch| (sketch.oid, sketch.page.into_ref())).collect();
+        let named: BTreeMap<u32, PageRef> = top.sketches.into_iter().map(|sketch| (sketch.oid, sketch.page)).collect();
         let mut next = self.clone();
         let mut hlls_by_oid = Vec::new();
         for (oid, image) in self.0.iter() {
@@ -221,7 +221,7 @@ impl SketchImages {
 #[derive(Serialize, Deserialize)]
 pub(super) struct TopSketch {
     pub(super) oid: u32,
-    pub(super) page: WireRef,
+    pub(super) page: PageRef,
 }
 
 /// One table's column sketches, keyed by column name.

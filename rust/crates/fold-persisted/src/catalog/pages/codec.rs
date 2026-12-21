@@ -3,18 +3,6 @@
 use super::*;
 
 #[derive(Serialize, Deserialize)]
-pub(super) struct WireRef { pub(super) database_id: Digest, pub(super) seq: u64, pub(super) digest: Digest }
-
-impl WireRef {
-    pub(super) fn of(page: PageRef) -> Self { Self { database_id: page.name.space.bytes(), seq: page.name.seq, digest: page.digest } }
-    pub(super) fn into_ref(self) -> PageRef { self.to_ref() }
-
-    pub(super) fn to_ref(&self) -> PageRef {
-        PageRef { name: ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes(self.database_id), seq: self.seq }, digest: self.digest }
-    }
-}
-
-#[derive(Serialize, Deserialize)]
 pub(super) struct TopPage {
     pub(super) format: u32,
     pub(super) database_id: Digest,
@@ -23,9 +11,9 @@ pub(super) struct TopPage {
     pub(super) next_page: u64,
     pub(super) fold: FoldImage,
     pub(super) head: TopMeta,
-    pub(super) census: Option<WireRef>,
-    pub(super) schema: Option<WireRef>,
-    pub(super) stats: Option<WireRef>,
+    pub(super) census: Option<PageRef>,
+    pub(super) schema: Option<PageRef>,
+    pub(super) stats: Option<PageRef>,
     /// Each sketch page by table oid, committed to by its digest alone.
     pub(super) sketches: Vec<TopSketch>,
     pub(super) tables: Vec<TopTable>,
@@ -68,15 +56,15 @@ impl TopPage {
     pub(super) fn dependencies(self) -> TopDependencies {
         let meta = match self.head {
             TopMeta::Inline(_) => Vec::new(),
-            TopMeta::Paged(pages) => pages.into_iter().map(WireRef::into_ref).collect(),
+            TopMeta::Paged(pages) => pages,
         };
         TopDependencies {
             meta,
-            census: self.census.map(WireRef::into_ref),
-            schema: self.schema.map(WireRef::into_ref),
-            stats: self.stats.map(WireRef::into_ref),
-            sketches: self.sketches.into_iter().map(|sketch| sketch.page.into_ref()).collect(),
-            tables: self.tables.into_iter().map(|table| table.page.into_ref()).collect(),
+            census: self.census,
+            schema: self.schema,
+            stats: self.stats,
+            sketches: self.sketches.into_iter().map(|sketch| sketch.page).collect(),
+            tables: self.tables.into_iter().map(|table| table.page).collect(),
         }
     }
 }
@@ -150,7 +138,7 @@ impl StatsTable {
 }
 
 #[derive(Serialize, Deserialize)]
-pub(super) enum TopMeta { Inline(Vec<u8>), Paged(Vec<WireRef>) }
+pub(super) enum TopMeta { Inline(Vec<u8>), Paged(Vec<PageRef>) }
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct MetaPage { pub(super) bytes: Vec<u8> }
@@ -158,12 +146,12 @@ pub(super) struct MetaPage { pub(super) bytes: Vec<u8> }
 /// A table page contains its leaf references in prefix order.
 #[derive(Serialize, Deserialize)]
 pub(super) struct TablePage {
-    pub(super) leaves: Vec<(Vec<u8>, WireRef)>,
+    pub(super) leaves: Vec<(Vec<u8>, PageRef)>,
 }
 
 impl TablePage {
     pub(super) fn of(leaves: &OrdMap<Vec<u8>, PageRef>) -> Self {
-        Self { leaves: leaves.iter().map(|(prefix, page)| (prefix.clone(), WireRef::of(*page))).collect() }
+        Self { leaves: leaves.iter().map(|(prefix, page)| (prefix.clone(), *page)).collect() }
     }
 
     pub(super) fn require_masks(&self, masks: &BTreeMap<Vec<u8>, ObjectRef>) -> Result<()> {
@@ -346,7 +334,7 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
                 return Err(corrupt("A top page's pruning frontiers are malformed"));
             }
             if !rest.is_empty() {
-                let _: WireRef = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+                let _: PageRef = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
                 if !rest.is_empty() {
                     return Err(corrupt("Bytes follow a top page's anchor table"));
                 }
