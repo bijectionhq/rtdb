@@ -1532,6 +1532,7 @@ rule ApplyBoundedAdd {
 -- Equality of writes preserves the row overlay for a suffix, but cannot select the original arm,
 -- determine its charge or supply the original invocation and position for retry.
 -- A missing field refuses Delta even when Add can create a counter from zero.
+-- On a live Int64 with unchanged expiry and no bindings, zero Delta emits a put while zero Add records a result without a put.
 entity InventoryDecision {
     -- An admitted live call whose cell evidence is available at the assigned instant.
     submit: TypedSubmit

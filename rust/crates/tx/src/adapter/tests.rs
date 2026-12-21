@@ -473,6 +473,12 @@ fn equal_counter_writes_preserve_the_selected_arm_and_result_site() {
     assert!(matches!(outcome(&two, &field(-1)),
         BatchOutcome::Writes { writes, adds, condition_adds, .. }
             if writes == expected && adds.is_empty() && condition_adds.is_empty()));
+    assert!(matches!(outcome(&two, &field(0)),
+        BatchOutcome::Writes { writes, adds, .. }
+            if writes == [Write::Put { table: table(), row: counter_row(2, None) }] && adds.is_empty()));
+    assert!(matches!(outcome(&two, &submit(vec![Mutation::Add(counter(0, None))])),
+        BatchOutcome::Writes { writes, adds, .. }
+            if writes.is_empty() && adds == [AddResult { mutation_ordinal: 0, effective_delta: 0 }]));
     let one = holding(counter_row(1, None));
     assert!(matches!(outcome(&one, &registered),
         BatchOutcome::Writes { branch: Branch::Alternative, writes, .. } if writes.is_empty()));

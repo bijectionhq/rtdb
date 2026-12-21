@@ -110,10 +110,11 @@ theorem inventory_suffix_and_budget (later : Resolve.ProposedOp Int64) (plan ima
     let bounded : Resolve.ProposedOp Int64 := .assertElse (.boundedAdd counterCell ⟨-1, 1, 2⟩) .empty .empty
     Resolve.runProgram counterPort 2 (.sequence sell later) =
       Resolve.runProgram counterPort 2 (.sequence bounded later) ∧
-    Resolve.singleCellBudget 4 (plan + image + 16) plan = some (0, image) ∧
+    Resolve.singleCellBudget 5 (plan + image + 16) plan = some (1, image) ∧
+    Resolve.inventoryBudget 5 (plan + image + 16) plan image = some (0, 0) ∧
     Resolve.inventoryBudget 4 (plan + image + 16) plan image = none := by
   intro sell bounded
-  refine ⟨Resolve.same_writes_same_suffix counterPort 2 sell bounded later ?_, ?_, ?_⟩
+  refine ⟨Resolve.same_writes_same_suffix counterPort 2 sell bounded later ?_, ?_, ?_, ?_⟩
   · apply Resolve.inventory_as_condition
     · decide
     · intro current read
@@ -122,6 +123,8 @@ theorem inventory_suffix_and_budget (later : Resolve.ProposedOp Int64) (plan ima
       exact ⟨by decide, rfl⟩
   · unfold Resolve.singleCellBudget
     split <;> simp <;> omega
+  · rw [Resolve.inventory_budget_exact]
+    omega
   · simp [Resolve.inventoryBudget, Resolve.singleCellBudget]
 
 theorem inventory_is_not_an_arbitrary_interval :
