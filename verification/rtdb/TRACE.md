@@ -1312,7 +1312,10 @@ Verus `fold` checks the [packet reader](../../rust/crates/log/src/segment_log/pa
 The page must cover the signed end even for a request for one earlier member.
 A weaker head is inconclusive, and a malformed page never authorizes decoding.
 Every admitted batch page either ends the packet or moves the next request forward by exactly its length.
-Actual provider delivery and projection of the native ordinal remain outside this check.
+`packet_trace` characterizes all complete sequences of fetched pages with the projected result of each decode.
+`packet_first_failure` checks the earliest error for arbitrary payloads, and `packet_resident` maps each slot of the clipped read back to its physical ordinal in the pages.
+These checks use the production page, append, index backfill and read functions.
+The async read loop, provider delivery, native ordinal projection and correctness of the supplied decoder remain separate.
 A filtered fork seals at the staged unit. An unfiltered point may have a positive offset.
 For catalog-free import at position one, `import_iff` accepts exactly predecessor versions from one through the signed maximum and `imported_successor` recovers the successor version.
 These are coordinate checks after validating the birth and any fork catalog and filter. The byte decoders and their arguments are separate obligations.

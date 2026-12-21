@@ -1263,6 +1263,9 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(log): admit exactly the requested packet members before opening.
   Run `cargo test --locked -p rtdb-log --lib packet_`, `cargo test --locked -p rtdb-log --lib a_point_page_requires_one_record_and_evidence_for_the_whole_packet` and `cd verification/rtdb && python3 -B -m unittest shell_tests.protocols.ProtocolsShellTests.test_signed_packet_pages_preserve_the_member_bound shell_tests.protocols.ProtocolsShellTests.test_receipt_seals_follow_the_original_cut_until_its_pack_retires`.
   The checked decision starts with the observed head and page, leaving the provider and live segment projection outside the proof.
+- refactor(log): verify ordered packet assembly and clipped resident readback.
+  Run `cargo test --locked -p rtdb-log --lib a_packet_page_appends_in_order_or_returns_the_first_decode_error` and `cd verification/rtdb && python3 -B -m unittest shell_tests.protocols.ProtocolsShellTests.test_signed_packet_pages_preserve_the_member_bound`.
+  The checked trace uses supplied decode results. Runtime reads and the decoder's correspondence to stored bytes remain separate obligations.
 - refactor(writer): decide fenced probes from the segment opening.
   Run `cargo test --locked -p rtdb-writer --lib a_fenced_refresh_probes_only_at_the_exact_predecessor` and `cd verification/rtdb && python3 -B -m unittest shell_tests.native_decisions.NativeDecisions.test_failed_refresh`.
   The proof checks agreement with replay on the supplied seat. The live seat projection and asynchronous register read remain outside it.

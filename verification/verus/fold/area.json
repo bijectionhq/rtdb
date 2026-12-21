@@ -30,6 +30,11 @@
     "proof::packet::next": "rust/crates/log/src/segment_log/packet.rs",
     "proof::packet::page": "rust/crates/log/src/segment_log/packet.rs",
     "proof::packet::point": "rust/crates/log/src/segment_log/packet.rs",
+    "proof::packet::append": "rust/crates/log/src/segment_log/packet.rs",
+    "proof::journal_checkpoint::packet_first_failure": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::page_prefix": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::packet_trace": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::packet_resident": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::packet_point": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::packet_progress": "verification/verus/fold/journal_checkpoint.rs",
     "proof::ack::may_acknowledge": "verification/verus/fold/ack.rs",
@@ -139,6 +144,96 @@
     "proof::laws::retained_after_retry": "verification/verus/fold/laws.rs"
   },
   "controls": {
+    "packet_decode_reversed": {
+      "defect": "Consume each page in reverse order.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "find": "iter.next() else { return Ok(items); }",
+          "replace": "iter.next_back() else { return Ok(items); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "function": "append",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "packet_decode_truncated": {
+      "defect": "Return a partial packet as successful on the first invalid frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "find": "let item = decoded?;",
+          "replace": "let Ok(item) = decoded else { return Ok(items); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packet_decode_error_contract": {
+      "defect": "The decoder is allowed to return any error in the packet, even when it was preceded by another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "find": "            && forall |j: int| 0 <= j < i ==> (#[trigger] project(records@[j].1)) is Ok,",
+          "replace": "            ,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "packet_first_failure",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "packet_unfinished": {
+      "defect": "Treat exhaustion of the supplied pages as proof that the packet is complete.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "find": "let Ok(None) = packet::next(previous, last, count, opened.len())",
+          "replace": "let Ok(_) = packet::next(previous, last, count, opened.len())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "packet_trace",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packet_materializes_wrong_start": {
+      "defect": "Read the resident packet from the requested end instead of the requested beginning.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "find": "takeover_packet(index, items.as_slice(), previous, last, first, through)",
+          "replace": "takeover_packet(index, items.as_slice(), previous, last, through, through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "packet_resident",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "packet_resident",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "packet_final_request": {
       "defect": "Require a successor after the last packet member.",
       "mutate": [
@@ -261,6 +356,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "packet_trace",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "verification/verus/fold/journal_checkpoint.rs",
           "function": "packet_progress",

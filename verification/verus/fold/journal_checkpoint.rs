@@ -6,6 +6,7 @@ use crate::resident::{Step, frames};
 use crate::replay_order::{admits_entry, following};
 use crate::version_line::{alignment, earlier_cut, position, version};
 use vstd::prelude::*;
+use vstd::std_specs::iter::IteratorSpec;
 
 verus! {
 
@@ -52,6 +53,144 @@ fn packet_progress<T>(
             assert(0 < more.limit < r.limit && more.limit + page@.len() == r.limit);
         }
     }
+}
+
+// The supplied response trace contains exactly the pages fetched. A row
+// carries the result of decoding and projecting its frame, including any
+// failure. No assumption of equal page sizes or identical heads is needed.
+type Row = (u64, Result<[u8; 32], u64>);
+type Response = (u64, Vec<Row>);
+
+/// Later malformed records must never replace the first decode error.
+fn packet_first_failure<T, E>(records: Vec<(u64, Result<T, E>)>, first: usize)
+    requires
+        first < records@.len(),
+        records@[first as int].1 is Err,
+        forall |i: int| 0 <= i < first ==> (#[trigger] records@[i]).1 is Ok,
+{
+    let count = records.len();
+    assert(first < count);
+    let read = |r: Result<T, E>| -> (v: Result<T, E>) ensures v == r { r };
+    let ghost project = |r: Result<T, E>| r;
+    let output = #[verus_spec(with Ghost(project))] packet::append(Vec::new(), records, read);
+    proof {
+        assert(project(records@[first as int].1) is Err);
+        assert(output == Err(records@[first as int].1->Err_0));
+    }
+}
+
+spec fn rows(pages: Seq<Response>, n: int) -> Seq<Row>
+    decreases n,
+{
+    if n <= 0 { Seq::empty() } else { rows(pages, n - 1) + pages[n - 1].1@ }
+}
+
+spec fn valid(previous: u64, last: u64, pages: Seq<Response>, n: int) -> bool
+    decreases n,
+{
+    if n <= 0 { true } else {
+        let response = pages[n - 1];
+        let first = previous + rows(pages, n - 1).len() + 1;
+        &&& valid(previous, last, pages, n - 1)
+        &&& response.0 >= last
+        &&& response.1@.len() > 0
+        &&& forall |j: int| 0 <= j < response.1@.len() ==> {
+            let member = #[trigger] response.1@[j];
+            member.0 == first + j && member.1 is Ok
+        }
+    }
+}
+
+spec fn exact(previous: u64, last: u64, count: usize, pages: Seq<Response>) -> bool {
+    count > 0 && last == previous + count &&
+    rows(pages, pages.len() as int).len() == count &&
+    valid(previous, last, pages, pages.len() as int)
+}
+
+proof fn page_prefix(previous: u64, last: u64, pages: Seq<Response>, n: int, m: int)
+    requires 0 <= m <= n <= pages.len(), valid(previous, last, pages, n),
+    ensures valid(previous, last, pages, m), rows(pages, m).len() <= rows(pages, n).len(),
+    decreases n - m,
+{
+    if m < n { page_prefix(previous, last, pages, n - 1, m); }
+}
+
+/// Check the exact read trace in both directions. The ordinal, every
+/// byte of its projected digest and its order survive all page splits.
+fn packet_trace(previous: u64, last: u64, count: usize, pages: Vec<Response>)
+    -> (out: Option<Vec<[u8; 32]>>)
+    ensures
+        (out is Some) == exact(previous, last, count, pages@),
+        out matches Some(items) ==> items@.len() == count &&
+            forall |i: int| 0 <= i < items@.len() ==> {
+                let row = #[trigger] rows(pages@, pages@.len() as int)[i];
+                row.0 == previous + i + 1 && row.1 == Ok(items@[i])
+            },
+{
+    let total = pages.len();
+    let mut replies = pages.into_iter();
+    let mut opened: Vec<[u8; 32]> = Vec::new();
+    let mut i = 0usize;
+    while i < total
+        invariant
+            i <= total == pages@.len(),
+            replies.remaining() == pages@.skip(i as int),
+            valid(previous, last, pages@, i as int),
+            rows(pages@, i as int).len() == opened@.len() <= count,
+            forall |j: int| 0 <= j < opened@.len() ==> {
+                let row = #[trigger] rows(pages@, i as int)[j];
+                row.0 == previous + j + 1 && row.1 == Ok(opened@[j])
+            },
+        decreases total - i,
+    {
+        let ghost prior = opened@;
+        let ghost prior_rows = rows(pages@, i as int);
+        let Some((head, records)) = replies.next() else { return None };
+        assert((head, records) == pages@[i as int]);
+        assert(replies.remaining() =~= pages@.skip(i + 1));
+        proof {
+            if exact(previous, last, count, pages@) {
+                page_prefix(previous, last, pages@, total as int, i + 1);
+                assert(rows(pages@, i + 1) == prior_rows + records@);
+                assert(0 < records@.len() && prior.len() + records@.len() <= count);
+            }
+        }
+        let Ok(Some(r)) = packet::next(previous, last, count, opened.len()) else { return None };
+        let position = |p: u64| -> (q: u64) ensures q == p { p };
+        let check = #[verus_spec(with Ghost(|p: u64| p))]
+            packet::page(r, last, head, records.as_slice(), position);
+        if check.is_err() { return None; }
+        let decode = |row: Result<[u8; 32], u64>| -> (v: Result<[u8; 32], u64>)
+            ensures v == row { row };
+        let ghost project = |row: Result<[u8; 32], u64>| row;
+        let decoded = #[verus_spec(with Ghost(project))]
+            packet::append(opened, records, decode);
+        let Ok(items) = decoded else { return None };
+        proof {
+            assert(rows(pages@, i + 1) == prior_rows + records@);
+            assert forall |k: int| 0 <= k < records@.len() implies
+                (#[trigger] records@[k]).1 == Ok(items@[prior.len() + k]) by {
+                assert(project(records@[k].1) == Ok(items@[prior.len() + k]));
+            }
+            assert(valid(previous, last, pages@, i + 1));
+            assert forall |j: int| 0 <= j < items@.len() implies {
+                let row = #[trigger] rows(pages@, i + 1)[j];
+                row.0 == previous + j + 1 && row.1 == Ok(items@[j])
+            } by {
+                if j < prior.len() {
+                    assert(prior_rows[j].1 == Ok(prior[j]));
+                    assert(prior[j] == items@[j]);
+                } else {
+                    let k = j - prior.len();
+                    assert(records@[k].1 == Ok(items@[j]));
+                }
+            }
+        }
+        opened = items;
+        i += 1;
+    }
+    let Ok(None) = packet::next(previous, last, count, opened.len()) else { return None };
+    Some(opened)
 }
 
 // Complete packets and single-frame proofs must address the same member
@@ -117,11 +256,24 @@ fn link_resident_suffix<C: Copy, F: Fn(C, [u8; 32]) -> C>(
 // The signed batch supplies all its digests. The archive and the root
 // may each cut inside it. Test the read against the original signed
 // sequence, independently of the index's logical representation.
+spec fn end_of_read(last: u64, through: u64) -> u64 {
+    if through < last { through } else { last }
+}
+
 fn takeover_packet(
-    mut index: Index, packet: &[[u8; 32]], previous: u64, last: u64, first: u64, through: u64,
-)
+    index: Index, packet: &[[u8; 32]], previous: u64, last: u64, first: u64, through: u64,
+) -> (out: Option<Vec<u8>>)
     requires index.valid(),
+    ensures
+        (out is Some) == (previous < first <= end_of_read(last, through) &&
+            last == previous + packet@.len() && (end_of_read(last, through) - first + 1) * 32 <= isize::MAX &&
+            forall |p: u64| first <= p <= end_of_read(last, through) ==>
+                (#[trigger] index.get(p)).is_none() || index.get(p) == Some(packet@[p - previous - 1]@)),
+        out matches Some(bytes) ==> bytes@.len() == (end_of_read(last, through) - first + 1) * 32 &&
+            forall |i: int| 0 <= i <= end_of_read(last, through) - first ==>
+                #[trigger] bytes@.subrange(i * 32, (i + 1) * 32) == packet@[first - previous - 1 + i]@,
 {
+    let mut index = index;
     let ghost before = index;
     let ghost project = |d: [u8; 32]| d@;
     let digest = |d: &[u8; 32]| -> (out: [u8; 32])
@@ -139,7 +291,7 @@ fn takeover_packet(
     match result {
         Backfill::Invalid => {
             assert(index == before);
-            return;
+            return None;
         }
         Backfill::Conflict(p) => {
             assert(index.get(p) == before.get(p));
@@ -147,7 +299,7 @@ fn takeover_packet(
             assert forall |q: u64| first <= q < p implies #[trigger] index.get(q)
                 == Some(packet@[q - previous - 1]@) by {}
             assert forall |q: u64| p <= q implies #[trigger] index.get(q) == before.get(q) by {}
-            return;
+            return None;
         }
         Backfill::Continue(next) => { assert(first < next <= through && next == stop + 1); }
         Backfill::Done => { assert(stop == through); }
@@ -161,13 +313,49 @@ fn takeover_packet(
     let resident = index.read(first, stop);
     assert forall |p: u64| first <= p <= stop implies #[trigger] index.get(p).is_some() by {}
     assert(resident.is_some() == ((stop - first + 1) * 32 <= isize::MAX));
-    if let Some(bytes) = resident {
+    if let Some(bytes) = &resident {
         assert forall |i: int| 0 <= i <= stop - first implies
             #[trigger] bytes@.subrange(i * 32, (i + 1) * 32) == packet@[first - previous - 1 + i]@ by {
             let p = (first + i) as u64;
             assert(index.get(p) == Some(packet@[p - previous - 1]@));
         }
     }
+    resident
+}
+
+/// With an empty resident index, materializing a clipped packet from
+/// arbitrary physical pages succeeds exactly for a complete readable
+/// trace and a representable nonempty clip. Each 32-byte slot comes from
+/// the record bearing its ordinal, even when the clip cuts across pages.
+fn packet_resident(
+    previous: u64, last: u64, count: usize, pages: Vec<Response>, first: u64, through: u64,
+) -> (out: Option<Vec<u8>>)
+    ensures
+        (out is Some) == (exact(previous, last, count, pages@) &&
+            previous < first <= end_of_read(last, through) &&
+            (end_of_read(last, through) - first + 1) * 32 <= isize::MAX),
+        out matches Some(bytes) ==> bytes@.len() == (end_of_read(last, through) - first + 1) * 32 &&
+            forall |i: int| 0 <= i <= end_of_read(last, through) - first ==> {
+                let row = rows(pages@, pages@.len() as int)[first - previous - 1 + i];
+                row.0 == first + i && row.1 is Ok &&
+                    #[trigger] bytes@.subrange(i * 32, (i + 1) * 32) == (row.1->Ok_0)@
+            },
+{
+    let Some(items) = packet_trace(previous, last, count, pages) else { return None };
+    let index = empty();
+    let resident = takeover_packet(index, items.as_slice(), previous, last, first, through);
+    if let Some(bytes) = &resident {
+        assert forall |i: int| 0 <= i <= end_of_read(last, through) - first implies {
+            let row = rows(pages@, pages@.len() as int)[first - previous - 1 + i];
+            row.0 == first + i && row.1 is Ok &&
+                #[trigger] bytes@.subrange(i * 32, (i + 1) * 32) == (row.1->Ok_0)@
+        } by {
+            let j = first - previous - 1 + i;
+            let row = rows(pages@, pages@.len() as int)[j];
+            assert(row.1 == Ok(items@[j]));
+        }
+    }
+    resident
 }
 
 // Recovery may fill in the predecessor of an already resident tail.

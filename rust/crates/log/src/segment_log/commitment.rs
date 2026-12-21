@@ -483,11 +483,11 @@ impl crate::DatabaseLog {
             let page = self.segments.read(segment, Lsn(request.from), request.limit)
                 .await.map_err(FrameBatchError::Keeper)?;
             packet::page(request, seal.last.0, page.committed.0, &page.records, |position| position.0)?;
-            for (_, record) in page.records {
+            openings = packet::append(openings, page.records, |record| -> Result<FrameOpening> {
                 let opening = StoredFrame::decode(&record.bytes)?.opening;
-                if opening.commitment()? != record.plain_commit { return Err(invalid().into()); }
-                openings.push(opening);
-            }
+                if opening.commitment()? != record.plain_commit { return Err(invalid()); }
+                Ok(opening)
+            })?;
         }
         let witness = WriterSeal { genesis: segment.genesis.clone(), seal: Some(batch.seal()) };
         Ok(SealedFrames::from_validated(witness, openings, &batch, self.verifier.replication())?)
@@ -538,6 +538,16 @@ mod tests {
         assert!(matches!(point(6, 2), Err(packet::Issue::Malformed)));
         assert!(matches!(point(5, 2), Err(packet::Issue::Weaker)));
         assert!(matches!(packet::point(5, 6, 6, &records[..1], |at| at.0), Err(packet::Issue::Malformed)));
+    }
+
+    #[test]
+    fn a_packet_page_appends_in_order_or_returns_the_first_decode_error() {
+        let decode = |result: std::result::Result<u64, u64>| result;
+        let prior = vec![40, 50];
+        let ok = vec![(6, Ok(60)), (7, Ok(70))];
+        assert_eq!(packet::append(prior.clone(), ok, decode), Ok(vec![40, 50, 60, 70]));
+        let bad = vec![(6, Ok(60)), (7, Err(7)), (8, Err(8))];
+        assert_eq!(packet::append(prior, bad, decode), Err(7));
     }
 
     #[test]

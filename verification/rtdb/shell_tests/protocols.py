@@ -728,6 +728,8 @@ class ProtocolsShellTests(ShellCase):
             ("Lsn(request.from), request.limit", "Lsn(request.from), count"),
             ("packet::page(request, seal.last.0, page.committed.0, &page.records, |position| position.0)",
              "packet::page(request, seal.last.0, seal.last.0, &page.records, |position| position.0)"),
+            ("packet::append(openings, page.records", "packet::append(Vec::new(), page.records"),
+            ("opening.commitment()? != record.plain_commit", "false"),
         ):
             self.check_rejected_replacements("standing", law, original, (changed,))
 
