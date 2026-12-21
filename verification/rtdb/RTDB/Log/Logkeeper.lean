@@ -1014,8 +1014,8 @@ theorem Prefix.voteSync {a : Sys Nat W R X} (prior : Prefix H d0 key a)
 
 open _root_.Logkeeper.Keeper.DoubleBuffer in
 /-- Export the advance at the sending prefix, before any observer polls
-the result. Neither a replacement epoch nor an independently chosen voter
-predicate is supplied. Candidates are authenticated lane observations for
+the result. The selected report determines the detached cut on each lane.
+Candidates are authenticated lane observations for
 the original extending pushes, before the worker outcome is projected.
 X-3 maps a barriered Accepted body to the accepted prefix and chain.
 The rooted trace supplies its time. Certified loss can split a packet. -/
@@ -1026,7 +1026,7 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
     (v : VerifiedBatch H plainHash sealPayload authentic a.gen expected inputs batch links acks)
     (mono : ∀ i j, i ≤ j → clock i ≤ clock j)
     (ordered : a.wcommit expected.segment ≤ expected.lastPos)
-    (queues : Nat → Queue) (flight : Nat → Flight) (index cut : Nat → Nat)
+    (queues : Nat → Queue) (flight : Nat → Flight) (index : Nat → Nat)
     (memberStore : Nat → Nat) (signedStore : SignedAcceptance D → Nat) (delivered : Nat → Bool)
     (encode : Nat → SignedAcceptance D → List UInt8)
     (candidates : List (SignedAcceptance D))
@@ -1036,7 +1036,6 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
     (pushed : ∀ x ∈ acks, Receipt.Ordered expected.segment (encode expected.segment x)
       (index x.keeper) (queues x.keeper))
     (detached : ∀ x ∈ acks,
-      (queues x.keeper).frontier = some (cut x.keeper) ∧
       Install (flight x.keeper).file (flight x.keeper).names .active ∧
       (flight x.keeper).detached = (queues x.keeper).flight)
     (physical : ∀ x ∈ acks, memberStore x.keeper = signedStore x →
@@ -1081,23 +1080,14 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
             ∀ loss, b.lost expected.segment = some loss → p ≤ loss.through) ∨
           ∃ loss, b.lost expected.segment = some loss ∧ loss.through < p ∧
             b.head = .done ∧ b.frontier = loss.through := by
-  let finished := fun k => (queues k).finishFlight (flight k)
-  have report : ∀ x ∈ acks, memberStore x.keeper = signedStore x ∧
-      (flight x.keeper).origin = (queues x.keeper).origin ∧
-      Barriers (flight x.keeper) ∧
-      (flight x.keeper).visible[index x.keeper - (queues x.keeper).durable]? =
-        some (encode expected.segment x) ∧
-      learned (finished x.keeper) (index x.keeper + 1) (delivered x.keeper) =
-        some (index x.keeper + 1) := by
-    intro x hx
-    obtain ⟨staged, active, moved⟩ := detached x hx
-    apply (pushed x hx).reported_body (g := flight x.keeper) staged active moved
-    rw [selected] at hx
-    exact (List.mem_filter.mp hx).2
   obtain ⟨wf, step, ⟨ev⟩⟩ := VerifiedBatch.commit (s := a) v inj prior.tenure
     prior.rooted.syncTrace mono ordered (by
       intro x hx
-      obtain ⟨store, origin, bars, body, _⟩ := report x hx
+      obtain ⟨active, moved⟩ := detached x hx
+      have candidate := hx
+      rw [selected] at candidate
+      obtain ⟨_, store, origin, bars, body, _⟩ :=
+        (pushed x hx).reported_member (g := flight x.keeper) active moved (List.mem_filter.mp candidate).2
       obtain ⟨bound, chain⟩ := physical x hx store origin bars body
       exact prior.voteSync inj v x hx bound chain)
   have nonempty := ev.nonempty
