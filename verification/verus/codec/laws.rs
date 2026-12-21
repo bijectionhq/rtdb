@@ -28,6 +28,7 @@ verus! {
 
 /// Every raw byte string is admissible, even if it equals a complete compressed frame.
 /// Only the selected compressed candidate needs to be a correct representation.
+#[verifier::spinoff_prover]
 fn entry_round_trip<F: Fn(&[u8], usize) -> Option<Vec<u8>>>(
     epoch: u64,
     witnesses: &[Witness],
