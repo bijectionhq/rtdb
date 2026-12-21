@@ -166,20 +166,27 @@ theorem ready_iff (id target : RootId) (pub ref pos : Nat) (jobs : List Job) :
 /-- A missing acknowledgement leaves two possible durable states. This
 attempt takes the actual register at the compare point, independently of
 the version read when preparing the edit. A rejected cover sends no CAS. -/
-def attempt (required : List Nat) (current : Tagged D) (expected epoch : Nat)
+def attempt (digest : D → Nat) (required : List Nat) (current : Tagged D) (expected epoch : Nat)
     (id target : RootId) (pub ref pos : Nat) (jobs : List Job) (catalog : D) :=
-  if ready id target pub ref pos jobs then
+  if digest catalog = id.digest ∧ ready id target pub ref pos jobs = true then
     some (cas current expected epoch
       (.hot (id.through :: required) (.covered (id.through, catalog)) none))
   else none
 
-theorem commit (required : List Nat) (fresh : s.value.epoch ≤ epoch)
+theorem wrong_catalog (digest : D → Nat) (required : List Nat) (current : Tagged D)
+    (expected epoch : Nat) (id target : RootId) (pub ref pos : Nat) (jobs : List Job)
+    (catalog : D) (wrong : digest catalog ≠ id.digest) :
+    attempt digest required current expected epoch id target pub ref pos jobs catalog = none := by
+  simp [attempt, wrong]
+
+theorem commit (digest : D → Nat) (required : List Nat) (fresh : s.value.epoch ≤ epoch)
     (id : RootId) (pub pos : Nat) (jobs : List Job) (catalog : D)
+    (named : digest catalog = id.digest)
     (ordered : id.through < pub) (later : pub < pos) (armed : covered jobs = true)
     (free : (s.value.roots id.through).winner = none) :
     let t := stagedWith required s epoch id.through catalog
     let u := promotedWith required s epoch id.through catalog
-    let send := fun tag ref => attempt required t tag epoch id id pub ref pos jobs catalog
+    let send := fun tag ref => attempt digest required t tag epoch id id pub ref pos jobs catalog
     (t.value.roots id.through).protects catalog ∧
     (t.value.roots id.through).winner = none ∧
     send s.tag pub = some (.conflict, t) ∧
@@ -187,16 +194,18 @@ theorem commit (required : List Nat) (fresh : s.value.epoch ≤ epoch)
     (u.value.roots id.through).protects catalog ∧
     (u.value.roots id.through).winner = some catalog ∧
     (∀ ref, pub ≠ ref → send t.tag ref = none) ∧
-    attempt required t t.tag epoch id id pub pub pos (.owed :: jobs) catalog = none := by
+    attempt digest required t t.tag epoch id id pub pub pos (.owed :: jobs) catalog = none := by
   intro t u send
   obtain ⟨_, _, _, pending, prior⟩ := stage required fresh id.through catalog
   obtain ⟨stale, applied, _, held, won⟩ := reconcile required fresh id.through catalog
   rw [free] at won
   have ok := (ready_iff id id pub pub pos jobs).mpr ⟨armed, ordered, rfl, rfl, later⟩
   refine ⟨pending, prior.trans free, ?_, ?_, held, won, ?_, ?_⟩
-  · simp only [send, attempt, ok, ite_true]
+  · unfold send attempt
+    rw [if_pos ⟨named, ok⟩]
     exact congrArg some stale
-  · simp only [send, attempt, ok, ite_true]
+  · unfold send attempt
+    rw [if_pos ⟨named, ok⟩]
     exact congrArg some applied
   · intro ref different
     have no := mt (ready_iff id id pub ref pos jobs).mp (fun h => different h.2.2.2.1)
