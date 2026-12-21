@@ -1048,6 +1048,7 @@ entity PoolEnvelopeReader {
 }
 
 entity PoolFeed {
+    -- Lookup validates every cursor identity and keeps the first start per selected range in range order.
     -- A live page reads the first unsampled live range in range order while its examination budget remains.
     -- A moving More retains its turn, and a stationary live More samples the range even without a timestamp.
     -- Only a sampled prefix may be skipped, and activation reopens the search at any earlier successor.

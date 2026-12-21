@@ -298,7 +298,7 @@ pub fn initial_position_from_lookup(
     selection: &[FeedInterval],
     ranges: &[RangeRef],
 ) -> std::result::Result<FeedPosition, String> {
-    let mut cursors = Vec::new();
+    let mut starts = std::collections::BTreeMap::new();
     for range_ref in ranges {
         if range_ref.start_cursor.range_id != range_ref.range_id {
             return Err(format!(
@@ -307,13 +307,11 @@ pub fn initial_position_from_lookup(
             ));
         }
         if intersects_selection(&range_ref.range_id.interval, selection) {
-            cursors.push(range_ref.start_cursor.clone());
+            // Validate every occurrence, but retain only the first cursor per range.
+            starts.entry(&range_ref.range_id).or_insert(&range_ref.start_cursor);
         }
     }
-    // Stable ordering keeps the first lookup cursor even if a later copy differs.
-    cursors.sort_by(|a, b| a.range_id.cmp(&b.range_id));
-    cursors.dedup_by(|a, b| a.range_id == b.range_id);
-    Ok(FeedPosition::new(cursors))
+    Ok(FeedPosition::new(starts.into_values().cloned().collect()))
 }
 
 /// Pure classification of a committed head transition (Pass C §3.3, T28, T31, T32, Amendment 7).
