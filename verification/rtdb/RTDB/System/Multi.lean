@@ -33,6 +33,7 @@ import RTDB.System.Multi.Record
 import RTDB.System.Multi.RegisteredTrim
 import RTDB.System.Multi.RegisteredPublication
 import RTDB.System.Multi.FreshFlush
+import RTDB.System.Multi.FreshRegister
 import RTDB.System.Multi.ReceiptReplay
 import RTDB.System.Multi.RecoveredA
 import RTDB.System.Multi.RecoveredImage
@@ -67,6 +68,7 @@ import RTDB.System.Multi.RewriteArchive
 import RTDB.System.Multi.RetirementA
 import RTDB.System.Multi.Restart
 import RTDB.System.Multi.RestartContract
+import RTDB.System.Multi.FreshJournal
 import RTDB.System.Multi.RewriteRefinement
 import RTDB.System.Multi.RootPublication
 import RTDB.System.Multi.RootAppend
