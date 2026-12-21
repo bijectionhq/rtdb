@@ -199,3 +199,126 @@ theorem turnover {s : State} {id : RootId} {owner : Incarnation} {prior : Nat}
     fun _ within => residual (t := t) held leave within⟩
 
 end RTDB.Reclaim.ReaderDuty
+
+/-!
+Multi-reader census laws. A release names one root ID, so each law below
+quantifies over every other live root rather than assuming an empty census.
+-/
+
+namespace RTDB.Reclaim.ReaderDuty
+
+open Replacement (remaining_pin)
+
+theorem put_comm {K V : Type} [DecidableEq K] {a b : K} (ne : a ≠ b) (x y : V)
+    (entries : K → V) : put a x (put b y entries) = put b y (put a x entries) := by
+  funext k
+  by_cases here : k = a
+  · subst here
+    simp [put, ne]
+  · simp [put, here]
+
+/-- A successful release either records exactly its own ID or, for a spent
+or never issued ID, returns the census unchanged. -/
+theorem release_shape {s t : State} {epoch : Option Epoch} {id : RootId} {why : Reason}
+    (done : apply s epoch (.release id why) = .ok t) :
+    t = s ∨ (s.roots id ≠ none ∧ s.released id = none ∧
+      t = { s with released := put id (some why) s.released }) := by
+  have drafted := (apply_sound done).2.2
+  cases issued : s.roots id with
+  | none =>
+    simp [draft, issued] at drafted
+    exact .inl drafted.symm
+  | some root =>
+    cases spent : s.released id with
+    | some reason =>
+      simp [draft, issued, spent] at drafted
+      exact .inl drafted.symm
+    | none =>
+      simp [draft, issued, spent] at drafted
+      exact .inr ⟨by simp, rfl, drafted.symm⟩
+
+/-- Every other root keeps its liveness, and the head and floor stay put. -/
+theorem release_frame {s t : State} {epoch : Option Epoch} {id j : RootId} {why : Reason}
+    {root : Root} (done : apply s epoch (.release id why) = .ok t) (other : j ≠ id) :
+    (t.live j root ↔ s.live j root) ∧ t.head = s.head ∧ t.floor = s.floor := by
+  rcases release_shape done with same | ⟨_, _, rfl⟩
+  · subst same
+    exact ⟨Iff.rfl, rfl, rfl⟩
+  · exact ⟨by simp [State.live, put, other], rfl, rfl⟩
+
+/-- A delayed reader whose suffix starts at `after + 1` vetoes every trim past
+`after`, whatever other release succeeds, including a release of the reader
+that was the first to enter. -/
+theorem delayed_veto {s t : State} {epoch : Option Epoch} {id j : RootId} {why : Reason}
+    {root : Root} {after : Nat} (done : apply s epoch (.release id why) = .ok t)
+    (other : j ≠ id) (live : s.live j root) (start : root.target.suffix = some (after + 1))
+    (applied : after + 1 ≤ s.head) : trimBound t ≤ after := by
+  obtain ⟨kept, head, _⟩ := release_frame (root := root) done other
+  exact Nat.le_of_lt_succ (remaining_pin (kept.mpr live) start (Nat.zero_lt_succ after)
+    (by rw [head]; exact applied))
+
+/-- A stale release, whether of a spent ID or of an ID never issued, is the
+identity step. It discharges no reader and changes no bound. -/
+theorem stale_release {s : State} {epoch : Option Epoch} {id : RootId} {why : Reason}
+    (legal : s.inv) (spent : s.roots id = none ∨ s.released id ≠ none) :
+    apply s epoch (.release id why) = .ok s := by
+  refine apply_of_draft rfl ?_ legal (fun kept => kept)
+  rcases spent with absent | gone
+  · simp [draft, absent]
+  · cases recorded : s.released id with
+    | none => exact absurd recorded gone
+    | some _ => simp [draft, recorded]
+
+/-- Releasing two distinct IDs commutes exactly, so the census after a set of
+lawful releases does not depend on their arrival order. -/
+theorem released_commute (s : State) {a b : RootId} (ne : a ≠ b) (x y : Reason) :
+    ({ ({ s with released := put a (some x) s.released } : State) with
+        released := put b (some y) (put a (some x) s.released) } : State) =
+      { ({ s with released := put b (some y) s.released } : State) with
+        released := put a (some x) (put b (some y) s.released) } := by
+  rw [put_comm (Ne.symm ne)]
+
+/-- An expired session cannot enrol again under any ID. -/
+theorem ended_refuses {s : State} {epoch : Option Epoch} {session : Incarnation} {id : RootId}
+    {target : Target} {why : Reason} (gone : s.ended (.session session) = some why) :
+    apply s epoch (.retain (.session session) id target) = .error (.ended why) := by
+  simp [apply, Op.fenced, Op.writerOnly, draft, gone]
+
+/-- A live session cannot take over an ID that any reader, live or spent, has
+already used. -/
+theorem reused_refuses {s : State} {epoch : Option Epoch} {session : Incarnation} {id : RootId}
+    {target : Target} (active : s.ended (.session session) = none) (taken : s.roots id ≠ none) :
+    apply s epoch (.retain (.session session) id target) = .error .reused := by
+  simp [apply, Op.fenced, Op.writerOnly, draft, active, taken]
+
+/-- Ending a session interrupts every reader it holds, never a recovery root,
+and only removes seeds. -/
+theorem end_session {s : State} {epoch : Option Epoch} {session : Incarnation} {why : Reason}
+    (legal : s.inv) (active : s.ended (.session session) = none) :
+    apply s epoch (.endOwner (.session session) why) =
+      .ok { s with ended := put (.session session) (some why) s.ended } := by
+  let t : State := { s with ended := put (.session session) (some why) s.ended }
+  have alive : ∀ o, t.ended o = none → s.ended o = none := by
+    intro o off
+    by_cases same : o = .session session
+    · simp [t, put, same] at off
+    · simpa [t, put, same] using off
+  have seeds : Subset t.seeds s.seeds := by
+    intro x h
+    rcases h with h | ⟨born, kept, producer, alloc, running⟩ | ⟨j, root, live, expansion⟩
+    · exact .inl h
+    · exact .inr (.inl ⟨born, kept, producer, alloc, alive _ running⟩)
+    · exact .inr (.inr ⟨j, root, ⟨live.1, alive _ live.2.1, live.2.2⟩, expansion⟩)
+  have subset : Subset t.reach s.reach := closure_mono (fun _ _ edge => edge) seeds
+  refine apply_of_draft rfl ?_ ⟨fun x h => legal.1 x (subset x h),
+      fun p pos hi h => legal.2.1 p pos hi (subset _ h), legal.2.2⟩ ?_
+  · simp [draft, active, t]
+  · rintro ⟨j, root, ckpt, live, own, known⟩
+    refine ⟨j, root, ckpt, ⟨live.1, ?_, live.2.2⟩, own, known⟩
+    have running := live.2.1
+    rw [own] at running
+    show put (Owner.session session) (some why) s.ended root.owner = none
+    rw [own]
+    simpa [put] using running
+
+end RTDB.Reclaim.ReaderDuty

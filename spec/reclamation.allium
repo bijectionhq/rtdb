@@ -98,6 +98,11 @@
 -- Keeper manifest durability alone cannot release a reader.
 -- In the two-publication projection the sealed predecessor and the replacement must both remain selected in the final inventory.
 -- The two-publication release requires the complete pre-operation reader census for the same database and head.
+-- On the second deployment an old session at predecessor zero, a writer-granted hold from six and a new session from checkpoint eleven are live together beside the recovery root.
+-- Releasing the old session alone leaves the bound at exactly six, and releasing both old readers in either order leaves exactly the recovery root and the new session with bound eleven.
+-- A reader enrolled at the checkpoint adds no reachability while the recovery root is live, so it never vetoes trim through the checkpoint.
+-- A release of a spent or never issued ID is an identity step and cannot discharge a reader that the same session enrolled again under a new ID.
+-- An expired session cannot enrol again under any ID, its spent ID cannot pass to a successor session, and the successor enrols at the floor under a fresh ID.
 -- The journal head alone cannot establish that the versioned reclamation ledger has reached the same head.
 -- An applied-head CAS at the current writable replica advances the ledger to its applied journal frontier under the installed epoch.
 -- The native revision, previous head and replica floor agree with the stored image and the replacement spends one revision.
