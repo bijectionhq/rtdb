@@ -1534,6 +1534,9 @@ guarantee BoundedResources {
 -- A replacement stream can start at physical zero with an imported frontier of forty.
 -- HistoryA takes singleton genesis before two transaction packets ending at three and six.
 -- HistoryA.evidence3 and evidence6 use the original voter pair and the ordered plaintext list at observations twelve and twenty-two.
+-- HistoryA.reported3 dates the two original keeper syncs before writer step fifteen, independently of the observer index twelve.
+-- Placement.first_packet opens physical slot two at flattened index one even after the checkpoint replaces its readable segment.
+-- A cancelled writer receiver can observe nothing on that same committed prefix.
 -- The list projection makes no claim of collision freedom for general tagged hash inputs.
 -- The signed predecessor names the lost source of the imported image at version forty and recorded time zero.
 -- Concatenating the indexed physical deltas through a cut yields the entire indexed journal at that cut, including holes.

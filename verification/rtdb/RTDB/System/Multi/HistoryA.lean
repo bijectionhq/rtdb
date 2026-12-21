@@ -512,6 +512,56 @@ theorem prior6 : PacketRun hash [] ((states row 22).log 1) 0 3 [batch3 row, batc
   .append (batch3 row) (.append (batch1 row) .start (show 0 < 1 by decide) rfl rfl)
     (show 1 < 3 by decide) rfl rfl
 
+open _root_.Logkeeper.WriterPipeline (observe)
+
+/-- Both keeper reports cross their own WAL boundary.
+The writer receiver can still disappear after the very same commit. -/
+def Reported3 (encode : Nat → SignedAcceptance (List R) → List UInt8) : Prop :=
+  let b := batch3 row
+  let flight := Receipt.pairFlight (stamp b 1) (stamp b 2) encode
+  Quorum genesis.members fact3.A ∧ Committed (states row 12) 1 2 ∧
+  (∀ a ∈ reports b, ∃ t,
+    ((line row).prefixAt 12).sync ⟨1, 2, [row 2, row 1]⟩ a.keeper = some t ∧
+    t < fact3.time ∧ Receipt.ReportOrigin 1 (encode 1 a) (flight a.keeper)
+      a.keeper a.keeper true (fun k => (k, k)) a.keeper) ∧
+  observe false (some .committed) = none ∧ observe true none = some .unknown ∧
+  observe true (some .committed) = some .committed
+
+/-- Apply the producer before the writer step.
+The two accept transitions supply the exact stamped tips in this symbolic run.
+An encoder here labels the pushes, without claiming native decoding or authenticity. -/
+theorem reported3 (encode : Nat → SignedAcceptance (List R) → List UInt8) :
+    Reported3 row encode := by
+  let cut := (votes3 row).b
+  let origin : Log.Logkeeper.Prefix hash [] id cut.s := ⟨cut.wf, cut.sync, cut.run⟩
+  let b := batch3 row
+  let left := stamp b 1
+  let right := stamp b 2
+  have sent := Receipt.pair_reports left right encode rfl rfl
+  have released : ∀ a ∈ reports b,
+      ∃ t, cut.sync ⟨1, a.accepted, a.chain⟩ a.keeper = some t := by
+    intro a ha
+    apply origin.voteSync inj (checked3 row) a ha
+    · simp only [reports, List.mem_cons, List.not_mem_nil, or_false] at ha
+      rcases ha with rfl | rfl <;> exact Nat.le_refl 3
+    · simp only [reports, List.mem_cons, List.not_mem_nil, or_false] at ha
+      rcases ha with rfl | rfl <;> rfl
+  obtain ⟨_, _, ev, quorum, _, synced⟩ :=
+    VerifiedBatch.reported_member (s := cut.s) (clock := Int.ofNat) (checked3 row)
+      inj cut.wf cut.run.syncTrace (fun _ _ h => by omega) (show 1 ≤ 3 by decide)
+      (fun _ k => k) (fun a => a.keeper) (fun k => (k, k)) encode
+      (Receipt.pairFlight left right encode) (fun _ => true) sent
+      (fun a ha _ _ _ _ => released a ha) 0 (show 0 < 2 by decide)
+  obtain ⟨committed, cancelled, interrupted, delivered⟩ :=
+    ev.lost_receiver inj 0 (show 0 < 2 by decide)
+  have same : recordBatch cut.s (expectation b) (reports b) = states row 12 := by
+    unfold recordBatch writerFact
+    rw [counted]
+    rfl
+  rw [same] at committed
+  rw [counted] at quorum
+  exact ⟨quorum, committed, synced, cancelled, interrupted, delivered⟩
+
 end Packets
 
 /-- The later observation can still select the old writer occurrence.

@@ -2946,6 +2946,34 @@ theorem serial_packet {M C : Type}
     rw [placed.observe binding, rows]
   · exact Or.inl ⟨loss, lost, below, terminal, frontier⟩
 
+/-- The first mutation is interior to the packet ending at three.
+Read the placement at its own cut or a later stable observation.
+The same physical ordinal survives even when the checkpoint and suffix use different chunks. -/
+theorem Placement.first_packet {row : Nat → B} {source : Source B V A} {storage : Store A (List B)}
+    (placed : Placement (HistoryA.line row) source storage i n xs s) (binding : Binding storage)
+    (inside : 1 < n) (encode : Nat → SignedAcceptance (List B) → List UInt8) :
+    ∃ (frame : Core.Framed V) item, frame.pos = 2 ∧
+      source.openFrame 2 (row 2) = some (source.basis.coordinates, frame) ∧
+      source.codec.read source.basis frame = some item ∧ xs.flatten[1]? = some item ∧
+      Retained.Serialized source.producer.orders (Retained.project []) (events xs) ∧
+      HistoryA.Reported3 row encode := by
+  let stop := max i 22
+  have late : 22 ≤ stop := Nat.le_max_right _ _
+  have hot : (HistoryA.states row stop).head = .hot 1 := by
+    rw [HistoryA.stable row (show 15 ≤ stop by omega)]
+    rfl
+  obtain ⟨_, _, _, _, outcome⟩ := (HistoryA.line row).writerMember HistoryA.inj
+    (show 12 ≤ stop by omega) (HistoryA.evidence3 row) (HistoryA.prior3 row)
+    ⟨0, show 0 < 2 by decide⟩
+  rcases outcome with ⟨kept, _⟩ | ⟨_, _, _, terminal, _⟩
+  · have bytes : history (HistoryA.states row stop) 2 = row 2 := kept
+    obtain ⟨frame, item, pos, opened, read, located, valid, _⟩ :=
+      placed.serial_history binding HistoryA.inj hot (Nat.le_max_left _ _) inside
+    rw [bytes] at opened
+    exact ⟨frame, item, pos, opened, read, located, valid.serialized, HistoryA.reported3 row encode⟩
+  · rw [hot] at terminal
+    contradiction
+
 section Reserve
 
 open Execution.Concurrent (Action serial)
@@ -4343,6 +4371,7 @@ end Witnesses
 #print axioms Placement.serial_decision
 #print axioms Placement.serial_extension
 #print axioms serial_packet
+#print axioms Placement.first_packet
 #print axioms serial_after_trim
 #print axioms Placement.concurrent_cut
 #print axioms Placement.serial_reserve
