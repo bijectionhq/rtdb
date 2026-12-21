@@ -10,6 +10,17 @@ over them. The receipt table is the packed compact projection of the
 journal events through D. Opening reads only the root-authenticated tree
 and the named objects, and rejects a torn, swapped, missing or occupied
 file before any table content is exposed.
+
+The generic laws below hold for any contents. `Customer` specializes them
+to one reached root: its database, cut and digest, the exact three table
+contents, the fresh object names, the persisted first and last versions,
+four keyed receipts packed from the journal and the serving boot.
+`Disk` separates the staged view of the writing node from the durable
+media that a cold restart sees. Writes are create-only against the staged
+view, the barrier makes them durable, and a crash keeps only the durable
+media. `checkedRead` is the only reader a consumer holds: it refuses a
+claim from another boot and then authenticates root pages and file bytes
+on the durable media.
 -/
 
 namespace RTDB.System.Multi.SecondImage
@@ -247,6 +258,247 @@ theorem receipts {A E : Type} (hash : Bytes → Nat) (enc : Encoding)
   obtain ⟨w, o⟩ := written hash enc c n d₁ d₂ d₃ m f₁ f₂ f₃ db through first last x
   exact ⟨w, o, fun k => lookup_pack fp es effects k⟩
 
+/-! Write, barrier and checked read. -/
+
+/-- The writing node's staged view and the media that survive a crash. -/
+structure Disk where
+  durable : Media
+  staged : Media
+
+def Disk.keep (d : Disk) (m : Media) : Disk := ⟨d.durable, m⟩
+
+/-- Create-only against the staged view. Nothing is durable yet. -/
+def Disk.stage (d : Disk) (outs : List (Nat × Bytes)) : Option Disk :=
+  (write d.staged outs).map d.keep
+
+/-- The barrier acknowledges exactly the staged objects as durable. -/
+def Disk.barrier (d : Disk) : Disk := ⟨d.staged, d.staged⟩
+
+/-- A crash drops every staged object that no barrier acknowledged. -/
+def Disk.crash (d : Disk) : Disk := ⟨d.durable, d.durable⟩
+
+/-- What a reader holds after the register read: the boot its claim is
+bound to, the root digest and the root pages. -/
+structure Checked where
+  boot : Nat
+  root : Nat
+  pages : CheckpointPages Nat
+
+/-- The only reader of the second image after a restart. A claim from
+another boot exposes nothing, even over the right bytes. -/
+def checkedRead (hash : Bytes → Nat) (enc : Encoding) (c : TableCodecs M S R) (current : Nat)
+    (k : Checked) (d : Disk) : Option (Contents M S R) :=
+  if k.boot = current then openImage hash enc c k.root k.pages d.durable else none
+
+/-- Separating history. A stale boot is refused before any media access. -/
+theorem staleBoot (hash : Bytes → Nat) (enc : Encoding) (c : TableCodecs M S R) (current : Nat)
+    (k : Checked) (d : Disk) (stale : k.boot ≠ current) :
+    checkedRead hash enc c current k d = none := by
+  unfold checkedRead
+  rw [if_neg stale]
+
+/-- Separating history. The register still names the first image, a single
+packed table. Its pages authenticate, but they do not select the three
+tables of the second image, so nothing is exposed. -/
+theorem staleRoot (hash : Bytes → Nat) (enc : Encoding) (c : TableCodecs M S R)
+    (current boot db through table : Nat) (f : File) (d : Disk) :
+    checkedRead hash enc c current
+      ⟨boot, rootDigest hash enc (CheckpointMaterial.tree db through table f),
+        checkpointPages hash enc (CheckpointMaterial.tree db through table f)⟩ d = none := by
+  have s : select (CheckpointMaterial.tree db through table f) = none := rfl
+  unfold checkedRead
+  split
+  · simp [openImage, pages_roundtrip, s]
+  · rfl
+
+section Customer
+
+variable {A E : Type} {hash : Bytes → Nat} {enc : Encoding} {c : TableCodecs M S (Payload A E)}
+
+/-- The second image of the customer cycle. The reached root, its
+database and cut are supplied by the settlement on the customer chain.
+The root digest is not free: it is the digest of the catalog over the
+three files these producers wrote. The receipt table is the packed
+projection of the journal events through D, and four distinct keys are
+present in the retained directory. -/
+structure Customer (hash : Bytes → Nat) (enc : Encoding) (c : TableCodecs M S (Payload A E)) where
+  db : Nat
+  through : Nat
+  first : Nat
+  last : Nat
+  names : Names
+  contents : Contents M S (Payload A E)
+  boot : Nat
+  root : Writer.RootLife.RootId
+  rooted : root = ⟨through, rootDigest hash enc (tree db through (files hash c names first last contents))⟩
+  distinct : names.material ≠ names.session ∧ names.material ≠ names.receipt ∧
+    names.session ≠ names.receipt
+  versions : first ≤ last ∧ last ≤ through
+  fp : Core.Resolve.Retained.Request → Core.Digest
+  events : List (Core.Resolve.Retained.Event A)
+  effects : List E
+  packed : contents.receipt = pack fp events effects
+  keys : Fin 4 → Core.Resolve.Retained.Slot
+  distinctKeys : ∀ i j, keys i = keys j → i = j
+  present : ∀ i, ∃ row,
+    (RecoveredImage.directory (Core.Resolve.Retained.project events)).lookup (keys i) = some row
+
+def Customer.catalog (k : Customer hash enc c) : Tree :=
+  SecondImage.tree k.db k.through (files hash c k.names k.first k.last k.contents)
+
+def Customer.checked (k : Customer hash enc c) : Checked :=
+  ⟨k.boot, k.root.digest, checkpointPages hash enc k.catalog⟩
+
+/-- Fresh object names: free in the staged view and on the durable media,
+hence distinct from every object of the first image still held. -/
+def Customer.Fresh (k : Customer hash enc c) (d : Disk) : Prop :=
+  (d.staged k.names.material = none ∧ d.staged k.names.session = none ∧
+    d.staged k.names.receipt = none) ∧
+  (d.durable k.names.material = none ∧ d.durable k.names.session = none ∧
+    d.durable k.names.receipt = none)
+
+theorem Customer.digest_eq (k : Customer hash enc c) :
+    k.root.digest = rootDigest hash enc k.catalog :=
+  congrArg Writer.RootLife.RootId.digest k.rooted
+
+/-- Root identity, table selection and persisted versions of the reached root. -/
+theorem Customer.identity (k : Customer hash enc c) :
+    k.root.through = k.through ∧ k.root.digest = rootDigest hash enc k.catalog ∧
+    select k.catalog = some ((files hash c k.names k.first k.last k.contents).material,
+      (files hash c k.names k.first k.last k.contents).session,
+      (files hash c k.names k.first k.last k.contents).receipt) ∧
+    (files hash c k.names k.first k.last k.contents).receipt.first = k.first ∧
+    (files hash c k.names k.first k.last k.contents).receipt.last = k.last ∧
+    k.first ≤ k.last ∧ k.last ≤ k.through :=
+  ⟨congrArg Writer.RootLife.RootId.through k.rooted, k.digest_eq, select_tree _ _ _, rfl, rfl,
+    k.versions.1, k.versions.2⟩
+
+theorem Customer.avoids (k : Customer hash enc c) (d : Disk) (fresh : k.Fresh d) {j : Nat}
+    {b : Bytes} (held : d.durable j = some b) :
+    j ≠ k.names.material ∧ j ≠ k.names.session ∧ j ≠ k.names.receipt := by
+  refine ⟨fun e => ?_, fun e => ?_, fun e => ?_⟩
+  · subst e
+    rw [fresh.2.1] at held
+    cases held
+  · subst e
+    rw [fresh.2.2.1] at held
+    cases held
+  · subst e
+    rw [fresh.2.2.2] at held
+    cases held
+
+/-- The checked read under the serving boot is the root-authenticated open
+of the durable media. -/
+theorem Customer.opens (k : Customer hash enc c) (d : Disk) :
+    checkedRead hash enc c k.boot k.checked d =
+      openImage hash enc c (rootDigest hash enc k.catalog) (checkpointPages hash enc k.catalog)
+        d.durable := by
+  unfold checkedRead
+  rw [if_pos (show k.checked.boot = k.boot from rfl)]
+  exact congrArg (fun r => openImage hash enc c r (checkpointPages hash enc k.catalog) d.durable)
+    k.digest_eq
+
+/-- Each of the four keys reads the compact row of the retained directory. -/
+theorem Customer.keyed (k : Customer hash enc c) (i : Fin 4) :
+    ∃ row, (RecoveredImage.directory (Core.Resolve.Retained.project k.events)).lookup (k.keys i) =
+        some row ∧
+      k.contents.receipt.lookup (k.keys i) = some (RecoveredImage.Compact.project k.fp row) := by
+  obtain ⟨row, h⟩ := k.present i
+  have e := (congrArg (fun (p : Payload A E) => p.lookup (k.keys i)) k.packed).trans
+    (lookup_pack k.fp k.events k.effects (k.keys i))
+  exact ⟨row, h, e.trans (congrArg (Option.map (RecoveredImage.Compact.project k.fp)) h)⟩
+
+/-- Positive construction. Fresh names are staged exactly once, the barrier
+makes them durable, and after a crash the checked read under the serving
+boot returns the very contents the producers wrote. -/
+theorem Customer.committed (k : Customer hash enc c) (d : Disk) (fresh : k.Fresh d) :
+    d.stage (outputs c k.names k.contents) =
+      some ⟨d.durable, installed d.staged c k.names k.contents⟩ ∧
+    checkedRead hash enc c k.boot k.checked
+      (Disk.barrier ⟨d.durable, installed d.staged c k.names k.contents⟩).crash =
+      some k.contents := by
+  obtain ⟨w, o⟩ := written hash enc c k.names k.distinct.1 k.distinct.2.1 k.distinct.2.2 d.staged
+    fresh.1.1 fresh.1.2.1 fresh.1.2.2 k.db k.through k.first k.last k.contents
+  refine ⟨congrArg (Option.map d.keep) w, ?_⟩
+  rw [k.opens]
+  exact o
+
+/-- Separating history for the barrier. The same staged write, crashed
+before its barrier, leaves the reserved names empty on the durable media.
+The root, if published, exposes nothing. Dropping the barrier premise alone
+turns `committed` into a withheld read. -/
+theorem Customer.unbarriered (k : Customer hash enc c) (d : Disk) (fresh : k.Fresh d) :
+    checkedRead hash enc c k.boot k.checked
+      (Disk.crash ⟨d.durable, installed d.staged c k.names k.contents⟩) = none := by
+  rw [k.opens]
+  exact missing hash enc c k.names d.durable k.db k.through k.first k.last k.contents fresh.2.1
+
+/-- The end-to-end interface for the register and cold replay consumers:
+the staged disk, its barriered crash image serving the contents and four
+keyed receipts, and the unbarriered crash image withholding. -/
+theorem Customer.served (k : Customer hash enc c) (d : Disk) (fresh : k.Fresh d) :
+    ∃ e : Disk, d.stage (outputs c k.names k.contents) = some e ∧
+      checkedRead hash enc c k.boot k.checked e.barrier.crash = some k.contents ∧
+      checkedRead hash enc c k.boot k.checked e.crash = none ∧
+      ∀ i, ∃ row,
+        (RecoveredImage.directory (Core.Resolve.Retained.project k.events)).lookup (k.keys i) =
+          some row ∧
+        k.contents.receipt.lookup (k.keys i) = some (RecoveredImage.Compact.project k.fp row) := by
+  obtain ⟨w, o⟩ := k.committed d fresh
+  exact ⟨_, w, o, k.unbarriered d fresh, k.keyed⟩
+
+/-- Separating history. Missing material on the durable media withholds. -/
+theorem Customer.missingRead (k : Customer hash enc c) (e : Disk)
+    (absent : e.durable k.names.material = none) :
+    checkedRead hash enc c k.boot k.checked e = none := by
+  rw [k.opens]
+  exact missing hash enc c k.names e.durable k.db k.through k.first k.last k.contents absent
+
+/-- Separating history. Torn material bytes withhold the whole image. -/
+theorem Customer.tornRead (k : Customer hash enc c) (e : Disk) (b : Bytes)
+    (held : e.durable k.names.material = some b)
+    (wrong : hash b ≠ hash (c.material.encode k.contents.material)) :
+    checkedRead hash enc c k.boot k.checked e = none := by
+  rw [k.opens]
+  exact torn hash enc c k.names e.durable k.db k.through k.first k.last k.contents b held wrong
+
+/-- Separating history. The session object stored under the material name
+withholds under digest binding of the two encodings. -/
+theorem Customer.swappedRead (k : Customer hash enc c) (e : Disk)
+    (held : e.durable k.names.material = some (c.session.encode k.contents.session))
+    (differ : c.session.encode k.contents.session ≠ c.material.encode k.contents.material)
+    (binds : hash (c.session.encode k.contents.session) =
+        hash (c.material.encode k.contents.material) →
+      c.session.encode k.contents.session = c.material.encode k.contents.material) :
+    checkedRead hash enc c k.boot k.checked e = none := by
+  rw [k.opens]
+  exact swappedStore hash enc c k.names e.durable k.db k.through k.first k.last k.contents held
+    differ binds
+
+/-- Separating history. The reached root is not the root of the catalog with
+the material and session files exchanged. -/
+theorem Customer.swappedRoot (k : Customer hash enc c)
+    (crypto : DigestInjective hash (checkpointPages hash enc k.catalog)
+      (checkpointPages hash enc
+        (tree k.db k.through (files hash c k.names k.first k.last k.contents).swap)))
+    (different : (files hash c k.names k.first k.last k.contents).material ≠
+      (files hash c k.names k.first k.last k.contents).session) :
+    k.root.digest ≠
+      rootDigest hash enc (tree k.db k.through (files hash c k.names k.first k.last k.contents).swap) := by
+  rw [k.digest_eq]
+  exact swappedTables hash enc k.db k.through
+    (files hash c k.names k.first k.last k.contents) crypto different
+
+/-- Separating history. Stale bytes still staged at a reserved name, such
+as an object of the first image, refuse the whole write. -/
+theorem Customer.staleWrite (k : Customer hash enc c) (d : Disk) (old : Bytes)
+    (held : d.staged k.names.material = some old)
+    (ne : old ≠ c.material.encode k.contents.material) :
+    d.stage (outputs c k.names k.contents) = none :=
+  congrArg (Option.map d.keep) (occupied c k.names d.staged k.contents old held ne)
+
+end Customer
+
 #print axioms select_tree
 #print axioms written
 #print axioms retried
@@ -256,5 +508,19 @@ theorem receipts {A E : Type} (hash : Bytes → Nat) (enc : Encoding)
 #print axioms swappedStore
 #print axioms swappedTables
 #print axioms receipts
+#print axioms staleBoot
+#print axioms staleRoot
+#print axioms Customer.identity
+#print axioms Customer.avoids
+#print axioms Customer.opens
+#print axioms Customer.keyed
+#print axioms Customer.committed
+#print axioms Customer.unbarriered
+#print axioms Customer.served
+#print axioms Customer.missingRead
+#print axioms Customer.tornRead
+#print axioms Customer.swappedRead
+#print axioms Customer.swappedRoot
+#print axioms Customer.staleWrite
 
 end RTDB.System.Multi.SecondImage
