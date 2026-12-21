@@ -1134,6 +1134,13 @@ Every in-range position is either an identical reread or a conflict, including t
 `indexed_trim` proves preservation of the precise bytes of every surviving interval and exclusion of every interval touching a retired position.
 The joint control drops the final digest from both lookup and its contract, which still violates the tail law.
 The ordered map, buffer operations, authentication of each digest and propagation through the asynchronous writer remain caller obligations under `root-chain` and `multi-replay`.
+The [frame index law](RTDB/Recovery/FrameIndex.lean) asks for contiguous reads across physical runs with no observable allocation boundaries.
+At a positive floor, `future_iff` and `retirement_iff` identify exactly the partial digest map on visible positions.
+When two distinct candidates are available, `decisions_iff` needs only the Boolean admission decision to recover the same distinctions.
+`same_tail_different_takeover` witnesses why hiding older positions from root construction alone cannot justify forgetting them if recovery can still compare them.
+`filled` constructs every sparse assignment on the first n positions, `finite_sufficient` reconstructs its future, and `finite_lower_bound` embeds all such assignments into every correct representation of admission.
+The lower bound concerns arbitrary candidate sequences in this local interface. It makes no claim that every possible assignment is the output of the authenticated storage provider.
+The current native one-run lookup still falls back to the log across adjacent runs. A complete multi-run lookup is a separate implementation obligation for this stronger contract.
 The [address model](RTDB/Log/FrameAddress.lean) checks both numeric bounds in `inverse` and `earlier_cut_iff`.
 A filtered fork seals at the staged unit. An unfiltered point may have a positive offset.
 For catalog-free import at position one, `import_iff` accepts exactly predecessor versions from one through the signed maximum and `imported_successor` recovers the successor version.

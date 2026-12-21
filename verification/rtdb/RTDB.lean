@@ -82,6 +82,7 @@ import RTDB.Read.SectionStatus
 import RTDB.Recovery.Controls
 import RTDB.Recovery.Cover
 import RTDB.Recovery.CoverLedger
+import RTDB.Recovery.FrameIndex
 import RTDB.Recovery.Framing
 import RTDB.Recovery.Install
 import RTDB.Recovery.Successor
