@@ -40,8 +40,19 @@ theorem afterD (x : PublishedSuccessor.Input R) :
     let k := ThirdTenure.installed (PhysicalRetirement.survivor x) 15
     Free k 3 4 4 ∧ Free k 4 5 5 := by
   intro k
-  exact ⟨⟨rfl, rfl, rfl, show 4 ∉ [3,2,1] by decide⟩,
-    ⟨rfl, rfl, rfl, show 5 ∉ [3,2,1] by decide⟩⟩
+  let prior := SuccessorRun.through15 x.row x.first x.data x.suffix
+  have known : prior.gen 1 = some HistoryA.genesis := rfl
+  have carry (j U y : Nat) (round : j ≠ 2) (segment : U ≠ 3) (secret : y ≠ 3)
+      (held : Free prior j U y) : Free k j U y := by
+    have retired := FiniteRenewal.retireFree (S := 2) (q := j) (T := U) (x := y) known 1 11
+    have unused : Free (PhysicalRetirement.survivor x) j U y :=
+      retired.2.2.2.mpr held
+    exact nextFree (S := 2) (q := 2) (T := 3) (E := 15) (key := 3) 49 3
+      unused round segment secret
+  exact ⟨carry 3 4 4 (by decide) (by decide) (by decide)
+      ⟨rfl, rfl, rfl, show 4 ∉ [2,1] by decide⟩,
+    carry 4 5 5 (by decide) (by decide) (by decide)
+      ⟨rfl, rfl, rfl, show 5 ∉ [2,1] by decide⟩⟩
 
 theorem afterSource (x : PublishedSuccessor.Input R) {s : Keeper R}
     (source : s = PhysicalRetirement.survivor x) :
