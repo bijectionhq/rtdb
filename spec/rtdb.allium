@@ -520,6 +520,9 @@ invariant EncoderIdentity {
 -- Sample times, identity tokens, completed effects and reply delivery describe one model history and require independent physical evidence.
 -- SuccessorRun.installed11 uses the writer fact at eleven before the publication and coverage at fourteen and fifteen.
 -- The record function proves prefix agreement only and supplies no decoder input.
+-- In the ordinary two-file projection the checkpoint at eleven requires both the predecessor and the adjacent tail.
+-- The compact reader preserves occurrence order within a tied version and cannot treat a missing predecessor as an empty projection.
+-- Disjoint slots and an unchanged floor delimit this unmasked case.
 -- SuccessorRun.line continues the same tenure and acceptance history through both publication groups.
 -- SuccessorRun.terminal selects the opener from the active segment and SuccessorRun.routed distinguishes an absent call route.
 -- SuccessorRun.prior_not_reissued uses the retained writer fact at step 29 to exclude an effective successor write at six.
