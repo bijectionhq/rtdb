@@ -37,6 +37,9 @@
 -- Replica trim authorization bounds physical completion, including across a lost release.
 -- A rewrite closes each selected input lifetime at publication, excluding the publication cut.
 -- Earlier readers inside that lifetime and retained checkpoint descriptors independently require the old backing.
+-- In the ordinary clock example the reader at version 53 still needs files one and two after the rewrite at 58.
+-- Retiring the old basis and cancelling its sole reader leaves file three and the replacement catalog pages at physical cut 18, with replay through 22.
+-- A second hold at replay cut 11 and version 53 prevents both releases even after the first reader cancels.
 -- A pending provider send prevents close even after an identical retry answers.
 -- Forgetting a paid transfer destination preserves the permanent closed name.
 -- A completed storage trim neither expires a retry claim nor unmasks an erased result.
