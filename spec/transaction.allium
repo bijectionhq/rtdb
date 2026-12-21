@@ -77,6 +77,9 @@
 -- The recorded adapter head comes from the original receipt database, version and time for either outcome.
 -- Scoped evidence can be ordered only within its log.
 -- The staged decision and record replay both derive the row identity from the stored receipt namespace, key and anchor.
+-- ReceiptReplay.installed_row follows the first locally routed grant through the jointly installed suffix.
+-- Only a covering erase or restore removes its body in this fold, even if a duplicate appears in the input.
+-- A missing owner section cannot be reconstructed from the application operations.
 -- On read the independently persisted key and namespace must agree with the decoded body.
 -- For ordered slot admission alone every future guard follows from current admissibility.
 -- A grant closes its slot, a floor closes reached horizons, and restore and erase reopen none.

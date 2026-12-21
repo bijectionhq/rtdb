@@ -2090,7 +2090,7 @@ def masks (tx : Retained.Tx A) : Retained.Event A → Bool
   | .restore cap last => decide (cap < tx.pos ∧ tx.pos ≤ last)
   | .tx _ | .floor _ => false
 
-private theorem preserve_row (tx : Retained.Tx A) (es : List (Retained.Event A))
+theorem preserve_row (tx : Retained.Tx A) (es : List (Retained.Event A))
     (s : Retained.State A) (body : Option (Retained.Tx A))
     (found : s.rows tx.request.slot = some ⟨tx.pos, tx.time, body⟩)
     (source : body = none ∨ body = some tx) :
