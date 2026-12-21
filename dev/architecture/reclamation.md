@@ -602,6 +602,14 @@ Only the journal can establish the authenticated beginning.
 [Frame review](../../rust/crates/erasure/src/passes/erasure/frames.rs) computes that position once and carries it with a refusal into the held-segment lookup.
 
 The [frontier calculation](../../rust/crates/reclaim-ledger/src/collection/frontier.rs) bounds the linked end by every unsettled copy reaching the first local position, including an empty segment there.
+Live deletion needs a settled predecessor, while physical collection also needs the predecessor lease to have expired.
+The [predecessor decision](../../rust/crates/reclaim-ledger/src/collection/frontier.rs) requires the exact linked identity and span and rejects any unsettled key at or before the predecessor end.
+When the predecessor is empty, the guard also rejects an unsettled row with that exact empty span.
+These checks imply every earlier linked row has settled.
+The guard records the exact journal position during this scan.
+A missing or mismatched position refuses before building the index.
+A later nonempty successor can share the empty predecessor's base without blocking it.
+
 The successor index proposes positions in the immutable journal.
 The walk checks each position, the predecessor identity, the authenticated beginning and the exact boundary between adjacent extents.
 A missing successor or a numeric gap ends the prefix.

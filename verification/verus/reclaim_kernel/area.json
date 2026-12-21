@@ -1,5 +1,5 @@
 {
-  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only through a settled physical archive prefix and is idempotent on retry. The physical frontier is the largest cut bounded by the authenticated chain and every unsettled copy. The checked link walk terminates and validates ordinals, predecessor identity and geometry for arbitrary lookup replies. It can stop early only at a missing successor or a gap. Each certified local frame has settled coverage and rescanning chain leases is redundant. Terminal disposal requires the exact last identity and position. A full walk through unique segment identities covers the whole journal and returns the latest settled lease. Correct reachable replies suffice for completeness. S3 version identity.",
+  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only through a settled physical archive prefix and is idempotent on retry. The physical frontier is the largest cut bounded by the authenticated chain and every unsettled copy. The checked link walk terminates and validates ordinals, predecessor identity and geometry for arbitrary lookup replies. It can stop early only at a missing successor or a gap. Each certified local frame has settled coverage and rescanning chain leases is redundant. Terminal disposal requires the exact last identity and position. A full walk through unique segment identities covers the whole journal and returns the latest settled lease. Correct reachable replies suffice for completeness. Live predecessor admission checks the exact linked barrier and all relevant unsettled copies. These checks imply settlement of the entire prefix, including repeated empty spans. S3 version identity.",
   "flags": [
     "--edition",
     "2024",
@@ -18,11 +18,18 @@
     "frontier"
   ],
   "required_functions": {
+    "proof::frontier::clear_barrier": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::frontier::exact_barrier": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::frontier::predecessor_settled": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::laws::earlier_links_end_before": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::prefix_settlements_implied": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::checked_predecessor": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::empty_barrier_distinguishes_prior_and_later_keys": "verification/verus/reclaim_kernel/laws.rs",
     "proof::frontier::tiled_deadline": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
     "proof::frontier::settled_deadline": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
     "proof::laws::distinct_links": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::full_listing_contains": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::laws::terminal_order_covers_journal": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::full_order_covers_journal": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::same_request": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::complete_trace_recovered": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::checked_terminal_deadline": "verification/verus/reclaim_kernel/laws.rs",
@@ -49,6 +56,91 @@
     "proof::provider_laws::other_nonempty_versions_are_accepted": "verification/verus/reclaim_kernel/provider_laws.rs"
   },
   "controls": {
+    "barrier_empty_overlap": {
+      "defect": "Skip a pending empty predecessor at exactly the empty barrier span.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "row.id == id || row.base <= end || (row.base == base && row.end == end)",
+          "replace": "row.id == id || row.base <= end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "clear_barrier",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "barrier_same_base": {
+      "defect": "Hold a later nonempty successor merely because it shares an empty barrier base.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "row.id == id || row.base <= end || (row.base == base && row.end == end)",
+          "replace": "row.id == id || row.base <= end || row.base == base"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "clear_barrier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "barrier_identity": {
+      "defect": "A different segment spanning the requested positions suffices.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "fn exact_barrier(row: Link, id: u128, base: u64, end: u64) -> bool {\n    row.id == id && row.base == base && row.end == end",
+          "replace": "fn exact_barrier(row: Link, id: u128, base: u64, end: u64) -> bool {\n    row.base == base && row.end == end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "exact_barrier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "barrier_start": {
+      "defect": "Ignore a mismatch in the authenticated predecessor base.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "fn exact_barrier(row: Link, id: u128, base: u64, end: u64) -> bool {\n    row.id == id && row.base == base && row.end == end",
+          "replace": "fn exact_barrier(row: Link, id: u128, base: u64, end: u64) -> bool {\n    row.id == id && row.end == end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "exact_barrier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "barrier_end": {
+      "defect": "Ignore a mismatch in the authenticated predecessor end.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "fn exact_barrier(row: Link, id: u128, base: u64, end: u64) -> bool {\n    row.id == id && row.base == base && row.end == end",
+          "replace": "fn exact_barrier(row: Link, id: u128, base: u64, end: u64) -> bool {\n    row.id == id && row.base == base"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "exact_barrier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "terminal_identity_and_contract": {
       "defect": "The guard and contract agree to accept a different last identity at the same numeric end.",
       "mutate": [

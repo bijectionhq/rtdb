@@ -1175,30 +1175,12 @@ pub fn journal_tiles_predecessor_prefix(
     barrier_base: u64,
     barrier_end: u64,
 ) -> bool {
-    if barrier_base == 0 || barrier_end < barrier_base - 1 {
-        return false;
-    }
-    if retirements.iter().any(|(segment, record)| {
-        !matches!(record.state, SegmentRetirementState::Settled(_))
-            && (*segment == barrier
-                || record.extent.base <= barrier_end
-                || (record.extent.base == barrier_base && record.extent.end == barrier_end))
-    }) {
-        return false;
-    }
-    let Some((_, barrier_row)) = retirements.iter().find(|(segment, _)| *segment == barrier) else {
-        return false;
-    };
-    if barrier_row.extent.base != barrier_base
-        || barrier_row.extent.end != barrier_end
-        || !matches!(barrier_row.state, SegmentRetirementState::Settled(_))
-    {
-        return false;
-    }
-    linked_prefix(retirements).is_some_and(|chain| {
-        chain.into_iter().take_while(|&i| matches!(retirements[i].1.state, SegmentRetirementState::Settled(_)))
-            .any(|i| retirements[i].0 == barrier)
-    })
+    frontier::predecessor_settled(
+        barrier.as_u128(), barrier_base, barrier_end, retirements.len(),
+        |i| journal_link(&retirements[i]),
+        |i| matches!(retirements[i].1.state, SegmentRetirementState::Settled(_)),
+        || successor_index(retirements),
+    )
 }
 
 fn journal_link((id, row): &(Uuid, SegmentRetirement)) -> frontier::Link {
@@ -1226,12 +1208,6 @@ fn successor_index(
         if next.insert(parent, i).is_some() { return None; }
     }
     Some(move |parent| next.get(&parent).copied())
-}
-
-/// Equal numeric spans cannot identify an empty predecessor. Keep ordinals
-/// into this immutable journal instead of copying records into a second chain.
-fn linked_prefix(rows: &[(Uuid, SegmentRetirement)]) -> Option<Vec<usize>> {
-    frontier::linked_indices(rows.len(), None, |i| journal_link(&rows[i]), successor_index(rows)?)
 }
 
 fn segment_retirement_prefix(database: Uuid) -> String {
@@ -3121,6 +3097,9 @@ mod tests {
         let initial = row(1, 1, 0, true, SegmentRetirementState::Settled(until(11)));
         let empty = row(2, 1, 0, false, SegmentRetirementState::Settled(until(20)));
         let barrier = row(3, 1, 5, false, SegmentRetirementState::Settled(until(12)));
+        let linked_prefix = |rows: &[(Uuid, SegmentRetirement)]| {
+            frontier::linked_indices(rows.len(), None, |i| journal_link(&rows[i]), successor_index(rows)?)
+        };
         let shuffled = [empty, initial, barrier];
         assert_eq!(linked_prefix(&shuffled), Some(vec![1, 0, 2]));
         let link = |i: usize| journal_link(&shuffled[i]);
@@ -3141,6 +3120,13 @@ mod tests {
         assert!(!journal_tiles_predecessor_prefix(&[barrier, empty], barrier.0, 1, 5));
         let interrupted = row(2, 1, 0, false, SegmentRetirementState::Pending);
         assert!(!journal_tiles_predecessor_prefix(&[initial, interrupted, barrier], barrier.0, 1, 5));
+        let earlier = row(1, 1, 0, true, SegmentRetirementState::Withdrawn);
+        let later = row(3, 1, 5, false, SegmentRetirementState::Pending);
+        assert!(!journal_tiles_predecessor_prefix(&[earlier, empty, barrier], empty.0, 1, 0));
+        assert!(journal_tiles_predecessor_prefix(&[initial, empty, later], empty.0, 1, 0));
+        assert!(!journal_tiles_predecessor_prefix(&shuffled, empty.0, 1, 5));
+        assert!(!journal_tiles_predecessor_prefix(&shuffled, barrier.0, 1, 0));
+        assert!(!journal_tiles_predecessor_prefix(&shuffled, barrier.0, 0, 5));
         // Single settled segment starting the log tiles cleanly.
         assert!(journal_tiles_predecessor_prefix(
             &[row(1, 1, 5, true, SegmentRetirementState::Settled(until(10)))],

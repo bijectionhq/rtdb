@@ -1,6 +1,6 @@
 use crate::frontier::{
-    Link, SegmentCopy, after_chain, blocks, copies, ends_at, expected_at, fetched, first_in, follows, from_journal, last_end,
-    malformed, max_deadline, parent_at, stopped, sound_index, supported, terminal_result, tight, tiled_deadline, walked,
+    Link, SegmentCopy, after_chain, blocks, clear_through, copies, ends_at, expected_at, fetched, first_in, follows, from_journal, last_end,
+    malformed, max_deadline, exact, matched, observed_barrier, parent_at, predecessor_settled, stopped, sound_index, supported, terminal_result, tight, tiled_deadline, walked,
 };
 use crate::production::{below_history_floor, certified_history_version, replacement_version};
 use vstd::prelude::*;
@@ -247,7 +247,6 @@ fn collection_receipt_matches_journal<I: FnOnce() -> Option<S>, S: Fn(Option<u12
     }
 }
 
-
 /// The production index rejects any repeated segment identity.
 spec fn unique_ids(links: Seq<Link>) -> bool {
     forall|i: int, j: int| 0 <= i < links.len() && 0 <= j < links.len()
@@ -303,12 +302,10 @@ proof fn full_listing_contains(order: Seq<usize>, target: usize)
     }
 }
 
-proof fn terminal_order_covers_journal(
-    links: Seq<Link>, order: Seq<usize>, terminal: u128, end: u64,
-)
+proof fn full_order_covers_journal(links: Seq<Link>, order: Seq<usize>)
     requires
         links.len() <= usize::MAX, unique_ids(links),
-        follows(links, None, order), ends_at(links, order, terminal, end),
+        follows(links, None, order), order.len() == links.len(),
     ensures
         order.no_duplicates(),
         forall|i: usize| i < links.len() ==> #[trigger] order.contains(i),
@@ -321,7 +318,6 @@ proof fn terminal_order_covers_journal(
         full_listing_contains(order, i);
     }
 }
-
 
 /// Correctness is needed only for requests on this trace. The index may
 /// answer off-trace requests arbitrarily, including with malformed rows.
@@ -397,7 +393,6 @@ proof fn complete_trace_recovered<S: Fn(Option<u128>) -> Option<usize>>(
     }
 }
 
-
 /// A successful decision binds the named final identity and actual end,
 /// covers all journal rows when identities are unique, and gives exactly
 /// the latest observed lease without assuming a faithful lookup. Conversely
@@ -456,7 +451,7 @@ fn checked_terminal_deadline<S: Fn(Option<u128>) -> Option<usize>>(
                 }
             };
             if result is Some && unique_ids(links@) {
-                terminal_order_covers_journal(links@, walked, terminal, end);
+                full_order_covers_journal(links@, walked);
             }
         }
         assert forall|o: Seq<usize>| #[trigger] follows(links@, None, o) && o.len() == links@.len()
@@ -470,7 +465,6 @@ fn checked_terminal_deadline<S: Fn(Option<u128>) -> Option<usize>>(
     }
     result
 }
-
 
 /// A sealed prefix and an empty lost segment end at ten in both queries.
 /// A presence check accepts either identity, but the verified decision
@@ -497,6 +491,171 @@ fn empty_terminal_requires_its_own_identity() {
     let held = [None, Some(5i64)];
     let pending = checked_terminal_deadline(&links, &held, successor, 2, 10);
     assert(pending is None);
+}
+
+/// No segment preceding the barrier can end at or after its base.
+/// Consecutive empty segments are allowed to start at that same base.
+proof fn earlier_links_end_before(
+    links: Seq<Link>, order: Seq<usize>, earlier: int, barrier: int,
+)
+    requires follows(links, None, order), 0 <= earlier < barrier < order.len(),
+    ensures
+        links[order[earlier] as int].end < links[order[barrier] as int].base,
+        links[order[earlier] as int].base <= links[order[barrier] as int].base,
+    decreases barrier - earlier,
+{
+    let previous = links[order[barrier - 1] as int];
+    let last = links[order[barrier] as int];
+    assert(last.base == previous.end + 1);
+    if earlier < barrier - 1 {
+        earlier_links_end_before(links, order, earlier, barrier - 1);
+    }
+}
+
+/// A separate take-while-settled filter cannot change the decision.
+/// When the barrier is empty, the only predecessors whose base is above
+/// its end are empty too, and the same-span guard checks those rows.
+proof fn prefix_settlements_implied(
+    links: Seq<Link>, settled: Seq<bool>, order: Seq<usize>, hit: int,
+)
+    requires
+        follows(links, None, order), settled.len() == links.len(), 0 <= hit < order.len(),
+        clear_through(links, settled, links.len() as int,
+            links[order[hit] as int].id, links[order[hit] as int].base, links[order[hit] as int].end),
+    ensures forall|i: int| 0 <= i <= hit ==> #[trigger] settled[order[i] as int],
+{
+    let barrier = links[order[hit] as int];
+    assert forall|i: int| 0 <= i <= hit implies #[trigger] settled[order[i] as int] by {
+        if i < hit {
+            earlier_links_end_before(links, order, i, hit);
+            let row = links[order[i] as int];
+            if barrier.end < row.base {
+                assert(row.base == barrier.base);
+                assert(row.end == barrier.end);
+            }
+        }
+    }
+}
+
+spec fn index_resolves<I: FnOnce() -> Option<S>, S: Fn(Option<u128>) -> Option<usize>>(
+    links: Seq<Link>, order: Seq<usize>, index: I,
+) -> bool {
+    &&& !call_ensures(index, (), None)
+    &&& forall|next: S| #[trigger] call_ensures(index, (), Some(next)) ==> resolves(links, order, next)
+}
+
+fn checked_predecessor<I: FnOnce() -> Option<S>, S: Fn(Option<u128>) -> Option<usize>>(
+    links: &[Link], settled: &[bool], index: I, id: u128, base: u64, end: u64,
+) -> (admitted: bool)
+    requires
+        links@.len() == settled@.len(),
+        call_requires(index, ()),
+        forall|next: S| #[trigger] call_ensures(index, (), Some(next)) ==>
+            forall|p: Option<u128>| #[trigger] call_requires(next, (p,)),
+    ensures
+        admitted ==> {
+            &&& 1 <= base <= end + 1
+            &&& clear_through(links@, settled@, links@.len() as int, id, base, end)
+            &&& exists|order: Seq<usize>, hit: int| {
+                &&& #[trigger] follows(links@, None, order)
+                &&& 0 <= hit < order.len()
+                &&& links@[(#[trigger] order[hit]) as int].id == id
+                &&& links@[order[hit] as int].base == base
+                &&& links@[order[hit] as int].end == end
+                &&& forall|i: int| 0 <= i <= hit ==> #[trigger] settled@[order[i] as int]
+            }
+        },
+        forall|o: Seq<usize>| #[trigger] follows(links@, None, o) && o.len() == links@.len()
+            && unique_ids(links@) && index_resolves(links@, o, index) ==> admitted == (
+                1 <= base <= end + 1
+                && clear_through(links@, settled@, links@.len() as int, id, base, end)
+                && observed_barrier(links@, links@.len() as int, id, base, end)
+            ),
+{
+    let link_at = |i: usize| -> (answer: Link)
+        requires i < links@.len(),
+        ensures answer == links@[i as int],
+    {
+        links[i]
+    };
+    let is_settled = |i: usize| -> (answer: bool)
+        requires i < settled@.len(),
+        ensures answer == settled@[i as int],
+    {
+        settled[i]
+    };
+    let admitted = predecessor_settled(
+        id, base, end, links.len(), link_at, is_settled, index, Ghost(links@), Ghost(settled@),
+    );
+    proof {
+        assert forall|o: Seq<usize>| #[trigger] follows(links@, None, o) && o.len() == links@.len()
+            && unique_ids(links@) && index_resolves(links@, o, index) implies admitted == (
+                1 <= base <= end + 1
+                && clear_through(links@, settled@, links@.len() as int, id, base, end)
+                && observed_barrier(links@, links@.len() as int, id, base, end)
+            ) by {
+            full_order_covers_journal(links@, o);
+            assert forall|next: S| #[trigger] call_ensures(index, (), Some(next)) implies {
+                &&& !malformed(links@, None, next)
+                &&& forall|order: Seq<usize>| #[trigger] follows(links@, None, order)
+                    && fetched(links@, next, order) && stopped(links@, None, next, order) ==> order == o
+            } by {
+                complete_trace_recovered(links@, o, next);
+            }
+        }
+        if admitted {
+            let next = choose|next: S| #[trigger] call_ensures(index, (), Some(next)) && (
+                exists|o: Seq<usize>| {
+                    &&& #[trigger] follows(links@, None, o)
+                    &&& fetched(links@, next, o)
+                    &&& stopped(links@, None, next, o)
+                    &&& matched(links@, o, id, base, end, true)
+                }
+            );
+            let order = choose|o: Seq<usize>| {
+                &&& #[trigger] follows(links@, None, o)
+                &&& fetched(links@, next, o)
+                &&& stopped(links@, None, next, o)
+                &&& matched(links@, o, id, base, end, true)
+            };
+            let position = choose|i: usize| i < links@.len()
+                && exact(#[trigger] links@[i as int], id, base, end) && order.contains(i);
+            let hit = choose|i: int| 0 <= i < order.len() && order[i] == position;
+            prefix_settlements_implied(links@, settled@, order, hit);
+        }
+    }
+    admitted
+}
+
+/// The first two segments are empty. A pending predecessor sharing the
+/// empty barrier's span blocks it. A later nonempty successor does not.
+fn empty_barrier_distinguishes_prior_and_later_keys() {
+    let links = [
+        Link { id: 1, predecessor: None, begins_log: true, base: 1, end: 0 },
+        Link { id: 2, predecessor: Some(1), begins_log: false, base: 1, end: 0 },
+        Link { id: 3, predecessor: Some(2), begins_log: false, base: 1, end: 5 },
+    ];
+    let next = |p: Option<u128>| -> (answer: Option<usize>)
+        ensures answer == match p { None => Some(0usize), Some(1) => Some(1usize), Some(2) => Some(2usize), _ => None },
+    {
+        match p { None => Some(0usize), Some(1) => Some(1usize), Some(2) => Some(2usize), _ => None }
+    };
+    let index = || -> (answer: Option<_>)
+        ensures answer == Some(next),
+    {
+        Some(next)
+    };
+    let ghost order = seq![0usize, 1usize, 2usize];
+    assert(follows(links@, None, order));
+    assert(unique_ids(links@));
+    assert(index_resolves(links@, order, index));
+    let before = [false, true, true];
+    let after = [true, true, false];
+    assert(!clear_through(links@, before@, 3, 2, 1, 0));
+    assert(clear_through(links@, after@, 3, 2, 1, 0));
+    let held = checked_predecessor(&links, &before, index, 2, 1, 0);
+    let allowed = checked_predecessor(&links, &after, index, 2, 1, 0);
+    assert(!held && allowed);
 }
 
 }

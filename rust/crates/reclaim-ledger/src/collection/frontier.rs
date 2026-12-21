@@ -443,3 +443,143 @@ where
     if last.id != terminal || last.end != end { return None; }
     settled_deadline(count, settlement, #[cfg(verus_keep_ghost)] deadlines)
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) open spec fn clear_through(
+    links: Seq<Link>, settled: Seq<bool>, n: int, id: u128, base: u64, end: u64,
+) -> bool {
+    forall|i: int| 0 <= i < n && !(#[trigger] settled[i]) ==> {
+        &&& links[i].id != id
+        &&& end < links[i].base
+        &&& links[i].base != base || links[i].end != end
+    }
+}
+
+pub(super) open spec fn exact(row: Link, id: u128, base: u64, end: u64) -> bool {
+    row.id == id && row.base == base && row.end == end
+}
+
+pub(super) open spec fn observed_barrier(
+    links: Seq<Link>, n: int, id: u128, base: u64, end: u64,
+) -> bool {
+    exists|i: int| 0 <= i < n && exact(#[trigger] links[i], id, base, end)
+}
+
+pub(super) open spec fn found(
+    links: Seq<Link>, n: int, id: u128, base: u64, end: u64, position: Option<usize>,
+) -> bool {
+    match position {
+        None => !observed_barrier(links, n, id, base, end),
+        Some(i) => i < n && exact(links[i as int], id, base, end),
+    }
+}
+
+pub(super) open spec fn matched(
+    links: Seq<Link>, order: Seq<usize>, id: u128, base: u64, end: u64, admitted: bool,
+) -> bool {
+    exists|i: usize| i < links.len() && exact(#[trigger] links[i as int], id, base, end)
+        && admitted == order.contains(i)
+}
+
+pub(super) open spec fn admission<I: FnOnce() -> Option<S>, S: Fn(Option<u128>) -> Option<usize>>(
+    links: Seq<Link>, settled: Seq<bool>, index: I, id: u128, base: u64, end: u64, admitted: bool,
+) -> bool {
+    if !(1 <= base <= end + 1) || !clear_through(links, settled, links.len() as int, id, base, end)
+        || !observed_barrier(links, links.len() as int, id, base, end) {
+        !admitted
+    } else {
+        ||| !admitted && call_ensures(index, (), None)
+        ||| exists|next: S| #[trigger] call_ensures(index, (), Some(next)) && {
+            ||| !admitted && malformed(links, None, next)
+            ||| exists|order: Seq<usize>| {
+                &&& #[trigger] follows(links, None, order)
+                &&& fetched(links, next, order)
+                &&& stopped(links, None, next, order)
+                &&& matched(links, order, id, base, end, admitted)
+            }
+        }
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == exact(row, id, base, end),
+))]
+fn exact_barrier(row: Link, id: u128, base: u64, end: u64) -> bool {
+    row.id == id && row.base == base && row.end == end
+}
+
+/// Find the precise journal ordinal during the all-copy scan. A missing
+/// or unsettled barrier can refuse before allocating the successor index.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        count == links@.len() == settled@.len(),
+        observes(link_at, links@), observes(is_settled, settled@),
+    ensures
+        (out is Some) == (clear_through(links@, settled@, count as int, id, base, end)
+            && observed_barrier(links@, count as int, id, base, end)),
+        out matches Some(i) ==> i < count && exact(links@[i as int], id, base, end),
+))]
+fn clear_barrier<B: Fn(usize) -> Link, R: Fn(usize) -> bool>(
+    id: u128, base: u64, end: u64, count: usize, link_at: B, is_settled: R,
+    #[cfg(verus_keep_ghost)] links: Ghost<Seq<Link>>,
+    #[cfg(verus_keep_ghost)] settled: Ghost<Seq<bool>>,
+) -> Option<usize> {
+    let mut i = 0;
+    let mut position = None;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= count == links@.len() == settled@.len(),
+            observes(link_at, links@), observes(is_settled, settled@),
+            clear_through(links@, settled@, i as int, id, base, end),
+            found(links@, i as int, id, base, end, position),
+        decreases count - i,
+    ))]
+    while i < count {
+        let row = link_at(i);
+        if !is_settled(i) && (row.id == id || row.base <= end || (row.base == base && row.end == end)) {
+            return None;
+        }
+        if exact_barrier(row, id, base, end) { position = Some(i); }
+        i += 1;
+    }
+    position
+}
+
+/// The all-copy check includes each predecessor in the chain, even an
+/// empty segment sharing the barrier's span. No second settlement scan
+/// is needed. The barrier itself must occur at the exact named extent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        count == links@.len() == settled@.len(),
+        observes(link_at, links@), observes(is_settled, settled@),
+        call_requires(index, ()),
+        forall|next: S| #[trigger] call_ensures(index, (), Some(next)) ==>
+            forall|p: Option<u128>| #[trigger] call_requires(next, (p,)),
+    ensures admission(links@, settled@, index, id, base, end, out),
+))]
+pub(super) fn predecessor_settled<B, R, I, S>(
+    id: u128, base: u64, end: u64, count: usize, link_at: B, is_settled: R, index: I,
+    #[cfg(verus_keep_ghost)] links: Ghost<Seq<Link>>,
+    #[cfg(verus_keep_ghost)] settled: Ghost<Seq<bool>>,
+) -> bool
+where
+    B: Fn(usize) -> Link + Copy,
+    R: Fn(usize) -> bool,
+    I: FnOnce() -> Option<S>,
+    S: Fn(Option<u128>) -> Option<usize>,
+{
+    if base == 0 || end < base - 1 { return false; }
+    let Some(position) = clear_barrier(
+        id, base, end, count, link_at, is_settled,
+        #[cfg(verus_keep_ghost)] links, #[cfg(verus_keep_ghost)] settled,
+    ) else { return false };
+    let Some(next) = index() else { return false };
+    let Some(order) = linked_indices(count, None, link_at, next, #[cfg(verus_keep_ghost)] links) else {
+        return false;
+    };
+    order.contains(&position)
+}

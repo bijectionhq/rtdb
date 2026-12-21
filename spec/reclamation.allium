@@ -394,6 +394,10 @@ rule EraseFrameDestruction {
     -- Frame review uses the first undestroyed position from the same observation that refused destruction.
     -- An authenticated settled initial extent at base one and end zero can start an empty prefix before another barrier at base one.
     -- The drop journal retains the authenticated local predecessor identity even for successive empty spans.
+    -- Live deletion requires a settled predecessor at the exact linked identity and span.
+    -- An unsettled copy of that identity, a copy beginning through its end, or an equal empty span holds the drop.
+    -- A later nonempty copy sharing only the empty predecessor's base does not hold the drop.
+    -- These checks imply every linked predecessor through the requested segment has settled.
     -- An unknown link holds the live frame frontier and cannot close a tile by numeric adjacency.
     -- The predecessor and whole-log tilers require exactly one beginning in the prefix and include every empty predecessor's settlement and deadline.
     -- Writer, collection and terminal retries reopen pending residual key identities independently of listings.
