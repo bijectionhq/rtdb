@@ -41,6 +41,7 @@ import RTDB.System.Multi.Restart
 import RTDB.System.Multi.RootPublication
 import RTDB.System.Multi.RootAppend
 import RTDB.System.Multi.FirstPublication
+import RTDB.System.Multi.FirstObservation
 import RTDB.System.Multi.SuccessorTenure
 import RTDB.System.Multi.SurvivingCheckpoint
 import RTDB.System.Multi.ServingAuthority

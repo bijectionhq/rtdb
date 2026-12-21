@@ -1,0 +1,171 @@
+import Logkeeper.PublishedCustody
+import Logkeeper.RegisterObservation
+import RTDB.System.Multi.FirstPublication
+import RTDB.System.Multi.ProducedSuffix
+import RTDB.System.Multi.UploadedSuccessor
+import RTDB.System.Multi.SecondFlush
+
+set_option autoImplicit false
+
+namespace RTDB.System.Multi.FirstObservation
+
+open FirstPublication
+open UploadedSuccessor (predecessorObject firstStore)
+open _root_.RTDB.System.Multi.RegisterObservation (carried)
+open _root_.Logkeeper.Ideal
+open _root_.Logkeeper.Composition
+open _root_.Logkeeper.Composition.Published
+open _root_.Logkeeper.RegisterObservation (Scope observe exact_read)
+open RootPublication
+open PublishedSuccessor (Input)
+
+noncomputable section
+
+set_option maxRecDepth 16384
+set_option maxHeartbeats 8000000
+
+variable {R : Type} (x : Input R)
+
+def state := SuccessorRun.through11 x.row x.first x.data x.suffix
+
+def read :=
+  (root x).plan.readback 46 (x.tag x.old) (FirstPublication.initial R) x.earlier (history (state x))
+    x.table x.sectionAt (x.reserve 8 (by decide) (by decide)).window.position
+    (x.reserve 9 (by decide) (by decide)).window.position
+    (x.reserve 10 (by decide) (by decide)).window.position
+
+variable (run : ProducedSuffix.Run R)
+
+theorem completed :
+    Result run.input run.gates.a run.gates.early.debt run.gates.early.jobs :=
+  complete run.input run.gates.a run.earlyFences rfl rfl _ _ run.gates.early.done
+
+/-- Use only the first three decoder equations produced by the writer.
+The read stops at eleven and cannot draw on the later root or its seal. -/
+theorem readback :
+    Committed (state run.input) 2 11 ∧ Acked (state run.input) 2 11 ∧
+    read run.input = some (run.input.prior.value.roots 6) ∧
+    ((read run.input).bind fun slot => slot.winner) = some (run.input.tag run.input.old) := by
+  have h := run.decoded
+  have packet := PublishedSuccessor.reserved_control run.input 10 (by decide) (by decide)
+  dsimp only at packet
+  rw [Reservation.next] at packet
+  have file : run.input.table (history (state run.input) 9) = some 1 := by
+    change (run.input.readTable (run.input.suffix 9)).map Prod.fst = some 1
+    rw [h.tableA]
+    rfl
+  have files : (List.range' 9 1).mapM (fun n => run.input.table (history (state run.input) n)) = some [1] := by
+    change [9].mapM (fun n => run.input.table (history (state run.input) n)) = some [1]
+    simp [List.mapM_cons, file]
+  have same : read run.input = some (run.input.prior.value.roots 6) := by
+    unfold read
+    rw [Reservation.next, Reservation.next, Reservation.next]
+    exact (root run.input).plan.readback_exact 46 (run.input.tag run.input.old) (FirstPublication.initial R)
+      run.input.earlier (history (state run.input)) run.input.table run.input.sectionAt files h.publishA h.coverA
+  refine ⟨packet.2.2.1, packet.2.2.2.1, same, ?_⟩
+  rw [same]
+  exact (completed run).winner
+
+/-- Start with the table producer's batches frame.
+Only their replay states agree. The frozen stamp is the predecessor’s.
+The selected continuation distinguishes an absent response from a reread
+of the very inventory edited after coverage. -/
+theorem continuation :
+    let filed := Schedule.step Schedule.fixed run.gates.a.reserve.writer (.file .batches)
+    let published := Schedule.step Schedule.fixed filed (.publish false)
+    let book := (root run.input).edit run.input.tag (FirstPublication.initial R)
+      run.input.earlier [] run.gates.early.debt run.gates.early.jobs
+    let next := SecondFlush.observed run.input.row run.input.first run.input.data run.input.suffix run.input.old 10
+    filed.rs = SecondFlush.afterTable ∧
+    filed.rs.stampFor SecondFlush.predecessor = FrozenPredecessor.recovered.stamp ∧
+    published.rs = SecondFlush.afterRoot ∧
+    (published.emit .beacon).rs = SecondFlush.tip ∧
+    _root_.RTDB.Writer.RootLife.acceptsCoverage (root run.input).id published.rs.lsn
+      (published.emit .beacon).rs.lsn (root run.input).id 10 = true ∧
+    next none = none ∧ (book.value.roots 6).winner = some (run.input.tag run.input.old) ∧
+    next (some book) = some (run.input.tag run.input.old,
+      SecondFlush.payload run.input.row run.input.first run.input.data run.input.suffix) := by
+  intro filed published book next
+  have r := completed run
+  have linked := (Schedule.coverage_after_publish
+    (rs := SecondFlush.afterTable) (r := SecondFlush.predecessor) rfl run.input.old 11 (root run.input).id 10).2
+    ⟨rfl, rfl, by decide⟩
+  refine ⟨rfl, rfl, rfl, rfl, linked, ?_⟩
+  unfold book
+  rw [r.edit]
+  exact SecondFlush.lost_reply run.row run.first run.data run.suffix run.input.old
+    (run.input.tag run.input.old) run.earlier run.earlyFences.accepts SecondFlush.reservation
+
+/-- Branch after the identical file, put and publication.
+An unarmed failure withholds the proposal and leaves eleven unused by
+coverage. The later positive suffix is not appended on this branch. -/
+theorem unarmed :
+    let q := run.initial
+    let debt := run.gates.early.debt
+    let prior := FirstPublication.initial R
+    let book := q.edit run.material.tag prior run.earlier [] debt [.ran, .owed]
+    q.sections run.earlier [] debt [.ran, .owed] = [(10, q.publish)] ∧
+    (book.value.roots 6).winner = none ∧
+    (run.input.prior.value.roots 6).winner = some (run.input.tag run.input.old) := by
+  intro q debt prior book
+  have branch := RootAppend.disposition q run.material.tag prior run.earlier run.earlyFences
+    (Nat.zero_le _) rfl (by decide : 6 ≤ 8) [] debt [.ran, .owed]
+  exact ⟨branch.1, branch.2, (completed run).winner⟩
+
+/-- Later control packets leave the sealed predecessor chain unchanged.
+Use the very object retained by the second upload. -/
+theorem installed (mark₆ : Nat) :
+    let old := predecessorObject x mark₆
+    old.witness.evidence.Installed HistoryA.hash [] (state x) 6 old.witness.ref.chain ∧
+    old.bytes.catalog = x.tag x.old ∧ old.witness.ref.lastMasking = min mark₆ 6 :=
+  ⟨.fence 1 ⟨6, HistoryA.votes, 39⟩ rfl, rfl, rfl⟩
+
+def scope : Scope Nat := ⟨x.db, (state x).pool, 2, (state x).ver, 2, x.prior.tag, 6⟩
+
+/-- The caller samples the actual pool, head, register and optional pin together.
+Neither the earlier reply nor a free resolver occurs in the transfer criterion.
+The actual last_masking sample at put is independent of the later mask. -/
+theorem transfer [DecidableEq R]
+    (mark₆ : Nat) (actual : Scope Nat) (pin : Option (List R))
+    (policy : RootPolicy Nat (List R)) (noRoot : List R)
+    (admits : policy.admits run.input.db (.sealed 1) 6 (predecessorObject run.input mark₆).witness.ref.chain)
+    (named : (predecessorObject run.input mark₆).witness.ref.root ≠ noRoot)
+    (keys : List (RootRef Nat (List R))) :
+    let old := predecessorObject run.input mark₆
+    let selected := observe (scope run.input) actual ((read run.input).bind fun slot => slot.winner)
+      (fun _ => carried old pin) old.witness.ref
+    Transfer (receiver selected (firstStore run.input mark₆) keys) policy run.input.digest noRoot old.witness old ↔
+      actual = ⟨run.input.db, (state run.input).pool, 2, 2, 2, 2, 6⟩ ∧
+      (pin = none ∨ pin = some old.witness.ref.root) ∧ old.witness.ref ∈ keys := by
+  intro old selected
+  have r := completed run
+  have check : old.witness.Checked policy :=
+    ⟨Nat.zero_le _, Nat.min_le_right mark₆ 6, admits⟩
+  have rule := uploaded_transfer (candidate := old.witness) (obj := old)
+    (hash := run.input.digest) selected keys (fun _ => none) [] [] [] (by simp) check named check
+    (show policy.ValidLoss none from trivial) rfl rfl
+  have resolved : carried old pin (run.input.tag run.input.old) = some old.witness.ref ↔
+      pin = none ∨ pin = some old.witness.ref.root := by
+    change (if run.input.tag run.input.old = run.input.tag run.input.old ∧
+      (pin = none ∨ pin = some old.witness.ref.root) then some old.witness.ref else none) = _ ↔ _
+    constructor
+    · split
+      · rename_i ok
+        exact fun _ => ok.2
+      · intro impossible
+        cases impossible
+    · intro ok
+      exact if_pos ⟨rfl, ok⟩
+  refine rule.trans ?_
+  unfold selected
+  rw [exact_read, (readback run).2.2.2, scope, r.generation]
+  constructor
+  · rintro ⟨⟨same, _, _, found⟩, delivered⟩
+    exact ⟨same, resolved.mp found, delivered⟩
+  · rintro ⟨same, allowed, delivered⟩
+    subst actual
+    exact ⟨⟨rfl, rfl, rfl, resolved.mpr allowed⟩, delivered⟩
+
+end
+
+end RTDB.System.Multi.FirstObservation
