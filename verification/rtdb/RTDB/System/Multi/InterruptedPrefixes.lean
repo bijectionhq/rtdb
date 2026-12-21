@@ -14,7 +14,7 @@ open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
 
 noncomputable section
 set_option maxRecDepth 8192
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 variable {W R X D : Type} {H : D → R → D} {d0 : D}
   {s t : Sys Nat W R X} {S E q T : Nat}
@@ -130,13 +130,15 @@ theorem publication (x : PublishedSuccessor.Input R) (decoded : PublishedSuccess
     (prior.value.roots 11).winner = none ∧
       (current.value.roots 11).winner = some x.written.catalog ∧
       ∀ epoch op, NativePublication.cas current prior.tag epoch op = (.conflict, current) := by
-  intro prior edit current
+  have consumed (prior current : NativePublication.Tagged (List R))
+      (old : prior.tag = 3) (next : current.tag = 4) :
+      ∀ epoch op, NativePublication.cas current prior.tag epoch op = (.conflict, current) := by
+    intro epoch op
+    apply NativePublication.conflict
+    rw [old, next]
+    decide
   obtain ⟨old, empty, _, next, _, _, _, _, won⟩ := InterruptedDurability.register x decoded
-  refine ⟨empty, won, fun epoch op => NativePublication.conflict _ _ _ _ ?_⟩
-  have a : prior.tag = 3 := old
-  have b : current.tag = 4 := next
-  rw [a, b]
-  decide
+  exact ⟨empty, won, consumed _ _ old next⟩
 
 open SuccessorRun PhysicalRetirement
 open Reclaim.Replacement (Handoff)
@@ -224,7 +226,7 @@ theorem ordinaryViews (row : Nat → R) (boundary b : R) (suffix : Nat → R) :
     have old : history u p = history prev p := same p pos (by omega)
     rw [old, prevHot, startHot]
     exact (preserve HistoryA.inj startReach path).written 2 liveGen first.gen p
-      (le.trans (Nat.le_of_eq first.tip.symm))
+      (Nat.le_trans le (Nat.le_of_eq first.tip.symm))
   · intro p lo hi
     by_cases endSlot : p = 22
     · subst p
@@ -242,7 +244,7 @@ private theorem scanOrder {V A : Type} {states : Nat → Sys Nat Nat R Nat} {key
   | start => exact Nat.le_refl _
   | next _ page ih =>
     cases page with
-    | checked _ later _ _ _ => exact ih.trans later
+    | checked _ later _ _ _ => exact Nat.le_trans ih later
 
 open RecoveredImage RTDB.Core.Resolve in
 /-- The same checked continuation determines both the physically
@@ -279,7 +281,7 @@ theorem ordinaryRead (row : Nat → R) (boundary b : R) (suffix : Nat → R)
   refine ⟨by simpa only [basis] using (show HistoryA.basis.version 22 = some 62 from rfl),
     by omega, same, ?_, ?_⟩
   · obtain ⟨frames, extra, opened, decoded, split⟩ :=
-      prior.extension full HistoryA.inj hot ((scanOrder scan).trans right) right (by decide)
+      prior.extension full HistoryA.inj hot (Nat.le_trans (scanOrder scan) right) right (by decide)
     rw [List.flatten_append] at split
     have eq : ys.flatten = extra := List.append_cancel_left split
     have slots : historySlots (states t) 18 22 =
