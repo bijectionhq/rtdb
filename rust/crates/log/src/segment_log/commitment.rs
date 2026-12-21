@@ -14,10 +14,9 @@ use rtdb_history::{
 use rtdb_history::frame_facts::VerifiedOpening;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::{FrameCoordinates, FrameHeader, FrameOpening, RestoredRecordOpening}};
 use uuid::Uuid;
-use super::packet;
+use super::{charge, packet};
 
 const MAGIC: &[u8] = b"RTDB-RECORD\x03";
-const OPENED: &[u8] = b"RTDB-OPENED\x03";
 
 type EncodeContinuing<'a> = &'a (dyn Fn([u8; 32]) -> Result<FrameHeader> + Sync);
 type EncodeGenesis<'a> = &'a (dyn Fn([u8; 32], Option<FilterDigest>) -> Result<FrameHeader> + Sync);
@@ -84,20 +83,13 @@ impl<'a> StoredFrame<'a> {
         Self::decode_as(bytes, MAGIC)
     }
 
-    pub(super) fn opened(bytes: &'a [u8]) -> Result<(Self, usize)> {
-        let bytes = bytes.strip_prefix(OPENED).ok_or_else(invalid)?;
-        let (length, rest) = bytes.split_first_chunk::<4>().ok_or_else(invalid)?;
-        let stored_length = u32::from_be_bytes(*length) as usize;
-        Ok((Self::decode_as(rest, &[])?, stored_length))
-    }
-
-    pub(super) fn opened_charge(bytes: &[u8]) -> Result<u64> {
-        let (_, length) = StoredFrame::opened(bytes)?;
-        Ok(super::retained_charge(length))
+    pub(super) fn opened(bytes: &'a [u8]) -> Result<(Self, u64)> {
+        let (retained, rest) = charge::opened(bytes).ok_or_else(invalid)?;
+        Ok((Self::decode_as(rest, &[])?, retained))
     }
 
     pub fn opening(bytes: &'a [u8]) -> Result<FrameOpening> {
-        let frame = if bytes.starts_with(OPENED) { Self::opened(bytes)?.0 } else { Self::decode(bytes)? };
+        let frame = if bytes.starts_with(charge::OPENED) { Self::opened(bytes)?.0 } else { Self::decode(bytes)? };
         Ok(frame.opening)
     }
 
@@ -113,9 +105,7 @@ impl<'a> StoredFrame<'a> {
     }
 
     pub(super) fn encode_opened(&self, stored_length: usize) -> Result<Bytes> {
-        let length = u32::try_from(stored_length).map_err(|_| invalid())?;
-        let mut prefix = OPENED.to_vec();
-        prefix.extend(length.to_be_bytes());
+        let prefix = charge::prefix(stored_length).ok_or_else(invalid)?;
         self.encode_as(&prefix)
     }
 
@@ -601,9 +591,23 @@ mod tests {
             assert_eq!(opened.len() - frame.ciphertext.len(), expected);
             assert!(opened.len() - frame.ciphertext.len() <= max_overhead);
             assert_eq!(StoredFrame::decode(&stored).unwrap().opening, frame.opening);
-            let (reopened, stored_length) = StoredFrame::opened(&opened).unwrap();
+            let (reopened, retained) = StoredFrame::opened(&opened).unwrap();
             assert_eq!(reopened.opening, frame.opening);
-            assert_eq!(stored_length, stored.len());
+            assert_eq!(retained, stored.len() as u64);
+            for size in [0, 1, 2, u32::MAX as usize] {
+                let opened = frame.encode_opened(size).unwrap();
+                let (reopened, retained) = StoredFrame::opened(&opened).unwrap();
+                assert_eq!(reopened.opening, frame.opening);
+                assert_eq!(retained, size.max(1) as u64);
+                assert!(StoredFrame::opened(&opened[..15]).is_err());
+                assert!(StoredFrame::opened(&opened[..16]).is_err());
+                let mut wrong = opened.to_vec();
+                wrong[11] ^= 1;
+                assert!(StoredFrame::opened(&wrong).is_err());
+            }
+            if let Some(too_large) = (u32::MAX as usize).checked_add(1) {
+                assert!(frame.encode_opened(too_large).is_err());
+            }
         }
     }
 }

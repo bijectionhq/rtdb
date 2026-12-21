@@ -3,7 +3,7 @@
 
 use rtdb_value::coord::{Cut as Basis, HOME_OWNER};
 use rtdb_format::log_record::{AlignedRecordFacts, Record as Operation, RecordFacts, RecordProjection, ContinuingRecord as Record, record_projection, reservation::ReservationRecord, TransactionPayloadRef};
-use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, CapturedFrame, PreparedFrame, commitment::StoredFrame, opened_charge}};
+use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, CapturedFrame, PreparedFrame, commitment::StoredFrame}};
 use logkeeper_contract::Lsn;
 use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput};
 use rtdb_value::schema::Schema;
@@ -107,10 +107,10 @@ pub trait RecordLog {
         &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, genesis: &GenesisAppend,
     ) -> Result<PreparedFrame>;
 
-    fn decode(&self, at: Lsn, bytes: &[u8]) -> Result<Entry<Record>>;
+    fn decode_charged(&self, at: Lsn, bytes: &[u8]) -> Result<(Entry<Record>, u64)>;
 
-    fn decode_charged(&self, lsn: Lsn, bytes: &[u8]) -> Result<(Entry<Record>, u64)> {
-        Ok((self.decode(lsn, bytes)?, opened_charge(bytes)?))
+    fn decode(&self, at: Lsn, bytes: &[u8]) -> Result<Entry<Record>> {
+        self.decode_charged(at, bytes).map(|(entry, _)| entry)
     }
 }
 
@@ -180,8 +180,8 @@ impl RecordLog for SegmentLog {
         Ok(frame)
     }
 
-    fn decode(&self, at: Lsn, bytes: &[u8]) -> Result<Entry<Record>> {
-        let (header, coordinates, framed) = self.decode_record_frame(bytes)?;
+    fn decode_charged(&self, at: Lsn, bytes: &[u8]) -> Result<(Entry<Record>, u64)> {
+        let (header, coordinates, framed, charge) = self.decode_record_frame(bytes)?;
         if !created_header_matches(self.database, at, framed.epoch, &header)? {
             return Err(invalid_genesis());
         }
@@ -209,7 +209,7 @@ impl RecordLog for SegmentLog {
             (record, None, sections)
         };
         check_idle_witness(&header, at, &framed.witnessed, &record, &sections)?;
-        Ok(Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork, sections, coordinates })
+        Ok((Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork, sections, coordinates }, charge))
     }
 }
 

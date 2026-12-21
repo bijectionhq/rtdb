@@ -93,3 +93,54 @@ fn entry_round_trip<F: Fn(&[u8], usize) -> Option<Vec<u8>>>(
 }
 
 }
+
+use crate::charge;
+
+verus! {
+
+/// Writer admission and recovery agree on the charge for every
+/// representable retained length, regardless of the opened payload.
+fn charged_roundtrip(stored: usize, body: &[u8])
+    requires body@.len() + 16 <= isize::MAX,
+{
+    let admitted = charge::retained_charge(stored);
+    let Some(prefix) = charge::prefix(stored) else {
+        assert(stored > u32::MAX);
+        return;
+    };
+    assert(charge::OPENED@ =~= seq![82u8, 84u8, 68u8, 66u8, 45u8, 79u8, 80u8, 69u8, 78u8, 69u8, 68u8, 3u8]);
+    let mut record = Vec::new();
+    record.extend_from_slice(&prefix);
+    record.extend_from_slice(body);
+    proof {
+        assert(record@.take(12) =~= charge::OPENED@);
+        assert(record@.subrange(12, 16) =~= entry::word(stored as u32));
+        entry::number_word(stored as u32);
+        assert(record@.skip(16) =~= body@);
+    }
+    let (retained, remaining) = charge::opened(record.as_slice()).unwrap();
+    assert(retained == admitted);
+    assert(remaining@ == body@);
+    assert(retained > 0);
+}
+
+/// Distinct length words for zero and one are accounting-equivalent.
+/// Changing only the declared length beyond one changes the answer.
+fn charged_lengths(a: u32, b: u32) {
+    let first = charge::prefix(a as usize).unwrap();
+    let second = charge::prefix(b as usize).unwrap();
+    proof {
+        assert(first@.take(12) =~= charge::OPENED@);
+        assert(second@.take(12) =~= charge::OPENED@);
+        assert(first@.subrange(12, 16) =~= entry::word(a));
+        assert(second@.subrange(12, 16) =~= entry::word(b));
+        entry::number_word(a);
+        entry::number_word(b);
+    }
+    let (x, _) = charge::opened(&first).unwrap();
+    let (y, _) = charge::opened(&second).unwrap();
+    assert((first@ == second@) == (a == b));
+    assert((x == y) == (a == b || (a <= 1 && b <= 1)));
+}
+
+}

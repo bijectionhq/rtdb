@@ -1,8 +1,11 @@
 {
-  "summary": "Production journal entry framing, witness order, exact size and decoding, and the checkpoint image version model.",
+  "summary": "Production journal entry framing, witness order, stored-length charges, exact size and decoding, and the checkpoint image version model.",
   "caller_sources": [
     "rust/crates/log/src/segment_log.rs",
-    "rust/crates/log/src/signed_time.rs"
+    "rust/crates/log/src/signed_time.rs",
+    "rust/crates/log/src/segment_log/commitment.rs",
+    "rust/crates/tx/src/log_entry.rs",
+    "rust/crates/writer/src/image_export.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -26,7 +29,12 @@
     "proof::laws::entry_round_trip": "verification/verus/codec/laws.rs",
     "proof::codec::supported_codec": "verification/verus/codec/codec.rs",
     "proof::laws::future_codec_refuses": "verification/verus/codec/laws.rs",
-    "proof::laws::window_includes_current_and_previous": "verification/verus/codec/laws.rs"
+    "proof::laws::window_includes_current_and_previous": "verification/verus/codec/laws.rs",
+    "proof::charge::retained_charge": "rust/crates/log/src/segment_log/charge.rs",
+    "proof::charge::prefix": "rust/crates/log/src/segment_log/charge.rs",
+    "proof::charge::opened": "rust/crates/log/src/segment_log/charge.rs",
+    "proof::laws::charged_roundtrip": "verification/verus/codec/laws.rs",
+    "proof::laws::charged_lengths": "verification/verus/codec/laws.rs"
   },
   "controls": {
     "entry_tag": {
@@ -251,6 +259,108 @@
         {
           "file": "verification/verus/codec/codec.rs",
           "function": "supported_codec",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "charge_zero": {
+      "defect": "Drop the minimum charge for an empty record.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "find": "if payload_len == 0 { 1 } else { payload_len as u64 }\n}",
+          "replace": "payload_len as u64\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "function": "retained_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "charge_version": {
+      "defect": "Write and accept a different opening version.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "find": "b'E', b'D', 3];",
+          "replace": "b'E', b'D', 2];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "function": "charged_roundtrip",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "charge_top": {
+      "defect": "Reject the largest representable stored length.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "find": "if stored > u32::MAX as usize",
+          "replace": "if stored >= u32::MAX as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "function": "prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "charge_tag": {
+      "defect": "Treat any sixteen bytes as the retained charge prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "find": "bytes.len() < 16 || !bytes.starts_with(OPENED)",
+          "replace": "bytes.len() < 16"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "function": "opened",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "charge_payload": {
+      "defect": "Charge the opened body instead of the stored bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "find": "Some((retained_charge(n as usize), tail))",
+          "replace": "Some((retained_charge(tail.len()), tail))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "charge_order": {
+      "defect": "Discard all but the high byte of the retained length.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "find": "Some((retained_charge(n as usize), tail))",
+          "replace": "Some((retained_charge((n >> 24) as usize), tail))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "function": "opened",
           "category": "postcondition not satisfied"
         }
       ]

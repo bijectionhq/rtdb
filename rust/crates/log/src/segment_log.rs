@@ -187,6 +187,8 @@ const PAGE_SIZE: usize = 128;
 const APPEND_RECORDS: usize = 4096;
 pub(crate) const APPEND_BYTES: usize = 4 * 1024 * 1024;
 pub mod commitment;
+mod charge;
+pub use charge::retained_charge;
 mod cover;
 use cover::{advance_cover, advance_index};
 mod packet;
@@ -197,10 +199,6 @@ pub use retained::{Retained, RetainedEnd};
 mod scan;
 pub use scan::{FindTxError, Records, ScanError};
 use record_frame::MAX_DECODED_RECORD_BYTES;
-
-pub fn retained_charge(payload_len: usize) -> u64 {
-    payload_len.max(1) as u64
-}
 
 #[derive(Clone)]
 pub struct SegmentLog {
@@ -671,15 +669,16 @@ impl SegmentLog {
     }
 
     /// Decodes a retained frame that already passed the log's seal and plaintext commitment checks.
-    pub fn decode_record_frame(&self, bytes: &[u8]) -> Result<(FrameHeader, FrameCoordinates, Framed)> {
-        let (stored, _) = commitment::StoredFrame::opened(bytes)?;
+    /// Returns the charge from that same opening.
+    pub fn decode_record_frame(&self, bytes: &[u8]) -> Result<(FrameHeader, FrameCoordinates, Framed, u64)> {
+        let (stored, charge) = commitment::StoredFrame::opened(bytes)?;
         let header = stored.opening.header;
         let framed = unframe_frame_payload(stored.ciphertext, &header)?;
         let coordinates = match &self.protection {
             Some(protection) => protection.coordinates(&header)?,
             None => header.coordinates()?,
         };
-        Ok((header, coordinates, framed))
+        Ok((header, coordinates, framed, charge))
     }
 
     /// Collects every witness `through` position independently confirmed folded by committed entries in `range`,
@@ -697,7 +696,7 @@ impl SegmentLog {
                 ScanError::Regressed => log_regressed("the retained history moved backwards during recovery"),
                 ScanError::Read(error) => segment_log_error(error),
             })?;
-            let (header, _, framed) = self.decode_record_frame(&bytes)?;
+            let (header, _, framed, _) = self.decode_record_frame(&bytes)?;
             for folded in framed.witnessed {
                 through.insert(folded.through);
             }
@@ -2453,8 +2452,6 @@ pub fn unframe_payload(bytes: &[u8]) -> Result<Framed> {
     })?;
     Ok(Framed { epoch: WriterEpoch(epoch), witnessed, record })
 }
-
-pub fn opened_charge(bytes: &[u8]) -> Result<u64> { commitment::StoredFrame::opened_charge(bytes) }
 
 pub fn next(lsn: Lsn) -> Result<Lsn> {
     replay_order::following(lsn.0).map(Lsn).ok_or_else(log_exhausted)

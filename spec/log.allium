@@ -89,6 +89,9 @@
 -- Compression is attempted from half the append byte budget through the 64 MiB input ceiling.
 -- Opening a compressed entry requires a positive declared length within that ceiling and exactly that many recovered bytes.
 -- Replay retains one charge per applied record in physical order.
+-- The opened record carries the retained record length as an unsigned big-endian word of four bytes after its version tag.
+-- The charge is the greater of one byte and that length, independent of the opened payload size.
+-- Admission and readback use the same stored length, and recovery decodes the record and its charge together.
 -- The exact sum of the retained charges must fit an unsigned 64-bit byte count.
 -- An overflow refuses the candidate before advancing the applied prefix.
 -- A canceled or refused group releases every tentative charge, including charges of earlier frames in that group.

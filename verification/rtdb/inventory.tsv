@@ -442,16 +442,22 @@ verification/verus/checkpoint_discovery/laws.rs	-	verus	retire	r-w9-retire-docs	
 verification/verus/checkpoint_discovery/laws.rs	checkpoint_discovery	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
 verification/verus/checkpoint_discovery/proof.rs	-	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
 verification/verus/checkpoint_discovery/proof.rs	checkpoint_discovery	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
+rust/crates/log/src/segment_log/charge.rs	codec	verus	keep	r-w2-fold	Exact stored length prefix, minimum one byte, replay charge and opened tail preserved	design	active
+rust/crates/log/src/segment_log/commitment.rs	codec	verus	keep	r-w2-fold	Caller emits the fixed length prefix and parses one opening with its charge	design	active
+rust/crates/log/src/segment_log.rs	codec	verus	keep	r-w2-fold	Caller passes sealed or retained length and returns the charge with the entry	design	active
+rust/crates/log/src/signed_time.rs	codec	verus	keep	r-w2-fold	Folded witness intervals supplied to and recovered from the journal entry	design	active
+rust/crates/tx/src/log_entry.rs	codec	verus	keep	r-w2-fold	Caller projects either the entry and charge or just the entry from one decode	design	active
+rust/crates/writer/src/image_export.rs	codec	verus	keep	r-w2-fold	Caller reads decoded bodies without the quota projection	design	active
 rust/crates/log/src/segment_log/record_frame.rs	codec	verus	keep	r-w2-fold	RTDB.System.Multi.unpackRecord and entry_round_trip for raw and compressed payloads	design	active
 rust/crates/value/src/big_endian.rs	codec	verus	keep	r-w2-fold	Epoch and position-indexed witness words in entry_round_trip	design	active
-verification/verus/codec/area.json	-	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
-verification/verus/codec/area.json	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
+verification/verus/codec/area.json	-	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip and charged_lengths	design	active
+verification/verus/codec/area.json	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip and charged_lengths	design	active
 verification/verus/codec/codec.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Image model without a production codec version	design	active
 verification/verus/codec/codec.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image model without a production codec version	design	active
-verification/verus/codec/laws.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
-verification/verus/codec/laws.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
-verification/verus/codec/proof.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
-verification/verus/codec/proof.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
+verification/verus/codec/laws.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip and charged_lengths	design	active
+verification/verus/codec/laws.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip and charged_lengths	design	active
+verification/verus/codec/proof.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip and charged_lengths	design	active
+verification/verus/codec/proof.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip and charged_lengths	design	active
 verification/verus/compaction_heap/area.json	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 verification/verus/compaction_heap/area.json	compaction_heap	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 verification/verus/compaction_heap/laws.rs	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active

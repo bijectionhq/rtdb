@@ -95,7 +95,7 @@ impl DatabaseOpener {
         let mut scan = db_log.records_for_replay(Lsn(publish.through.0 + 1).min(at.position)..=at.position);
         while let Some(record) = scan.next().await {
             let (lsn, bytes) = record.map_err(unreachable_cut)?;
-            let (header, coordinates, framed) = db_log.decode_record_frame(&bytes)?;
+            let (header, coordinates, framed, _) = db_log.decode_record_frame(&bytes)?;
             if lsn == at.position {
                 cut_epoch = Some(framed.epoch);
             }
@@ -170,7 +170,7 @@ impl DatabaseOpener {
         let mut scan = db_log.records_for_replay(Lsn(publish.through.0 + 1).min(committed)..=committed);
         while let Some(record) = scan.next().await {
             let (lsn, bytes) = record.map_err(unreachable_cut)?;
-            let (header, _, framed) = db_log.decode_record_frame(&bytes)?;
+            let (header, _, framed, _) = db_log.decode_record_frame(&bytes)?;
             if lsn.0 > publish.through.0 {
                 recorded_time = header.system_time()?.unwrap_or(recorded_time);
             }

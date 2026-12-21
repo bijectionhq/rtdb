@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/log/src/segment_log.rs"],
       "require": {
-        "recovery includes every framed and idle witness": "let \\(header, _, framed\\) = self\\.decode_record_frame\\(\\&bytes\\)\\?;\\s+for folded in framed\\.witnessed \\{\\s+through\\.insert\\(folded\\.through\\);\\s+\\}\\s+for round in header\\.idle_rounds\\(\\) \\{\\s+through\\.insert\\(round\\.through\\);\\s+\\}\\s+\\}\\s+Ok\\(through\\)"
+        "recovery includes every framed and idle witness": "let \\(header, _, framed, _\\) = self\\.decode_record_frame\\(\\&bytes\\)\\?;\\s+for folded in framed\\.witnessed \\{\\s+through\\.insert\\(folded\\.through\\);\\s+\\}\\s+for round in header\\.idle_rounds\\(\\) \\{\\s+through\\.insert\\(round\\.through\\);\\s+\\}\\s+\\}\\s+Ok\\(through\\)"
       }
     },
     {

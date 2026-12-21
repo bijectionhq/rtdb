@@ -1513,7 +1513,14 @@ The add operation reports failure exactly when the new sum exceeds `u64::MAX` an
 It recovers the same capacity decision at retry and accounts for every byte as retained or released.
 Trimming pops only discarded entries from the front and rollback pops only tentative entries from the back.
 `ApplyCandidate` holds the original count through residency, transaction adoption and the final fold.
-The charge source, frame order, the caller's cancellation and drop paths, and allocation remain outside the deque proof.
+The [stored length prefix](../../rust/crates/log/src/segment_log/charge.rs) gives the charge source a separate production proof in `codec`.
+`charged_roundtrip` identifies the admission and replay charges for every representable stored length and any body that fits the buffer.
+`charged_lengths` proves that different declared lengths give different charges except at zero and one, which each cost a byte.
+The parser refuses truncated prefixes and different markers and returns the unchanged tail for the opening decoder.
+`StoredFrame::opened` returns the decoded frame and charge together so `RecordLog::decode_charged` does not parse the opening twice.
+The writer supplies the sealed length and readback supplies the length of the retained record.
+The proof of this prefix does not validate the enclosing opening or the origin of the declared length.
+The transfer into the deque, frame order, the caller's cancellation and drop paths, and allocation remain outside the deque proof.
 
 `checkpoint::prepare` runs `select` over the entire input vector, including announcements past the requested cut.
 Its checked postcondition fixes both the image and the exact admission basis using the original input, then `clip` truncates the same vector.

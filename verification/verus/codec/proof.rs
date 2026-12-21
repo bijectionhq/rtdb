@@ -8,6 +8,9 @@ mod big_endian;
 #[path = "../../../rust/crates/log/src/segment_log/record_frame.rs"]
 mod record_frame;
 
+#[path = "../../../rust/crates/log/src/segment_log/charge.rs"]
+mod charge;
+
 mod codec;
 
 mod laws;
