@@ -391,13 +391,24 @@ impl RootRegister {
         winner
     }
 
-    fn insert(&mut self, record: CoveredRoot) -> RegisteredRoot {
-        if let Some(winner) = self.covered.iter().find(|old| old.root.0 == record.root.0) {
-            return winner.root;
+    /// One scan of this CAS predecessor decides both supersession and the
+    /// incumbent. Covered positions are unique, but need not be sorted.
+    fn boundary(&self, epoch: u64, record: CoveredRoot, requires_stage: bool) -> (Self, Option<RegisteredRoot>) {
+        let mut incumbent = None;
+        for held in self.root_published() {
+            if held.0 > record.root.0 { return (self.clone(), None); }
+            if held.0 == record.root.0 && incumbent.is_none() { incumbent = Some(held); }
         }
-        self.pending.retain(|held| *held != record.root);
-        self.covered.push(record);
-        record.root
+        if requires_stage && (self.epoch != epoch
+            || (incumbent != Some(record.root) && !self.pending.contains(&record.root)))
+        {
+            return (self.clone(), None);
+        }
+        let mut next = Self::successor(self, epoch, self.covered.clone(), self.pending.clone());
+        if let Some(winner) = incumbent { return (next, Some(winner)); }
+        next.pending.retain(|held| *held != record.root);
+        next.covered.push(record);
+        (next, Some(record.root))
     }
 
     fn for_writer(
@@ -1232,17 +1243,7 @@ impl<'a> CollectionRecords<'a> {
     async fn observe_boundary(
         &self, database: Uuid, epoch: u64, record: CoveredRoot, requires_stage: bool,
     ) -> Result<Option<RegisteredRoot>> {
-        self.edit_roots(database, epoch, |current| {
-            if current.root_published().any(|held| held.0 > record.root.0)
-                || (requires_stage && (current.epoch != epoch || !(current.pending.contains(&record.root)
-                    || current.root_published().any(|root| root == record.root))))
-            {
-                return (current.clone(), None);
-            }
-            let mut next = RootRegister::successor(current, epoch, current.covered.clone(), current.pending.clone());
-            let winner = next.insert(record);
-            (next, Some(winner))
-        }).await
+        self.edit_roots(database, epoch, |current| current.boundary(epoch, record, requires_stage)).await
     }
 
     async fn edit_roots<T>(
@@ -3645,6 +3646,23 @@ mod tests {
         assert!(hot.covers(b));
         assert!(!hot.covers(a));
         assert_eq!(late.root_published().collect::<Vec<_>>(), [b]);
+    }
+
+    #[test]
+    fn boundary_retry_distinguishes_the_incumbent_a_staged_loser_and_a_newer_cut() {
+        let (a, b, later) = ((7, [1; 32]), (7, [2; 32]), (9, [3; 32]));
+        let mut staged = RootRegister { epoch: 5, pending: vec![a, b], ..RootRegister::default() };
+        let (won, answer) = staged.boundary(5, test_seal(a), true);
+        assert_eq!(answer, Some(a));
+        assert_eq!(won.pending(), &[b]);
+        assert_eq!(won.boundary(5, test_seal(a), true), (won.clone(), Some(a)));
+        assert_eq!(won.boundary(5, test_seal(b), true), (won.clone(), Some(a)));
+        assert_eq!(won.boundary(6, test_seal(b), true), (won.clone(), None));
+        staged = won;
+        staged.covered.push(test_seal(later));
+        assert_eq!(staged.boundary(5, test_seal(a), true), (staged.clone(), None));
+        staged.covered.reverse();
+        assert_eq!(staged.boundary(5, test_seal(b), true), (staged.clone(), None));
     }
 
     #[tokio::test]
