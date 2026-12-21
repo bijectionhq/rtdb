@@ -921,6 +921,7 @@ pub struct CollectionRecords<'a> {
     store: &'a UnitStore,
 }
 
+mod frontier;
 mod staged_payload;
 pub use staged_payload::StagedPayloadKey;
 
@@ -1056,36 +1057,24 @@ pub fn segment_collection_frontier(
     now: rtdb_log::Witnessed,
     retirements: &[(Uuid, SegmentRetirement)],
 ) -> logkeeper_contract::Lsn {
-    let Some(start) = retirements.iter()
-        .filter(|(_, record)| record.extent.begins_log)
-        .map(|(_, record)| record.extent.base)
-        .min()
-    else { return logkeeper_contract::Lsn(1) };
-    let unsettled = retirements
-        .iter()
-        .filter(|(_, record)| match record.state {
-            SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn => true,
-            SegmentRetirementState::Settled(until) => until.judge(now) != rtdb_log::DeadlineVerdict::Past,
-        })
-        .filter(|(_, record)| {
-            // An unsettled empty segment (`end == base - 1`) still holds an active or unexpired key
-            // that can decrypt an uncommitted/rival frame at `base`, so it blocks at `base` too.
-            record.extent.end >= start
-                || (record.extent.base > record.extent.end && record.extent.base >= start)
-        })
-        .map(|(_, record)| record.extent.base)
-        .min()
-        .unwrap_or(u64::MAX);
-    let mut through = start;
-    if let Some(chain) = linked_prefix(retirements) {
-        for (_, record) in chain {
-            if !matches!(record.state, SegmentRetirementState::Settled(until) if until.judge(now) == rtdb_log::DeadlineVerdict::Past) {
-                break;
-            }
-            through = record.extent.end.saturating_add(1);
-        }
-    }
-    logkeeper_contract::Lsn(through.min(unsettled))
+    logkeeper_contract::Lsn(frontier::from_journal(
+        retirements.len(),
+        |i| {
+            let extent = retirements[i].1.extent;
+            extent.begins_log.then_some(extent.base)
+        },
+        |i| {
+            let record = &retirements[i].1;
+            let unsettled = match record.state {
+                SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn => true,
+                SegmentRetirementState::Settled(until) => until.judge(now) != rtdb_log::DeadlineVerdict::Past,
+            };
+            frontier::SegmentCopy { base: record.extent.base, end: record.extent.end, unsettled }
+        },
+        // The global copy scan already bounds the frontier by every unsettled
+        // linked segment, including an empty one at the preceding cut.
+        || linked_prefix(retirements).and_then(|chain| chain.last().map(|(_, row)| row.extent.end)),
+    ))
 }
 
 /// The extent of one segment of an ended log. A segment whose genesis no keeper answers for never begins the log: what
@@ -4654,6 +4643,11 @@ mod tests {
         ];
         assert_eq!(segment_collection_frontier(at_99, &tiled), Lsn(1), "deadline - 1 still holds");
         assert_eq!(segment_collection_frontier(w100, &tiled), Lsn(16), "exact deadline is DeadlineVerdict::Past");
+
+        let mut blocked_at_start = tiled.clone();
+        let initial_empty = row(1, 0, false, SegmentRetirementState::Withdrawn).1;
+        blocked_at_start.push((Uuid::from_u128(77), initial_empty));
+        assert_eq!(segment_collection_frontier(w100, &blocked_at_start), Lsn(1));
 
         // An unsettled empty segment (base=8, end=7) overlapping [1..=9] blocks the frontier at Lsn(8).
         let mut with_empty = tiled;

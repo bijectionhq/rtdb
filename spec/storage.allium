@@ -29,6 +29,7 @@
 -- A secondary whose contents disagree with the observed primary fails closed with Diverged.
 
 -- The physical collection frontier comes only from the retained segment journal and the witnessed time.
+-- Every unsettled segment whose base or end reaches the local beginning caps the frontier at its base, including empty segments.
 -- A journal without an authenticated beginning leaves the first unproved position at one.
 
 -- The passive family-head protocol prepares identical digest-addressed contents and all referenced material in both regions before the witness compares the predecessor and appends the successor.

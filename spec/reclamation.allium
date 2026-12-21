@@ -385,6 +385,8 @@ rule EraseFrameDestruction {
     -- Every live segment drop (`drop_journalled_segment`, `drop_parked_history`, `resume_segment_drop`) verifies predecessor-prefix tiling (`predecessor_drop_admitted`) before tombstoning a newer segment, so legal RTDB crash, park, move, restore, and failover paths cannot drop a successor ahead of an unjournalled or unsettled predecessor.
     -- Every `Tombstoned` predecessor observation persists its authentic extent (`begins_log` preserved or monotonically upgraded from an authenticated genesis, never fabricated from absence) before keepers can purge that segment.
     -- `segment_collection_frontier` never manufactures `begins_log` at position 1, blocks on unsettled empty segments and overlapping copies, and advances only across expired `Settled` extents (`now.lower >= deadline`).
+    -- The first unproved position is the greatest cut bounded by the linked end plus one and every unsettled copy reaching the local beginning.
+    -- An empty copy can still cover a rival frame at its own base.
     -- A logical collection receipt never supplies a starting position for a physical frontier.
     -- Frame review uses the first undestroyed position from the same observation that refused destruction.
     -- An authenticated settled initial extent at base one and end zero can start an empty prefix before another barrier at base one.

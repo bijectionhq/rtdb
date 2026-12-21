@@ -1,3 +1,4 @@
+use crate::frontier::{SegmentCopy, after_chain, blocks, first_in, from_journal, supported, tight};
 use crate::production::{below_history_floor, certified_history_version, replacement_version};
 use vstd::prelude::*;
 
@@ -48,6 +49,165 @@ fn certification_is_monotone_and_idempotent(
         }
     } else {
         assert(candidate <= previous || settled < bound);
+    }
+}
+
+/// A tight bound is the greatest safe one. A rival that is wholly
+/// before the local beginning blocks nothing, even when it is unsettled.
+proof fn maximal_frontier(rows: Seq<SegmentCopy>, start: u64, limit: u64, cut: u64, asked: u64)
+    requires tight(rows, rows.len() as int, start, limit, cut),
+    ensures supported(rows, rows.len() as int, start, limit, asked) <==> asked <= cut,
+{
+    if cut != limit {
+        let i = choose|i: int| 0 <= i < rows.len() && blocks(#[trigger] rows[i], start) && cut == rows[i].base;
+        assert(blocks(rows[i], start));
+    }
+}
+
+/// Prefix lengths count linked segments. Empty segments contribute no
+/// positions but their keys still participate in the all-copy bound.
+spec fn boundary(chain: Seq<SegmentCopy>, start: u64, n: int) -> u64 {
+    if n == 0 { start } else { after_chain(start, Some(chain[n - 1].end)) }
+}
+
+/// These are the geometric obligations on the authenticated link walk.
+/// A chain may omit rival copies, but cannot invent an observed row.
+spec fn tiles(rows: Seq<SegmentCopy>, chain: Seq<SegmentCopy>, start: u64) -> bool {
+    forall|i: int| 0 <= i < chain.len() ==> {
+        &&& rows.contains(#[trigger] chain[i])
+        &&& chain[i].base == boundary(chain, start, i)
+        &&& chain[i].base <= chain[i].end + 1
+        &&& chain[i].end < u64::MAX
+    }
+}
+
+proof fn boundary_order(
+    rows: Seq<SegmentCopy>, chain: Seq<SegmentCopy>, start: u64, lo: int, hi: int,
+)
+    requires tiles(rows, chain, start), 0 <= lo <= hi <= chain.len(),
+    ensures boundary(chain, start, lo) <= boundary(chain, start, hi),
+    decreases hi - lo,
+{
+    if lo < hi {
+        boundary_order(rows, chain, start, lo, hi - 1);
+        assert(chain[hi - 1].base <= chain[hi - 1].end + 1);
+    }
+}
+
+/// A second pass stopping at the first unexpired *linked* key is redundant.
+/// Even stopping at any unsettled chain entry gives the same set of safe
+/// cuts once every observed copy has been checked.
+proof fn chain_lease_rescan_is_redundant(
+    rows: Seq<SegmentCopy>, chain: Seq<SegmentCopy>, start: u64, stop: int, asked: u64,
+)
+    requires
+        tiles(rows, chain, start),
+        0 <= stop <= chain.len(),
+        stop < chain.len() ==> chain[stop].unsettled,
+    ensures
+        supported(rows, rows.len() as int, start, boundary(chain, start, chain.len() as int), asked)
+            <==> supported(rows, rows.len() as int, start, boundary(chain, start, stop), asked),
+{
+    boundary_order(rows, chain, start, stop, chain.len() as int);
+    if stop < chain.len() {
+        boundary_order(rows, chain, start, 0, stop);
+        assert(start <= chain[stop].base);
+        let i = choose|i: int| 0 <= i < rows.len() && rows[i] == chain[stop];
+        assert(blocks(rows[i], start));
+    }
+}
+
+/// Every claimed local position lies in a linked segment with a settled,
+/// expired key. An overlapping non-chain copy of that position also blocks.
+proof fn settled_coverage(
+    rows: Seq<SegmentCopy>, chain: Seq<SegmentCopy>, start: u64, n: int, cut: u64, position: u64,
+)
+    requires
+        tiles(rows, chain, start),
+        0 <= n <= chain.len(),
+        supported(rows, rows.len() as int, start, boundary(chain, start, n), cut),
+        start <= position < cut,
+    ensures
+        exists|i: int| 0 <= i < n && #[trigger] chain[i].base <= position <= chain[i].end && !chain[i].unsettled,
+        forall|j: int| 0 <= j < rows.len() && #[trigger] rows[j].base <= position
+            && start <= rows[j].end ==> !rows[j].unsettled,
+    decreases n,
+{
+    if n > 0 {
+        if position < boundary(chain, start, n - 1) {
+            let shorter = if cut < boundary(chain, start, n - 1) { cut } else { boundary(chain, start, n - 1) };
+            settled_coverage(rows, chain, start, n - 1, shorter, position);
+        } else {
+            assert(chain[n - 1].base <= position <= chain[n - 1].end);
+            let j = choose|j: int| 0 <= j < rows.len() && rows[j] == chain[n - 1];
+            assert(!rows[j].unsettled);
+        }
+    }
+}
+
+/// Compose the two production crates. The archive bound is a physical
+/// exclusive frontier, so equality suffices. The resulting receipt remains
+/// a logical version.
+fn collection_receipt_matches_journal(
+    beginnings: &[Option<u64>], rows: &[SegmentCopy], chain: &[SegmentCopy],
+    candidate: u64, previous: u64, archive_bound: u64, stop: usize, position: u64,
+)
+    requires beginnings@.len() == rows@.len(),
+{
+    let beginning = |i: usize| -> (answer: Option<u64>)
+        requires i < beginnings@.len(),
+        ensures answer == beginnings@[i as int],
+    {
+        beginnings[i]
+    };
+    let copy_at = |i: usize| -> (answer: SegmentCopy)
+        requires i < rows@.len(),
+        ensures answer == rows@[i as int],
+    {
+        rows[i]
+    };
+    let last = if chain.is_empty() { None } else { Some(chain[chain.len() - 1].end) };
+    let linked_end = || -> (answer: Option<u64>)
+        ensures answer == last,
+    {
+        last
+    };
+    let frontier = from_journal(
+        rows.len(), beginning, copy_at, linked_end, Ghost(beginnings@), Ghost(rows@), Ghost(last),
+    );
+    let receipt = certified_history_version(candidate, previous, frontier, archive_bound);
+    proof {
+        let start = choose|base: Option<u64>| #[trigger] first_in(beginnings@, rows@.len() as int, base)
+            && match base {
+                None => frontier == 1,
+                Some(b) => tight(rows@, rows@.len() as int, b, after_chain(b, last), frontier),
+            };
+        match start {
+            None => {
+                assert(forall|i: int| 0 <= i < rows@.len() ==> #[trigger] beginnings@[i] is None);
+                assert((receipt is Some) == (previous < candidate && archive_bound <= 1));
+            }
+            Some(base) => {
+                maximal_frontier(rows@, base, after_chain(base, last), frontier, archive_bound);
+                assert((receipt is Some) == (previous < candidate
+                    && supported(rows@, rows@.len() as int, base, after_chain(base, last), archive_bound)));
+                if tiles(rows@, chain@, base) {
+                    let n = chain@.len() as int;
+                    assert(after_chain(base, last) == boundary(chain@, base, n));
+                    if (receipt is Some) && base <= position < archive_bound {
+                        settled_coverage(rows@, chain@, base, n, archive_bound, position);
+                        assert(exists|i: int| 0 <= i < n && #[trigger] chain@[i].base <= position <= chain@[i].end
+                            && !chain@[i].unsettled);
+                    }
+                    if stop <= n && (stop < n ==> chain@[stop as int].unsettled) {
+                        chain_lease_rescan_is_redundant(rows@, chain@, base, stop as int, archive_bound);
+                        assert((receipt is Some) == (previous < candidate && supported(
+                            rows@, rows@.len() as int, base, boundary(chain@, base, stop as int), archive_bound,
+                        )));
+                    }
+                }
+            }
+        }
     }
 }
 

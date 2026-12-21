@@ -1,5 +1,5 @@
 {
-  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only through a settled physical archive prefix and is idempotent on retry. S3 version identity.",
+  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only through a settled physical archive prefix and is idempotent on retry. The physical frontier is the largest cut bounded by the authenticated chain and every unsettled copy. Given the link geometry, each certified frame has settled coverage and rescanning chain leases is redundant. S3 version identity.",
   "flags": [
     "--edition",
     "2024",
@@ -13,9 +13,19 @@
     "--verify-module",
     "provider_version",
     "--verify-module",
-    "provider_laws"
+    "provider_laws",
+    "--verify-module",
+    "frontier"
   ],
   "required_functions": {
+    "proof::frontier::first_base": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::frontier::capped_frontier": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::frontier::from_journal": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::laws::maximal_frontier": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::boundary_order": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::chain_lease_rescan_is_redundant": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::settled_coverage": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::collection_receipt_matches_journal": "verification/verus/reclaim_kernel/laws.rs",
     "proof::production::replacement_version": "rust/crates/reclaim/src/history.rs",
     "proof::production::certified_history_version": "rust/crates/reclaim/src/history.rs",
     "proof::laws::replacement_covers_exactly_the_common_prefix": "verification/verus/reclaim_kernel/laws.rs",
@@ -28,6 +38,74 @@
     "proof::provider_laws::other_nonempty_versions_are_accepted": "verification/verus/reclaim_kernel/provider_laws.rs"
   },
   "controls": {
+    "frontier_later_beginning": {
+      "defect": "Skip the earliest authenticated beginning.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "Some(previous) => previous.min(base),",
+          "replace": "Some(previous) => previous.max(base),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "first_base",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "frontier_ignores_empty_copy": {
+      "defect": "An unsettled empty segment at the local beginning blocks nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "row.unsettled && (row.base >= start || row.end >= start)",
+          "replace": "row.unsettled && row.end >= start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "capped_frontier",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "frontier_ignores_straddling_copy": {
+      "defect": "Drop the hold of a rival starting before the local beginning and reaching into it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "row.unsettled && (row.base >= start || row.end >= start)",
+          "replace": "row.unsettled && row.base >= start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "capped_frontier",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "frontier_invents_beginning": {
+      "defect": "Use a settled prefix without an authenticated starting segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "None => 1,",
+          "replace": "None => u64::MAX,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "from_journal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "replacement_ignores_placement": {
       "defect": "Authorize a placed history from one local root.",
       "mutate": [
@@ -228,6 +306,8 @@
   },
   "caller_sources": [
     "rust/crates/erasure/src/passes/collection/history_floor.rs",
-    "rust/crates/erasure/src/passes/collection/root_objects.rs"
+    "rust/crates/erasure/src/passes/collection/root_objects.rs",
+    "rust/crates/reclaim-ledger/src/collection.rs",
+    "rust/crates/erasure/src/passes/erasure/frames.rs"
   ]
 }
