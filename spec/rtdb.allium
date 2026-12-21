@@ -1226,7 +1226,8 @@ guarantee SerializableDecision {
     -- RecoveredImage.Placement.serial_decision locates each opened transaction by physical ordinal before projecting out controls.
     -- The predecessor includes the earlier controls and the producer input is checked at that predecessor.
     -- Placement.serial_extension compares two installed cuts of that same source at a common Hot observation, even across a change of checkpoint store.
-    -- RecoveredA.cuts installs the prefix from birth and resumes from the checkpoint using one store and record dictionary.
+    -- checkpointA builds the root from the ordered first page and observed registration before any suffix response.
+    -- RecoveredA.cuts reopens that root and installs the suffix on the same store and record dictionary.
     -- RecoveredA.authenticated derives the suffix interpretation at later observations from the same publication and producer turns.
     -- A slot beyond an installed cut, a missing opening or an unreadable page supplies no negative answer.
     -- Placement.serial_reserve specializes the same item sequence to authorized reserve inputs at stock two and floor one, without refill.

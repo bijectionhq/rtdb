@@ -3684,12 +3684,15 @@ theorem RecoveredA.cuts {source : Source (Packet V) V A}
         (emptyMaterial, directory (initialA xs).receipts) [row 4, row 5, row 6] =
           some (emptyMaterial, directory (Retained.project (events [xs,ys]))) := by
   obtain ⟨w⟩ := h.surviving
-  have direct := w.prior.from_birth.place .birth w.binding (m := emptyMaterial) w.folded
-  have restored := w.placements.2.1
+  obtain ⟨root, restored, _⟩ := w.placements
   have opened := w.publication.opened w.binding w.read
   have live := w.live
   rw [opened, w.installed.2] at live
-  exact ⟨w.store, w.binding, direct, restored, live⟩
+  rw [opened] at root
+  change Placement _ _ _ _ _ _ ⟨emptyMaterial, annotate (directory (Retained.project (events [xs])))
+    (Retained.project (events [xs]))⟩ at root
+  rw [annotate_self _ (coherent _)] at root
+  exact ⟨w.store, w.binding, root, restored, live⟩
 
 /-- Every later full read uses the very same suffix, even when the
 response arrived in fragments. No separate producer run is needed. -/
@@ -3708,6 +3711,27 @@ theorem RecoveredA.authenticated {source : Source (Packet V) V A}
   have eq := Option.some.inj (opened.symm.trans read)
   exact ⟨eq.symm ▸ decoded, w.legal⟩
 
+/-- The selected prefix needs no successful read of the later page.
+Registration is an observation of the root register, independent of the writer report. -/
+theorem checkpointA {front : List (Core.Framed V)}
+    (early : pageFrames HistoryA.basis HistoryA.openFrame 0 [row 1,row 2,row 3] = some front)
+    (decoded : front.mapM (codec.read HistoryA.basis) = some xs)
+    (valid : Multi.Record.Valid producer (Retained.project []) xs)
+    (plain : xs.map Multi.Record.Item.command = [none, none, none])
+    (registration : RegistrationA V) :
+    let src := sourceA codec producer
+    ∃ (store : Store A (Token V)) (ref : RootRef Nat (Token V))
+      (pub : Published (HistoryA.line row) src store 0 3 (initialA xs) ref),
+      Binding store ∧ pub.cp = HistoryA.root row ∧ Nonempty (Opened store ref) ∧
+      Run (HistoryA.line row) src 0 3 [xs] ∧ materialize src [xs] = some emptyMaterial := by
+  intro src
+  have first : Page (HistoryA.line row) src [] 0 0 0 3 xs :=
+    .checked (j := 0) (HistoryA.«prefix» row) (Nat.le_refl _) early decoded valid
+  exact ⟨storeA row registration.observed xs, referenceA row,
+    publishedA row registration codec producer xs, bindingA row registration.observed xs,
+    rfl, ⟨openedA row registration.observed xs⟩, .next (xs := []) .birth first,
+    plainA codec producer xs (plainThree plain)⟩
+
 theorem recoverA {front back : List (Core.Framed V)}
     (early : pageFrames HistoryA.basis HistoryA.openFrame 0 [row 1,row 2,row 3] = some front)
     (late : pageFrames HistoryA.basis HistoryA.openFrame 3 [row 4,row 5,row 6] = some back)
@@ -3721,22 +3745,15 @@ theorem recoverA {front back : List (Core.Framed V)}
     (registration : RegistrationA V) :
     RecoveredA row (sourceA codec producer) xs ys := by
   let src := sourceA codec producer
-  let store := storeA row registration.observed xs
-  let pub := publishedA row registration codec producer xs
-  let read := openedA row registration.observed xs
-  have binding := bindingA row registration.observed xs
-  have first : Page (HistoryA.line row) src [] 0 0 0 3 xs :=
-    .checked (j := 0) (HistoryA.«prefix» row) (Nat.le_refl _) early decode₁ valid₁
-  have prior : Run (HistoryA.line row) src 0 3 [xs] := .next (xs := []) .birth first
-  have folded : materialize src [xs] = some emptyMaterial :=
-    plainA codec producer xs (plainThree plain₁)
+  obtain ⟨store, ref, pub, binding, selected, ⟨read⟩, prior, folded⟩ :=
+    checkpointA (row := row) (codec := codec) early decode₁ valid₁ plain₁ registration
   have tail := plainA codec producer ys (plainThree plain₂)
   have opened : read.view = (emptyMaterial, directory (Retained.project (events [xs]))) :=
     pub.opened binding read
   have applied : advance src (some read.view.1) ys = some emptyMaterial := by
     rw [opened]
     exact tail
-  exact ⟨⟨⟨store, binding, referenceA row, pub, rfl, ⟨front, early, links₁⟩, read, prior, folded, valid₂,
+  exact ⟨⟨⟨store, binding, ref, pub, selected, ⟨front, early, links₁⟩, read, prior, folded, valid₂,
     ⟨back, late, links₂, decode₂⟩, applied⟩⟩⟩
 
 open Multi.Record.ExampleA in
@@ -4432,6 +4449,7 @@ end Witnesses
 #print axioms Surviving.covered
 #print axioms Surviving.live
 #print axioms RecoveredA.recovered
+#print axioms checkpointA
 #print axioms RecoveredA.cuts
 #print axioms RecoveredA.authenticated
 #print axioms Surviving.installed
