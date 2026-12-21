@@ -1393,6 +1393,8 @@ guarantee SerialHistory {
     -- Local journal replay alone supplies no keeper quorum or caller receipt.
     -- Compose.SuccessorAppend.execute spends the seated ballot's request at the next journal position, including intervening controls in the basis.
     -- Compose.ControlEmission.execute carries the same boot, ballot, active ledger and proposal counter through one exact frame, replay and reply.
+    -- Compose.AppliedHead.replay bounds the accepted interval on that running replica and derives its new cursor.
+    -- A reported journal tip alone supplies neither replay nor a current installed writer.
     -- Ready.reserved aligns a current writer reservation with this exact next position, excluding withdrawal on that writer even with unchanged Compose state.
     -- A stale local submit can still emit, and equal digest labels cannot distinguish different bodies without the exact history extension.
     -- The writer separately gates FlushCut on a settled tip and seal, Publish on the pending cut, catalog, erase mark and lease, and RootPublish on the current protected image and lease.
