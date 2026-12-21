@@ -99,6 +99,38 @@ theorem withheld (fresh : prior.value.epoch ≤ p.epoch)
       (prior.value.roots p.id.through).winner := by
   rw [projection fresh, if_neg (mt (covered_iff p ordered).1 owed)]
 
+/-- The mark remains in place throughout cover_unrooted. These are the
+results of the complete issuer walk. A failed run with a durable due item
+counts as armed even when the call reports an error. -/
+def Plan.afterPass (p : Plan) (mark : Nat) (jobs : List NativePublication.Job) : Plan :=
+  { p with unrooted := if NativePublication.covered jobs then none else some mark }
+
+theorem pass_result (mark : Nat) (jobs : List NativePublication.Job)
+    (fresh : prior.value.epoch ≤ p.epoch)
+    (free : (prior.value.roots p.id.through).winner = none)
+    (ordered : p.id.through ≤ p.start) :
+    let q := p.afterPass mark jobs
+    (q.closed = true ↔ NativePublication.covered jobs = true) ∧
+    ((q.registered catalog prior).value.roots p.id.through).winner =
+      (if NativePublication.covered jobs then some catalog else none) := by
+  intro q
+  have settledPass : q.closed = true ↔ NativePublication.covered jobs = true := by
+    rw [covered_iff q ordered]
+    cases result : NativePublication.covered jobs <;> simp [q, Plan.afterPass, result]
+  refine ⟨settledPass, ?_⟩
+  change ((q.registered catalog prior).value.roots q.id.through).winner = _
+  rw [projection (p := q) fresh]
+  have vacant : (prior.value.roots q.id.through).winner = none := free
+  rw [vacant]
+  by_cases done : NativePublication.covered jobs = true
+  · rw [if_pos (settledPass.2 done), if_pos done] <;> rfl
+  · rw [if_neg (mt settledPass.1 done), if_neg done]
+
+theorem armed_and_owed (p : Plan) (mark : Nat) :
+    (p.afterPass mark [.ran, .armed]).endAt = p.publishAt + p.punctures.length + 1 ∧
+    (p.afterPass mark [.ran, .owed]).endAt = p.publishAt + p.punctures.length :=
+  ⟨rfl, rfl⟩
+
 theorem incumbent (fresh : prior.value.epoch ≤ p.epoch) {other : D}
     (won : (prior.value.roots p.id.through).winner = some other) :
     ((p.registered catalog prior).value.roots p.id.through).winner = some other := by
