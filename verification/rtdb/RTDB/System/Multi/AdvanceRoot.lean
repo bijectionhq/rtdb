@@ -460,3 +460,117 @@ theorem guarded
 end
 
 end RTDB.System.Multi.MultiRoot.Advance
+
+namespace RTDB.System.Multi.MultiRoot.Advance
+
+open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
+open _root_.Logkeeper.Ideal
+open _root_.Logkeeper.RegisterObservation (Scope observe exact_read)
+open RTDB.Repr.Catalog.Pages (Codec)
+open RecoveredImage (Header Register)
+
+noncomputable section
+set_option maxRecDepth 16384
+set_option maxHeartbeats 8000000
+
+variable {R : Type} (r : ProducedSuffix.L0 R) (codec : Codec FrozenClock.Clock)
+  (control : Nat → R → R) (mark : Nat)
+
+/-- The two root records change the frontier without extending the masking scan.
+The catalog and settled debts must still be justified by the application fold. -/
+def header20 : Header (List R) :=
+  ⟨20, 60, min mark 18, (written r codec mark).catalog, []⟩
+
+def candidate20 := _root_.Logkeeper.RecurringPublication.checkpoint r.material.db
+  (r.material.digest (header20 r codec mark)) (min mark 18) r.material.maskingBase 2
+  (PublicationReentry.seal20 r.row r.first r.data (suffix r codec control))
+
+def object20 : Object Nat (List R) (Header (List R)) :=
+  ⟨candidate20 r codec control mark, none, header20 r codec mark⟩
+
+/-- First promotion in the position-20 slot only.
+A legal publication opportunity and a faithful register sample remain external. -/
+def register20 := (Register.mk [] none []).add (header20 r codec mark).catalog true
+
+theorem checkpoint20 :
+    let w := candidate20 r codec control mark
+    (_root_.Logkeeper.Ideal.Checkpoint.mk 20 w.ref.chain (history (state r codec control 20))
+      w.evidence).Verified HistoryA.hash [] (state r codec control 20) := by
+  intro w
+  exact verified_cut HistoryA.inj
+    (PublicationReentry.reachable20 r.row r.first r.data (suffix r codec control))
+    (PublicationReentry.installed20 r.row r.first r.data (suffix r codec control))
+
+variable [DecidableEq R]
+
+def durable20 := barrier (durable r codec control mark) (candidate20 r codec control mark).ref
+  (object20 r codec control mark) [] [] []
+
+theorem prior20 :
+    durable20 r codec control mark (candidate r codec control mark).ref =
+      some (object r codec control mark) := by
+  have different : (candidate r codec control mark).ref ≠ (candidate20 r codec control mark).ref :=
+    fun eq => (by decide : 18 ≠ 20) (congrArg (fun k : RootRef Nat (List R) => k.through) eq)
+  exact (successive (MultiRoot.durable r []) (candidate r codec control mark).ref
+    (candidate20 r codec control mark).ref (object r codec control mark)
+    (object20 r codec control mark) [] [] [] [] [] (by simp)).2.2 different (by simp)
+
+variable (keys : List (RootRef Nat (List R))) (policy : RootPolicy Nat (List R)) (noRoot : List R)
+
+def disk20 := receiver ((register20 r codec mark).winner.bind
+  (RegisterObservation.carried (object20 r codec control mark) none))
+  (durable20 r codec control mark) keys
+
+theorem pointer20 :
+    (disk20 r codec control mark keys).1 = some (candidate20 r codec control mark).ref := by
+  simp [disk20, receiver, register20, Register.add, RegisterObservation.carried, object20]
+
+theorem transfer20_iff (mask : r.material.maskingBase ≤ mark)
+    (admits : policy.admits r.material.db (candidate20 r codec control mark).evidence 20
+      (candidate20 r codec control mark).ref.chain)
+    (named : r.material.digest (header20 r codec mark) ≠ noRoot) :
+    Transfer (disk20 r codec control mark keys) policy r.material.digest noRoot
+      (candidate20 r codec control mark) (object20 r codec control mark) ↔
+      (candidate20 r codec control mark).ref ∈ keys := by
+  have valid : (candidate20 r codec control mark).Checked policy :=
+    ⟨Nat.le_min.mpr ⟨mask, Nat.le_trans r.material.bounded (by decide : 11 ≤ 18)⟩,
+      Nat.le_trans (Nat.min_le_right mark 18) (by decide : 18 ≤ 20), admits⟩
+  have rule := uploaded_transfer (candidate := candidate20 r codec control mark)
+    (obj := object20 r codec control mark) (hash := r.material.digest)
+    (disk20 r codec control mark keys).1 keys (durable r codec control mark) [] [] []
+    (by simp) valid named valid (show policy.ValidLoss none from trivial) rfl rfl
+  exact ⟨fun h => (rule.mp h).2,
+    fun mem => rule.mpr ⟨pointer20 r codec control mark keys, mem⟩⟩
+
+/-- Only the current scoped selection and the one received object matter.
+Other names, physical locations and prior receipts need not agree. -/
+theorem observed20_iff (expected actual : Scope Nat)
+    (db : expected.db = r.material.db) (cut : expected.through = 20)
+    (mask : r.material.maskingBase ≤ mark)
+    (admits : policy.admits r.material.db (candidate20 r codec control mark).evidence 20
+      (candidate20 r codec control mark).ref.chain)
+    (named : r.material.digest (header20 r codec mark) ≠ noRoot) :
+    let w := candidate20 r codec control mark
+    let d := disk20 r codec control mark keys
+    let read := observe expected actual (register20 r codec mark).winner
+      (fun _ => RegisterObservation.carried (object20 r codec control mark) none) w.ref
+    Transfer (read, d.2) policy r.material.digest noRoot w (object20 r codec control mark) ↔
+      actual = expected ∧ w.ref ∈ keys := by
+  intro w d read
+  have pointer : d.1 = some w.ref := pointer20 r codec control mark keys
+  have rule := transfer20_iff r codec control mark keys policy noRoot mask admits named
+  constructor
+  · intro h
+    have selected : read = some w.ref := ((selected_iff _ _ _ _).mp h.selected).1
+    have same : read = d.1 := selected.trans pointer.symm
+    rw [same] at h
+    exact ⟨(exact_read.mp selected).1, rule.mp h⟩
+  · rintro ⟨same, mem⟩
+    have selected : read = some w.ref := exact_read.mpr
+      ⟨same, db.symm.trans (congrArg Scope.db same.symm),
+        cut.symm.trans (congrArg Scope.through same.symm), pointer⟩
+    rw [selected.trans pointer.symm]
+    exact rule.mpr mem
+
+end
+end RTDB.System.Multi.MultiRoot.Advance
