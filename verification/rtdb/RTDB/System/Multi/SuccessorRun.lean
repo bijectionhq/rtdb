@@ -306,7 +306,8 @@ Only the bounded interval is used for the publication schedule. -/
 def controlState (n : Nat) : Sys Nat Nat R Nat :=
   _root_.Logkeeper.ControlPackets.run (throughB row boundary b) 2 8 HistoryA.votes suffix (n-8)
 
-private theorem readyAt (n : Nat) (lo : 8 ≤ n) : Live (controlState row boundary b suffix n) n := by
+theorem readyAt (n : Nat) (lo : 8 ≤ n) :
+    Ready (controlState row boundary b suffix n) 2 2 39 n liveGen HistoryA.votes := by
   have h := (readyB row boundary b).repeatReady suffix (n-8)
   rw [Nat.add_sub_of_le lo] at h
   exact h
