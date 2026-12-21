@@ -8,3 +8,4 @@ import RTDB.System.Compose.AppliedAdvance
 import RTDB.System.Compose.Provenance
 import RTDB.System.Compose.SuccessorAppend
 import RTDB.System.Compose.TableCuts
+import RTDB.System.Compose.OutputInstallation
