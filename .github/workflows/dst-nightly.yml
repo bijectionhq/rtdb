@@ -11,7 +11,7 @@ on:
       seeds_per_shard:
         description: Number of seeds to run per matrix shard (minimum 8 for coverage gates)
         required: false
-        default: '64'
+        default: '96'
         type: string
       seed_base:
         description: Optional unsigned integer base seed (defaults to rotating UTC date YYYYMMDD * 10000 + 1)
@@ -52,7 +52,7 @@ jobs:
         name: Resolve rotating date-based seed base
         shell: bash
         env:
-          INPUT_SEEDS_PER_SHARD: ${{ inputs.seeds_per_shard || '64' }}
+          INPUT_SEEDS_PER_SHARD: ${{ inputs.seeds_per_shard || '96' }}
           INPUT_SEED_BASE: ${{ inputs.seed_base || '' }}
         run: |
           set -euo pipefail
@@ -72,21 +72,12 @@ jobs:
           echo "seed_base=${seed_base}" >> "$GITHUB_OUTPUT"
           echo "seeds_per_shard=${INPUT_SEEDS_PER_SHARD}" >> "$GITHUB_OUTPUT"
 
-  dst-farm:
-    name: DST nightly (${{ matrix.name }})
+  # Keep the farm's 6 x 180 runner-minute ceiling across one build and six sweeps.
+  build:
+    name: Build nightly DST binaries
     needs: [plan]
     runs-on: ubuntu-latest
     timeout-minutes: 180
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: sim-0, suite: sim, shard_index: 0 }
-          - { name: sim-1, suite: sim, shard_index: 1 }
-          - { name: sim_model-0, suite: sim_model, shard_index: 0 }
-          - { name: sim_model-1, suite: sim_model, shard_index: 1 }
-          - { name: sim_wire_pgwire, suite: sim_wire_pgwire, shard_index: 0 }
-          - { name: sim_wire_adapter_flight, suite: sim_wire_adapter_flight, shard_index: 0 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
       - name: Set up Rust and protobuf
@@ -99,10 +90,40 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            target/dst
-          key: dst-nightly-${{ runner.os }}-1.94.1-${{ hashFiles('Cargo.lock') }}
+            target/dst-farm
+          key: dst-farm-${{ runner.os }}-1.94.1-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
-            dst-nightly-${{ runner.os }}-1.94.1-
+            dst-farm-${{ runner.os }}-1.94.1-
+      - name: Build all DST targets once
+        run: python3 dev/run-dst-fleet.py --profile dst-farm --buggify --build-only "$RUNNER_TEMP/dst-bin"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dst-farm-binaries
+          path: ${{ runner.temp }}/dst-bin
+          retention-days: 1
+          if-no-files-found: error
+
+  dst-farm:
+    name: DST nightly (${{ matrix.name }})
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: sim-0, suite: sim, shard_index: 0 }
+          - { name: sim-1, suite: sim, shard_index: 1 }
+          - { name: sim_model-0, suite: sim_model, shard_index: 0 }
+          - { name: sim_model-1, suite: sim_model, shard_index: 1 }
+          - { name: sim_wire_pgwire, suite: sim_wire_pgwire, shard_index: 0 }
+          - { name: sim_wire_adapter_flight, suite: sim_wire_adapter_flight, shard_index: 0 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dst-farm-binaries
+          path: ${{ runner.temp }}/dst-bin
       - name: Run DST matrix shard
         shell: bash
         env:
@@ -113,6 +134,8 @@ jobs:
           SEEDS_PER_SHARD: ${{ needs.plan.outputs.seeds_per_shard }}
         run: |
           set -euo pipefail
+          # Artifact downloads reset executable permissions.
+          chmod +x "$RUNNER_TEMP"/dst-bin/*
           shard_seed_base=$(( BASE_SEED + SHARD_INDEX * SEEDS_PER_SHARD ))
           out_dir="${RUNNER_TEMP}/dst-nightly/${MATRIX_NAME}"
           mkdir -p "$out_dir"
@@ -138,7 +161,8 @@ jobs:
 
           echo "[dst-nightly] matrix=${MATRIX_NAME} suite=${SUITE} seed_base=${shard_seed_base} seeds=${SEEDS_PER_SHARD}"
           python3 dev/run-dst-fleet.py \
-            --profile dst \
+            --profile dst-farm \
+            --binaries-dir "$RUNNER_TEMP/dst-bin" \
             --shards 4 \
             --workers 4 \
             --buggify \
@@ -158,8 +182,8 @@ jobs:
 
   report-failure:
     name: File or update dst-nightly failure issue
-    needs: [plan, dst-farm]
-    if: always() && needs.dst-farm.result != 'success' && (github.event_name == 'schedule' || inputs.file_issue_on_failure)
+    needs: [plan, build, dst-farm]
+    if: always() && (needs.build.result != 'success' || needs.dst-farm.result != 'success') && (github.event_name == 'schedule' || inputs.file_issue_on_failure)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -180,7 +204,7 @@ jobs:
           UTC_DATE: ${{ needs.plan.outputs.utc_date }}
           SEED_BASE: ${{ needs.plan.outputs.seed_base }}
           SEEDS_PER_SHARD: ${{ needs.plan.outputs.seeds_per_shard }}
-          FARM_RESULT: ${{ needs.dst-farm.result }}
+          FARM_RESULT: ${{ needs.build.result != 'success' && needs.build.result || needs.dst-farm.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail

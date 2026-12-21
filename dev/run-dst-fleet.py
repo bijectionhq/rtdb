@@ -8,6 +8,7 @@ throughput (`seeds/sec`), and optionally runs the pinned regression & RAW
 bit-for-bit replay corpus.
 
 Each shard minimizes its first failure unless RTDB_DST_NO_SHRINK=1.
+Sweeps default to RUST_LOG=warn and print a RUST_LOG=debug command for each reproducer.
 Use RTDB_DST_ALLOW_SHORT_RUN=1 for cluster or model sweeps of 2–7 seeds.
 Apply the printed seed and mask to the same standalone Rust sweep.
 The fleet always uses its CLI seed ranges.
@@ -19,6 +20,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -125,6 +127,17 @@ def build_test_binaries(
         raise RuntimeError(f"failed to locate compiled test binaries: {sorted(missing)}")
     print(f"[dst-fleet] built {len(binaries)} DST binaries in {time.monotonic() - t0:.2f}s", flush=True)
     return binaries
+
+
+def staged_binary(directory: Path, target: str, profile: str, buggify: bool) -> Path:
+    """Keep the profile and feature in the filename so replay flags match the build.
+
+    >>> staged_binary(Path("bin"), "sim", "dst-farm", True).name
+    'sim-dst-farm-buggify'
+    >>> staged_binary(Path("bin"), "sim", "dst", False).name
+    'sim-dst'
+    """
+    return directory.resolve() / f"{target}-{profile}{'-buggify' if buggify else ''}"
 
 
 def run_test_filter(
@@ -245,8 +258,23 @@ def shard_ranges(first: int, count: int, shards: int) -> list[tuple[int, int]]:
 
 
 def run_shard(suite: Suite, first: int, count: int, directory: Path) -> ShardResult:
+    """Default only the sweep subprocess to warning-level logging.
+
+    >>> from unittest.mock import patch
+    >>> suite = Suite("sim", Path("sim"), "sweep", 8, "RTDB_SIM", "RTDB_SIM_RECEIPT_PATH")
+    >>> with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, clear=True), patch("subprocess.run") as run:
+    ...     run.return_value.returncode = 1
+    ...     _ = run_shard(suite, 1, 8, Path(tmp))
+    ...     print(run.call_args.kwargs["env"]["RUST_LOG"])
+    ...     os.environ["RUST_LOG"] = "rtdb=trace"
+    ...     _ = run_shard(suite, 1, 8, Path(tmp))
+    ...     print(run.call_args.kwargs["env"]["RUST_LOG"])
+    warn
+    rtdb=trace
+    """
     path = directory / f"{suite.name}-{first}.json"
     env = {
+        "RUST_LOG": os.environ.get("RUST_LOG", "warn"),
         f"{suite.prefix}_FIRST": str(first),
         f"{suite.prefix}_SEEDS": str(count),
         f"{suite.prefix}_THREADS": "1",
@@ -297,6 +325,17 @@ def summarize_suite(
     [dst-fleet] sweep: sim -> PASS (8/8 seeds in 4.00s, 2.00 seeds/s)
     >>> entry["receipt"]["simdisk_stats"]
     {'writes': 4}
+    >>> from contextlib import redirect_stderr
+    >>> from io import StringIO
+    >>> failure = ShardResult(1, 8, 0, 1, False, None, "Replay: RTDB_DST_SEED=3 RTDB_DST_MASK=2,4\\n")
+    >>> with redirect_stderr(StringIO()) as log:
+    ...     entry = summarize_suite(suite, [failure], profile="dst-farm")
+    [dst-fleet] sweep: sim -> FAIL (0/8 seeds in 1.00s, 0.00 seeds/s)
+    >>> command = entry["receipt"]["failures"][0]["command"]
+    >>> command in log.getvalue()
+    True
+    >>> print(command)
+    RUST_LOG=debug RTDB_DST_SEED=3 RTDB_DST_MASK=2,4 cargo test --locked --profile dst-farm --features rtdb-effects/buggify -p rtdb-host --test sim -- --exact sweep --nocapture
     """
     elapsed = max(r.finished for r in results) - min(r.started for r in results)
     hits: Counter[str] = Counter()
@@ -335,9 +374,10 @@ def summarize_suite(
                 failure_record.update(reproducer)
                 features_flag = " --features rtdb-effects/buggify" if buggify else ""
                 failure_record["command"] = (
-                    f"{reproducer['replay_line']} cargo test --locked --profile {profile}{features_flag} "
+                    f"RUST_LOG=debug {reproducer['replay_line']} cargo test --locked --profile {profile}{features_flag} "
                     f"-p rtdb-host --test {target_name} -- --exact {suite.test} --nocapture"
                 )
+                print(f"[dst-fleet] replay: {failure_record['command']}", file=sys.stderr)
             if result.receipt is None or not result.receipt.get("failures"):
                 merged["failures"].append(failure_record)
             if artifacts_dir is not None:
@@ -407,7 +447,10 @@ def main() -> int:
     parser.add_argument("--shards", type=int, default=4, help="Maximum nonempty ranges per suite (default 4)")
     parser.add_argument("--workers", type=int, default=4, help="Maximum concurrent test processes (default 4)")
     parser.add_argument("--build-jobs", type=int, default=4, help="CARGO_BUILD_JOBS value")
-    parser.add_argument("--profile", choices=("dst", "release", "dev"), default="dst", help="Cargo profile (default dst)")
+    parser.add_argument("--profile", choices=("dst", "dst-farm", "release", "dev"), default="dst", help="Cargo profile (default dst)")
+    build = parser.add_mutually_exclusive_group()
+    build.add_argument("--build-only", type=Path, metavar="DIR", help="Stage all three DST binaries in DIR and exit")
+    build.add_argument("--binaries-dir", type=Path, metavar="DIR", help="Run binaries staged by --build-only without building")
     parser.add_argument("--buggify", dest="buggify", action="store_true", default=True, help="Enable rtdb-effects/buggify (default)")
     parser.add_argument("--no-buggify", dest="buggify", action="store_false", help="Disable rtdb-effects/buggify")
     parser.add_argument("--regression-corpus", action="store_true", help="Run pinned regression & RAW replay corpus")
@@ -417,6 +460,13 @@ def main() -> int:
 
     if args.shards < 1 or args.workers < 1 or args.build_jobs < 1:
         parser.error("--shards, --workers and --build-jobs must be positive")
+    if args.build_only is not None:
+        binaries = build_test_binaries(args.profile, args.buggify, args.build_jobs)
+        args.build_only.mkdir(parents=True, exist_ok=True)
+        for target, binary in binaries.items():
+            shutil.copy(binary, staged_binary(args.build_only, target, args.profile, args.buggify))
+        return 0
+
     pgwire_seeds = args.wire_seeds if args.pgwire_seeds is None else args.pgwire_seeds
     adapter_wire_seeds = args.wire_seeds if args.adapter_wire_seeds is None else args.adapter_wire_seeds
     counts = (args.sim_seeds, args.model_seeds, pgwire_seeds, adapter_wire_seeds)
@@ -441,7 +491,16 @@ def main() -> int:
             }
         )
     )
-    binaries = build_test_binaries(args.profile, args.buggify, args.build_jobs, needed_targets)
+    if args.binaries_dir is None:
+        binaries = build_test_binaries(args.profile, args.buggify, args.build_jobs, needed_targets)
+    else:
+        binaries = {
+            name: staged_binary(args.binaries_dir, name, args.profile, args.buggify)
+            for name in needed_targets
+        }
+        for binary in binaries.values():
+            if not binary.is_file() or not os.access(binary, os.X_OK):
+                parser.error(f"missing or non-executable DST binary: {binary}")
     fleet_start = time.monotonic()
     suites = [
         suite
