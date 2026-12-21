@@ -37,8 +37,13 @@ fn visible_rows_borrow_the_event_until_the_read_shape_changes() {
     });
     def.added.insert("extra".into(), event.at);
     assert!(matches!(event.read_row(&def), Some(Cow::Borrowed(_))));
+    assert_eq!(event.stored_row(&def).as_ref(), Some(raw));
+    assert_eq!(event.image(&def).unwrap().row.columns[WRITTEN_COLUMN], Value::Int64(event.at as i64));
     def.added.insert("extra".into(), event.at + 1);
     def.def.indexes.push(IndexDef { name: "by_commit".into(), kind: IndexKind::Ordered { columns: vec![WRITTEN_COLUMN.into()] } });
+    let copied = event.stored_row(&def).unwrap();
+    assert_eq!(event.read_row(&def).unwrap().as_ref(), &copied);
+    assert_eq!(event.image(&def).unwrap().row, copied);
     let slice = ValidTime { from: 4, to: Some(7) };
     let Cow::Owned(shaped) = event.stored_slice(&def, slice).unwrap() else { panic!("changed row") };
     assert_eq!(shaped.valid, slice);

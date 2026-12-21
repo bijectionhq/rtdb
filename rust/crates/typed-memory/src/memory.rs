@@ -1485,7 +1485,7 @@ impl Event {
     }
 
     fn image(&self, def: &Defined) -> Option<Image> {
-        let mut row = self.stored_row(def)?;
+        let mut row = self.backfilled_row(def)?.into_owned();
         if let Ok(written) = i64::try_from(self.at) {
             row.columns.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
         }
@@ -1493,20 +1493,17 @@ impl Event {
     }
 
     fn stored_row(&self, def: &Defined) -> Option<Row> {
-        let mut row = self.backfilled_row(def)?.into_owned();
-        if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {
-            row.columns.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
-        }
-        Some(row)
+        self.read_row(def).map(Cow::into_owned)
     }
 
     /// The event is already shared across snapshots. Borrow its payload until the
     /// definition or the surviving interval actually changes what the reader sees.
     fn read_row(&self, def: &Defined) -> Option<Cow<'_, Row>> {
-        if def.def.reads_written() {
-            return self.stored_row(def).map(Cow::Owned);
+        let mut row = self.backfilled_row(def)?;
+        if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {
+            row.to_mut().columns.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
         }
-        self.backfilled_row(def)
+        Some(row)
     }
 
     fn backfilled_row(&self, def: &Defined) -> Option<Cow<'_, Row>> {
