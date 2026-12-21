@@ -112,6 +112,189 @@ def run : List (K × V) → List (Request K V) → List (List (K × V))
 def Future (xs ys : List (K × V)) : Prop :=
   ∀ qs, run named xs qs = run named ys qs
 
+/-- Family lookup and changes are always available. Only page
+inspection depends on which physical views the caller receives. -/
+def visible (expose : Bool → Prop) : Request K V → Prop
+  | .image s => expose s
+  | _ => True
+
+def Restricted (expose : Bool → Prop) (xs ys : List (K × V)) : Prop :=
+  ∀ qs, (∀ q ∈ qs, visible expose q) → run named xs qs = run named ys qs
+
+private theorem read_erase (target key : K) (xs : List (K × V)) :
+    read target (erase key xs) = if target = key then none else read target xs := by
+  induction xs with
+  | nil => simp [erase, read]
+  | cons x xs ih =>
+    unfold read erase at *
+    by_cases h : x.1 = key
+    · by_cases eq : target = key
+      · simp [eq, h] at ih ⊢
+      · simp [h, Ne.symm eq, ih, eq]
+    · by_cases hit : x.1 = target
+      · simp [← hit, h]
+      · simp [hit, h, ih]
+
+/-- Partial physical observation retains exactly the family answers
+and the order of the exposed pages. -/
+theorem partial_quotient (expose : Bool → Prop) (xs ys : List (K × V)) :
+    Restricted named expose xs ys ↔
+      (∀ key, read key xs = read key ys) ∧
+      (∀ side, expose side → page named side xs = page named side ys) := by
+  constructor
+  · intro future
+    constructor
+    · intro key
+      have eq := future [.get key] (by simp [visible])
+      cases a : read key xs <;> cases b : read key ys <;> simp [run, a, b] at eq ⊢
+      exact eq
+    · intro side shown
+      simpa [run] using future [.image side] (by simp [visible, shown])
+  · rintro ⟨answers, pages⟩ qs allowed
+    induction qs generalizing xs ys with
+    | nil => rfl
+    | cons q qs ih =>
+      have rest : ∀ r ∈ qs, visible expose r := fun r mem => allowed r (List.mem_cons_of_mem q mem)
+      have permitted := allowed q List.mem_cons_self
+      cases q with
+      | get key => rw [run, run, answers key, ih _ _ answers pages rest]
+      | image side => rw [run, run, pages side permitted, ih _ _ answers pages rest]
+      | put key value =>
+        rw [run, run]
+        apply ih _ _ _ _ rest
+        · intro target
+          have eq : read target (erase key xs) = read target (erase key ys) := by
+            rw [read_erase, read_erase, answers]
+          unfold read at eq ⊢
+          simp only [List.find?_cons, eq]
+        · intro side shown
+          have eq : page named side (erase key xs) = page named side (erase key ys) := by
+            rw [erased, erased, pages side shown]
+          unfold page at eq ⊢
+          simp only [List.filter_cons, eq]
+      | remove key =>
+        rw [run, run]
+        apply ih _ _ _ _ rest
+        · intro target
+          rw [read_erase, read_erase, answers]
+        · intro side shown
+          rw [erased, erased, pages side shown]
+      | recover =>
+        rw [run, run]
+        apply ih _ _ _ _ rest
+        · intro target
+          rw [restored, restored, answers]
+        · intro side shown
+          rw [joined named xs side, joined named ys side, pages side shown]
+
+/-- Hiding both page bodies leaves just the partial map from
+families to frames, even in the presence of recurring recovery. -/
+theorem logical (xs ys : List (K × V)) :
+    Restricted named (fun _ => False) xs ys ↔ ∀ key, read key xs = read key ys := by
+  simp [partial_quotient]
+
+private theorem found {xs : List (K × V)} (unique : (xs.map Prod.fst).Nodup) (x : K × V) :
+    x ∈ xs ↔ read x.1 xs = some x := by
+  constructor
+  · intro mem
+    induction xs with
+    | nil => contradiction
+    | cons y ys ih =>
+      rw [List.map_cons, List.nodup_cons] at unique
+      rcases List.mem_cons.mp mem with eq | tail
+      · subst y
+        simp [read]
+      · have diff : y.1 ≠ x.1 := fun same =>
+          unique.1 (same.symm ▸ List.mem_map_of_mem tail)
+        have hit := ih unique.2 tail
+        unfold read at hit ⊢
+        simp [diff, hit]
+  · exact List.mem_of_find?_eq_some
+
+/-- Key order alone suffices to lay out all complete frames when
+the logical map is available. The payload type needs no equality test. -/
+theorem materialize {xs : List (K × V)} (unique : (xs.map Prod.fst).Nodup) :
+    (xs.map Prod.fst).filterMap (fun key => read key xs) = xs := by
+  have gather (ys : List (K × V)) (subset : ys ⊆ xs) :
+      (ys.map Prod.fst).filterMap (fun key => read key xs) = ys := by
+    induction ys with
+    | nil => rfl
+    | cons y ys ih =>
+      have hit := (found unique y).mp (subset List.mem_cons_self)
+      have rest := ih (fun _ mem => subset (List.mem_cons_of_mem _ mem))
+      rw [List.map_cons, List.filterMap_cons, hit, rest]
+  exact gather xs (fun _ mem => mem)
+
+private theorem order {F : Type} {xs ys : List F}
+    (left : xs.Nodup) (right : ys.Nodup)
+    (members : ∀ x, x ∈ xs ↔ x ∈ ys) : xs.Perm ys := by
+  induction xs generalizing ys with
+  | nil =>
+    cases ys with
+    | nil => exact List.Perm.refl []
+    | cons y ys => exact False.elim (List.not_mem_nil ((members y).mpr List.mem_cons_self))
+  | cons x xs ih =>
+    obtain ⟨before, after, cut⟩ :=
+      List.mem_iff_append.mp ((members x).mp List.mem_cons_self)
+    have move : ys.Perm (x :: (before ++ after)) := cut.symm ▸ List.perm_middle
+    have remaining := move.nodup_iff.mp right
+    rw [List.nodup_cons] at left remaining
+    refine List.Perm.trans (List.Perm.cons x (ih left.2 remaining.2 ?_)) move.symm
+    intro y
+    have here := (members y).trans move.mem_iff
+    constructor
+    · intro hy
+      rcases List.mem_cons.mp (here.mp (List.mem_cons_of_mem _ hy)) with key | tail
+      · exact False.elim (left.1 (key ▸ hy))
+      · exact tail
+    · intro hy
+      rcases List.mem_cons.mp (here.mpr (List.mem_cons_of_mem _ hy)) with key | tail
+      · exact False.elim (remaining.1 (key ▸ hy))
+      · exact tail
+
+/-- Among entries with unique families, hiding physical pages
+identifies exactly the permutations. -/
+theorem logical_perm {xs ys : List (K × V)}
+    (left : (xs.map Prod.fst).Nodup) (right : (ys.map Prod.fst).Nodup) :
+    Restricted named (fun _ => False) xs ys ↔ xs.Perm ys := by
+  rw [logical]
+  constructor
+  · intro same
+    have members (x : K × V) : x ∈ xs ↔ x ∈ ys := by
+      rw [found left, found right, same]
+    have keys : (xs.map Prod.fst).Perm (ys.map Prod.fst) := by
+      apply order left right
+      intro key
+      simp only [List.mem_map, members]
+    have order := keys.filterMap (fun key => read key xs)
+    rw [materialize left, show (fun key => read key xs) = (fun key => read key ys) from
+      funext same, materialize right] at order
+    exact order
+  · intro perm key
+    cases a : read key xs with
+    | some x =>
+      have m := perm.mem_iff.mp (List.mem_of_find?_eq_some a)
+      have k : x.1 = key := beq_iff_eq.mp (List.find?_some (p := fun y : K × V => y.1 == key) a)
+      exact k ▸ ((found right x).mp m).symm
+    | none =>
+      cases b : read key ys with
+      | none => rfl
+      | some x =>
+        have m := perm.mem_iff.mpr (List.mem_of_find?_eq_some b)
+        have k : x.1 = key := beq_iff_eq.mp (List.find?_some (p := fun y : K × V => y.1 == key) b)
+        have hit : read key xs = some x := k ▸ (found left x).mp m
+        rw [hit] at a
+        contradiction
+
+/-- A single exposed page restores the order of its own registers
+without revealing any ordering on the other page. -/
+theorem one_page {xs ys : List (K × V)}
+    (left : (xs.map Prod.fst).Nodup) (right : (ys.map Prod.fst).Nodup) (side : Bool) :
+    Restricted named (fun s => s = side) xs ys ↔
+      xs.Perm ys ∧ page named side xs = page named side ys := by
+  rw [← logical_perm named left right, logical, partial_quotient]
+  simp
+
 /-- Two ordered page bodies form the exact state for this interface.
 No cross-page ordering metadata is needed under repeated recovery,
 replacement, erasure and inspection. -/
@@ -120,30 +303,42 @@ theorem quotient (xs ys : List (K × V)) : Future named xs ys ↔ Same named xs 
   · intro future side
     simpa [run] using future [.image side]
   · intro same qs
-    induction qs generalizing xs ys with
-    | nil => rfl
-    | cons q qs ih =>
-      cases q with
-      | get key => rw [run, run, reads named same key, ih _ _ same]
-      | image side => rw [run, run, same side, ih _ _ same]
-      | put key value =>
-        rw [run, run]
-        apply ih
-        intro side
-        have eq : page named side (erase key xs) = page named side (erase key ys) := by
-          rw [erased, erased, same]
-        unfold page at *
-        simp only [List.filter_cons, eq]
-      | remove key =>
-        rw [run, run]
-        apply ih
-        intro side
-        rw [erased, erased, same]
-      | recover =>
-        rw [run, run]
-        apply ih
-        intro side
-        rw [joined named xs side, joined named ys side, same]
+    exact (partial_quotient named (fun _ => True) xs ys).mpr
+      ⟨reads named same, fun side _ => same side⟩ qs (by intro q _; cases q <;> trivial)
+
+/-- Swapping top registers is observable exactly when the caller
+can inspect the top page. -/
+theorem one_page_witness (expose : Bool → Prop) :
+    let a := [(0, 0), (1, 1), (2, 2)]
+    let b := [(1, 1), (0, 0), (2, 2)]
+    Restricted (fun key => key == 2) expose a b ↔ ¬ expose false := by
+  intro a b
+  let named := fun key : Nat => key == 2
+  have perm : a.Perm b := List.Perm.swap _ _ _
+  have family := (logical named a b).mp
+    ((logical_perm named (xs := a) (ys := b) (by decide) (by decide)).mpr perm)
+  rw [partial_quotient]
+  constructor
+  · intro observed visible
+    have same := observed.2 false visible
+    exact (by decide : page named false a ≠ page named false b) same
+  · intro hidden
+    refine ⟨family, ?_⟩
+    intro side visible
+    cases side
+    · exact False.elim (hidden visible)
+    · rfl
+
+/-- Omitting unique-family admission would invalidate permutation
+invariance, even for a reader with no physical page access. -/
+theorem duplicate :
+    let a := [(false, 0), (false, 1)]
+    let b := [(false, 1), (false, 0)]
+    a.Perm b ∧ ¬ Restricted id (fun _ => False) a b := by
+  intro a b
+  refine ⟨List.Perm.swap _ _ _, fun same => ?_⟩
+  have eq := (logical id a b).mp same false
+  exact (by decide : read false a ≠ read false b) eq
 
 end Observations
 

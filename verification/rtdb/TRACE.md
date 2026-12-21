@@ -1592,6 +1592,12 @@ The asynchronous calls, identity of the stand, authenticity of page and trim rep
 [Register placement](RTDB/Recovery/RegisterPlacement.lean) asks what ordering information survives a checkpoint with top and schema registers.
 `quotient` proves that two register lists have the same future behavior exactly when their two ordered page bodies coincide.
 This language includes inspection of either page, family lookup, replacement, erasure and repeated recovery.
+`partial_quotient` allows an arbitrary choice of exposed pages.
+The exact state consists of all family answers plus the order on each exposed page.
+With both pages hidden, `logical_perm` identifies exactly the permutations of entries with unique families.
+`materialize` reconstructs complete entries from family answers and an ordering of their keys without an equality test on payloads.
+`one_page_witness` separates two orderings precisely when the top page is visible.
+`duplicate` shows why permutation invariance requires family admission.
 `restored` preserves every first match, including absence, and `admission` preserves uniqueness and any per-family acceptance rule.
 The [production placement proof](../verus/entry/checkpoint.rs) checks the corresponding lookup and admission through the encoded pages.
 The Lean and Verus statements use separate representations.
