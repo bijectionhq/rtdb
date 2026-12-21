@@ -1,3 +1,4 @@
+import Logkeeper.RecurringPublication
 import Logkeeper.ControlPackets
 import RTDB.System.Multi.NativeGrant
 
@@ -205,5 +206,80 @@ theorem respond [DecidableEq W] {old : List Request} {action : backend.Action}
     activate running install ticket head stored inv fresh
   exact ⟨_, _, c, d, ready, route, reply, cas, localStep, active, updated,
     kept.trans journal, rest.trans queue, next.trans allocator⟩
+
+open _root_.Logkeeper.Ideal
+open _root_.Logkeeper.Ideal.Export (WriterFaithfulTenure)
+
+private theorem inherited {R : Type} {prior : Sys Nat W R X} {q capacity : Nat}
+    {owner : W} {secret : X} (hot : prior.head = .hot S) (p : Nat) (bound : p ≤ cover) :
+    history (HotPublication.nextState prior S q T cover capacity owner secret) p =
+      history prior p := by
+  change Ideal.upd prior.log T (fun i => if i ≤ cover then prior.log S i else prior.log T i)
+    T p = history prior p
+  simp [history, hot, bound]
+
+/-- A single target for the deployment Grant and the first packet.
+Neither a winner nor synchronized successor voters are inputs.
+The historical equality below is logical, including positions below a trim. -/
+theorem grant [DecidableEq W] {R : Type} {hash : D → R → D} {prior : Sys Nat W R X}
+    {q : Nat} {action : Action backend} {guard : Writer.Guard}
+    (capacity : Nat) (owner : W) (secret : X)
+    (inj : ChainInjective hash) (h : RepeatedFence.Input hash d0 prior S q cover)
+    (fresh : prior.gen T = none) (absent : prior.keys T = .absent) (draw : secret ∉ prior.drawn)
+    (room : prior.ver < HeadAnnex.lastVersion) (wf : WriterFaithfulTenure prior)
+    (current : wf.epochOf S ≤ prior.ver)
+    (issued : emitted s action = [⟨db, id, .claim (prior.ver + 1) guard proposal⟩])
+    (observations : SuccessorClaim.Turn) (route : SuccessorClaim.Delivery)
+    (observed : SuccessorClaim.Observed observations S T (prior.ver + 1))
+    (delivered : route db T (wf.writerKey owner) observations.nonce = some proposal) :
+    let target := HotPublication.nextState prior S q T cover capacity owner secret
+    Steps hash d0 prior target ∧
+    HotPublication.Opened hash d0 target S T cover (prior.ver + 1) owner ∧
+    SuccessorClaim.Won target observations route (emitted s action) T (wf.writerKey owner)
+      owner db id guard (prior.ver + 1) cover proposal ∧
+    (∃ stamp, ControlPackets.Ready target T (prior.ver + 1) stamp cover
+      (Successor.genesis owner cover capacity) RepeatedFence.votes) ∧
+    (∀ p ≤ cover, history target p = history prior p) ∧
+    (∀ t, Steps hash d0 target t → ∀ p, Committed t S p → p ≤ cover) := by
+  intro target
+  obtain ⟨path, opened, won⟩ := SuccessorClaim.next_issued capacity owner secret inj h
+    fresh absent draw room wf current issued observations route observed delivered
+  refine ⟨path, opened, won, RecurringPublication.ready capacity owner secret inj h fresh, ?_, ?_⟩
+  · exact inherited h.hot
+  · intro t later p commit
+    obtain ⟨cert, copies⟩ := RepeatedFence.guards inj h
+    have installed := Successor.install_steps (T := T) capacity owner secret inj
+      ((RepeatedFence.collect h).reachable h.reached) h.hot cert copies fresh absent draw
+    exact RepeatedFence.excluded inj h (installed.trans later) commit
+
+/-- At the same replacement the old serving scope fails, but the old
+writer fact and its logical record remain observable after further steps. -/
+theorem displaced [DecidableEq W] {R : Type} {hash : D → R → D}
+    {prior later : Sys Nat W R X} {q p : Nat}
+    (capacity : Nat) (owner : W) (secret : X)
+    (inj : ChainInjective hash) (h : RepeatedFence.Input hash d0 prior S q cover)
+    (path : Steps hash d0 prior (HotPublication.nextState prior S q T cover capacity owner secret))
+    (won : SuccessorClaim.Won (HotPublication.nextState prior S q T cover capacity owner secret)
+      turn delivery calls T key owner db id .none (prior.ver + 1) cover proposal)
+    (suffix : Steps hash d0 (HotPublication.nextState prior S q T cover capacity owner secret) later)
+    (ack : Acked prior S p) (positive : 0 < p) (retired : Nat) :
+    WriterOpening.ordinary (.serving prior.ver) .serving retired (prior.ver + 1) = false ∧
+    Acked later S p ∧ p ≤ cover ∧ history later p = history prior p := by
+  let target := HotPublication.nextState prior S q T cover capacity owner secret
+  have sealed : target.sealed S = some ⟨cover, RepeatedFence.votes,
+      (RepeatedFence.collected prior S q).now + 4⟩ := Ideal.upd_same _ _ _
+  have reach := path.reachable h.reached
+  obtain ⟨_, same, _⟩ := RepeatedFence.prefix_history inj reach suffix sealed
+  obtain ⟨stamp, fact, mem, src, segment, position, atTime⟩ := ack
+  have kept : Acked target S p :=
+    ⟨stamp, fact, RepeatedFence.retained path mem, src, segment, position, atTime⟩
+  have bound : p ≤ cover := Ideal.t1a_acked_le_end inj reach kept sealed
+  have old : prior.ver ≤ turn.live.record.version := by
+    exact Nat.le_of_eq (Nat.succ.inj won.observed.version).symm
+  refine ⟨(WriterOpening.oldGrant won.observed old retired).1, ?_, bound,
+    (same p positive bound).trans ?_⟩
+  · exact ⟨stamp, fact, RepeatedFence.retained (path.trans suffix) mem, src, segment,
+      position, atTime⟩
+  · exact inherited h.hot p bound
 
 end RTDB.System.Multi.WriterActivation
