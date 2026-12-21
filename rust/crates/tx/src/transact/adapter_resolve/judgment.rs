@@ -299,13 +299,15 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         publication_intent: request.retained_publication_intent(),
     };
     // An erase's `t_e` is its witness ceiling (Logkeeper `Stamp`): every cutoff armed from it is bounded (R17).
-    if effects.iter().any(Effect::records_erasure) {
+    let erasure = if effects.iter().any(Effect::records_erasure) {
         crate::time_window::erase_stamp(cut.system_time, witnessed_upper)?;
-    }
+        Some(crate::time_window::erase_by(cut.system_time, legal_erasure_bound)?)
+    } else {
+        None
+    };
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
-        erasure: effects.iter().any(Effect::records_erasure)
-            .then(|| crate::time_window::erase_by(cut.system_time, legal_erasure_bound)).transpose()?,
+        erasure,
         adapter: Some(evidence), reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(),
     };
     let census_moment = census_moment.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
@@ -319,14 +321,13 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         }
     }
     Ok(Decision::Append {
-        position, typed_puts,
+        typed_puts,
         tx: ResolvedTransact {
             fingerprint, receipt, metadata, effects, receipt_namespace: None, admitted_at: now, census_moment,
             receipt_units: Default::default(), dated_units: Vec::new(),
             request: Some(input.canonical_request),
             adapter_frame: Some(frame), write_admission: None, receipt_elsewhere: false, reaction_retirements: None, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
         },
-        cut,
         typed: Some(typed),
     })
 }
@@ -350,15 +351,14 @@ fn sources_retired(
         lead: None,
     });
     let system_time = time.assigned().unwrap_or(view.cut.system_time.max(now));
-    let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time };
     let receipt = Receipt {
-        key: request.key.clone(), basis: cut.basis, system_time, replayed: false,
+        key: request.key.clone(), basis: Basis::new(view.cut.basis.database_id(), position), system_time, replayed: false,
         outcome: Outcome::Refused { error: crate::transact::firing_sources_retired() },
         erasure: None, adapter: None, reservation_guard: None, extension: None, admission: None,
         cancelled_deadlines: Vec::new(),
     };
     Decision::Append {
-        position, typed_puts: BTreeMap::new(),
+        typed_puts: BTreeMap::new(),
         tx: ResolvedTransact {
             fingerprint,
             receipt, metadata: Metadata::default(), effects: Vec::new(), receipt_namespace: None, admitted_at: now,
@@ -367,7 +367,6 @@ fn sources_retired(
             receipt_elsewhere: false, reaction_retirements: firing.retirements.clone(), foreign_deadlines: Default::default(),
             kept_owner: None, appended: None,
         },
-        cut,
         typed: None,
     }
 }

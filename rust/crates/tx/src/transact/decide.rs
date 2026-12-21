@@ -15,10 +15,10 @@ pub(crate) enum Decision {
     Answer(Receipt),
     /// Non-terminal refusal when `witnessed_lo < not_before`: writes nothing and receipts nothing.
     NotYet { retry_after: std::time::Duration },
-    /// `cut` is where the record publishes: its own position. A typed decision carries what its judgment already knows of
-    /// the record, which staging reads instead of decoding the record's request and frame again.
+    /// The receipt fixes the record's publication cut.
+    /// Typed judgments also carry the staging data that would otherwise require decoding the request and frame.
     Append {
-        position: u64, tx: ResolvedTransact, cut: Cut,
+        tx: ResolvedTransact,
         typed_puts: BTreeMap<usize, rtdb_typed::model::Row>,
         typed: Option<TypedArtifacts>,
     },
@@ -85,7 +85,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     }
 
     let head = view.cut;
-    let validation = request.then.is_empty() && request.otherwise.is_empty();
+    let validation = request.validates_only();
     if validation {
         if !features.contains(&LINEARIZABLE) { return Err(feature_required(LINEARIZABLE)); }
     } else if request.window.before.is_some() && !features.contains(&TIMED_TRANSACT) {
@@ -127,21 +127,19 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     // unchanged guard tests this resolution only, so another resolution
     // of an unread transaction may still use the key.
     let resolution_missed = session_resolution(request) && matches!(&outcome, Outcome::Otherwise { .. });
-    let answer_cut = if resolution_missed { head } else { cut };
+    let answer_only = validation || resolution_missed;
+    let answer_cut = if answer_only { head } else { cut };
     let receipt = Receipt {
         key: request.key.clone(), basis: answer_cut.basis, system_time: answer_cut.system_time, outcome, replayed: false,
         erasure: effects.iter().any(Effect::records_erasure)
             .then(|| crate::time_window::erase_by(cut.system_time, legal_erasure_bound)).transpose()?,
         adapter: None, reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(),
     };
-    if validation {
-        return Ok(Decision::Answer(receipt));
-    }
-    if resolution_missed {
+    if answer_only {
         return Ok(Decision::Answer(receipt));
     }
     // An erase's `t_e` is its witness ceiling (Logkeeper `Stamp`): every cutoff armed from it is bounded (R17).
-    if effects.iter().any(Effect::records_erasure) {
+    if receipt.erasure.is_some() {
         crate::time_window::erase_stamp(cut.system_time, witnessed_upper)?;
     }
     let census_moment = census_moment.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
@@ -150,7 +148,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         fingerprint, receipt, metadata, effects, receipt_namespace, admitted_at: now, census_moment,
         request: Some(canonical_request), adapter_frame: None, write_admission: None, receipt_elsewhere: false, reaction_retirements: None, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
-    Ok(Decision::Append { position, tx, cut, typed_puts: BTreeMap::new(), typed: None })
+    Ok(Decision::Append { tx, typed_puts: BTreeMap::new(), typed: None })
 }
 
 pub(super) struct OpsDecisionInput<'a> {

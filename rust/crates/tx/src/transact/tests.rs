@@ -1307,7 +1307,7 @@ fn ordered_erase_replay(
         write_admission: None, receipt_elsewhere: false, reaction_retirements: None, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     let resolved = super::state::prepare(&head, &memory, &ReadSet::empty(before), None, &rtdb_format::log_record::AlignedRecordFacts, |_| {
-        Ok(super::decide::Decision::Append { position: erase.basis.position(), tx: record, cut: erase, typed_puts: BTreeMap::new(), typed: None })
+        Ok(super::decide::Decision::Append { tx: record, typed_puts: BTreeMap::new(), typed: None })
     })?;
     let Resolved::Decided(append, _) = resolved else { panic!("erase should need no row reads") };
     let encoded = append.entry()?;
@@ -1959,6 +1959,7 @@ async fn adoption_rejects_write_or_metadata_from_a_competing_grant() -> Result<(
     let (append, staged) = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
     let (rival, other) = prepare_typed(&seats.author, &seats.buffers, &request, 3, None).await?;
     let TransactionRecord::Tx(tx) = append.record();
+    assert!(seats.author.adopt_staged(tx, Arc::clone(&other), Arc::clone(rival.meta()), rival.cut()).is_err());
     assert!(seats.author.adopt_staged(tx, Arc::clone(&staged), Arc::clone(rival.meta()), append.cut()).is_err());
     assert!(seats.author.adopt_staged(tx, other, Arc::clone(append.meta()), append.cut()).is_err());
     assert_eq!(seats.author.cut(), predecessor);
@@ -2369,6 +2370,10 @@ async fn empty_selected_arm_records_a_receipt_while_guard_only_validation_does_n
         panic!("missing keyed fallback record");
     };
     assert!(record.effects().is_empty());
+    assert_eq!(append.position(), record.receipt.basis.position());
+    assert_eq!(append.cut().basis, record.receipt.basis);
+    assert_eq!(append.cut().system_time, record.receipt.system_time);
+    assert_eq!(append.meta().head(), append.cut());
     let mut rival = record.clone();
     rival.receipt.basis = Basis::new(predecessor.basis.database_id(), 2);
     assert!(state.apply_staged(1, TransactionRecord::Tx(rival)).is_err());

@@ -34,14 +34,18 @@ pub enum Resolved {
     NeedReads(BTreeSet<ReadKey>),
 }
 
+impl Receipt {
+    fn timed_cut(&self) -> Cut {
+        Cut { basis: self.basis, system_time: self.system_time }
+    }
+}
+
 pub struct PreparedAppend {
-    pub(super) position: u64,
     pub(super) record: TransactionRecord,
     /// The metadata once the record publishes.
     pub(super) meta: Arc<DbHead>,
     /// The owner sections of the record's metadata, as its staged write built them.
     pub(super) sections: super::MetadataSections,
-    pub(super) cut: Cut,
 }
 
 /// A resolver-certified batch (ordinary single-table put/delete or standard typed adapter submit) and its ledger entry.
@@ -400,7 +404,7 @@ impl PreparedAppend {
             };
             rows.push(measured);
         }
-        let footprint = rtdb_fold_persisted::persisted::ReadFootprint::of(self.position, &write)?;
+        let footprint = rtdb_fold_persisted::persisted::ReadFootprint::of(self.position(), &write)?;
         let table_id = rtdb_fold_persisted::census::table_id(head.snapshot().lineage_keys(), table);
         Ok(Some(RebindableAppend {
             prepared: self,
@@ -607,8 +611,8 @@ impl PreparedAppend {
         let view_reads = Reads::new(reads, head, &rtdb_format::log_record::AlignedRecordFacts);
         let view = View { head, cut: head.cut(), reads: &view_reads };
         let Ok(definitions) = super::adapter_resolve::definitions_arc(&view) else { return Ok(None) };
-        let old_pos = self.position;
-        let old_time = self.cut.system_time;
+        let old_pos = receipt.basis.position();
+        let old_time = receipt.system_time;
         let old_tx_id = write.tx_key().tx_id;
         let mut allowed_sections: BTreeSet<rtdb_index::section::SectionKey> = BTreeSet::new();
         let mut sliced_sections: BTreeSet<rtdb_index::section::SectionKey> = BTreeSet::new();
@@ -840,7 +844,7 @@ impl PreparedAppend {
             }
         }
         let Some(payload) = budget.try_reserve(bytes) else { return Ok(None) };
-        let footprint = rtdb_fold_persisted::persisted::ReadFootprint::of(self.position, &write)?;
+        let footprint = rtdb_fold_persisted::persisted::ReadFootprint::of(self.position(), &write)?;
         let data_tables = request.tables().into_iter().collect();
         Ok(Some(RebindableAppend {
             prepared: self,
@@ -917,7 +921,7 @@ impl RebindableAppend {
             RebindableKind::Plain { table, table_id, rows } => {
                 let TransactionRecord::Tx(tx) = &mut prepared.record;
                 if frame.position.0 <= predecessor.basis.position() || meta.placed() || frame.witnessed_lower != Some(now)
-                    || prepared.cut.basis.database_id() != predecessor.basis.database_id()
+                    || tx.receipt.basis.database_id() != predecessor.basis.database_id()
                     || request.adapter.is_some() || request.write_admission != tx.write_admission
                     || request.key != tx.receipt.key || request.anchor != tx.anchor()
                     || request.admit_key(now, meta).is_err()
@@ -1042,8 +1046,6 @@ impl RebindableAppend {
                 }
                 footprint.rebind_position(frame.position.0);
                 prepared.meta = Arc::new(next_meta);
-                prepared.cut = cut;
-                prepared.position = frame.position.0;
                 Ok(Some((prepared, Arc::new(write), footprint)))
             }
             RebindableKind::Adapter(adapter_state) => {
@@ -1124,7 +1126,7 @@ impl RebindableAppend {
         if frame.position.0 != predecessor.basis.position().saturating_add(1)
             || check_meta.placed()
             || frame.witnessed_lower != Some(now)
-            || prepared.cut.basis.database_id() != predecessor.basis.database_id()
+            || tx.receipt.basis.database_id() != predecessor.basis.database_id()
             || request.adapter.is_none()
             || request.write_admission != tx.write_admission
             || request.key != tx.receipt.key
@@ -1197,8 +1199,8 @@ impl RebindableAppend {
             time.predecessor.map(|t| t.0),
         );
 
-        let old_position = prepared.position;
-        let old_system_time = prepared.cut.system_time;
+        let old_position = tx.receipt.basis.position();
+        let old_system_time = tx.receipt.system_time;
         let basis_bytes = cut.basis.to_bytes();
         let key = db_writer::tx_key(cut)?;
 
@@ -1348,9 +1350,6 @@ impl RebindableAppend {
             footprint,
             rebound_addresses,
             census_ops,
-            cut,
-            census_moment,
-            frame_position: frame.position.0,
         }))
     }
 }
@@ -1379,9 +1378,6 @@ pub struct ReboundAdapterPayload {
     footprint: rtdb_fold_persisted::persisted::ReadFootprint,
     rebound_addresses: Option<rtdb_fold_persisted::sections::RowAddresses>,
     census_ops: Vec<ReboundCensusOp>,
-    cut: Cut,
-    census_moment: Timestamp,
-    frame_position: u64,
 }
 
 impl ReboundAdapterPayload {
@@ -1391,12 +1387,13 @@ impl ReboundAdapterPayload {
         mut self,
         meta: &DbHead,
     ) -> Result<(PreparedAppend, Arc<StagedWrite>, rtdb_fold_persisted::persisted::ReadFootprint)> {
-        let next_meta = meta.advance_at(self.cut, self.census_moment)?;
         let TransactionRecord::Tx(tx) = &self.prepared.record;
+        let cut = tx.receipt.timed_cut();
+        let next_meta = meta.advance_at(cut, tx.census_moment)?;
         let structural = crate::record_effect::structural_change(
             &[],
             &tx.effects,
-            &|table| next_meta.index().definition(table, self.cut.basis).and_then(|definition| definition.domain.as_ref()),
+            &|table| next_meta.index().definition(table, cut.basis).and_then(|definition| definition.domain.as_ref()),
         );
         let mut next_meta = next_meta.with_structural_change(structural);
         let census = next_meta.census_fold_mut();
@@ -1405,11 +1402,11 @@ impl ReboundAdapterPayload {
                 ReboundCensusOp::Put { row_id, bucket, counter_slots, counter, size, valid_time, ordinal } => {
                     census.apply_measured_put(
                         row_id, bucket, &counter_slots, counter, size,
-                        self.cut.system_time, valid_time, self.frame_position, ordinal,
+                        cut.system_time, valid_time, cut.basis.position(), ordinal,
                     )?;
                 }
                 ReboundCensusOp::Delete { row_id, valid_time } => {
-                    census.apply_measured_delete(row_id, self.cut.system_time, valid_time)?;
+                    census.apply_measured_delete(row_id, cut.system_time, valid_time)?;
                 }
             }
         }
@@ -1417,14 +1414,12 @@ impl ReboundAdapterPayload {
             next_meta.record_row_addresses(addresses)?;
         }
         self.prepared.meta = Arc::new(next_meta);
-        self.prepared.cut = self.cut;
-        self.prepared.position = self.frame_position;
         Ok((self.prepared, self.write, self.footprint))
     }
 }
 
 impl PreparedAppend {
-    pub fn position(&self) -> u64 { self.position }
+    pub fn position(&self) -> u64 { self.cut().basis.position() }
     pub fn record(&self) -> &TransactionRecord { &self.record }
     /// The entry the record appends: its metadata sections as its staged write built them, then its batch.
     pub fn entry(&self) -> Result<rtdb_history::Entry> { self.record.entry(&self.sections) }
@@ -1446,7 +1441,10 @@ impl PreparedAppend {
         Ok(())
     }
     /// The cut the record publishes at.
-    pub fn cut(&self) -> Cut { self.cut }
+    pub fn cut(&self) -> Cut {
+        let TransactionRecord::Tx(tx) = &self.record;
+        tx.receipt.timed_cut()
+    }
 }
 
 /// What [`TransactState::apply_staged`] hands the writer: the reply, and the rows to absorb.
@@ -2018,7 +2016,7 @@ impl TransactState {
             use rtdb_fold_persisted::sections::TextWriteUpdates;
             use rtdb_value::schema::Schema;
 
-            if updates.cut() != (Cut { basis: receipt.basis, system_time: receipt.system_time })
+            if updates.cut() != receipt.timed_cut()
                 || !self.head.meta.admitted_schemas().schemas()
                     .any(|(family, id)| family == TextWriteUpdates::NAME && id == TextWriteUpdates::ID)
             {
@@ -2032,7 +2030,7 @@ impl TransactState {
             let tables: BTreeSet<_> = tx.effects.iter().filter(|effect| effect.is_erase())
                 .filter_map(Effect::written_table).collect();
             if !has_erase
-                || evidence.cut() != (Cut { basis: receipt.basis, system_time: receipt.system_time })
+                || evidence.cut() != receipt.timed_cut()
                 || !self.head.meta.admitted_schemas().schemas()
                     .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID)
                 || evidence.tables().any(|table| !tables.contains(table))
@@ -2088,7 +2086,7 @@ impl TransactState {
             let tx = frame.tx;
             let position = frame.cut.basis.position();
             self.check_staged_record(position, tx, head_cut, census_moment_floor)?;
-            if frame.cut != (Cut { basis: tx.receipt.basis, system_time: tx.receipt.system_time })
+            if frame.cut != tx.receipt.timed_cut()
                 || frame.write.tx_key() != db_writer::tx_key(frame.cut)?
             {
                 return Err(invalid_record());
@@ -2138,7 +2136,7 @@ impl TransactState {
     pub(super) fn adopt(&mut self, tx: &ResolvedTransact, write: Arc<StagedWrite>, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
         let position = cut.basis.position();
         self.check_record(position, tx)?;
-        if cut != (Cut { basis: tx.receipt.basis, system_time: tx.receipt.system_time })
+        if cut != tx.receipt.timed_cut()
             || meta.head() != cut || write.tx_key() != db_writer::tx_key(cut)?
         {
             return Err(invalid_record());
@@ -2152,7 +2150,7 @@ impl TransactState {
     fn install_record(&mut self, tx: &ResolvedTransact) -> Result<Arc<StagedWrite>> {
         let receipt = &tx.receipt;
         let effects = &tx.effects;
-        let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
+        let cut = receipt.timed_cut();
         let stored = StoredReceipt::of(receipt.clone(), tx)?;
         // A shard taking over places writes the receipt row only when its anchor place is among them (SHARD-v1 §9).
         let row = if tx.receipt_elsewhere() { None } else { Some(stored.row(tx.receipt_units())?) };
@@ -2362,7 +2360,8 @@ pub(crate) fn prepare(
     match result? {
         super::decide::Decision::Answer(receipt) => Ok(Resolved::Answered(receipt)),
         super::decide::Decision::NotYet { retry_after } => Ok(Resolved::NotYet { retry_after }),
-        super::decide::Decision::Append { position, mut tx, cut, typed_puts, typed } => {
+        super::decide::Decision::Append { mut tx, typed_puts, typed } => {
+            let cut = tx.receipt.timed_cut();
             if tx.adapter_frame.is_none() {
                 let cancelled = super::adapter_resolve::cancelled_deadlines(&view, &tx.row_removals());
                 let misses = reads.misses();
@@ -2426,7 +2425,7 @@ pub(crate) fn prepare(
                 tx.appended = Some(sections.clone());
             }
             let record = TransactionRecord::Tx(tx);
-            Ok(Resolved::Decided(PreparedAppend { position, record, meta, sections, cut }, write))
+            Ok(Resolved::Decided(PreparedAppend { record, meta, sections }, write))
         }
     }
 }

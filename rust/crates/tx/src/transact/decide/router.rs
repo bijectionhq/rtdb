@@ -180,12 +180,10 @@ pub(crate) fn decide_calibration(
 fn append_router(view: &View<'_>, key: TxKey, effects: Vec<Effect>, frame: Frame, now: Timestamp) -> Result<Decision> {
     let time = frame.time.ok_or_else(invalid_record)?.assigned().map_err(crate::system_time::time_refusal)?;
     let census_moment = frame.census_moment.ok_or_else(invalid_record)?;
-    let at = frame.position;
     let fingerprint = router_fingerprint(&key.key)?;
     let canonical = proto::RequestKey { key: Some(key.key.as_bytes().to_vec()) }.encode_to_vec();
-    let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), at.0), system_time: time };
     let receipt = Receipt {
-        key: key.key, basis: cut.basis, system_time: time, outcome: Outcome::Then, replayed: false,
+        key: key.key, basis: Basis::new(view.cut.basis.database_id(), frame.position.0), system_time: time, outcome: Outcome::Then, replayed: false,
         erasure: None, adapter: None, reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(),
     };
     let tx = ResolvedTransact {
@@ -194,7 +192,7 @@ fn append_router(view: &View<'_>, key: TxKey, effects: Vec<Effect>, frame: Frame
         admitted_at: now, census_moment, request: Some(CanonicalRequest([ADMISSION_DOMAIN, &canonical].concat())),
         adapter_frame: None, write_admission: None, receipt_elsewhere: false, reaction_retirements: None, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
-    Ok(Decision::Append { position: at.0, tx, cut, typed_puts: BTreeMap::new(), typed: None })
+    Ok(Decision::Append { tx, typed_puts: BTreeMap::new(), typed: None })
 }
 
 /// Include each affected learned model in the same version-exact erase and taint its lifecycle row.
