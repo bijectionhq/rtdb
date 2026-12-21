@@ -39,6 +39,9 @@
 -- Simulated admission pins a running process before yielding, including across retained restarts.
 -- Between calls maintenance precedes append injection. Only a matching segment and sealed record span consume the arm.
 -- The first attempt records ordered commitments even on refusal. Only the disk reports a reached barrier.
+-- Simulation retains each wire record's stored byte charge at its original offset, independent of the fresh suffix.
+-- The writer observation uses the prepared charge at the same ordinal, before any acknowledgement.
+-- Matching aggregate sizes cannot establish per-member accounting or settlement.
 -- A scheduled checkpoint turn requires the current member and may do no publication work.
 -- Polling for a reached append cut preserves the observation until taken, even before a client reply.
 -- Neither observation proves a quorum decision or an application identity.

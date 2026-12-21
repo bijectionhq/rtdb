@@ -577,12 +577,13 @@ async fn drive(
             }
             #[cfg(feature = "test-support")]
             if let Some(observe) = database.write_state.observe_pair.take()
-                && waiters.len() == 2 && batch.records.len() == 2
+                && waiters.len() == 2 && batch.records.len() == 2 && batch.charges.len() == 2
             {
                 let _ = observe.send(std::array::from_fn(|i| PreparedMember {
                     key: waiters[i].request.key.clone(),
                     position: batch.records[i].0,
                     commitment: batch.records[i].1.plain_commit,
+                    retained_charge: batch.charges[i],
                 }));
             }
             let submitting = clock.now();

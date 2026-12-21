@@ -111,6 +111,7 @@ pub struct PreparedMember {
     pub key: rtdb_value::retry_identity::RetryIdentity,
     pub position: Lsn,
     pub commitment: logkeeper_contract::Digest32,
+    pub retained_charge: u64,
 }
 
 enum Submission {

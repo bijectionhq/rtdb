@@ -37,6 +37,8 @@ pub struct AppendCut {
     pub first: Lsn,
     pub seal: BatchSeal,
     pub commitments: Vec<Digest32>,
+    /// Stored frame charges in wire order, including any overlapping prefix.
+    pub retained_charges: Vec<u64>,
     pub hit: Option<SimWalCut>,
     pub ticket: Option<SimAppendTicket>,
 }
@@ -566,9 +568,11 @@ impl SimulatedKeepers {
                     .cloned().ok_or(PortError::Unreachable)?;
                 let (segment, first, seal) = (*segment, *at, *seal);
                 let commitments = records.iter().map(|record| record.plain_commit).collect();
+                let retained_charges = records.iter()
+                    .map(|record| crate::segment_log::retained_charge(record.bytes.len())).collect();
                 let (reply, hit, ticket) = running.store.step_with_wal_cut(caller, request, now_ms, wall_us, reading, cut);
                 let attempt = AppendCut {
-                    member, segment, first, seal, commitments, hit, ticket,
+                    member, segment, first, seal, commitments, retained_charges, hit, ticket,
                 };
                 *schedule = Schedule::Observed(Box::new(attempt));
                 return match reply {

@@ -496,7 +496,7 @@ mod keeper_cell_tests {
         let writer = sealed.into_parts().1.unwrap();
         let segment = writer.segment().id;
         let keepers = &cell.shared.keepers;
-        let record = |n: u8| Record::plain(vec![n], [n; 32]);
+        let record = |n: u8| Record::plain(vec![n; usize::from(n)], [n; 32]);
         assert!(keepers.arm_append_cut(segment, Lsn(3), SimWalCut::AfterSync));
         writer.send(Lsn(1), vec![record(1)]).unwrap().await.unwrap();
         assert!(!keepers.has_append_cut());
@@ -515,6 +515,7 @@ mod keeper_cell_tests {
         assert_eq!(attempt.synced_offset(Lsn(3)), Some(1));
         assert_eq!(attempt.synced_offset(Lsn(4)), None);
         assert_eq!(attempt.commitments, vec![[2; 32], [3; 32]]);
+        assert_eq!(attempt.retained_charges, [2, 3]);
         assert_eq!(attempt.seal.chain, verified.chain());
         attempt.member.store.0 ^= 1;
         assert_eq!(attempt.synced_offset(Lsn(3)), None);
