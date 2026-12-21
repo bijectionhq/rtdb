@@ -1903,6 +1903,15 @@ entity FollowedRead {
 -- Neither a live lease nor a current owner identifies the owner before movement.
 -- Missing, lapsed and partial observations cannot substitute a different cut, declaration or label set.
 
+-- Independent embedded snapshot comparison (RTDB.Read.FrozenHistory).
+-- Compare export to reclaim(head) on the same captured roots, with one live independent member and settled erasures.
+-- The floor is the greater of the old floor and the minimum of head, stored pin after positions and reaction history frontier.
+-- A retained state can still name a row written below that floor.
+-- An answer handle does not pin its basis and redemption still checks the closed units.
+-- Preserve pin identities for later release and repeat collection, even when several pins currently impose the same floor.
+-- Embedded Exact rejects a restore interior before floor selection.
+-- Series ASOF consumes authorized samples at the selected cut and does not select a database version.
+
 entity CutView {
     -- One read of a database at a fixed cut, opened by the node's one opener (`CutViews::open_cut_view`) for an analytical statement or any other one-off cut read.
     -- The opener takes a head selector: Latest (the live head, after the pool, head scope and standing are checked), Observed (a live head version the caller already read, under the same check), Recorded (a family member's recorded head), Sealed (a confirmed sealed hold's terminal head) or Ended (an ended member's head).
