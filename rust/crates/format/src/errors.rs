@@ -233,7 +233,7 @@ pub const SEGMENT_BITMAP: Code = Code::new(
     "rtdb.format/segment-bitmap",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-/// A Gorilla XOR float stream (`RTDBTS02` value chunk) whose bits are not its canonical encoding.
+/// A Gorilla XOR float stream (`RTDBTS03` value chunk) whose bits are not its canonical encoding.
 pub const XOR_FLOAT_STREAM: Code = Code::new(
     "rtdb.format/xor-float-stream",
     Kind::Incorrect(IncorrectKind::Invalid),

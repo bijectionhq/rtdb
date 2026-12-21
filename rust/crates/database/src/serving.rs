@@ -2869,7 +2869,7 @@ mod columnar_submit_tests {
             delta_log.push(receipt.delta);
         }
 
-        // Companion multi-column RTDBTS02 measurement bundle written at Version(5).
+        // Companion multi-column RTDBTS03 measurement bundle written at Version(5).
         let aux_key = InstantSeriesKey::new(table.clone(), b"eu-west".to_vec(), b"node-8".to_vec());
         let aux_block = TimeSeriesBlock::from_columns(
             vec![100, 200, 300],

@@ -211,7 +211,7 @@ impl IndexHead {
             limits: _, // keep: configuration
             structural_epochs, // keep and advance every epoch: they never rewind, and the restored state differs from every observed one
             cold_index: _, // keep: cold manifests stay referenced and inherited runs are clipped by the restore's ForkCap
-            instant_series, // rewind: drop RTDBTS02 blocks and cut-stamped retraction deltas committed after the restore cap
+            instant_series, // rewind: drop RTDBTS03 blocks and cut-stamped retraction deltas committed after the restore cap
         } = self;
         lineage.restore(restore)?;
         definitions.restore(position, changed);

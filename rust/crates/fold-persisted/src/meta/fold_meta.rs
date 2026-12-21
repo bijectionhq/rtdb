@@ -720,10 +720,10 @@ impl DbHead {
         (self.with_cold_index(cold_index), retirement)
     }
 
-    /// Durable MVCC manifest of native `RTDBTS02` instant-series blocks and cut-stamped retraction deltas.
+    /// Durable MVCC manifest of native `RTDBTS03` instant-series blocks and cut-stamped retraction deltas.
     pub fn instant_series(&self) -> &crate::history::InstantSeriesManifest { &self.index.instant_series }
 
-    /// All live immutable `RTDBTS02` block object keys referenced by this head.
+    /// All live immutable `RTDBTS03` block object keys referenced by this head.
     pub fn instant_series_object_keys(&self) -> BTreeSet<rtdb_blob::key::ObjectKey> {
         self.index.instant_series.object_keys()
     }

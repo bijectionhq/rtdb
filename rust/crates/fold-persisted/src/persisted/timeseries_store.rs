@@ -1,4 +1,4 @@
-//! Persisted native columnar time-series blocks (`TimeSeriesBlock`, `RTDBTS02`) backed by `BufferPool`,
+//! Persisted native columnar time-series blocks (`TimeSeriesBlock`, `RTDBTS03`) backed by `BufferPool`,
 //! `MemoryBudget`, O(1) [`PageZoneMap`] pruning, and durable MVCC cut-stamped roaring retractions.
 
 use std::{
@@ -52,7 +52,7 @@ pub enum BlockSource {
     Inline(Arc<[u8]>),
 }
 
-/// Metadata for one immutable persisted `RTDBTS02` [`TimeSeriesBlock`] object plus its MVCC
+/// Metadata for one immutable persisted `RTDBTS03` [`TimeSeriesBlock`] object plus its MVCC
 /// cut-stamped [`VersionedRetractions`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PersistedTimeSeriesBlock {
@@ -119,7 +119,7 @@ impl PersistedTimeSeriesBlock {
         self.sample_block()?.into_transaction_batch()
     }
 
-    /// Loads and decodes the immutable `RTDBTS02` block without mutating its retractions in place.
+    /// Loads and decodes the immutable `RTDBTS03` block without mutating its retractions in place.
     pub async fn load_raw(
         &self,
         storage: &Arc<BufferPool>,
@@ -244,7 +244,7 @@ struct InlineExtent {
     starts: Arc<[i64]>,
 }
 
-/// Collection of persisted `RTDBTS02` [`TimeSeriesBlock`] pages with O(1) zone-map pruning
+/// Collection of persisted `RTDBTS03` [`TimeSeriesBlock`] pages with O(1) zone-map pruning
 /// and MVCC cut-stamped roaring retraction overlays.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PersistedTimeSeriesStore {
@@ -622,7 +622,7 @@ impl PersistedTimeSeriesStore {
         Ok(added)
     }
 
-    /// Persists an Arrow [`RecordBatch`] into a native `RTDBTS02` [`TimeSeriesBlock`] at `committed_at`.
+    /// Persists an Arrow [`RecordBatch`] into a native `RTDBTS03` [`TimeSeriesBlock`] at `committed_at`.
     #[allow(clippy::too_many_arguments)]
     pub async fn persist_record_batch(
         &mut self,
@@ -640,7 +640,7 @@ impl PersistedTimeSeriesStore {
         self.persist_block(storage, key, &block, committed_at, unit_salt, labels, units).await
     }
 
-    /// Persists a multi-column Arrow [`RecordBatch`] bundle into a native `RTDBTS02` block at `committed_at`.
+    /// Persists a multi-column Arrow [`RecordBatch`] bundle into a native `RTDBTS03` block at `committed_at`.
     #[allow(clippy::too_many_arguments)]
     pub async fn persist_record_batch_bundle(
         &mut self,
@@ -786,7 +786,7 @@ impl PersistedTimeSeriesStore {
         Ok(batches)
     }
 
-    /// Exports live rows of a multi-column `RTDBTS02` measurement bundle matching `[t0, t1]`, `cut`,
+    /// Exports live rows of a multi-column `RTDBTS03` measurement bundle matching `[t0, t1]`, `cut`,
     /// optional `projection`, and `query` as Arrow [`RecordBatch`]es.
     #[allow(clippy::too_many_arguments)]
     pub async fn range_scan_bundle_batches(
@@ -997,7 +997,7 @@ impl Schema for InstantSeriesDelta {
     }
 }
 
-/// Durable MVCC manifest of all `valid: "instant"` tables, immutable `RTDBTS02` block descriptors,
+/// Durable MVCC manifest of all `valid: "instant"` tables, immutable `RTDBTS03` block descriptors,
 /// and cut-stamped roaring retraction deltas.
 ///
 /// Carried on the sealed schema page of [`crate::history::IndexHead`] / [`crate::history::DbHead`]
@@ -1225,7 +1225,7 @@ impl InstantSeriesManifest {
         self.series.get(key)
     }
 
-    /// All live immutable `RTDBTS02` block object keys referenced by this manifest.
+    /// All live immutable `RTDBTS03` block object keys referenced by this manifest.
     pub fn object_keys(&self) -> BTreeSet<ObjectKey> {
         self.series
             .values()
@@ -1504,7 +1504,7 @@ impl Schema for InstantSeriesManifest {
     }
 }
 
-/// Receipt returned when persisting one `RTDBTS02` block through [`InstantSeriesCatalog`].
+/// Receipt returned when persisting one `RTDBTS03` block through [`InstantSeriesCatalog`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InstantSeriesWriteReceipt {
     pub encoded_bytes: usize,
@@ -1520,7 +1520,7 @@ pub struct InstantSeriesRetractReceipt {
 }
 
 /// Passive Object registry routing `valid: "instant"` series writes, MVCC cut-pinned zone-map-pruned
-/// scans, and cut-stamped Roaring retraction deltas onto immutable `RTDBTS02` blocks.
+/// scans, and cut-stamped Roaring retraction deltas onto immutable `RTDBTS03` blocks.
 #[derive(Debug, Default)]
 pub struct InstantSeriesCatalog {
     manifest: RwLock<InstantSeriesManifest>,
@@ -1599,7 +1599,7 @@ impl InstantSeriesCatalog {
         Ok(InstantSeriesDelta::CompactThrough { floor })
     }
 
-    /// Encodes and persists one `RTDBTS02` [`TimeSeriesBlock`] into `storage` at MVCC version `committed_at`
+    /// Encodes and persists one `RTDBTS03` [`TimeSeriesBlock`] into `storage` at MVCC version `committed_at`
     /// under a fresh per-block salt. Never holds a lock across `.await`.
     #[allow(clippy::too_many_arguments)]
     pub async fn write_block(
@@ -1617,7 +1617,7 @@ impl InstantSeriesCatalog {
         self.write_block_with_salt(storage, key, block, committed_at, &unit_salt, labels, units).await
     }
 
-    /// Encodes and persists one `RTDBTS02` [`TimeSeriesBlock`] into `storage` at MVCC version `committed_at`
+    /// Encodes and persists one `RTDBTS03` [`TimeSeriesBlock`] into `storage` at MVCC version `committed_at`
     /// under an explicit run-level erasure-puncturable `unit_salt`. Never holds a lock across `.await`.
     #[allow(clippy::too_many_arguments)]
     pub async fn write_block_with_salt(
@@ -1671,7 +1671,7 @@ impl InstantSeriesCatalog {
         })
     }
 
-    /// Encodes and persists an Arrow [`RecordBatch`] directly into a native `RTDBTS02` block at `committed_at`.
+    /// Encodes and persists an Arrow [`RecordBatch`] directly into a native `RTDBTS03` block at `committed_at`.
     #[allow(clippy::too_many_arguments)]
     pub async fn write_record_batch(
         &self,
@@ -1688,7 +1688,7 @@ impl InstantSeriesCatalog {
         self.write_block(storage, key, &block, committed_at, labels, units).await
     }
 
-    /// Encodes and persists an Arrow [`RecordBatch`] into a native `RTDBTS02` block under an explicit `unit_salt`.
+    /// Encodes and persists an Arrow [`RecordBatch`] into a native `RTDBTS03` block under an explicit `unit_salt`.
     #[allow(clippy::too_many_arguments)]
     pub async fn write_record_batch_with_salt(
         &self,
@@ -1706,7 +1706,7 @@ impl InstantSeriesCatalog {
         self.write_block_with_salt(storage, key, &block, committed_at, unit_salt, labels, units).await
     }
 
-    /// Encodes and persists a multi-column Arrow [`RecordBatch`] measurement bundle into `RTDBTS02`.
+    /// Encodes and persists a multi-column Arrow [`RecordBatch`] measurement bundle into `RTDBTS03`.
     #[allow(clippy::too_many_arguments)]
     pub async fn write_record_batch_bundle(
         &self,
@@ -1786,7 +1786,7 @@ impl InstantSeriesCatalog {
     }
 
     /// MVCC inclusive range scan `[t0, t1]` as of `cut` returning live Arrow [`RecordBatch`]es for a
-    /// multi-column `RTDBTS02` bundle (with optional column projection).
+    /// multi-column `RTDBTS03` bundle (with optional column projection).
     #[allow(clippy::too_many_arguments)]
     pub async fn range_scan_bundle_batches(
         &self,

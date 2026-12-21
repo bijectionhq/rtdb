@@ -158,7 +158,7 @@ pub struct IndexHead {
     pub(crate) structural_epochs: StructuralEpochHistory,
     /// Compact per-table hierarchical cold manifest summaries (spec/catalog.allium).
     pub(crate) cold_index: ColdArchiveIndex,
-    /// Durable MVCC manifest of native `RTDBTS02` instant-series blocks and roaring retraction deltas.
+    /// Durable MVCC manifest of native `RTDBTS03` instant-series blocks and roaring retraction deltas.
     pub(crate) instant_series: InstantSeriesManifest,
 }
 
@@ -377,7 +377,7 @@ impl IndexHead {
     /// Compact per-table hierarchical cold manifest summaries carried by this head.
     pub fn cold_index(&self) -> &ColdArchiveIndex { &self.cold_index }
 
-    /// Durable MVCC manifest of native `RTDBTS02` instant-series blocks and cut-stamped retraction deltas.
+    /// Durable MVCC manifest of native `RTDBTS03` instant-series blocks and cut-stamped retraction deltas.
     pub fn instant_series(&self) -> &InstantSeriesManifest { &self.instant_series }
 
     /// The cold archive root for `table`, if it has any offloaded cold manifests.

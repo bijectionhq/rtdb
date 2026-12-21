@@ -1,4 +1,4 @@
-//! Bit-exact Gorilla XOR compression of `f64` value streams, the `Float64` value codec of `RTDBTS02` blocks.
+//! Bit-exact Gorilla XOR compression of `f64` value streams, a `Float64` fallback codec of `RTDBTS03` blocks.
 //!
 //! Each value is coded against the one before it by the XOR of their IEEE-754 bit patterns, so a repeated value costs one bit
 //! and a slowly varying one costs only the bits that changed. Only bit patterns are compared and stored: `-0.0`, subnormals,
@@ -212,6 +212,11 @@ impl<'a> XorFloatDecoder<'a> {
         if self.window.is_some_and(|open| open.fits(xor)) { return Err(corrupt("a window opens where the open one fits")); }
         self.window = Some(window);
         Ok(xor)
+    }
+
+    pub(crate) fn finish(self) -> Result<()> {
+        if self.left != 0 { return Err(corrupt("values remain unread")); }
+        self.input.finish()
     }
 
     /// Decodes every remaining value and checks the stream ends after the last.
