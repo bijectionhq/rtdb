@@ -133,6 +133,31 @@ verus! {
     }
 }
 
+/// Size exactly the space that `append` will consume.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == bytes(n).len(), 1 <= out <= 10,
+))]
+pub fn encoded_len(n: u64) -> usize {
+    let mut left = n;
+    let mut count = 1usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { width(n); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            1 <= count,
+            count + bytes(left).len() == 1 + bytes(n).len(),
+            bytes(n).len() <= 10,
+        decreases left,
+    ))]
+    while left >= 128 {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(bytes); }
+        count += 1;
+        left /= 128;
+    }
+    count
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + bytes(n),))]
 pub fn append(out: &mut Vec<u8>, n: u64) {
     let mut value = n;
@@ -208,6 +233,7 @@ mod tests {
         ] {
             let mut wire = vec![37];
             append(&mut wire, n);
+            assert_eq!(encoded_len(n), expected.len());
             assert_eq!(&wire[1..], expected);
             for end in 1..wire.len() {
                 let mut cursor = &wire[1..end];

@@ -22,17 +22,17 @@ fn consecutive(first: u64, second: u64, suffix: &[u8])
     requires suffix@.len() + 20 <= isize::MAX,
 {
     let mut buffer = Vec::new();
+    let lengths = varint::encoded_len(first) + varint::encoded_len(second);
     varint::append(&mut buffer, first);
     varint::append(&mut buffer, second);
     buffer.extend_from_slice(suffix);
     let mut cursor = buffer.as_slice();
     proof {
-        varint::width(first);
-        varint::width(second);
         assert(buffer@ =~= varint::bytes(first) + (varint::bytes(second) + suffix@));
         varint::prepend(first, varint::bytes(second) + suffix@, u64::MAX);
         varint::prepend(second, suffix@, u64::MAX);
     }
+    assert(buffer@.len() == suffix@.len() + lengths);
     assert(buffer@.len() <= suffix@.len() + 20);
     let Ok(a) = varint::consume(&mut cursor) else { assert(false); return; };
     let Ok(b) = varint::consume(&mut cursor) else { assert(false); return; };

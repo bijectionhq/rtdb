@@ -57,7 +57,10 @@
     "proof::contribution_witness": "verification/verus/staged_payload/proof.rs",
     "proof::renew_balance": "verification/verus/staged_payload/proof.rs",
     "proof::retire": "verification/verus/staged_payload/proof.rs",
-    "proof::prefix_cost": "verification/verus/staged_payload/proof.rs"
+    "proof::prefix_cost": "verification/verus/staged_payload/proof.rs",
+    "proof::varint::fits": "rust/crates/value/src/varint.rs",
+    "proof::varint::width": "rust/crates/value/src/varint.rs",
+    "proof::varint::encoded_len": "rust/crates/value/src/varint.rs"
   },
   "controls": {
     "partial_reference_free": {
@@ -303,8 +306,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
-          "find": "let mut left = n;",
-          "replace": "if n == 0 { return 0; }\n    let mut left = n;"
+          "find": "let Some(n) = length else { return 0; };",
+          "replace": "let Some(n) = length else { return 0; };\n    if n == 0 { return 0; }"
         }
       ],
       "expect": [
@@ -319,15 +322,15 @@
       "defect": "A two-byte length at the first varint boundary is undercharged.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+          "file": "rust/crates/value/src/varint.rs",
           "find": "while left >= 128 {",
           "replace": "while left > 128 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
-          "function": "message_bytes",
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "encoded_len",
           "category": "postcondition not satisfied"
         }
       ]

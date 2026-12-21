@@ -6,6 +6,9 @@ extern crate self as rtdb_format;
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 mod big_endian;
 
+#[path = "../../../rust/crates/value/src/varint.rs"]
+mod varint;
+
 #[path = "../../../rust/crates/format/src/cow_page/reference.rs"]
 mod cow_page;
 
@@ -22,30 +25,21 @@ use vstd::prelude::*;
 
 verus! {
 
-spec fn radix(k: int) -> int
-    decreases k,
-{
-    if k <= 0 { 1 } else { 128 * radix(k - 1) }
-}
-
 /// A present length occupies exactly the least positive number of
 /// seven-bit groups that can represent it, including length zero.
-proof fn smallest_width(n: int)
-    requires n >= 0,
-    ensures
-        1 <= extensions::width(n),
-        n < radix(extensions::width(n)),
-        extensions::width(n) > 1 ==> n >= radix(extensions::width(n) - 1),
-    decreases n,
-{
-    if n >= 128 {
-        smallest_width(n / 128);
-        assert(radix(extensions::width(n)) == 128 * radix(extensions::width(n / 128)));
-        assert(radix(extensions::width(n / 128)) == 128 * radix(extensions::width(n / 128) - 1));
-    } else {
-        assert(radix(0) == 1);
-        assert(radix(1) == 128);
+fn smallest_width(n: u64) {
+    let k = varint::encoded_len(n);
+    proof {
+        varint::fits(n, k as u8);
+        assert(n < varint::capacity(k as u8));
+        if k > 1 {
+            varint::fits(n, (k - 1) as u8);
+            assert(n >= varint::capacity((k - 1) as u8));
+        }
     }
+    let charged = extensions::charge(0, false, Some(n), None, false);
+    assert(charged is Some <==> 1 + k + n <= u64::MAX);
+    assert(charged matches Some(cost) ==> cost == 1 + k + n);
 }
 
 /// Growth applied to a previous charge agrees exactly with recomputing
@@ -93,7 +87,7 @@ fn extension_presence() {
     let short = extensions::charge(0, false, Some(127), None, false);
     let longer = extensions::charge(0, false, Some(128), None, false);
     assert(absent == Some(0) && empty == Some(2));
-    assert(extensions::width(1) == 1);
+    assert(varint::bytes(1).len() == 1);
     assert(short == Some(129) && longer == Some(131));
 }
 

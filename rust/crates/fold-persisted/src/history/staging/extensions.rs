@@ -4,6 +4,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::pages::reference_bytes;
+use rtdb_value::varint;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -14,16 +15,10 @@ const LEASE_BYTES: u64 = 1 + 8;
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn width(n: int) -> int
-    decreases n,
-{
-    if n < 128 { 1 } else { 1 + width(n / 128) }
-}
-
 pub(super) open spec fn message(length: Option<u64>) -> int {
     match length {
         None => 0,
-        Some(n) => 1 + width(n as int) + n,
+        Some(n) => 1 + varint::bytes(n).len() + n,
     }
 }
 
@@ -39,23 +34,11 @@ pub(super) open spec fn total(
 /// A present embedded message has a one-byte field tag, at least one
 /// length byte and a payload that can itself be empty.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == message(length), out <= 2 * u64::MAX + 2,
+    ensures out == message(length), out <= u64::MAX + 11,
 ))]
 fn message_bytes(length: Option<u64>) -> u128 {
     let Some(n) = length else { return 0; };
-    let mut left = n;
-    let mut charge = 2 + n as u128;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            charge + left <= 2 * (n as int) + 2,
-            charge + width(left as int) == 2 + (n as int) + width(n as int),
-        decreases left,
-    ))]
-    while left >= 128 {
-        left /= 128;
-        charge += 1;
-    }
-    charge
+    1 + varint::encoded_len(n) as u128 + n as u128
 }
 
 /// The two embedded messages use tags 6 and 7. A present lease uses
