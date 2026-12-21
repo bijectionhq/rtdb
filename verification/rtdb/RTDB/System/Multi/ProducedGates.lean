@@ -523,14 +523,92 @@ def tailCapture : Capture db 11 (TableCommit.tailFile m.fileDigest) late where
   finite := by decide
   timely := by decide
 
-def ordinary (row : Nat → R) (firstRow data : R) (codec : Codec R) : L0 R :=
-  ⟨row, firstRow, data, m, codec,
+private def ordinaryGates : L0Gates m :=
     produceL0 m db database (grants db)
       ⟨1, atSlot db 8 (by decide) (by decide), by decide⟩
       (fun i hi => (atSlot db (9+i) (by omega) (by omega)).trans
         (atSlot db 8 (by decide) (by decide)).symm)
       6 early late (first m db) (tailCapture m db) (by show 2 ≤ 3; decide)
-      (calls m db) (by show 9 ≤ 10; decide)⟩
+      (calls m db) (by show 9 ≤ 10; decide)
+
+def ordinary (row : Nat → R) (firstRow data : R) (codec : Codec R) : L0 R :=
+  ⟨row, firstRow, data, m, codec, ordinaryGates m db database⟩
+
+/-- Recorder occupancy after the second cover. The two idle records
+precede the rewrite. The catalog-only publish takes its own applied head.
+This projection does not authorize either upload. -/
+def afterCover (slot : Nat) : Schedule.W :=
+  let w := SecondPublication.registered
+  let first := w.emit .beacon
+  let second := first.emit .beacon
+  let applied := second.emit (.file .batches)
+  let published := applied.emit (.publish applied.rs.current)
+  let covered := published.emit .beacon
+  match slot with
+  | 16 => w
+  | 17 => first
+  | 18 => second
+  | 19 => applied
+  | 20 => published
+  | 21 => covered
+  | 22 => covered.emit .beacon
+  | _ => Schedule.init.onWithdraw
+
+/-- Sample new grants explicitly. The short cache alone is empty at 16. -/
+private def longer : Samples where
+  grants n := if n ≤ 15 then grants db n else fun d id epoch =>
+    if n ≤ 22 ∧ d = db ∧ id = ⟨0, 2⟩ ∧ epoch = 2 then
+      grant (.live (.serving 1) none) .serving
+    else none
+  occupant n := if n ≤ 15 then (replaySamples db (grants db)).occupant n else
+    fun d id epoch => if d = db ∧ id = ⟨0, 2⟩ ∧ epoch = 2 then afterCover n
+      else Schedule.init.onWithdraw
+
+def extended : L0Gates m :=
+  let g := ordinaryGates m db database
+  { g with
+    samples := longer db
+    through := by
+      intro i hi
+      have early : 9 + i ≤ 15 := by omega
+      have prior := g.through i hi
+      change Live (replaySamples db (grants db)) db i at prior
+      change Live (longer db) db i
+      exact ⟨by simpa only [longer, if_pos early, replaySamples] using prior.eligible,
+        by simpa only [longer, if_pos early] using prior.serving,
+        by simpa only [longer, if_pos early] using prior.tip⟩
+    firstGrant := g.firstGrant
+    secondGrant := g.secondGrant
+    firstSeat := g.firstSeat
+    beforeCut := g.beforeCut
+    afterCut := g.afterCut }
+
+theorem sampled (i : Nat) (lo : 7 ≤ i) (hi : i ≤ 13) :
+    Live (extended m db database).samples db i := by
+  change Live (longer db) db i
+  have late : ¬ 9 + i ≤ 15 := by omega
+  have room : 9 + i ≤ 22 := by omega
+  have seat : (longer db).occupant (9+i) db ⟨0,2⟩ 2 = afterCover (9+i) := by
+    simp [longer, late]
+  refine ⟨⟨1, ?_, by decide⟩, ?_, ?_⟩
+  · simp [longer, late, room, grant]
+  · rw [seat]
+    have slots : i = 7 ∨ i = 8 ∨ i = 9 ∨ i = 10 ∨ i = 11 ∨ i = 12 ∨ i = 13 := by omega
+    rcases slots with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+  · rw [seat]
+    have slots : i = 7 ∨ i = 8 ∨ i = 9 ∨ i = 10 ∨ i = 11 ∨ i = 12 ∨ i = 13 := by omega
+    rcases slots with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+
+theorem continued (i : Nat) (lo : 7 ≤ i) (hi : i ≤ 9) :
+    Live (extended m db database).samples db i :=
+  sampled m db database i lo (by omega)
+
+theorem short_cache (row : Nat → R) (firstRow data : R) (codec : Codec R) :
+    ¬ Live (ordinary m db database row firstRow data codec).gates.samples db 7 ∧
+      Live (extended m db database).samples db 7 := by
+  refine ⟨fun h => ?_, continued m db database 7 le_rfl (by decide)⟩
+  have absent : grants db 16 db ⟨0,2⟩ 2 = none := by simp [grants]
+  exact withdrawn absent h.eligible
 
 /-- Hold the prefix through Own fixed, even sharing the nominal digest.
 The retained controls separate the histories regardless of codec collisions. -/

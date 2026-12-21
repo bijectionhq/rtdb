@@ -66,6 +66,85 @@ def owner : Nat → Option (R × Control R)
 def state := SuccessorRun.controlState r.row r.first r.data (suffix r codec control)
 def rows := history (state r codec control 22)
 
+/-- Snapshot just before the reserved rewrite. Tokens three and two
+identify the fresh tip and catalog, independently of their contents.
+The sampled ledger retains both issuers of the quiet L0 history. -/
+def capture : TableCommit.Basis :=
+  let prior := (ProducedSuffix.Quiet.afterCover 18).rs
+  ⟨prior.lsn + 1, 3, prior.stamp.row, 2, ProducedSuffix.Quiet.lineage⟩
+
+theorem stableCapture (db : Compose.DatabaseId) (e : Nat × Nat)
+    (member : e ∈ ProducedSuffix.Quiet.lineage) :
+    ExplicitCompaction.markFor ⟨db, capture, 14⟩ e.1 = some e.2 := by
+  simp only [ProducedSuffix.Quiet.lineage, List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl <;> rfl
+
+/-- Reopen the earlier edit, submit the clock group and build the actual
+rewrite carrier from the preceding slot. The scope uses physical 18,
+the catalog base is 53, and the batch frontier remains 48.
+The scoped receipt lists describe one schedule. Storage and authority
+correspondence are supplied separately by guarded. -/
+theorem writer :
+    let log := history (state r codec control 18)
+    let old := r.material.oldDigest
+    let tail := r.material.fileDigest
+    let work := r.gates.b.work
+    let s : TableCommit.Scope := ⟨r.gates.db, capture, 14⟩
+    let d := digest r codec
+    let submit := ExplicitCompaction.submit (GuardedClock.resident old tail) s d 15
+    let send := fun done => (submit done ProducedSuffix.Quiet.lineage).map
+      (fun p => r.codec.putTable s.basis.cutAt (log 17) 1 p)
+    SecondFlush.observed r.row r.first r.data r.prefixRows r.initial.id.digest 10 r.received =
+      some (r.material.tag r.initial.id.digest, r.frozenTip) ∧
+    FrozenClock.request old tail work work.done = .append [FrozenClock.clockFile tail] ∧
+    FrozenClock.request old tail work [] = .incomplete ∧
+    (work.commit r.gates.b.reserve (CheckpointMaterial.before old)
+      ((FrozenGroup.entries 48 (FrozenGroup.tail old tail)).bind List.head?)).map
+        (fun e => r.codec.putTable 13 (log 12) e.1 e.2) = some (log 13) ∧
+    MultiRoot.winner r = some (MultiRoot.written r).catalog ∧
+    log 16 = control 16 (log 15) ∧ log 17 = control 17 (log 16) ∧
+    send (ExplicitCompaction.receipts s d) = some (log 18) ∧
+    send [(s, .put (ExplicitCompaction.file d)), (s, .claim 18 3)] = none ∧
+    (ExplicitCompaction.after old tail d).flushed = 48 := by
+  intro log old tail work s d submit send
+  have incomplete : FrozenClock.request old tail work [] = .incomplete := by
+    have plan : FrozenGroup.plan 48 (FrozenGroup.tail old tail) =
+        some [FrozenClock.clockFile tail] := rfl
+    unfold FrozenClock.request FrozenGroup.submit
+    rw [plan, work.same]
+    change FrozenGroup.commit work.scope (some work.scope.basis) work.checked
+      (work.basis.cutAt - 1) [FrozenClock.clockFile tail]
+      (FrozenGroup.ready work.scope 11 [FrozenClock.clockFile tail]) [] = _
+    rw [work.cut, Nat.add_sub_cancel, FrozenGroup.atomic _ _ _ _ _ (List.Perm.refl _) []]
+    simp [FrozenGroup.receipts, TableCommit.effects]
+  have accepted : submit (ExplicitCompaction.receipts s d) ProducedSuffix.Quiet.lineage =
+      some (ExplicitCompaction.job d) := by
+    have applied : Repr.Catalog.Bounded.decideB (GuardedClock.resident old tail) 58
+        (ExplicitCompaction.job d) = .applied := rfl
+    have marks := ExplicitCompaction.stable s ProducedSuffix.Quiet.lineage
+      (stableCapture r.gates.db)
+    have marginOK : RootPublication.margin s.issued 15 = true := by
+      show RootPublication.margin 14 15 = true
+      decide
+    have order : s.issued ≤ 15 := by show 14 ≤ 15; decide
+    simp [submit, ExplicitCompaction.submit, applied, marks, order, marginOK]
+  have lost : submit [(s, .put (ExplicitCompaction.file d)), (s, .claim 18 3)]
+      ProducedSuffix.Quiet.lineage = none := by
+    have applied : Repr.Catalog.Bounded.decideB (GuardedClock.resident old tail) 58
+        (ExplicitCompaction.job d) = .applied := rfl
+    simp [submit, ExplicitCompaction.submit, applied, ExplicitCompaction.receipts]
+  refine ⟨r.observed.2.1, (FrozenClock.grouped r).2.2.2.2.2.1, incomplete, ?_,
+    (MultiRoot.winners r).2, rfl, rfl, ?_, ?_, (ExplicitCompaction.lifetimes old tail d).2⟩
+  · rw [FrozenGroup.tail_commit old tail work r.gates.b.reserve]
+    exact congrArg some (show r.codec.putTable 13 (log 12) 1 (TableCommit.tailRecord tail) =
+      log 13 by
+        change _ = r.thirteen
+        rw [ProducedSuffix.L0.thirteen, r.gates.b.position] <;> rfl)
+  · unfold send
+    rw [accepted] <;> rfl
+  · unfold send
+    rw [lost] <;> rfl
+
 variable (mark : Nat)
 
 def candidate := PublicationReentry.candidate r.row r.first r.data (suffix r codec control)
