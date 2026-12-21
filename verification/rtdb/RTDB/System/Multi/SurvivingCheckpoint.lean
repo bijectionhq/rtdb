@@ -351,6 +351,8 @@ open _root_.Logkeeper.Composition (RootFetch RootWitness RootRef)
 /-- The read samples the deployment at the publication's committed
 readback time. The backend projection, object addressing, supported
 encoding and physical header authentication remain external evidence.
+As in ClosureComplete, the recovery owner's identifier is independent
+of the physical cut fixed by the suffix and the matched header.
 Neither a decoded catalog nor a logical page lookup is an input. -/
 theorem Publication.retained_catalog {Value W B D X V A : Type} [DecidableEq D]
     {backend : Compose.Backend Value} (run : Compose.Run (Compose.machine backend))
@@ -376,8 +378,8 @@ theorem Publication.retained_catalog {Value W B D X V A : Type} [DecidableEq D]
     (initial : Execution.LedgerReady ((run.state 0).store.ledgers key.incarnation))
     (ordered : start < x.j) (put : run.action start = .object writer (.put key bytes true))
     (current : (run.state x.j).store.ledgers key.incarnation = some ledger)
-    {id : Reclaim.RootId} {root : Reclaim.Root}
-    (live : ledger.image.live id root) (owner : root.owner = .recovery p.id.through)
+    {id : Reclaim.RootId} {root : Reclaim.Root} {announcement : Nat}
+    (live : ledger.image.live id root) (owner : root.owner = .recovery announcement)
     (names : .obj key ∈ root.target.names) (known : ledger.image.known root.target)
     (suffix : root.target.suffix = some (p.id.through + 1))
     (read : run.action x.j = .object node (.read key returned)) :
@@ -400,7 +402,7 @@ theorem Publication.retained_catalog {Value W B D X V A : Type} [DecidableEq D]
   obtain ⟨present, delivered⟩ :=
     Execution.created_read_exact run ordered initial put current reach read
   have closed : Reclaim.ClosureComplete ledger.image id p.id.through :=
-    ⟨⟨root, p.id.through, live, owner, suffix, known⟩⟩
+    ⟨⟨root, announcement, live, owner, suffix, known⟩⟩
   obtain ⟨_, db, digest, through, _⟩ := RootRef.matches_exact completed.matched
   have database : got.db = source.db := db.trans (congrArg RootRef.db x.emitted)
   have position : got.through = p.id.through := through.trans (congrArg RootRef.through x.emitted)
