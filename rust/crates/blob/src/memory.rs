@@ -1,5 +1,6 @@
 use crate::Tag;
 use std::{
+    cell::OnceCell,
     collections::{BTreeMap, HashMap},
     num::NonZeroUsize,
     ops::{Bound, Range},
@@ -44,10 +45,17 @@ enum Creator {
 
 struct StoredEntry {
     bytes: Bytes,
+    digest: OnceCell<[u8; 32]>,
     tag: Tag,
     version_id: String,
     hold_until: Option<Timestamp>,
     creator: Option<Creator>,
+}
+
+impl StoredEntry {
+    fn sha256(&self) -> [u8; 32] {
+        *self.digest.get_or_init(|| sha256(&self.bytes))
+    }
 }
 
 struct StagedEntry {
@@ -189,12 +197,12 @@ impl MemoryBlobStore {
         }
     }
 
-    fn mint_tag(&self, bytes: &[u8]) -> (Tag, String) {
+    fn mint_entry(&self, bytes: Bytes, creator: Option<Creator>, digest: OnceCell<[u8; 32]>) -> StoredEntry {
         let seq = self.next_tag.fetch_add(1, Ordering::Relaxed);
         let tag = match self.tagging {
             Tagging::Monotonic => Tag(format!("etag-{seq}")),
             Tagging::ContentSha256 => {
-                let digest = sha256(bytes);
+                let digest = *digest.get_or_init(|| sha256(&bytes));
                 let mut hex = String::with_capacity(66);
                 hex.push('"');
                 for byte in digest {
@@ -205,7 +213,7 @@ impl MemoryBlobStore {
                 Tag(hex)
             }
         };
-        (tag, format!("v-{seq}"))
+        StoredEntry { bytes, digest, tag, version_id: format!("v-{seq}"), hold_until: None, creator }
     }
 
     fn meta_of(&self, key: &ObjectKey, entry: &StoredEntry) -> BlobMeta {
@@ -213,7 +221,7 @@ impl MemoryBlobStore {
             key: key.clone(),
             size: entry.bytes.len() as u64,
             tag: entry.tag.clone(),
-            sha256: self.report_sha256.then(|| sha256(&entry.bytes)),
+            sha256: self.report_sha256.then(|| entry.sha256()),
             version: Some(self.physical_version(key, &entry.version_id)),
         }
     }
@@ -239,11 +247,9 @@ impl BlobStore for MemoryBlobStore {
         if state.objects.contains_key(key) {
             return Ok(CreateOutcome::Occupied);
         }
-        let (tag, version_id) = self.mint_tag(&bytes);
-        state.objects.insert(
-            key.clone(),
-            StoredEntry { bytes, tag: tag.clone(), version_id, hold_until: None, creator: None },
-        );
+        let entry = self.mint_entry(bytes, None, OnceCell::new());
+        let tag = entry.tag.clone();
+        state.objects.insert(key.clone(), entry);
         Ok(CreateOutcome::Created(tag))
     }
 
@@ -255,12 +261,10 @@ impl BlobStore for MemoryBlobStore {
         if &existing.tag != tag {
             return Ok(ReplaceOutcome::Conflict);
         }
-        let (next_tag, version_id) = self.mint_tag(&bytes);
-        existing.bytes = bytes;
-        existing.tag = next_tag.clone();
-        existing.version_id = version_id;
-        existing.creator = None;
-        Ok(ReplaceOutcome::Replaced(next_tag))
+        let mut replacement = self.mint_entry(bytes, None, OnceCell::new());
+        replacement.hold_until = existing.hold_until;
+        *existing = replacement;
+        Ok(ReplaceOutcome::Replaced(existing.tag.clone()))
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
@@ -462,11 +466,9 @@ impl BlobStore for MemoryBlobStore {
             return Ok(CreateOutcome::Occupied);
         }
         staged.completed = true;
-        let (tag, version_id) = self.mint_tag(&bytes);
-        objects.insert(
-            key,
-            StoredEntry { bytes, tag: tag.clone(), version_id, hold_until: None, creator: Some(op) },
-        );
+        let entry = self.mint_entry(bytes, Some(op), OnceCell::new());
+        let tag = entry.tag.clone();
+        objects.insert(key, entry);
         Ok(CreateOutcome::Created(tag))
     }
 
@@ -534,17 +536,9 @@ impl BlobStore for MemoryBlobStore {
         if state.objects.contains_key(key) {
             return Ok(token.reply(expected, CreateOutcome::Occupied));
         }
-        let (tag, version_id) = self.mint_tag(&bytes);
-        state.objects.insert(
-            key.clone(),
-            StoredEntry {
-                bytes,
-                tag: tag.clone(),
-                version_id,
-                hold_until: None,
-                creator: Some(Creator::Fork(token.clone())),
-            },
-        );
+        let entry = self.mint_entry(bytes, Some(Creator::Fork(token.clone())), OnceCell::from(expected.sha256));
+        let tag = entry.tag.clone();
+        state.objects.insert(key.clone(), entry);
         Ok(token.reply(expected, CreateOutcome::Created(tag)))
     }
 
@@ -575,7 +569,7 @@ impl BlobStore for MemoryBlobStore {
             .get(token.key())
             .filter(|entry| {
                 entry.creator == Some(op)
-                    && expected.check(token.key(), sha256(&entry.bytes), entry.bytes.len() as u64).is_ok()
+                    && expected.check(token.key(), entry.sha256(), entry.bytes.len() as u64).is_ok()
             })
             .map(|entry| self.meta_of(token.key(), entry));
         Ok(token.reply(expected, observed))
@@ -688,6 +682,35 @@ impl RetentionHolds for MemoryBlobStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn staged_reads_share_the_original_allocation_across_replacement() {
+        let store = MemoryBlobStore::new("shared");
+        let key = ObjectKey::new("page").unwrap();
+        let ctx = ReadContext::foreground();
+        let original = Bytes::from(vec![7; 4096]);
+        let token = store.stage(&key, StagePayload::Bytes(original.clone())).await.unwrap();
+        let CreateOutcome::Created(tag) = store.complete(&token).await.unwrap() else { panic!() };
+        let full = store.read(&key, None, &ctx).await.unwrap();
+        let range = store.read(&key, Some(13..77), &ctx).await.unwrap();
+        let (tagged, _) = store.get_tagged(&key, &ctx).await.unwrap().unwrap();
+        let (observed, version) = store.observe_read(&key, Some(13..77)).await.unwrap();
+        assert_eq!(full.as_ptr(), original.as_ptr());
+        assert_eq!(tagged.as_ptr(), original.as_ptr());
+        assert_eq!(range.as_ptr(), original[13..].as_ptr());
+        assert_eq!(observed.as_ptr(), range.as_ptr());
+        assert_eq!(store.head(&key, &ctx).await.unwrap().sha256, Some(sha256(&original)));
+
+        let next = Bytes::from(vec![8; 4096]);
+        assert!(matches!(store.replace(&key, &tag, next.clone()).await.unwrap(), ReplaceOutcome::Replaced(_)));
+        let head = store.head(&key, &ctx).await.unwrap();
+        assert_ne!(head.version, version);
+        assert_eq!(head.sha256, Some(sha256(&next)));
+        assert_eq!(store.read(&key, None, &ctx).await.unwrap().as_ptr(), next.as_ptr());
+        assert_eq!(full, original);
+        assert_eq!(range, original.slice(13..77));
+        assert_eq!(observed, range);
+    }
 
     #[tokio::test]
     async fn child_pages_count_common_prefixes_once_before_enforcing_the_limit() {
