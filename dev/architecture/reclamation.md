@@ -393,8 +393,9 @@ Both regions must acknowledge the key tombstone before the pass retires recovery
 The passive database log consumes that acknowledgement and retires the named segment's recovery slots for the journalled extent before collection records settlement.
 Keeper byte removal is best effort.
 When the drop's second admission refuses the sole new sender as still needed, RTDB retains the fenced extent as withdrawn.
-A sender register orders that withdrawal against competing retries, which must register before sending and leave the extent pending after a refusal.
-A fresh admission can reopen a withdrawn extent as pending.
+The same tagged journal row orders the sender, withdrawal, terminal deletion and settlement with the extent.
+A fresh admission can reopen a withdrawn extent.
+Competing live sends first record shared authority, which rules out withdrawal.
 The checked dropped ending initiates a terminal delete for each local segment its predecessor walk opens or names.
 When the walk does not account for the whole ended log, the pass lists every segment key under the database that is not tombstoned in both regions, deletes those keys and lists again.
 An empty second listing is recorded at `log-keys-retired/<db>` with the lease deadline read after it, and it settles the log up to its end.
@@ -605,7 +606,35 @@ Purge also depends on regional key settlement and expiry of outstanding leases.
 
 ### Pending segment attempts
 
-The [retirement journal](../../rust/crates/reclaim-ledger/src/collection.rs) and keeper witness determine the first physical position whose destruction remains unproved.
+The [retirement journal](../../rust/crates/reclaim-ledger/src/collection.rs) stores one row at `collection/segment-drops/<db>/<segment>`.
+Each read sees the exact fenced span, its strongest observed ancestry and the current [retirement state](../../rust/crates/reclaim-ledger/src/collection/retirement.rs) together.
+
+| State | Live send | Withdrawal |
+| --- | --- | --- |
+| Pending | Requires fresh admission and preparation | Unavailable |
+| First | A competing send first records Shared | The original sender may record its definite Needed refusal |
+| Shared | May retry after rechecking coverage and predecessor settlement | Unavailable |
+| Withdrawn | Requires fresh admission and preparation | Already withdrawn |
+| Terminal | Reconciliation only | Unavailable |
+| Settled | Returns the recorded result | Unavailable |
+
+A terminal operation used to leave the same evidence as a competing prepared live send.
+A restart after recording terminal work and before receiving its acknowledgment distinguishes these cases.
+A live retry must still refuse on the terminal branch.
+A missing row at the final decision also refuses a retry, even if a previous read saw a prepared sender.
+An observation may strengthen the ancestry without modifying sender rights or a settled deadline.
+After a lost compare-and-swap the caller reads the row again and recomputes the transition.
+
+One uncontended decision takes a tagged read and at most one conditional write.
+A scan takes one object read per listed segment, including pending segments.
+After a committed disposal the journal occupies one key family to sweep.
+The [Verus laws](../../verification/verus/reclaim_kernel/laws.rs) derive the preparation source for every retriable prefix and the first settlement deadline over arbitrary finite edit sequences.
+They distinguish all states for one fixed extent by row presence, pending work, lease readback, later send decisions and a delayed withdrawal carrying the original sender token.
+The proof assumes a sequence of linearized decisions for a single row lifetime.
+It relies on generation tokens being distinct across readmissions, the store applying a conditional change only to the observed generation, and callers supplying valid admissions, acknowledgments, extent projections and keeper time.
+Storage serialization, asynchronous interleavings and those caller obligations remain outside this proof.
+
+The retirement journal and keeper witness determine the first physical position whose destruction remains unproved.
 Only the journal can establish the authenticated beginning.
 [Frame review](../../rust/crates/erasure/src/passes/erasure/frames.rs) computes that position once and carries it with a refusal into the held-segment lookup.
 

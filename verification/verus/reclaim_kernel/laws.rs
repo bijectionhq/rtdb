@@ -5,6 +5,7 @@ use crate::frontier::{
     terminal_result, tight, tiled_deadline, walked,
 };
 use crate::production::{below_history_floor, certified_history_version, replacement_version};
+use crate::retirement::{Edit, Live, SegmentRetirementState, SegmentRetirementState::*, next, transition};
 use vstd::prelude::*;
 
 verus! {
@@ -660,6 +661,189 @@ fn empty_barrier_distinguishes_prior_and_later_keys() {
     let held = checked_predecessor(&links, &before, 2, 1, 0);
     let allowed = checked_predecessor(&links, &after, 2, 1, 0);
     assert(!held && allowed);
+}
+
+
+spec fn authorized<D>(state: Option<SegmentRetirementState<D>>) -> bool {
+    state matches Some(s) && (s is First || s is Shared)
+}
+
+/// The actual sender only sends after the transition and prepared check.
+/// A stale earlier read cannot supply authority to this decision.
+fn live_send_requires_preparation<E: Copy, D: Copy>(
+    old: Option<SegmentRetirementState<D>>, extent: E, request: Live,
+) -> (send: bool)
+    ensures
+        send == match request {
+            Live::Prepared(_) => old != Some(Terminal) && !(old matches Some(Settled(_))),
+            Live::Retry => authorized(old),
+        },
+{
+    match transition(old, Edit::Send(extent, request)) {
+        None => false,
+        Some(state) => {
+            if state.deadline().is_some() { return false; }
+            state.prepared()
+        },
+    }
+}
+
+/// A terminal action can invalidate an outstanding withdrawal, even before
+/// the key acknowledgement, without becoming a prepared live sender.
+fn terminal_never_grants_live_retry<E: Copy, D: Copy>(
+    old: Option<SegmentRetirementState<D>>, extent: E, owner: u128,
+) {
+    let ended = transition(old, Edit::End(extent));
+    let refused = transition::<E, D>(ended, Edit::Withdraw(owner));
+    assert(refused == ended);
+    let send = live_send_requires_preparation(ended, extent, Live::Retry);
+    let fresh = live_send_requires_preparation(ended, extent, Live::Prepared(owner));
+    assert(!send && !fresh);
+}
+
+/// Only the matching live admission may withdraw. Losing that race to a
+/// retry conservatively keeps both senders pending.
+fn competing_registration_orders_withdrawal(owner: u128, later: u128, until: i64)
+    requires owner != later,
+{
+    let first = transition::<(), i64>(None, Edit::Send((), Live::Prepared(owner)));
+    assert(first == Some(First(owner)));
+    let shared = transition::<(), i64>(first, Edit::Send((), Live::Retry));
+    let keep = transition::<(), i64>(shared, Edit::Withdraw(owner));
+    assert(keep == Some(Shared));
+    let refused = transition::<(), i64>(first, Edit::Withdraw(owner));
+    assert(refused == Some(Withdrawn));
+    let unconfirmed = transition::<(), i64>(refused, Edit::Settle(until));
+    assert(unconfirmed is None);
+    let delayed = live_send_requires_preparation(refused, (), Live::Retry);
+    assert(!delayed);
+    let reopened = transition::<(), i64>(refused, Edit::Send((), Live::Prepared(later)));
+    let stale = transition::<(), i64>(reopened, Edit::Withdraw(owner));
+    assert(stale == Some(First(later)));
+}
+
+/// One entry per linearized row decision. A refused operation is a stutter.
+/// Conflicted writes have no entry until their decision is recomputed.
+spec fn replay<E, D>(edits: Seq<Edit<E, D>>, n: int) -> Option<SegmentRetirementState<D>>
+    recommends 0 <= n <= edits.len(),
+    decreases n,
+{
+    if n <= 0 { None } else {
+        let before = replay(edits, n - 1);
+        match next(before, edits[n - 1]) {
+            Some(s) => Some(s),
+            None => before,
+        }
+    }
+}
+
+/// Recover a real prepared operation in the caller history. Authority is
+/// continuous from that operation through the observed retry point.
+proof fn preparation_source<E, D>(edits: Seq<Edit<E, D>>, n: int) -> (i: int)
+    requires
+        0 <= n <= edits.len(),
+        authorized(replay(edits, n)),
+    ensures
+        0 <= i < n,
+        edits[i] matches Edit::Send(_, Live::Prepared(_)),
+        forall|j: int| i < j <= n ==> authorized(#[trigger] replay(edits, j)),
+    decreases n,
+{
+    assert(n > 0);
+    if edits[n - 1] matches Edit::Send(_, Live::Prepared(_)) {
+        n - 1
+    } else {
+        assert(authorized(replay(edits, n - 1)));
+        let i = preparation_source(edits, n - 1);
+        assert forall|j: int| i < j <= n implies authorized(#[trigger] replay(edits, j)) by {
+            if j < n { assert(j <= n - 1); }
+        }
+        i
+    }
+}
+
+proof fn terminal_and_settlement_persist<E, D>(edits: Seq<Edit<E, D>>, n: int, m: int)
+    requires 0 <= n <= m <= edits.len(),
+    ensures
+        replay(edits, n) matches Some(Settled(_)) ==> replay(edits, m) == replay(edits, n),
+        replay(edits, n) == Some(Terminal) ==> (
+            replay(edits, m) == Some(Terminal) || (replay(edits, m) matches Some(Settled(_)))
+        ),
+    decreases m - n,
+{
+    if m > n {
+        terminal_and_settlement_persist(edits, n, m - 1);
+        assert(replay(edits, m - 1) matches Some(Settled(_))
+            ==> replay(edits, m) == replay(edits, m - 1));
+    }
+}
+
+
+/// Every observed deadline comes from the first accepted settlement
+/// after a real row was installed. Even a repeated operation with a
+/// different proposed lease cannot replace it.
+proof fn settlement_source<E, D>(edits: Seq<Edit<E, D>>, n: int, deadline: D) -> (i: int)
+    requires 0 <= n <= edits.len(), replay(edits, n) == Some(Settled(deadline)),
+    ensures
+        0 <= i < n,
+        edits[i] == Edit::Settle(deadline),
+        replay(edits, i) is Some,
+        replay(edits, i) != Some(Withdrawn),
+        forall|j: int| 0 <= j <= i ==> !(#[trigger] replay(edits, j) matches Some(Settled(_))),
+        forall|j: int| i < j <= n ==> #[trigger] replay(edits, j) == Some(Settled(deadline)),
+    decreases n,
+{
+    assert(n > 0);
+    if replay(edits, n - 1) matches Some(Settled(_)) {
+        terminal_and_settlement_persist(edits, n - 1, n);
+        let i = settlement_source(edits, n - 1, deadline);
+        assert forall|j: int| i < j <= n implies #[trigger] replay(edits, j) == Some(Settled(deadline)) by {
+            if j < n { assert(j <= n - 1); }
+        }
+        i
+    } else {
+        assert forall|j: int| 0 <= j <= n - 1 implies
+            !(#[trigger] replay(edits, j) matches Some(Settled(_))) by {
+            terminal_and_settlement_persist(edits, j, n - 1);
+        }
+        n - 1
+    }
+}
+
+spec fn pending_work<D>(state: Option<SegmentRetirementState<D>>) -> bool {
+    state matches Some(s) && !(s is Withdrawn) && !(s is Settled)
+}
+
+spec fn lease<D>(state: Option<SegmentRetirementState<D>>) -> Option<D> {
+    match state {
+        Some(Settled(until)) => Some(until),
+        _ => None,
+    }
+}
+
+/// For a fixed extent, distinguish phases using only presence, pending
+/// work, lease readback, retry, fresh preparation and a delayed withdrawal
+/// carrying the original sender's token. No phase discriminant is queried.
+proof fn phase_observations_separate<D>(
+    left: Option<SegmentRetirementState<D>>, right: Option<SegmentRetirementState<D>>,
+)
+    requires
+        (left is Some) == (right is Some),
+        pending_work(left) == pending_work(right),
+        lease(left) == lease(right),
+        authorized(next(left, Edit::Send((), Live::Retry))) == authorized(next(right, Edit::Send((), Live::Retry))),
+        authorized(next(left, Edit::Send((), Live::Prepared(0)))) == authorized(next(right, Edit::Send((), Live::Prepared(0)))),
+        forall|id: u128| pending_work(#[trigger] next(left, Edit::<(), D>::Withdraw(id)))
+            == pending_work(next(right, Edit::<(), D>::Withdraw(id))),
+    ensures left == right,
+{
+    if let Some(First(a)) = left {
+        assert(!pending_work(next(left, Edit::<(), D>::Withdraw(a))));
+    }
+    if let Some(First(b)) = right {
+        assert(pending_work(next(left, Edit::<(), D>::Withdraw(b)))
+            == pending_work(next(right, Edit::<(), D>::Withdraw(b))));
+    }
 }
 
 }

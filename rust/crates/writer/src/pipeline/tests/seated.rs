@@ -937,7 +937,7 @@ async fn an_undescribed_parked_segment_with_live_key_records_outstanding_work_wi
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].0, Uuid::from_u128(parked_id.0));
     assert_eq!(pending[0].1.state, SegmentRetirementState::Pending);
-    assert!(!records.has_segment_drop_sender(DATABASE, pending[0].0).await.unwrap());
+    assert!(!records.segment_retirements(DATABASE).await.unwrap()[0].1.state.prepared());
 
     // A description alone cannot start preparation. The same contradictory
     // puncture as on wake must retry without registering a drop sender.
@@ -948,7 +948,7 @@ async fn an_undescribed_parked_segment_with_live_key_records_outstanding_work_wi
         assert_eq!(error.code, rtdb_log::log_error(expected).code);
         assert_eq!(faults.pending(LogCall::Read), 0);
         assert!(log.holds_key(parked_id));
-        assert!(!records.has_segment_drop_sender(DATABASE, pending[0].0).await.unwrap());
+        assert!(!records.segment_retirements(DATABASE).await.unwrap()[0].1.state.prepared());
     }
 
     // While keepers still cannot describe the parked segment and its key is live, parking refuses PARK_TAIL_RETAINED.
@@ -1384,7 +1384,8 @@ async fn collector_resume_cannot_delete_a_key_while_writer_drop_is_refused_as_ne
         gate.entered.notified().await;
         let pending = records.segment_retirements(DATABASE).await.unwrap();
         assert_eq!(pending.len(), 1);
-        assert_eq!((pending[0].0, pending[0].1.state), (Uuid::from_u128(segment.id.0), SegmentRetirementState::Pending));
+        assert_eq!(pending[0].0, Uuid::from_u128(segment.id.0));
+        assert!(matches!(pending[0].1.state, SegmentRetirementState::First(_)));
         let collected = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
         let after = records.segment_retirements(DATABASE).await.unwrap();
         assert_eq!(after, pending);
@@ -1449,7 +1450,7 @@ async fn collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone()
     let pending = records.segment_retirements(DATABASE).await.unwrap();
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].0, Uuid::from_u128(segment.id.0));
-    assert_eq!(pending[0].1.state, SegmentRetirementState::Pending);
+    assert!(matches!(pending[0].1.state, SegmentRetirementState::First(_)));
     assert!(world.holds_key(segment.id));
 
     let reopened = world.log(&cell, KEY, DATABASE);
@@ -1749,7 +1750,7 @@ async fn a_resumed_segment_drop_asks_the_keepers_to_drop_the_bytes_under_its_cov
     faults.inject(LogCall::DropSegment, WriteError::unknown(UnknownCause::Keepers));
     writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap_err();
     let records = CollectionRecords::new(cell.store.as_ref());
-    assert_eq!(records.segment_retirements(DATABASE).await.unwrap()[0].1.state, SegmentRetirementState::Pending);
+    assert!(matches!(records.segment_retirements(DATABASE).await.unwrap()[0].1.state, SegmentRetirementState::First(_)));
 
     let roots = cell.storage.parent_roots();
     records.resume_segment_drops(&log, Some((coverage, roots.as_ref())), |dropped| assert_eq!(dropped, &[segment.id])).await.unwrap();
@@ -1782,7 +1783,12 @@ async fn a_covered_resume_refused_as_not_found_keeps_a_live_segment_pending() {
     let records = CollectionRecords::new(cell.store.as_ref());
     let extent = SegmentExtent::fenced(&segment.genesis, coverage.through);
     let id = Uuid::from_u128(segment.id.0);
-    records.record_segment_drop(DATABASE, id, extent).await.unwrap();
+    records.record_outstanding_segment_drop(DATABASE, id, extent).await.unwrap();
+    faults.inject(LogCall::DropSegment, WriteError::Definite(Refusal::NotFound));
+    assert!(matches!(super::super::cut_evidence::drop_journalled_segment(
+        cell.store.as_ref(), &log, &segment, coverage.through, coverage, roots.as_ref(), || async { Ok(()) },
+    ).await, Ok(DropDisposition::Pending)));
+    assert!(matches!(records.segment_drop(DATABASE, id, extent).await.unwrap(), Some(SegmentRetirementState::First(_))));
 
     faults.inject(LogCall::DropSegment, WriteError::Definite(Refusal::NotFound));
     assert!(matches!(super::super::cut_evidence::drop_journalled_segment(
@@ -1793,7 +1799,7 @@ async fn a_covered_resume_refused_as_not_found_keeps_a_live_segment_pending() {
     assert_eq!(writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap_err().code, crate::errors::PARK_TAIL_RETAINED);
     faults.inject(LogCall::DropSegment, WriteError::Definite(Refusal::Needed { through: coverage.through }));
     records.resume_segment_drops(&log, Some((coverage, roots.as_ref())), |dropped| assert!(dropped.is_empty())).await.unwrap();
-    assert_eq!(records.segment_drop(DATABASE, id, extent).await.unwrap(), Some(SegmentRetirementState::Pending));
+    assert_eq!(records.segment_drop(DATABASE, id, extent).await.unwrap(), Some(SegmentRetirementState::Shared));
     assert!(world.holds_key(segment.id));
     assert_eq!(log.segments.read(&segment, segment.genesis.base, 1).await.unwrap().records.len(), 1);
 

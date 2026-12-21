@@ -255,13 +255,7 @@ impl SeatLifecycle<'_> {
         };
         let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
         let retirements = records.segment_retirements(self.database.options.database).await?;
-        let has_outstanding = retirements.iter().any(|(_, record)| {
-            matches!(
-                record.state,
-                rtdb_reclaim_ledger::collection::SegmentRetirementState::Pending
-                    | rtdb_reclaim_ledger::collection::SegmentRetirementState::Withdrawn
-            )
-        });
+        let has_outstanding = retirements.iter().any(|(_, record)| record.state.deadline().is_none());
         let has_untiled_barrier = immediate_pred.is_some_and(|(pred_id, pred_base, pred_end)| {
             !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
                 &retirements, uuid::Uuid::from_u128(pred_id.0), pred_base.0, pred_end.0,
@@ -275,13 +269,7 @@ impl SeatLifecycle<'_> {
         self.database.flush_writer().drop_covered_segments(writer_epoch).await?;
         let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
         let after = records.segment_retirements(self.database.options.database).await?;
-        let still_outstanding = after.iter().any(|(_, record)| {
-            matches!(
-                record.state,
-                rtdb_reclaim_ledger::collection::SegmentRetirementState::Pending
-                    | rtdb_reclaim_ledger::collection::SegmentRetirementState::Withdrawn
-            )
-        });
+        let still_outstanding = after.iter().any(|(_, record)| record.state.deadline().is_none());
         let (still_has_tail, after_pred) = match self.database.db_log.seat() {
             Some(seat) => {
                 let stand = seat.stand();

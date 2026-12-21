@@ -1451,10 +1451,10 @@ class WriterShellTests(ShellCase):
             shell, "the writer delegates the exact prepared extent to the journalled drop (SHARD-v2 R1)",
             "records.drop_prepared_segment(log, segment, extent, coverage).await", ("Ok(DropDisposition::Dropped)",))
         self.check_rejected_replacements(
-            shell, journal, "self.begin_segment_drop(log.database(), id, extent)",
-            ("SegmentRetirement::default()",))
+            shell, journal, "self.edit_segment_drop(log.database(), id, DropEdit::Send(extent, request))",
+            ("self.edit_segment_drop(log.database(), id, DropEdit::Observe(extent))",))
         self.check_rejected_replacements(
-            shell, journal, "self.withdraw_segment_drop(attempt).await.map_err(DropCoveredError::Evidence)?;",
+            shell, journal, "let _ = self.edit_segment_drop(log.database(), id, DropEdit::Withdraw(owner))",
             ("",))
         self.check_rejected_replacements(
             shell, journal, "self.acknowledge_segment_drop(log, extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;",

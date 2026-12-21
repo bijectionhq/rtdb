@@ -45,7 +45,7 @@ pub(crate) fn frames_destroyed(
     let undestroyed = segment_collection_frontier(now, retirements);
     if undestroyed.0 > through { return Ok(()); }
     let reaches = |record: &&(Uuid, SegmentRetirement)| record.1.extent.base <= through;
-    let held = if retirements.iter().filter(reaches).any(|(_, record)| record.state == SegmentRetirementState::Pending) {
+    let held = if retirements.iter().filter(reaches).any(|(_, record)| record.state.pending()) {
         FramesHeld::KeyTombstone
     } else if retirements.iter().filter(reaches).any(|(_, record)| {
         matches!(record.state, SegmentRetirementState::Settled(until) if until.judge(now) != DeadlineVerdict::Past)
@@ -168,7 +168,7 @@ impl Collector {
                 }
                 LostLog::Held => {
                     let pending = records.segment_retirements(member).await?.iter()
-                        .any(|(_, record)| record.state == SegmentRetirementState::Pending);
+                        .any(|(_, record)| record.state.pending());
                     Err(if pending { FramesHeld::KeyTombstone } else { FramesHeld::Undropped })
                 }
                 LostLog::Unnamed => Err(FramesHeld::DeclaredLoss),

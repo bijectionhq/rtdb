@@ -235,9 +235,15 @@ entity SegmentRetirement {
     -- The Logkeeper drop must admit the exact segment in the call that starts its live key deletion.
     -- A covered retry reopens the exact local segment and verifies its covering checkpoint before sending the same Logkeeper operation.
     -- When the checkpoint names the journalled segment, its genesis members let the retry reopen that segment even after wake broke the predecessor chain.
-    -- The first sender can withdraw only on its own definite Needed refusal and while its sender record permits withdrawal.
-    -- Competing senders register before sending, preserving Pending for an effect that may already have been sent.
-    -- A withdrawn extent blocks collection until fresh admission.
+    -- A single tagged row records the fenced extent, sender authority, withdrawal and settlement.
+    -- Only a fresh admission with completed preparation installs First and its distinct attempt token.
+    -- The first sender can withdraw only on its own definite Needed refusal while that token still owns the row.
+    -- Competing live sends install Shared before sending so a delayed refusal cannot withdraw a possible effect.
+    -- A retry rechecks First or Shared at the row decision and never recreates missing authority.
+    -- Pending and Withdrawn require fresh preparation before a live send.
+    -- Terminal work and positive tombstone observation revoke live authority and cannot prepare a retry.
+    -- A withdrawn extent blocks collection until a fresh admission or independently confirmed disposal reaches settlement.
+    -- Extent observations never alter sender authority, and settlement preserves the first lease deadline through every later edit.
     -- Without coverage or after a definite refusal, reconciliation can only follow an already observed tombstone at the exact segment key object.
     -- A post-split Needed refusal cannot retract settlement of an earlier sender on the same row.
     -- Return Dropped only after regional confirmation, recovery retirement and witnessed deadline publication.

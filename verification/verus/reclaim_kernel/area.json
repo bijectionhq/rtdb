@@ -1,5 +1,5 @@
 {
-  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only through a settled physical archive prefix and is idempotent on retry. The physical frontier is the largest cut bounded by the authenticated chain and every unsettled copy. The BTree index accepts exactly unambiguous rows and resolves every named successor, rejecting duplicate identities and competing links. The bounded walk validates origin and geometry. It can stop early only at a missing successor or a gap. Each certified local frame has settled coverage and rescanning chain leases is redundant. Terminal disposal requires the exact last identity and position. A full walk covers each journal row exactly once and returns the latest settled lease. Completeness is derived from the observed rows. Live predecessor admission checks the exact linked barrier and all relevant unsettled copies. These checks imply settlement of the entire prefix, including repeated empty spans. S3 version identity.",
+  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only through a settled physical archive prefix and is idempotent on retry. The physical frontier is the largest cut bounded by the authenticated chain and every unsettled copy. The BTree index accepts exactly unambiguous rows and resolves every named successor, rejecting duplicate identities and competing links. The bounded walk validates origin and geometry. It can stop early only at a missing successor or a gap. Each certified local frame has settled coverage and rescanning chain leases is redundant. Terminal disposal requires the exact last identity and position. A full walk covers each journal row exactly once and returns the latest settled lease. Completeness is derived from the observed rows. Live predecessor admission checks the exact linked barrier and all relevant unsettled copies. These checks imply settlement of the entire prefix, including repeated empty spans. S3 version identity. One row orders live admission, retry, withdrawal, terminal deletion and settlement. Every live retry has an uninterrupted prepared source. A terminal operation grants no live authority, and the first settlement deadline survives every later edit. Presence, pending work, lease readback, later send decisions and a delayed withdrawal distinguish all states for one fixed extent.",
   "flags": [
     "--edition",
     "2024",
@@ -15,7 +15,9 @@
     "--verify-module",
     "provider_laws",
     "--verify-module",
-    "frontier"
+    "frontier",
+    "--verify-module",
+    "retirement"
   ],
   "required_functions": {
     "proof::frontier::key_order": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
@@ -60,9 +62,234 @@
     "proof::provider_laws::an_empty_version_refuses": "verification/verus/reclaim_kernel/provider_laws.rs",
     "proof::provider_laws::a_null_version_refuses": "verification/verus/reclaim_kernel/provider_laws.rs",
     "proof::provider_laws::other_nonempty_versions_are_accepted": "verification/verus/reclaim_kernel/provider_laws.rs",
-    "proof::frontier::gap": "rust/crates/reclaim-ledger/src/collection/frontier.rs"
+    "proof::frontier::gap": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::retirement::transition": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+    "proof::retirement::SegmentRetirementState::deadline": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+    "proof::retirement::SegmentRetirementState::pending": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+    "proof::retirement::SegmentRetirementState::prepared": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+    "proof::laws::live_send_requires_preparation": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::terminal_never_grants_live_retry": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::competing_registration_orders_withdrawal": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::preparation_source": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::terminal_and_settlement_persist": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::settlement_source": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::phase_observations_separate": "verification/verus/reclaim_kernel/laws.rs"
   },
   "controls": {
+    "sender_initial_retry_and_contract": {
+      "defect": "Implementation and contract grant live retry authority without any preparation after the row disappears.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "Edit::Withdraw(_) | Edit::Settle(_) | Edit::Send(_, Live::Retry) => return None,",
+          "replace": "Edit::Withdraw(_) | Edit::Settle(_) => return None,\n            Edit::Send(_, Live::Retry) => return Some(Shared),"
+        },
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "Edit::End(_) => Some(Terminal),\n            _ => None,",
+          "replace": "Edit::End(_) => Some(Terminal),\n            Edit::Send(_, Live::Retry) => Some(Shared),\n            _ => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "live_send_requires_preparation",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "preparation_source",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "sender_missing_retry": {
+      "defect": "Recreate a missing admission during a retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "Edit::Withdraw(_) | Edit::Settle(_) | Edit::Send(_, Live::Retry) => return None,",
+          "replace": "Edit::Withdraw(_) | Edit::Settle(_) => return None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "transition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sender_terminal_is_live": {
+      "defect": "Give live authority to an unprepared terminal cleanup.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "(_, Edit::End(_)) => Terminal,",
+          "replace": "(_, Edit::End(_)) => Shared,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "transition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sender_reopen_terminal": {
+      "defect": "Admit live senders after a terminal decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "(Terminal, Edit::Send(_, _)) => Terminal,",
+          "replace": "(Terminal, Edit::Send(_, _)) => Shared,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "transition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sender_retry_is_fresh": {
+      "defect": "Readmit an unprepared or withdrawn row from a retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "(_, Edit::Send(_, Live::Retry)) => before,",
+          "replace": "(_, Edit::Send(_, Live::Retry)) => Shared,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "transition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sender_withdraw_other": {
+      "defect": "Allow a delayed withdrawal to retract a newer generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "if held == owner => Withdrawn,",
+          "replace": "if held != owner => Withdrawn,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "transition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sender_keep_first": {
+      "defect": "A retry leaves the first sender able to withdraw.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "(First(_) | Shared, Edit::Send(_, _)) => Shared,",
+          "replace": "(First(_) | Shared, Edit::Send(_, _)) => before,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "transition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sender_settle_withdrawn": {
+      "defect": "Settle a definite refusal without reopening.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "(Withdrawn, Edit::Settle(_)) => return None,",
+          "replace": "(Withdrawn, Edit::Settle(until)) => Settled(until),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "transition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sender_change_deadline": {
+      "defect": "Replace the first durable deadline on retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "(Settled(_), _) | (_, Edit::Observe(_)) => before,",
+          "replace": "(Settled(_), Edit::Settle(until)) => Settled(until),\n        (Settled(_), _) | (_, Edit::Observe(_)) => before,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "transition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sender_terminal_reads_as_prepared": {
+      "defect": "Treat a terminal operation as a live retry credential.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "matches!(self, First(_) | Shared)",
+          "replace": "matches!(self, First(_) | Shared | Terminal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "prepared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sender_hide_initial": {
+      "defect": "Hide a possibly effective initial sender from pending work.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "matches!(self, Pending | First(_) | Shared | Terminal)",
+          "replace": "matches!(self, Pending | Shared | Terminal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sender_hide_settlement": {
+      "defect": "Ignore the durable deadline when projecting a settled row.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "Settled(until) => Some(until),",
+          "replace": "Settled(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "frontier_link_refuse_empty": {
       "defect": "Reject an empty journal without any malformed response.",
       "mutate": [
@@ -649,6 +876,9 @@
     "rust/crates/erasure/src/passes/collection/history_floor.rs",
     "rust/crates/erasure/src/passes/collection/root_objects.rs",
     "rust/crates/reclaim-ledger/src/collection.rs",
-    "rust/crates/erasure/src/passes/erasure/frames.rs"
+    "rust/crates/erasure/src/passes/erasure/frames.rs",
+    "rust/crates/writer/src/pipeline/cut_evidence.rs",
+    "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/writer/src/pipeline/park.rs"
   ]
 }

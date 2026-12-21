@@ -198,6 +198,8 @@ Ordinary commits can advance during replication lag, while effects with causes a
 
 ### Erasure across regions
 
+Each segment has one [retirement row](reclamation.md#pending-segment-attempts) binding sender authority and settlement to its fenced extent.
+A retry that loses a race to withdrawal, terminal work or disposal cannot recreate authority from an earlier read.
 The [segment journal](../../rust/crates/reclaim-ledger/src/collection.rs) reports the first physical location whose key retirement remains unproved.
 The index rejects duplicate identities and competing links, including competing beginnings.
 It maps each observed parent to a journal position and the walk checks the observed header before following a link.

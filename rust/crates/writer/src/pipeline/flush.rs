@@ -1898,11 +1898,7 @@ impl FlushWriter<'_> {
         let tail_ids: BTreeSet<_> = stand.tail.iter().map(|segment| segment.id).collect();
         let retirements = records.segment_retirements(self.database.options.database).await?;
         let has_extra_outstanding = retirements.iter().any(|(segment, record)| {
-            matches!(
-                record.state,
-                rtdb_reclaim_ledger::collection::SegmentRetirementState::Pending
-                    | rtdb_reclaim_ledger::collection::SegmentRetirementState::Withdrawn
-            ) && !tail_ids.contains(&logkeeper_contract::SegmentId(segment.as_u128()))
+            record.state.deadline().is_none() && !tail_ids.contains(&logkeeper_contract::SegmentId(segment.as_u128()))
                 && Lsn(record.extent.end) <= drop_limit
         });
         let immediate_pred = immediate_covered_predecessor(&stand, &seat_db);

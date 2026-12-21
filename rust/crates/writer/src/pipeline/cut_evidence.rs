@@ -444,12 +444,13 @@ where
     let extent = SegmentExtent::fenced(&segment.genesis, end);
     match records.segment_drop(log.database(), segment_id, extent).await.map_err(DropCoveredError::Evidence)? {
         Some(SegmentRetirementState::Settled(_)) => return Ok(DropDisposition::Dropped),
-        Some(SegmentRetirementState::Pending)
-            if records.has_segment_drop_sender(log.database(), segment_id).await.map_err(DropCoveredError::Evidence)? =>
-        {
+        Some(state) if state.prepared() => {
             return records.resume_segment_drop(log, segment.id, extent, Some((coverage, roots))).await;
         }
-        Some(SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn) | None => {}
+        Some(SegmentRetirementState::Terminal) => {
+            return records.reconcile_segment_drop_if_tombstoned(log, segment.id, extent).await.map_err(DropCoveredError::Evidence);
+        }
+        _ => {}
     }
     let retirements = records.segment_retirements(log.database()).await.map_err(DropCoveredError::Evidence)?;
     if !rtdb_reclaim_ledger::collection::predecessor_drop_admitted(&retirements, segment, &log.db, extent) {

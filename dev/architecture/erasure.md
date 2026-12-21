@@ -198,6 +198,7 @@ The prior witnessed wait remains applicable because an ordinary later revision p
 A new attempt changes the digest even on the same ring.
 A later follow does not reveal the outcome of an ambiguous send.
 The final review independently requires regional confirmation, reader expiry, frame destruction and image retirement.
+Every [segment retirement](reclamation.md#pending-segment-attempts) lacking a settled deadline can hold a frame, including a terminal operation awaiting regional confirmation.
 The shared subject index handles claims, backoff and moves, while the existing shard summaries and queue supply restart discovery.
 No restart pass lists receipts, issuers or ledgers.
 An exact visit reads one committed cut and reviews its current digest and covered and lost members, even behind a blocked retirement prefix or with removal disabled.
