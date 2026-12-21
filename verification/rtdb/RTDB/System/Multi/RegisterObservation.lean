@@ -14,7 +14,7 @@ open RecoveredImage (Header)
 noncomputable section
 
 set_option maxRecDepth 8192
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 variable {R : Type} (x : Input R)
 
@@ -39,6 +39,23 @@ private theorem boundaryClosed (a : Nat) : (boundary a).closed = true :=
 private theorem singleClosed (a : Nat) : (single a).closed = true :=
   (covered_iff (single a) (by decide : 11 ≤ 12)).2 rfl
 
+/- The register algebra depends only on the two catalogs and their guards.
+Keep each actual stage as a parameter with its defining equation so that
+the kernel never needs to evaluate the journal to compare register tags. -/
+private theorem sendsFor (a b : Nat) (old current : List R) (u v : Checks)
+    (early : u.accepts = true) (late : v.accepts = true)
+    (prior pending done : Tagged (List R))
+    (start : prior = (boundary a).finish old ⟨0, NativePublication.empty (List R)⟩ u)
+    (stage : pending = (single b).pending current prior)
+    (finish : done = (single b).finish current prior v) :
+    cas prior 2 2 (.hot [0, 6, 11] .absent (some (11, current))) =
+      (.applied, pending) ∧
+    pending.tag = 3 ∧ (pending.value.roots 11).winner = none ∧
+    cas pending 3 2 (promote current) = (.applied, done) := by
+  rw [stage, finish, start]
+  simp only [Plan.finish, early, late, Plan.registered, boundaryClosed, singleClosed, ite_true]
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
 /-- Distinct matched predecessors. If the second send never reached the
 register, the same missing caller response leaves only the pending edit. -/
 theorem sends (h : Decoded x) :
@@ -46,37 +63,82 @@ theorem sends (h : Decoded x) :
       (.applied, stagedBook x) ∧
     (stagedBook x).tag = 3 ∧ ((stagedBook x).value.roots 11).winner = none ∧
     cas (stagedBook x) 3 2 (promote x.written.catalog) = (.applied, book x) := by
-  unfold book stagedBook
-  rw [Plan.finish, ite_eq_left h.late, first x h]
-  simp only [Plan.registered, boundaryClosed, singleClosed, ite_true]
-  exact ⟨rfl, rfl, rfl, rfl⟩
+  exact sendsFor x.old x.base.catalog (x.tag x.old) x.written.catalog x.earlier x.later h.early h.late
+    x.prior (stagedBook x) (book x) rfl rfl rfl
+
+private theorem transitionFor (a b : Nat) (old current : List R) (u v : Checks)
+    (early : u.accepts = true) (late : v.accepts = true)
+    (prior done : Tagged (List R))
+    (start : prior = (boundary a).finish old ⟨0, NativePublication.empty (List R)⟩ u)
+    (finish : done = (single b).finish current prior v) :
+    (prior.value.roots 6).winner = some old ∧ prior.tag = 2 ∧
+    done.tag = 4 ∧ done.value.latest = 11 ∧
+    (done.value.roots 6).winner = some old ∧
+    (done.value.roots 11).winner = some current := by
+  rw [finish, start]
+  simp only [Plan.finish, early, late, Plan.registered, boundaryClosed, singleClosed, ite_true]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem transition (h : Decoded x) :
     (x.prior.value.roots 6).winner = some (x.tag x.old) ∧ x.prior.tag = 2 ∧
     (book x).tag = 4 ∧ (book x).value.latest = 11 ∧
     ((book x).value.roots 6).winner = some (x.tag x.old) ∧
     ((book x).value.roots 11).winner = some x.written.catalog := by
-  unfold book
-  rw [Plan.finish, ite_eq_left h.late, first x h]
-  simp only [Plan.registered, boundaryClosed, singleClosed, ite_true]
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  exact transitionFor x.old x.base.catalog (x.tag x.old) x.written.catalog x.earlier x.later h.early h.late
+    x.prior (book x) rfl rfl
 
-/-- The guarded decoder returns this entire slot, including pending and
-pinned references. A winner equality alone would not give this equation. -/
-theorem current (h : Decoded x) : some ((book x).value.roots 11) = x.current := by
-  have present := (readback x h).2.2
-  unfold Input.current Plan.readback at present ⊢
+/-- Recover the slot from a successful read independently of how the
+catalog bytes and the read positions were computed. -/
+private theorem presentSlot {B D : Type} (p : Plan) (frontier : Nat)
+    (catalog : D) (prior : Tagged D) (checks : Checks)
+    (rows : Nat → B) (table : B → Option Nat)
+    (decode : B → Option NativePublication.Positioned.Section)
+    (first publication coverage n : Nat)
+    (done : Tagged D) (slot : Option (RecoveredImage.Register D))
+    (commit : done = p.finish catalog prior checks)
+    (read : slot = p.readback frontier catalog prior checks rows table decode first publication coverage)
+    (atSlot : p.id.through = n)
+    (present : (slot.bind fun r => r.winner) = some catalog) :
+    some (done.value.roots n) = slot := by
+  rw [commit, ← atSlot, read]
+  rw [read] at present
+  unfold Plan.readback at present ⊢
   split
   · rfl
   · rename_i missing
     rw [ite_eq_right missing] at present
     cases present
 
+/-- The guarded decoder returns this entire slot, including pending and
+pinned references. A winner equality alone would not give this equation. -/
+theorem current (h : Decoded x) : some ((book x).value.roots 11) = x.current :=
+  presentSlot (single x.base.catalog) 51 x.written.catalog x.prior x.later
+    x.rows x.table x.sectionAt
+    (x.reserve 12 (by decide) (by decide)).window.position
+    (x.reserve 13 (by decide) (by decide)).window.position
+    (x.reserve 14 (by decide) (by decide)).window.position
+    11 (book x) x.current rfl rfl rfl (readback x h).2.2
+
 theorem selected (h : Decoded x) (resolve : List R → Option (RootRef Nat (List R)))
     (bound : resolve x.written.catalog = some x.candidate.ref) :
     ((book x).value.roots 11).winner.bind resolve = some x.candidate.ref := by
   rw [(transition x h).2.2.2.2.2]
   exact bound
+
+private theorem competitorFor (a b : Nat) (old current other : List R) (u : Checks)
+    (early : u.accepts = true) (prior pending : Tagged (List R))
+    (start : prior = (boundary a).finish old ⟨0, NativePublication.empty (List R)⟩ u)
+    (stage : pending = (single b).pending current prior)
+    (different : other ≠ current) :
+    let raced := write pending 2 (promote other)
+    let retry := write raced 2 (promote current)
+    cas raced pending.tag 2 (promote current) = (.conflict, raced) ∧
+    (retry.value.roots 6).winner = some old ∧
+    (retry.value.roots 11).winner = some other ∧
+    (retry.value.roots 11).winner ≠ some current := by
+  rw [stage, start]
+  simp only [Plan.finish, early, Plan.registered, boundaryClosed, ite_true]
+  exact ⟨rfl, rfl, rfl, fun eq => different (Option.some.inj eq)⟩
 
 /-- A competitor wins the same cut between our GET and PUT. Even after
 refetch and successful recomputation our own catalog is not selected. -/
@@ -87,10 +149,22 @@ theorem competitor (h : Decoded x) (other : List R) (different : other ≠ x.wri
     (retry.value.roots 6).winner = some (x.tag x.old) ∧
     (retry.value.roots 11).winner = some other ∧
     (retry.value.roots 11).winner ≠ some x.written.catalog := by
-  unfold stagedBook
-  rw [first x h]
-  simp only [Plan.registered, boundaryClosed, ite_true]
-  exact ⟨rfl, rfl, rfl, fun eq => different (Option.some.inj eq)⟩
+  exact competitorFor x.old x.base.catalog (x.tag x.old) x.written.catalog other
+    x.earlier h.early x.prior (stagedBook x) rfl rfl different
+
+private theorem supersededFor (a b : Nat) (old current later : List R) (u v : Checks)
+    (early : u.accepts = true) (late : v.accepts = true)
+    (prior pending done : Tagged (List R))
+    (start : prior = (boundary a).finish old ⟨0, NativePublication.empty (List R)⟩ u)
+    (stage : pending = (single b).pending current prior)
+    (finish : done = (single b).finish current prior v) :
+    let next := write done 2 (.hot [0, 6, 16] (.covered (16, later)) none)
+    cas pending 3 2 (promote current) = (.applied, done) ∧
+    next.tag = 5 ∧ (next.value.roots 6).winner = some old ∧
+    (next.value.roots 11).winner = none ∧ (next.value.roots 16).winner = some later := by
+  rw [stage, finish, start]
+  simp only [Plan.finish, early, late, Plan.registered, boundaryClosed, singleClosed, ite_true]
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- A later Hot edit with a different required set. A delayed applied
 reply is still genuine but no longer supplies the current selection.
@@ -100,11 +174,8 @@ theorem superseded (h : Decoded x) (later : List R) :
     cas (stagedBook x) 3 2 (promote x.written.catalog) = (.applied, book x) ∧
     next.tag = 5 ∧ (next.value.roots 6).winner = some (x.tag x.old) ∧
     (next.value.roots 11).winner = none ∧ (next.value.roots 16).winner = some later := by
-  refine ⟨(sends x h).2.2.2, ?_⟩
-  unfold book
-  rw [Plan.finish, ite_eq_left h.late, first x h]
-  simp only [Plan.registered, boundaryClosed, singleClosed, ite_true]
-  exact ⟨rfl, rfl, rfl, rfl⟩
+  exact supersededFor x.old x.base.catalog (x.tag x.old) x.written.catalog later
+    x.earlier x.later h.early h.late x.prior (stagedBook x) (book x) rfl rfl rfl
 
 /-- On this run the two register edits are bracketed by the same Hot
 installation. Physical sampling and the absence of an intervening edit
@@ -235,7 +306,8 @@ theorem refetch (h : Decoded x) (sample : Scope Nat) (pin : Option (List R))
   · rintro ⟨⟨same, _, _, found⟩, delivered⟩
     exact ⟨same, resolved.mp found, delivered⟩
   · rintro ⟨rfl, allowed, delivered⟩
-    exact ⟨⟨rfl, rfl, (transition x h).2.2.2.1.symm, resolved.mpr allowed⟩, delivered⟩
+    rw [(head x h).2.2.2.2]
+    exact ⟨⟨rfl, rfl, rfl, resolved.mpr allowed⟩, delivered⟩
 
 /-- Index the put-time sample by the pending edit, before publication.
 The through coordinate names the requested cut, not the latest winner.
@@ -252,6 +324,12 @@ the later register read have different generation coordinates. -/
 def resolveAt (sample : Scope Nat) (pin : Option (List R)) (catalog : List R) :=
   observe (scope x) sample (some catalog) (fun _ => carried x.object pin) x.candidate.ref
 
+private theorem stagedGeneration {D : Type} (sample : Scope Nat) (db pool version : Nat)
+    (stage : Tagged D)
+    (recorded : sample = ⟨db, pool, 2, version, stage.value.epoch, stage.tag, 11⟩)
+    (tag : stage.tag = 3) : sample.generation = 3 := by
+  rw [recorded, tag]
+
 theorem sampled (h : Decoded x) (freshHead : Scope Nat → Option Nat)
     (held : freshHead (putScope x) = some x.mark)
     (sample : Scope Nat) (same : sample = scope x)
@@ -260,18 +338,20 @@ theorem sampled (h : Decoded x) (freshHead : Scope Nat → Option Nat)
     (freshHead (putScope x)).map (fun n => min n 11) = some x.object.bytes.mask ∧
     x.object.bytes.mask = x.candidate.ref.lastMasking ∧
     resolveAt x sample pin x.written.catalog = some x.candidate.ref := by
-  refine ⟨(sends x h).2.1, ?_, ?_, rfl, ?_⟩
-  · rw [same]
-    exact (transition x h).2.2.1
+  refine ⟨?_, ?_, ?_, rfl, ?_⟩
+  · let state := SuccessorRun.through11 x.row x.first x.data x.suffix
+    exact stagedGeneration (putScope x) x.db state.pool state.ver (stagedBook x) rfl (sends x h).2.1
+  · rw [same, (head x h).2.2.2.2]
   · rw [held] <;> rfl
   · unfold resolveAt
     apply _root_.Logkeeper.RegisterObservation.exact_read.mpr
-    rw [same]
-    refine ⟨rfl, rfl, (transition x h).2.2.2.1.symm, ?_⟩
+    rw [same, (head x h).2.2.2.2]
+    refine ⟨rfl, rfl, rfl, ?_⟩
     change carried x.object pin x.written.catalog = some x.candidate.ref
     unfold carried
     exact ite_eq_left ⟨rfl, allowed⟩
 
+omit [DecidableEq R] in
 /-- Neither the catalog projection nor the committed chain determines
 the marker. Even a digest collision would leave different references.
 Native standalone Entry framing and equality of all RootPublish fields
