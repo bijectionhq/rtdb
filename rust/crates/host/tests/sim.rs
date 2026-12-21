@@ -1359,12 +1359,20 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
             }
         }
         if inject_disk {
-            // All replicas face write/sync/tear/reorder/slow faults, while read EIOs (sampled per
-            // thousand by SimDisk) and misdirected I/O stay scoped to the single faulted zone so
-            // multi-read fences cannot enter a multi-zone read-fault crash storm (X-10).
+            // X-10 (`f = 1`): healthy zones still experience realistic latency jitter and gray
+            // slow I/O, while destructive disk EIO, partial writes, sync failures, read EIO, and
+            // misdirected I/O stay scoped to the single faulted zone (`wall_ahead_keeper` +
+            // `same_zone_keeper`) so 2-of-3 quorum durability (including durable time reservations)
+            // cannot lose two zones simultaneously.
             cell.keepers().set_disk_faults(SimDiskFaults {
-                misdirected_io_ppm: 0,
+                enabled: true,
+                fail_before_write_ppm: 0,
+                fail_partial_write_ppm: 0,
+                fail_before_sync_ppm: 0,
                 fail_on_read_ppm: 0,
+                misdirected_io_ppm: 0,
+                crash_tear_tail_ppm: 0,
+                crash_reorder_ppm: 0,
                 ..faults
             });
         }
@@ -1373,11 +1381,15 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
 
         let wall_ahead_zone_idx = (rng.next_u64() % 3) as usize;
         let wall_ahead_keeper = members[wall_ahead_zone_idx].keeper;
+        // Reserve 25% of seeds (`seed % 4 == 0`) with `wall_ahead_keeper` on its original
+        // `StoreIncarnation` so `same_zone_keeper` can take permanent `misdirected_io_ppm` on live
+        // segments without losing both Zone `Z0` keepers for `Placement::Static` 3-zone `genesis`.
+        let apply_wall_ahead = wall_ahead && (!inject_disk || seed % 4 != 0);
         let ahead = Skew {
             offset_micros: rng.range_i64(250_000_000, 300_000_000),
             rate_ppm: NonZeroU32::new(rng.range_u64(1_000_000, 1_000_400) as u32).unwrap(),
         };
-        if wall_ahead {
+        if apply_wall_ahead {
             // Fresh media avoids a local JumpAhead refusal before the quorum can exclude this outlier.
             assert!(cell.keepers().stop(wall_ahead_keeper));
             cell.keepers().start(wall_ahead_keeper, KeeperMedia::Fresh, ahead).unwrap();
@@ -1396,11 +1408,30 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
 
         let same_zone_keeper = members[(wall_ahead_zone_idx + 3) % members.len()].keeper;
         if inject_disk {
-            // X-10: the forced wipe (`wall_ahead_keeper`) and silent corruption / read EIO
-            // (`same_zone_keeper`) share one zone, costing at most one zone per segment while
-            // keeping `same_zone_keeper` on its original StoreIncarnation so live segments hit it.
-            assert!(cell.keepers().set_replica_disk_faults(wall_ahead_keeper, faults));
-            assert!(cell.keepers().set_replica_disk_faults(same_zone_keeper, faults));
+            // X-10 (`f = 1` per zone): `wall_ahead_keeper` and `same_zone_keeper` share Zone `Z0`.
+            // When `apply_wall_ahead` wipes `wall_ahead_keeper` onto `Fresh` media (rotating its
+            // `StoreIncarnation` away from boot's `Placement::Static`), `same_zone_keeper` is the
+            // sole Zone `Z0` keeper usable for 3-zone `genesis`: give it all recoverable disk
+            // faults (write/partial-write/sync/read EIO + crash tears/reordering) while keeping
+            // permanent `misdirected_io_ppm` on `wall_ahead_keeper` only so Zone `Z0` never loses
+            // both keepers simultaneously. When `!apply_wall_ahead`, `same_zone_keeper` takes full
+            // `faults` while `wall_ahead_keeper` keeps `misdirected_io_ppm = 0`.
+            assert!(cell.keepers().set_replica_disk_faults(
+                wall_ahead_keeper,
+                if apply_wall_ahead {
+                    faults
+                } else {
+                    SimDiskFaults { misdirected_io_ppm: 0, ..faults }
+                },
+            ));
+            assert!(cell.keepers().set_replica_disk_faults(
+                same_zone_keeper,
+                if apply_wall_ahead {
+                    SimDiskFaults { misdirected_io_ppm: 0, ..faults }
+                } else {
+                    faults
+                },
+            ));
         }
 
         // Phase 1: Concurrent multi-client writes & linearizable reads on node-1 under dynamic faults + runtime partition.
@@ -1524,7 +1555,7 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
         node1_task.await.unwrap().unwrap();
         log_phase("node1 killed");
 
-        if wall_ahead {
+        if apply_wall_ahead {
             // Wipe and restart the WallAhead keeper over Fresh media at Skew::NONE to exercise LK-4
             // silent empty restart + quorum repair while returning it cleanly to nominal clock tolerance.
             log_phase("stopping wall_ahead_keeper");
@@ -1534,8 +1565,15 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
                 .start(wall_ahead_keeper, KeeperMedia::Fresh, Skew::NONE)
                 .unwrap();
             if inject_disk {
-                // Fresh media inherits only the cluster's transient faults.
+                // Fresh media inherits only the cluster's transient faults; keep
+                // `misdirected_io_ppm = 0` on `same_zone_keeper` until Phase 2 takeover completes
+                // so `node-2` always has a live Zone `Z0` keeper matching boot's `Placement::Static`
+                // for 3-zone `genesis` (`wall_ahead_keeper`'s `Fresh` wipe rotated its incarnation).
                 assert!(cell.keepers().set_replica_disk_faults(wall_ahead_keeper, faults));
+                assert!(cell.keepers().set_replica_disk_faults(
+                    same_zone_keeper,
+                    SimDiskFaults { misdirected_io_ppm: 0, ..faults },
+                ));
             }
         }
 

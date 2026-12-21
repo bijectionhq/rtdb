@@ -1968,6 +1968,9 @@ mod tests {
             fn plain_batch<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<PlainBatch>> {
                 self.inner.plain_batch(segment, at)
             }
+            fn plain_batch_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a Checkpoint, at: Lsn) -> BoxFuture<'a, ReadResult<PlainBatch>> {
+                self.inner.plain_batch_sealed(segment, sealed, at)
+            }
             fn recovery_bound<'a>(&'a self, segment: &'a SegmentRef, held: &'a BatchSeal) -> BoxFuture<'a, ReadResult<BatchSeal>> {
                 self.inner.recovery_bound(segment, held)
             }

@@ -441,8 +441,10 @@ impl Writes<'_> {
                             logkeeper_contract::Refusal::HeadMoved { .. } | logkeeper_contract::Refusal::Fenced,
                         )) => step = machine.advance(StepOutcome::AppendFencedOrHeadMoved),
                         // The seat gave up its capability itself (`Seat::install_settled`: the recovered end disagrees
-                        // with the unknown claim's settlement), so this recovery withdraws now, not on a later retry.
-                        Err(_) if seat.writer.is_withdrawn() => {
+                        // with the unknown claim's settlement, or `Seat::recover_append` consumed its capability on a
+                        // fenced reseal that could not settle), so this recovery withdraws now instead of leaving a
+                        // zombie writer holding no capability over a fenced segment.
+                        Err(_) if seat.writer.is_withdrawn() || !seat.writer.holds().await => {
                             step = machine.advance(StepOutcome::AppendFencedOrHeadMoved);
                         }
                         Err(error) => return Err(rtdb_log::write_error(error)),

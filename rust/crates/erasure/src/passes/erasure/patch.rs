@@ -121,19 +121,38 @@ pub(super) async fn read_metadata_patch(store: &UnitStore, successor: &Successor
     Replacement::decode(&key, bytes.as_ref())
 }
 
+/// Physical objects retained by one published metadata replacement: whole-object
+/// file dependencies (`data`, `metadata`, `sections`, auxiliaries) plus specific
+/// `(patch_object, patch_page)` entries kept live in its page overlay.
+#[derive(Clone, Debug, Default)]
+pub(super) struct PublishedDependencies {
+    pub(super) whole: BTreeSet<ObjectKey>,
+    pub(super) overlay_pages: BTreeSet<(ObjectKey, u32)>,
+}
+
+impl PublishedDependencies {
+    pub(super) fn all_objects(&self) -> impl Iterator<Item = &ObjectKey> {
+        self.whole.iter().chain(self.overlay_pages.iter().map(|(object, _)| object))
+    }
+}
+
 /// Bind the exact encoded descriptor (including sections, seals and roles) before
 /// reducing it to names for claim retention. The publication keys must be live.
 pub(super) async fn published_dependencies(
     store: &UnitStore, key: &ObjectKey, digest: [u8; 32],
-) -> Result<BTreeSet<ObjectKey>> {
+) -> Result<PublishedDependencies> {
     let bytes = store.read_object(key, ObjectRead::Whole).await?;
     if rtdb_store::sha256(&bytes) != digest {
         return Err(corrupt(format!("Published metadata differs from the written patch {key}")));
     }
     let replacement = Replacement::decode(key, &bytes)?;
-    let mut dependencies: BTreeSet<ObjectKey> = replacement.file.physical_keys().collect::<Result<_>>()?;
-    dependencies.extend(replacement.overlay_keys().cloned());
-    Ok(dependencies)
+    let whole: BTreeSet<ObjectKey> = replacement.file.physical_keys().collect::<Result<_>>()?;
+    let overlay_pages: BTreeSet<(ObjectKey, u32)> = replacement
+        .overlay
+        .iter()
+        .flat_map(|pages| pages.values().map(|page| (page.patch.clone(), page.page)))
+        .collect();
+    Ok(PublishedDependencies { whole, overlay_pages })
 }
 
 /// Writes, through `sealing`, a metadata patch at `key` replacing a file's metadata with `file`'s.

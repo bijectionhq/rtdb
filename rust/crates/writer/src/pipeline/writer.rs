@@ -650,8 +650,19 @@ impl Observations {
     fn publish(&self, database: &WriterCore) {
         *self.fresh.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = database.seat_status().fresh_probe();
         *self.register.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = database.seat_status().floor_register();
-        self.status.send_replace(WriterStatus::of(database));
+        let next = WriterStatus::of(database);
+        let wake_residency = {
+            let prev = self.status.borrow();
+            (next.needs_reseal && !prev.needs_reseal) || next.occupancy != prev.occupancy
+        };
+        self.status.send_replace(next);
         self.publish_snapshot(database);
+        if wake_residency {
+            let notify = database.on_progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+            if let Some(notify) = notify {
+                notify();
+            }
+        }
     }
 
     fn publish_snapshot(&self, database: &WriterCore) {

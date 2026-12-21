@@ -1310,6 +1310,9 @@ impl logkeeper_contract::SegmentReads for ConcurrentHeadRead {
     fn plain_batch<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, at: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::PlainBatch>> {
         self.inner.plain_batch(segment, at)
     }
+    fn plain_batch_sealed<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, sealed: &'a logkeeper_contract::Checkpoint, at: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::PlainBatch>> {
+        self.inner.plain_batch_sealed(segment, sealed, at)
+    }
     fn recovery_bound<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, held: &'a logkeeper_contract::BatchSeal) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal>> {
         self.inner.recovery_bound(segment, held)
     }
@@ -1386,6 +1389,9 @@ impl logkeeper_contract::SegmentReads for ScriptedFenceRound {
     }
     fn plain_batch<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, at: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::PlainBatch>> {
         self.inner.plain_batch(segment, at)
+    }
+    fn plain_batch_sealed<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, sealed: &'a logkeeper_contract::Checkpoint, at: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::PlainBatch>> {
+        self.inner.plain_batch_sealed(segment, sealed, at)
     }
     fn recovery_bound<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, held: &'a logkeeper_contract::BatchSeal) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal>> {
         self.inner.recovery_bound(segment, held)

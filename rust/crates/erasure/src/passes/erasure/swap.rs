@@ -17,7 +17,7 @@ use uuid::Uuid;
 use super::{
     EraseOutcome, data_object, follows, sealed_object,
     audit::{ContentAudit, Read},
-    patch::{FileView, Patcher, WrittenPatch, published_dependencies},
+    patch::{FileView, Patcher, PublishedDependencies, WrittenPatch, published_dependencies},
     plan::{ErasePlan, Erased, Member, SegmentPages, SourceCuts, in_subtree},
 };
 use crate::ErasureStorage;
@@ -34,31 +34,40 @@ struct CarriedFiles {
 struct RingSwap {
     edits: Vec<ObjectErasure>,
     dependencies: BTreeSet<ObjectKey>,
+    retained_whole: BTreeSet<ObjectKey>,
+    retained_pages: BTreeSet<(ObjectKey, u32)>,
 }
 
 impl RingSwap {
-    fn new(edits: Vec<ObjectErasure>, written: &mut BTreeMap<ObjectKey, BTreeSet<ObjectKey>>) -> Result<Self> {
+    fn new(edits: Vec<ObjectErasure>, written: &mut BTreeMap<ObjectKey, PublishedDependencies>) -> Result<Self> {
         use super::patch::PatchKind;
         let mut dependencies = BTreeSet::new();
+        let mut retained_whole = BTreeSet::new();
+        let mut retained_pages = BTreeSet::new();
         for edit in &edits {
             let Some(successors) = edit.change.successors() else { continue };
             for page in successors.iter() {
                 let key = ObjectKey::new(&page.successor.patch)?;
                 if PatchKind::of(key.as_str())? == PatchKind::Metadata {
-                    let objects = written.remove(&key).ok_or_else(|| super::corrupt("Missing written metadata patch"))?;
-                    dependencies.extend(objects);
+                    let deps = written.remove(&key).ok_or_else(|| super::corrupt("Missing written metadata patch"))?;
+                    dependencies.extend(deps.all_objects().cloned());
+                    retained_whole.extend(deps.whole);
+                    retained_pages.extend(deps.overlay_pages);
+                    retained_whole.insert(key.clone());
+                } else {
+                    retained_pages.insert((key.clone(), page.successor.page));
                 }
                 dependencies.insert(key);
             }
         }
-        Ok(Self { edits, dependencies })
+        Ok(Self { edits, dependencies, retained_whole, retained_pages })
     }
 
     /// Publish metadata before removing sections on other rings, even when two rings
     /// each carry metadata and a section replaced by the other.
     fn ordered(
         by_ring: BTreeMap<KeyringId, Vec<ObjectErasure>>, after_metadata: &BTreeSet<ObjectKey>,
-        mut written: BTreeMap<ObjectKey, BTreeSet<ObjectKey>>,
+        mut written: BTreeMap<ObjectKey, PublishedDependencies>,
     ) -> Result<Vec<(KeyringId, Self)>> {
         let mut publish = Vec::new();
         let mut retire = Vec::new();
@@ -89,11 +98,26 @@ impl RingSwap {
             return Err(super::corrupt("Unselected metadata patch in one swap"));
         }
         publish.extend(retire);
-        let retained: BTreeSet<_> = publish.iter().flat_map(|(_, swap)| &swap.dependencies).collect();
-        if publish.iter().flat_map(|(_, swap)| &swap.edits)
-            .any(|edit| edit.punctures() && retained.contains(&edit.object))
-        {
-            return Err(super::corrupt("A replacement still names an object selected for puncture"));
+        let retained_whole: BTreeSet<_> = publish.iter().flat_map(|(_, swap)| &swap.retained_whole).collect();
+        let retained_pages: BTreeSet<_> = publish.iter().flat_map(|(_, swap)| &swap.retained_pages).collect();
+        if let Some(edit) = publish.iter().flat_map(|(_, swap)| &swap.edits).find(|edit| {
+            match edit.change.puncture() {
+                None => false,
+                Some(LeafPuncture::Whole) => {
+                    retained_whole.contains(&edit.object)
+                        || retained_pages.iter().any(|(object, _)| *object == edit.object)
+                }
+                Some(LeafPuncture::Pages(pages)) => {
+                    retained_whole.contains(&edit.object)
+                        || pages.iter().any(|&page| retained_pages.contains(&(edit.object.clone(), page)))
+                }
+            }
+        }) {
+            return Err(super::corrupt(format!(
+                "A replacement still names an object selected for puncture: object={} puncture={:?}",
+                edit.object,
+                edit.change.puncture(),
+            )));
         }
         Ok(publish)
     }
@@ -997,6 +1021,32 @@ async fn partial_swap_protects_the_entire_metadata_replacement_or_refuses_cleanu
         assert!(retained.contains(&ObjectKey::new(name(sequence).to_string()).unwrap()));
     }
     assert!(!retained.contains(&ObjectKey::new(name(4).to_string()).unwrap()));
+
+    // A partial page puncture on a prior `.pages` patch object is valid when the replacement's
+    // overlay retains only *other* pages of that patch object, and refused when it punctures
+    // either a retained page or the whole object.
+    let prior_pages = ObjectKey::new("data/test/patches/00000000000000000000000000000001/0000000000000001-p.pages").unwrap();
+    let overlay_deps = PublishedDependencies {
+        whole: BTreeSet::new(),
+        overlay_pages: BTreeSet::from([(prior_pages.clone(), 1)]),
+    };
+    let overlay_records = BTreeMap::from([(key.clone(), overlay_deps)]);
+    let page_seal = UnitSeal { object: 2, ..edit().seal };
+    let disjoint_puncture = ObjectErasure::puncture(
+        prior_pages.clone(),
+        page_seal,
+        LeafPuncture::pages(BTreeSet::from([2, 3])).unwrap(),
+    );
+    let swaps = plan(vec![edit(), disjoint_puncture], overlay_records.clone()).unwrap();
+    assert!(swaps[0].1.dependencies.contains(&prior_pages));
+    let overlapping_puncture = ObjectErasure::puncture(
+        prior_pages.clone(),
+        page_seal,
+        LeafPuncture::pages(BTreeSet::from([1, 2])).unwrap(),
+    );
+    assert!(plan(vec![edit(), overlapping_puncture], overlay_records.clone()).is_err());
+    let whole_puncture = ObjectErasure::puncture(prior_pages, page_seal, LeafPuncture::Whole);
+    assert!(plan(vec![edit(), whole_puncture], overlay_records).is_err());
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -1097,7 +1147,7 @@ fn cross_ring_retirements_follow_both_publications_even_for_cyclic_placement() {
         ]);
     }
     let written = [1, 2].into_iter().map(|ring| {
-        (ObjectKey::new(format!("data/test/patches/{ring}.meta")).unwrap(), BTreeSet::new())
+        (ObjectKey::new(format!("data/test/patches/{ring}.meta")).unwrap(), PublishedDependencies::default())
     }).collect();
     let swaps = RingSwap::ordered(groups, &later, written).unwrap();
     assert_eq!(swaps.len(), 4);

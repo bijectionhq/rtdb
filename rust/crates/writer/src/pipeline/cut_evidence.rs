@@ -410,7 +410,10 @@ impl WriteView<'_> {
             for (at, record) in page.records {
                 if at != next || at > through { return Err(invalid_evidence()); }
                 if batch.as_ref().is_none_or(|batch| !batch.seal().holds(at)) {
-                    batch = Some(log.segments.plain_batch(segment, at).await.map_err(log_error)?);
+                    batch = Some(match &sealed {
+                        Some(checkpoint) => log.segments.plain_batch_sealed(segment, checkpoint, at).await,
+                        None => log.segments.plain_batch(segment, at).await,
+                    }.map_err(log_error)?);
                 }
                 let current_batch = batch.as_ref().expect("batch holding the record was read");
                 self.database.db_log

@@ -4037,6 +4037,10 @@ mod tests {
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::PlainBatch>> {
             unimplemented!("clock-only witness test harness")
         }
+        fn plain_batch_sealed<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: &'a logkeeper_contract::Checkpoint, _: logkeeper_contract::Lsn)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::PlainBatch>> {
+            unimplemented!("clock-only witness test harness")
+        }
         fn recovery_bound<'a>(&'a self, _: &'a logkeeper_contract::SegmentRef, _: &'a logkeeper_contract::BatchSeal)
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal>> {
             unimplemented!("clock-only witness test harness")
