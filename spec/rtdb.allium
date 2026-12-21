@@ -489,6 +489,11 @@ invariant EncoderIdentity {
 -- Won.before_settlement keeps the install, recipient and final head read fixed while a stale settlement read with the predecessor nonce yields no core and no reply.
 -- For a fresh opener, SuccessorClaim.refine_issued uses HotPublication.Opened.delivered with a matched conditional update and two authenticated reads in this database and pool (LK-5, X-2).
 -- Annex writes between the update, settlement and Seat::leased preserve the opening epoch.
+-- SuccessorClaim.RegisterHistory carries the full last read and earlier seal nonces within one open register (LK-5, X-2).
+-- In this schedule each admitted annex write advances the tag and version together, including writes of unchanged bytes.
+-- The next matched proposal extends that read by bounded annex writes only and uses a nonce absent from the carried prefix.
+-- Consecutive opening versions leave no room for an intervening annex write.
+-- Tag numbering is a witness for this schedule, with no numerical order required of provider tags.
 -- Private custody associates the database, segment, authenticated writer key and seal nonce with one recipient proposal in the deployment (X-1, P4-11-tenure-binding).
 -- The emitted claim supplies the database, node, boot and guard, and Won.append_origin identifies that same turn for an append using its proposal.
 -- Losing delivery leaves the same public observations without a seat.
