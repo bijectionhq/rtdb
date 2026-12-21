@@ -73,6 +73,8 @@ import RTDB.System.Multi.SecondFlush
 import RTDB.System.Multi.SecondPublication
 import RTDB.System.Multi.TenureAllocation
 import RTDB.System.Multi.ThirdTenure
+import RTDB.System.Multi.PublicationReentry
+import RTDB.System.Multi.RepairedReentry
 import RTDB.System.Multi.SecondObservation
 import RTDB.System.Multi.ProducedPackets
 import RTDB.System.Multi.StaleWriter

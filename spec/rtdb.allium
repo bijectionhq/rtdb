@@ -468,6 +468,10 @@ invariant EncoderIdentity {
 -- Refinement map, for a reachable state with ChainInjective H.
 -- A tenure is a maximal run of Hot installs whose heads record one writer epoch. The epoch is the head version of the seal that began the run (a wake, a failover or a handoff).
 -- A roll or a fenced writer's self-seal installs a Hot segment and keeps the epoch, and an annex write advances the head version and installs nothing, so neither begins a tenure (log.allium HeldSeatAnswersOnlyForItsTenure). Its owner is the placement of the first install.
+-- Multi.RepairedReentry.handoff uses the all-member sample after voter three accepts through 18 and the trim reaches voter one.
+-- Multi.RepairedReentry.distinct separates this survivor from the unprepared third slot even though their logical histories agree.
+-- Multi.RepairedReentry.reopen carries that survivor’s actual tenure and the four sent packet identities through the new opening (unchecked).
+-- The numeric database and incarnation must be bound in the same deployment, and native predecessor retirement still requires LK-16.
 -- Multi.PublicationReentry.handoff consumes the exact transferred writer attestation at 18 and reports 19 through 22 on the same segment (unchecked).
 -- The ideal trim leaves both voters holding 19 through 22, while only voter two of the pair still holds 18.
 -- Multi.PublicationReentry.reenter inherits the reported tip 22 and allocates 23 and 24 within the next segment.
