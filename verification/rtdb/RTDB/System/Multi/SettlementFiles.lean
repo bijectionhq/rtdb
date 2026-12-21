@@ -551,4 +551,33 @@ theorem swappedByCodec (g : Group M R) (n : Nat) (prev : NativeControl.Slot V) (
 
 end Physical
 
+/-! ## The Own group of a second image -/
+
+section Customer
+
+variable {M S A E : Type} {hash : Bytes → Nat} {enc : CheckpointMaterial.Encoding}
+  {c : SecondImage.TableCodecs M S (CheckpointMaterial.Payload A E)}
+
+/-- The Own group of a second image: the material file under catalog table 1 and the receipt file
+under table 3 (the table identities of `SecondImage.tree`), with the image's names, contents and
+versions, published through the image's cut from the tables' flushed position.
+The session file is in no group. -/
+def ofCustomer (k : SecondImage.Customer hash enc c) (flushed : Nat) :
+    Group M (CheckpointMaterial.Payload A E) where
+  window := ⟨flushed, k.through, k.first, k.last⟩
+  material := ⟨1, k.names.material, k.contents.material⟩
+  receipts := ⟨3, k.names.receipt, k.contents.receipt⟩
+  tables := by decide
+  names := k.distinct.2.1
+
+/-- The group's two files are the image's material and receipt files. -/
+theorem ofCustomer_agrees (k : SecondImage.Customer hash enc c) (flushed : Nat) :
+    (ofCustomer k flushed).materialFile hash c.material =
+      (SecondImage.files hash c k.names k.first k.last k.contents).material ∧
+    (ofCustomer k flushed).receiptsFile hash c.receipt =
+      (SecondImage.files hash c k.names k.first k.last k.contents).receipt :=
+  agrees hash c k.names k.contents (ofCustomer k flushed) rfl rfl rfl rfl
+
+end Customer
+
 end RTDB.System.Multi.SettlementFiles
