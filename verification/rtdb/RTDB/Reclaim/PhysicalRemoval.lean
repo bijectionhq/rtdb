@@ -549,8 +549,13 @@ theorem ranked_removal :
     RetirementCertificate.current_unheld_retirement_can_be_certified 11 retired.identity,
     keyed_land keyed 1 _ sole, run, Steps.settled run census, by decide, by decide⟩
 
-/-- A re-uploaded newer version at the same key breaks the sole probe, and the key erase
-would then remove a version the grant does not name. -/
+/-- Separator for a model without the admission register: a re-uploaded newer version at the
+same key breaks the sole probe, and the key erase would then remove a version the grant does
+not name. Production root keys (`KeyFamily::RootOfPositions`, which `requires_close`) are
+fenced by the register: `RetirementProbe::close` replaces only `Open { sends: 0 }` with
+`Closed`, an upload racing before close keeps `sends ≠ 0` so the probe refuses and the key is
+skipped, and none is admitted after close. That register is the production premise behind
+`SoleAt`, so this is not a production hazard. -/
 theorem reupload_breaks_probe :
     ¬ SoleAt (providerKey retired.identity) retired.identity (replacement :: probed) ∧
     eraseKey (providerKey retired.identity) (replacement :: probed) ≠

@@ -818,6 +818,7 @@ rule SettleInterruptedExactRemoval {
     -- Provider erasure of every version at one key equals exact removal only when no other version shares that key.
     -- Root collection grants a key from the ranking, and the retirement probe on that key fixes the certified version before the key is erased.
     -- The key erase is that exact removal only when the probe's complete listing shows no other version at the key, and a live pin grants no key at all.
+    -- For root objects the admission register supplies that premise: close replaces only an open register with no outstanding send, a racing upload makes the probe refuse and skip the key, and no upload is admitted after close.
     when: ExactRemovalListed(removal, holder, generation, listing)
     requires: generation = removal.generation
         and listing.complete
