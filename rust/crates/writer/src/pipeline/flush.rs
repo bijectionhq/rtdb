@@ -1137,11 +1137,8 @@ impl FlushWriter<'_> {
         let Some(start) = self.database.flush_start(self.database.state(), trigger) else { return Ok(None) };
         if let FlushStart::Fresh = start {
             self.resolve_flush_erasures().await?;
-            let head = self.database.state().transactions.head();
-            let Some(hi) = head.live().latest_completed_tx() else { return Ok(None) };
-            let position = u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?;
-            let seal = self.seal_tip(writer_epoch).await?;
-            let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::FlushCut::Own { through_tx: Version(position), seal })?;
+            let Some(cut) = self.seal_tip().await? else { return Ok(None) };
+            let sections = rtdb_history::Entry::single(&cut)?;
             self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
         }
         self.cut_upload().await.map(Some)
@@ -1209,11 +1206,15 @@ impl FlushWriter<'_> {
         }))
     }
 
-    /// This writer's committed seal over the committed tip, which a new cut covers. A writer cuts its own tip at or above
-    /// its segment's first record, which a claim's boundary cut, a birth or a write takes before any row can be live.
-    async fn seal_tip(&mut self, _writer_epoch: AppendAuthority) -> Result<[u8; rtdb_fold_persisted::sections::BATCH_SEAL_BYTES]> {
+    /// Sample the transaction version and physical end from one post-erasure prefix.
+    /// The seat supplies the seal. The section append rechecks authority after the await.
+    async fn seal_tip(&self) -> Result<Option<rtdb_fold_persisted::sections::FlushCut>> {
+        let state = self.database.state();
+        let Some(hi) = state.transactions.head().live().latest_completed_tx() else { return Ok(None) };
+        let through_tx = u64::try_from(hi.tx_id.0).map(Version)
+            .map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?;
+        let head = state.head;
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        let head = self.database.state().head;
         if head < seat.segment().genesis.base {
             return Err(Anomaly::from_code(crate::errors::FLUSH, "A writer's own cut lies below its segment's first record"));
         }
@@ -1221,7 +1222,8 @@ impl FlushWriter<'_> {
             .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?;
         let mut bytes = Vec::with_capacity(rtdb_fold_persisted::sections::BATCH_SEAL_BYTES);
         seal.put(&mut bytes);
-        bytes.try_into().map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A batch seal is not a flush cut seal's size"))
+        let seal = bytes.try_into().map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A batch seal is not a flush cut seal's size"))?;
+        Ok(Some(rtdb_fold_persisted::sections::FlushCut::Own { through_tx, seal }))
     }
 
     /// Records each of an uploaded cut's publications in its keyring, then appends its `Publish` records, which the
@@ -2608,12 +2610,12 @@ impl FlushRead<'_> {
     /// The actor owns the fold and reservations, but the log can revoke the opening independently.
     /// A control reserves a position without staging a transaction.
     pub(super) fn settled_authority(&self) -> Result<Option<AppendAuthority>> {
-        let epoch = self.database.authority()?;
+        let writer = self.database.authorized_writer()?;
+        let epoch = writer.writer_epoch;
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let state = self.database.state();
         if seat.epoch != epoch.epoch || state.epoch > epoch.epoch { return Err(no_writer()); }
-        self.database.require_live_seat()?;
-        let writer = self.database.seat.phase.serving().ok_or_else(no_writer)?;
+        seat.require_current().map_err(rtdb_log::segment_log::segment_log_error)?;
         Ok((writer.acknowledged == state.head
             && writer.pipeline.in_flight() == 0
             && writer.next == next(state.head)?).then_some(epoch))
@@ -2891,15 +2893,26 @@ mod publication_tests {
         let epoch = writer.authority().unwrap();
         writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
         let tip = writer.state().head;
+        writer.flush_cut.upload_gate = Some(Arc::new(tokio::sync::Semaphore::new(0)));
         let first = writer.flush_writer().begin_cut(epoch, Trigger::Park).await.unwrap().unwrap();
         assert_eq!(writer.state().head.0, tip.0 + 1);
         let frontier = first.frontier;
-        drop(first);
+        let pending = writer.state().cut.clone().unwrap();
+        let CutTip::Own(seal) = pending.tip else { panic!("expected an own cut") };
+        assert_eq!(seal.last, tip);
+        let mut stalled = Box::pin(first.upload());
+        assert!(futures::poll!(&mut stalled).is_pending());
+        drop(stalled);
+        writer.flush_cut.upload_gate = None;
         writer.apply_transaction(&put(2, 2, "after")).await.unwrap();
         let later = writer.state().head;
         let resumed = writer.flush_writer().begin_cut(epoch, Trigger::Policy).await.unwrap().unwrap();
         assert_eq!(writer.state().head, later);
         assert_eq!(resumed.frontier, frontier);
+        let retained = writer.state().cut.as_ref().unwrap();
+        assert_eq!((retained.at, retained.tip, retained.hi), (pending.at, pending.tip, pending.hi));
+        assert!(Arc::ptr_eq(&retained.meta, &pending.meta));
+        assert_eq!(resumed.frozen.as_ref().map(FrozenLive::hi), pending.hi);
     }
 
     #[tokio::test]

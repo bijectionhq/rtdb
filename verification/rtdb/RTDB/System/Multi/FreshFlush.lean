@@ -79,6 +79,55 @@ theorem resume {epoch ack : Nat} (r : Reservation epoch ack) (c : Schedule.Cut)
   have impossible := congrArg List.length same.1
   simp at impossible
 
+/-- Holding the local writer and window fixed leaves exactly the captured epoch
+and the independently revocable opening to check at the next observation. -/
+theorem same_writer {epoch ack : Nat} (r : Reservation epoch ack)
+    (captured : Nat) (opening : Option Nat) :
+    Schedule.HeldPrefix r.writer r.window epoch captured r.appliedEpoch ack opening ↔
+      captured = epoch ∧ opening = some epoch := by
+  constructor
+  · intro held
+    have same := held.1.symm.trans r.held.1
+    exact ⟨by simpa using same, held.2.1⟩
+  · rintro ⟨rfl, rfl⟩
+    exact r.held
+
+/-- At the due handler the reachable, nonrolling reservation discharges
+the boundary guard. Only the transaction coordinate takes the offset.
+The physical end requested from the signer is the acknowledged head. -/
+theorem own_sample {epoch ack : Nat} (r : Reservation epoch ack)
+    (reach : Schedule.Reachable Schedule.fixed r.writer) (idle : r.writer.rolling = false)
+    (free : r.writer.rs.cut = none) (dirty : r.writer.rs.dirty = true)
+    (offset : Nat) :
+    Schedule.Appends r.writer .cut ∧
+    (Schedule.advance r.writer .cut).rs.lsn = r.window.position ∧
+    ((r.writer.rs.frame epoch r.window.position .cut).map fun f =>
+      (f.lsn, (f.shift offset).kind)) =
+        some (r.window.position, .cut ack (r.writer.rs.stamp.row + offset)) ∧
+    ¬ Schedule.HeldPrefix (Schedule.advance r.writer .cut) r.window
+      epoch epoch r.appliedEpoch ack (some epoch) := by
+  obtain ⟨emits, position, spent⟩ := Schedule.held_flush_appends reach r.held idle free dirty
+  refine ⟨emits, position, ?_, spent⟩
+  rw [r.held.2.2.2.2.1]
+  exact congrArg (fun n => some (r.writer.rs.lsn + 1,
+    Schedule.Kind.cut n (r.writer.rs.stamp.row + offset))) r.held.2.2.2.1.symm
+
+/-- The first file after retry uses the frozen transaction, including when
+a later completed transaction has advanced both the head and the live row. -/
+theorem resume_file {epoch ack : Nat} (r : Reservation epoch ack) (c : Schedule.Cut)
+    (pending : r.writer.rs.cut = some c) (offset : Nat) :
+    let resumed := Schedule.advance r.writer .cut
+    ¬ Schedule.Appends r.writer .cut ∧
+    (resumed.rs.frame epoch r.window.position (.file .batches)).map
+      (fun f => (f.lsn, (f.shift offset).kind)) =
+        some (r.window.position, .publish .batches (c.stamp.row + offset)) := by
+  intro resumed
+  obtain ⟨same, refused⟩ := resume r c pending
+  refine ⟨refused, ?_⟩
+  unfold resumed
+  rw [same, r.held.2.2.2.2.1]
+  simp [Schedule.RS.frame, pending, Schedule.Frame.shift, Schedule.Kind.shift]
+
 /-- Timed singleton after the control at 23, on the offset-40 stream.
 Use the live clock sampled after pre-cut erasure work. The sample and
 reservation refer to the same tip, with no intervening control.
@@ -165,6 +214,27 @@ theorem interrupted :
     later.rs.dirty = true ∧ later.rs.stamp.row = 26 ∧
     later.rs.cut = frozen.rs.cut ∧ Schedule.advance later .cut = later :=
   ⟨(selection tables rfl).mpr ⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- A stopped upload, a later transaction and the first resumed file.
+Reusing the live version would publish 66 instead of 64.
+Neither the prior epoch nor a lost log opening admits the retry. -/
+theorem interrupted_file :
+    let later := Schedule.step Schedule.fixed frozen (.tx (.at .terminal 26))
+    let r := RegisteredPublication.Installation.reserve later 26 rfl rfl
+    Schedule.Appends seated .cut ∧
+    later.rs.stamp.row + 40 = 66 ∧
+    ¬ Schedule.HeldPrefix later r.window 3 2 r.appliedEpoch 26 (some 3) ∧
+    ¬ Schedule.HeldPrefix later r.window 3 3 r.appliedEpoch 26 none ∧
+    ¬ Schedule.Appends later .cut ∧
+    ((Schedule.advance later .cut).rs.frame 3 27 (.file .batches)).map
+      (fun f => (f.lsn, (f.shift 40).kind)) = some (27, .publish .batches 64) := by
+  intro later r
+  have freshCut := own_sample tables RegisteredPublication.Installation.reservations.1 rfl rfl rfl 40
+  refine ⟨freshCut.1, rfl, ?_, ?_, resume_file r ⟨24, seated.rs.stamp, false⟩ rfl 40⟩
+  · intro held
+    exact (by decide : (2 : Nat) ≠ 3) ((same_writer r 2 (some 3)).mp held).1
+  · intro held
+    exact (by decide : (none : Option Nat) ≠ some 3) ((same_writer r 3 none).mp held).2
 
 /-- The two position domains agree here only after shifting by 40.
 The last timed batch and its seal are taken before Own. The records

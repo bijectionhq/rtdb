@@ -5630,6 +5630,7 @@ async fn a_failed_empty_boundary_root_leaves_its_cut_pending_and_the_claim_still
     first.apply_transaction(&put(1, 1, "flushed")).await.unwrap();
     first.flush_writer().flush().await.unwrap().expect("live rows are due");
     let s1 = segment(&handle).await;
+    let stale = first.authority().unwrap();
     drop(first);
 
     let handle = log.log(&cell, [2; 32], DATABASE);
@@ -5652,7 +5653,33 @@ async fn a_failed_empty_boundary_root_leaves_its_cut_pending_and_the_claim_still
     assert!(log.holds_key(s1.id));
     second.apply_transaction(&put(2, 2, "served meanwhile")).await.unwrap();
     second.flush_cut.upload_gate = None;
+    let later = second.state().head;
+    let completed = second.state().transactions.head().live().latest_completed_tx().unwrap();
+    let boundary = second.state().cut.clone().unwrap();
+    assert!(boundary.hi.is_none());
+    assert!(matches!(boundary.tip, rtdb_tx::replay::CutTip::Boundary { .. }));
+    let error = second.flush_writer().begin_cut(stale, flush::Trigger::Policy).await.err().unwrap();
+    assert_eq!(error.code, rtdb_log::no_writer().code);
+    let resumed = second.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
+    assert_eq!(second.state().head, later);
+    assert_eq!(second.state().cut.as_ref().unwrap().tip, boundary.tip);
+    let uploaded = resumed.upload().await.unwrap();
+    assert_eq!(uploaded.frontier, boundary.through());
+    assert!(uploaded.publications.is_empty());
+    drop(uploaded);
     second.flush_writer().flush().await.unwrap().expect("the flush loop completes the boundary cut");
+    assert!(second.state().cut.is_none());
+    let tip = second.state().head;
+    assert!(tip > later);
+    let error = second.flush_writer().begin_cut(stale, flush::Trigger::Park).await.err().unwrap();
+    assert_eq!(error.code, rtdb_log::no_writer().code);
+    assert_eq!(second.state().head, tip);
+    assert!(second.state().cut.is_none());
+    let _fresh = second.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
+    assert_eq!(second.state().head.0, tip.0 + 1);
+    let own = second.state().cut.as_ref().unwrap();
+    assert!(matches!(own.tip, rtdb_tx::replay::CutTip::Own(seal) if seal.last == tip));
+    assert_eq!(own.hi, Some(completed));
     assert!(!log.holds_key(s1.id), "S1 retires once the boundary root registers");
     assert_eq!(super::visible_docs(&second).await, 2);
 }

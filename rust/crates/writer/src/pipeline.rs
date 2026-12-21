@@ -892,9 +892,14 @@ impl WriterCore {
 
     #[track_caller]
     pub fn authority(&self) -> Result<AppendAuthority> {
+        Ok(self.authorized_writer()?.writer_epoch)
+    }
+
+    #[track_caller]
+    fn authorized_writer(&self) -> Result<&Speculation> {
         self.require_locally_clear()?;
         if let Some(writer) = self.seat.phase.serving() {
-            return Ok(writer.writer_epoch);
+            return Ok(writer);
         }
         tracing::debug!(database = %self.options.database, caller = %std::panic::Location::caller(),
             local_epoch = ?self.seat.phase.writer().map(|writer| writer.writer_epoch.epoch),
