@@ -1573,6 +1573,10 @@ rule ApplyBoundedAdd {
         submit.applied = false
 }
 
+-- For original unit reservations alone on one live cell starting at two with floor one,
+-- the first writes one and every later original records the empty alternative.
+-- Count earlier transactions even when their receipts cease to be readable.
+-- A refill starts a different comparison interval and does not renew an old request.
 -- At a covered nonnegative opening where the installed byte equals (stock > 1),
 -- the unit decrement has the same ordered writes as a conditional decrement with minimum result one,
 -- the same capacity and empty arms, given the same authorized live row and valid expiry.

@@ -842,6 +842,32 @@ theorem empty_arm_control :
     change forged = [] at wrong
     cases wrong
 
+/-- Only the first original in a reserve-only epoch writes. Count preceding
+    transactions in the event projection, not physical positions or live receipts.
+    In particular a later empty application still has an original slot. -/
+theorem Valid.reserve_acquisition (valid : Valid p root rs)
+    (route : ReserveInputs p root 2 cell encode rs)
+    {before after : List (Retained.Event (Option Int64))}
+    (split : (rs.map Item.events).flatten = before ++ .tx tx :: after) :
+    ((∀ t, Retained.Event.tx t ∉ before) →
+      tx.decision = .applied (some 1) ∧
+      writesAt tx.request.slot rs = [.put cell.table cell.iid cell.valid (encode 1)]) ∧
+    (∀ t, Retained.Event.tx t ∈ before →
+      tx.decision = .applied none ∧ writesAt tx.request.slot rs = []) := by
+  have opening := Retained.last_unit_prefix (valid.reserve_history route) split
+  obtain ⟨left, writes, right, found, pre⟩ := locate_tx split
+  subst rs
+  obtain ⟨answer, selected⟩ := valid.reserve_step route
+  have originalWrites := valid.writes (tx := tx) (ops := writes) (by simp)
+  rw [pre] at answer selected
+  constructor
+  · intro first
+    rw [opening.1 first] at answer selected
+    exact ⟨answer, originalWrites.trans selected⟩
+  · intro t earlier
+    rw [opening.2 t earlier] at answer selected
+    exact ⟨answer, originalWrites.trans selected⟩
+
 /-- The two original turns used by last_unit_orders, with the actual
     selected lists. The protected point opens at two successive heads.
     Neither a guessed turn result nor a Serialized hypothesis is needed. -/
@@ -869,14 +895,18 @@ theorem reserve_race (cell : CounterCell) (reverse : Bool) :
   let items : List (Item Int64 (Option Int64) Nat) := [.tx a [put], .tx b []]
   have valid : Valid producer (Retained.project []) items := by
     cases reverse <;> exact ⟨⟨rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, trivial⟩
-  refine ⟨producer, items, ?_, rfl, valid, ?_,
-    valid.writes (tx := a) (ops := [put]) (List.mem_cons_self ..),
-    valid.writes (tx := b) (ops := []) (List.mem_cons_of_mem _ (List.mem_cons_self ..))⟩
-  · funext pos
+  have orders : producer.orders = Retained.raceOrders winner other none := by
+    funext pos
     by_cases three : pos = 3
     · simp [Producer.orders, producer, Retained.raceOrders, three, first]
     · by_cases four : pos = 4 <;>
         simp [Producer.orders, producer, Retained.raceOrders, three, four, second]
+  suffices supplied : Nonempty (ReserveInputs producer (Retained.project []) 2 cell id items) by
+    obtain ⟨route⟩ := supplied
+    have win := valid.reserve_acquisition route (tx := a) (before := []) (after := [.tx b]) rfl
+    have lose := valid.reserve_acquisition route (tx := b) (before := [.tx a]) (after := []) rfl
+    exact ⟨producer, items, orders, rfl, valid, ⟨route⟩,
+      (win.1 (by simp)).2, (lose.2 a (List.mem_cons_self ..)).2⟩
   · refine ⟨⟨1, 2, (fun k => if k = 1 then some (.inl ()) else
         if k = 2 then some (.inr (cell.table, cell.iid)) else none),
         rfl, rfl, fun _ cut _ _ => .ok (some (if cut.pos = 2 then 2 else 1)), ?_⟩⟩
@@ -966,6 +996,7 @@ theorem reserve_restock (cell : CounterCell) (reverse : Bool) :
 end Reserve
 
 #print axioms reserve_race
+#print axioms Valid.reserve_acquisition
 #print axioms reserve_restock
 #print axioms Valid.reserve_step
 #print axioms Valid.reserve_history
