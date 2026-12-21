@@ -24,6 +24,14 @@ A missing field row refuses, whereas a missing counter starts at zero.
 At the exact requested deadline a missing counter fails the condition, but a live counter with a later deadline retains it and may pass.
 Only successful output images share extensions across cells.
 
+`Transaction.ClaimPair` uses `Condition::Adds` with an empty alternative at one live point.
+Each logical claim has a dedicated counter whose first increment reaches its ceiling.
+Two requests can name different stock rows and still compete for that same counter.
+The losing request leaves its stock unchanged, even though its own decrement fits.
+The counter encoding requires a stable key per claim and no reset during the race.
+It supplies no correspondence to secondary-index `RequireUnique` or to a registered procedure.
+The signed range example projects only claim puts and holds payload and visibility fixed.
+
 ## Registered counter procedures
 
 The passive registry retains a checked group and either bounds alone, a trusted metered adapter, or the exhaustive boolean table of an inventory export.

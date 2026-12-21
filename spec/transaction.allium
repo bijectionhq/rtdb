@@ -13,6 +13,11 @@
 -- An unavailable lookup does not establish a miss, and replay of either retained decision spends nothing further.
 -- An admission refusal is distinct from the empty alternative.
 -- Registry.bind supplies no range guards, so an indexed absence challenge belongs to a separate guarded submission.
+-- A two-cell conditional group can encode one claim by adding ten to an absent counter capped at ten alongside a stock decrement from two with floor one.
+-- For two fresh requests at one live point with no intervening edits, sharing either stock or claim selects the empty alternative on the second turn.
+-- A free stock row cannot justify a partial debit when the claim is taken, and a free claim cannot be taken when stock is exhausted.
+-- With both addresses disjoint the turns exchange their positions while preserving selected writes per request and final rows.
+-- A stale common guard on the inserted claim refuses before alternative selection.
 -- An installed inventory predicate binds the IR, runtime, export and exhaustive boolean table for a unit decrement.
 -- Its capacity is 1 through 4095 and its zero byte must deny.
 -- The deployment owner authenticates the target and supplies bounded export answers for its exact domain.

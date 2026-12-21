@@ -118,5 +118,6 @@ import RTDB.Trace.Temporal
 import RTDB.Query.All
 import RTDB.Trust.ReactionFiring
 import RTDB.Trust.ReceiptScope
+import RTDB.Transaction.ClaimPair
 import RTDB.Transaction.SeriesInstant
 import RTDB.Transaction.Progress
