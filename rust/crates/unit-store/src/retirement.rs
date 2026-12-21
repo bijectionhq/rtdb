@@ -41,39 +41,56 @@ impl ObjectRetirement {
         }
         // Never sample a new revision here. The collector must close the
         // revision it observed before checking reachability and claims.
-        let (target, unpaid) = if family.requires_close() {
-            match Admission::read(store, &admission_key(key)?).await? {
-                Some((Admission::Closed { target }, tag)) => (target, Some(tag)),
-                Some((Admission::Settled, _)) => {
-                    // Another collector may have paid since discovery. A contradictory
-                    // fresh object needs investigation, never a new erase.
-                    store.forget(key).await?;
-                    return require_absence(store, key).await;
-                }
-                None | Some((Admission::Open { .. }, _)) => {
-                    return Err(Anomaly::from_code(OBJECT_HELD, format!("Unit {key} has no closed retirement reservation")));
-                }
+        if !family.requires_close() {
+            store.forget(key).await?;
+            self.erase(key, family).await?;
+            store.forget(key).await?;
+            return Ok(());
+        }
+        let register = admission_key(key)?;
+        match Admission::read(store, &register).await? {
+            Some((Admission::Closed { target }, tag)) =>
+                self.pay(store, key, family, register, target, tag).await,
+            Some((Admission::Settled, _)) => {
+                store.forget(key).await?;
+                require_absence(store, key).await
             }
-        } else {
-            (RecoveryTarget::Local, None)
-        };
+            None | Some((Admission::Open { .. }, _)) =>
+                Err(Anomaly::from_code(OBJECT_HELD, format!("Unit {key} has no closed retirement reservation"))),
+        }
+    }
+
+    /// Scan one historical root name. Skipping work does not acknowledge absence.
+    /// Use the target and comparison tag from the very read that selects the debt.
+    pub async fn resume_if_owed(&self, store: &UnitStore, key: &ObjectKey) -> Result<()> {
+        let family = KeyFamily::of(key)?;
+        if family != KeyFamily::RootOfPositions || !self.0.covers_registers(store.admission_mount()) {
+            return Err(Error::InvalidKey(key.to_string()).into());
+        }
+        let register = admission_key(key)?;
+        match Admission::read(store, &register).await? {
+            Some((Admission::Closed { target }, tag)) =>
+                self.pay(store, key, family, register, target, tag).await,
+            Some((Admission::Open { .. } | Admission::Settled, _)) => Ok(()),
+            None => Err(Error::MissingObject(register.to_string()).into()),
+        }
+    }
+
+    async fn pay(
+        &self, store: &UnitStore, key: &ObjectKey, family: KeyFamily,
+        register: ObjectKey, target: RecoveryTarget, tag: Tag,
+    ) -> Result<()> {
         store.forget(key).await?;
-        // A mount is not disposal authority. Only the durable transfer CAS
-        // selects a destination, including when dispatch never returned.
         if let RecoveryTarget::Bucket(bucket) = &target {
             if !family.ships_to_recovery() || bucket.is_empty() { return Err(Error::InvalidKey(key.to_string()).into()); }
             store.retire_recovery_copy(key, bucket).await?;
         }
         self.erase(key, family).await?;
         store.forget(key).await?;
-        if let Some(tag) = unpaid {
-            require_absence(store, key).await?;
-            // Only the final tagged write discharges the destination.
-            let register = admission_key(key)?;
-            let bytes = Admission::Settled.encode(&register)?;
-            if store.admission_mount().replace(&register, &tag, bytes).await? == ReplaceOutcome::Conflict {
-                return Err(Error::ConflictingObject(key.to_string()).into());
-            }
+        require_absence(store, key).await?;
+        let bytes = Admission::Settled.encode(&register)?;
+        if store.admission_mount().replace(&register, &tag, bytes).await? == ReplaceOutcome::Conflict {
+            return Err(Error::ConflictingObject(key.to_string()).into());
         }
         Ok(())
     }

@@ -181,6 +181,66 @@ theorem forget_transfer_iff (state : Nat → Gate × Option Nat)
   rw [cleared]
   simp [paidAt, canRetire, remoteReceipt, and_assoc]
 
+/-- Count installed send and answer transitions in one mounted name's
+history. A lost response that did not install an answer is a stutter. -/
+def debt : Gate → Nat
+  | .available _ n => n
+  | .closed => 0
+
+def issuedAndAnswered (state : Nat → Gate) : Nat → Nat × Nat
+  | 0 => (0, 0)
+  | t + 1 =>
+    let prior := issuedAndAnswered state t
+    let before := debt (state t)
+    let after := debt (state (t + 1))
+    (prior.1 + (if before < after then 1 else 0), prior.2 + (if after < before then 1 else 0))
+
+theorem send_balance (state : Nat → Gate) (steps : ∀ t, Change (state t) (state (t + 1))) (t : Nat) :
+    debt (state 0) + (issuedAndAnswered state t).1 =
+      (issuedAndAnswered state t).2 + debt (state t) := by
+  induction t with
+  | zero => simp [issuedAndAnswered]
+  | succ t ih =>
+    have bound : ∀ {a b}, Change a b → debt b ≤ debt a + 1 ∧ debt a ≤ debt b + 1 := by
+      intro a b step
+      cases step <;> simp [debt] <;> omega
+    have adjacent := bound (steps t)
+    simp only [issuedAndAnswered]
+    split <;> split <;> omega
+
+/-- Selection fixes all prior transfer obligations, even if the transfer
+never answered. This is the pre-payment prefix of the permanent row.
+No second sample, successful dispatch or complete directory is assumed. -/
+theorem selected_debt (state : Nat → Gate × Option Nat)
+    (steps : ∀ t, CustodyChange (state t) (state (t + 1)))
+    (visited : List Nat) (read : Nat → Option (Gate × Bool)) (key finish : Nat)
+    (paid : Bool) (sample : read key = some ((state finish).1, paid))
+    (selected : key ∈ attempts visited read) :
+    let gate := fun t => (state t).1
+    paid = false ∧
+    debt (gate 0) + (issuedAndAnswered gate finish).1 = (issuedAndAnswered gate finish).2 ∧
+    (∀ t bucket, t < finish → registerTransfer bucket (state t) = some (state (t + 1)) →
+      outstanding (state finish).2 false = some (some bucket)) ∧
+    (∀ next, Change (gate finish) next → next = .closed) := by
+  have row := ((attempted_iff _ _ _).mp selected).2
+  rw [sample] at row
+  have closed : (state finish).1 = .closed := congrArg Prod.fst (Option.some.inj row)
+  refine ⟨congrArg Prod.snd (Option.some.inj row), ?_, ?_, ?_⟩
+  · have balance := send_balance (fun t => (state t).1) (fun t => (steps t).gate) finish
+    simpa [closed, debt] using balance
+  · intro t bucket earlier sent
+    simp [outstanding, transfer_retained state steps sent earlier]
+  · intro next step
+    change Change (state finish).1 next at step
+    rw [closed] at step
+    exact closed_stays step
+
+theorem dropped_fence_reopens :
+    registerTransfer 7 (.closed, none) = none ∧
+    registerTransfer 7 (.available 0 0, none) = some (.available 1 0, some 7) ∧
+    outstanding (some 7) (paidAt (.closed, some 7) (some 7)
+      (remoteReceipt (some (some [])) false) true true true) = none := by decide
+
 /-- A fresh local head returns unknown, present or absent. A settled
 retry can acknowledge only the last. No such input restores erase work.
 The second component is the complete list of fresh absence decisions. -/

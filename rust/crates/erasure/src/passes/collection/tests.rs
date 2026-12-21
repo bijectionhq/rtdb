@@ -865,6 +865,17 @@ async fn one_lost_erase_reply_does_not_block_an_independent_closed_name() {
     assert!(!remaining.contains(&names[0]));
     assert!(remaining.contains(&names[2]));
     store.admit_object(&names[2]).await.unwrap();
+    assert!(store.admit_object(&names[0]).await.is_err());
+    let missing = rtdb_fold_persisted::durable_roots::root_object(CHILD, logkeeper_contract::Lsn(7), 4, b"root")
+        .unwrap().key().clone();
+    assert!(uncertain.resume_if_owed(&store, &missing).await.is_err());
+    assert!(store.retirement_state(&missing).await.is_err());
+    let replay = Arc::new(LostEraseReply(Arc::clone(&cell.raw.0), true.into()));
+    let collector = ObjectRetirement::new(Arc::new(rtdb_blob::RetirementHandle::new(
+        replay.clone(), &StorageRoot::root(),
+    ).unwrap()));
+    super::root_objects::resume_closed(&store, &collector, &names).await.unwrap();
+    assert!(replay.1.load(std::sync::atomic::Ordering::SeqCst));
 }
 
 struct LostEraseReply(Arc<MemoryBlobStore>, std::sync::atomic::AtomicBool);

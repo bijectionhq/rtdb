@@ -34,12 +34,7 @@ pub(super) async fn resume_closed(
 ) -> Result<()> {
     let mut first = None;
     for key in names {
-        let result = match store.retirement_state(key).await {
-            Ok(RetirementState::Owed) => retirement.retire(store, key).await,
-            Ok(RetirementState::Open | RetirementState::Settled) => continue,
-            Err(error) => Err(error.into()),
-        };
-        if let Err(error) = result {
+        if let Err(error) = retirement.resume_if_owed(store, key).await {
             first.get_or_insert(error);
         }
     }

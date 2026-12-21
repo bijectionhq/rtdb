@@ -91,6 +91,10 @@ A listed miss with an open row refuses inventory. An unlisted open reservation w
 A stale descriptor listing after settlement contributes neither a recovery body nor new work.
 An interrupted erase can still surface through the descriptor listing after the first traversal.
 Only a closed unpaid row authorizes resuming deletion with its original recovery target.
+ObjectRetirement::resume_if_owed takes the recovery destination and payment tag from the selecting read itself.
+A concurrent payment can still make that attempt redundant, so providers must tolerate the repeated erase and the stale tag must lose.
+The scan skips open and settled rows without certifying absence.
+Direct retirement still checks fresh absence on settled replay.
 A returned failure does not stop independent missing names from settling.
 The pass reports the first error before ranking any further roots.
 A stalled call or interruption can still prevent a complete traversal.

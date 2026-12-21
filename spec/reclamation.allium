@@ -517,6 +517,8 @@ rule CollectUnreachableObjects {
     -- A listed miss with an open admission refuses inventory. A stale listing of a settled erase supplies no recovery image.
     -- An unavailable or missing permanent row supplies no authority and reports a failure.
     -- Only a closed unpaid admission can resume retirement from that miss.
+    -- The root sweep takes the destination and payment tag from that same scoped read.
+    -- A missing admission refuses the visit. Skipping an open or settled row acknowledges no physical absence.
     -- Report the first returned failure after visiting the other missing names under their own admissions.
     -- An open reservation cannot distinguish an interrupted create from a late arrival.
     -- Recovery shipping and the durable loss point select the installed seal's full root digest whenever one is recorded.
