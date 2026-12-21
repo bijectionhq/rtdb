@@ -16,6 +16,9 @@ mod flush;
 #[path = "../../../rust/crates/maintenance/src/jobs/receipt.rs"]
 mod jobs;
 
+#[path = "../../../rust/crates/fold-persisted/src/history/witness.rs"]
+mod witness;
+
 use ledger::{ReceiptKey, RetryIdentity, RetryWindow, bounded, decode, expired, inspect, is_bounded,
     is_perpetual, nonce_ok, nonzero, opens, payload_ok, perpetual, prefix, receipt_horizon};
 use timestamp::Timestamp;
@@ -485,6 +488,56 @@ spec fn covers(recovered: Option<Timestamp>, plan: Option<Timestamp>) -> bool {
     match plan {
         None => true,
         Some(f) => recovered matches Some(w) && f.0 <= w.0,
+    }
+}
+
+/// Interrupt after every frame, including a frame with no clock evidence.
+/// The recovered floor covers every input and is itself one of them.
+fn restart_each_frame(initial: Option<Timestamp>, frames: &[Option<Timestamp>])
+    -> (out: witness::HeadWitness)
+    ensures
+        covers(out.0, initial),
+        forall|i: int| 0 <= i < frames@.len() ==> covers(out.0, #[trigger] frames@[i]),
+        out.0 == initial || exists|i: int| 0 <= i < frames@.len() && out.0 == #[trigger] frames@[i],
+{
+    let start = witness::HeadWitness(initial);
+    let mut folded = witness::reopened(start.persisted());
+    let mut at = 0;
+    while at < frames.len()
+        invariant
+            at <= frames@.len(),
+            covers(folded.0, initial),
+            forall|i: int| 0 <= i < at ==> covers(folded.0, #[trigger] frames@[i]),
+            folded.0 == initial || exists|i: int| 0 <= i < at && folded.0 == #[trigger] frames@[i],
+        decreases frames@.len() - at,
+    {
+        if let Some(lo) = frames[at] {
+            folded.witness(lo);
+        }
+        folded = witness::reopened(folded.persisted());
+        at += 1;
+    }
+    folded
+}
+
+/// Every earlier witness justifies the same expiry after replacement.
+/// Conversely, an expiry needs an actual witness from the prefix or
+/// the suffix. Reopening alone can never create one.
+fn expiry_after_restart(
+    bytes: &[u8], root: Option<Timestamp>, frames: &[Option<Timestamp>],
+    sample: Timestamp, cap: u128,
+) {
+    let recovered = restart_each_frame(root, frames);
+    if let Ok(key) = decode(bytes) {
+        let deadline = key.horizon();
+        let before = key.expired(root);
+        let after = key.expired(recovered.0);
+        let reply = key.expired_horizon(recovered.0);
+        let fresh = key.check_window(sample, recovered.0, cap);
+        assert(after <==> (before || exists|i: int| 0 <= i < frames@.len()
+            && ledger::reached(deadline, #[trigger] frames@[i])));
+        assert(after ==> reply == deadline && deadline is Some);
+        assert(after ==> (fresh matches RetryWindow::Expired(t) && Some(t) == deadline));
     }
 }
 

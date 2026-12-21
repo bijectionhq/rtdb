@@ -36,7 +36,7 @@ use rtdb_history::history_pin::HistoryPinState;
 
 use super::erasure::{Due, Observation, OPEN_ERASURES};
 use super::lineage::EvictedRestore;
-use super::{DeclaredSchema, Definitions, Erasure, HeldScope, Lineage, Restore, Retention, TableSchema};
+use super::{DeclaredSchema, Definitions, Erasure, HeadWitness, HeldScope, Lineage, Restore, Retention, TableSchema};
 
 /// The cut of an index head: the last transaction it folded. A root image records it beside the register snapshots,
 /// so the head restored from the image stands where the head that wrote it stood.
@@ -44,12 +44,12 @@ use super::{DeclaredSchema, Definitions, Erasure, HeldScope, Lineage, Restore, R
 pub struct HeadCut(pub TimedCut, pub [u8; 32]);
 
 impl HeadCut {
-    pub(super) fn anchored(cut: TimedCut, lineage: &[u8], erasure: &[u8]) -> Self {
+    pub(super) fn anchored(cut: TimedCut, witness: &[u8], lineage: &[u8], erasure: &[u8]) -> Self {
         use sha2::{Digest, Sha256};
-        let mut digest = Sha256::new_with_prefix(b"rtdb.fold/head-history/v1\0");
+        let mut digest = Sha256::new_with_prefix(b"rtdb.fold/head-history/v2\0");
         digest.update(cut.basis.to_bytes());
         digest.update(cut.system_time.0.to_be_bytes());
-        for section in [lineage, erasure] {
+        for section in [witness, lineage, erasure] {
             digest.update((section.len() as u64).to_be_bytes());
             digest.update(section);
         }
@@ -78,28 +78,17 @@ impl Schema for HeadCut {
     }
 }
 
-/// The keeper-witnessed lower bound on now an index head has folded: what a pin's expiry is judged against.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct HeadWitness(pub Option<Timestamp>);
-
-impl HeadWitness {
-    /// The witnessed bound never falls.
-    pub(crate) fn witness(&mut self, lo: Timestamp) {
-        self.0 = Some(self.0.map_or(lo, |folded| folded.max(lo)));
-    }
-}
-
 impl Schema for HeadWitness {
     const NAME: &'static str = HEAD_WITNESS_SNAPSHOT_NAME;
     const ID: SchemaId = HEAD_WITNESS_SNAPSHOT_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::HeadWitnessSnapshot { witnessed_lo: self.0.map(|lo| lo.0) }.encode_to_vec())
+        Ok(proto::HeadWitnessSnapshot { witnessed_lo: self.persisted() }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::HeadWitnessSnapshot::decode(bytes).map_err(malformed)?;
-        Ok(Self(snapshot.witnessed_lo.map(Timestamp)))
+        Ok(super::witness::reopened(snapshot.witnessed_lo))
     }
 }
 
@@ -1315,7 +1304,7 @@ mod tests {
 
         let witness = HeadWitness(Some(Timestamp(800)));
         assert_eq!(HeadWitness::try_decode(&witness.encode()?)?, witness);
-        let cut = HeadCut::anchored(TimedCut { basis: Basis::new([1; 16], 9), system_time: Timestamp(900) }, b"lineage", b"erasure");
+        let cut = HeadCut::anchored(TimedCut { basis: Basis::new([1; 16], 9), system_time: Timestamp(900) }, &witness.encode()?, b"lineage", b"erasure");
         assert_eq!(HeadCut::try_decode(&cut.encode()?)?, cut);
         assert!(HeadCut::try_decode(&proto::HeadCutSnapshot { basis: Some(basis_entry(cut.0.basis)), history_digest: Some(cut.1.to_vec()), system_time: None }.encode_to_vec()).is_err(),
             "a head cut without its system time is refused");

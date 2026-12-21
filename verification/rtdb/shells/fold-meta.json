@@ -46,7 +46,7 @@
         "rust/crates/fold-persisted/src/history/snapshots.rs"
       ],
       "require": {
-        "a witness folds the maximum lower bound": "fn\\s+witness\\(&mut\\s+self,\\s+lo:\\s+Timestamp\\)\\s+\\{\\s*self\\.0\\s+=\\s+Some\\(self\\.0\\.map_or\\(lo,\\s+\\|folded\\|\\s+folded\\.max\\(lo\\)\\)\\);\\s*\\}"
+        "the checkpoint codec uses the verified witness projection in both directions": "(?s)impl Schema for HeadWitness \\{.*?Ok\\(proto::HeadWitnessSnapshot \\{ witnessed_lo: self\\.persisted\\(\\) \\}\\.encode_to_vec\\(\\)\\).*?let snapshot = proto::HeadWitnessSnapshot::decode\\(bytes\\)\\.map_err\\(malformed\\)\\?;\\s*Ok\\(super::witness::reopened\\(snapshot\\.witnessed_lo\\)\\)"
       }
     },
     {

@@ -16,7 +16,7 @@ message BasisEntry {
 // The head's cut: the last transaction it folded, the version and system time its root image stands at.
 message HeadCutSnapshot {
   reserved 3;
-  // SHA-256 over the cut and length-delimited lineage and erasure sections.
+  // SHA-256 over the cut and length-delimited witness, lineage and erasure sections.
   optional bytes history_digest = 4;
   optional BasisEntry basis = 1;
   optional sint64 system_time = 2;

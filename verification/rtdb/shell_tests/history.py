@@ -2371,11 +2371,13 @@ class HistoryShellTests(ShellCase):
              "raised.position <= current.position"),
         )
 
-    def test_fold_meta_a_witness_never_falls(self):
+    def test_fold_meta_checkpoint_uses_the_verified_floor_projection(self):
+        law = "the checkpoint codec uses the verified witness projection in both directions"
         self.check_rejected_replacements(
-            "fold-meta", "a witness folds the maximum lower bound",
-            "self.0 = Some(self.0.map_or(lo, |folded| folded.max(lo)));",
-            ("self.0 = Some(lo);", "self.0 = Some(self.0.map_or(lo, |folded| folded.min(lo)));"),
+            "fold-meta", law, "witnessed_lo: self.persisted()", ("witnessed_lo: None",),
+        )
+        self.check_rejected_replacements(
+            "fold-meta", law, "super::witness::reopened(snapshot.witnessed_lo)", ("super::witness::reopened(None)",),
         )
 
     def test_fold_meta_cannot_return_a_witnessed_head_on_refusal(self):
@@ -2702,8 +2704,14 @@ class HistoryShellTests(ShellCase):
         shell = "predicate-erasure"
         self.check_rejected_replacements(
             shell, "restore binds the erase section to the recorded head",
-            "HeadCut::anchored(cut, section.bytes(), erase_section.bytes())",
-            ("HeadCut::anchored(cut, section.bytes(), &[])",),
+            "HeadCut::anchored(cut, witness.bytes(), section.bytes(), erase_section.bytes())",
+            ("HeadCut::anchored(cut, witness.bytes(), section.bytes(), &[])",
+             "HeadCut::anchored(cut, &[], section.bytes(), erase_section.bytes())"),
+        )
+        self.check_rejected_replacements(
+            shell, "the head cut frames the witnessed floor and both history sections",
+            "for section in [witness, lineage, erasure]",
+            ("for section in [lineage, erasure]", "for section in [witness, lineage]"),
         )
         self.check_rejected_replacements(
             shell, "the fresh upper bound must precede the cutoff less the margin",

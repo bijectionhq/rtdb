@@ -44,6 +44,7 @@ pub mod test_admission;
 mod placement_values;
 pub use placement_values::{PlaceOwner, PlacedRange};
 mod snapshots;
+mod witness;
 mod staging;
 pub mod structural_epochs;
 mod text_epochs;
@@ -90,7 +91,8 @@ pub use missing_key::{Absence, UNIT_UNREADABLE, explain_missing_key, unit_unread
 pub use reservation::{LiveReservation, RedemptionState, ReservationRedemption, ReservationRegister, ReservationSnapshot};
 pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
-pub use snapshots::{CatalogHead, HeadCut, HeadWitness, logical_fields, logical_fields_of};
+pub use snapshots::{CatalogHead, HeadCut, logical_fields, logical_fields_of};
+pub use witness::HeadWitness;
 
 
 use std::sync::Arc;
@@ -760,12 +762,13 @@ impl IndexHead {
     }
 
     fn snapshots(&self) -> Result<Vec<Section>> {
+        let witness = Framed::encode(&self.witness)?.into_untyped();
         let lineage = Framed::encode(&self.lineage)?.into_untyped();
         let erasure = Framed::encode(&self.erasure)?.into_untyped();
         let mut sections = vec![
-            Framed::encode(&HeadCut::anchored(self.cut, lineage.bytes(), erasure.bytes()))?.into_untyped(),
+            Framed::encode(&HeadCut::anchored(self.cut, witness.bytes(), lineage.bytes(), erasure.bytes()))?.into_untyped(),
             self.admitted.section()?,
-            Framed::encode(&self.witness)?.into_untyped(),
+            witness,
             lineage,
             Framed::encode(&self.definitions)?.into_untyped(),
             Framed::encode(&self.retention)?.into_untyped(),
@@ -826,10 +829,11 @@ impl IndexHead {
         let admitted = Self::checkpoint_admissions(snapshots, inventory)?;
         let anchor: HeadCut = snapshot(snapshots)?;
         let cut = anchor.0;
+        let witness = snapshots.section(HeadWitness::NAME).ok_or_else(|| invalid("Missing head witness snapshot"))?;
         let section = snapshots.section(Lineage::NAME).ok_or_else(|| invalid("Missing lineage snapshot"))?;
         let erase_section = snapshots.section(Erasure::NAME).ok_or_else(|| invalid("Missing erasure snapshot"))?;
-        if HeadCut::anchored(cut, section.bytes(), erase_section.bytes()) != anchor {
-            return Err(invalid("The lineage or erasure snapshot differs from the history bound to the head cut"));
+        if HeadCut::anchored(cut, witness.bytes(), section.bytes(), erase_section.bytes()) != anchor {
+            return Err(invalid("The witness, lineage or erasure snapshot differs from the history bound to the head cut"));
         }
         let erasure: Erasure = snapshot(snapshots)?;
         if erasure.last_erase().is_some_and(|last| last > cut.basis.position()) {
@@ -1624,6 +1628,24 @@ mod tests {
         let without_cut = Entry::new(snapshots.sections().iter()
             .filter(|section| section.family() != HeadCut::NAME).cloned().collect()).unwrap();
         assert_eq!(Head::<()>::restore_base(&without_cut, &inventory).unwrap_err().code.name, "rtdb.history/invalid-fold");
+    }
+
+    #[test]
+    fn a_reopened_head_rejects_another_witness_at_the_same_transaction_cut() -> Result<()> {
+        let inventory = crate::catalog::roots::base_inventory();
+        let head = DbHead::genesis([1; 16]).advance(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(900) })?;
+        let reached = head.witnessed(Timestamp(950)).snapshots()?;
+        let reopened = DbHead::restore(&reached, &inventory)?;
+        assert_eq!(reopened.effective_retry_floor(), Some(Timestamp(950)));
+        assert_eq!(reopened.head(), head.head());
+        for other in [head.snapshots()?, head.witnessed(Timestamp(949)).snapshots()?, head.witnessed(Timestamp(951)).snapshots()?] {
+            let replaced = Entry::new(reached.sections().iter().map(|section| {
+                if section.family() == HeadWitness::NAME { other.section(HeadWitness::NAME).unwrap().clone() }
+                else { section.clone() }
+            }).collect())?;
+            assert_eq!(DbHead::restore(&replaced, &inventory).unwrap_err().code, crate::errors::INVALID_FOLD);
+        }
+        Ok(())
     }
 
     #[test]

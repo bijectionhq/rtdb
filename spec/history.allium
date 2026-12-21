@@ -453,8 +453,9 @@ entity HistoryFold {
     }
 
     -- The root-authenticated head cut binds the exact lineage section, including compact links and inherited undo spans.
-    -- The same digest binds the database, position, system time and complete erasure section with separate lengths.
-    -- A valid shorter chain or empty erasure register at the same transaction cut cannot replace either bound section.
+    -- The head-history/v2 digest binds the database, position, system time and exact witness, lineage and erasure sections with separate lengths.
+    -- A valid shorter chain, empty erasure register or different witnessed floor at the same transaction cut cannot replace a bound section.
+    -- An idle Beacon may change the witnessed floor without advancing that transaction cut. A weaker floor could reopen a reclaimed receipt slot.
     -- No open or closed erase endpoint may exceed the anchored cut.
     -- After file materialization a continuing birth still starts strictly above every inherited marker.
     -- Filtered birth discards the spans with the receipts they judged.

@@ -18,7 +18,9 @@
     "rust/crates/writer/src/flush_cut.rs",
     "rust/crates/maintenance/src/jobs.rs",
     "rust/crates/maintenance/src/job.rs",
-    "rust/crates/writer/src/pipeline/erasure.rs"
+    "rust/crates/writer/src/pipeline/erasure.rs",
+    "rust/crates/fold-persisted/src/history.rs",
+    "rust/crates/fold-persisted/src/history/snapshots.rs"
   ],
   "required_functions": {
     "proof::ledger::header": "rust/crates/value/src/retry_identity/ledger.rs",
@@ -74,7 +76,12 @@
     "proof::catalog_wake": "verification/verus/retry_identity/proof.rs",
     "proof::catalog_quotient": "verification/verus/retry_identity/proof.rs",
     "proof::pending_does_not_hide_the_next_wake": "verification/verus/retry_identity/proof.rs",
-    "proof::jobs::from_summaries": "rust/crates/maintenance/src/jobs/receipt.rs"
+    "proof::jobs::from_summaries": "rust/crates/maintenance/src/jobs/receipt.rs",
+    "proof::restart_each_frame": "verification/verus/retry_identity/proof.rs",
+    "proof::expiry_after_restart": "verification/verus/retry_identity/proof.rs",
+    "proof::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::witness::HeadWitness::persisted": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::witness::reopened": "rust/crates/fold-persisted/src/history/witness.rs"
   },
   "controls": {
     "untagged_opens_as_perpetual": {
@@ -578,6 +585,57 @@
           "file": "rust/crates/maintenance/src/jobs/receipt.rs",
           "function": "from_summaries",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "replace_stronger_witness": {
+      "defect": "A weaker later witness erases the floor that justified compaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "find": "if prior.0 >= lo.0 { return; }",
+          "replace": "if prior.0 <= lo.0 { return; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "function": "witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "invent_genesis_floor": {
+      "defect": "A root without clock evidence changes to an epoch witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "find": "            None => None,\n            Some(t) => Some(t.0),",
+          "replace": "            None => Some(0),\n            Some(t) => Some(t.0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "function": "persisted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_reopened_time": {
+      "defect": "A checkpointed floor disappears at recovery.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "find": "Some(t) => Some(Timestamp(t)),",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "function": "reopened",
+          "category": "postcondition not satisfied"
         }
       ]
     }

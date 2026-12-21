@@ -775,8 +775,12 @@ The order coordinate therefore comes from the complete image before compaction a
 `Reclamation.interleaving` equates the physical history's guard with coverage of the planning floors and validity of the actual journal entries.
 `Surviving.compacted_decisions` counts those entries after trim and preserves their ordered operations even when an application writes nothing.
 `Surviving.next_turn` covers the reconstructed predecessor, every next verdict and all future joint probes.
-The Rust counterparts are `HeadCut` and `HeadWitness` in [history snapshots](../../rust/crates/fold-persisted/src/history/snapshots.rs).
-This Lean argument needs the authenticated cut and floor from the same image, including a faithful interpretation of the birth coordinate.
+The [history snapshots](../../rust/crates/fold-persisted/src/history/snapshots.rs) bind the exact witnessed floor, lineage and erasure sections to the transaction cut.
+An idle Beacon can change the floor at a fixed cut. Replacing just that section could revive a slot or expire it early.
+Verus checks the [production witness](../../rust/crates/fold-persisted/src/history/witness.rs) and its projection to and from the optional signed word.
+`restart_each_frame` proves that after reopening at every frame the result is an actual input covering every other one.
+`expiry_after_restart` proves that a key expires exactly when the inherited witness or a subsequent frame reaches its deadline, and a fresh attempt reports that same deadline.
+The proof still needs the protobuf codec, the authenticity and selection of the root, faithful frame inputs and the correspondence of the birth coordinate.
 
 Cell.ReceiptRace.Clock.recurrent_batch counts missed visits to one target across intervening completed batches after the last interruption.
 
