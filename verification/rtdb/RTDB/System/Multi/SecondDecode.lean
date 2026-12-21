@@ -33,12 +33,16 @@ computing the same claim is refused there, not here.
 Keeper frames alone cannot carry these effects (`frames_lose`, `no_frame_reader`): a publication, its cover
 and the Own cut at one position and predecessor are the same Core frame, because Core has no arm for them.
 The section page stored with the frame is therefore part of the physical record, and its custody is a
-premise of any instance (the Rust entry stores `FlushCut::Own`, `RootPublish` and the cover in the entry).
+premise of any instance (`SectionCustody`; the Rust entry stores `FlushCut::Own`, `RootPublish` and the
+cover in the entry).
+`assemble` pairs one segment's selected frames with those pages under the segment's tenure, so the
+boot decodes the physical selection (`fromPages`), never logical rows.
 
 `actual` decodes the actual 14–20 shape.
 The separators change one physical fact each and name the refusal: a broken link at 14, a foreign tenure
 at 15, a torn table at 16, cover before publication at 17, a foreign root at 17, a log ending at 17,
-a page missing across the roll at 19, a stale claim at 20, and a register that moved on.
+a page missing across the roll at 19, a duplicate at 18, an older image's anchor, a stale claim at 20,
+a register that moved on and a lagging served head.
 -/
 
 namespace RTDB.System.Multi.SecondDecode
@@ -324,7 +328,33 @@ def decoded : Decoded :=
   ⟨a.through, [(s.t₁, s.p₁), (s.t₂, s.p₂)], ⟨13, a.root⟩, s.frontier, 17, 18, 19, s.next, 20,
     HistoryA.digest 20⟩
 
+/-- The section pages the writers stored with 14–20; the boundary and claim store none. -/
+def pages (p : Nat) : List Section :=
+  if p = 14 then [.own s.tip.1]
+  else if p = 15 then [.table s.t₁ s.p₁]
+  else if p = 16 then [.table s.t₂ s.p₂]
+  else if p = 17 then [.root (.publish ⟨13, a.root⟩ s.frontier)]
+  else if p = 18 then [.root (.cover ⟨13, a.root⟩ 17)]
+  else []
+
 end Suffix
+
+/-! ## Physical pages -/
+
+/-- Pair one segment's surviving frames with the section pages stored at their positions.
+Every record on the segment belongs to its tenure. An empty slot contributes nothing, so a hole
+reaches `decode` as a position gap and is refused there. -/
+def assemble (db epoch : Nat) (sections : Nat → List Section) (frames : List (Slot V)) :
+    List (Stored V) :=
+  frames.filterMap (Option.map fun f => ⟨db, epoch, f, sections f.pos⟩)
+
+/-- Custody of the section pages: what is stored at 14–20 is what the writers stored.
+Keeper custody covers the frames only; this is the separate premise `frames_lose` forces.
+Of the section contents, the decoder authenticates the table carriers against their frames and the
+Own version, root identity and cover position against the anchor and the schedule; the publication's
+frontier and the Own cut's seal are carried by the pages alone. -/
+def SectionCustody (a : Anchor) (s : Suffix V) (sections : Nat → List Section) : Prop :=
+  ∀ p, 13 < p → p ≤ 20 → sections p = s.pages a p
 
 /-- The actual suffix decodes to its effects: Own through the image's last transaction at 14, both tables,
 the image's root published at 17 and covered at 18, the boundary at 19, the new epoch and head 20. -/
@@ -343,6 +373,35 @@ theorem reacquired (e : Encoding V) (a : Anchor) (s : Suffix V) (fits : s.Fits a
       .ok ⟨s.next + 1, 20, HistoryA.digest 20⟩ := by
   rw [actual e a s fits]
   simp [reacquire, Suffix.decoded, Except.bind]
+
+/-- Segment three's selected frames 14–18 and segment four's 19–20, paired with their section pages,
+are exactly the stored suffix. -/
+theorem assembled (e : Encoding V) (a : Anchor) (s : Suffix V) (sections : Nat → List Section)
+    (custody : SectionCustody a s sections) :
+    assemble a.db a.epoch sections
+        [some (s.f14 e), some (s.f15 e), some (s.f16 e), some (s.f17 e a), some (s.f18 e a)] ++
+      assemble a.db s.next sections [some (s.f19 e a), some (s.f20 e a)] = s.stored e a := by
+  have k14 := custody 14 (by decide) (by decide)
+  have k15 := custody 15 (by decide) (by decide)
+  have k16 := custody 16 (by decide) (by decide)
+  have k17 := custody 17 (by decide) (by decide)
+  have k18 := custody 18 (by decide) (by decide)
+  have k19 := custody 19 (by decide) (by decide)
+  have k20 := custody 20 (by decide) (by decide)
+  simp [assemble, Suffix.stored, Suffix.e14, Suffix.e15, Suffix.e16, Suffix.e17, Suffix.e18,
+    Suffix.e19, Suffix.e20, Suffix.f14, Suffix.f15, Suffix.f16, Suffix.f17, Suffix.f18,
+    Suffix.f19, Suffix.f20, control, boundary, claim, claimFrame, frame, NativeSegment.frame,
+    project, k14, k15, k16, k17, k18, k19, k20, Suffix.pages]
+
+/-- The boot's decode from physical pages: selected frames of both segments and the section pages
+kept with them. -/
+theorem fromPages (e : Encoding V) (a : Anchor) (s : Suffix V) (fits : s.Fits a)
+    (sections : Nat → List Section) (custody : SectionCustody a s sections) :
+    decode e a (assemble a.db a.epoch sections
+        [some (s.f14 e), some (s.f15 e), some (s.f16 e), some (s.f17 e a), some (s.f18 e a)] ++
+      assemble a.db s.next sections [some (s.f19 e a), some (s.f20 e a)]) = .ok (s.decoded a) := by
+  rw [assembled e a s sections custody]
+  exact actual e a s fits
 
 /-! ## Obstruction: frames alone -/
 
@@ -439,6 +498,20 @@ theorem staleClaim (cut : a.cut = 13)
     Suffix.e19, Suffix.e20, Suffix.f14, Suffix.f15, Suffix.f16, Suffix.f17, Suffix.f18,
     Suffix.f19, control, boundary, claim, claimFrame, frame, NativeControl.entry,
     NativeSegment.frame, project, Section.carrier, cut, linked, tip, stale]
+
+/-- An older image (cut 3) offered at a boot whose surviving suffix starts at 14. -/
+theorem staleAnchor (old : a.cut = 3) :
+    decode e a (s.stored e a) = .error (.ordering 14) := by
+  simp [decode, own, link, step, Anchor.start, Suffix.stored, Suffix.e14, control, frame, old]
+
+/-- The cover at 18 is stored twice across the roll. -/
+theorem duplicate (fits : s.Fits a) :
+    decode e a [s.e14 e a, s.e15 e a, s.e16 e a, s.e17 e a, s.e18 e a, s.e18 e a, s.e19 e a,
+      s.e20 e a] = .error (.ordering 18) := by
+  simp [decode, own, tables, cover, opening, link, step, tenure, single, Anchor.start,
+    Suffix.e14, Suffix.e15, Suffix.e16, Suffix.e17, Suffix.e18, Suffix.f14, Suffix.f15,
+    Suffix.f16, Suffix.f17, control, frame, NativeControl.entry, project, Section.carrier,
+    fits.cut, fits.link, fits.through]
 
 /-- The register moved past the decoded claim: another boot already reacquired. -/
 theorem staleRegister (d : Decoded) (later : Nat) (moved : later ≠ d.epoch) (head : Nat) :
