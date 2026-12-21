@@ -795,6 +795,11 @@ rust/crates/tx/src/publication.rs	retry_identity	verus	keep	r-w1-core	Directory 
 rust/crates/writer/src/publication/directory.rs	retry_identity	verus	keep	r-w1-core	Directory key parsing, lossless partition and complete exclusive scan [P7-05]	design	active
 rust/crates/value/src/big_endian.rs	retry_identity	verus	keep	r-w1-core	Shared fixed-width words for retry horizons and cell endpoints [P7-05]	design	active
 rust/crates/tx/src/publication/address.rs	retry_identity	verus	keep	r-w1-core	Exact receipt, cell, name and complete directory scan for staged publication [P7-05]	design	active
+rust/crates/value/src/unit_digest.rs	retry_identity	verus	keep	r-w1-core	Directory and custody ranges isolate exact receipts and reverse rows [P7-05]	design	active
+rust/crates/fold-persisted/src/history/staging.rs	retry_identity	verus	keep	r-w1-core	Directory and custody ranges isolate exact receipts and reverse rows [P7-05]	design	active
+rust/crates/fold-persisted/src/history/staging/objects.rs	retry_identity	verus	keep	r-w1-core	Directory and custody ranges isolate exact receipts and reverse rows [P7-05]	design	active
+rust/crates/value/src/unit_digest/stored.rs	retry_identity	verus	keep	r-w1-core	Directory and custody ranges isolate exact receipts and reverse rows [P7-05]	design	active
+rust/crates/fold-persisted/src/history/staging/custody.rs	retry_identity	verus	keep	r-w1-core	Directory and custody ranges isolate exact receipts and reverse rows [P7-05]	design	active
 rust/crates/value/src/retry_identity.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 rust/crates/value/src/retry_identity/ledger.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 rust/crates/value/src/timestamp.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active

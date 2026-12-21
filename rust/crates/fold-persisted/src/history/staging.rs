@@ -9,10 +9,12 @@ use rtdb_value::{error::{Anomaly, Result}, hash::Digest, schema::{Schema, Schema
 use crate::{proto, schemas::{STAGING_ROOT_EDIT_ID, STAGING_ROOT_EDIT_NAME, STAGING_ROOT_ID, STAGING_ROOT_NAME}};
 
 mod body;
+mod custody;
 mod fold_set;
 mod objects;
+pub use custody::{unit_custody_address, unit_custody_key, staging_range};
 pub use fold_set::StagedFoldSet;
-pub use objects::{StagingPageReader, unit_custody_key};
+pub use objects::StagingPageReader;
 
 mod part_proto {
     include!(concat!(env!("OUT_DIR"), "/rtdb.tx.rs"));

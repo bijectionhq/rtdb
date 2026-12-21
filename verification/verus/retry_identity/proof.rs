@@ -16,6 +16,12 @@ use ledger as retry_identity;
 #[path = "../../../rust/crates/tx/src/publication/address.rs"]
 mod address;
 
+#[path = "../../../rust/crates/value/src/unit_digest/stored.rs"]
+mod unit_digest;
+
+#[path = "../../../rust/crates/fold-persisted/src/history/staging/custody.rs"]
+mod custody;
+
 #[path = "../../../rust/crates/writer/src/flush_cut/receipt.rs"]
 mod flush;
 
@@ -225,6 +231,87 @@ spec fn lex_before(a: Seq<u8>, b: Seq<u8>) -> bool {
     (a.len() < b.len() && b.take(a.len() as int) == a)
     || exists|i: int| 0 <= i < a.len() && i < b.len() && a.take(i) == b.take(i)
         && #[trigger] a[i] < b[i]
+}
+
+/// One byte after a fixed prefix selects all and only its zero-tagged
+/// descendants, including the bare prefix that the row parser refuses.
+proof fn zero_interval(prefix: Seq<u8>, key: Seq<u8>)
+    ensures
+        (!lex_before(key, prefix + seq![0u8]) && lex_before(key, prefix + seq![1u8]))
+        <==> (key.len() > prefix.len() && key.take(prefix.len() as int) == prefix
+            && key[prefix.len() as int] == 0),
+{
+    let start = prefix + seq![0u8];
+    let end = prefix + seq![1u8];
+    let n = prefix.len() as int;
+    if key.len() > n && key.take(n) == prefix && key[n] == 0 {
+        assert(key.take(n + 1) =~= start);
+        assert(end.take(n) =~= prefix);
+        assert(key[n] < end[n]);
+        assert(lex_before(key, end));
+        assert forall|i: int| 0 <= i < start.len() implies #[trigger] key[i] == start[i] by {
+            assert(key.take(n + 1)[i] == key[i]);
+        }
+    } else if lex_before(key, end) {
+        if key.len() < end.len() && end.take(key.len() as int) == key {
+            assert(start.take(key.len() as int) =~= key);
+        } else {
+            let i = choose|i: int| 0 <= i < key.len() && i < end.len()
+                && key.take(i) == end.take(i) && #[trigger] key[i] < end[i];
+            assert(key.take(i) =~= start.take(i));
+            if i == n {
+                assert(key.take(n) =~= prefix);
+            } else {
+                assert(key[i] < start[i]);
+            }
+        }
+        assert(lex_before(key, start));
+    }
+}
+
+/// Directory scan membership for a valid address is exactly equality
+/// of the derived receipt. No key is a prefix of a different owner.
+fn directory_ownership(asked: &[u8], raw: &[u8], limit: usize)
+    requires ledger::derived(asked@),
+{
+    let span = custody::staging_range(asked);
+    let opened = address::parse_entry(raw, limit);
+    if let Some((receipt, key)) = opened {
+        proof {
+            zero_interval(asked@, raw@);
+            assert(raw@.take(receipt@.len() as int) =~= receipt@);
+            assert(raw@[receipt@.len() as int] == 0);
+            if raw@.len() > asked@.len() && raw@.take(asked@.len() as int) == asked@ {
+                assert(raw@[0] == asked@[0] && raw@[0] == receipt@[0]);
+                assert(asked@.len() == receipt@.len());
+            }
+            assert((!lex_before(raw@, span.start@) && lex_before(raw@, span.end@))
+                <==> receipt@ == asked@);
+        }
+    }
+}
+
+/// The purge blocker and the writer's reverse lookup see precisely the
+/// same units. Every selected key opens back to its full directory address.
+fn custody_lookup(
+    stored: unit_digest::UnitDigest, requested: unit_digest::UnitDigest, directory: &[u8],
+)
+    requires directory@.len() > 0,
+{
+    let row = custody::unit_custody_key(stored, directory);
+    let span = custody::staging_range(&requested.0);
+    let opened = custody::unit_custody_address(requested, &row, &[]);
+    proof {
+        zero_interval(requested.0@, row@);
+        assert(row@.take(32) =~= stored.0@);
+        assert((!lex_before(row@, span.start@) && lex_before(row@, span.end@))
+            <==> stored.0@ == requested.0@);
+        assert(opened is Some <==> stored.0@ == requested.0@);
+    }
+    if let Some(address) = opened {
+        assert(address@ =~= row@.skip(33));
+        assert(directory@ =~= row@.skip(33));
+    }
 }
 
 proof fn first_difference(data: Seq<u8>, end: Seq<u8>, at: int)

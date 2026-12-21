@@ -1,13 +1,13 @@
 //! The passive directory of immutable part references rooted by the ordered writer.
 
-use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, ops::Range, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_cow_tree::{AllocatedPageStore, Edit};
 use rtdb_fold_persisted::{
     history::{DbHead, StagedFoldSet, StagedUnchangedPrefix, StagingDisposition, StagingPartRef, StagingRelease,
-        StagingRoot, StagingRootEdit, unit_custody_key as custody_key},
+        StagingRoot, StagingRootEdit, unit_custody_address, unit_custody_key as custody_key, staging_range},
     snapshot::Snapshot,
 };
 use rtdb_format::cow_page::{RootRef, Row};
@@ -339,7 +339,7 @@ impl<'a> Directory<'a> {
 
     async fn entries_for_key(&self, root: &StagingRoot, key: &[u8]) -> Result<BTreeMap<PartKey, StagingPartRef>> {
         let Some(directory) = root.directory() else { return Ok(BTreeMap::new()); };
-        let range = keyed_range(key);
+        let range = staging_range(key);
         let prefix = range.start.clone();
         let entries = rtdb_cow_tree::scan(self.pages, directory, range, self.memory).await?;
         entries.into_iter().map(|row| {
@@ -418,15 +418,10 @@ impl<'a> Directory<'a> {
     /// Opaque directory keys indexed under a unit digest at the held root.
     pub async fn part_keys_for_unit(&self, root: &StagingRoot, unit: UnitDigest) -> Result<Vec<Vec<u8>>> {
         let Some(custody) = root.unit_custody() else { return Ok(Vec::new()); };
-        let prefix = custody_key(unit, &[]);
-        let mut end = unit.0.to_vec();
-        end.push(1);
-        let rows = rtdb_cow_tree::scan(self.pages, custody, prefix.clone()..end, self.memory).await?;
+        let rows = rtdb_cow_tree::scan(self.pages, custody, staging_range(&unit.0), self.memory).await?;
         rows.into_iter().map(|row| {
-            let address = row.key.strip_prefix(prefix.as_slice())
-                .filter(|address| !address.is_empty() && row.value.is_empty())
-                .ok_or_else(|| invalid("Invalid staging-custody entry"))?;
-            Ok(address.to_vec())
+            unit_custody_address(unit, &row.key, &row.value)
+                .ok_or_else(|| invalid("Invalid staging-custody entry"))
         }).collect()
     }
 
@@ -540,14 +535,6 @@ fn release_retirement_key(position: u64, primary: &[u8]) -> Vec<u8> {
     key
 }
 
-fn keyed_range(key: &[u8]) -> Range<Vec<u8>> {
-    let mut start = key.to_vec();
-    start.push(0);
-    let mut end = key.to_vec();
-    end.push(1);
-    start..end
-}
-
 fn entry_key(id: &PublicationId, address: &PartKey) -> Vec<u8> {
     address.encode_entry(id.receipt_key())
 }
@@ -588,6 +575,20 @@ mod tests {
         let edit = StagingRootEdit::new(StagingRoot::EMPTY, root.clone());
         let section = rtdb_value::schema::Framed::encode(&edit).unwrap().into_untyped();
         DbHead::genesis([1; 16]).fold_control(&section, 8).unwrap()
+    }
+
+    #[test]
+    fn a_custody_interval_selects_one_unit_and_keeps_the_whole_address() {
+        let held = UnitDigest([0xff; 32]);
+        let other = UnitDigest([0xfe; 32]);
+        let part = [0xff, 0, 0x80];
+        let row = custody_key(held, &part);
+        assert!(staging_range(&held.0).contains(&row));
+        assert!(!staging_range(&other.0).contains(&row));
+        assert_eq!(unit_custody_address(held, &row, &[]), Some(part.to_vec()));
+        assert_eq!(unit_custody_address(other, &row, &[]), None);
+        assert_eq!(unit_custody_address(held, &row, &[1]), None);
+        assert_eq!(unit_custody_address(held, &custody_key(held, &[]), &[]), None);
     }
 
     #[test]

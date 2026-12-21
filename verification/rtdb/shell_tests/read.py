@@ -426,6 +426,8 @@ class ReadShellTests(ShellCase):
             ("a pass whose window found staging holding an erased unit leaves the erase owed and fails retryably, so its timer runs it again (SHARD-v2 R53, R37)",
              "return Err(Anomaly::from_code(crate::errors::ERASE_STAGING_HELD,", ("let _ = (crate::errors::ERASE_STAGING_HELD,",)),
             ("a staging hold intersects e's units (SHARD-v2 R53, R37): a root holds only where its ordered unit-custody index names a part under one of them",
+             "let range = staging_range(&unit.0);", ("let range = staging_range(&[]);",)),
+            ("a staging hold intersects e's units (SHARD-v2 R53, R37): a root holds only where its ordered unit-custody index names a part under one of them",
              "if !rtdb_cow_tree::scan(pages, custody, range, memory).await?.is_empty() { return Ok(true); }",
              ("if rtdb_cow_tree::scan(pages, custody, range, memory).await?.is_empty() { return Ok(true); }",
               "if false { return Ok(true); }")),

@@ -11,16 +11,7 @@ use rtdb_value::error::Result;
 
 use rtdb_cow_tree::{PageReader, ReachablePages};
 
-use super::{PartBody, StagingPartRef, StagingRoot};
-
-/// The key of the ordered unit-custody index: a unit digest, a zero byte, then a part's opaque directory address. One layout
-/// for the editor that maintains the index and every reader of it.
-pub fn unit_custody_key(unit: UnitDigest, address: &[u8]) -> Vec<u8> {
-    let mut key = unit.0.to_vec();
-    key.push(0);
-    key.extend_from_slice(address);
-    key
-}
+use super::{PartBody, StagingPartRef, StagingRoot, staging_range};
 
 pub struct StagingPageReader<'a> {
     store: &'a UnitStore,
@@ -66,11 +57,7 @@ impl StagingRoot {
     ) -> Result<bool> {
         let Some(custody) = self.unit_custody() else { return Ok(false); };
         for unit in units {
-            let range = unit_custody_key(*unit, &[])..{
-                let mut end = unit.0.to_vec();
-                end.push(1);
-                end
-            };
+            let range = staging_range(&unit.0);
             if !rtdb_cow_tree::scan(pages, custody, range, memory).await?.is_empty() { return Ok(true); }
         }
         Ok(false)

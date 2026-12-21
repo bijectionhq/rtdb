@@ -22,7 +22,10 @@
     "rust/crates/fold-persisted/src/history.rs",
     "rust/crates/fold-persisted/src/history/snapshots.rs",
     "rust/crates/tx/src/publication.rs",
-    "rust/crates/writer/src/publication/directory.rs"
+    "rust/crates/writer/src/publication/directory.rs",
+    "rust/crates/value/src/unit_digest.rs",
+    "rust/crates/fold-persisted/src/history/staging.rs",
+    "rust/crates/fold-persisted/src/history/staging/objects.rs"
   ],
   "required_functions": {
     "proof::ledger::header": "rust/crates/value/src/retry_identity/ledger.rs",
@@ -99,7 +102,13 @@
     "proof::address::PartCell::encode": "rust/crates/tx/src/publication/address.rs",
     "proof::address::PartKey::encode_entry": "rust/crates/tx/src/publication/address.rs",
     "proof::address::parse_part": "rust/crates/tx/src/publication/address.rs",
-    "proof::address::parse_entry": "rust/crates/tx/src/publication/address.rs"
+    "proof::address::parse_entry": "rust/crates/tx/src/publication/address.rs",
+    "proof::zero_interval": "verification/verus/retry_identity/proof.rs",
+    "proof::directory_ownership": "verification/verus/retry_identity/proof.rs",
+    "proof::custody_lookup": "verification/verus/retry_identity/proof.rs",
+    "proof::custody::unit_custody_key": "rust/crates/fold-persisted/src/history/staging/custody.rs",
+    "proof::custody::staging_range": "rust/crates/fold-persisted/src/history/staging/custody.rs",
+    "proof::custody::unit_custody_address": "rust/crates/fold-persisted/src/history/staging/custody.rs"
   },
   "controls": {
     "untagged_opens_as_perpetual": {
@@ -811,6 +820,57 @@
         {
           "file": "rust/crates/tx/src/publication/address.rs",
           "function": "parse_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_custody_tag": {
+      "defect": "The purge scan loses a staged part because the reverse key uses the end tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/custody.rs",
+          "find": "key.push(0);",
+          "replace": "key.push(1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/custody.rs",
+          "function": "unit_custody_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_custody_span": {
+      "defect": "The end of the range equals the start.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/custody.rs",
+          "find": "end.push(1);",
+          "replace": "end.push(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/custody.rs",
+          "function": "staging_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_custody_value": {
+      "defect": "A reverse hit carries an unexpected value.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/custody.rs",
+          "find": "!value.is_empty() || key.len() <= 33",
+          "replace": "key.len() <= 33"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/custody.rs",
+          "function": "unit_custody_address",
           "category": "postcondition not satisfied"
         }
       ]

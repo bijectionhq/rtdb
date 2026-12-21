@@ -4120,6 +4120,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
   This covers proposition 1, ledger derivation in 2, strict inspection in 3, proposition 4 and the parser, encoder and scan bound in 5.
   The checked [publication address](rust/crates/tx/src/publication/address.rs) has one possible receipt, range and name. Even a name containing cell tags and zeroes cannot change the partition.
   Every valid address precedes the exclusive restore bound. Any endpoint of at most forty bytes misses at least one valid address.
+  At a valid entry the production staging interval selects exactly the requested receipt. At a reverse row it selects exactly the requested unit and the parser recovers the original address.
   Follow the wrapper, caller, tree traversal, accounting and wire paths separately.
 - note: Phase 7 lane 05 (`5330114b0c`), reconciled in Phase 8 lane 12 (`b0eed1dd87` added `KeyExpired` refusal in `anchored_tx_status`, unified with `admit_key` on single-widened `effective_retry_floor()` in Lane 05 `8a82a62d15`, closing `F15-P8-4`). Stale shells moved to `P8-12-stale-shells-and-dependencies`.
 - files:
