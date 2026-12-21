@@ -819,6 +819,8 @@ rust/crates/tx/src/transact/receipts/retained.rs	receipt_visibility	verus	keep	r
 rust/crates/typed/src/judge/judge_step.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/value/src/retry_identity.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 rust/crates/value/src/retry_identity/ledger.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
+rust/crates/session/src/txn.rs	retry_identity	verus	keep	r-w1-core	Call-local deadline and disjoint elapsed intervals for RTDB.Core.Resolve.retryFloor (call_at_key)	design	active
+rust/crates/session/src/txn/budget.rs	retry_identity	verus	keep	r-w1-core	Bounded retry remaining distance, exclusive admission and necessity for every microsecond (call_at_key, remaining_is_necessary)	design	active
 rust/crates/value/src/timestamp.rs	retry_identity	verus	keep	r-w1-core	Full signed timestamp distance for RTDB.Core.Resolve.Retained.checkWindow (micros_until, fresh_window_is_exact)	design	active
 rust/crates/fold-persisted/src/history/staging.rs	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
 rust/crates/fold-persisted/src/history/staging/body.rs	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active

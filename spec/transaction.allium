@@ -979,6 +979,10 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- Fresh admission refuses a bounded key whose horizon lies past the smaller of the retry window cap and the history window, KeyWindowTooLong, and never clamps it.
 -- A client session key must be bounded, so a session never leaves a row that nothing can reclaim.
 -- The commit resubmits after retryable non-deciding writer replies and in-doubt sends, always under the same key, within the earlier of the statement deadline and the key's horizon, and never starts a wait that would cross that budget.
+-- A zero statement timeout disables the statement deadline.
+-- A positive timeout rounds down to microseconds before adding the start, even if the resulting budget is empty.
+-- The available distance to the exclusive deadline covers the full difference of two signed timestamps.
+-- A wait ending exactly at the deadline is refused, as is any further send once this distance reaches zero.
 -- A retry cannot use time already consumed at send admission, even when the wall clock moves backwards before the reply.
 -- From key creation, charge disjoint monotonic intervals through birth binding, resolution, send admission, retryable replies and completed waits.
 -- Round each interval up to microseconds and take the greater of the advanced floor and the sampled wall at admission and retry planning.

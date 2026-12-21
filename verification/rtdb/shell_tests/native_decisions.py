@@ -4,6 +4,22 @@ from shell_tests.base import ShellCase
 
 
 class NativeDecisions(ShellCase):
+    def test_retry_budget(self):
+        bound = "the session binds the supplied statement timeout to the key horizon before admission"
+        plan = "the planned wait uses the full retry floor against the remaining duration"
+        sample = "each monotonic interval is consumed once and a completed wait charges its full request"
+        for law, original, changed in (
+            (bound, "budget::start(now, key.not_after(), timeout_ns)", "budget::start(now, Timestamp::MAX, 0)"),
+            (bound, "if !self.budget.allows(now, 0)", "if false"),
+            (plan, "self.backoff.max(floor)", "self.backoff.min(floor)"),
+            (plan, "self.budget.allows(now, wait.as_nanos())", "self.budget.allows(now, wait.as_micros())"),
+            (sample, "checked_duration_since(prior.into_std()).unwrap_or(Duration::MAX)",
+             "checked_duration_since(prior.into_std()).unwrap_or(Duration::ZERO)"),
+            (sample, "self.machine.budget.charge(elapsed.as_nanos());", "self.machine.budget.charge(0);"),
+            (sample, "self.machine.on_wait_completed(elapsed.max(wait));", "self.machine.on_wait_completed(elapsed);"),
+        ):
+            self.check_rejected_replacements("window-pending", law, original, (changed,))
+
     def test_pending_call(self):
         law = "an unanswered poll and an uncertain reply both arm before the next yield"
         for original, changed in (

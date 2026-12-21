@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/session/src/txn.rs"
+      ],
+      "require": {
+        "the session binds the supplied statement timeout to the key horizon before admission": "(?s)let timeout_ns = statement_timeout\\.map_or\\(0, \\|duration\\| duration\\.as_nanos\\(\\)\\);\\s*Self \\{\\s*budget: budget::start\\(now, key\\.not_after\\(\\), timeout_ns\\),\\s*key,.*?pub fn admit\\(&mut self, now: Timestamp, cancelled: bool\\) -> Result<\\(\\)> \\{\\s*if cancelled \\{\\s*return Err\\(self\\.finish_cancelled\\(\\)\\);\\s*\\}\\s*if !self\\.budget\\.allows\\(now, 0\\) \\{\\s*return Err\\(self\\.finish_budget_lapsed\\(\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}",
+        "the planned wait uses the full retry floor against the remaining duration": "(?s)fn plan_pause\\(&mut self, now: Timestamp, reply: &Anomaly\\) -> RetryAction \\{\\s*self\\.last_retry_after = reply\\.retry_after\\(\\);\\s*let wait = self\\.last_retry_after\\.map_or\\(self\\.backoff, \\|floor\\| self\\.backoff\\.max\\(floor\\)\\);\\s*if !self\\.budget\\.allows\\(now, wait\\.as_nanos\\(\\)\\) \\{\\s*return RetryAction::Stop\\(self\\.finish_budget_lapsed\\(\\)\\);\\s*\\}\\s*RetryAction::Wait\\(wait\\)\\s*\\}",
+        "each monotonic interval is consumed once and a completed wait charges its full request": "(?s)fn on_wait_completed\\(&mut self, elapsed: Duration\\) \\{\\s*self\\.budget\\.charge\\(elapsed\\.as_nanos\\(\\)\\);.*?fn sample\\(&mut self, now: Tick\\) -> Duration \\{\\s*let prior = std::mem::replace\\(&mut self\\.sampled, now\\);\\s*now\\.into_std\\(\\)\\.checked_duration_since\\(prior\\.into_std\\(\\)\\)\\.unwrap_or\\(Duration::MAX\\)\\s*\\}.*?let elapsed = self\\.sample\\(monotonic\\.now\\(\\)\\);\\s*self\\.machine\\.budget\\.charge\\(elapsed\\.as_nanos\\(\\)\\);\\s*now\\s*\\}.*?_ = monotonic\\.sleep\\(wait\\) => \\{\\}\\s*\\}\\s*let elapsed = self\\.sample\\(monotonic\\.now\\(\\)\\);\\s*self\\.machine\\.on_wait_completed\\(elapsed\\.max\\(wait\\)\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/ledger.rs"
       ],
       "require": {

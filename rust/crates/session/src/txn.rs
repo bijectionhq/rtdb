@@ -26,6 +26,7 @@ use rtdb_value::{
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
+mod budget;
 mod standing;
 pub(crate) use standing::Attempt;
 pub use standing::Standing;
@@ -170,8 +171,8 @@ impl SubmissionKey {
             None => {
                 let window = statement_timeout.filter(|timeout| !timeout.is_zero()).unwrap_or(MINTED_KEY_WINDOW)
                     .min(rtdb_tx::ledger::DEFAULT_MAX_RETRY_WINDOW);
-                let micros = i64::try_from(window.as_micros()).unwrap_or(i64::MAX);
-                let not_after = Timestamp(now.0.saturating_add(micros).max(0));
+                let end = budget::start(now, Timestamp::MAX, window.as_nanos()).end();
+                let not_after = end.max(Timestamp(0));
                 let identity = BoundedIdentity::minted(not_after, rtdb_effects::entropy::random_uuid_bytes())
                     .expect("UUIDv4 nonce is non-zero");
                 Self::Session(ClientKey { identity })
@@ -235,8 +236,7 @@ pub enum RetryAction {
 #[derive(Clone, Debug)]
 pub struct SubmittingMachine {
     key: SubmissionKey,
-    budget_end: Timestamp,
-    retry_floor: Timestamp,
+    budget: budget::Budget,
     standing: Standing,
     backoff: Duration,
     last_retry_after: Option<Duration>,
@@ -248,18 +248,10 @@ impl SubmittingMachine {
 
     /// A submission state machine starting at `now`, with budget `min(now + statement_timeout, not_after)`.
     pub fn new(key: SubmissionKey, now: Timestamp, statement_timeout: Option<Duration>) -> Self {
-        let not_after = key.not_after();
-        let budget_end = match statement_timeout.filter(|timeout| !timeout.is_zero()) {
-            Some(timeout) => {
-                let micros = i64::try_from(timeout.as_micros()).unwrap_or(i64::MAX);
-                Timestamp(now.0.saturating_add(micros).min(not_after.0))
-            }
-            None => not_after,
-        };
+        let timeout_ns = statement_timeout.map_or(0, |duration| duration.as_nanos());
         Self {
+            budget: budget::start(now, key.not_after(), timeout_ns),
             key,
-            budget_end,
-            retry_floor: now,
             standing: Standing::Clean,
             backoff: Self::INITIAL_BACKOFF,
             last_retry_after: None,
@@ -275,7 +267,7 @@ impl SubmittingMachine {
     }
 
     pub fn budget_end(&self) -> Timestamp {
-        self.budget_end
+        self.budget.end()
     }
 
     pub fn standing(&self) -> Standing {
@@ -291,8 +283,7 @@ impl SubmittingMachine {
         if cancelled {
             return Err(self.finish_cancelled());
         }
-        self.retry_floor = self.retry_floor.max(now);
-        if self.retry_floor >= self.budget_end {
+        if !self.budget.allows(now, 0) {
             return Err(self.finish_budget_lapsed());
         }
         Ok(())
@@ -314,15 +305,8 @@ impl SubmittingMachine {
 
     /// Charge the elapsed monotonic wait even when the wall clock stalls or moves backwards.
     pub fn on_wait_completed(&mut self, elapsed: Duration) {
-        self.charge(elapsed);
+        self.budget.charge(elapsed.as_nanos());
         self.backoff = self.backoff.saturating_mul(2).min(MAX_BACKOFF);
-    }
-
-    // Round each disjoint interval outwards. A fractional microsecond
-    // must not buy another send at an exclusive horizon.
-    fn charge(&mut self, elapsed: Duration) {
-        let micros = elapsed.as_nanos().div_ceil(1_000);
-        self.retry_floor = Timestamp(i64::try_from(i128::from(self.retry_floor.0) + micros as i128).unwrap_or(i64::MAX));
     }
 
     /// Produces the terminal cancellation anomaly when cancelled during a retry wait.
@@ -338,10 +322,8 @@ impl SubmittingMachine {
 
     fn plan_pause(&mut self, now: Timestamp, reply: &Anomaly) -> RetryAction {
         self.last_retry_after = reply.retry_after();
-        let wait = reply.retry_after().map_or(self.backoff, |floor| self.backoff.max(floor));
-        self.retry_floor = self.retry_floor.max(now);
-        let remaining = self.budget_end.0.saturating_sub(self.retry_floor.0);
-        if remaining <= 0 || wait >= Duration::from_micros(remaining as u64) {
+        let wait = self.last_retry_after.map_or(self.backoff, |floor| self.backoff.max(floor));
+        if !self.budget.allows(now, wait.as_nanos()) {
             return RetryAction::Stop(self.finish_budget_lapsed());
         }
         RetryAction::Wait(wait)
@@ -431,7 +413,7 @@ impl Submitting {
     fn observe(&mut self, wall: &dyn WallClock, monotonic: &dyn Monotonic) -> Timestamp {
         let now = Timestamp(wall.now().as_micros());
         let elapsed = self.sample(monotonic.now());
-        self.machine.charge(elapsed);
+        self.machine.budget.charge(elapsed.as_nanos());
         now
     }
 
@@ -603,13 +585,47 @@ mod tests {
     }
 
     #[test]
+    fn a_session_can_spend_more_than_a_signed_timestamp_across_the_epoch() {
+        let key = SubmissionKey::Client(client_key(b"across", Timestamp::MAX));
+        let start = Timestamp::MIN;
+        let wide = Duration::from_micros(1u64 << 63);
+        let timeout = wide + Duration::from_micros(1);
+        let mut machine = SubmittingMachine::new(key.clone(), start, Some(timeout));
+        assert_eq!(machine.budget_end(), Timestamp(1));
+        assert!(matches!(machine.on_in_doubt(start, &overloaded(wide)), RetryAction::Wait(delay) if delay == wide));
+        machine.on_wait_completed(wide);
+        machine.admit(start, false).unwrap();
+        let refused = machine.admit(Timestamp(1), false).unwrap_err();
+        assert_eq!(refused.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+        assert!(machine.admit(start, false).is_err());
+
+        let mut without_timeout = SubmittingMachine::new(key.clone(), start, None);
+        let mut at_deadline = SubmittingMachine::new(key, start, None);
+        let span = Duration::from_micros(u64::MAX);
+        assert!(matches!(without_timeout.on_not_decided(start, &overloaded(wide)), RetryAction::Wait(delay) if delay == wide));
+        assert!(matches!(at_deadline.on_not_decided(start, &overloaded(span)), RetryAction::Stop(_)));
+    }
+
+    #[test]
+    fn a_fractional_statement_timeout_cannot_disable_the_limit() {
+        let key = SubmissionKey::Client(client_key(b"tiny", Timestamp(1)));
+        let mut tiny = SubmittingMachine::new(key.clone(), Timestamp(0), Some(Duration::from_nanos(999)));
+        assert_eq!(tiny.budget_end(), Timestamp(0));
+        assert!(tiny.admit(Timestamp(0), false).is_err());
+        let mut none = SubmittingMachine::new(key, Timestamp(0), Some(Duration::ZERO));
+        none.admit(Timestamp(0), false).unwrap();
+        none.budget.charge(1);
+        assert!(none.admit(Timestamp(0), false).is_err());
+    }
+
+    #[test]
     fn stalled_wall_charges_resolution_send_and_fractional_wait_once() {
         let key = SubmissionKey::Session(client_key(b"k", Timestamp(40_001)));
         let start = Tick::from_std(std::time::Instant::now());
         let mut sub = Submitting::new(key, Timestamp(0), None, start);
         let sent = start.saturating_add(Duration::from_millis(20));
         let elapsed = sub.sample(sent);
-        sub.machine.charge(elapsed);
+        sub.machine.budget.charge(elapsed.as_nanos());
         assert!(matches!(sub.machine.on_in_doubt(Timestamp(0), &link_lost()), RetryAction::Wait(_)));
         let elapsed = sub.sample(sent.saturating_add(Duration::from_nanos(20_000_001)));
         sub.machine.on_wait_completed(elapsed);

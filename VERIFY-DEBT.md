@@ -1254,6 +1254,9 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(tx): preserve the full delay to a pending window.
   Run `cargo test --locked -p rtdb-tx --lib pending_window_names_the_exact_delay_across_the_epoch` and `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_a_write_before_its_window_is_pending_without_a_position_or_a_receipt`.
   The proof covers timestamp distance. Delay conversion and reply delivery need separate checks.
+- fix(session): retain the exact remaining distance to a retry deadline.
+  Run `cargo test --locked -p rtdb-session --lib txn::tests` and `cd verification/rtdb && python3 -B -m unittest shell_tests.native_decisions.NativeDecisions.test_retry_budget`.
+  Key decoding and elapsed, wall and wait inputs are covered by the proof. Runtime sampling and duration conversions remain caller obligations.
 - refactor(writer): decide fenced probes from the segment opening.
   Run `cargo test --locked -p rtdb-writer --lib a_fenced_refresh_probes_only_at_the_exact_predecessor` and `cd verification/rtdb && python3 -B -m unittest shell_tests.native_decisions.NativeDecisions.test_failed_refresh`.
   The proof checks agreement with replay on the supplied seat. The live seat projection and asynchronous register read remain outside it.

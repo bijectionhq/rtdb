@@ -1,5 +1,5 @@
 {
-  "summary": "A retry key has one canonical ledger representation. The typed key and its borrowed compaction view have exactly the same horizon. A reached deadline stays expired after recovery at every nondecreasing witnessed floor.",
+  "summary": "A retry key has one canonical ledger representation. The typed key, session and borrowed compaction view agree on the horizon. Every remaining microsecond is observable before expiry. A reached deadline stays expired after recovery at every nondecreasing witnessed floor.",
   "flags": [
     "--edition",
     "2024",
@@ -8,6 +8,7 @@
     "silent"
   ],
   "caller_sources": [
+    "rust/crates/session/src/txn.rs",
     "rust/crates/value/src/retry_identity.rs",
     "rust/crates/tx/src/ledger.rs",
     "rust/crates/tx/src/transact/receipts.rs",
@@ -29,6 +30,12 @@
     "rust/crates/writer/src/publication.rs"
   ],
   "required_functions": {
+    "proof::budget::start": "rust/crates/session/src/txn/budget.rs",
+    "proof::budget::Budget::end": "rust/crates/session/src/txn/budget.rs",
+    "proof::budget::Budget::allows": "rust/crates/session/src/txn/budget.rs",
+    "proof::budget::Budget::charge": "rust/crates/session/src/txn/budget.rs",
+    "proof::call_at_key": "verification/verus/retry_identity/proof.rs",
+    "proof::remaining_is_necessary": "verification/verus/retry_identity/proof.rs",
     "proof::timestamp::Timestamp::micros_until": "rust/crates/value/src/timestamp.rs",
     "proof::ledger::header": "rust/crates/value/src/retry_identity/ledger.rs",
     "proof::ledger::open_horizon": "rust/crates/value/src/retry_identity/ledger.rs",
@@ -115,6 +122,135 @@
     "proof::stock::part_charge": "rust/crates/writer/src/publication/stock.rs"
   },
   "controls": {
+    "narrow_timeout": {
+      "defect": "A deadline crossing the epoch truncates the timeout before adding it.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "let micros = timeout_ns / 1000;",
+          "replace": "let micros = (timeout_ns / 1000) as i64 as u128;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "free_fraction": {
+      "defect": "A positive sub-microsecond deadline is mistaken for no limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "if timeout_ns != 0 && micros <",
+          "replace": "if micros != 0 && micros <"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replenish_wall": {
+      "defect": "A wall regression replenishes spent time.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "if distance < self.remaining {",
+          "replace": "if distance != self.remaining {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "function": "allows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wait_at_deadline": {
+      "defect": "An exclusive horizon admits a wait ending exactly there.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "wait_ns < self.remaining as u128 * 1000",
+          "replace": "wait_ns <= self.remaining as u128 * 1000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "function": "allows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "round_disjoint_down": {
+      "defect": "Rounding elapsed intervals down buys another send.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "if elapsed_ns == 0 { 0 } else { (elapsed_ns - 1) / 1000 + 1 }",
+          "replace": "elapsed_ns / 1000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "function": "charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "charge_after_expiry": {
+      "defect": "A long elapsed interval wraps around the signed endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "if spent < self.remaining as u128 {",
+          "replace": "if (spent as u64) < self.remaining {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "function": "charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wait_at_deadline_contract": {
+      "defect": "Weakening both the comparison and its contract still violates the decoded-key decision and the distinguishing future.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "wait_ns < self.remaining as u128 * 1000",
+          "replace": "wait_ns <= self.remaining as u128 * 1000"
+        },
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "wait_ns < final(self).available() * 1000",
+          "replace": "wait_ns <= final(self).available() * 1000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retry_identity/proof.rs",
+          "function": "call_at_key",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/retry_identity/proof.rs",
+          "function": "remaining_is_necessary",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "untagged_opens_as_perpetual": {
       "defect": "A reserved tag aliases a valid perpetual identity.",
       "mutate": [

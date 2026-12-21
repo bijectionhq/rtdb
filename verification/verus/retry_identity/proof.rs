@@ -9,6 +9,9 @@ mod big_endian;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
 
+#[path = "../../../rust/crates/session/src/txn/budget.rs"]
+mod budget;
+
 #[path = "../../../rust/crates/value/src/retry_identity/ledger.rs"]
 mod ledger;
 
@@ -43,6 +46,48 @@ use timestamp::Timestamp;
 use vstd::prelude::*;
 
 verus! {
+
+/// Read the deadline from the actual key, then compare the call's
+/// decision with unbounded timestamp arithmetic. The elapsed interval
+/// includes prior work, and only the candidate wait is still uncharged.
+fn call_at_key(
+    bytes: &[u8], now: Timestamp, timeout_ns: u128,
+    elapsed_ns: u128, wall: Timestamp, wait_ns: u128,
+) {
+    let Ok(key) = decode(bytes) else { return };
+    let Some(h) = key.horizon() else { return };
+    let mut budget = budget::start(now, h, timeout_ns);
+    let end = budget.end();
+    budget.charge(elapsed_ns);
+    let allowed = budget.allows(wall, wait_ns);
+    let expired = key.expired(Some(wall));
+    let ghost advanced = now.0 + (elapsed_ns + 999) / 1000;
+    let ghost floor = if wall.0 > advanced { wall.0 as int } else { advanced };
+    let ghost arrival = floor * 1000 + wait_ns;
+    assert(end.0 <= h.0);
+    assert(allowed ==> !expired);
+    assert(allowed == (arrival < h.0 * 1000 &&
+        (timeout_ns == 0 || arrival < (now.0 + timeout_ns / 1000) * 1000)));
+}
+
+/// Fix the observable deadline. Every usable distance can be reached
+/// by one elapsed interval. Charge the shorter remainder to both calls
+/// and the next send distinguishes them even with a stalled wall clock.
+fn remaining_is_necessary(now: Timestamp, h: Timestamp, shorter: u64, longer: u64)
+    requires shorter < longer, longer <= h.0 - now.0,
+{
+    let mut a = budget::start(now, h, 0);
+    let mut b = a;
+    let span = now.micros_until(h);
+    a.charge((span - shorter) as u128 * 1000);
+    b.charge((span - longer) as u128 * 1000);
+    assert(a.available() == shorter && b.available() == longer);
+    a.charge(shorter as u128 * 1000);
+    b.charge(shorter as u128 * 1000);
+    let first = a.allows(now, 0);
+    let second = b.allows(now, 0);
+    assert(!first && second);
+}
 
 /// One ledger word identifies one class, horizon and complete payload. Equality
 /// never relies on a digest comparison or on an independently supplied time.
