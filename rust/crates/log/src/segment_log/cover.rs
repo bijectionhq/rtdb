@@ -147,14 +147,16 @@ pub(super) proof fn survivor(old: Seq<BatchSeal>, packet: VerifiedPacket, links:
 }
 }
 
-/// The prefix keeps its last reply inline. Its index is the number of
-/// earlier replies. On a certified roll, only the new segment contributes.
+/// The last reply's index is the number of earlier replies.
+/// On a certified roll, only the new segment contributes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Some) == (last < usize::MAX && (!same || (covering <= last
         && last - covering <= source@.len()
         && agrees(source@.skip(last - covering), packet, links@)))),
     final(scanned)@ <= links@.len() + 1,
     !same ==> final(scanned)@ == 0,
+    covering <= last && last - covering <= source@.len()
+        ==> final(scanned)@ <= source@.len() - (last - covering),
     out matches Some(index) ==> index <= last + 1 && (index == last + 1 || index == covering),
     out matches Some(index) ==> (!same ==> index == last + 1),
     out matches Some(index) ==> (same ==> {
@@ -233,6 +235,32 @@ pub(super) open spec fn supplied<T>(m: Stream<T>, packets: Seq<T>, n: int) -> na
     else { supplied(m, packets, n - 1) + (m.links)(packets[n - 1]).len() }
 }
 
+// A single index represents the whole unspent path of a nonempty prefix.
+// The path remembers the original signed seals, even when re-signing is allowed.
+pub(super) open spec fn represents<T>(m: Stream<T>, packets: Seq<T>, covering: int) -> bool {
+    let path = (m.links)(packets[covering]);
+    let used = packets.len() - 1 - covering;
+    &&& 0 <= covering < packets.len()
+    &&& 0 <= used <= path.len()
+    &&& history(m, packets, packets.len() as int) == Some(path.skip(used))
+}
+
+pub(super) proof fn initial<T>(m: Stream<T>, first: T)
+    ensures represents(m, seq![first], 0),
+{
+    assert((m.links)(first).skip(0) =~= (m.links)(first));
+}
+
+proof fn prefix<T>(m: Stream<T>, packets: Seq<T>, incoming: T, n: int)
+    requires 0 <= n <= packets.len(),
+    ensures history(m, packets.push(incoming), n) == history(m, packets, n),
+    decreases n,
+{
+    if n > 1 {
+        prefix(m, packets, incoming, n - 1);
+    }
+}
+
 proof fn stopped<T>(m: Stream<T>, packets: Seq<T>, n: int)
     requires 0 < n <= packets.len(), history(m, packets, n) is None,
     ensures
@@ -246,6 +274,69 @@ proof fn stopped<T>(m: Stream<T>, packets: Seq<T>, n: int)
         stopped(m, packets, n + 1);
     }
 }
+}
+
+/// Both deferred and already observed groups can split off the last
+/// packet. Borrow the original reply that still covers this position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        covering <= earlier@.len() ==> represents(model@, earlier@.push(*last), covering as int),
+        edge == (model@.edge)(*last, incoming@),
+        links@ == (model@.links)(incoming@),
+        forall |p: &'a T| #[trigger] read.requires((p,)),
+        forall |p: &'a T, path: &'a [BatchSeal]| #[trigger] read.ensures((p,), path)
+            ==> path@ == (model@.links)(*p),
+    ensures
+        covering > earlier@.len() ==> out is None && final(scanned)@ == 0,
+        covering <= earlier@.len() ==> {
+            let old = earlier@.push(*last);
+            let packets = old.push(incoming@);
+            let held = history(model@, old, old.len() as int).unwrap();
+            let next = history(model@, packets, packets.len() as int);
+            &&& (out is Some) == (earlier@.len() < usize::MAX && next is Some)
+            &&& out matches Some(index) ==> represents(model@, packets, index as int)
+            &&& final(scanned)@ <= held.len()
+            &&& edge is None || !edge.unwrap().0 ==> final(scanned)@ == 0
+            &&& out is Some ==> {
+                let retired = if edge.unwrap().0 { 0nat } else { held.len() };
+                final(scanned)@ + retired + next.unwrap().len() == held.len() + links@.len()
+            }
+        },
+))]
+pub(super) fn extend<'a, T: 'a, L: Fn(&'a T) -> &'a [BatchSeal]>(
+    earlier: &'a [T], last: &'a T, covering: usize, read: L,
+    edge: Option<(bool, VerifiedPacket)>, links: &[BatchSeal],
+    #[cfg(verus_keep_ghost)] model: Ghost<Stream<T>>,
+    #[cfg(verus_keep_ghost)] incoming: Ghost<T>,
+    #[cfg(verus_keep_ghost)] scanned: &mut Ghost<nat>,
+) -> Option<usize> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        *scanned = Ghost(0nat);
+        prefix(model@, earlier@.push(*last), incoming@, earlier@.len() as int + 1);
+    }
+    let (same, packet) = edge?;
+    if covering > earlier.len() { return None; }
+    let owner = if covering == earlier.len() { last } else { &earlier[covering] };
+    let source = read(owner);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(read.ensures((owner,), source));
+        assert(*owner == earlier@.push(*last)[covering as int]);
+        assert(source@ == (model@.links)(*owner));
+    }
+    let selected = advance_index(
+        source, covering, earlier.len(), same, packet, links, #[cfg(verus_keep_ghost)] scanned,
+    );
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let held = source@.skip(earlier@.len() - covering);
+        if held.len() > 0 {
+            assert(held.skip(1) =~= source@.skip(earlier@.len() + 1 - covering));
+        }
+        assert(links@.skip(0) =~= links@);
+    }
+    selected
 }
 
 /// Check the ordered submission once. The caller supplies the path on

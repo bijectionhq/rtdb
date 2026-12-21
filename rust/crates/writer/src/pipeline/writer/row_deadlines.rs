@@ -8,7 +8,10 @@ use rtdb_row_deadlines::{DeadlineTransition, ExpiryDeadline, RowDeadlineIndex, R
 use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress};
 use rtdb_budget::memory::MemoryBudget;
 use {
-    rtdb_log::{DatabaseLog, append_capacity::AppendKind, deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots}, segment_log::{AppendFailure, SeatedLog, SegmentLogError, append_group_ranges}},
+    rtdb_log::{
+        DatabaseLog, append_capacity::AppendKind, deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots},
+        segment_log::{AppendFailure, SeatedLog, SettlementPrefix, append_group_ranges},
+    },
     rtdb_history::row_deadline::{Armed, Slot, Slots, Refusal as SlotRefusal},
 };
 use rtdb_store::register::{Db, Pool, RegisterStore};
@@ -657,29 +660,27 @@ impl DeadlineWriter {
     ) -> std::result::Result<Vec<rtdb_log::segment_log::PacketSettlement>, DeadlineAppendFailure> {
         let groups = append_group_ranges(records)
             .map_err(|error| DeadlineAppendFailure::Unsent(AttemptError::SegmentLog(error)))?;
-        let mut landed = Vec::new();
+        let mut landed = SettlementPrefix::default();
         let mut cancel_guard = super::append::CancelUnknownGuard { stand: None };
         for group in groups {
             let frame_edits = &edits.0[group.clone()];
             let frames = &records[group];
-            let at = match self.append_group(frame_edits, frames, kind, max_wall_us, &landed, &mut cancel_guard).await {
-                Ok(at) => at,
-                Err(error) => {
-                    cancel_guard.settle();
-                    return Err(if !landed.is_empty() { error.after_prefix() } else { error });
-                }
-            };
-            landed.push(at);
+            let after_prefix = !landed.is_empty();
+            if let Err(error) = self.append_group(frame_edits, frames, kind, max_wall_us, &mut landed, &mut cancel_guard).await {
+                cancel_guard.settle();
+                return Err(if after_prefix { error.after_prefix() } else { error });
+            }
         }
         cancel_guard.settle();
-        (!landed.is_empty()).then_some(landed).ok_or_else(|| DeadlineAppendFailure::Unsent(AttemptError::BeforeAppend(invalid_frame())))
+        (!landed.is_empty()).then_some(landed.into_packets())
+            .ok_or_else(|| DeadlineAppendFailure::Unsent(AttemptError::BeforeAppend(invalid_frame())))
     }
 
     async fn append_group(
         &self, edits: &[Option<DeadlineEdits>], records: &[(Lsn, KeeperRecord)], kind: AppendKind, max_wall_us: Option<i64>,
-        prior: &[rtdb_log::segment_log::PacketSettlement],
+        prior: &mut SettlementPrefix,
         cancel_guard: &mut super::append::CancelUnknownGuard,
-    ) -> std::result::Result<rtdb_log::segment_log::PacketSettlement, DeadlineAppendFailure> {
+    ) -> std::result::Result<(), DeadlineAppendFailure> {
         loop {
             self.seat.writer.ready().await;
             let stand = self.seat.stand();
@@ -687,7 +688,7 @@ impl DeadlineWriter {
             let reserved = self.reserve(
                 edits.iter().flatten(), |roots| RowDeadlineAppend::for_group(records, roots), segment,
             ).await?;
-            if !prior.is_empty() && let Err(error) = self.seat.require_settlement(prior) {
+            if let Err(error) = prior.require_authority(&self.seat) {
                 if let Some(reserved) = reserved {
                     reserved.cancel().await?;
                 }
@@ -699,20 +700,19 @@ impl DeadlineWriter {
             };
             match outcome {
                 Ok(observation) => {
-                    if !observation.follows(prior) {
-                        stand.mark_unknown();
-                        return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Corrupted)));
-                    }
-                    cancel_guard.stand = Some(stand);
-                    let observed = observation.observe();
-                    let current = || self.seat.require_settlement(std::slice::from_ref(&observed.packet))
+                    let sending = cancel_guard.stand.insert(stand);
+                    let packet = prior.observe(observation).map_err(|error| {
+                        sending.mark_unknown();
+                        DeadlineAppendFailure::Unknown(AttemptError::MayHold(error))
+                    })?;
+                    let current = || self.seat.require_settlement(std::slice::from_ref(packet))
                         .map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::MayHold(error)));
                     current()?;
                     if let Some(reserved) = reserved {
                         reserved.settle(&self.seat).await.map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Local(error)))?;
                         current()?;
                     }
-                    return Ok(observed.packet);
+                    return Ok(());
                 }
                 Err(error) => {
                     let retry_busy = matches!(
@@ -1344,6 +1344,7 @@ impl MemoryDeadlines {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_log::segment_log::SegmentLogError;
     use rtdb_value::id::TableRef;
 
     fn edits() -> DeadlineEdits {

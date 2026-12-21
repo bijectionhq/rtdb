@@ -25,12 +25,11 @@ class LogShellTests(ShellCase):
             ("record.plain_commit), ceiling,", "record.plain_commit), None,"),
             ("self.origin.sent_stand.observed_reply(receipt.expectation());", ""),
             ("self.prefix.push(previous);", "drop(previous);"),
-            ("source.reply().links(), self.covering, self.prefix.len(),",
-             "previous.reply().links(), self.covering, self.prefix.len(),"),
-            ("previous.segment() == observation.segment(),", "false,"),
+            ("&self.prefix, previous, self.covering, |group| group.reply().links(),",
+             "&self.prefix, previous, self.prefix.len(), |group| group.reply().links(),"),
             ("self.covering = index;", "self.covering = self.prefix.len() + 1;"),
-            ("&observation.origin.sent_stand, observation.reply().packet(),",
-             "&previous.origin.sent_stand, observation.reply().packet(),"),
+            ("observation.following(&previous.origin.sent_stand, previous.reply().packet())",
+             "observation.following(&observation.origin.sent_stand, previous.reply().packet())"),
             ("self.prefix.into_iter().chain(self.last)", "self.last.into_iter().chain(self.prefix)"),
             ("self.origin.witnessed.committed(at, end);", "self.origin.witnessed.committed(end, end);"),
             ("self.origin.witnessed.observe_verified(verified, bounds)", "Vec::new()"),
@@ -69,7 +68,20 @@ class LogShellTests(ShellCase):
             ("sending.intervening(before.segment.id)", "Some(&[][..])"),
             ("next.follows(previous, between, &sending.segment)", "next.follows(previous, &[], &sending.segment)"),
             ("adjacent_packets(&before.stand, before.receipt, &self.stand, self.receipt)", "true"),
-            ("adjacent_packets(&before.stand, before.receipt, &self.origin.sent_stand, self.reply().packet())", "true"),
+            ("adjacent_packets(before, previous, &self.origin.sent_stand, packet)", "true"),
+            ("before.segment.id == self.segment(), packet", "false, packet"),
+        ):
+            self.check_rejected_replacements("append-witness", law, original, (replacement,))
+        law = "a settled prefix carries the covering reply and rechecks every sending authority"
+        for original, replacement in (
+            ("seat.require_sending_authority(&self.packets, seat.stand())", "Ok(())"),
+            ("!before.witnessed.ptr_eq(&Arc::downgrade(&incoming.origin.witnessed))", "false"),
+            ("earlier, before, self.covering, |packet| packet.links.as_slice(),",
+             "earlier, before, earlier.len(), |packet| packet.links.as_slice(),"),
+            ("incoming.following(&before.stand, before.receipt)", "None"),
+            ("self.next_index(&incoming).ok_or(SegmentLogError::Corrupted)?", "0"),
+            ("self.packets.push(incoming.observe().packet);", ""),
+            ("self.covering = covering;", ""),
         ):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
         law = "recovery without a writer returns a definite judge refusal before retrying"

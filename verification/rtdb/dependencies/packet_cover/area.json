@@ -1,5 +1,5 @@
 {
-  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. Each incoming link is charged once to a comparison, a roll or the final path on success. Compose the production selector and roll traversal from two verified replies. Handle identity, authentication, opening and custody projections and binding those operations to the asynchronous caller remain external.",
+  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. The streaming selector refines the same history for every prefix. Each incoming link is charged once to a comparison, a roll or the final path on success. Compose the production selector and roll traversal from two verified replies. Handle identity, authentication, opening and custody projections and binding those operations to the asynchronous caller remain external.",
   "flags": [
     "--edition",
     "2024",
@@ -35,7 +35,8 @@
   "caller_sources": [
     "rust/crates/log/src/segment_log.rs",
     "rust/crates/log/src/seat.rs",
-    "rust/crates/log/src/signed_time.rs"
+    "rust/crates/log/src/signed_time.rs",
+    "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
   ],
   "required_functions": {
     "proof::handoff::receive": "verification/rtdb/dependencies/packet_cover/handoff.rs",
@@ -56,9 +57,63 @@
     "proof::cover::survivor": "rust/crates/log/src/segment_log/cover.rs",
     "proof::cover::remaining": "rust/crates/log/src/segment_log/cover.rs",
     "proof::cover::stopped": "rust/crates/log/src/segment_log/cover.rs",
+    "proof::cover::initial": "rust/crates/log/src/segment_log/cover.rs",
+    "proof::cover::prefix": "rust/crates/log/src/segment_log/cover.rs",
+    "proof::cover::extend": "rust/crates/log/src/segment_log/cover.rs",
     "proof::cover::advance_index": "rust/crates/log/src/segment_log/cover.rs"
   },
   "controls": {
+    "skip_older_path": {
+      "defect": "A shorter reply hides an earlier outstanding seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "find": "if covering == earlier.len() { last } else { &earlier[covering] }",
+          "replace": "last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "function": "extend",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "admit_failed_adjacency": {
+      "defect": "The original index is retained as a success after a failed handoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "find": "let (same, packet) = edge?;",
+          "replace": "let Some((same, packet)) = edge else { return Some(covering); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "function": "extend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restart_cover": {
+      "defect": "Already matched seals in the covering reply are compared again.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "find": "source, covering, earlier.len(), same, packet, links,",
+          "replace": "source, earlier.len(), earlier.len(), same, packet, links,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "function": "extend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "ignore_opening": {
       "defect": "A replacement opening on the same segment is treated as the original.",
       "mutate": [

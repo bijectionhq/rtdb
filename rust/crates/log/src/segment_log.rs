@@ -190,7 +190,7 @@ pub mod commitment;
 mod charge;
 pub use charge::retained_charge;
 mod cover;
-use cover::{advance_cover, advance_index};
+use cover::advance_cover;
 mod packet;
 mod record_frame;
 pub mod replay_order;
@@ -1753,6 +1753,49 @@ impl PartialEq for PacketSettlement {
 
 impl Eq for PacketSettlement {}
 
+/// Groups that must be observed before the next send, as for a reserved
+/// deadline root. Only a verified observation can extend this prefix.
+/// The immutable overlap is checked once. Authority stays revocable.
+#[derive(Default)]
+pub struct SettlementPrefix {
+    packets: Vec<PacketSettlement>,
+    covering: usize,
+}
+
+impl SettlementPrefix {
+    pub fn is_empty(&self) -> bool { self.packets.is_empty() }
+
+    pub fn into_packets(self) -> Vec<PacketSettlement> { self.packets }
+
+    /// Recheck every sending authority after reserving the next group.
+    pub fn require_authority(&self, seat: &SeatedLog) -> SegmentLogResult<()> {
+        if self.packets.is_empty() { return Ok(()); }
+        seat.require_current()?;
+        seat.require_sending_authority(&self.packets, seat.stand())
+    }
+
+    fn next_index(&self, incoming: &VerifiedGroupObservation) -> Option<usize> {
+        let Some((before, earlier)) = self.packets.split_last() else { return Some(0); };
+        if !before.writer.ptr_eq(&Arc::downgrade(&incoming.origin.writer))
+            || !before.witnessed.ptr_eq(&Arc::downgrade(&incoming.origin.witnessed))
+            || before.stand.segment.db() != &incoming.origin.log.db
+        {
+            return None;
+        }
+        cover::extend(
+            earlier, before, self.covering, |packet| packet.links.as_slice(),
+            incoming.following(&before.stand, before.receipt), incoming.reply().links(),
+        )
+    }
+
+    pub fn observe(&mut self, incoming: VerifiedGroupObservation) -> SegmentLogResult<&PacketSettlement> {
+        let covering = self.next_index(&incoming).ok_or(SegmentLogError::Corrupted)?;
+        self.packets.push(incoming.observe().packet);
+        self.covering = covering;
+        Ok(self.packets.last().expect("just observed a packet"))
+    }
+}
+
 /// Outcome of observing one origin-bound verified append group on its sending seat.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ObservedGroup {
@@ -1841,15 +1884,11 @@ impl VerifiedGroupObservation {
         self.verified.as_ref().expect("unobserved reply")
     }
 
-    /// Check the reserved prefix before publishing this group's witness.
-    pub fn follows(&self, prior: &[PacketSettlement]) -> bool {
-        let Some(before) = prior.last() else { return true };
-        let Some(outstanding) = PacketSettlement::remaining(prior) else { return false };
-        before.writer.ptr_eq(&Arc::downgrade(&self.origin.writer))
-            && before.witnessed.ptr_eq(&Arc::downgrade(&self.origin.witnessed))
-            && adjacent_packets(&before.stand, before.receipt, &self.origin.sent_stand, self.reply().packet())
-            && (before.stand.segment.id != self.segment()
-                || advance_cover(outstanding, self.reply().packet(), self.reply().links()).is_some())
+    /// Shared by deferred observation and the already observed prefix.
+    fn following(&self, before: &crate::seat::Stand, previous: VerifiedPacket) -> Option<(bool, VerifiedPacket)> {
+        let packet = self.reply().packet();
+        adjacent_packets(before, previous, &self.origin.sent_stand, packet)
+            .then_some((before.segment.id == self.segment(), packet))
     }
 
     fn bind(
@@ -2016,16 +2055,11 @@ impl VerifiedPrefix {
 
     fn push(&mut self, observation: VerifiedGroupObservation) -> std::result::Result<(), ()> {
         if let Some(previous) = &self.last {
-            let selected = if previous.origin.same_seat(&observation.origin)
-                && adjacent_packets(
-                    &previous.origin.sent_stand, previous.reply().packet(),
-                    &observation.origin.sent_stand, observation.reply().packet(),
-                )
-            {
-                let source = self.prefix.get(self.covering).unwrap_or(previous);
-                advance_index(
-                    source.reply().links(), self.covering, self.prefix.len(),
-                    previous.segment() == observation.segment(), observation.reply().packet(), observation.reply().links(),
+            let selected = if previous.origin.same_seat(&observation.origin) {
+                cover::extend(
+                    &self.prefix, previous, self.covering, |group| group.reply().links(),
+                    observation.following(&previous.origin.sent_stand, previous.reply().packet()),
+                    observation.reply().links(),
                 )
             } else {
                 None
@@ -2974,12 +3008,13 @@ mod tests {
         let group = |n| f.verify_observation(
             Lsn(n), Lsn(n), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None,
         ).unwrap();
-        let first = group(1).observe().packet;
+        let mut settled = SettlementPrefix::default();
+        settled.observe(group(1)).unwrap();
         let mut next = group(2);
-        assert!(next.follows(std::slice::from_ref(&first)));
+        assert_eq!(settled.next_index(&next), Some(1));
         next.origin.sent_stand = other.stand();
-        assert!(!next.follows(std::slice::from_ref(&first)));
-        assert!(!next.observe().packet.follows(&first));
+        assert!(settled.next_index(&next).is_none());
+        assert!(!next.observe().packet.follows(&settled.packets[0]));
         let mut prefix = VerifiedPrefix::default();
         prefix.push(group(1)).unwrap();
         let mut second = group(2);
@@ -3043,8 +3078,13 @@ mod tests {
         assert!(PacketSettlement::remaining(&good.packets).unwrap().is_empty());
         assert_ne!(good.packets[0].links[1].commit, good.packets[2].end());
         let limited = f.verify_observation(Lsn(3), Lsn(3), &[10, 20], bounds, Some(21)).unwrap();
-        assert!(limited.follows(&good.packets[..2]));
-        let _ = limited.observe();
+        let mut settled = SettlementPrefix::default();
+        settled.observe(first(false)).unwrap();
+        settled.observe(group(2)).unwrap();
+        assert_eq!(settled.covering, 0);
+        assert_eq!(settled.observe(limited).unwrap().end(), Lsn(3));
+        assert_eq!(settled.covering, 2);
+        assert!(PacketSettlement::remaining(&settled.into_packets()).unwrap().is_empty());
         assert!(PacketSettlement::remaining(&[good.packets[0].clone(), good.packets[2].clone()]).is_none());
 
         let mut bad = VerifiedPrefix::default();
@@ -3052,14 +3092,21 @@ mod tests {
         bad.push(group(2)).unwrap();
         assert!(bad.push(group(3)).is_err());
         assert!(f.stand.unknown_seen());
-        let prior = [first(true).observe().packet, group(2).observe().packet];
-        assert!(!group(3).follows(&prior));
+        let mut prior = SettlementPrefix::default();
+        prior.observe(first(true)).unwrap();
+        prior.observe(group(2)).unwrap();
+        assert!(matches!(prior.observe(group(3)), Err(SegmentLogError::Corrupted)));
+        assert_eq!(prior.covering, 0);
+        let prior = prior.into_packets();
+        assert_eq!(prior.len(), 2);
         let packets = [prior[0].clone(), prior[1].clone(), good.packets[2].clone()];
         assert!(PacketSettlement::remaining(&packets).is_none());
     }
 
     #[test]
     fn covering_reply_index_refuses_invalid_offsets_and_resets_at_a_roll() {
+        use super::cover::advance_index;
+
         let f = VerifiedFixture::new();
         let group = f.verify_observation(
             Lsn(1), Lsn(1), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None,
@@ -3070,6 +3117,9 @@ mod tests {
         assert_eq!(advance_index(&[], 2, 2, true, packet, &[]), Some(3));
         assert_eq!(advance_index(&[], 0, 2, false, packet, &[]), Some(3));
         assert_eq!(advance_index(&[], 0, usize::MAX, false, packet, &[]), None);
+        assert_eq!(cover::extend(
+            &[], &group, 1, |owner| owner.reply().links(), Some((true, packet)), &[],
+        ), None);
     }
 
     #[test]
@@ -3085,16 +3135,18 @@ mod tests {
         assert_eq!(f.witnessed.unfolded(Lsn(4)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(1)]);
 
         let f = VerifiedFixture::new();
-        let first = f.verify_observation(Lsn(1), Lsn(1), &[10, 20],
-            logkeeper_contract::ClockBounds::DEFAULT, None).unwrap().observe().packet;
+        let mut settled = SettlementPrefix::default();
+        settled.observe(f.verify_observation(Lsn(1), Lsn(1), &[10, 20],
+            logkeeper_contract::ClockBounds::DEFAULT, None).unwrap()).unwrap();
         let mut next = f.verify_observation(Lsn(2), Lsn(2), &[10, 20],
             logkeeper_contract::ClockBounds::DEFAULT, None).unwrap();
-        assert!(next.follows(std::slice::from_ref(&first)));
+        assert_eq!(settled.next_index(&next), Some(1));
         next.origin.sent_stand = crate::seat::Seat::reading(
             f.segment.clone(), Vec::new(), std::time::Instant::now,
         ).stand();
-        assert!(!next.follows(std::slice::from_ref(&first)));
-        assert!(!next.observe().packet.follows(&first));
+        assert!(matches!(settled.observe(next), Err(SegmentLogError::Corrupted)));
+        assert_eq!(settled.into_packets().len(), 1);
+        assert_eq!(f.witnessed.unfolded(Lsn(4)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(1)]);
     }
 
     #[test]

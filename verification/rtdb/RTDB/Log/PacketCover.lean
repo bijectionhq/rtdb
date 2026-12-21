@@ -533,4 +533,51 @@ theorem linear (old : List A) (future : List (Reply A)) :
         simp only [charged, discarded]
         omega
 
+/-- The former deadline sender replayed the prior prefix after reservation,
+then replayed it again to check the incoming packet. On an accepted pass
+those two walks end at the previous and current prefix respectively.
+This counts only immutable overlap, before final settlement. -/
+def rescanning (replies : List (Reply A)) : Nat → Nat
+  | 0 => 0
+  | n + 1 => rescanning replies n + work [] (replies.take n) + work [] (replies.take (n + 1))
+
+private theorem spend (path : List A) (n : Nat) (bound : n ≤ path.length) :
+    run path ((bare path).take n) = some (path.drop n) ∧ work path ((bare path).take n) = n := by
+  induction n generalizing path with
+  | zero => simp [run, work]
+  | succ n ih =>
+    cases path with
+    | nil => simp at bound
+    | cons x xs =>
+      have ok : agrees (x :: xs) (.same x []) := by simp [agrees]
+      have winner : select (x :: xs) (.same x []) = xs := by cases xs <;> simp [select]
+      have cost : charged (x :: xs) (.same x []) = 1 := by cases xs <;> simp [charged, inspected]
+      have prior := ih xs (by simpa using bound)
+      rw [show bare (x :: xs) = .same x [] :: bare xs from rfl, List.take_succ_cons]
+      simp [run, work, ok, winner, cost, prior, Nat.add_comm]
+
+/-- Every projected covering path has an accepted continuation that
+exhibits the exact quadratic cost of rescanning and linear streaming cost
+at every prefix. Rechecking revocable authority is a separate operation. -/
+theorem streaming (first : A) (path : List A) :
+    let replies := Reply.same first path :: bare path
+    run [] replies = some [] ∧ ∀ n ≤ path.length,
+      work [] (replies.take (n + 1)) = n ∧ rescanning replies (n + 1) = n * n := by
+  let replies := Reply.same first path :: bare path
+  have cost (n : Nat) (bound : n ≤ path.length) : work [] (replies.take (n + 1)) = n := by
+    simp [replies, work, charged, inspected, agrees, select, (spend path n bound).2]
+  constructor
+  · have full := (spend path path.length (Nat.le_refl _)).1
+    have len : (bare path).length = path.length := by simp [bare]
+    rw [← len, List.take_length, len, List.drop_length] at full
+    simpa [run, agrees, select] using full
+  intro n bound
+  refine ⟨cost n bound, ?_⟩
+  change rescanning replies (n + 1) = n * n
+  induction n with
+  | zero => simp [rescanning, cost, work]
+  | succ n ih =>
+    have prior : n ≤ path.length := by omega
+    rw [rescanning, ih prior, cost n prior, cost (n + 1) bound, Nat.succ_mul, Nat.mul_succ]
+
 end RTDB.Log.PacketCover

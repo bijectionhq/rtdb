@@ -1306,6 +1306,8 @@ invariant DeclaredLossCoversSuffix {
 -- Until settlement, compare all overlapping same-segment covering links with subsequent replies.
 -- The longest outstanding path survives a shorter reply, allowing only commit re-signing.
 -- The prefix borrows that path from the latest reply reaching its end.
+-- Reserved deadline groups advance the same covering index before publishing each verified witness.
+-- After reserving the next group, recheck every sending authority even when the immutable overlap is already established.
 -- Each subsequent packet consumes one link while the path is nonempty.
 -- A source outside the prefix or a consumed count beyond its path cannot establish coverage in this segment.
 -- A conflicting seal stops observation at the preceding prefix and leaves the suffix unknown.

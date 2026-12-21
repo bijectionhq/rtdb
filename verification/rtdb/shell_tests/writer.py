@@ -1155,7 +1155,7 @@ class WriterShellTests(ShellCase):
             ("deadline transitions fold in group order over the prior write's roots",
              "edits.stage(&index, roots, &mut timers, &mut ended)", "edits.stage(&index, before, &mut timers, &mut ended)"),
             ("each exact keeper group settles before the next, and a partial append reports Unknown",
-             "if landed.is_some() { error.after_prefix() } else { error }", "error"),
+             "if after_prefix { error.after_prefix() } else { error }", "error"),
             ("an arming is published before its exact keeper group and ended slots are forgotten after settlement",
              "reporter.arm_row_deadline(self.reported.0, timer).await", "Ok(())"),
             ("an arming is published before its exact keeper group and ended slots are forgotten after settlement",
@@ -1187,7 +1187,7 @@ class WriterShellTests(ShellCase):
             ("the placed append updates the witness at the acknowledged end and checks that end",
              "packet.end() <= end", "packet.end().0 <= end.0 + 1"),
             ("a reserved keeper group updates its own acknowledged witness and checks the end",
-             "self.seat.require_settlement(prior)", "Ok(())"),
+             "prior.require_authority(&self.seat)", "Ok(())"),
             ("the sending seat admits the verified head before acknowledgement",
              "still_owned(self.database)?;\n        let acknowledging = now();", "let acknowledging = now();"),
         ):
@@ -1196,12 +1196,15 @@ class WriterShellTests(ShellCase):
     def test_reserved_keeper_groups_use_their_own_acknowledged_witness(self):
         for law, original, replacement in (
             ("a reserved keeper group updates its own acknowledged witness and checks the end",
-             "self.seat.require_settlement(std::slice::from_ref(&observed.packet))",
+             "self.seat.require_settlement(std::slice::from_ref(packet))",
              "Ok(())"),
             ("a reserved keeper group updates its own acknowledged witness and checks the end",
-             "return Ok(observed.packet);", "if false {"),
+             "let packet = prior.observe(observation).map_err(|error| {", "let packet = observation.observe();"),
+            ("a reserved keeper group updates its own acknowledged witness and checks the end",
+             "let sending = cancel_guard.stand.insert(stand);", "let sending = stand;"),
             ("the reserved append retains every packet through settlement",
-             "landed.push(at);", "landed.clear(); landed.push(at);"),
+             "max_wall_us, &mut landed, &mut cancel_guard",
+             "max_wall_us, &mut SettlementPrefix::default(), &mut cancel_guard"),
         ):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
 

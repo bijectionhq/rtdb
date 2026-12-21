@@ -1767,6 +1767,7 @@ rust/crates/log/src/seat.rs	packet_cover	verus	keep	r-w1-log-link	Identify owned
 rust/crates/log/src/seat/selection.rs	packet_cover	verus	keep	r-w1-log-link	Unique retained suffix and exact predecessor probe count	design	active
 rust/crates/log/src/segment_log.rs	packet_cover	verus	keep	r-w1-log-link	Select the unspent signed path for each adjacent packet	design	active
 rust/crates/log/src/signed_time.rs	packet_cover	verus	keep	r-w1-log-link	Transfer the verified packet, votes and signed path from one reply	design	active
+rust/crates/writer/src/pipeline/writer/row_deadlines.rs	packet_cover	verus	keep	r-w1-log-link	Advance verified overlap once per reserved group and sample fresh authority	design	active
 rust/crates/log/src/segment_log/cover.rs	packet_cover	verus	keep	r-w1-log-link	Exact overlap, settlement across rolls and aggregate comparison cost	design	active
 verification/rtdb/RTDB/Log/PacketCover.lean	-	lean	keep	r-w1-log-link	RTDB.Log.PacketCover (agrees_iff, exact_run, final_path, histories, sharp, minimal, probe_bound, first_conflict, total, linear)	design	active
 verification/rtdb/dependencies/packet_cover/area.json	-	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
