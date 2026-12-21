@@ -1673,10 +1673,20 @@ pub struct PacketSettlement {
     authority: ObservedAuthority,
 }
 
-// A live resume keeps the segment and its chain but replaces the opening.
-// Cross-segment adjacency still needs VerifiedPacket's direct signed roll.
-fn continuous_opening(before: &crate::seat::Stand, after: &crate::seat::Stand) -> bool {
-    before.segment.id != after.segment.id || before.same_opening(after)
+// A live resume replaces the opening even on the same segment. Across a
+// roll the seat supplies every owned link and Logkeeper checks that each
+// intervening segment is certified empty at the previous packet's end.
+fn adjacent_packets(
+    before: &crate::seat::Stand, previous: VerifiedPacket, sending: &crate::seat::Stand, next: VerifiedPacket,
+) -> bool {
+    let between: &[SegmentRef] = if before.segment.id == sending.segment.id {
+        if !before.same_opening(sending) { return false; }
+        &[]
+    } else {
+        let Some(path) = sending.intervening(before.segment.id) else { return false; };
+        path
+    };
+    next.follows(previous, between, &sending.segment)
 }
 
 // Both paths have already passed Appended::verify. Compare their common
@@ -1725,8 +1735,7 @@ impl PacketSettlement {
 
     fn adjacent(&self, before: &Self) -> bool {
         self.writer.ptr_eq(&before.writer) && self.witnessed.ptr_eq(&before.witnessed)
-            && continuous_opening(&before.stand, &self.stand)
-            && self.receipt.follows(before.receipt, &self.stand.segment)
+            && adjacent_packets(&before.stand, before.receipt, &self.stand, self.receipt)
     }
 
     /// The prepared records determine every group boundary and commitment.
@@ -1853,8 +1862,7 @@ impl VerifiedGroupObservation {
         let Some(outstanding) = PacketSettlement::remaining(prior) else { return false };
         before.writer.ptr_eq(&Arc::downgrade(&self.origin.writer))
             && before.witnessed.ptr_eq(&Arc::downgrade(&self.origin.witnessed))
-            && continuous_opening(&before.stand, &self.origin.sent_stand)
-            && self.reply().packet().follows(before.receipt, &self.origin.sent_stand.segment)
+            && adjacent_packets(&before.stand, before.receipt, &self.origin.sent_stand, self.reply().packet())
             && (before.stand.segment.id != self.segment()
                 || advance_cover(outstanding, self.reply().packet(), self.reply().links()).is_some())
     }
@@ -2032,8 +2040,10 @@ impl VerifiedPrefix {
                 &[]
             };
             if !previous.origin.same_seat(&observation.origin)
-                || !continuous_opening(&previous.origin.sent_stand, &observation.origin.sent_stand)
-                || !observation.reply().packet().follows(previous.reply().packet(), &observation.origin.sent_stand.segment)
+                || !adjacent_packets(
+                    &previous.origin.sent_stand, previous.reply().packet(),
+                    &observation.origin.sent_stand, observation.reply().packet(),
+                )
                 || advance_cover(remaining, observation.reply().packet(), observation.reply().links()).is_none()
             {
                 observation.origin.sent_stand.mark_unknown();

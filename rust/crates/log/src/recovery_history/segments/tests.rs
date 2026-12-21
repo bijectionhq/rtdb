@@ -3,7 +3,7 @@ use logkeeper_contract::{
     BatchSeal, BoxFuture, CellId, DbId, FeedKey, FenceCertificate, KeeperId, KeyDigest, LOG_FORMAT,
     Member, NoRoots, NodeId, PositionState, Record, SegmentGenesis, SignedPosition, Signer, Zone, chain_fold, plain_root,
 };
-use logkeeper_proto::{Bucket, Condition, Fencing, RegisterError, SegState, Tag, Versioning};
+use logkeeper_proto::{Bucket, Condition, RegisterError, SegState, Tag, Versioning};
 use logkeeper_testkit::{MemorySegmentKeys, TestIdentities};
 use uuid::Uuid;
 
@@ -81,7 +81,7 @@ impl KeeperPort for SealedKeeperRecords {
                 .map(|(index, record)| (Lsn(from.0 + index as u64), record.clone())).collect();
             Ok(SegReply::Records {
                 state: SegState {
-                    fencing: Fencing::Fenced, accepted, commit: accepted, last_masking: Lsn(0),
+                    fencing: PositionState::Fenced, accepted, commit: accepted, last_masking: Lsn(0),
                     base: Lsn(1), tip: None, signed: None, stamp: None,
                 },
                 chain: chain_fold(chain_base(segment), &self.records[..offset]),

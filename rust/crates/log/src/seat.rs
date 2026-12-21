@@ -359,20 +359,23 @@ impl Stand {
     /// Returns `None` if `from` is unrelated to this seat, is still active, or its immediate
     /// owned successor is no longer retained in this stand.
     pub fn rolled_end(&self, from: SegmentId) -> Option<Lsn> {
+        let between = self.intervening(from)?;
+        Some(between.first().unwrap_or(&self.segment).genesis.predecessor_end())
+    }
+
+    /// Strictly between the old segment and this opening, oldest first.
+    /// Every retained step must belong to this seat and name the preceding
+    /// segment. Losing even one intervening opening withholds the path.
+    pub(crate) fn intervening(&self, from: SegmentId) -> Option<&[SegmentRef]> {
         if !self.owns_segment(from) || self.segment.id == from {
             return None;
         }
-        self.tail
-            .iter()
-            .chain(once(&self.segment))
-            .find(|segment| {
-                self.owns_segment(segment.id)
-                    && matches!(
-                        &segment.genesis.predecessor,
-                        logkeeper_contract::Predecessor::Segment { id, .. } if *id == from
-                    )
-            })
-            .map(|successor| successor.genesis.predecessor_end())
+        selection::between(from.0, &self.segment, &self.tail, |segment| {
+            let logkeeper_contract::Predecessor::Segment { id, .. } = &segment.genesis.predecessor else {
+                return None;
+            };
+            self.owns_segment(segment.id).then_some((segment.id.0, id.0))
+        })
     }
 }
 
@@ -4312,6 +4315,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn consecutive_packets_cross_only_the_complete_owned_path_of_empty_rolls() {
+        let (world, _log, writer) = hot_writer().await;
+        let verifier = identities(&world);
+        let seat = Seat::new(writer, Vec::new(), std::time::Instant::now);
+        let first = seat.segment();
+        let before = seat.append(first.genesis.base, record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
+        for _ in 0..3 {
+            assert_eq!(seat.roll(seat.segment().id, None).await.unwrap(), before.end());
+        }
+        let stand = seat.stand();
+        let after = seat.append(stand.segment.genesis.base, record(), AppendKind::Other, verifier).await.unwrap();
+        let between = stand.intervening(first.id).unwrap();
+        assert_eq!(between.len(), 2);
+        let follows = |path: &[SegmentRef]| after.packet().follows(before.packet(), path, &stand.segment);
+        assert!(follows(between));
+        assert!(!follows(&[]));
+        assert!(!follows(&between[1..]));
+        assert!(!follows(&[between[1].clone(), between[0].clone()]));
+        seat.forget(&[first.id, between[0].id]);
+        assert!(seat.stand().intervening(first.id).is_none());
+        assert!(follows(between));
+    }
+
+    #[tokio::test]
     async fn rolled_end_derives_authentic_predecessor_end_and_refuses_evicted_or_unrelated_segments() {
         let (world, handle, capability) = hot_writer().await;
         let verifier = identities(&world);
@@ -4334,6 +4361,7 @@ mod tests {
         let s2 = seat.segment();
         assert_eq!(end1, s1.genesis.base);
         assert_eq!(seat.stand().rolled_end(s1.id), Some(end1));
+        assert!(seat.stand().intervening(s1.id).unwrap().is_empty());
 
         seat.append(s2.genesis.base, record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
         let end2 = seat.roll(s2.id, None).await.unwrap();
@@ -4342,16 +4370,22 @@ mod tests {
         assert_eq!(seat.stand().rolled_end(s3.id), None);
         assert_eq!(seat.stand().rolled_end(s1.id), Some(end1));
         assert_eq!(seat.stand().rolled_end(s2.id), Some(end2));
+        assert_eq!(seat.stand().intervening(s1.id).unwrap().iter().map(|s| s.id).collect::<Vec<_>>(), [s2.id]);
+        let mut foreign_step = (*seat.stand()).clone();
+        foreign_step.own_segments.remove(&s2.id);
+        assert!(foreign_step.intervening(s1.id).is_none());
 
         // Dropping S1 alone preserves S2 in `tail`, whose `Predecessor::Segment` still certifies S1's end.
         seat.forget(&[s1.id]);
         assert_eq!(seat.stand().rolled_end(s1.id), Some(end1));
+        assert_eq!(seat.stand().intervening(s1.id).unwrap()[0].id, s2.id);
         assert_eq!(seat.roll(s1.id, None).await, Ok(end1));
         assert_eq!(seat.recover_append(&log, s1.id, 1).await, Ok(Some(Recovered::Rolled { end: end1 })));
 
         // Dropping S2 as well removes the only segment certifying S1's predecessor end: never fabricate S3's predecessor end.
         seat.forget(&[s2.id]);
         assert_eq!(seat.stand().rolled_end(s1.id), None);
+        assert!(seat.stand().intervening(s1.id).is_none());
         assert_eq!(seat.stand().rolled_end(s2.id), Some(end2));
         assert_eq!(seat.roll(s1.id, None).await, Err(WriteError::unknown(UnknownCause::Append)));
         assert_eq!(seat.recover_append(&log, s1.id, 1).await, Err(WriteError::unknown(UnknownCause::Append)));

@@ -1425,6 +1425,16 @@ The checkpoint caller looks up the first position after the promised end and req
 Only the newer segment admits the boundary, even under a covering root.
 The projection still depends on the stand being the intended authenticated snapshot.
 
+`Stand::intervening` projects the identities and predecessors of segments owned by the sending seat.
+The Verus proof of `selection::between` characterizes success by a complete chain to the source segment and returns the exact borrowed suffix, excluding both endpoints.
+`retained_rolls` checks a direct roll, two intervening segments, a missing link and an unowned step.
+`Stand::rolled_end` reads the first successor in that path, including the active segment in a direct roll.
+`adjacent_packets` supplies the path in oldest-first order to Logkeeper `VerifiedPacket::follows` at observation, ordered prefix collection and settlement.
+On the same segment it requires the identical opening even after a live resume.
+Logkeeper checks emptiness, end position, chain and packet adjacency.
+The selection proof assumes faithful projection of owned predecessor links.
+The asynchronous opening, actual keeper certificates and binding to each incoming packet remain separate obligations.
+
 `SegmentLog::read_retained_prefix` derives the next position from the actual decoded prefix.
 The `Pass` value carries the required cut directly.
 The `fold` Verus harness composes `retained_span`, `retained_next` and `retained_retry` with the production page and record decisions over arbitrary finite replies.

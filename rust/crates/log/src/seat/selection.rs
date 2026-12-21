@@ -6,6 +6,104 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(super) type Base<T> = spec_fn(T) -> u64;
+pub(super) type Link<T> = spec_fn(T) -> Option<(u128, u128)>;
+
+pub(super) open spec fn edge<T>(active: T, tail: Seq<T>, link: Link<T>, i: int) -> Option<(u128, u128)> {
+    if i == tail.len() { link(active) } else { link(tail[i]) }
+}
+
+pub(super) open spec fn connected<T>(from: u128, active: T, tail: Seq<T>, link: Link<T>, j: int) -> bool {
+    &&& link(tail[j]) is Some
+    &&& link(tail[j]).unwrap().0 != from
+    &&& link(tail[j]).unwrap().0 == edge(active, tail, link, j + 1).unwrap().1
+}
+
+pub(super) open spec fn path<T>(from: u128, active: T, tail: Seq<T>, link: Link<T>, start: int) -> bool {
+    &&& 0 <= start <= tail.len()
+    &&& link(active) is Some
+    &&& edge(active, tail, link, start) is Some
+    &&& edge(active, tail, link, start).unwrap().1 == from
+    &&& forall |j: int| start <= j < tail.len() ==> #[trigger] connected(from, active, tail, link, j)
+}
+}
+
+/// Walk owned predecessor links back to `from`. The two endpoints are
+/// excluded, so a direct roll has an empty slice. The first intervening
+/// segment can still certify a predecessor that has left the read tail.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(project): Ghost<Link<T>>
+    requires
+        forall |entry: &T| #[trigger] link.requires((entry,)),
+        forall |entry: &T, pair: Option<(u128, u128)>|
+            #[trigger] link.ensures((entry,), pair) ==> pair == project(*entry),
+    ensures
+        (out is Some) <==> (exists |i: int| #[trigger] path(from, *active, tail@, project, i)),
+        out matches Some(between) ==> exists |i: int|
+            #[trigger] path(from, *active, tail@, project, i)
+                && between@ == tail@.subrange(i, tail@.len() as int),
+))]
+pub(super) fn between<'a, T, F: Fn(&T) -> Option<(u128, u128)>>(
+    from: u128, active: &T, tail: &'a [T], link: F,
+) -> Option<&'a [T]> {
+    let first = link(active);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(link.ensures((active,), first));
+        assert(first == project(*active));
+    }
+    let (_, mut wanted) = first?;
+    let mut i = tail.len();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= tail@.len(),
+            project(*active) is Some,
+            edge(*active, tail@, project, i as int) is Some,
+            edge(*active, tail@, project, i as int).unwrap().1 == wanted,
+            forall |j: int| i <= j < tail@.len() ==>
+                #[trigger] connected(from, *active, tail@, project, j),
+            forall |entry: &T| #[trigger] link.requires((entry,)),
+            forall |entry: &T, pair: Option<(u128, u128)>|
+                #[trigger] link.ensures((entry,), pair) ==> pair == project(*entry),
+        decreases i,
+    ))]
+    while wanted != from {
+        let next = if i == 0 { None } else {
+            let entry = &tail[i - 1];
+            let value = link(entry);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(link.ensures((entry,), value));
+                assert(value == project(*entry));
+            }
+            value
+        };
+        match next {
+            Some((id, parent)) if id == wanted => {
+                i -= 1;
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(connected(from, *active, tail@, project, i as int)); }
+                wanted = parent;
+            }
+            _ => {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert forall |k: int| !(#[trigger] path(from, *active, tail@, project, k)) by {
+                        if path(from, *active, tail@, project, k) {
+                            if k < i {
+                                assert(connected(from, *active, tail@, project, i - 1));
+                            } else if k > i {
+                                assert(connected(from, *active, tail@, project, k - 1));
+                            }
+                        }
+                    }
+                }
+                return None;
+            }
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(path(from, *active, tail@, project, i as int)); }
+    Some(tail.split_at(i).1)
 }
 
 /// Search the fixed stand from newest to oldest. A fenced segment ends

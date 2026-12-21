@@ -23,7 +23,9 @@
     "rust/crates/log/src/segment_log.rs"
   ],
   "required_functions": {
+    "proof::selection::between": "rust/crates/log/src/seat/selection.rs",
     "proof::selection::select": "rust/crates/log/src/seat/selection.rs",
+    "proof::laws::retained_rolls": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::selected_probe": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::repeated_segment_bases": "verification/verus/segment_boundary/laws.rs",
     "proof::standing::Standing::mark_uncertain": "rust/crates/session/src/txn/standing.rs",
@@ -228,6 +230,40 @@
           "file": "rust/crates/tx/src/replay/cut.rs",
           "function": "section",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roll_admits_unrelated_prefix": {
+      "defect": "Send the entire retained tail rather than the suffix following the previous packet.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/selection.rs",
+          "find": "Some(tail.split_at(i).1)",
+          "replace": "Some(tail.split_at(0).1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/selection.rs",
+          "function": "between",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roll_skips_an_intervening_link": {
+      "defect": "Treat the previous retained segment as the requested predecessor without checking identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/selection.rs",
+          "find": "Some((id, parent)) if id == wanted =>",
+          "replace": "Some((_, parent)) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/selection.rs",
+          "function": "between",
+          "category": "assertion failed"
         }
       ]
     },

@@ -1274,3 +1274,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   The native extension case awaits `cargo test --locked -p rtdb-log --lib resumed_extension_must_name_the_first_unread_occurrence`.
   Caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_retained_replay_requires_every_evidenced_position`.
   The error kind projection and asynchronous delivery of the page and collector state remain external to the proof.
+- refactor(log): retain the exact owned path for signed packet adjacency at Logkeeper f3d170b7.
+  Native cases await `cargo test --locked -p rtdb-log --lib consecutive_packets_cross_only_the_complete_owned_path_of_empty_rolls`, `cargo test --locked -p rtdb-log --lib rolled_end_derives_authentic_predecessor_end_and_refuses_evicted_or_unrelated_segments` and `cargo test --locked -p rtdb-log --lib recovery_history::segments::tests`.
+  Caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.log.LogShellTests.test_packet_adjacency_uses_the_owned_path_from_the_sending_stand shell_tests.log.LogShellTests.test_completion_retains_each_committed_range_until_ordered_observation`.
+  The Verus slice proof takes the owned link projection as input. Opening custody and authenticated keeper observations remain external.

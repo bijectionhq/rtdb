@@ -1274,7 +1274,11 @@ invariant DeclaredLossCoversSuffix {
 -- Verification and observation use the originally bound log even when another handle presents the same database and epoch.
 -- Cancellation while rechecking the cell fence retains the sealed verified packet and prevents a resend until recovery.
 -- A resumption on the same segment starts a distinct opening even when its signed chain continues.
--- Consecutive replies must link by chain and position or cross a direct owned roll at the exact predecessor end and digest with a fresh chain base.
+-- Consecutive replies must link by chain and position on the same opening, or cross owned rolls at the exact predecessor end and digest with a fresh chain base.
+-- The later sending stand supplies the complete intervening slice in oldest-first order.
+-- Every successor names its immediate predecessor, and Logkeeper requires each intervening segment to be certified empty at that same end.
+-- Evicting the first packet's own segment leaves the evidence intact while its successor is retained.
+-- An intervening opening that is missing or belongs to another seat breaks the path.
 -- Ordered polling carries the verified reply itself, with no second caller-supplied span.
 -- The first requested position anchors the prefix and each delivered packet advances it by its own signed end.
 -- A covering vote names an exact signed endpoint and never extends the acknowledged packet.

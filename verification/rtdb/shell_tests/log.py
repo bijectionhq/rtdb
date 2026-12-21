@@ -13,15 +13,16 @@ class LogShellTests(ShellCase):
     def test_completion_retains_each_committed_range_until_ordered_observation(self):
         law = "the placed append updates the witness at the acknowledged end and checks that end"
         for original, replacement in (
-            ("self.origin.sent_stand.mark_unknown_claim(verified.expectation());", ""),
-            ("packets.len() == groups.len()", "true"),
-            ("claim.max_wall_us() == ceiling", "true"),
-            ("self.origin.sent_stand.observed_reply(claim);", ""),
+            ("self.origin.sent_stand.mark_unknown_claim(verified.packet().expectation());", ""),
+            ("packets.len() != groups.len()", "false"),
+            ("record.plain_commit), ceiling,", "record.plain_commit), None,"),
+            ("self.origin.sent_stand.observed_reply(receipt.expectation());", ""),
             ("self.prefix.push(previous);", "drop(previous);"),
-            ("!observation.reply().packet().follows(previous.reply().packet(), &observation.origin.sent_stand.segment)", "false"),
+            ("&observation.origin.sent_stand, observation.reply().packet(),",
+             "&previous.origin.sent_stand, observation.reply().packet(),"),
             ("self.prefix.into_iter().chain(self.last)", "self.last.into_iter().chain(self.prefix)"),
             ("self.origin.witnessed.committed(at, end);", "self.origin.witnessed.committed(end, end);"),
-            ("self.origin.witnessed.witnessed(end, stamps.clone(), faulty, bounds);", ""),
+            ("self.origin.witnessed.observe_verified(verified, bounds)", "Vec::new()"),
             ("current.same_opening(&self.sent_stand)", "true"),
             ("is_some_and(|cut| end <= cut)", "is_some()"),
         ):
@@ -41,6 +42,24 @@ class LogShellTests(ShellCase):
             ("self.writer.append_tick().saturating_duration_since(self.completed)", "std::time::Duration::ZERO"),
         ):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
+
+    def test_packet_adjacency_uses_the_owned_path_from_the_sending_stand(self):
+        law = "every packet pair checks the opening and signed intervening rolls"
+        for original, replacement in (
+            ("if !before.same_opening(sending)", "if false"),
+            ("sending.intervening(before.segment.id)", "Some(&[][..])"),
+            ("next.follows(previous, between, &sending.segment)", "next.follows(previous, &[], &sending.segment)"),
+            ("adjacent_packets(&before.stand, before.receipt, &self.stand, self.receipt)", "true"),
+            ("adjacent_packets(&before.stand, before.receipt, &self.origin.sent_stand, self.reply().packet())", "true"),
+        ):
+            self.check_rejected_replacements("append-witness", law, original, (replacement,))
+        law = "recovery without a writer returns a definite judge refusal before retrying"
+        for original, replacement in (
+            ("between.first().unwrap_or(&self.segment)", "&self.segment"),
+            ("selection::between(from.0, &self.segment, &self.tail", "selection::between(from.0, &self.segment, &[]"),
+            ("self.owns_segment(segment.id).then_some((segment.id.0, id.0))", "Some((segment.id.0, id.0))"),
+        ):
+            self.check_rejected_replacements("seat-roll", law, original, (replacement,))
 
     def test_keeper_client_group_delivery_and_observation(self):
         self.check_rejected_replacements(
