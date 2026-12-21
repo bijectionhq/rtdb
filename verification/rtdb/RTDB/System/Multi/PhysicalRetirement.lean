@@ -242,12 +242,7 @@ private def repair : Nat → Sys Nat Nat R Nat
     { s with created := fun j i => if j = 3 ∧ i = 2 then true else s.created j i
              now := s.now + 1 }
   | n+1 =>
-    let s := repair n
-    { s with
-      acc := fun j i => if j = 3 ∧ i = 2 then 6+n+1 else s.acc j i
-      aacc := fun j i => if j = 3 ∧ i = 2 then 6+n+1 else s.aacc j i
-      cseen := fun j i => if j = 3 ∧ i = 2 then max (s.cseen 3 2) (s.wcommit 2) else s.cseen j i
-      now := s.now + 1 }
+    _root_.Logkeeper.ControlPackets.accept (repair n) 2 3 (6+n+1)
 
 private theorem repair_prefix (n : Nat) (bound : n ≤ 12) :
     let s := controlState row boundary b suffix 22

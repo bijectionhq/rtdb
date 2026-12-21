@@ -75,6 +75,10 @@ The source anchors below are relative to RTDB `rust/crates/` or the Logkeeper re
 * **Durability.** Logkeeper `keeper/src/core/trim.rs` (`trim`) uses `law/src/segment.rs` (`trim_base`) to bound advancement by local acceptance and may defer reclamation.
   In `keeper/src/store/drive.rs`, `sync_batch` binds completion to the WAL open, ticket and encoded end before `SyncedBatch::publish` applies the group.
   A crash can separate sync, publication and reply.
+  [TrimCompletion](../../verification/rtdb/RTDB/System/Multi/TrimCompletion.lean) links the projected WAL base to the one-member advance in `silent_sync`.
+  In `ordinary_round` the same full query allows a delayed advance on three after two is lost and one restarts.
+  The last direct source for eighteen disappears, while one retains nineteen through twenty-two.
+  Native recovery still needs faithful WAL replay and separate evidence for the sealed predecessor and its archive gates.
   Restart through `keeper/src/store.rs` and `keeper/src/store/wal.rs` (`Wal::recover`) depends on durable storage and faithful replay.
 * **Disposal and reopen.** RTDB `writer/src/pipeline/flush.rs` (`drop_prepared_segments`) rechecks the seat, root and protected predecessor boundary for rolled segments.
   `suspension.rs` (`release_segments`, `drop_limit`) records a read frontier separately from reader release.
