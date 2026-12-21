@@ -1,6 +1,7 @@
 use crate::boundary::{AdvanceError, BatchClock, BatchOrder, stage};
 use crate::coord::{Lsn, Version};
 use crate::cut::{classify, opens, CutReplay, FrameSegment, Misplaced};
+use crate::diagnostics::Diagnostics;
 use crate::position::{TransactionKey, TxId};
 use crate::refresh::{empty_at, AfterFailure, Refresh};
 use crate::sections::FlushCut;
@@ -69,6 +70,53 @@ pub fn failed_refresh<E, S: Copy>(
     assert((result is Probe) == (
         request is Write && serving && (active matches Some((base, _)) && end.0 + 1 == base)
     ));
+}
+
+// E carries all fields of the refusal other than the actual production
+// diagnostics. Code identity is supplied by the transaction API.
+fn selected_status<T, E>(
+    input: Result<T, (E, Diagnostics)>, missing: bool,
+) -> (out: Result<Option<T>, (E, Diagnostics)>)
+    ensures out == match input {
+        Ok(answer) => Ok(Some(answer)),
+        Err((cause, diagnostics)) => if missing && !diagnostics.prior_use_unknown {
+            Ok(None)
+        } else {
+            Err((cause, diagnostics))
+        },
+    },
+{
+    let classify = |error: &(E, Diagnostics)| -> (flags: (bool, bool))
+        ensures flags == (missing, error.1.prior_use_unknown),
+    {
+        (missing, error.1.prior_use_unknown())
+    };
+    crate::status::optional(input, classify)
+}
+
+// For *any* refusal code, even UnknownTransaction itself, a current
+// refresh failure cannot release an empty lookup. The marker changes
+// neither the cause, the retry delay nor the original Busy code.
+pub fn failed_lookup<T, E, S>(
+    serving: bool, recovering: bool, error: E, diagnostics: Diagnostics, missing: bool,
+    fenced: bool, applied: Option<u64>, active: Option<(u64, S)>,
+) {
+    let refusal = (error, diagnostics);
+    let refreshed = match Refresh::Current.start(serving, recovering) {
+        None => Err(refusal),
+        Some(current) => match current.failed(refusal, fenced, applied, active) {
+            AfterFailure::Stop(e) => Err(e),
+            AfterFailure::Withdraw(result) => result,
+            AfterFailure::Probe(_) => Ok(()),
+        },
+    };
+    assert(refreshed == Err(refusal));
+    if let Err((cause, mut marked)) = refreshed {
+        marked.mark_prior_use_unknown();
+        let answer = selected_status::<T, E>(Err((cause, marked)), missing);
+        assert(answer matches Err((held, d)) && held == error && d.prior_use_unknown
+            && d.retry_after == diagnostics.retry_after && d.busy_code == diagnostics.busy_code);
+    }
 }
 
 // The live clock can contain an already absorbed head. A receipt-only

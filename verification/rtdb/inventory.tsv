@@ -2247,6 +2247,14 @@ rust/crates/writer/src/pipeline/flush.rs	segment_boundary	verus	keep	r-w2-fold	C
 rust/crates/writer/src/pipeline/refresh.rs	segment_boundary	verus	keep	r-w2-fold	Checked predecessor adjacency, refresh admission, exact error transfer, withdrawal and expiry probe (opening_at_prefix, admission, failed_refresh)	design	active
 rust/crates/writer/src/pipeline/seat.rs	segment_boundary	verus	keep	r-w2-fold	Caller supplies the applied prefix and physical segment base to choose a boundary or beacon	design	active
 rust/crates/writer/src/pipeline/replay.rs	segment_boundary	verus	keep	r-w2-fold	Caller supplies occupancy and recovery before replay and the applied position, serving seat and segment for a failed refresh	design	active
+rust/crates/value/src/error/diagnostics.rs	segment_boundary	verus	keep	r-w2-fold	Prior uncertainty is set without changing the retry delay or carried Busy code (failed_lookup)	design	active
+rust/crates/tx/src/transact/receipts/status.rs	segment_boundary	verus	keep	r-w2-fold	Only a selected-history miss with no prior uncertainty becomes an empty receipt lookup (selected_status, failed_lookup)	design	active
+rust/crates/value/src/error.rs	segment_boundary	verus	keep	r-w2-fold	Caller marks and reads uncertainty on the original anomaly	design	active
+rust/crates/tx/src/transact/receipts.rs	segment_boundary	verus	keep	r-w2-fold	Caller tests exact missing-receipt code and prior uncertainty together	design	active
+rust/crates/writer/src/pipeline/writer.rs	segment_boundary	verus	keep	r-w2-fold	Caller refreshes before querying a current or anchored receipt	design	active
+rust/crates/writer/src/runtime.rs	segment_boundary	verus	keep	r-w2-fold	Current and anchored status responses project through the same receipt rule	design	active
+rust/crates/session/src/connection/write_retry.rs	segment_boundary	verus	keep	r-w2-fold	Caller preserves status uncertainty before resolving a resumable request	design	active
+rust/crates/cell/src/lifecycle/seats/physical.rs	segment_boundary	verus	keep	r-w2-fold	Caller checks the observed seat and receipt identity around the same status rule	design	active
 verification/verus/segment_boundary/area.json	-	verus	keep	r-w2-fold	Live boundary selection and replay	design	active
 verification/verus/segment_boundary/area.json	segment_boundary	verus	keep	r-w2-fold	Live boundary selection and replay	design	active
 verification/verus/segment_boundary/laws.rs	-	verus	keep	r-w2-fold	Exact boundary version and local key recovery	design	active

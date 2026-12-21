@@ -13,6 +13,10 @@ mod replay_order;
 mod cut;
 #[path = "../../../rust/crates/writer/src/pipeline/refresh.rs"]
 mod refresh;
+#[path = "../../../rust/crates/value/src/error/diagnostics.rs"]
+mod diagnostics;
+#[path = "../../../rust/crates/tx/src/transact/receipts/status.rs"]
+mod status;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;

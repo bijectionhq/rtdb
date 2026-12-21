@@ -30,6 +30,18 @@ fn receipt(key: &[u8]) -> Receipt {
 }
 
 #[test]
+fn only_a_certain_selected_history_miss_is_an_empty_receipt() {
+    let answer = receipt(b"present");
+    assert_eq!(optional_receipt(Ok(answer.clone())), Ok(Some(answer)));
+    let missing = unknown_receipt();
+    assert_eq!(optional_receipt::<Receipt>(Err(missing.clone())), Ok(None));
+    let elsewhere = Anomaly::from_code(missing.kind.code(), "Another record is absent");
+    for refusal in [missing.with_prior_use_unknown(), elsewhere, super::receipts::conflicting_key()] {
+        assert_eq!(optional_receipt::<Receipt>(Err(refusal.clone())), Err(refusal));
+    }
+}
+
+#[test]
 fn covered_transaction_requires_the_original_database_and_mapped_version() {
     let mut decision = receipt(b"covered");
     assert!(decision.original_at([7; 16], 3));

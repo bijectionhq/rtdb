@@ -11,6 +11,7 @@ use rtdb_value::unit_digest::UnitDigest;
 use rtdb_typed::judge::judge_step::ReceiptStep;
 
 mod retained;
+mod status;
 pub(crate) use retained::Retained;
 pub(super) use retained::from_read;
 
@@ -22,6 +23,12 @@ use super::*;
 pub enum ReceiptMatch {
     Key,
     AdapterFingerprint([u8; 32]),
+}
+
+/// Project a status response onto the selected history. A missing row
+/// leaves an earlier send unresolved and permits only a same-key retry.
+pub fn optional_receipt<T>(result: Result<T>) -> Result<Option<T>> {
+    status::optional(result, |error| (error.code == crate::errors::UNKNOWN_TRANSACTION, error.prior_use_unknown()))
 }
 
 /// A receipt as its row of `rtdb$receipts` stores it: its body is the tx outcome family's `rtdb.tx.StoredReceipt`.

@@ -1,6 +1,42 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/value/src/error.rs"],
+      "require": {
+        "anomaly uncertainty is carried by the original diagnostics": "(?s)pub fn prior_use_unknown\\(&self\\) -> bool \\{\\s*self\\.diagnostics\\.prior_use_unknown\\(\\)\\s*\\}.*?pub fn with_prior_use_unknown\\(mut self\\) -> Self \\{\\s*self\\.diagnostics\\.mark_prior_use_unknown\\(\\);\\s*self\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/receipts.rs"],
+      "require": {
+        "the selected receipt rule compares the exact code and prior uncertainty": "pub fn optional_receipt<T>\\(result: Result<T>\\) -> Result<Option<T>> \\{\\s*status::optional\\(result, \\|error\\| \\(error\\.code == crate::errors::UNKNOWN_TRANSACTION, error\\.prior_use_unknown\\(\\)\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/pipeline/writer.rs"],
+      "require": {
+        "current and anchored receipt reads propagate refresh failure before looking up the key": "(?s)async fn base_anchored_receipt\\(&mut self, query: AnchoredReceipt<'_>\\).*?self\\.database\\.refresh_receipts\\(\\)\\.await\\?;\\s*//[^\\n]*\\n\\s*self\\.database\\.write_view\\(\\)\\s*\\.durable_lookup\\(BTreeSet::new\\(\\), \\|state, set\\| state\\.anchored_tx_status\\(set, key, namespace, anchor, wanted\\)\\).*?async fn tx_status_in\\(.*?\\) -> Result<Receipt> \\{\\s*self\\.database\\.refresh_receipts\\(\\)\\.await\\?;\\s*let receipt = self\\.database\\.write_view\\(\\)\\.current_tx_status\\(key, scope\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/runtime.rs"],
+      "require": {
+        "the base writer projects both receipt paths identically": "(?s)rtdb_tx::transact::optional_receipt\\(self\\.0\\.tx_status\\(key\\)\\.await\\)\\s*\\}\\s*async fn anchored_receipt\\(.*?\\{\\s*rtdb_tx::transact::optional_receipt\\(self\\.0\\.base_anchored_receipt\\(query\\)\\.await\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/session/src/connection/write_retry.rs"],
+      "require": {
+        "resumable requests stop on an uncertain status before resolution": "let status = writer\\.tx_status_at\\(&key, \\*namespace, anchor, cancellation\\)\\.await;\\s*match rtdb_tx::transact::optional_receipt\\(status\\) \\{\\s*Ok\\(Some\\(receipt\\)\\) if receipt\\.key != key => return Err\\(wrong_receipt\\(\\)\\),\\s*Ok\\(Some\\(_\\)\\) => submitting\\.observe_occupied\\(\\),\\s*Ok\\(None\\) => \\{\\}\\s*Err\\(error\\) => return Err\\(error\\.with_prior_use_unknown\\(\\)\\),\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/seats/physical.rs"],
+      "require": {
+        "simulated status checks seat and receipt identity around the common projection": "self\\.observed_seat\\(scope, &seat\\)\\.await\\?;\\s*match rtdb_tx::transact::optional_receipt\\(result\\)\\? \\{\\s*Some\\(receipt\\) if receipt\\.key != key =>\\s*Err\\(Anomaly::from_code\\(rtdb_writer::errors::MISSING_RECEIPT, \"Receipt identity changed\"\\)\\),\\s*answer => Ok\\(answer\\),\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/log/src/segment_log.rs"],
       "require": {
         "the unchanged head reads exactly one record and checks its page coordinates": "(?s)fn unchanged_tail\\(self, at: Lsn, floor: Lsn\\) -> Option<Bytes> \\{\\s*replay_order::unchanged\\(at\\.0, floor\\.0, self\\.floor\\.0, self\\.head\\.0, self\\.records, \\|position\\| position\\.0\\)\\s*\\}.*?pub async fn unchanged_tail\\(&self, at: Lsn, floor: Lsn\\).*?self\\.page\\(at, 1, commitment::OpeningPurpose::Read\\)\\.await.*?Err\\(SegmentLogError::Trimmed \\{ \\.\\. \\}\\) => return Ok\\(None\\),.*?Ok\\(page\\.unchanged_tail\\(at, floor\\)\\)"

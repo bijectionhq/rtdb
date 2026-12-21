@@ -138,10 +138,11 @@ async fn decide(
             if rtdb_effects::buggify!("session::delay_retry_status") {
                 rtdb_effects::yield_now().await;
             }
-            match writer.tx_status_at(&key, *namespace, anchor, cancellation).await {
-                Ok(receipt) if receipt.key != key => return Err(wrong_receipt()),
-                Ok(_) => submitting.observe_occupied(),
-                Err(error) if error.code == rtdb_tx::errors::UNKNOWN_TRANSACTION && !error.prior_use_unknown() => {}
+            let status = writer.tx_status_at(&key, *namespace, anchor, cancellation).await;
+            match rtdb_tx::transact::optional_receipt(status) {
+                Ok(Some(receipt)) if receipt.key != key => return Err(wrong_receipt()),
+                Ok(Some(_)) => submitting.observe_occupied(),
+                Ok(None) => {}
                 Err(error) => return Err(error.with_prior_use_unknown()),
             }
         }

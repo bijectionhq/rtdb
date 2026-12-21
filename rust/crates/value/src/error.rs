@@ -2,6 +2,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, fmt, time::Duration};
 
+mod diagnostics;
+pub use diagnostics::Diagnostics;
+
 pub type Result<T> = std::result::Result<T, Anomaly>;
 
 /// The code of the refusal that says the named database or database id no longer exists here: the caller
@@ -857,19 +860,6 @@ impl fmt::Display for Code {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(self.name) }
 }
 
-/// Structured, typed diagnostics carried by an `Anomaly`.
-/// `retry_after` sets the floor of a `Retry::Later` wait.
-/// Unknown prior use of a key requires resolution before retry.
-/// Limit and default outcome effect are facts of the kind.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-pub struct Diagnostics {
-    pub retry_after: Option<Duration>,
-    #[serde(default)]
-    prior_use_unknown: bool,
-    #[serde(skip)]
-    busy_code: Option<String>,
-}
-
 impl Serialize for Diagnostics {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
@@ -1200,12 +1190,12 @@ impl Anomaly {
     }
 
     pub fn prior_use_unknown(&self) -> bool {
-        self.diagnostics.prior_use_unknown
+        self.diagnostics.prior_use_unknown()
     }
 
     /// Preserves the refusal's reason and marks the outcome of the key indeterminate.
     pub fn with_prior_use_unknown(mut self) -> Self {
-        self.diagnostics.prior_use_unknown = true;
+        self.diagnostics.mark_prior_use_unknown();
         self
     }
 

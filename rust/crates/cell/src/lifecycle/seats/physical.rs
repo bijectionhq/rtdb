@@ -150,11 +150,10 @@ impl Seats {
             &key, None, rtdb_value::id::Place::Home, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint),
         ).await;
         self.observed_seat(scope, &seat).await?;
-        match result {
-            Ok(receipt) if receipt.key == key => Ok(Some(receipt)),
-            Ok(_) => Err(Anomaly::from_code(rtdb_writer::errors::MISSING_RECEIPT, "Receipt identity changed")),
-            Err(error) if error.code == rtdb_tx::errors::UNKNOWN_TRANSACTION && !error.prior_use_unknown() => Ok(None),
-            Err(error) => Err(error),
+        match rtdb_tx::transact::optional_receipt(result)? {
+            Some(receipt) if receipt.key != key =>
+                Err(Anomaly::from_code(rtdb_writer::errors::MISSING_RECEIPT, "Receipt identity changed")),
+            answer => Ok(answer),
         }
     }
 

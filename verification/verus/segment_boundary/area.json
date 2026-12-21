@@ -1,5 +1,5 @@
 {
-  "summary": "A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A current lookup refuses a fenced or recovering prefix. Replay checks placement before opening a root, retains an empty boundary and recovers the matching local transaction key.",
+  "summary": "A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. Replay checks placement before opening a root, retains an empty boundary and recovers the matching local transaction key.",
   "flags": [
     "--no-external-by-default"
   ],
@@ -9,11 +9,22 @@
     "rust/crates/writer/src/pipeline/flush.rs",
     "rust/crates/writer/src/pipeline/seat.rs",
     "rust/crates/writer/src/pipeline/replay.rs",
+    "rust/crates/value/src/error.rs",
+    "rust/crates/tx/src/transact/receipts.rs",
+    "rust/crates/writer/src/pipeline/writer.rs",
+    "rust/crates/writer/src/runtime.rs",
+    "rust/crates/session/src/connection/write_retry.rs",
+    "rust/crates/cell/src/lifecycle/seats/physical.rs",
     "rust/crates/tx/src/replay.rs",
     "rust/crates/writer/src/flush_cut.rs",
     "rust/crates/log/src/segment_log.rs"
   ],
   "required_functions": {
+    "proof::diagnostics::Diagnostics::prior_use_unknown": "rust/crates/value/src/error/diagnostics.rs",
+    "proof::diagnostics::Diagnostics::mark_prior_use_unknown": "rust/crates/value/src/error/diagnostics.rs",
+    "proof::status::optional": "rust/crates/tx/src/transact/receipts/status.rs",
+    "proof::laws::selected_status": "verification/verus/segment_boundary/laws.rs",
+    "proof::laws::failed_lookup": "verification/verus/segment_boundary/laws.rs",
     "proof::refresh::empty_at": "rust/crates/writer/src/pipeline/refresh.rs",
     "proof::refresh::Refresh::start": "rust/crates/writer/src/pipeline/refresh.rs",
     "proof::refresh::Refresh::failed": "rust/crates/writer/src/pipeline/refresh.rs",
@@ -57,6 +68,135 @@
     "proof::laws::rejected": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
+    "drop_status_marker": {
+      "defect": "Clear the uncertainty marker when a refresh fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "find": "self.prior_use_unknown = true;",
+          "replace": "self.prior_use_unknown = false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "function": "mark_prior_use_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_status_marker_contract": {
+      "defect": "Clear the uncertainty marker in code and contract, allowing a failed current lookup to appear vacant.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "find": "self.prior_use_unknown = true;",
+          "replace": "self.prior_use_unknown = false;"
+        },
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "find": "final(self).prior_use_unknown,",
+          "replace": "!final(self).prior_use_unknown,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "failed_lookup",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "ignore_status_marker": {
+      "defect": "Return a selected-history miss on an indeterminate outcome.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/status.rs",
+          "find": "if missing && !uncertain { Ok(None) }",
+          "replace": "if missing { Ok(None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/status.rs",
+          "function": "optional",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_status_marker_contract": {
+      "defect": "Drop prior uncertainty from both projection and contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/status.rs",
+          "find": "if missing && !uncertain { Ok(None) }",
+          "replace": "if missing { Ok(None) }"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/receipts/status.rs",
+          "find": "if flags.0 && !flags.1 { Ok(None) }",
+          "replace": "if flags.0 { Ok(None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "selected_status",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "all_refusals_missing": {
+      "defect": "Treat every refusal as proof of absence when prior use is known.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/status.rs",
+          "find": "if missing && !uncertain { Ok(None) }",
+          "replace": "if !uncertain { Ok(None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/status.rs",
+          "function": "optional",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_receipt": {
+      "defect": "Return absence on a successful status lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/status.rs",
+          "find": "Ok(answer) => Ok(Some(answer)),",
+          "replace": "Ok(answer) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/status.rs",
+          "function": "optional",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_retry_delay": {
+      "defect": "Erase a previously established retry delay on the uncertain path.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "find": "self.prior_use_unknown = true;",
+          "replace": "self.prior_use_unknown = true; self.retry_after = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "function": "mark_prior_use_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "probe_over_hole": {
       "defect": "Leave a writer eligible for an expiry probe despite a gap before its segment.",
       "mutate": [
@@ -131,6 +271,11 @@
         {
           "file": "verification/verus/segment_boundary/laws.rs",
           "function": "failed_refresh",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "failed_lookup",
           "category": "assertion failed"
         }
       ]

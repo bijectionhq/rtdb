@@ -4,6 +4,29 @@ from shell_tests.base import ShellCase
 
 
 class NativeDecisions(ShellCase):
+    def test_selected_receipt_status(self):
+        for law, original, changed in (
+            ("anomaly uncertainty is carried by the original diagnostics",
+             "self.diagnostics.mark_prior_use_unknown();",
+             "self.diagnostics = Diagnostics::default();"),
+            ("the selected receipt rule compares the exact code and prior uncertainty",
+             "error.code == crate::errors::UNKNOWN_TRANSACTION, error.prior_use_unknown()",
+             "error.kind == crate::errors::UNKNOWN_TRANSACTION.kind, false"),
+            ("current and anchored receipt reads propagate refresh failure before looking up the key",
+             "self.database.refresh_receipts().await?;\n        let receipt = self.database.write_view().current_tx_status",
+             "self.database.refresh().await?;\n        let receipt = self.database.write_view().current_tx_status"),
+            ("the base writer projects both receipt paths identically",
+             "rtdb_tx::transact::optional_receipt(self.0.base_anchored_receipt(query).await)",
+             "Ok(self.0.base_anchored_receipt(query).await.ok())"),
+            ("resumable requests stop on an uncertain status before resolution",
+             "match rtdb_tx::transact::optional_receipt(status) {",
+             "match Ok(status.ok()) {"),
+            ("simulated status checks seat and receipt identity around the common projection",
+             "match rtdb_tx::transact::optional_receipt(result)? {",
+             "match result.ok() {"),
+        ):
+            self.check_rejected_replacements("multi-replay", law, original, (changed,))
+
     def test_failed_refresh(self):
         law = "a failed refresh probes only the surviving seat and withdraws before returning a fenced current error"
         for before, after in (

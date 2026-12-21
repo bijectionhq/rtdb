@@ -286,17 +286,11 @@ impl WritePipeline for BasePipeline {
     }
 
     async fn receipt(&self, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<Receipt>> {
-        match self.0.tx_status(key).await {
-            Err(error) if error.code == rtdb_tx::errors::UNKNOWN_TRANSACTION && !error.prior_use_unknown() => Ok(None),
-            result => result.map(Some),
-        }
+        rtdb_tx::transact::optional_receipt(self.0.tx_status(key).await)
     }
 
     async fn anchored_receipt(&self, query: AnchoredReceipt<'_>) -> Result<Option<Receipt>> {
-        match self.0.base_anchored_receipt(query).await {
-            Err(error) if error.code == rtdb_tx::errors::UNKNOWN_TRANSACTION && !error.prior_use_unknown() => Ok(None),
-            result => result.map(Some),
-        }
+        rtdb_tx::transact::optional_receipt(self.0.base_anchored_receipt(query).await)
     }
 
     fn progress(&self) -> AppliedWatch { self.0.watch_applied() }
