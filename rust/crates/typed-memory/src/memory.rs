@@ -184,13 +184,22 @@ enum MemoryReceipt {
 /// The tables whose rows a decision read as a fold: a bound's ledger rows or a count of occupied places.
 #[derive(Clone, Default)]
 struct Folded {
-    tables: BTreeSet<TableName>,
+    tables: BTreeSet<[u8; 16]>,
     /// Whether it read a fold whose rows' table its carrier does not name.
     any: bool,
 }
 
 impl Folded {
-    fn reached_by(&self, erased: &BTreeSet<TableName>) -> bool { self.any || !self.tables.is_disjoint(erased) }
+    fn note_ledger(&mut self, row: &Row) {
+        match rtdb_typed::bound::ledger_table_prefix(row) {
+            Some(prefix) => { self.tables.insert(prefix); }
+            None => self.any = true,
+        }
+    }
+
+    fn reached_by(&self, erased: &BTreeSet<TableName>) -> bool {
+        self.any || erased.iter().any(|table| self.tables.contains(&rtdb_typed::bound::table_prefix(table)))
+    }
 }
 
 impl MemoryReceipt {

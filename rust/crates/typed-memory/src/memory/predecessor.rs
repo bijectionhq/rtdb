@@ -36,16 +36,13 @@ impl<'a> PredecessorView<'a> {
         (self.read_units.into_inner(), self.folded.into_inner())
     }
 
-    pub(super) fn note_fold(&self, table: &TableName) { self.folded.borrow_mut().tables.insert(table.clone()); }
+    pub(super) fn note_fold(&self, table: &TableName) { self.folded.borrow_mut().tables.insert(rtdb_typed::bound::table_prefix(table)); }
 
     fn note<'r>(&self, table: &TableName, rows: impl IntoIterator<Item = &'r Row>) {
         let mut units = self.read_units.borrow_mut();
         for row in rows {
             if rtdb_typed::bound::is_bound_table(table) {
-                match rtdb_typed::bound::read_parent_key(row) {
-                    Some(bound) => self.note_fold(&bound.table),
-                    None => self.folded.borrow_mut().any = true,
-                }
+                self.folded.borrow_mut().note_ledger(row);
             }
             units.extend(rtdb_typed::erase::row_units(table, row).iter().map(|unit| UnitDigest::of(unit)));
         }
@@ -181,10 +178,7 @@ impl<'a> PredecessorView<'a> {
             let mut record_events = |events: &EventList| {
                 data.visit_visible_rows(events, |event| event.erased(erased), |row| {
                     if is_bound {
-                        match rtdb_typed::bound::read_parent_key(row) {
-                            Some(bound) => self.note_fold(&bound.table),
-                            None => self.folded.borrow_mut().any = true,
-                        }
+                        self.folded.borrow_mut().note_ledger(row);
                     }
                     units.extend(rtdb_typed::erase::row_units(&predicate.table, row).iter().map(|unit| UnitDigest::of(unit)));
                 });

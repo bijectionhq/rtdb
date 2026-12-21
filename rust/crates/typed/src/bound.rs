@@ -338,6 +338,12 @@ pub fn block_bound(row: &Row) -> Option<[u8; 32]> {
     }
 }
 
+/// Both ledger row kinds carry the originating table prefix in their bound identity.
+pub fn ledger_table_prefix(row: &Row) -> Option<[u8; TABLE_PREFIX]> {
+    let id = block_bound(row)?;
+    Some(id[..TABLE_PREFIX].try_into().expect("fixed bound prefix"))
+}
+
 /// `owner`'s block row of `key` holding `block`.
 pub fn block_row(key: &BoundKey, owner: u64, block: &BlockRow) -> Option<Row> {
     Some(row(&owner.to_be_bytes(), key.id().to_vec(), vec![

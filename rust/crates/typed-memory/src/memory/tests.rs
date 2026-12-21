@@ -4971,7 +4971,7 @@ fn an_excluded_document_moves_a_ranked_guard_without_entering_the_page() {
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
-    apply(&mut db, 2, vec![put(1, "fox", b"one")]);
+    apply(&mut db, 2, vec![put(1, "fox", b"unit/one")]);
     let mut query = text();
     query.predicate.filter = Some(Filter::Compare {
         column: Column::Id, op: Compare::Eq, value: Value::Id(vec![1]),
@@ -4980,7 +4980,7 @@ fn an_excluded_document_moves_a_ranked_guard_without_entering_the_page() {
         &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
     let before = read(&db);
     let held = before.recorded_answers[0].clone().unwrap();
-    apply(&mut db, 3, vec![put(2, "owl", b"two")]);
+    apply(&mut db, 3, vec![put(2, "owl", b"unit/two")]);
     let after = read(&db);
     let (Answer::Ranked(left), Answer::Ranked(right)) =
         (&before.result.answers[0].answer, &after.result.answers[0].answer) else { unreachable!() };
@@ -8349,7 +8349,7 @@ fn an_undone_receipt_answers_as_a_redacted_one() {
 /// leaves the bounded table's receipts whole.
 #[test]
 fn an_erase_redacts_every_earlier_receipt_over_a_bounded_total_of_its_table() {
-    use rtdb_typed::model::TotalBound;
+    use rtdb_typed::{model::TotalBound, submit::{BoundDebit, BoundDebits, BoundDisposition, BoundGroup}};
 
     for (bounded, reached) in [(true, true), (false, true), (true, false)] {
         let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -8363,15 +8363,25 @@ fn an_erase_redacts_every_earlier_receipt_over_a_bounded_total_of_its_table() {
         }
         let Mutation::Put { row, .. } = put(1, "gone", b"unit/one") else { unreachable!() };
         let elsewhere = Mutation::Put { table: other.table.clone(), row };
+        let seat = |id, text: &str, unit: &[u8]| {
+            let Mutation::Put { table, mut row } = put(id, text, unit) else { unreachable!() };
+            if bounded {
+                row.bound_debits = BoundDebits::new(vec![BoundDebit {
+                    group: BoundGroup { table: table.clone(), index: "seats".into(), scope: Vec::new() },
+                    disposition: BoundDisposition::Refuse,
+                }]).unwrap();
+            }
+            Mutation::Put { table, row }
+        };
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![Mutation::Define(def), Mutation::Define(other)]);
-        apply(&mut db, 2, vec![if reached { put(1, "gone", b"unit/one") } else { elsewhere }]);
-        apply(&mut db, 3, vec![put(2, "kept", b"unit/two")]);
+        apply(&mut db, 2, vec![if reached { seat(1, "gone", b"unit/one") } else { elsewhere }]);
+        apply(&mut db, 3, vec![seat(2, "kept", b"unit/two")]);
         let third = db.cut().basis.version();
-        apply(&mut db, 4, vec![put(3, "kept", b"unit/three")]);
+        apply(&mut db, 4, vec![seat(3, "kept", b"unit/three")]);
         let fourth = db.cut().basis.version();
         apply(&mut db, 5, vec![erase_unit(b"unit/one")]);
-        apply(&mut db, 6, vec![put(4, "later", b"unit/four")]);
+        apply(&mut db, 6, vec![seat(4, "later", b"unit/four")]);
         let head = db.cut().basis.version();
         let mut retry = |key: u8, ops: Vec<Mutation>| match db.submit(&Submit {
             fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(key),
@@ -8384,10 +8394,10 @@ fn an_erase_redacts_every_earlier_receipt_over_a_bounded_total_of_its_table() {
             },
         };
         let redacted = bounded && reached;
-        assert_eq!(retry(3, vec![put(2, "kept", b"unit/two")]), redacted.then_some(third));
-        assert_eq!(retry(4, vec![put(3, "kept", b"unit/three")]), redacted.then_some(fourth));
+        assert_eq!(retry(3, vec![seat(2, "kept", b"unit/two")]), redacted.then_some(third));
+        assert_eq!(retry(4, vec![seat(3, "kept", b"unit/three")]), redacted.then_some(fourth));
         assert_eq!(retry(5, vec![erase_unit(b"unit/one")]), None, "the erase's own acknowledgement replays");
-        assert_eq!(retry(6, vec![put(4, "later", b"unit/four")]), None, "a receipt decided over masked rows stays");
+        assert_eq!(retry(6, vec![seat(4, "later", b"unit/four")]), None, "a receipt decided over masked rows stays");
         assert_eq!(db.cut().basis.version(), head, "no retry executes");
     }
 }
