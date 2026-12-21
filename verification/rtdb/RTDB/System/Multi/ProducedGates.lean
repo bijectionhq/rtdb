@@ -75,6 +75,8 @@ structure Environment (m : Material R) (db : Compose.DatabaseId) where
 /-- The slot indexes the writer immediately before its append.
 Coverage occupies a recorder position. Promotion changes no log position. -/
 def writerAt : Nat → Schedule.W
+  | 7 => FrozenPredecessor.installed
+  | 8 => FrozenPredecessor.opened
   | 9 => FrozenPredecessor.writer
   | 10 => Schedule.step Schedule.fixed FrozenPredecessor.writer (.file .batches)
   | 11 => SecondFlush.published
@@ -82,27 +84,46 @@ def writerAt : Nat → Schedule.W
   | 13 => Schedule.advance SecondFlush.promoted .cut
   | 14 => SecondPublication.filed
   | 15 => SecondPublication.rooted
-  | _ => SecondPublication.registered
+  | _ => Schedule.init.onWithdraw
 
 namespace Environment
 
 variable {m : Material R} {db : Compose.DatabaseId} (e : Environment m db)
 
-/-- Only the selected database, replacement session and epoch are queried.
-The occupant is the replay projection at that coordinate. The grants are sampled. -/
+/-- Only this database, replacement session and epoch can see this writer. -/
 def samples : Samples where
   grants := e.grants
-  occupant n _ _ _ := writerAt n
+  occupant n d id epoch :=
+    if d = db ∧ id = ⟨0, 2⟩ ∧ epoch = 2 then writerAt n else Schedule.init.onWithdraw
+
+theorem occupant (n : Nat) : e.samples.occupant n db ⟨0, 2⟩ 2 = writerAt n := by
+  simp [samples]
+
+theorem atB :
+    e.samples.occupant 8 db ⟨0, 2⟩ 2 = FrozenPredecessor.opened ∧
+    (e.samples.occupant 8 db ⟨0, 2⟩ 2).rs.lsn = 7 ∧
+    Schedule.step Schedule.fixed (e.samples.occupant 8 db ⟨0, 2⟩ 2) (.tx (.at .sibling 222)) =
+      e.samples.occupant 9 db ⟨0, 2⟩ 2 := by
+  rw [e.occupant 8, e.occupant 9]
+  exact ⟨rfl, rfl, rfl⟩
+
+theorem outside (n : Nat) (d : Compose.DatabaseId) (id : Compose.SessionId) (epoch : Nat)
+    (foreign : ¬ (d = db ∧ id = ⟨0, 2⟩ ∧ epoch = 2)) :
+    (e.samples.occupant n d id epoch).phase = .withdrawn := by
+  change (if d = db ∧ id = ⟨0, 2⟩ ∧ epoch = 2 then writerAt n else Schedule.init.onWithdraw).phase = _
+  rw [if_neg foreign] <;> rfl
 
 theorem continuation : Continuation e.samples db where
-  first := rfl
+  first := e.occupant 9
   retained := e.retained
   phase := by
     intro i pos hi
+    rw [e.occupant, e.occupant]
     have choices : i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 := by omega
     rcases choices with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
   applied := by
     intro i pos hi
+    rw [e.occupant]
     have choices : i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 := by omega
     rcases choices with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
 
@@ -130,6 +151,13 @@ theorem intervening (other : Option TableCommit.Basis) (moved : other ≠ some e
 
 end Environment
 
+private theorem sameReserve (n : Nat) {a b : Schedule.W}
+    (sa : a.phase = .serving) (ta : a.rs.lsn = 8+n)
+    (sb : b.phase = .serving) (tb : b.rs.lsn = 8+n) (same : a = b) :
+    FlushSettlement.reserve a n sa ta = FlushSettlement.reserve b n sb tb := by
+  subst b
+  rfl
+
 def produce (m : Material R) (db : Compose.DatabaseId) (env : Environment m db) : Gates m where
   samples := env.samples
   db := db
@@ -141,10 +169,12 @@ def produce (m : Material R) (db : Compose.DatabaseId) (env : Environment m db) 
   secondDb := rfl
   firstGrant := rfl
   secondGrant := rfl
-  firstWindow := rfl
-  secondWindow := rfl
-  beforeCut := rfl
-  afterCut := rfl
+  firstWindow := sameReserve 0 FrozenPredecessor.writer_serving FrozenPredecessor.writer_tip
+    (env.through 0 (by decide)).serving (env.through 0 (by decide)).tip (env.occupant 9).symm
+  secondWindow := sameReserve 4 env.secondTable.serving env.secondTable.tip
+    (env.through 4 (by decide)).serving (env.through 4 (by decide)).tip (env.occupant 13).symm
+  beforeCut := env.occupant 12
+  afterCut := env.occupant 13
   firstMark := env.firstMark
   early := env.early
   late := env.late
