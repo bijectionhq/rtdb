@@ -45,6 +45,7 @@ import RTDB.System.Multi.SnapshotComparison
 import RTDB.System.Multi.SuccessorRun
 import RTDB.System.Multi.SecondFlush
 import RTDB.System.Multi.SecondPublication
+import RTDB.System.Multi.ThirdTenure
 import RTDB.System.Multi.StaleWriter
 import RTDB.System.Multi.Withdrawal
 import RTDB.System.Multi.WithdrawalTrace
