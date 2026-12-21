@@ -674,6 +674,9 @@ It derives the frontier from the original indexed answer and compares both direc
 Physical signed entries may cause additional replay.
 Correspondence of those entries, expiry inputs, projected data and authority to the cuts, token authentication and digest equality remain implementation obligations.
 Work-limited section cursors, byte caps, multiple places and SQL session claims are outside this result.
+On a shared ordered key domain, `valid_extension_protects_capture` derives the narrower page protection from `Writer.SessionClaim.disjoint_extension_iff`.
+This compares the two validators' coverage without assuming a typed read emits a SQL claim.
+
 A reader, including a follower, refuses a retired placed manifest as `InvalidReadWitness`.
 A missing held body, a retired cut or an intersecting erase is refused as `InvalidReadWitness`.
 The single-log floor and restore retire expired records.
