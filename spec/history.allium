@@ -13,6 +13,8 @@
 -- restore chains, derived-salt openings, signed births and single-log coordinates.
 
 -- A reader retaining the verified delivery through three before trim can replay from birth to six.
+-- With no intervening trim the birth reader can instead open positions one through six at the later sample.
+-- The same terminal chain after trim does not restore access to positions one through three.
 -- A reader opening the winning image through three needs only the complete linked delivery four through six.
 -- The two paths give the same directory for the same ordered records and interpretation.
 -- A partial response or a cursor inconsistent with the selected interval supplies no target image.

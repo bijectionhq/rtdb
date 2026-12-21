@@ -1223,6 +1223,74 @@ theorem trimmed {p : Nat} (hi : p ≤ 3) : ¬ SegmentOpenable (states row 15) 1 
 theorem survives {p : Nat} (lo : 3 < p) (hi : p ≤ 6) : SegmentOpenable (states row 15) 1 p :=
   ⟨rfl, ⟨1, rfl⟩, genesis, rfl, 1, by decide, rfl, rfl, lo, hi⟩
 
+/-- Take the same writes after catch-up without retiring the birth reader's input.
+The commit clock moves back by exactly the three omitted trim transitions. -/
+private def retainedPath : Path (before row) :=
+  let w := write (caughtUp row) (row 4) rfl rfl (show 4 ≤ 6 by decide)
+  let y := write w (row 5) rfl rfl (Nat.le_succ 5)
+  let z := write y (row 6) rfl rfl (Nat.le_refl 6)
+  let i := accept z 1 4 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (show 4 ≤ 6 by decide)
+  let j := accept i 1 5 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_succ 5)
+  let k := accept j 1 6 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 6)
+  let l := accept k 2 4 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (show 4 ≤ 6 by decide)
+  let m := accept l 2 5 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_succ 5)
+  let n := accept m 2 6 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 6)
+  commit n 6 rfl rfl (by decide) (show 3 ≤ 6 by decide) (Nat.le_refl _) (Nat.le_refl _)
+
+private def retainedPoint (t : Nat) := if t < 15 then before row else (retainedPath row).b
+
+def untrimmed (t : Nat) : Sys Nat Nat R Nat := (retainedPoint row t).s
+
+def untrimmedLine : Log.Logkeeper.Timeline hash [] id (untrimmed row) where
+  prefixAt t := ⟨(retainedPoint row t).wf, (retainedPoint row t).sync, (retainedPoint row t).run⟩
+  adjacent t := by
+    change HistoryRunSteps hash [] (retainedPoint row t).s (retainedPoint row t).wf
+      (retainedPoint row t).sync (retainedPoint row (t+1)).s (retainedPoint row (t+1)).wf
+      (retainedPoint row (t+1)).sync
+    unfold retainedPoint
+    by_cases early : t+1 < 15
+    · rw [ite_eq_left early, ite_eq_left (show t < 15 by omega)]
+      exact .refl _ _
+    · rw [ite_eq_right early]
+      by_cases h : t < 15
+      · rw [ite_eq_left h]
+        exact (retainedPath row).steps
+      · rw [ite_eq_right h]
+        exact .refl _ _
+
+def birthPage : Log.Logkeeper.VerifiedPage hash [] (untrimmed row 15) where
+  checkpoint := ⟨6, (batch6 row).chain, row, .committed 1 (batch6 row)⟩
+  verified := ⟨rfl, rfl, Nat.le_refl _, rfl,
+    ⟨⟨genesis, rfl, show 1 ≤ 6 by decide⟩, rfl,
+      .inr ⟨⟨1, 6, votes, 29, .writer⟩, List.mem_cons_self, rfl, rfl, Nat.le_refl _⟩⟩,
+    fun _ h => by cases h⟩
+  after := 0
+  records := [row 1, row 2, row 3, row 4, row 5, row 6]
+  available := Nat.le_refl _
+  proofAt := by
+    intro i hi
+    change i < 6 at hi
+    have choices : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 := by omega
+    rcases choices with rfl | rfl | rfl | rfl | rfl | rfl
+    · exact ⟨[], row, rfl⟩
+    · exact ⟨[row 1], row, rfl⟩
+    · exact ⟨[row 2, row 1], row, rfl⟩
+    · exact ⟨(batch3 row).chain, row, rfl⟩
+    · exact ⟨row 4 :: (batch3 row).chain, row, rfl⟩
+    · exact ⟨row 5 :: row 4 :: (batch3 row).chain, row, rfl⟩
+
+theorem birth_records :
+    (birthPage row).records = («prefix» row).records ++ (suffix row).records := rfl
+
+theorem birth_open {p : Nat} (lo : 0 < p) (hi : p ≤ 6) :
+    SegmentOpenable (untrimmed row 15) 1 p :=
+  ⟨rfl, ⟨1, rfl⟩, genesis, rfl, 1, by decide, rfl, rfl, lo, hi⟩
+
+theorem birth_separates :
+    (birthPage row).checkpoint = (suffix row).checkpoint ∧
+    SegmentOpenable (untrimmed row 15) 1 2 ∧ ¬ SegmentOpenable (states row 15) 1 2 :=
+  ⟨rfl, birth_open row (by decide) (by decide), trimmed row (by decide)⟩
+
 end
 end RTDB.System.Multi.HistoryA
 
