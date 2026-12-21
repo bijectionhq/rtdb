@@ -725,6 +725,8 @@ rule DurablePrefixCuts {
     -- A zero-length target at a floor predecessor therefore requires a probe before completion.
     -- On any completed drain, the final cut covers the requested target and every captured obligation.
     -- Including discarded attempts, the number of pass invocations is at most (final cut + 2) times the final floor (RTDB.Log.Retained.completed).
+    -- Across these attempts, the returned pages are the exact suffix after discarded reads, and at most final cut times final floor frames are decoded (RTDB.Recovery.Tail.retained_range).
+    -- Only nonempty delivered replies contribute to that decode count.
     -- This counts neither page requests inside a pass nor waiting for the storage service.
     -- Follower applied: a follower applies only records its Logkeeper reads served, so at most the commit evidence, and it may run ahead of the writer's applied cut while the writer has not yet observed that group's quorum (P10.3).
     -- That early visibility is legitimate: the position is quorum-durable and every recovery keeps it.

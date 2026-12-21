@@ -1349,8 +1349,14 @@ Handing off an interrupted replay requires adjacency to the applied state, a sto
 The links for `extent` and `resumable` connect those decisions to `Tail.interrupted_handoff`.
 `Tail.release_iff` characterizes success for both warm and cold readers.
 
-`CheckpointReadback.selected_replay` composes a completed drain, its final attempt's page cover, publication selection, physical readback, clipping and suffix replay.
+`Tail.readRetained` consumes the nonempty page replies and trim reports of each pass, computing the next obligation and the retained vector.
+`Tail.retained_range` derives a completed drain and its final page cover from the same successful run.
+All delivered pages split into discarded attempts followed by exactly the returned pages.
+For final cut `c` and floor `f`, the total decoded frame count including discarded attempts is at most `c * f`.
+With a per-page limit `k`, every `p` nonempty replies from these attempts contribute at least `p` and at most `p * k` decoded frames.
+These bounds count successful deliveries and exclude empty probes, lost replies and physical provider work.
+`CheckpointReadback.selected_replay` composes this computation with publication selection, physical readback, clipping and suffix replay.
 It gives the exact final position and fold, every ordered suffix receipt with its original ordinal, the lengths decoded and replayed and the page and pass bounds.
 Its publication premise concerns each published cut, even when the announcement is delivered after the target.
-The decoder, correspondence of the stored digest with the published fold, identity of the log, page evidence and association between the final drain and its pages remain trusted inputs.
+The decoder, correspondence of the stored digest with the published fold, identity of the log and page evidence remain trusted inputs.
 The asynchronous caller, covered-frame admission and the production receipt retention policy remain separate obligations.

@@ -7,8 +7,8 @@ set_option linter.unusedSimpArgs false
 # Checkpoint readback correspondence
 
 `Committed::open` decodes the retained frames, projects each singleton
-`RootPublish` beacon to an announcement and runs `checkpoint::select`, one
-`checkpoint::placement` per announcement.
+`RootPublish` beacon to an announcement and runs `checkpoint::prepare`,
+which selects an image before clipping the vector to the target.
 `catalog::roots::open` then reads the selected object and accepts it only through
 `readback::names_publication`, `readback::same_image` and `readback::covered_head`.
 The warm reader continues from the installed cut with `replay_order::resume` and,
@@ -267,19 +267,18 @@ theorem lookahead_necessary (delay : Nat) :
     rw [ordinary, delayed] at same
     cases same
 
-/-- Compose the retained pass schedule, the final attempt's page ranges,
-selection over the full lookahead, and replay at the requested cut.
-The object interpretation is required only at publication cuts. Every
-suffix position and receipt comes from the actual delivered pages. -/
+/-- Derive the retained page cover and all successful decoding work
+from the pass replies. Selection sees the full lookahead before replay
+at the requested cut. The object interpretation is required only at
+publication cuts. Every suffix position and receipt comes from the
+actual delivered pages. -/
 theorem selected_replay {E M R : Type} [DecidableEq D] (F : Fold E M) (answer : Nat → E → Option R)
     (decode : E → Option (Published D)) (interpret : D → M)
     (log : List E) (pages : List (Tail.Reply log)) (limit epoch : Nat)
-    {target floor last anchor : Nat} {charges : List Nat} {future : Bool}
+    {target floor last anchor : Nat} {passes : List (Tail.PassReply log)} {future : Bool}
     {e : Edges (Published D) Unit} {basis : Option (Edges (Published D) Unit)} (image : Installed D)
-    (schedule : Log.Retained.Drain target 1 0 (.target target) floor last charges)
+    (loaded : Tail.readRetained target limit 1 0 (.target target) [] passes = some (floor, last, pages))
     (representable : last < 2 ^ 64)
-    (covered : Tail.covers (floor - 1) last pages)
-    (bounded : ∀ p ∈ pages, p.page.through - p.page.after ≤ limit)
     (published : ∀ row ∈ pages.flatMap Tail.Reply.reads, ∀ p, decode row.entry = some p →
       p.through < row.position ∧ interpret p.fold = F.run (log.take p.through))
     (found : (native (floor - 1) target (announcements decode (pages.flatMap Tail.Reply.reads))).answer =
@@ -294,14 +293,20 @@ theorem selected_replay {E M R : Type} [DecidableEq D] (F : Fold E M) (answer : 
     let recovered := replay F reader (out.map (Tail.deliver epoch))
     Tail.extent (floor - 1) target rows.length none = .complete clipped.length ∧
       rows.length = last - (floor - 1) ∧ clipped.length = target - (floor - 1) ∧
-      out.length = target - through ∧ charges.length ≤ (last + 2) * floor ∧
+      out.length = target - through ∧ passes.length ≤ (last + 2) * floor ∧
+      Tail.decoded passes ≤ last * floor ∧
+      (passes.flatMap Tail.PassReply.pages).length ≤ Tail.decoded passes ∧
+      Tail.decoded passes ≤ (passes.flatMap Tail.PassReply.pages).length * limit ∧
+      (∃ discarded, passes.flatMap Tail.PassReply.pages = discarded ++ pages ∧
+        Tail.decoded passes = (discarded.flatMap Tail.Reply.reads).length + rows.length) ∧
       pages.length ≤ rows.length ∧ rows.length ≤ pages.length * limit ∧
       recovered.applied = target ∧ Holds F log recovered ∧
       recovered.summary = F.run (log.take target) ∧
       Tail.receipts answer out = (inOrder log epoch (through + 1) (target - through)).filterMap
         (fun d => answer d.position d.entry) := by
   intro rows clipped through suffix out reader recovered
-  obtain ⟨lo, hi, reached, _, cost⟩ := Log.Retained.completed schedule
+  obtain ⟨lo, hi, reached, covered, bounded, cost, decoded, low, high, discarded⟩ :=
+    Tail.retained_range loaded
   obtain ⟨_, positions, least, most⟩ := Tail.covered_range _ _ _ pages covered bounded
   have size : rows.length = last - (floor - 1) := by
     simpa only [List.length_map, List.length_range'] using congrArg List.length positions
@@ -316,7 +321,7 @@ theorem selected_replay {E M R : Type} [DecidableEq D] (F : Fold E M) (answer : 
     rw [List.length_drop, trimmed]
     omega
   refine ⟨?_, size, trimmed, by rw [show out = _ from rfl, List.length_map, length], cost,
-    by omega, by omega, ?_⟩
+    decoded, low, high, by rwa [size], by omega, by omega, ?_⟩
   · rw [size, trimmed]
     simp only [Tail.extent, show floor - 1 + (last - (floor - 1)) = last by omega,
       show floor - 1 ≤ target by omega, representable, reached, and_self, ↓reduceIte]
