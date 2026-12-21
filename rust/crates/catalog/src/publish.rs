@@ -339,6 +339,12 @@ impl TableCat {
         None
     }
 
+    fn invalid_witness(&self, at: Version, p: &Publication) -> Option<Decision> {
+        let witness = p.absorbs_erase?;
+        (at <= witness || self.last_erase.is_none_or(|erase| witness > erase))
+            .then_some(Decision::InvalidErasureWitness(witness))
+    }
+
     /// A derived publication applies iff every trie it extends is still live and none of its new derived files reuses a
     /// name the catalog knows; it is already applied once no live trie records a file it retires and every derived file
     /// it adds is already held on its trie (either by object name or by an unretired file covering the same logical slot:
@@ -348,15 +354,17 @@ impl TableCat {
     /// exactly, or one at or after the record's own position, is refused as invalid.
     fn decide_derived(&self, at: Version, own: SpaceId, record: &PublishRecord, fence: MergeFence<'_>) -> Decision {
         if self.retired.is_some() { return Decision::TableRetired; }
-        let mut extended = Vec::with_capacity(record.derivations().len());
-        for derivation in record.derivations() {
-            match self.live_entry(&derivation.trie()) {
-                Some(live) => extended.push((derivation, live)),
-                None => return Decision::InputNotLive(derivation.trie()),
-            }
-        }
+        let p = record.publication();
         let retired = |file: &publication::DerivedFile| record.retirements().iter().any(|retirement| retirement.matches(file));
-        let fresh_names = |derivation: &crate::Derivation, live: &LiveFile| -> Vec<ObjectName> {
+        // Merge fences cover every extended trie. Only tries adding objects must clear the erase gate.
+        let mut tries = Vec::with_capacity(record.derivations().len());
+        let mut additions = Vec::new();
+        let mut names = std::collections::BTreeSet::new();
+        for derivation in record.derivations() {
+            let trie = derivation.trie();
+            let Some(live) = self.live_entry(&trie) else { return Decision::InputNotLive(trie); };
+            tries.push(trie);
+            let before = names.len();
             if let Some(((identity, generation), backfill)) = derivation.backfill() {
                 use publication::index_backfill::Outcome;
                 let held = live.descriptor.sections.iter().any(|section| {
@@ -365,44 +373,39 @@ impl TableCat {
                     other.key().ok() == Some((*identity, *generation))
                         && (matches!(other.outcome, Some(Outcome::Runs(_))) || matches!(backfill.outcome, Some(Outcome::Failure(_))))
                 });
-                return if held { Vec::new() } else { derivation.object_names().collect() };
+                if !held { names.extend(derivation.object_names()); }
+            } else {
+                for (name, file) in derivation.artefacts() {
+                    let slot = derived_slot(file);
+                    let held = live.descriptor.artefacts.iter().any(|artefact| {
+                        artefact.object.as_ref().and_then(super::publish_record::object_name) == Some(*name)
+                            || (!retired(artefact) && slot.is_some() && derived_slot(artefact) == slot)
+                    });
+                    if !held { names.insert(*name); }
+                }
             }
-            derivation.artefacts().iter().filter_map(|(name, file)| {
-                let slot = derived_slot(file);
-                let held = live.descriptor.artefacts.iter().any(|artefact| {
-                    artefact.object.as_ref().and_then(super::publish_record::object_name) == Some(*name)
-                        || (!retired(artefact) && slot.is_some() && derived_slot(artefact) == slot)
-                });
-                (!held).then_some(*name)
-            }).collect()
-        };
-        let additions: Vec<_> = extended.iter().filter_map(|&(derivation, live)| {
-            let names = fresh_names(derivation, live);
-            (!names.is_empty()).then_some((derivation.trie(), names))
-        }).collect();
+            // PublishRecord rejects repeated object names across all derivations.
+            if names.len() != before { additions.push(trie); }
+        }
         let retiring = !record.retirements().is_empty() && self.live_files().any(|live| record.retirements().iter()
             .any(|retirement| retires(&live.descriptor, retirement)));
         if additions.is_empty() && !retiring { return Decision::AlreadyApplied; }
         // `at` is the log position this catalog folds the record at, as the planning cut `base` is (engine audit A39).
-        if at <= record.publication().base_version() { return Decision::BaseNotBeforePublication; }
-        let tries: Vec<ObjectName> = extended.iter().map(|(derivation, _)| derivation.trie()).collect();
-        if let Some(refusal) = self.merge_refusal(own, record.publication().base, &tries, fence) { return refusal; }
-        let witness = record.publication().absorbs_erase;
-        if let Some(witness) = witness && (at <= witness || self.last_erase.is_none_or(|erase| witness > erase)) {
-            return Decision::InvalidErasureWitness(witness);
-        }
+        if at <= p.base_version() { return Decision::BaseNotBeforePublication; }
+        if let Some(refusal) = self.merge_refusal(own, p.base, &tries, fence) { return refusal; }
+        if let Some(refusal) = self.invalid_witness(at, p) { return refusal; }
+        let witness = p.absorbs_erase;
         if !additions.is_empty() && let Some(erase) = self.last_erase {
-            if at <= erase || erase_since_plan(record.publication().base_version(), erase, at, witness) {
+            if at <= erase || erase_since_plan(p.base_version(), erase, at, witness) {
                 return Decision::ErasedSincePlan(erase);
             }
-            if let Some(name) = additions.iter().map(|(trie, _)| *trie)
+            if let Some(name) = additions.iter().copied()
                 .find(|trie| self.life_of(trie).is_some_and(|life| !erase_witness_covers_input(life.admitted_in(own), erase, witness)))
             {
                 return Decision::TaintedInput { name, erase };
             }
         }
-        if !additions.is_empty() {
-            let names: std::collections::BTreeSet<_> = additions.iter().flat_map(|(_, names)| names.iter().copied()).collect();
+        if !names.is_empty() {
             let reused = self.live_files().flat_map(|live| live.descriptor.object_names())
                 .filter(|name| names.contains(name))
                 .chain(names.iter().copied().filter(|name| self.life_of(name).is_some()))
@@ -449,8 +452,7 @@ impl TableCat {
         let p = record.publication();
         if self.retired.is_some() { return Decision::TableRetired; }
         if let Some(cold) = record.cold_successor() { return self.decide_cold_successor(at, p, cold); }
-        let output_names: Vec<_> = p.outputs.iter().map(|output| output.name).collect();
-        if !output_names.is_empty() && output_names.iter().all(|name| self.life_of(name).is_some())
+        if !p.outputs.is_empty() && p.outputs.iter().all(|output| self.life_of(&output.name).is_some())
             && p.inputs.iter().all(|input| self.life_of(input).is_some_and(|life| life.removed.is_some()))
         {
             return Decision::AlreadyApplied;
@@ -468,15 +470,13 @@ impl TableCat {
         }
         if let Some(refusal) = self.merge_refusal(own, p.base, &p.inputs, fence) { return refusal; }
         let mut seen = std::collections::BTreeSet::new();
-        if let Some(name) = output_names.iter().find(|name| self.life_of(name).is_some() || !seen.insert(**name)) {
-            return Decision::OutputNotFresh(*name);
+        if let Some(output) = p.outputs.iter().find(|output| self.life_of(&output.name).is_some() || !seen.insert(output.name)) {
+            return Decision::OutputNotFresh(output.name);
         }
         if let Some((lo, hi)) = p.tail && !attaches_tail(self.flushed, lo, hi, at) {
             return Decision::TailMismatch;
         }
-        if let Some(witness) = p.absorbs_erase && (at <= witness || self.last_erase.is_none_or(|erase| witness > erase)) {
-            return Decision::InvalidErasureWitness(witness);
-        }
+        if let Some(refusal) = self.invalid_witness(at, p) { return refusal; }
         if let Some(erase) = self.last_erase {
             let witness = p.absorbs_erase;
             if at <= erase || erase_since_plan(p.base_version(), erase, at, witness) {
@@ -1275,6 +1275,21 @@ mod tests {
     }
 
     #[test]
+    fn partial_replay_fences_every_trie_but_checks_taint_only_for_new_objects() {
+        let mut catalog = TableCat::default().publish(Version(6), PRODUCER, PRODUCER, &record(flush(0, 5, 1)), MergeFence::NONE).unwrap()
+            .publish(Version(7), PRODUCER, PRODUCER, &derive(6, &[(1, derived(1, 50, 1))]), MergeFence::NONE).unwrap();
+        catalog.last_erase = Some(Version(8));
+        let catalog = catalog.publish(Version(11), PRODUCER, PRODUCER, &record(flush(5, 10, 2)), MergeFence::NONE).unwrap();
+        let partial = derive(11, &[(1, derived(1, 51, 1)), (2, derived(2, 52, 1))]);
+        let pending = BTreeMap::from([(PLACE, upper())]);
+        assert_eq!(catalog.decide(Version(12), PRODUCER, &partial, MergeFence::of(&pending)), Decision::MergePending(PLACE));
+        let applied = catalog.publish(Version(12), PRODUCER, PRODUCER, &partial, MergeFence::NONE).unwrap();
+        assert_eq!(artefacts_of(&applied, 1), [name(50)]);
+        assert_eq!(artefacts_of(&applied, 2), [name(52)]);
+        assert_eq!(applied.decide(Version(13), PRODUCER, &partial, MergeFence::NONE), Decision::AlreadyApplied);
+    }
+
+    #[test]
     fn a_derived_publication_over_data_from_before_the_latest_erase_is_refused() {
         let mut catalog = TableCat::default().publish(Version(6), PRODUCER, PRODUCER, &record(flush(0, 5, 1)), MergeFence::NONE).unwrap();
         catalog.last_erase = Some(Version(8));
@@ -1315,6 +1330,18 @@ mod tests {
     fn retire(base: u64, version: u64, extends: &[(u64, publication::DerivedFile)]) -> PublishRecord {
         crate::derived_retirement(TABLE, Version(base), vec![retirement(version)],
             extends.iter().map(|(trie, artefact)| (name(*trie), vec![artefact.clone()])).collect()).unwrap()
+    }
+
+    #[test]
+    fn a_retirement_without_additions_still_validates_its_witness() {
+        let mut catalog = TableCat::default().publish(Version(6), PRODUCER, PRODUCER, &record(flush(0, 5, 1)), MergeFence::NONE).unwrap()
+            .publish(Version(7), PRODUCER, PRODUCER, &derive(6, &[(1, shared(50, 1))]), MergeFence::NONE).unwrap();
+        catalog.last_erase = Some(Version(8));
+        let retirement = retire(7, 1, &[]);
+        assert_eq!(catalog.decide(Version(10), PRODUCER, &retirement, MergeFence::NONE), Decision::Applied);
+        let invalid = retirement.witnessing_erase(Version(9)).unwrap();
+        assert_eq!(catalog.decide(Version(10), PRODUCER, &invalid, MergeFence::NONE), Decision::InvalidErasureWitness(Version(9)));
+        assert_eq!(catalog.decide(Version(10), PRODUCER, &record(flush(5, 7, 2)), MergeFence::NONE), Decision::ErasedSincePlan(Version(8)));
     }
 
     #[test]
