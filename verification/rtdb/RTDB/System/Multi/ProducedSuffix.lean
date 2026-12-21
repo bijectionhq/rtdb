@@ -21,6 +21,8 @@ structure Upload where
   issued : Nat
   put : Nat
   append : Nat
+  issuedBeforePut : issued ≤ put
+  putBeforeAppend : put ≤ append
   bounded : issued + 900000000 < 2 ^ 63
   putRoom : put + 300000000 < issued + 900000000
   appendRoom : append + 300000000 < issued + 900000000
@@ -55,16 +57,23 @@ structure Gates (m : Material R) where
   through : ServingAuthority.Through samples db
   a : TableCommit.First m.oldDigest
   b : TableCommit.Second m.oldDigest m.fileDigest
-  scope : Compose.DatabaseId → Nat
-  database : scope db = m.db
+  database : m.db = 1
   firstDb : a.work.db = db
   secondDb : b.work.db = db
   firstGrant : a.work.current = samples.grants 9
   secondGrant : b.work.current = samples.grants 13
   firstWindow : a.reserve = (through 0 (by decide)).reserve
   secondWindow : b.reserve = (through 4 (by decide)).reserve
+  beforeCut : samples.occupant 12 db ⟨0, 2⟩ 2 = SecondFlush.promoted
+  afterCut : samples.occupant 13 db ⟨0, 2⟩ 2 = Schedule.advance SecondFlush.promoted .cut
+  firstMark : Nat
   early : Upload
   late : Upload
+  firstBasis : a.work.basis.erase = early.planned
+  secondBasis : b.work.basis.erase = late.planned
+  firstOrdered : a.checked ≤ early.issued
+  between : early.append ≤ b.issued
+  secondOrdered : b.checked ≤ late.issued
 
 structure Run (R : Type) where
   row : Nat → R
@@ -79,7 +88,7 @@ namespace Run
 variable (r : Run R)
 
 def initial : RootAppend.Request :=
-  ⟨r.material.db, 6, 8, r.material.mark, predecessor r.material.oldDigest,
+  ⟨r.material.db, 6, 8, r.gates.firstMark, predecessor r.material.oldDigest,
     r.material.hash, r.material.enc⟩
 
 def nextRoot : RootAppend.Request :=
