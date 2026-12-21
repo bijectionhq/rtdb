@@ -94,8 +94,18 @@ def Image.collect (s : Image) (f : Nat) : Image :=
 def Image.freeze (s : Image) := s.collect s.pins.frozenFloor
 def Image.reclaim (s : Image) (forks : List Nat) := s.collect (s.pins.liveFloor forks)
 
-def Image.release (s : Image) (name : Nat) : Image :=
-  { s with pins := { s.pins with holds := s.pins.holds.filter (fun h => h.1 != name) } }
+/-- Live position-bearing pin only. None excludes absent/closed tokens
+(including the separate tombstone path) and inadmissible control cuts.
+The caller supplies a live authorized name at this witnessed lower bound. -/
+def Image.release (s : Image) (name : Nat) (time : Int) : Option Image := do
+  let state ← s.history s.pins.head
+  let next := s.pins.head + 1
+  if s.pins.holds.any (fun h => h.1 == name) && decide (next < 2^64) &&
+      state.recorded.all (fun last => decide (last < time)) then
+    some { s with
+      pins := { s.pins with head := next, holds := s.pins.holds.filter (fun h => h.1 != name) }
+      history := fun c => if c = next then some { state with recorded := some time } else s.history c }
+  else none
 
 theorem same_capture (s : Image) : s.freeze = s.reclaim [] := by
   rw [Image.reclaim, independent_floor, Image.freeze]
@@ -199,6 +209,33 @@ def Image.redeem (s : Image) (c key : Nat) : Option Nat :=
     if claim.units.any (fun unit => closed.contains unit) then none else some claim.body
   | _ => none
 
+/-- Opening a previously usable handle after export requires precisely the
+new history bound. The original success already discharges coverage, restore
+and unit checks at the same captured ledger. -/
+theorem redeem_retained (s : Image) (c key body : Nat)
+    (opened : s.redeem c key = some body) :
+    s.freeze.redeem c key = some body ↔ s.pins.frozenFloor ≤ c := by
+  have basis : s.undone c = false ∧
+      CutView.select s.pins.floor s.pins.head c = .admitted := by
+    cases u : s.undone c <;> cases v : CutView.select s.pins.floor s.pins.head c <;>
+      simp [Image.redeem, Image.read, u, v] at opened ⊢
+  obtain ⟨prior, upper⟩ := (CutView.select_admitted_iff ..).mp basis.2
+  have survives : s.freeze.undone c = false := basis.1
+  by_cases kept : s.pins.frozenFloor ≤ c
+  · have readEq : s.read c (fun _ closed => closed) = s.freeze.read c (fun _ closed => closed) := by
+      apply Classical.byContradiction
+      intro different
+      exact Nat.not_lt.mpr kept
+        ((before_iff s (Nat.le_trans prior upper) c (fun _ closed => closed)).mp different).2.2
+    have same : s.freeze.claims c = s.claims c := by
+      simp [Image.freeze, Image.collect, kept, upper]
+    unfold Image.redeem at opened ⊢
+    rw [← readEq, same]
+    exact ⟨fun _ => kept, fun _ => opened⟩
+  · have retired : CutView.select s.freeze.pins.floor s.freeze.pins.head c = .retired :=
+      (CutView.select_retired_iff ..).mpr (Nat.lt_of_not_ge kept)
+    simp [Image.redeem, Image.read, survives, retired, kept]
+
 def primary (valid : Int) (slice : Slice) (closed : List Nat) :=
   primaryAt valid none (fun x : Cell => !(closed.contains x.unit)) (fun x => some x.value)
     (show_ slice.rows)
@@ -261,15 +298,16 @@ theorem asof_neighbors (s t : Image) (c : Nat) (d : Direction) (instant : Int)
 
 /-- After a common release, another independent collection and another
 question use the residual register. No second agreement premise is needed. -/
-theorem after_release (s : Image) (name c key : Nat) (valid : Int)
+theorem after_release (s : Image) (name c key : Nat) (time valid : Int)
     (d : Direction) (instant : Int) (limit : Option Nat) :
-    let a := (s.freeze.release name).freeze
-    let b := ((s.reclaim []).release name).reclaim []
-    a.read c (primary valid) = b.read c (primary valid) ∧
-    a.read c (asof d instant limit) = b.read c (asof d instant limit) ∧
-    a.redeem c key = b.redeem c key := by
+    let a := (s.freeze.release name time).map Image.freeze
+    let b := ((s.reclaim []).release name time).map (fun r => r.reclaim [])
+    a.map (fun r => r.read c (primary valid)) = b.map (fun r => r.read c (primary valid)) ∧
+    a.map (fun r => r.read c (asof d instant limit)) = b.map (fun r => r.read c (asof d instant limit)) ∧
+    a.map (fun r => r.redeem c key) = b.map (fun r => r.redeem c key) := by
   dsimp only
-  rw [same_capture s, same_capture ((s.reclaim []).release name)]
+  have same : Image.freeze = fun r => r.reclaim [] := funext same_capture
+  rw [same_capture s, same]
   exact ⟨rfl, rfl, rfl⟩
 
 namespace Controls
@@ -279,24 +317,27 @@ private def held (extra : List (Nat × Nat)) : Image where
   restores := []
   closed := []
   history := fun c => if 42 ≤ c ∧ c ≤ 47 then
-    some ⟨[⟨0, 10, false, 42, ⟨8, 42⟩⟩], [(0, ⟨8, 42⟩), (10, ⟨9, 43⟩)], some 220⟩
+    some ⟨[⟨0, 10, false, 42, ⟨8, 42⟩⟩], [(0, ⟨8, 42⟩), (10, ⟨9, 43⟩)], some (175 + Int.ofNat c)⟩
     else none
   claims := fun c key => if c = 42 ∧ key = 7 then some ⟨[8], 42⟩ else none
 
 /-- Equal first read and claim, distinct second read and claim.
-The winner written at 42 remains visible at 47 even after collection. -/
+The release publishes control 48 and the row written at 42 still wins there. -/
 theorem release_separates :
     let a := (held []).freeze
     let b := (held [(2, 42)]).freeze
-    let x := (a.release 1).freeze
-    let y := (b.release 1).freeze
+    let x := (a.release 1 223).map Image.freeze
+    let y := (b.release 1 223).map Image.freeze
     a.pins.floor = b.pins.floor ∧
     a.read 42 (primary 0) = b.read 42 (primary 0) ∧
     a.redeem 42 7 = b.redeem 42 7 ∧
-    x.read 42 (primary 0) = .retired ∧ y.read 42 (primary 0) = .answer (some (42, some 42)) ∧
-    x.redeem 42 7 = none ∧ y.redeem 42 7 = some 42 ∧
-    x.read 47 (primary 0) = .answer (some (42, some 42)) ∧
-    x.read 47 (primary 10) = .answer none := by
+    x.map (fun r => r.read 42 (primary 0)) = some .retired ∧
+    y.map (fun r => r.read 42 (primary 0)) = some (.answer (some (42, some 42))) ∧
+    x.map (fun r => r.redeem 42 7) = some none ∧ y.map (fun r => r.redeem 42 7) = some (some 42) ∧
+    x.map (fun r => r.read 48 (fun slice _ => slice.recorded)) = some (.answer (some 223)) ∧
+    x.map (fun r => r.read 48 (primary 0)) = some (.answer (some (42, some 42))) ∧
+    x.map (fun r => r.read 48 (primary 10)) = some (.answer none) ∧
+    (a.release 1 222).isNone = true := by
   decide
 
 theorem ledger_separates :

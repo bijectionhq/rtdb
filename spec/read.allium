@@ -1909,6 +1909,7 @@ entity FollowedRead {
 -- A retained state can still name a row written below that floor.
 -- An answer handle does not pin its basis and redemption still checks the closed units.
 -- Preserve pin identities for later release and repeat collection, even when several pins currently impose the same floor.
+-- Releasing a live embedded feed pin publishes a control cut at the next version and a strictly later time before the next collection.
 -- Embedded Exact rejects a restore interior before floor selection.
 -- Series ASOF consumes authorized samples at the selected cut and does not select a database version.
 
