@@ -545,4 +545,40 @@ def check (input : String) : Except String Nat := do
           rows := observation :: rows
   verify rows.reverse
 
+namespace ReaderSession
+
+def active (owner : Incarnation) (head revision first : Nat) : Ledger :=
+  { epoch := some 1, head, revision, sessions := [(owner, .active ⟨revision, [⟨first, none⟩]⟩)] }
+
+def admission (owner : Incarnation) (prior : Nat) : LocalObservation :=
+  ⟨2, ⟨owner, 1⟩, .admitSlot, some ⟨1, prior⟩⟩
+
+/-- A local history starting at an installed writer and applied head.
+Renew in place while IO is outstanding. The comparison for expiry uses
+the renewal, even when the protected suffix has not moved at all. -/
+def Lineage (owner : Incarnation) (prior cut head : Nat) : Prop :=
+  let initial : Ledger := { epoch := some 1, head }
+  let registered := active owner head 1 prior
+  let renewed := active owner head 2 prior
+  initial.commit ⟨1, 0, 1, some 1, head, .session owner (.register ⟨1, [⟨prior, none⟩]⟩)⟩ =
+    .ok registered ∧
+  registered.checkLocalCoverage (admission owner prior) ⟨1, prior⟩ = .ok () ∧
+  registered.commit ⟨4, 1, 2, some 1, head, .session owner (.renew ⟨2, [⟨prior, none⟩]⟩)⟩ =
+    .ok renewed ∧
+  (renewed.commit ⟨5, 2, 3, some 1, head, .session owner (.expire 1)⟩).toOption = none ∧
+  renewed.commit ⟨8, 2, 3, some 1, head, .session owner (.replace ⟨3, [⟨cut, none⟩]⟩)⟩ =
+    .ok (active owner head 3 cut) ∧
+  ((active owner head 3 cut).checkLocalCoverage (admission owner prior) ⟨3, prior⟩).toOption = none
+
+set_option maxHeartbeats 2000000 in
+theorem lineage (owner : Incarnation) {prior cut head : Nat}
+    (advance : prior < cut) (applied : cut ≤ head) : Lineage owner prior cut head := by
+  have within := advance.le.trans applied
+  simp [Lineage, active, admission, Ledger.commit, Ledger.checkLocalCoverage, SessionEdit.commit,
+    recordCoverage, rootedCuts, guard, within, applied, advance.le, Nat.not_le_of_lt advance,
+    Bind.bind, Except.bind, Pure.pure, Except.pure, List.find?, Option.elim, Option.any,
+    Option.all, Option.bind, Option.map, List.all, List.any] <;> rfl
+
+end ReaderSession
+
 end RTDB.Reclaim.Native

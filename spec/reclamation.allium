@@ -42,6 +42,15 @@
 -- The release operation names only the ID, so authenticating the caller remains external.
 -- At an applied cut, trim after that release is safe exactly when no dependency from the head, in-flight allocations or other live roots reaches a positive position through the cut.
 -- Replica trim authorization bounds physical completion, including across a lost release.
+-- In the single-image reader history, register at the predecessor and renew the same suffix while the slot has outstanding IO.
+-- Closing prevents new IO and dropping the slot waits for the final drain.
+-- Name the image from the winning database, cut and opened catalog using the placement owner’s allocation map.
+-- A successor writer preserves the reader root until its explicit release.
+-- Releasing the graph root alone or closing the replica hold alone still caps their joint permission at the predecessor.
+-- After both releases the cut is eligible exactly when no remaining graph dependency reaches through it and no remaining replica offset lies below it.
+-- This permission does not establish keeper delivery, physical completion or the absence of independent holds.
+-- At the completed floor a fresh session can acquire the winner’s suffix under a new ID.
+-- Replay retains an existing prefix only with a verified anchor exactly at the checkpoint, otherwise a served read restarts there.
 -- A rewrite closes each selected input lifetime at publication, excluding the publication cut.
 -- Earlier readers inside that lifetime and retained checkpoint descriptors independently require the old backing.
 -- In the ordinary clock example the reader at version 53 still needs files one and two after the rewrite at 58.
