@@ -86,6 +86,9 @@
 -- An overflow refuses the candidate before advancing the applied prefix.
 -- A canceled or refused group releases every tentative charge, including charges of earlier frames in that group.
 -- Advancing the floor removes precisely the charges of the discarded prefix.
+-- With positive capacity and arbitrary prefix release, byte answers distinguish all ordered charge lists.
+-- If release is restricted to whole segments and only bytes are observed, one sum per segment suffices and is necessary.
+-- A grant to release remains an independent condition.
 -- A scheduled checkpoint turn requires the current member and may do no publication work.
 -- Polling for a reached append cut preserves the observation until taken, even before a client reply.
 -- Neither observation proves a quorum decision or an application identity.

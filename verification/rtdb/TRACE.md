@@ -1422,6 +1422,17 @@ The asynchronous calls, identity of the stand, authenticity of page and trim rep
 
 ## Recovery after a retained checkpoint
 
+[The charge quotient](RTDB/Recovery/Charges.lean) asks how much information an owner needs to report retained bytes, refuse overflow and handle a canceled or accepted group.
+With a positive capacity and the right to remove any prefix, `quotient` forces the entire list of charges.
+Even a trailing zero is observable by releasing the common prefix, appending one byte and removing one record.
+At capacity zero all fitting queues are indistinguishable.
+For `n` charges from zero through `m` with `n * m` within capacity, `finite_lower_bound` forces distinct codes for all `(m + 1)^n` assignments.
+When only whole segments can be removed, `segment_iff` gives a smaller exact representation, one sum per segment.
+The sequences `[1, 2]` and `[2, 1]` illustrate the difference.
+`recovered` uses authenticated scan order to transport charge, retry, trim and overflow answers from a checkpoint tail to the original history.
+The characterization assumes the stated trim language and the supplied charge function.
+It confers no authority to remove frames from a keeper and makes no claim that every queue is attainable from a physical codec.
+
 [Replay charges](../../rust/crates/tx/src/replay/charges.rs) store one byte count per applied frame in a deque and the exact sum as a checked `u64`.
 Verus proves that the empty queue has sum zero and that adding, rolling back or trimming charges preserves equality to the mathematical sum.
 The add operation reports failure exactly when the new sum exceeds `u64::MAX` and leaves the queue unchanged on that path.
