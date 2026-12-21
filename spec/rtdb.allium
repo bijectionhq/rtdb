@@ -486,6 +486,11 @@ invariant EncoderIdentity {
 -- Multi.PublicationReentry.reenter inherits the reported tip 22 and allocates 23 and 24 within the next segment.
 -- Multi.PublicationReentry.claim binds the installed prefix to the restored journal and derives the third observation from the second readback on one quiet register history.
 -- These keeper steps assume supplied records and establish neither ordinary cut issuance nor reader release, all-member dispatch, decoding or feedback.
+-- Multi.RepeatedFaults.ordinary considers old segment slots after the successor reports 23 and 24.
+-- After losing slot one, slot two still holds 7 through 22 and slot three holds 7 through 18 plus each delayed accept.
+-- At either packet cut 18 or 20, losing slot two preserves the direct suffix exactly when slot three has also accepted 22.
+-- The old seal still ends at 22 and the successor voters retain only 23 and 24 on their new segment.
+-- Historical coverage does not supply a current checkpoint object, a fresh fence or delivery of any delayed accept.
 -- Multi.ThirdTenure.roundInput specializes Ideal.RepeatedFence to the fresh invocation after ideal retirement.
 -- For an acknowledged hot tip with both selected holders present at that tip, two fences and two responses supply both seal guards.
 -- Multi.ThirdTenure.predecessor preserves the original facts and logical history through that tip across every later keeper path.
