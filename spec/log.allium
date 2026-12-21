@@ -16,6 +16,10 @@
 -- The first member after a writer claim at position one occupies journal position two even when it starts a new page.
 -- Equal packet contents need not give keepers the same local sequence or advance time.
 -- The released writer fact ends exactly at the verified packet end.
+-- At the untrimmed HistoryA fence, the writer fact through six and the written end bound every valid reply maximum to six.
+-- A verified read from birth covering that cut gives the ordered spans [1], [2,3], [4,5,6] under the original sending seals.
+-- A short read leaves recovery incomplete.
+-- Two signers can miss a minority acceptance above the cut, while a pre-fence quorum can already be effective before the next writer report.
 -- Prepared settlement checks the complete ordered partition before sampling sending authority.
 -- Each range refines the positioned plain commitments and ceiling and matches the sending digest over ordered input bytes and masking bits.
 -- Under one WAL codec a valid ordinary body fixes the seal bytes, genesis, advance sequence and time bits as well as both records.

@@ -9,6 +9,7 @@ import RTDB.System.Multi.PriorWriter
 import RTDB.System.Multi.Logkeeper
 import RTDB.System.Multi.Record
 import RTDB.System.Multi.ReceiptReplay
+import RTDB.System.Multi.RecoveredA
 import RTDB.System.Multi.RecoveredImage
 import RTDB.System.Multi.RecoveredRetry
 import RTDB.System.Multi.NativeHistory
