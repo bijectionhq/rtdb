@@ -1464,6 +1464,9 @@ rule RecordDeadlinesCancelledByRowRemoval {
 -- Arm-scoped observations are predecessor guards carried in the primary or false operation list.
 -- Common guards and every read that determines the selected arm remain dependencies of the decision.
 -- The judge checks the selected arm's observations at the same predecessor and assigned time, including when a uniqueness or fit condition selected that arm from an overlay.
+-- The guarded request supplies both the principal and the submission for selection and for the selected arm.
+-- The predecessor marks that arm loaded only after materializing its observations.
+-- A shared current-row seek cannot discharge a change interval, whose original basis and before-images remain necessary even after a matching insertion disappears.
 -- A stale or unavailable selected observation refuses the decision without falling through to another arm.
 -- The unused arm's observations add no guard reads, claim or reservation footprint, or witness dependencies to the decision.
 -- The final arm alone determines whether metadata requires an append, including a reaction enrollment with no row writes.
