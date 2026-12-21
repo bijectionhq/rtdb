@@ -1224,6 +1224,8 @@ The [resident chain fold](../../rust/crates/writer/src/pipeline/flush/resident.r
 The bit-level hash function, the correspondence between the mathematical option map and the Verus byte projection, the log's batch authentication, the caller's header projection and propagation through the asynchronous writer remain separate obligations.
 The caller bindings live in `root-chain` and `multi-replay`.
 The [installation law](RTDB/System/Compose/Installation.lean) gives an exact state after each ordinary restart, checkpoint, replay and head inquiry for any backend.
+When the backend action determines its request list, [deployment](RTDB/System/Compose/Deployment.lean) also fixes all process state after any common legal action prefix.
+`Next.process`, `Run.process_prefix` and `Run.process` compare node sessions, pending requests and the proposal counter without assuming that log contents or object storage agree.
 `boot_iff` preserves prior requests and appends one request from the new session.
 `load_afterRestart` and `resume_atCursor` identify the same intermediate states for an offered opening and decoded page.
 `current_afterBoot` still requires the journal head, even when replay to an earlier cut succeeds.

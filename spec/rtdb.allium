@@ -1797,6 +1797,7 @@ guarantee BoundedResources {
 -- A missing header or a missing or substituted catalog page prevents opening that candidate even when its publication won.
 -- RestartContract.openCut binds the retained object and journal to the same incarnation across a crash and boot increment.
 -- Installation.boot_iff characterizes every intermediate deployment state of restart, checkpoint, replay and head inquiry for any backend.
+-- When each log action determines its own required requests, any two legal deployments with the same preceding action prefix agree on node states, pending requests and the proposal counter (Compose.Run.process_prefix).
 -- A certified checkpoint inside the retained interval and a clean forward replay through a bounded head suffice. Each is necessary.
 -- The new boot appends exactly one inquiry after all outstanding requests. Other nodes, the log, the store and the proposal counter remain unchanged.
 -- A successful inquiry can target an earlier head. Installation.current_afterBoot exposes its snapshot on this node only for the new session at the journal head.

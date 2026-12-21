@@ -106,6 +106,69 @@ theorem Next.log_project {Value : Type} {backend : Backend Value} {s t : State b
   | log next _ => exact next
   | _ => exact backend.stutter _
 
+/-- For two legal steps the process state is determined by the process
+inputs alone when the log's requests are a function of its action.
+Neither log contents nor object storage are required to agree. -/
+theorem Next.process {V : Type} {b : Backend V} {s t u v : State b} {act : Action b}
+    (fixed : ∀ l r x y a, b.requires l a r = b.requires x a y)
+    (left : Next s act u) (right : Next t act v)
+    (nodes : s.nodes = t.nodes) (queue : s.pending = t.pending)
+    (counter : s.nextProposal = t.nextProposal) :
+    u.nodes = v.nodes ∧ u.pending = v.pending ∧ u.nextProposal = v.nextProposal := by
+  cases left with
+  | idle => cases right; exact ⟨nodes, queue, counter⟩
+  | @log action log pending _ consumed =>
+    cases right with
+    | @log _ log' pending' _ consumed' =>
+      rw [queue, fixed _ _ t.log log' action] at consumed
+      exact ⟨nodes, Option.some.inj (consumed.symm.trans consumed'), counter⟩
+  | crash live =>
+    cases right with
+    | crash live' =>
+      rw [nodes, live'] at live
+      cases live
+      exact ⟨by rw [nodes], queue, counter⟩
+  | restart stopped =>
+    cases right with
+    | restart stopped' =>
+      rw [nodes, stopped'] at stopped
+      cases stopped
+      exact ⟨by rw [nodes], queue, counter⟩
+  | replica running =>
+    cases right with
+    | replica running' =>
+      rw [nodes, running'] at running
+      cases running
+      simp only [State.applyCommand, nodes, queue, counter, and_self]
+  | ledger => cases right; exact ⟨nodes, queue, counter⟩
+  | object => cases right; exact ⟨nodes, queue, counter⟩
+
+/-- The process state at time `i` depends only on the preceding action prefix. -/
+theorem Run.process_prefix {V : Type} {b : Backend V}
+    (fixed : ∀ l r x y a, b.requires l a r = b.requires x a y)
+    (s t : Run (machine b)) (i : Nat) (actions : ∀ j, j < i → s.action j = t.action j) :
+    (s.state i).nodes = (t.state i).nodes ∧
+    (s.state i).pending = (t.state i).pending ∧
+    (s.state i).nextProposal = (t.state i).nextProposal := by
+  induction i with
+  | zero =>
+    obtain ⟨_, qs, cs, ns⟩ := s.initial
+    obtain ⟨_, qt, ct, nt⟩ := t.initial
+    exact ⟨funext fun n => (ns n).trans (nt n).symm, qs.trans qt.symm, cs.trans ct.symm⟩
+  | succ i previous =>
+    have step : Next (s.state i) (s.action i) (s.state (i + 1)) := s.next i
+    rw [actions i (Nat.lt_succ_self _)] at step
+    have ih := previous fun j lt => actions j (Nat.lt_succ_of_lt lt)
+    exact step.process fixed (t.next i) ih.1 ih.2.1 ih.2.2
+
+theorem Run.process {V : Type} {b : Backend V}
+    (fixed : ∀ l r x y a, b.requires l a r = b.requires x a y)
+    (s t : Run (machine b)) (actions : ∀ i, s.action i = t.action i) (i : Nat) :
+    (s.state i).nodes = (t.state i).nodes ∧
+    (s.state i).pending = (t.state i).pending ∧
+    (s.state i).nextProposal = (t.state i).nextProposal :=
+  Run.process_prefix fixed s t i (fun j _ => actions j)
+
 theorem Next.crash_durable {Value : Type} {backend : Backend Value} {s t : State backend} {node : NodeId}
     (step : Next s (.crash node) t) :
     t.log = s.log ∧ t.store = s.store ∧ t.pending = s.pending ∧ t.nextProposal = s.nextProposal := by
