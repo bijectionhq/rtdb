@@ -144,7 +144,6 @@ theorem gap_forces_head_read (stand : Stand) (later : List (Option Nat))
 
 theorem local_excludes_silence {stand : Stand} {checked quietUs holderRate trueUs silentUs : Nat}
     (localUse : excludesFence stand checked quietUs holderRate)
-    (fits : quietUs ≤ Logkeeper.ProtocolBasis.maxU64)
     (holder : ∀ sent, stand.acknowledgedSend = some sent →
       trueUs * (Logkeeper.ProtocolBasis.rateScale - holderRate) * 1000 ≤
         (checked - sent) * 1000000)
@@ -152,7 +151,7 @@ theorem local_excludes_silence {stand : Stand} {checked quietUs holderRate trueU
       trueUs * (Logkeeper.ProtocolBasis.rateScale + stand.signedRate)) :
     silentUs + Logkeeper.ProtocolBasis.leasePrecisionUs < quietUs := by
   obtain ⟨_, _, _, _, _, sent, ack, _, live⟩ := localUse
-  refine headLeaseHoldsUs_excludes_silent_fence fits ?_ keeper live
+  refine headLeaseHoldsUs_excludes_silent_fence ?_ keeper live
   have raw := holder sent ack
   unfold Logkeeper.ProtocolBasis.rateScale at *
   omega
