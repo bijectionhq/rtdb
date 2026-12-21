@@ -20,7 +20,7 @@ open ReplicaHoldClose (Registry close admitsRevision)
 
 noncomputable section
 set_option maxRecDepth 16384
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 /-- Replay projection only. Its local writer label is not the serving epoch. -/
 theorem handoff (db : Core.Incarnation) : Handoff ⟨db, 18⟩ 11 18 22 :=
@@ -182,8 +182,10 @@ theorem cessation :
     Native.verifyLedger ceased = .ok () ∧
     (Native.verifyLedger (ceased ++ [Observation.localSlot "ordinary"
       ⟨15, ⟨session, 2⟩, .admitSlot, some ⟨7, 18⟩⟩])).toOption = none ∧
-    Native.verifyLedger (ceased ++ [cas 15 7 22 (.trimReplica 18)]) = .ok () :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+    Native.verifyLedger (ceased ++ [cas 15 7 22 (.trimReplica 18)]) = .ok () := by
+  -- Both admissions and committed revisions already arrive in order.
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> unfold Native.verifyLedger <;> simp only <;>
+    rw [List.mergeSort_of_pairwise _, List.mergeSort_of_pairwise _] <;> first | rfl | decide
 
 /-- For the concrete session observation, use the matching reservation
 identity. A fresh reader must have a different live registration. -/
@@ -233,7 +235,11 @@ theorem fresh_reader (same : r.gates.db = session)
     scoped_close r codec same successorSession (r.gates.samples.grants 18) live.eligible
   obtain ⟨_, _, _, _, _, next, take, _, _, _, held, reached, _, tail⟩ :=
     (handoff session).successor (by decide) successorSession
-  refine ⟨?_, by decide, rfl, files, refused, next, take, held, reached, tail⟩
+  have accepted : Native.verifyLedger resumed = .ok () := by
+    unfold Native.verifyLedger
+    simp only
+    rw [List.mergeSort_of_pairwise _, List.mergeSort_of_pairwise _] <;> first | rfl | decide
+  refine ⟨?_, by decide, accepted, files, refused, next, take, held, reached, tail⟩
   intro i hi
   by_cases early : i < 7
   · exact r.gates.through i early
@@ -249,7 +255,7 @@ open RTDB.Reclaim.Native (Observation LocalEdit)
 
 noncomputable section
 set_option maxRecDepth 16384
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 private def secondSlot (seq : Nat) (edit : LocalEdit) : Observation :=
   .localSlot "ordinary" ⟨seq, ⟨successorSession, 2⟩, edit, none⟩
@@ -267,7 +273,9 @@ theorem secondDrain :
     (Native.verifyLedger (closingTwo ++ [cas 23 12 24 (.session successorSession (.expire 9)),
       secondSlot 24 .drop])).toOption = none ∧
     (Native.verifyLedger (closingTwo ++ [secondSlot 23 .beginIO])).toOption = none ∧
-    Native.verifyLedger ceasedTwo = .ok () := ⟨rfl, rfl, rfl, rfl⟩
+    Native.verifyLedger ceasedTwo = .ok () := by
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> unfold Native.verifyLedger <;> simp only <;>
+    rw [List.mergeSort_of_pairwise _, List.mergeSort_of_pairwise _] <;> first | rfl | decide
 
 variable (db : Core.Incarnation)
 
@@ -402,14 +410,14 @@ private theorem beforeRelease : TrimSafe (both20 db) 18 := by
   rcases i with _ | (_ | (_ | (_ | i)))
   · have eq : recoveryRoot ⟨db,18⟩ 18 = r := Option.some.inj h.1
     rw [← eq]
-    simp [Above, publishedRoot, recoveryRoot]
+    simp [Above, recoveryRoot]
   · cases h.2.2
   · have eq : readerTwo = r := Option.some.inj h.1
     rw [← eq]
     simp [Above, readerTwo, replayTarget]
   · have eq : recoveryRoot ⟨db,20⟩ 20 = r := Option.some.inj h.1
     rw [← eq]
-    simp [Above, publishedRoot, recoveryRoot]
+    simp [Above, recoveryRoot]
   · have bad : none = some r := h.1
     cases bad
 
@@ -423,7 +431,7 @@ private theorem afterRelease : TrimSafe (free20 db) 20 := by
   · cases h.2.2
   · have eq : recoveryRoot ⟨db,20⟩ 20 = r := Option.some.inj h.1
     rw [← eq]
-    simp [Above, publishedRoot, recoveryRoot]
+    simp [Above, recoveryRoot]
   · have bad : none = some r := h.1
     cases bad
 
@@ -452,7 +460,7 @@ private theorem beforeFinal : TrimSafe (both24 db) 20 := by
   · cases h.2.2
   · have eq : recoveryRoot ⟨db,20⟩ 20 = r := Option.some.inj h.1
     rw [← eq]
-    simp [Above, publishedRoot, recoveryRoot]
+    simp [Above, recoveryRoot]
   · have eq : publishedRoot db = r := Option.some.inj h.1
     rw [← eq]
     simp [Above, publishedRoot, recoveryRoot]
@@ -492,7 +500,7 @@ private theorem afterLeave {s : State} {k : Nat} (safe : TrimSafe s k) (i : Nat)
   have free := live.2.2
   by_cases same : j = i
   · subst j
-    cases free
+    simp [leave, put] at free
   · exact ⟨live.1, live.2.1, by simpa [leave, put, same] using free⟩
 
 private theorem createLeaf {s : State} {image : Core.ObjectName}
@@ -663,9 +671,9 @@ theorem secondPath : SecondPath db := by
   · rintro (bad | bad) <;> cases bad
   · simp [at28, free20, leave, held20, both20, keepImage, made20, allocateImage, put,
       at24, reading18, installed, drained, dropReader, pinned, reading, staged, atHead]
-  · have prefix := beforeKeep (beforeFinal db) rfl
+  · have priorSafe := beforeKeep (beforeFinal db) rfl
     exact ⟨fun _ _ h => h.elim id id,
-      fun p pos hi => prefix p pos (Nat.le_trans hi (by decide : 18 ≤ 20)), fun _ h => h⟩
+      fun p pos hi => priorSafe p pos (Nat.le_trans hi (by decide : 18 ≤ 20)), fun _ h => h⟩
   · exact ⟨3, recoveryRoot ⟨db,20⟩ 20, 20, ⟨rfl, rfl, rfl⟩, rfl, prior⟩
   · simp [Target.valid, recoveryRoot, made24, allocateImage, at28, free20, leave,
       held20, both20, keepImage, made20, at24, reading18, installed, drained,
@@ -709,15 +717,16 @@ theorem attributed :
     rw [path.blocked.2]
     decide
   exact ⟨due, fun _ _ h => ReaderDuty.identity h due, gone.1, rfl, rfl,
-    iff_of_false Admission.gates.2.2.1 denied, iff_of_true admitted path.bound.ge,
-    (ReaderDuty.residual due path.release (by decide : 20 ≤ 24)).mp path.bound.ge,
+    iff_of_false Admission.gates.2.2.1 denied, iff_of_true admitted (Nat.le_of_eq path.bound.symm),
+    (ReaderDuty.residual due path.release (by decide : 20 ≤ 24)).mp (Nat.le_of_eq path.bound.symm),
     secondDrain.2.2.2⟩
 
 end RTDB.System.Multi.RewriteDrain
 
 namespace RTDB.System.Multi.RewriteDrain
+open RTDB.Reclaim
 set_option maxRecDepth 16384
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 /-- Two prefixes with identical committed edits, including expiry at
 the same revision. A later drop separates the local histories.
@@ -733,8 +742,11 @@ theorem outstanding :
     Native.verifyLedger (settled ++ [drop]) = .ok () ∧
     Native.verifyLedger (closingTwo ++ [cas 23 12 24 (.trimReplica 20)]) = .ok () ∧
     ¬ Reclaim.ReplicaTrimAdmission.mayAuthorize Admission.blocked 20 ∧
-    (held20 session).reach (.pos 20) :=
-  ⟨rfl, rfl, rfl, rfl, rfl, Admission.gates.2.2.1, (readerPath session).blocked.1⟩
+    (held20 session).reach (.pos 20) := by
+  dsimp only
+  refine ⟨?_, ?_, ?_, ?_, ?_, Admission.gates.2.2.1, (readerPath session).blocked.1⟩ <;>
+    unfold Native.verifyLedger <;> simp only <;>
+    rw [List.mergeSort_of_pairwise _, List.mergeSort_of_pairwise _] <;> first | rfl | decide
 
 end RTDB.System.Multi.RewriteDrain
 
@@ -743,7 +755,7 @@ namespace RTDB.System.Multi.RewriteDrain.OrdinarySlot
 open RTDB.Reclaim RTDB.Reclaim.Native
 
 set_option maxRecDepth 16384
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 /-- Suffix of the applied ledger. No native writes before revision five
 are reconstructed from the two allocation records. -/
