@@ -1155,7 +1155,7 @@ impl FlushWriter<'_> {
         self.database.erasure_work().masked_under(&mark);
         let upload_expires = self.database.flush_read().upload_lease_expires().await;
         let state = self.database.state();
-        let cut = state.cut.clone().ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "The flush cut did not fold"))?;
+        let cut = state.cut.as_ref().ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "The flush cut did not fold"))?;
         let head = state.transactions.head();
         let frozen = cut.hi.map(|hi| head.live().freeze(hi)).transpose()?;
         let upload = CutUpload::new(

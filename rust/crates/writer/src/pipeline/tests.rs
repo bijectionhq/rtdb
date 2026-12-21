@@ -2519,6 +2519,33 @@ async fn a_fork_from_a_catalog_only_root_inherits_the_definition_since_the_last_
 }
 
 #[tokio::test]
+async fn abandoned_upload_resumes_before_the_next_live_cut_and_then_goes_quiet() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    let epoch = writer.authority().unwrap();
+    let first = writer.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
+    let frozen = writer.state().cut.as_ref().unwrap().through();
+    drop(first);
+    writer.apply_transaction(&put(2, 2, "later")).await.unwrap();
+    let before_resume = writer.state().head;
+    let resumed = writer.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
+    assert_eq!(writer.state().head, before_resume);
+    let uploaded = resumed.upload().await.unwrap();
+    assert_eq!(uploaded.frontier, frozen);
+    writer.flush_writer().finish_cut(epoch, uploaded).await.unwrap().unwrap();
+
+    let next = writer.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
+    let uploaded = next.upload().await.unwrap();
+    assert!(uploaded.frontier > frozen);
+    writer.flush_writer().finish_cut(epoch, uploaded).await.unwrap().unwrap();
+    let settled = writer.state().head;
+    assert!(writer.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().is_none());
+    assert_eq!(writer.state().head, settled);
+}
+
+#[tokio::test]
 async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_every_acknowledged_write() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

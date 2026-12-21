@@ -217,6 +217,7 @@
 -- Otherwise a due writer resolves erasures and selects the newest completed live transaction, skipping the cut if none remains.
 -- Own occupies the next position after the sealed physical tip and names the selected transaction version.
 -- Both paths resolve erasures again before masking the frozen upload.
+-- Upload preparation reads the frozen transaction bound and covered frontier from the same pending cut after ledger refresh.
 -- An own cut uses one seat and committed head for both the segment base comparison and the requested batch seal.
 -- Below that base the writer refuses the own cut before asking for a seal.
 -- Each unflushed nonempty table contributes its own CatalogPublish position, even when one packet holds the whole group.
