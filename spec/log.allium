@@ -51,6 +51,8 @@
 -- Stopped append diagnostics distinguish an unconfirmed append, register or keeper act from a reply ending at the wrong position.
 -- Diagnostics never confer authority to resend an uncertain group and expose no packet or seal payload.
 -- Continuing log frames use the sectioned entry encoding.
+-- In a retained direct Submit, the frame and outcome section open at one ordinal of one authenticated packet.
+-- Recomputing a comparison on a separately supplied section does not establish that occurrence.
 -- Replay refuses a retired operation even when it appears in an authenticated Home frame.
 -- Log subsystem: RTDB's segment log over the LogContract premise.
 -- Owns segments, seals, head feed, declared loss (lost_end), restorable floor, terminal records,
