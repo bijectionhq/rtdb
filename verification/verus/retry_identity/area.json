@@ -29,6 +29,7 @@
     "rust/crates/writer/src/publication.rs"
   ],
   "required_functions": {
+    "proof::timestamp::Timestamp::micros_until": "rust/crates/value/src/timestamp.rs",
     "proof::ledger::header": "rust/crates/value/src/retry_identity/ledger.rs",
     "proof::ledger::open_horizon": "rust/crates/value/src/retry_identity/ledger.rs",
     "proof::ledger::prefix_opens": "rust/crates/value/src/retry_identity/ledger.rs",
@@ -346,13 +347,30 @@
         }
       ]
     },
+    "nonpositive_distance": {
+      "defect": "A clock already at the horizon acquires another microsecond.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "(end.0 as i128 - self.0 as i128) as u64 } else { 0 }",
+          "replace": "(end.0 as i128 - self.0 as i128) as u64 } else { 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/timestamp.rs",
+          "function": "micros_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "narrow_signed_difference": {
       "defect": "A difference between opposite timestamp extrema cannot be narrowed to i64.",
       "mutate": [
         {
           "file": "rust/crates/value/src/retry_identity/ledger.rs",
-          "find": "let span = (h.0 as i128 - lower.0 as i128) as u128;",
-          "replace": "let span = (h.0 as i128 - lower.0 as i128) as i64 as u128;"
+          "find": "let span = lower.micros_until(h) as u128;",
+          "replace": "let span = lower.micros_until(h) as i64 as u128;"
         }
       ],
       "expect": [

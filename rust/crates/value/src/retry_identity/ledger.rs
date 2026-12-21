@@ -565,7 +565,7 @@ impl RetryIdentity {
         if expired(Some(h), Some(lower)) {
             return RetryWindow::Expired(h);
         }
-        let span = (h.0 as i128 - lower.0 as i128) as u128;
+        let span = lower.micros_until(h) as u128;
         if span > max_micros { RetryWindow::TooLong(h) } else { RetryWindow::Open }
     }
 
