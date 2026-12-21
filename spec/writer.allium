@@ -926,6 +926,11 @@ rule FlushOnBytesOrAge {
     -- Explicit drains disable this overlap and segment settlement precedes successor table publication.
     -- Withdrawal cancels both workers and recovery resumes the logged successor.
     -- Publication order keeps the batch-time table first and the other tables in catalog key order.
+    -- A nonempty frozen data table cannot use the reserved stream-local batch identity.
+    -- Empty tables are absent and tables already flushed through the cut are skipped.
+    -- A nonempty candidate ahead of the cut invalidates the upload.
+    -- Each file carries its own row extent and frozen index sections even if its final row precedes the shared tail end.
+    -- Completion order cannot reorder the group or substitute one table’s sections for another’s.
     -- A flush L0 extends the table's flushed tail through the frozen batch version without replacing an earlier file.
     -- Its base is that batch version even when later controls precede the cut.
     -- The writer rechecks catalog allocation identity and the lineage ledger mark before ordering a nonempty group.
