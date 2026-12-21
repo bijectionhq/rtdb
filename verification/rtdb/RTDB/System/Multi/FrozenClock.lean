@@ -1,4 +1,6 @@
 import RTDB.System.Multi.FrozenGroup
+import RTDB.System.Multi.FrozenReservation
+import RTDB.System.Multi.ProducedGates
 import RTDB.System.Multi.ProducedSuffix
 import RTDB.System.Multi.TwoFile
 
@@ -230,6 +232,44 @@ theorem submitted :
   rw [read]
   exact ⟨FrozenGroup.tail_group _ _,
     FrozenGroup.tail_commit _ _ r.gates.b.work r.gates.b.reserve, rfl⟩
+
+/-- Construct the ordinary reservations and storage observations from Quiet.
+The parsed B that drains the decision window supplies the final clock row.
+The earlier edit is received before the second issue. -/
+theorem quiet_decision {V A C : Type}
+    (m : ProducedSuffix.Material (RecoveredImage.Packet V)) (db : Compose.DatabaseId)
+    (database : m.db = 1) (row : Nat → RecoveredImage.Packet V)
+    (boundary : RecoveredImage.Packet V) (data : Core.Framed V)
+    (codec : ProducedSuffix.Codec (RecoveredImage.Packet V))
+    {reader : Record.Codec V A C} {tx : Core.Resolve.Retained.Tx A} {ops : List (Core.Op V)}
+    (prior : (RecoveredA.retained row).records.map FrozenPredecessor.observe =
+      FrozenPredecessor.clocks.map some)
+    (control : FrozenPredecessor.observe boundary = some none)
+    (parsed : reader.read HistoryA.basis data = some (.tx tx ops))
+    (key : tx.request.slot.ticket = List.replicate 31 (9 : UInt8))
+    (version : tx.pos = 48) (time : tx.time = 222) (answer : ∃ a, tx.decision = .applied a) :
+    let p := ProducedSuffix.Quiet.ordinary m db database row boundary (some data) codec
+    let s := SuccessorRun.controlState row boundary (some data) p.suffix 12
+    let t := SuccessorRun.controlState row boundary (some data) p.suffix 13
+    RTDB.Writer.Window.acknowledge (FlushSettlement.stage FlushSettlement.opened tx)
+      (FlushSettlement.ticket tx) = FlushSettlement.drained ∧
+    SecondFlush.observed row boundary (some data) p.prefixRows p.initial.id.digest 10 p.received =
+      some (m.tag p.initial.id.digest, p.frozenTip) ∧
+    p.gates.early.append ≤ p.gates.b.issued ∧
+    Reachable HistoryA.hash [] s ∧ Steps HistoryA.hash [] s t ∧ Committed t 2 13 ∧
+    fromHistory p = some [(1, tailRecord m.fileDigest)] ∧
+    (fromHistory p).bind List.head? = p.readTable (history t 13) ∧
+    request m.oldDigest m.fileDigest p.gates.b.work p.gates.b.work.done =
+      .append [clockFile m.fileDigest] ∧
+    (p.readTable (history t 13)).map (fun e =>
+      (Repr.Catalog.publish (before m.oldDigest) 53 e.2).1.live) =
+        some (required (image p)) := by
+  intro p s t
+  obtain ⟨clock, drained⟩ := FrozenPredecessor.decision parsed key version time answer
+  obtain ⟨entriesAtCut, read, sent⟩ := from_packets p prior control clock
+  obtain ⟨reachable, steps, committed, _⟩ := grouped p
+  exact ⟨drained, p.observed.2.1, p.observed.2.2.1, reachable, steps, committed,
+    entriesAtCut, read, sent, (submitted p).2.2⟩
 
 variable {D : Type} [DecidableEq D]
   {disk : Published.RootDisk Nat D (Header D)} {policy : RootPolicy Nat D}
