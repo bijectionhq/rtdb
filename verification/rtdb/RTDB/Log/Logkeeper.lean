@@ -300,6 +300,27 @@ theorem page_record_committed [DecidableEq K]
   exact p1_proof_walk_sound injective reachable response.verified (by omega) (by omega)
     previous response.records[i] extension walk
 
+/-- The checkpoint bounds the proof walk. Only the returned extent
+locates a record, even when the checkpoint covers a longer prefix. -/
+theorem VerifiedPage.record_iff [DecidableEq K] (page : VerifiedPage H d0 s)
+    (inj : ChainInjective H) (reach : Reachable H d0 s) {p : Nat} {r : R}
+    (same : history s p = r) :
+    (r, p) ∈ page.records.zipIdx (page.after + 1) ↔
+      page.after < p ∧ p ≤ page.after + page.records.length := by
+  constructor
+  · intro member
+    have lo := (List.mem_zipIdx_iff_le_and_getElem?_sub.mp member).1
+    have hi := List.snd_lt_of_mem_zipIdx member
+    exact ⟨lo, by omega⟩
+  · rintro ⟨lo, hi⟩
+    let k := p - (page.after + 1)
+    have inside : k < page.records.length := by dsimp [k]; omega
+    have slot : page.after + k + 1 = p := by dsimp [k]; omega
+    have read := (page_record_committed inj reach page k inside).1
+    rw [slot] at read
+    exact List.mem_zipIdx_iff_le_and_getElem?_sub.mpr
+      ⟨lo, (List.getElem?_eq_getElem inside).trans (congrArg some (read.symm.trans same))⟩
+
 /-- The original writer may have disappeared before delivering any reply.
 An actual successor installation and original keeper responses suffice for
 replay at the derived offset. Every retry retains the same seal and exact
@@ -365,14 +386,7 @@ theorem Timeline.effective_survives_to_replay_page (line : Timeline H d0 key sta
       ⟨same, _⟩ | ⟨L, lost, above, _, frontier⟩
   · refine Or.inl ⟨same, ?_⟩
     intro page lo hi
-    let k := p - page.after - 1
-    have inside : k < page.records.length := by dsimp [k]; omega
-    have slot : page.after + k + 1 = p := by dsimp [k]; omega
-    have read := (page_record_committed inj (line.prefixAt j).rooted.syncTrace.reachable page k inside).1
-    rw [slot] at read
-    refine List.mem_iff_getElem.mpr ⟨k, by simpa using inside, ?_⟩
-    rw [List.getElem_zipIdx]
-    exact Prod.ext (read.symm.trans same) (by omega)
+    exact (page.record_iff inj (line.prefixAt j).rooted.syncTrace.reachable same).mpr ⟨lo, hi⟩
   · refine Or.inr ⟨L, lost, above, frontier, ?_⟩
     intro z ended
     have kept : (states j).lost S = none := ended.1.2 S
@@ -1594,6 +1608,45 @@ theorem Timeline.observedPosition (line : Timeline H d0 key states)
   refine ⟨Nat.le_trans ev.atInRange lo, ev.lastEq, h, ?_⟩
   rcases outcome with ⟨_, same, _⟩ | ⟨_, loss, _⟩
   · exact same
+  · rw [kept] at loss
+    contradiction
+
+/-- A later page reuses the actual encrypted vector of this report.
+The packet end and callback epoch remain those of the original evidence.
+No injectivity assumption on the plaintext projection is needed. -/
+theorem Timeline.reported_page (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
+    {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
+    {clock : Nat → Int} {fact : Fact Nat}
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
+      (line.prefixAt i).tenure (line.prefixAt i).sync clock expected inputs batch links acks fact)
+    (page : VerifiedPage H d0 (states j)) (kept : (states j).lost expected.segment = none) :
+    batch.last = fact.pos ∧
+    (∀ current cut, Settle.retainedRelease true true
+        ((line.prefixAt i).tenure.epochOf expected.segment) current cut
+        expected.atPos expected.lastPos (.decided .admitted) none = true ↔
+      (line.prefixAt i).tenure.epochOf expected.segment = current ∧ fact.pos ≤ cut) ∧
+    ∀ p, expected.atPos ≤ p → p ≤ expected.lastPos →
+      ∃ h : p - expected.atPos < ev.stored.length,
+        ((ev.stored[p - expected.atPos]'h).bytes, p) ∈ page.records.zipIdx (page.after + 1) ↔
+          page.after < p ∧ p ≤ page.after + page.records.length := by
+  refine ⟨ev.sealLast.trans ev.factEnd, ?_, ?_⟩
+  · intro current cut
+    simp [Settle.retainedRelease, Settle.releases, Settle.endAgrees, ev.factEnd]
+  intro p lo hi
+  have within : p - expected.atPos < ev.stored.length := by
+    rw [ev.stored_length]
+    have span := ev.lastEq
+    have size := ev.nonempty
+    omega
+  let ack := ev.toOperationAckBinding p lo hi
+  obtain ⟨_, installed⟩ := ack.installed inj
+  refine ⟨within, page.record_iff inj (line.prefixAt j).rooted.syncTrace.reachable ?_⟩
+  rcases replacement_outcome inj ev.trace.reachable installed (ack.committed inj)
+      ack.pos_pos (line.interval le).steps with ⟨same, _⟩ | ⟨_, loss, _⟩
+  · have bytes := ev.logMatchesEncrypted (p - expected.atPos) within
+    rw [Nat.add_sub_of_le lo] at bytes
+    exact same.trans bytes
   · rw [kept] at loss
     contradiction
 

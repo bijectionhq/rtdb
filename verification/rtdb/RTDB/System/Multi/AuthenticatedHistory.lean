@@ -71,6 +71,56 @@ noncomputable section
 
 variable {R : Type} (row : Nat → R)
 
+namespace Split
+
+/-- Same verified checkpoint as page3, but the caller requested one record. -/
+def shortPage : Log.Logkeeper.VerifiedPage hash [] (states row 13) where
+  checkpoint := (page3 row).checkpoint
+  verified := (page3 row).verified
+  after := 0
+  records := [row 1]
+  available := show 1 ≤ 3 by decide
+  proofAt := by
+    intro i hi
+    change i < 1 at hi
+    have zero : i = 0 := by omega
+    subst i
+    exact (page3 row).proofAt 0 (show 0 < 3 by decide)
+
+/-- A's report survives the dropped reply. The same checkpoint admits a
+short page omitting A and a full page containing it. A later callback
+epoch and a cut below A both refuse the retained admission. -/
+theorem reported_readback (encode : Nat → SignedAcceptance (List R) → List UInt8) :
+    let epoch := ((line row).prefixAt 9).tenure.epochOf 1
+    let release := fun current cut => Log.Settle.retainedRelease true true epoch current cut
+      2 2 (.decided .admitted) none
+    Reported2 row encode ∧ (batch2 row).last = fact2.pos ∧
+    (shortPage row).checkpoint = (page3 row).checkpoint ∧
+    (row 2, 2) ∉ (shortPage row).records.zipIdx 1 ∧
+    (row 2, 2) ∈ (page3 row).records.zipIdx 1 ∧
+    release epoch 2 = true ∧ release epoch 1 = false ∧ release (epoch + 1) 3 = false := by
+  intro epoch release
+  obtain ⟨endpoint, guard, full⟩ := (line row).reported_page inj (show 9 ≤ 13 by decide)
+    (evidence2 row) (page3 row) rfl
+  obtain ⟨_, _, short⟩ := (line row).reported_page inj (show 9 ≤ 13 by decide)
+    (evidence2 row) (shortPage row) rfl
+  obtain ⟨_, fullAt⟩ := full 2 (Nat.le_refl 2) (Nat.le_refl 2)
+  obtain ⟨_, shortAt⟩ := short 2 (Nat.le_refl 2) (Nat.le_refl 2)
+  have admitted : ∀ current cut, release current cut = true ↔ epoch = current ∧ 2 ≤ cut := guard
+  refine ⟨reported2 row encode, endpoint, rfl, ?_, ?_, (admitted epoch 2).mpr ⟨rfl, Nat.le_refl _⟩,
+    Bool.eq_false_iff.mpr ?_, Bool.eq_false_iff.mpr ?_⟩
+  · intro member
+    have impossible : 2 ≤ 1 := (shortAt.mp member).2
+    omega
+  · exact fullAt.mpr ⟨show 0 < 2 by decide, show 2 ≤ 3 by decide⟩
+  · intro ok
+    have impossible := ((admitted epoch 1).mp ok).2
+    omega
+  · intro ok
+    exact Nat.ne_of_lt (Nat.lt_succ_self epoch) ((admitted (epoch + 1) 3).mp ok).1
+
+end Split
+
 def packets := [batch6 row, batch3 row, batch1 row]
 
 /-- Endpoints are those of the three writer facts. A checkpoint re-signs
