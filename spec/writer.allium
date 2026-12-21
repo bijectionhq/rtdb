@@ -1024,6 +1024,7 @@ rule FlushOnBytesOrAge {
     -- That settled schedule charges exactly k+11 keeper slots n+1 … n+k+11, one stream version per slot and no head version, while packet framing charges no slot (RTDB.System.Multi.SuccessorCapacity.charged, batched, versioned, carried).
     -- A successor segment admits it exactly when its cutoff reaches n+k+11 and the stream version of n+k+11 exists; one slot fewer never lands the Own cover, and the capacity-two rotation lands only the boundary and the claim (SuccessorCapacity.Admits, oneShort, shortRotation).
     -- The successor's boundary replaces any earlier pending cut, so its first published root is through n (SuccessorCapacity.superseded).
+    -- A successor elected after a predecessor that wrote only its boundary and claim on root r opens on the fold replayed from those two records at r.through+2, never on a supplied root through that end (SuccessorCapacity.inherited).
     -- Each leased table group and root publication needs strictly more than the commit margin at its own check.
     -- A changed lineage mark or a required sketch drop after the put leaves the object pending without authorizing RootPublish.
     -- After erase work has run or been armed the actor orders RootCovered only if no unrooted mark remains, naming the exact publication even across punctures.

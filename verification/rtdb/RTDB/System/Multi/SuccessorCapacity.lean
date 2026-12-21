@@ -92,6 +92,26 @@ theorem superseded (rs : RS) (time : Nat) (apps : List Decision) {c : Cut}
   rw [applied_cut] at same
   exact (congrArg Cut.through (Option.some.inj same)).symm
 
+/-- The fold a successor opens on when its predecessor writer only wrote its own boundary and claim on top of root `r`.
+It is replayed from those two records, never supplied as a root through its end: no root through `r.through + 2` exists.
+The predecessor's boundary through `r.through` is still pending there, the next successor's boundary replaces it,
+and the first root that successor publishes is through `r.through + 2`. -/
+theorem inherited (r : Root) (wall prior time : Nat) (apps : List Decision) :
+    let rs := claimed (opened r wall true) prior
+    replay verify (opened r wall true) [.boundary, .tx (.at .claim prior)] = some rs ∧
+    Good rs ∧ rs.lsn = r.through + 2 ∧ rs.owed = false ∧ rs.stored = some r ∧
+    rs.cut = some ⟨r.through, r.stamp, true⟩ ∧
+    (applied rs time apps).cut = some ⟨r.through + 2, rs.stamp, true⟩ ∧
+    (applied rs time apps).cut ≠ some ⟨r.through, r.stamp, true⟩ ∧
+    (released rs time apps).stored.map Root.through = some (r.through + 2) := by
+  intro rs
+  have good : Good rs := good_tx (good_boundary (good_opened r wall true)) (.at .claim prior)
+  have lsn : rs.lsn = r.through + 2 := rfl
+  obtain ⟨cut, apart, stored⟩ :=
+    superseded rs time apps (c := ⟨r.through, r.stamp, true⟩) (show r.through ≠ rs.lsn by omega)
+  rw [lsn] at cut stored
+  exact ⟨rfl, good, lsn, rfl, rfl, rfl, cut, apart, stored⟩
+
 /-! ## Packet frames -/
 
 /-- `xs` is `ys` with packet frames inserted anywhere. -/
