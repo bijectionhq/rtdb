@@ -38,3 +38,44 @@ pub(super) fn origin(database: u128, child: u128, created: Option<u64>, empty: b
         None => true,
     }
 }
+
+/// The index that selects the physical member also selects its evidence.
+/// Decode only for this batch's segment. Hand the exact decoded opening to
+/// the inclusion check only if its header reproduces all the supplied bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        segment == batch && siblings@.len() <= 64 ==> decode.requires((header, index)),
+        forall |opening: H, at: u64| verify.requires((opening, at, index, siblings)),
+    ensures
+        if segment != batch || siblings@.len() > 64 {
+            out == Err(seal)
+        } else {
+            exists |d: Option<(H, Vec<u8>, Option<u64>)>| #[trigger] decode.ensures((header, index), d) &&
+                match d {
+                    Some((opening, bytes, member)) if bytes@ == header@ => match member {
+                        Some(at) => verify.ensures((opening, at, index, siblings), out),
+                        None => out == Err(seal),
+                    },
+                    _ => out == Err(malformed),
+                }
+        },
+))]
+pub(crate) fn open_receipt<H, R, E>(
+    segment: u128, batch: u128, header: &[u8], index: u64, siblings: &[[u8; 32]],
+    seal: E, malformed: E,
+    decode: impl FnOnce(&[u8], u64) -> Option<(H, Vec<u8>, Option<u64>)>,
+    verify: impl FnOnce(H, u64, u64, &[[u8; 32]]) -> Result<R, E>,
+) -> Result<R, E> {
+    if segment != batch || siblings.len() > u64::BITS as usize {
+        return Err(seal);
+    }
+    let decoded = decode(header, index);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(decode.ensures((header, index), decoded)); };
+    let Some((opening, bytes, member)) = decoded else { return Err(malformed); };
+    if bytes.as_slice() != header { return Err(malformed); }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@ =~= header@); };
+    let Some(at) = member else { return Err(seal); };
+    verify(opening, at, index, siblings)
+}

@@ -1,6 +1,9 @@
 {
-  "summary": "Prove stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model.",
+  "summary": "Prove writer receipt selection, stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model.",
   "caller_sources": [
+    "rust/crates/history/src/writer_evidence.rs",
+    "rust/crates/history/src/certificate.rs",
+    "rust/crates/history/src/frame_facts.rs",
     "rust/crates/history/src/frame_header.rs",
     "rust/crates/history/src/lineage.rs",
     "rust/crates/writer/src/pipeline/seat.rs",
@@ -17,6 +20,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::placement::open_receipt": "rust/crates/history/src/frame_header/placement.rs",
+    "proof::placement::position": "rust/crates/history/src/frame_header/placement.rs",
+    "proof::version_line::position": "rust/crates/history/src/frame_header/version_line.rs",
+    "proof::laws::writer_receipt": "verification/verus/codec/laws.rs",
     "proof::imported::Imported::placed": "rust/crates/history/src/lineage/imported.rs",
     "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs",
     "proof::version_line::alignment": "rust/crates/history/src/frame_header/version_line.rs",
@@ -63,6 +70,140 @@
     "proof::record_frame::select_frame": "rust/crates/log/src/segment_log/record_frame.rs"
   },
   "controls": {
+    "receipt_foreign": {
+      "defect": "A verified batch from a different segment is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "find": "if segment != batch || siblings.len()",
+          "replace": "if siblings.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "function": "open_receipt",
+          "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
+        },
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "function": "open_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "receipt_depth": {
+      "defect": "A full 64-level receipt is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "find": "siblings.len() > u64::BITS as usize",
+          "replace": "siblings.len() >= u64::BITS as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "function": "open_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "receipt_canonical": {
+      "defect": "Matching lengths replace equality of the entire canonical header.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "find": "if bytes.as_slice() != header { return Err(malformed); }",
+          "replace": "if bytes.len() != header.len() { return Err(malformed); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "function": "open_receipt",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "receipt_missing": {
+      "defect": "A failed physical selection defaults to position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "find": "let Some(at) = member else { return Err(seal); };",
+          "replace": "let at = match member { Some(at) => at, None => 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "function": "open_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "receipt_shift": {
+      "defect": "Inclusion receives the path index as the physical position.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "find": "verify(opening, at, index, siblings)",
+          "replace": "verify(opening, index, index, siblings)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "function": "open_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "receipt_malformed": {
+      "defect": "A failed decode is charged as a position refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "find": "member)) = decoded else { return Err(malformed); };",
+          "replace": "member)) = decoded else { return Err(seal); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "function": "open_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "receipt_depth_contract": {
+      "defect": "The implementation and contract both discard the last legal path depth.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "find": "siblings.len() > u64::BITS as usize",
+          "replace": "siblings.len() >= u64::BITS as usize"
+        },
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "find": "siblings@.len() > 64",
+          "replace": "siblings@.len() >= 64"
+        },
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "find": "siblings@.len() <= 64",
+          "replace": "siblings@.len() < 64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "function": "writer_receipt",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "import_first": {
       "defect": "Treat a later frame as the imported singleton.",
       "mutate": [

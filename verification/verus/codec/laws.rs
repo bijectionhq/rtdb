@@ -357,3 +357,65 @@ fn imported_position(
 }
 
 }
+
+verus! {
+
+/// No assumptions on the codec's canonical bytes or whether the supplied
+/// inclusion check accepts. Requiring both callbacks to see the same inputs
+/// detects a misplaced index or a substituted byte sequence in either call.
+fn writer_receipt(
+    segment: u128, batch: u128, header: &[u8], index: u64, siblings: &[[u8; 32]],
+    base: u64, allowed: u64, previous: u64, last: u64, birth: bool,
+    decodes: bool, canonical: Vec<u8>, identity: u128, included: bool, offset: i64, k: usize,
+) {
+    let member = crate::placement::position(base, allowed, previous, last, index, birth);
+    let same = canonical.as_slice() == header;
+    if same { assert(canonical@ =~= header@); }
+    let decode = move |bytes: &[u8], i: u64| -> (d: Option<(u128, Vec<u8>, Option<u64>)>)
+        ensures d == if bytes@ == header@ && i == index && decodes {
+            Some((identity, canonical, member))
+        } else { None },
+    {
+        if bytes != header || i != index || !decodes { return None; }
+        assert(bytes@ =~= header@);
+        Some((identity, canonical, member))
+    };
+    let verify = |opened: u128, at: u64, i: u64, path: &[[u8; 32]]| -> (v: Result<(u128, u64), u8>)
+        ensures v == if i == index && path@.len() == siblings@.len() && included &&
+                (k < path@.len() ==> path@[k as int]@ == siblings@[k as int]@) {
+            Ok((opened, at))
+        } else { Err(3u8) },
+    {
+        if i != index || path.len() != siblings.len() || !included { return Err(3u8); }
+        if k < path.len() {
+            if path[k] != siblings[k] { return Err(3u8); }
+            assert(path@[k as int]@ =~= siblings@[k as int]@);
+        }
+        Ok((opened, at))
+    };
+    let answer = crate::placement::open_receipt(segment, batch, header, index, siblings, 1u8, 2u8, decode, verify);
+    let span = 0 < base && base - 1 <= previous && previous < last && last <= allowed
+        && index < last - previous && (!birth || last == base);
+    if segment != batch || siblings.len() > 64 {
+        assert(answer == Err(1u8));
+    } else if !decodes || !same {
+        assert(answer == Err(2u8));
+    } else if !span {
+        assert(answer == Err(1u8));
+    } else if !included {
+        assert(answer == Err(3u8));
+    } else {
+        assert(canonical@ =~= header@);
+        assert(answer is Ok);
+        let (opened, at) = answer.unwrap();
+        assert(opened == identity && previous + 1 + index == at as int && at <= last);
+        let v = crate::version_line::version(at, offset);
+        assert((v is Some) == (0 <= previous + 1 + index + offset <= u64::MAX));
+        if let Some(version) = v {
+            let selected = crate::version_line::position(version, offset);
+            assert(selected == Some(at));
+        }
+    }
+}
+
+}

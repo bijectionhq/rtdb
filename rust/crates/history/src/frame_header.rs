@@ -207,6 +207,7 @@ impl FrameStream {
 
 mod placement;
 mod version_line;
+pub(crate) use placement::open_receipt;
 pub(crate) use version_line::alignment;
 
 fn unmapped_version() -> Anomaly {

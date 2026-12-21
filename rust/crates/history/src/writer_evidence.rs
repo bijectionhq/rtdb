@@ -7,7 +7,7 @@ use logkeeper_contract::{
 use crate::{
     certificate::{Invalid, OpenedFrame},
     frame_facts::VerifiedOpening,
-    frame_header::{FrameHeader, FrameOpening},
+    frame_header::{FrameHeader, FrameOpening, open_receipt},
 };
 
 /// R79 §3.2: the domain-separated SHA-256 of a segment's canonical genesis bytes.
@@ -232,18 +232,21 @@ impl WriterSegment {
         &self, batch: &VerifiedBatch, header: &[u8], record_leaf: [u8; 32],
         index: u64, siblings: &[[u8; 32]],
     ) -> Result<OpenedFrame, Invalid> {
-        if batch.seal.segment != self.0.id() || siblings.len() > u64::BITS as usize {
-            return Err(Invalid::Seal);
-        }
-        let decoded = FrameHeader::decode(header).map_err(|_| Invalid::Malformed)?;
-        if decoded.encode().map_err(|_| Invalid::Malformed)? != header {
-            return Err(Invalid::Malformed);
-        }
-        let opening = FrameOpening { header: decoded, record_leaf };
         let seal = batch.seal.seal();
-        let at = opening.batch_position(&self.0, seal, index).ok_or(Invalid::Seal)?;
-        let path = PlainCommitmentPath { index, siblings: siblings.to_vec() };
-        let verified = VerifiedOpening::verify(at, opening, &self.0, seal, &path, self.1)?;
+        let verified = open_receipt(
+            self.0.id().0, batch.seal.segment.0, header, index, siblings, Invalid::Seal, Invalid::Malformed,
+            |bytes, index| {
+                let header = FrameHeader::decode(bytes).ok()?;
+                let canonical = header.encode().ok()?;
+                let opening = FrameOpening { header, record_leaf };
+                let at = opening.batch_position(&self.0, seal, index).map(|p| p.0);
+                Some((opening, canonical, at))
+            },
+            |opening, at, index, siblings| {
+                let path = PlainCommitmentPath { index, siblings: siblings.to_vec() };
+                VerifiedOpening::verify(Lsn(at), opening, &self.0, seal, &path, self.1)
+            },
+        )?;
         OpenedFrame::from_authenticated(verified.at(), verified.into_opening().header, batch.database())
     }
 }

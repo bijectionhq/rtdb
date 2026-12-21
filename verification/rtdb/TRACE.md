@@ -1350,6 +1350,12 @@ The [address model](RTDB/Log/FrameAddress.lean) checks both numeric bounds in `i
 For signed path membership, `member_iff` and `singleton_iff` relate point lookup to the packet position and the unique birth slot.
 `packet_version_iff` and `packet_slot_unique` carry the correspondence through signed version translation.
 Verus checks the [production scalar decisions](../../rust/crates/history/src/frame_header/placement.rs) in `signed_member` and `birth_identity`.
+The writer's receipt path uses `open_receipt` in the same file.
+It refuses a foreign segment or excessive path depth before asking for the decoded opening.
+For a canonical encoding and a selected physical member it passes that opening, position, index and sibling path to the inclusion check and returns the check's exact result.
+Verus `codec` checks the decision for arbitrary callback results.
+Its `writer_receipt` law composes that decision with signed span selection, a supplied inclusion outcome, the version map and its inverse.
+Actual header decoding, lineage projection, the inclusion result and the transfer from `VerifiedOpening` to `OpenedFrame` still require correspondence.
 The production certificate, point, packet and archival callers supply segment identity, header projection and the original seal.
 Verus `fold` checks the [packet reader](../../rust/crates/log/src/segment_log/packet.rs) in `packet_point` and `packet_progress`.
 The page must cover the signed end even for a request for one earlier member.
