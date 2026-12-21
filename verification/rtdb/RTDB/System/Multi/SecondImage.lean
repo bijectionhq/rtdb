@@ -353,7 +353,7 @@ def Customer.checked (k : Customer hash enc c) : Checked :=
 
 /-- Fresh object names: free in the staged view and on the durable media,
 hence distinct from every object of the first image still held. -/
-def Customer.Fresh (k : Customer hash enc c) (d : Disk) : Prop :=
+abbrev Customer.Fresh (k : Customer hash enc c) (d : Disk) : Prop :=
   (d.staged k.names.material = none ∧ d.staged k.names.session = none ∧
     d.staged k.names.receipt = none) ∧
   (d.durable k.names.material = none ∧ d.durable k.names.session = none ∧
@@ -440,10 +440,54 @@ theorem Customer.committed (k : Customer hash enc c) (d : Disk) (fresh : k.Fresh
   rw [k.opens]
   exact o
 
+/-- The publication precondition. The register may publish the reached
+root only once the three encoded tables are on the durable media, that is
+after the barrier acknowledged them. -/
+abbrev Customer.Durable (k : Customer hash enc c) (d : Disk) : Prop :=
+  d.durable k.names.material = some (c.material.encode k.contents.material) ∧
+  d.durable k.names.session = some (c.session.encode k.contents.session) ∧
+  d.durable k.names.receipt = some (c.receipt.encode k.contents.receipt)
+
+/-- Any disk satisfying the publication precondition serves the contents
+under the serving boot, whatever else it holds. -/
+theorem Customer.durableRead (k : Customer hash enc c) (d : Disk) (h : k.Durable d) :
+    checkedRead hash enc c k.boot k.checked d = some k.contents := by
+  rw [k.opens]
+  have o₁ : openFile hash c.material d.durable (files hash c k.names k.first k.last k.contents).material =
+      some k.contents.material :=
+    openFile_stored hash c.material k.names.material k.first k.last k.contents.material h.1
+  have o₂ : openFile hash c.session d.durable (files hash c k.names k.first k.last k.contents).session =
+      some k.contents.session :=
+    openFile_stored hash c.session k.names.session k.first k.last k.contents.session h.2.1
+  have o₃ : openFile hash c.receipt d.durable (files hash c k.names k.first k.last k.contents).receipt =
+      some k.contents.receipt :=
+    openFile_stored hash c.receipt k.names.receipt k.first k.last k.contents.receipt h.2.2
+  simp only [openImage, Customer.catalog, pages_roundtrip, select_tree, Option.bind_some, o₁, o₂, o₃]
+  all_goals rfl
+
+/-- The barrier establishes the precondition and every later crash keeps it.
+Publication after the barrier therefore stays servable across restarts. -/
+theorem Customer.publishable (k : Customer hash enc c) (d : Disk) (fresh : k.Fresh d) :
+    k.Durable (Disk.barrier ⟨d.durable, installed d.staged c k.names k.contents⟩) ∧
+    ∀ e : Disk, k.Durable e → k.Durable e.crash ∧
+      checkedRead hash enc c k.boot k.checked e.crash = some k.contents := by
+  refine ⟨⟨?_, ?_, ?_⟩, fun e h => ⟨h, k.durableRead e.crash h⟩⟩
+  · show installed d.staged c k.names k.contents k.names.material = _
+    unfold installed
+    rw [place_other k.distinct.2.1, place_other k.distinct.1, place_same]
+  · show installed d.staged c k.names k.contents k.names.session = _
+    unfold installed
+    rw [place_other k.distinct.2.2, place_same]
+  · show installed d.staged c k.names k.contents k.names.receipt = _
+    unfold installed
+    rw [place_same]
+
 /-- Separating history for the barrier. The same staged write, crashed
 before its barrier, leaves the reserved names empty on the durable media.
-The root, if published, exposes nothing. Dropping the barrier premise alone
-turns `committed` into a withheld read. -/
+Dropping the barrier premise alone turns `committed` into a withheld read.
+A root published in this state is a fault, not a lawful state: it names
+bytes no durable media holds, and only a fresh retry of the same producers
+could make it servable. -/
 theorem Customer.unbarriered (k : Customer hash enc c) (d : Disk) (fresh : k.Fresh d) :
     checkedRead hash enc c k.boot k.checked
       (Disk.crash ⟨d.durable, installed d.staged c k.names k.contents⟩) = none := by
@@ -533,6 +577,8 @@ end Customer
 #print axioms Customer.opens
 #print axioms Customer.keyed
 #print axioms Customer.committed
+#print axioms Customer.durableRead
+#print axioms Customer.publishable
 #print axioms Customer.unbarriered
 #print axioms Customer.served
 #print axioms Customer.missingRead
