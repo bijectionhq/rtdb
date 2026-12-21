@@ -6,7 +6,6 @@
     "conformance": "Logkeeper verification/verus/budget counts_decide_as_slots, count_admits_one postcondition and undercount control. RTDB Link count_admits_one_spec targets Budget.slots_admit_one. The two harnesses do not share a proof environment.",
     "discharge": {
       "unit": "verus/budget",
-      "record": "verification/verus/budget/evidence.json",
       "file": "law/src/budget.rs",
       "functions": [
         "count_admits_one"
@@ -20,7 +19,6 @@
     "conformance": "Logkeeper verification/verus/witnessed_time: witness_passed's verus_spec is this contract text; laws passed_is_sound and passed_is_complete; controls passed-one-early and silence-passes.",
     "discharge": {
       "unit": "verus/witnessed_time",
-      "record": "verification/verus/witnessed_time/evidence.json",
       "file": "law/src/witnessed_time.rs",
       "functions": [
         "witness_passed"

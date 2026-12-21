@@ -5,7 +5,8 @@ The manifest names, for one clean source revision: the node image with its `io.r
 issuer artifact, the Terraform module revision (`aws/terraform/rtdb-cell`, `aws/terraform/rtdb-pool`), the pool
 classes' default limits and sizing (`rtdb-pool`'s `pool-classes.json`), the keeper fleet's Logkeeper source and
 keeper image, and, apart from those linked and deployed identities, the Logkeeper sources RTDB's proofs rest on: the
-Lean package's declared and resolved commits and each foreign contract's upstream record state. Its schema is
+Lean package's declared and resolved commits, the Logkeeper evidence store commit read, and each foreign contract's
+upstream record state. Its schema is
 `release-manifest.schema.json`. The address is the SHA-256 of the exact JSON file. Assembling it publishes nothing.
 """
 
@@ -21,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from build import declared_capabilities, selected_logkeeper_revision
 from release_support import REPOSITORY, digest, git
-from upstream_evidence import assumptions
+from upstream_evidence import CLAIM_STATES, account
 
 SCHEMA = HERE / "release-manifest.schema.json"
 CAPABILITIES = HERE / "capabilities.json"
@@ -107,6 +108,23 @@ def check(manifest, schema=None):
         raise ValueError("proof assumptions must be sorted and name each foreign contract once")
     if any(entry["revision"] != manifest["logkeeper"]["revision"] for entry in assumed):
         raise ValueError("a proof assumption is judged at another Logkeeper revision than the one RTDB links")
+    if "commit" not in manifest["proof"]["evidence"] and any(entry["state"] != "unknown" for entry in assumed):
+        raise ValueError("an assumption is judged without naming the evidence store commit it read")
+    for entry in assumed:
+        judged = entry["state"] in CLAIM_STATES
+        if any((key in entry) != judged for key in ("records", "premises", "toolchain")) or ("assumes" in entry and not judged):
+            raise ValueError(f"{entry['contract']}: a claim state carries its counted records, premises and toolchain; a record state carries none")
+        if judged and not entry["records"]:
+            raise ValueError(f"{entry['contract']}: a claim state rests on at least one counted record")
+        upstream = entry.get("assumes", [])
+        units = [item["unit"] for item in upstream]
+        if units != sorted(set(units)) or entry["unit"] in units:
+            raise ValueError(f"{entry['contract']}: assumed units must be sorted, distinct and other than {entry['unit']}")
+        if any(("records" in item) != (item["state"] in CLAIM_STATES) for item in upstream):
+            raise ValueError(f"{entry['contract']}: an assumed unit carries counted records exactly in a claim state")
+        holding = any(item["state"] != "current" for item in upstream)
+        if (entry["state"] == "current" and holding) or (entry["state"] == "assumes" and not holding):
+            raise ValueError(f"{entry['contract']}: it is current only when every unit it assumes is current, and assumes only when one is not")
     for name, entry in manifest["pool_classes"].items():
         if any(entry[service]["min"] > entry[service]["max"] for service in ("node", "worker", "followers")):
             raise ValueError(f"pool class {name} scales below where it starts")
@@ -237,12 +255,9 @@ def issuer(path, version):
 
 def proof(repository, logkeeper, logkeeper_git=None):
     """The Logkeeper sources RTDB's proofs rest on, recorded rather than required equal to the linked `logkeeper`:
-    the Lean package's declared and resolved commits, and each foreign contract's upstream record judged at
-    `logkeeper` from `logkeeper_git` (unknown without it)."""
-    return {
-        "logkeeper": proof_logkeeper_selection(repository),
-        "assumptions": assumptions(repository, logkeeper, logkeeper_git),
-    }
+    the Lean package's declared and resolved commits, the Logkeeper evidence store commit read from `logkeeper_git`,
+    and each foreign contract's upstream records judged at `logkeeper` (unknown without a store)."""
+    return {"logkeeper": proof_logkeeper_selection(repository), **account(repository, logkeeper, logkeeper_git)}
 
 
 def assemble(repository, version, node_reference, node_inspection, issuer_path, keeper_digest, keeper_inspection,
@@ -295,7 +310,7 @@ def main():
     parser.add_argument("--keeper-image-config", type=Path, required=True,
                         help="`docker buildx imagetools inspect --format '{{json .Image}}'` of the keeper image")
     parser.add_argument("--logkeeper-git", type=Path,
-                        help="A Git database holding the Logkeeper commit Cargo.lock pins; without it every upstream proof record is unknown")
+                        help="A Git database holding the Logkeeper commit Cargo.lock pins and refs/logkeeper/evidence; without it every upstream proof record is unknown")
     parser.add_argument("--output", type=Path, required=True, help="A directory that does not exist yet")
     args = parser.parse_args()
     manifest = assemble(

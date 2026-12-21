@@ -92,7 +92,7 @@
       "description": "What RTDB's proofs rest on in Logkeeper, kept apart from the linked and deployed `logkeeper.revision`. A record of a claim, not proof execution.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["logkeeper", "assumptions"],
+      "required": ["logkeeper", "evidence", "assumptions"],
       "properties": {
         "logkeeper": {
           "description": "The Logkeeper commit the RTDB Lean package declares in lakefile.lean and the one its frozen lake-manifest.json resolved. RTDB Lean claims are over `resolved`.",
@@ -104,8 +104,18 @@
             "resolved": {"$ref": "#/$defs/revision"}
           }
         },
+        "evidence": {
+          "description": "Logkeeper's evidence store and the store commit every record was read at. `commit` is absent exactly when no store was read, and then every assumption is `unknown`.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ref"],
+          "properties": {
+            "ref": {"const": "refs/logkeeper/evidence"},
+            "commit": {"$ref": "#/$defs/revision"}
+          }
+        },
         "assumptions": {
-          "description": "One entry per foreign contract in verification/verus/foreign_contracts/leaves.json, sorted by contract: the Logkeeper proof unit that must discharge it at `logkeeper.revision` and the judged state of its published record.",
+          "description": "One entry per foreign contract in verification/verus/foreign_contracts/leaves.json, sorted by contract: the Logkeeper proof unit that must discharge it at `logkeeper.revision` and the judged state of the store's records for that commit's input closure.",
           "type": "array",
           "uniqueItems": true,
           "items": {"$ref": "#/$defs/assumption"}
@@ -117,7 +127,7 @@
     "assumption": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["contract", "relied_by", "model", "owner", "unit", "revision", "record", "file", "functions", "state", "detail"],
+      "required": ["contract", "relied_by", "model", "owner", "unit", "revision", "file", "functions", "state", "detail"],
       "properties": {
         "contract": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
         "relied_by": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^verus/[a-z0-9_]+$"}},
@@ -125,16 +135,52 @@
         "owner": {"const": "https://github.com/bijectionhq/logkeeper.git"},
         "unit": {"type": "string", "pattern": "^verus/[a-z0-9_]+$"},
         "revision": {"$ref": "#/$defs/revision"},
-        "record": {"type": "string", "pattern": "^verification/verus/[a-z0-9_]+/evidence\\.json$"},
         "file": {"type": "string", "pattern": "^[a-z0-9_/]+\\.rs$"},
         "functions": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]*$"}},
-        "state": {"enum": ["unknown", "absent", "conflict", "failed", "unsupported", "toolchain", "stale", "missing", "current"]},
+        "state": {
+          "description": "Record states (`unknown`, `absent`, `stale`, `toolchain`, `partial`, `untrusted`, `unreadable`, `conflict`) say no counted record of the unit applies and carry no `records`, `premises`, `toolchain` or `assumes`. Claim states (`failed`, `missing`, `assumes`, `current`) judge the counted records and carry them. Only `current` discharges.",
+          "enum": ["unknown", "absent", "stale", "toolchain", "partial", "untrusted", "unreadable", "conflict", "failed", "missing", "assumes", "current"]
+        },
         "detail": {"type": "string", "pattern": "\\S"},
-        "source": {"$ref": "#/$defs/revision"},
-        "result": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-        "premises": {"type": "array", "items": {"type": "string", "pattern": "\\S"}}
+        "records": {
+          "description": "Every counted record, sorted by `result`: each one canonical, sealed, signed by a principal of `verification/verus/evidence-signers` at `revision`, complete, on `revision`'s toolchain pin, and over `revision`'s bytes at every path of its closure.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/record"}
+        },
+        "premises": {"type": "array", "items": {"type": "string", "pattern": "\\S"}},
+        "toolchain": {"description": "SHA-256 of verification/verus/toolchain.json at `revision`, the pin every counted record ran on.", "$ref": "#/$defs/sha256"},
+        "assumes": {
+          "description": "Every Logkeeper unit the counted records assume, transitively, once each, sorted by unit, judged at the same `revision`. Present only when they assume one.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/assumed"}
+        }
       }
     },
+    "record": {
+      "description": "One store record: `<unit>/<paths>/<closure>/<result>/evidence.json` at `proof.evidence.commit`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "result", "paths", "closure"],
+      "properties": {
+        "source": {"$ref": "#/$defs/revision"},
+        "result": {"$ref": "#/$defs/sha256"},
+        "paths": {"$ref": "#/$defs/sha256"},
+        "closure": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "assumed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unit", "state"],
+      "properties": {
+        "unit": {"type": "string", "pattern": "^verus/[a-z0-9_]+$"},
+        "state": {"enum": ["unknown", "absent", "stale", "toolchain", "partial", "untrusted", "unreadable", "conflict", "failed", "assumes", "current"]},
+        "records": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/record"}}
+      }
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "revision": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
     "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "module": {

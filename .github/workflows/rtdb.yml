@@ -389,8 +389,9 @@ jobs:
   # node image with its `io.rtdb.capabilities` label, the issuer artifact the tag's `release` job attached, the module
   # revision (`aws/terraform/rtdb-cell`, `aws/terraform/rtdb-pool`), each pool class's default limits and sizing
   # (`rtdb-pool/pool-classes.json`), the Logkeeper module and keeper image the cell module composes, and the Logkeeper
-  # sources RTDB's proofs rest on with each upstream proof record judged at the linked Logkeeper commit, which the job
-  # fetches by its full hash into a bare Git directory and only reads. Schema: rust/release/release-manifest.schema.json.
+  # sources RTDB's proofs rest on with Logkeeper's signed evidence store records judged at the linked Logkeeper commit.
+  # The job fetches that commit by its full hash and the tip of refs/logkeeper/evidence (append-only, so its tip tree
+  # holds every record) into a bare Git directory and only reads them. Schema: rust/release/release-manifest.schema.json.
   # The runner must be able to read both images' registries. Every intermediate file stays outside the checkout, which `manifest.py` requires clean.
   release-manifest:
     name: Release manifest
@@ -419,6 +420,7 @@ jobs:
           logkeeper="$(python3 -I -B -c 'import sys; sys.path.insert(0, "rust/release"); from build import selected_logkeeper_revision; from release_support import REPOSITORY; print(selected_logkeeper_revision(REPOSITORY))')"
           git init -q --bare "$work/logkeeper.git"
           git -C "$work/logkeeper.git" fetch -q --depth=1 https://github.com/bijectionhq/logkeeper.git "$logkeeper"
+          git -C "$work/logkeeper.git" fetch -q --depth=1 https://github.com/bijectionhq/logkeeper.git refs/logkeeper/evidence:refs/logkeeper/evidence
           python3 -I -B rust/release/manifest.py --version "$version" \
             --node-image "$NODE_IMAGE" --node-image-config "$work/node-image.json" \
             --issuer "$work/dist/$issuer" \

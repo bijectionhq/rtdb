@@ -98,19 +98,27 @@ It names:
 * `logkeeper`: the Logkeeper revision `Cargo.lock` pins, the upstream `logkeeper-cluster` source of the cell's keeper fleet, and the keeper image digest built from it;
 * `proof`: what RTDB's proofs rest on in Logkeeper, recorded apart from `logkeeper`.
 `proof.logkeeper` is the commit the RTDB Lean package declares in `verification/rtdb/lakefile.lean` (`declared`) and the one its frozen `lake-manifest.json` resolved (`resolved`).
-`proof.assumptions` has one entry per foreign contract in link:../../verification/verus/foreign_contracts/leaves.json[`foreign_contracts/leaves.json`], sorted by `contract`: the RTDB Verus units that select it (`relied_by`), its RTDB `model`, the Logkeeper proof unit (`verus/<area>`) that must discharge it for `file` and `functions`, the record path, `revision` (always `logkeeper.revision`), and the judged `state` with a `detail` naming the next action.
-A readable record adds its `source` commit, `result` digest and caller `premises`.
+`proof.evidence` names Logkeeper's evidence store, the Git ref `refs/logkeeper/evidence`, and the store `commit` every record was read at; `commit` is absent only when no store was read, and then every assumption is `unknown`.
+`proof.assumptions` has one entry per foreign contract in link:../../verification/verus/foreign_contracts/leaves.json[`foreign_contracts/leaves.json`], sorted by `contract`: the RTDB Verus units that select it (`relied_by`), its RTDB `model`, the Logkeeper proof unit (`verus/<area>`) that must discharge it for `file` and `functions`, `revision` (always `logkeeper.revision`), and the judged `state` with a `detail` naming the next action.
 
-Use the manifest's `logkeeper.revision` to select the keeper contract for the cell and dependent runtimes.
-RTDB's Lean claims are over `proof.logkeeper.resolved`; they carry over to `logkeeper.revision` only when `declared`, `resolved` and `logkeeper.revision` are one commit.
-An upstream assumption discharges only in state `current`: Logkeeper's committed `verification/verus/<area>/evidence.json` at `logkeeper.revision` passed, names that unit, covers every named function with a negative control, and every input and toolchain pin digest it lists still matches that commit's bytes.
-A record made at an earlier `source` with unchanged inputs is `current` (version-only drift).
-Otherwise the state is `unknown` (no Git database holding the commit was supplied, or the record is unreadable), `absent`, `conflict`, `failed`, `unsupported`, `toolchain` (a pin changed: rerun), `stale` (an input changed: rerun) or `missing` (a named function is uncovered).
+Four Logkeeper identities stay apart, and a consumer must not substitute one for another:
+
+* declared and resolved Lean: `proof.logkeeper.declared` and `proof.logkeeper.resolved`; RTDB's Lean claims are over `resolved` only;
+* linked native input: `logkeeper.revision`, which `Cargo.toml` declares and `Cargo.lock` resolves (assembly refuses when they differ) and which every assumption is judged at;
+* shipped runtime: the node image's `io.rtdb.logkeeper-revision` label and the keeper image's revision label, which assembly requires equal to `logkeeper.revision`, and the keeper module `logkeeper.module.ref`;
+* evidence: each counted record's `source` (the commit it ran at), `result`, closure path set `paths` and input closure `closure`, at `proof.evidence.commit`.
+
+RTDB's Lean claims carry over to `logkeeper.revision` only when `declared`, `resolved` and `logkeeper.revision` are one commit.
+A record is looked up by the input closure of `logkeeper.revision`, not by the commit it ran at: for each closure path set `<unit>/<paths>/paths.json` in the store whose paths all exist at that commit, the SHA-256 of the canonical map from path to the SHA-256 of its bytes there names `<unit>/<paths>/<closure>/`.
+A record there counts when its bytes are canonical and sealed (`result` is the SHA-256 of the rest), it is schema 2 and names that unit, closure and exact inputs, a principal of `verification/verus/evidence-signers` at `logkeeper.revision` signed it in namespace `logkeeper-evidence`, its cases are `baseline` and every control of the unit's `area.json` there in order (a failed run: that sequence's prefix ending at its failed case), and it ran on that commit's `verification/verus/toolchain.json`.
+A record state says no counted record applies and carries no record identity: `unknown` (no Git database holding the commit and the store, or a read failed), `absent` (the store holds no record of the unit), `stale` (records exist only for other closures: rerun), `toolchain` (records of this closure ran on another pin: rerun), `partial` (they lack declared cases), `untrusted` (no evidence signer at the commit signed them; Logkeeper commits its verification machine's key), `unreadable` (they break the store's format or seal), or `conflict` (counted records both passed and failed, or assumed units form a cycle).
+A claim state judges the counted records and carries them in `records` with their `premises` and the `toolchain` pin digest: `failed` (they failed), `missing` (they passed without a negative control on a named function), `assumes` (a unit they assume, judged the same way and listed in `assumes`, is not `current`), or `current`.
+Only `current` discharges an assumption; a record that ran at another commit over equal closure bytes counts (version-only drift).
 RTDB's own Verus evidence never discharges an upstream assumption, and a missing or stale upstream record holds the claim without refusing the manifest.
 `python3 rust/release/upstream_evidence.py --logkeeper-git DIR` prints the same judgement for the current checkout.
 
 `manifest.py` assembles the manifest from a clean checkout and checks the node image's revision and capabilities labels, the issuer's version and digest, and the keeper fleet's upstream ref and image revision against `Cargo.lock`.
-With `--logkeeper-git DIR`, a Git database holding the locked Logkeeper commit, it reads each upstream proof record at that commit with `git cat-file` and fetches nothing; without it every assumption is `unknown`.
+With `--logkeeper-git DIR`, a Git database holding the locked Logkeeper commit and `refs/logkeeper/evidence`, it reads the commit's closure bytes and the store's records with `git`, checks signatures with `ssh-keygen -Y verify`, and fetches nothing; without it every assumption is `unknown`.
 The effective issuer-backed keeper fleet is part of the recorded cell module tree.
 The node image label and release manifest both require one workspace Logkeeper revision and a matching product lock entry for each declared package.
 The observer lock covers its own dependency subset at the same revision.

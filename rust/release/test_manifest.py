@@ -34,7 +34,8 @@ def sample():
         "logkeeper": {"revision": LOGKEEPER,
                       "module": {"source": "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster", "ref": LOGKEEPER},
                       "keeper_image": {"digest": "sha256:" + "9" * 64}},
-        "proof": {"logkeeper": {"declared": "7" * 40, "resolved": "8" * 40}, "assumptions": [
+        "proof": {"logkeeper": {"declared": "7" * 40, "resolved": "8" * 40},
+                  "evidence": {"ref": "refs/logkeeper/evidence", "commit": "6" * 40}, "assumptions": [
             assumption("logkeeper-count-admits-one", "verus/budget", "law/src/budget.rs", "count_admits_one"),
             assumption("logkeeper-witness-passed", "verus/witnessed_time", "law/src/witnessed_time.rs", "witness_passed"),
         ]},
@@ -45,8 +46,8 @@ def assumption(contract, unit, file, function):
     return {
         "contract": contract, "relied_by": ["verus/reclaim_kernel_step"], "model": "rust/crates/reclaim/src/kernel_step.rs",
         "owner": "https://github.com/bijectionhq/logkeeper.git", "unit": unit, "revision": LOGKEEPER,
-        "record": f"verification/verus/{unit.removeprefix('verus/')}/evidence.json", "file": file, "functions": [function],
-        "state": "absent", "detail": "Logkeeper publishes no record",
+        "file": file, "functions": [function],
+        "state": "absent", "detail": "Logkeeper's evidence store holds no record of the unit",
     }
 
 
@@ -108,6 +109,51 @@ class ManifestTest(unittest.TestCase):
             mutate(manifest)
             with self.assertRaises(ValueError):
                 check(manifest)
+
+    def test_a_claim_state_carries_its_counted_records_and_a_record_state_carries_none(self):
+        counted = {"source": "a" * 40, "result": "b" * 64, "paths": "c" * 64, "closure": "d" * 64}
+        found = {"records": [counted], "premises": ["the caller supplies the charged count"], "toolchain": "e" * 64}
+        wal = {"unit": "verus/wal", "state": "current", "records": [dict(counted, result="f" * 64)]}
+        manifest = sample()
+        manifest["proof"]["assumptions"][0].update(found, state="current", detail="passed", assumes=[wal])
+        manifest["proof"]["assumptions"][1].update(found, state="assumes", detail="held",
+                                                   assumes=[{"unit": "verus/wal", "state": "untrusted"}])
+        check(manifest)
+        for mutate in [
+            lambda m: m["proof"]["assumptions"][0].pop("records"),
+            lambda m: m["proof"]["assumptions"][0].update(records=[]),
+            lambda m: m["proof"]["assumptions"][0].pop("toolchain"),
+            lambda m: m["proof"]["assumptions"][0].update(state="untrusted"),
+            lambda m: m["proof"]["assumptions"][0]["records"][0].pop("closure"),
+            lambda m: m["proof"]["assumptions"][0]["assumes"][0].update(state="stale"),
+            lambda m: m["proof"]["assumptions"][0]["assumes"][0].pop("records"),
+            lambda m: m["proof"]["assumptions"][0]["assumes"].append(dict(wal, unit="verus/budget")),
+            lambda m: m["proof"]["assumptions"][0]["assumes"].append(dict(wal, unit="verus/witnessed_time")),
+            lambda m: m["proof"]["assumptions"][1]["assumes"][0].update(state="current"),
+            lambda m: m["proof"]["assumptions"][1]["assumes"][0].update(state="missing"),
+            lambda m: m["proof"]["evidence"].pop("commit"),
+            lambda m: m["proof"]["evidence"].update(ref="refs/heads/main"),
+        ]:
+            changed = copy.deepcopy(manifest)
+            mutate(changed)
+            with self.assertRaises(ValueError):
+                check(changed)
+        for mutate in [
+            lambda m: m["proof"]["assumptions"][0].update(records=[counted]),
+            lambda m: m["proof"]["assumptions"][0].update(premises=[]),
+            lambda m: m["proof"]["assumptions"][0].update(toolchain="e" * 64),
+            lambda m: m["proof"]["assumptions"][0].update(assumes=[]),
+            lambda m: m["proof"].pop("evidence"),
+        ]:
+            absent = sample()
+            mutate(absent)
+            with self.assertRaises(ValueError):
+                check(absent)
+        unread = sample()
+        unread["proof"]["evidence"].pop("commit")
+        for entry in unread["proof"]["assumptions"]:
+            entry.update(state="unknown", detail="No Logkeeper Git database was supplied")
+        check(unread)
 
     def test_every_entry_comes_from_one_source_revision(self):
         for mutate in [
@@ -196,6 +242,7 @@ class ManifestTest(unittest.TestCase):
             self.assertEqual(recorded["logkeeper"], {"declared": "1" * 40, "resolved": resolved})
             self.assertEqual({entry["revision"] for entry in recorded["assumptions"]}, {LOGKEEPER})
             self.assertEqual({entry["state"] for entry in recorded["assumptions"]}, {"unknown"})
+            self.assertEqual(recorded["evidence"], {"ref": "refs/logkeeper/evidence"})
             manifest = sample()
             manifest["proof"] = recorded
             check(manifest)
