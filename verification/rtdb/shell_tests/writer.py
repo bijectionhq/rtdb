@@ -317,7 +317,7 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("append-witness", law, original, ("",))
         self.check_rejected_replacements(
             "append-witness", "the sending seat admits the verified head before acknowledgement",
-            "seat.require_settlement(&packets)", ("Ok(())",), occurrences=2,
+            "seat.require_settlement(&packets)", ("Ok(())",),
         )
         self.check_rejected_replacements(
             "seat-roll", "only a quorum-acknowledged nonempty append publishes its send time",
@@ -1144,9 +1144,15 @@ class WriterShellTests(ShellCase):
     def test_settlement_survives_each_await_and_requires_the_entire_roll(self):
         for law, original, replacement in (
             ("the placed append updates the witness at the acknowledged end and checks that end",
-             "packets.windows(2).any(|pair| !pair[1].follows(&pair[0]))", "false"),
+             "Self::remaining(packets).is_none()", "false"),
             ("the sending seat admits the verified head before acknowledgement",
-             "!rtdb_log::segment_log::PacketSettlement::covers(&packets, &self.records, self.witness_ceiling)", "false"),
+             "seat.settle_prepared(&packets, &self.records, self.witness_ceiling)", "Ok(self.records.last().unwrap().0)"),
+            ("the sending seat admits the verified head before acknowledgement",
+             "record_charges(&self.records).collect()", "vec![0; self.records.len()]"),
+            ("the placed append updates the witness at the acknowledged end and checks that end",
+             "!PacketSettlement::covers(packets, records, ceiling)", "false"),
+            ("the placed append updates the witness at the acknowledged end and checks that end",
+             "self.require_sending_authority(packets, self.stand())?;", ""),
             ("the placed append updates the witness at the acknowledged end and checks that end",
              "packet.end() <= end", "packet.end().0 <= end.0 + 1"),
             ("a reserved keeper group updates its own acknowledged witness and checks the end",
