@@ -1224,6 +1224,7 @@ guarantee SerializableDecision {
     -- A slot beyond an installed cut, a missing opening or an unreadable page supplies no negative answer.
     -- Placement.serial_reserve specializes the same item sequence to authorized reserve inputs at stock two and floor one, without refill.
     -- The first recorded reserve spends one and a later recorded reserve selects the empty arm.
+    -- The symbolic HistoryA witness has a claim before the two turns and only the second caller receives its reply.
     -- An authorized index observation of stock equal to one changes from empty to present across the first decision.
     -- This companion question does not attach an extra guard to a registered procedure or turn ordinary rejection into a recorded arm.
     -- Real-time precedence requires corresponding invocation and receipt events, while replacement may change availability and erase the retained body.

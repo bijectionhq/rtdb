@@ -2768,7 +2768,7 @@ theorem Placement.serial_reserve
       cases impossible
     cases result : validate question prior current with
     | none =>
-      unfold validate at result
+      unfold validate RTDB.Query.TypedRange.validatePath at result
       have same : prior.scope = current.scope := rfl
       rw [if_neg (show ¬ prior.scope ≠ current.scope from fun ne => ne same)] at result
       split at result <;> contradiction
@@ -3441,6 +3441,115 @@ theorem serial_after_trim (request : Retained.Request) (same : request.slot = (r
   exact retry (issued 2 42 100 90) (by simp [events, front, Multi.Record.Item.events])
     request same duration available caughtUp
 
+open Multi.Record.ExampleA in
+open Execution.Concurrent (Action) in
+/-- A symbolic interpretation of HistoryA's actual first packet.
+The put carries ten tenths of a unit. The next keyed batch has no put.
+The first response is lost, the second is received. No native sender,
+checkpoint publication or physical delivery is inferred from this model. -/
+theorem serial_reserve_reachable :
+    ∃ (source : Source (Packet Nat) Nat (Option Int64)) (store : Store (Option Int64) (Token Nat))
+      (items : Chunk Nat (Option Int64)) (cell : CounterCell) (encode : Int64 → Nat)
+      (a b : Retained.Tx (Option Int64)) (trace : List (Action (Option Int64))),
+      Placement (HistoryA.line Multi.Record.ExampleA.row) source store 0 3 [items] (initialA items) ∧
+      Binding store ∧
+      Multi.Record.ReserveInputs source.producer (Retained.project []) 2 cell encode [items].flatten ∧
+      Execution.Concurrent.Valid trace ∧ Execution.Concurrent.events trace = events [items] ∧
+      events [items] = [.tx a, .tx b] ∧ a.request.slot ≠ b.request.slot ∧
+      a.decision = .applied (some 1) ∧ b.decision = .applied none ∧
+      Action.release 0 ∈ trace ∧ Action.receive 0 ∉ trace ∧ Action.receive 1 ∈ trace ∧
+      (directory (initialA items).receipts).observe (.retry a.request) 3600 true true =
+        .original a.pos a.decision ∧
+      (directory (initialA items).receipts).observe
+        (.retry { a.request with canonical := [9] }) 3600 true true = .conflict := by
+  let cell : CounterCell := ⟨⟨"1", "1"⟩, Vector.replicate 16 10, ⟨0, 1⟩⟩
+  let encode := fun stock : Int64 => 10 * stock.toInt.toNat
+  let a : Retained.Tx (Option Int64) := ⟨req 2, 42, 100, .applied (some 1), [], 90⟩
+  let b : Retained.Tx (Option Int64) := ⟨req 3, 43, 120, .applied none, [], 90⟩
+  let trace : List (Action (Option Int64)) :=
+    [.invoke 0, .invoke 1, .order 0 (some (.tx a)), .order 1 (some (.tx b)),
+      .release 0, .release 1, .receive 1]
+  let items : Chunk Nat (Option Int64) := [.control 41 .noop, .tx a [effect 10], .tx b []]
+  let turn := fun (tx : Retained.Tx (Option Int64)) (pred : Retained.Predecessor) =>
+    (⟨tx.request, pred, some ⟨pred, tx.request.slot, [1, 2]⟩, [1, 2], [], tx.admittedAt,
+      3600, 1000, tx.pos, tx.time, some tx.decision, []⟩ : Retained.Turn (Option Int64))
+  let one : Multi.Record.Input Nat (Option Int64) := ⟨turn a ⟨1, 40, 0⟩, [effect 10], 41⟩
+  let two : Multi.Record.Input Nat (Option Int64) := ⟨turn b ⟨1, 42, 100⟩, [], 42⟩
+  let producer : Multi.Record.Producer Nat (Option Int64) :=
+    ⟨(40, 0), fun v => if v = 42 then some one else if v = 43 then some two else none⟩
+  let codec : Multi.Record.Codec Nat (Option Int64) Command :=
+    ⟨fun v f => if Multi.Record.ExampleA.row f.pos ≠ some f then none else
+      match v with
+      | 41 => some (.control .noop)
+      | 42 => some (.tx a)
+      | 43 => some (.tx b)
+      | _ => none⟩
+  let source := sourceA codec producer
+  let store := storeA Multi.Record.ExampleA.row (sampleRegistration Nat).observed items
+  have valid : Multi.Record.Valid producer (Retained.project []) items :=
+    ⟨trivial, ⟨rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, trivial⟩
+  have page : Page (HistoryA.line Multi.Record.ExampleA.row) source [] 0 0 0 3 items :=
+    .checked (j := 0) (HistoryA.«prefix» Multi.Record.ExampleA.row) (Nat.le_refl _) early rfl valid
+  have placed : Placement (HistoryA.line Multi.Record.ExampleA.row) source store 0 3 [items]
+      (initialA items) := .next .birth page rfl
+  have route : Multi.Record.ReserveInputs producer (Retained.project []) 2 cell encode items := by
+    refine ⟨1, 2, fun _ pred _ _ => .ok (some (if pred.pos = 40 then 2 else 1)), by decide, ?_⟩
+    intro left tx ops right input split issued
+    cases left with
+    | nil => simp [items] at split
+    | cons h rest =>
+      cases rest with
+      | nil =>
+        change [Multi.Record.Item.control 41 .noop, .tx a [effect 10], .tx b []] =
+          h :: .tx tx ops :: right at split
+        cases split
+        change some one = some input at issued
+        cases issued
+        refine ⟨List.mem_cons_self .., List.mem_cons_of_mem _ (List.mem_cons_self ..), ?_, ?_⟩
+        · intro value opened
+          cases opened
+          rfl
+        · intro r found _ _
+          cases found
+          rw [Multi.Record.select_opening]
+          exact ⟨rfl, rfl⟩
+      | cons h' rest =>
+        cases rest with
+        | nil =>
+          change [Multi.Record.Item.control 41 .noop, .tx a [effect 10], .tx b []] =
+            h :: h' :: .tx tx ops :: right at split
+          cases split
+          change some two = some input at issued
+          cases issued
+          refine ⟨List.mem_cons_self .., List.mem_cons_of_mem _ (List.mem_cons_self ..), ?_, ?_⟩
+          · intro value opened
+            cases opened
+            rfl
+          · intro r found _ _
+            cases found
+            rw [Multi.Record.select_opening]
+            exact ⟨rfl, rfl⟩
+        | cons =>
+          have size := congrArg List.length split
+          simp only [items, List.length_append, List.length_cons, List.length_nil] at size
+          omega
+  have lifecycle : Execution.Concurrent.Valid trace := by
+    intro id
+    by_cases zero : id = 0
+    · subst id
+      exact ⟨[.received], rfl⟩
+    by_cases oneId : id = 1
+    · subst id
+      exact ⟨[], rfl⟩
+    simp [trace, List.filterMap_cons, Execution.Concurrent.Action.phase, zero, oneId]
+  have binding := bindingA Multi.Record.ExampleA.row (sampleRegistration Nat).observed items
+  have race := placed.serial_reserve binding (cell := cell) (encode := encode)
+    (by simpa using route) lifecycle rfl (front := []) (middle := []) (tail := [])
+    (first := a) (second := b) rfl (by simp)
+  exact ⟨source, store, items, cell, encode, a, b, trace, placed, binding, by simpa using route,
+    lifecycle, rfl, rfl, (by decide : (req 2).slot ≠ (req 3).slot), race.1, race.2.1,
+    by simp [trace], by simp [trace], by simp [trace], rfl, rfl⟩
+
 theorem stored_substitutions (xs : Chunk V A) (registration : RegistrationA V) :
     let read := openedA row registration.observed xs
     (storeA row registration.observed xs).lookup (referenceA row) ≠
@@ -3864,6 +3973,7 @@ end Witnesses
 #print axioms serial_after_trim
 #print axioms Placement.concurrent_cut
 #print axioms Placement.serial_reserve
+#print axioms serial_reserve_reachable
 #print axioms Directory.selected_iff
 #print axioms Directory.selected_split
 #print axioms restored_pair
