@@ -320,3 +320,200 @@ theorem protected_restart
 
 end
 end RTDB.System.Multi.RegisteredTrim
+
+namespace RTDB.System.Multi.RegisteredTrim
+
+open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
+open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
+open _root_.Logkeeper.ControlPackets (report accept)
+open _root_.Logkeeper.TrimRound (plan deliver)
+open SuccessorRun (controlState readyAt liveGen)
+open HistoryA (votes)
+open RecoveryLoss (partialState both)
+open PhysicalRetirement (ordinary_round slotReply)
+open ThirdTenure (Keeper)
+
+noncomputable section
+set_option maxRecDepth 16384
+set_option maxHeartbeats 8000000
+
+variable {R : Type} (row : Nat → R) (boundary b : R) (suffix : Nat → R) (first data : R)
+
+def tip24 :=
+  let v := ThirdTenure.installed (partialState row boundary b suffix) 22
+  report (report v 3 22 first votes) 3 23 data votes
+
+def caught20 (s : Keeper R) := accept (accept s 2 3 19) 2 3 20
+
+/-- Only one and two answered the fence.
+Delayed packets from writer two can still reach three, in order.
+The all-member minimum changes without changing the history. -/
+theorem query20 :
+    let t := tip24 row boundary b suffix first data
+    let u := caught20 t
+    plan liveGen.members 2 liveGen.base 20 (fun _ => slotReply t) (fun _ => false) 0 3 =
+      .send 18 ∧
+    Steps HistoryA.hash [] t u ∧ history u = history t ∧
+    plan liveGen.members 2 liveGen.base 20 (fun _ => slotReply u) (fun _ => false) 0 3 =
+      .send 20 := by
+  intro t u
+  have start : Steps HistoryA.hash [] t t := .refl
+  have one := start.tail (.accept _ 3 2 2 19 (t.log 2 19) liveGen rfl (by decide) rfl
+    ⟨rfl, rfl⟩ rfl rfl (by decide : 19 ≤ 22) rfl)
+  exact ⟨rfl, one.tail (.accept _ 3 2 2 20 (t.log 2 20) liveGen rfl (by decide) rfl
+    ⟨rfl, rfl⟩ rfl rfl (by decide : 20 ≤ 22) rfl), rfl, rfl⟩
+
+/-- This second delivery keeps the exact suffix on the two segments.
+The late member can cap a trim at twenty without being a source for twenty-one. -/
+theorem suffix20 :
+    let t := trimMember (caught20 (tip24 row boundary b suffix first data)) 1 2 20
+    (∀ p, 20 < p → p ≤ 22 → SegmentOpenable t 2 p) ∧
+    (∀ p, 22 < p → p ≤ 24 → SegmentOpenable t 3 p) ∧
+    ¬ MemberHolds t 1 2 20 ∧ MemberHolds t 2 2 20 ∧
+    Steps HistoryA.hash [] t (both t) ∧ history (both t) = history t ∧
+    ¬ SegmentOpenable (both t) 2 21 := by
+  intro t
+  refine ⟨?_, ?_, fun h => Nat.not_succ_le_self 20 h.2.2.1,
+    ⟨rfl, rfl, (by decide : 7 ≤ 20), (by decide : 20 ≤ 22)⟩,
+    (Steps.tail .refl (.wipe t 1 2 liveGen rfl)).tail (.wipe _ 2 2 liveGen rfl), rfl, ?_⟩
+  · intro p lo hi
+    exact ⟨rfl, ⟨2, rfl⟩, liveGen, rfl, 1, by decide, rfl, rfl, lo, hi⟩
+  · intro p lo hi
+    exact ⟨rfl, ⟨3, rfl⟩, Successor.genesis 3 22 49, rfl, 1, by decide, rfl, rfl, lo, hi⟩
+  · rintro ⟨_, _, g, gen, k, mem, _, alive, _, high⟩
+    have same : liveGen = g := Option.some.inj gen
+    subst g
+    change k ∈ [1,2,3] at mem
+    simp at mem
+    rcases mem with rfl | rfl | rfl
+    · exact Bool.noConfusion (show true = false from alive)
+    · exact Bool.noConfusion (show true = false from alive)
+    · exact Nat.not_succ_le_self 20 high
+
+variable [DecidableEq R] {V : Type} {old current : RootDisk Nat (List R) V}
+  {policy : RootPolicy Nat (List R)} {hash : V → List R} {noRoot root next : List R}
+  {numeric mask base : Nat} {prior obj : Object Nat (List R) V} {db : Core.Incarnation}
+
+/-- Both transfers use the same history, database and masking boundary.
+The old permission is consumed by the first dispatch only.
+The second cap comes from the independently advanced recovery graph. -/
+theorem trim20 (permission : Reclaim.Replacement.Handoff ⟨db,18⟩ 11 18 22)
+    (received : Transfer old policy hash noRoot
+      (PublicationReentry.candidate row boundary b suffix numeric root mask base) prior)
+    (fresh : Transfer current policy hash noRoot
+      (_root_.Logkeeper.RecurringPublication.checkpoint numeric next mask base 2
+        (PublicationReentry.seal20 row boundary b suffix)) obj)
+    {graph : Reclaim.State} (bound : Reclaim.trimBound graph = 20) :
+    let t := tip24 row boundary b suffix first data
+    let u := caught20 t
+    let v := trimMember u 1 2 20
+    Steps HistoryA.hash [] (controlState row boundary b suffix 20) t ∧
+    Steps HistoryA.hash [] t u ∧
+    plan liveGen.members 2 liveGen.base (Reclaim.trimBound graph)
+      (fun _ => slotReply u) (fun _ => false) 0 3 = .send 20 ∧
+    Step HistoryA.hash [] u v ∧ CheckpointCovers HistoryA.hash [] v 20 ∧
+    Agree (history v) (history (controlState row boundary b suffix 20)) 20 ∧
+    (∀ p, 20 < p → p ≤ 22 → SegmentOpenable v 2 p) ∧
+    (∀ p, 22 < p → p ≤ 24 → SegmentOpenable v 3 p) ∧
+    (∀ later, Steps HistoryA.hash [] v later →
+      ¬ ∃ sr, later.sealed 2 = some sr ∧ sr.E ≤ 20) ∧
+    Steps HistoryA.hash [] v (both v) ∧ CheckpointCovers HistoryA.hash [] (both v) 20 ∧
+    ¬ SegmentOpenable (both v) 2 21 := by
+  intro t u v
+  obtain ⟨_, retired, _, repaired, _⟩ :=
+    ordinary_round row boundary b suffix permission received
+  have input := RecoveryLoss.input row boundary b suffix repaired
+  have controls : Steps HistoryA.hash [] (controlState row boundary b suffix 20)
+      (controlState row boundary b suffix 22) :=
+    (readyAt row boundary b suffix 20 (by decide)).steps HistoryA.hash [] suffix 2 (by decide)
+  have opened := ThirdTenure.path input
+  obtain ⟨one, active, _⟩ := ThirdTenure.packet (ThirdTenure.initial input) first (by decide)
+  obtain ⟨two, _⟩ := ThirdTenure.packet active data (by decide)
+  have prefix : Steps HistoryA.hash [] (controlState row boundary b suffix 20) t :=
+    (((controls.trans retired).trans opened).trans one).trans two
+  obtain ⟨_, delayed, _, send⟩ := query20 row boundary b suffix first data
+  have reach := PublicationReentry.reachable20 row boundary b suffix
+  have installed := PublicationReentry.installed20 row boundary b suffix
+  have path := prefix.trans delayed
+  have step : Step HistoryA.hash [] u v :=
+    deliver (g := liveGen) (k := 1) (S := 2) (q := 20) fresh HistoryA.inj reach installed path
+      (by intro loss lost; change none = some loss at lost; contradiction)
+      rfl (by decide) send (fun _ _ _ _ answer => answer) (by decide : 19 ≤ 21)
+  obtain ⟨_, cover, agree⟩ := fresh.checkpoint HistoryA.inj reach installed (path.tail step)
+  obtain ⟨left, right, _, _, loss, _, missing⟩ := suffix20 row boundary b suffix first data
+  have lostCover := (fresh.checkpoint HistoryA.inj reach installed
+    ((path.tail step).trans loss)).2.1
+  refine ⟨prefix, delayed, by rw [bound]; exact send, step, cover,
+    agree 20 (Nat.le_refl 20) (by intro l lost; change none = some l at lost; contradiction),
+    left, right, ?_, loss, lostCover, missing⟩
+  intro later more
+  let start := ThirdTenure.installed (partialState row boundary b suffix) 22
+  have seal : start.sealed 2 = some ⟨22, votes, start.now - 1⟩ := rfl
+  exact (_root_.Logkeeper.RecurringPublication.sealed_guard HistoryA.inj
+    (opened.reachable input.reached) ((((one.trans two).trans delayed).tail step).trans more)
+    seal rfl (by decide : 20 < 22)).2
+
+open MultiRoot.Advance (candidate20 object20 disk20 header20 register20)
+open _root_.Logkeeper.RegisterObservation (Scope observe)
+
+/-- A current census and an independently sampled register.
+The observer may forget every other name on the receiver.
+The projection of the live recovery root, including the absence of any
+unreleased reader reaching twenty, must describe the actual deployment. -/
+theorem advance20 (r : ProducedSuffix.L0 R) (codec : Repr.Catalog.Pages.Codec FrozenClock.Clock)
+    (control : Nat → R → R) (mark : Nat) (upload : ProducedSuffix.Upload) (issued checked : Nat)
+    (oldKeys keys : List (RootRef Nat (List R))) (rule : RootPolicy Nat (List R)) (empty : List R)
+    (room : RootPublication.margin issued checked = true) (masking : r.material.maskingBase ≤ mark)
+    (allowed : rule.admits r.material.db (MultiRoot.Advance.candidate r codec control mark).evidence
+      18 (MultiRoot.Advance.candidate r codec control mark).ref.chain)
+    (named : r.material.digest (MultiRoot.Advance.written r codec mark) ≠ empty)
+    (oldKey : (MultiRoot.Advance.candidate r codec control mark).ref ∈ oldKeys)
+    (allowed20 : rule.admits r.material.db (candidate20 r codec control mark).evidence
+      20 (candidate20 r codec control mark).ref.chain)
+    (named20 : r.material.digest (header20 r codec mark) ≠ empty)
+    (expected sample : Scope Nat) (database : expected.db = r.material.db)
+    (cut : expected.through = 20)
+    {graph : Reclaim.State} {id : Nat} (head : graph.head = 24)
+    (live : graph.live id (Reclaim.Replacement.recoveryRoot ⟨r.gates.db,20⟩ 20))
+    (known : graph.known (Reclaim.Replacement.recoveryRoot ⟨r.gates.db,20⟩ 20).target) :
+    let w := candidate20 r codec control mark
+    let d := disk20 r codec control mark keys
+    let read := observe expected sample (register20 r codec mark).winner
+      (fun _ => RegisterObservation.carried (object20 r codec control mark) none) w.ref
+    let t := tip24 r.row r.first r.data (MultiRoot.Advance.suffix r codec control) first data
+    let v := trimMember (caught20 t) 1 2 20
+    (Transfer (read, d.2) rule r.material.digest empty w (object20 r codec control mark) ∧
+      Reclaim.trimBound graph = 20 ∧ Steps HistoryA.hash [] t v ∧
+      CheckpointCovers HistoryA.hash [] v 20 ∧
+      (∀ p, 20 < p → p ≤ 24 → graph.reach (.pos p) ∧
+        SegmentOpenable v (if p ≤ 22 then 2 else 3) p)) ↔
+      sample = expected ∧ w.ref ∈ keys ∧ ¬ graph.reach (.pos 20) := by
+  intro w d read t v
+  have basis : Reclaim.ClosureComplete graph id 20 :=
+    ⟨⟨Reclaim.Replacement.recoveryRoot ⟨r.gates.db,20⟩ 20, 20, live, rfl, rfl, known⟩⟩
+  have gate := twenty head basis
+  have delivery := MultiRoot.Advance.observed20_iff r codec control mark keys rule empty
+    expected sample database cut masking allowed20 named20
+  constructor
+  · rintro ⟨received, bound, _⟩
+    exact ⟨(delivery.mp received).1, (delivery.mp received).2, gate.1.mp bound⟩
+  · rintro ⟨same, key, clear⟩
+    have before := (MultiRoot.Advance.transfer_iff r codec control mark upload issued checked
+      oldKeys rule empty room masking allowed named).mpr oldKey
+    have fresh := delivery.mpr ⟨same, key⟩
+    have bound := gate.1.mpr clear
+    obtain ⟨_, delayed, _, step, cover, _, left, right, _⟩ :=
+      trim20 r.row r.first r.data (MultiRoot.Advance.suffix r codec control) first data
+        (numeric := r.material.db) (mask := min mark 18) (base := r.material.maskingBase)
+        (root := r.material.digest (MultiRoot.Advance.written r codec mark))
+        (next := r.material.digest (header20 r codec mark))
+        (RewriteDrain.survivors r codec).1 before fresh bound
+    refine ⟨fresh, bound, delayed.tail step, cover, ?_⟩
+    intro p lo hi
+    refine ⟨gate.2.1 p lo hi, ?_⟩
+    split
+    · exact left p lo (by assumption)
+    · exact right p (by omega) hi
+
+end
+end RTDB.System.Multi.RegisteredTrim
