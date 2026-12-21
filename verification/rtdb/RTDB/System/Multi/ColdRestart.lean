@@ -111,8 +111,8 @@ theorem resume {xs : List (Chunk V A)} {m : Material}
       restart src read linked (n + bytes.length) bytes =
         (materialize src (xs ++ ys)).map fun result =>
           (n + bytes.length, result, directory (Retained.project (events (xs ++ ys)))) := by
-  have start : Suffix line src i n xs i n [] := .start
-  obtain ⟨ys, tail, same⟩ := pages.extend_suffix start later opened decoded (by simpa using legal)
+  have empty : Suffix line src i n xs i n [] := .start
+  obtain ⟨ys, tail, same⟩ := pages.extend_suffix empty later opened decoded (by simpa using legal)
   rw [List.nil_append] at tail
   obtain ⟨run, installed, _⟩ := tail.installed pub.toProtected binding read prior folded
   refine ⟨ys, tail, same, run.slot_count, pages.available, ?_⟩

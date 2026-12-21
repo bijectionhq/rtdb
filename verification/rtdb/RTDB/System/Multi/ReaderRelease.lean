@@ -119,7 +119,7 @@ theorem winner (pub : Published line src store i cut s ref) (binding : Binding s
     (waiting prior cut) 1
   refine ⟨advance, applied, pub.winner binding read, (pub.toProtected.selected binding read).2.1,
     Native.ReaderSession.lineage _ advance applied, local_drain _ _, path,
-    gate.2.2.mp ⟨path.releasedBound.ge, ?_⟩⟩
+    gate.2.2.mp ⟨Nat.le_of_eq path.releasedBound.symm, ?_⟩⟩
   intro j n live
   by_cases same : j = 1 <;>
     simp [waiting, ReplicaTrimAdmission.setHold, predecessor, same] at live
@@ -159,14 +159,16 @@ theorem Released.windows (receipt : Released pub read name prior head) :
   have safe := ReplicaTrimAdmission.reachable_admission_is_safe path.waitingReach
   refine ⟨move, kept, leave, moved, ?_, ?_, ?_, rfl, Nat.not_le_of_lt receipt.advance, path.floor⟩
   · intro k
-    exact ⟨fun h => h.1.trans path.heldBound.le, fun h => ⟨h.trans path.heldBound.ge, empty k⟩⟩
+    exact ⟨fun h => Nat.le_trans h.1 (Nat.le_of_eq path.heldBound),
+      fun h => ⟨Nat.le_trans h (Nat.le_of_eq path.heldBound.symm), empty k⟩⟩
   · intro k
     exact ⟨fun h => h.2 1 prior rfl, fun h =>
-      ⟨(h.trans receipt.advance.le).trans path.releasedBound.ge,
-        fun j n live => h.trans (safe.2.2 j n live)⟩⟩
+      ⟨Nat.le_trans (Nat.le_of_lt (Nat.lt_of_le_of_lt h receipt.advance))
+          (Nat.le_of_eq path.releasedBound.symm),
+        fun j n live => Nat.le_trans h (safe.2.2 j n live)⟩⟩
   · intro k
-    exact ⟨fun h => h.1.trans path.releasedBound.le,
-      fun h => ⟨h.trans path.releasedBound.ge, empty k⟩⟩
+    exact ⟨fun h => Nat.le_trans h.1 (Nat.le_of_eq path.releasedBound),
+      fun h => ⟨Nat.le_trans h (Nat.le_of_eq path.releasedBound.symm), empty k⟩⟩
 
 /-- An independent reservation acquired before release survives on the same
 image. Its next record must still be readable. -/
@@ -180,7 +182,7 @@ theorem Released.delayed (receipt : Released pub read name prior head) :
   obtain ⟨both, after, take, leave, _, live, bound⟩ :=
     overlapping_hold receipt.handoff receipt.advance receipt.applied
   exact ⟨both, after, take, leave, live,
-    fun h => Nat.not_le_of_lt receipt.advance (h.trans bound.le)⟩
+    fun h => Nat.not_le_of_lt receipt.advance (Nat.le_trans h (Nat.le_of_eq bound))⟩
 
 /-- After completion the old offset refuses. A different session can open
 the winner and exactly its suffix. An unverified anchor forces restart
@@ -210,7 +212,7 @@ theorem Released.reacquire (receipt : Released pub read name prior head)
   · simp [afterTrim, receipt.applied]
   · simp [afterTrim, receipt.applied]
   · intro p pos hi
-    exact (apply_sound take).1.2.1 p pos (hi.trans floor.ge)
+    exact (apply_sound take).1.2.1 p pos (Nat.le_trans hi (Nat.le_of_eq floor.symm))
 
 end
 end RTDB.System.Multi.ReaderRelease

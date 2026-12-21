@@ -149,7 +149,7 @@ theorem execute (s : State backend) (db : DatabaseId) (id : SessionId)
   have unchanged : answer.step (ready db) played.nextProposal = (ready db, []) := by
     simp [answer, reply, Command.step, Command.event, Database.Observation.event,
       Writer.Session.step, replaySeat.1, Writer.Session.ackIfApplied, Read.Ack.mayAcknowledge,
-      applied, Command.logRequest]
+      applied, List.filterMap, Command.logRequest]
   have same : finalApps = ready := by simp [finalApps, unchanged]
   have head : (backend.journal done.log db).view.head = n + 1 := by
     change (backend.journal log db).view.head = n + 1

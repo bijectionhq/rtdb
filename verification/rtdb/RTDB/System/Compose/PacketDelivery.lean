@@ -85,7 +85,7 @@ theorem noResampling {t p : Nat} (selected : Selected row t p) : t = 9 ∨ t = 1
   obtain ⟨i, index, _⟩ := selected
   by_cases event : t = 9 ∨ t = 13
   · exact event
-  · rw [replyIndex, if_neg event] at index
+  · rw [replyIndex, ite_eq_right event] at index
     contradiction
 
 variable {V : Type} {backend : Backend V}
@@ -185,7 +185,7 @@ private theorem fromPage {t basis : Nat}
   refine ⟨selected, epoch, Nat.le_trans (Nat.le_of_eq start) (Nat.zero_le _), ?_, position, journal,
     action, live, issued, observed, node, SuccessorAppend.reply 1 basis f, boot, replicas, action, live, ?_⟩
   · rw [start, Nat.sub_zero, read, opened]
-  · rw [(SuccessorAppend.readback (replicas db) 1 1 basis f phase).1, if_pos applied]
+  · rw [(SuccessorAppend.readback (replicas db) 1 1 basis f phase).1, ite_eq_left applied]
     exact List.mem_singleton.mpr rfl
 
 theorem receiptA (opened : slots 2 = some f)

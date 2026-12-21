@@ -33,10 +33,10 @@ theorem Writes.transport (h : Writes a b) :
     a.version ≤ b.version ∧ (b.version = a.version → b = a) := by
   induction h with
   | refl => exact ⟨.refl _, rfl, rfl, Nat.le_refl _, fun _ => rfl⟩
-  | @put start current _ bytes _ _ ih =>
-    have inc : start.version < (annexCandidate current bytes).version :=
+  | @put current _ bytes _ _ ih =>
+    have inc : a.version < (annexCandidate current bytes).version :=
       Nat.lt_succ_of_le ih.2.2.2.1
-    exact ⟨.step ih.1 bytes, ih.2.1, ih.2.2.1, inc.le, fun eq => (inc.ne' eq).elim⟩
+    exact ⟨.step ih.1 bytes, ih.2.1, ih.2.2.1, Nat.le_of_lt inc, fun eq => (Nat.ne_of_lt inc eq.symm).elim⟩
 
 theorem Writes.installation (h : Writes a b) :
     b.nonce = a.nonce ∧ b.writerEpoch = a.writerEpoch :=

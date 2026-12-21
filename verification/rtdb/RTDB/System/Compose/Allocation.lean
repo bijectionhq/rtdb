@@ -28,7 +28,7 @@ theorem issue_iff (guard : Writer.Guard)
     apply Classical.byContradiction
     intro full
     simp [cmd, emitted, live, Database.Command.step, Database.Command.event, follower,
-      Writer.Session.step, Writer.Session.nextEpoch, full, Database.Command.logRequest] at calls
+      Writer.Session.step, Writer.Session.nextEpoch, full] at calls
   · rintro ⟨epoch, room⟩
     obtain ⟨edge, calls, _, consumed, _⟩ := SuccessorClaim.issue (id := id) (db := db) guard live follower epoch room
     exact ⟨edge, calls, consumed⟩
