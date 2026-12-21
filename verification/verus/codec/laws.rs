@@ -213,3 +213,62 @@ fn envelope_pair(opening: &[u8], sealed: &[u8], plain: &[u8], budget: usize)
 }
 
 }
+
+verus! {
+
+/// Execute both representations followed by ordinary plaintext replay.
+/// The projection from typed opening bytes and provider delivery remain outside this check.
+fn framed_replay<T, F: Fn(Witness) -> Option<T>, G: Fn(&[u8], usize) -> Option<Vec<u8>>>(
+    header: &[u8], sealed: &[u8], plain: &[u8], limit: usize, restore: F, inflate: G,
+    Ghost(project): Ghost<entry::Restore<T>>, Ghost(expand): Ghost<entry::Inflate>,
+) -> (out: Option<(u64, Vec<T>, Vec<u8>, u64)>)
+    requires
+        forall |w: Witness| #[trigger] restore.requires((w,)),
+        forall |w: Witness, v: Option<T>| #[trigger] restore.ensures((w,), v) ==> v == project(w),
+        forall |bytes: &[u8], n: usize| #[trigger] inflate.requires((bytes, n)),
+        forall |bytes: &[u8], n: usize, v: Option<Vec<u8>>|
+            #[trigger] inflate.ensures((bytes, n), v) ==> v == expand(bytes@, n),
+    ensures
+        (out is Some) == (
+            20 + header@.len() <= limit &&
+            16 + header@.len() + sealed@.len() <= u32::MAX &&
+            16 + header@.len() + sealed@.len() <= isize::MAX &&
+            20 + header@.len() + plain@.len() <= isize::MAX &&
+            entry::readable(plain@, project) && entry::record(plain@, expand) is Some
+        ),
+        out matches Some((epoch, items, record, charge)) ==> {
+            &&& charge == 16 + header@.len() + sealed@.len()
+            &&& epoch == big_endian::value(plain@.subrange(4, 12))
+            &&& items@.len() == entry::count(plain@)
+            &&& forall |i: int| 0 <= i < items@.len() ==> project(entry::row(plain@, i)) == Some(#[trigger] items@[i])
+            &&& entry::record(plain@, expand) == Some(record@)
+        },
+{
+    hide(entry::record);
+    hide(entry::readable);
+    hide(entry::row);
+    let (stored, opened) = charge::pair(header, sealed, plain, limit)?;
+    proof {
+        assert(stored@.len() == 16 + header@.len() + sealed@.len());
+        assert(stored@.take(12) =~= charge::RECORD@);
+        assert(stored@.skip(12) =~= entry::word(header@.len() as u32) + header@ + sealed@);
+        split_exact(stored@.skip(12), header@, sealed@);
+        assert(opened@.len() == 20 + header@.len() + plain@.len());
+        assert(opened@.take(12) =~= charge::OPENED@);
+        assert(opened@.subrange(12, 16) =~= entry::word(stored@.len() as u32));
+        entry::number_word(stored@.len() as u32);
+        assert(opened@.skip(16) =~= entry::word(header@.len() as u32) + header@ + plain@);
+        split_exact(opened@.skip(16), header@, plain@);
+    }
+    let from_keeper = charge::stored(stored.as_slice());
+    assert(from_keeper matches Some((h, ciphertext)) && h@ == header@ && ciphertext@ == sealed@);
+    let price = charge::retained_charge(stored.len());
+    let Some((charge, h, bytes)) = charge::accepted(opened.as_slice()) else { return None };
+    assert(h@ == header@ && bytes@ == plain@ && charge == price);
+    let replayed = #[verus_spec(with Ghost(project), Ghost(expand))]
+        entry::decode(bytes, restore, inflate);
+    let Ok((epoch, items, record)) = replayed else { return None };
+    Some((epoch, items, record, charge))
+}
+
+}

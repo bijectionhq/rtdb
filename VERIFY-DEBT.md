@@ -1263,6 +1263,9 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(log): admit exactly the requested packet members before opening.
   Run `cargo test --locked -p rtdb-log --lib packet_`, `cargo test --locked -p rtdb-log --lib a_point_page_requires_one_record_and_evidence_for_the_whole_packet` and `cd verification/rtdb && python3 -B -m unittest shell_tests.protocols.ProtocolsShellTests.test_signed_packet_pages_preserve_the_member_bound shell_tests.protocols.ProtocolsShellTests.test_receipt_seals_follow_the_original_cut_until_its_pack_retires`.
   The checked decision starts with the observed head and page, leaving the provider and live segment projection outside the proof.
+- refactor(log): derive both frame representations and replay charge from one opening.
+  Run `cargo test --locked -p rtdb-log --lib stored_and_opened_frames_fit_their_genesis_and_continuing_overhead_bounds`, `cargo test --locked -p rtdb-writer --lib promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledged_frames` and `cd verification/rtdb && python3 -B -m unittest shell_tests.protocols.ProtocolsShellTests.test_replay_charges_the_original_wire_size_once`.
+  The checked byte framing uses supplied opening bytes. Typed opening interpretation and the asynchronous record source remain separate.
 - fix(log): select the record codec from the entry tag and prove exact replay.
   Run `cargo test --locked -p rtdb-log --lib segment_log::tests`, `cargo test --locked -p rtdb-tx --lib idle_beacon_payload_body_and_check_idle_witness_enforce_exact_widened_lower_bound` and `cd verification/rtdb && python3 -B -m unittest shell_tests.protocols.ProtocolsShellTests.test_v4_entries_preserve_epoch_witnesses_and_payload`.
   This is a hard cut to v4. The proof assumes a faithful selected Zstd round trip and native conversions of wire intervals.

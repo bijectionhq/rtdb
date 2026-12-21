@@ -1,6 +1,24 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/log/src/segment_log/commitment.rs"],
+      "require": {
+        "the two representations share a single encoded opening": "(?s)fn opened\\(bytes: &'a \\[u8\\]\\).*?let \\(retained, opening, ciphertext\\) = charge::accepted\\(bytes\\).ok_or_else\\(invalid\\)\\?;\\s*Ok\\(\\(Self \\{ opening: FrameOpening::decode\\(opening\\)\\?, ciphertext \\}, retained\\)\\).*?fn encode_pair\\(.*?let opening = self\\.opening\\.encode\\(\\)\\?;\\s*let \\(sealed, opened\\) = charge::pair\\(&opening, self\\.ciphertext, plain, self\\.max_overhead\\(\\)\\)\\.ok_or_else\\(invalid\\)\\?;\\s*Ok\\(\\(sealed\\.into\\(\\), opened\\.into\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/log/src/segment_log.rs"],
+      "require": {
+        "retained byte charge travels with the exact opened frame": "(?s)pub fn decode_record_frame\\(.*?let \\(stored, charge\\) = commitment::StoredFrame::opened\\(bytes\\)\\?;\\s*let header = stored\\.opening\\.header;\\s*let framed = unframe_frame_payload\\(stored\\.ciphertext, &header\\)\\?;.*?Ok\\(\\(header, coordinates, framed, charge\\)\\).*?async fn open_frame_for\\(.*?commitment::StoredFrame \\{ opening: frame\\.opening, ciphertext: &plain \\}\\.encode_opened\\(&record\\.bytes\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/log_entry.rs"],
+      "require": {
+        "ordinary and priced decodes share one projection": "(?s)pub trait RecordLog.*?fn decode\\(&self, at: Lsn, bytes: &\\[u8\\]\\).*?self\\.decode_charged\\(at, bytes\\)\\.map\\(\\|\\(entry, _\\)\\| entry\\).*?impl RecordLog for SegmentLog.*?fn decode_charged\\(.*?let \\(header, coordinates, framed, charge\\) = self\\.decode_record_frame\\(bytes\\)\\?;.*?check_idle_witness\\(&header, at, &framed\\.witnessed, &record, &sections\\)\\?;\\s*Ok\\(\\(Entry \\{ epoch: framed\\.epoch, record, witnessed: framed\\.witnessed, fork, sections, coordinates \\}, charge\\)\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/log/src/segment_log.rs"],
       "require": {
         "plaintext replay preserves epoch, folded positions and the selected record length": "(?s)impl PreparedPlain \\{.*?if record\\.len\\(\\) > MAX_DECODED_RECORD_BYTES.*?let candidate = if record\\.len\\(\\) >= APPEND_BYTES / 2 \\{\\s*Some\\(zstd::bulk::compress\\(record, 1\\).*?let bytes = encode_entry\\(epoch\\.0, &witnessed, record, candidate\\.as_deref\\(\\)\\)\\?;.*?fn encode_entry\\(.*?record_frame::encode\\(epoch, witnessed, \\|folded\\| \\{\\s*let \\(lo, hi\\) = folded\\.wire_bounds\\(\\);\\s*\\(folded\\.through\\.0, lo, hi\\)\\s*\\}, record, compressed\\)\\.ok_or_else\\(invalid_entry\\).*?pub fn unframe_payload\\(bytes: &\\[u8\\]\\).*?let \\(epoch, witnessed, record\\) = record_frame::decode\\(\\s*bytes,\\s*\\|\\(at, lo, hi\\)\\| crate::FoldedWitness::from_persisted\\(Lsn\\(at\\), lo, hi\\),\\s*\\|encoded, length\\| zstd::bulk::decompress\\(encoded, length\\)\\.ok\\(\\),.*?record_frame::Issue::Entry => invalid_entry\\(\\),\\s*record_frame::Issue::Compression => invalid\\(\\),\\s*\\}\\)\\?;\\s*Ok\\(Framed \\{ epoch: WriterEpoch\\(epoch\\), witnessed, record \\}\\)"

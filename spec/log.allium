@@ -91,7 +91,8 @@
 -- Replay retains one charge per applied record in physical order.
 -- The opened record carries the retained record length as an unsigned big-endian word of four bytes after its version tag.
 -- The charge is the greater of one byte and that length, independent of the opened payload size.
--- Admission and readback supply the retained record itself, and recovery decodes the record and its charge together.
+-- Admission encodes the opening once for both bodies. The opened copy carries the exact length of the paired retained record.
+-- Readback supplies the retained record itself, and recovery decodes the record and its charge together.
 -- The two version tags distinguish retained records from opened records even if the body and opening are identical.
 -- Both envelopes carry a four-byte big-endian opening length, that exact opening, then the remaining payload.
 -- The opening and all preceding bytes must fit the applicable overhead budget, including equality, before allocation.

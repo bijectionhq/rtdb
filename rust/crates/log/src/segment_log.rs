@@ -628,8 +628,7 @@ impl PreparedPlain {
         let digest = opening.header.digest();
         let mut witnessed = self.witnessed;
         witnessed.extend(idle_intervals(&opening.header));
-        let sealed = commitment::StoredFrame { opening: opening.clone(), ciphertext: &ciphertext }.encode()?;
-        let accepted = commitment::StoredFrame { opening, ciphertext: &self.bytes }.encode_opened(&sealed)?;
+        let (sealed, accepted) = commitment::StoredFrame { opening, ciphertext: &ciphertext }.encode_pair(&self.bytes)?;
         let record = if masking { KeeperRecord::masking(sealed, commit) } else { KeeperRecord::plain(sealed, commit) };
         Ok(PreparedFrame { record, accepted, digest, witnessed, restore_opening })
     }

@@ -1335,7 +1335,7 @@ Raw bytes can start with any prefix, including the former compression marker.
 The fixed overhead is 16 bytes plus 24 per folded witness.
 Only a shorter compressed candidate including its four-byte expanded length can replace the record.
 The inverse assumes a selected compressed candidate inflates correctly, allocation succeeds and the projected witness pairs are ordered.
-The production conversions between those pairs and `FoldedWitness`, Zstd, the decision to request compression and the entry's enclosing storage layer require separate correspondence.
+The production conversions between those pairs and `FoldedWitness`, Zstd and the decision to request compression require separate correspondence.
 The version-window model in this Verus area concerns checkpoint images only.
 A filtered fork seals at the staged unit. An unfiltered point may have a positive offset.
 For catalog-free import at position one, `import_iff` accepts exactly predecessor versions from one through the signed maximum and `imported_successor` recovers the successor version.
@@ -1520,11 +1520,14 @@ The [stored length prefix](../../rust/crates/log/src/segment_log/charge.rs) give
 `charged_lengths` proves that different declared lengths give different charges except at zero and one, which each cost a byte.
 The parser refuses truncated prefixes and different markers and returns the unchanged tail for the opening decoder.
 `StoredFrame::opened` returns the decoded frame and charge together so `RecordLog::decode_charged` does not parse the opening twice.
-The writer passes the sealed record itself and readback passes the retained record itself.
+The writer supplies both bodies to `charge::pair` with one encoded opening, and readback passes the retained record itself.
 `pack` checks the entire header budget including the length fields and refuses a combined size beyond the buffer limit before allocating.
 `stored` and `accepted` recognize the exact version tags and reject an opening length extending beyond the available bytes.
 `envelope_pair` writes both forms with the same encoded opening and arbitrary, independently sized ciphertext and plaintext.
 It recovers the original opening bytes and respective payloads, excludes reading either form as the other, and identifies the charge with the entire length of the retained record.
+`framed_replay` checks the paired production write and both readers through the plaintext entry decoder.
+The proof characterizes success for arbitrary payloads, witness projections, inflation results and size limits.
+On success the original epoch, all restored witnesses, record and byte charge agree with direct plaintext replay and the stored size.
 Header encoding and validation, the caller's choice of budget, authentication and the relation between plaintext and ciphertext remain separate obligations.
 The transfer into the deque, frame order, the caller's cancellation and drop paths, and allocation remain outside the deque proof.
 

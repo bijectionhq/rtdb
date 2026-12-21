@@ -11,6 +11,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::charge::pair": "rust/crates/log/src/segment_log/charge.rs",
+    "proof::laws::framed_replay": "verification/verus/codec/laws.rs",
     "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
     "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
     "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
@@ -43,6 +45,96 @@
     "proof::laws::envelope_pair": "verification/verus/codec/laws.rs"
   },
   "controls": {
+    "pair_zero": {
+      "defect": "Charge every opened representation for a zero-length stored record.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "find": "let tag = prefix(n)?;",
+          "replace": "let tag = prefix(0)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "function": "pair",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "function": "pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pair_copy": {
+      "defect": "Write the plain bytes into both representations.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "find": "pack(RECORD, opening, sealed, overhead_limit)?",
+          "replace": "pack(RECORD, opening, plain, overhead_limit)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "function": "pair",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "pair_budget": {
+      "defect": "Bypass the opened overhead ceiling while keeping the stored limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "find": "pack(&tag, opening, plain, overhead_limit)?",
+          "replace": "pack(&tag, opening, plain, usize::MAX)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "function": "pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pair_crossed": {
+      "defect": "Hand the projected opening to the plaintext reader as record bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "find": "entry::decode(bytes, restore, inflate)",
+          "replace": "entry::decode(h, restore, inflate)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "function": "framed_replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pair_bad_budget": {
+      "defect": "Charge the replay for the opened representation's length.",
+      "mutate": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "find": "Some((epoch, items, record, charge))\n}",
+          "replace": "Some((epoch, items, record, opened.len() as u64))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "function": "framed_replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "entry_tag": {
       "defect": "Changing the production version byte leaves the independent wire fixture behind.",
       "mutate": [
@@ -249,6 +341,11 @@
           "file": "verification/verus/codec/laws.rs",
           "function": "entry_round_trip",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "function": "framed_replay",
+          "category": "postcondition not satisfied"
         }
       ]
     },

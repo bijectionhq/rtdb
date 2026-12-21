@@ -101,14 +101,23 @@ impl<'a> StoredFrame<'a> {
         self.encode_as(&prefix)
     }
 
-    fn encode_as(&self, magic: &[u8]) -> Result<Bytes> {
-        let opening = self.opening.encode()?;
-        let max_overhead = match &self.opening.header {
+    fn max_overhead(&self) -> usize {
+        match &self.opening.header {
             header if header.is_genesis() => FRAME_OVERHEAD_MAX,
             FrameHeader::Continuing(_) if self.opening.header.idle_witness().is_some() => super::APPEND_BYTES,
             _ => CONTINUING_FRAME_OVERHEAD_MAX,
-        };
-        charge::pack(magic, &opening, self.ciphertext, max_overhead).map(Bytes::from).ok_or_else(invalid)
+        }
+    }
+
+    fn encode_as(&self, prefix: &[u8]) -> Result<Bytes> {
+        let opening = self.opening.encode()?;
+        charge::pack(prefix, &opening, self.ciphertext, self.max_overhead()).map(Bytes::from).ok_or_else(invalid)
+    }
+
+    pub(super) fn encode_pair(&self, plain: &[u8]) -> Result<(Bytes, Bytes)> {
+        let opening = self.opening.encode()?;
+        let (sealed, opened) = charge::pair(&opening, self.ciphertext, plain, self.max_overhead()).ok_or_else(invalid)?;
+        Ok((sealed.into(), opened.into()))
     }
 }
 
@@ -578,6 +587,16 @@ mod tests {
             assert_eq!(retained, stored.len() as u64);
             assert!(StoredFrame::opened(&stored).is_err());
             assert!(StoredFrame::decode(&opened).is_err());
+            assert_eq!(frame.encode_pair(frame.ciphertext).unwrap(), (stored.clone(), opened));
+
+            let (sealed, accepted) = frame.encode_pair(b"clear").unwrap();
+            assert_eq!(sealed, stored);
+            let (read, charge) = StoredFrame::opened(&accepted).unwrap();
+            assert_eq!(read.opening, frame.opening);
+            assert_eq!(read.ciphertext, b"clear");
+            assert_eq!(charge, sealed.len() as u64);
+            assert_ne!(charge, accepted.len() as u64);
+            assert!(StoredFrame::opened(&accepted[..19]).is_err());
             let mut short = stored.to_vec();
             short[12..16].copy_from_slice(&u32::MAX.to_be_bytes());
             assert!(StoredFrame::decode(&short).is_err());

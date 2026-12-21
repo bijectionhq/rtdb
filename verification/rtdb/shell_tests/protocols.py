@@ -718,6 +718,24 @@ class ProtocolsShellTests(ShellCase):
             fork_seal, (fork_seal.replace("SealEvidence", "FenceBacked"),),
         )
 
+    def test_replay_charges_the_original_wire_size_once(self):
+        self.check_rejected_replacements(
+            "frame-commitment", "the write path builds the record from the new opening and ciphertext",
+            ".encode_pair(&self.bytes)?", (".encode_pair(&ciphertext)?",),
+        )
+        for law, original, changed in (
+            ("the two representations share a single encoded opening",
+             "charge::pair(&opening, self.ciphertext, plain, self.max_overhead())",
+             "charge::pair(&opening, plain, plain, self.max_overhead())"),
+            ("retained byte charge travels with the exact opened frame",
+             "Ok((header, coordinates, framed, charge))", "Ok((header, coordinates, framed, bytes.len() as u64))"),
+            ("retained byte charge travels with the exact opened frame",
+             ".encode_opened(&record.bytes)", ".encode_opened(&plain)"),
+            ("ordinary and priced decodes share one projection",
+             "fork, sections, coordinates }, charge))", "fork, sections, coordinates }, 0))"),
+        ):
+            self.check_rejected_replacements("standing", law, original, (changed,))
+
     def test_v4_entries_preserve_epoch_witnesses_and_payload(self):
         law = "plaintext replay preserves epoch, folded positions and the selected record length"
         for original, changed in (

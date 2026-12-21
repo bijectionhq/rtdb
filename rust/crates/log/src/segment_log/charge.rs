@@ -142,3 +142,35 @@ pub(super) fn accepted(bytes: &[u8]) -> Option<(u64, &[u8], &[u8])> {
     let (opening, payload) = split(rest)?;
     Some((held, opening, payload))
 }
+
+/// A single opening supplies both records. The larger opened header must
+/// fit first, and the original size must be representable before allocation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == (
+        20 + opening@.len() <= overhead_limit &&
+        16 + opening@.len() + sealed@.len() <= u32::MAX &&
+        16 + opening@.len() + sealed@.len() <= isize::MAX &&
+        20 + opening@.len() + plain@.len() <= isize::MAX
+    ),
+    out matches Some((stored, opened)) ==> {
+        let fields = record_frame::word(opening@.len() as u32) + opening@;
+        &&& stored@ == RECORD@ + fields + sealed@
+        &&& opened@ == OPENED@ + record_frame::word(stored@.len() as u32) + fields + plain@
+    },
+))]
+pub(super) fn pair(
+    opening: &[u8], sealed: &[u8], plain: &[u8], overhead_limit: usize,
+) -> Option<(Vec<u8>, Vec<u8>)> {
+    let n = RECORD.len().checked_add(4)?.checked_add(opening.len())?.checked_add(sealed.len())?;
+    if n > isize::MAX as usize { return None; }
+    let tag = prefix(n)?;
+    let opened = pack(&tag, opening, plain, overhead_limit)?;
+    let stored = pack(RECORD, opening, sealed, overhead_limit)?;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let fields = record_frame::word(opening@.len() as u32) + opening@;
+        assert(stored@ =~= RECORD@ + fields + sealed@);
+        assert(opened@ =~= OPENED@ + record_frame::word(stored@.len() as u32) + fields + plain@);
+    };
+    Some((stored, opened))
+}

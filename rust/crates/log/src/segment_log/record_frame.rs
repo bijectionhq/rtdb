@@ -159,6 +159,7 @@ proof fn last_row(data: Seq<u8>, n: int, w: Witness)
 }
 
 /// Build the entry once, including exactly the compressed length word when it pays for itself.
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     with Ghost(project): Ghost<Project<T>>
     requires
@@ -276,6 +277,7 @@ proof fn field(data: Seq<u8>, p: int, n: u64)
 }
 }
 
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     with Ghost(project): Ghost<Restore<T>>
     requires
