@@ -458,6 +458,11 @@
           "file": "verification/verus/reclaim_kernel_step/laws.rs",
           "function": "one_witness_alone_withholds_nothing",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "restore_selects_the_latest_usable_checkpoint",
+          "category": "assertion failed"
         }
       ]
     },
