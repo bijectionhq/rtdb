@@ -519,7 +519,8 @@ invariant EncoderIdentity {
 -- Quiet.lease_boundary keeps the first file receipts fixed and loses admission at exactly the remaining lease margin.
 -- This packed replacement consumes file one at thirteen, whereas the ordinary L0 tail leaves it live (TableCommit.different_live_sets).
 -- Sample times, identity tokens, completed effects and reply delivery describe one model history and require independent physical evidence.
--- SuccessorRun.installed11 uses the writer fact at eleven before the publication and coverage at fourteen and fifteen.
+-- SuccessorRun.installed11 uses RecurringPublication.attest to derive the writer fact at eleven before publication and coverage at fourteen and fifteen.
+-- The packet sent at eleven carries the earlier commit, so the checkpoint needs the reported commit in a new attestation.
 -- The record function proves prefix agreement only and supplies no decoder input.
 -- In the ordinary two-file projection the checkpoint at eleven requires both the predecessor and the adjacent tail.
 -- The compact reader preserves occurrence order within a tied version and cannot treat a missing predecessor as an empty projection.

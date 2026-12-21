@@ -1,4 +1,5 @@
 import Logkeeper.ControlPackets
+import Logkeeper.RecurringPublication
 import Logkeeper.HotPublication
 import Logkeeper.Ideal.SealedRead
 import RTDB.System.Compose.Provenance
@@ -446,18 +447,15 @@ theorem reachable15 : Reachable HistoryA.hash [] (through15 row boundary b suffi
   (steps15 row boundary b suffix).reachable (reachable11 row boundary b suffix)
 
 def attested11 : BatchSeal (List R) :=
-  let original := _root_.Logkeeper.ControlPackets.seal HistoryA.hash []
-    (controlState row boundary b suffix 10) 2 10 (suffix 11)
-  { original with commit := (through11 row boundary b suffix).wcommit 2 }
+  _root_.Logkeeper.RecurringPublication.attested HistoryA.hash []
+    (controlState row boundary b suffix 10) 2 10 (suffix 11) HistoryA.votes
 
 theorem installed11 :
     (Evidence.committed 2 (attested11 row boundary b suffix)).Installed HistoryA.hash []
-      (through11 row boundary b suffix) 11 (attested11 row boundary b suffix).chain := by
-  letI : DecidableEq (List R) := fun a b => Classical.propDecidable (a = b)
-  exact _root_.Logkeeper.Composition.Published.writer_installed
-    (batch := attested11 row boundary b suffix) (g := liveGen) (S := 2)
-    HistoryA.inj (reachable11 row boundary b suffix) rfl rfl (show 7 ≤ 11 by decide)
-    rfl (Nat.le_refl 11) ⟨⟨2,11,HistoryA.votes,59,.writer⟩, List.mem_cons_self, rfl, rfl, Nat.le_refl 11⟩
+      (through11 row boundary b suffix) 11 (attested11 row boundary b suffix).chain :=
+  (_root_.Logkeeper.RecurringPublication.attest HistoryA.inj
+    ((control_prefix row boundary b suffix 10 (by decide)).reachable (reachable row boundary b))
+    (readyAt row boundary b suffix 10 (by decide)) (suffix 11) (by decide)).2.2.2.2.2
 
 theorem verified11 :
     (Checkpoint.mk 11 (attested11 row boundary b suffix).chain
