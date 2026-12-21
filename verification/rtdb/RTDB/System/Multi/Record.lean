@@ -785,23 +785,33 @@ theorem empty_arm_control :
 /-- The two original turns used by last_unit_orders, with the actual
     selected lists. The protected point opens at two successive heads.
     Neither a guessed turn result nor a Serialized hypothesis is needed. -/
-theorem reserve_race (cell : CounterCell) :
+theorem reserve_race (cell : CounterCell) (reverse : Bool) :
+    let winner : UInt8 := if reverse then 4 else 3
+    let other : UInt8 := if reverse then 3 else 4
     ∃ (producer : Producer Int64 (Option Int64)) (items : List (Item Int64 (Option Int64) Nat)),
-      producer.orders = Retained.raceOrders 3 4 none ∧
-      (items.map Item.events).flatten = Retained.raceEvents 3 4 none ∧
+      producer.orders = Retained.raceOrders winner other none ∧
+      (items.map Item.events).flatten = Retained.raceEvents winner other none ∧
       Valid producer (Retained.project []) items ∧
-      Nonempty (ReserveInputs producer (Retained.project []) 2 cell id items) := by
+      Nonempty (ReserveInputs producer (Retained.project []) 2 cell id items) ∧
+      writesAt (Retained.raceRequest winner).slot items =
+        [.put cell.table cell.iid cell.valid 1] ∧
+      writesAt (Retained.raceRequest other).slot items = [] := by
+  intro winner other
   let put : Core.Op Int64 := .put cell.table cell.iid cell.valid 1
-  let a : Retained.Tx (Option Int64) := ⟨Retained.raceRequest 3, 3, 3, .applied (some 1), [], 3⟩
-  let b : Retained.Tx (Option Int64) := ⟨Retained.raceRequest 4, 4, 4, .applied none, [], 4⟩
+  let a : Retained.Tx (Option Int64) := ⟨Retained.raceRequest winner, 3, 3, .applied (some 1), [], 3⟩
+  let b : Retained.Tx (Option Int64) := ⟨Retained.raceRequest other, 4, 4, .applied none, [], 4⟩
   let first : Input Int64 (Option Int64) :=
-    ⟨Retained.raceTurn 3 ⟨1, 2, 2⟩ 3 3 (some 1), [put], 2⟩
+    ⟨Retained.raceTurn winner ⟨1, 2, 2⟩ 3 3 (some 1), [put], 2⟩
   let second : Input Int64 (Option Int64) :=
-    ⟨Retained.raceTurn 4 ⟨1, 3, 3⟩ 4 4 none, [], 3⟩
+    ⟨Retained.raceTurn other ⟨1, 3, 3⟩ 4 4 none, [], 3⟩
   let producer : Producer Int64 (Option Int64) :=
     ⟨(2, 2), fun p => if p = 3 then some first else if p = 4 then some second else none⟩
   let items : List (Item Int64 (Option Int64) Nat) := [.tx a [put], .tx b []]
-  refine ⟨producer, items, ?_, rfl, ⟨⟨rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, trivial⟩, ?_⟩
+  have valid : Valid producer (Retained.project []) items := by
+    cases reverse <;> exact ⟨⟨rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, trivial⟩
+  refine ⟨producer, items, ?_, rfl, valid, ?_,
+    valid.writes (tx := a) (ops := [put]) (List.mem_cons_self ..),
+    valid.writes (tx := b) (ops := []) (List.mem_cons_of_mem _ (List.mem_cons_self ..))⟩
   · funext pos
     by_cases three : pos = 3
     · simp [Producer.orders, producer, Retained.raceOrders, three, first]
@@ -847,8 +857,56 @@ theorem reserve_race (cell : CounterCell) :
         simp only [items, List.length_cons, List.length_nil, List.length_append] at size
         omega
 
+open Retained in
+/-- Sibling continuations of the first spend. The refill is a distinct
+    admitted put, outside the reserve-only epoch. The ordinary error has
+    no retained result. The installed alternative occupies its slot even
+    though it contributed no operations. -/
+theorem reserve_restock (cell : CounterCell) (reverse : Bool) :
+    let winner : UInt8 := if reverse then 4 else 3
+    let other : UInt8 := if reverse then 3 else 4
+    let machine := stockMachine (project []) 2
+    let both := raceEvents winner other none
+    let first := both.take 1
+    let floor := machine.run first
+    let ordinary := runProgram stockPort (.ok (some floor.2))
+      (.boundedAdd cell ⟨-1, 1, Int64.maxValue⟩)
+    let retry := raceTurn other ⟨1, 3, 3⟩ 4 4 none
+    let refill : Tx (Option Int64) := ⟨raceRequest 5, 5, 5, .applied (some 2), [], 5⟩
+    let restocked := machine.run (both ++ [.tx refill])
+    let earlier := { refill with pos := 4, time := 4, admittedAt := 4 }
+    let vacant := machine.run (first ++ [.tx earlier])
+    let again := fun actor => raceTurn actor ⟨1, 5, 5⟩ 6 6 (some 1)
+    floor.2 = 1 ∧ (machine.run both).2 = floor.2 ∧
+    ordinary = .error (.counterOutOfBounds cell) ∧
+    judge floor.1 { retry with result := none } = .unrecorded ∧
+    observe floor.1 (.retry retry.request) 10 true true = .miss ∧
+    judge floor.1 (raceTurn 5 ⟨1, 3, 3⟩ 4 4 (some 2)) = .append earlier ∧
+    vacant.2 = 2 ∧
+    runProgram stockPort (.ok (some vacant.2)) (.boundedAdd cell ⟨-1, 1, Int64.maxValue⟩) =
+      .ok [.put cell.table cell.iid cell.valid 1] ∧
+    judge vacant.1 (raceTurn other ⟨1, 4, 4⟩ 5 5 (some 1)) =
+      .append ⟨raceRequest other, 5, 5, .applied (some 1), [], 5⟩ ∧
+    specializeInventory 2 (fun n => some (decide (1 < n))) = some [false, false, true] ∧
+    runProgram stockPort (.ok (some floor.2)) (.inventory cell [false, false, true] 2) = .ok [] ∧
+    reserveTurn floor retry = .append ⟨raceRequest other, 4, 4, .applied none, [], 4⟩ ∧
+    judge (machine.run both).1 (raceTurn 5 ⟨1, 4, 4⟩ 5 5 (some 2)) = .append refill ∧
+    restocked.2 = 2 ∧
+    reserveTurn restocked (again winner) = .answer (.original 3 (.applied (some 1))) ∧
+    reserveTurn restocked (again other) = .answer (.original 4 (.applied none)) ∧
+    reserveTurn restocked (again 3) =
+      (if reverse then .answer (.original 4 (.applied none))
+       else .answer (.original 3 (.applied (some 1)))) ∧
+    judge (step restocked.1 (.floor 14)) (again 3) = .answer .expired ∧
+    reserveTurn restocked (again 6) = .append ⟨raceRequest 6, 6, 6, .applied (some 1), [], 6⟩ := by
+  cases reverse <;>
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 end Reserve
 
+#print axioms reserve_race
+#print axioms reserve_restock
 #print axioms Valid.reserve_step
 #print axioms Valid.reserve_history
 #print axioms transaction

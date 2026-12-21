@@ -1231,7 +1231,11 @@ guarantee SerializableDecision {
     -- A slot beyond an installed cut, a missing opening or an unreadable page supplies no negative answer.
     -- Placement.serial_reserve specializes the same item sequence to authorized reserve inputs at stock two and floor one, without refill.
     -- The first recorded reserve spends one and a later recorded reserve selects the empty arm.
-    -- The symbolic HistoryA witness has a claim before the two turns and only the second caller receives its reply.
+    -- In either symbolic HistoryA order a claim precedes the turns and only the second caller receives its reply.
+    -- The first key owns the put at 42 and the second owns an applied empty decision at 43.
+    -- Both orders leave one unit, but a live retry of ticket 2 distinguishes them.
+    -- Record.reserve_race compares per-buyer write counts under a fixed relabelling, without equating native requests or positions.
+    -- In Record.reserve_restock a refill leaves both live originals intact, whereas an unrecorded bounds error leaves the key free.
     -- An authorized index observation of stock equal to one changes from empty to present across the first decision.
     -- This companion question does not attach an extra guard to a registered procedure or turn ordinary rejection into a recorded arm.
     -- Real-time precedence requires corresponding invocation and receipt events, while replacement may change availability and erase the retained body.

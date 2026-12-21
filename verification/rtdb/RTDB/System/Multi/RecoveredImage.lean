@@ -3619,33 +3619,68 @@ theorem serial_after_trim (request : Retained.Request) (same : request.slot = (r
     request same duration available caughtUp
 
 open Multi.Record.ExampleA in
+/-- Each ordering has its own authenticated packet. Keep the claim and suffix
+fixed and exchange the two owner keys along with the decoded requests. -/
+def reserveRow : Bool → Nat → Packet Nat
+  | false => Multi.Record.ExampleA.row
+  | true => fun
+    | 2 => some (batch 2 100 "3" [effect 10])
+    | 3 => some (batch 3 120 "2" [])
+    | n => Multi.Record.ExampleA.row n
+
+open Multi.Record.ExampleA in
 open Execution.Concurrent (Action) in
 /-- A symbolic interpretation of HistoryA's actual first packet.
 The put carries ten tenths of a unit. The next keyed batch has no put.
 The first response is lost, the second is received. No native sender,
-checkpoint publication or physical delivery is inferred from this model. -/
-theorem serial_reserve_reachable :
+checkpoint publication or physical delivery is inferred from this model.
+The comparison identifies actors 3 and 4 with tickets 2 and 3 respectively
+only for the per-buyer write counts. Positions and request bytes differ. -/
+theorem serial_reserve_reachable (reverse : Bool) :
+    let winner : UInt8 := if reverse then 3 else 2
+    let other : UInt8 := if reverse then 2 else 3
     ∃ (source : Source (Packet Nat) Nat (Option Int64)) (store : Store (Option Int64) (Token Nat))
       (items : Chunk Nat (Option Int64)) (cell : CounterCell) (encode : Int64 → Nat)
       (a b : Retained.Tx (Option Int64)) (trace : List (Action (Option Int64))),
-      Placement (HistoryA.line Multi.Record.ExampleA.row) source store 0 3 [items] (initialA items) ∧
+      Placement (HistoryA.line (reserveRow reverse)) source store 0 3 [items] (initialA items) ∧
       Binding store ∧
       Nonempty (Multi.Record.ReserveInputs source.producer (Retained.project []) 2 cell encode [items].flatten) ∧
       Execution.Concurrent.Valid trace ∧ Execution.Concurrent.events trace = events [items] ∧
       events [items] = [.tx a, .tx b] ∧ a.request.slot ≠ b.request.slot ∧
+      a.request = req winner ∧ b.request = req other ∧ a.pos = 42 ∧ b.pos = 43 ∧
+      ((Retained.stockMachine (Retained.project []) 2).run (events [items])).2 = 1 ∧
       a.decision = .applied (some 1) ∧ b.decision = .applied none ∧
-      Action.release 0 ∈ trace ∧ Action.receive 0 ∉ trace ∧ Action.receive 1 ∈ trace ∧
+      trace = [.invoke 2, .invoke 3, .order winner.toNat (some (.tx a)),
+        .order other.toNat (some (.tx b)), .release winner.toNat, .release other.toNat,
+        .receive other.toNat] ∧ Action.receive winner.toNat ∉ trace ∧
       (directory (initialA items).receipts).observe (.retry a.request) 3600 true true =
         .original a.pos a.decision ∧
+      (directory (initialA items).receipts).observe (.retry b.request) 3600 true true =
+        .original b.pos b.decision ∧
+      (directory (initialA items).receipts).observe (.retry (req 2)) 3600 true true =
+        (if reverse then .original 43 (.applied none) else .original 42 (.applied (some 1))) ∧
       (directory (initialA items).receipts).observe
-        (.retry { a.request with canonical := [9] }) 3600 true true = .conflict := by
+        (.retry { a.request with canonical := [9] }) 3600 true true = .conflict ∧
+      ∃ (p : Multi.Record.Producer Int64 (Option Int64))
+        (rs : List (Multi.Record.Item Int64 (Option Int64) Nat)),
+        Multi.Record.Valid p (Retained.project []) rs ∧
+        (rs.map Multi.Record.Item.events).flatten =
+          Retained.raceEvents (if reverse then 4 else 3) (if reverse then 3 else 4) none ∧
+        Retained.ReserveHistory p.orders (Retained.project []) 2 (rs.map Multi.Record.Item.events).flatten ∧
+        (Multi.Record.writesAt (Retained.raceRequest 3).slot rs).length =
+          (Multi.Record.writesAt (req 2).slot items).length ∧
+        (Multi.Record.writesAt (Retained.raceRequest 4).slot rs).length =
+          (Multi.Record.writesAt (req 3).slot items).length ∧
+        Multi.Record.writesAt a.request.slot items = [effect 10] ∧
+        Multi.Record.writesAt b.request.slot items = [] := by
+  intro winner other
   let cell : CounterCell := ⟨⟨"1", "1"⟩, Vector.replicate 16 10, ⟨0, 1⟩⟩
   let encode := fun stock : Int64 => 10 * stock.toInt.toNat
-  let a : Retained.Tx (Option Int64) := ⟨req 2, 42, 100, .applied (some 1), [], 90⟩
-  let b : Retained.Tx (Option Int64) := ⟨req 3, 43, 120, .applied none, [], 90⟩
+  let a : Retained.Tx (Option Int64) := ⟨req winner, 42, 100, .applied (some 1), [], 90⟩
+  let b : Retained.Tx (Option Int64) := ⟨req other, 43, 120, .applied none, [], 90⟩
   let trace : List (Action (Option Int64)) :=
-    [.invoke 0, .invoke 1, .order 0 (some (.tx a)), .order 1 (some (.tx b)),
-      .release 0, .release 1, .receive 1]
+    [.invoke 2, .invoke 3, .order winner.toNat (some (.tx a)), .order other.toNat (some (.tx b)),
+      .release winner.toNat, .release other.toNat, .receive other.toNat]
   let items : Chunk Nat (Option Int64) := [.control 41 .noop, .tx a [effect 10], .tx b []]
   let turn := fun (tx : Retained.Tx (Option Int64)) (pred : Retained.Predecessor) =>
     (⟨tx.request, pred, some ⟨pred, tx.request.slot, [1, 2]⟩, [1, 2], [], tx.admittedAt,
@@ -3655,19 +3690,24 @@ theorem serial_reserve_reachable :
   let producer : Multi.Record.Producer Nat (Option Int64) :=
     ⟨(40, 0), fun v => if v = 42 then some one else if v = 43 then some two else none⟩
   let codec : Multi.Record.Codec Nat (Option Int64) Command :=
-    ⟨fun v f => if Multi.Record.ExampleA.row f.pos ≠ some f then none else
+    ⟨fun v f => if (reserveRow reverse) f.pos ≠ some f then none else
       match v with
       | 41 => some (.control .noop)
       | 42 => some (.tx a)
       | 43 => some (.tx b)
       | _ => none⟩
   let source := sourceA codec producer
-  let store := storeA Multi.Record.ExampleA.row (sampleRegistration Nat).observed items
-  have valid : Multi.Record.Valid producer (Retained.project []) items :=
-    ⟨trivial, ⟨rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, trivial⟩
-  have page : Page (HistoryA.line Multi.Record.ExampleA.row) source [] 0 0 0 3 items :=
-    .checked (j := 0) (HistoryA.«prefix» Multi.Record.ExampleA.row) (Nat.le_refl _) early rfl valid
-  have placed : Placement (HistoryA.line Multi.Record.ExampleA.row) source store 0 3 [items]
+  let store := storeA (reserveRow reverse) (sampleRegistration Nat).observed items
+  have valid : Multi.Record.Valid producer (Retained.project []) items := by
+    cases reverse <;> exact ⟨trivial, ⟨rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, trivial⟩
+  have page : Page (HistoryA.line (reserveRow reverse)) source [] 0 0 0 3 items := by
+    refine .checked (j := 0) (HistoryA.«prefix» (reserveRow reverse)) (Nat.le_refl _)
+      (frames := [(entry 1 (.claim ⟨1, .writer⟩)),
+        batch 2 100 (if reverse then "3" else "2") [effect 10],
+        batch 3 120 (if reverse then "2" else "3") []]) ?_ ?_ valid
+    · cases reverse <;> rfl
+    · cases reverse <;> rfl
+  have placed : Placement (HistoryA.line (reserveRow reverse)) source store 0 3 [items]
       (initialA items) := .next .birth page rfl
   have route : Multi.Record.ReserveInputs producer (Retained.project []) 2 cell encode items := by
     refine ⟨1, 2, (fun key => if key = 1 then some (.inl ()) else
@@ -3714,20 +3754,57 @@ theorem serial_reserve_reachable :
           omega
   have lifecycle : Execution.Concurrent.Valid trace := by
     intro id
-    by_cases zero : id = 0
+    by_cases twoId : id = 2
     · subst id
-      exact ⟨[.received], rfl⟩
-    by_cases oneId : id = 1
+      cases reverse
+      · exact ⟨[.received], rfl⟩
+      · exact ⟨[], rfl⟩
+    by_cases threeId : id = 3
     · subst id
-      exact ⟨[], rfl⟩
-    simp [trace, List.filterMap_cons, Execution.Concurrent.Action.phase, zero, oneId]
-  have binding := bindingA Multi.Record.ExampleA.row (sampleRegistration Nat).observed items
+      cases reverse
+      · exact ⟨[], rfl⟩
+      · exact ⟨[.received], rfl⟩
+    have notWinner : id ≠ winner.toNat := by
+      cases reverse
+      · exact twoId
+      · exact threeId
+    have notOther : id ≠ other.toNat := by
+      cases reverse
+      · exact threeId
+      · exact twoId
+    simp [trace, List.filterMap_cons, Execution.Concurrent.Action.phase, twoId, threeId,
+      notWinner, notOther]
+  have binding := bindingA (reserveRow reverse) (sampleRegistration Nat).observed items
   have race := placed.serial_reserve binding (cell := cell) (encode := encode)
     (by simpa using route) lifecycle rfl (front := []) (middle := []) (tail := [])
     (first := a) (second := b) rfl (by simp)
-  exact ⟨source, store, items, cell, encode, a, b, trace, placed, binding, ⟨by simpa using route⟩,
-    lifecycle, rfl, rfl, (by decide : (req 2).slot ≠ (req 3).slot), race.1, race.2.1,
-    by simp [trace], by simp [trace], by simp [trace], rfl, rfl⟩
+  refine ⟨source, store, items, cell, encode, a, b, trace, placed, binding, ⟨by simpa using route⟩,
+    lifecycle, rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl, race.1, race.2.1,
+    rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · cases reverse
+    · exact (by decide : (req 2).slot ≠ (req 3).slot)
+    · exact (by decide : (req 3).slot ≠ (req 2).slot)
+  · have different : winner.toNat ≠ other.toNat := by
+      cases reverse
+      · exact (by decide : (2 : Nat) ≠ 3)
+      · exact (by decide : (3 : Nat) ≠ 2)
+    simp [trace, different]
+  · cases reverse <;> rfl
+  · cases reverse <;> rfl
+  · cases reverse <;> rfl
+  · cases reverse <;> rfl
+  · obtain ⟨p, rs, _, history, legal, ⟨inputs⟩, spent, empty⟩ := Multi.Record.reserve_race cell reverse
+    have debit := valid.writes (tx := a) (ops := [effect 10])
+      (List.mem_cons_of_mem _ (List.mem_cons_self ..))
+    have noDebit := valid.writes (tx := b) (ops := [])
+      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
+    refine ⟨p, rs, legal, history, legal.reserve_history inputs, ?_, ?_, debit, noDebit⟩
+    · cases reverse
+      · exact (congrArg List.length spent).trans (congrArg List.length debit).symm
+      · exact (congrArg List.length empty).trans (congrArg List.length noDebit).symm
+    · cases reverse
+      · exact (congrArg List.length empty).trans (congrArg List.length noDebit).symm
+      · exact (congrArg List.length spent).trans (congrArg List.length debit).symm
 
 theorem stored_substitutions (xs : Chunk V A) (registration : RegistrationA V) :
     let read := openedA row registration.observed xs
