@@ -1124,9 +1124,30 @@ async fn maintenance(world: Arc<World>, plan: Arc<Plan>) -> Vec<String> {
         world.sync_keeper_clock();
         match rng.below(1000) {
             roll if roll < plan.restart_per_mille => {
+                // Race a flush with restart on ~35% of restart steps so a pending root in the root
+                // register crosses a crash/restart boundary (edge RT-E1).
+                let raced_flush = if rng.chance(350) {
+                    let seat = world.placed.seat(DB);
+                    let handle = tokio::spawn(async move {
+                        let _ = seat.maintenance().retained_root(None).await;
+                    });
+                    for _ in 0..64 {
+                        tokio::task::yield_now().await;
+                        if handle.is_finished() || world.withheld_roots().await > 0 {
+                            break;
+                        }
+                    }
+                    Some(handle)
+                } else {
+                    None
+                };
                 withheld = world.withheld_roots().await;
-                if verbose { eprintln!("[sim_model seed={}] maint#{step_idx} restart start", world.seed); }
+                if verbose { eprintln!("[sim_model seed={}] maint#{step_idx} restart start (withheld={withheld})", world.seed); }
                 world.restart().await;
+                if let Some(handle) = raced_flush {
+                    handle.abort();
+                    let _ = handle.await;
+                }
                 if verbose { eprintln!("[sim_model seed={}] maint#{step_idx} restart done", world.seed); }
                 steps.push("restart".into());
             }
@@ -1597,12 +1618,16 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
         {
             let db_id = world.placed.database_id(DB);
             let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(world.placed.cell.store().as_ref());
-            if let Ok(Some(reg)) = records.read_root_register(db_id).await
-                && reg.root_published().count() > 1
-            {
-                world.sync_keeper_clock();
-                world.restart().await;
-                world.flush_checked("after-reclaim-seal").await;
+            for pass in 0..3 {
+                if let Ok(Some(reg)) = records.read_root_register(db_id).await
+                    && reg.root_published().count() > 1
+                {
+                    world.sync_keeper_clock();
+                    world.restart().await;
+                    world.flush_checked(&format!("after-reclaim-seal-{pass}")).await;
+                } else {
+                    break;
+                }
             }
         }
         world.judge_storage("after-reclaim-restart", true).await;
@@ -1721,15 +1746,19 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
                 assert!(res.committed(), "seed {seed}: cold_probe insert failed: {:?}", res.error());
                 world.flush_checked(&format!("cold-probe-r{round}")).await;
             }
-            world.sync_keeper_clock();
-            let (_, offloads1) = world.placed.compact_and_offload(DB).await;
-            world.flush_checked("cold-probe-offload").await;
-            let (_, offloads2) = world.placed.compact_and_offload(DB).await;
-            let head = world.placed.head(DB).await;
             let cold_table = rtdb_value::id::TableRef::new("public", "cold_probe");
+            for attempt in 0..4 {
+                world.sync_keeper_clock();
+                let _ = world.placed.compact_and_offload(DB).await;
+                if world.placed.head(DB).await.meta.cold_archive(&cold_table).is_some_and(|a| !a.manifests.is_empty()) {
+                    break;
+                }
+                world.flush_checked(&format!("cold-probe-offload-{attempt}")).await;
+            }
+            let head = world.placed.head(DB).await;
             let archive = head.meta.cold_archive(&cold_table);
             assert!(
-                offloads1 + offloads2 > 0 || archive.is_some_and(|a| !a.manifests.is_empty()),
+                archive.is_some_and(|a| !a.manifests.is_empty()),
                 "seed {seed}: cold_probe failed to graduate/offload to ColdManifest (archive={archive:?})"
             );
             let cold_sql = "SELECT _id, val FROM cold_probe FOR VALID_TIME AS OF TIMESTAMP '1970-01-01T00:00:00.500000Z' ORDER BY _id";
@@ -2116,20 +2145,38 @@ fn consecutive_erases_on_same_keyring_at_unchanged_keeper_clock_advance_swap_gen
         let db_id = world.placed.database_id(DB);
 
         world.sync_keeper_clock();
-        let _ = world.execute(&Op::Insert { key: 1, tag: "k1".into() }).await;
-        let _ = world.execute(&Op::Insert { key: 2, tag: "k2".into() }).await;
+        let Outcome::Committed(_) = world.execute(&Op::Insert { key: 1, tag: "k1".into() }).await else {
+            panic!("insert 1 failed");
+        };
+        let Outcome::Committed(ins2_ts) = world.execute(&Op::Insert { key: 2, tag: "k2".into() }).await else {
+            panic!("insert 2 failed");
+        };
         let _ = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
+
+        // Advance virtual monotonic time and keeper clock together past the inserts' stamps once,
+        // then advance by only 1us between erases (required by strict monotonic `erase_stamp`
+        // ceilings while staying 15 minutes inside `closed_through = now + ERASE_ATTEMPT_LEASE`)
+        // so the second erase must advance swap generation strictly above `closed_through`.
+        let _ = ins2_ts;
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        world.sync_keeper_clock();
+        let erase1_us = world.keeper_clock_us.load(Ordering::SeqCst);
+        world.keeper_clock_us.store(i64::MAX, Ordering::SeqCst);
 
         // Erase key 1 and run erasures; `settle_recovery` closes the shared keyring through `now + 15min`.
-        let _ = world.execute(&Op::Erase { key: 1 }).await;
+        let r1 = world.execute(&Op::Erase { key: 1 }).await;
+        assert!(matches!(r1, Outcome::Committed(_)), "erase 1 failed: {r1:?}");
         let _ = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
         world.placed.cell.collector().run_erasures(db_id).await.unwrap();
 
-        // Without advancing the keeper clock, erase key 2 on the same keyring and run erasures again.
-        let _ = world.execute(&Op::Erase { key: 2 }).await;
+        // Advance the keeper witness by 1us (still 15min below `closed_through`) and erase key 2.
+        world.placed.cell.set_keeper_interval(erase1_us + 1, erase1_us + 2);
+        let r2 = world.execute(&Op::Erase { key: 2 }).await;
+        assert!(matches!(r2, Outcome::Committed(_)), "erase 2 failed: {r2:?}");
         let _ = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
         world.placed.cell.collector().run_erasures(db_id).await.unwrap();
 
+        world.keeper_clock_us.store(erase1_us + 1, Ordering::SeqCst);
         assert!(world.rows_at(None).await.is_empty());
         world.judge_storage("consecutive-erases", true).await;
         world.placed.stop().await;

@@ -240,7 +240,9 @@ impl Placed {
     /// Attaches an already-created database (e.g. a fork child) under `name`.
     pub async fn attach_existing(&self, name: &str, db_id: Uuid) -> Arc<Database> {
         let epoch = self.epochs.fetch_add(1, Ordering::Relaxed);
-        let writer_node = if epoch % 2 == 1 { 1 } else { 2 };
+        // Distinct node identities (1..=240, avoiding OBSERVER=0 and ENDING_NODE=250) keep simultaneous
+        // attachments' ServedLogs from fencing each other while giving every restart a fresh failover node.
+        let writer_node = u8::try_from((epoch - 1).rem_euclid(240) + 1).unwrap();
         let seat = Arc::new(Seat::new(self.open_writer_with_retry(db_id, writer_node).await));
         let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let permit = self.node.try_reserve_attachment_open().unwrap().expect("a placed open slot is free");

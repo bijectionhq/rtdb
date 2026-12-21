@@ -298,7 +298,10 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                 certification,
                 registers: registers.faulty(consultation.clone(), process.clone()),
                 heads: Arc::new(FaultyRegisters::new(ArcObjects(heads), consultation.clone(), process.clone())),
-                log: KeeperBoundary::standard(Arc::new(FaultyKeepers::new(ArcKeeperPort(port), consultation.clone(), process.clone())), placement),
+                log: KeeperBoundary::standard(
+                    Arc::new(FaultyKeepers::new(ArcKeeperPort(port), consultation.clone(), process.clone())),
+                    placement,
+                ),
                 keeper_verifier,
                 domain: DomainMedia { storage, due_keys, session_state },
                 region_recovery,
@@ -334,7 +337,10 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                 certification,
                 registers: registers.faulty(consultation.clone(), process.clone()),
                 heads: Arc::new(FaultyRegisters::new(ArcObjects(heads), consultation.clone(), process.clone())),
-                log: KeeperBoundary::standard(Arc::new(FaultyKeepers::new(ArcKeeperPort(port), consultation.clone(), process.clone())), placement),
+                log: KeeperBoundary::standard(
+                    Arc::new(FaultyKeepers::new(ArcKeeperPort(port), consultation.clone(), process.clone())),
+                    placement,
+                ),
                 keeper_verifier,
                 storage,
                 due_keys,

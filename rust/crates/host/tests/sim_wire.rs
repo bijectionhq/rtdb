@@ -65,6 +65,8 @@ use uuid::Uuid;
 
 #[path = "fixtures/mod.rs"]
 mod fixtures;
+#[path = "support/seed.rs"]
+mod seed;
 #[path = "support/shrink.rs"]
 mod shrink;
 
@@ -1212,6 +1214,7 @@ fn wire_framing_and_backpressure_replays_bit_for_bit_identically() {
 #[test]
 fn wire_framing_and_backpressure_seeded_dst_sweep() {
     let seeds = shrink::seeds(|| configured_wire_seeds(10));
+    let pinned = std::env::var_os("RTDB_SIM_WIRE_SEED").is_some();
     let workers = std::env::var("RTDB_SIM_WIRE_THREADS")
         .ok()
         .and_then(|v| v.trim().parse().ok())
@@ -1237,8 +1240,9 @@ fn wire_framing_and_backpressure_seeded_dst_sweep() {
                     }
                     let idx = next_ref.fetch_add(1, Ordering::Relaxed);
                     let Some(&seed) = seeds_ref.get(idx) else { break };
-                    let outcome = shrink::run(seed, WIRE_STEPS, failed_ref, "", |mask| {
-                        run_wire_seed_masked(seed, mask)
+                    let replay_env = if pinned { format!("RTDB_SIM_WIRE_SEED={seed} ") } else { String::new() };
+                    let outcome = shrink::run(seed, WIRE_STEPS, failed_ref, &replay_env, |mask| {
+                        seed::sweep(seed, pinned, false, || run_wire_seed_masked(seed, mask))
                     });
                     buggify_ref.merge(&outcome.buggify);
                     let mut guard = sometimes_ref.lock().unwrap();
@@ -2164,6 +2168,7 @@ fn adapter_wire_framing_and_backpressure_replays_bit_for_bit_identically() {
 #[test]
 fn adapter_wire_framing_and_backpressure_seeded_dst_sweep() {
     let seeds = shrink::seeds(|| configured_wire_seeds(10));
+    let pinned = std::env::var_os("RTDB_SIM_WIRE_SEED").is_some();
     let workers = std::env::var("RTDB_SIM_WIRE_THREADS")
         .ok()
         .and_then(|v| v.trim().parse().ok())
@@ -2189,8 +2194,9 @@ fn adapter_wire_framing_and_backpressure_seeded_dst_sweep() {
                     }
                     let idx = next_ref.fetch_add(1, Ordering::Relaxed);
                     let Some(&seed) = seeds_ref.get(idx) else { break };
-                    let outcome = shrink::run(seed, WIRE_STEPS, failed_ref, "", |mask| {
-                        run_adapter_wire_seed_masked(seed, mask)
+                    let replay_env = if pinned { format!("RTDB_SIM_WIRE_SEED={seed} ") } else { String::new() };
+                    let outcome = shrink::run(seed, WIRE_STEPS, failed_ref, &replay_env, |mask| {
+                        seed::sweep(seed, pinned, false, || run_adapter_wire_seed_masked(seed, mask))
                     });
                     buggify_ref.merge(&outcome.buggify);
                     let mut guard = sometimes_ref.lock().unwrap();

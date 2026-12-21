@@ -1709,7 +1709,8 @@ mod tests {
             origin: Some(EventOrigin([2; 32])), iid: Iid([5; 16]),
             ..bounded.clone()
         };
-        let raw = build_event_batch(&[bounded, perpetual], None, None).unwrap();
+        let put_fields = StructFields::from([("v".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::I64))]);
+        let raw = build_event_batch(&[bounded, perpetual], Some(put_fields), None).unwrap();
         let funded = FundedBatch::admit_raw(raw, &memory).unwrap();
         let with_horizons = append_retry_horizons(&funded, [Some(Timestamp(250)), None].into_iter(), &memory).unwrap();
         let batch = EventBatch::new(with_horizons.as_record_batch().clone()).unwrap();

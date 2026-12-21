@@ -609,11 +609,11 @@ fn sim_worker_spec(zone: &str) -> ProcessSpec {
 }
 
 fn sim_clock_bounds() -> logkeeper_contract::ClockBounds {
-    // Under DeterministicEffects (`start_paused(true)`), virtual time can jump tens to hundreds of
-    // seconds per real millisecond while Logkeeper's X-7 local clock validator checks
-    // `wall_delta_us <= 2 * max_behind_us + real_elapsed`. Using `120s / 120s` (the maximum valid
-    // ClockBounds) gives a 240s local JumpAhead tolerance and 240s quorum WallAhead spread.
-    logkeeper_contract::ClockBounds::new(120_000_000, 120_000_000, 500).unwrap()
+    // Simulated keepers advance strictly on the deterministic virtual monotonic and wall clocks
+    // (`SimKeeperStore` passes `clock = None`), so production `ClockBounds::DEFAULT` (500ms behind,
+    // 1.5s ahead, 500 ppm) enforces the real X-7 envelope without inflating `Witnessed` intervals
+    // and `Seat::settle_live` undecided deadlines to hundreds of virtual seconds.
+    logkeeper_contract::ClockBounds::DEFAULT
 }
 
 fn sim_control_spec(seed: u64) -> ProcessSpec {
@@ -1359,8 +1359,14 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
             }
         }
         if inject_disk {
-            // All replicas face transient errors, but only one can silently damage durable bytes.
-            cell.keepers().set_disk_faults(SimDiskFaults { misdirected_io_ppm: 0, ..faults });
+            // All replicas face write/sync/tear/reorder/slow faults, while read EIOs (sampled per
+            // thousand by SimDisk) and misdirected I/O stay scoped to the single faulted zone so
+            // multi-read fences cannot enter a multi-zone read-fault crash storm (X-10).
+            cell.keepers().set_disk_faults(SimDiskFaults {
+                misdirected_io_ppm: 0,
+                fail_on_read_ppm: 0,
+                ..faults
+            });
         }
         consultation.set_dynamic_enabled(true);
         rtdb_effects::buggify::set_enabled(buggify);
@@ -1388,9 +1394,13 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
             cell.keepers().start(minor_skew_keeper, KeeperMedia::Retained, minor).unwrap();
         }
 
+        let same_zone_keeper = members[(wall_ahead_zone_idx + 3) % members.len()].keeper;
         if inject_disk {
-            // X-10: the forced wipe and silent corruption must cost at most one zone per segment.
+            // X-10: the forced wipe (`wall_ahead_keeper`) and silent corruption / read EIO
+            // (`same_zone_keeper`) share one zone, costing at most one zone per segment while
+            // keeping `same_zone_keeper` on its original StoreIncarnation so live segments hit it.
             assert!(cell.keepers().set_replica_disk_faults(wall_ahead_keeper, faults));
+            assert!(cell.keepers().set_replica_disk_faults(same_zone_keeper, faults));
         }
 
         // Phase 1: Concurrent multi-client writes & linearizable reads on node-1 under dynamic faults + runtime partition.
@@ -1559,18 +1569,27 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
         // un-fsynced `SealNoted` tail events while preserving fsynced WAL prefix) + concurrent inserts & updates on node-2.
         sometimes_hits.insert("failover_completed".to_owned());
         if crash {
-            let second_restart_keeper = members[(wall_ahead_zone_idx + 3) % members.len()].keeper;
+            let second_restart_keeper = same_zone_keeper;
             shrink::observe_bytes("crash", 0, &second_restart_keeper.0.to_le_bytes());
-            let dropped_unfsynced = cell
-                .keepers()
-                .crash_unfsynced(
-                    second_restart_keeper,
-                    Skew {
-                        offset_micros: rng.range_i64(-250, 250),
-                        rate_ppm: NonZeroU32::new(1_000_000).unwrap(),
-                    },
-                )
-                .unwrap();
+            let crash_skew = Skew {
+                offset_micros: rng.range_i64(-250, 250),
+                rate_ppm: NonZeroU32::new(1_000_000).unwrap(),
+            };
+            let dropped_unfsynced = match cell.keepers().crash_unfsynced(second_restart_keeper, crash_skew) {
+                Ok(dropped) => dropped,
+                Err(err)
+                    if err.code == rtdb_log::errors::KEEPER_OPEN
+                        && cell.keepers().has_injected_disk_faults(second_restart_keeper) =>
+                {
+                    // X-10: a misdirected write corrupted this single-zone replica; replace it fresh.
+                    cell.keepers().stop(second_restart_keeper);
+                    cell.keepers()
+                        .start(second_restart_keeper, KeeperMedia::Fresh, crash_skew)
+                        .unwrap();
+                    0
+                }
+                Err(err) => panic!("seed {seed}: crash_unfsynced({second_restart_keeper:?}) failed: {err:?}"),
+            };
             shrink::observe_bytes("reopened", dropped_unfsynced as u64, &second_restart_keeper.0.to_le_bytes());
             sometimes_hits.insert("unfsynced_keeper_crash_recovered".to_owned());
             if dropped_unfsynced > 0 {
