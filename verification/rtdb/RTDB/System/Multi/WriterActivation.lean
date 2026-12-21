@@ -276,7 +276,7 @@ theorem settle {E K B : Type} [DecidableEq K] {basis : StreamBasis}
 /-- Redeem exactly the routed ballot, preserving unrelated pending calls.
 The backend adapter supplies its transition and observation for this winner.
 The reply cut still precedes both ledger installation and the control. -/
-theorem respond [DecidableEq W] {old : List Request} {action : backend.Action}
+theorem respond [DecidableEq W] {R : Type} {u : Sys Nat W R X} {old : List Request} {action : backend.Action}
     {log : backend.State} {before : Ledger}
     (won : SuccessorClaim.Won u turn delivery calls T key writer db id .none epoch cover proposal)
     (live : s.nodes id.node = .running id.boot apps)

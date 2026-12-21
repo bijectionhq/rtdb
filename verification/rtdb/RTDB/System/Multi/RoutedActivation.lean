@@ -6,7 +6,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.WriterActivation
 
 open Compose
-open Compose.SuccessorClaim (Turn Delivery Won recipient)
+open Compose.SuccessorClaim (Turn Won recipient)
 open Compose.SuccessorClaim.RegisterHistory (Cursor)
 open _root_.Logkeeper
 open _root_.Logkeeper.Ideal
@@ -15,7 +15,7 @@ open WriterOpening (advance)
 
 variable {V W R X D : Type} [DecidableEq W] {backend : Backend V}
   {s : State backend} {db : DatabaseId} {id : SessionId}
-  {apps : DatabaseId → Database.Replica} {turn : Turn} {delivery : Delivery}
+  {apps : DatabaseId → Database.Replica} {turn : Turn} {delivery : SuccessorClaim.Delivery}
   {S T q cover key epoch proposal : Nat} {owner : W} {calls : List Request}
   {target : Sys Nat W R X}
 
@@ -23,7 +23,7 @@ variable {V W R X D : Type} [DecidableEq W] {backend : Backend V}
 and even the issued request are identical in the two histories. -/
 theorem wrongNonce
     (won : Won target turn delivery calls T key owner db id .none epoch cover proposal)
-    (other : Delivery) (n : Nat) (different : turn.nonce ≠ n)
+    (other : SuccessorClaim.Delivery) (n : Nat) (different : turn.nonce ≠ n)
     («scoped» : ∀ i, other db T key i = some proposal → i = n) :
     turn.seat T owner (recipient delivery turn.nonce key calls T) =
       some ((T, owner), epoch) ∧
@@ -69,7 +69,7 @@ theorem routedGrant {hash : D → R → D} {d0 : D} {prior : Sys Nat W R X}
 
 /-- The selected one-recipient delivery schedule, independent of the register.
 The key is the authenticated writer key, not the issuing node. -/
-def dispatch (database : DatabaseId) (segment writerKey nonce ticket : Nat) : Delivery :=
+def dispatch (database : DatabaseId) (segment writerKey nonce ticket : Nat) : SuccessorClaim.Delivery :=
   fun d t k n =>
     if d = database ∧ t = segment ∧ k = writerKey ∧ n = nonce then some ticket else none
 
