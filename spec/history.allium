@@ -1247,6 +1247,8 @@ rule RaiseFloor {
 
 -- A head checkpoint splits register sections by family, moving named families to the schema page and keeping all others on the top page.
 -- Each page preserves its relative order.
+-- Only two empty register lists mean no head was recorded.
+-- Writing a head requires top-page registers, and reading schema registers without top-page registers refuses the corrupt image.
 -- Joining checks both placements and recovers the exact lookup result for every family, including absence, schema identity and body.
 -- The two pages do not record how the original sections interleaved across pages.
 -- Continuing records and register checkpoints decode the same canonical ordered history entry.

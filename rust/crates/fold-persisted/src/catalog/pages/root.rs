@@ -168,6 +168,9 @@ impl RootImage {
 
     fn record_head_snapshots(&mut self, head: &DbHead, schema: &TableCatalog, snapshots: Entry) -> Result<()> {
         let (valueless, named) = snapshots.split(IndexHead::NAMED_SNAPSHOTS);
+        if valueless.is_empty() {
+            return Err(corrupt("A head checkpoint requires top-page registers"));
+        }
         let named = named.encode()?;
         if *self.schema_page.registers != named {
             self.schema_page.registers = Arc::new(named);
@@ -209,7 +212,12 @@ impl RootImage {
 }
 
 fn head_sections(head: &HeadImage, schema: &SchemaImage) -> Result<Option<Entry>> {
-    if head.bytes.is_empty() { return Ok(None); }
+    if head.bytes.is_empty() {
+        if !schema.registers.is_empty() {
+            return Err(corrupt("Schema registers have no top-page head"));
+        }
+        return Ok(None);
+    }
     let valueless = Entry::try_decode(&head.bytes)?;
     let named = Entry::try_decode(&schema.registers)?;
     valueless.join(named, IndexHead::NAMED_SNAPSHOTS).map(Some)
@@ -737,6 +745,26 @@ mod audit_catalog_tests {
         merkle::{RangeProof, TreeRoot},
     };
     use rtdb_value::{coord::Lsn, id::TableRef, object::ObjectSpace};
+
+    #[test]
+    fn only_a_pair_of_empty_register_lists_means_no_head() -> Result<()> {
+        let head = DbHead::genesis([1; 16]);
+        let mut root = RootImage::empty(SpaceId([0; 32]));
+        assert!(root.head_sections()?.is_none());
+        let (top, named) = head.snapshots()?.split(IndexHead::NAMED_SNAPSHOTS);
+        assert!(!top.is_empty() && !named.is_empty());
+        for malformed in [Entry::default(), named.clone()] {
+            let refusal = root.record_head_snapshots(&head, &TableCatalog::default(), malformed).unwrap_err();
+            assert_eq!(refusal.code, crate::errors::CORRUPT_PAGE);
+            assert!(root.head_sections()?.is_none());
+            assert_eq!(root.next_page, 0);
+        }
+        root.schema_page.registers = Arc::new(named.encode()?);
+        assert_eq!(root.head_sections().unwrap_err().code, crate::errors::CORRUPT_PAGE);
+        root.head.bytes = Arc::new(top.encode()?);
+        assert_eq!(root.head_sections()?, top.join(named, IndexHead::NAMED_SNAPSHOTS));
+        Ok(())
+    }
 
     #[tokio::test]
     async fn catalog_proof_for_verifies_real_catalog_pages_offline() {
