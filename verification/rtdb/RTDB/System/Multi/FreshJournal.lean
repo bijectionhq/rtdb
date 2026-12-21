@@ -38,9 +38,19 @@ theorem page29 (h : ThirdTenure.Input s 22) (claim data own a b pub cover : R) :
   obtain ⟨hand, hot, direct, _, _, _, _, _, _, cp, endAt, valid, _⟩ :=
     ordinary29 h claim data own a b pub cover
   obtain ⟨page, named, offset, _, rows⟩ :=
-    LossInquiry.readablePage hand.reached valid endAt.ge (by decide : 24 ≤ 29) direct
+    LossInquiry.readablePage hand.reached valid (Nat.le_of_eq endAt.symm) (by decide : 24 ≤ 29) direct
       (fun _ _ _ _ => by simp [history, hot])
-  exact ⟨page, offset, rows.trans rfl, (congrArg Checkpoint.through named).trans endAt⟩
+  obtain ⟨time, ready⟩ := ThirdTenure.initial h
+  have active : Synchronized (reported24 s claim data) 22 24 :=
+    ⟨time, (ready.advance claim).advance data⟩
+  obtain ⟨_, _, _, _, _, _, h25, h26, h27, h28, h29⟩ :=
+    FreshFlush.packets active own a b pub cover
+  have hRecs : (List.range' (24 + 1) (29 - 24)).map
+      (history (tip29 (reported24 s claim data) own a b pub cover)) =
+      [own, a, b, pub, cover] := by
+    change [history _ 25, history _ 26, history _ 27, history _ 28, history _ 29] = _
+    rw [h25, h26, h27, h28, h29]
+  exact ⟨page, offset, rows.trans hRecs, (congrArg Checkpoint.through named).trans endAt⟩
 
 open _root_.Logkeeper.ControlPackets (report)
 open _root_.Logkeeper.RecurringPublication (attested)
@@ -96,12 +106,12 @@ theorem boundary (h : ThirdTenure.Input s 22) (claim data own a b pub cover : R)
     Agree (history t) (history s) 22 ∧ ¬ Committed t 2 23 := by
   intro t
   obtain ⟨_, _, _, _, fork, _⟩ := ordinary29 h claim data own a b pub cover
-  obtain ⟨closed, ack, prefix, _⟩ := ThirdTenure.predecessor h fork.prefixPathToTip
+  obtain ⟨closed, ack, hPrefix, _⟩ := ThirdTenure.predecessor h fork.prefixPathToTip
   obtain ⟨time, ready⟩ := ThirdTenure.initial h
   have active : Synchronized (reported24 s claim data) 22 24 :=
     ⟨time, (ready.advance claim).advance data⟩
   obtain ⟨_, ⟨_, last⟩, _⟩ := FreshFlush.packets active own a b pub cover
-  exact ⟨last.version, last.first, last.second, rfl, closed, ack, prefix,
+  exact ⟨last.version, last.first, last.second, by rw [last.tip]; rfl, closed, ack, hPrefix,
     fun bad => (by decide : ¬ 23 ≤ 22) ((closed 23).mp bad)⟩
 
 open RegisteredPublication.Installation (reserve frozen secondFile published28)

@@ -203,7 +203,7 @@ theorem install (r : ProducedSuffix.L0 R) (codec : Codec Clock)
     rw [MultiCatalog.selected_pair opened]
     exact TwoFile.opened Prod.fst r.material.db old tail first second FrozenClock.ranges.2.2
   have ready : submit c s d checked (receipts s d) ends = some (job d) := by
-    have room : RootPublication.margin s.issued checked = true := decide_eq_true ⟨finite, timely⟩
+    have room : RootPublication.margin s.issued checked = true := decide_eq_true (by omega)
     have accepted : Repr.Catalog.Bounded.decideB c 58 (job d) = .applied := rfl
     simp [submit, accepted, ordered, room, ExplicitCompaction.stable s ends quiet]
   have result : built = some (job d, bytes) := by

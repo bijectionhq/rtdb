@@ -165,7 +165,7 @@ def Work.ofSamples (db : Compose.DatabaseId) (current : ServingAuthority.Current
 def Work.scope (w : Work through file) : Scope := ⟨w.db, w.basis, w.issued⟩
 
 theorem Work.margin_ok (w : Work through file) : margin w.issued w.checked = true :=
-  decide_eq_true ⟨w.finite, w.timely⟩
+  decide_eq_true (by have := w.finite; have := w.timely; omega)
 
 def Work.commit (w : Work through file) (r : Reservation 2 ack)
     (catalog : TableCat) (upload : Option Entry) :=

@@ -198,7 +198,7 @@ structure Checks where
   sketchDrops : List Nat
 
 def margin (issued now : Nat) : Bool :=
-  decide (issued + 900000000 < 2 ^ 63 ∧ now + 300000000 < issued + 900000000)
+  decide (900000000 + issued < 2 ^ 63 ∧ 300000000 + now < 900000000 + issued)
 
 def Checks.canStage (c : Checks) : Bool :=
   margin c.tableIssued c.tableCheck && margin c.rootIssued c.beforePut
@@ -225,7 +225,8 @@ theorem guarded_pair (a b : Nat) (old current : D) (u v : Checks)
   exact both_slots a b old current
 
 theorem margin_equality (issued : Nat) : margin issued (issued + 600000000) = false := by
-  simp [margin, Nat.add_assoc]
+  simp only [margin, decide_eq_false_iff_not]
+  omega
 
 /-- Same certified put, same absent caller reply. In the first history a
 lineage change prevents append. In the second the register edit is durable.

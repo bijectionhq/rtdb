@@ -44,11 +44,11 @@ structure Fences (c : Checks) : Prop where
 
 theorem Fences.stage {c : Checks} (f : Fences c) : c.canStage = true := by
   simp only [Checks.canStage, Bool.and_eq_true]
-  exact ⟨f.table, decide_eq_true ⟨f.bounded, f.put⟩⟩
+  exact ⟨f.table, decide_eq_true (by have := f.bounded; have := f.put; omega)⟩
 
 theorem Fences.accepts {c : Checks} (f : Fences c) : c.accepts = true := by
   simp only [Checks.accepts, Bool.and_eq_true]
-  exact ⟨⟨f.stage, decide_eq_true ⟨f.bounded, f.append⟩⟩, decide_eq_true ⟨f.current, f.clean⟩⟩
+  exact ⟨⟨f.stage, decide_eq_true (by have := f.bounded; have := f.append; omega)⟩, decide_eq_true ⟨f.current, f.clean⟩⟩
 
 variable {D : Type} (tag : Nat → D) (prior : Tagged D) (c : Checks)
 

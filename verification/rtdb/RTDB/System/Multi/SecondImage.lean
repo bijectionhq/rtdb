@@ -467,7 +467,7 @@ theorem Customer.durableRead (k : Customer hash enc c) (d : Disk) (h : k.Durable
 
 /-- The barrier establishes the precondition and every later crash keeps it.
 Publication after the barrier therefore stays servable across restarts. -/
-theorem Customer.publishable (k : Customer hash enc c) (d : Disk) (fresh : k.Fresh d) :
+theorem Customer.publishable (k : Customer hash enc c) (d : Disk) (_fresh : k.Fresh d) :
     k.Durable (Disk.barrier ⟨d.durable, installed d.staged c k.names k.contents⟩) ∧
     ∀ e : Disk, k.Durable e → k.Durable e.crash ∧
       checkedRead hash enc c k.boot k.checked e.crash = some k.contents := by

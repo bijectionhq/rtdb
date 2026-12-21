@@ -312,7 +312,7 @@ theorem exampleRestart (generation : Nat) (name : Nat → Nat → Token Nat → 
   have safe : Safe (HistoryA.line Multi.Record.ExampleA.row) source base :=
     ⟨w.prior, w.folded, post, w.suffix, emptyMaterial, applied⟩
   obtain ⟨read, out, folded, replayed, short⟩ := safe.recover stops
-  refine ⟨w, read, short linkedA [Multi.Record.ExampleA.row 4] (by decide), ?_⟩
+  refine ⟨w, read, short linkedA [Multi.Record.ExampleA.row 4] (show 3 + 1 < 6 by decide), ?_⟩
   obtain ⟨frames, opened, links, decoded⟩ := w.interpreted
   rw [resumePage_replay source linkedA 3 6 read.view
     (HistoryA.suffix Multi.Record.ExampleA.row).records rfl opened links decoded]

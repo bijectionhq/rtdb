@@ -270,6 +270,214 @@ private theorem repair_prefix (n : Nat) (bound : n ≤ 12) :
 
 def repair18 := repair row boundary b suffix 12
 
+omit [DecidableEq R] in
+theorem repair18_head :
+    (repair18 row boundary b suffix).head = (controlState row boundary b suffix 22).head := by
+  have h : ∀ n, (repair row boundary b suffix n).head =
+      (controlState row boundary b suffix 22).head := by
+    intro n; induction n with | zero => rfl | succ n ih => exact ih
+  exact h 12
+
+omit [DecidableEq R] in
+theorem controlState_head (n : Nat) :
+    (controlState row boundary b suffix n).head = (SuccessorRun.takeover row).head := by
+  unfold controlState
+  induction (n - 8) with | zero => rfl | succ k ih => exact ih
+
+omit [DecidableEq R] in
+theorem repair18_history :
+    history (repair18 row boundary b suffix) = history (controlState row boundary b suffix 22) := by
+  have h : ∀ n, history (repair row boundary b suffix n) =
+      history (controlState row boundary b suffix 22) := by
+    intro n; induction n with | zero => rfl | succ n ih => exact ih
+  exact h 12
+
+omit [DecidableEq R] in
+theorem repair18_installed :
+    (repair18 row boundary b suffix).installed =
+      (controlState row boundary b suffix 22).installed := by
+  have h : ∀ n, (repair row boundary b suffix n).installed =
+      (controlState row boundary b suffix 22).installed := by
+    intro n; induction n with | zero => rfl | succ n ih => exact ih
+  exact h 12
+
+omit [DecidableEq R] in
+theorem repair18_gen :
+    (repair18 row boundary b suffix).gen = (controlState row boundary b suffix 22).gen := by
+  have h : ∀ n, (repair row boundary b suffix n).gen =
+      (controlState row boundary b suffix 22).gen := by
+    intro n; induction n with | zero => rfl | succ n ih => exact ih
+  exact h 12
+
+omit [DecidableEq R] in
+theorem repair18_lost :
+    (repair18 row boundary b suffix).lost = (controlState row boundary b suffix 22).lost := by
+  have h : ∀ n, (repair row boundary b suffix n).lost =
+      (controlState row boundary b suffix 22).lost := by
+    intro n; induction n with | zero => rfl | succ n ih => exact ih
+  exact h 12
+
+omit [DecidableEq R] in
+theorem repair18_sealed :
+    (repair18 row boundary b suffix).sealed = (controlState row boundary b suffix 22).sealed := by
+  have h : ∀ n, (repair row boundary b suffix n).sealed =
+      (controlState row boundary b suffix 22).sealed := by
+    intro n; induction n with | zero => rfl | succ n ih => exact ih
+  exact h 12
+
+omit [DecidableEq R] in
+theorem repair18_facts :
+    (repair18 row boundary b suffix).facts = (controlState row boundary b suffix 22).facts := by
+  have h : ∀ n, (repair row boundary b suffix n).facts =
+      (controlState row boundary b suffix 22).facts := by
+    intro n; induction n with | zero => rfl | succ n ih => exact ih
+  exact h 12
+
+omit [DecidableEq R] in
+theorem repair18_log :
+    (repair18 row boundary b suffix).log = (controlState row boundary b suffix 22).log := by
+  have h : ∀ n, (repair row boundary b suffix n).log =
+      (controlState row boundary b suffix 22).log := by
+    intro n; induction n with | zero => rfl | succ n ih => exact ih
+  exact h 12
+
+omit [DecidableEq R] in
+theorem controlState_installed (n : Nat) :
+    (controlState row boundary b suffix n).installed = (SuccessorRun.takeover row).installed := by
+  unfold controlState
+  induction (n - 8) with | zero => rfl | succ k ih => exact ih
+
+omit [DecidableEq R] in
+theorem controlState_gen (n : Nat) :
+    (controlState row boundary b suffix n).gen = (SuccessorRun.takeover row).gen := by
+  unfold controlState
+  induction (n - 8) with | zero => rfl | succ k ih => exact ih
+
+omit [DecidableEq R] in
+theorem controlState_lost (n : Nat) :
+    (controlState row boundary b suffix n).lost = (SuccessorRun.takeover row).lost := by
+  unfold controlState
+  induction (n - 8) with | zero => rfl | succ k ih => exact ih
+
+omit [DecidableEq R] in
+theorem controlState_sealed (n : Nat) :
+    (controlState row boundary b suffix n).sealed = (SuccessorRun.takeover row).sealed := by
+  unfold controlState
+  induction (n - 8) with | zero => rfl | succ k ih => exact ih
+
+omit [DecidableEq R] in
+theorem controlState_log1 (n : Nat) :
+    (controlState row boundary b suffix n).log 1 = (SuccessorRun.takeover row).log 1 := by
+  unfold controlState
+  induction (n - 8) with
+  | zero => rfl
+  | succ k ih =>
+    funext p
+    have step : ∀ (s : Sys Nat Nat R Nat) (m : Nat) (v : R),
+        (_root_.Logkeeper.ControlPackets.report s 2 m v HistoryA.votes).log 1 p = s.log 1 p := by
+      intro s m v
+      change (if (1 : Nat) = 2 ∧ p = s.wlen 2 + 1 then v else s.log 1 p) = s.log 1 p
+      simp
+    exact (step _ _ _).trans (congrFun ih p)
+
+omit [DecidableEq R] in
+theorem repair18_trimBase :
+    (repair18 row boundary b suffix).trimBase = (controlState row boundary b suffix 22).trimBase := by
+  have h : ∀ n, (repair row boundary b suffix n).trimBase =
+      (controlState row boundary b suffix 22).trimBase := by
+    intro n; induction n with | zero => rfl | succ n ih => exact ih
+  exact h 12
+
+omit [DecidableEq R] in
+theorem controlState_trimBase (n : Nat) :
+    (controlState row boundary b suffix n).trimBase = (SuccessorRun.takeover row).trimBase := by
+  unfold controlState
+  induction (n - 8) with | zero => rfl | succ k ih => exact ih
+
+omit [DecidableEq R] in
+theorem repair18_gone :
+    (repair18 row boundary b suffix).gone = (controlState row boundary b suffix 22).gone := by
+  have h : ∀ n, (repair row boundary b suffix n).gone =
+      (controlState row boundary b suffix 22).gone := by
+    intro n; induction n with | zero => rfl | succ n ih => exact ih
+  exact h 12
+
+omit [DecidableEq R] in
+theorem controlState_gone (n : Nat) :
+    (controlState row boundary b suffix n).gone = (SuccessorRun.takeover row).gone := by
+  unfold controlState
+  induction (n - 8) with | zero => rfl | succ k ih => exact ih
+
+omit [DecidableEq R] in
+theorem repair18_dropped :
+    (repair18 row boundary b suffix).dropped = (controlState row boundary b suffix 22).dropped := by
+  have h : ∀ n, (repair row boundary b suffix n).dropped =
+      (controlState row boundary b suffix 22).dropped := by
+    intro n; induction n with | zero => rfl | succ n ih => exact ih
+  exact h 12
+
+omit [DecidableEq R] in
+theorem controlState_dropped (n : Nat) :
+    (controlState row boundary b suffix n).dropped = (SuccessorRun.takeover row).dropped := by
+  unfold controlState
+  induction (n - 8) with | zero => rfl | succ k ih => exact ih
+
+omit [DecidableEq R] in
+theorem repair18_keys :
+    (repair18 row boundary b suffix).keys = (controlState row boundary b suffix 22).keys := by
+  have h : ∀ n, (repair row boundary b suffix n).keys =
+      (controlState row boundary b suffix 22).keys := by
+    intro n; induction n with | zero => rfl | succ n ih => exact ih
+  exact h 12
+
+omit [DecidableEq R] in
+theorem controlState_keys (n : Nat) :
+    (controlState row boundary b suffix n).keys = (SuccessorRun.takeover row).keys := by
+  unfold controlState
+  induction (n - 8) with | zero => rfl | succ k ih => exact ih
+
+omit [DecidableEq R] in
+theorem repair18_created3 : (repair18 row boundary b suffix).created 3 2 = true :=
+  (repair_prefix row boundary b suffix 12 (Nat.le_refl _)).2.2.1.1
+
+omit [DecidableEq R] in
+theorem repair18_acc3 : (repair18 row boundary b suffix).acc 3 2 = 18 :=
+  (repair_prefix row boundary b suffix 12 (Nat.le_refl _)).2.2.2.2.1
+
+omit [DecidableEq R] in
+theorem repair18_wlen2 : (repair18 row boundary b suffix).wlen 2 = 22 :=
+  (repair_prefix row boundary b suffix 12 (Nat.le_refl _)).2.2.2.2.2
+
+omit [DecidableEq R] in
+theorem repair18_fenced3 : (repair18 row boundary b suffix).fenced 3 2 = false :=
+  (repair_prefix row boundary b suffix 12 (Nat.le_refl _)).2.2.2.1
+
+omit [DecidableEq R] in
+theorem repair18_wcommit :
+    (repair18 row boundary b suffix).wcommit = (controlState row boundary b suffix 22).wcommit := by
+  have h : ∀ n, (repair row boundary b suffix n).wcommit =
+      (controlState row boundary b suffix 22).wcommit := by
+    intro n; induction n with | zero => rfl | succ n ih => exact ih
+  exact h 12
+
+omit [DecidableEq R] in
+theorem repair18_created_ne {k : Nat} (hk : k ≠ 3) :
+    (repair18 row boundary b suffix).created k 2 = (controlState row boundary b suffix 22).created k 2 := by
+  have h : ∀ n, (repair row boundary b suffix n).created k 2 =
+      (controlState row boundary b suffix 22).created k 2 := by
+    intro n; induction n with
+    | zero => simp [repair, hk]
+    | succ n ih => exact ih
+  exact h 12
+
+omit [DecidableEq R] in
+theorem repair18_acc_ne {k : Nat} (hk : k ≠ 3) :
+    (repair18 row boundary b suffix).acc k 2 = (controlState row boundary b suffix 22).acc k 2 := by
+  have h : ∀ n, (repair row boundary b suffix n).acc k 2 =
+      (controlState row boundary b suffix 22).acc k 2 := by
+    intro n; induction n with | zero => rfl | succ n ih => simp [repair, _root_.Logkeeper.ControlPackets.accept, hk, ih]
+  exact h 12
+
 /-- Creating and filling member three changes neither the journal nor
 the writer partition. The statement covers every prefix of the repair. -/
 private theorem repair_fixed (n : Nat) :
@@ -312,6 +520,10 @@ theorem repair_observed :
       (_root_.Logkeeper.ControlPackets.accept t 2 3 18).cseen 3 2 = 22 :=
     (Nat.max_eq_right ((reachable_inv HistoryA.inj reach).cseen_le 3 2)).trans commit
   exact observed (repair row boundary b suffix 11) before rfl
+
+omit [DecidableEq R] in
+theorem repair18_cseen3 : (repair18 row boundary b suffix).cseen 3 2 = 22 :=
+  repair_observed row boundary b suffix
 
 theorem repair_steps :
     Steps HistoryA.hash [] (controlState row boundary b suffix 22)

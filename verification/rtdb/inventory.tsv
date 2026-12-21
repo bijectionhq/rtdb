@@ -2201,15 +2201,15 @@ rust/crates/fold-persisted/src/live/state/staged.rs	segment_boundary	verus	keep	
 rust/crates/tx/src/replay.rs	segment_boundary	verus	keep	r-w2-fold	Caller uses the shared frontier and retains pending empty boundaries on replay	design	active
 rust/crates/tx/src/replay.rs	fold	verus	keep	r-w2-fold	Caller projects retained frame announcements for the checkpoint scan, reopens the prior admission basis and supplies the position, digest and decoded components for warm replay	design	active
 rust/crates/tx/src/replay/anchor.rs	fold	verus	keep	r-w2-fold	Production anchor identity, decoder error propagation and digest reuse (Recovery.Tail.anchorMatches, link_anchor_matches, warm_identity)	design	active
-rust/crates/tx/src/replay/anchor.rs	checkpoint_readback	verus	keep	r-w2-fold	Warm digest comparison of the reread bytes (CheckpointReadback.digestMatch, link_digest_match, same_visited_bytes)	design	active
+rust/crates/tx/src/replay/anchor.rs	checkpoint_readback	verus	merge	r-w2-fold	fold (checkpoint_readback is a link area, not a Verus area)	design	retired
 rust/crates/tx/src/replay/checkpoint.rs	fold	verus	keep	r-w2-fold	Last eligible image and exact predecessor or first decoder error, exact truncation after selection and adjacent extension handoff (Recovery.Cover.Opening, Opening.advance_place, prepare, independent_admission_basis, clipped_deliveries)	design	active
-rust/crates/tx/src/replay/checkpoint.rs	checkpoint_readback	verus	keep	r-w2-fold	Per-announcement placement, replay length and handoff (link_placement, link_extent, link_resumable, CheckpointReadback.selected_replay, Tail.interrupted_handoff)	design	active
+rust/crates/tx/src/replay/checkpoint.rs	checkpoint_readback	verus	merge	r-w2-fold	fold (checkpoint_readback is a link area, not a Verus area)	design	retired
 rust/crates/tx/src/replay/frame_index.rs	fold	verus	keep	r-w2-fold	Physical digest index initialization, ordered insertion, signed packet backfill, complete range read and exact trim (Recovery.FrameIndex, takeover_packet, backfilled_tail, resident_after_trim)	design	active
 rust/crates/writer/src/pipeline/flush/resident.rs	fold	verus	keep	r-w2-fold	Each complete resident digest links once in physical order from the supplied checkpoint chain (link_resident_suffix)	design	active
 rust/crates/history/src/frame_header/placement.rs	fold	verus	keep	r-w2-fold	Physical path bijection, singleton birth at base, matching child and valid fresh creation (signed_member, birth_identity)	design	active
 rust/crates/history/src/frame_header/version_line.rs	fold	verus	keep	r-w2-fold	Signed frame version and position are partial inverses, and a publication must name its earlier image cut at that offset	design	active
 rust/crates/fold-persisted/src/catalog/readback.rs	fold	verus	keep	r-w2-fold	Physical top-page sequence and publication cut, object and fold digest equality, restored version and time (physical_checkpoint_readback)	design	active
-rust/crates/fold-persisted/src/catalog/readback.rs	checkpoint_readback	verus	keep	r-w2-fold	Object name and digest, visited-page reconstruction and covered metadata linked to CheckpointReadback.accepts (link_names_publication, link_same_image, link_covered_head, opened)	design	active
+rust/crates/fold-persisted/src/catalog/readback.rs	checkpoint_readback	verus	merge	r-w2-fold	fold (checkpoint_readback is a link area, not a Verus area)	design	retired
 rust/crates/writer/src/pipeline/flush.rs	segment_boundary	verus	keep	r-w2-fold	Caller constructs the typed live boundary section at the sealed physical end	design	active
 verification/verus/segment_boundary/area.json	-	verus	keep	r-w2-fold	Live boundary selection and replay	design	active
 verification/verus/segment_boundary/area.json	segment_boundary	verus	keep	r-w2-fold	Live boundary selection and replay	design	active
@@ -2277,7 +2277,35 @@ verification/rtdb/RTDB/System/Multi/RootPromotion.lean	-	lean	keep	r-w10-system	
 verification/rtdb/RTDB/System/Multi/PublicationCycle.lean	-	lean	keep	r-w10-system	RTDB.System.Multi.PublicationCycle (Path.safe, Safe.recover, Path.removed, Path.generations, one)	design	active
 verification/rtdb/RTDB/System/Multi/SplitReclamation.lean	-	lean	keep	r-w10-system	RTDB.System.Multi.HistoryReclamation (afterElection, Retired)	design	active
 verification/rtdb/RTDB/System/Multi/SeatRecovery.lean	-	lean	keep	r-w10-system	RTDB.System.Multi.SeatRecovery (Claim, Stored, Stand.current, send, poll, poll_acknowledges, unverified_latches, latched_sends_nothing, submitted, wrong_segment, wrong_end, revoked, definite_and_unknown, Recovery.admits, admits_iff, head_only_admits_gap, head_only_admits_wrong_origin, contiguous_admits, restart, correspondence; rtdb_log::seat Seat::send_on, VerifiedPending; writer recovery.rs recover_prefix and resume_position; shells/funded-clock-range.json) [spec/writer.allium; rtdb-log, rtdb-writer]	design	active
-verification/rtdb/RTDB/System/Multi/SuccessorFlush.lean	-	lean	keep	r-w10-system	RTDB.System.Multi.SuccessorFlush (applied, released, schedule, Settlement, settle, skipped, immediate, frontier, Flush, native) [spec/writer.allium; rtdb-writer; rtdb-tx]	design	active
-verification/rtdb/RTDB/Writer/LogHeadroom.lean	-	lean	keep	r-m16-09	RTDB.Writer.LogHeadroom (Class, reserve, ceiling, run, owed, reserve_le, ladder, client_bounded, flush_fits, strands_before, refused_after, premise_needed) [spec/writer.allium; GroupCommitQueuedWrites; rtdb-writer]	design	active
+verification/rtdb/RTDB/Writer/LogHeadroom.lean	-	lean	keep	r-w6-tenure	RTDB.Writer.LogHeadroom (Class, reserve, ceiling, run, owed, reserve_le, ladder, client_bounded, flush_fits, strands_before, refused_after, premise_needed) [spec/writer.allium; GroupCommitQueuedWrites; rtdb-writer]	design	active
 verification/rtdb/RTDB/System/Multi/SuccessorFlush.lean	-	lean	keep	r-w10-system	RTDB.System.Multi.SuccessorFlush (decided, claimed, applied, released, schedule, Settlement, settle, skipped, immediate, frontier, Flush, native) [spec/writer.allium; rtdb-writer; rtdb-tx]	design	active
 verification/rtdb/RTDB/System/Multi/SuccessorCapacity.lean	-	lean	keep	r-w10-system	RTDB.System.Multi.SuccessorCapacity (Phase, phases, slots, slots_eq, charged, customer, coordinates, superseded, inherited, Framed, framed_replay, whole, single, single_framed, batched, versioned, unversioned, Funds, funds_successor, Admits, unified, carriedTo, carried, starved, oneShort, shortRotation, admitted) [spec/writer.allium; rtdb-writer; rtdb-tx]	design	active
+rust/crates/erasure/src/passes/collection.rs	reclaim_kernel_step	verus	keep	r-w3-reclaim	RTDB.Reclaim.Kernel collection pass input	design	active
+rust/crates/erasure/src/passes/collection/history_floor.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim.Kernel history-floor collection input	design	active
+rust/crates/erasure/src/passes/collection/root_objects.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim.Kernel root-object collection input	design	active
+rust/crates/erasure/src/passes/collection/root_objects.rs	reclaim_kernel_step	verus	keep	r-w3-reclaim	RTDB.Reclaim.Kernel root-object collection step input	design	active
+rust/crates/erasure/src/passes/erasure/frames.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim.Kernel erasure frames input	design	active
+rust/crates/fold-persisted/src/catalog/pages.rs	fold	verus	keep	r-w2-fold	RTDB.Recovery.CheckpointReadback catalog pages input	design	active
+rust/crates/fold-persisted/src/catalog/pages/root.rs	fold	verus	keep	r-w2-fold	RTDB.Recovery.CheckpointReadback root pages input	design	active
+rust/crates/fold-persisted/src/catalog/roots.rs	fold	verus	keep	r-w2-fold	RTDB.Recovery.CheckpointReadback catalog roots input	design	active
+rust/crates/fold-persisted/src/sections/catalog.rs	fold	verus	keep	r-w2-fold	RTDB.Recovery.CheckpointReadback catalog sections input	design	active
+rust/crates/history/src/frame_header.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameAddress frame header input	design	active
+rust/crates/reclaim-ledger/src/collection.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim.Kernel ledger collection input	design	active
+rust/crates/reclaim-ledger/src/collection/frontier.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim.Kernel ledger frontier input	design	active
+rust/crates/reclaim/src/removal.rs	reclaim_kernel_step	verus	keep	r-w3-reclaim	RTDB.Reclaim.PhysicalRemoval removal step input	design	active
+rust/crates/writer/src/pipeline/cut_evidence.rs	fold	verus	keep	r-w2-fold	RTDB.Recovery.Cover cut evidence input	design	active
+rust/crates/writer/src/pipeline/flush.rs	fold	verus	keep	r-w2-fold	RTDB.Recovery.Cover writer flush input	design	active
+rust/crates/writer/src/pipeline/restore.rs	fold	verus	keep	r-w2-fold	RTDB.Recovery.Tail writer restore input	design	active
+rust/crates/writer/src/pipeline/writer/append.rs	fold	verus	keep	r-w2-fold	RTDB.Recovery.Tail writer append input	design	active
+verification/rtdb/shells/native-decisions.json	-	shell	keep	r-w10-system	RTDB.System.Multi native decision shell bindings	design	active
+rust/crates/history/src/certificate.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameCommitment certificate input	design	active
+rust/crates/history/src/frame_facts.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameCommitment frame facts input	design	active
+rust/crates/history/src/writer_evidence.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameCommitment writer evidence input	design	active
+rust/crates/log/src/seal_pack.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameCommitment seal pack input	design	active
+rust/crates/log/src/sealed_frame.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameCommitment sealed frame input	design	active
+rust/crates/log/src/segment_log/commitment.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameCommitment segment log commitment input	design	active
+rust/crates/reclaim-ledger/src/collection/retirement.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim.Kernel collection retirement input	design	active
+rust/crates/writer/src/pipeline/cut_evidence.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim.Kernel writer cut evidence input	design	active
+rust/crates/writer/src/pipeline/flush.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim.Kernel writer flush input	design	active
+rust/crates/writer/src/pipeline/park.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim.Kernel writer park input	design	active
+rust/crates/writer/src/pipeline/seat.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameCommitment writer seat input	design	active

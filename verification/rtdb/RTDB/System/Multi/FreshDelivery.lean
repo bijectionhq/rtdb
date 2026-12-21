@@ -141,7 +141,7 @@ theorem recover (input : ThirdTenure.Input s 22) (claim data : R)
       exact boundary.2.1
     · rw [two]
       exact boundary.2.2.1
-  have exactEnd := Nat.le_antisymm (acceptedAt.trans limit.le) covers
+  have exactEnd := Nat.le_antisymm (Nat.le_trans acceptedAt (Nat.le_of_eq limit)) covers
   rw [exactEnd] at chain
   have named : ack.chain.head?.bind (FreshFlush.sectionOf codec owner) = some (.cover id 28) := by
     rw [chain]
@@ -152,7 +152,7 @@ theorem recover (input : ThirdTenure.Input s 22) (claim data : R)
     have one := ReadPages.last (states := states) (j := j) page
     rw [after, records, stop] at one
     exact one
-  let delivery : Delivery line src linked 24 29 :=
+  let delivery : RecoveredImage.Delivery line src linked 24 29 :=
     { base := read.view, i := i, xs := xs
       anchor := .winner registered bound selected prior folded
       first := j, last := j, limit := 29, bytes := rows, pages := authenticated

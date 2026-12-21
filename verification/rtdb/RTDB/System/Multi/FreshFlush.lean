@@ -154,7 +154,7 @@ theorem fresh (r : Reservation 3 24) (before : Schedule.RS) (kind : Schedule.Tim
     change Schedule.W.onFlush Schedule.fixed r.writer = _
     rw [Schedule.W.onFlush, ite_eq_left ready]
   refine ⟨?_, r.next, (selection r (by rw [timed] <;> exact clear)).mpr ready.2, ?_, ?_, ?_⟩
-  · have lt : live.absorbed < 64 := by omega
+  · have lt : live.absorbed < 64 := Nat.lt_succ_of_le (head ▸ absorbed)
     simp [completed, FrozenPredecessor.completed_tick, head, lt]
   · rw [timed]
     simp only [Schedule.absorb, Schedule.Stamp.after, at23] <;> rfl
@@ -175,6 +175,17 @@ positions in the single table group. They do not prove upload custody. -/
 def tip29 (t : Keeper R) (own a b pub cover : R) : Keeper R :=
   RegisteredPublication.afterTables (report t 3 24 own votes) 25 a b pub cover
 
+private theorem report_wlen3 (s : Keeper R) (k : Nat) (v : R) :
+    (report s 3 k v votes).wlen 3 = s.wlen 3 + 1 := by
+  change upd s.wlen 3 (s.wlen 3 + 1) 3 = s.wlen 3 + 1
+  simp [upd]
+private theorem report_log3 (s : Keeper R) (k : Nat) (v : R) (p : Nat) :
+    (report s 3 k v votes).log 3 p = if p = s.wlen 3 + 1 then v else s.log 3 p := by
+  change (if (3 : Nat) = 3 ∧ p = s.wlen 3 + 1 then v else s.log 3 p) = _
+  simp
+private theorem report_installed (s : Keeper R) (k : Nat) (v : R) :
+    (report s 3 k v votes).installed = s.installed := rfl
+
 theorem packets (ready : Synchronized t 22 24) (own a b pub cover : R) :
     let u := tip29 t own a b pub cover
     Steps HistoryA.hash [] t u ∧ Synchronized u 22 29 ∧
@@ -186,11 +197,12 @@ theorem packets (ready : Synchronized t 22 24) (own a b pub cover : R) :
   obtain ⟨more, done, committed, ack, same, hot, slots⟩ :=
     RegisteredPublication.suffixPackets x (by decide) a b pub cover
   obtain ⟨_, active⟩ := ready
-  refine ⟨one.trans more, done, committed, ack, same, hot, ?_, slots⟩
+  refine ⟨one.trans more, done, committed, ack, same.trans (report_installed t 24 own), hot, ?_, slots⟩
   have head : u.head = .hot 3 := hot
   unfold history
   rw [head]
-  simp [u, tip29, RegisteredPublication.afterTables, report, quorum, accept, write, upd, active.tip]
+  simp only [u, tip29, RegisteredPublication.afterTables, report_log3, report_wlen3, active.tip]
+  simp
 
 open RegisteredPublication.Installation (seated tables frozen published28)
 open _root_.Logkeeper.RecurringPublication (attest attested)
@@ -208,8 +220,15 @@ theorem interrupted :
       some ⟨3, 26, 66, .publish .batches 64, 64, 24, 65, 24, 27⟩ ∧
     let later := Schedule.step Schedule.fixed frozen (.tx (.at .terminal 26))
     later.rs.dirty = true ∧ later.rs.stamp.row = 26 ∧
-    later.rs.cut = frozen.rs.cut ∧ Schedule.advance later .cut = later :=
-  ⟨(selection tables rfl).mpr ⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    later.rs.cut = frozen.rs.cut ∧ Schedule.advance later .cut = later := by
+  have hFrozenCut : frozen.rs.cut = some ⟨24, seated.rs.stamp, false⟩ := rfl
+  have hFrozenCut2 : frozen.rs.cut = some ⟨24, ⟨24, 24, 24⟩, false⟩ := rfl
+  refine ⟨(selection tables rfl).mpr ⟨rfl, rfl⟩, rfl, hFrozenCut, rfl, ?_⟩
+  intro later
+  have hCut : later.rs.cut = some ⟨24, ⟨24, 24, 24⟩, false⟩ := rfl
+  refine ⟨rfl, rfl, hCut.trans hFrozenCut2.symm, ?_⟩
+  change Schedule.W.onFlush Schedule.fixed later = later
+  simp [Schedule.W.onFlush, hCut]
 
 /-- A stopped upload, a later transaction and the first resumed file.
 Reusing the live version would publish 66 instead of 64.
@@ -270,10 +289,14 @@ theorem issued {s : Keeper R} (reachable : Reachable HistoryA.hash [] s)
     packets sync own a b pub cover
   obtain ⟨_, _, _, _, _, _, _, _, reference⟩ :=
     RegisteredPublication.Installation.shifted digest
-  let before := Schedule.exec Schedule.fixed Schedule.init
-    (List.replicate 22 (.tx .imported) ++ [.tx (.at .claim 23)])
+  let beforeRS : Schedule.RS :=
+    { lsn := 23, stamp := ⟨23, 23, 23⟩, floor := 0, kept := 0, cut := none,
+      stored := some ⟨0, 0, ⟨0, 0, 0⟩, 0⟩, owed := false, dirty := true }
+  have hSeated : tables.writer.rs =
+      { lsn := 24, stamp := ⟨24, 24, 24⟩, floor := 0, kept := 0, cut := none,
+        stored := some ⟨0, 0, ⟨0, 0, 0⟩, 0⟩, owed := false, dirty := true } := rfl
   obtain ⟨completed, _, append, frame, _⟩ :=
-    fresh tables before.rs .terminal 24 rfl rfl rfl rfl live head absorbed
+    fresh tables beforeRS .terminal 24 rfl rfl rfl (by rw [hSeated]; rfl) live head absorbed
   exact ⟨installed, rfl, completed, frame, append, step.trans more, done, last,
     h25, h26, h27, h28, h29, reference⟩
 

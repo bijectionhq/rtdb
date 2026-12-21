@@ -202,7 +202,7 @@ theorem authorized (old tail digest checked : Nat) (s : Scope)
   have reached := Reclaim.Compaction.writer_admission_outputs_reachable registered (file digest)
     (List.mem_singleton.mpr rfl)
   refine ⟨grant.publication, registered, safe _ reached, ?_, published old tail digest⟩
-  have room : RootPublication.margin s.issued checked = true := decide_eq_true ⟨finite, timely⟩
+  have room : RootPublication.margin s.issued checked = true := decide_eq_true (by omega)
   have accepted : Bounded.decideB (resident old tail) 58 (job digest) = .applied := rfl
   unfold submit
   simp [accepted, ordered, room, stable s ends quiet]
@@ -245,7 +245,7 @@ theorem readback (version : E → Nat) (hash : Pages.Bytes → Nat)
     TwoFile.opened version db old tail a b ok
   have ready : submit (resident old tail) s digest checked (receipts s digest) ends =
       some (job digest) := by
-    have room : RootPublication.margin s.issued checked = true := decide_eq_true ⟨finite, timely⟩
+    have room : RootPublication.margin s.issued checked = true := decide_eq_true (by omega)
     have accepted : Bounded.decideB (resident old tail) 58 (job digest) = .applied := rfl
     simp [submit, accepted, ordered, room, stable s ends quiet]
   refine ⟨?_, ?_, published old tail digest⟩

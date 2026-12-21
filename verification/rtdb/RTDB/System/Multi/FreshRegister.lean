@@ -44,7 +44,7 @@ def media (s : Store A D) (db digest : Nat) (im : Image A) (old : D) : Store A D
 theorem sample (s : Store A D) (db digest : Nat) (im : Image A) (old : D) :
     (media s db digest im old).register db 24 =
       ((plan digest).finish (s.digest (writePages im)) (prior old) checks).value.roots 24 := by
-  simp only [media, view, ite_eq_left (Eq.refl db)]
+  simp only [media, view, ↓reduceIte]
 
 theorem binding {s : Store A D} (db digest : Nat) (im : Image A) (old : D) (b : Binding s) :
     Binding (media s db digest im old) := ⟨b.header, b.catalog⟩
@@ -63,7 +63,7 @@ variable (s : Store A D) (db digest : Nat) (im : Image A) (old : D)
 
 theorem won :
     ((media s db digest im old).register db 24).winner = some (s.digest (writePages im)) := by
-  rw [sample, Plan.finish, ite_eq_left accepted]
+  simp only [sample, Plan.finish, accepted, ↓reduceIte]
   exact RootPublication.winner (p := plan digest) (current old) (free old) rfl (by decide : 24 ≤ 25)
 
 /-- The first send protects the new catalog after the table group.
@@ -121,7 +121,7 @@ theorem interrupted {r : RootRef Nat D} (read : Opened s r)
     cases impossible
   · exact FreshFlush.overtaken digest { checks with refreshed := mark } changed d (prior old)
       (by decide : checks.canStage = true)
-  · simp only [uploaded, view, ite_eq_left (Eq.refl db)]
+  · simp only [uploaded, view, ↓reduceIte]
     exact (RootPublication.staged (p := plan digest) (catalog := d) (current old)).2.trans (free old)
   · rw [database, cut, ← read.checked, same]
     exact won s db digest im old
@@ -161,6 +161,11 @@ theorem retry (d rival : D) (different : rival ≠ d) :
   refine ⟨rfl, Or.inr (Or.inl ?_), rfl, fun eq => different (Option.some.inj eq), rfl, rfl⟩
   change d ∈ [d, rival, d]
   simp
+
+private theorem report_pool (s : ThirdTenure.Keeper R) (S n : Nat) (r : R) (v : Nat → Bool) :
+    (_root_.Logkeeper.ControlPackets.report s S n r v).pool = s.pool := rfl
+private theorem report_ver (s : ThirdTenure.Keeper R) (S n : Nat) (r : R) (v : Nat → Bool) :
+    (_root_.Logkeeper.ControlPackets.report s S n r v).ver = s.ver := rfl
 
 /-- Scope equality checks the pool, segment, head version, writer epoch,
 register generation and cut together. The resolver is still physical input. -/
@@ -208,8 +213,14 @@ theorem observed [DecidableEq R] {t : ThirdTenure.Keeper R}
       (FreshFlush.tableOf codec o) (FreshFlush.sectionOf codec o) files
       ((congrArg (FreshFlush.sectionOf codec o) h28).trans published)
       ((congrArg (FreshFlush.sectionOf codec o) h29).trans covered)
+  have uPool : u.pool = t.pool := by
+    simp only [u, FreshFlush.tip29, RegisteredPublication.afterTables, report_pool]
+  have uVer : u.ver = t.ver := by
+    simp only [u, FreshFlush.tip29, RegisteredPublication.afterTables, report_ver]
   have shape : expected = ⟨db, t.pool, 3, t.ver, 3, 3, 24⟩ := by
-    simp only [expected, book, Plan.finish, accepted, ite_true, Plan.registered,
+    dsimp only [expected]
+    rw [uPool, uVer]
+    simp only [book, Plan.finish, accepted, ite_true, Plan.registered,
       (positions digest).1] <;> rfl
   rw [shape, exact_read, won]
   constructor

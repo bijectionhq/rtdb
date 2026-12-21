@@ -59,6 +59,7 @@ variable {V A : Type} [DecidableEq (Compose.Database.Slot V)]
   {i digest : Nat} {xs : List (Chunk V A)} {m out : Material}
   {ref : RootRef Nat (List (Compose.Database.Slot V))}
 
+omit [DecidableEq (Compose.Database.Slot V)] in
 /-- The object is read at the same name after the boot increment.
 The header request and object codec remain physical obligations. -/
 theorem reboot {boot : Nat} {apps : Compose.DatabaseId → Compose.Database.Replica}
@@ -137,7 +138,7 @@ theorem openCut
   intro t db j
   have later : Steps HistoryA.hash [] (ThirdTenure.installed start 22) t := by
     rw [← installed]
-    exact (line.interval (ordered.trans publication.later)).steps
+    exact (line.interval (Nat.le_trans ordered publication.later)).steps
   obtain ⟨handoff, page, cert, after, rows⟩ := page28 input later same hot verified covers read
   obtain ⟨logEq, storeEq, fresh⟩ := reboot running crash restart
   have projection : j = backend.journal before.log db := by unfold j; rw [logEq]
@@ -184,7 +185,8 @@ theorem openCut
       rw [storeEq]; exact physical
     have booted : bootCatalog replacement object decode store.digest store.register got =
         some (m, directory (Retained.project (events xs))) := by
-      simp [bootCatalog, loaded, identity, position, headerEq, header, samePages, pub.won, decoded_write]
+      simp [bootCatalog, loaded, identity, position, headerEq, header, samePages, pub.won]
+      exact decoded_write ⟨m, Retained.project (events xs)⟩
     rw [booted, Option.bind_some, after, rows,
       resumePage_replay src linkedA 24 28 _ _ (by rw [List.length_map]; rfl) opened links parsed]
     simp [replay, applied]
@@ -249,10 +251,10 @@ theorem coverReport (h : ThirdTenure.Input s 22) (rows : Nat → R) (count : Nat
   let f : Fact Nat := ⟨3, n, HistoryA.votes, (quorum z 3 (22 + count) cover).now, .writer⟩
   have fork : RepairFork s t n :=
     RepeatedFaults.repairContinuity (f := f) h path same last.hot List.mem_cons_self
-      rfl rfl rfl rfl last.present₂.2 trim.le unused alive base empty (by unfold n; omega)
+      rfl rfl rfl rfl last.present₂.2 (Nat.le_of_eq trim) unused alive base empty (by unfold n; omega)
   obtain ⟨kept, key, _⟩ := fork.access 25 (by decide) nonempty
   have direct := voterSuffix (n := n) (f := f) (j := 2) handoff List.mem_cons_self rfl rfl rfl
-    kept key (by decide) rfl last.present₂.2 (trim.le.trans (by decide : 23 ≤ 25))
+    kept key (by decide) rfl last.present₂.2 (Nat.le_trans (Nat.le_of_eq trim) (by decide : 23 ≤ 25))
   obtain ⟨yes, no, _⟩ := LossInquiry.repairedPage fork last.hot cert
     (by decide : 22 ≤ 24) nonempty
   obtain ⟨root, verified⟩ := cert.witness
@@ -286,12 +288,18 @@ theorem repair28 (h : ThirdTenure.Input s 22) (claim data a b pub cover : R) :
   obtain ⟨hand, hot, direct, _, fork, yes, still, read, missing, cp, pos, valid, left, right⟩ :=
     ordinary28 h claim data a b pub cover
   obtain ⟨page, named, offset, _, rows⟩ :=
-    LossInquiry.readablePage hand.reached valid pos.ge (by decide : 24 ≤ 28) direct
+    LossInquiry.readablePage hand.reached valid (Nat.le_of_eq pos.symm) (by decide : 24 ≤ 28) direct
       (fun _ _ _ _ => by simp [history, hot])
   have checked : page.checkpoint.Verified HistoryA.hash [] bad := named.symm ▸ right
+  obtain ⟨_, ready, _⟩ := RegisteredPublication.ordinary h claim data a b pub cover
+  obtain ⟨_, _, _, _, _, _, h25, h26, h27, h28⟩ := RegisteredPublication.packets ready a b pub cover
+  have hRecs : (List.range' (24 + 1) (28 - 24)).map (history t) = [a, b, pub, cover] := by
+    change [history t 25, history t 26, history t 27, history t 28] = [a, b, pub, cover]
+    dsimp only [t, reported24]
+    rw [h25, h26, h27, h28]
   exact ⟨fork, yes, still, read, missing,
     ⟨page.checkpoint, checked, page.after, page.records, page.available, page.proofAt⟩,
-    (congrArg Checkpoint.through named).trans pos, offset, rows.trans rfl,
+    (congrArg Checkpoint.through named).trans pos, offset, rows.trans hRecs,
     named.symm ▸ left, page.verified⟩
 
 variable {Site : Type}

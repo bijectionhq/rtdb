@@ -126,11 +126,8 @@ theorem fenced (p : Plan) (catalog : D) (prior : Tagged D) (c : Checks)
 
 private theorem late_margin {issued now : Nat} (late : issued + 600000000 ≤ now) :
     margin issued now = false := by
-  apply decide_eq_false
-  intro active
-  have bound := Nat.add_le_add_right late 300000000
-  rw [Nat.add_assoc] at bound
-  exact (Nat.not_lt.mpr bound) active.2
+  simp only [margin, decide_eq_false_iff_not]
+  omega
 
 theorem beforePut (p : Plan) (catalog : D) (prior : Tagged D) (c : Checks)
     (late : c.tableIssued + 600000000 ≤ c.tableCheck ∨
