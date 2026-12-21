@@ -52,6 +52,9 @@
 -- An ordered Witnessed guard judges the exact signed index range from the answering cut through the predecessor.
 -- A later matching occurrence invalidates the guard even if another commit has removed it.
 -- Ordered and live witnesses retain the earliest router or corpus epoch change within the judged prefix.
+-- On one admitted history, consider lifecycle and calibration writes independently, including overlays.
+-- A router table with no overlaid rows and both last live write and flushed cut at or below the basis needs no range read for this judgment.
+-- This exclusion never discharges erasure, selected corpus statistics, membership, clock or signed range dependencies.
 -- Merge complete signed commits and their kept counts only before that change, since a tie invalidates at the same position.
 -- Each reader still requires its own context, visibility, time and matching rule.
 -- Public Submit binds claims and the expected incarnation in its canonical request, and Publish binds the claims in all joined parts.

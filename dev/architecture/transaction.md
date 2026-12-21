@@ -261,7 +261,19 @@ When an ordinary place or family read has no signed footprint or that footprint 
 An indexed place-set observation preserves its signed membership dependency through footprint widening.
 The ordered and live judges derive the single part from the predecessor through `witness_part_at`.
 After context validation each part keeps the earlier router or corpus epoch change.
-Both judges consume only its position, so the minimum across parts bounds the merge of signed commits and kept counts strictly before that position.
+For each router table separately, `HeadState::may_have_written_since` checks the last live write, installed flush cut and presence of overlay rows.
+`LiveIndex::apply` and `apply_group` advance table writes, and `head::absorbed` requires each table flushed through the cut before `LiveIndex::absorb` removes those marks.
+An interrupted flush therefore leaves the live evidence or an installed covering flush.
+A later flush can include unrelated work, so a candidate still needs scoped decoding.
+A calibration changes the probe budget without a lifecycle write, while activation can change routing without a new model.
+`changed_router_places` needs the affected table and place, whereas `witness_part_at` also tests projection, generation, owner and position.
+The feed admission check stays outside serving, so a quiet window needs no storage admission.
+The exclusion concerns witness reads only, since write-side index derivation can need the complete current routers.
+`Core.ChangePosting.Summary.router_window` relates each judged prefix under physical write coverage.
+An empty page still depends on the gaps searched, a limited page on its passed ordering range and ties, and a join on both inputs including negative probes.
+For example, inserting the same right key can complete one inner join while leaving another equally empty probe untouched.
+The selected corpus can change on an unrelated document and the live clock can expire a hit without a commit.
+Both judges consume only the earliest router or epoch position, so the minimum across parts bounds the merge of signed commits and kept counts strictly before that position.
 A later change cannot move an earlier conflict, and a tie cannot change its stamp.
 An empty range still needs both signs, including the removal of an old match whose replacement no longer qualifies.
 Only the prefix boundary is common to the judges.

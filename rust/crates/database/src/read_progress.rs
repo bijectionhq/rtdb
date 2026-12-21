@@ -336,8 +336,9 @@ impl FeedActivity {
 }
 
 pub(crate) fn router_rows_changed(head: &HeadState, after: u64) -> bool {
-    use rtdb_tx::typed::routers::{router_generations_table, router_models_table, router_table_changed};
-    [router_generations_table(), router_models_table()].iter().any(|table| router_table_changed(head, table, after))
+    use rtdb_tx::typed::routers::{router_generations_table, router_models_table};
+    let after = rtdb_value::coord::Version(after);
+    [router_generations_table(), router_models_table()].iter().any(|table| head.may_have_written_since(table, after))
 }
 
 /// The immutable family baseline of an open change feed.

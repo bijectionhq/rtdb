@@ -403,6 +403,15 @@ impl HeadState {
 
     pub fn live(&self) -> &LiveIndex { self.snapshot().live() }
 
+    /// Negative evidence for a row write on this installed history only.
+    /// A flush can overshoot the last write. Private and staged rows need
+    /// inspection even when both durable frontiers are quiet.
+    pub fn may_have_written_since(&self, table: &TableRef, after: Version) -> bool {
+        self.live().last_writes().get(table).is_some_and(|at| at.tx_id.0 > i64::try_from(after.0).unwrap_or(i64::MAX))
+            || self.catalog().flushed(table).is_some_and(|through| through > after)
+            || self.snapshot().overlay_segments(table).next().is_some()
+    }
+
     /// Loads the leaves of `tables` through the page cache and puts their files in the snapshot's view.
     /// The view keeps the other tables only while their leaves stay resident, so it never outgrows the cache.
     /// Those of `tables` whose files the catalog holds and this head's view does not read yet.
@@ -1037,6 +1046,26 @@ mod tests {
         let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_keys::memory::lineage_keys()).unwrap();
         let first = head.step(Version(3), &flush(docs(), 2, 10)).unwrap();
         (first.clone(), first.step(Version(4), &flush(other(), 2, 11)).unwrap())
+    }
+
+    #[test]
+    fn write_candidates_follow_live_absorbed_and_private_rows_independently() {
+        let store = rtdb_unit_store::memory::writer();
+        let (first, both) = flushed_head(&store);
+        for head in [&first, &both] {
+            assert!(head.may_have_written_since(&other(), Version(1)));
+            assert!(!head.may_have_written_since(&other(), Version(2)));
+            assert!(head.may_have_written_since(&docs(), Version(1)));
+            assert!(!head.may_have_written_since(&docs(), Version(2)));
+        }
+        let memory = MemoryBudget::new(1 << 20);
+        let live = put(both.live(), &other(), 3, &memory);
+        let segments = BTreeMap::from([(other(), Arc::clone(live.tables().get(&other()).unwrap()))]);
+        let snapshot = both.snapshot().with_transaction_segments(live.latest_completed_tx().unwrap(), &segments).unwrap();
+        let staged = both.clone().with_snapshot(snapshot);
+        assert!(Arc::ptr_eq(both.catalog(), staged.catalog()));
+        assert!(staged.may_have_written_since(&other(), Version(2)));
+        assert!(!staged.may_have_written_since(&docs(), Version(2)));
     }
 
     #[test]

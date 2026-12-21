@@ -171,12 +171,6 @@ pub(crate) fn calibrated_scope(cells: &StructFields<Value>) -> Result<Option<Rou
     model_id(cells).map(|id| Some(id.scope))
 }
 
-/// Whether this head holds a write of the router table `table` above `after`. A flushed write counts by its flush.
-pub fn router_table_changed(head: &HeadState, table: &rtdb_value::id::TableRef, after: u64) -> bool {
-    head.live().last_writes().get(table).is_some_and(|at| at.tx_id.0 > i64::try_from(after).unwrap_or(i64::MAX))
-        || head.catalog().flushed(table).is_some_and(|through| through.0 > after)
-}
-
 /// The logical places whose routing changed in this held activity window, by a lifecycle transition or a calibration.
 pub async fn changed_router_places(
     head: &HeadState, storage: &Arc<BufferPool>, after: Version, cut: TimedCut, through: Version,
@@ -187,8 +181,9 @@ pub async fn changed_router_places(
     if !head.snapshot().contains_table(&lifecycle) { return Ok(BTreeSet::new()); }
     let mut admission = Admission::read(storage.read_memory())?;
     let models = router_models_table();
-    let calibrated = router_table_changed(head, &models, after.0);
-    let keys = std::iter::once(&lifecycle).chain(calibrated.then_some(&models)).map(|table| ReadKey::Range {
+    let transitioned = head.may_have_written_since(&lifecycle, after);
+    let calibrated = head.may_have_written_since(&models, after);
+    let keys = transitioned.then_some(&lifecycle).into_iter().chain(calibrated.then_some(&models)).map(|table| ReadKey::Range {
         table: table.clone(), lo: Vec::new(), hi: Vec::new(),
     }).collect();
     let reads = prefetch(head, storage, &keys, cut, &mut admission).await?;
@@ -202,6 +197,7 @@ pub async fn changed_router_places(
             }
         }
     }
+    if !transitioned { return Ok(places); }
     for (_, events) in reads.range(&lifecycle, &[], &[])? {
         for event in events {
             let StoredOperation::Put(cells) = &event.operation else { continue; };

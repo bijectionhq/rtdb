@@ -175,4 +175,52 @@ theorem Summary.two_readers (summary : Summary since full kept)
     (not_congr (summary.bounded_seen router epoch (pos - 1) guard)))
     (summary.bounded_seen router epoch through live)
 
+/-- The absorption cut may drop the live mark only once the installed
+table flush covers the cut. Before installation the old live mark remains. -/
+theorem absorption_preserves_candidate (live flushed cut : Nat)
+    (installed : cut ≤ flushed) :
+    (since < live ∨ since < flushed) ↔
+      (since < (if live ≤ cut then 0 else live) ∨ since < flushed) := by
+  split <;> omega
+
+/-- A live write is covered by the table's last write, an absorbed
+write by its flush cut. An overlay has neither bound and forces a read.
+The bound is on all physical writes, before scope or phase selection. -/
+theorem router_candidates {Event : Type} (events : List (Nat × Event))
+    (live flushed through : Nat) (overlay : Bool) (select : Event → Prop)
+    (covered : ∀ e ∈ events, e.1 ≤ live ∨ e.1 ≤ flushed ∨ overlay = true) :
+    seen since through select events ↔
+      ((since < live ∨ since < flushed ∨ overlay = true) ∧ seen since through select events) := by
+  refine ⟨fun hit => ⟨?_, hit⟩, And.right⟩
+  obtain ⟨p, row, mem, after, _⟩ := hit
+  rcases covered (p, row) mem with h | h | h
+  · exact .inl (Nat.lt_of_lt_of_le after h)
+  · exact .inr (.inl (Nat.lt_of_lt_of_le after h))
+  · exact .inr (.inr h)
+
+/-- The feed and each judge may use different scope tests. At every
+prefix both router sources can be gated independently, leaving selected
+epoch changes and the reader's clock obligation intact. -/
+theorem Summary.router_window {Event : Type} (summary : Summary since full kept)
+    (life models : List (Nat × Event)) (ll lf ml mf through : Nat)
+    (lo mo : Bool) (rows : Row → Prop) (transition calibration : Event → Prop)
+    (other : Prop)
+    (lc : ∀ e ∈ life, e.1 ≤ ll ∨ e.1 ≤ lf ∨ lo = true)
+    (mc : ∀ e ∈ models, e.1 ≤ ml ∨ e.1 ≤ mf ∨ mo = true) :
+    (seen since through rows full ∨ seen since through transition life ∨
+      seen since through calibration models ∨ other) ↔
+    (seen since through rows kept ∨
+      ((since < ll ∨ since < lf ∨ lo = true) ∧ seen since through transition life) ∨
+      ((since < ml ∨ since < mf ∨ mo = true) ∧ seen since through calibration models) ∨ other) :=
+  or_congr (summary.seen_iff through rows)
+    (or_congr (router_candidates life ll lf through lo transition lc)
+      (or_congr (router_candidates models ml mf through mo calibration mc) Iff.rfl))
+
+theorem calibration_without_lifecycle :
+    ¬ seen 3 4 (fun _ : Bool => True) [] ∧
+      seen 3 4 (fun calibrated => calibrated = true) [(4, true)] := by
+  constructor
+  · simp [seen]
+  · exact ⟨4, true, List.mem_cons_self, by decide, by decide, rfl⟩
+
 end RTDB.Core.ChangePosting

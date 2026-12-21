@@ -410,7 +410,8 @@ The next model-row commit binds the measured list budget to the activation versi
 The router tree and signed section identity stay the same.
 A calibration writes no lifecycle row and no row of the table, yet it changes how many cells an approximate read opens.
 Live judgments, witness guards and answer guards therefore read it as a router change (`first_calibration`), and the change feed selects the watchers of its place (`changed_router_places`).
-A vector footprint does not say whether its read was exact, so an exact watcher also reads again.
+Explicit exact and label-scoped reads record exact vector ranges without router dependencies.
+An unrestricted approximate read that fell back to the same flat rows still watches for activation.
 A sample unit erase taints the entire generation and purges the model versions and their learned sections.
 The writer makes the calibration its next router job and keeps the activation pinned through publication in the same maintenance pass.
 If the activation cut has retired across a restart, the planner stages a new generation from a retained cut.

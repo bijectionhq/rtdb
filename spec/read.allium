@@ -1418,6 +1418,8 @@ entity TypedChangeFeed {
     -- Each captured text partition and each published corpus epoch contributes its logical place even without a matching posting.
     -- Membership contributes its registry place directly, including when a data range has identical bytes.
     -- Registry, partitioned text, summary and census premises alone never add router dependencies.
+    -- A model-only calibration selects router watchers even when no generation or selected row changed.
+    -- Read only candidate router tables at the held head and require judgment if a candidate cannot be inspected.
     -- Each live registration contributes its applied table, place, router and control postings once.
     -- A whole-table posting shadows narrower postings without deleting them.
     -- Cancellation or lapse subtracts only that owner's contribution, including after reuse of an id.

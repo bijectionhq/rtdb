@@ -574,11 +574,15 @@ fn witness_part_at(
             Some(Version(latest.max(since)))
         } else {
             let (lo, hi) = crate::typed::routers::generation_bounds(&table)?;
-            let rows = view.reads.range(&lifecycle, &lo, &hi)?;
-            let transition = first_router_change(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at, &owned)?;
+            let transition = if view.head.may_have_written_since(&lifecycle, Version(since)) {
+                let rows = view.reads.range(&lifecycle, &lo, &hi)?;
+                first_router_change(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at, &owned)?
+            } else {
+                None
+            };
             // A model row holds the whole router, so it is read only where one was written since the witness.
             let models = crate::typed::routers::router_models_table();
-            let calibration = if crate::typed::routers::router_table_changed(view.head, &models, since) {
+            let calibration = if view.head.may_have_written_since(&models, Version(since)) {
                 let rows = view.reads.range(&models, &lo, &hi)?;
                 first_calibration(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at, &owned)?
             } else {
