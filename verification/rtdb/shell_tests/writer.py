@@ -2165,8 +2165,8 @@ class WriterShellTests(ShellCase):
                 original, (mutant,),
             )
         for original, mutant in (
-            ("seen.max(head)", "head"),
-            ("probe && next.records.is_empty() && next.head < expected", "next.records.is_empty()"),
+            ("this.head.map(|seen| seen.0)", "None"),
+            ("expected.0, probe, next.records.is_empty()", "expected.0, true, next.records.is_empty()"),
         ):
             self.check_rejected_replacements(
                 "multi-replay", "only a probe can finish below the requested position", original, (mutant,),
@@ -2176,17 +2176,17 @@ class WriterShellTests(ShellCase):
                 "multi-replay", "extension errors stop only at the requested occurrence",
                 comparison, ("false",),
             )
-        ordered = "if !replay_order::admits_page_position(current.floor.0, current.head.0, end.0, expected.0, at.0) {"
+        ordered = "replay_order::deliver(current.floor.0, current.head.0, end.0, expected.0, at.0, bytes)"
         self.check_rejected_replacements(
             "multi-replay", "the shared scan validates each position against its page and selected end",
-            ordered, ("if false {",),
+            ordered, (ordered.replace("expected.0", "at.0"),),
         )
 
     def test_record_scan_carries_the_admitted_next_position_and_preserves_unread_results(self):
-        cursor = "replay_order::PageProgress::Fetch(from) => Some(Lsn(from)),"
+        cursor = "Delivery::Record(payload, next) => (payload, next.map(Lsn)),"
         for shell, law, original, replacement in (
             ("multi-replay", "the shared scan validates each position against its page and selected end",
-             cursor, cursor.replace("Lsn(from)", "Lsn(from + 1)")),
+             cursor, cursor.replace("next.map(Lsn)", "None")),
             ("multi-replay", "resuming rechecks the applied record before extending the prefix",
              "if let Some(at) = verify.take() {", "if let None = verify.take() {"),
             ("suspension", "the scan rejects pruned records and gaps and returns the first matching position",

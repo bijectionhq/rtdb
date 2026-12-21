@@ -1030,6 +1030,16 @@ A matching head or report count supplies no discharge.
 
 ### Opening after trim
 
+The record stream in `segment_log/scan.rs` validates page bounds before deciding whether an empty tail probe can finish.
+`Log.Page.probe_end_iff` and `start_read` characterize a terminal probe and the first read from a nonempty logical page.
+`observed_bound` identifies the retained head as the least upper bound of all accepted record evidence and the initial promise.
+The [fold links](link/areas/fold/Equivalences.lean) check these decisions against `page_start` and `observed_head`.
+The production `deliver` function returns the supplied payload with exactly the next cursor, including exhaustion at the captured target.
+`admitted_page_extends_the_applied_prefix` proves both directions of admission on any finite sequence of position and page bounds after a captured prefix.
+It requires a nonempty sequence unless already at the target, and identifies the greatest observed head with an actual occurrence.
+The [source rules](shells/multi-replay.json) bind the asynchronous stream to these functions.
+Authenticity, delivery by the provider, cancellation, and preservation of the promise by the surrounding retained passes still require separate correspondence.
+
 `WriterCore::replay` calls `Committed::read_through` or `read_head`.
 In `read_prefix` the linked `after_trim` verdict can preserve a prefix, restart with the fixed stream when known, or refuse.
 The [fold harness](../verus/fold/journal_pages.rs) composes the production trim, checkpoint, successor and page decisions in `trim_and_open_leave_no_hole`.

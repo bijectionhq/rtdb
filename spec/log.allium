@@ -248,6 +248,10 @@
 -- A trim discards the attempt, preserving the promised end.
 -- An unsupported opening stops replay only at the first unread position, with earlier positions regressed and later ones gaps.
 -- An empty tail probe below the next LSN cannot discharge a promised position.
+-- Validate the reported floor and head before interpreting an empty page.
+-- A zero floor or a head below the floor predecessor is corrupt even on a probe.
+-- A trim takes precedence over an empty tail whenever the requested position is below the reported floor.
+-- An admitted occurrence releases its original payload with the exact successor, or without a successor at the inclusive end.
 -- A retained-prefix open refuses `rtdb/history-window` when concurrent trim advances the floor past the requested end rather than returning an empty prefix.
 -- A client encountering an HTTP 403 while reading hints in an unprovisioned zone receives the typed storage denial.
 -- An owner-feed Malformed is a definite, non-retryable refusal of the request.

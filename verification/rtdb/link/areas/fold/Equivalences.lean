@@ -1,5 +1,6 @@
 import RTDB.Core.Fold
 import RTDB.Link.Generated
+import RTDB.Log.Port
 import RTDB.Read.Ack
 import RTDB.Recovery.Cover
 import RTDB.Recovery.Readiness
@@ -73,6 +74,20 @@ theorem link_admits_page_position (floor pageHead target expected position : Nat
     admits_page_position floor pageHead target expected position ↔
       Logkeeper.Fold.Fold.admitsPagePosition floor pageHead target expected position = true := by
   simp [admits_page_position, Logkeeper.Fold.Fold.admitsPagePosition, and_assoc]
+
+theorem link_page_start (floor head expected : Nat) (probe empty : Bool) :
+    page_start floor head expected probe empty =
+      RTDB.Log.Page.start floor head expected probe empty := by
+  have malformed : ((head : Int) + 1 < (floor : Int)) ↔ head < floor - 1 := by omega
+  cases empty <;> simp [page_start, RTDB.Log.Page.start, malformed]
+
+theorem link_observed_head (previous : Option Nat) (head : Nat) :
+    observed_head previous head = RTDB.Log.Page.observedHead previous head := by
+  cases previous with
+  | none => simp [observed_head, RTDB.Log.Page.observedHead]
+  | some seen =>
+    simp [observed_head, RTDB.Log.Page.observedHead]
+    split <;> omega
 
 theorem link_after_page (requestedFrom applied target : Nat) (bounded : target < 2 ^ 64) :
     after_page requestedFrom applied target =

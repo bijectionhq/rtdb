@@ -49,6 +49,66 @@ namespace Page
 
 variable {Slot : Type} {first last : View Slot} {p : Nat}
 
+inductive Start where
+  | read
+  | probeEnd
+  | trimmed
+  | gap
+  | corrupted
+  deriving DecidableEq, Repr
+
+/-- The native floor is the first retained position. A page may carry no
+records even though a previous quorum evidenced the next position. -/
+def start (floor head expected : Nat) (probe empty : Bool) : Start :=
+  if floor = 0 ∨ head < floor - 1 then .corrupted
+  else if expected < floor then .trimmed
+  else if empty then
+    if probe ∧ head < expected then .probeEnd else .gap
+  else .read
+
+theorem probe_end_iff (floor head expected : Nat) (probe empty : Bool) :
+    start floor head expected probe empty = .probeEnd ↔
+      0 < floor ∧ floor - 1 ≤ head ∧ floor ≤ expected ∧
+      empty = true ∧ probe = true ∧ head < expected := by
+  cases empty <;> cases probe <;> simp [start] <;>
+    split <;> (try split) <;> (try split) <;> simp_all <;> omega
+
+theorem promised_empty (floor head expected : Nat) (positive : 0 < floor)
+    (wellFormed : floor - 1 ≤ head) (retained : floor ≤ expected) :
+    start floor head expected false true = .gap := by
+  simp [start, Nat.ne_of_gt positive, Nat.not_lt.mpr wellFormed, Nat.not_lt.mpr retained]
+
+theorem start_read (page : Page first) (nonempty : page.after < page.through) (probe : Bool) :
+    start (first.floor + 1) first.head (page.after + 1) probe page.records.isEmpty = .read := by
+  have available := page.available
+  have retained := page.retained
+  have populated : page.records.isEmpty = false := by
+    rw [List.isEmpty_eq_false_iff]
+    intro empty
+    have size := page_length page
+    rw [empty, List.length_nil] at size
+    omega
+  simp [start, populated, Nat.not_lt.mpr (show first.floor ≤ first.head by omega),
+    Nat.not_lt.mpr retained]
+
+def observedHead (previous : Option Nat) (head : Nat) : Nat :=
+  max (previous.getD 0) head
+
+/-- The last quorum may report a lower committed head. The carried promise
+is the least bound of all pages that supplied a record in this scan. -/
+theorem observed_bound (heads : List Nat) (prior : Option Nat) (bound : Nat) :
+    (heads.foldl (fun saved h => some (observedHead saved h)) prior).getD 0 ≤ bound ↔
+      prior.getD 0 ≤ bound ∧ ∀ h ∈ heads, h ≤ bound := by
+  induction heads generalizing prior with
+  | nil => simp
+  | cons h heads ih =>
+    rw [List.foldl_cons, ih]
+    simp [observedHead, Nat.max_le, and_assoc]
+
+theorem lower_evidence_cannot_erase_a_promise :
+    start 1 4 5 true true = .probeEnd ∧ start 1 4 5 false true = .gap ∧
+      observedHead (some 6) 4 = 6 := by decide
+
 theorem at_position (page : Page first) (lo : page.after < p) (hi : p ≤ page.through) :
     page.records[p - page.after - 1]? = first.history[p - 1]? := by
   unfold records

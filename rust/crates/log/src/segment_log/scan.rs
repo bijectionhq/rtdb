@@ -1,4 +1,4 @@
-use std::{cmp::Ordering, future::Future, ops::RangeInclusive, pin::Pin, task::{Context, Poll}};
+use std::{future::Future, ops::RangeInclusive, pin::Pin, task::{Context, Poll}};
 
 use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::{self, BoxStream}};
@@ -6,6 +6,7 @@ use logkeeper_contract::Lsn;
 use rtdb_value::error::Anomaly;
 
 use super::{commitment::OpeningPurpose, SegmentLog, SegmentLogError, SegmentLogResult, PAGE_SIZE, Page, replay_order};
+use replay_order::{Delivery, PageStart};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ScanError {
@@ -49,7 +50,7 @@ impl Stream for Records<'_> {
         match std::task::ready!(this.scan.as_mut().poll_next(cx)) {
             Some(Ok((record, (floor, head)))) => {
                 this.floor = Some(floor);
-                this.head = Some(this.head.map_or(head, |seen| seen.max(head)));
+                this.head = Some(Lsn(replay_order::observed_head(this.head.map(|seen| seen.0), head.0)));
                 Poll::Ready(Some(Ok(record)))
             }
             Some(Err(error)) => Poll::Ready(Some(Err(error))),
@@ -130,14 +131,12 @@ where
                 Err(SegmentLogError::Extension { at, .. }) if at > expected => return Err(ScanError::Gap),
                 Err(error) => return Err(ScanError::Read(error)),
             };
-            if next.floor == Lsn(0) || next.head.0 < next.floor.0 - 1 {
-                return Err(ScanError::Read(SegmentLogError::Corrupted));
-            }
-            if expected < next.floor {
-                return Err(ScanError::Trimmed { floor: next.floor });
-            }
-            if probe && next.records.is_empty() && next.head < expected {
-                return Ok(None);
+            match replay_order::page_start(next.floor.0, next.head.0, expected.0, probe, next.records.is_empty()) {
+                PageStart::Corrupted => return Err(ScanError::Read(SegmentLogError::Corrupted)),
+                PageStart::Trimmed => return Err(ScanError::Trimmed { floor: next.floor }),
+                PageStart::ProbeEnd => return Ok(None),
+                PageStart::Gap => return Err(ScanError::Gap),
+                PageStart::Read => {}
             }
             // A page's head is the commit evidence of the quorum that answered its read, which another quorum, or a
             // keeper restarted since, can report lower (Logkeeper K7). Every record already supplied stays committed;
@@ -146,20 +145,14 @@ where
         }
         let current = page.as_mut().expect("the scan fetched a page");
         let Some((at, bytes)) = current.records.next() else { return Err(ScanError::Gap) };
-        if !replay_order::admits_page_position(current.floor.0, current.head.0, end.0, expected.0, at.0) {
-            return Err(match at.cmp(&expected) {
-                Ordering::Less => ScanError::Regressed,
-                Ordering::Greater => ScanError::Gap,
-                Ordering::Equal => ScanError::Read(SegmentLogError::Corrupted),
-            });
-        }
-        let bounds = (current.floor, current.head);
-        let cursor = match replay_order::after_page(expected.0, at.0, end.0) {
-            replay_order::PageProgress::Complete => None,
-            replay_order::PageProgress::Fetch(from) => Some(Lsn(from)),
-            replay_order::PageProgress::Unavailable => return Err(ScanError::Gap),
+        let (payload, cursor) = match replay_order::deliver(current.floor.0, current.head.0, end.0, expected.0, at.0, bytes) {
+            Delivery::Regressed => return Err(ScanError::Regressed),
+            Delivery::Gap => return Err(ScanError::Gap),
+            Delivery::Corrupted => return Err(ScanError::Read(SegmentLogError::Corrupted)),
+            Delivery::Record(payload, next) => (payload, next.map(Lsn)),
         };
-        Ok(Some((((at, bytes), bounds), (read, cursor, page))))
+        let bounds = (current.floor, current.head);
+        Ok(Some((((at, payload), bounds), (read, cursor, page))))
     });
     Records { scan: scan.boxed(), floor: None, head: None }
 }
@@ -303,6 +296,16 @@ mod tests {
         assert_eq!(probe(4, &[]).next().await, Some(Err(ScanError::Gap)));
         assert_eq!(probe(5, &[5]).next().await, Some(Err(ScanError::Gap)));
         assert_eq!(scan(4, 4, [(4, page(1, 3, &[]))]).next().await, Some(Err(ScanError::Gap)));
+    }
+
+    #[tokio::test]
+    async fn malformed_bounds_and_trim_take_precedence_over_an_empty_probe() {
+        let probe = |floor, head| records_from(Demand::Probe(Lsn(4)), move |_, _| ready(page(floor, head, &[])));
+        let corrupt = Some(Err(ScanError::Read(SegmentLogError::Corrupted)));
+        assert_eq!(probe(0, 3).next().await, corrupt);
+        assert_eq!(probe(5, 3).next().await, corrupt);
+        assert_eq!(probe(5, 4).next().await, Some(Err(ScanError::Trimmed { floor: Lsn(5) })));
+        assert!(probe(4, 3).next().await.is_none());
     }
 
     #[tokio::test]

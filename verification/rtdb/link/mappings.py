@@ -6,7 +6,7 @@ carriers relate to the independently stated reference.
 
 from translate import ty
 
-IMPORTS = ("Logkeeper.Fold", "Logkeeper.WitnessedTime", "RTDB.Read.CutView", "RTDB.Read.SectionStatus")
+IMPORTS = ("Logkeeper.Fold", "Logkeeper.WitnessedTime", "RTDB.Log.Port", "RTDB.Read.CutView", "RTDB.Read.SectionStatus")
 
 SHAPES = {}
 
@@ -24,6 +24,10 @@ ENUMS = {
     "PageProgress": ("Logkeeper.Fold.Fold.PageProgress", (), {
         "Complete": (".complete", ()), "Fetch": (".fetch", (ty("u64"),)),
         "Unavailable": (".unavailable", ()),
+    }),
+    "PageStart": ("RTDB.Log.Page.Start", (), {
+        "Read": (".read", ()), "ProbeEnd": (".probeEnd", ()), "Trimmed": (".trimmed", ()),
+        "Gap": (".gap", ()), "Corrupted": (".corrupted", ()),
     }),
     "TrimProgress": ("Logkeeper.Fold.Fold.TrimProgress", (), {
         "RetainPrefix": (".retainPrefix", ()), "Restart": (".restart", ()),

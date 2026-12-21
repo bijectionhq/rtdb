@@ -2,6 +2,7 @@
   "summary": "Intake ordering, the SHARD-v1 acknowledgement and readiness models, signed frame coordinates and the Multi journal replay cut, checkpoint scan, contiguity and trim rules.",
   "caller_sources": [
     "rust/crates/history/src/frame_header.rs",
+    "rust/crates/log/src/segment_log/scan.rs",
     "rust/crates/tx/src/replay.rs"
   ],
   "flags": [
@@ -17,6 +18,7 @@
     "proof::journal_checkpoint::independent_admission_basis": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::publication_coordinates": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_pages::admitted_page_extends_the_applied_prefix": "verification/verus/fold/journal_pages.rs",
+    "proof::journal_pages::only_unpromised_tail_can_end": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::resumed_page_uses_only_the_captured_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::trim_and_open_leave_no_hole": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::trim_through_the_anchor_preserves_the_applied_cut": "verification/verus/fold/journal_pages.rs",
@@ -37,13 +39,123 @@
     "proof::replay_order::admits_page_position": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::after_page": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::after_trim": "rust/crates/log/src/segment_log/replay_order.rs",
+    "proof::replay_order::deliver": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::following": "rust/crates/log/src/segment_log/replay_order.rs",
+    "proof::replay_order::observed_head": "rust/crates/log/src/segment_log/replay_order.rs",
+    "proof::replay_order::page_start": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::version_line::alignment": "rust/crates/history/src/frame_header/version_line.rs",
     "proof::version_line::earlier_cut": "rust/crates/history/src/frame_header/version_line.rs",
     "proof::version_line::position": "rust/crates/history/src/frame_header/version_line.rs",
     "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs"
   },
   "controls": {
+    "empty_page_releases_promised_position": {
+      "defect": "Allow ordinary reads to end early on a lower quorum.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "    } else if probe && page_head < expected {\n        PageStart::ProbeEnd\n    } else {\n        PageStart::Gap\n    }\n}",
+          "replace": "    } else if page_head < expected {\n        PageStart::ProbeEnd\n    } else {\n        PageStart::Gap\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "page_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_trims_the_floor_itself": {
+      "defect": "Skip the first retained record.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "    if expected < floor {\n        return PageStart::Trimmed;",
+          "replace": "    if expected <= floor {\n        return PageStart::Trimmed;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "page_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "head_drops_earlier_evidence": {
+      "defect": "A new page from a lower quorum forgets the earlier bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "Some(seen) if seen > head => seen,",
+          "replace": "Some(seen) if seen < head => seen,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "observed_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "delivery_finishes_early": {
+      "defect": "A non-final record terminates the scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "PageProgress::Fetch(from) => Delivery::Record(payload, Some(from)),",
+          "replace": "PageProgress::Fetch(from) => Delivery::Record(payload, None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "deliver",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "delivery_relabels_regression": {
+      "defect": "A repeated occurrence is misclassified as missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "            Delivery::Regressed\n        } else if position > expected {",
+          "replace": "            Delivery::Gap\n        } else if position > expected {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "deliver",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "changed_promise_contract_loses_a_quorum": {
+      "defect": "Change both the implementation and its contract to the last response, violating the scan maximum.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "Some(seen) => if head < seen { seen } else { head },",
+          "replace": "Some(seen) => head,"
+        },
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "Some(seen) if seen > head => seen,",
+          "replace": "Some(seen) if seen > head => head,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "function": "admitted_page_extends_the_applied_prefix",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
     "translate_without_offset": {
       "defect": "Use a log position as its own version despite a signed offset.",
       "mutate": [

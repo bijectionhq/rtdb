@@ -1,70 +1,93 @@
-use crate::replay_order::{PageProgress, TrimProgress, admits_checkpoint, admits_page_position, after_page, after_trim, following};
+use crate::replay_order::{
+    Delivery, PageProgress, PageStart, TrimProgress, admits_checkpoint, admits_page_position,
+    after_page, after_trim, deliver, following, observed_head, page_start,
+};
 use vstd::prelude::*;
 
 verus! {
 
+spec fn ordered(target: u64, initial: u64, records: Seq<(u64, u64, u64)>) -> bool {
+    forall|i: int| 0 <= i < records.len() ==> {
+        let (at, floor, page_head) = #[trigger] records[i];
+        at as int == initial as int + i + 1
+            && 0 < floor <= at <= page_head && at <= target
+    }
+}
+
+// Quantify over an arbitrary finite prefix, including pages from quorums
+// reporting different heads. The carried evidence is the maximum of exactly
+// those replies that supplied a record, never the head of the final quorum.
 fn admitted_page_extends_the_applied_prefix(
     target: u64,
     initial: u64,
-    positions_and_bounds: &[(u64, u64, u64)],
-) -> (out: Option<(u64, PageProgress)>)
+    records: &[(u64, u64, u64)],
+) -> (out: Option<(u64, Option<u64>, Option<u64>)>)
     requires
         initial <= target,
     ensures
-        out matches Some((last, progress)) ==> (
-            last as int == initial as int + positions_and_bounds@.len()
+        (out is Some) <==> ((initial == target || records@.len() > 0) && ordered(target, initial, records@)),
+        out matches Some((last, cursor, promise)) ==> (
+            last as int == initial as int + records@.len()
             && last <= target
-            && (positions_and_bounds@.len() == 0 ==> initial == target)
-            && (forall|i: int| 0 <= i < positions_and_bounds@.len() ==> {
-                let (at, floor, page_head) = #[trigger] positions_and_bounds@[i];
-                at as int == initial as int + i + 1
-                    && 0 < floor <= at <= page_head && at <= target
-            })
-            && ((progress is Complete) <==> (last == target))
-            && ((progress is Fetch) <==> (last < target))
-            && (progress matches PageProgress::Fetch(from) ==> (
-                from as int == last as int + 1 && initial < from <= target
+            && ((cursor is None) <==> last == target)
+            && (cursor matches Some(from) ==> (from as int == last as int + 1 && initial < from <= target))
+            && ((promise is None) <==> records@.len() == 0)
+            && (promise matches Some(head) ==> (
+                (forall|i: int| 0 <= i < records@.len() ==> (#[trigger] records@[i]).2 <= head)
+                && (exists|i: int| 0 <= i < records@.len() && (#[trigger] records@[i]).2 == head)
             ))
         ),
 {
-    if positions_and_bounds.len() == 0 {
-        return if initial == target { Some((initial, PageProgress::Complete)) } else { None };
-    }
-    if initial == target {
+    if initial < target && records.len() == 0 {
         return None;
     }
-    let Some(start) = following(initial) else { return None; };
-    let mut progress = PageProgress::Fetch(start);
+    let mut cursor = if initial == target { None } else { following(initial) };
     let mut applied = initial;
+    let mut promise: Option<u64> = None;
     let mut i = 0usize;
-    while i < positions_and_bounds.len()
+    while i < records.len()
         invariant
-            0 < positions_and_bounds@.len(),
-            i <= positions_and_bounds@.len(),
+            initial == target || records@.len() > 0,
+            i <= records@.len(),
             applied as int == initial as int + i as int,
             applied <= target,
-            (progress is Complete) <==> (applied == target),
-            (progress is Fetch) <==> (applied < target),
-            progress matches PageProgress::Fetch(from) ==> (
-                from as int == applied as int + 1 && initial < from <= target
+            (cursor is None) <==> (applied == target),
+            cursor matches Some(from) ==> (from as int == applied as int + 1 && initial < from <= target),
+            (promise is None) <==> i == 0,
+            promise matches Some(head) ==> (
+                (forall|j: int| 0 <= j < i as int ==> (#[trigger] records@[j]).2 <= head)
+                && (exists|j: int| 0 <= j < i as int && (#[trigger] records@[j]).2 == head)
             ),
             forall|j: int| 0 <= j < i as int ==> {
-                let (at, floor, page_head) = #[trigger] positions_and_bounds@[j];
+                let (at, floor, page_head) = #[trigger] records@[j];
                 at as int == initial as int + j + 1
                     && 0 < floor <= at <= page_head && at <= target
             },
-        decreases positions_and_bounds@.len() - i,
+        decreases records@.len() - i,
     {
-        let PageProgress::Fetch(expected) = progress else { return None; };
-        let (at, floor, page_head) = positions_and_bounds[i];
-        if !admits_page_position(floor, page_head, target, expected, at) {
-            return None;
-        }
-        progress = after_page(expected, at, target);
+        let (at, floor, page_head) = records[i];
+        let Some(expected) = cursor else { return None; };
+        let PageStart::Read = page_start(floor, page_head, expected, false, false) else { return None; };
+        let Delivery::Record(payload, next) = deliver(floor, page_head, target, expected, at, i)
+            else { return None; };
+        assert(payload == i);
+        promise = Some(observed_head(promise, page_head));
+        cursor = next;
         applied = at;
         i += 1;
     }
-    Some((applied, progress))
+    Some((applied, cursor, promise))
+}
+
+fn only_unpromised_tail_can_end(floor: u64, head: u64, expected: u64, probe: bool, empty: bool) {
+    let start = page_start(floor, head, expected, probe, empty);
+    assert((start is ProbeEnd) <==> (
+        0 < floor && floor <= head as int + 1 && floor <= expected && empty && probe && head < expected
+    ));
+    assert((start is Read) <==> (
+        0 < floor && floor <= head as int + 1 && floor <= expected && !empty
+    ));
+    assert((start is Trimmed) <==> (floor <= head as int + 1 && expected < floor));
 }
 
 fn resumed_page_uses_only_the_captured_prefix() {

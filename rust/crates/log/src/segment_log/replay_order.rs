@@ -38,6 +38,59 @@ pub fn admits_page_position(floor: u64, page_head: u64, target: u64, expected: u
     floor > 0 && floor <= position && position <= page_head && position <= target && position == expected
 }
 
+pub(super) enum PageStart {
+    Read,
+    ProbeEnd,
+    Trimmed,
+    Gap,
+    Corrupted,
+}
+
+/// Validate the page before yielding any record. A lower evidence head is a
+/// gap for a promised position, even when an empty tail probe could stop.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if floor == 0 || page_head + 1 < floor {
+        PageStart::Corrupted
+    } else if expected < floor {
+        PageStart::Trimmed
+    } else if !empty {
+        PageStart::Read
+    } else if probe && page_head < expected {
+        PageStart::ProbeEnd
+    } else {
+        PageStart::Gap
+    },
+))]
+pub(super) fn page_start(floor: u64, page_head: u64, expected: u64, probe: bool, empty: bool) -> PageStart {
+    if floor == 0 || page_head < floor - 1 {
+        return PageStart::Corrupted;
+    }
+    if expected < floor {
+        return PageStart::Trimmed;
+    }
+    if !empty {
+        PageStart::Read
+    } else if probe && page_head < expected {
+        PageStart::ProbeEnd
+    } else {
+        PageStart::Gap
+    }
+}
+
+/// Replies from successive quorums need not have monotone commit evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match previous {
+        Some(seen) => if head < seen { seen } else { head },
+        None => head,
+    },
+))]
+pub(super) fn observed_head(previous: Option<u64>, head: u64) -> u64 {
+    match previous {
+        Some(seen) if seen > head => seen,
+        _ => head,
+    }
+}
+
 pub enum PageProgress {
     Complete,
     Fetch(u64),
@@ -64,6 +117,44 @@ pub fn after_page(requested_from: u64, applied: u64, target: u64) -> PageProgres
         };
     }
     PageProgress::Unavailable
+}
+
+pub(super) enum Delivery<T> {
+    Record(T, Option<u64>),
+    Regressed,
+    Gap,
+    Corrupted,
+}
+
+/// The payload and cursor move together. No rejected occurrence supplies either.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if position < expected {
+        Delivery::Regressed
+    } else if position > expected {
+        Delivery::Gap
+    } else if floor == 0 || position < floor || page_head < position || target < position {
+        Delivery::Corrupted
+    } else {
+        Delivery::Record(payload, if position == target { None } else { Some((position + 1) as u64) })
+    },
+))]
+pub(super) fn deliver<T>(
+    floor: u64, page_head: u64, target: u64, expected: u64, position: u64, payload: T,
+) -> Delivery<T> {
+    if !admits_page_position(floor, page_head, target, expected, position) {
+        return if position < expected {
+            Delivery::Regressed
+        } else if position > expected {
+            Delivery::Gap
+        } else {
+            Delivery::Corrupted
+        };
+    }
+    match after_page(expected, position, target) {
+        PageProgress::Complete => Delivery::Record(payload, None),
+        PageProgress::Fetch(from) => Delivery::Record(payload, Some(from)),
+        PageProgress::Unavailable => Delivery::Gap,
+    }
 }
 
 pub enum TrimProgress {
