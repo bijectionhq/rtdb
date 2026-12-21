@@ -52,9 +52,16 @@ theorem path :
       (r.reserve 13 (by decide) (by decide)) (r.reserve 14 (by decide) (by decide))).2
   have own : r.own r.twelve = some r.frozenTip := by
     rw [Run.own, r.readTwelve] <;> rfl
+  have pair := second.winner
+  have request : SecondPublication.request r.material.db r.material.mark r.material.fileDigest
+      r.material.hash r.material.enc = r.nextRoot := rfl
+  have basis :
+      let a := SecondPublication.previous r.material.db r.material.oldDigest r.material.hash r.material.enc
+      SecondFlush.book a (r.material.tag a) r.earlier = r.input.prior := rfl
+  dsimp only at pair basis
+  rw [request, basis, ← later] at pair
   have winner : (final.value.roots 11).winner = some r.input.written.catalog := by
-    rw [later]
-    exact second.winner.2.1
+    exact pair.2.1
   refine ⟨?_, ?_, own, ?_, second.sections r.gates.late.debt r.gates.late.jobs r.gates.late.done,
     winner.trans r.readback.2.2.symm, winner, ?_⟩
   · rw [earlier]
@@ -62,8 +69,7 @@ theorem path :
   · rw [earlier, r.readback.1, own]
     exact second.own
   · rw [Run.readTable, r.readThirteen, second.committed] <;> rfl
-  · rw [later]
-    exact second.winner.2.2
+  · exact pair.2.2
 
 /-- Slot numbers alone do not identify writers. Compare the sampled occupants
 at the two emissions, then transport the actual second reservation. -/
