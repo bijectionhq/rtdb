@@ -194,6 +194,88 @@ theorem reopen (scope : Nat → Core.Incarnation)
   exact ⟨path.trans openedPath, opened, ready, ⟨wf, next, line, epoch, key, installed⟩,
     start, kept⟩
 
+open _root_.Logkeeper.RecurringPublication (Reentry Advanced nextRequest reportedPair survivor)
+open _root_.Logkeeper.ControlPackets (report «seal»)
+open _root_.Logkeeper.HotPublication (nextState Opened)
+
+/-- The four original packets and the exact installed chain are recovered
+on the state after the member query, catch-up, trim and predecessor drop. -/
+theorem reentry18 (permission : Reclaim.Replacement.Handoff ⟨db,18⟩ 11 18 22)
+    (received : Transfer disk policy hash noRoot
+      (candidate row boundary b suffix numeric root mask base) obj) :
+    let s := partialState row boundary b suffix
+    ThirdTenure.Input s 22 ∧
+    chainTo HistoryA.hash [] (history s) 18 =
+      (candidate row boundary b suffix numeric root mask base).ref.chain ∧
+    ∃ wf : WriterFaithfulTenure s, wf.writerKey = id ∧
+      Reentry HistoryA.hash [] s 2 2 18 22 (sent row boundary b suffix) wf := by
+  intro s
+  obtain ⟨path, input, ⟨wf, epoch, key⟩, covered, copies⟩ :=
+    handoff row boundary b suffix permission received
+  have timeline := (PublicationReentry.steps22 row boundary b suffix).trans path
+  obtain ⟨verified, _, later⟩ :=
+    received.checkpoint HistoryA.inj (PublicationReentry.reachable18 row boundary b suffix)
+      (PublicationReentry.installed18 row boundary b suffix) timeline
+  have agree := later 18 (Nat.le_refl _) (by
+    intro loss lost
+    change none = some loss at lost
+    contradiction)
+  have floors := (_root_.Logkeeper.RecurringPublication.copies_iff HistoryA.inj
+    (ThirdTenure.roundInput input) (by decide : 18 < 22)).mp copies
+  exact ⟨input, (chainTo_congr HistoryA.hash [] agree).trans verified.1, wf, key,
+    ThirdTenure.roundInput input, Nat.le_of_eq (epoch.trans input.version.symm),
+    covered, by decide, partition row boundary b suffix, floors.1, floors.2⟩
+
+/-- A longer, distinct schedule than moving the reader floor to 20 at
+head 24. Publication at 24 covers the full seal at 22. The third member
+of segment three accepts 23 and 24 before dispatch, while 25 remains
+on the original pair. No application decision or release follows from
+these arbitrary record values or from the keeper opening. -/
+theorem repeated (scope : Nat → Core.Incarnation)
+    (permission : Reclaim.Replacement.Handoff ⟨scope numeric,18⟩ 11 18 22)
+    (received : Transfer disk policy hash noRoot
+      (candidate row boundary b suffix numeric root mask base) obj)
+    (first data tail : R) (bytes : V) (mark lower : Nat) (named : hash bytes ≠ noRoot)
+    (valid : (nextRequest HistoryA.hash []
+      (ThirdTenure.installed (partialState row boundary b suffix) 22)
+      3 22 first data numeric (hash bytes) mark lower).Checked policy) :
+    let s := partialState row boundary b suffix
+    let v := ThirdTenure.installed s 22
+    let cut := reportedPair v 3 22 first data
+    let tip := report cut 3 24 tail HistoryA.votes
+    let u := survivor tip 2 3 22
+    let final := nextState u 3 3 4 25 49 4 4
+    ∃ wf : WriterFaithfulTenure s, wf.writerKey = id ∧
+      Advanced HistoryA.hash [] s 2 2 18 22 (sent row boundary b suffix) wf
+        3 49 3 3 3 first data tail disk policy hash noRoot
+        (candidate row boundary b suffix numeric root mask base) obj bytes mark lower ∧
+      Opened HistoryA.hash [] final 3 4 25 4 4 ∧
+      (∃ next, TenureHistorySteps HistoryA.hash [] s wf final next ∧
+        next.epochOf 4 = 4 ∧ next.writerKey = id) ∧
+      ∀ z, Steps HistoryA.hash [] final z →
+        Agree (history z) (history s) 22 ∧ history z 23 = first ∧ history z 24 = data ∧
+        history z 25 = tail ∧ (∀ f ∈ cut.facts, f ∈ z.facts) ∧
+        ∃ packet, PacketRun.Holds [«seal» HistoryA.hash [] cut 3 24 tail] 25 packet := by
+  intro s v cut tip u final
+  obtain ⟨input, chain, wf, key, start⟩ := reentry18 row boundary b suffix permission received
+  have actual := start.advance (T := 3) (q' := 3) HistoryA.inj 49 3 3 first data tail
+    input.fresh input.absent input.unused (by rw [input.version]; decide)
+    (by decide) (by decide) rfl received rfl chain bytes mark lower named valid
+  refine ⟨wf, key, actual, ?_⟩
+  unfold _root_.Logkeeper.RecurringPublication.Advanced at actual
+  obtain ⟨_, _, _, _, _, _, _, _, _, at23, at24, at25, _, kept,
+    mid, path, sameKey, _, _, again⟩ := actual
+  obtain ⟨opened, _, ⟨next, more, epoch, encoding⟩, inherited⟩ :=
+    again 4 49 4 4 rfl rfl (show 4 ∉ [3,2,1] by decide)
+      (show 3 < _root_.Logkeeper.HeadAnnex.lastVersion by decide)
+  refine ⟨opened, ⟨next, path.trans more, epoch, encoding.trans (sameKey.trans key)⟩, ?_⟩
+  intro z later
+  obtain ⟨priorHistory, _, _, facts⟩ := kept z (more.steps.trans later)
+  obtain ⟨same, packet⟩ := inherited z later
+  exact ⟨priorHistory, (same 23 (by decide) (by decide)).trans at23,
+    (same 24 (by decide) (by decide)).trans at24, (same 25 (by decide) (by decide)).trans at25,
+    facts, packet 25 (by decide) (by decide)⟩
+
 end
 
 open Compose

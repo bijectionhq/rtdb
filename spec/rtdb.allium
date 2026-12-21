@@ -473,6 +473,12 @@ invariant EncoderIdentity {
 -- Multi.RepairedReentry.handoff uses the all-member sample after voter three accepts through 18 and the trim reaches voter one.
 -- Multi.RepairedReentry.distinct separates this survivor from the unprepared third slot even though their logical histories agree.
 -- Multi.RepairedReentry.reopen carries that survivor’s actual tenure and the four sent packet identities through the new opening (unchecked).
+-- Multi.RepairedReentry.reentry18 binds the retained packets and transferred chain to the repaired keeper.
+-- Multi.RepairedReentry.repeated models an additional checked publication through 24 and a report at 25 (unchecked).
+-- The third slot starts absent, then the current writer supplies 23 and 24 before the full query dispatches a trim through 24.
+-- The modeled delivery advances only member one, and the checkpoint covers the whole predecessor through 22 before its key and segment are dropped.
+-- A reader floor of 20 cannot justify that drop.
+-- The opening at 25 establishes neither application registration nor release authority, physical reclamation or service.
 -- Multi.RepairedReentry.selected derives transfer from the delivered Head reference and uses the same serving incarnation for release, recovered journal and claim.
 -- The numeric database and incarnation must be bound in the same deployment, and native predecessor retirement still requires LK-16.
 -- Multi.PublicationReentry.handoff consumes the exact transferred writer attestation at 18 and reports 19 through 22 on the same segment (unchecked).
