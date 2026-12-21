@@ -507,6 +507,8 @@ invariant EncoderIdentity {
 -- In the single-table projection, the predecessor coverage at eleven precedes the own cut at twelve.
 -- SuccessorRun.control_edges separates write, first admission, quorum and the writer report on each supplied singleton (Logkeeper SPEC §9.3 A3–A4).
 -- SuccessorRun.control_durability binds the exact pre-send chain to both sync tickets by the writer report tick in the ideal schedule.
+-- ProducedPackets.durable uses the serving reservations and owner emissions for both groups, with the prior keeper record as predecessor.
+-- Replaying coverage from eleven at fifteen can commit but cannot match the intended operation digest (ProducedPackets.crossed_report).
 -- PublishedSuccessor.reserved_control binds each settled window to that successor slot on the same installed segment.
 -- The local seat readback describes one schedule and cannot establish continued authority after withdrawal.
 -- A stale segment cannot commit above six, while a different packet on the winning segment can yield the same voter fact.
