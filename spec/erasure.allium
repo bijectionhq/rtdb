@@ -753,6 +753,9 @@ entity ReceiptOfAnErase {
 -- The outside-reach check uses those retained catalogs too, so another scope's copy protects the shared original.
 -- Ordinary collection follows authenticated staging references from current catalog roots.
 -- A historical catalog pinned as fork birth evidence protects no unpublished parts of the parent.
+-- A pending fork leaf may share one index traversal and one historical traversal among kept names of that exact birth.
+-- Only hits supply coverage, and a different owner, position or digest requires another review.
+-- A local miss with an outstanding regional retirement keeps the disposal obligation.
 -- Section entries and retractions can reach a version independently of the segment's data.
 -- The content audit checks exact versions independently of the planning filter.
 -- The planner and audit share exact inspection for their selected physical file view and source-scoped subjects.

@@ -152,6 +152,9 @@ entity SegmentRetirement {
     -- The checkpoint a writer hands over when it rolls or reseals is held to the same rule (PublishedCheckpoint::newest_in): a writer with no published root in its segment hands over none.
     -- The order is root object, RootPublish, erase coverage, RootCovered and projection.
     -- A crash before projection leaves the committed observation available for replay.
+    -- Select requested positions and the newest visible hot basis before joining the current register.
+    -- The epoch-eligible register wins a tie, including an installed seal observed after a lost reply.
+    -- Each retry repeats the join on its newly observed register and keeps independently acquired physical holds.
     -- If the observation is a seal, handover and retirement select its complete object digest and also check the catalog.
     -- Recheck the retained identity and any installed object digest before sending a drop.
     -- An earlier scan of a same-catalog sibling cannot discharge that seal.
@@ -610,6 +613,11 @@ rule TwoPhaseLeafBirthRelease {
     -- A disposed fork leaf releases its incoming birth reference only after certified disposal with no lineage holds,
     -- no pending registry work, and every still-stored object covered by the birth.
     -- The release check preserves any remaining root registration for a disposal pass that checks for in-flight fork uploads.
+    -- A pending retry with no observed retirement inventory cannot authorize release.
+    -- Each batch projects only its requested names from the exact birth index and historical successor walk.
+    -- A delayed send or a missing permanently admitted object without positive retirement settlement blocks release.
+    -- After a pending review, require the same recorded obligations and incoming birth and repeat the disposal, holds, registry and generation checks.
+    -- This observation authorizes no deletion or acknowledgement of a changed retirement revision.
     when: LeafBirthReleased(state, check, parent_id)
     requires: check.certified_disposal
         and not check.has_lineage_holds

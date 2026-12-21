@@ -241,6 +241,9 @@ class ReclamationShellTests(ShellCase):
             ("has_lineage_holds: self.has_lineage_holds(db_id).await?,", "has_lineage_holds: false,"),
             ("has_pending_registry: self.disposal_pending(db_id).await?.is_some(),", "has_pending_registry: false,"),
             ("family.covered_by_birth((owner, at, digest), &kept).await?", "true"),
+            ("collection.retirements(db_id).await? == records", "true"),
+            ("lineage::incoming_birth_catalog(store, db_id).await? == incoming", "true"),
+            ("if !missing_birth_object_released(store, &key).await?", "if false"),
         ):
             self.check_rejected_replacements(
                 "reverse-birth",
@@ -248,6 +251,12 @@ class ReclamationShellTests(ShellCase):
                 original,
                 (replacement,),
             )
+
+        self.check_rejected_replacements(
+            "reverse-birth", "a missing admitted object requires settlement",
+            "store.retirement_state(key).await? == RetirementState::Settled",
+            ("true", "store.retirement_state(key).await? != RetirementState::Open"),
+        )
 
     def test_collection_requires_fresh_reach_before_deletion_or_puncture(self):
         retired = "match family.decide(db, &key, at, &no_claims, false, readers).await? {"
@@ -905,11 +914,11 @@ class ReclamationShellTests(ShellCase):
             ("every production removal decides through decide_object_removal over the projected coverage",
              "db, key, self.coverage, retirement_at,", "db, key, Coverage::Known, retirement_at,"),
             ("missing evidence is read from storage and never decides a reach",
-             "Ok(reader) => return Ok(reader),\n                Err(missing) => self.supply(missing, key).await?,",
+             "Ok(reader) => return Ok(reader),\n                Err(missing) => match self.supply(missing, key).await {",
              "Ok(reader) => return Ok(reader),\n                Err(_) => return Ok(None),"),
             ("missing evidence is read from storage and never decides a reach",
-             "Ok(true) => break,\n                    Ok(false) => return Ok(false),\n                    Err(missing) => self.supply(missing, key).await?,",
-             "Ok(true) => break,\n                    Ok(false) => return Ok(false),\n                    Err(_) => return Ok(true),"),
+             "rtdb_reclaim::kept_covered_by_birth(&evidence, birth, batch)",
+             "rtdb_reclaim::kept_covered_by_birth(&evidence, birth, &[])"),
             ("retirement settlement deletes only on the kernel Delete",
              "RemovalDecision::Keep(_) => {\n                    left = true;\n                    continue;\n                }",
              "RemovalDecision::Keep(_) => {\n                    left = true;\n                }"),

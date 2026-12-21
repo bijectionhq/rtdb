@@ -1,6 +1,8 @@
 //! Passive fold of committed root observations. A certified replay image without a
 //! publication is only a basis. Neither listing it nor staging its upload covers it.
 
+use std::collections::BTreeSet;
+
 use crate::collection::RegisteredRoot;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -33,7 +35,8 @@ impl CoveredRoot {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RootHistory {
     publications: Vec<(u64, RegisteredRoot)>,
-    pub(crate) covered: Vec<CoveredRoot>,
+    // Strictly ordered by physical cut, independent of publication order.
+    covered: Vec<CoveredRoot>,
 }
 
 /// Certified inside the root object. Its own publication is strictly later.
@@ -49,12 +52,13 @@ impl RootCheckpoint {
     pub fn resume(&self, through: u64) -> Result<RootHistory> {
         let mut history = RootHistory::default();
         for &record in &self.covered {
-            if !record.valid() || record.root.0 > through || history.covers(record.root)
+            if !record.valid() || record.root.0 > through
+                || history.covered.last().is_some_and(|prior| prior.root.0 >= record.root.0)
                 || matches!(record.evidence, Coverage::Log { covered, .. } if covered > through)
             {
                 return Err(malformed());
             }
-            history.observe(record)?;
+            history.covered.push(record);
         }
         if let Some((at, root)) = self.publication {
             if at > through { return Err(malformed()); }
@@ -65,23 +69,43 @@ impl RootCheckpoint {
 }
 
 impl RootHistory {
-    pub fn checkpoint(&self, through: u64, required: &std::collections::BTreeSet<u64>) -> RootCheckpoint {
-        let prefix = self.covered.iter().filter(|record| match record.evidence {
-            Coverage::Log { covered, .. } => covered <= through,
-            Coverage::ImportedBirth | Coverage::Seal { .. } => record.root.0 <= through,
-        });
-        let covered = Self::retained(prefix, required);
-        let publication = self.publications.iter().rev().find(|(at, _)| *at <= through).copied();
+    pub fn checkpoint(&self, through: u64, required: &BTreeSet<u64>) -> RootCheckpoint {
+        let covered = self.projection(through, required);
+        let end = self.publications.partition_point(|(at, _)| *at <= through);
+        let publication = self.publications[..end].last().copied();
         RootCheckpoint { covered, publication }
+    }
+
+    fn position(&self, at: u64) -> std::result::Result<usize, usize> {
+        self.covered.binary_search_by_key(&at, |record| record.root.0)
+    }
+
+    /// A later control can cover an older cut. Search backwards for the
+    /// newest eligible basis, then seek only requested earlier positions.
+    pub(crate) fn projection(&self, through: u64, required: &BTreeSet<u64>) -> Vec<CoveredRoot> {
+        let end = self.covered.partition_point(|record| record.root.0 <= through);
+        let prefix = &self.covered[..end];
+        let visible = |record: &&CoveredRoot| {
+            !matches!(record.evidence, Coverage::Log { covered, .. } if covered > through)
+        };
+        if required.len() >= end {
+            return Self::retained(prefix.iter().filter(visible), required);
+        }
+        let Some(latest) = prefix.iter().rev().find(visible) else { return Vec::new(); };
+        required.range(..latest.root.0)
+            .filter_map(|&at| self.position(at).ok().map(|index| &self.covered[index]))
+            .filter(visible)
+            .chain(std::iter::once(latest))
+            .copied().collect()
     }
 
     /// The same projection serves a frozen cut and an epoch-fenced register.
     /// Installed seals precede hot observations when a takeover supplies both.
     pub(crate) fn retained<'a>(
-        records: impl Iterator<Item = &'a CoveredRoot> + Clone, required: &std::collections::BTreeSet<u64>,
+        records: impl Iterator<Item = &'a CoveredRoot> + Clone, required: &BTreeSet<u64>,
     ) -> Vec<CoveredRoot> {
         let latest = records.clone().map(|record| record.root.0).max();
-        let mut selected = std::collections::BTreeSet::new();
+        let mut selected = BTreeSet::new();
         records.filter(|record| {
             let at = record.root.0;
             (Some(at) == latest || required.contains(&at)) && selected.insert(at)
@@ -115,14 +139,18 @@ impl RootHistory {
     }
 
     pub(crate) fn observe(&mut self, record: CoveredRoot) -> Result<()> {
-        if let Some(old) = self.covered.iter().find(|old| old.root.0 == record.root.0) {
-            if old.root != record.root && !matches!((old.evidence, record.evidence),
-                (Coverage::Seal { .. }, Coverage::Log { .. }))
-            {
-                return Err(malformed());
+        let index = match self.position(record.root.0) {
+            Ok(index) => index,
+            Err(index) => {
+                self.covered.insert(index, record);
+                return Ok(());
             }
-        } else {
-            self.covered.push(record);
+        };
+        let old = &self.covered[index];
+        if old.root != record.root && !matches!((old.evidence, record.evidence),
+            (Coverage::Seal { .. }, Coverage::Log { .. }))
+        {
+            return Err(malformed());
         }
         Ok(())
     }
@@ -136,26 +164,29 @@ impl RootHistory {
     /// Only for an installed predecessor, never a proposed writerless upload.
     /// A wake may have replayed the racing suffix before it opens the predecessor.
     pub(crate) fn resume_seal(&mut self, root: RegisteredRoot, object: [u8; 32]) {
-        self.covered.retain(|old| old.root.0 != root.0);
-        self.covered.push(CoveredRoot { root, evidence: Coverage::Seal { object } });
+        let winner = CoveredRoot { root, evidence: Coverage::Seal { object } };
+        match self.position(root.0) {
+            Ok(index) => self.covered[index] = winner,
+            Err(index) => self.covered.insert(index, winner),
+        }
     }
 
     /// Includes checkpointed winners whose publication frames are below the replay opening.
     pub fn newest_covered(&self, through: Option<u64>) -> Option<RegisteredRoot> {
-        self.covered.iter().map(|record| record.root)
-            .filter(|root| through.is_none_or(|limit| root.0 <= limit))
-            .max_by_key(|root| root.0)
+        let limit = through.unwrap_or(u64::MAX);
+        let end = self.covered.partition_point(|record| record.root.0 <= limit);
+        self.covered[..end].last().map(|record| record.root)
     }
 
     pub fn covers(&self, root: RegisteredRoot) -> bool {
-        self.covered.iter().any(|record| record.root == root)
+        self.position(root.0).is_ok_and(|index| self.covered[index].root == root)
     }
 
     pub fn trim(&mut self, floor: u64) {
-        let last = self.publications.last().copied();
-        self.publications.retain(|entry| Some(*entry) == last || entry.0 >= floor);
-        let latest = self.covered.iter().map(|record| record.root).max();
-        self.covered.retain(|record| Some(record.root) == latest || record.root.0 >= floor.saturating_sub(1));
+        let publications = self.publications.partition_point(|entry| entry.0 < floor);
+        self.publications.drain(..publications.min(self.publications.len().saturating_sub(1)));
+        let covered = self.covered.partition_point(|record| record.root.0 < floor.saturating_sub(1));
+        self.covered.drain(..covered.min(self.covered.len().saturating_sub(1)));
     }
 }
 
@@ -166,6 +197,52 @@ fn malformed() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sparse_and_full_cuts_agree_across_late_coverage_and_replacement() {
+        let mut history = RootHistory::default();
+        for (at, publication) in [(7, 8), (1, 10), (4, 12), (15, 16)] {
+            let root = (at, [5; 32]);
+            history.publish(publication, root).unwrap();
+            history.cover(publication + 1, publication, root).unwrap();
+        }
+        for through in [0, 7, 8, 9, 10, 11, 12, 13, 16, 17] {
+            for required in [BTreeSet::new(), BTreeSet::from([1]), BTreeSet::from([1, 4, 7, 15])] {
+                let full = history.covered.iter().filter(|record| {
+                    matches!(record.evidence, Coverage::Log { covered, .. } if covered <= through)
+                });
+                let checkpoint = history.checkpoint(through, &required);
+                assert_eq!(checkpoint.covered, RootHistory::retained(full, &required));
+                let resumed = checkpoint.resume(through).unwrap();
+                assert_eq!(resumed.checkpoint(through, &required), checkpoint);
+            }
+        }
+        let required = BTreeSet::from([1]);
+        let landed = history.checkpoint(16, &required);
+        let mut replacement = landed.resume(16).unwrap();
+        assert!(!replacement.covers((15, [5; 32])));
+        assert!(replacement.cover(17, 16, (7, [5; 32])).is_err());
+        replacement.cover(17, 16, (15, [5; 32])).unwrap();
+        assert_eq!(replacement.checkpoint(17, &required), history.checkpoint(17, &required));
+        replacement.trim(16);
+        assert_eq!(replacement.newest_covered(Some(14)), None);
+        assert!(replacement.covers((15, [5; 32])));
+    }
+
+    #[test]
+    fn an_installed_seal_cannot_hide_a_second_checkpoint_winner() {
+        let mut history = RootHistory::default();
+        history.resume_seal((4, [1; 32]), [3; 32]);
+        let mut checkpoint = history.checkpoint(8, &BTreeSet::new());
+        checkpoint.covered.push(CoveredRoot {
+            root: (4, [2; 32]), evidence: Coverage::Log { publication: 6, covered: 7 },
+        });
+        assert!(checkpoint.resume(8).is_err());
+        history.resume_seal((1, [1; 32]), [4; 32]);
+        let mut reversed = history.checkpoint(8, &BTreeSet::from([1]));
+        reversed.covered.reverse();
+        assert!(reversed.resume(8).is_err());
+    }
 
     #[test]
     fn coverage_exact_and_absorbed_across_republication() {

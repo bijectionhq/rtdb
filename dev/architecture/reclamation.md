@@ -73,6 +73,21 @@ The same cut supplies the physical walk for erase planning, image review and del
 A pending upload keeps its claim until a covered catalog or independent admitted reader takes custody, or orphan collection removes the upload.
 A physical certification can prove a generation range without proving publication.
 
+`RootHistory::projection` seeks in a vector ordered by physical cut.
+The certified checkpoint keeps the last publication and the newest visible winner plus the bases computed by `FlushRead::required_roots` from both floors and the surviving predecessor ends.
+A sparse selection seeks each required earlier position, excluding controls beyond the frozen cut.
+Dense requests use the full filter.
+For H winners, P publications, K requested cuts and S skipped later controls, sparse selection takes O(log(P+1) + (K+1) log(H+1) + S) work.
+An old cut can skip the entire history.
+An out-of-order insertion or trimming a vector can move H winners.
+A replacement decodes the retained checkpoint and folds the suffix, or needs a complete earlier valid opening if the basis is unavailable.
+A lost reply alone cannot select that opening.
+Only positions still required at every clean survive arbitrary prefix drops.
+Changing the physical position changes the publication even with identical catalog bytes.
+Hot register projection repeats first-winner selection after adding eligible installed observations.
+A late scan hold remains separate from coverage and survives a same-epoch register retry.
+The register still needs a complete read and tagged comparison, and protecting many pending roots can take quadratic work.
+
 A root upload writes its writer claim, admits the physical key and charges its strict create before dispatch.
 The claim carries the epoch or lease until a covered observation takes custody or orphan collection can close the name.
 An interrupted dispatch can leave a positive send count indefinitely, even when a later create finds equal bytes.
@@ -133,6 +148,23 @@ Retirement reads remaining claims before names to observe either side of that tr
 Ordinary retirement stores puncture seals in the candidate revision before deletion.
 Republishing that identity joins the new inputs without erasing the retry evidence.
 A stale collector cannot acknowledge a changed revision because completion uses the observed object tag.
+
+A pending leaf retry keeps the original ordinary and final records while it settles independent work.
+The review intersects up to 8,192 requested keys with one birth index walk and sends the remainder through one historical walk, including erasure successors.
+Each hit moves a name out of the requested set, so early termination requires all requested names to have witnesses.
+A stream error aborts the review.
+The projected evidence is local to the batch and never enters a subsequent reach decision.
+For K kept names each stream starts at most ceil(K/8192) times, with logarithmic lookup in the batch.
+The inventory, expanded successors and both record observations still cost linear space in their sizes.
+A fresh local miss after a lost erase reply can coexist with an unpaid recovery target.
+Only settled permanent admission discharges such a miss.
+A family without permanent admission has only the local observation and no corresponding regional payment.
+A pending retry rereads the records, exact incoming edge, disposal, holds, registry and generation coverage before proceeding.
+A changed record, including progress by this attempt, can require one more pass.
+These reads do not constitute a lock or fence a later arrival.
+The subsequent sweep still takes fresh admission probes and uses the tagged retirement protocol.
+Cancellation discards the batch, while landed reservations, captured seals and paid names survive independently.
+A nonreturning read, incomplete enumeration or continued admission churn precludes a completion bound.
 Ordinary and final retirement visit sealed successors before their recorded objects.
 An overlapping addition keeps the object's custody with the acquiring publication and excludes it from both deletion and puncture by that record.
 The parked audit counts physical bytes under the union of upload claims and ordinary retirement keys after excluding same-record additions.

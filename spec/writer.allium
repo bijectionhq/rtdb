@@ -172,6 +172,10 @@
 -- RootPublish takes a separate position and retains the covered physical end, mapped frontier and row time of the cut.
 -- RootCovered consumes a further control position naming that publication position, physical cut and catalog digest.
 -- Applying coverage leaves the transaction image and its frontier unchanged.
+-- A frozen checkpoint selects the last publication through the cut and the greatest covered basis plus required bases visible there.
+-- A later coverage control cannot enter an earlier checkpoint even when the catalog position precedes the cut.
+-- Store at most one winner per physical position in increasing position order.
+-- A retained predecessor end or either log floor still names its own basis even when a sibling has identical catalog bytes.
 -- Register edits, deadline reservations and certified object writes consume no frame.
 -- Compare two admitted orders by scoped request, selected operations and application time in order.
 -- Locate each decision by counting preceding controls and decisions in its own stream, then mapping that position through its own basis.

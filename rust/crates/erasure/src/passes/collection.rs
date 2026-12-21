@@ -565,6 +565,13 @@ async fn archive_floor_bound(
     Ok(boundary.map(|bound| bound.position()))
 }
 
+// A local miss cannot pay an outstanding recovery erase. Only families
+// with physical admission have a permanent settlement record.
+async fn missing_birth_object_released(store: &UnitStore, key: &ObjectKey) -> Result<bool> {
+    Ok(!rtdb_unit_store::unit_name::KeyFamily::of(key)?.requires_close()
+        || store.retirement_state(key).await? == RetirementState::Settled)
+}
+
 /// Passive state of one collection pass: the evidence it projects for the `rtdb-reclaim` kernel, which decides every
 /// removal ([`rtdb_reclaim::decide_object_removal`]) and every reach ([`rtdb_reclaim::reach`]). The kernel answers
 /// [`MissingEvidence`] for anything not yet projected; the pass reads exactly that from storage and asks again, so
@@ -862,14 +869,37 @@ impl<'a> Reachability<'a> {
 
     /// Whether the kernel finds every object in `kept` covered by the leaf's incoming `birth` catalog.
     async fn covered_by_birth(&mut self, birth: CatalogRoot, kept: &[ObjectKey]) -> Result<bool> {
-        for key in kept {
-            self.clear_memberships();
-            loop {
-                match rtdb_reclaim::kept_covered_by_birth(&self.evidence, birth, std::slice::from_ref(key)) {
-                    Ok(true) => break,
-                    Ok(false) => return Ok(false),
-                    Err(missing) => self.supply(missing, key).await?,
+        self.reset_graph();
+        // A single incoming edge and one bounded set of requested names.
+        // Never install a partial scan in the per-candidate evidence.
+        for batch in kept.chunks(REACH_ENTRIES / 2) {
+            let mut wanted: BTreeSet<_> = batch.iter().collect();
+            let mut evidence = ReachEvidence::default();
+            let protected = evidence.birth_index_pages.entry(birth).or_default();
+            {
+                let pages = self.probes.pages(birth).await?;
+                futures::pin_mut!(pages);
+                while let Some(page) = pages.next().await {
+                    let page = page?;
+                    if wanted.remove(&page) {
+                        protected.insert(page);
+                        if wanted.is_empty() { break; }
+                    }
                 }
+            }
+            let shared = evidence.birth_historical_objects.entry(birth).or_default();
+            if !wanted.is_empty() {
+                let root = db_root(birth.0, birth.1, birth.2);
+                visit_catalog_objects(self.reclamation.storage, &[root], true, &self.probes.cache, |object| {
+                    if wanted.remove(&object) { shared.insert(object); }
+                    ready(Ok(!wanted.is_empty()))
+                }).await?;
+            }
+            match rtdb_reclaim::kept_covered_by_birth(&evidence, birth, batch) {
+                Ok(true) => {}
+                Ok(false) => return Ok(false),
+                Err(_) => return Err(Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
+                    "Incomplete birth membership projection")),
             }
         }
         Ok(true)
@@ -2365,35 +2395,49 @@ impl Reclamation<'_> {
         if !check.may_check_kept() {
             return Ok(false);
         }
-        let retry = self.settle_records(family, db_id, collection.retirements(db_id).await?).await?;
+        let records = collection.retirements(db_id).await?;
+        let terminal = collection.final_retirement(db_id).await?;
+        if records.is_empty() && terminal.is_none() { return Ok(false); }
+        let retry = self.settle_records(family, db_id, records.clone()).await?;
         collected.deleted += retry.deleted;
         collected.pending = retry.pending;
-        if let Some(final_record) = collection.final_retirement(db_id).await? {
-            let final_retry = self.settle_final_retirement(family, db_id, &final_record).await?;
+        if let Some(final_record) = &terminal {
+            let final_retry = self.settle_final_retirement(family, db_id, final_record).await?;
             collected.deleted += final_retry.deleted;
             collected.pending += final_retry.pending;
         }
         if collected.pending == 0 {
             return Ok(true);
         }
+        // A changed inventory needs another pass. A missing pending row
+        // cannot shrink the obligations of this attempt.
         let mut kept = Vec::new();
-        let mut recorded_keys: Vec<ObjectKey> = collection.retirements(db_id).await?
-            .into_iter().flat_map(|(_, record)| record.retired_keys()).collect();
-        if let Some(final_record) = collection.final_retirement(db_id).await? {
+        let mut recorded_keys: Vec<ObjectKey> = records.iter().flat_map(|(_, record)| record.retired_keys()).collect();
+        if let Some(final_record) = &terminal {
             recorded_keys.extend(final_record.retired_keys());
         }
         let expanded = super::erasure::retirement_successors(store, self.storage.units(), recorded_keys).await?;
         for key in expanded {
-            // An empty HEAD is not a handoff for a delayed create.
             if RetirementProbe::begin(store, &key).await?.has_pending_send() { return Ok(false); }
             match store.head_fresh(&key).await {
-                Ok(_) | Err(rtdb_blob::error::Error::InvalidRange { .. } | rtdb_blob::error::Error::CorruptUnit { .. }) => kept.push(key),
-                Err(rtdb_blob::error::Error::MissingObject(_)) => {}
+                Ok(_) | Err(StorageError::InvalidRange { .. } | StorageError::CorruptUnit { .. }) => kept.push(key),
+                Err(StorageError::MissingObject(_)) => {
+                    if !missing_birth_object_released(store, &key).await? { return Ok(false); }
+                }
                 Err(error) => return Err(error.into()),
             }
         }
         check.kept_covered_by_birth = family.covered_by_birth((owner, at, digest), &kept).await?;
-        Ok(check.ready())
+        if !check.ready() { return Ok(false); }
+        // A reader may arrive while walking the old birth. Reopen the
+        // actual edge and vetoes before letting a pending leaf proceed.
+        Ok(collection.retirements(db_id).await? == records
+            && collection.final_retirement(db_id).await? == terminal
+            && collection.is_disposed(db_id).await?
+            && lineage::incoming_birth_catalog(store, db_id).await? == incoming
+            && !self.has_lineage_holds(db_id).await?
+            && self.disposal_pending(db_id).await?.is_none()
+            && coverage::StoredGenerations::read(store, self.storage.domain_name(), db_id).await?.stored() == Coverage::Known)
     }
 
     /// Writes `db_id`'s create-only [`FinalRetirement`] before its tombstone: everything its own current roots reach

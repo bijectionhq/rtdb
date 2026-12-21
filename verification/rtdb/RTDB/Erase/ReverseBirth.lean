@@ -299,10 +299,58 @@ theorem every_kept_key_is_a_protected_page_or_shared_through_the_birth
     · exact step.1
     · exact every_kept_key_is_a_protected_page_or_shared_through_the_birth rest step.2 key later
 
-/-- The objects `certified_leaf_birth_release` checks: every key its pending retirement records name, with erasure
-successors, that is still stored (`head_fresh` succeeds or reads a damaged unit); a missing object is gone. -/
+/-- Positive membership for this batch is the intersection of its names
+with the streamed pages, then the remaining names with historical objects.
+Even a stopped stream supplies only witnessed hits. -/
+def batchHits (wanted emitted : List Nat) : List Nat :=
+  emitted.filter fun key => decide (key ∈ wanted)
+
+theorem batch_kept_witnesses (wanted pages objects : List Nat)
+    (covered : keptCovered
+      (fun key => Except.ok (decide (key ∈ batchHits wanted pages)))
+      (fun key => Except.ok (decide (key ∈ batchHits
+        (wanted.filter fun k => decide (k ∉ batchHits wanted pages)) objects)))
+      wanted = (Except.ok true : Except Unit Bool)) :
+    ∀ key ∈ wanted, key ∈ pages ∨ key ∈ objects := by
+  intro key member
+  rcases every_kept_key_is_a_protected_page_or_shared_through_the_birth
+      wanted covered key member with page | ⟨_, shared⟩
+  · left
+    simp only [Except.ok.injEq, decide_eq_true_eq, batchHits, List.mem_filter] at page
+    exact page.1
+  · right
+    simp only [Except.ok.injEq, decide_eq_true_eq, batchHits, List.mem_filter] at shared
+    exact shared.1
+
+/-- At the permanent admission boundary a fresh miss can leave the
+pending set only after payment. A lost erase reply still owes review. -/
 def keptOf (stored : Nat → Bool) (recorded : List Nat) : List Nat :=
   recorded.filter stored
+
+def reviewPending (current : BirthReleaseCheck) (stored settled : Nat → Bool)
+    (recorded : List Nat) (covered : Except Unit Bool) : Except Unit Bool :=
+  if current.ready && recorded.all (fun key => stored key || settled key) then covered
+  else .ok false
+
+theorem missing_unpaid_blocks (current : BirthReleaseCheck) (stored settled : Nat → Bool)
+    (recorded : List Nat) (covered : Except Unit Bool)
+    (release : reviewPending current stored settled recorded covered = .ok true) :
+    current.ready = true ∧ covered = .ok true ∧
+      ∀ key ∈ recorded, key ∈ keptOf stored recorded ∨ settled key = true := by
+  unfold reviewPending at release
+  split at release
+  · rename_i admitted
+    obtain ⟨ready, paid⟩ := Bool.and_eq_true_iff.mp admitted
+    refine ⟨ready, release, ?_⟩
+    intro key named
+    rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp paid key named) with present | done
+    · exact .inl (List.mem_filter.mpr ⟨named, present⟩)
+    · exact .inr done
+  · contradiction
+
+theorem late_reader_blocks (stored settled : Nat → Bool) (recorded : List Nat) :
+    reviewPending ⟨true, true, false, true⟩ stored settled recorded (.ok true) = .ok false := by
+  simp [reviewPending, BirthReleaseCheck.ready]
 
 /-- `certified_leaf_birth_release`: refuses unless `ready`; otherwise re-settles the pending records under the
 certified disposal (`retry`), releases when none remain pending, and else answers `kept_covered_by_birth`. -/
@@ -314,6 +362,29 @@ def leafBirthRelease {Error : Type} (check : BirthReleaseCheck) (retry : Except 
     | .ok 0 => .ok true
     | .ok (_ + 1) => covered
   else .ok false
+
+theorem pending_birth_custody (initial current : BirthReleaseCheck)
+    (stored settled : Nat → Bool) (recorded pages objects : List Nat) (remaining : Nat)
+    (released : leafBirthRelease initial (.ok (remaining + 1))
+      (reviewPending current stored settled recorded
+        (keptCovered
+          (fun key => .ok (decide (key ∈ batchHits (keptOf stored recorded) pages)))
+          (fun key => .ok (decide (key ∈ batchHits
+            ((keptOf stored recorded).filter fun k =>
+              decide (k ∉ batchHits (keptOf stored recorded) pages)) objects)))
+          (keptOf stored recorded))) = .ok true) :
+    initial.ready = true ∧ current.ready = true ∧
+      ∀ key ∈ recorded, settled key = true ∨ key ∈ pages ∨ key ∈ objects := by
+  unfold leafBirthRelease at released
+  split at released
+  · rename_i ready
+    obtain ⟨fresh, hits, paid⟩ := missing_unpaid_blocks current stored settled recorded _ released
+    refine ⟨ready, fresh, ?_⟩
+    intro key named
+    rcases paid key named with kept | done
+    · exact .inr (batch_kept_witnesses _ pages objects hits key kept)
+    · exact .inl done
+  · contradiction
 
 /-- `collect_disposal` reaches `disposal_pending`, `sweep_disposed` and `forget_ended` only when phase one left
 nothing pending or, short-circuited after it, the leaf's birth release holds. -/

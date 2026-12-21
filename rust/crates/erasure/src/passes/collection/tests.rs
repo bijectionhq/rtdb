@@ -929,6 +929,7 @@ async fn another_root_invalidates_the_probe_and_completion_never_reopens_a_name(
     assert!(uncertain.retire(&store, &key).await.is_err());
     assert!(!cell.raw.holds(&key).await);
     assert_eq!(store.retirement_state(&key).await.unwrap(), RetirementState::Owed);
+    assert!(!super::missing_birth_object_released(&store, &key).await.unwrap());
     drop(pass);
 
     let restart = CollectionRecords::new(&store);
@@ -942,6 +943,7 @@ async fn another_root_invalidates_the_probe_and_completion_never_reopens_a_name(
     assert!(!lost.finish().await.unwrap());
     assert!(restart.retirements(CHILD).await.unwrap().is_empty());
     assert_eq!(store.retirement_state(&key).await.unwrap(), RetirementState::Settled);
+    assert!(super::missing_birth_object_released(&store, &key).await.unwrap());
     provider.1.store(true, std::sync::atomic::Ordering::SeqCst);
     uncertain.retire(&store, &key).await.unwrap();
     assert!(provider.1.load(std::sync::atomic::Ordering::SeqCst));
@@ -1114,6 +1116,33 @@ async fn an_unversioned_disposal_tombstone_is_refused() {
     let key = ObjectKey::new(format!("collection/tombstone/{}", CHILD.simple())).unwrap();
     store.put(&key, Bytes::new()).await.unwrap();
     assert_eq!(CollectionRecords::new(&store).tombstones(CHILD).await.unwrap_err().code.name, "rtdb/collection-key");
+}
+
+#[tokio::test]
+async fn birth_batches_reopen_the_exact_cut_even_when_top_bytes_repeat() {
+    use rtdb_fold_persisted::catalog::{BoundedCatalog, database_id};
+    use rtdb_value::coord::Lsn;
+
+    let (cell, store) = fixture();
+    cell.create(DATABASE).await;
+    let pass = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+    let mut family = super::Reachability::of(&pass, DATABASE).await.unwrap();
+    let empty = BoundedCatalog::empty(database_id(DATABASE), Default::default(), store.clone(),
+        cell.erasure.object_names(DATABASE).await.unwrap(), Arc::clone(&family.probes.cache));
+    let first = empty.write_delta(&empty, Lsn(1)).unwrap();
+    let second = empty.write_delta(&empty, Lsn(2)).unwrap();
+    let (old, bytes) = first.objects().unwrap().pop().unwrap();
+    let (new, later) = second.objects().unwrap().pop().unwrap();
+    assert_eq!(bytes, later);
+    assert_ne!(old, new);
+    cell.publish_unit(DATABASE, DATABASE, &old, bytes).await;
+    let kept = vec![old.clone(); super::REACH_ENTRIES / 2 + 1];
+    assert!(family.covered_by_birth((DATABASE, 1, first.top), &kept).await.unwrap());
+    assert!(family.covered_by_birth((DATABASE, 2, second.top), &kept).await.is_err());
+    cell.publish_unit(DATABASE, DATABASE, &new, later).await;
+    let mut restarted = super::Reachability::of(&pass, DATABASE).await.unwrap();
+    assert!(restarted.covered_by_birth((DATABASE, 2, second.top), &[new]).await.unwrap());
+    assert!(!restarted.covered_by_birth((DATABASE, 2, second.top), &[old]).await.unwrap());
 }
 
 #[tokio::test]

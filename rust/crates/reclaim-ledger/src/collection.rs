@@ -403,10 +403,11 @@ impl RootRegister {
         };
         // A delayed projection cannot undo coverage observed in this epoch.
         // On takeover only installed seals survive independently of replay.
-        let retained = self.covered.iter().filter(|record| same_epoch || matches!(record.evidence, Coverage::Seal { .. }))
-            .chain(&history.covered);
         let mut bases = required.clone();
         bases.extend(newest.into_iter().chain(staging).map(|root| root.0));
+        let hot = history.projection(u64::MAX, &bases);
+        let retained = self.covered.iter().filter(|record| same_epoch || matches!(record.evidence, Coverage::Seal { .. }))
+            .chain(&hot);
         next.covered = RootHistory::retained(retained, &bases);
         if same_epoch {
             for &root in &self.pending {
@@ -3505,14 +3506,14 @@ mod tests {
         let restored = RootRegister::decode(&before.encode().unwrap()).unwrap();
         let mut resumed = checkpoint.resume(8).unwrap();
         restored.resume_seals(&mut resumed);
-        assert_eq!(restored.covered, resumed.covered);
+        assert_eq!(restored.covered, resumed.projection(8, &required));
         assert!(!resumed.covers(pending));
         resumed.cover(10, 8, pending).unwrap();
         history.cover(10, 8, pending).unwrap();
         let remaining = BTreeSet::from([4]);
         let (after, selected) = restored.for_writer(3, &resumed, Some(pending), None, &remaining);
         assert_eq!(selected, Some(pending));
-        assert_eq!(after.covered, history.checkpoint(10, &remaining).resume(10).unwrap().covered);
+        assert_eq!(after.covered, history.checkpoint(10, &remaining).resume(10).unwrap().projection(10, &remaining));
         assert_eq!(after.root_published().collect::<Vec<_>>(), [basis, pending]);
         assert_eq!(after.for_writer(3, &resumed, Some(pending), None, &remaining).0, after);
         let mut withheld = checkpoint.resume(8).unwrap();

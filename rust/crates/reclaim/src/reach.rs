@@ -233,6 +233,14 @@ mod tests {
         assert_eq!(reach(&evidence, CHILD, &key("birth-page"), ReachReaders::Live), Ok(None));
         assert_eq!(kept_covered_by_birth(&evidence, BIRTH, &[key("birth-page"), key("shared")]), Ok(true));
         assert_eq!(kept_covered_by_birth(&evidence, BIRTH, &[key("private")]), Ok(false));
+        let other_cut = (PARENT, BIRTH.1 + 1, BIRTH.2);
+        let batch = [key("shared"), key("birth-page"), key("shared")];
+        assert_eq!(kept_covered_by_birth(&evidence, BIRTH, &batch), Ok(true));
+        assert_eq!(kept_covered_by_birth(&evidence, other_cut, &batch),
+            Err(MissingEvidence::BirthIndexPages(other_cut)));
+        evidence.birth_index_pages.insert(other_cut, BTreeSet::from([key("birth-page")]));
+        assert_eq!(kept_covered_by_birth(&evidence, other_cut, &batch),
+            Err(MissingEvidence::BirthHistoricalObjects(other_cut)));
     }
 
     #[test]

@@ -246,6 +246,48 @@ theorem resumed_collection (id : RootId) (s : Positioned) (p q tail : List Obser
     rw [positioned_checkpoint id s (p ++ q) tail, positioned_checkpoint id s p q]
     simp [compact, a, b]
 
+/-- Required positions come from the log and seat floors and the ends
+of retained predecessor segments. A dropped prefix no longer contributes
+bases. A later reader can still hold an image independently. -/
+def replayBases (logFloor seatFloor : Nat) (ends : List Nat) : List Nat :=
+  (logFloor - 1) :: (seatFloor - 1) :: ends
+
+theorem retained_tail_resume (id : RootId) (s : Positioned) (p q tail : List Observation)
+    (logFloor seatFloor : Nat) (dropped more remaining : List Nat) (held : Bool) :
+    let need := fun ends => decide (id.through ∈ replayBases logFloor seatFloor ends)
+    retained (replay id (compact (replay id (compact (replay id s p)
+      (need (dropped ++ more ++ remaining))) q) (need (more ++ remaining))) tail)
+      (need remaining) held = retained (replay id s (p ++ q ++ tail)) (need remaining) held := by
+  intro need
+  apply resumed_collection
+  simp only [need, decide_eq_true_eq, replayBases, List.mem_cons, List.mem_append]
+  intro member
+  rcases member with h | h | h <;> simp [h]
+
+/-- Preselecting the hot map before merging the register cannot lose a
+consulted position. A global maximum from the hot map is its own maximum.
+A register competitor still wins at the same physical position. -/
+theorem sparse_hot_projection (hot installed : List RootId) (bases : List Nat)
+    (id : RootId) :
+    let wanted := fun (rows : List RootId) =>
+      id.through ∈ bases ∨ ∀ r ∈ rows, r.through ≤ id.through
+    (id ∈ hot ∧ wanted hot ∧ wanted (installed ++ hot) ∧
+      ∀ r ∈ installed, r.through ≠ id.through) ↔
+    (id ∈ hot ∧ wanted (installed ++ hot) ∧ ∀ r ∈ installed, r.through ≠ id.through) := by
+  intro wanted
+  constructor
+  · exact fun ⟨hit, _, overall, free⟩ => ⟨hit, overall, free⟩
+  · rintro ⟨hit, overall, free⟩
+    refine ⟨hit, ?_, overall, free⟩
+    rcases overall with required | newest
+    · exact Or.inl required
+    · exact Or.inr fun r member => newest r (List.mem_append.mpr (.inr member))
+
+theorem same_digest_changed_cut :
+    catalogCandidate ⟨7, 1⟩ 0 ⟨8, 1⟩ = false ∧
+    retained {} false true = (false, true) := by
+  decide
+
 /-- A lost reply leaves no observation of its own. The first landed control
 after an arbitrary suffix of ordinary writes closes precisely the matching line. -/
 theorem resumed_after_writes (id : RootId) (p pos : Nat) (writes : List Observation)
