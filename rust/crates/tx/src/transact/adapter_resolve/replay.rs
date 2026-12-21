@@ -176,12 +176,7 @@ pub(in crate::transact) fn check_record(
                 };
                 if !allowed { return Err(invalid_record()); }
             }
-            let condition = submit.selected_adds(*branch);
-            if !condition_adds.is_empty() && (condition_adds.len() != condition.len()
-                || condition_adds.iter().zip(condition).any(|(result, spec)| result.effective_delta != spec.delta))
-            {
-                return Err(invalid_record());
-            }
+            check_condition_adds(submit.selected_adds(*branch), condition_adds, writes, receipt.system_time)?;
             let mut adds = added.iter();
             let mut erased = erasures.iter();
             let mut deadlines = row_deadlines.iter();
@@ -558,6 +553,25 @@ pub(in crate::transact) fn check_record(
     Ok(())
 }
 
+/// Frame decoding checks the contiguous result ordinals. Bind every one to
+/// the selected request and the corresponding put before any arm edits.
+/// A follower has no opening row with which to rejudge the condition.
+fn check_condition_adds(
+    condition: &[adapter::BoundedAdd], results: &[adapter::AddResult], writes: &[adapter::Write], time: Timestamp,
+) -> Result<()> {
+    if condition.len() != results.len() || writes.len() < condition.len() { return Err(invalid_record()); }
+    for ((add, result), write) in condition.iter().zip(results).zip(writes) {
+        let adapter::Write::Put { table, row } = write else { return Err(invalid_record()) };
+        let Some(typed::Value::Int64(next)) = row.columns.get(&add.column) else { return Err(invalid_record()) };
+        if result.effective_delta != add.delta || table != &add.table || row.place != add.place || row.id != add.id
+            || !row.live_at(time.0) || !(add.min..=add.max).contains(next) || next.checked_sub(add.delta).is_none()
+        {
+            return Err(invalid_record());
+        }
+    }
+    Ok(())
+}
+
 /// A stale page may skip a row or end a subset of its expiry postings.
 /// Deleting the row consumes the complete nominated group, in page order.
 fn check_sweep(entries: &[adapter::ExpiryEntry], writes: &[adapter::Write]) -> Result<()> {
@@ -625,6 +639,34 @@ mod tests {
     use super::*;
     use adapter::{Alternative, BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition,
         BoundedAdd, BoundedAddGroup, Branch, CapacityDisclosure, Condition, Mutation, SubmitSite};
+
+    #[test]
+    fn replay_needs_each_condition_occurrence_even_when_the_net_is_zero() {
+        let table = TableName::new("app", "stock").unwrap();
+        let add = |id, delta| BoundedAdd {
+            table: table.clone(), place: vec![1], id: vec![id], column: "units".into(), delta,
+            min: 0, max: 10, overflow: rtdb_index::total::Overflow::Refuse, expires: Some(12),
+            units_on_create: BTreeSet::new(), bound_debits: BoundDebits::default(), bindings: Vec::new(),
+        };
+        let put = |id| adapter::Write::Put { table: table.clone(), row: typed::Row {
+            place: vec![1], id: vec![id], units: BTreeSet::new(), valid: typed::ValidTime::ALWAYS,
+            expires: Some(12), columns: [("units".into(), typed::Value::Int64(2))].into(),
+        }};
+        let condition = [add(1, 1), add(2, 0), add(3, -1)];
+        let results = [
+            adapter::AddResult { mutation_ordinal: 0, effective_delta: 1 },
+            adapter::AddResult { mutation_ordinal: 1, effective_delta: 0 },
+            adapter::AddResult { mutation_ordinal: 2, effective_delta: -1 },
+        ];
+        let writes = [put(1), put(2), put(3)];
+        assert!(check_condition_adds(&condition, &results, &writes, Timestamp(11)).is_ok());
+        assert!(check_condition_adds(&condition, &[], &writes, Timestamp(11)).is_err());
+        assert!(check_condition_adds(&condition, &results, &writes[..2], Timestamp(11)).is_err());
+        assert!(check_condition_adds(&condition, &results, &[put(1), put(3), put(2)], Timestamp(11)).is_err());
+        assert!(check_condition_adds(&condition, &results, &writes, Timestamp(12)).is_err());
+        assert!(check_condition_adds(&[], &[], &[], Timestamp(11)).is_ok());
+        assert!(check_condition_adds(&[], &results, &writes, Timestamp(11)).is_err());
+    }
 
     #[test]
     fn sweep_cannot_omit_or_duplicate_the_ends_of_a_deleted_row() {

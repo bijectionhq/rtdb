@@ -1396,6 +1396,9 @@ rule ApplyBoundedAdd {
     -- Preserve every intermediate write for signed bound crossings, even when the final exposure is unchanged.
     -- Add condition members that create one row agree on the new row's units.
     -- A successful condition records each effective delta by group index, including zero.
+    -- Replay requires the complete result sequence and a leading put at each selected condition address in order.
+    -- Each put carries a live in-range counter with a representable opening after reversing its requested delta.
+    -- This structural check does not recover the predecessor or repeat the condition.
     -- The selected arm records its own effective deltas by mutation index.
     -- A false condition contributes no add result, and replay returns the original results.
     -- A conditional submission identifies whether the add condition, primary mutations or alternative mutations refused.
