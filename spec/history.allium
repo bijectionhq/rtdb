@@ -23,6 +23,10 @@
 -- A segment sized for seven can continue from the untrimmed sixth position.
 -- The seventh writer observation follows both keeper acceptances and does not authorize a replica submission.
 -- The same terminal chain after trim does not restore access to positions one through three.
+-- For whole-packet recovery the segment base cursor and the ends of the original packets are the candidate cuts.
+-- An openable interior record does not end its packet.
+-- Independently paged deliveries from birth or authenticated winning roots agree at a common retained target under the same interpretation.
+-- This comparison includes material failure and gives no entitlement to trim a pinned prefix.
 -- A reader opening the winning image through three needs only the complete linked delivery four through six.
 -- The two paths give the same directory for the same ordered records and interpretation.
 -- A partial response or a cursor inconsistent with the selected interval supplies no target image.

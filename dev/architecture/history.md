@@ -15,6 +15,13 @@ It does not identify a history floor with a retry deadline or confer a current g
 
 ## Scope and invariants
 
+The whole-packet recovery model in [CheckpointCuts](../../verification/rtdb/RTDB/System/Multi/CheckpointCuts.lean) separates the writer partition from page boundaries.
+At a direct restart, each required position needs a live key and a member whose trim floor and accepted end bracket that position.
+An earlier reader can instead keep a verified delivery across trim.
+The history witness identifies the occurrences at a common retained target and never enters the installer.
+The model assumes the actual packet partition, authenticated interpretation and producer correspondence.
+It supplies no native delivery or progress guarantee.
+
 `rtdb-history` owns ordered entry sections, passive register contracts, canonical `SignedBirth` (created, forked, declared-loss), and authenticated `ForkFilterOpening` under domain-separated derived sub-salts (`salt_r` for restore openings, `salt_f` for fork-filter openings, never revealing the record salt).
 `rtdb-history` owns the fork selection, feed pin policy and physical erasure time bounds shared by the durable fold and the portable typed engine.
 Its `row_deadline` module supplies both engines with the same slot transitions, restore reconciliation, and fired-index keys.
