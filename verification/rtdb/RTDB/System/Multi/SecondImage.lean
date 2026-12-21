@@ -61,7 +61,8 @@ def files (hash : Bytes → Nat) (c : TableCodecs M S R) (n : Names) (first last
     fileOf hash n.receipt first last (c.receipt.encode x.receipt)⟩
 
 /-- Table pages live in the catalog name space, separate from file names. -/
-def slot (through table : Nat) (f : File) : Entry (Nat × Nat) Nat (Table Nat Nat File) :=
+def slot (through table : Nat) (f : File) :
+    RTDB.Repr.Catalog.Pages.Entry (Nat × Nat) Nat (RTDB.Repr.Catalog.Pages.Table Nat Nat File) :=
   ⟨(table, f.last), 8 * through + 2 * table, [⟨0, 8 * through + 2 * table + 1, f⟩]⟩
 
 def tree (db through : Nat) (fs : Files) : Tree :=
