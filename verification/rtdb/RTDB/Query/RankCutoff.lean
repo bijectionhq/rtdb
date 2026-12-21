@@ -1644,10 +1644,8 @@ theorem scoped_posting_projection {β : Type} (iid : α → Nat) (scope : Nat �
     obtain ⟨inside, hit⟩ := Bool.and_eq_true_iff.mp pass
     exact List.contains_iff_mem.mpr (List.mem_eraseDups.mpr (List.mem_filter.mpr
       ⟨schedule.mem_iff.mp (coverage x hx inside hit), inside⟩))
-  rw [← SearchVisibility.slotsReady_iff load slots]
-  cases SearchVisibility.slotsReady load slots with
-  | error failure => simp [Except.map]
-  | ok unit => cases unit; simp [Except.map, same]
+  rw [same, ← SearchVisibility.slotsReady_iff load slots]
+  cases SearchVisibility.slotsReady load slots <;> simp [Except.map]
 
 theorem scoped_probe_controls :
     let inside := fun i : Nat => decide (2 ≤ i ∧ i ≤ 4)

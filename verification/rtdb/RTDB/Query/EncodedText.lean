@@ -48,12 +48,12 @@ private theorem scan_fold (table : Table) (isPrefix : Bool) (stream : Bytes) (st
         have ih := scan_fold table isPrefix rest (step isPrefix state b)
         cases decoded : decode table rest <;>
           simp [scan, decode, esc, ih, decoded]
-    · cases entry : table code with
-      | none => simp [scan, decode, esc, entry]
+    · rw [scan.eq_def, decode.eq_def]
+      cases entry : table code with
+      | none => simp [esc, entry]
       | some chunk =>
         have ih := scan_fold table isPrefix tail (chunk.foldl (step isPrefix) state)
-        cases decoded : decode table tail <;>
-          simp [scan, decode, esc, entry, ih, decoded, List.foldl_append]
+        cases decoded : decode table tail <;> simp [esc, entry, ih, decoded, List.foldl_append]
 termination_by stream.length
 
 private theorem settled (isPrefix : Bool) (bytes : Bytes) (state : Option Bytes)
@@ -146,11 +146,11 @@ theorem selection_loaded (table : Table) (column : List Bytes)
   | cons i rest ih =>
     simp only [List.mapM_cons, ih]
     cases found : column[i]? with
-    | none => simp [found]
+    | none => simp
     | some stream =>
       cases opened : decode table stream <;>
         cases tail : rest.mapM (fun j => (column[j]?).bind (decode table)) <;>
-        simp [found, compare_decoded, opened, tail]
+        simp [compare_decoded, opened]
 
 theorem selection_controls :
     let table := fun _ : UInt8 => (none : Option Bytes)

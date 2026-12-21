@@ -388,9 +388,10 @@ theorem inventory_selection_exact (cell : CounterCell) (table : List Bool) (capa
       next.toInt = stock.toInt + (-1 : Int64).toInt := by
   by_cases nonnegative : 0 ≤ stock.toInt
   · cases point : table[stock.toInt.toNat]? with
-    | none => simp [inventorySelection, nonnegative, point]
+    | none => rw [inventorySelection, ite_eq_left nonnegative, point]; simp
     | some accepted =>
-      cases accepted <;> simp [inventorySelection, nonnegative, point, bounded_add_exact]
+      rw [inventorySelection, ite_eq_left nonnegative, point]
+      cases accepted <;> simp [nonnegative, bounded_add_exact]
   · simp [inventorySelection, nonnegative]
 
 /-- At the installed image length the lookup is total precisely on the declared domain. -/
@@ -402,11 +403,12 @@ theorem inventory_domain (cell : CounterCell) (table : List Bool) (capacity stoc
   · by_cases inside : stock.toInt.toNat < table.length
     · have point := List.getElem?_eq_getElem inside
       have good : ¬ (stock.toInt < 0 ∨ capacity.toInt < stock.toInt) := by omega
-      rw [inventorySelection, if_pos nonnegative, point]
+      rw [inventorySelection, ite_eq_left nonnegative, point]
       exact iff_of_false (by cases table[stock.toInt.toNat] <;> simp) good
     · have outside : capacity.toInt < stock.toInt := by omega
-      have missing : table[stock.toInt.toNat]? = none := by simp [Nat.le_of_not_gt inside]
-      simp [inventorySelection, nonnegative, missing, outside]
+      have missing : table[stock.toInt.toNat]? = none := List.getElem?_eq_none (Nat.le_of_not_gt inside)
+      rw [inventorySelection, ite_eq_left nonnegative, missing]
+      simp [outside]
   · have negative : stock.toInt < 0 := by omega
     simp [inventorySelection, nonnegative, negative]
 
@@ -922,7 +924,7 @@ theorem inventory_denial_records (port : ProgramPort S V) (m : Machine S (Batch 
   apply keyed_empty_selection_records port m projection h floor t key [] _ admitted
   rw [runProgram, read]
   have selected : inventorySelection cell table capacity (current.getD 0) = .ok none := by
-    simp [inventorySelection, domain, denied]
+    rw [inventorySelection, ite_eq_left domain, denied]
   simp [Bind.bind, Except.bind, selected, Pure.pure, Except.pure]
 
 def prepareSubmission (port : ProgramPort S V) (m : Machine S (Batch V))

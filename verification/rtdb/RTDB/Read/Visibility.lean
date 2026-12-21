@@ -399,9 +399,9 @@ theorem split_route (half count slot : Nat) :
     · simp [route, eq]
     · by_cases lt : slot < count
       · have next : slot < count + 1 := by omega
-        rw [route, if_pos next, if_neg eq, route, if_pos lt]
+        rw [route, ite_eq_left next, ite_eq_right eq, route, ite_eq_left lt]
       · have next : ¬ slot < count + 1 := by omega
-        rw [route, if_neg next, if_neg eq, route, if_neg lt]
+        rw [route, ite_eq_right next, ite_eq_right eq, route, ite_eq_right lt]
   · intro eq
     simp [route, eq]
 

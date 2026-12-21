@@ -46,7 +46,7 @@ theorem page_exact_iff {α : Type} (rows : List α) (key : α → Nat) (keep : �
     pageFits p c parent child ids.length allowance used polls send cutoff = true ∧
       Covers rows keep (fun row => ids.contains (key row)) := by
   cases h : pageFits p c parent child ids.length allowance used polls send cutoff <;>
-    simp [filter_exact_iff]
+    simp [-List.filter_filter, filter_exact_iff]
 
 /-- A funded covering offer can replace a full residual traversal for the page observer.
     This does not equate physical CPU, peak counters, or transport acknowledgement. -/

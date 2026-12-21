@@ -159,7 +159,7 @@ private theorem open_written (c : Nat) (rows : List Row)
       simp [le_length]
     rw [List.length_cons, directory, payload, openRows]
     simp only [eStart, lStart, vStart] at w₂ w₃ enough tail ⊢
-    simp only [w₀, w₁, w₂, w₃, if_pos (Eq.refl c), ↓reduceIte, field_padded, Option.bind_some, enough,
+    simp only [w₀, w₁, w₂, w₃, ↓reduceIte, field_padded, Option.bind_some, enough,
       word_le 8 r.epoch epoch, tail]
 
 def decode (base : Nat) (bytes : Bytes) : Option (List Row) :=
@@ -196,10 +196,10 @@ theorem roundtrip (rows : List Row) (base : Nat) (aligned : base % 8 = 0) (fits 
     refine ⟨aligned, header, fits.1, ?_⟩
     unfold encode
     exact List.take_left' tag
-  rw [if_pos good]
+  rw [ite_eq_left good]
   unfold encode
   simp only [List.drop_left' tag, word_le 4 1 (by decide), word_le 4 rows.length count]
-  rw [if_pos (And.intro (Eq.refl (1 : Nat)) within), List.take_left' size, List.drop_left' size]
+  rw [ite_eq_left (And.intro True.intro within), List.take_left' size, List.drop_left' size]
   exact open_written c rows room fits.2
 
 /-- A loaded copy and a leased slice can be at different aligned addresses.
@@ -242,8 +242,8 @@ theorem checked_iff {E : Type} (F : Logkeeper.Fold.Fold E Nat) (position : E →
     by_cases hit : EpochView.fresh F position v e s = true
     · have read := (EpochView.fresh_read_iff F position v e s).mp hit
       have visible := payloads (by rw [read]; simp)
-      rw [if_pos hit, if_pos (hits.mp hit), visible]
-    · rw [if_neg hit, if_neg (mt hits.mpr hit)]
+      rw [ite_eq_left hit, ite_eq_left (hits.mp hit), visible]
+    · rw [ite_eq_right hit, ite_eq_right (mt hits.mpr hit)]
 
 /-- A sibling advance can leave a stale advisory hit. Refreshing the mirror
 then produces a false miss for the still-readable historical cut. -/

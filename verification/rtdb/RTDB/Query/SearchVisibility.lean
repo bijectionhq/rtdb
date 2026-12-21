@@ -516,6 +516,7 @@ theorem grouped_posting_page [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] [
   refine Eq.trans (posting_page basis window scope visible predicate encode entries bound
     count load pick order.le grouped offset fetch consumed ordered stored scalar) ?_
   simp only [same]
+  rfl
 
 theorem projection_barriers :
     let divide := fun k : Nat => if k == 0 then Except.error () else Except.ok k
