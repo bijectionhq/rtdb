@@ -146,5 +146,109 @@ theorem cold_four (same : run.codec = codec e)
     (c : Cold V) (faithful : Faithful run c) : Four run (c.reader (A := A) e) :=
   secondPage run e same _ (retained run e c 12 15 (by decide) faithful)
 
+/-- Sender projection of one paired declaration, with no retained predecessor. -/
+def stored (n : Nat) : Option (ControlOpening.Entry V) := do
+  let f ← run.input.suffix n
+  let (_, body) ← owner run n
+  return paired run.input.db 2 f body
+
+/-- Receiver over a contiguous page of already authenticated typed entries.
+Selection by offset only retrieves the candidate.
+Cold.reader still checks the scope, frame, singleton shape and carrier. -/
+def receive (db after : Nat) (page : List (Option (ControlOpening.Entry V))) : Cold V :=
+  ⟨db, 2, fun f => if after < f.pos then (page[f.pos - after - 1]?).bind id else none⟩
+
+def complete := receive run.input.db 8 ((List.range' 9 7).map (stored run))
+def surviving := receive run.input.db 11 ((List.range' 12 4).map (stored run))
+
+private theorem positioned (same : run.codec = codec e)
+    (n : Nat) (lo : 9 ≤ n) (hi : n ≤ 15) (f : Core.Framed V)
+    (atSlot : run.input.suffix n = some f) : f.pos = n := by
+  have pos := run.slots (fun i r => run.codec.position r = some i)
+    run.codec.table_pos run.codec.section_pos run.codec.cut_pos n lo hi
+  change run.codec.position (run.input.suffix n) = some n at pos
+  rw [atSlot, same] at pos
+  exact Option.some.inj pos
+
+/-- The selected serving window and the singleton's physical slot coincide.
+No seal or owner declaration is recovered by looking at the window. -/
+theorem reserved (same : run.codec = codec e) (i : Nat) (hi : i < 7) :
+    ∃ f prev body, run.input.suffix (8 + i + 1) = some f ∧
+      owner run (8 + i + 1) = some (prev, body) ∧
+      f.pos = (run.gates.through i hi).reserve.window.position ∧
+      stored run (8 + i + 1) = some (paired run.input.db 2 f body) := by
+  have slot : ∃ f : Core.Framed V, run.input.suffix (8 + i + 1) = some f ∧
+      f.pos = 8 + i + 1 := by
+    refine run.slots (fun n r => ∃ f : Core.Framed V, r = some f ∧ f.pos = n)
+      ?_ ?_ ?_ (8 + i + 1) (by omega) (by omega)
+    · rw [same]
+      exact putTable_pos e
+    · rw [same]
+      exact putSection_pos e
+    · rw [same]
+      exact putCut_pos e
+  have decl : ∃ prev body, owner run (8 + i + 1) = some (prev, body) := by
+    have choices : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 := by omega
+    rcases choices with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact ⟨_, _, rfl⟩
+  obtain ⟨f, found, pos⟩ := slot
+  obtain ⟨prev, body, atSlot⟩ := decl
+  refine ⟨f, prev, body, found, atSlot, ?_, ?_⟩
+  · rw [RootPublication.Reservation.next]
+    exact pos
+  · simp [stored, found, atSlot]
+
+private theorem delivered (same : run.codec = codec e) (after lo hi : Nat)
+    (start : 9 ≤ lo) (stop : hi ≤ 15) (before : after < lo)
+    (page : List (Option (ControlOpening.Entry V)))
+    (slice : ∀ n, lo ≤ n → n ≤ hi → page[n - after - 1]? = some (stored run n)) :
+    Opened run (receive run.input.db after page) lo hi := by
+  refine ⟨rfl, rfl, ?_⟩
+  intro n lower upper prev body f declaration atSlot
+  have pos := positioned run e same n (Nat.le_trans start lower)
+    (Nat.le_trans upper stop) f atSlot
+  have inside := Nat.lt_of_lt_of_le before lower
+  simp [receive, pos, inside, slice n lower upper, stored, atSlot, declaration]
+
+theorem complete_prior (same : run.codec = codec e) : Prior run (complete run) := by
+  apply delivered run e same 8 9 11 (by decide) (by decide) (by decide)
+  intro n lo hi
+  have cases' : n = 9 ∨ n = 10 ∨ n = 11 := by omega
+  rcases cases' with rfl | rfl | rfl <;> rfl
+
+theorem complete_faithful (same : run.codec = codec e) : Faithful run (complete run) := by
+  apply delivered run e same 8 12 15 (by decide) (by decide) (by decide)
+  intro n lo hi
+  have cases' : n = 12 ∨ n = 13 ∨ n = 14 ∨ n = 15 := by omega
+  rcases cases' with rfl | rfl | rfl | rfl <;> rfl
+
+theorem surviving_faithful (same : run.codec = codec e) : Faithful run (surviving run) := by
+  apply delivered run e same 11 12 15 (by decide) (by decide) (by decide)
+  intro n lo hi
+  have cases' : n = 12 ∨ n = 13 ∨ n = 14 ∨ n = 15 := by omega
+  rcases cases' with rfl | rfl | rfl | rfl <;> rfl
+
+theorem trimmed (same : run.codec = codec e) :
+    Four run ((surviving run).reader (A := A) e) ∧
+    ∀ f : Core.Framed V, f.pos ≤ 11 → (surviving run).openEntry f = none := by
+  refine ⟨cold_four run e same _ (surviving_faithful run e same), ?_⟩
+  intro f gone
+  exact if_neg (Nat.not_lt.mpr gone)
+
+/-- Core counts the unkeyed carrier in its physical batch clock even though
+the owner interpretation emits no transaction or receipt. -/
+theorem carrier_time (domain : Core.Incarnation) (table : Nat → Core.TableRef)
+    (same : run.codec = codec (symbolic V domain table)) :
+    Core.frameEntry (run.input.suffix 15) = some (.batch ⟨237, [], none, none⟩) ∧
+    ∀ d : Core.Batch V, d.t = 224 →
+      ¬ Core.WF [.batch ⟨237, [], none, none⟩, .batch d] := by
+  constructor
+  · change Core.frameEntry run.fifteen = _
+    rw [ProducedSuffix.Run.fifteen, same] <;> rfl
+  · intro d time wf
+    have order : ([⟨237, [], none, none⟩, d] : List (Core.Batch V)).Pairwise
+        (fun a b => a.t_c < b.t_c) := wf.1
+    have lt : (237 : Int) < d.t := (List.pairwise_cons.mp order).1 d List.mem_cons_self
+    omega
+
 end
 end RTDB.System.Multi.NativeReplay
