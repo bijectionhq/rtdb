@@ -580,6 +580,8 @@ rule CommitTransaction {
 -- The ticket names the issuing database, the sequence and the lapse, and the ordering owner admits it under the submitting principal.
 -- The hosted write and terminal Publish compare retained receipts before admitting that ticket for fresh ordering.
 -- A surviving retained receipt replays without spending a turn or assigning a new position, including after restore.
+-- RecoveredImage.Directory.occupied_judge uses the installed floor and checks the current prefetch against the recovered predecessor after pending joins.
+-- Neither failed readiness nor loss of the comparable body licenses a new append at an occupied slot.
 -- A missed receipt followed by a restored or succeeded ticket returns its typed reason with MAY_HAVE_APPLIED for the key.
 -- An in-place restore leaves every receipt row in place, and the row's position against the restored intervals says whether the restore undid it (history.allium UndoneReceiptReadsAsRedacted).
 -- Every retained-receipt lookup that finds an undone row answers it as a redacted receipt, RetryUnverifiable at its recorded position with key-relative MAY_HAVE_APPLIED, with or without a ticket (every SQL session commit included), and TxStatus answers the same.
