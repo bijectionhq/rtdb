@@ -121,6 +121,20 @@ theorem closed (db version : Nat) (ledger : RecoveredImage.Ledger) (debts : List
     exact False.elim ((discharge (db := db) (through := version) (ledger := ledger) owed).mpr
       (paid d owed) member)
 
+/-- Identical resolution bytes and opening position. A local ledger read
+that stops before the resolution still leaves the inherited job due. -/
+theorem markedResolution (d : Closure) :
+    let entry : Resolution := ⟨1, 46, [(d.issuer, d.position)]⟩
+    let ledger := fun mark => (⟨fun _ => some mark, [entry]⟩ : RecoveredImage.Ledger)
+    outstanding 1 47 (ledger 45) [d] = [d] ∧
+    outstanding 1 47 (ledger 46) [d] = [] ∧
+    outstanding 1 45 (ledger 46) [d] = [d] := by
+  intro entry ledger
+  refine ⟨rfl, closed _ _ _ _ ?_, rfl⟩
+  intro debt mem
+  obtain rfl := List.mem_singleton.mp mem
+  exact ⟨entry, List.mem_cons_self, rfl, show 46 ≤ 47 by decide, ⟨46, rfl, Nat.le_refl _⟩, List.mem_cons_self⟩
+
 /-- The fresh hot schedule with no extra records during closure.
 The lease is the very observation routed to the claiming boot. The first
 control advances physical position to seven and imported version to 47.
@@ -186,7 +200,8 @@ theorem settleWindow {K B : Type} [DecidableEq K]
     ¬ Schedule.HeldPrefix w window 2 2 2 7 (some 2) ∧
     (Schedule.HeldPrefix w (Writer.Window.acknowledge window key) 2 2 2 7 (some 2) ↔
       ∀ k, k ≠ key → window.staged k = none) := by
-  have serving := (of_decide_eq_true (Bool.and_eq_true_iff.mp permission).1).1
+  unfold ordinary at permission
+  have serving : phase = .serving 2 := (of_decide_eq_true (Bool.and_eq_true_iff.mp permission).1).1
   have cleared := Schedule.settled_decision_prefix w window 2 key receipt
     (Schedule.seatPhase_serving (same.trans serving)) (by rw [boundary, cursor]) pending
   rw [boundary] at cleared

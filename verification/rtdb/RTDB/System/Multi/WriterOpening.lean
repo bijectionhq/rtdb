@@ -160,8 +160,8 @@ theorem claimedAtSix (s : State backend) (db : DatabaseId) (id : SessionId)
   have ticket' : (ready db).ballot = some ⟨2, proposal⟩ := by
     rw [same, show apps db = r from update_at _ _ _]
     exact ticket
-  have writableNow : (ready db).writer.phase = .writable 2 6 := by rw [same]; rfl
-  have applied : (ready db).writer.applied = 6 := by rw [same]; rfl
+  have writableNow : (ready db).writer.phase = .writable 2 6 := by rw [same] <;> rfl
+  have applied : (ready db).writer.applied = 6 := by rw [same] <;> rfl
   refine ⟨a, b, c, ready, accepted, .ledger live ⟨6, by rw [active]⟩ cas (by trivial),
     .replica (s := b) live ⟨_, current, rfl⟩ (by simp [done]), ?_, ?_,
     writableNow, applied, ticket', current, rfl, ?_, ?_, ?_⟩
