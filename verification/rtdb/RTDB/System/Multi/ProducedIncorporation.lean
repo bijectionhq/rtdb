@@ -79,6 +79,13 @@ theorem Selected.restart (h : Selected run src xs) (tail : List (Chunk V A)) :
       full src (xs ++ (four run.input.file :: tail)) :=
   h.ordered.restart h.covered tail
 
+theorem Selected.only_thirteen (h : Selected run src xs) {positions : List Nat}
+    {result : Material}
+    (other : Ordered src 11 (prior run.input.oldDigest) (four run.input.file)
+      positions result) : positions = [13] ∧
+      result = (image run.input.oldDigest run.input.file xs).material :=
+  ⟨h.ordered.charges other, Option.some.inj (other.fold.1.symm.trans h.ordered.fold.1)⟩
+
 /-- A second strict pass at the very same occurrence fails even with a
 different proposed list of charges or a different proposed final image. -/
 theorem Selected.no_second_charge (h : Selected run src xs) (rest : Chunk V A)

@@ -56,6 +56,27 @@ theorem Ordered.unique_positions (h : Ordered src after before items changed ins
   | publication _ _ _ later ih =>
     exact List.nodup_cons.mpr ⟨fun member => (Nat.lt_irrefl _) (later.bounds _ member).1, ih⟩
 
+/-- Every consumed occurrence has a unique classification, even if the
+competing account proposes a different final image. -/
+theorem Ordered.charges (h : Ordered src after before items changed installed)
+    {positions : List Nat} {result : Material}
+    (other : Ordered src after before items positions result) : positions = changed := by
+  induction h generalizing positions result with
+  | done => cases other; rfl
+  | quiet _ fixed _ ih =>
+    cases other with
+    | quiet _ _ later => exact ih later
+    | publication step strict =>
+      exact (strict (Option.some.inj (step.symm.trans fixed))).elim
+  | publication step strict _ _ ih =>
+    cases other with
+    | quiet _ fixed =>
+      exact (strict (Option.some.inj (step.symm.trans fixed))).elim
+    | publication nextStep _ _ later =>
+      have same := Option.some.inj (step.symm.trans nextStep)
+      cases same
+      exact congrArg (List.cons _) (ih later)
+
 theorem Ordered.fold (h : Ordered src after before items changed installed) :
     advance src (some before) items = some installed ∧ events [items] = [] := by
   induction h with

@@ -37,6 +37,7 @@
 -- In the single-table recovery projection, an incorporated prefix starts immediately above physical coverage.
 -- Charge each fresh file admission at its own position and preserve pending work at that step.
 -- Every other consumed item must preserve the entire material at its predecessor and emit no receipt event.
+-- For a fixed starting material and consumed interval the admitted positions and resulting material are unique.
 -- A no-op that settles work, or a floor with unchanged files, therefore cannot be skipped by this rule.
 -- Replay the remaining decoded occurrences in order, preserving refusal as well as success.
 -- Row origins and transaction time survive maintenance positions that advance the ordering predecessor.
