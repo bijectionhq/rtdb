@@ -171,6 +171,9 @@
 -- Idle Beacon sealing fails closed before append when the derived lower bound reaches the unencodable sentinel ceiling or fails to strictly advance a caller's required floor after in-flight policy floor widening, leaving pending unfolded rounds unchanged.
 -- A waiter for a record past its applied position shares one tail poll with the log's other waiters.
 -- A caught-up tail poll rereads the log with bounded exponential backoff until a record follows or the waiter's deadline passes, and never returns early without one.
+-- A quorum may precede the writer report, and a keeper holding that slot can still show the preceding commit.
+-- A checked control-only continuation advances the physical read position while preserving the last transaction.
+-- Neither a writer report nor a keeper cursor establishes delivery of that continuation.
 -- Each poll publishes the committed position it read, which wakes every waiter below it.
 -- A folded lower bound is the smallest signed time of its group and the retained bound is the maximum of those lower bounds.
 -- Ordinary entry format 3 records each group's end and time interval without its signed positions.

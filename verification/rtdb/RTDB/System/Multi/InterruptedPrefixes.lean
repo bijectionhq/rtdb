@@ -193,6 +193,108 @@ theorem restarted (row : Nat → R) :
   exact ⟨l, r, reach.step l, (reach.step edge).step r, facts, cursor, rfl, absent,
     no, (keep right (.tail .refl r)).2.1⟩
 
+/-- The voter holding 22 has only seen 21 counted. The writer has
+counted 22. Neither observation is a page delivery. -/
+theorem ordinaryViews (row : Nat → R) (boundary b : R) (suffix : Nat → R) :
+    let start := controlState row boundary b suffix 18
+    let done := controlState row boundary b suffix 22
+    Acked done 2 22 ∧ Committed done 2 22 ∧ done.wcommit 2 = 22 ∧
+      done.Present 1 2 ∧ done.acc 1 2 = 22 ∧ done.cseen 1 2 = 21 ∧
+      ∀ u, Steps HistoryA.hash [] done u → u.lost 2 = none →
+        Agree (history u) (history start) 18 ∧
+        ∀ p, 18 < p → p ≤ 22 → history u p = suffix p := by
+  intro start done
+  let prev := controlState row boundary b suffix 21
+  have first := readyAt row boundary b suffix 18 (by decide)
+  have last := readyAt row boundary b suffix 21 (by decide)
+  have path : Steps HistoryA.hash [] start prev :=
+    first.steps HistoryA.hash [] suffix 3 (by decide)
+  have startReach := PublicationReentry.reachable18 row boundary b suffix
+  have reach := path.reachable startReach
+  obtain ⟨_, ack, held, cursor, present, height, seen, _, keep⟩ :=
+    last.reportedPrefix HistoryA.inj reach (suffix 22) (by decide : 22 ≤ 64)
+  refine ⟨ack, held, cursor, present, height, seen.trans rfl, ?_⟩
+  intro u later unlost
+  obtain ⟨same, tip⟩ := keep u later unlost
+  have prevHot : history prev = prev.log 2 := by unfold history; rw [show prev.head = .hot 2 from last.hot]
+  have startHot : history start = start.log 2 := by unfold history; rw [show start.head = .hot 2 from first.hot]
+  constructor
+  · intro p pos le
+    have old : history u p = history prev p := same p pos (by omega)
+    rw [old, prevHot, startHot]
+    exact (preserve HistoryA.inj startReach path).written 2 liveGen first.gen p
+      (le.trans (Nat.le_of_eq first.tip.symm))
+  · intro p lo hi
+    by_cases endSlot : p = 22
+    · subst p
+      exact tip
+    · have old : history u p = history prev p := same p (by omega) (by omega)
+      rw [old, prevHot]
+      exact first.runRows suffix 3 p lo (by omega)
+
+open RecoveredImage in
+private theorem scanOrder {V A : Type} {states : Nat → Sys Nat Nat R Nat} {key : Nat → Nat}
+    {line : Log.Logkeeper.Timeline HistoryA.hash [] key states}
+    {src : Source R V A} {xs ys : List (Chunk V A)} {i j n k : Nat}
+    (scan : Suffix line src i n xs j k ys) : i ≤ j := by
+  induction scan with
+  | start => exact Nat.le_refl _
+  | next _ page ih =>
+    cases page with
+    | checked _ later _ _ _ => exact ih.trans later
+
+open RecoveredImage RTDB.Core.Resolve in
+/-- The same checked continuation determines both the physically
+positioned control bytes and the retained directory head. A voter note
+or a writer fact cannot replace either decoder or the historical run. -/
+theorem ordinaryRead (row : Nat → R) (boundary b : R) (suffix : Nat → R)
+    {V A : Type} {states : Nat → Sys Nat Nat R Nat} {key : Nat → Nat}
+    {line : Log.Logkeeper.Timeline HistoryA.hash [] key states}
+    {src : Source R V A} {xs ys : List (Chunk V A)} {i j t seg : Nat}
+    (basis : src.basis = HistoryA.basis)
+    (prior : Run line src i 18 xs) (scan : Suffix line src i 18 xs j 22 ys)
+    (controls : ∀ item ∈ ys.flatten, ∃ v c, item = .control v c)
+    (later : Steps HistoryA.hash [] (controlState row boundary b suffix 22) (states t))
+    (hot : (states t).head = .hot seg) (right : j ≤ t) :
+    src.basis.version 22 = some 62 ∧ ys.flatten.length = 4 ∧
+      Agree (history (states t)) (history (controlState row boundary b suffix 18)) 18 ∧
+      (∃ frames, ([(suffix 19, 19), (suffix 20, 20), (suffix 21, 21), (suffix 22, 22)]).mapM
+        (openSlot src.basis src.openFrame) = some frames ∧
+        frames.mapM (src.codec.read src.basis) = some ys.flatten) ∧
+      (directory (Retained.project (events (xs ++ ys)))).resumeState.lastTx =
+        (directory (Retained.project (events xs))).resumeState.lastTx := by
+  have full := scan.run prior
+  have count := full.slot_count
+  rw [List.flatten_append, List.length_append, prior.slot_count] at count
+  have unlost : (states t).lost 2 = none := by
+    cases loss : (states t).lost 2 with
+    | none => rfl
+    | some l =>
+      have done := ((reachable_inv HistoryA.inj (line.prefixAt t).rooted.syncTrace.reachable).lost_ok 2 l loss).1
+      rw [hot] at done
+      contradiction
+  obtain ⟨_, _, _, _, _, _, keep⟩ := ordinaryViews row boundary b suffix
+  obtain ⟨same, rows⟩ := keep _ later unlost
+  refine ⟨by simpa only [basis] using (show HistoryA.basis.version 22 = some 62 from rfl),
+    by omega, same, ?_, ?_⟩
+  · obtain ⟨frames, extra, opened, decoded, split⟩ :=
+      prior.extension full HistoryA.inj hot ((scanOrder scan).trans right) right (by decide)
+    rw [List.flatten_append] at split
+    have eq : ys.flatten = extra := List.append_cancel_left split
+    have slots : historySlots (states t) 18 22 =
+        [(suffix 19, 19), (suffix 20, 20), (suffix 21, 21), (suffix 22, 22)] := by
+      change [(history (states t) 19, 19), (history (states t) 20, 20),
+        (history (states t) 21, 21), (history (states t) 22, 22)] = _
+      rw [rows 19 (by decide) (by decide), rows 20 (by decide) (by decide),
+        rows 21 (by decide) (by decide), rows 22 (by decide) (by decide)]
+    rw [slots] at opened
+    exact ⟨frames, opened, by rw [eq]; exact decoded⟩
+  · rw [directory_head full.journal.serialized, directory_head prior.journal.serialized]
+    have split : events (xs ++ ys) = events xs ++ events ys := by
+      simp [events, List.flatten_append]
+    rw [split, Retained.project, List.foldl_append]
+    exact controls_lastTx (Retained.project (events xs)) ys.flatten controls
+
 /-- At the ordinary rewrite slot, branch from exactly the same quorum.
 Only the report branch reaches the supplied publication trace by these
 edges. No checkpoint, trim or receipt is inferred on the restart branch. -/
