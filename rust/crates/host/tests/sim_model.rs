@@ -1094,11 +1094,15 @@ async fn client(world: Arc<World>, journal: Arc<Mutex<Journal>>, plan: Arc<Plan>
             journal.lock().unwrap().attempts.push(Attempt { actor: actor.clone(), op: op.clone(), outcome });
         }
         if read {
+            shrink::observe_bytes("read", id, &seq.to_le_bytes());
             let rows = world.rows_at(None).await;
+            shrink::observe("rows", id, (seq, &rows));
             journal.lock().unwrap().reads.push((format!("{actor}-{seq}"), None, rows));
         }
         if balance_check {
+            shrink::observe_bytes("balance", id, &seq.to_le_bytes());
             let balance = world.balance_at(None).await;
+            shrink::observe("balance result", id, (seq, &balance));
             journal.lock().unwrap().balances.push((format!("{actor}-{seq}"), None, balance));
         }
         if yield_after {

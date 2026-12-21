@@ -749,6 +749,7 @@ async fn execute_keyed_ops_with_attempts(
     let mut ever_in_doubt: Option<Anomaly> = None;
     let mut held_attachment: Option<rtdb_host::handle::Attachment> = None;
     for attempt in 0..max_attempts {
+        shrink::observe_bytes("write attempt", attempt, key.as_bytes());
         let active_catalog = held_attachment.as_ref().map_or(catalog, |a| a.catalog());
         let (mut session, newly_attached) =
             match try_open_session(handle, "simdb", active_catalog, effects).await {
@@ -789,6 +790,7 @@ async fn execute_keyed_ops_with_attempts(
             }
             continue;
         }
+        shrink::observe_bytes("commit", attempt, key.as_bytes());
         match session.state_mut().commit_tx(None).await {
             Ok(rtdb_session::session::CommitResult::Executed(result)) => {
                 if let Some(err) = result.error() {
@@ -798,12 +800,16 @@ async fn execute_keyed_ops_with_attempts(
                         }
                     }
                     if err.effect() == OutcomeEffect::MayHaveApplied {
+                        shrink::observe_bytes("in doubt", attempt, key.as_bytes());
                         ever_in_doubt = Some(err.clone());
                     }
                     last_err = Some(err.clone());
                 } else {
                     let tx_key = result.tx_key();
-                    return Ok((u64::try_from(tx_key.tx_id.0).unwrap(), tx_key.system_time));
+                    let version = u64::try_from(tx_key.tx_id.0).unwrap();
+                    shrink::observe_bytes("committed", version, key.as_bytes());
+                    shrink::observe_bytes("system time", version, &tx_key.system_time.0.to_le_bytes());
+                    return Ok((version, tx_key.system_time));
                 }
             }
             Ok(other) => panic!("expected synchronous executed commit, got {other:?}"),
@@ -816,6 +822,7 @@ async fn execute_keyed_ops_with_attempts(
                     }
                 }
                 if err.effect() == OutcomeEffect::MayHaveApplied {
+                    shrink::observe_bytes("in doubt", attempt, key.as_bytes());
                     ever_in_doubt = Some(err.clone());
                 }
                 last_err = Some(err);
@@ -842,6 +849,7 @@ async fn linearizable_read_docs(
     // About 34s of backoff without server hints, within the keeper clock budget.
     const ATTEMPTS: u64 = 40;
     for attempt in 0..ATTEMPTS {
+        shrink::observe_bytes("read attempt", attempt, reader.as_bytes());
         let current_catalog = held_attachment.as_ref().map_or(catalog, |a| a.catalog());
         let (mut session, newly_attached) =
             match try_open_session(handle, "simdb", current_catalog, effects).await {
@@ -873,6 +881,7 @@ async fn linearizable_read_docs(
                     .unwrap()
                     .partitions()[0]
                     .cut();
+                shrink::observe_bytes("read cut", cut.basis.position(), reader.as_bytes());
                 let mut rows = BTreeMap::new();
                 let mut read_ok = true;
                 let mut needs_reattach = false;
@@ -898,10 +907,12 @@ async fn linearizable_read_docs(
                         else {
                             panic!("expected utf8 val");
                         };
+                        shrink::observe("read row", attempt, (reader, id, &val));
                         rows.insert(id, val);
                     }
                 }
                 if read_ok {
+                    shrink::observe_bytes("read complete", attempt, reader.as_bytes());
                     return ObservedRead {
                         reader: reader.to_owned(),
                         min_known_version,
@@ -1549,6 +1560,7 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
         sometimes_hits.insert("failover_completed".to_owned());
         if crash {
             let second_restart_keeper = members[(wall_ahead_zone_idx + 3) % members.len()].keeper;
+            shrink::observe_bytes("crash", 0, &second_restart_keeper.0.to_le_bytes());
             let dropped_unfsynced = cell
                 .keepers()
                 .crash_unfsynced(
@@ -1559,6 +1571,7 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
                     },
                 )
                 .unwrap();
+            shrink::observe_bytes("reopened", dropped_unfsynced as u64, &second_restart_keeper.0.to_le_bytes());
             sometimes_hits.insert("unfsynced_keeper_crash_recovered".to_owned());
             if dropped_unfsynced > 0 {
                 sometimes_hits.insert("unfsynced_wal_tail_dropped".to_owned());
@@ -1706,6 +1719,7 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
             sometimes_hits.insert("in_doubt_write_settled".to_owned());
         }
         for (client_id, key, val, nonce, sql) in unsettled {
+            shrink::observe_bytes("settle", client_id as u64, nonce.as_bytes());
             let (ver, ts) = execute_keyed_ops_with_attempts(&node2, &catalog2, &nonce, &[&sql], &effects, 48)
                 .await
                 .unwrap_or_else(|err| {

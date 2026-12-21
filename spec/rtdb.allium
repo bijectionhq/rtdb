@@ -9,6 +9,10 @@
 -- Exactly three inputs are not functions of one line, and each enters through one law: the family closure (C2), a reporting party's evidence (C5) and claim end evidence (C6).
 -- The seven constitutional laws C1–C7 are stated over the shared state below; the twenty guarantees are instances or compositions of them.
 --
+-- Host simulation replay preserves the ordered observations between each pair of panic boundaries.
+-- Equal final diagnostics cannot replace a missing read cut, keyed attempt, uncertain outcome or keeper restart.
+-- Replay comparison supplies no settlement authority.
+--
 -- Reading conventions:
 -- Each guarantee's body is its conclusion over shared state; it never restates a premise as its conclusion.
 -- Each guarantee's `premises:` line names the RTDB.Env invariants its theorem takes as parameters, and no other premise may be used.

@@ -1009,6 +1009,7 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
                     }
                     let seq = seq as i64;
                     let row_id = 100 + (worker_id as i64) * 10 + seq;
+                    shrink::observe_bytes("pipeline", worker_id as u64, &row_id.to_le_bytes());
                     let sql = format!("INSERT INTO wire_docs RECORDS {{_id: {row_id}, tag: 'conc-s{seed}-w{worker_id}-{seq}'}}");
                     let mut burst = Vec::new();
                     burst.extend_from_slice(&encode_parse("ins", &sql));
@@ -1034,6 +1035,7 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
                     }
                     let w = w_task.await.unwrap();
                     client = r.unsplit(w);
+                    shrink::observe_bytes("ready", worker_id as u64, &row_id.to_le_bytes());
                     served += 1;
                 }
                 let _ = client.write_all(&encode_terminate()).await;
@@ -1047,7 +1049,7 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
             if !plan.peers[bad_id] {
                 continue;
             }
-            shrink::observe("peer", bad_id as u64, ());
+            shrink::observe_bytes("peer reset", bad_id as u64, &cut_at.to_le_bytes());
             let bad = server.connect_duplex(
                 32,
                 seed.wrapping_add(500 + bad_id as u64),
@@ -2055,6 +2057,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
                     }
                     let seq = seq as u64;
                     let retry_key = 400 + (worker_id as u64) * 10 + seq;
+                    shrink::observe_bytes("submit", worker_id as u64, &retry_key.to_le_bytes());
                     let id = format!("w{worker_id}-{seq}");
                     let tag = format!("conc-s{seed}-w{worker_id}-{seq}");
                     adapter_submit_ok(
@@ -2062,6 +2065,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
                         adapter_submit_body(retry_key, vec![adapter_put_op(&docs_table, &id, &tag)]),
                     )
                     .await;
+                    shrink::observe_bytes("submitted", worker_id as u64, &retry_key.to_le_bytes());
                 }
             });
         }
@@ -2070,7 +2074,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
             if !plan.peers[bad_id] {
                 continue;
             }
-            shrink::observe("peer", bad_id as u64, ());
+            shrink::observe_bytes("peer reset", bad_id as u64, &cut_at.to_le_bytes());
             let (mut raw, _) = server.connect_raw_duplex(
                 64,
                 seed.wrapping_add(500 + bad_id as u64),

@@ -4,7 +4,6 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::BTreeMap,
     convert::Infallible,
     env,
     panic::{self, AssertUnwindSafe},
@@ -89,21 +88,27 @@ enum Capture {
 struct Failure {
     site: String,
     payload: Option<String>,
-    observations: BTreeMap<(&'static str, u64), String>,
+    observations: Vec<(&'static str, u64, Vec<u8>)>,
 }
 
 thread_local! {
-    static OBSERVED: RefCell<BTreeMap<(&'static str, u64), String>> = const { RefCell::new(BTreeMap::new()) };
+    static OBSERVED: RefCell<Vec<(&'static str, u64, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
     static CAPTURE: Cell<Option<Capture>> = const { Cell::new(None) };
     static PANICS: RefCell<Vec<Failure>> = const { RefCell::new(Vec::new()) };
 }
 
-// Only reached actors contribute. Keep their latest actual target or outcome,
-// independently of how many turns the candidate requested for each actor.
+// Keep one ordered segment between consecutive panics. Later attempts by
+// the same client cannot overwrite an earlier acquisition or its outcome.
+pub fn observe_bytes(phase: &'static str, actor: u64, value: &[u8]) {
+    if CAPTURE.get().is_some() {
+        OBSERVED.with_borrow_mut(|seen| seen.push((phase, actor, value.to_vec())));
+    }
+}
+
 pub fn observe(phase: &'static str, actor: u64, value: impl std::fmt::Debug) {
     if CAPTURE.get().is_some() {
-        let detail = format!("{value:?}");
-        OBSERVED.with_borrow_mut(|seen| seen.insert((phase, actor), detail));
+        let detail = format!("{value:?}").into_bytes();
+        OBSERVED.with_borrow_mut(|seen| seen.push((phase, actor, detail)));
     }
 }
 
@@ -120,7 +125,7 @@ fn install_hook() {
                 PANICS.with_borrow_mut(|panics| panics.push(Failure {
                     site: info.location().map_or_else(String::new, ToString::to_string),
                     payload: info.payload_as_str().map(str::to_owned),
-                    observations: OBSERVED.with_borrow(Clone::clone),
+                    observations: OBSERVED.take(),
                 }));
             }
             if capture != Some(Capture::Trial) {
@@ -134,14 +139,15 @@ fn failure(payload: &(dyn std::any::Any + Send)) -> Option<Vec<Failure>> {
     let escaped = payload.downcast_ref::<String>().map(String::as_str)
         .or_else(|| payload.downcast_ref::<&str>().copied())?;
     let panics = PANICS.take();
-    (panics.last()?.payload.as_deref() == Some(escaped)
+    (OBSERVED.with_borrow(Vec::is_empty)
+        && panics.last()?.payload.as_deref() == Some(escaped)
         && panics.iter().all(|panic| panic.payload.is_some())).then_some(panics)
 }
 
 fn minimize<T>(count: u64, original: Vec<Failure>, scenario: impl Fn(Mask) -> T) -> Option<Vec<u64>> {
     let trial = |ids: &[u64]| {
         PANICS.with_borrow_mut(Vec::clear);
-        OBSERVED.with_borrow_mut(BTreeMap::clear);
+        OBSERVED.with_borrow_mut(Vec::clear);
         CAPTURE.set(Some(Capture::Trial));
         let result = panic::catch_unwind(AssertUnwindSafe(|| scenario(Mask::Only(ids.into()))));
         CAPTURE.set(None);
@@ -170,7 +176,7 @@ pub fn run<T>(
     if shrink {
         install_hook();
         PANICS.with_borrow_mut(Vec::clear);
-        OBSERVED.with_borrow_mut(BTreeMap::clear);
+        OBSERVED.with_borrow_mut(Vec::clear);
         CAPTURE.set(Some(Capture::Initial));
     }
     let result = panic::catch_unwind(AssertUnwindSafe(|| scenario(mask.unwrap_or_default())));
@@ -207,7 +213,7 @@ fn retained_ids_round_trip_including_empty() {
 fn original_failure(scenario: &impl Fn(Mask)) -> Vec<Failure> {
     install_hook();
     PANICS.with_borrow_mut(Vec::clear);
-    OBSERVED.with_borrow_mut(BTreeMap::clear);
+    OBSERVED.with_borrow_mut(Vec::clear);
     CAPTURE.set(Some(Capture::Trial));
     let result = panic::catch_unwind(AssertUnwindSafe(|| scenario(Mask::All)));
     CAPTURE.set(None);
@@ -253,4 +259,27 @@ fn caught_panic_cannot_replace_the_terminal_observation() {
     };
     let original = original_failure(&scenario);
     assert_eq!(minimize(3, original, scenario), Some(vec![1]));
+}
+
+#[test]
+fn the_same_last_attempt_cannot_hide_a_lost_or_reordered_acquisition() {
+    let scenario = |mask: Mask| {
+        if mask.keeps(0) {
+            observe_bytes("acquire", 1, &[7]);
+        }
+        if mask.keeps(1) {
+            observe_bytes("acquire", 2, &[7]);
+        }
+        if mask.keeps(2) {
+            observe_bytes("sync", 1, &[7]);
+        }
+        observe_bytes("acquire", 1, &[8]);
+        observe_bytes("sync", 1, &[8]);
+        panic!("same final error");
+    };
+    let original = original_failure(&scenario);
+    assert_eq!(minimize(5, original.clone(), scenario), Some(vec![0, 1, 2]));
+    let mut reordered = original;
+    reordered[0].observations.swap(0, 1);
+    assert_eq!(minimize(5, reordered, scenario), None);
 }
