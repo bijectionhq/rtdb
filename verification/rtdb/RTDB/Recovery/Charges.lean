@@ -370,43 +370,141 @@ private theorem fit_codes {slots width : Nat} (pack : Fin slots → Fin width)
       have value : code i = code j := by split at eq <;> split at eq <;> omega
       exact Fin.succ_inj.mp (injective (Fin.ext value))
 
-/-- This is a one-time representation of the retained queue at the given
-length. A decoder answers arbitrary continuations after reading it. No
-space or time bound is imposed on the decoder's working memory. -/
-def Represents (n b width : Nat) : Prop :=
-  ∃ (store : List Nat → Fin width) (read : Fin width → List Request → List Reply),
-    ∀ xs : List Nat, xs.length = n → xs.sum ≤ b → ∀ qs, read (store xs) qs = run b xs qs
+/-- A positive minimum charge is written as `floor + 1`. -/
+def Above (floor : Nat) (xs : List Nat) : Prop :=
+  ∀ x ∈ xs, floor < x
 
-/-- An exact code-space bound at any cap, including zero. The upper
-bound is realized by ranking. For the lower bound, every valid index
-decodes to a legal, reachable and observably different queue. -/
-theorem exact_codes (n b width : Nat) : Represents n b width ↔ states n b ≤ width := by
+private theorem above_cons {floor x : Nat} {xs : List Nat} :
+    Above floor (x :: xs) ↔ floor < x ∧ Above floor xs := by
+  simp [Above]
+
+/-- Every pair with equal length or positive charges is distinguished
+by releasing some prefix and observing just the remaining byte count.
+The probe does not need to append another frame. -/
+theorem suffix_unique {a b : List Nat}
+    (shape : a.length = b.length ∨ (Above 0 a ∧ Above 0 b))
+    (same : ∀ n, (a.drop n).sum = (b.drop n).sum) : a = b := by
+  induction a generalizing b with
+  | nil =>
+    cases b with
+    | nil => rfl
+    | cons y ys =>
+      rcases shape with len | positive
+      · cases len
+      · have before := same 0
+        rw [List.drop_zero, List.drop_zero, List.sum_nil, List.sum_cons] at before
+        have first := (above_cons.mp positive.2).1
+        omega
+  | cons x xs ih =>
+    cases b with
+    | nil =>
+      rcases shape with len | positive
+      · cases len
+      · have before := same 0
+        rw [List.drop_zero, List.drop_zero, List.sum_nil, List.sum_cons] at before
+        have first := (above_cons.mp positive.1).1
+        omega
+    | cons y ys =>
+      have tails : xs = ys := by
+        apply ih
+        · rcases shape with len | positive
+          · exact .inl (Nat.succ.inj len)
+          · exact .inr ⟨(above_cons.mp positive.1).2, (above_cons.mp positive.2).2⟩
+        · intro n
+          exact same (n + 1)
+      subst ys
+      have total := same 0
+      simp only [List.drop_zero, List.sum_cons, Nat.add_right_cancel_iff] at total
+      rw [total]
+
+private theorem pad (xs : List Nat) (k n : Nat) :
+    ((xs ++ List.replicate k 0).drop n).sum = (xs.drop n).sum := by
+  rw [List.drop_append, List.sum_append, List.drop_replicate]
+  simp
+
+/-- With no count and zero charges, these two-step observations lose
+exactly the trailing zeros. Padding to a common length is canonical
+for comparing any pair. -/
+theorem suffix_iff :
+    (∀ n, (a.drop n).sum = (b.drop n).sum) ↔
+      a ++ List.replicate b.length 0 = b ++ List.replicate a.length 0 := by
   constructor
-  · rintro ⟨store, read, correct⟩
-    refine fit_codes (fun i : Fin (states n b) => store (decode n b i.val)) ?_
+  · intro same
+    apply suffix_unique (.inl (by simp [Nat.add_comm]))
+    intro n
+    rw [pad, pad, same n]
+  · intro padded n
+    rw [← pad a b.length n, padded, pad]
+
+/-- A one-time representation of any permitted initial queue. A decoder
+answers arbitrary continuations after reading it. No space or time bound
+is imposed on the decoder's working memory. -/
+def RepresentsWhen (allowed : List Nat → Prop) (b width : Nat) : Prop :=
+  ∃ (store : List Nat → Fin width) (read : Fin width → List Request → List Reply),
+    ∀ xs : List Nat, allowed xs → xs.sum ≤ b → ∀ qs, read (store xs) qs = run b xs qs
+
+def Represents (n b width : Nat) : Prop :=
+  RepresentsWhen (fun xs => xs.length = n) b width
+
+/-- Store enough only to answer the two-step probes. -/
+def SuffixCode (allowed : List Nat → Prop) (b width : Nat) : Prop :=
+  ∃ (store : List Nat → Fin width) (read : Fin width → Nat → Nat),
+    ∀ xs : List Nat, allowed xs → xs.sum ≤ b → ∀ n, read (store xs) n = (xs.drop n).sum
+
+theorem RepresentsWhen.suffix {allowed : List Nat → Prop} {b width : Nat}
+    (full : RepresentsWhen allowed b width) : SuffixCode allowed b width := by
+  obtain ⟨store, read, correct⟩ := full
+  let bytes : List Reply → Nat
+    | [.trimmed, .bytes n] => n
+    | _ => 0
+  refine ⟨store, fun i n => bytes (read i [.trim n, .bytes]), ?_⟩
+  intro xs domain fits n
+  exact congrArg bytes (correct xs domain fits [.trim n, .bytes])
+
+/-- The same finite enumeration gives an upper bound for complete
+continuations and a matching lower bound for two-step probes. -/
+private theorem exact_sizes (allowed : List Nat → Prop) (b width slots : Nat)
+    (encode : List Nat → Nat) (restore : Nat → List Nat) (pos : 0 < slots)
+    (shape : ∀ x y, allowed x → allowed y →
+      x.length = y.length ∨ (Above 0 x ∧ Above 0 y))
+    (pack : ∀ xs, allowed xs → xs.sum ≤ b → encode xs < slots ∧ restore (encode xs) = xs)
+    (unpack : ∀ i, i < slots → allowed (restore i) ∧ (restore i).sum ≤ b ∧ encode (restore i) = i) :
+    (RepresentsWhen allowed b width ↔ slots ≤ width) ∧
+    (SuffixCode allowed b width ↔ slots ≤ width) := by
+  have lower : SuffixCode allowed b width → slots ≤ width := by
+    rintro ⟨store, read, correct⟩
+    refine fit_codes (fun i : Fin slots => store (restore i.val)) ?_
     intro i j same
-    obtain ⟨li, fi, ri⟩ := decoded n b i i.isLt
-    obtain ⟨lj, fj, rj⟩ := decoded n b j j.isLt
-    have eq : Future b (decode n b i) (decode n b j) := by
-      intro qs
-      exact (correct _ li fi qs).symm.trans
-        ((congrArg (fun code => read code qs) same).trans (correct _ lj fj qs))
-    apply Fin.ext
-    rcases (quotient fi fj).mp eq with zero | equal
-    · subst b
-      have one : states n 0 = 1 := by cases n <;> simp [states]
-      have hi := i.isLt
-      have hj := j.isLt
-      omega
-    · exact ri.symm.trans ((congrArg (rank b) equal).trans rj)
-  · intro room
-    have nonempty := Nat.lt_of_lt_of_le (states_positive n b) room
+    obtain ⟨li, fi, ri⟩ := unpack i i.isLt
+    obtain ⟨lj, fj, rj⟩ := unpack j j.isLt
+    have equal : restore i = restore j := by
+      apply suffix_unique (shape _ _ li lj)
+      intro n
+      exact (correct _ li fi n).symm.trans
+        ((congrArg (fun code => read code n) same).trans (correct _ lj fj n))
+    exact Fin.ext (ri.symm.trans ((congrArg encode equal).trans rj))
+  have upper : slots ≤ width → RepresentsWhen allowed b width := by
+    intro room
+    have nonempty := Nat.lt_of_lt_of_le pos room
     let store (xs : List Nat) : Fin width :=
-      if fits : rank b xs < width then ⟨rank b xs, fits⟩ else ⟨0, nonempty⟩
-    refine ⟨store, fun i => run b (decode n b i.val), ?_⟩
-    intro xs len fits qs
-    obtain ⟨bound, back⟩ := ranked n b xs len fits
+      if fits : encode xs < width then ⟨encode xs, fits⟩ else ⟨0, nonempty⟩
+    refine ⟨store, fun i => run b (restore i.val), ?_⟩
+    intro xs domain fits qs
+    obtain ⟨bound, back⟩ := pack xs domain fits
     simp [store, Nat.lt_of_lt_of_le bound room, back]
+  exact ⟨⟨fun h => lower h.suffix, upper⟩, ⟨lower, fun h => (upper h).suffix⟩⟩
+
+/-- The known-length count is forced even without count observations,
+replay, cancellation or overflow. -/
+theorem length_codes (n b width : Nat) :
+    (Represents n b width ↔ states n b ≤ width) ∧
+    (SuffixCode (fun xs => xs.length = n) b width ↔ states n b ≤ width) :=
+  exact_sizes (fun xs => xs.length = n) b width (states n b) (rank b) (decode n b)
+    (states_positive n b) (fun _ _ l r => .inl (l.trans r.symm)) (ranked n b) (decoded n b)
+
+/-- An exact code-space bound at any cap, including zero. -/
+theorem exact_codes (n b width : Nat) : Represents n b width ↔ states n b ≤ width :=
+  (length_codes _ _ _).1
 
 theorem bit_budget (n b bits : Nat) :
     Represents n b (2 ^ bits) ↔ states n b ≤ 2 ^ bits :=

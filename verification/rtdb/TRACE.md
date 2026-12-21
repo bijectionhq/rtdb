@@ -1472,6 +1472,9 @@ Even a trailing zero is observable by releasing the common prefix, appending one
 At capacity zero all fitting queues are indistinguishable.
 For `n` charges from zero through `m` with `n * m` within capacity, `finite_lower_bound` forces distinct codes for all `(m + 1)^n` assignments.
 For a known length `n` and an aggregate cap `b`, `exact_codes` and `binomial` give the exact count of possible states, $\binom{n+b}{n}$.
+`length_codes` obtains the same bound from the two-step probes that release a prefix and report remaining bytes.
+`suffix_iff` says exactly which information they lose if the length is unknown.
+Two queues have equal answers precisely when they coincide after padding the shorter one with trailing zero charges.
 The count splits according to whether the first charge is zero or positive.
 `ranked` and `decoded` use the split to give inverse encodings between all fitting queues of length `n` and that interval of codes.
 `bit_budget` asks whether the initial code fits in a fixed number of bits.
