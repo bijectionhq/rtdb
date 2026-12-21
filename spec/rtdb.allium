@@ -21,6 +21,9 @@
 -- Even an identical list of packets cannot supply a missing database binding.
 -- Ordinary replay cannot cross a trimmed gap from genesis.
 -- The new boot replays from the checkpoint through its own head before serving that head.
+-- Compose retains in-flight backend demands across crash and restart.
+-- Consuming a fresh successor demand leaves every older request in its original order.
+-- Submit emits only on a writable matching ballot at the applied basis with room for another position.
 -- A stopped session, a stale boot or a partial suffix supplies no such inquiry.
 -- The deployment cursor alone supplies neither a physical object read nor a durable served claim.
 -- Recovering the original also needs point service, a live retained floor and no intervening mask.

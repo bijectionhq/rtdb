@@ -36,6 +36,19 @@ def Request.consume : List Request → List Request → Option (List Request)
   | pending, request :: more =>
       if request ∈ pending then consume (pending.erase request) more else none
 
+/-- A new boot can spend its own demand without discarding still outstanding
+requests, including earlier requests on the same database. -/
+theorem Request.consume_fresh (old : List Request) (req : Request) (fresh : req ∉ old) :
+    Request.consume (old ++ [req]) [req] = some old := by
+  have erased : (old ++ [req]).erase req = old := by
+    induction old with
+    | nil => simp
+    | cons first rest ih =>
+      have different : first ≠ req := fun same => fresh (by simp [same])
+      have tail : req ∉ rest := fun member => fresh (List.mem_cons_of_mem _ member)
+      simp [List.erase_cons, different, Ne.symm different, ih tail]
+  simp [Request.consume, erased]
+
 namespace Database
 
 abbrev Slot (Value : Type) := Option (Core.Framed Value)
@@ -169,6 +182,33 @@ def Command.step (command : Command) (replica : Replica) (proposal : Nat) : Repl
         | .append epoch _ _ digest => some (epoch, digest)
         | _ => none
       ({ replica with writer, ballot := active, writes := replica.writes ++ submitted }, requests)
+
+/-- Exact emission guard for the successor. The command itself is enabled even
+while a claim is outstanding. Only the matching writable ballot emits a request. -/
+theorem Command.submit_iff (r : Replica) (basis : Nat) (digest : Core.Digest) (next epoch proposal : Nat) :
+    ((Command.submit basis digest).step r next).2 = [.append epoch (basis + 1) proposal digest] ↔
+      (∃ cover, r.writer.phase = .writable epoch cover) ∧ r.writer.applied = basis ∧
+      basis < 2 ^ 64 - 1 ∧ r.ballot = some ⟨epoch, proposal⟩ := by
+  cases phase : r.writer.phase with
+  | writable current cover =>
+    by_cases valid : basis = r.writer.applied ∧ basis < 2 ^ 64 - 1
+    · cases ballot : r.ballot with
+      | none => simp [Command.step, Command.event, Writer.Session.step, phase, valid, Command.logRequest, ballot]
+      | some ticket =>
+        by_cases same : ticket.epoch = current <;>
+          simp [Command.step, Command.event, Writer.Session.step, phase, valid, Command.logRequest,
+            ballot, same] <;> grind
+    · simp [Command.step, Command.event, Writer.Session.step, phase, valid] <;> grind
+  | _ => simp [Command.step, Command.event, Writer.Session.step, phase]
+
+/-- Neither a matching local ticket nor an already replayed end bypasses
+the outstanding claim, installation or replay. -/
+theorem Command.unsettled_submit (r : Replica) (basis : Nat) (digest : Core.Digest) (next : Nat)
+    (waiting : (∀ epoch cover, r.writer.phase ≠ .writable epoch cover)) :
+    (Command.submit basis digest).step r next = (r, []) := by
+  cases phase : r.writer.phase with
+  | writable epoch cover => exact (waiting epoch cover phase).elim
+  | _ => simp [Command.step, Command.event, Writer.Session.step, phase]
 
 def ledgerAllows (session : Writer.Session.State) : Ledger.Action → Prop
   | .update _ _ (.install epoch) => ∃ cover, session.phase = .install epoch cover
