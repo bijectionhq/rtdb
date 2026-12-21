@@ -1,5 +1,5 @@
 {
-  "summary": "A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. Replay checks placement before opening a root, retains an empty boundary and recovers the matching local transaction key.",
+  "summary": "A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. The writer rechecks segment kind, head and promised predecessor before emitting any boundary. Replay checks placement before opening a root, retains an empty boundary and recovers the matching local transaction key.",
   "flags": [
     "--no-external-by-default"
   ],
@@ -73,7 +73,12 @@
     "proof::boundary::BatchClock::group": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::laws::tight_capacity": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::room": "verification/verus/segment_boundary/laws.rs",
-    "proof::laws::rejected": "verification/verus/segment_boundary/laws.rs"
+    "proof::laws::rejected": "verification/verus/segment_boundary/laws.rs",
+    "proof::cut::segment_start": "rust/crates/tx/src/replay/cut.rs",
+    "proof::cut::SegmentStart::opening": "rust/crates/tx/src/replay/cut.rs",
+    "proof::cut::SegmentStart::boundary": "rust/crates/tx/src/replay/cut.rs",
+    "proof::cut::SegmentStart::locate": "rust/crates/tx/src/replay/cut.rs",
+    "proof::laws::emitted_boundary": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
     "poll_before_arming": {
@@ -1074,6 +1079,91 @@
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
           "function": "stage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cold_boundary": {
+      "defect": "Allow a segment with a cold predecessor to emit a boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "if self.continues { Some(SegmentOpening::Boundary(applied)) }",
+          "replace": "if true { Some(SegmentOpening::Boundary(applied)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "changed_promise": {
+      "defect": "Accept a promised end belonging to an earlier prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "if applied.0 != end.0 { return Err(BoundaryError::Misplaced); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_full_segment": {
+      "defect": "Emit a boundary for a segment that already has a record.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "return Err(BoundaryError::Misplaced);\n        };\n        Ok(live.section(owed))",
+          "replace": "return Ok(live.section(end));\n        };\n        Ok(live.section(owed))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_segment_kind": {
+      "defect": "Turn a first record with a cold predecessor into a continuing one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "let boundary = if self.continues && self.base.0 > 0 {",
+          "replace": "let boundary = if self.base.0 > 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "locate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "first_as_end": {
+      "defect": "Use the first position instead of its predecessor as the physical end.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "Some(Lsn(self.base.0 - 1))",
+          "replace": "Some(self.base)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "locate",
           "category": "postcondition not satisfied"
         }
       ]

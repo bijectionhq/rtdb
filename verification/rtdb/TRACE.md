@@ -1129,14 +1129,19 @@ The Rust clock invariant permits a negative initial marker only when already abs
 Opening, advancing and absorbing preserve this invariant, so selection is total and needs no error branch.
 An accepted empty boundary returns `Some(None)` and a mismatched version returns `None`.
 A type invariant on `Boundary` proves that every key it contains has a version, so projecting it cannot silently erase a selected transaction.
-The writer uses `Boundary::section` to construct the actual `FlushCut::Boundary`.
+`SegmentStart::of` projects the segment base and predecessor kind from Logkeeper genesis for both the writer and seated replay.
+`SegmentStart::opening` distinguishes a gap, a segment with prior records, a continuing segment and a cold start.
+`SegmentStart::boundary` checks the current seat and live prefix against the promised end before it calls `Boundary::section`.
 It keeps the physical `Lsn` independent of the optional logical `Version`.
+`SegmentStart::locate` derives the first record and predecessor end from the same two facts on replay.
+`emitted_boundary` proves that a boundary can be emitted exactly when the promise matches the live prefix and seated replay would accept its placement.
+The proof passes the emitted section itself to replay, recovers the local frozen key when compatible, retains the empty boundary above the frontier and rejects another emission once the prefix has advanced to the base.
 The recovery code uses `cut::covered` for both transaction and control records at or below the opened version frontier.
 `FrameSegment::required` and `cut::opens` demand the named predecessor when a continuing segment starts outside the birth cases.
 `FrameSegment::replay` checks the physical successor before choosing a logical replay action.
 `continuation` proves that these checks together admit precisely the matching adjacent boundary at a required opening, for every logical frontier.
 An unseated read still rejects a gap or exhausted predecessor.
-The caller supplies the seat, its genesis and the decoded section.
+The callers still supply and project the actual Logkeeper genesis, select the newest covering segment, encode and decode the section and hold the writer authority across the append.
 `cut::classify` recognizes an opening cut only at the next logical version, when the root was opened before its publication and the cut froze a transaction.
 The `opening` proof compares a completed transaction with an empty boundary at that same offset.
 Only the latter still requires a pending cut when opened from that root.

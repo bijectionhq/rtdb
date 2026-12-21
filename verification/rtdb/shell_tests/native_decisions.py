@@ -68,7 +68,8 @@ class NativeDecisions(ShellCase):
     def test_opening_and_reservation(self):
         self.check_rejected_replacements(
             "boundary-basis", "the applied prefix selects the segment opening",
-            "super::refresh::empty_at(head.0, genesis.base.0)", ("head < genesis.base",))
+            "SegmentStart::of(&stand.segment.genesis).opening(rtdb_value::coord::Lsn(head.0))",
+            ("SegmentStart::of(&stand.segment.genesis).opening(rtdb_value::coord::Lsn(stand.segment.genesis.base.0))",))
         admission = "receipt refresh requires a current prefix before consulting the cold head or replaying"
         self.check_rejected_replacements(
             "multi-replay", admission, "self.refresh_as(Refresh::Current).await", ("self.refresh_as(Refresh::Read).await",))
@@ -84,10 +85,11 @@ class NativeDecisions(ShellCase):
             "segment.required(physical, entry.fork.is_some())", ("segment.required(physical, true)",))
         self.check_rejected_replacements(
             "boundary-basis", "a continuing segment names its sealed predecessor end",
-            "rtdb_value::coord::Lsn(segment.genesis.predecessor_end().0)", ("rtdb_value::coord::Lsn(0)",))
+            "matches!(genesis.predecessor, logkeeper_contract::Predecessor::Segment { .. })", ("true", "false"))
         self.check_rejected_replacements(
             "boundary-basis", "a seated reader distinguishes the first frame from later frames",
-            "if segment.genesis.base != lsn {", ("if segment.genesis.base > lsn {",))
+            "SegmentStart::of(&segment.genesis).locate(rtdb_value::coord::Lsn(lsn.0))",
+            ("SegmentStart::of(&segment.genesis).locate(rtdb_value::coord::Lsn(segment.genesis.base.0))",))
         self.check_rejected_replacements(
             "boundary-basis", "a boundary cut supersedes any pending cut and freezes every row not yet in files",
             "live.boundary().replay(through_tx)", ("Some(live.latest_completed_tx())",))
@@ -133,9 +135,9 @@ class NativeDecisions(ShellCase):
             ("the sending writer and packet authority survive application",
              " || seat.require_settlement(&packets).is_err()", ""),
             ("boundary checks both ends before appending",
-             "if state.head != end || next(end)? != base {", "if next(end)? != base {"),
+             "let applied = rtdb_value::coord::Lsn(state.head.0);", "let applied = rtdb_value::coord::Lsn(end.0);"),
             ("boundary checks both ends before appending",
-             ".section(rtdb_value::coord::Lsn(end.0))", ".section(rtdb_value::coord::Lsn(base.0))"),
+             "segment.boundary(applied, promised, live.boundary())", "segment.boundary(applied, applied, live.boundary())"),
             ("unsettled cuts defer policy and refuse park",
              "if !self.database.flush_read().settled_for_flush(writer_epoch)? {", "if false {"),
             ("pending precedes the fresh due decision",

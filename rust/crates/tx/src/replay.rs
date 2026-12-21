@@ -47,6 +47,7 @@ mod anchor;
 mod checkpoint;
 mod cut;
 mod frame_index;
+pub use cut::{BoundaryError, SegmentOpening, SegmentStart};
 use cut::{CutReplay, FrameSegment, Misplaced};
 
 /// Why a replay stopped short of the position it was asked to reach.
@@ -305,18 +306,23 @@ struct CheckedEntry {
     segment: FrameSegment,
 }
 
+impl SegmentStart {
+    /// Project the same genesis facts for a writer and a seated replay.
+    pub fn of(genesis: &logkeeper_contract::SegmentGenesis) -> Self {
+        cut::segment_start(
+            rtdb_value::coord::Lsn(genesis.base.0),
+            matches!(genesis.predecessor, logkeeper_contract::Predecessor::Segment { .. }),
+        )
+    }
+}
+
 impl FrameSegment {
     /// Where `lsn` lies among the segments `log`'s seat reads.
     fn of(log: &SegmentLog, lsn: Lsn) -> Self {
         let Some(seat) = log.seat() else { return Self::Unknown };
         let stand = seat.stand();
         let Some(segment) = stand.newest_first().find(|segment| segment.genesis.base <= lsn) else { return Self::Unknown };
-        if segment.genesis.base != lsn {
-            return Self::Interior;
-        }
-        let boundary = matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Segment { .. })
-            .then(|| rtdb_value::coord::Lsn(segment.genesis.predecessor_end().0));
-        Self::First { boundary }
+        SegmentStart::of(&segment.genesis).locate(rtdb_value::coord::Lsn(lsn.0))
     }
 }
 

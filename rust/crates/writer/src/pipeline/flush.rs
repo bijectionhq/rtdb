@@ -13,7 +13,6 @@ use logkeeper_contract::{Head, Versioned};
 use rtdb_log::{deadline::RowDeadlineRoots, no_writer, restorable_floor::{DeadlineTrim, RestorableFloor}};
 use rtdb_store::register::{Db, Pool, RegisterStore};
 use super::fork::RetentionSnapshot;
-use super::seat::SegmentOpening;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_catalog::PublishRecord;
@@ -42,7 +41,7 @@ use {
 
 use crate::due::{Disposition, DueSet};
 use super::{AppendAuthority, WriterCore};
-use rtdb_tx::replay::{Committed, CutTip, PendingCut};
+use rtdb_tx::replay::{BoundaryError, Committed, CutTip, PendingCut, SegmentOpening, SegmentStart};
 use rtdb_fold_persisted::durable_roots::{RootRef, publication::PublishedCheckpoint};
 use rtdb_log::segment_log::next;
 
@@ -1527,13 +1526,15 @@ impl FlushWriter<'_> {
     /// the sealed segment's fence, is the replay basis at `end` that retiring the sealed segments below requires
     /// (spec/history.allium). The writer is installed and has appended nothing on its segment.
     pub(super) async fn cut_boundary(&mut self, writer_epoch: AppendAuthority, end: Lsn) -> Result<()> {
-        let base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.base;
+        let segment = SegmentStart::of(&self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis);
         let state = self.database.state();
-        if state.head != end || next(end)? != base {
-            return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary cut is the first record after the boundary it names"));
-        }
+        let applied = rtdb_value::coord::Lsn(state.head.0);
+        let promised = rtdb_value::coord::Lsn(end.0);
         let live = state.transactions.head().live();
-        let cut = live.boundary().section(rtdb_value::coord::Lsn(end.0));
+        let cut = segment.boundary(applied, promised, live.boundary()).map_err(|why| match why {
+            BoundaryError::Exhausted => rtdb_log::segment_log::log_exhausted(),
+            BoundaryError::Misplaced => Anomaly::from_code(crate::errors::FLUSH, "A boundary cut is the first record after the boundary it names"),
+        })?;
         self.database.writes().append_section_group(writer_epoch, vec![rtdb_history::Entry::single(&cut)?]).await?;
         Ok(())
     }
@@ -1545,7 +1546,7 @@ impl FlushWriter<'_> {
     pub(super) async fn cut_owed_boundary(&mut self) -> Result<()> {
         let SegmentOpening::Boundary(end) = self.database.segment_opening()? else { return Ok(()) };
         let cut = match self.database.authority() {
-            Ok(writer_epoch) => self.cut_boundary(writer_epoch, end).await.map(|()| writer_epoch),
+            Ok(writer_epoch) => self.cut_boundary(writer_epoch, Lsn(end.0)).await.map(|()| writer_epoch),
             Err(error) => Err(error),
         };
         match cut {

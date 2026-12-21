@@ -27,6 +27,9 @@ pub mod position;
 
 #[path = "../../../rust/crates/fold-persisted/src/live/boundary.rs"]
 mod boundary;
+pub mod live {
+    pub use crate::boundary::Boundary;
+}
 mod laws;
 
 fn main() {}

@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::{WriterCore, AppendAuthority};
 use super::admission::AdmissionState;
 
-use rtdb_tx::replay::Committed;
+use rtdb_tx::replay::{Committed, SegmentOpening, SegmentStart};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ReadHead {
@@ -537,32 +537,12 @@ impl WriterCore {
     }
 }
 
-/// A continuing segment owes its boundary immediately. A cold segment may wait for
-/// a client record, but needs a Beacon if the first operation cuts the current head.
-pub(super) enum SegmentOpening {
-    Written,
-    Boundary(Lsn),
-    Beacon,
-}
-
-impl SegmentOpening {
-    pub(super) fn at(genesis: &logkeeper_contract::SegmentGenesis, head: Lsn) -> Result<Self> {
-        if head >= genesis.base { return Ok(Self::Written); }
-        if !super::refresh::empty_at(head.0, genesis.base.0) {
-            return Err(Anomaly::from_code(crate::errors::ROOT_UNSETTLED, "The applied prefix does not reach the segment"));
-        }
-        Ok(match &genesis.predecessor {
-            Predecessor::Segment { .. } => Self::Boundary(head),
-            Predecessor::Checkpoint(_) | Predecessor::Root { .. } | Predecessor::Empty => Self::Beacon,
-        })
-    }
-}
-
 impl WriterCore {
     pub(super) fn segment_opening(&self) -> Result<SegmentOpening> {
         let stand = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
         let head = self.seat.phase.prefix().ok_or_else(rtdb_log::no_writer)?.head;
-        SegmentOpening::at(&stand.segment.genesis, head)
+        SegmentStart::of(&stand.segment.genesis).opening(rtdb_value::coord::Lsn(head.0))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_UNSETTLED, "The applied prefix does not reach the segment"))
     }
 
     /// Owes the chain's erase jobs over files the replayed log published and no root names. The writer that published them
@@ -1093,7 +1073,7 @@ impl SeatLifecycle<'_> {
         let first = match self.database.prepare_birth_append(&cold, unwritten).await? {
             Some(genesis) => Some(FirstRecord::Genesis(genesis)),
             None => match self.database.segment_opening()? {
-                SegmentOpening::Boundary(end) => Some(FirstRecord::Boundary { end }),
+                SegmentOpening::Boundary(end) => Some(FirstRecord::Boundary { end: Lsn(end.0) }),
                 SegmentOpening::Written | SegmentOpening::Beacon => None,
             },
         };

@@ -2,12 +2,104 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_fold_persisted::live::Boundary;
 use rtdb_fold_persisted::sections::FlushCut;
 use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::position::TransactionKey;
 use super::replay_order;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// The two genesis facts that determine what can open a segment.
+/// Both the writer and a seated replay derive them from the active segment.
+#[derive(Clone, Copy)]
+pub struct SegmentStart {
+    base: Lsn,
+    continues: bool,
+}
+
+/// A continuing segment owes its boundary immediately. A cold segment can
+/// wait for a client record, or use a beacon before cutting its head.
+pub enum SegmentOpening {
+    Written,
+    Boundary(Lsn),
+    Beacon,
+}
+
+pub enum BoundaryError {
+    Exhausted,
+    Misplaced,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl SegmentStart {
+        pub closed spec fn genesis(self) -> (u64, bool) { (self.base.0, self.continues) }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.genesis() == (base.0, continues)))]
+pub(super) fn segment_start(base: Lsn, continues: bool) -> SegmentStart {
+    SegmentStart { base, continues }
+}
+
+impl SegmentStart {
+    /// A prefix below the predecessor does not yet justify any opening.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if applied.0 >= self.genesis().0 { Some(SegmentOpening::Written) }
+            else if applied.0 + 1 != self.genesis().0 { None }
+            else if self.genesis().1 { Some(SegmentOpening::Boundary(applied)) }
+            else { Some(SegmentOpening::Beacon) },
+    ))]
+    pub fn opening(self, applied: Lsn) -> Option<SegmentOpening> {
+        if applied.0 >= self.base.0 { return Some(SegmentOpening::Written); }
+        if replay_order::following(applied.0) != Some(self.base.0) { return None; }
+        if self.continues { Some(SegmentOpening::Boundary(applied)) } else { Some(SegmentOpening::Beacon) }
+    }
+
+    /// Recheck the promised end and the current seat at the append site.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if applied == end && end.0 == u64::MAX { Err(BoundaryError::Exhausted) }
+            else if applied == end && end.0 + 1 == self.genesis().0 && self.genesis().1 {
+                Ok(FlushCut::Boundary {
+                    end,
+                    through_tx: match live.frozen() {
+                        None => None,
+                        Some(k) => Some(Version(k.tx_id.0 as u64)),
+                    },
+                })
+            } else { Err(BoundaryError::Misplaced) },
+    ))]
+    pub fn boundary(self, applied: Lsn, end: Lsn, live: Boundary) -> Result<FlushCut, BoundaryError> {
+        if applied.0 != end.0 { return Err(BoundaryError::Misplaced); }
+        if end.0 == u64::MAX { return Err(BoundaryError::Exhausted); }
+        let Some(SegmentOpening::Boundary(owed)) = self.opening(applied) else {
+            return Err(BoundaryError::Misplaced);
+        };
+        Ok(live.section(owed))
+    }
+
+    /// Position a record using the same physical base as the writer.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if at.0 < self.genesis().0 { FrameSegment::Unknown }
+            else if at.0 > self.genesis().0 { FrameSegment::Interior }
+            else { FrameSegment::First {
+                boundary: if self.genesis().1 && self.genesis().0 > 0 {
+                    Some(Lsn((self.genesis().0 - 1) as u64))
+                } else { None },
+            } },
+    ))]
+    pub(super) fn locate(self, at: Lsn) -> FrameSegment {
+        if at.0 < self.base.0 { return FrameSegment::Unknown; }
+        if at.0 > self.base.0 { return FrameSegment::Interior; }
+        let boundary = if self.continues && self.base.0 > 0 {
+            Some(Lsn(self.base.0 - 1))
+        } else {
+            None
+        };
+        FrameSegment::First { boundary }
+    }
+}
 
 /// What the reader knows of the segment a frame lies in: a seated reader knows its segments, another reader does not.
 #[derive(Clone, Copy)]

@@ -1,6 +1,6 @@
 use crate::boundary::{AdvanceError, BatchClock, BatchOrder, stage};
 use crate::coord::{Lsn, Version};
-use crate::cut::{classify, opens, CutReplay, FrameSegment, Misplaced};
+use crate::cut::{classify, opens, BoundaryError, CutReplay, FrameSegment, Misplaced, SegmentOpening};
 use crate::diagnostics::Diagnostics;
 use crate::position::{TransactionKey, TxId};
 use crate::refresh::{empty_at, AfterFailure, Refresh};
@@ -24,6 +24,45 @@ pub fn opening_at_prefix(
     assert(empty == (opened is Ok));
     assert(empty == (applied.0 + 1 == base.0));
     assert(empty ==> 0 < base.0 && applied.0 < u64::MAX);
+}
+
+// The writer may emit a boundary precisely when its observed prefix,
+// current segment and promised end agree. The seated reader must then
+// parse this actual section and recover its local frozen key if compatible.
+pub fn emitted_boundary(
+    applied: Lsn, base: Lsn, continues: bool, promised: Lsn, writer: BatchClock, reader: BatchClock,
+    position: Version, root: Option<Version>, before: bool,
+) {
+    let start = crate::cut::segment_start(base, continues);
+    let adjacent = empty_at(applied.0, base.0);
+    let opening = start.opening(applied);
+    assert((opening matches Some(SegmentOpening::Boundary(_))) == (adjacent && continues));
+    assert((opening == Some(SegmentOpening::Beacon)) == (adjacent && !continues));
+    let selected = writer.select();
+    let result = start.boundary(applied, promised, selected);
+    assert((result is Ok) == (adjacent && continues && promised == applied));
+    assert((result == Err(BoundaryError::Exhausted)) == (applied == promised && applied.0 == u64::MAX));
+    let first = start.locate(base);
+    let trial = FlushCut::Boundary { end: promised, through_tx: None };
+    let placement = first.replay(&trial, base, position, root, before);
+    assert((result is Ok) == (promised == applied && placement is Ok));
+    if let Ok(cut) = result {
+        let required = first.required(base, false);
+        assert(required == if base.0 == 1 { None } else { Some(promised) });
+        let named = opens(promised, Some(cut));
+        assert(named);
+        let action = first.replay(&cut, base, position, root, before);
+        let decision = classify(&cut, position, root, before);
+        assert(action == Ok(decision));
+        let through = cut.through_tx();
+        let local = reader.select();
+        let recovered = local.replay(through);
+        assert((recovered == Some(selected.frozen())) == (local.frozen() == selected.frozen()));
+        assert(recovered is Some ==> recovered == Some(local.frozen()));
+        assert(through == None && !(root matches Some(k) && position.0 <= k.0) ==> action == Ok(CutReplay::Pending));
+        let repeated = start.boundary(base, promised, writer.select());
+        assert(repeated == Err(BoundaryError::Misplaced));
+    }
 }
 
 pub fn admission(serving: bool, recovering: bool) {

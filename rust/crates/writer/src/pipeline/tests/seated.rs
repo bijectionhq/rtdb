@@ -4490,11 +4490,15 @@ async fn a_takeover_flushes_only_the_sibling_above_the_interrupted_publication()
     assert_eq!(opened.root.through, covered);
     let segment = segment(&handle).await;
     assert_eq!(boundary_of(&segment).0, end.0);
-    use crate::pipeline::seat::SegmentOpening;
-    assert!(matches!(SegmentOpening::at(&segment.genesis, Lsn(end.0 - 1)),
-        Err(error) if error.code.name == crate::errors::ROOT_UNSETTLED.name));
-    assert!(matches!(SegmentOpening::at(&segment.genesis, end),
-        Ok(SegmentOpening::Boundary(stop)) if stop == end));
+    use rtdb_tx::replay::{BoundaryError, SegmentOpening, SegmentStart};
+    let opening = SegmentStart::of(&segment.genesis);
+    let at = boundary_of(&segment);
+    let earlier = rtdb_value::coord::Lsn(end.0 - 1);
+    assert!(opening.opening(earlier).is_none());
+    assert!(matches!(opening.opening(at), Some(SegmentOpening::Boundary(stop)) if stop == at));
+    let live = third.state().transactions.head().live();
+    assert!(matches!(opening.boundary(earlier, at, live.boundary()), Err(BoundaryError::Misplaced)));
+    assert!(matches!(opening.boundary(at, earlier, live.boundary()), Err(BoundaryError::Misplaced)));
     assert_eq!(third.state().head, segment.genesis.base);
     assert!(matches!(third.segment_opening(), Ok(SegmentOpening::Written)));
     assert_eq!(first_cut(&third, &segment), Some(FlushCut::Boundary {
@@ -5630,7 +5634,13 @@ async fn a_claim_after_an_empty_wake_segment_publishes_its_boundary_root_beside_
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let at = parked.root.through;
     let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
-    let woken = wake(&cell, &handle, cold).await;
+    let mut woken = wake(&cell, &handle, cold).await;
+    // The wake continues a checkpoint. Only the next claimant continues a sealed segment.
+    assert!(matches!(woken.segment_opening(), Ok(rtdb_tx::replay::SegmentOpening::Beacon)));
+    let epoch = woken.authority().unwrap();
+    let error = woken.flush_writer().cut_boundary(epoch, at).await.unwrap_err();
+    assert_eq!(error.code, crate::errors::FLUSH);
+    assert_eq!(woken.state().head, at);
     drop(woken);
 
     let (mut second, _) = fail_over(&cell, &log, [2; 32]).await;

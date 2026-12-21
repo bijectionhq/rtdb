@@ -2224,13 +2224,13 @@ rust/crates/value/src/coord/line.rs	segment_boundary	verus	keep	r-w2-fold	Distin
 rust/crates/fold-persisted/src/sections/catalog/cut.rs	segment_boundary	verus	keep	r-w2-fold	Typed flush cut and optional logical version projection	design	active
 rust/crates/log/src/segment_log/replay_order.rs	segment_boundary	verus	keep	r-w2-fold	Checked physical successor of the sealed predecessor end	design	active
 rust/crates/log/src/segment_log.rs	segment_boundary	verus	keep	r-w2-fold	Caller reports exhausted physical position consistently with replay	design	active
-rust/crates/tx/src/replay/cut.rs	segment_boundary	verus	keep	r-w2-fold	Physical cut placement, own version matching and covered, opening and pending replay	design	active
+rust/crates/tx/src/replay/cut.rs	segment_boundary	verus	keep	r-w2-fold	Shared segment opening, physical emission and placement, own version matching and covered, opening and pending replay	design	active
 rust/crates/value/src/position/key.rs	segment_boundary	verus	keep	r-w2-fold	Production completed key, ordering and checked conversion to the logical version	design	active
 rust/crates/value/src/timestamp.rs	segment_boundary	verus	keep	r-w2-fold	Production system time retained on boundary replay	design	active
 rust/crates/fold-persisted/src/live/boundary.rs	segment_boundary	verus	keep	r-w2-fold	Checked staged order, exact batch position assignment, total boundary selection and replay [rtdb-fold-persisted]	design	active
 rust/crates/fold-persisted/src/live/state/index.rs	segment_boundary	verus	keep	r-w2-fold	Caller opens and absorbs the same clock, projecting stored orders for singleton and grouped writes	design	active
 rust/crates/fold-persisted/src/live/state/staged.rs	segment_boundary	verus	keep	r-w2-fold	Caller retains the checked order and requires the same order for prepared effects	design	active
-rust/crates/tx/src/replay.rs	segment_boundary	verus	keep	r-w2-fold	Caller uses the shared frontier and retains pending empty boundaries on replay	design	active
+rust/crates/tx/src/replay.rs	segment_boundary	verus	keep	r-w2-fold	Caller projects the shared genesis facts, uses the shared frontier and retains pending empty boundaries on replay	design	active
 rust/crates/tx/src/replay.rs	fold	verus	keep	r-w2-fold	Caller projects retained frame announcements for the checkpoint scan, reopens the prior admission basis and supplies the position, digest and decoded components for warm replay	design	active
 rust/crates/tx/src/replay/anchor.rs	fold	verus	keep	r-w2-fold	Production anchor identity, decoder error propagation and digest reuse (Recovery.Tail.anchorMatches, link_anchor_matches, warm_identity)	design	active
 rust/crates/tx/src/replay/anchor.rs	checkpoint_readback	verus	merge	r-w2-fold	fold (checkpoint_readback is a link area, not a Verus area)	design	retired
@@ -2243,9 +2243,9 @@ rust/crates/history/src/frame_header/version_line.rs	fold	verus	keep	r-w2-fold	S
 rust/crates/fold-persisted/src/catalog/readback.rs	fold	verus	keep	r-w2-fold	Physical top-page sequence and publication cut, object and fold digest equality, restored version and time (physical_checkpoint_readback)	design	active
 rust/crates/fold-persisted/src/catalog/readback.rs	checkpoint_readback	verus	merge	r-w2-fold	fold (checkpoint_readback is a link area, not a Verus area)	design	retired
 rust/crates/writer/src/flush_cut.rs	segment_boundary	verus	keep	r-w2-fold	Caller checks the frozen transaction against the file publication version	design	active
-rust/crates/writer/src/pipeline/flush.rs	segment_boundary	verus	keep	r-w2-fold	Caller constructs the typed live boundary section at the sealed physical end	design	active
+rust/crates/writer/src/pipeline/flush.rs	segment_boundary	verus	keep	r-w2-fold	Caller rechecks the active segment and live prefix against the promised boundary end before appending	design	active
 rust/crates/writer/src/pipeline/refresh.rs	segment_boundary	verus	keep	r-w2-fold	Checked predecessor adjacency, refresh admission, exact error transfer, withdrawal and expiry probe (opening_at_prefix, admission, failed_refresh)	design	active
-rust/crates/writer/src/pipeline/seat.rs	segment_boundary	verus	keep	r-w2-fold	Caller supplies the applied prefix and physical segment base to choose a boundary or beacon	design	active
+rust/crates/writer/src/pipeline/seat.rs	segment_boundary	verus	keep	r-w2-fold	Caller projects the applied prefix and current segment genesis to choose a boundary or beacon	design	active
 rust/crates/writer/src/pipeline/replay.rs	segment_boundary	verus	keep	r-w2-fold	Caller supplies occupancy and recovery before replay and the applied position, serving seat and segment for a failed refresh	design	active
 rust/crates/value/src/error/diagnostics.rs	segment_boundary	verus	keep	r-w2-fold	Prior uncertainty is set without changing the retry delay or carried Busy code (failed_lookup)	design	active
 rust/crates/tx/src/transact/receipts/status.rs	segment_boundary	verus	keep	r-w2-fold	Only a selected-history miss with no prior uncertainty becomes an empty receipt lookup (selected_status, failed_lookup)	design	active
