@@ -2329,12 +2329,14 @@ pub(crate) mod tests {
                 db, 2, &history, Some(registered), None, &Default::default(),
             ).await.unwrap();
             let segment = writer.segment().id;
+            assert_eq!(PublishedCheckpoint::of(&store, db, &exact.root_publish).await.unwrap().unwrap().checkpoint(), &checkpoint);
             let handover = PublishedCheckpoint::newest_in(&store, db, segment).await.unwrap().unwrap();
             assert_eq!(handover.checkpoint(), &checkpoint);
             assert_eq!(durable_point(&store, db).await.unwrap().unwrap().0.checkpoint(), Some(&checkpoint));
             let exact_image = object_at(&store, db, Lsn(4), RootNamed::Catalog([3; 32])).await.unwrap();
             let bytes = exact_image.object().encode().unwrap();
             store.delete(&root_key(db, Lsn(4), 1, &bytes).unwrap()).await.unwrap();
+            assert!(PublishedCheckpoint::of(&store, db, &exact.root_publish).await.unwrap().is_none());
             assert!(PublishedCheckpoint::newest_in(&store, db, segment).await.unwrap().is_none());
             assert!(durable_point(&store, db).await.is_err());
             // The other image remains readable under its own exact reference.

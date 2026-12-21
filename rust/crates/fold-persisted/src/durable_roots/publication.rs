@@ -12,7 +12,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{Checkpoint, Lsn, RootBasis, SegmentId, root_digest};
 use rtdb_catalog::publish::RootPublish;
-use rtdb_reclaim_ledger::collection::{CollectionRecords, RootRegister};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, RegisteredRoot, RootRegister};
 use super::{ColdImage, ColdRoot, RootNamed, RootRef, carried_checkpoint, malformed, object_at, object_keys_at, root_object, select_image};
 use rtdb_value::error::Result;
 use uuid::Uuid;
@@ -27,14 +27,17 @@ pub struct PublishedCheckpoint {
     catalog: [u8; 32],
 }
 
+enum PublishedName<'a> {
+    Applied(&'a RootPublish),
+    Registered(RegisteredRoot),
+}
+
 impl PublishedCheckpoint {
     /// The checkpoint of `db`'s root `publish` names, carried by the object of exactly that publication. `None` while the
     /// register does not record the root as published, and when its object is absent or carries no checkpoint.
     pub async fn of(store: &UnitStore, db: Uuid, publish: &RootPublish) -> Result<Option<Self>> {
         let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else { return Ok(None) };
-        let root = (publish.through.0, publish.root);
-        if !register.root_published().any(|published| published == root) { return Ok(None); }
-        Self::carried(store, db, Lsn(root.0), RootNamed::Publication(publish), register.sealed_object(root)).await
+        Self::carried(store, db, &register, PublishedName::Applied(publish)).await
     }
 
     /// Hand over only an installed seal's own bytes when the register names them.
@@ -42,8 +45,8 @@ impl PublishedCheckpoint {
         let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else { return Ok(None) };
         let mut roots: Vec<_> = register.root_published().collect();
         roots.sort_unstable_by(|a, b| b.cmp(a));
-        for (through, digest) in roots {
-            let published = Self::carried(store, db, Lsn(through), RootNamed::Catalog(digest), register.sealed_object((through, digest))).await?;
+        for root in roots {
+            let published = Self::carried(store, db, &register, PublishedName::Registered(root)).await?;
             if let Some(published) = published.filter(|published| published.checkpoint.genesis().id() == segment) {
                 return Ok(Some(published));
             }
@@ -51,18 +54,28 @@ impl PublishedCheckpoint {
         Ok(None)
     }
 
-    /// The caller has read `named` in `db`'s register as published.
-    async fn carried(store: &UnitStore, db: Uuid, through: Lsn, named: RootNamed<'_>, sealed: Option<[u8; 32]>) -> Result<Option<Self>> {
+    /// Resolve the applied publication or an entry enumerated from this register.
+    async fn carried(store: &UnitStore, db: Uuid, register: &RootRegister, name: PublishedName<'_>) -> Result<Option<Self>> {
+        let (root, named) = match name {
+            PublishedName::Applied(publish) => {
+                let root = (publish.through.0, publish.root);
+                if !register.root_published().any(|published| published == root) { return Ok(None); }
+                (root, RootNamed::Publication(publish))
+            }
+            PublishedName::Registered(root) => (root, RootNamed::Catalog(root.1)),
+        };
+        let through = Lsn(root.0);
+        let sealed = register.sealed_object(root);
         let keys = object_keys_at(store, db, through).await?;
         let selector = sealed.map_or(named, RootNamed::Object);
         let Some(image) = select_image(store, db, keys, Some(selector)).await? else { return Ok(None) };
-        if !named.names(&image)? { return Ok(None); }
-        let ColdRoot::Root(root) = image.decode()? else { return Ok(None) };
+        // Only a seal displaced the publication predicate during selection.
+        if sealed.is_some() && !named.names(&image)? { return Ok(None); }
         let Some(checkpoint) = carried_checkpoint(image, through)? else { return Ok(None) };
         if checkpoint.db.db.0 != db.as_u128() {
             return Err(malformed("a published root's checkpoint names another database"));
         }
-        Ok(Some(Self { checkpoint, catalog: root.root_publish.root }))
+        Ok(Some(Self { checkpoint, catalog: root.1 }))
     }
 
     /// The certified checkpoint Logkeeper judges.

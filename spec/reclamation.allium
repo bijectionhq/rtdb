@@ -237,6 +237,9 @@ entity SegmentRetirement {
     -- An opening at the covered position has no applied control of its own.
     -- The ordinary scan requires a matching journalled RootPublish above its through position and at or below the applied tip.
     -- That evidence binds the database, the position, the root bytes and the complete RootPublish, so an overtaken twin carrying the same catalog at the same position is not it.
+    -- An installed seal selects the encoded root first and still requires the requested publication on that same image.
+    -- Without a seal the publication selects the image directly.
+    -- Neither a listing nor a pending registration supplies the carried checkpoint.
     -- The checkpoint a writer hands over when it rolls or reseals is held to the same rule (PublishedCheckpoint::newest_in): a writer with no published root in its segment hands over none.
     -- The order is root object, RootPublish, erase coverage, RootCovered and projection.
     -- A crash before projection leaves the committed observation available for replay.
