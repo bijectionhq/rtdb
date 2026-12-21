@@ -360,6 +360,24 @@ def pages (p : Nat) : List Section :=
 
 end Suffix
 
+/-- The actual suffix decodes to its effects: Own through the image's last transaction at 14, both tables,
+the image's root published at 17 and covered at 18, the boundary at 19, the new epoch and head 20. -/
+theorem actual (e : Encoding V) (a : Anchor) (s : Suffix V) (fits : s.Fits a) :
+    decode e a (s.stored e a) = .ok (s.decoded a) := by
+  have fresh : ¬ s.next ≤ a.epoch := Nat.not_le.mpr fits.above
+  simp [decode, own, tables, cover, opening, link, step, tenure, single, claimed, Boundary,
+    Anchor.start, Suffix.stored, Suffix.decoded, Suffix.e14, Suffix.e15, Suffix.e16, Suffix.e17,
+    Suffix.e18, Suffix.e19, Suffix.e20, Suffix.f14, Suffix.f15, Suffix.f16, Suffix.f17,
+    Suffix.f18, Suffix.f19, control, boundary, claim, claimFrame, frame, NativeControl.entry,
+    NativeSegment.frame, project, Section.carrier, fits.cut, fits.link, fits.through, fresh]
+
+/-- The rebooting writer claims one epoch above the decoded claim at the decoded head. -/
+theorem reacquired (e : Encoding V) (a : Anchor) (s : Suffix V) (fits : s.Fits a) :
+    (decode e a (s.stored e a)).bind (fun d => reacquire d (s.next, 20)) =
+      .ok ⟨s.next + 1, 20, HistoryA.digest 20⟩ := by
+  rw [actual e a s fits]
+  simp [reacquire, Suffix.decoded, Except.bind]
+
 /-! ## Physical records
 
 The keeper's row is the stored entry itself, never a Core frame with a page beside it.
