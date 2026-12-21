@@ -2,6 +2,9 @@ import RTDB.System.Multi.ColdRestart
 import RTDB.System.Multi.CutSelection
 import RTDB.System.Multi.PublicationLookup
 import RTDB.System.Multi.ReaderRelease
+import RTDB.System.Multi.HistoryReclamation
+import RTDB.System.Multi.NativeSegment
+import RTDB.System.Multi.RootPromotion
 import RTDB.System.Multi.AdvanceRoot
 import RTDB.System.Multi.AuthenticatedHistory
 import RTDB.System.Multi.DurableOutcome
