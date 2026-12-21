@@ -10311,6 +10311,9 @@ fn aligned_page_borrows_the_selected_answer() {
             assert_eq!(*origin, AdapterOrigin::Committed { database: None, position: u64::from_le_bytes(*view.epoch) });
         }
         let delayed = page.frame().row(0).unwrap();
+        let mut fork = db.fork([2; 16], db.head, [8; 32], None).unwrap();
+        apply(&mut fork, 3, vec![put(1, "fork replacement", b"unit/aaa")]);
+        drop(fork);
         apply(&mut db, 3, vec![put(1, "replacement", b"unit/aaa")]);
         assert_eq!(delayed.value, &[1, 0]);
     }
@@ -10321,6 +10324,16 @@ fn aligned_page_borrows_the_selected_answer() {
             frame.len()
         });
         assert!(cancelled.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+    }
+    for value in [Value::Null, Value::Binary(Vec::new())] {
+        let Answer::Rows { rows, .. } = &mut read.result.answers[0].answer else { unreachable!() };
+        rows[1].0.columns.insert("payload".into(), value.clone());
+        let projected = read.aligned_page(0, "payload", &mut builder);
+        if value.is_null() {
+            assert!(matches!(projected, Err(FrameError::Projection)));
+        } else {
+            assert_eq!(projected.unwrap().frame().row(1).unwrap().value, b"");
+        }
     }
     for origin in [AdapterOrigin::Staged, AdapterOrigin::Committed { database: Some([2; 16]), position: 1 }] {
         let Answer::Rows { rows, .. } = &mut read.result.answers[0].answer else { unreachable!() };

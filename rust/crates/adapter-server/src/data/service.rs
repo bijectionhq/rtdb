@@ -1209,32 +1209,40 @@ impl DataService {
     async fn read(&self, request: Request<proto::ReadRequest>) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let report = ReadReport::from(request.get_ref().report_work);
         let ceiling = request.get_ref().max_page_bytes;
-        let replies = self.read_with_report(request, &report).await.map_err(|error| read_status(error, &report))?;
-        Ok(replies.map(|mut replies| -> Replies<proto::ReadReply> {
-            Box::pin(async_stream::try_stream! {
-                use proto::read_reply::Outcome;
-                while let Some(reply) = replies.next().await {
-                    let mut reply = reply.map_err(|error| read_status(error, &report))?;
-                    // Opening reads acquire the upper clock witness after the adapter
-                    // has sealed its answers. Charge the actual outgoing projection.
-                    if let Some(Outcome::Page(page)) = reply.outcome {
-                        match crate::protocol::pages::bounded_read_page(page, ceiling) {
-                            Ok(page) => reply.outcome = Some(Outcome::Page(page)),
-                            Err(reason) => {
-                                reply.outcome = Some(Outcome::Refusal(verbs::read_refusal_with_work(Verb::Read, reason, &report)));
-                                yield reply;
-                                break;
-                            }
+        self.read_with_report(request, &report, ceiling).await.map_err(|error| read_status(error, &report))
+    }
+
+    // One admission per ingress read, including a relay or family scan. Keep it
+    // through the last yield even when the inner stream has already finished.
+    fn read_replies(
+        replies: Replies<proto::ReadReply>, controls: RequestControls, charged: Arc<MemoryReservation>,
+        report: ReadReport, ceiling: Option<u64>,
+    ) -> Replies<proto::ReadReply> {
+        Box::pin(async_stream::try_stream! {
+            let _admission = (controls, charged);
+            let mut replies = replies;
+            use proto::read_reply::Outcome;
+            while let Some(reply) = replies.next().await {
+                let mut reply = reply.map_err(|error| read_status(error, &report))?;
+                // Opening reads acquire the upper clock witness after the adapter
+                // has sealed its answers. Charge the actual outgoing projection.
+                if let Some(Outcome::Page(page)) = reply.outcome {
+                    match crate::protocol::pages::bounded_read_page(page, ceiling) {
+                        Ok(page) => reply.outcome = Some(Outcome::Page(page)),
+                        Err(reason) => {
+                            reply.outcome = Some(Outcome::Refusal(verbs::read_refusal_with_work(Verb::Read, reason, &report)));
+                            yield reply;
+                            break;
                         }
                     }
-                    yield reply;
                 }
-            })
-        }))
+                yield reply;
+            }
+        })
     }
 
     async fn read_with_report(
-        &self, request: Request<proto::ReadRequest>, report: &ReadReport,
+        &self, request: Request<proto::ReadRequest>, report: &ReadReport, ceiling: Option<u64>,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
@@ -1249,10 +1257,18 @@ impl DataService {
         let resume_bytes = body.resume_bytes();
         let query_bytes = read_request_bytes(&mut body) - resume_bytes;
         let charged = charge(admitted.memory(), 32 * query_bytes + 4 * resume_bytes, 1)?;
+        let response = self.route_read(admitted, request_metadata, body, egress, report, deadline).await?;
+        Ok(response.map(|replies| Self::read_replies(replies, controls, charged, report.clone(), ceiling)))
+    }
+
+    async fn route_read(
+        &self, admitted: Admitted, request_metadata: MetadataMap, body: proto::ReadRequest,
+        egress: Arc<StreamEgress>, report: &ReadReport, deadline: Option<Tick>,
+    ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         if body.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::FamilySubjects(_)))) {
             return run_until(
                 &admitted, self.0.monotonic.as_ref(), deadline,
-                self.family_subject_read(admitted.clone(), request_metadata, body, egress, charged, report, None),
+                self.family_subject_read(admitted.clone(), request_metadata, body, egress, report, None),
                 RefusalEffect::NotApplied,
             ).await?;
         }
@@ -1411,9 +1427,8 @@ impl DataService {
             };
         }
         let service = self.clone();
-        let scan_permit = controls._scan_permit;
         let replies: Replies<proto::ReadReply> = Box::pin(async_stream::try_stream! {
-            let _held = (held, charged, scan_permit);
+            let _held = held;
             if first_grant.is_some() || !scoped {
                 service.check_replica_delivery(&admitted, &database).await?;
             }
@@ -4394,6 +4409,56 @@ mod tests {
         let expired = monotonic.now();
         let err = relayed_with_deadline(&metadata, (), monotonic.as_ref(), Some(expired), RefusalEffect::NotApplied).unwrap_err();
         assert_eq!(err.code(), tonic::Code::DeadlineExceeded);
+    }
+
+    #[tokio::test]
+    async fn read_streams_release_independent_admissions_over_one_backing() {
+        let gate = LaneConcurrencyGate::with_total(2);
+        let memory = MemoryBudget::new(2048);
+        let backing = memory.reserve(512).unwrap();
+        let weak = Arc::downgrade(&backing);
+        let open = || {
+            let controls = RequestControls {
+                lane: TrafficLane::Interactive, deadline: None,
+                _scan_permit: Some(gate.try_acquire(TrafficLane::Interactive).unwrap()),
+            };
+            let charged = memory.reserve_with_backing(512, [Arc::clone(&backing)].into_iter()).unwrap();
+            let replies = futures::stream::iter([Ok(proto::ReadReply::default())]).boxed();
+            DataService::read_replies(replies, controls, charged, ReadReport::default(), None)
+        };
+        let cancelled = open();
+        let mut stalled = open();
+        drop(backing);
+        assert!(gate.try_acquire(TrafficLane::Interactive).is_err());
+        assert!(memory.try_reserve(512).is_none());
+        drop(cancelled);
+        assert_eq!(gate.snapshot().active_total(), 1);
+        assert!(stalled.next().await.unwrap().is_ok());
+        assert!(weak.upgrade().is_some());
+        assert_eq!(memory.used_bytes(), 1024 + std::mem::size_of::<Arc<MemoryReservation>>());
+        assert!(gate.try_acquire(TrafficLane::Interactive).is_ok());
+        assert!(stalled.next().await.is_none());
+        assert_eq!(gate.snapshot().active_total(), 0);
+        assert!(weak.upgrade().is_none());
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn cancelling_after_a_page_releases_the_request_before_the_next_poll() {
+        let gate = LaneConcurrencyGate::with_total(1);
+        let memory = MemoryBudget::new(544);
+        let controls = RequestControls {
+            lane: TrafficLane::Interactive, deadline: None,
+            _scan_permit: Some(gate.try_acquire(TrafficLane::Interactive).unwrap()),
+        };
+        let replies = futures::stream::iter([Ok(proto::ReadReply::default())]).chain(futures::stream::pending()).boxed();
+        let mut stream = DataService::read_replies(replies, controls, charge(&memory, 32, 1).unwrap(), ReadReport::default(), None);
+        assert!(stream.next().await.unwrap().is_ok());
+        assert!(gate.try_acquire(TrafficLane::Interactive).is_err());
+        assert!(charge(&memory, 32, 1).is_err());
+        drop(stream);
+        assert_eq!(gate.snapshot().active_total(), 0);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[tokio::test]

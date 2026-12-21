@@ -11,6 +11,13 @@
 -- Cancellation releases only shares actually dropped, including a worker share when that worker exits.
 -- A new allocation at the same address cannot inherit a handle or release from its predecessor.
 -- A surviving slice permits byte inspection but cannot restore a withdrawn read or redeem a fill across purge rotation.
+
+-- Selection on resolved winners precedes binary projection, so an excluded null contributes nothing and an admitted null refuses even after a valid prefix.
+-- Every admitted streaming Read retains its own scan slot and request reservation through the final yield on local, relayed and family routes.
+-- A failed opening releases its admission on return and a suspended response releases it on exhaustion or drop.
+-- Dropping one reader releases only its own obligations, even if another reads identical bytes or survives replacement of the source.
+-- Shared funded storage remains charged while any owner retains it.
+-- Neither payment nor continued retention authorizes delivery beyond an answer cutoff.
 -- RTDBAF01 stores little-endian u32 version 1 and count followed by one directory entry of four u32 offsets per row.
 -- Entries give key start and exclusive ends of key, value and label, followed in the payload by a little-endian u64 epoch.
 -- Each field starts at the next eight-byte boundary with zero padding.

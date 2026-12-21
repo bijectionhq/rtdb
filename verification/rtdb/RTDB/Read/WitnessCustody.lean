@@ -1,4 +1,5 @@
 import RTDB.Read.AlignedFrame
+import RTDB.Query.MemoryAdmission
 import Logkeeper.Admission
 import Std
 
@@ -451,6 +452,48 @@ theorem late_fill {Body : Type} [DecidableEq Body] (expected : Body)
       (fun _ => Lease.access b events handle permit) = none := by
   simp [redeem, generation_separates monotone rotate old late]
 
+-- The selected cell need not contain the label, expiry or erasure units.
+-- Evaluate admission on the full resolved winner, even for equal cells.
+variable {Winner : Type} (allow : Winner → Bool) (hit : Winner → Hit)
+
+def copied (column : String) (winners : List Winner) : Option (List Row) :=
+  (winners.map (fun w => (allow w, cell column (hit w)))).foldr
+    (fun pair (tail : Option (List Row)) =>
+      if pair.1 then pair.2.bind (fun row => tail.map (row :: ·)) else tail)
+    (some [])
+
+/-- Selection before projection can skip even an unrepresentable hidden
+winner. The input order is already resolved, so rejection cannot reveal
+an older put. Neither strategy can skip an admitted null. -/
+theorem copy_after_selection (column : String) (winners : List Winner) :
+    project column ((winners.filter allow).map hit) = copied allow hit column winners := by
+  unfold copied
+  induction winners with
+  | nil => rfl
+  | cons w rest ih =>
+    cases a : allow w <;> cases c : cell column (hit w) <;>
+      simp [List.filter, a, project, c, ih]
+
+theorem selected_observation {Context Result : Type} (context : Context)
+    (observe : Context → String → List (Option Row) → Result)
+    (column : String) (winners : List Winner) (rows : List Row) (base : Nat)
+    (owned : copied allow hit column winners = some rows) (aligned : base % 8 = 0) (fits : Fits rows) :
+    (decode base (encode rows)).map (fun decoded => observe context column (decoded.map some)) =
+      some (observe context column (((winners.filter allow).map hit).map (cell column))) :=
+  borrowed_observation context observe column _ rows base
+    ((copy_after_selection allow hit column winners).trans owned) aligned fits
+
+/-- A late null or absent cell refuses the entire projection.
+A present zero-length binary cell contributes an occurrence. -/
+theorem null_is_not_empty (column : String) (prior : List Hit) (key place : Bytes) (pos : Nat) :
+    project column (prior ++ [⟨key, place, fun _ => none, .committed none pos⟩]) = none ∧
+    project column [⟨key, place, fun _ => some [], .committed none pos⟩] =
+      some [⟨key, [], place, pos⟩] := by
+  refine ⟨?_, rfl⟩
+  induction prior with
+  | nil => rfl
+  | cons h rest ih => cases c : cell column h <;> simp [project, c, ih]
+
 theorem late_foreign_refuses (column : String) (prior : List Hit)
     (key place database value : Bytes) (position : Nat) :
     project column (prior ++ [⟨key, place, fun _ => some value,
@@ -470,5 +513,61 @@ theorem lookahead_not_recoverable (rows : List Row) (returned successor : Bytes)
   exact distinct (by simpa using terminal.mp (more.mpr (by simp)))
 
 end BinaryPage
+
+namespace Response
+
+open RTDB.Query.MemoryAdmission
+
+/-- One successful scan admission per occurrence. The identity is the
+issuance, never a content address. The deadline fences use, not ownership. -/
+structure Reader where
+  issuance : Nat
+  charge : Nat
+  deadline : Nat
+
+/-- Cancellation or exhaustion removes only the stream being dropped.
+The list is one shared allocation's remaining reader references. -/
+def release (issuance : Nat) (live : List Reader) : List Reader :=
+  live.filter fun r => r.issuance != issuance
+
+def resident (backing : Nat) (live : List Reader) : Nat :=
+  (if live.isEmpty then 0 else backing) + (live.map Reader.charge).sum
+
+theorem release_exact (i : Nat) (live : List Reader) (r : Reader) :
+    r ∈ release i live ↔ r ∈ live ∧ r.issuance ≠ i := by
+  simp [release]
+
+theorem last_reference (i : Nat) (live : List Reader) :
+    release i live = [] ↔ ∀ r ∈ live, r.issuance = i := by
+  constructor
+  · intro empty r member
+    by_cases same : r.issuance = i
+    · exact same
+    · have survivor := (release_exact i live r).mpr ⟨member, same⟩
+      simp [empty] at survivor
+  · intro only
+    cases h : release i live with
+    | nil => rfl
+    | cons r tail =>
+      have survivor := (release_exact i live r).mp (by rw [h]; simp)
+      exact (survivor.2 (only r survivor.1)).elim
+
+/-- A replacement or expiry cannot pay for a stalled reader. Compare the
+next ordinary opening at a two-slot gate before and after cancelling one
+of two readers, and the remaining bytes before and after the last drop. -/
+theorem stalled_reader (backing paid deadline now : Nat) :
+    let a : Reader := ⟨0, paid, deadline⟩
+    let b : Reader := ⟨1, paid, deadline⟩
+    let live := [a, b]
+    let stalled := release 0 live
+    resident backing live = backing + (paid + paid) ∧
+    resident backing stalled = backing + paid ∧
+    resident backing (release 1 stalled) = 0 ∧
+    openScan now none (some (2 - live.length)) = .saturated ∧
+    openScan now none (some (2 - stalled.length)) = .proceed ∧
+    openScan deadline (some b.deadline) (some (2 - stalled.length)) = .expired := by
+  simp [release, resident, openScan]
+
+end Response
 
 end RTDB.Read.WitnessCustody

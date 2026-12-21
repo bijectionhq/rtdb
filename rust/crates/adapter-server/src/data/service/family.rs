@@ -58,9 +58,7 @@ impl DataService {
         let clock = Arc::clone(&self.0.monotonic);
         let default_deadline = clock.now().saturating_add(timeout(&metadata));
         let deadline = controls.deadline.map_or(default_deadline, |cutoff| cutoff.min(default_deadline));
-        let scan_permit = controls._scan_permit;
         let driver = async move {
-            let _scan_permit = scan_permit;
             let first = commands.message().await?.and_then(|frame| frame.command);
             let Some(Command::Open(body)) = first else {
                 return Err(invalid_request_status(
@@ -85,7 +83,6 @@ impl DataService {
                     metadata,
                     body,
                     egress,
-                    charged,
                     &report,
                     Some(relay),
                 )
@@ -98,24 +95,26 @@ impl DataService {
                 .await
                 .ok_or_else(incomplete)?
                 .map_err(|error| read_status(error, &report))?;
-            Ok(proto::FamilyScanStep {
+            Ok::<_, Status>((proto::FamilyScanStep {
                 step: Some(Step::Finished(proto::FamilyScanFinished {
                     reply: Some(reply),
                     relay_witness: witness,
                 })),
-            })
+            }, charged))
         };
         // Poll the scan and its outbound instructions together. Dropping this stream cancels both.
         let replies = futures::stream::select(
             futures::stream::unfold(responses, |mut responses| async {
                 responses.recv().await.map(|response| (response, responses))
             }),
-            futures::stream::once(async move {
-                tokio::select! {
+            Box::pin(async_stream::try_stream! {
+                let _controls = controls;
+                let (finished, _charged) = tokio::select! {
                     biased;
-                    result = cancellation.run_until_cancelled(driver) => result.ok_or_else(incomplete)?,
+                    result = cancellation.run_until_cancelled(driver) => result.unwrap_or_else(|| Err(incomplete())),
                     _ = clock.sleep_until(deadline) => Err(incomplete()),
-                }
+                }?;
+                yield finished;
             }),
         );
         Ok(Response::new(Box::pin(replies)))
@@ -131,7 +130,6 @@ impl DataService {
         metadata: MetadataMap,
         body: proto::ReadRequest,
         egress: Arc<StreamEgress>,
-        charged: Arc<MemoryReservation>,
         report: &ReadReport,
         relay: Option<FamilyRelay>,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
@@ -148,7 +146,6 @@ impl DataService {
             None => None,
         };
         let mut response = Response::new(Box::pin(async_stream::try_stream! {
-            let _charged = charged;
             if let Some(delivery) = page.delivery {
                 delivery.handoff(&egress, page.cutoff)?;
             }

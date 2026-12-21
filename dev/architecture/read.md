@@ -1799,6 +1799,22 @@ The builder retains its allocation for reuse after the last view expires.
 Dropping a suspended consumer releases its borrows unless another view survives.
 A separate transport lease must hold its own bytes and the caller must retain the ordinary context for delayed use.
 
+`Event::stored_row` takes ownership of `read_row` after backfill and any requested write position.
+Index images always stamp the representable position once, even when the ordinary read omits it.
+`MemorySections::admit_row` checks expiry, masks and read scope on resolved winners before funding the returned slice.
+`WitnessCustody.BinaryPage.selected_observation` compares the copy-first and selected projections with those decisions fixed.
+A null admitted after a binary prefix refuses the whole frame, while an empty binary value keeps its position.
+
+`DataService::read_with_report` acquires one scan permit and one request charge before `route_read` chooses local, relay or family service.
+`read_replies` keeps them across each yield, including the final size refusal, until exhaustion or cancellation.
+The private family driver keeps its own admission through its finished step.
+The charge covers request expansion and overhead, independently of page limits and any shared allocation held through `MemoryReservation::backing`.
+Two readers sharing one allocation still occupy two slots.
+Cancelling one frees one slot and leaves the other reader's backing funded.
+`WitnessCustody.Response` counts references to one allocation after other owners have dropped it.
+A stalled stream can occupy capacity indefinitely without polling or drop.
+Transport handoff still requires the live grant and authority, and stream exhaustion establishes neither receipt nor physical reclamation.
+
 Two pages with identical returned rows can differ by one examined successor.
 Only one may have a continuation and a dependency on that successor's unit and exact version.
 Closing that unit distinguishes the two even though no frame byte changes.
