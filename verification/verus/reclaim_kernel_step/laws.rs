@@ -9,7 +9,7 @@ use crate::production::{
     below_restorable, candidate, covered_by, rank_roots, ranked_prefix, replaced, root_deletion_key, root_may_retire,
     root_restore_time, root_time_permitted, selected_policy,
     ClaimStep, Disposal, DisposalFacts, EndingStep, Removal, claim_collectable_step, compact_through, disposal_step,
-    hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step, own_roots_withheld, project_step,
+    hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step, project_step,
     index_map, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
     skips_coverage_step,
 };
@@ -33,18 +33,9 @@ pub fn a_reader_keeps_the_object(reader: u64, unrooted_tail: bool, live_claim: b
     assert(step == Removal::KeepReached(reader));
 }
 
-// Obligation 2: own-root keep reasons are withheld only when the final retirement and the checked ending both hold.
-
-pub fn own_roots_are_withheld_only_with_both_witnesses(has_final_retirement: bool, ending_names_database: bool) {
-    let withheld = own_roots_withheld(has_final_retirement, ending_names_database);
-    assert(withheld ==> has_final_retirement && ending_names_database);
-}
-
-pub fn one_witness_alone_withholds_nothing() {
-    let retirement_only = own_roots_withheld(true, false);
-    let ending_only = own_roots_withheld(false, true);
-    assert(!retirement_only && !ending_only);
-}
+// Obligation 2: the ranking takes no end-of-life input. Its own-root keep reasons hold for every database, and only
+// disposal releases a database's own roots, after its terminal retention hold
+// (`restore_selects_the_latest_usable_checkpoint` keeps the newest publication unconditionally).
 
 /// A live point meets the collector's combined floor exactly when its
 /// coordinates satisfy the original bounds. Express window age as an
@@ -167,9 +158,9 @@ pub(crate) proof fn unique_key_retirement<K>(
 /// newest, and only below that root's own physical position. A basis
 /// checked against any other publication releases nothing.
 pub(crate) proof fn supersession_needs_the_selected_basis<K>(
-    listing: RootListing<K>, floor: RestoreFloor, retired: bool, ended: bool, policy: RootRetention,
+    listing: RootListing<K>, floor: RestoreFloor, policy: RootRetention,
 )
-    requires selected_policy(listing, floor, retired, ended, policy),
+    requires selected_policy(listing, floor, policy),
     ensures
         policy.superseding matches Some(position) ==> (policy.published matches Some(w)
             && listing.objects[w.newest as int].2.basis && position == listing.objects[w.newest as int].1),
@@ -195,13 +186,13 @@ pub(crate) proof fn duplicate_fallback_is_not_exact() {
     };
     let floor = RestoreFloor { version: 2, time: None, pin: None, hold: None };
     let roots = PublishedRoots { oldest: 2, newest: 2, previous: Some(1) };
-    let policy = RootRetention { published: Some(roots), anchor: Some(2), floor, withheld: false, superseding: None };
+    let policy = RootRetention { published: Some(roots), anchor: Some(2), floor, superseding: None };
     let entries = seq![
         (7u64, RootDecision::Delete),
         (7u64, RootDecision::PreviousRoot),
         (8u64, RootDecision::NewestRoot),
     ];
-    assert(selected_policy(listing, floor, false, false, policy));
+    assert(selected_policy(listing, floor, policy));
     assert(ranked_prefix(listing, policy, entries));
     assert(entries[0].0 == entries[1].0 && (entries[0].1 is Delete) && !(entries[1].1 is Delete));
     assert(!agrees_at_key(entries, 7u64));
@@ -214,7 +205,7 @@ pub(crate) proof fn duplicate_fallback_is_not_exact() {
 /// the same. The key itself need not equal the ordinal or physical position.
 pub(crate) fn restore_selects_the_latest_usable_checkpoint(
     points: &[RootPoint], published: &[bool], holds: &[RootHolds], objects: &[(u64, u64, Replacement)],
-    floor: RestoreFloor, target: usize, final_retirement: bool, matching_ending: bool,
+    floor: RestoreFloor, target: usize,
 )
     requires points@.len() == published@.len() == holds@.len() == objects@.len(),
 {
@@ -244,10 +235,10 @@ pub(crate) fn restore_selects_the_latest_usable_checkpoint(
     };
     let ghost listing = RootListing { publications: published@, points: points@, holds: holds@, objects: objects@ };
     let decisions = rank_roots(
-        published.len(), floor, final_retirement, matching_ending, is_published, point_at, inspect, object_at,
+        published.len(), floor, is_published, point_at, inspect, object_at,
         Ghost(published@), Ghost(points@), Ghost(holds@), Ghost(objects@),
     );
-    let ghost policy = choose|p: RootRetention| #[trigger] selected_policy(listing, floor, final_retirement, matching_ending, p)
+    let ghost policy = choose|p: RootRetention| #[trigger] selected_policy(listing, floor, p)
         && ranked_prefix(listing, p, decisions@);
     if target < points.len() {
         let (key, through, mark) = objects[target];
@@ -259,18 +250,16 @@ pub(crate) fn restore_selects_the_latest_usable_checkpoint(
         if let Some(selected_key) = selected {
             assert(selected_key == key);
             assert(!held.registered && !held.fork && !held.birth && !held.pinned && !held.claimed);
-            if !final_retirement || !matching_ending {
-                assert(policy.published matches Some(w) && target < w.newest);
-                proof {
-                    let w = policy.published.unwrap();
-                    if policy.anchor == Some(target)
-                        || (w.previous matches Some(p) && p <= target)
-                        || !covered_by(point, floor)
-                    {
-                        assert(replaced(point, through, mark, policy.superseding));
-                        assert(policy.superseding == Some(objects@[w.newest as int].1)
-                            && objects@[w.newest as int].2.basis);
-                    }
+            assert(policy.published matches Some(w) && target < w.newest);
+            proof {
+                let w = policy.published.unwrap();
+                if policy.anchor == Some(target)
+                    || (w.previous matches Some(p) && p <= target)
+                    || !covered_by(point, floor)
+                {
+                    assert(replaced(point, through, mark, policy.superseding));
+                    assert(policy.superseding == Some(objects@[w.newest as int].1)
+                        && objects@[w.newest as int].2.basis);
                 }
             }
         }
@@ -297,12 +286,12 @@ pub(crate) fn restore_selects_the_latest_usable_checkpoint(
                     assert(candidate(points@, published@, holds@, roots, floor, target as int));
                     assert(policy.anchor matches Some(i) && target <= i);
                 }
-                if roots.newest == target && (!final_retirement || !matching_ending) {
+                if roots.newest == target {
                     assert(decision is NewestRoot);
                 }
             } else {
                 assert(forall|i: int| 0 <= i < published@.len() ==> !#[trigger] published@[i]);
-                assert(!policy.withheld ==> (decision is AboveNewestRoot));
+                assert(decision is AboveNewestRoot);
             }
         }
     }

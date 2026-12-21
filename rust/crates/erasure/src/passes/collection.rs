@@ -1032,7 +1032,6 @@ fn retained_cut(member: Uuid, checkpoint: Option<&RootRegister>) -> RootSet {
         registered_epoch: checkpoint.epoch,
         published,
         live: checkpoint.protected().map(|&(at, digest)| (member, at, digest)).collect(),
-        checked_head_root: None,
     }
 }
 

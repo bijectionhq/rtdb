@@ -783,10 +783,11 @@ rule CollectBelowARaisedFloor {
     -- Projection from entries to a set of deletion keys preserves every permission exactly when occurrences of a key agree on deletion.
     -- Rank listed roots by physical through position, epoch and object key.
     -- Return one verdict for each key in that order, using the same failover window, restore anchor and claim evidence throughout.
-    -- Match their publication coordinates and digest against the register or the checked head of this database.
+    -- Match their publication coordinates and digest against the register of this database, the only publication authority.
     -- The failover window starts at the last publication strictly before the newest.
     -- With only one publication, retain the immediately preceding object if present.
-    -- With none, all listed roots remain above the newest until the checked final retirement releases own-root protections.
+    -- With none, all listed roots remain above the newest.
+    -- Ranking takes no end-of-life evidence: a database's own roots lose their newest, failover and restore protections only through disposal after its terminal retention hold.
     -- Root ranking compares each catalog's version frontier with the restorable version and uses the physical root coordinate to order and address root objects.
     -- The restore time is the greatest timestamp allowed by the committed annex, the reader lease and the unpinned read floor.
     -- An absent annex time contributes the minimum timestamp.
@@ -796,7 +797,7 @@ rule CollectBelowARaisedFloor {
     -- Otherwise a checkpoint must be published or be unclaimed and strictly before the first publication.
     -- Its version must be present and at or below the logical floor.
     -- Each live time bound (restorable, pin, scoped hold) requires a timestamp at or below that bound.
-    -- The verdict is Delete exactly when the root has no independent hold and either own-root protections are withheld, or it lies strictly below the newest publication and is superseded by the checked replacement or lies outside the failover window, is not the restore anchor and is covered by every bound.
+    -- The verdict is Delete exactly when the root has no independent hold and it lies strictly below the newest publication and is either superseded by the checked replacement or lies outside the failover window, is not the restore anchor and is covered by every bound.
     -- Raising only the reader lease floor never lowers the restore time, so a reader release can only shrink the set retained below the failover window.
     -- A root in the failover window survives every reader release: only a later publication of the same database or a checked replacement that supersedes it moves it out.
     -- Seal archive collection compares pack endpoints with the physical position committed by the floor raise, keeping the pack at that position.

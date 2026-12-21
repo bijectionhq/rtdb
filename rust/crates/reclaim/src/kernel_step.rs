@@ -61,11 +61,6 @@ pub open spec fn hold_until(
     }
 }
 
-/// Own-root keep reasons are withheld only with both witnesses.
-pub open spec fn withholds_own_roots(final_retirement: bool, checked_ending: bool) -> bool {
-    final_retirement && checked_ending
-}
-
 /// Each supplied ordinal lookup observes the same immutable listing.
 pub(crate) open spec fn index_map<T, P: Fn(usize) -> T>(read: P, entries: Seq<T>) -> bool {
     &&& forall|i: usize| i < entries.len() ==> #[trigger] call_requires(read, (i,))
@@ -183,12 +178,12 @@ pub(crate) open spec fn root_may_retire(
     holds: RootHolds,
 ) -> bool {
     &&& !independent_hold(holds)
-    &&& policy.withheld || (policy.published matches Some(w)
+    &&& policy.published matches Some(w)
         && index < w.newest
         && (replaced(point, through, mark, policy.superseding)
             || (!(w.previous matches Some(p) && p <= index)
                 && policy.anchor != Some(index)
-                && covered_by(point, policy.floor))))
+                && covered_by(point, policy.floor)))
 }
 
 /// Reason precedence is observable separately from the permission bit.
@@ -198,7 +193,7 @@ pub(crate) open spec fn root_reason(
     policy: RootRetention, index: usize, point: RootPoint, through: u64,
     mark: Replacement, holds: RootHolds,
 ) -> RootDecision {
-    let own = !policy.withheld && !replaced(point, through, mark, policy.superseding);
+    let own = !replaced(point, through, mark, policy.superseding);
     let restore = if !own {
         RootDecision::Delete
     } else if policy.anchor == Some(index) {
@@ -218,16 +213,12 @@ pub(crate) open spec fn root_reason(
         else if holds.pinned { RootDecision::Pinned }
         else if holds.claimed { RootDecision::LiveClaim }
         else { restore };
-    if policy.withheld {
-        protected
-    } else {
-        match policy.published {
-            None => RootDecision::AboveNewestRoot,
-            Some(w) => if index == w.newest { RootDecision::NewestRoot }
-                else if w.newest < index { RootDecision::AboveNewestRoot }
-                else if own && (w.previous matches Some(p) && p <= index) { RootDecision::PreviousRoot }
-                else { protected },
-        }
+    match policy.published {
+        None => RootDecision::AboveNewestRoot,
+        Some(w) => if index == w.newest { RootDecision::NewestRoot }
+            else if w.newest < index { RootDecision::AboveNewestRoot }
+            else if own && (w.previous matches Some(p) && p <= index) { RootDecision::PreviousRoot }
+            else { protected },
     }
 }
 
@@ -241,10 +232,9 @@ pub(crate) struct RootListing<K> {
 }
 
 pub(crate) open spec fn selected_policy<K>(
-    listing: RootListing<K>, floor: RestoreFloor, retired: bool, ended: bool, policy: RootRetention,
+    listing: RootListing<K>, floor: RestoreFloor, policy: RootRetention,
 ) -> bool {
     &&& policy.floor == floor
-    &&& policy.withheld == (retired && ended)
     &&& publication_bounds(listing.publications, policy.published)
     &&& policy.superseding == superseding_at(listing.objects, policy.published)
     &&& match policy.published {
@@ -459,14 +449,6 @@ pub fn lost_step<S>(successor: Option<S>) -> Option<S> {
     successor
 }
 
-/// Own-root keep reasons are withheld only when the final retirement and a checked ending of this database both hold.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == withholds_own_roots(has_final_retirement, ending_names_database),
-))]
-pub fn own_roots_withheld(has_final_retirement: bool, ending_names_database: bool) -> bool {
-    has_final_retirement && ending_names_database
-}
-
 /// The first and last published roots and the start of the failover window.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
@@ -658,7 +640,6 @@ pub(crate) struct RootRetention {
     pub published: Option<PublishedRoots>,
     pub anchor: Option<usize>,
     pub floor: RestoreFloor,
-    pub withheld: bool,
     /// The selected newest's physical position when it is the checked replacement basis.
     pub superseding: Option<u64>,
 }
@@ -699,14 +680,12 @@ pub(crate) fn rank_root<H: Fn(usize) -> RootHolds>(
         Some(_) if point.birth_or_empty => mark.materialized_birth,
         Some(position) => through < position,
     };
-    if !policy.withheld {
-        let Some(window) = policy.published else { return RootDecision::AboveNewestRoot };
-        if index >= window.newest {
-            return if index == window.newest { RootDecision::NewestRoot } else { RootDecision::AboveNewestRoot };
-        }
-        if !superseded && matches!(window.previous, Some(p) if p <= index) {
-            return RootDecision::PreviousRoot;
-        }
+    let Some(window) = policy.published else { return RootDecision::AboveNewestRoot };
+    if index >= window.newest {
+        return if index == window.newest { RootDecision::NewestRoot } else { RootDecision::AboveNewestRoot };
+    }
+    if !superseded && matches!(window.previous, Some(p) if p <= index) {
+        return RootDecision::PreviousRoot;
     }
 
     let holds = inspect(index);
@@ -725,7 +704,7 @@ pub(crate) fn rank_root<H: Fn(usize) -> RootHolds>(
     if holds.claimed {
         return RootDecision::LiveClaim;
     }
-    if !policy.withheld && !superseded {
+    if !superseded {
         if matches!(policy.anchor, Some(anchor) if anchor == index) {
             return RootDecision::RestorableFloor;
         }
@@ -753,12 +732,12 @@ pub(crate) fn rank_root<H: Fn(usize) -> RootHolds>(
         out@.len() == count,
         ({
             let listing = RootListing { publications: publications@, points: points@, holds: holds@, objects: objects@ };
-            exists|policy: RootRetention| #[trigger] selected_policy(listing, floor, retired, ended, policy)
+            exists|policy: RootRetention| #[trigger] selected_policy(listing, floor, policy)
                 && ranked_prefix(listing, policy, out@)
         }),
 ))]
 pub(crate) fn rank_roots<K, P, H, C, O>(
-    count: usize, floor: RestoreFloor, retired: bool, ended: bool,
+    count: usize, floor: RestoreFloor,
     is_published: P, point_at: H, inspect: C, object_at: O,
     #[cfg(verus_keep_ghost)] publications: Ghost<Seq<bool>>,
     #[cfg(verus_keep_ghost)] points: Ghost<Seq<RootPoint>>,
@@ -794,12 +773,12 @@ where
             if mark.basis { Some(through) } else { None }
         }
     };
-    let policy = RootRetention { published, anchor, floor, withheld: own_roots_withheld(retired, ended), superseding };
+    let policy = RootRetention { published, anchor, floor, superseding };
     let mut decisions = Vec::with_capacity(count);
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             listing == (RootListing { publications: publications@, points: points@, holds: holds@, objects: objects@ }),
-            selected_policy(listing, floor, retired, ended, policy),
+            selected_policy(listing, floor, policy),
             decisions@.len() <= count,
             count == listing.points.len() == listing.holds.len() == listing.objects.len(),
             index_map(point_at, listing.points), index_map(inspect, listing.holds), index_map(object_at, listing.objects),
@@ -1119,12 +1098,9 @@ mod tests {
     }
 
     #[test]
-    fn a_loss_needs_its_successor_and_own_roots_need_both_witnesses_withheld() {
+    fn a_loss_needs_its_successor() {
         assert_eq!(lost_step::<u8>(None), None);
         assert_eq!(lost_step(Some(4)), Some(4));
-        assert!(own_roots_withheld(true, true));
-        assert!(!own_roots_withheld(true, false));
-        assert!(!own_roots_withheld(false, true));
     }
 
     #[test]

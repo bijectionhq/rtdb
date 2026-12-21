@@ -35,13 +35,12 @@ impl RootObjectInfo {
     }
 }
 
-/// All current roots known for one database, projected from its root register, lineage edges, and newest cold root.
+/// All current roots known for one database, projected from its root register, the only publication authority.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct RootSet {
     pub registered_epoch: u64,
     pub published: BTreeSet<(u64, [u8; 32])>,
     pub live: BTreeSet<CatalogRoot>,
-    pub checked_head_root: Option<CatalogRoot>,
 }
 
 impl RootSet {

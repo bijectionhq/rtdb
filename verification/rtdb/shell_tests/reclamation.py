@@ -981,7 +981,7 @@ class ReclamationShellTests(ShellCase):
             ("reclaim propagates errors from both current reach and the birth graph",
              "ReachReaders::OtherThan(excluded) if member == excluded => evidence.fork_pins.get(&member),",
              "ReachReaders::OtherThan(excluded) if member == excluded => None,"),
-            ("rank_root_objects withholds own-root keep reasons only when both FinalRetirement and CheckedEnding hold",
+            ("rank_root_objects gives the ranking no end-of-life evidence",
              "(info.key.clone(), info.through.0, replacement)", "(info.key.clone(), 0, replacement)"),
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
@@ -1112,10 +1112,8 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("reverse-birth", pure_reach_law, original, (replacement,))
 
-        ranking_law = "rank_root_objects withholds own-root keep reasons only when both FinalRetirement and CheckedEnding hold"
+        ranking_law = "rank_root_objects gives the ranking no end-of-life evidence"
         for original, replacement in (
-            ("input.has_final_retirement,", "true,"),
-            ("input.checked_ending.is_some_and(|ending| ending.database() == input.database),", "true,"),
             ("(info.key.clone(), info.through.0, mark)", "(ordered[0].key.clone(), info.through.0, mark)"),
             ("materialized_birth: replacement.materialized_birth.as_ref() == Some(&info.key),", "materialized_birth: true,"),
             ("basis: info.coord() == Some(replacement.basis),", "basis: true,"),
@@ -1406,18 +1404,14 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_forbidden_replacements(shell, law, original, (replacement,))
         for law, original, replacement in (
-            ("root ranking scans the ordered register and checked head for its published bounds",
+            ("root ranking scans the ordered register alone for its published bounds",
              "is_published, point_at, inspect, object_at,", "|_| false, point_at, inspect, object_at,"),
-            ("root ranking scans the ordered register and checked head for its published bounds",
-             "input.roots.checked_head_root == Some((input.database, at, digest))", "false"),
             ("removal_step keeps in order and deletes only with nothing holding the object",
              "    if !coverage_known {\n        return Removal::KeepUnknownCoverage;\n    }\n", ""),
             ("removal_step keeps in order and deletes only with nothing holding the object",
              "    if unsettled {\n        return Removal::KeepUnsettledRetirement;\n    }\n", ""),
             ("removal_step keeps in order and deletes only with nothing holding the object",
              "if unrooted_tail || live_claim {", "if live_claim {"),
-            ("own roots are withheld only with both the final retirement and the checked ending",
-             "    has_final_retirement && ending_names_database\n", "    has_final_retirement || ending_names_database\n"),
             ("a loss step passes only the named successor",
              "pub fn lost_step<S>(successor: Option<S>) -> Option<S> {\n    successor\n}",
              "pub fn lost_step<S: Default>(successor: Option<S>) -> Option<S> {\n    Some(successor.unwrap_or_default())\n}"),

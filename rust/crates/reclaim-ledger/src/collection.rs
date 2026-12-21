@@ -786,7 +786,7 @@ impl Retirement {
 }
 
 /// Create-only final retirement record, one per database, written only by the disposer's `Retire` arm.
-/// Together with a checked ending, it withholds own-root keep reasons for `database`.
+/// Disposal reads it; root ranking does not, so own roots are released only through disposal.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FinalRetirement {

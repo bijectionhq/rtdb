@@ -8,7 +8,7 @@ use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
 use crate::{
-    evidence::{CheckedEnding, ClaimEvidence, ClaimantKind, Claims, Coverage, RootObjectInfo, RootSet},
+    evidence::{ClaimEvidence, ClaimantKind, Claims, Coverage, RootObjectInfo, RootSet},
     kernel_step::{self, RootDecision},
     reach::{MissingEvidence, ReachEvidence, ReachReaders, reach},
 };
@@ -134,8 +134,6 @@ pub struct RootRankingInput {
     pub replacement: Option<RetainedRootReplacement>,
     pub fork_edge_roots: BTreeSet<(u64, [u8; 32])>,
     pub birth_roots: BTreeSet<(u64, [u8; 32])>,
-    pub has_final_retirement: bool,
-    pub checked_ending: Option<CheckedEnding>,
 }
 
 /// A checked recovery basis with a complete pruned image and the original seal at the floor.
@@ -152,8 +150,8 @@ pub struct RetainedRootReplacement {
 /// Rank listed objects by physical position, epoch and key, keeping independent holds even on superseded roots.
 ///
 /// Own-root keep reasons (`NewestRoot`, `PreviousRoot`, `AboveNewestRoot`) are computed over the listed root
-/// objects plus any checked head root, and are withheld ONLY when both `has_final_retirement` and
-/// a checked ending for this database hold (Pass D §3.5, N7a, N16).
+/// objects against the register's publications alone, and are never withheld here: a database's end releases its own
+/// roots only through disposal, after its terminal retention hold (Pass D §3.5, N16).
 pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RootDecision)> {
     let mut ordered = input.listed.clone();
     ordered.sort_by(|a, b| (a.through, a.epoch, a.key.as_str()).cmp(&(b.through, b.epoch, b.key.as_str())));
@@ -161,7 +159,6 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RootDecisi
     let is_published = |i: usize| {
         ordered[i].coord().is_some_and(|(at, digest)| {
             input.roots.published.contains(&(at, digest))
-                || input.roots.checked_head_root == Some((input.database, at, digest))
         })
     };
 
@@ -203,8 +200,6 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RootDecisi
     };
     kernel_step::rank_roots(
         ordered.len(), floor,
-        input.has_final_retirement,
-        input.checked_ending.is_some_and(|ending| ending.database() == input.database),
         is_published, point_at, inspect, object_at,
     )
 }
@@ -262,15 +257,13 @@ mod tests {
     }
 
     #[test]
-    fn root_ranking_keeps_unpublished_roots_when_the_ending_names_another_database() {
+    fn root_ranking_keeps_every_root_while_the_register_records_no_publication() {
         let first = root(8, 1, 1, 80);
         let mut second = root(8, 1, 2, 80);
         second.key = ObjectKey::new("other-root-at-eight").unwrap();
         let rank = rank_root_objects(&RootRankingInput {
             database: DB,
             listed: vec![second.clone(), first.clone()],
-            has_final_retirement: true,
-            checked_ending: Some(CheckedEnding::dropped(Uuid::from_u128(123), 8, None)),
             ..RootRankingInput::default()
         });
         assert_eq!(rank, vec![
@@ -281,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn sole_checked_publication_retains_the_adjacent_object_at_the_same_position() {
+    fn sole_registered_publication_retains_the_adjacent_object_at_the_same_position() {
         let older = root(10, 0, 1, 100);
         let adjacent = root(20, 1, 2, 200);
         let head = RootObjectInfo { published_through: Some(Lsn(19)), ..root(20, 2, 3, 200) };
@@ -289,7 +282,7 @@ mod tests {
         let ranked = rank_root_objects(&RootRankingInput {
             database: DB,
             listed: vec![head.clone(), older.clone(), later.clone(), adjacent.clone()],
-            roots: RootSet { checked_head_root: Some((DB, 19, [3; 32])), ..RootSet::default() },
+            roots: RootSet { published: BTreeSet::from([(19, [3; 32])]), ..RootSet::default() },
             restorable_version: Version(21),
             ..RootRankingInput::default()
         });
@@ -408,39 +401,26 @@ mod tests {
     }
 
     #[test]
-    fn own_root_keep_reasons_are_withheld_only_with_both_final_retirement_and_checked_ending() {
+    fn own_root_keep_reasons_hold_for_every_ranked_database() {
+        // The ranking takes no end-of-life evidence. A final retirement or a checked ending leaves a database's own
+        // roots to disposal, which deregisters them only after the terminal retention hold releases
+        // (`Collector::dispose`), so a held drop keeps its newest root and its failover window, and only a root below
+        // both and covered by the restore floor retires.
         let r1 = root(1, 1, 1, 10);
-        let base = RootRankingInput {
+        let r2 = root(2, 1, 2, 20);
+        let r3 = root(3, 1, 3, 30);
+        let input = RootRankingInput {
             database: DB,
-            listed: vec![r1.clone()],
-            roots: RootSet { published: BTreeSet::from([(1, [1; 32])]), ..RootSet::default() },
+            listed: vec![r1.clone(), r2.clone(), r3.clone()],
+            roots: RootSet { published: BTreeSet::from([(2, [2; 32]), (3, [3; 32])]), ..RootSet::default() },
             restorable_version: Version(10),
             ..RootRankingInput::default()
         };
-        // Final retirement alone does NOT withhold own-root reasons.
-        let only_final = RootRankingInput { has_final_retirement: true, ..base.clone() };
-        assert_eq!(rank_root_objects(&only_final)[0].1, RootDecision::NewestRoot);
-
-        // Checked ending alone does NOT withhold own-root reasons.
-        let only_ending = RootRankingInput {
-            checked_ending: Some(CheckedEnding::dropped(DB, 1, None)),
-            ..base.clone()
-        };
-        assert_eq!(rank_root_objects(&only_ending)[0].1, RootDecision::NewestRoot);
-
-        // Both together withhold own-root reasons, while fork-edge/birth reasons still hold.
-        let both = RootRankingInput {
-            has_final_retirement: true,
-            checked_ending: Some(CheckedEnding::dropped(DB, 1, None)),
-            ..base.clone()
-        };
-        assert_eq!(rank_root_objects(&both)[0].1, RootDecision::Delete);
-
-        let with_birth = RootRankingInput {
-            birth_roots: BTreeSet::from([(1, [1; 32])]),
-            ..both
-        };
-        assert_eq!(rank_root_objects(&with_birth)[0].1, RootDecision::BirthReference);
+        assert_eq!(rank_root_objects(&input), vec![
+            (r1.key, RootDecision::Delete),
+            (r2.key, RootDecision::PreviousRoot),
+            (r3.key, RootDecision::NewestRoot),
+        ]);
     }
 
     #[test]

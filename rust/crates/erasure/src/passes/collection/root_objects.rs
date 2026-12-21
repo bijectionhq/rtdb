@@ -134,8 +134,6 @@ pub(super) async fn retire_root_objects(
         replacement,
         fork_edge_roots,
         birth_roots,
-        has_final_retirement: records.has_final_retirement(db).await?,
-        checked_ending: None,
     };
     let retired: BTreeSet<ObjectKey> = rank_root_objects(&ranking)
         .into_iter()
