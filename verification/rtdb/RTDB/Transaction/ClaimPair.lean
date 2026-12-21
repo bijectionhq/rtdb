@@ -323,6 +323,74 @@ theorem guarded_exchange_iff (a b : RetryKey) (i x j y : Bool) (ga gb : List Gua
     exact congrArg (fun rows => tail.foldl (applyEntry machine) rows)
       (exchange a b i x j y items tokens).2.2.2.2
 
+/-- The held proposal reads stock two and no claim, then writes both rows.
+    Fix its two keys at byte one. The only predecessor change is a successful
+    pair from the same seed. Positions advance, but the request key and the
+    exact selected operations must survive. -/
+def seedGuards : List Guard :=
+  [⟨stock, ⟨[1], some [2], rfl⟩, 1⟩, ⟨claims, ⟨[1], some [2], rfl⟩, 1⟩]
+
+def preservesSeed (a b : RetryKey) (i x : Bool) : Prop :=
+  let first := record 2 a (writes i x)
+  rowsAt [first] stock (iid false) = some 2 ∧
+  rowsAt [first] claims (iid false) = none ∧
+  submit [first] b false false = recorded 3 b (writes false false)
+
+theorem seed_guard_iff (a b : RetryKey) (i x : Bool) :
+    let first := record 2 a (writes i x)
+    submit [] b false false seedGuards = recorded 2 b (writes false false) ∧
+    submit [] a i x = recorded 2 a (writes i x) ∧
+    (Guard.admitWithEraseRanges projection (history [first]) 0 seedGuards = .ok () ↔
+      preservesSeed a b i x) ∧
+    (preservesSeed a b i x ↔ i = true ∧ x = true) := by
+  intro first
+  refine ⟨rfl, (serial_pair a b i x false false).1, ?_⟩
+  have low : (some 1 : Option Int64) ≠ some 2 := by decide
+  have taken : (some 10 : Option Int64) ≠ none := by decide
+  cases i <;> cases x
+  · have lost : ¬ preservesSeed a b false false := fun h => low h.1
+    exact ⟨⟨fun h => by cases h, fun h => (lost h).elim⟩,
+      ⟨fun h => (lost h).elim, fun h => by cases h.1⟩⟩
+  · have lost : ¬ preservesSeed a b false true := fun h => low h.1
+    exact ⟨⟨fun h => by cases h, fun h => (lost h).elim⟩,
+      ⟨fun h => (lost h).elim, fun h => by cases h.1⟩⟩
+  · have lost : ¬ preservesSeed a b true false := fun h => taken h.2.1
+    exact ⟨⟨fun h => by cases h, fun h => (lost h).elim⟩,
+      ⟨fun h => (lost h).elim, fun h => by cases h.2⟩⟩
+  · have kept : preservesSeed a b true true := ⟨rfl, rfl, rfl⟩
+    exact ⟨⟨fun _ => kept, fun _ => rfl⟩, ⟨fun _ => ⟨rfl, rfl⟩, fun _ => kept⟩⟩
+
+/-- Quantify over all admission policies on these changes, including ones
+    that cannot be expressed as a list of RTDB ranges. -/
+theorem maximal_seed_guard (a b : RetryKey) (accept : Bool → Bool → Prop) :
+    (∀ i x, accept i x → preservesSeed a b i x) ↔
+    (∀ i x, accept i x → submit [record 2 a (writes i x)] b false false seedGuards =
+      recorded 3 b (writes false false)) := by
+  constructor
+  · intro sound i x allowed
+    have kept := sound i x allowed
+    exact (gated [record 2 a (writes i x)] b false false seedGuards 3 (writes false false)).mpr ⟨(seed_guard_iff a b i x).2.2.1.mpr kept, kept.2.2⟩
+  · intro passes i x allowed
+    exact (seed_guard_iff a b i x).2.2.1.mp
+      ((gated [record 2 a (writes i x)] b false false seedGuards 3 (writes false false)).mp (passes i x allowed)).1
+
+/-- Widen only the stock range. A disjoint debit now refuses even though
+    both reads and the exact writes survive. On a shared token, a guard
+    refusal and the unguarded recorded empty alternative also differ. -/
+theorem broad_guard_denies (a b : RetryKey) :
+    let broad : List Guard := [⟨stock, ⟨[1], none, rfl⟩, 1⟩, ⟨claims, ⟨[1], some [2], rfl⟩, 1⟩]
+    let free := record 2 a (writes true true)
+    let taken := record 2 a (writes true false)
+    submit [] b false false broad = recorded 2 b (writes false false) ∧
+    preservesSeed a b true true ∧
+    submit [free] b false false seedGuards = recorded 3 b (writes false false) ∧
+    submit [free] b false false broad = .error (.guard (.touched 0 2)) ∧
+    submit [taken] b false false seedGuards = .error (.guard (.touched 1 2)) ∧
+    submit [taken] b false false = recorded 3 b [] := by
+  have kept := (seed_guard_iff a b true true).2.2.2.mpr ⟨rfl, rfl⟩
+  exact ⟨rfl, kept, (maximal_seed_guard a b (preservesSeed a b)).mp
+    (fun _ _ h => h) true true kept, rfl, rfl, (serial_pair a b true false false false).2⟩
+
 /-- At the interrupt after the first complete turn both stock and claim
     are visible. A disjoint contender still cannot cross its declared read. -/
 theorem interrupted_guard (a b : RetryKey) :
@@ -373,6 +441,9 @@ theorem crossed_claims (a b : RetryKey) :
 #print axioms guarded_selection_iff
 #print axioms guarded_pair_iff
 #print axioms guarded_exchange_iff
+#print axioms seed_guard_iff
+#print axioms maximal_seed_guard
+#print axioms broad_guard_denies
 #print axioms interrupted_guard
 #print axioms crossed_claims
 

@@ -302,6 +302,8 @@ rule BufferWriteOperation {
 }
 
 rule AttachClaimGuard {
+    -- In ClaimPair's one-rival family, guarding the two exact seed keys preserves the observed stock, missing claim and selected writes exactly.
+    -- Widening the stock range can refuse a disjoint pair before either alternative is recorded.
     -- A transaction attaches an Unchanged guard carrying a QueryClaim issued by read.
     -- For SQL, a later version in the claimed footprint invalidates the claim even when the version has the claimed cut's system time.
     -- A database-wide SQL claim covers tables introduced by writes as well as declared tables.
