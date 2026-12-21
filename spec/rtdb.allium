@@ -464,6 +464,9 @@ invariant EncoderIdentity {
 -- A separately replayed claim control at base is visible in the Compose history and does not increase the opener's cover.
 -- No encoding correspondence between that control and writer/src/pipeline/seat.rs open_writer's FirstRecord::Boundary is assumed.
 -- opened: claimed and installed.
+-- WriterOpening separates installation from the session's serve effect.
+-- A replica at cover can emit serve on installation, while a replica behind it first requests replay through cover.
+-- Neither effect certifies completion of the native opening boundary, family closure or configured due report.
 -- effective(owner, epoch, index): Committed at index on a segment of the tenure, with base <= index.
 -- acknowledged: effective and Acked (a writer fact of Step.commit). Acknowledged is not durable: durability is PrefixDurable, which a declared loss bounds at its lost end.
 -- effective_step: the first Ideal.Sys now at which Committed holds. An append that is sent and never Committed has no image in FencedLog.
