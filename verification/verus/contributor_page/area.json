@@ -14,6 +14,7 @@
     "proof::cursor::in_fragment": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::initial": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::precedes": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "proof::cursor::spend": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::through": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::strict_page": "verification/verus/contributor_page/proof.rs",
     "proof::transitive": "verification/verus/contributor_page/proof.rs"
@@ -292,6 +293,57 @@
         {
           "file": "rust/crates/typed/src/count_contributors/cursor.rs",
           "function": "admits_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reject_exact_fit": {
+      "defect": "A contributor exactly filling the available bytes is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "    remaining.checked_sub(cost)",
+          "replace": "    if cost == remaining { None } else { remaining.checked_sub(cost) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "spend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overdraw": {
+      "defect": "An oversized contributor is admitted with no credit left.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "    remaining.checked_sub(cost)",
+          "replace": "    Some(remaining.saturating_sub(cost))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "spend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_debit": {
+      "defect": "The same page budget can be reused for each contributor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "    remaining.checked_sub(cost)",
+          "replace": "    if cost <= remaining { Some(remaining) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "spend",
           "category": "postcondition not satisfied"
         }
       ]

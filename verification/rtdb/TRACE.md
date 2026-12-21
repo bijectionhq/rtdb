@@ -1267,6 +1267,8 @@ The `contributor_page` harness mounts `rtdb-typed`'s `count_contributors/cursor.
 `admits_page` reuses `initial` and `finish` on the receiver's projection.
 It accepts exactly the bounded ordered pages that end at the count or echo all three fields of the actual continuation.
 The key and valid start must come from the supplied projection, and a different delivered count cannot stand in for the one computed from the page length.
+`spend` subtracts one projected cost exactly or stops before an overrun.
+`link_spend` connects this contract to `Cursor.spend_iff`, which characterizes a successful debit by conservation of the page budget.
 `strict_page` lifts the adjacent checks to distinctness and order at every pair of indices under the byte ordering with signed valid start as its only tie breaker.
 `link_initial` and `link_through` identify the two cursor count contracts with `RTDB.Read.Contributors.Cursor`, including overflow refusal.
 
@@ -1275,7 +1277,7 @@ It does not assume that the window walk found every contributor.
 `repeated_boundary` and `claimed_prefix` distinguish a duplicate and a caller claiming an earlier prefix without reading it.
 The host must start with no position, echo each returned position and wait for completion.
 The correspondence of the held count to the canonical list, primary key encoding, scope and erasure checks, staged overlay, version opening, projection and budget charging are still caller obligations.
-The two numerical links do not translate callback contracts or the ordering relation.
+The numerical links do not translate callback contracts or the ordering relation.
 
 ## Retained pass scheduling
 

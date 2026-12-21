@@ -179,6 +179,15 @@ pub(super) fn through(count: u64, delivered: u64, taken: u64, more: bool) -> Opt
     Some(end)
 }
 
+/// Debit exactly the projected row cost or stop before this occurrence.
+/// A full page can still take a zero-cost item.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if cost <= remaining { Some((remaining - cost) as u64) } else { None },
+))]
+pub(super) fn spend(remaining: u64, cost: u64) -> Option<u64> {
+    remaining.checked_sub(cost)
+}
+
 pub(super) enum End {
     Invalid,
     Complete,

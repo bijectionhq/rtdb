@@ -249,7 +249,7 @@ pub async fn page<S: SectionSource>(
     selected.sort_unstable_by(|left, right| primary(left).cmp(&primary(right)));
     let known = selected.len();
     let mut contributors = Vec::new();
-    let mut bytes = 0usize;
+    let mut remaining = PAGE_BYTES as u64;
     for (row, occurrence) in selected.into_iter().take(PAGE_OCCURRENCES) {
         let mut size = size_of::<Contributor>().saturating_add(row.id.len()).saturating_add(row.place.len());
         let label = visibility.and_then(|column| row.visibility_label(column)).map(<[u8]>::to_vec);
@@ -263,10 +263,12 @@ pub async fn page<S: SectionSource>(
             size = size.saturating_add(size_of::<(String, Value)>()).saturating_add(name.len().saturating_mul(2)).saturating_add(encoded.saturating_mul(4));
             columns.insert(name, value);
         }
-        if size > PAGE_BYTES && contributors.is_empty() { return Err(AnswerReadToken::invalid()); }
-        if bytes.saturating_add(size) > PAGE_BYTES { break; }
+        let Some(left) = cursor::spend(remaining, size as u64) else {
+            if contributors.is_empty() { return Err(AnswerReadToken::invalid()); }
+            break;
+        };
         budget.charge(size as u64)?;
-        bytes += size;
+        remaining = left;
         contributors.push(Contributor { id: row.id, place: row.place, label, units, valid: row.valid, columns, occurrence });
     }
     let more = !exhausted || contributors.len() < known;
@@ -342,6 +344,15 @@ mod tests {
         for wrong in [at(&last, 1), at(&other, 1), at(&first, 2)] {
             assert!(!admits_page(2, None, &[&first], Some(&wrong), project));
         }
+    }
+
+    #[test]
+    fn contributors_share_one_page_budget_and_can_spend_the_last_byte() {
+        let remaining = cursor::spend(PAGE_BYTES as u64, PAGE_BYTES as u64 - 1).unwrap();
+        assert_eq!(cursor::spend(remaining, 2), None);
+        assert_eq!(cursor::spend(remaining, 1), Some(0));
+        assert_eq!(cursor::spend(0, 1), None);
+        assert_eq!(cursor::spend(u64::MAX, u64::MAX), Some(0));
     }
 
     #[test]

@@ -29,6 +29,16 @@ theorem link_through (count delivered taken : Nat) (more : Bool)
       simp [invalid]
       omega
 
+theorem link_spend (remaining cost : Nat) (bounded : remaining < 2 ^ 64) :
+    spend remaining cost = RTDB.Read.Contributors.Cursor.spend remaining cost := by
+  unfold spend RTDB.Read.Contributors.Cursor.spend
+  by_cases fits : cost ≤ remaining
+  · have cast : (remaining : Int) - (cost : Int) = ((remaining - cost : Nat) : Int) := by omega
+    have small : remaining - cost < 2 ^ 64 := by omega
+    simp [fits, cast, clipUnsigned_nat 64 _ small]
+  · simp [fits]
+
+#print axioms link_spend
 #print axioms link_initial
 #print axioms link_through
 #print axioms RTDB.Read.Contributors.Cursor.redeemed

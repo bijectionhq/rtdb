@@ -19,5 +19,12 @@
     "find": "!more && delivered + taken == count",
     "replace": "!more && delivered + taken <= count",
     "theorem": "link_through"
+  },
+  {
+    "name": "refuse_exact_fit",
+    "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "find": "if cost <= remaining",
+    "replace": "if cost < remaining",
+    "theorem": "link_spend"
   }
 ]

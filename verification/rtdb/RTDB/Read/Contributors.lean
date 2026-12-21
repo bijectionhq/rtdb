@@ -409,6 +409,14 @@ theorem off_page_ceiling :
 
 namespace Cursor
 
+def spend (remaining cost : Nat) : Option Nat :=
+  if cost ≤ remaining then some (remaining - cost) else none
+
+theorem spend_iff {remaining cost left : Nat} :
+    spend remaining cost = some left ↔ cost + left = remaining := by
+  unfold spend
+  split <;> simp <;> omega
+
 def initial (count : Nat) (prior : Option Nat) : Option Nat :=
   match prior with
   | none => some 0
