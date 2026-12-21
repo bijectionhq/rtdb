@@ -78,7 +78,7 @@
         "src/writer/pipeline.rs"
       ],
       "require": {
-        "an append acknowledges only after a quorum has accepted its batch": "(?s)let quorum = self\\.verifier\\.replication\\(\\)\\.quorum\\(\\);.*?let ready = match &mut entries\\.front_mut\\(\\)\\?\\.stage \\{\\s*Stage::Sent\\(Some\\(sent\\)\\) if failed\\.is_none\\(\\) => \\{\\s*votes::take_quorum\\(&mut sent\\.acks, quorum, \\|stamp\\| stamp\\.accepted\\.0\\)\\s*\\}.*?let Some\\(\\(stamps, links\\)\\) = covered else \\{.*?let candidate = appended\\(self\\.segment\\.id, sent\\.seal, stamps, links\\);\\s*if candidate\\s*\\.verify\\(&self\\.segment, &front\\.expected, self\\.verifier\\.as_ref\\(\\)\\)\\s*\\.is_err\\(\\).*?\\*commit = \\(\\*commit\\)\\.max\\(front\\.expected\\.last\\(\\)\\);\\s*Ok\\(candidate\\)"
+        "an append acknowledges only after a quorum has accepted its batch": "(?s)let policy = self\\.verifier\\.replication\\(\\);.*?let ready = match &mut front\\.stage \\{\\s*Stage::Sent\\(Some\\(sent\\)\\) if failed\\.is_none\\(\\) => \\{\\s*receipts::take\\(&mut sent\\.acks, policy\\)\\s*\\}.*?let covered = ready\\.map\\(\\|\\(stamps, top\\)\\| \\(stamps, covering_links\\(entries, Lsn\\(top\\)\\)\\)\\);.*?let Some\\(\\(stamps, links\\)\\) = covered else \\{.*?let candidate = receipts::appended\\(self\\.segment\\.id, sent\\.seal, stamps, links\\);\\s*if let Ok\\(verified\\) =\\s*candidate\\.verify\\(&self\\.segment, &front\\.expected, self\\.verifier\\.as_ref\\(\\)\\)\\s*\\{.*?\\*commit = \\(\\*commit\\)\\.max\\(front\\.expected\\.last\\(\\)\\);\\s*Ok\\(verified\\.into_reply\\(\\)\\)"
       }
     },
     {
@@ -111,7 +111,7 @@
         "src/writer/pipeline.rs"
       ],
       "require": {
-        "an append position matches the writer chain before the keeper can count toward its quorum": "let voter = &self\\.segment\\.genesis\\.members\\[member\\];(?s:.*?)if let Ok\\(SegReply::Accepted \\{ accepted, stamp \\}\\) = &answer\\s*&& \\(stamp\\.accepted != \\*accepted\\s*\\|\\| stamp\\.state != logkeeper_contract::PositionState::Open\\s*\\|\\| !law::stamp_in_ends\\(stamp\\.accepted\\.0, &stamp\\.chain, ends\\.len\\(\\), \\|i\\| \\{\\s*let end = &ends\\[i\\];\\s*\\(end\\.last\\.0, &end\\.chain\\)\\s*\\}\\)\\s*\\|\\| !stamp\\.verifies_member\\(\\s*self\\.segment\\.id,\\s*std::slice::from_ref\\(voter\\),\\s*self\\.segment\\.genesis\\.base,\\s*self\\.segment\\.genesis\\.last_allowed,\\s*Some\\(&logkeeper_contract::ZERO_NONCE\\),\\s*self\\.verifier\\.as_ref\\(\\),\\s*\\)\\)\\s*\\{\\s*answer = Err\\(PortError::Unreachable\\);\\s*\\}[\\s\\S]*?if let Ok\\(SegReply::Accepted \\{ stamp, \\.\\. \\}\\) = &answer \\{\\s*pipeline\\.ack\\(member, stamp\\);\\s*\\}"
+        "an append position matches the writer chain before the keeper can count toward its quorum": "(?s)if let Ok\\(SegReply::Accepted \\{ accepted, stamp \\}\\) = &answer \\{\\s*let \\(count, read\\) = ends::index\\(ends\\.as_ref\\(\\)\\);\\s*if !stamp\\.verifies_append_reply\\(\\s*&self\\.segment,\\s*member,\\s*\\*accepted,\\s*count,\\s*read,\\s*self\\.verifier\\.as_ref\\(\\),\\s*\\) \\{\\s*answer = Err\\(PortError::Unreachable\\);\\s*\\}\\s*\\}.*?if let Ok\\(SegReply::Accepted \\{ stamp, \\.\\. \\}\\) = &answer \\{\\s*pipeline\\.ack\\(member, stamp\\);\\s*\\}"
       }
     },
     {
@@ -124,10 +124,10 @@
     },
     {
       "paths": [
-        "contract/src/segment.rs"
+        "contract/src/member_votes.rs"
       ],
       "require": {
-        "signed member positions honor the requested nonce and the certified zone": "pub fn member_of<'m>\\(&self, members: &'m \\[Member\\]\\) -> Option<&'m Member> \\{\\s*members\\s*\\.iter\\(\\)\\s*\\.find\\(\\|m\\| m\\.keeper == self\\.keeper && logkeeper_law::store_answer_counts\\(m\\.store\\.0, self\\.store\\.0\\)\\)\\s*\\}[\\s\\S]*?pub fn verifies_member\\([\\s\\S]*?base\\.0\\s*\\.checked_sub\\(1\\)\\s*\\.is_some_and\\(\\|empty\\| empty <= self\\.accepted\\.0\\)\\s*&& self\\.accepted <= last_allowed\\s*&& nonce\\.is_none_or\\(\\|nonce\\| self\\.nonce == \\*nonce\\)\\s*&& self\\.member_of\\(members\\)\\.is_some_and\\(\\|member\\| \\{\\s*self\\.certified\\(segment, verifier\\)\\.is_some_and\\(\\|zone\\| member\\.zone == zone\\)\\s*\\}\\)"
+        "signed member positions honor the requested nonce and the certified zone": "(?s)pub fn member_of<.*?if member\\.keeper\\.0 == self\\.keeper\\.0 && store_answer_counts\\(member\\.store\\.0, self\\.store\\.0\\) \\{\\s*return Some\\(member\\);.*?fn certified_member<.*?if base\\.0 == 0 \\|\\| self\\.accepted\\.0 < base\\.0 - 1 \\|\\| self\\.accepted\\.0 > cutoff\\.0 \\{\\s*return false;\\s*\\}\\s*if let Some\\(nonce\\) = nonce \\{\\s*if !digest_eq\\(&self\\.nonce, nonce\\) \\{\\s*return false;\\s*\\}\\s*\\}\\s*let Some\\(member\\) = self\\.member_of\\(members\\) else \\{ return false; \\};\\s*let Some\\(zone\\) = self\\.checked_zone\\(id, check\\) else \\{ return false; \\};\\s*member\\.zone\\.same\\(&zone\\)"
       }
     },
     {
@@ -152,6 +152,30 @@
       ],
       "require": {
         "a roll must name the exact Hot predecessor segment": "(?s)pub fn roll_admits\\(from: Option<u128>, current: Option<u128>\\) -> bool \\{\\s*match from \\{\\s*None => true,\\s*Some\\(from\\) => match current \\{\\s*Some\\(segment\\) => segment == from,\\s*None => false,"
+      }
+    },
+    {
+      "paths": ["src/writer/receipts.rs"],
+      "require": {
+        "an acknowledgement takes the policy quorum from signed slots": "votes::take_quorum\\(slots, policy\\.quorum\\(\\), end, #\\[cfg\\(verus_keep_ghost\\)\\] height\\)"
+      }
+    },
+    {
+      "paths": ["src/writer/ends.rs"],
+      "require": {
+        "the endpoint projection preserves both the position and the original chain": "let end = &ends\\[i\\];\\s*\\(end\\.last\\.0, &end\\.chain\\)\\s*\\};\\s*\\(ends\\.len\\(\\), read\\)"
+      }
+    },
+    {
+      "paths": ["contract/src/segment.rs"],
+      "require": {
+        "reply verification binds the segment, lane, observed position and retained endpoints": "self\\.certified_append\\(\\s*segment\\.id,\\s*&genesis\\.members,\\s*lane,\\s*genesis\\.base,\\s*genesis\\.last_allowed,\\s*observed,\\s*count,\\s*read,\\s*&crate::identity::check_identity\\(verifier\\),\\s*\\)"
+      }
+    },
+    {
+      "paths": ["contract/src/member_votes.rs"],
+      "require": {
+        "an append accepts only an open signed endpoint from the addressed lane with zero nonce": "(?s)if lane >= members\\.len\\(\\) \\|\\| self\\.accepted\\.0 != observed\\.0 \\|\\| !matches!\\(self\\.state, PositionState::Open\\) \\{\\s*return false;\\s*\\}\\s*if !logkeeper_law::stamp_in_ends\\(\\s*self\\.accepted\\.0, &self\\.chain, count, read,\\s*#\\[cfg\\(verus_keep_ghost\\)\\] ends,\\s*\\) \\{\\s*return false;\\s*\\}\\s*let one = &members\\[lane\\.\\.lane\\+1\\];.*?self\\.certified_member\\(id, one, base, cutoff, Some\\(&ZERO_NONCE\\), check\\)"
       }
     }
   ]

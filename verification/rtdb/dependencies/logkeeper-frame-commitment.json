@@ -46,9 +46,9 @@
         "keeper/src/core/live.rs"
       ],
       "require": {
-        "live extension refuses incomplete ordered seal coverage": "if !super::Segments::accepted_coverage\\(from, records\\.len\\(\\), seals\\) \\{\\s+return Err\\(SegRefusal::Forged\\);",
+        "live extension refuses incomplete ordered seal coverage": "(?s)pub\\(super\\) fn check_plain_extension\\(.*?frontier::extension\\(self\\.accepted, from, records\\.len\\(\\), seals, \\|seal\\| \\{\\s*self\\.check_batch\\(seal, records\\)\\.err\\(\\)\\s*\\}\\)\\.map_err\\(\\|error\\| match error \\{\\s*frontier::ExtensionError::Coverage => SegRefusal::Forged,",
         "trim moves the original commitment before advancing the base": "(?s)pub\\(crate\\) fn advance_trim\\(&self, new_base: Lsn\\) \\{.*?for at in from\\.0\\.\\.new_base\\.0 \\{\\s+let plain_commit = inner\\s+\\.window\\s+\\.record\\(Lsn\\(at\\)\\)\\s+\\.expect\\(\"a record per position\"\\)\\s+\\.plain_commit;\\s+inner\\.history\\.push_commit\\(plain_commit\\);\\s+\\}.*?inner\\.history_base = new_base;\\s+inner\\.window\\.release_below\\(new_base\\);.*?pub\\(super\\) fn trim\\(&mut self, through: Lsn, defer_reclaim: bool\\) -> law::TrimOutcome \\{\\s+let outcome = law::trim_base\\(self\\.base\\.0, self\\.accepted\\.0, through\\.0\\);\\s+if let law::TrimOutcome::Advance\\(to\\) = outcome \\{\\s+self\\.base_chain = self\\.chain_at\\(Lsn\\(to - 1\\)\\)\\.expect\\(\"a chain per record\"\\);\\s+self\\.base = Lsn\\(to\\);\\s+if !defer_reclaim \\{\\s+self\\.log\\.advance_trim\\(self\\.base\\);",
-        "trimmed and held commitments resolve at their original positions": "(?s)let trimmed_end = inner\\.history_base\\.0\\.min\\(seal\\.last\\.0 \\+ 1\\);.*?if let Some\\(commit\\) = incoming\\(pos\\) \\{\\s+out\\.push\\(commit\\);\\s+\\} else if pos < trimmed_end \\{\\s+if pos < self\\.genesis\\.base\\.0 \\{\\s+return Ok\\(None\\);\\s+\\}.*?\\} else if pos <= self\\.accepted\\.0 \\{\\s+let Some\\(record\\) = inner\\.window\\.record\\(Lsn\\(pos\\)\\) else \\{\\s+return Ok\\(None\\);\\s+\\};\\s+out\\.push\\(record\\.plain_commit\\);.*?let index = low - self\\.genesis\\.base\\.0;\\s+let plan = inner\\.history\\.plan_commits\\(index, \\(high - low \\+ 1\\) as usize\\);.*?if incoming\\(pos\\)\\.is_none\\(\\) && pos < trimmed_end \\{\\s+let offset = usize::try_from\\(pos - low\\)\\.expect\\(\"within paged range\"\\);\\s+out\\[i\\] = commits\\[offset\\];"
+        "trimmed and held commitments resolve at their original positions": "(?s)fn check_batch\\(.*?let inner = self\\.log\\.inner\\.read\\(\\);\\s*let batch = batch_commits::layout\\(\\s*seal, self\\.genesis\\.base, inner\\.history_base, self\\.accepted, records\\.len\\(\\),\\s*\\)\\.ok_or_else\\(mismatch\\)\\?;\\s*inner\\.history\\.plan_batch\\(batch, \\|source\\| \\{\\s*let record = match source \\{\\s*Source::Held\\(at\\) => inner\\.window\\.record\\(at\\),\\s*Source::Incoming\\(index\\) => records\\.get\\(index\\),\\s*\\};\\s*record\\.map\\(\\|record\\| record\\.plain_commit\\)\\s*\\}\\)\\?\\.ok_or_else\\(mismatch\\)\\?\\s*\\};\\s*let commits = plan\\.finish\\(\\)\\?;\\s*if !seal\\.matches_plain_commits\\(commits\\.iter\\(\\)\\.copied\\(\\)\\) \\{\\s*return Err\\(mismatch\\(\\)\\);\\s*\\}\\s*Ok\\(commits\\)"
       }
     },
     {
@@ -79,6 +79,24 @@
       "require": {
         "accepted ends cannot regress or skip a position": "pub fn accepted_seal_end\\([^{}]+\\{\\s+if before < last && covered <= last && previous <= covered && previous < last \\{\\s+Some\\(last\\)\\s+\\} else \\{\\s+None",
         "only an installed cut excludes and only the claim's own packet is admitted": "pub fn settle_append\\(evidence: AppendEvidence, at: u64, last: u64\\) -> AppendSettled \\{\\s+match evidence \\{\\s+AppendEvidence::Lost => AppendSettled::Lost,\\s+AppendEvidence::Installed \\{ end, own_packet \\} => \\{\\s+if end < at \\{\\s+AppendSettled::Excluded\\s+\\} else if end < last \\|\\| !own_packet \\{\\s+AppendSettled::Corrupted\\s+\\} else \\{\\s+AppendSettled::Admitted\\s+\\}\\s+\\}\\s+AppendEvidence::Live\\(LiveQuorum::Short\\) => AppendSettled::Undecided,\\s+AppendEvidence::Live\\(LiveQuorum::Own\\) => AppendSettled::Admitted,\\s+AppendEvidence::Live\\(LiveQuorum::Foreign\\) => AppendSettled::Corrupted,"
+      }
+    },
+    {
+      "paths": ["keeper/src/core/frontier.rs"],
+      "require": {
+        "an extension begins immediately after the accepted cut and covers every record": "if accepted\\.0\\.checked_add\\(1\\) != Some\\(at\\.0\\) \\|\\| !covered\\(at, count, seals\\) \\{\\s*return Err\\(ExtensionError::Coverage\\);"
+      }
+    },
+    {
+      "paths": ["keeper/src/core/batch_commits.rs"],
+      "require": {
+        "the trimmed prefix indexes history from genesis and the suffix from the accepted frontier": "(?s)let limit = history_base\\.0\\.min\\(accepted\\.0\\.saturating_add\\(1\\)\\);\\s*let n = paging::split\\(first, count, limit\\)\\.count;\\s*\\(if n == 0 \\{ 0 \\} else \\{ first - genesis\\.0 \\}, n\\).*?let at = self\\.before \\+ out\\.len\\(\\) as u64 \\+ 1;\\s*let source = if at <= self\\.accepted \\{\\s*Source::Held\\(Lsn\\(at\\)\\)\\s*\\} else \\{\\s*Source::Incoming\\(\\(at - self\\.accepted - 1\\) as usize\\)\\s*\\};.*?let Some\\(commit\\) = read\\(source\\) else \\{ return false; \\};\\s*out\\.push\\(commit\\);"
+      }
+    },
+    {
+      "paths": ["keeper/src/core/history.rs"],
+      "require": {
+        "the suffix extends precisely the pinned cold prefix or refuses": "let mut plan = self\\.plan_commits\\(batch\\.from, batch\\.prefix\\)\\?;\\s*Ok\\(if batch\\.finish\\(&mut plan\\.out, read\\) \\{ Some\\(plan\\) \\} else \\{ None \\}\\)"
       }
     }
   ]

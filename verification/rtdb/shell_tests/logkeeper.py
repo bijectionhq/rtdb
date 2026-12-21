@@ -169,9 +169,17 @@ class LogkeeperShellTests(ShellCase):
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
         for law, original, replacement in (
             ("trim moves the original commitment before advancing the base",
-             "self.history.push_commit(record.plain_commit);", "self.history.push_commit([0; 32]);"),
+             "inner.history.push_commit(plain_commit);", "inner.history.push_commit([0; 32]);"),
             ("trimmed and held commitments resolve at their original positions",
-             "low.checked_sub(self.genesis.base.0)", "low.checked_sub(self.base.0)"),
+             "Source::Incoming(index) => records.get(index),", "Source::Incoming(index) => records.first(),"),
+            ("the trimmed prefix indexes history from genesis and the suffix from the accepted frontier",
+             "first - genesis.0", "first - history_base.0"),
+            ("the suffix extends precisely the pinned cold prefix or refuses",
+             "self.plan_commits(batch.from, batch.prefix)?", "self.plan_commits(0, batch.prefix)?"),
+            ("an extension begins immediately after the accepted cut and covers every record",
+             "|| !covered(at, count, seals)", "|| false"),
+            ("live extension refuses incomplete ordered seal coverage",
+             "self.check_batch(seal, records).err()", "None"),
             ("point and ordered paths share the span checked tree",
              "if digest != seal.plain_root {", "if false {"),
             ("point and ordered paths share the span checked tree",
@@ -247,11 +255,15 @@ class LogkeeperShellTests(ShellCase):
         append = "an append position matches the writer chain before the keeper can count toward its quorum"
         member = "signed member positions honor the requested nonce and the certified zone"
         for law, original, mutant in (
-            (append, "Some(&logkeeper_contract::ZERO_NONCE),", "None,"),
-            (append, "ends[index].chain == stamp.chain", "ends[index].last == *accepted"),
-            (append, "            answer = Err(PortError::Unreachable);", "            let _ = &answer;"),
-            (member, "&& nonce.is_none_or(|nonce| self.nonce == *nonce)", ""),
-            (member, "m.keeper == self.keeper && m.zone == zone", "m.keeper == self.keeper"),
+            ("an append accepts only an open signed endpoint from the addressed lane with zero nonce",
+             "id, one, base, cutoff, Some(&ZERO_NONCE), check", "id, one, base, cutoff, None, check"),
+            ("the endpoint projection preserves both the position and the original chain",
+             "(end.last.0, &end.chain)", "(end.last.0, &ends[0].chain)"),
+            ("reply verification binds the segment, lane, observed position and retained endpoints",
+             "self.certified_append(\n            segment.id,", "self.certified_append(\n            other.id,"),
+            (append, "if !stamp.verifies_append_reply(", "if false && !stamp.verifies_append_reply("),
+            (member, "if !digest_eq(&self.nonce, nonce)", "if false"),
+            (member, "member.zone.same(&zone)", "true"),
         ):
             self.check_rejected_replacements(
                 "logkeeper-seat-roll", law, original, (mutant,),
@@ -284,7 +296,9 @@ class LogkeeperShellTests(ShellCase):
             ("prepare waits for the segment key before it can return ready",
              "replication.quorum(),", "1,"),
             ("an append acknowledges only after a quorum has accepted its batch",
-             "sent.acks.len() >= self.tuning.replication.quorum()", "sent.acks.len() >= 1"),
+             "receipts::take(&mut sent.acks, policy)", "receipts::take(&mut sent.acks, other)"),
+            ("an acknowledgement takes the policy quorum from signed slots",
+             "votes::take_quorum(slots, policy.quorum(), end,", "votes::take_quorum(slots, 1, end,"),
         ):
             self.check_rejected_replacements(
                 "logkeeper-seat-roll", law, original, (changed,),
