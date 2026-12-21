@@ -1060,7 +1060,10 @@ The Verus proof assumes the projection of each frame into a checked announcement
 The connection from that projection to the Lean input, the caller's field selection and admission-map installation, the native section codec and the storage effects still require refinement.
 
 `LedgerProtects.admitted` derives the trim inequality from `active_recovery_survives_trim`.
-`System.Execution.selected_recovery_from_execution` supplies the exact selected page, object presence and open keys at matched ledger and journal coordinates.
+`System.Execution.opening_recovery_from_execution` derives the scan result, exact retained page, object presence and open keys at matched ledger and journal coordinates.
+The read target may precede the selected publication, provided that publication is already in the observed log and its root is held.
+The returned page ends at the target, even when the publication is later.
+`System.Execution.selected_recovery_from_execution` specializes this result to a read at the head.
 Bijection's `Laws.Keyed.selectedCheckpointRead` consumes this result with a create, a read, a codec law and a per-slot projection.
 The selected image's actual encoding, authenticated root identity, stream alignment, completeness of the scan and application of the publication remain correspondence obligations.
 A create interrupted before the second object cannot satisfy custody of the missing object.

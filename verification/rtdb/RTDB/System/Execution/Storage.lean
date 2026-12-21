@@ -196,9 +196,51 @@ theorem recovery_cover_from_execution {Value : Type} {backend : Backend Value} (
     let page := recoveryPage retained
     exact Or.inr ⟨base, member, page, bytes, rfl, rfl, stored, keys⟩
 
-/-- Keep the reader's actual choice, including when no trim has occurred.
-Only the selected root needs custody.
-A future publication supplies no applied announcement at this target. -/
+/-- A retained publication may appear after the read target.
+Its image cut still determines the first replayed record. The scan reports
+the publication as future and never includes it in that historical page.
+Only the selected root needs custody. -/
+theorem opening_recovery_from_execution {Value : Type} {backend : Backend Value}
+    (run : Run (machine backend)) (db : DatabaseId) (time : Nat) {ledger : Ledger}
+    (initial : LedgerReady ((run.state 0).store.ledgers db))
+    (current : (run.state time).store.ledgers db = some ledger)
+    {roots : List (Recovery.Cover.AnnouncedBase ObjectKey Core.KeyName)}
+    {base : Recovery.Cover.AnnouncedBase ObjectKey Core.KeyName}
+    (frames : ∀ b ∈ roots, b.edges.through < b.position)
+    {target : Nat} (available : target ≤ ledger.image.head)
+    (choice : Recovery.Cover.selected roots target = some base)
+    (published : base.position ≤ ledger.image.head)
+    {id : Reclaim.RootId} {root : Reclaim.Root}
+    (held : Recovery.Cover.LedgerProtects ledger.image (storePhysicalAt run db time current) base id root) :
+    let view := ((run.state time).database db).journal.view
+    ledger.image.floor = view.floor → ledger.image.head = view.head →
+    Recovery.Cover.admitsCheckpoint view.floor base.edges.through = true ∧
+      (Recovery.Cover.Opening.scan view.floor target roots).answer =
+        .image (if target < base.position then base.edges.through else base.position)
+          (decide (target < base.position)) base.edges
+          (Recovery.Cover.Opening.exactBasis view.floor target roots) ∧
+      ∃ (page : Log.Page view) (bytes : ByteArray),
+        page.after = base.edges.through ∧ page.through = target ∧
+        (run.state time).store.objects base.edges.imageRoot = some bytes ∧
+        ∀ key ∈ base.edges.keys, ¬ ledger.image.closed (.key key) := by
+  intro view floor head
+  obtain ⟨member, eligible⟩ := List.mem_filter.mp (List.mem_of_getLast? choice)
+  have valid := (ledger_stays_ready run db initial time ledger current).1
+  have admitted := held.admitted valid (Nat.lt_of_lt_of_le (frames base member) published)
+  rw [floor] at admitted
+  rw [head] at available
+  let page : Log.Page view := ⟨base.edges.through, target, of_decide_eq_true admitted,
+    of_decide_eq_true eligible, available⟩
+  have reachable : ledger.image.reach (.obj base.edges.imageRoot) :=
+    .seed (Or.inr (Or.inr ⟨id, root, held.live, Or.inl held.image⟩))
+  obtain ⟨key, bytes, same, stored⟩ := Reclaim.live_roots_present valid
+    (storePhysicalAt run db time current) reachable held.written
+  cases same
+  refine ⟨admitted, ?_, page, bytes, rfl, rfl, stored, fun k required =>
+    Erase.Reclamation.recovery_root_keeps_its_keys valid held.live (held.keys k required)⟩
+  simp [Recovery.Cover.Opening.scan_correct, Recovery.Cover.Opening.answer, choice, admitted]
+
+/-- At the head the selected publication has been applied. -/
 theorem selected_recovery_from_execution {Value : Type} {backend : Backend Value}
     (run : Run (machine backend)) (db : DatabaseId) (time : Nat) {ledger : Ledger}
     (initial : LedgerReady ((run.state 0).store.ledgers db))
@@ -218,20 +260,10 @@ theorem selected_recovery_from_execution {Value : Type} {backend : Backend Value
         (run.state time).store.objects base.edges.imageRoot = some bytes ∧
         ∀ key ∈ base.edges.keys, ¬ ledger.image.closed (.key key) := by
   intro view floor head
-  obtain ⟨member, _, coverage⟩ :=
-    Recovery.Cover.selected_coverage ledger.image.floor choice frames held.exactHead
-  have valid := (ledger_stays_ready run db initial time ledger current).1
-  have admitted := held.admitted valid (Nat.lt_of_lt_of_le (frames base member) applied)
-  have retained := coverage.mpr ⟨admitted, applied⟩
-  rw [floor, head] at retained
-  rw [floor] at admitted
-  have reachable : ledger.image.reach (.obj base.edges.imageRoot) :=
-    .seed (Or.inr (Or.inr ⟨id, root, held.live, Or.inl held.image⟩))
-  obtain ⟨key, bytes, same, stored⟩ := Reclaim.live_roots_present valid
-    (storePhysicalAt run db time current) reachable held.written
-  cases same
-  exact ⟨admitted, recoveryPage retained, bytes, rfl, rfl, stored, fun k required =>
-    Erase.Reclamation.recovery_root_keeps_its_keys valid held.live (held.keys k required)⟩
+  obtain ⟨admitted, _, page, bytes, after, through, stored, keys⟩ :=
+    opening_recovery_from_execution run db time initial current frames (Nat.le_refl _)
+      choice applied held floor head
+  exact ⟨admitted, page, bytes, after, through.trans head, stored, keys⟩
 
 /-- A live collector can grant, delete and settle an unreachable object through the deployment. -/
 theorem collection_path_enabled {Value : Type} {backend : Backend Value} {before : State backend}
