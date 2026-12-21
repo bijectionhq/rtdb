@@ -92,6 +92,8 @@
 -- The boundary cut is appended after the writer is installed and before fence enrollment or any admitted write; a self-roll appends it as the first record on its fresh segment, ahead of any queued batch.
 -- Replay refuses a frame at a Segment-predecessor base other than that boundary cut or a birth append, a boundary cut anywhere else, and a writer's own cut at its segment's first position.
 -- A boundary cut supersedes any unpublished cut and freezes every row not yet in files through E; its through_tx is absent exactly when it freezes none.
+-- A fresh boundary selects the latest completed batch strictly above the absorbed position, including a recorded decision with no application writes.
+-- The writer refuses a selected negative position and replay requires the exact optional version, retaining the selected key's local system time.
 -- In the single-table projection the continuing claim freezes completed batches 42 through 46, including keyed decisions with no application writes.
 -- The timed batch at 48 advances the live head while the pending boundary still selects 46 for the file at physical nine (RTDB.System.Multi.FrozenPredecessor.pending, partition).
 -- This projection supplies neither a serving grant nor a count of native files.

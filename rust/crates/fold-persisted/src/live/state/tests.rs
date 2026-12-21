@@ -380,3 +380,27 @@ fn a_live_table_keeps_one_page_layout_and_drops_a_closed_delete_s_units_before_a
     assert!(tombstones.is_empty() && !masked.carries_delete_units());
     assert_eq!(masked.row_count(), live.row_count());
 }
+
+#[test]
+fn boundary_freezes_only_the_unabsorbed_head_and_rejoins_its_clock() {
+    use crate::live::BoundaryError;
+    use rtdb_value::position::TxId;
+
+    let key = |n| TransactionKey { tx_id: TxId(n), system_time: Timestamp(224) };
+    let mut live = LiveIndex::new(Some(key(64)), TrieConfig::default());
+    let empty = live.boundary().unwrap();
+    assert_eq!(empty.through_tx(), None);
+    assert_eq!(empty.replay(Some(64)), Err(BoundaryError::WrongVersion));
+    assert_eq!(live.boundary().unwrap().replay(None), Ok(None));
+
+    live.latest_completed_tx = Some(key(70));
+    let cut = live.boundary().unwrap();
+    assert_eq!(cut.through_tx(), Some(70));
+    assert_eq!(cut.replay(Some(70)), Ok(Some(key(70))));
+    assert_eq!(live.boundary().unwrap().replay(None), Err(BoundaryError::WrongVersion));
+    assert_eq!(live.boundary().unwrap().replay(Some(69)), Err(BoundaryError::WrongVersion));
+
+    let mut fresh = LiveIndex::new(None, TrieConfig::default());
+    fresh.latest_completed_tx = Some(key(-1));
+    assert!(matches!(fresh.boundary(), Err(BoundaryError::BeforeLog)));
+}

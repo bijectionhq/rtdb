@@ -1,9 +1,11 @@
+mod boundary;
 mod event_revision;
 mod transaction;
 mod prepared_order;
 mod rows;
 mod state;
 
+pub use boundary::{Boundary, BoundaryError};
 pub use rows::{IndexBatch, LiveRelation, LiveRowLineage, LiveRowProof, RowSource};
 pub use state::{
     BlockPages, FrozenLive, LiveBatch, LiveIndex, LiveTable, LocatedRows,

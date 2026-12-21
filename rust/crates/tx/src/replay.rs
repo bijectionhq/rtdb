@@ -1913,10 +1913,10 @@ impl Committed {
                         rtdb_fold_persisted::sections::FlushCut::Own { .. } => {}
                     }
                     if !own && !self.rooted(frame_version) {
-                        let latest = self.transactions.head().live().latest_completed_tx();
                         let (head, tip, hi) = match cut {
                             rtdb_fold_persisted::sections::FlushCut::Own { through_tx, seal } => {
-                                let hi = latest.filter(|hi| u64::try_from(hi.tx_id.0).ok() == Some(through_tx.0))
+                                let hi = self.transactions.head().live().latest_completed_tx()
+                                    .filter(|hi| u64::try_from(hi.tx_id.0).ok() == Some(through_tx.0))
                                     .ok_or_else(|| invalid("A flush cut must freeze the live head"))?;
                                 if self.cut.is_some() {
                                     return Err(invalid("A flush cut begins while another is unpublished"));
@@ -1930,10 +1930,9 @@ impl Committed {
                             // A boundary cut supersedes any unpublished cut and freezes every row not yet in files.
                             rtdb_fold_persisted::sections::FlushCut::Boundary { end, through_tx } => {
                                 let live = self.transactions.head().live();
-                                let unflushed = latest.filter(|latest| live.flushed().is_none_or(|flushed| flushed.tx_id < latest.tx_id));
-                                if unflushed.map(|hi| u64::try_from(hi.tx_id.0).ok()) != through_tx.map(|tx| Some(tx.0)) {
-                                    return Err(invalid("A boundary cut must freeze every row not yet in files"));
-                                }
+                                let unflushed = live.boundary()
+                                    .and_then(|cut| cut.replay(through_tx.map(|tx| tx.0)))
+                                    .map_err(|_| invalid("A boundary cut must freeze every row not yet in files"))?;
                                 let mut head = self.transactions.head().seal_live_merged()?;
                                 // The predecessor may have written its immutable checkpoint pages before losing
                                 // the RootPublish append. Replay their allocation without advancing the published floor.

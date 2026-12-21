@@ -1523,10 +1523,9 @@ impl FlushWriter<'_> {
             return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary cut is the first record after the boundary it names"));
         }
         let live = state.transactions.head().live();
-        let through_tx = live.latest_completed_tx()
-            .filter(|latest| live.flushed().is_none_or(|flushed| flushed.tx_id < latest.tx_id))
-            .map(|hi| u64::try_from(hi.tx_id.0).map(Version))
-            .transpose().map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?;
+        let through_tx = live.boundary()
+            .map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?
+            .through_tx().map(Version);
         let cut = rtdb_fold_persisted::sections::FlushCut::Boundary { end: rtdb_value::coord::Lsn(end.0), through_tx };
         self.database.writes().append_section_group(writer_epoch, vec![rtdb_history::Entry::single(&cut)?]).await?;
         Ok(())

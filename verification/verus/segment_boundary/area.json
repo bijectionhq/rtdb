@@ -1,0 +1,88 @@
+{
+  "summary": "The live index selects the exact unabsorbed transaction at a segment boundary. Replay requires the same optional version and retains its local transaction key.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/live/state/index.rs",
+    "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/tx/src/replay.rs"
+  ],
+  "required_functions": {
+    "proof::boundary::select": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::boundary::Boundary::through_tx": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::boundary::Boundary::replay": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::laws::exact_boundary": "verification/verus/segment_boundary/laws.rs",
+    "proof::laws::transfer": "verification/verus/segment_boundary/laws.rs"
+  },
+  "controls": {
+    "refreeze_absorbed": {
+      "defect": "Freeze the last batch a second time at equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "Some(p) if p >= position",
+          "replace": "Some(p) if p > position"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "select",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "negative_wrap": {
+      "defect": "Encode a position before the log as a large unsigned version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "if position < 0 {\n        return Err",
+          "replace": "if false {\n        return Err"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "select",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_version": {
+      "defect": "Report an empty cut for a live batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "Some((v, _)) => Some(*v),",
+          "replace": "Some((v, _)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "through_tx",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_substitution": {
+      "defect": "Ignore a changed version with the same presence bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "self.through_tx() != recorded",
+          "replace": "self.through_tx().is_some() != recorded.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

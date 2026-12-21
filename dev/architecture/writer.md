@@ -83,6 +83,19 @@ A local keeper WAL cut only controls that keeper's replay.
 It cannot replace the checkpoint evidence, root binding, retained dependencies or scoped register observation.
 Failure to open yields no receipt observation and grants no retry or retirement authority.
 
+### Freezing a segment boundary
+
+[The live index](../../rust/crates/fold-persisted/src/live/state/index.rs) pairs the latest completed key with its signed transaction position.
+[The boundary selector](../../rust/crates/fold-persisted/src/live/boundary.rs) drops that pair at or below the absorbed cut and rejects a negative remaining position.
+The [writer](../../rust/crates/writer/src/pipeline/flush.rs) emits the optional version.
+[Replay](../../rust/crates/tx/src/replay.rs) checks that same selection when it folds a fresh boundary and keeps the selected local key, including its system time.
+
+[Verus](../../verification/verus/segment_boundary/laws.rs) proves the selection, exact optional-version check and local key recovery.
+Two histories with different times at the same live position emit the same version.
+Consequently the section alone cannot certify the clock.
+The link to [FrozenPredecessor.completed](../../verification/rtdb/RTDB/System/Multi/FrozenPredecessor.lean) requires the same completed batch history, with positions in range and the absorbed coordinate identified.
+The live index projection, caller branches, section codec and persistence remain outside this Verus proof.
+
 ### Every schedule
 
 `NativeHistory`, `NativePublication` and `Restart` follow chosen histories.
