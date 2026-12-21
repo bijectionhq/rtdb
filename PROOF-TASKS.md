@@ -7,6 +7,28 @@ Codex agents implement the proofs; Claude lanes write source, specs and tests on
 A source lane that changes code a proof mounts appends a task here instead of editing Verus, Lean or TLA, and keeps only the mechanical `area.json` path re-points the pre-push binding check needs.
 No prover runs until the final pass: a written task names its checker command in the commit's `Verify:` trailer and in `VERIFY-DEBT.md`.
 
+**Formal results on 2026-12-21.** The following runs cover the named
+models and mounted code. Earlier notes about pending execution describe
+the state when the task was written.
+
+- At `70aa78e239` with Logkeeper `a0a3195e`, Lean 4.35.0 completed all
+  391 jobs. The `RTDB` import audit checked 52,343 declarations and
+  `audit_axioms.py --check-steps` found soundness coverage for all 132
+  executable definitions. The full Lean case registry passed 56 positive
+  cases and rejected 170 mutations at the expected theorems. This includes
+  the new generation-floor case and all eight of its controls.
+- At `5d83b9e6a9`, the Link checker accepted all 33 production areas and
+  their axiom audits. All 112 registered mutations failed at the declared
+  correspondences. The generation-floor addition is a separate Lean result.
+- Across `5d83b9e6a9` and `70aa78e239`, the same Verus inputs passed all
+  39 baselines and all 274 distinct negative controls matched the expected
+  diagnostics. The `pin_charge` and `trie_leaf_merge` runs each needed a
+  retry after a launcher timeout. The 120-second limit was unchanged.
+  Runs used Verus `0.2026.11.20.9da409b`, Rust 1.100.0 and Z3 4.16.0.
+- The model inventory covered 1,052 rows. Verus bindings and all eight
+  binding checker controls passed. Native tests, shell mutation suites,
+  platform assumptions and qualification remain separate obligations.
+
 **Kernel 32 generation floors.**
 [Erase.Ledger](verification/rtdb/RTDB/Erase/Ledger.lean) connects the
 [unit encoding](rust/crates/value/src/unit_digest.rs) to the rule in
