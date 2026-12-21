@@ -192,12 +192,21 @@ def advance (pass : Pass) (start last : Nat) (head newest : Option Nat) : Contin
       else .complete
     else .gap
 
-/-- A partial read can already have evidenced a head. The replacement
-target carries the greater of that evidence and the old obligation. -/
-def retry (pass : Pass) (start floor target trimmed : Nat) (head : Option Nat) : Option Nat :=
-  if 0 < floor ∧ floor ≤ start ∧ floor < trimmed ∧ trimmed ≤ target + 1 then
-    some (max (promise pass (start - 1)) (head.getD 0))
+/-- A trim must pass the first unread position of the actual partial
+read. Only a target pass can encounter such a trim and still recover
+the requested cut. The replacement keeps every earlier obligation. -/
+def retry (pass : Pass) (last target trimmed : Nat) (head : Option Nat) : Option Nat :=
+  if last + 1 < trimmed ∧ trimmed ≤ target + 1 then
+    match pass with
+    | .target promised => some (max promised (head.getD 0))
+    | _ => none
   else none
+
+theorem retry_iff {pass : Pass} {last target trimmed required : Nat} {head : Option Nat} :
+    retry pass last target trimmed head = some required ↔
+      ∃ promised, pass = .target promised ∧ last + 1 < trimmed ∧ trimmed ≤ target + 1 ∧
+        max promised (head.getD 0) = required := by
+  cases pass <;> unfold retry <;> split <;> simp_all <;> omega
 
 /-- A completed head pass discharges its captured bound. It never follows
 a moving tip. An interrupted read carries its evidence into the retry. -/
@@ -257,22 +266,23 @@ inductive Drain (target : Nat) : Nat → Nat → Pass → Nat → Nat → List N
       (step : advance pass (prior + 1) last head newest = .next next)
       (suffix : Drain target floor last next finalFloor finalCut charges) :
       Drain target floor prior pass finalFloor finalCut (capture pass head :: charges)
-  | trim {floor prior pass trimmed head required finalFloor finalCut charges}
-      (restart : retry pass (prior + 1) floor target trimmed head = some required)
+  | trim {floor prior pass last trimmed head required finalFloor finalCut charges}
+      (read : prior ≤ last)
+      (restart : retry pass last target trimmed head = some required)
       (suffix : Drain target trimmed (trimmed - 1) (.target required) finalFloor finalCut charges) :
       Drain target floor prior pass finalFloor finalCut (head.getD 0 :: charges)
 
 theorem credit_positive (pass : Pass) : 0 < credit pass := by cases pass <;> simp [credit]
 
-/-- Every continuing nonempty pass pays for itself with a new position.
-Each trim strictly advances the floor and can spend at most one more
-attempt's worth of work. -/
+/-- Each continuing nonempty pass pays for itself with a new position.
+A trim pays for its pass by skipping at least the first unread position.
+Only the final empty target and active probe can cost extra passes. -/
 theorem drain_bound {target floor prior finalFloor finalCut : Nat} {pass : Pass} {charges : List Nat}
     (run : Drain target floor prior pass finalFloor finalCut charges)
-    (serves : floor ≤ target + 1) (held : target ≤ promise pass prior) :
+    (inside : floor ≤ prior + 1) (serves : floor ≤ target + 1) (held : target ≤ promise pass prior) :
     floor ≤ finalFloor ∧ finalFloor ≤ target + 1 ∧ promise pass prior ≤ finalCut ∧
     (∀ n ∈ charges, n ≤ finalCut) ∧
-    charges.length ≤ finalCut - prior + credit pass + (finalCut + 2) * (finalFloor - floor) := by
+    charges.length + prior ≤ finalCut + credit pass := by
   induction run with
   | @complete floor prior pass last head newest done =>
     have h := covers pass prior last head newest (by rw [done]; decide)
@@ -284,7 +294,7 @@ theorem drain_bound {target floor prior finalFloor finalCut : Nat} {pass : Pass}
     have h := covers pass prior last head newest (by simp [step])
     rw [step] at h
     obtain ⟨progress, priorBound, nextBound, headBound, cost, paid⟩ := h
-    obtain ⟨lo, hi, cut, observed, length⟩ := ih serves (by omega)
+    obtain ⟨lo, hi, cut, observed, length⟩ := ih (by omega) serves (by omega)
     refine ⟨lo, hi, by omega, ?_, ?_⟩
     · intro n mem
       rcases List.mem_cons.mp mem with rfl | tail
@@ -293,36 +303,22 @@ theorem drain_bound {target floor prior finalFloor finalCut : Nat} {pass : Pass}
     · have := credit_positive pass
       rw [List.length_cons]
       omega
-  | @trim floor prior pass trimmed head required finalFloor finalCut charges restart _ ih =>
-    unfold retry at restart
-    split at restart
-    · have issued := Option.some.inj restart
-      rw [Nat.add_sub_cancel] at issued
-      obtain ⟨lo, hi, cut, observed, length⟩ := ih (by omega) (by simp only [promise]; omega)
-      simp only [promise, credit] at cut length
-      refine ⟨by omega, hi, by omega, ?_, ?_⟩
-      · intro n mem
-        rcases List.mem_cons.mp mem with rfl | tail
-        · omega
-        · exact observed _ tail
-      · have := credit_positive pass
-        have room := Nat.mul_le_mul_left (finalCut + 2)
-          (show finalFloor - trimmed + 1 ≤ finalFloor - floor by omega)
-        rw [Nat.mul_add, Nat.mul_one] at room
-        rw [List.length_cons]
-        omega
-    · contradiction
+  | @trim floor prior pass last trimmed head required finalFloor finalCut charges read restart _ ih =>
+    obtain ⟨promised, rfl, passed, live, issued⟩ := retry_iff.mp restart
+    simp only [promise] at held
+    obtain ⟨lo, hi, cut, observed, length⟩ := ih (by omega) live (by simp only [promise]; omega)
+    simp only [promise, credit, List.length_cons] at cut length ⊢
+    refine ⟨by omega, hi, by omega, ?_, by omega⟩
+    intro n mem
+    rcases List.mem_cons.mp mem with rfl | tail
+    · omega
+    · exact observed _ tail
 
 theorem completed {target finalFloor finalCut : Nat} {charges : List Nat}
     (run : Drain target 1 0 (.target target) finalFloor finalCut charges) :
     1 ≤ finalFloor ∧ finalFloor ≤ target + 1 ∧ target ≤ finalCut ∧
-    (∀ n ∈ charges, n ≤ finalCut) ∧ charges.length ≤ (finalCut + 2) * finalFloor := by
-  obtain ⟨lo, hi, cut, seen, length⟩ := drain_bound run (by omega) (Nat.le_refl _)
-  refine ⟨lo, hi, cut, seen, ?_⟩
-  simp only [Nat.sub_zero, credit] at length
-  have room := Nat.mul_le_mul_left (finalCut + 2) (show finalFloor - 1 + 1 ≤ finalFloor by omega)
-  rw [Nat.mul_add, Nat.mul_one] at room
-  omega
+    (∀ n ∈ charges, n ≤ finalCut) ∧ charges.length ≤ finalCut + 2 := by
+  exact drain_bound run (by omega) (by omega) (Nat.le_refl _)
 
 end Retained
 

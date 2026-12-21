@@ -21,6 +21,13 @@
     "theorem": "link_retained_next"
   },
   {
+    "name": "retry_at_the_unread_position",
+    "file": "rust/crates/log/src/segment_log/replay_order.rs",
+    "find": "last + 1 < trimmed && trimmed - 1 <= target",
+    "replace": "last < trimmed && trimmed - 1 <= target",
+    "theorem": "link_retained_retry"
+  },
+  {
     "name": "retry_loses_partial_evidence",
     "file": "rust/crates/log/src/segment_log/replay_order.rs",
     "find": "Some(seen) => if promised < seen { seen } else { promised },",

@@ -33,17 +33,14 @@ theorem link_retained_next (pass : Pass) (start last : Nat) (head newest : Optio
       simp only [retained_next, advance, promise, or_assoc, bad, ite_not, Option.getD, Nat.not_lt_zero, ↓reduceIte]
 
 open RTDB.Log.Retained in
-theorem link_retained_retry (pass : Pass) (start floor target trimmed : Nat) (head : Option Nat)
-    (bounded : start < 2 ^ 64) :
-    retained_retry pass start floor target trimmed head = retry pass start floor target trimmed head := by
+theorem link_retained_retry (pass : Pass) (last target trimmed : Nat) (head : Option Nat) :
+    retained_retry pass last target trimmed head = retry pass last target trimmed head := by
   have gate : (trimmed : Int) - 1 ≤ (target : Int) ↔ trimmed ≤ target + 1 := by omega
+  have passed : (last : Int) + 1 < (trimmed : Int) ↔ last + 1 < trimmed := by omega
   unfold retained_retry retry
-  simp only [gate, and_assoc]
+  simp only [gate, passed]
   split
-  · have cast : (start : Int) - 1 = ((start - 1 : Nat) : Int) := by omega
-    have fits : start - 1 < 2 ^ 64 := by omega
-    rw [cast, clipUnsigned_nat 64 _ fits]
-    cases pass <;> cases head <;> simp [promise, Nat.max_def] <;> split <;> split <;> omega
+  · cases pass <;> cases head <;> simp [Nat.max_def] <;> split <;> split <;> omega
   · rfl
 
 theorem link_may_acknowledge (position durable applied : Nat) (readback : Bool) :

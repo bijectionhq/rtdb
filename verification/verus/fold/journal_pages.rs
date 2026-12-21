@@ -162,15 +162,15 @@ fn retained_range(
 // The partial prefix can be empty, and later quorums may report less
 // evidence. Any restart must retain every obligation and invent none.
 fn retained_retry_covers_partial_read(
-    pass: Pass, prior: u64, floor: u64, target: u64, trimmed: u64,
+    pass: Pass, prior: u64, target: u64, trimmed: u64,
     records: &[(u64, u64, u64)],
 ) -> (out: Option<u64>)
     requires
-        prior < u64::MAX, prior <= promised(pass, prior), target <= promised(pass, prior),
+        prior <= promised(pass, prior), target <= promised(pass, prior),
     ensures
         (out is Some) <==> (
-            0 < floor <= prior + 1 && floor < trimmed && trimmed <= target + 1
-            && ordered(requested(pass, prior), prior, records@)
+            pass is Target && prior + records@.len() + 1 < trimmed && trimmed <= target + 1
+            && ordered(promised(pass, prior), prior, records@)
         ),
         out matches Some(n) ==> (
             promised(pass, prior) <= n && target <= n && trimmed <= n + 1
@@ -179,17 +179,16 @@ fn retained_retry_covers_partial_read(
                 exists|i: int| 0 <= i < records@.len() && (#[trigger] records@[i]).2 == n)
         ),
 {
-    let Some(from) = following(prior) else { return None; };
     if records.is_empty() {
-        retained_retry(pass, from, floor, target, trimmed, None)
+        retained_retry(pass, prior, target, trimmed, None)
     } else {
         let through = match pass {
             Pass::Target(n) | Pass::Head(n) => n,
-            Pass::Probe => from,
+            Pass::Probe => prior,
         };
-        let Some((_, _, head)) = admitted_page_extends_the_applied_prefix(through, prior, records)
+        let Some((last, _, head)) = admitted_page_extends_the_applied_prefix(through, prior, records)
             else { return None; };
-        retained_retry(pass, from, floor, target, trimmed, head)
+        retained_retry(pass, last, target, trimmed, head)
     }
 }
 

@@ -722,15 +722,19 @@ rule DurablePrefixCuts {
     -- Retained replay captures the greatest head evidenced in each target or probe pass.
     -- A pass draining a captured head stops at that bound even if a concurrent append raises the newest evidence.
     -- Each successful pass before the newest segment probes the next position.
-    -- On trim, discard the attempt, restart at a strictly higher floor at most target + 1 and retain the maximum of the old obligation and every head evidenced by the partial read.
+    -- On trim, use the actual last decoded position, including pages from the interrupted pass.
+    -- Only a target pass may restart, and only if last + 1 < trimmed floor <= target + 1.
+    -- Discard the attempt and retain the maximum of the old obligation and every head evidenced by the partial read.
     -- A missing record through that bound or before a sealed successor base refuses recovery.
     -- Only a one-position probe outside that bound on the active segment may finish on an empty page with lower evidence.
     -- A zero-length target at a floor predecessor therefore requires a probe before completion.
     -- On any completed drain, the final cut covers the requested target and every captured obligation.
-    -- Including discarded attempts, the number of pass invocations is at most (final cut + 2) times the final floor (RTDB.Log.Retained.completed).
-    -- Across these attempts, the returned pages are the exact suffix after discarded reads, and at most final cut times final floor frames are decoded (RTDB.Recovery.Tail.retained_range).
-    -- Only nonempty delivered replies contribute to that decode count.
-    -- This counts neither page requests inside a pass nor waiting for the storage service.
+    -- Including discarded attempts, at most final cut + 2 passes run (RTDB.Log.Retained.completed).
+    -- The returned pages are the exact suffix after discarded reads, and decoded frames plus successful trim restarts never exceed the final cut (RTDB.Recovery.Tail.retained_range).
+    -- All decoded positions strictly increase and keep the same entries under any extension of the log, including a change of writer (RTDB.Recovery.Tail.decoded_once).
+    -- Count one response for each nonempty delivered page, each trim and the optional terminal empty probe.
+    -- With L lost replies retried without advancing the reader, at most final cut + 1 + L requests suffice and no bound independent of losses exists (RTDB.Recovery.Tail.work_under_loss).
+    -- The model excludes physical provider work and waiting for the storage service.
     -- Follower applied: a follower applies only records its Logkeeper reads served, so at most the commit evidence, and it may run ahead of the writer's applied cut while the writer has not yet observed that group's quorum (P10.3).
     -- That early visibility is legitimate: the position is quorum-durable and every recovery keeps it.
     -- A linearizable read the writer confirms under its head lease runs between append groups, after every group sent before it was observed, so it answers at or above any position a follower served before the read was invoked.

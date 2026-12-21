@@ -293,8 +293,8 @@ theorem selected_replay {E M R : Type} [DecidableEq D] (F : Fold E M) (answer : 
     let recovered := replay F reader (out.map (Tail.deliver epoch))
     Tail.extent (floor - 1) target rows.length none = .complete clipped.length ∧
       rows.length = last - (floor - 1) ∧ clipped.length = target - (floor - 1) ∧
-      out.length = target - through ∧ passes.length ≤ (last + 2) * floor ∧
-      Tail.decoded passes ≤ last * floor ∧
+      out.length = target - through ∧ passes.length ≤ last + 2 ∧
+      Tail.decoded passes + (passes.filterMap Tail.PassReply.trimmed).length ≤ last ∧
       (passes.flatMap Tail.PassReply.pages).length ≤ Tail.decoded passes ∧
       Tail.decoded passes ≤ (passes.flatMap Tail.PassReply.pages).length * limit ∧
       (∃ discarded, passes.flatMap Tail.PassReply.pages = discarded ++ pages ∧

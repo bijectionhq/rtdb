@@ -24,7 +24,7 @@ impl SegmentLog {
     /// head the read evidenced across every subsequent segment in the stand, so a checkpoint whose publication lies
     /// after `target` (including in a later segment) is still found (a checkpoint at `p` serves every read at or after
     /// `p`, `Logkeeper.Fold.Fold.clean_reads`). A trim restarts the read at the new floor exactly when
-    /// `replay_order::after_trim` serves `target` from it.
+    /// the trim passes the next unread position and the new floor still serves `target`.
     pub async fn read_retained_prefix<T>(
         &self, target: Lsn, decode: impl Fn(Lsn, &[u8]) -> Result<T>,
     ) -> Result<(Lsn, Vec<Retained<T>>, RetainedEnd)> {
@@ -48,8 +48,9 @@ impl SegmentLog {
                     let (lsn, bytes) = match record {
                         Ok(record) => record,
                         Err(ScanError::Trimmed { floor: trimmed }) => {
+                            let last = decoded.last().map_or(before, |last| last.at.0);
                             let Some(required) = replay_order::retained_retry(
-                                pass, from, floor.0, target.0, trimmed.0, records.head().map(|seen| seen.0),
+                                pass, last, target.0, trimmed.0, records.head().map(|seen| seen.0),
                             ) else {
                                 return Err(segment_log_error(SegmentLogError::Trimmed { base: trimmed }));
                             };

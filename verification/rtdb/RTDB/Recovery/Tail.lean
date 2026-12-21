@@ -661,7 +661,7 @@ def readRetained (target limit floor prior : Nat) (pass : Log.Retained.Pass)
     | some (last, seen) =>
       match b.trimmed with
       | some trimmed =>
-        match Log.Retained.retry pass (prior + 1) floor target trimmed seen with
+        match Log.Retained.retry pass last target trimmed seen with
         | none => none
         | some required =>
           readRetained target limit trimmed (trimmed - 1) (.target required) [] rest
@@ -734,11 +734,19 @@ theorem reply_work {limit : Nat} (pages : List (Reply log))
     rw [List.flatMap_cons, List.length_append, List.length_cons, Nat.succ_mul]
     omega
 
+private theorem prepend_positions {prior last resume finalCut : Nat} {xs ys : List Nat}
+    (lo : prior ≤ last) (gap : last ≤ resume) (hi : resume ≤ finalCut)
+    (first : xs = List.range' (prior + 1) (last - prior))
+    (rest : List.Sublist ys (List.range' (resume + 1) (finalCut - resume))) :
+    List.Sublist (xs ++ ys) (List.range' (prior + 1) (finalCut - prior)) := by
+  rw [first, show finalCut - prior = last - prior + ((resume - last) + (finalCut - resume)) by omega,
+    ← List.range'_append_1, show prior + 1 + (last - prior) = last + 1 by omega,
+    ← List.range'_append_1, show last + 1 + (resume - last) = resume + 1 by omega]
+  exact (List.sublist_append_of_sublist_right rest).append_left _
+
 private theorem readRetained_bound {target limit floor prior finalFloor finalCut : Nat}
     {pass : Log.Retained.Pass} {kept pages : List (Reply log)} {passes : List (PassReply log)}
     (loaded : readRetained target limit floor prior pass kept passes = some (finalFloor, finalCut, pages))
-    (serves : floor ≤ target + 1) (held : target ≤ Log.Retained.promise pass prior)
-    (cursor : prior ≤ Log.Retained.promise pass prior)
     (prefixPages : covers (floor - 1) prior kept)
     (prefixBound : ∀ p ∈ kept, p.page.through - p.page.after ≤ limit) :
     ∃ charges, Log.Retained.Drain target floor prior pass finalFloor finalCut charges ∧
@@ -746,7 +754,9 @@ private theorem readRetained_bound {target limit floor prior finalFloor finalCut
       (∀ p ∈ pages, p.page.through - p.page.after ≤ limit) ∧
       (∀ p ∈ passes.flatMap PassReply.pages, p.page.through - p.page.after ≤ limit) ∧
       (∃ discarded, kept ++ passes.flatMap PassReply.pages = discarded ++ pages) ∧
-      decoded passes + prior ≤ finalCut + finalCut * (finalFloor - floor) := by
+      List.Sublist (((passes.flatMap PassReply.pages).flatMap Reply.reads).map Read.position)
+        (List.range' (prior + 1) (finalCut - prior)) ∧
+      decoded passes + (passes.filterMap PassReply.trimmed).length + prior ≤ finalCut := by
   induction passes generalizing floor prior pass kept with
   | nil => simp [readRetained] at loaded
   | cons b rest ih =>
@@ -756,7 +766,7 @@ private theorem readRetained_bound {target limit floor prior finalFloor finalCut
     | some pair =>
       obtain ⟨last, seen⟩ := pair
       rw [read] at loaded
-      obtain ⟨range, bounded, _, reached⟩ := readPass_range read
+      obtain ⟨range, bounded, _, _⟩ := readPass_range read
       obtain ⟨progress, positions, _, _⟩ := covered_range prior last limit b.pages range bounded
       have volume : decoded (b :: rest) = last - prior + decoded rest := by
         have size := congrArg List.length positions
@@ -768,32 +778,20 @@ private theorem readRetained_bound {target limit floor prior finalFloor finalCut
         exact (List.mem_append.mp mem).elim (prefixBound p) (bounded p)
       cases trim : b.trimmed with
       | some trimmed =>
-        cases retry : Log.Retained.retry pass (prior + 1) floor target trimmed seen with
+        cases retry : Log.Retained.retry pass last target trimmed seen with
         | none => simp [trim, retry] at loaded
         | some required =>
           simp only [trim, retry] at loaded
-          have limits : floor < trimmed ∧ trimmed ≤ target + 1 ∧
-              Log.Retained.promise pass prior ≤ required ∧ seen.getD 0 ≤ required := by
-            unfold Log.Retained.retry at retry
-            split at retry
-            · have same := Option.some.inj retry
-              rw [Nat.add_sub_cancel] at same
-              omega
-            · contradiction
-          have due : target ≤ Log.Retained.promise (.target required) (trimmed - 1) := by
-            simp only [Log.Retained.promise]
-            omega
-          obtain ⟨charges, run, count, served, bound, allBound, ⟨discarded, parts⟩, cost⟩ :=
-            ih loaded limits.2.1 due (by simp only [Log.Retained.promise]; omega) rfl (by simp)
-          obtain ⟨lo, _, cut, _, _⟩ := Log.Retained.drain_bound run limits.2.1 due
-          simp only [Log.Retained.promise] at cut
+          obtain ⟨_, _, passed, _, _⟩ := Log.Retained.retry_iff.mp retry
+          obtain ⟨charges, run, count, served, bound, allBound, ⟨discarded, parts⟩, order, cost⟩ :=
+            ih loaded rfl (by simp)
           simp only [List.nil_append] at parts
-          refine ⟨_, .trim retry run, by simp only [List.length_cons, count], served, bound,
-            passBound bounded allBound, ⟨kept ++ b.pages ++ discarded, ?_⟩, ?_⟩
+          refine ⟨_, .trim progress retry run, by simp only [List.length_cons, count], served, bound,
+            passBound bounded allBound, ⟨kept ++ b.pages ++ discarded, ?_⟩, ?_, ?_⟩
           · simp only [List.flatMap_cons, parts, List.append_assoc]
-          have room := Nat.mul_le_mul_left finalCut
-            (show finalFloor - trimmed + 1 ≤ finalFloor - floor by omega)
-          rw [Nat.mul_add, Nat.mul_one] at room
+          · rw [List.flatMap_cons, List.flatMap_append, List.map_append]
+            exact prepend_positions progress (by omega) (by omega) positions order
+          simp only [List.filterMap_cons, trim, List.length_cons]
           omega
       | none =>
         cases step : Log.Retained.advance pass (prior + 1) last seen b.newest with
@@ -805,19 +803,20 @@ private theorem readRetained_bound {target limit floor prior finalFloor finalCut
             simp only [trim, step, List.isEmpty_nil, ↓reduceIte, Option.some.injEq,
               Prod.mk.injEq] at loaded
             obtain ⟨rfl, rfl, rfl⟩ := loaded
-            refine ⟨_, .complete step, rfl, joined, cap, by simpa using bounded, ⟨[], by simp⟩, ?_⟩
+            refine ⟨_, .complete step, rfl, joined, cap, by simpa using bounded, ⟨[], by simp⟩, ?_, ?_⟩
+            · simp [positions]
             have empty : decoded ([] : List (PassReply log)) = 0 := rfl
+            simp only [List.filterMap_cons, trim, List.filterMap_nil, List.length_nil]
             omega
         | next next =>
           simp only [trim, step] at loaded
-          have advanced := Log.Retained.covers pass prior last seen b.newest (by simp [step])
-          rw [step] at advanced
-          obtain ⟨_, paid, nextBound, _⟩ := advanced
-          obtain ⟨charges, run, count, served, bound, allBound, parts, cost⟩ :=
-            ih loaded serves (by omega) nextBound joined cap
-          exact ⟨_, .more step run, by simp only [List.length_cons, count], served, bound,
+          obtain ⟨charges, run, count, served, bound, allBound, parts, order, cost⟩ :=
+            ih loaded joined cap
+          refine ⟨_, .more step run, by simp only [List.length_cons, count], served, bound,
             passBound bounded allBound, by simpa only [List.flatMap_cons, List.append_assoc] using parts,
-            by omega⟩
+            ?_, by simp only [List.filterMap_cons, trim]; omega⟩
+          rw [List.flatMap_cons, List.flatMap_append, List.map_append]
+          exact prepend_positions progress (Nat.le_refl _) (by omega) positions order
 
 theorem retained_range {target limit floor last : Nat} {pages : List (Reply log)}
     {passes : List (PassReply log)}
@@ -825,16 +824,14 @@ theorem retained_range {target limit floor last : Nat} {pages : List (Reply log)
     1 ≤ floor ∧ floor ≤ target + 1 ∧ target ≤ last ∧
       covers (floor - 1) last pages ∧
       (∀ p ∈ pages, p.page.through - p.page.after ≤ limit) ∧
-      passes.length ≤ (last + 2) * floor ∧ decoded passes ≤ last * floor ∧
+      passes.length ≤ last + 2 ∧ decoded passes + (passes.filterMap PassReply.trimmed).length ≤ last ∧
       (passes.flatMap PassReply.pages).length ≤ decoded passes ∧
       decoded passes ≤ (passes.flatMap PassReply.pages).length * limit ∧
       ∃ discarded, passes.flatMap PassReply.pages = discarded ++ pages ∧
         decoded passes = (discarded.flatMap Reply.reads).length + (last - (floor - 1)) := by
-  obtain ⟨charges, run, count, served, bound, allBound, ⟨discarded, parts⟩, cost⟩ :=
-    readRetained_bound loaded (by omega) (Nat.le_refl _) (Nat.zero_le _) rfl (by simp)
+  obtain ⟨charges, run, count, served, bound, allBound, ⟨discarded, parts⟩, _, cost⟩ :=
+    readRetained_bound loaded rfl (by simp)
   obtain ⟨lo, hi, cut, _, work⟩ := Log.Retained.completed run
-  have room := Nat.mul_le_mul_left last (show floor - 1 + 1 ≤ floor by omega)
-  rw [Nat.mul_add, Nat.mul_one] at room
   obtain ⟨minPages, maxWork⟩ := reply_work _ allBound
   simp only [List.nil_append] at parts
   refine ⟨lo, hi, cut, served, bound, by omega, by omega, minPages, maxWork,
@@ -843,6 +840,94 @@ theorem retained_range {target limit floor last : Nat} {pages : List (Reply log)
   have size := congrArg List.length positions
   simp only [List.length_map, List.length_range'] at size
   rw [decoded, parts, List.flatMap_append, List.length_append, size]
+
+/-- Even the discarded attempts decode each position at most once.
+Different quorums may supply the replies. Across a writer handoff the
+same positions still name the same entries in every extending history. -/
+theorem decoded_once {target limit floor last : Nat} {pages : List (Reply log)}
+    {passes : List (PassReply log)} {future : List E} (extendsLog : log <+: future)
+    (loaded : readRetained target limit 1 0 (.target target) [] passes = some (floor, last, pages)) :
+    let rows := (passes.flatMap PassReply.pages).flatMap Reply.reads
+    let positions := rows.map Read.position
+    List.Sublist positions (List.range' 1 last) ∧ positions.Pairwise (· < ·) ∧
+      positions.map (fun p => future[p - 1]?) = rows.map (fun r => some r.entry) := by
+  intro rows positions
+  obtain ⟨_, _, _, _, _, _, _, order, _⟩ := readRetained_bound loaded rfl (by simp)
+  refine ⟨order, List.Pairwise.sublist order (List.pairwise_lt_range' 1), ?_⟩
+  unfold positions
+  rw [List.map_map]
+  apply List.map_congr_left
+  intro r mem
+  obtain ⟨p, _, read⟩ := List.mem_flatMap.mp mem
+  have point := (p.backed r read).exact.2.2.2
+  obtain ⟨suffix, same⟩ := extendsLog
+  change future[r.position - 1]? = some r.entry
+  rw [← same, List.getElem?_append_left (List.getElem?_eq_some_iff.mp point).1, point]
+
+/-- Observable responses of the retained reader. Empty target passes
+issue no request. A completed run can end with an empty active probe. -/
+inductive Response (log : List E) where
+  | page (p : Reply log)
+  | trimmed (floor : Nat)
+  | probeEnd
+
+def responses : List (PassReply log) → List (Response log)
+  | [] => []
+  | b :: rest =>
+    b.pages.map Response.page ++
+      match b.trimmed with
+      | some floor => Response.trimmed floor :: responses rest
+      | none => if rest.isEmpty && b.pages.isEmpty then [.probeEnd] else responses rest
+
+private theorem response_count (passes : List (PassReply log)) :
+    (responses passes).length ≤ (passes.flatMap PassReply.pages).length +
+      (passes.filterMap PassReply.trimmed).length + 1 := by
+  induction passes with
+  | nil => simp [responses]
+  | cons b rest ih =>
+    cases trim : b.trimmed with
+    | some floor =>
+      simp only [responses, trim, List.length_append, List.length_map, List.length_cons,
+        List.flatMap_cons, List.filterMap_cons]
+      omega
+    | none =>
+      simp only [responses, trim, List.length_append, List.length_map, List.flatMap_cons,
+        List.filterMap_cons]
+      split
+      · simp only [List.length_singleton]
+        omega
+      · omega
+
+private theorem count_losses (attempts : List (Option (Response log))) :
+    attempts.length = (attempts.filterMap id).length + (attempts.filter Option.isNone).length := by
+  induction attempts with
+  | nil => rfl
+  | cons result rest ih => cases result <;> simp [ih] <;> omega
+
+/-- In a transport that retries a lost reply without advancing the
+reader, `none` counts one lost attempt. Each visible response spends a
+distinct position or is the terminal empty probe. A bound on visible
+work alone can never bound the number of attempts. -/
+theorem work_under_loss {target limit floor last : Nat} {pages : List (Reply log)}
+    {passes : List (PassReply log)} (attempts : List (Option (Response log)))
+    (visible : attempts.filterMap id = responses passes)
+    (loaded : readRetained target limit 1 0 (.target target) [] passes = some (floor, last, pages)) :
+    let lost := (attempts.filter Option.isNone).length
+    attempts.length = (responses passes).length + lost ∧
+      (responses passes).length ≤ last + 1 ∧ attempts.length ≤ last + 1 + lost ∧
+      ∀ budget, ∃ more : List (Option (Response log)),
+        more.filterMap id = responses passes ∧ budget < more.length := by
+  intro lost
+  have total := count_losses attempts
+  rw [visible] at total
+  obtain ⟨_, _, _, _, _, _, work, paid, _⟩ := retained_range loaded
+  have cost := response_count passes
+  refine ⟨total, by omega, by unfold lost; omega, ?_⟩
+  intro budget
+  refine ⟨List.replicate (budget + 1) none ++ attempts, ?_, ?_⟩
+  · simp [visible]
+  · rw [List.length_append, List.length_replicate]
+    omega
 
 /-- The first page carries evidence through position four. A trim at
 the second position discards its record but keeps that obligation.
@@ -859,8 +944,9 @@ theorem trimmed_restart :
     let passes := [attempt, ⟨[fresh], some 3, none⟩]
     readRetained 3 2 1 0 (.target 3) [] passes = some (3, 4, [fresh]) ∧
       decoded passes = 3 ∧ readRetained 3 2 1 0 (.target 3) []
-        [attempt, ⟨[short], some 3, none⟩] = none := by
-  exact ⟨rfl, rfl, rfl⟩
+        [attempt, ⟨[short], some 3, none⟩] = none ∧
+      Log.Retained.retry (.target 3) 1 3 2 (some 4) = none := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
 
 theorem covered_restore {M R : Type} (F : Fold E M) (answer : Nat → E → Option R)
     (r : Reader M) (epoch target limit : Nat) (pages : List (Reply log))

@@ -1363,15 +1363,17 @@ The `Pass` value carries the required cut directly.
 The `fold` Verus harness composes `retained_span`, `retained_next` and `retained_retry` with the production page and record decisions over arbitrary finite replies.
 `retained_range` characterizes accepted runs by exact length and page coverage, with an explicit empty active probe.
 `retained_retry_covers_partial_read` proves that a trimmed partial read retains the maximum of the earlier obligation and every head of a reply that supplied a record.
-An equal or regressing floor or a floor above the requested cut plus one cannot restart the attempt.
+For a retry the caller takes the last position from the actual decoded vector, including the interrupted pass.
+The floor must pass the first unread position and remain at most the requested cut plus one.
+A probe or head pass already covers the requested cut, so only a target pass can restart.
 
 Three generated equivalences connect those decisions to `RTDB.Log.Retained`.
 `completed` covers the original target and the evidence captured by every pass, including interrupted attempts.
 Head passes stop at their captured bounds to avoid chasing newer writes.
-Every trim advances the floor and every continuing nonempty pass advances the position.
-An empty target can precede a probe at the same position only once per attempt.
-For final cut `c` and final floor `f`, at most `(c + 2) * f` passes are invoked, including discarded attempts.
-The bound assumes a completed drain and counts neither admission work within a pass nor provider waits.
+Every trim skips at least the first unread position and every continuing nonempty pass advances the position.
+An empty target can precede a probe at the same position only in the final attempt.
+For final cut `c`, at most `c + 2` passes are invoked, including discarded attempts.
+The bound assumes a completed drain and excludes admission work within a pass and provider waits.
 The asynchronous calls, identity of the stand, authenticity of page and trim reports, byte decoding and treatment of extensions are still separate obligations.
 
 ## Recovery after a retained checkpoint
@@ -1393,9 +1395,15 @@ The links for `extent` and `resumable` connect those decisions to `Tail.interrup
 `Tail.readRetained` consumes the nonempty page replies and trim reports of each pass, computing the next obligation and the retained vector.
 `Tail.retained_range` derives a completed drain and its final page cover from the same successful run.
 All delivered pages split into discarded attempts followed by exactly the returned pages.
-For final cut `c` and floor `f`, the total decoded frame count including discarded attempts is at most `c * f`.
+For final cut `c`, the total decoded frame count including discarded attempts plus the number of trim restarts is at most `c`.
 With a per-page limit `k`, every `p` nonempty replies from these attempts contribute at least `p` and at most `p * k` decoded frames.
-These bounds count successful deliveries and exclude empty probes, lost replies and physical provider work.
+`Tail.decoded_once` proves that every decoded position, including discarded ones, occurs at most once in the original order.
+The same positions name the same entries across any writer change that extends the shared history.
+`Tail.trimmed_restart` witnesses a partial read whose evidence must survive a genuine trim and a stale floor that cannot restart it.
+`Tail.work_under_loss` counts nonempty page responses, trim reports and the optional terminal empty probe.
+If the transport retries a lost reply without advancing the reader, the request count equals the visible response count plus losses and is at most `c + 1 + losses`.
+Inserting arbitrarily many losses preserves the response sequence, so no finite bound on attempts follows without a loss bound.
+The model does not bound physical reads, internal replication or retries that abandon the entire invocation.
 `CheckpointReadback.selected_replay` composes this computation with publication selection, physical readback, clipping and suffix replay.
 It gives the exact final position and fold, every ordered suffix receipt with its original ordinal, the lengths decoded and replayed and the page and pass bounds.
 Its publication premise concerns each published cut, even when the announcement is delivered after the target.

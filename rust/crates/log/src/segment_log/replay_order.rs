@@ -364,35 +364,30 @@ pub(super) fn retained_next(pass: Pass, from: u64, end: u64, head: Option<u64>, 
     }
 }
 
-/// A trim discards the decoded attempt, never its promised prefix or
-/// the greatest head even a partial read has already evidenced.
+/// A trim must pass the first unread position of this attempt. Probes
+/// and head passes already cover the requested target, so no trim
+/// beyond their cursor can still serve it. A retry preserves every
+/// obligation, including evidence from the discarded partial read.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if 0 < floor && floor <= from && floor < trimmed && trimmed - 1 <= target {
-        let promised = match pass {
-            Pass::Target(n) => n,
-            Pass::Head(n) => n,
-            Pass::Probe => (from - 1) as u64,
-        };
-        Some(match head {
-            Some(seen) => if promised < seen { seen } else { promised },
-            None => promised,
-        })
+    out == if last + 1 < trimmed && trimmed - 1 <= target {
+        match pass {
+            Pass::Target(promised) => Some(match head {
+                Some(seen) => if promised < seen { seen } else { promised },
+                None => promised,
+            }),
+            _ => None,
+        }
     } else {
         None
     },
 ))]
 pub(super) fn retained_retry(
-    pass: Pass, from: u64, floor: u64, target: u64, trimmed: u64, head: Option<u64>,
+    pass: Pass, last: u64, target: u64, trimmed: u64, head: Option<u64>,
 ) -> Option<u64> {
-    if floor == 0 || from < floor { return None; }
-    match after_trim(floor, None, target, trimmed) {
-        TrimProgress::Restart => {
-            let promised = match pass {
-                Pass::Target(n) | Pass::Head(n) => n,
-                Pass::Probe => from - 1,
-            };
-            Some(observed_head(head, promised))
-        }
+    let Pass::Target(promised) = pass else { return None; };
+    let Some(unread) = following(last) else { return None; };
+    match after_trim(unread, None, target, trimmed) {
+        TrimProgress::Restart => Some(observed_head(head, promised)),
         _ => None,
     }
 }
@@ -419,10 +414,14 @@ mod fold_oracle {
 
     #[test]
     fn retained_range_carries_partial_evidence_over_trim_but_does_not_chase_new_writes() {
-        assert_eq!(retained_retry(Pass::Target(4), 1, 1, 4, 3, Some(7)), Some(7));
-        assert_eq!(retained_retry(Pass::Head(7), 5, 3, 4, 5, Some(6)), Some(7));
-        assert_eq!(retained_retry(Pass::Probe, 8, 3, 4, 5, None), Some(7));
-        assert_eq!(retained_retry(Pass::Probe, 8, 3, 4, 6, None), None);
+        assert_eq!(retained_retry(Pass::Target(4), 1, 4, 3, Some(7)), Some(7));
+        assert_eq!(retained_retry(Pass::Target(7), 3, 4, 5, Some(6)), Some(7));
+        assert_eq!(retained_retry(Pass::Target(4), 2, 4, 3, Some(7)), None);
+        assert_eq!(retained_retry(Pass::Target(4), 3, 4, 3, Some(7)), None);
+        assert_eq!(retained_retry(Pass::Target(4), 2, 4, 6, None), None);
+        assert_eq!(retained_retry(Pass::Head(7), 4, 4, 5, Some(6)), None);
+        assert_eq!(retained_retry(Pass::Probe, 7, 4, 5, None), None);
+        assert_eq!(retained_retry(Pass::Target(u64::MAX), u64::MAX, u64::MAX, 1, None), None);
         assert!(matches!(retained_next(Pass::Target(7), 5, 6, Some(9), Some(5)), Continuation::Gap));
         assert!(matches!(retained_next(Pass::Target(7), 5, 7, Some(9), Some(5)), Continuation::Next(Pass::Head(9))));
         assert!(matches!(retained_next(Pass::Head(9), 8, 9, Some(12), Some(5)), Continuation::Complete));

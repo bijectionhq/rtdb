@@ -717,18 +717,74 @@
       ]
     },
     "retained_forget_obligation": {
-      "defect": "Restart a probe at the original target instead of the prior decoded end.",
+      "defect": "Restart at the original target instead of the obligation accumulated over earlier attempts.",
       "mutate": [
         {
           "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "Pass::Probe => from - 1,",
-          "replace": "Pass::Probe => target,"
+          "find": "Some(observed_head(head, promised))",
+          "replace": "Some(observed_head(head, target))"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/log/src/segment_log/replay_order.rs",
           "function": "retained_retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_trim_at_unread": {
+      "defect": "Accept a trim that still retains the next unread position.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "after_trim(unread, None, target, trimmed)",
+          "replace": "after_trim(last, None, target, trimmed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "retained_retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_trim_at_unread_contract": {
+      "defect": "Accept a nonadvancing trim in both the retry contract and implementation.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "after_trim(unread, None, target, trimmed)",
+          "replace": "after_trim(last, None, target, trimmed)"
+        },
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "last + 1 < trimmed && trimmed - 1 <= target",
+          "replace": "last < trimmed && trimmed - 1 <= target"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "function": "retained_retry_covers_partial_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_retry_stale_cursor": {
+      "defect": "Compare the trim with the beginning of the pass after accepting a partial page.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "find": "retained_retry(pass, last, target, trimmed, head)",
+          "replace": "retained_retry(pass, prior, target, trimmed, head)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "function": "retained_retry_covers_partial_read",
           "category": "postcondition not satisfied"
         }
       ]

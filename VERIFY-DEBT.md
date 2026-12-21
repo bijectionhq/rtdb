@@ -1222,3 +1222,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(replay): check the current tip with one ordinary page member.
   Run `cargo test --locked -p rtdb-log --lib record_scan_unchanged_tail_requires_the_same_head_floor_and_position` and `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_record_scan_carries_the_admitted_next_position_and_preserves_unread_results`.
   The page selector and comparison compose on supplied position, head and digest observations. Provider calls, freshness of those observations, field projection and byte identity still need separate proofs.
+- fix(log): require a retained trim to pass the first unread position.
+  Native examples await `cargo test --locked -p rtdb-log --lib retained_range_carries_partial_evidence_over_trim_but_does_not_chase_new_writes`.
+  Caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_retained_replay_requires_every_evidenced_position`.
+  The proofs count decoded frames, trim restarts, passes and responses in one completed read. They assume authentic pages from a common history and exclude provider work and abandoned invocations.
