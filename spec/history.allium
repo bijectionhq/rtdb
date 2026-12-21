@@ -84,6 +84,9 @@
 -- For an overlapping retained suffix the checkpoint map cannot substitute for the map before a retained frame.
 -- Startup uses the authenticated map at the physical floor predecessor and reconciles the ordered map and original chain at the nominated root's cut.
 -- Validate retained announcements in delivery order, including ones whose cuts exceed the requested end.
+-- The image cut must strictly precede its publication in physical positions.
+-- Its version frontier must equal the cut plus this stream's signed offset without underflow or overflow.
+-- Reject a non-earlier cut before attempting that arithmetic.
 -- Choose the last image whose physical cut is at or below that end.
 -- A chosen cut below the floor predecessor refuses opening even when an earlier eligible image would have covered it.
 -- Keep the last exact predecessor descriptor independently of a later image while another usable cut can still arrive.

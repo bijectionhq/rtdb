@@ -1,6 +1,7 @@
 {
-  "summary": "Intake ordering, the SHARD-v1 acknowledgement and readiness models, and the Multi journal replay cut, checkpoint scan, contiguity and trim rules.",
+  "summary": "Intake ordering, the SHARD-v1 acknowledgement and readiness models, signed frame coordinates and the Multi journal replay cut, checkpoint scan, contiguity and trim rules.",
   "caller_sources": [
+    "rust/crates/history/src/frame_header.rs",
     "rust/crates/tx/src/replay.rs"
   ],
   "flags": [
@@ -14,6 +15,7 @@
     "proof::intake::next_ordinal": "rust/crates/fold-core/src/intake.rs",
     "proof::journal_checkpoint::admitted_step_is_one_successor": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::independent_admission_basis": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::publication_coordinates": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_pages::admitted_page_extends_the_applied_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::resumed_page_uses_only_the_captured_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::trim_and_open_leave_no_hole": "verification/verus/fold/journal_pages.rs",
@@ -35,9 +37,108 @@
     "proof::replay_order::admits_page_position": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::after_page": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::after_trim": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::replay_order::following": "rust/crates/log/src/segment_log/replay_order.rs"
+    "proof::replay_order::following": "rust/crates/log/src/segment_log/replay_order.rs",
+    "proof::version_line::alignment": "rust/crates/history/src/frame_header/version_line.rs",
+    "proof::version_line::earlier_cut": "rust/crates/history/src/frame_header/version_line.rs",
+    "proof::version_line::position": "rust/crates/history/src/frame_header/version_line.rs",
+    "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs"
   },
   "controls": {
+    "translate_without_offset": {
+      "defect": "Use a log position as its own version despite a signed offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "find": "at.checked_add_signed(offset)",
+          "replace": "Some(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "function": "version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "inverse_reverses_sign": {
+      "defect": "Add the stream offset twice when mapping a version back to its log position.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "find": "(version as i128) - (offset as i128)",
+          "replace": "(version as i128) + (offset as i128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reject_largest_alignment": {
+      "defect": "Reject the largest representable aligned stream offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "find": "offset > i64::MAX as u64",
+          "replace": "offset >= i64::MAX as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "function": "alignment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_uses_own_position": {
+      "defect": "Test the frontier at the announcement instead of the earlier image cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "find": "Some(version(through, offset)? == frontier)",
+          "replace": "Some(version(publication, offset)? == frontier)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "function": "earlier_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_permits_self_reference": {
+      "defect": "Admit the publication itself as the covered cut in the implementation and both clauses of its contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "find": "if through >= publication",
+          "replace": "if through > publication"
+        },
+        {
+          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "find": "through < publication && through + offset",
+          "replace": "through <= publication && through + offset"
+        },
+        {
+          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "find": "through < publication && (through + offset",
+          "replace": "through <= publication && (through + offset"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "publication_coordinates",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "checkpoint_filters_by_announcement": {
       "defect": "Exclude an image whose announcement is beyond the requested head.",
       "mutate": [

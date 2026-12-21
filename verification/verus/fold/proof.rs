@@ -17,4 +17,7 @@ mod journal_checkpoint;
 
 mod journal_pages;
 
+#[path = "../../../rust/crates/history/src/frame_header/version_line.rs"]
+mod version_line;
+
 fn main() {}

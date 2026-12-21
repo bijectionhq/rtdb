@@ -57,7 +57,7 @@ class NativeDecisions(ShellCase):
             ("retained publications enter the checked scan",
              "through: root.through.0, at: frame.at.0, root", "through: frame.at.0, at: frame.at.0, root"),
             ("retained publications enter the checked scan",
-             "entry.coordinates.version(Lsn(root.through.0))? != root.frontier", "false"),
+             "!entry.coordinates.earlier_cut(frame.at, Lsn(root.through.0), root.frontier)?", "false"),
             ("the chosen image keeps its anchor and publication status",
              "let before_publish = selected.as_ref().is_some_and(|image| image.before_publish);",
              "let before_publish = false;"),

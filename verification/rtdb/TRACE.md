@@ -1040,6 +1040,11 @@ The joint mutation weakens the checkpoint comparison and its own contract togeth
 It must fail the composition law.
 The harness does not establish that the asynchronous reader passed the observed positions or delivered the required page.
 On ordinary cold open, `Committed::open` validates singleton beacon announcements and their stream versions, filters by image cut, then chooses the last surviving announcement in scan order.
+The [version line](../../rust/crates/history/src/frame_header/version_line.rs) checks strict physical precedence before converting the covered position with the signed offset.
+The Verus law `publication_coordinates` proves that acceptance is equivalent to inverting the frontier to that same earlier position.
+It covers both directions of the partial translation for every u64 position and i64 offset, including i64::MIN, and reconstructs every representable nonnegative alignment.
+The joint control allows a cut to cover its own announcement in both the guard and its contract, which must fail the composition law.
+The wrapper arguments and rejection of non-singleton frames remain caller bindings.
 It never searches backward to evade the floor check.
 `link_admits_checkpoint` compares the checked predecessor of the first retained position with the selected image cut.
 `Recovery.Cover.selected_coverage` separates this condition from application of the announcement.

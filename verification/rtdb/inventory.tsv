@@ -2149,6 +2149,7 @@ rust/crates/fold-persisted/src/live/state/staged.rs	segment_boundary	verus	keep	
 rust/crates/tx/src/replay.rs	segment_boundary	verus	keep	r-w2-fold	Caller checks the exact optional version on fresh boundary replay	design	active
 rust/crates/tx/src/replay.rs	fold	verus	keep	r-w2-fold	Caller projects retained frame announcements for the checkpoint scan and reopens the prior admission basis	design	active
 rust/crates/tx/src/replay/checkpoint.rs	fold	verus	keep	r-w2-fold	Production scan selects the last eligible image and exact predecessor or the first decoder error (Recovery.Cover.Opening)	design	active
+rust/crates/history/src/frame_header/version_line.rs	fold	verus	keep	r-w2-fold	Signed frame version and position are partial inverses, and a publication must name its earlier image cut at that offset	design	active
 rust/crates/writer/src/pipeline/flush.rs	segment_boundary	verus	keep	r-w2-fold	Caller records the live boundary version	design	active
 verification/verus/segment_boundary/area.json	-	verus	keep	r-w2-fold	Live boundary selection and replay	design	active
 verification/verus/segment_boundary/area.json	segment_boundary	verus	keep	r-w2-fold	Live boundary selection and replay	design	active

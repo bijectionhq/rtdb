@@ -1,8 +1,37 @@
 use crate::checkpoint::{Announcement, Image, Scan, last};
 use crate::replay_order::{admits_entry, following};
+use crate::version_line::{alignment, earlier_cut, position, version};
 use vstd::prelude::*;
 
 verus! {
+
+// A publication check is about the image's version at its own cut.
+// In either direction the inverse recovers the original coordinate, including
+// the extreme signed offset that cannot be negated in i64.
+fn publication_coordinates(publication: u64, through: u64, frontier: u64, offset: i64) {
+    let decision = earlier_cut(publication, through, frontier, offset);
+    let mapped = version(through, offset);
+    let inverted = position(frontier, offset);
+    assert((mapped == Some(frontier)) == (inverted == Some(through)));
+    assert((decision == Some(true)) == (through < publication && inverted == Some(through)));
+    assert(decision.is_none() == (through < publication && mapped.is_none()));
+    if let Some(v) = mapped {
+        let original = position(v, offset);
+        assert(original == Some(through));
+        if offset >= 0 {
+            let recovered = alignment(through, v);
+            assert(recovered == Some(offset));
+        }
+    }
+    if let Some(at) = inverted {
+        let original = version(at, offset);
+        assert(original == Some(frontier));
+    }
+    if let Some(d) = alignment(through, frontier) {
+        let admitted = earlier_cut(publication, through, frontier, d);
+        assert(admitted == Some(through < publication));
+    }
+}
 
 fn admitted_step_is_one_successor(head: u64, position: u64, epoch: u64, entry_epoch: u64) {
     if let Some(next) = following(head) {

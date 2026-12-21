@@ -1727,6 +1727,13 @@ class WriterShellTests(ShellCase):
     def test_a_frame_payload_opens_only_at_its_version_line_address(self):
         shell = "frame-address"
         for law, original, replacement in (
+            ("a frame's version is its log position plus its signed offset",
+             "version_line::version(at.0, self.offset)", "version_line::version(at.0, 0)"),
+            ("a version maps back to its physical position at the same signed offset",
+             "version_line::position(version.0, self.offset)", "version_line::position(version.0, 0)"),
+            ("the earlier cut is checked on this frame's signed line",
+             "version_line::earlier_cut(publication.0, through.0, frontier.0, self.offset)",
+             "version_line::earlier_cut(publication.0, publication.0, frontier.0, self.offset)"),
             ("a frame's address is its stream, its version and its ordinal, never its log position",
              "let version = self.version(at).map_err(|_| malformed())?;", "let version = Version(at.0);"),
             ("the unit name is the database and the address in fixed-width fields",

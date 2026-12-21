@@ -5,7 +5,9 @@
         "rust/crates/history/src/frame_header.rs"
       ],
       "require": {
-        "a frame's version is its log position plus its signed offset": "pub\\s+fn\\s+version\\(\\&self,\\s+at:\\s+Lsn\\)\\s+\\->\\s+Result<Version>\\s+\\{\\s*at\\.0\\.checked_add_signed\\(self\\.offset\\)\\.map\\(Version\\)",
+        "a frame's version is its log position plus its signed offset": "pub\\s+fn\\s+version\\(\\&self,\\s+at:\\s+Lsn\\)\\s+\\->\\s+Result<Version>\\s+\\{\\s*version_line::version\\(at\\.0,\\s*self\\.offset\\)\\.map\\(Version\\)\\.ok_or_else\\(unmapped_version\\)\\s*\\}",
+        "a version maps back to its physical position at the same signed offset": "pub fn lsn\\(&self, version: Version\\) -> Option<Lsn> \\{\\s*version_line::position\\(version\\.0, self\\.offset\\)\\.map\\(Lsn\\)\\s*\\}",
+        "the earlier cut is checked on this frame's signed line": "pub fn earlier_cut\\(&self, publication: Lsn, through: Lsn, frontier: Version\\) -> Result<bool> \\{\\s*version_line::earlier_cut\\(publication\\.0, through\\.0, frontier\\.0, self\\.offset\\)\\.ok_or_else\\(unmapped_version\\)\\s*\\}",
         "a frame's address is its stream, its version and its ordinal, never its log position": "pub\\s+fn\\s+address\\(\\&self,\\s+at:\\s+Lsn\\)\\s+\\->\\s+Result<FrameAddress>\\s+\\{\\s*let\\s+version\\s+=\\s+self\\.version\\(at\\)\\.map_err\\(\\|_\\|\\s+malformed\\(\\)\\)\\?;\\s*if\\s*matches!\\(self\\.stream,\\s*FrameStream::Shard\\s*\\{\\s*shard,\\s*\\.\\.\\s*\\}\\s*if\\s*shard\\.get\\(\\)\\s*==\\s*FrameStream::CONTROL_ORDINAL\\)\\s*\\{\\s*return\\s*Err\\(malformed\\(\\)\\);\\s*\\}\\s*Ok\\(FrameAddress\\s+\\{\\s+stream:\\s+self\\.stream\\.ordinal\\(\\),\\s+version,\\s+ordinal:\\s+self\\.ordinal\\s+\\}\\)",
         "an address holds a stream, a version and an ordinal": "pub\\s+struct\\s+FrameAddress\\s+\\{\\s*pub\\s+stream:\\s+u32,\\s*pub\\s+version:\\s+Version,\\s*pub\\s+ordinal:\\s+u32,\\s*\\}",
         "a birth address is the default coordinates' address": "pub\\s+fn\\s+birth\\(at:\\s+Lsn\\)\\s+\\->\\s+Self\\s+\\{\\s*FrameCoordinates::default\\(\\)\\.address\\(at\\)\\.expect\\(\"A\\s+zero\\s+offset\\s+fits\\s+every\\s+log\\s+position\"\\)",

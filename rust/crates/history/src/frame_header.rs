@@ -205,6 +205,12 @@ impl FrameStream {
     }
 }
 
+mod version_line;
+
+fn unmapped_version() -> Anomaly {
+    Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A log position's version is outside the version range")
+}
+
 /// Where a frame sits on its database's version line (SHARD-v1 §3 step 4, §11 F2): its stream, its version as an
 /// offset from its own log position, and its ordinal among its stream's frames at that version.
 /// The header elides each one while it holds its N = 1 value, so a database that never split writes none.
@@ -229,8 +235,8 @@ impl FrameCoordinates {
 
     /// Home's alignment at an authenticated predecessor cut.
     pub fn aligned_at(at: Lsn, version: Version) -> Result<Self> {
-        let offset = version.0.checked_sub(at.0).and_then(|offset| i64::try_from(offset).ok());
-        offset.map(Self::aligned).ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "The predecessor cut is outside the aligned frame offset range"))
+        version_line::alignment(at.0, version.0).map(Self::aligned)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "The predecessor cut is outside the aligned frame offset range"))
     }
 
     /// The coordinates that a one-stream replay can use as its own alignment.
@@ -246,18 +252,17 @@ impl FrameCoordinates {
 
     /// The version of the frame at its log position.
     pub fn version(&self, at: Lsn) -> Result<Version> {
-        at.0.checked_add_signed(self.offset).map(Version).ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A log position's version is outside the version range"))
+        version_line::version(at.0, self.offset).map(Version).ok_or_else(unmapped_version)
     }
 
     /// The log position of a version at this frame's offset.
     pub fn lsn(&self, version: Version) -> Option<Lsn> {
-        let magnitude = self.offset.unsigned_abs();
-        let at = if self.offset.is_negative() {
-            version.0.checked_add(magnitude)
-        } else {
-            version.0.checked_sub(magnitude)
-        };
-        at.map(Lsn)
+        version_line::position(version.0, self.offset).map(Lsn)
+    }
+
+    /// Does this frame name a strictly earlier cut at the supplied version?
+    pub fn earlier_cut(&self, publication: Lsn, through: Lsn, frontier: Version) -> Result<bool> {
+        version_line::earlier_cut(publication.0, through.0, frontier.0, self.offset).ok_or_else(unmapped_version)
     }
 
     pub fn own_lsn(&self, version: Version) -> Result<Lsn> {
@@ -1036,6 +1041,16 @@ mod tests {
         assert_eq!(coordinates.version(at).unwrap(), Version(0));
         assert_eq!(coordinates.own_lsn(Version(0)).unwrap(), at);
         assert_eq!(coordinates.lsn(Version(at.0)), None);
+    }
+
+    #[test]
+    fn a_publication_checks_the_physical_cut_before_its_version() {
+        let line = FrameCoordinates::aligned(4);
+        assert!(line.earlier_cut(Lsn(25), Lsn(24), Version(28)).unwrap());
+        assert!(!line.earlier_cut(Lsn(25), Lsn(24), Version(24)).unwrap());
+        assert!(!line.earlier_cut(Lsn(u64::MAX), Lsn(u64::MAX), Version(0)).unwrap());
+        assert_eq!(line.earlier_cut(Lsn(u64::MAX), Lsn(u64::MAX - 1), Version(0)).unwrap_err().code,
+            crate::errors::VERSION_UNMAPPED);
     }
 
     #[test]

@@ -1078,8 +1078,7 @@ impl Committed {
                 else { return Ok(None); };
             let root = published.0;
             if !matches!(entry.record, Record::Beacon) || entry.sections.sections().len() != 1
-                || root.through.0 >= frame.at.0
-                || entry.coordinates.version(Lsn(root.through.0))? != root.frontier
+                || !entry.coordinates.earlier_cut(frame.at, Lsn(root.through.0), root.frontier)?
             {
                 return Err(invalid("The retained frame is not an exact catalog publication"));
             }

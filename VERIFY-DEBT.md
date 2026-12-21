@@ -1155,3 +1155,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   The native cases remain unrun (`cargo test --locked -p rtdb-tx --lib replay::checkpoint::tests` and `cargo test --locked -p rtdb-tx --lib a_future_root_at_the_basis_publication_position_cannot_supply_missing_admissions`).
   The caller bindings and mutations in `native-decisions`, `retained-trust-predecessor` and `multi-replay` await the shell pass.
   No proof here authenticates the frame decoder or installs a catalog object.
+- refactor(history): verify the signed version line and strict checkpoint publication cut.
+  The Verus fold area covered the production arithmetic and its composition.
+  The native regression `cargo test --locked -p rtdb-history --lib a_publication_checks_the_physical_cut_before_its_version` remains unrun.
+  The revised caller bindings in `frame-address`, `multi-replay` and `native-decisions` await the shell pass.
