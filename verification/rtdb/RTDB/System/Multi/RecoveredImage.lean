@@ -3059,9 +3059,10 @@ theorem Run.version_at (run : Run line src i n xs) {p : Nat}
       exact ih hit
     rw [List.getElem?_append_right (Nat.le_of_not_gt early)] at hit
     cases page with
-    | @checked j response le frames items read decoded legal =>
+    | checked response _ read decoded _ =>
       let k := p - priorChunks.flatten.length
-      have within : k < items.length := (List.getElem?_eq_some_iff.mp hit).1
+      have within := (List.getElem?_eq_some_iff.mp hit).1
+      change k < _ at within
       unfold pageFrames at read
       rw [opened_length _ decoded, opened_length _ read] at within
       have slot := List.getElem?_eq_getElem within
@@ -3073,8 +3074,8 @@ theorem Run.version_at (run : Run line src i n xs) {p : Nat}
       have count : priorChunks.flatten.length = response.after := prior.slot_count
       have ordinal : frame.pos = p + 1 := by
         refine pos.trans ?_
-        dsimp only [k]
-        omega
+        change response.after + 1 + (p - priorChunks.flatten.length) = p + 1
+        rw [← count, Nat.add_right_comm, Nat.add_sub_of_le (Nat.le_of_not_gt early)]
       rw [← ordinal, ← same]
       exact decoded_version (src := src) parsed
 
@@ -3086,7 +3087,7 @@ theorem Run.physical_order (run : Run line src i n xs) :
   apply List.ext_getElem
   · rw [List.length_map, List.length_map, List.length_range', size]
   intro k left right
-  have inside : k < xs.flatten.length := by simpa using left
+  have inside : k < xs.flatten.length := by simpa only [List.length_map] using left
   have mapped := (src.basis.position_iff _ _).mpr
     (run.version_at (List.getElem?_eq_getElem inside))
   rw [List.getElem_map, List.getElem_map, List.getElem_range', mapped]
@@ -3105,7 +3106,7 @@ theorem Run.frontiers (run : Run line src i n xs) :
     have mapped := run.version_at (List.getElem?_eq_getElem last)
     unfold StreamBasis.version at mapped
     split at mapped <;> first | contradiction | omega
-  refine ⟨n + src.basis.offset, by rw [StreamBasis.version, if_pos bound], ?_,
+  refine ⟨n + src.basis.offset, by rw [StreamBasis.version, ite_eq_left bound], ?_,
     directory_head (es := events xs) (orders := src.producer.orders) run.valid.serialized⟩
   intro item member
   obtain ⟨p, inside, rfl⟩ := List.mem_iff_getElem.mp member
@@ -3150,7 +3151,7 @@ theorem Run.latest_decision (run : Run line src i n xs) {pre tail : Chunk V A}
   change (Retained.step (Retained.project (pre.map Multi.Record.Item.events).flatten) (.tx t)).lastTx = _
   have vacant : Retained.admissible (Retained.project (pre.map Multi.Record.Item.events).flatten)
       t.request.slot := fresh.1
-  rw [Retained.step, if_pos vacant] <;> rfl
+  rw [Retained.step, ite_eq_left vacant] <;> rfl
 
 theorem historyA_frontiers (run : Run line src i 22 xs) (basis : src.basis = HistoryA.basis)
     {pre tail : Chunk V A} {t : Retained.Tx A} {ops : List (Core.Op V)}
