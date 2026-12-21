@@ -223,44 +223,33 @@ impl Origin {
         }
     }
 
+    /// Recheck authority after projection and any seal lookup, immediately before sending a success.
+    fn send_live<T>(database: &WriterCore, reply: Reply<T>, result: Result<T>) {
+        drop(reply.send(result.and_then(|answer| {
+            database.require_live_seat().map_err(interrupted)?;
+            Ok(answer)
+        })));
+    }
+
     fn reply_sync(self, database: &WriterCore, result: Result<Receipt>) {
         match self {
             Self::Local(reply) | Self::Admitted { reply, .. } | Self::Scoped(_, reply) | Self::Serving { reply, .. } => {
-                drop(reply.send(result.and_then(|receipt| {
-                    database.require_live_seat().map_err(interrupted)?;
-                    Ok(receipt)
-                })));
+                Self::send_live(database, reply, result);
             }
-            Self::Typed { reply, .. } => {
-                drop(reply.send(result.and_then(|receipt| {
-                    database.require_live_seat().map_err(interrupted)?;
-                    Ok((receipt, None))
-                })));
-            }
+            Self::Typed { reply, .. } => Self::send_live(database, reply, result.map(|receipt| (receipt, None))),
         }
     }
 
-    /// Answers with `result`, a receipt already projected to the write's scope; a typed submit's reply carries the
-    /// seal it asked for, an Exact seal being the original seal of the batch holding its own frame.
+    /// An Exact seal is the original seal of the batch holding this submit's own frame.
     async fn reply(self, database: &WriterCore, result: Result<Receipt>) {
-        match self {
-            Self::Local(reply) | Self::Admitted { reply, .. } | Self::Scoped(_, reply) | Self::Serving { reply, .. } => {
-                drop(reply.send(result.and_then(|receipt| {
-                    database.require_live_seat().map_err(interrupted)?;
-                    Ok(receipt)
-                })));
-            }
-            Self::Typed { seal, reply, .. } => {
-                let sealed = match result {
-                    Ok(receipt) => database.write_view().submit_seal(receipt, seal).await,
-                    Err(error) => Err(error),
-                };
-                drop(reply.send(sealed.and_then(|answer| {
-                    database.require_live_seat().map_err(interrupted)?;
-                    Ok(answer)
-                })));
-            }
-        }
+        let Self::Typed { seal, reply, .. } = self else {
+            return self.reply_sync(database, result);
+        };
+        let sealed = match result {
+            Ok(receipt) => database.write_view().submit_seal(receipt, seal).await,
+            Err(error) => Err(error),
+        };
+        Self::send_live(database, reply, sealed);
     }
 
     fn fail(self, error: Anomaly) {

@@ -747,18 +747,15 @@ async fn drive(
                 return;
             }
         };
-        let logged = match LoggedGroup::confirm(writer_epoch, accepted, frame_digests, waiters, through, claimed) {
-            Ok(logged) => logged,
-            Err((waiters, error)) => {
-                status.snapshot.send_replace(None);
-                let pending_waiters = stage.drain_pending_waiters(|prep| prep.waiters);
-                abort_burst(database, status, &mut staged, &mut joined, &mut flight, &mut unclaimed, &mut side, pending_waiters, waiters, AttemptError::Local(error), time, clock.as_ref()).await;
-                return;
+        let publication = match LoggedGroup::confirm(writer_epoch, accepted, frame_digests, waiters, through, claimed) {
+            Ok(logged) => {
+                FrontierEvent::QuorumConfirmed(logged.writer_epoch().epoch, logged.through()).report(database, logged.claimed());
+                let publishing = clock.now();
+                publish_staged_burst_boxed(database, logged).await.map(|(waiters, applied)| (waiters, applied, publishing))
             }
+            Err(failure) => Err(failure),
         };
-        FrontierEvent::QuorumConfirmed(logged.writer_epoch().epoch, logged.through()).report(database, logged.claimed());
-        let publishing = clock.now();
-        let (waiters, applied) = match publish_staged_burst_boxed(database, logged).await {
+        let (waiters, applied, publishing) = match publication {
             Ok(result) => result,
             Err((waiters, error)) => {
                 status.snapshot.send_replace(None);
@@ -1650,18 +1647,18 @@ impl JoinedRetries {
         timing: Option<submission_time::WriteTime>,
         result: Result<Receipt>,
     ) {
+        let retries = self.0.remove(&key);
         let receipt = match result {
             Ok(receipt) => receipt,
-            Err(error) => return self.fail_parts(key, origin, error),
+            Err(error) => return Self::fail_parts(retries, origin, error),
         };
         let has_labels = origin.transaction().authority().and_then(|authority| authority.labels).is_some();
         let needs_exact_seal = matches!(origin, Origin::Typed { seal: rtdb_typed::submit::SubmitSeal::Exact, .. });
-        if !receipt.replayed && !self.0.contains_key(&key) && !has_labels && !needs_exact_seal {
+        if !receipt.replayed && retries.is_none() && !has_labels && !needs_exact_seal {
             if let Some(timing) = timing { timing.report(database.options.monotonic.now()); }
             origin.reply_sync(database, Ok(receipt));
             return;
         }
-        let retries = self.0.remove(&key);
         Self::answer_parts_slow(database, retries, origin, timing, receipt).await;
     }
 
@@ -1677,13 +1674,7 @@ impl JoinedRetries {
             let receipt = if receipt.replayed {
                 match database.write_view().disclose_admission(receipt).await {
                     Ok(receipt) => receipt,
-                    Err(error) => {
-                        if let Some(retries) = retries {
-                            for retry in retries { retry.origin.fail(error.clone()); }
-                        }
-                        origin.fail(error);
-                        return;
-                    }
+                    Err(error) => return Self::fail_parts(retries, origin, error),
                 }
             } else {
                 receipt
@@ -1699,8 +1690,8 @@ impl JoinedRetries {
         })
     }
 
-    fn fail_parts(&mut self, key: TxKey, origin: Origin, error: Anomaly) {
-        if let Some(retries) = self.0.remove(&key) {
+    fn fail_parts(retries: Option<Vec<Work>>, origin: Origin, error: Anomaly) {
+        if let Some(retries) = retries {
             for retry in retries {
                 retry.origin.fail(error.clone());
             }
@@ -1735,12 +1726,7 @@ impl JoinedRetries {
     }
 
     fn fail(&mut self, work: Work, error: Anomaly) {
-        if let Some(retries) = self.0.remove(&work.key()) {
-            for retry in retries {
-                retry.origin.fail(error.clone());
-            }
-        }
-        work.origin.fail(error);
+        Self::fail_parts(self.0.remove(&work.key()), work.origin, error);
     }
 }
 
@@ -2533,6 +2519,31 @@ mod tests {
             applied_receipt(&writer, &key.key, at, Some(Receipt { replayed: true, ..receipt })),
         ] {
             let error = refusal.unwrap_err();
+            assert_eq!(error.code, crate::errors::MISSING_RECEIPT);
+            assert!(error.prior_use_unknown());
+        }
+    }
+
+    #[tokio::test]
+    async fn missing_publication_evidence_settles_joined_retries_even_after_a_receiver_drops() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let basis = writer.seat.phase.serving().unwrap().pipeline.generation();
+        let request = put(1, 1, "same");
+        let (original, mut primary) = work(request.clone(), epoch, basis);
+        let (cancelled, lost) = work(request.clone(), epoch, basis);
+        let (retry, mut remaining) = work(request, epoch, basis);
+        let mut joined = JoinedRetries::default();
+        joined.0.insert(original.key(), vec![cancelled, retry]);
+        drop(lost);
+
+        joined.answer(&writer, original, Err(missing_receipt())).await;
+
+        assert_eq!(joined.len(), 0);
+        for reply in [&mut primary, &mut remaining] {
+            let error = reply.try_recv().unwrap().unwrap_err();
             assert_eq!(error.code, crate::errors::MISSING_RECEIPT);
             assert!(error.prior_use_unknown());
         }
