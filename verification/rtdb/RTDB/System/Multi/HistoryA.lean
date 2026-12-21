@@ -701,6 +701,61 @@ theorem prior6 : PacketRun hash [] ((states row 22).log 1) 0 3 [batch3 row, batc
 
 open _root_.Logkeeper.WriterPipeline (observe)
 
+/-- Carry one actual crossing, with its original chain, to the cut
+immediately before the writer step. No report is used as a cause. -/
+private theorem beforeReport {n k p : Nat} (early : n < 15)
+    (hg : (native row (n+1)).gen 1 = some genesis) (lo : 1 ≤ p)
+    (old : (native row n).aacc k 1 < p) (held : p ≤ (native row (n+1)).aacc k 1) :
+    ((nativeLine row).prefixAt 15).sync
+      ⟨1, p, chainTo hash [] ((native row (n+1)).log 1) p⟩ k = some n := by
+  have ticket := (native_ticket row (n := n) (k := k) (p := p) (by omega) hg lo old held).2
+  exact (((nativeLine row).interval (show n+1 ≤ 15 from early)).syncExtends inj
+    ((nativeLine row).prefixAt (n+1)).rooted.syncTrace).keepsSync _ _ _ ticket
+
+/-- Two distinct local histories before fact3. These are transition
+indices, independent of any keeper timestamp embedded in the WAL. -/
+theorem voter_times3 :
+    let sync := ((nativeLine row).prefixAt 15).sync
+    sync ⟨1, 1, [row 1]⟩ 1 = some 6 ∧
+    sync ⟨1, 2, [row 2, row 1]⟩ 1 = some 11 ∧
+    sync ⟨1, 3, (batch3 row).chain⟩ 1 = some 12 ∧
+    sync ⟨1, 1, [row 1]⟩ 2 = some 7 ∧
+    sync ⟨1, 2, [row 2, row 1]⟩ 2 = some 13 ∧
+    sync ⟨1, 3, (batch3 row).chain⟩ 2 = some 14 := by
+  exact ⟨beforeReport row (k := 1) (p := 1) (show 6 < 15 by decide) rfl
+      (Nat.le_refl 1) (Nat.lt_succ_self 0) (Nat.le_refl 1),
+    beforeReport row (k := 1) (p := 2) (show 11 < 15 by decide) rfl
+      (Nat.le_succ 1) (Nat.lt_succ_self 1) (Nat.le_refl 2),
+    beforeReport row (k := 1) (p := 3) (show 12 < 15 by decide) rfl
+      (show 1 ≤ 3 by decide) (Nat.lt_succ_self 2) (Nat.le_refl 3),
+    beforeReport row (k := 2) (p := 1) (show 7 < 15 by decide) rfl
+      (Nat.le_refl 1) (Nat.lt_succ_self 0) (Nat.le_refl 1),
+    beforeReport row (k := 2) (p := 2) (show 13 < 15 by decide) rfl
+      (Nat.le_succ 1) (Nat.lt_succ_self 1) (Nat.le_refl 2),
+    beforeReport row (k := 2) (p := 3) (show 14 < 15 by decide) rfl
+      (show 1 ≤ 3 by decide) (Nat.lt_succ_self 2) (Nat.le_refl 3)⟩
+
+/-- Every counted stamp has its own predecessor and interior member
+strictly before its stamped tip, even after trim and later appends. -/
+theorem voter_coverage3 {n : Nat} (cut : 15 ≤ n)
+    (a : SignedAcceptance (List R)) (ha : a ∈ reports (batch3 row)) :
+    let sync := ((nativeLine row).prefixAt n).sync
+    a.keeper ∈ genesis.members ∧ fact3.A a.keeper = true ∧
+    a.accepted = 3 ∧ a.chain = (batch3 row).chain ∧
+    ∃ prior member tip, prior < member ∧ member < tip ∧ tip < fact3.time ∧
+      sync ⟨1, 1, (batch3 row).previous⟩ a.keeper = some prior ∧
+      sync ⟨1, 2, [row 2, row 1]⟩ a.keeper = some member ∧
+      sync ⟨1, a.accepted, a.chain⟩ a.keeper = some tip := by
+  have keep := (((nativeLine row).interval cut).syncExtends inj
+    ((nativeLine row).prefixAt 15).rooted.syncTrace).keepsSync
+  obtain ⟨a1, a2, a3, b1, b2, b3⟩ := voter_times3 row
+  simp only [reports, List.mem_cons, List.not_mem_nil, or_false] at ha
+  rcases ha with rfl | rfl
+  · exact ⟨List.mem_cons_self, rfl, rfl, rfl, 6, 11, 12, by decide, by decide,
+      show 12 < 15 by decide, keep _ _ _ a1, keep _ _ _ a2, keep _ _ _ a3⟩
+  · exact ⟨List.mem_cons_of_mem _ List.mem_cons_self, rfl, rfl, rfl, 7, 13, 14,
+      by decide, by decide, show 14 < 15 by decide, keep _ _ _ b1, keep _ _ _ b2, keep _ _ _ b3⟩
+
 /-- Both keeper reports cross their own WAL boundary.
 The writer receiver can still disappear after the very same commit. -/
 def Reported3 (encode : Nat → SignedAcceptance (List R) → List UInt8) : Prop :=
@@ -720,7 +775,6 @@ An encoder here labels the pushes, without claiming native decoding or authentic
 theorem reported3 (encode : Nat → SignedAcceptance (List R) → List UInt8) :
     Reported3 row encode := by
   let cut := (votes3 row).b
-  let origin : Log.Logkeeper.Prefix hash [] id cut.s := ⟨cut.wf, cut.sync, cut.run⟩
   let b := batch3 row
   let left := stamp b 1
   let right := stamp b 2
@@ -728,11 +782,9 @@ theorem reported3 (encode : Nat → SignedAcceptance (List R) → List UInt8) :
   have released : ∀ a ∈ reports b,
       ∃ t, cut.sync ⟨1, a.accepted, a.chain⟩ a.keeper = some t := by
     intro a ha
-    apply origin.voteSync inj (checked3 row) a ha
-    · simp only [reports, List.mem_cons, List.not_mem_nil, or_false] at ha
-      rcases ha with rfl | rfl <;> exact Nat.le_refl 3
-    · simp only [reports, List.mem_cons, List.not_mem_nil, or_false] at ha
-      rcases ha with rfl | rfl <;> rfl
+    obtain ⟨_, _, _, _, _, _, tip, _, _, _, _, _, ticket⟩ :=
+      voter_coverage3 row (Nat.le_refl 15) a ha
+    exact ⟨tip, ticket⟩
   obtain ⟨_, _, ev, quorum, _, synced⟩ :=
     VerifiedBatch.reported_member (s := cut.s) (clock := Int.ofNat) (checked3 row)
       inj cut.wf cut.run.syncTrace (fun _ _ h => Int.ofNat_le.mpr h) (show 1 ≤ 3 by decide)
