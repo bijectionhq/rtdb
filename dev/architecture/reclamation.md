@@ -17,7 +17,11 @@ The [Verus laws](../../verification/verus/reclaim_kernel_step/laws.rs) compose t
 The ranking returns every listed key once per input occurrence in the same order, applying one policy to the whole listing.
 The restore scan and independent protections read the same claim evidence.
 An independent hold survives a checked ending or replacement.
-The proof assumes stable lookup for each ordered identity, history point and hold.
+Projection to a set of deletion keys is exact if and only if equal keys agree on permission.
+The proof gives a three-entry counterexample where the same physical predecessor appears twice before a sole publication.
+Only the second occurrence is the adjacent fallback, so the first would allow its deletion.
+[`RootInventory::reconcile`](../../rust/crates/erasure/src/passes/collection.rs) reads the union of listed and admitted keys once per name.
+The proof assumes this uniqueness, stable lookup for each ordered identity, history point and hold, and the set semantics of the standard library.
 Listing completeness, ordering by the caller, the replacement certificate and the collector’s revalidation before physical retirement remain separate obligations.
 
 The [two-publication model](../../verification/rtdb/RTDB/System/Multi/LawfulReclamation.lean) reads both selected slots after the second edit and uses the [reader succession](../../verification/rtdb/RTDB/Reclaim/ReaderDuty.lean) graph.

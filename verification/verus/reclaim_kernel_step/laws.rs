@@ -5,8 +5,8 @@
 // on a closed graph it terminates after visiting each reachable id once, and `removal_step` deletes only
 // when no kept id among them reaches the object (obligations 1 and 7 end to end).
 use crate::production::{
-    Replacement, RootHolds, RootListing, RootPoint, RootRetention, RestoreFloor,
-    candidate, covered_by, rank_roots, ranked_prefix, root_deletion_key, selected_policy,
+    PublishedRoots, Replacement, RootDecision, RootHolds, RootListing, RootPoint, RootRetention, RestoreFloor,
+    candidate, covered_by, rank_roots, ranked_prefix, root_deletion_key, root_may_retire, selected_policy,
     ClaimStep, Disposal, DisposalFacts, EndingStep, Removal, claim_collectable_step, compact_through, disposal_step,
     hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step, own_roots_withheld, project_step,
     index_map, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
@@ -71,6 +71,92 @@ pub fn failover_window_covers_the_latest_predecessor(entries: &[bool], prior: us
             assert(w.previous matches Some(p) && prior <= p < w.newest && entries@[p as int]);
         }
     }
+}
+
+/// The collector projects deletion verdicts to a set of keys. Only the
+/// permission bit needs to agree at equal keys. Two different hold reasons
+/// can safely share a key.
+pub(crate) open spec fn agrees_at_key<K>(entries: Seq<(K, RootDecision)>, key: K) -> bool {
+    forall|i: int, j: int| 0 <= i < entries.len() && 0 <= j < entries.len()
+        && #[trigger] entries[i].0 == key && #[trigger] entries[j].0 == key
+        ==> ((entries[i].1 is Delete) == (entries[j].1 is Delete))
+}
+
+pub(crate) open spec fn exact_at_key<K>(entries: Seq<(K, RootDecision)>, key: K) -> bool {
+    forall|i: int| 0 <= i < entries.len() && #[trigger] entries[i].0 == key
+        ==> ((entries[i].1 is Delete) == entries.contains((key, RootDecision::Delete)))
+}
+
+pub(crate) proof fn key_projection_exact_iff_agreement<K>(entries: Seq<(K, RootDecision)>, key: K)
+    ensures exact_at_key(entries, key) <==> agrees_at_key(entries, key),
+{
+    if agrees_at_key(entries, key) {
+        assert forall|i: int| 0 <= i < entries.len() && #[trigger] entries[i].0 == key
+            implies ((entries[i].1 is Delete) == entries.contains((key, RootDecision::Delete))) by {
+            if entries.contains((key, RootDecision::Delete)) {
+                let j = choose|j: int| 0 <= j < entries.len() && entries[j] == (key, RootDecision::Delete);
+                assert(entries[j].0 == key);
+            } else if entries[i].1 is Delete {
+                assert(entries[i] == (key, RootDecision::Delete));
+            }
+        }
+    }
+}
+
+/// A reconciled inventory has one occurrence of each key. Consequently the
+/// set of keys passed to revalidation has exactly the permission of that row.
+pub(crate) proof fn unique_key_retirement<K>(
+    listing: RootListing<K>, policy: RootRetention, entries: Seq<(K, RootDecision)>, target: usize,
+)
+    requires
+        entries.len() == listing.objects.len() == listing.points.len() == listing.holds.len(),
+        target < entries.len(),
+        ranked_prefix(listing, policy, entries),
+        forall|i: int| 0 <= i < entries.len() && #[trigger] listing.objects[i].0 == listing.objects[target as int].0
+            ==> i == target,
+    ensures ({
+        let (key, through, replacement) = listing.objects[target as int];
+        entries.contains((key, RootDecision::Delete)) == root_may_retire(
+            policy, target, listing.points[target as int], through, replacement, listing.holds[target as int],
+        )
+    }),
+{
+    let key = listing.objects[target as int].0;
+    assert forall|i: int| 0 <= i < entries.len() && #[trigger] entries[i].0 == key implies i == target by {
+        assert(listing.objects[i].0 == key);
+    }
+    assert(agrees_at_key(entries, key));
+    key_projection_exact_iff_agreement(entries, key);
+    assert(entries[target as int].0 == key);
+}
+
+/// Listing the same unclaimed object twice before a sole publication
+/// makes its second occurrence the adjacent fallback. Projecting the first
+/// occurrence's deletion by key would erase that fallback as well.
+pub(crate) proof fn duplicate_fallback_is_not_exact() {
+    let old = RootPoint { birth_or_empty: false, version: Some(1), time: Some(1) };
+    let head = RootPoint { birth_or_empty: false, version: Some(2), time: Some(2) };
+    let free = RootHolds { registered: false, fork: false, birth: false, pinned: false, claimed: false };
+    let listing = RootListing {
+        publications: seq![false, false, true],
+        points: seq![old, old, head],
+        holds: seq![free, free, RootHolds { registered: true, ..free }],
+        objects: seq![(7u64, 1u64, None), (7u64, 1u64, None), (8u64, 2u64, None)],
+    };
+    let floor = RestoreFloor { version: 2, time: None, pin: None, hold: None };
+    let roots = PublishedRoots { oldest: 2, newest: 2, previous: Some(1) };
+    let policy = RootRetention { published: Some(roots), anchor: Some(2), floor, withheld: false };
+    let entries = seq![
+        (7u64, RootDecision::Delete),
+        (7u64, RootDecision::PreviousRoot),
+        (8u64, RootDecision::NewestRoot),
+    ];
+    assert(selected_policy(listing, floor, false, false, policy));
+    assert(ranked_prefix(listing, policy, entries));
+    assert(entries[0].0 == entries[1].0 && (entries[0].1 is Delete) && !(entries[1].1 is Delete));
+    assert(!agrees_at_key(entries, 7u64));
+    key_projection_exact_iff_agreement(entries, 7u64);
+    assert(!exact_at_key(entries, 7u64));
 }
 
 /// Instantiate the complete production pass on arbitrary aligned slices.
@@ -138,6 +224,10 @@ pub(crate) fn restore_selects_the_latest_usable_checkpoint(
             }
         }
         proof {
+            if forall|i: int| 0 <= i < objects@.len() && #[trigger] objects@[i].0 == key ==> i == target {
+                unique_key_retirement(listing, policy, decisions@, target);
+                assert((selected is Some) == decisions@.contains((key, RootDecision::Delete)));
+            }
             if let Some(roots) = policy.published {
                 if let Some(i) = policy.anchor {
                     let basis = points@[i as int];

@@ -706,13 +706,15 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     other.write(store.as_ref(), bytes).await.unwrap();
     let register = records.read_root_register(CHILD).await.unwrap().unwrap();
     let directory = rtdb_fold_persisted::durable_roots::roots_prefix_key(CHILD).unwrap();
-    let admitted = store.unsettled_admissions(&directory).await.unwrap();
+    let mut admitted = store.unsettled_admissions(&directory).await.unwrap();
     assert!(admitted.contains(&key) && admitted.contains(&other_key));
+    admitted.extend([key.clone(), other_key.clone()]);
     let target = register.root_published().max();
     let inventory = super::RootInventory::reconcile(
         &store, CHILD, &register, target, admitted, [other_key.clone()].into_iter().collect(),
     ).await.unwrap();
     assert_eq!(inventory.selected().unwrap().0, &key);
+    assert!(inventory.objects.windows(2).all(|pair| pair[0].0 < pair[1].0));
     assert_eq!(inventory.objects.iter().filter(|(k, _)| k == &other_key).count(), 1);
     let sibling_only = super::RootInventory::reconcile(
         &store, CHILD, &register, target, Vec::new(), [other_key.clone()].into_iter().collect(),

@@ -1078,6 +1078,8 @@ impl RootInventory {
     ) -> Result<Self> {
         let mut inventory = Self { objects: Vec::new(), selected: None, missing: Vec::new() };
         let admitted: BTreeSet<_> = admitted.into_iter().collect();
+        // A duplicated name could be both the adjacent fallback and an earlier
+        // deletion candidate. Reconcile once per key before ranking by position.
         for key in listed.union(&admitted).cloned() {
             let bytes = match store.read_object(&key, ObjectRead::Fresh).await {
                 Ok(bytes) => bytes,
