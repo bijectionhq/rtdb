@@ -464,6 +464,9 @@ invariant EncoderIdentity {
 -- A routed proposal used by an emitted append identifies the same earlier claim turn (Discharge.append_origin).
 -- Its reply requires the current ballot and an observation for that session, and requests ledger installation only.
 -- The installation CAS consumes no log position.
+-- SuccessorClaim.refine_issued projects the observed lease and the installed genesis to the same epoch and cover as the faithful tenure export.
+-- Correlating the leased segment and its writer with the emitted call in this database is external.
+-- A missing seat produces no reply, even for an allocated proposal.
 -- A separately replayed claim control at base is visible in the Compose history and does not increase the opener's cover.
 -- No encoding correspondence between that control and writer/src/pipeline/seat.rs open_writer's FirstRecord::Boundary is assumed.
 -- opened: claimed and installed.
