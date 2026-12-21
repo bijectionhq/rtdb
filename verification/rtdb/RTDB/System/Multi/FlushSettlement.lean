@@ -87,7 +87,10 @@ theorem issued_projection {A : Type} (tx : Retained.Tx A)
 
 theorem drained_clear : ∀ k, drained.staged k = none := by
   have clear : ∀ k, opened.staged k = none := retained.2.2.2.2
-  exact applied_clear opened (.tx (issued 9 48 222 221) []) clear
+  change ∀ k, (Window.acknowledge (Window.stageDecided opened 9 ⟨48, 222, true⟩) 9).staged k = none
+  intro k
+  by_cases same : k = 9 <;>
+    simp [Window.acknowledge, Window.stageDecided, Window.update, same, clear]
 
 /-- Each applied control consumes exactly one position on this schedule.
 This is the window projection after n controls, never an observation of
@@ -103,6 +106,116 @@ def reserve (w : Schedule.W) (n : Nat) (serving : w.phase = .serving)
     refine ⟨by simp [Schedule.W.seatPhase, serving], rfl, Nat.le_refl _, tip.symm, ?_, drained_clear⟩
     change 9 + n = w.rs.lsn + 1
     omega
+
+/-- A reservation for a different window at the same tip is insufficient.
+The applied epoch in the witness can be older than the captured epoch. -/
+theorem matching (w : Schedule.W) (window : DecisionWindow) (ack : Nat) :
+    (∃ r : RootPublication.Reservation 2 ack, r.writer = w ∧ r.window = window) ↔
+      Schedule.HeldPrefix w window 2 2 2 ack (some 2) := by
+  constructor
+  · rintro ⟨r, rfl, rfl⟩
+    obtain ⟨live, epoch, _, tip, next, clear⟩ := r.held
+    exact ⟨live, epoch, Nat.le_refl _, tip, next, clear⟩
+  · intro held
+    exact ⟨⟨w, window, 2, held⟩, rfl, rfl⟩
+
+theorem occupied (w : Schedule.W) (window : DecisionWindow) (ack : Nat)
+    (work : (∃ k, window.staged k ≠ none) ∨ window.position ≠ w.rs.lsn + 1 ∨ ack ≠ w.rs.lsn) :
+    ¬ ∃ r : RootPublication.Reservation 2 ack, r.writer = w ∧ r.window = window := by
+  intro supplied
+  obtain ⟨_, _, _, tip, next, clear⟩ := (matching w window ack).mp supplied
+  rcases work with ⟨key, pending⟩ | reserved | lag
+  · exact pending (clear key)
+  · exact reserved next
+  · exact lag tip
+
+/-- Replay the actual retained transactions between the claim and boundary.
+The adapter's first ticket need not agree with the symbolic ExampleA key. -/
+def acknowledge {A : Type} (s : DecisionWindow) (tx : Retained.Tx A) : DecisionWindow :=
+  Window.acknowledge (stage s tx) (ticket tx)
+
+def restore {A : Type} (prior : List (Retained.Tx A)) : DecisionWindow :=
+  let claimed := { birth with position := birth.position + 1 }
+  let six := prior.foldl acknowledge claimed
+  { six with position := six.position + 1 }
+
+def actual {A : Type} (prior : List (Retained.Tx A)) (tx : Retained.Tx A) (n : Nat) :
+    DecisionWindow :=
+  let b := acknowledge (restore prior) tx
+  { b with position := b.position + n }
+
+private theorem applied_one {A : Type} (tx : Retained.Tx A) (s : DecisionWindow)
+    (clear : ∀ k, s.staged k = none) :
+    (acknowledge s tx).position = s.position + 1 ∧ ∀ k, (acknowledge s tx).staged k = none := by
+  constructor
+  · simp [acknowledge, stage, Window.acknowledge, Window.stageDecided, Window.update]
+  · intro k
+    by_cases same : k = ticket tx <;>
+      simp [acknowledge, stage, Window.acknowledge, Window.stageDecided, Window.update, same, clear]
+
+private theorem applied_all {A : Type} (prior : List (Retained.Tx A)) (s : DecisionWindow)
+    (clear : ∀ k, s.staged k = none) :
+    (prior.foldl acknowledge s).position = s.position + prior.length ∧
+      ∀ k, (prior.foldl acknowledge s).staged k = none := by
+  induction prior generalizing s with
+  | nil => exact ⟨rfl, clear⟩
+  | cons tx rest ih =>
+    obtain ⟨pos, empty⟩ := applied_one tx s clear
+    obtain ⟨last, done⟩ := ih (acknowledge s tx) empty
+    refine ⟨?_, done⟩
+    rw [List.foldl_cons, last, pos, List.length_cons]
+    omega
+
+/-- Agreement only on what the reservation checks. In particular it would
+be incorrect to identify the two durable receipt maps. -/
+theorem agreement {A : Type} (prior : List (Retained.Tx A)) (tx : Retained.Tx A) (n : Nat)
+    (count : prior.length = 5) :
+    (actual prior tx n).position = (afterControls n).position ∧
+    (actual prior tx n).staged = (afterControls n).staged := by
+  let claimed := { birth with position := birth.position + 1 }
+  obtain ⟨pos, clear⟩ := applied_all prior claimed (fun _ => rfl)
+  have cursor : (restore prior).position = 8 := by
+    change (prior.foldl acknowledge claimed).position + 1 = 8
+    rw [pos, count] <;> rfl
+  obtain ⟨next, empty⟩ := applied_one tx (restore prior) clear
+  constructor
+  · change (acknowledge (restore prior) tx).position + n = 9 + n
+    rw [next, cursor]
+  · funext k
+    exact (empty k).trans (drained_clear k).symm
+
+theorem actual_held {A : Type} (prior : List (Retained.Tx A)) (tx : Retained.Tx A) (n : Nat)
+    (count : prior.length = 5) (w : Schedule.W) (serving : w.phase = .serving)
+    (tip : w.rs.lsn = 8 + n) :
+    Schedule.HeldPrefix w (actual prior tx n) 2 2 2 (8 + n) (some 2) := by
+  obtain ⟨position, domain⟩ := agreement prior tx n count
+  unfold Schedule.HeldPrefix
+  rw [position, domain]
+  exact (reserve w n serving tip).held
+
+/-- The observed window is obtained by applying the issued decision and
+then the intervening control records, without an intervening submission.
+No emptiness or next-position assumption is required. -/
+theorem issued_reservation {A : Type} (tx : Retained.Tx A)
+    (key : tx.request.slot.ticket = List.replicate 31 (9 : UInt8)) (version : tx.pos = 48)
+    (time : tx.time = 222) (answer : ∃ a, tx.decision = .applied a)
+    (w : Schedule.W) (n : Nat) (serving : w.phase = .serving) (tip : w.rs.lsn = 8 + n) :
+    let b := Window.acknowledge (stage opened tx) (ticket tx)
+    let observed := { b with position := b.position + n }
+    (reserve w n serving tip).window = observed ∧
+    Schedule.HeldPrefix w observed 2 2 2 (8 + n) (some 2) ∧
+    ¬ ∃ r : RootPublication.Reservation 2 (8 + n),
+      r.writer = w ∧ r.window = { observed with position := observed.position + 1 } := by
+  intro b observed
+  have same : b = drained := (issued_projection tx key version time answer).2
+  have agree : (reserve w n serving tip).window = observed := by
+    unfold observed
+    rw [same] <;> rfl
+  have held := (matching w observed (8 + n)).mp ⟨reserve w n serving tip, rfl, agree⟩
+  refine ⟨agree, held, occupied _ _ _ (.inr (.inl ?_))⟩
+  change observed.position + 1 ≠ w.rs.lsn + 1
+  have next := held.2.2.2.2.1
+  omega
 
 /-- At the same applied end the undrained decision fails even with the
 right cursor. A reserved control fails with no pending transaction. -/

@@ -167,6 +167,8 @@ Each ordinary turn may yield one intake window under current pressure.
 The actor reacquires the prefix after the window, and each section group checks it before reserving consecutive positions.
 `System.Multi.FlushSettlement` projects the selected decisions into that window, including acknowledgement of the decision after the boundary.
 The projection uses the distinguishing first byte of these tickets only and cannot establish general receipt identity.
+The adapter can replay its own retained transactions with `actual_held`.
+Only the next position and pending domain agree with the symbolic example, so the first decision can retain its different ticket.
 The configured serving report at physical position seven can carry due work even after the local marked resolutions through version 47 discharge the family list.
 The report cannot overwrite a later sealed position, and a refreshed ledger mark can invalidate publication even when it resolves more work.
 A pending cut can survive this refusal.
