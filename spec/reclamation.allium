@@ -23,6 +23,10 @@
 -- At an applied checkpoint, the recovery root retains the image closure and every later position, including publication records.
 -- A reader, pin or transitive dependency reaching a positive position at or below the cut prevents trimming through it.
 -- After trim a fresh reader may reacquire the retained suffix, while a request starting below the readable floor refuses.
+-- A reader acquired at the predecessor floor still protects the next position after a later checkpoint publishes.
+-- Its recorded release removes that root alone, leaving independent pins, erase reads and recovery dependencies intact.
+-- Replica trim authorization bounds physical completion, including across a lost release.
+-- A completed storage trim neither expires a retry claim nor unmasks an erased result.
 -- Keeper manifest durability alone cannot release a reader.
 -- Custody groups leave RTDB per cross-pass X13.
 

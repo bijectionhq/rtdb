@@ -324,6 +324,290 @@ theorem first_loss (positive : 0 < cut) (applied : cut ≤ head) :
     stale_reacquire (s := early) (after := 0) (by exact Nat.zero_lt_succ 0)
       image.incarnation 2 rfl rfl rfl⟩
 
+/-- Inclusive replica floors. The earlier floor is itself reached by authorization
+and completion, and the old reader enters before the new publication. -/
+def predecessor (prior : Nat) : ReplicaTrimAdmission.State Nat :=
+  ⟨prior, prior, prior, fun _ => none⟩
+
+def waiting (prior cut : Nat) : ReplicaTrimAdmission.State Nat :=
+  { ReplicaTrimAdmission.setHold (predecessor prior) 1 (some prior) with checkpoint := cut }
+
+def unpinned (prior cut : Nat) := ReplicaTrimAdmission.setHold (waiting prior cut) 1 none
+
+def authorized (prior cut : Nat) : ReplicaTrimAdmission.State Nat :=
+  { unpinned prior cut with authorized := cut }
+
+def finished (prior cut : Nat) : ReplicaTrimAdmission.State Nat :=
+  { authorized prior cut with floor := max prior cut }
+
+private theorem prior_reachable (prior : Nat) : ReplicaTrimAdmission.Reachable (predecessor prior) := by
+  let published : ReplicaTrimAdmission.State Nat := { ReplicaTrimAdmission.initial with checkpoint := prior }
+  have pub : ReplicaTrimAdmission.Reachable published :=
+    .next .start (.publish _ prior (Nat.zero_le _))
+  have auth := pub.next (.authorize published prior (Nat.zero_le _) (Nat.le_refl _)
+    (by intro _ _ held; cases held))
+  have done := auth.next (.complete _ prior (Nat.le_refl _))
+  simpa [published, ReplicaTrimAdmission.initial, predecessor] using done
+
+/-- Single decoded image projection at the applied head. Reader 1 enters
+before the writer retains the checkpoint. No release is pre-recorded. -/
+def staged (image : RTDB.Core.ObjectName) (prior cut head : Nat) : State :=
+  { atHead image cut head with roots := fun _ => none, floor := (predecessor prior).floor }
+
+def reading (image : RTDB.Core.ObjectName) (prior cut head : Nat) : State :=
+  let s := staged image prior cut head
+  { s with roots := put 1 (some ⟨.session image.incarnation, replayTarget prior⟩) s.roots }
+
+def pinned (image : RTDB.Core.ObjectName) (prior cut head : Nat) : State :=
+  let s := reading image prior cut head
+  { s with roots := put 0 (some (recoveryRoot image cut)) s.roots }
+
+def drained (image : RTDB.Core.ObjectName) (prior cut head : Nat) :=
+  dropReader (pinned image prior cut head)
+
+def installed (image : RTDB.Core.ObjectName) (prior cut head : Nat) : State :=
+  { drained image prior cut head with floor := (finished prior cut).floor }
+
+private theorem pin_safe (image : RTDB.Core.ObjectName) (prior cut head : Nat)
+    (advance : prior < cut) : TrimSafe (pinned image prior cut head) prior := by
+  let s := pinned image prior cut head
+  have seeds : Subset s.seeds (allowed image prior) := by
+    intro x seed
+    rcases seed with rfl | ⟨_, _, producer, impossible, _⟩ | ⟨id, root, live, target⟩
+    · exact .inr (.inl ⟨head, rfl⟩)
+    · cases impossible
+    · have value := live.1
+      by_cases zero : id = 0
+      · subst id
+        have eq : recoveryRoot image cut = root := Option.some.inj value
+        rw [← eq] at target
+        rcases expanded image cut head x target with obj | c | ⟨n, same, lo⟩
+        · exact .inl obj
+        · exact .inr (.inl c)
+        · exact .inr (.inr ⟨n, same, Nat.lt_trans advance lo⟩)
+      · by_cases one : id = 1
+        · subst id
+          have eq : (⟨.session image.incarnation, replayTarget prior⟩ : Root) = root :=
+            Option.some.inj value
+          rw [← eq] at target
+          rcases target with direct | ⟨_, _, bad, _⟩ | ⟨first, p, start, rfl, lo, _⟩
+          · cases x <;> simp [State.explicitName, replayTarget] at direct
+          · cases bad
+          · have firstEq : prior + 1 = first := Option.some.inj start
+            exact .inr (.inr ⟨p, rfl, Nat.lt_of_succ_le (firstEq.symm ▸ lo)⟩)
+        · simp [s, pinned, reading, staged, put, zero, one] at value
+  intro p _ hi reached
+  rcases closure_least seeds (follows image prior head) _ reached with
+    impossible | ⟨_, impossible⟩ | ⟨n, eq, lo⟩
+  · cases impossible
+  · cases impossible
+  · cases eq
+    exact Nat.not_lt_of_ge hi lo
+
+private theorem drained_safe (image : RTDB.Core.ObjectName) (prior cut head : Nat) :
+    TrimSafe (drained image prior cut head) cut := by
+  let s := drained image prior cut head
+  have seeds : Subset s.seeds (dropReader (atHead image cut head)).seeds := by
+    intro x seed
+    rcases seed with h | h | ⟨id, root, live, target⟩
+    · exact .inl h
+    · exact .inr (.inl h)
+    · by_cases zero : id = 0
+      · subst id
+        exact .inr (.inr ⟨0, root, live, target⟩)
+      · by_cases one : id = 1
+        · subst id
+          have bad := live.2.2
+          cases bad
+        · have bad := live.1
+          simp [s, drained, dropReader, pinned, reading, staged, put, zero, one] at bad
+  exact fun p pos hi h => cleared image cut head p pos hi
+    (closure_mono (fun _ _ edge => edge) seeds _ h)
+
+/-- A second live suffix root, including a history hold or fork, independently
+caps the bound. Its owner need not be the reader that just left. -/
+theorem remaining_pin {s : State} {id : RootId} {root : Root} {first : Nat}
+    (live : s.live id root) (suffix : root.target.suffix = some first)
+    (positive : 0 < first) (applied : first ≤ s.head) : trimBound s < first := by
+  apply Nat.lt_of_not_ge
+  intro passed
+  exact trim_bound_safe s first positive passed (.seed (.inr (.inr
+    ⟨id, root, live, .inr (.inr ⟨first, first, suffix, rfl, Nat.le_refl _, applied⟩)⟩)))
+
+structure Handoff (image : RTDB.Core.ObjectName) (prior cut head : Nat) : Prop where
+  enter : apply (staged image prior cut head) none
+    (.retain (.session image.incarnation) 1 (replayTarget prior)) = .ok (reading image prior cut head)
+  retain : apply (reading image prior cut head) (some 1)
+    (.retain (.recovery cut) 0 (recoveryRoot image cut).target) = .ok (pinned image prior cut head)
+  heldBound : trimBound (pinned image prior cut head) = prior
+  release : apply (pinned image prior cut head) none (.release 1 .released) =
+    .ok (drained image prior cut head)
+  releasedBound : trimBound (drained image prior cut head) = cut
+  waitingReach : ReplicaTrimAdmission.Reachable (waiting prior cut)
+  blocked : ¬ ReplicaTrimAdmission.mayAuthorize (waiting prior cut) cut
+  leave : ReplicaTrimAdmission.Step (waiting prior cut) (unpinned prior cut)
+  authorize : ReplicaTrimAdmission.Step (unpinned prior cut) (authorized prior cut)
+  completeTrim : ReplicaTrimAdmission.Step (authorized prior cut) (finished prior cut)
+  completed : ReplicaTrimAdmission.Reachable (finished prior cut)
+  floor : (finished prior cut).floor = cut
+  stale : apply (installed image prior cut head) none
+    (.retain (.session image.incarnation) 2 (replayTarget prior)) = .error .belowFloor
+  acquire : ∃ next, apply (installed image prior cut head) none
+    (.retain (.session image.incarnation) 2 (replayTarget cut)) = .ok next ∧
+    next.live 2 ⟨.session image.incarnation, replayTarget cut⟩ ∧ next.reach (.obj image) ∧
+    ∀ p, cut < p → p ≤ head → next.reach (.pos p)
+
+theorem handoff (image : RTDB.Core.ObjectName) (prior cut head : Nat)
+    (advance : prior < cut) (applied : cut ≤ head) : Handoff image prior cut head := by
+  let a := staged image prior cut head
+  let b := reading image prior cut head
+  let c := pinned image prior cut head
+  let d := drained image prior cut head
+  let e := installed image prior cut head
+  let root := recoveryRoot image cut
+  let owner := Owner.session image.incarnation
+  have known : a.known root.target := by
+    obtain ⟨r, _, live, _, _, k⟩ := (complete image cut head).root
+    have same : root = r := Option.some.inj live.1
+    subst r
+    exact k
+  have held := pin_safe image prior cut head advance
+  have included : Subset b.seeds c.seeds := by
+    intro x h
+    rcases h with h | h | ⟨id, r, live, target⟩
+    · exact .inl h
+    · exact .inr (.inl h)
+    · by_cases one : id = 1
+      · subst id
+        exact .inr (.inr ⟨1, r, live, target⟩)
+      · have bad := live.1
+        simp [b, reading, staged, put, one] at bad
+  have bInv : b.inv := by
+    refine ⟨fun _ _ h => h.elim id id, ?_, fun _ h => h⟩
+    exact fun p pos hi h => held p pos hi (closure_mono (fun _ _ edge => edge) included _ h)
+  have noRecovery : ¬ a.recovery := by
+    rintro ⟨_, _, _, live, _⟩
+    have bad := live.1
+    cases bad
+  have enter : apply a none (.retain owner 1 (replayTarget prior)) = .ok b := by
+    have valid : (replayTarget prior).valid a := by
+      simp [Target.valid, replayTarget, a, staged, predecessor]
+    refine apply_of_draft rfl ?_ bInv (fun h => (noRecovery h).elim)
+    have active : a.ended owner = none := rfl
+    have fresh : a.roots 1 = none := rfl
+    have free : a.released 1 = none := rfl
+    have ordinary : recoveryOwner owner = false := rfl
+    simp [draft, active, fresh, free, valid, ordinary] <;> rfl
+  have valid : root.target.valid b := by
+    refine ⟨?_, ?_, ?_⟩
+    · intro p same
+      have eq : cut + 1 = p := Option.some.inj same
+      exact eq ▸ Nat.lt_succ_of_le (Nat.le_of_lt advance)
+    · intro cs same
+      have eq : (⟨cut, some cut⟩ : Cuts) = cs := Option.some.inj same
+      subst cs
+      exact ⟨Nat.zero_le _, applied, fun hi h => by
+        have sameHi : cut = hi := Option.some.inj h
+        subst hi
+        exact ⟨Nat.le_refl _, applied⟩⟩
+    · intro x member
+      have eq : x = .obj image := List.mem_singleton.mp member
+      subst x
+      exact ⟨rfl, fun h => h.elim id id⟩
+  have recovery : completeRecovery b root.target := ⟨known, by simp [root, recoveryRoot], cut, rfl, rfl⟩
+  have cInv : c.inv := ⟨fun _ _ h => h.elim id id, held, fun _ h => h⟩
+  have retain : apply b (some 1) (.retain (.recovery cut) 0 root.target) = .ok c := by
+    refine apply_of_draft rfl ?_ cInv (fun _ => ⟨0, root, cut, ⟨rfl, rfl, rfl⟩, rfl, known⟩)
+    have active : b.ended (.recovery cut) = none := rfl
+    have fresh : b.roots 0 = none := rfl
+    have free : b.released 0 = none := rfl
+    simp [draft, active, fresh, free, valid, recoveryOwner, recovery] <;> rfl
+  have cap : trimBound c < prior + 1 :=
+    remaining_pin (s := c) (id := 1) (root := ⟨owner, replayTarget prior⟩)
+      ⟨rfl, rfl, rfl⟩ rfl (Nat.zero_lt_succ _) (Nat.le_trans advance applied)
+  have bound : trimBound c = prior :=
+    Nat.le_antisymm (Nat.le_of_lt_succ cap) (trim_bound_max (Nat.le_trans (Nat.le_of_lt advance) applied) held)
+  have safe := drained_safe image prior cut head
+  have dInv : d.inv := ⟨fun _ _ h => h.elim id id,
+    fun p pos hi => safe p pos (Nat.le_trans hi (Nat.le_of_lt advance)), fun _ h => h⟩
+  have release : apply c none (.release 1 .released) = .ok d := by
+    refine apply_of_draft rfl ?_ dInv (fun _ => ⟨0, root, cut, ⟨rfl, rfl, rfl⟩, rfl, known⟩)
+    simp [draft, c, d, drained, dropReader, pinned, reading, staged, atHead, put]
+  have basis : ClosureComplete d 0 cut :=
+    ⟨⟨root, cut, ⟨rfl, rfl, rfl⟩, rfl, rfl, known⟩⟩
+  have exactBound := (replacement_bound basis applied).mpr safe
+  have waitReach : ReplicaTrimAdmission.Reachable (waiting prior cut) :=
+    ((prior_reachable prior).next (.acquire _ 1 prior rfl (Nat.le_refl _) (Nat.le_refl _))).next
+      (.publish _ cut (Nat.le_of_lt advance))
+  have blocked : ¬ ReplicaTrimAdmission.mayAuthorize (waiting prior cut) cut :=
+    fun ok => Nat.not_le_of_lt advance (ok 1 prior rfl)
+  have leave : ReplicaTrimAdmission.Step (waiting prior cut) (unpinned prior cut) := .release _ 1
+  have auth : ReplicaTrimAdmission.Step (unpinned prior cut) (authorized prior cut) := by
+    refine .authorize _ cut (Nat.le_of_lt advance) (Nat.le_refl _) ?_
+    intro reader lowest h
+    by_cases same : reader = 1 <;>
+      simp [unpinned, waiting, ReplicaTrimAdmission.setHold, predecessor, same] at h
+  have done : ReplicaTrimAdmission.Step (authorized prior cut) (finished prior cut) :=
+    .complete _ cut (Nat.le_refl _)
+  have floor : e.floor = cut := Nat.max_eq_right (Nat.le_of_lt advance)
+  have eInv : e.inv := by
+    refine ⟨dInv.1, ?_, dInv.2.2⟩
+    intro p pos hi
+    rw [floor] at hi
+    exact safe p pos hi
+  have installedBasis : ClosureComplete e 0 cut :=
+    ⟨⟨root, cut, ⟨rfl, rfl, rfl⟩, rfl, rfl, known⟩⟩
+  obtain ⟨ok, live, _⟩ := reacquire installedBasis eInv floor.le image.incarnation 2 rfl rfl rfl
+  refine ⟨enter, retain, bound, release, exactBound, waitReach, blocked, leave, auth, done,
+    ((waitReach.next leave).next auth).next done, floor,
+    stale_reacquire (s := e) (after := prior) (by rw [floor]; exact advance)
+      image.incarnation 2 rfl rfl rfl, _, ok, live, ?_, ?_⟩
+  · exact .seed (.inr (.inr ⟨0, root, ⟨rfl, rfl, rfl⟩, .inl List.mem_cons_self⟩))
+  · intro p lo hi
+    exact .seed (.inr (.inr ⟨2, _, live, .inr (.inr ⟨cut + 1, p, rfl, rfl, lo, hi⟩)⟩))
+
+/-- The same reader can leave successfully while a distinct installed hold
+continues to require the very first position. No second empty census. -/
+theorem overlapping_hold {image : RTDB.Core.ObjectName} {prior cut head : Nat}
+    (path : Handoff image prior cut head) (advance : prior < cut) (applied : cut ≤ head) :
+    let s := pinned image prior cut head
+    let hold : Root := ⟨.hold 3, replayTarget prior⟩
+    ∃ both after, apply s (some 1) (.retain hold.owner 3 hold.target) = .ok both ∧
+      apply both none (.release 1 .released) = .ok after ∧
+      after.released 1 = some .released ∧ after.live 3 hold ∧ trimBound after = prior := by
+  intro s hold
+  let both := { s with roots := put 3 (some hold) s.roots }
+  let after := dropReader both
+  have inv : s.inv := (apply_sound path.retain).1
+  have valid : hold.target.valid s := by
+    simp [Target.valid, hold, replayTarget, s, pinned, reading, staged, predecessor]
+  have covered : Subset (s.expand hold.target) s.reach :=
+    fun _ h => .seed (.inr (.inr ⟨1, ⟨.session image.incarnation, replayTarget prior⟩,
+      ⟨rfl, rfl, rfl⟩, h⟩))
+  have takeHold : apply s (some 1) (.retain hold.owner 3 hold.target) = .ok both :=
+    held_targets_admit s hold.owner 3 hold.target (some 1) inv rfl rfl rfl valid rfl
+      (by intro h; cases h) covered
+  have subset : Subset after.seeds both.seeds := by
+    intro x h
+    rcases h with h | h | ⟨id, root, live, expandedTarget⟩
+    · exact .inl h
+    · exact .inr (.inl h)
+    · exact .inr (.inr ⟨id, root, ⟨live.1, live.2.1, rfl⟩, expandedTarget⟩)
+  have bothInv := (apply_sound takeHold).1
+  have safe : TrimSafe after prior :=
+    fun p pos hi h => bothInv.2.1 p pos hi (closure_mono (fun _ _ edge => edge) subset _ h)
+  have leave : apply both none (.release 1 .released) = .ok after := by
+    refine apply_of_draft rfl ?_ ⟨fun _ _ h => h.elim id id, safe, fun _ h => h⟩ ?_
+    · simp [draft, after, dropReader, both, s, pinned, reading, staged, atHead, put]
+    · intro _
+      obtain ⟨r, ckpt, live, own, _, known⟩ := (complete image cut head).root
+      exact ⟨0, r, ckpt, ⟨live.1, live.2.1, rfl⟩, own, known⟩
+  have live : after.live 3 hold := ⟨rfl, rfl, rfl⟩
+  have cap := remaining_pin (first := prior + 1) live rfl (Nat.zero_lt_succ _)
+    (Nat.le_trans advance applied)
+  exact ⟨both, after, takeHold, leave, rfl, live, Nat.le_antisymm (Nat.le_of_lt_succ cap)
+    (trim_bound_max (Nat.le_trans (Nat.le_of_lt advance) applied) safe)⟩
+
 end Replacement
 
 theorem authenticated_checkpoint_dependencies {s : State} {id : RootId} {root : Root}
