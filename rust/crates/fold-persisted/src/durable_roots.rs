@@ -1470,6 +1470,11 @@ pub async fn put_birth_root(
             crate::errors::BIRTH_ROOT, "Only a birth root, a fork child's or an empty database's, is written before its head",
         )),
     };
+    if !settled && let (Some(parent), Some(version)) = (parent, source)
+        && !rtdb_lineage::lineage::has_child(store, parent, child).await?
+    {
+        rtdb_lineage::lineage::require_fork_cut(store, parent, version.0).await?;
+    }
     let t_birth_hi = witnessed.map(|witness| witness.upper());
     record_birth(store, child, &root).await?;
     let borrowed = borrowed_catalog(child, &root);
@@ -2298,7 +2303,7 @@ pub(crate) mod tests {
             install(4, [3; 32], Some((7, [8; 32]))).await;
             let pin = lineage::begin_fork_root_pin(store, db, Uuid::from_u128(3), 11, (7, [8; 32])).await.unwrap();
             assert_eq!(point_of(store, db).await, Some((4, [3; 32])), "a birth refuses the pin, so the point is not it");
-            assert!(pin.admit(store).await.unwrap());
+            assert!(pin.admit(store).await.unwrap().is_some());
             assert_eq!(point_of(store, db).await, Some((7, [8; 32])), "control: the admitted pin is owned");
         }
 

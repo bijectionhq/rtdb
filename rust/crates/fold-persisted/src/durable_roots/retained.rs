@@ -58,8 +58,22 @@ impl RegisteredRetainedRoot {
         Err(unregistered())
     }
 
+    /// Reopen only the admitted edge that selected this child's root. A
+    /// different child or a transferred attempt cannot lend its publication.
+    pub async fn require_fork_pin(
+        store: &UnitStore, database: Uuid, child: Uuid, owner: lineage::EdgeOwner, through: Lsn, digest: [u8; 32],
+    ) -> Result<Self> {
+        let manifest = lineage::lineage(store, database).await?;
+        if !manifest.edges.get(&lineage::edge_key(child)).is_some_and(|edge| {
+            edge.owner == owner && edge.roots.contains(&(through.0, digest))
+        }) {
+            return Err(unregistered());
+        }
+        Ok(Self { database, through, digest, reference: None })
+    }
+
     /// Converts the provisional edge pin to a source only after rechecking K11's walk.
-    pub async fn pin_fork(&self, store: &UnitStore, child: Uuid, now: i64) -> Result<()> {
+    pub async fn pin_fork(&self, store: &UnitStore, child: Uuid, now: i64) -> Result<lineage::EdgeOwner> {
         let target = (self.through.0, self.digest);
         loop {
             let pin = lineage::begin_fork_root_pin(store, self.database, child, now, target).await?;
@@ -67,7 +81,7 @@ impl RegisteredRetainedRoot {
                 pin.cancel(store).await?;
                 return Err(error);
             }
-            if pin.admit(store).await? { return Ok(()); }
+            if let Some(owner) = pin.admit(store).await? { return Ok(owner); }
         }
     }
 

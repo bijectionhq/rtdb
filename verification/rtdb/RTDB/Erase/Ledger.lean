@@ -50,6 +50,49 @@ theorem floor_admits (past : List Nat) (g : Nat) :
     rw [generationFloor, List.forall_mem_cons, ← ih]
     omega
 
+/-- The custody head compares versions, never physical root positions or
+protection generations. Each successful fence joins another inclusive cut.
+A stale read can supply neither a matching tag nor a new write. -/
+theorem fork_cas_admits (observed current : Nat) (past : List Nat) (version : Nat) :
+    (decide (observed = current) && decide (generationFloor past ≤ version)) = true ↔
+      observed = current ∧ ∀ cut ∈ past, cut < version := by
+  simp [floor_admits]
+
+/-- At one parent, split first acquisitions at the successful floor CAS.
+The suffix consists of attempts reaching this gate, after other refusals.
+Neither retries nor lost responses remove a prefix identity. -/
+theorem fork_fence_partition (before after : List (Nat × Nat)) (cut child version : Nat)
+    (old : version ≤ cut) :
+    (child, version) ∈ before ++ after.filter (fun birth => decide (cut < birth.2)) ↔
+      (child, version) ∈ before := by
+  simp [List.mem_filter, Nat.not_lt_of_ge old]
+
+/-- The rescan consumes names only. A matching rescan and the archived
+membership check suffice even when an old acquisition won during review. -/
+theorem fork_fence_review (before after : List (Nat × Nat)) (cut child version : Nat)
+    (reviewed otherNames settled : List Nat)
+    (covered : reviewed.all (fun name => decide (name ∈ settled)) = true)
+    (rescan : (before.map Prod.fst ++ otherNames).Perm reviewed)
+    (acquired : (child, version) ∈ before ++ after.filter (fun birth => decide (cut < birth.2))) :
+    child ∈ settled ∨ cut < version := by
+  by_cases old : version ≤ cut
+  · have prior := (fork_fence_partition before after cut child version old).mp acquired
+    have member : child ∈ reviewed := by
+      apply rescan.mem_iff.mp
+      exact List.mem_append.mpr (Or.inl (List.mem_map.mpr ⟨(child, version), prior, rfl⟩))
+    exact Or.inl (of_decide_eq_true (List.all_eq_true.mp covered child member))
+  · exact Or.inr (Nat.lt_of_not_ge old)
+
+theorem fork_fence_control :
+    (7, 4) ∈ ([(7, 4)] : List (Nat × Nat)) ∧
+    (7, 4) ∉ ([(7, 4), (8, 5)] : List (Nat × Nat)).filter (fun birth => decide (4 < birth.2)) ∧
+    (8, 5) ∈ ([(7, 4), (8, 5)] : List (Nat × Nat)).filter (fun birth => decide (4 < birth.2)) := by
+  decide
+
+#print axioms fork_cas_admits
+#print axioms fork_fence_partition
+#print axioms fork_fence_review
+
 /-- Only the arm contributes to its notice. The next local snapshot also
 includes the predecessor, even if a restore has rewound every data row. -/
 theorem floor_join (arm past : List Nat) :

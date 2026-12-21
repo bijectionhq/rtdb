@@ -1046,7 +1046,12 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A missing winner requires a complete new pass under the notice and commissioned medium.
 -- A later worker claim must discover current registrations independently of that frozen scope.
 -- Record each distinct child once by create or tag CAS on the permanent parent head.
--- Before rolling a full 128-child head forward, publish its exact bytes at its immutable ordinal.
+-- Before rolling a full 128-child head forward, freeze the page with a zero floor at its immutable ordinal.
+-- Only the mutable head carries the monotone fork floor, including when its first page has no children.
+-- First acquisition compares the selected logical version against that floor and appends the child under the same tag.
+-- A stale tag restarts admission and a lower cut refuses EraseRetired without publishing a link.
+-- A new child inherits the observed floor before the parent append, so a later nested fork cannot evade the gate.
+-- Disposal retention and replay of an installed link acquire no new cut.
 -- A stopped rollover leaves the full head authoritative until the successful CAS binds its digest.
 -- Read the head and all predecessor pages through ordinal zero, checking parent, digest, adjacent ordinal, fullness and distinct children.
 -- After discovery, reopen every reached head including absent leaves and require the same generation.
@@ -1299,6 +1304,10 @@ rule FamilyEraseCompletesInTwoPhases {
 -- An entry requires a settled archive matching the issuer, position, admission time, legal deadline and exact family mask.
 -- The keeper-witnessed lower bound must strictly exceed the witness window and recorded in-flight deadline and reach the decision lease plus skew.
 -- Retirement records chain the preceding digest with the issuer, exact erase cut, family mask and sorted distinct closed-unit digests.
+-- After checking the settlement and eligibility, fence the issuer at the exclusive retirement floor.
+-- Fence each inheriting parent through the lesser of the erase position and the last version shared with that issuer.
+-- Reopen the permanent scope after all fences and require equality with the reviewed scope before publishing retirement.
+-- An interrupted fence can refuse old forks but never authorizes selector removal or a retirement receipt.
 -- The collector seals the record create-only and advances the monotone retirement head by compare-and-swap before removing ledger data.
 -- The head preserves joined protection-generation floors, the monotone witnessed retired-through timestamp and RetirementWindows before removal.
 -- Binding admission applies the maximum of the commit time and retired-through timestamp against the proposal horizon.

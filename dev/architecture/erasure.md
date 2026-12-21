@@ -80,11 +80,17 @@ Including receipt validation, publication and reopening still use O(R log(R+1)) 
 The archive still needs O(R) identity and discharge state, plus the other receipt evidence.
 Ordered removal still requires current review, including later sources and reader deadlines.
 
-The permanent register at `lineage/<parent>/history/head` holds the latest one to 128 distinct children in registration order.
-A frame has a format byte, parent UUID, big-endian u64 ordinal, 32-byte predecessor digest (zero at ordinal zero) and packed UUIDs, at most 2105 bytes.
-A registration attempt reads the head and searches older pages for an existing child, at most max(1, ceil(d/128)) tagged reads for d existing children.
+The permanent register at `lineage/<parent>/history/head` holds up to 128 distinct children in registration order and a monotone version floor.
+An empty first page requires a positive floor.
+A frame has a format byte, parent UUID, big-endian u64 ordinal, 32-byte predecessor digest (zero at ordinal zero), a big-endian u64 floor and packed UUIDs, at most 2113 bytes.
+A registration attempt reads the parent head and searches older pages for an existing child, at most max(1, ceil(d/128)) tagged reads for d existing children.
+A positive floor adds a child head read and at most one successful child floor write per attempt.
 A new child costs one create or conditional replacement plus one identical-byte publication at `history/<ordinal>` when rolling a full head.
-A stop before the CAS leaves at most a redundant copy of the full head, and concurrent helpers can only freeze identical bytes.
+Immutable pages encode zero for the floor so concurrent helpers freeze identical bytes across a floor advance.
+A new branch installs the observed floor in the child before appending under the parent tag.
+A lost race may leave a stricter child floor but cannot publish a stale cut.
+The permanent append precedes the helpable link edit, so interruption can leave an outstanding identity without a readable image.
+Only an installed matching link bypasses fresh admission, and disposal retains custody independently.
 A lost CAS reply leaves the new edge discoverable if it landed, and retry searches again without deleting anything.
 Building d children can cost quadratic work and contention can force unbounded retries.
 A never-created head means no registrations only under the provider's durable, non-rollback contract.
@@ -93,7 +99,13 @@ The passive `custody::scope` future walks each parent newest first, rejecting du
 It follows the next lower ordinal with the digest supplied by the successor, including across yields.
 After discovery it rereads every head, including absent leaves, and refuses a changed generation.
 Each matching interval contains the end of discovery, so the accepted closure is exact there.
-A registration after its parent's validation can affect a later pass and the inherited mask still applies.
+Before the final retirement scan, each inheriting head closes the reviewed prefix by CAS.
+The issuer closes through its erase position and a descendant through at most its shared ancestry cut.
+Branches off a declared-loss predecessor intersect the cuts along both paths to their common origin.
+This costs one ancestry walk per reviewed member and at most one successful floor write per member, apart from contention.
+An earlier acquisition survives in the scan or prevents agreement with the reviewed names.
+A later first acquisition must pass the floor and still inherits the family mask.
+A partial fence grants no payment, and repeated arrivals can postpone retirement indefinitely.
 Only the complete sorted vector excluding the root escapes to the writer or loss-aware worker.
 Cancellation destroys the continuation.
 The committed notice supplies the issuer and position independently of which ledger keys a listing happens to return.

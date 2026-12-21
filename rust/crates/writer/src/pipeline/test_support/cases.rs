@@ -57,9 +57,9 @@ macro_rules! writer_case_helpers {
 
             let origin = parent.forks().fork_root(child, ForkFrom::AsOf(time)).await.unwrap();
             assert_eq!(origin.point.cap, Some(time), "a time below the head caps the fork");
+            let birth = parent.forks().shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
             assert_eq!(parent.forks().fork(rtdb_value::coord::DatabaseId::from(child), origin.point.at).await.unwrap(),
                 (origin.point.at, origin.point.root));
-            let birth = parent.forks().shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
             put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
             cell.logs.observer(child).adopt_fork(birth.root, birth.basis).await.unwrap();
             cell.writer(child, 1).await

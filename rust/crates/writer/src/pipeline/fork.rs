@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::persisted::{BasisRequest, first_surviving_version_at_or_after, history::{ForkFrom, RestorableRange, basis_retired}, retention_version_at};
+use rtdb_lineage::lineage::EdgeOwner;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_value::coord::{DatabaseId, Lsn as RootLsn, Version};
@@ -118,6 +119,8 @@ impl Projection<'_> {
 /// that point's publication, which the child's `RootBasis::Fork` names, capped at its `through`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChildBasis {
+    child: Uuid,
+    owner: EdgeOwner,
     pub point: PinnedRoot,
     pub parent: Checkpoint,
     exact: Option<ExactFork>,
@@ -136,6 +139,7 @@ struct ExactFork {
 
 /// A fork's cut over a registered parent root its edge now holds.
 struct PinnedFork {
+    owner: EdgeOwner,
     parent: Checkpoint,
     owed: Vec<AppliedClosure>,
     selection: ForkSelection,
@@ -168,8 +172,11 @@ impl ChildBasis {
         RootBasis::Fork { parent: Box::new(self.parent.clone()), cap: self.parent.through }
     }
 
-    async fn registered(&self, store: &UnitStore) -> Result<RegisteredRetainedRoot> {
-        RegisteredRetainedRoot::require_published(store, Uuid::from_u128(self.parent.db.db.0), Lsn(self.point.at), self.point.root).await?.at_checkpoint(&self.parent)
+    async fn registered(&self, store: &UnitStore, child: Uuid) -> Result<RegisteredRetainedRoot> {
+        let parent = Uuid::from_u128(self.parent.db.db.0);
+        if child != self.child { return Err(basis_retired()); }
+        RegisteredRetainedRoot::require_fork_pin(store, parent, child, self.owner, Lsn(self.point.at), self.point.root)
+            .await?.at_checkpoint(&self.parent)
     }
 
     pub(super) fn cut(&self) -> ForkCut {
@@ -248,7 +255,7 @@ impl Forks<'_> {
         use rtdb_fold_persisted::catalog::roots::open_fork;
 
         filter.check()?;
-        let registered = origin.registered(self.database.store.as_ref()).await?;
+        let registered = origin.registered(self.database.store.as_ref(), child).await?;
         let window = rtdb_fold_persisted::durable_roots::birth_window(window)?;
         let fork = origin.fork(origin.cut(), window);
         let (parent_root, _) = registered.image(self.database.store.as_ref()).await?;
@@ -327,10 +334,10 @@ impl Forks<'_> {
     /// records the exact `(position, system_time, valid_time)` cut in `ForkRoot` without scanning parent data pages
     /// or running `rebuild_census` synchronously (census boundary is anchored lazily on open).
     pub async fn shared_birth(
-        &mut self, _child: Uuid, origin: &ChildBasis, window: Duration,
+        &mut self, child: Uuid, origin: &ChildBasis, window: Duration,
         _staging: Option<&WritingForkStaging>,
     ) -> Result<ColdImage> {
-        let _registered = origin.registered(self.database.store.as_ref()).await?;
+        let _registered = origin.registered(self.database.store.as_ref(), child).await?;
         let window = rtdb_fold_persisted::durable_roots::birth_window(window)?;
         let fork = origin.fork(origin.cut(), window);
         ColdImage::of(&ColdRoot::Fork(fork), origin.basis())
@@ -462,6 +469,10 @@ impl Forks<'_> {
                 _ => return Err(basis_retired()),
             };
             let registered = self.registered_root(rtdb_value::coord::Lsn(through), root).await?;
+            let (_, image) = registered.image(self.database.store.as_ref()).await?;
+            rtdb_lineage::lineage::require_fork_cut(
+                self.database.store.as_ref(), registered.database(), image.root_publish.frontier.0,
+            ).await?;
             let (root_lsn, digest) = registered.identity();
             let pinned = rtdb_history::lineage::ForkPinned::new(child, root_lsn, digest);
             let section = rtdb_value::schema::Framed::encode(&pinned)?.into_untyped();
@@ -470,7 +481,10 @@ impl Forks<'_> {
             rtdb_lineage::lineage::open_edge(
                 self.database.store.as_ref(), registered.database(), child.uuid(), self.database.options.wall.now().as_micros(), Some((through, root)),
             ).await?;
-            rtdb_lineage::lineage::root_edge(self.database.store.as_ref(), registered.database(), child.uuid(), through, root).await?;
+            // An old register read cannot turn a provisional edge into a
+            // published source after collection has removed that catalog.
+            let owner = registered.pin_fork(self.database.store.as_ref(), child.uuid(), self.database.options.wall.now().as_micros()).await?;
+            if owner != EdgeOwner::LogPin { return Err(basis_retired()); }
             self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
             Ok((through, root))
@@ -667,12 +681,12 @@ impl Forks<'_> {
             };
             let (at, root) = registered.identity();
             let parent_witnessed = self.database.state().transactions.head().meta.witnessed_lo();
-            let PinnedFork { parent, owed, selection: ForkSelection { cap, exact, window, .. } } = self.open_pinned_fork(registered, child, from, Some(frontier)).await?;
+            let PinnedFork { owner, parent, owed, selection: ForkSelection { cap, exact, window, .. } } = self.open_pinned_fork(registered, child, from, Some(frontier)).await?;
             let witnessed = self.database.keeper_time().await?;
             let birth_time = witnessed.upper();
             let witnessed_floor = Some(parent_witnessed.map_or(witnessed.lower(), |lo| lo.max(witnessed.lower())));
             let exact = exact.map(|(version, time)| ExactFork { version, time, valid_time });
-            Ok(ChildBasis { point: PinnedRoot { at: at.0, root, cap, depth, window }, parent, exact, birth_time, witnessed_floor, owed })
+            Ok(ChildBasis { child, owner, point: PinnedRoot { at: at.0, root, cap, depth, window }, parent, exact, birth_time, witnessed_floor, owed })
         }).await
     }
 
@@ -714,28 +728,18 @@ impl Forks<'_> {
             let registered = RegisteredRetainedRoot::require_published(
                 self.database.store.as_ref(), self.database.options.database, durable.through, root.root_publish.root,
             ).await?;
-            let (point, PinnedFork { owed, .. }) = self.fork_over(registered, &image, child, ForkFrom::Head).await?;
-            let born = async {
-                let witnessed = rtdb_log::KeeperTime::new(lost).witness().await?;
-                let basis = ChildBasis {
-                    point, parent: durable.clone(), exact: None, birth_time, witnessed_floor: Some(witnessed.lower()), owed,
-                };
-                // The successor continues the lost database's history, so it keeps its window.
-                let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database, inherited: None }, point.window)?.with_birth_custody_edep(custody_edep)?;
-                rtdb_fold_persisted::durable_roots::put_birth_root(
-                    self.database.store.as_ref(), child, &cold, Some(witnessed),
-                ).await?;
-                Ok((cold, basis.basis()))
-            }.await;
-            if born.is_err() {
-                // A successor an earlier attempt bore keeps the catalog by its birth reference. The caller's due item closes
-                // the edge when this does not, so the birth's own refusal is the answer.
-                let closed = rtdb_lineage::lineage::close_edge(self.database.store.as_ref(), self.database.options.database, child).await;
-                if let Err(error) = closed {
-                    tracing::warn!(%child, code = %error.code.name, "A refused loss birth's edge stays open until its timer");
-                }
-            }
-            born
+            let (point, PinnedFork { owner, owed, .. }) = self.fork_over(registered, &image, child, ForkFrom::Head).await?;
+            let witnessed = rtdb_log::KeeperTime::new(lost).witness().await?;
+            let basis = ChildBasis {
+                child, owner, point, parent: durable.clone(), exact: None, birth_time, witnessed_floor: Some(witnessed.lower()), owed,
+            };
+            basis.registered(self.database.store.as_ref(), child).await?;
+            // The successor continues the lost database's history, so it keeps its window.
+            let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database, inherited: None }, point.window)?.with_birth_custody_edep(custody_edep)?;
+            rtdb_fold_persisted::durable_roots::put_birth_root(
+                self.database.store.as_ref(), child, &cold, Some(witnessed),
+            ).await?;
+            Ok((cold, basis.basis()))
         }).await
     }
 
@@ -750,11 +754,11 @@ impl Forks<'_> {
             let (image, _) = registered.image(self.database.store.as_ref()).await?;
             let parent = checkpoint(image.clone())?;
             let valid_time = from.valid_time();
-            let (point, PinnedFork { owed, selection, .. }) = self.fork_over(registered, &image, child, from).await?;
+            let (point, PinnedFork { owner, owed, selection, .. }) = self.fork_over(registered, &image, child, from).await?;
             let birth_time = Timestamp(self.database.options.wall.now().as_micros());
             let ForkSelection { witnessed_floor, exact, .. } = selection;
             let exact = exact.map(|(version, time)| ExactFork { version, time, valid_time });
-            Ok(ChildBasis { point, parent, exact, birth_time, witnessed_floor, owed })
+            Ok(ChildBasis { child, owner, point, parent, exact, birth_time, witnessed_floor, owed })
         }).await
     }
 
@@ -776,25 +780,21 @@ impl Forks<'_> {
     async fn open_pinned_fork(
         &mut self, registered: RegisteredRetainedRoot, child: Uuid, from: ForkFrom, ceiling: Option<Version>,
     ) -> Result<PinnedFork> {
-        registered.pin_fork(self.database.store.as_ref(), child, self.database.options.wall.now().as_micros()).await?;
+        let owner = registered.pin_fork(self.database.store.as_ref(), child, self.database.options.wall.now().as_micros()).await?;
         // Once the edge is recorded, disposal will see it before removing a reachable page.
         // A disposal that already passed its last reachability check has written the tombstone.
         let store = self.database.store.as_ref();
         let parent = registered.database();
-        let result = async {
-            if rtdb_reclaim_ledger::collection::CollectionRecords::new(store).is_disposed(parent).await?
-                || !rtdb_lineage::lineage_secrets::has_birth(store, parent).await?
-            {
-                return Err(Anomaly::gone("The fork parent has been disposed"));
-            }
-            let (parent, owed) = self.root_checkpoint(&registered).await?;
-            let selection = self.fork_cut(registered.at_checkpoint(&parent)?, from, ceiling).await?;
-            Ok(PinnedFork { parent, owed, selection })
-        }.await;
-        if result.is_err() {
-            rtdb_lineage::lineage::close_edge(self.database.store.as_ref(), parent, child).await?;
+        // A failed selection owns no exclusive close right. Only the armed
+        // attempt, keeper expiry or settlement may release this shared pin.
+        if rtdb_reclaim_ledger::collection::CollectionRecords::new(store).is_disposed(parent).await?
+            || !rtdb_lineage::lineage_secrets::has_birth(store, parent).await?
+        {
+            return Err(Anomaly::gone("The fork parent has been disposed"));
         }
-        result
+        let (parent, owed) = self.root_checkpoint(&registered).await?;
+        let selection = self.fork_cut(registered.at_checkpoint(&parent)?, from, ceiling).await?;
+        Ok(PinnedFork { owner, parent, owed, selection })
     }
 
     /// Resolve a past position to an exact cut even when it shares its timestamp with the head.
@@ -817,6 +817,7 @@ impl Forks<'_> {
         if asserted_time.is_some_and(|asserted| time != asserted) {
             return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "The exact fork cut disagrees with its recorded time"));
         }
+        rtdb_lineage::lineage::require_fork_cut(self.database.store.as_ref(), database, version.0).await?;
         rtdb_erase_ledger::retirement::require_lineage_basis(
             self.database.store.as_ref(), &self.database.options.domain, database, version.0,
         ).await?;

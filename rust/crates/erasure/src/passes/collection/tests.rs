@@ -2519,6 +2519,12 @@ mod erase_retirement {
         let frontier = retirement::admission_frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().unwrap();
         assert_eq!(frontier.record.through, position);
         assert_eq!(frontier.record.floor, position + 1);
+        let late = Uuid::from_u128(110);
+        let refused = lineage::record_child(&cell.store, DATABASE, late, lineage::Birth::fork(position, None, None), None).await.unwrap_err();
+        assert_eq!(refused.code.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::EraseRetired));
+        assert!(!lineage::has_child(&cell.store, DATABASE, late).await.unwrap());
+        lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None).await.unwrap();
+        lineage::record_child(&cell.store, CHILD, Uuid::from_u128(111), lineage::Birth::fork(2, None, None), None).await.unwrap();
         assert_eq!(frontier.retired_through, Some(Timestamp(EXPIRED)));
         assert_eq!(retirement::generations(&cell.store, DOMAIN, DATABASE).await.unwrap().get(&protection), Some(3));
         assert_eq!(archive.read(DATABASE, position).await.unwrap(), Some(settled));

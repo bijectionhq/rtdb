@@ -2567,6 +2567,36 @@ async fn fork_birth_open_and_unflushed_loss_require_the_registered_birth() {
 }
 
 #[tokio::test]
+async fn a_paused_fork_cannot_borrow_a_replacement_pin_or_publish_below_a_new_fence() {
+    use rtdb_lineage::lineage;
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (parent, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &parent, cold).await;
+    writer.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
+    let window = rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
+    let store = cell.store.as_ref();
+    let picked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
+    let image = writer.forks().shared_birth(CHILD, &picked, window, None).await.unwrap();
+    assert!(writer.forks().shared_birth(COPY, &picked, window, None).await.is_err());
+    lineage::open_birth_edge(store, DATABASE, CHILD, 10, Uuid::from_u128(711), i64::MAX, None).await.unwrap();
+    assert!(writer.forks().shared_birth(CHILD, &picked, window, None).await.is_err());
+    let replacement = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
+    assert!(writer.forks().fork_root(CHILD, ForkFrom::Position(u64::MAX)).await.is_err());
+    writer.forks().shared_birth(CHILD, &replacement, window, None).await.unwrap();
+    lineage::fence_forks(store, DATABASE, u64::MAX).await.unwrap();
+    let retired = Kind::Conflict(rtdb_value::error::ConflictKind::EraseRetired);
+    let pin = writer.forks().fork(COPY.into(), picked.point.at).await.unwrap_err();
+    assert_eq!(pin.code.kind, retired);
+    let lost = writer.forks().fork_lost(&parent, &picked.parent, COPY, picked.birth_time, None).await;
+    assert!(matches!(lost, Err(error) if error.code.kind == retired));
+    let refused = rtdb_fold_persisted::durable_roots::put_birth_root(store, CHILD, &image, None).await.unwrap_err();
+    assert_eq!(refused.code.kind, Kind::Conflict(rtdb_value::error::ConflictKind::EraseRetired));
+    assert!(rtdb_fold_persisted::durable_roots::birth_object(store, CHILD).await.unwrap().is_none());
+    assert!(!lineage::has_child(store, DATABASE, CHILD).await.unwrap());
+}
+
+#[tokio::test]
 async fn a_fork_birth_cannot_register_a_source_root_removed_from_the_inventory() {
     let cell = Cell::new();
     let log = Mem::new();
@@ -3463,8 +3493,8 @@ async fn an_unflushed_lost_forks_erase_still_hides_what_its_successor_inherits()
     let mut parent = wake(&cell, &handle, cold).await;
     parent.apply_transaction(&put(1, 1, "erased in the lost fork")).await.unwrap();
     parent.apply_transaction(&put(2, 2, "kept")).await.unwrap();
-    let forked = parent.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
     for child in [CHILD, COPY] {
+        let forked = parent.forks().fork_root(child, ForkFrom::Head).await.unwrap();
         let birth = parent.forks().shared_birth(child, &forked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None).await.unwrap();
         put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
         handle.sibling(child).adopt_fork(birth.root, birth.basis).await.unwrap();

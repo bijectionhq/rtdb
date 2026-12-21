@@ -1,4 +1,6 @@
 use rtdb_erase_ledger::{erase_ledger, retirement};
+use rtdb_lineage::lineage::{Ancestry, Birth, fence_forks};
+use std::collections::BTreeMap;
 use rtdb_value::error::Result;
 use uuid::Uuid;
 
@@ -43,9 +45,7 @@ impl Reclamation<'_> {
             let now = self.time.witness_scope().await?;
             let Some(receipt) = &archived else { result.pending += 1; break };
             let scope = crate::passes::erasure::erase_scope(self.storage, issuer).await?;
-            if !records.sources_current(receipt, &entry, &scope, now.lower().0).await?
-                || crate::passes::erasure::erase_scope(self.storage, issuer).await? != scope
-            {
+            if !records.sources_current(receipt, &entry, &scope, now.lower().0).await? {
                 result.pending += 1;
                 break;
             }
@@ -53,6 +53,31 @@ impl Reclamation<'_> {
                 result.pending += 1;
                 break;
             };
+            // A racing birth either acquired permanent custody before its parent's
+            // CAS (so the rescan must cover it), or inherited the new floor.
+            let mut origins = BTreeMap::from([(issuer, position)]);
+            let mut losses = Ancestry::of(store, issuer);
+            while let Some(inherited) = losses.parent().await? {
+                if inherited.birth.birth != Birth::DeclaredLoss { break; }
+                origins.insert(inherited.birth.database, position.min(inherited.through));
+            }
+            for &parent in &scope {
+                // A fork off a loss predecessor shares only the prefix up to
+                // both cuts. Its independent later history remains available.
+                let mut through = origins.get(&parent).copied();
+                let mut ancestry = Ancestry::of(store, parent);
+                while through.is_none() {
+                    let Some(inherited) = ancestry.parent().await? else { break };
+                    through = origins.get(&inherited.birth.database).map(|cut| inherited.through.min(*cut));
+                }
+                if let Some(cut) = through {
+                    fence_forks(store, parent, cut + 1).await?;
+                }
+            }
+            if crate::passes::erasure::erase_scope(self.storage, issuer).await? != scope {
+                result.pending += 1;
+                break;
+            }
             let record = retirement::publish(store, domain, eligible).await?;
             retirement::remove(store, objects, domain, issuer, position).await?;
             previous = Some(record);

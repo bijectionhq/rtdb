@@ -392,17 +392,18 @@ pub struct ForkRootPin {
 
 impl ForkRootPin {
     /// Admits the validated root only if the pin remained continuously held.
-    pub async fn admit(mut self, store: &UnitStore) -> Result<bool> {
+    pub async fn admit(mut self, store: &UnitStore) -> Result<Option<EdgeOwner>> {
         let edge = self.lineage.edges.get_mut(&self.child).ok_or_else(fork_pin_moved)?;
+        let owner = edge.owner;
         if edge.roots.contains(&self.root) {
-            return self.manifest.is_current(store, &self.observed).await;
+            return Ok(self.manifest.is_current(store, &self.observed).await?.then_some(owner));
         }
         if edge.newest != Some(self.root) {
             return Err(fork_pin_moved());
         }
         edge.roots.push(self.root);
         edge.newest = edge.roots.first().copied();
-        self.manifest.swap(store, &self.observed, encode(store.keys().entropy().as_ref(), &self.lineage)?).await
+        Ok(self.manifest.swap(store, &self.observed, encode(store.keys().entropy().as_ref(), &self.lineage)?).await?.then_some(owner))
     }
 
     /// Releases the failed candidate if the same revision still holds it.
@@ -840,6 +841,18 @@ pub async fn require_birth_open(store: &UnitStore, child: Uuid, parent: Option<U
     Ok(())
 }
 
+/// Refuse a stale selection before writing birth secrets or catalog references.
+/// Only the eventual custody CAS acquires the child.
+pub async fn require_fork_cut(store: &UnitStore, parent: Uuid, version: u64) -> Result<()> {
+    custody::require_cut(store, parent, version).await
+}
+
+/// Close old cuts in the same permanent register that acquires each child.
+/// A lost response can be retried without lowering any floor.
+pub async fn fence_forks(store: &UnitStore, parent: Uuid, floor: u64) -> Result<()> {
+    custody::fence(store, parent, floor).await
+}
+
 /// Publishes the child's birth before making it visible in the parent's child index.
 pub async fn record_child(
     store: &UnitStore, parent: Uuid, child: Uuid, birth: Birth, t_birth_hi: Option<Timestamp>,
@@ -913,6 +926,9 @@ async fn change_child(store: &UnitStore, parent: Uuid, child: Uuid, change: Chil
             ChildChange::Link(born) => {
                 if recorded.unlinked || born.database != parent || recorded.born_of != Some(born) { return Err(unlinked()); }
                 if !present {
+                    // Register before promising a helpable link. A refused cut must
+                    // never leave an edit that every future helper would have to refuse.
+                    custody::admit(store, parent, child, born.source_through).await?;
                     current.live_children = current.live_children.checked_add(1).ok_or_else(malformed)?;
                 }
                 present
@@ -955,8 +971,7 @@ async fn finish_child_edit(store: &UnitStore, parent: Uuid, pending: ChildEdit) 
                     if lineage(store, parent).await?.child_edit != Some(pending) { return Ok(()); }
                     return Err(unlinked());
                 }
-                // Every helper records the immutable edge before either visible index or the birth object.
-                custody::register(store, parent, child).await?;
+                // The link already acquired permanent custody before its manifest CAS.
                 if born.birth == Birth::DeclaredLoss { loss.write(store, framed(FORMAT, b"")).await?; }
                 entry.write(store, framed(FORMAT, b"")).await?;
                 // A concurrent helper may have completed the link and let disposal finish during the writes above.
@@ -1475,13 +1490,14 @@ mod tests {
             manifest.born_of = Some(born);
             Ok(true)
         }).await.unwrap();
+        custody::admit(&store, parent, first, 7).await.unwrap();
         edit(&store, parent, |manifest| {
             manifest.live_children = 1;
             manifest.child_edit = Some(ChildEdit { id: Uuid::from_u128(4), child: first, change: ChildChange::Link(born) });
             Ok(true)
         }).await.unwrap();
         let before = descendants(&store, parent).await.unwrap();
-        assert!(before.is_empty());
+        assert_eq!(before, [first]);
         let (retry, other) = futures::join!(record_child(&store, parent, first, FORK, None), record_child(&store, parent, second, FORK, None));
         retry.unwrap();
         other.unwrap();
