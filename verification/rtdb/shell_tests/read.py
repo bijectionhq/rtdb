@@ -27,9 +27,9 @@ class ReadShellTests(ShellCase):
             (geometry, "to <= lo);", "to < lo);"),
             (geometry, "from < hi);", "from <= hi);"),
             (geometry, "(false, true) => &edges[1..]", "(false, true) => &edges[..1]"),
-            (signs, "Sign::Minus, asserted, true, entries);\n                    if !surviving.is_empty()",
-             "Sign::Minus, surviving, true, entries);\n                    if !surviving.is_empty()"),
-            (signs, "Sign::Plus, surviving, true", "Sign::Plus, asserted, true"),
+            (signs, "(Sign::Minus, asserted), surviving", "(Sign::Minus, surviving), surviving"),
+            (signs, "(Sign::Minus, asserted), surviving", "(Sign::Minus, asserted), asserted"),
+            (signs, "(Sign::Plus, slice)", "(Sign::Minus, slice)"),
             (signs, "remaining.splice(start..end, surviving", "remaining.splice(start..end, edges"),
         ):
             self.check_rejected_replacements("signed-slice-replacement", law, original, (mutant,))

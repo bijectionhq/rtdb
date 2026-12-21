@@ -100,6 +100,14 @@ pub fn signed<I: ProjectableImage>(
     target: &IndexTarget<'_, I::Backfill>, stamp: (u64, i64), image: &I, sign: Sign, slices: &[(i64, i64)], whole: bool,
     entries: &mut Vec<SignedEntry>,
 ) {
+    signed_change(target, stamp, image, (sign, slices), &[], whole, entries);
+}
+
+/// Retraction and surviving edges share the same version, projection and routing decision.
+fn signed_change<I: ProjectableImage>(
+    target: &IndexTarget<'_, I::Backfill>, stamp: (u64, i64), image: &I,
+    (sign, slices): (Sign, &[(i64, i64)]), surviving: &[(i64, i64)], whole: bool, entries: &mut Vec<SignedEntry>,
+) {
     let projected = image.project(target.added);
     let learned;
     let routing: &dyn VectorRouting = if let Some(router) = target.router {
@@ -117,7 +125,9 @@ pub fn signed<I: ProjectableImage>(
         let all_time = [(i64::MIN, i64::MAX)];
         let slices = if folded { &all_time[..] } else { slices };
         let expiry = if folded { i64::MAX } else { image.expires().unwrap_or(i64::MAX) };
-        for &(from, to) in slices {
+        let changes = slices.iter().map(|&slice| (sign, slice))
+            .chain(surviving.iter().map(|&slice| (Sign::Plus, slice)));
+        for (sign, (from, to)) in changes {
             if from >= to { continue; }
             entries.extend(derived.entries.iter().map(|(key, payload, summary)| {
                 let mut key = key.clone();
@@ -183,10 +193,7 @@ pub fn derive_event<I: ProjectableImage>(
                         signed(target, stamp, &version.image, Sign::Minus, asserted, true, entries);
                     }
                 } else if carries_valid_slices(&target.projection) {
-                    signed(target, stamp, &version.image, Sign::Minus, asserted, true, entries);
-                    if !surviving.is_empty() {
-                        signed(target, stamp, &version.image, Sign::Plus, surviving, true, entries);
-                    }
+                    signed_change(target, stamp, &version.image, (Sign::Minus, asserted), surviving, true, entries);
                 } else if removed {
                     signed(target, stamp, &version.image, Sign::Minus, asserted, true, entries);
                 }

@@ -676,9 +676,9 @@ mod tests {
     };
 
     use crate::{
-        derive::{IndexTarget, ProjectableImage, signed},
+        derive::{IndexTarget, ProjectableImage, derive_event, signed},
         projection::{Kind, Ordered, Projection, RowImage, VersionId},
-        section::{EraseMask, IndexRead, ScanDirection, Section, Sign, ValidSlice},
+        section::{EraseMask, IndexDelta, IndexRead, ScanDirection, Section, Sign, ValidSlice},
         zone_map::section_label_bit,
     };
 
@@ -863,6 +863,51 @@ mod tests {
         let mut text_index = base_descriptor();
         text_index.row_exact = false;
         assert!(!plan_index_coverage(&text_index, &base_request(CoverageQueryShape::Count)).is_index_only());
+    }
+
+    #[test]
+    fn later_delete_retracts_both_survivors_of_a_split_across_sections() {
+        let target = IndexTarget::unrouted(TableRef::new("app", "orders"), 7, Projection {
+            kind: Kind::Ordered(Ordered::SlicedRows { columns: vec!["status".into()] }),
+            partitions: Vec::new(), filters: Vec::new(), sums: Vec::new(), typed_recipe: None,
+        });
+        let version = VersionId { iid: [1; 16], system_from: 10, version: 1, ordinal: 0 };
+        let row = Row {
+            place: b"us".to_vec(), id: b"r1".to_vec(), version, expires: Some(50),
+            status: "open".into(), amount: 10,
+        };
+        let mut held = Vec::new();
+        let mut sections = Vec::new();
+        for (span, put, stamp) in [
+            ((0, 100), Some(row), (1, 10)),
+            ((40, 60), None, (2, 20)),
+            ((20, 80), None, (3, 30)),
+        ] {
+            let mut delta = IndexDelta::new();
+            derive_event(&mut held, span, put, Some(stamp), std::slice::from_ref(&target), &mut delta);
+            let entries = delta.remove(&target.key).unwrap();
+            if stamp.0 == 3 {
+                let signs: Vec<_> = entries.iter().map(|entry| {
+                    let (slice, expiry) = entry.temporal_bounds().unwrap();
+                    assert_eq!((entry.version, entry.at, entry.time, expiry), (version, 3, 30, 50));
+                    (entry.sign, slice.from, slice.to)
+                }).collect();
+                assert_eq!(signs, [(Sign::Minus, 0, 40), (Sign::Minus, 60, 100),
+                    (Sign::Plus, 0, 20), (Sign::Plus, 80, 100)]);
+            }
+            sections.push(Section::new(entries));
+        }
+        let mask = EraseMask::default();
+        let range = prefix_range(ordered_place(b"us"));
+        let visible = |cut, now| {
+            let read = IndexRead::new(&sections, cut, &mask);
+            read.scan_valid_slices(&range, ValidSlice { from: 0, to: 100 }, now)
+                .map(|entry| entry.temporal_bounds().unwrap().0).collect::<Vec<_>>()
+        };
+        assert_eq!(visible(1, 30), [ValidSlice { from: 0, to: 100 }]);
+        assert_eq!(visible(2, 30), [ValidSlice { from: 0, to: 40 }, ValidSlice { from: 60, to: 100 }]);
+        assert_eq!(visible(3, 30), [ValidSlice { from: 0, to: 20 }, ValidSlice { from: 80, to: 100 }]);
+        assert!(visible(3, 50).is_empty());
     }
 
     #[test]
