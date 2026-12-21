@@ -2283,7 +2283,7 @@ theorem Placement.live_retry (placed : Placement line src store i n xs s) (bindi
     have different : t.request ≠ tx.request := fun h => changed (congrArg Retained.Request.canonical h)
     simpa [different] using verdict
 
-private theorem absent_rows (es : List (Retained.Event A)) (r : Retained.State A) (k : Retained.Slot)
+theorem absent_rows (es : List (Retained.Event A)) (r : Retained.State A) (k : Retained.Slot)
     (empty : r.rows k = none) (unused : ∀ tx, Retained.Event.tx tx ∈ es → k ≠ tx.request.slot) :
     (es.foldl Retained.step r).rows k = none := by
   induction es generalizing r with

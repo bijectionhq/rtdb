@@ -1,3 +1,4 @@
+import RTDB.System.Multi.RecoveredRetry
 import RTDB.Repr.Catalog.Pages
 import RTDB.System.Multi.RecoveredImage
 import RTDB.Writer.RootLife
@@ -87,5 +88,104 @@ theorem held_sketch (db through table : Nat) (f : File) (sketch : Nat × Nat)
 #print axioms admitted
 #print axioms closure
 #print axioms held_sketch
+
+open RTDB.System.Multi.RecoveredImage
+
+variable {A E : Type}
+
+structure Payload (A E : Type) where
+  floor : Option Core.Time
+  receipts : List (Retained.Slot × Compact.Row A)
+  effects : List E
+
+private def findRow (key : Retained.Slot) :
+    List (Retained.Slot × Compact.Row A) → Option (Compact.Row A)
+  | [] => none
+  | (slot, row) :: rest => if key = slot then some row else findRow key rest
+
+def Payload.lookup (p : Payload A E) (key : Retained.Slot) := findRow key p.receipts
+
+private def collect (read : Retained.Slot → Option (Compact.Row A)) :
+    List Retained.Slot → List (Retained.Slot × Compact.Row A)
+  | [] => []
+  | k :: ks => match read k with
+    | none => collect read ks
+    | some row => (k, row) :: collect read ks
+
+private theorem find_collect (read : Retained.Slot → Option (Compact.Row A))
+    (k : Retained.Slot) (ks : List Retained.Slot) :
+    findRow k (collect read ks) = if k ∈ ks then read k else none := by
+  induction ks with
+  | nil => simp [collect, findRow]
+  | cons key ks ih =>
+    by_cases same : k = key
+    · subst key
+      cases h : read k <;> simp [collect, h, findRow, ih]
+    · cases h : read key <;> simp [collect, h, findRow, ih, same]
+
+private def slotOf : Retained.Event A → Option Retained.Slot
+  | .tx tx => some tx.request.slot
+  | .floor _ | .erase _ | .restore .. => none
+
+/-- Enumerate touched slots once and sample their final state, preserving
+a withdrawn row without carrying its old decision or admission sample. -/
+def pack (fp : Retained.Request → Core.Digest) (es : List (Retained.Event A))
+    (effects : List E) : Payload A E :=
+  let d := directory (Retained.project es)
+  ⟨d.floor, collect (fun k => (d.lookup k).map (Compact.project fp))
+    (es.filterMap slotOf).eraseDups, effects⟩
+
+theorem lookup_pack (fp : Retained.Request → Core.Digest) (es : List (Retained.Event A))
+    (effects : List E) (k : Retained.Slot) :
+    (pack fp es effects).lookup k =
+      ((directory (Retained.project es)).lookup k).map (Compact.project fp) := by
+  simp only [Payload.lookup, pack, find_collect]
+  split
+  · rfl
+  · rename_i missing
+    have empty : (Retained.project es).rows k = none := by
+      apply absent_rows es (Retained.project []) k rfl
+      intro tx member same
+      exact missing (List.mem_eraseDups.mpr (List.mem_filterMap.mpr
+        ⟨.tx tx, member, congrArg some same.symm⟩))
+    simp [directory, empty]
+
+theorem retry_pack (fp : Retained.Request → Core.Digest) (es : List (Retained.Event A))
+    (effects : List E) (r : Retained.Request) (duration : Nat) (available caughtUp : Bool)
+    (separate : ∀ p t b, (directory (Retained.project es)).lookup r.slot = some ⟨p, t, some b⟩ →
+      caughtUp = true → Retained.reached (Retained.project es).floor r.slot.horizon = false →
+      available = true → Retained.lapsed (Retained.project es).floor r.slot t duration = false →
+      r ≠ b.fingerprint → fp r ≠ fp b.fingerprint) :
+    Compact.retry (pack fp es effects).floor r.slot (fp r) duration available caughtUp
+      ((pack fp es effects).lookup r.slot) =
+      (directory (Retained.project es)).observe (.retry r) duration available caughtUp := by
+  rw [lookup_pack]
+  exact Compact.retry_eq fp _ r duration available caughtUp separate
+
+def file (hash : Bytes → Nat) (codec : Codec (Payload A E)) (name first last : Nat)
+    (p : Payload A E) : File :=
+  ⟨name, hash (codec.encode p), name, first, last, true⟩
+
+/-- Keeping every retry row is insufficient. A substitution with different
+application effects cannot retain the same root under pairwise binding. -/
+theorem substitution (hash : Bytes → Nat) (enc : Encoding) (codec : Codec (Payload A E))
+    (db : Nat) (p q : Payload A E) (different : p.effects ≠ q.effects)
+    (bindFile : hash (codec.encode p) = hash (codec.encode q) → codec.encode p = codec.encode q)
+    (bindPages : DigestInjective hash
+      (checkpointPages hash enc (tree db 11 1 (file hash codec 2 42 48 p)))
+      (checkpointPages hash enc (tree db 11 1 (file hash codec 2 42 48 q)))) :
+    identity hash enc (tree db 11 1 (file hash codec 2 42 48 p)) ≠
+      identity hash enc (tree db 11 1 (file hash codec 2 42 48 q)) := by
+  intro same
+  have eq := root_digest_binds hash enc _ _ bindPages (congrArg Writer.RootLife.RootId.digest same)
+  have files := congrArg required eq
+  have matchFile : file hash codec 2 42 48 p = file hash codec 2 42 48 q :=
+    (List.cons.inj files).1
+  exact different (congrArg Payload.effects
+    (codec.encode_binds (bindFile (congrArg File.digest matchFile))))
+
+#print axioms lookup_pack
+#print axioms retry_pack
+#print axioms substitution
 
 end RTDB.System.Multi.CheckpointMaterial
