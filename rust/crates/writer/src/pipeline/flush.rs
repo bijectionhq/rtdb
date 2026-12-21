@@ -1231,13 +1231,7 @@ impl FlushWriter<'_> {
         })?;
         let seal = seat.writer.committed_seal(head).await
             .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?;
-        let mut bytes = Vec::with_capacity(rtdb_fold_persisted::sections::BATCH_SEAL_BYTES);
-        seal.put(&mut bytes);
-        let bytes = bytes.try_into().map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A batch seal is not a flush cut seal's size"))?;
-        let cut = tip.section(
-            rtdb_value::coord::Lsn(seal.previous_last.0), rtdb_value::coord::Lsn(seal.last.0),
-            rtdb_value::coord::Lsn(seal.commit.0), logkeeper_contract::MAX_APPEND_RECORDS, bytes,
-        )
+        let cut = tip.with_seal(&seal)
             .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "The batch seal does not commit the sampled tip"))?;
         Ok(Some(cut))
     }

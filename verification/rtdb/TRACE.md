@@ -1144,7 +1144,13 @@ The seal must name a nonempty batch ending at the physical predecessor, carry a 
 Both roles check the entire span against the keeper limit for a single append.
 `emitted_own` carries a writer's sampled logical version, physical end and seal bytes through emission, placement, classification and restoration of the reader's matching clock.
 `own_evidence` excludes an empty beacon, an uncommitted end and any different end even without the segment map.
-The projection of positions from the actual seal, its encoding, decoding and authentication remain separate obligations.
+The [own cut proof](dependencies/own_cut/proof.rs) also imports Logkeeper's batch wire codec, positions and append bound at the common production and proof revision.
+`OwnTip::with_seal` takes the span, commitment and retained bytes from one reply.
+`FrameSegment::restore_own` checks the local head and absence of an earlier pending cut before opening the retained array.
+`roundtrip` identifies that array with the bytes appended by `BatchSeal::put` and restores the entire input seal, preserving the reader's clock at the same version.
+`pending` characterizes success for every fixed-width input and `exact_bytes` proves that different accepted arrays yield different seals.
+`crossed_segment` exhibits the same bytes accepted without a seat and refused given a segment base that cuts the batch.
+Authentication, the enclosing catalog codec and the asynchronous transfer of the reply into the caller remain separate obligations.
 `LiveIndex` uses one `BatchClock` for opening, applying one or many writes, absorbing cuts and selecting the boundary.
 `BatchClock::advance` checks the complete staged predecessor, including its time, and returns the position used by the batch tables.
 It rejects a negative transaction before changing the completed clock.

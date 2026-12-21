@@ -1732,6 +1732,21 @@ verification/rtdb/dependencies/packet_cover/area.json	-	verus	keep	r-w1-log-link
 verification/rtdb/dependencies/packet_cover/area.json	packet_cover	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
 verification/rtdb/dependencies/packet_cover/proof.rs	-	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
 verification/rtdb/dependencies/packet_cover/proof.rs	packet_cover	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
+verification/rtdb/dependencies/own_cut/area.json	-	verus	keep	r-w2-fold	Restore the same keeper seal and matching local key through a pending own cut	design	active
+verification/rtdb/dependencies/own_cut/area.json	own_cut	verus	keep	r-w2-fold	Restore the same keeper seal and matching local key through a pending own cut	design	active
+verification/rtdb/dependencies/own_cut/proof.rs	-	verus	keep	r-w2-fold	Restore the same keeper seal and matching local key through a pending own cut	design	active
+verification/rtdb/dependencies/own_cut/proof.rs	own_cut	verus	keep	r-w2-fold	Restore the same keeper seal and matching local key through a pending own cut	design	active
+rust/crates/tx/src/replay/evidence.rs	own_cut	verus	keep	r-w2-fold	Derive the physical extent and retained bytes from the same seal and reopen exactly those bytes	design	active
+rust/crates/tx/src/replay/cut.rs	own_cut	verus	keep	r-w2-fold	Apply the physical placement rule, sampled version and live head checks to pending own cuts	design	active
+rust/crates/tx/src/replay.rs	own_cut	verus	keep	r-w2-fold	Caller supplies the selected segment, completed clock and exact bytes from the cut	design	active
+rust/crates/writer/src/pipeline/flush.rs	own_cut	verus	keep	r-w2-fold	Caller passes the keeper reply directly to own cut emission	design	active
+rust/crates/fold-persisted/src/sections/catalog/cut.rs	own_cut	verus	keep	r-w2-fold	Typed own cut retaining the version and fixed width seal	design	active
+rust/crates/fold-persisted/src/sections/catalog.rs	own_cut	verus	keep	r-w2-fold	Caller carries the cut into the enclosing catalog section	design	active
+rust/crates/fold-persisted/src/live/boundary.rs	own_cut	verus	keep	r-w2-fold	Logical boundary replay used by cut classification	design	active
+rust/crates/log/src/segment_log/replay_order.rs	own_cut	verus	keep	r-w2-fold	Exact physical successor of the sealed end	design	active
+rust/crates/value/src/coord/line.rs	own_cut	verus	keep	r-w2-fold	Distinct physical and logical positions on an own cut	design	active
+rust/crates/value/src/position/key.rs	own_cut	verus	keep	r-w2-fold	Convert the completed transaction to the exact logical version	design	active
+rust/crates/value/src/timestamp.rs	own_cut	verus	keep	r-w2-fold	Matching reader clock survives reopening without borrowing the writer clock	design	active
 verification/rtdb/dependencies/receipt_lifetime/area.json	-	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 verification/rtdb/dependencies/receipt_lifetime/area.json	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 verification/rtdb/dependencies/receipt_lifetime/proof.rs	-	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
@@ -2349,7 +2364,7 @@ rust/crates/value/src/timestamp.rs	segment_boundary	verus	keep	r-w2-fold	Product
 rust/crates/fold-persisted/src/live/boundary.rs	segment_boundary	verus	keep	r-w2-fold	Checked staged order, exact batch position assignment, total boundary selection and replay [rtdb-fold-persisted]	design	active
 rust/crates/fold-persisted/src/live/state/index.rs	segment_boundary	verus	keep	r-w2-fold	Caller opens and absorbs the same clock, projecting stored orders for singleton and grouped writes	design	active
 rust/crates/fold-persisted/src/live/state/staged.rs	segment_boundary	verus	keep	r-w2-fold	Caller retains the checked order and requires the same order for prepared effects	design	active
-rust/crates/tx/src/replay.rs	segment_boundary	verus	keep	r-w2-fold	Caller uses the newest covering segment, projects genesis and own seal coordinates and retains pending empty boundaries on replay	design	active
+rust/crates/tx/src/replay.rs	segment_boundary	verus	keep	r-w2-fold	Caller uses the newest covering segment, projects genesis, passes the retained seal bytes and retains pending empty boundaries on replay	design	active
 rust/crates/tx/src/replay.rs	fold	verus	keep	r-w2-fold	Caller projects retained announcements, reopens the prior basis, supplies position, digest and decoded components and rolls back uncommitted frame charges	design	active
 rust/crates/tx/src/replay/anchor.rs	fold	verus	keep	r-w2-fold	Production anchor identity, decoder error propagation and digest reuse (Recovery.Tail.anchorMatches, link_anchor_matches, warm_identity)	design	active
 rust/crates/tx/src/replay/anchor.rs	checkpoint_readback	verus	merge	r-w2-fold	fold (checkpoint_readback is a link area, not a Verus area)	design	retired
@@ -2363,7 +2378,7 @@ rust/crates/history/src/frame_header/version_line.rs	fold	verus	keep	r-w2-fold	S
 rust/crates/fold-persisted/src/catalog/readback.rs	fold	verus	keep	r-w2-fold	Physical top-page sequence and publication cut, object and fold digest equality, restored version and time (physical_checkpoint_readback)	design	active
 rust/crates/fold-persisted/src/catalog/readback.rs	checkpoint_readback	verus	merge	r-w2-fold	fold (checkpoint_readback is a link area, not a Verus area)	design	retired
 rust/crates/writer/src/flush_cut.rs	segment_boundary	verus	keep	r-w2-fold	Caller checks the frozen transaction against the file publication version	design	active
-rust/crates/writer/src/pipeline/flush.rs	segment_boundary	verus	keep	r-w2-fold	Caller samples the committed own tip, projects the returned seal, rechecks the active segment and selects the boundary fence	design	active
+rust/crates/writer/src/pipeline/flush.rs	segment_boundary	verus	keep	r-w2-fold	Caller samples the committed own tip, passes the returned keeper seal, rechecks the active segment and selects the boundary fence	design	active
 rust/crates/writer/src/pipeline/refresh.rs	segment_boundary	verus	keep	r-w2-fold	Shared segment opening for expiry probe, refresh admission, exact error transfer and withdrawal (opening_at_prefix, admission, failed_refresh)	design	active
 rust/crates/writer/src/pipeline/seat.rs	segment_boundary	verus	keep	r-w2-fold	Caller projects the applied prefix and current segment genesis to choose a boundary or beacon	design	active
 rust/crates/writer/src/pipeline/replay.rs	segment_boundary	verus	keep	r-w2-fold	Caller supplies occupancy and recovery before replay and the applied position, serving seat and segment for a failed refresh	design	active

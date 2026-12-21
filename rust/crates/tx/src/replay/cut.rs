@@ -33,7 +33,7 @@ impl OwnTip {
             Some(FlushCut::Own { through_tx: self.sample().1, seal })
         } else { None },
     ))]
-    pub fn section(
+    pub(super) fn section(
         self, previous: Lsn, last: Lsn, commit: Lsn, bound: usize, seal: [u8; BATCH_SEAL_BYTES],
     ) -> Option<FlushCut> {
         let interior = FrameSegment::Interior { base: self.base };
@@ -275,6 +275,7 @@ impl FrameSegment {
 pub(super) enum OwnError {
     WrongHead,
     Pending,
+    Evidence(BoundaryError),
 }
 
 #[cfg(verus_keep_ghost)]

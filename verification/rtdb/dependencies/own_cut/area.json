@@ -1,0 +1,190 @@
+{
+  "summary": "Prove exact own cut emission and recovery from the production Logkeeper seal bytes, through RTDB's segment placement, batch bound, committed span and matching local transaction clock.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "logkeeper_sources": [
+    "law/src/big_endian.rs",
+    "law/src/acceptance.rs",
+    "contract/src/positions.rs",
+    "contract/src/append_claim.rs",
+    "contract/src/batch_wire.rs"
+  ],
+  "caller_sources": [
+    "rust/crates/tx/src/replay.rs",
+    "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/fold-persisted/src/sections/catalog.rs"
+  ],
+  "required_functions": {
+    "proof::roundtrip": "verification/rtdb/dependencies/own_cut/proof.rs",
+    "proof::exact_bytes": "verification/rtdb/dependencies/own_cut/proof.rs",
+    "proof::pending": "verification/rtdb/dependencies/own_cut/proof.rs",
+    "proof::crossed_segment": "verification/rtdb/dependencies/own_cut/proof.rs",
+    "proof::batch_wire::sizes": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
+    "proof::batch_wire::BatchSeal::same_encoding": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
+    "proof::batch_wire::BatchSeal::batch_fields": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
+    "proof::batch_wire::BatchSeal::bytes": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
+    "proof::batch_wire::BatchSeal::put": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
+    "proof::batch_wire::BatchSeal::parse": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
+    "proof::batch_wire::BatchSeal::from_bytes": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
+    "proof::batch_wire::BatchSeal::decode": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
+    "proof::big_endian::bytes": "verification/rtdb/dependencies/own_cut/big_endian.rs",
+    "proof::big_endian::read_word": "verification/rtdb/dependencies/own_cut/big_endian.rs",
+    "proof::cut::segment_start": "rust/crates/tx/src/replay/cut.rs",
+    "proof::cut::SegmentStart::own_tip": "rust/crates/tx/src/replay/cut.rs",
+    "proof::cut::SegmentStart::opening": "rust/crates/tx/src/replay/cut.rs",
+    "proof::cut::SegmentStart::locate": "rust/crates/tx/src/replay/cut.rs",
+    "proof::cut::FrameSegment::replay": "rust/crates/tx/src/replay/cut.rs",
+    "proof::cut::FrameSegment::sealed": "rust/crates/tx/src/replay/cut.rs",
+    "proof::cut::OwnTip::section": "rust/crates/tx/src/replay/cut.rs",
+    "proof::cut::classify": "rust/crates/tx/src/replay/cut.rs",
+    "proof::cut::own": "rust/crates/tx/src/replay/cut.rs",
+    "proof::cut::OwnTip::with_seal": "rust/crates/tx/src/replay/evidence.rs",
+    "proof::cut::FrameSegment::restore_own": "rust/crates/tx/src/replay/evidence.rs",
+    "proof::replay_order::following": "rust/crates/log/src/segment_log/replay_order.rs",
+    "proof::position::TransactionKey::version": "rust/crates/value/src/position/key.rs",
+    "proof::sections::FlushCut::through_tx": "rust/crates/fold-persisted/src/sections/catalog/cut.rs"
+  },
+  "controls": {
+    "wrong_span": {
+      "defect": "Use the batch end for the previous batch end when writing an own cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/evidence.rs",
+          "find": "self.section(\n            Lsn(seal.previous_last.0),",
+          "replace": "self.section(\n            Lsn(seal.last.0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/evidence.rs",
+          "function": "with_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oversized_output": {
+      "defect": "Allow more records than a single append may carry.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/evidence.rs",
+          "find": "MAX_APPEND_RECORDS, seal.bytes(),",
+          "replace": "usize::MAX, seal.bytes(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/evidence.rs",
+          "function": "with_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oversized_input": {
+      "defect": "Ignore the keeper append limit on restart.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/evidence.rs",
+          "find": "Lsn(seal.commit.0), MAX_APPEND_RECORDS,\n        ) {",
+          "replace": "Lsn(seal.commit.0), usize::MAX,\n        ) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/evidence.rs",
+          "function": "restore_own",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uncommitted": {
+      "defect": "Replace the signed commitment with the purported end of an uncommitted batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/evidence.rs",
+          "find": "Lsn(seal.commit.0), MAX_APPEND_RECORDS,\n        ) {",
+          "replace": "Lsn(seal.last.0), MAX_APPEND_RECORDS,\n        ) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/evidence.rs",
+          "function": "restore_own",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_pending": {
+      "defect": "Recover another own cut before settling its predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/evidence.rs",
+          "find": "let hi = cut::own(latest, through, pending)?;",
+          "replace": "let hi = cut::own(latest, through, false)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/evidence.rs",
+          "function": "restore_own",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_signature": {
+      "defect": "Drop the signature while emitting the fixed-width seal.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
+          "find": "out[BATCH_FIELDS_BYTES..].copy_from_slice(&self.signature.0);",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
+          "function": "bytes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "substitute_root": {
+      "defect": "Decode the plaintext commitment from the physical chain field.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
+          "find": "plain_root.copy_from_slice(&bytes[80..112]);",
+          "replace": "plain_root.copy_from_slice(&bytes[48..80]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
+          "function": "parse",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "oversized_span": {
+      "defect": "Drop the batch span limit even with a valid commit position.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "if last.0 - previous.0 > bound as u64 { return Err(BoundaryError::Misplaced); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "sealed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
