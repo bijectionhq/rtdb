@@ -78,8 +78,7 @@ theorem unregistered (hash : Bytes → Nat) (enc : Encoding) (c : TableCodecs M 
     {s : Survivor} (pages : CheckpointPages Nat) (empty : s.register.winner = none) :
     reopen hash enc c boot s pages = none := by
   unfold reopen
-  rw [empty]
-  rfl
+  rw [empty, Option.bind_none]
 
 /-- Stale winner. The register still names the first image, one packed
 table. Its own pages authenticate, yet they select no three-table catalog,
@@ -129,9 +128,7 @@ def after (k : Customer hash enc c) (d : Disk) (r : Register Nat) : Survivor :=
 theorem installs (k : Customer hash enc c) {r : Register Nat} (free : r.winner = none)
     (d : Disk) (durable : k.Durable d) :
     (install k r d durable).winner = some k.root.digest := by
-  unfold install Register.add
-  rw [free]
-  rfl
+  simp [install, Register.add, free]
 
 /-- Installation survives every later crash: the barrier evidence is about
 the durable media, and the register is durable. -/
