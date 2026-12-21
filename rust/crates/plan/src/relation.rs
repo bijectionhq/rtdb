@@ -115,6 +115,11 @@ pub(crate) mod analyzer_name {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NamedExpr { pub field: Field, pub expr: Expr }
 
+impl NamedExpr {
+    /// This output copies one input slot without evaluating a scalar.
+    pub fn is_positional(&self) -> bool { self.expr.direct_column_id().is_some() }
+}
+
 pub fn unnest_element_type(ty: &LogicalType) -> LogicalType {
     let types = ty.legs().into_iter().filter_map(|ty| match ty {
         LogicalType::List { kind: rtdb_value::logical::ListKind::List | rtdb_value::logical::ListKind::Set | rtdb_value::logical::ListKind::FixedSizeList(_), element } => Some(*element),

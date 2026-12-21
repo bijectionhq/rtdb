@@ -13,7 +13,7 @@ use rtdb_value::{error::Result, value::Value};
 use rtdb_query_operators::apply::{ApplyReuse, BatchApply, BatchApplyPlan, BatchFilteredUnnest, BatchFilteredUnnestPlan, BoundDependent};
 use rtdb_query_operators::{BatchInput, BatchShape, OperatorTemplate, Predicates, Projections, StackedFilters};
 use crate::execution::Execution;
-use crate::limit_bounds::checked_row_count;
+use crate::limit_bounds::{checked_row_count, sort_prefix_len};
 use rtdb_query_operators::{EmittedRelation, join_filters::Pushdowns};
 use rtdb_query_operators::batches::{BatchDistinct, BatchLimit, BatchSet, BatchUnion, BatchUnnest};
 use rtdb_query_operators::literals::{ArrowLiteralCursor, LiteralBatchCursor, materialize_columns};
@@ -391,12 +391,12 @@ async fn build_complex_batches_inner(
             let (offset, limit) = match physical.operator() {
                 Op::SortLimit { offset, fetch, .. } => {
                     let offset = row_limit(offset.as_ref(), &execution).await?.unwrap_or(0);
-                    let count = row_limit(fetch.as_ref(), &execution).await?.unwrap_or(i64::MAX as u64);
-                    if count == 0 && offset == 0 {
+                    let count = row_limit(fetch.as_ref(), &execution).await?;
+                    if count == Some(0) && offset == 0 {
                         let empty = BatchLimit::new(batches.batches, offset, Some(0), execution.context);
                         return Ok(Some(Box::new(empty)));
                     }
-                    (offset, offset.saturating_add(count).min(i64::MAX as u64))
+                    (offset, sort_prefix_len(offset, count))
                 }
                 _ => (0, i64::MAX as u64),
             };

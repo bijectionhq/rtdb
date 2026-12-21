@@ -213,7 +213,7 @@ fn replayable(mut input: &PhysicalNode) -> bool {
             PhysicalOperator::Rename { expressions, .. }
             | PhysicalOperator::Project { expressions }
             | PhysicalOperator::Extend { expressions }
-                if expressions.iter().all(|expression| matches!(expression.expr, Expr::Column { .. })) => {
+                if expressions.iter().all(NamedExpr::is_positional) => {
                 input = &input.children()[0];
             }
             PhysicalOperator::Scan { scan, source, .. } => {
