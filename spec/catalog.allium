@@ -21,6 +21,10 @@
 -- In a singleton live vector, two fixed little-endian u64 counts precede the descriptor body at byte 16.
 -- Its byte count locates the following life vector.
 -- Opening this field alone establishes neither descriptor validity nor the required matching admission evidence.
+-- In the uncontended register recording, staging and promotion advance the prior tag twice at the selected cut.
+-- For a created immutable catalog object, reachability at readback excludes any intervening deletion because its grant would persist.
+-- The protected suffix begins immediately above that cut, even when the publication itself occupies a later position.
+-- Restoring a pin and its descriptor confers no permission to follow the selected file.
 -- Successful traversal binds the top, ordered table references and leaf contents even when the reader obtains its pages independently.
 -- Digest binding is required between the written and fetched bytes at each level.
 -- A newly acquired suffix cannot replace missing catalog bytes or discharge a competing reader's hold.

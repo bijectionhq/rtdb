@@ -1,6 +1,8 @@
 import RTDB.System.Multi.RecoveredImage
 import RTDB.System.Compose.Deployment
 import RTDB.Reclaim.Log
+import RTDB.System.Execution.Storage
+import RTDB.System.Multi.RootPublication
 
 set_option autoImplicit false
 
@@ -291,6 +293,42 @@ theorem Published.reacquired [DecidableEq D] (pub : Published line source store 
   refine ⟨blocked, bound, ⟨next, admitted, pin, tail⟩, position, ?_⟩
   simp [bootCatalog, read, database, position, headerEq, header, pub.won, decoded_write]
 
+/-- Keep the very same fetch, register, object name and decoder.
+Even another valid catalog at that address cannot stand in for the
+published contents. The digest comparison is on the complete pages. -/
+theorem stale_catalog [DecidableEq D] (machine : Compose.State backend)
+    (key : Compose.ObjectKey) (decode : ByteArray → Option (Pages A))
+    (got : RootFetch Nat D (Header D)) (binding : Binding store)
+    (named : got.bytes.catalog = store.digest (writePages image))
+    (valid : store.validPages (writePages image)) (other : Pages A)
+    (supported : store.validPages other) (different : other ≠ writePages image)
+    (stale : retainedPages machine key decode = some other) :
+    bootCatalog machine key decode store.digest store.register got = none := by
+  have mismatch : store.digest other ≠ got.bytes.catalog :=
+    fun same => different (binding.catalog supported valid (same.trans named))
+  simp [bootCatalog, stale, mismatch]
+
+/-- Opening the surviving catalog selects a pin, but its file can
+still be denied even with the correct manifest and descriptor. -/
+theorem retained_denied (opened : Option (Material × Directory A))
+    (restored : opened = some (image.material, directory image.receipts))
+    (access : Repr.Catalog.Cold.Storage) {pin : Pin} {index group slot : Nat}
+    {summary : Repr.Catalog.Cold.Summary} {file : Repr.Catalog.File}
+    (held : image.material.pins[index]? = some pin)
+    (selected : pin.held.archive[group]? = some summary) (chosen : summary.2[slot]? = some file)
+    (manifest : access.manifests summary.1 = some summary.2) (within : file.first ≤ pin.cap)
+    (direct : access.successor pin.child file.name = none)
+    (descriptor : access.metadata file.name = some file.descriptor) :
+    let read := fun files => opened.bind fun view =>
+      view.1.pins[index]?.bind fun saved => serve files saved group slot 0
+    read { access with permitted := fun _ => true } = some (summary, .opened file) ∧
+    read { access with permitted := fun _ => false } = some (summary, .denied) := by
+  intro read
+  have member : file ∈ summary.2 := List.mem_of_getElem? chosen
+  simp [read, restored, held, serve, selected, chosen, Repr.Catalog.Cold.readRun,
+    manifest, member, Nat.not_lt.mpr within, Repr.Catalog.Cold.follow, direct,
+    Repr.Catalog.Cold.terminal, descriptor]
+
 end Reacquisition
 
 #print axioms Published.reacquired
@@ -302,3 +340,93 @@ end Reacquisition
 
 end
 end RTDB.System.Multi.RecoveredImage
+
+namespace RTDB.System.Multi.RootPublication
+
+open RecoveredImage
+open RTDB.Core.Resolve
+open _root_.Logkeeper.Ideal (Sys)
+open _root_.Logkeeper.Composition (RootFetch RootWitness RootRef)
+
+/-- The read samples the deployment at the publication's committed
+readback time. The backend projection, object addressing, supported
+encoding and physical header authentication remain external evidence.
+Neither a decoded catalog nor a logical page lookup is an input. -/
+theorem Publication.retained_catalog {Value W B D X V A : Type} [DecidableEq D]
+    {backend : Compose.Backend Value} (run : Compose.Run (Compose.machine backend))
+    (key : Compose.ObjectKey) (stream : Compose.DatabaseId → Nat)
+    (project : Compose.DatabaseId → backend.State → Sys Nat W B X)
+    {H : D → B → D} {d0 : D} {writerKey : W → Nat}
+    {line : Log.Logkeeper.Timeline H d0 writerKey
+      (fun t => project key.incarnation (run.state t).log)}
+    {source : Source B V A} {store : Store A D} {i : Nat} {p : Plan}
+    {image : Image A} {candidate stored : RootWitness Nat D} {loss : Option (List Nat)}
+    (x : Publication line source store i p image candidate.ref)
+    {xs : List (Chunk V A)} (prior : Run line source i p.id.through xs)
+    (folded : materialize source xs = some image.material)
+    (receipts : image.receipts = Retained.project (events xs))
+    (scope : stream key.incarnation = source.db)
+    (binding : Binding store) (got : RootFetch Nat D (Header D))
+    (completed : RootWitness.Completed store.policy store.hash store.noRoot candidate stored loss got)
+    (valid : store.validHeader got.bytes)
+    (encode : Pages A → Option ByteArray) (decode : ByteArray → Option (Pages A))
+    (roundtrip : ∀ pages b, encode pages = some b → decode b = some pages)
+    {bytes : ByteArray} (encoded : encode (writePages image) = some bytes)
+    {start writer node : Nat} {returned : Option ByteArray} {ledger : Compose.Ledger}
+    (initial : Execution.LedgerReady ((run.state 0).store.ledgers key.incarnation))
+    (ordered : start < x.j) (put : run.action start = .object writer (.put key bytes true))
+    (current : (run.state x.j).store.ledgers key.incarnation = some ledger)
+    {id : Reclaim.RootId} {root : Reclaim.Root}
+    (live : ledger.image.live id root) (owner : root.owner = .recovery p.publishAt)
+    (names : .obj key ∈ root.target.names) (known : ledger.image.known root.target)
+    (suffix : root.target.suffix = some (p.id.through + 1))
+    (read : run.action x.j = .object node (.read key returned)) :
+    let book := p.finish (store.digest (writePages image)) x.prior x.checks
+    book.tag = x.prior.tag + 2 ∧
+    got.db = stream key.incarnation ∧ got.through = p.id.through ∧
+    (book.value.roots p.id.through).winner = some got.bytes.catalog ∧
+    returned = some bytes ∧ returned.bind decode = some (writePages image) ∧
+    bootCatalog (run.state x.j) key decode store.digest store.register got =
+      some (image.material, directory image.receipts) ∧
+    xs.flatten.length = got.through ∧
+    (∀ j target ys, Suffix line source i p.id.through xs j target ys →
+      Run line source j target (xs ++ ys) ∧
+      (bootCatalog (run.state x.j) key decode store.digest store.register got).bind
+        (fun view => replay source view ys) = full source (xs ++ ys)) ∧
+    ∀ pos, p.id.through < pos → pos ≤ ledger.image.head → ledger.image.reach (.pos pos) := by
+  intro book
+  have reach : ledger.image.reach (.obj key) :=
+    .seed (Or.inr (Or.inr ⟨id, root, live, Or.inl names⟩))
+  obtain ⟨present, delivered⟩ :=
+    Execution.created_read_exact run ordered initial put current reach read
+  have closed : Reclaim.ClosureComplete ledger.image id p.id.through :=
+    ⟨⟨root, p.publishAt, live, owner, suffix, known⟩⟩
+  obtain ⟨_, db, digest, through, _⟩ := RootRef.matches_exact completed.matched
+  have database : got.db = source.db := db.trans (congrArg RootRef.db x.emitted)
+  have position : got.through = p.id.through := through.trans (congrArg RootRef.through x.emitted)
+  have same := binding.header valid x.canonical (digest.trans (congrArg RootRef.root x.emitted))
+  have named : got.bytes.catalog = store.digest (writePages image) := congrArg Header.catalog same
+  have pages : retainedPages (run.state x.j) key decode = some (writePages image) := by
+    rw [retainedPages, present]
+    exact roundtrip _ _ encoded
+  have opened : bootCatalog (run.state x.j) key decode store.digest store.register got =
+      some (image.material, directory image.receipts) := by
+    simp [bootCatalog, pages, database, position, same, header, (published x).won, decoded_write]
+  refine ⟨x.generation.1, database.trans scope.symm, position,
+    x.generation.2.trans (congrArg some named.symm), delivered, ?_, opened,
+    prior.slot_count.trans position.symm, ?_,
+    fun _ later applied => Reclaim.recovery_suffix_reached closed later applied⟩
+  · rw [delivered]
+    exact roundtrip _ _ encoded
+  · intro j target ys tail
+    refine ⟨tail.run prior, ?_⟩
+    rw [opened]
+    change replay source (image.material, directory image.receipts) ys = _
+    rw [receipts]
+    unfold full replay
+    unfold materialize at folded
+    simp only [Logkeeper.Fold.machine_checkpoint, folded]
+    rw [directory_suffix _ (coherent (events xs)), directory_suffix _ (coherent [])]
+    simp [events, List.flatten_append, Retained.project]
+
+end RTDB.System.Multi.RootPublication
