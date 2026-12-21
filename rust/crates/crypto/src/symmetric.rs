@@ -10,11 +10,19 @@ use zeroize::Zeroizing;
 pub const GCM_NONCE_BYTES: usize = 12;
 pub const GCM_TAG_BYTES: usize = 16;
 
-pub struct Aes256Gcm(LessSafeKey);
+pub struct Aes256Gcm(
+    #[cfg(not(any(test, feature = "test-support")))] LessSafeKey,
+    #[cfg(any(test, feature = "test-support"))] std::sync::Arc<LessSafeKey>,
+);
 
 impl Aes256Gcm {
     pub fn new(key: &[u8; 32]) -> Self {
-        Self(LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).expect("AES-256 uses a 32-byte key")))
+        let expand = || LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).expect("AES-256 uses a 32-byte key"));
+        #[cfg(any(test, feature = "test-support"))]
+        let cipher = crate::simulation::frame_key(key, expand);
+        #[cfg(not(any(test, feature = "test-support")))]
+        let cipher = expand();
+        Self(cipher)
     }
 
     pub fn seal_in_place_append_tag(&self, nonce: [u8; GCM_NONCE_BYTES], aad: &[u8], plaintext: &mut Vec<u8>) -> Result<(), Unspecified> {
@@ -45,21 +53,40 @@ impl Aes256Gcm {
 pub const SIV_TAG_BYTES: usize = aes_siv::siv::IV_SIZE;
 
 /// AES-256-SIV with separate authenticated data components and a 64-byte key.
-pub struct Aes256Siv(Siv);
+pub struct Aes256Siv(RecordKey);
+
+enum RecordKey {
+    AesSiv(Siv),
+    #[cfg(any(test, feature = "test-support"))]
+    Simulation(crate::simulation::RecordCipher),
+}
 
 impl Aes256Siv {
     pub fn new(key: &[u8; 64]) -> Self {
-        Self(Siv::new(key.into()))
+        #[cfg(any(test, feature = "test-support"))]
+        if crate::simulation::enabled() {
+            return Self(RecordKey::Simulation(crate::simulation::RecordCipher::new(key)));
+        }
+        Self(RecordKey::AesSiv(Siv::new(key.into())))
     }
 
     pub fn seal(&mut self, aad: &[&[u8]], plaintext: &[u8]) -> Result<Vec<u8>, Unspecified> {
-        self.0.encrypt(aad.iter().copied(), plaintext).map_err(|_| Unspecified)
+        match &mut self.0 {
+            RecordKey::AesSiv(cipher) => cipher.encrypt(aad.iter().copied(), plaintext).map_err(|_| Unspecified),
+            #[cfg(any(test, feature = "test-support"))]
+            RecordKey::Simulation(cipher) => cipher.seal(aad, plaintext),
+        }
     }
 
     pub fn open(&mut self, aad: &[&[u8]], sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Unspecified> {
+        let cipher = match &mut self.0 {
+            RecordKey::AesSiv(cipher) => cipher,
+            #[cfg(any(test, feature = "test-support"))]
+            RecordKey::Simulation(cipher) => return cipher.open(aad, sealed),
+        };
         let (tag, encrypted) = sealed.split_first_chunk::<SIV_TAG_BYTES>().ok_or(Unspecified)?;
         let mut plaintext = Zeroizing::new(encrypted.to_vec());
-        self.0.decrypt_in_place_detached(aad.iter().copied(), &mut plaintext, tag.into())
+        cipher.decrypt_in_place_detached(aad.iter().copied(), &mut plaintext, tag.into())
             .map_err(|_| Unspecified)?;
         Ok(plaintext)
     }

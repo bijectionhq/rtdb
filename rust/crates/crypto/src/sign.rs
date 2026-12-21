@@ -118,13 +118,20 @@ impl PublicKey {
             SignatureAlgorithm::EcdsaP256Sha256 => &signature::ECDSA_P256_SHA256_FIXED,
             SignatureAlgorithm::Ed25519 => &signature::ED25519,
         };
-        UnparsedPublicKey::new(algorithm, self.spki()).verify(message, signature).is_ok()
+        self.verify(algorithm, message, signature)
     }
 
     pub fn verify_der_signature(&self, message: &[u8], signature: &[u8]) -> bool {
-        UnparsedPublicKey::new(self.algorithm.der_signature(), self.spki())
-            .verify(message, signature)
-            .is_ok()
+        self.verify(self.algorithm.der_signature(), message, signature)
+    }
+
+    fn verify(&self, algorithm: &'static dyn VerificationAlgorithm, message: &[u8], signature: &[u8]) -> bool {
+        let verify = || UnparsedPublicKey::new(algorithm, self.spki()).verify(message, signature).is_ok();
+        #[cfg(any(test, feature = "test-support"))]
+        if self.algorithm == SignatureAlgorithm::Ed25519 {
+            return crate::simulation::verify_ed25519(self.spki(), message, signature, verify);
+        }
+        verify()
     }
 }
 

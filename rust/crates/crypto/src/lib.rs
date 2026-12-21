@@ -5,3 +5,8 @@ pub mod signed;
 pub mod symmetric;
 
 pub use sign::{ConnectionProof, KeyDigest, PublicKey, SignatureAlgorithm, Signer};
+
+#[cfg(any(test, feature = "test-support"))]
+mod simulation;
+#[cfg(any(test, feature = "test-support"))]
+pub use simulation::{SimFastCryptoGuard, sim_fast_crypto_guard};
