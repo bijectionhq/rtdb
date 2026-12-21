@@ -65,23 +65,37 @@ fn build_writer_properties(
     if options.max_row_group_rows == 0 {
         return Err(invalid("Parquet max_row_group_rows must be positive"));
     }
-    let level = options.zstd_level;
-    #[cfg(feature = "sim")]
-    let level = super::simulation::level(level);
-    let level = ZstdLevel::try_new(level).map_err(invalid)?;
-    let mut builder = WriterProperties::builder()
-        .set_compression(Compression::ZSTD(level))
-        // Row Group flushing is controlled explicitly by `write_event_page` (1-to-1 per page)
-        // and `write` (chunked to `options.max_row_group_rows`).
+    let builder = WriterProperties::builder()
+        // Explicit flushes preserve the mapping between event pages and Row Groups.
         .set_max_row_group_row_count(None)
-        .set_statistics_enabled(EnabledStatistics::Chunk)
         .set_offset_index_disabled(true)
-        .set_column_dictionary_enabled(ColumnPath::from("_iid"), true)
-        .set_column_dictionary_enabled(ColumnPath::from(PHYSICAL_OP_FIELD), true)
         .set_key_value_metadata(Some(vec![KeyValue::new(
             RTDB_LOGICAL_SCHEMA_META_KEY.to_owned(),
             Some(serde_json::to_string(plan.logical_schema.as_ref()).map_err(invalid)?),
         )]));
+
+    let level = options.zstd_level;
+    #[cfg(any(test, feature = "sim"))]
+    let level = match super::simulation::encoding(level) {
+        super::simulation::Encoding::Plain => {
+            // Column properties take precedence over defaults, so skip all production overrides.
+            return Ok(builder
+                .set_compression(Compression::UNCOMPRESSED)
+                .set_encoding(Encoding::PLAIN)
+                .set_dictionary_enabled(false)
+                .set_statistics_enabled(EnabledStatistics::None)
+                .set_bloom_filter_enabled(false)
+                .build());
+        }
+        super::simulation::Encoding::Zstd(level) => level,
+    };
+
+    let level = ZstdLevel::try_new(level).map_err(invalid)?;
+    let mut builder = builder
+        .set_compression(Compression::ZSTD(level))
+        .set_statistics_enabled(EnabledStatistics::Chunk)
+        .set_column_dictionary_enabled(ColumnPath::from("_iid"), true)
+        .set_column_dictionary_enabled(ColumnPath::from(PHYSICAL_OP_FIELD), true);
 
     let phys = &plan.physical_schema;
     for delta_col in [

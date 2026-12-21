@@ -34,42 +34,80 @@ pub const RTDB_LOGICAL_SCHEMA_META_KEY: &str = "rtdb.logical_schema";
 /// Default ZSTD compression level used for cold Parquet runs.
 pub const DEFAULT_ZSTD_LEVEL: i32 = 3;
 
-/// Scoped compression policy for a paused, current-thread simulation runtime.
-#[cfg(feature = "sim")]
+/// Scoped cold writer policy for a paused, current-thread simulation runtime.
+#[cfg(any(test, feature = "sim"))]
 pub mod simulation {
     use std::cell::Cell;
 
     use super::DEFAULT_ZSTD_LEVEL;
 
+    /// The harness identifies the workload before any cold files are written.
+    #[derive(Clone, Copy, Debug)]
+    pub enum ColdRun {
+        BulkChaos(u64),
+        Regression,
+        CorruptionControl,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(super) enum Encoding {
+        Zstd(i32),
+        Plain,
+    }
+
+    const PRODUCTION: Encoding = Encoding::Zstd(DEFAULT_ZSTD_LEVEL);
+
     thread_local! {
-        static LEVEL: Cell<i32> = const { Cell::new(DEFAULT_ZSTD_LEVEL) };
+        static ENCODING: Cell<Encoding> = const { Cell::new(PRODUCTION) };
     }
 
-    pub(super) fn level(configured: i32) -> i32 {
-        if configured == DEFAULT_ZSTD_LEVEL { LEVEL.get() } else { configured }
+    pub(super) fn encoding(configured: i32) -> Encoding {
+        if configured == DEFAULT_ZSTD_LEVEL { ENCODING.get() } else { Encoding::Zstd(configured) }
     }
 
-    /// Use fast Zstd for default cold writes until this run returns or unwinds.
+    /// Scope the entire run, including creation of any files used by corruption controls.
+    pub fn with_cold_writes<T>(kind: ColdRun, run: impl FnOnce() -> T) -> T {
+        let encoding = match kind {
+            ColdRun::BulkChaos(seed) if seed % 8 != 0 => Encoding::Plain,
+            ColdRun::BulkChaos(_) | ColdRun::Regression | ColdRun::CorruptionControl => PRODUCTION,
+        };
+        scoped(encoding, run)
+    }
+
+    /// Use level-one Zstd with full dictionaries and statistics for default cold writes.
     pub fn with_fast_zstd<T>(run: impl FnOnce() -> T) -> T {
-        struct Restore(i32);
+        scoped(Encoding::Zstd(1), run)
+    }
+
+    fn scoped<T>(encoding: Encoding, run: impl FnOnce() -> T) -> T {
+        struct Restore(Encoding);
         impl Drop for Restore {
             fn drop(&mut self) {
-                LEVEL.set(self.0);
+                ENCODING.set(self.0);
             }
         }
-        let _restore = Restore(LEVEL.replace(1));
+        let _restore = Restore(ENCODING.replace(encoding));
         run()
     }
 
     #[test]
-    fn fast_zstd_only_overrides_defaults_inside_the_run() {
+    fn cold_policy_is_scoped_to_default_writes_and_restored_on_unwind() {
+        let current = || encoding(DEFAULT_ZSTD_LEVEL);
         with_fast_zstd(|| {
-            assert_eq!(level(DEFAULT_ZSTD_LEVEL), 1);
-            assert_eq!(level(7), 7);
-            with_fast_zstd(|| assert_eq!(level(DEFAULT_ZSTD_LEVEL), 1));
-            assert_eq!(level(DEFAULT_ZSTD_LEVEL), 1);
+            assert_eq!(current(), Encoding::Zstd(1));
+            with_cold_writes(ColdRun::BulkChaos(9), || {
+                assert_eq!(current(), Encoding::Plain);
+                assert_eq!(encoding(7), Encoding::Zstd(7));
+                with_cold_writes(ColdRun::CorruptionControl, || assert_eq!(current(), PRODUCTION));
+                assert_eq!(current(), Encoding::Plain);
+            });
+            assert_eq!(current(), Encoding::Zstd(1));
         });
-        assert_eq!(level(DEFAULT_ZSTD_LEVEL), DEFAULT_ZSTD_LEVEL);
+        let result = std::panic::catch_unwind(|| {
+            with_cold_writes(ColdRun::BulkChaos(3), || panic!("interrupted run"));
+        });
+        assert!(result.is_err());
+        assert_eq!(current(), PRODUCTION);
     }
 }
 

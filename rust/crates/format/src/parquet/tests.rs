@@ -451,6 +451,58 @@ fn projection_pushdown_skips_unprojected_column_chunks_on_read() {
 }
 
 #[test]
+fn bulk_cold_writes_only_change_column_encoding_and_statistics_on_unsampled_seeds() {
+    use super::simulation::{ColdRun, with_cold_writes};
+    use parquet::basic::{Compression, Encoding};
+
+    let fields = StructFields::from([
+        ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+        ("body".into(), LogicalType::Scalar(ScalarType::Utf8)),
+    ]);
+    let pages = [1u8, 2].map(|id| {
+        let events = [
+            put_event(id, 100, i64::from(id), "first", Some(200)),
+            put_event(id, 110, i64::from(id), "second", Some(210)),
+        ];
+        build_event_batch(&events, Some(fields.clone()), Some(RunEndWidth::I16)).unwrap()
+    });
+    let write = || write_parquet_file(pages[0].schema_ref(), &pages).unwrap();
+    for kind in [
+        ColdRun::BulkChaos(7),
+        ColdRun::BulkChaos(8),
+        ColdRun::BulkChaos(9),
+        ColdRun::Regression,
+        ColdRun::CorruptionControl,
+    ] {
+        let bytes = with_cold_writes(kind, write);
+        assert!(bytes.starts_with(b"PAR1") && bytes.ends_with(b"PAR1"));
+        assert_eq!(PARQUET_FILE.layout_bytes(&bytes).unwrap().page_count(), pages.len() + 2);
+        let mut reader = ParquetEventFile::from_bytes(bytes.into()).unwrap();
+        assert_eq!(reader.page_count(), pages.len());
+        for (index, expected) in pages.iter().enumerate() {
+            let group = reader.parquet_metadata().row_group(index);
+            if matches!(kind, ColdRun::BulkChaos(7 | 9)) {
+                for column in group.columns() {
+                    assert_eq!(column.compression(), Compression::UNCOMPRESSED);
+                    assert!(column.dictionary_page_offset().is_none());
+                    assert!(column.statistics().is_none());
+                    assert!(column.bloom_filter_offset().is_none());
+                    assert!(column.column_index_offset().is_none());
+                    assert!(column.offset_index_offset().is_none());
+                    assert!(column.encodings().all(|e| matches!(e, Encoding::PLAIN | Encoding::RLE)));
+                }
+            } else {
+                assert!(group.columns().iter().all(|c| matches!(c.compression(), Compression::ZSTD(_))));
+                let op = group.columns().iter().find(|c| c.column_path().parts() == ["_op"]).unwrap();
+                assert!(op.dictionary_page_offset().is_some());
+                assert!(op.statistics().is_some());
+            }
+            assert_batches_equivalent(expected, &reader.read_page(index).unwrap());
+        }
+    }
+}
+
+#[test]
 fn leased_parquet_open_charges_once_and_preserves_projection_across_pages() {
     let fields = StructFields::from([
         ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
