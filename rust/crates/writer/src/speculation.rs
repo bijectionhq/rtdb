@@ -270,10 +270,9 @@ struct InFlight {
 
 impl InFlight {
     fn matches_identity(&self, receipt: &Receipt) -> bool {
-        let key = self.write.tx_key();
         self.position == receipt.basis.position() && self.cut == (Cut { basis: receipt.basis, system_time: receipt.system_time })
             && self.key.key == receipt.key && self.key.namespace == self.batch.transaction().receipt_namespace()
-            && u64::try_from(key.tx_id.0).ok() == Some(self.position) && key.system_time == receipt.system_time
+            && receipt.basis.version().transaction_key(receipt.system_time) == Some(self.write.tx_key())
     }
 }
 

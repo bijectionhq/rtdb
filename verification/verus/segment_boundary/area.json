@@ -1,9 +1,14 @@
 {
-  "summary": "A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. The writer rechecks segment kind, head and promised predecessor before emitting any boundary. Replay checks placement before opening a root, retains an empty boundary and recovers the matching local transaction key. Own cut creation and pending replay agree on the committed nonempty batch ending at the sampled tip and preserve the reader’s matching transaction clock.",
+  "summary": "A supplied checkpoint version and time have an exact signed key iff the version fits. A staged tail reopens at its own key. A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. The writer rechecks segment kind, head and promised predecessor before emitting any boundary. Replay checks placement before opening a root, retains an empty boundary and recovers the matching local transaction key. Own cut creation and pending replay agree on the committed nonempty batch ending at the sampled tip and preserve the reader’s matching transaction clock.",
   "flags": [
     "--no-external-by-default"
   ],
   "caller_sources": [
+    "rust/crates/fold-persisted/src/catalog/roots.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/seek.rs",
+    "rust/crates/tx/src/transact/db_writer.rs",
+    "rust/crates/session/src/connection/attached_connection.rs",
+    "rust/crates/writer/src/speculation.rs",
     "rust/crates/fold-persisted/src/live/state/index.rs",
     "rust/crates/fold-persisted/src/live/state/staged.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
@@ -23,6 +28,10 @@
     "rust/crates/log/src/segment_log.rs"
   ],
   "required_functions": {
+    "proof::coord::Version::tx_id": "rust/crates/value/src/position/key.rs",
+    "proof::coord::Version::transaction_key": "rust/crates/value/src/position/key.rs",
+    "proof::laws::transaction_key": "verification/verus/segment_boundary/laws.rs",
+    "proof::laws::installed_tail": "verification/verus/segment_boundary/laws.rs",
     "proof::selection::between": "rust/crates/log/src/seat/selection.rs",
     "proof::selection::select": "rust/crates/log/src/seat/selection.rs",
     "proof::laws::retained_rolls": "verification/verus/segment_boundary/laws.rs",
@@ -98,6 +107,101 @@
     "proof::laws::own_evidence": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
+    "reject_last_id": {
+      "defect": "Reject the largest signed transaction id.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/position/key.rs",
+          "find": "if self.0 > i64::MAX as u64 {",
+          "replace": "if self.0 >= i64::MAX as u64 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/position/key.rs",
+          "function": "tx_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrap_log_version": {
+      "defect": "Wrap an oversized journal version into a pre-log transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/position/key.rs",
+          "find": "if self.0 > i64::MAX as u64 { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/position/key.rs",
+          "function": "tx_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_key_time": {
+      "defect": "Use a placeholder time for a recovered transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/position/key.rs",
+          "find": "tx_id: self.tx_id()?, system_time",
+          "replace": "tx_id: self.tx_id()?, system_time: Timestamp(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/position/key.rs",
+          "function": "transaction_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_new_time": {
+      "defect": "Retain the prior time when a tail is reopened, despite the correct new version.",
+      "mutate": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "find": "let rebuilt = written.unwrap().transaction_key(time);",
+          "replace": "let rebuilt = written.unwrap().transaction_key(at);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "installed_tail",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "discard_time_law": {
+      "defect": "Weaken the shared key implementation and its contract to allow time loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/position/key.rs",
+          "find": "Some(TransactionKey { tx_id: TxId(self.0 as i64), system_time })",
+          "replace": "Some(TransactionKey { tx_id: TxId(self.0 as i64), system_time: Timestamp(0) })"
+        },
+        {
+          "file": "rust/crates/value/src/position/key.rs",
+          "find": "tx_id: self.tx_id()?, system_time",
+          "replace": "tx_id: self.tx_id()?, system_time: Timestamp(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "installed_tail",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "transaction_key",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "own_oversized": {
       "defect": "Drop the batch span limit even with a valid commit position.",
       "mutate": [

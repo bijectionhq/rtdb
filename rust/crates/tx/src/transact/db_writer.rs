@@ -35,7 +35,7 @@ use rtdb_fold_persisted::persisted::CountRange as CountKey;
 use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, anchored_receipt_id, receipt_anchor, receipts_columns};
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PLACEMENT_LOCALITY, Place, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, coord::Cut as Basis, position::{TransactionKey, TxId}, value::Value},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PLACEMENT_LOCALITY, Place, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, coord::Cut as Basis, position::TransactionKey, value::Value},
     rtdb_keys::lineage::LineageKeys,
     rtdb_budget::memory::MemoryBudget,
     rtdb_format::SystemColumn,
@@ -53,9 +53,8 @@ pub(crate) fn need_reads() -> Anomaly {
 pub(crate) fn head_cut(head: &HeadState) -> Cut { head.cut() }
 
 pub(crate) fn tx_key(cut: Cut) -> Result<TransactionKey> {
-    let position = i64::try_from(cut.basis.position())
-        .map_err(|_| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The log position does not fit a transaction id"))?;
-    Ok(TransactionKey { tx_id: TxId(position), system_time: cut.system_time })
+    cut.basis.version().transaction_key(cut.system_time)
+        .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The log position does not fit a transaction id"))
 }
 
 pub(crate) use crate::record_effect::{event_after, event_version, whole_table, written_after};
@@ -1297,6 +1296,7 @@ pub(crate) use rtdb_fold_persisted::meta::index_key;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::position::TxId;
 
     #[test]
     fn row_address_receipts_skip_unaddressed_slots_without_renumbering() -> Result<()> {

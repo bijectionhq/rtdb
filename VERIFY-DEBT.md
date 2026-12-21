@@ -1354,3 +1354,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   The updated shell mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.transaction.TransactionShellTests.test_an_expired_row_is_absent_to_every_read_and_decision_and_no_write_lands_one`.
   Verus checked the production row clock comparison and constructor, including agreement under a typed projection of the expression semantics.
   The generic `Filter::matches_columns` evaluator and caller selection of physical operands remain separate obligations.
+- refactor(value): shared signed transaction keys. Run `signed_keys_round_trip_only_on_the_shared_range`
+  and the native checkpoint, fork, write, SQL basis and session receipt regressions when authorized.
+  The segment boundary proof covers conversion and one staged tail. Native caller execution remains unrun.

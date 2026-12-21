@@ -514,8 +514,8 @@ impl SessionPlacement {
         let mut basis = TxBasis::default();
         for (name, database) in attached.iter() {
             if let Some(cut) = floor.basis_for(&database.database_id()) {
-                let id = i64::try_from(cut.position()).map_err(|_| Anomaly::from_code(crate::errors::INVALID_READ_FLOOR, "A read floor names a position past the log"))?;
-                basis.databases.insert(name.clone(), vec![rtdb_value::position::TxId(id)]);
+                let id = cut.version().tx_id().ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_READ_FLOOR, "A read floor names a position past the log"))?;
+                basis.databases.insert(name.clone(), vec![id]);
             }
         }
         Ok((!basis.databases.is_empty()).then(|| encode_tx_basis(&basis)))

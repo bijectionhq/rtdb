@@ -1160,6 +1160,12 @@ Its constructor uses `TransactionKey::advances` to require strictly increasing p
 `TransactionKey::at_or_before` allows equality only at the same position and time.
 `TransactionKey::version` maps every nonnegative signed transaction position to the same unsigned version and rejects negative positions.
 The writer uses it when sampling an own cut, uploading files and comparing their version with the frozen batch.
+`Version::tx_id` and `Version::transaction_key` accept through `i64::MAX` inclusive.
+`transaction_key` proves both partial inverses and characterizes key equality by version and time together.
+`installed_tail` starts with arbitrary checkpoint and tail versions and times.
+After both keys fit, staging succeeds exactly for a strictly later version and a nondecreasing clock.
+The new batch boundary names that version, replay returns the exact tail key and opening it again leaves no unabsorbed work.
+This proof uses the supplied logical frontier and time. Catalog I/O, projections from roots and receipts, and mapping refusals into session errors remain caller obligations.
 `cut::own` returns the complete local key exactly when the sampled version matches its position and no prior cut awaits publication.
 The wrong-head refusal precedes the pending-cut refusal.
 `SegmentStart::own_tip` checks the segment already has a record and the applied head leaves room for its cut.

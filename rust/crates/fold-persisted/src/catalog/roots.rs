@@ -15,7 +15,7 @@ use rtdb_unit_store::cache::BufferPool;
 use crate::persisted::{BasisHead, BasisRequest, open_basis};
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Kind, Result, UnsupportedKind}, timestamp::Timestamp, coord::{Lsn, Version, Cut as Basis}, position::{TransactionKey, TxId}},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Kind, Result, UnsupportedKind}, timestamp::Timestamp, coord::{Lsn, Version, Cut as Basis}, position::TransactionKey},
     rtdb_value::object::ObjectRef, rtdb_catalog::publish::{ForkEdge, RootPublish},
 };
 use uuid::Uuid;
@@ -181,9 +181,8 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
     if !super::readback::names_publication(root.name.seq, root_publish.through.0, &root.digest, &root_publish.root) {
         return Err(refused(&"the catalog object does not name its published cut and digest"));
     }
-    let tx_id = i64::try_from(root_publish.frontier.0).map(TxId)
-        .map_err(|_| refused(&"a published position exceeds the transaction id range"))?;
-    let flushed = TransactionKey { tx_id, system_time: root_publish.t_through };
+    let flushed = root_publish.frontier.transaction_key(root_publish.t_through)
+        .ok_or_else(|| refused(&"a published position exceeds the transaction id range"))?;
     let head = HeadState::install_with(root, &catalogs.store, Arc::clone(&catalogs.cache),
         LiveIndex::new(Some(flushed), TrieConfig::default()), catalogs.lineage_keys.clone(), catalogs.head_codec(),
         |catalog| catalogs.open_image(catalog)).await
@@ -270,7 +269,7 @@ async fn open_inherited_catalog(
     let cut = Cut { basis: selected.cut(), system_time: recorded };
     let catalog = parent_head.catalog().reincarnate(database_id(database), Version(pin.root_lsn.0))?
         .with_published(parent_meta.head().system_time, parent_meta.retention().readable_window(), None);
-    let tx_id = i64::try_from(pin.root_lsn.0).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
+    let tx_id = Version(pin.root_lsn.0).tx_id().ok_or_else(|| refused(&"the fork position exceeds the transaction id range"))?;
     let edge = ForkEdge { predecessor: database_id(parent), through: pin.root_lsn, evidence: pin.root };
     let root = BirthRoot { version: publication.frontier, time: publication.t_through };
     let mut meta = DbHead::fork_child_at_root_with_valid_time(parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.root_lsn, root, Some(cut), pin.cap.or(selected.effective_cap()), valid_time, edge, catalogs.fold_meta_limits)
@@ -328,7 +327,7 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
 
 async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkRoot, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &str| install_refused(detail);
-    let tx_id = i64::try_from(fork.at).map(TxId).map_err(|_| refused("the fork position exceeds the transaction id range"))?;
+    let tx_id = Version(fork.at).tx_id().ok_or_else(|| refused("the fork position exceeds the transaction id range"))?;
     let owner = fork.catalog_owner();
     let mut catalog = BoundedCatalog::install(
         fork.catalog_root(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache), catalogs.head_codec(),
@@ -395,7 +394,8 @@ pub async fn open_imported_birth(
     let refused = |detail: &dyn std::fmt::Display| install_refused(detail);
     let publish = &imported.root_publish;
     let version = imported.birth_version();
-    let tx_id = i64::try_from(version.0).map(TxId).map_err(|_| refused(&"the imported cut exceeds the transaction id range"))?;
+    let flushed = version.transaction_key(publish.t_through)
+        .ok_or_else(|| refused(&"the imported cut exceeds the transaction id range"))?;
     let mut catalog = BoundedCatalog::install(
         imported.catalog_root(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache), catalogs.head_codec(),
     ).await?;
@@ -432,7 +432,7 @@ pub async fn open_imported_birth(
         meta = meta.imported_birth(*database.as_bytes(), *lost.as_bytes())?.sharing_imported(&losses, version);
         catalog = catalog.reincarnate(database_id(database), version)?;
     }
-    let live = LiveIndex::new(Some(TransactionKey { tx_id, system_time: publish.t_through }), TrieConfig::default());
+    let live = LiveIndex::new(Some(flushed), TrieConfig::default());
     if let Some(floor) = imported.witnessed_floor {
         meta = meta.witnessed(floor);
     }
@@ -486,6 +486,7 @@ pub async fn write_root(
 #[cfg(test)]
 mod tests {
     use crate::catalog::PageCache;
+    use rtdb_value::position::TxId;
     use rtdb_value::coord::TimedCut as Cut;
     use crate::meta::{BranchTable, HeadLimits};
     use {rtdb_budget::memory::MemoryBudget, rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Cut as Basis}};

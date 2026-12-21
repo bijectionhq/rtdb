@@ -14,7 +14,7 @@ use {
         error::{Anomaly, BusyKind, ConflictKind, Kind, Result, Retry},
         id::Place,
         labels::DecisionVisibility,
-        position::{TransactionKey, TxId},
+        position::TransactionKey,
         retry_identity::RetryIdentity,
     },
     rtdb_keys::claims::Claim,
@@ -211,9 +211,8 @@ async fn submit(
 }
 
 fn tx_key(receipt: &OrderedReceipt) -> Result<TransactionKey> {
-    let tx_id = i64::try_from(receipt.basis.position())
-        .map_err(|_| Anomaly::from_code(crate::errors::SESSION_OUTCOME, "A receipt's position exceeds a transaction id").with_prior_use_unknown())?;
-    Ok(TransactionKey { tx_id: TxId(tx_id), system_time: receipt.system_time })
+    receipt.basis.version().transaction_key(receipt.system_time)
+        .ok_or_else(|| Anomaly::from_code(crate::errors::SESSION_OUTCOME, "A receipt's position exceeds a transaction id").with_prior_use_unknown())
 }
 
 fn serialization_failure() -> Anomaly {

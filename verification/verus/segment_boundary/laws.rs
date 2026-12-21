@@ -444,6 +444,56 @@ pub fn transfer(writer: BatchClock, reader: BatchClock, end: Lsn) {
         ((recovered is Some) == (w.tx_id == r.tx_id))));
 }
 
+// The signed id and the version line are partial inverses. This also
+// characterizes equality between a pending write and a receipt's key.
+pub fn transaction_key(version: Version, time: Timestamp, pending: TransactionKey) {
+    let id = version.tx_id();
+    let key = version.transaction_key(time);
+    let back = pending.version();
+    assert((id is Some) == (version.0 <= i64::MAX));
+    assert((key is Some) == (id is Some));
+    assert((back is Some) == (pending.tx_id.0 >= 0));
+    assert((key == Some(pending)) == (back == Some(version) && pending.system_time == time));
+    if let Some(k) = key {
+        assert(id == Some(k.tx_id));
+        let address = k.version();
+        assert(address == Some(version));
+        assert(k.system_time == time);
+    }
+    if let Some(v) = back {
+        let restored = v.transaction_key(pending.system_time);
+        assert(restored == Some(pending));
+    }
+}
+
+// Installation and a single tail decision use the same signed range.
+// The selected logical end replays to the exact tail key. At a second
+// installation this key is already absorbed, even at equal timestamps.
+pub fn installed_tail(frontier: Version, at: Timestamp, next: Version, time: Timestamp, end: Lsn) {
+    let opened = frontier.transaction_key(at);
+    let tail = next.transaction_key(time);
+    assert((opened is Some && tail is Some) == (frontier.0 <= i64::MAX && next.0 <= i64::MAX));
+    let (Some(first), Some(key)) = (opened, tail) else { return };
+    let clock = crate::boundary::opened(Some(first));
+    let empty = clock.select().replay(None);
+    assert(empty == Some(None));
+    let staged = stage(Some(first), key);
+    assert((staged is Some) == (frontier.0 < next.0 && at.0 <= time.0));
+    let Some(order) = staged else { return };
+    let (applied, position) = clock.advance(order).ok().unwrap();
+    assert(position == next);
+    let written = applied.select().section(end).through_tx();
+    assert(written == Some(next));
+    let read = applied.select().replay(written);
+    assert(read == Some(Some(key)));
+    let rebuilt = written.unwrap().transaction_key(time);
+    let reopened = crate::boundary::opened(rebuilt);
+    let latest = reopened.latest();
+    let absorbed = reopened.select().replay(None);
+    assert(latest == Some(key));
+    assert(absorbed == Some(None));
+}
+
 // The complete predecessor must still agree after staging. An initial
 // negative position has no log version even when the predecessor is empty.
 pub fn staged(clock: BatchClock, predecessor: Option<TransactionKey>, key: TransactionKey) {

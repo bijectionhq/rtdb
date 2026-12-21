@@ -13,6 +13,27 @@ pub struct TxId(pub i64);
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
 pub struct TransactionKey { pub tx_id: TxId, pub system_time: Timestamp }
 
+impl Version {
+    /// Transaction ids have a signed representation. The largest positive
+    /// id is addressable, and its successor has no transaction id.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if self.0 <= i64::MAX { Some(TxId(self.0 as i64)) } else { None },
+    ))]
+    pub fn tx_id(self) -> Option<TxId> {
+        if self.0 > i64::MAX as u64 { return None; }
+        Some(TxId(self.0 as i64))
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if self.0 <= i64::MAX {
+            Some(TransactionKey { tx_id: TxId(self.0 as i64), system_time })
+        } else { None },
+    ))]
+    pub fn transaction_key(self, system_time: Timestamp) -> Option<TransactionKey> {
+        Some(TransactionKey { tx_id: self.tx_id()?, system_time })
+    }
+}
+
 impl TransactionKey {
     /// A signed position before the log has no database version.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -45,5 +66,28 @@ impl TransactionKey {
     pub fn at_or_before(self, through: Self) -> bool {
         (self.tx_id.0 == through.tx_id.0 && self.system_time.0 == through.system_time.0)
             || through.advances(Some(self))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signed_keys_round_trip_only_on_the_shared_range() {
+        for time in [Timestamp(i64::MIN), Timestamp(0), Timestamp(i64::MAX)] {
+            for id in [0, 1, i64::MAX] {
+                let key = TransactionKey { tx_id: TxId(id), system_time: time };
+                let version = Version(id as u64);
+                assert_eq!(version.transaction_key(time), Some(key));
+                assert_eq!(key.version(), Some(version));
+            }
+            for version in [Version(i64::MAX as u64 + 1), Version(u64::MAX)] {
+                assert_eq!(version.transaction_key(time), None);
+            }
+            for id in [i64::MIN, -1] {
+                assert_eq!(TransactionKey { tx_id: TxId(id), system_time: time }.version(), None);
+            }
+        }
     }
 }
