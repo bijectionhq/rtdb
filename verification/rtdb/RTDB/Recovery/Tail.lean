@@ -929,6 +929,78 @@ theorem work_under_loss {target limit floor last : Nat} {pages : List (Reply log
   · rw [List.length_append, List.length_replicate]
     omega
 
+private theorem prepend_trims {target : Nat} {last : Reply log} {finish : List (PassReply log)}
+    (done : readRetained target 1 (target + 1) target (.target target) [] finish =
+      some (target + 1, target + 1, [last]))
+    (prior remaining : Nat) (room : prior + remaining = target) :
+    ∃ passes, readRetained target 1 (prior + 1) prior (.target target) [] passes =
+        some (target + 1, target + 1, [last]) ∧
+      passes.length = remaining + finish.length ∧
+      (responses passes).length = remaining + (responses finish).length ∧
+      (passes.filterMap PassReply.trimmed).length =
+        remaining + (finish.filterMap PassReply.trimmed).length ∧
+      decoded passes = decoded finish := by
+  induction remaining generalizing prior with
+  | zero =>
+    have same : prior = target := by omega
+    subst prior
+    exact ⟨finish, done, by simp, by simp, by simp, rfl⟩
+  | succ n ih =>
+    obtain ⟨steps, run, count, served, trims, frames⟩ := ih (prior + 1) (by omega)
+    let b : PassReply log := ⟨[], some (target + 2), some (prior + 2)⟩
+    have restart : Log.Retained.retry (.target target) prior target (prior + 2) none =
+        some target := Log.Retained.retry_iff.mpr ⟨target, rfl, by omega, by omega, by simp⟩
+    refine ⟨b :: steps, ?_, by rw [List.length_cons]; omega, ?_, ?_, ?_⟩
+    · simpa only [readRetained, readPass, b, restart, show prior + 2 - 1 = prior + 1 by omega] using run
+    · simp [responses, b, served, Nat.succ_add]
+    · simp [b, trims, Nat.succ_add]
+    · simpa [decoded, b] using frames
+
+/-- Every nonzero final cut attains all three bounds in the same run.
+Trim one position per attempt, probe a sealed segment for the last
+publication and end at an empty active segment. The single delivered
+record can name the checkpoint of the entire requested prefix. -/
+theorem retained_sharp (priorLog : List E) (beacon : E) (losses : Nat) :
+    let target := priorLog.length
+    let history := priorLog ++ [beacon]
+    ∃ (passes : List (PassReply history)) (last : Reply history)
+      (attempts : List (Option (Response history))),
+      readRetained target 1 1 0 (.target target) [] passes =
+        some (target + 1, target + 1, [last]) ∧
+      last.reads = [⟨target + 1, target + 1, target + 1, beacon⟩] ∧
+      decoded passes + (passes.filterMap PassReply.trimmed).length = target + 1 ∧
+      passes.length = (target + 1) + 2 ∧
+      attempts.filterMap id = responses passes ∧
+      (attempts.filter Option.isNone).length = losses ∧
+      attempts.length = (target + 1) + 1 + losses := by
+  intro target history
+  let view : Log.View E := ⟨history, target, by simp [history, target]⟩
+  have seen : view.head = target + 1 := by simp [Log.View.head, view, history, target]
+  let last : Reply history := ⟨view, ⟨target, target + 1, Nat.le_refl _, by omega, by omega⟩,
+    List.prefix_refl _, Nat.lt_succ_self _⟩
+  let empty : PassReply history := ⟨[], some (target + 2), none⟩
+  let one : PassReply history := ⟨[last], some (target + 2), none⟩
+  let finish := [empty, one, empty]
+  have record : last.reads = [⟨target + 1, target + 1, target + 1, beacon⟩] := by
+    simp [last, Reply.reads, Log.Page.records, view, history, target, Log.View.head]
+  have done : readRetained target 1 (target + 1) target (.target target) [] finish =
+      some (target + 1, target + 1, [last]) := by
+    have read : readPass 1 (target + 1) target none [last] =
+        some (target + 1, some (target + 1)) := by
+      simp [readPass, last, Log.Page.observedHead, seen]
+    simp [finish, empty, one, readRetained, read, readPass.eq_1, Log.Retained.advance,
+      Log.Retained.promise, Log.Retained.span]
+  obtain ⟨passes, loaded, count, served, trims, frames⟩ := prepend_trims done 0 target (by simp)
+  have lengths : finish.length = 3 ∧ (responses finish).length = 2 ∧
+      (finish.filterMap PassReply.trimmed).length = 0 := ⟨rfl, rfl, rfl⟩
+  have size : decoded finish = 1 := by simp [decoded, finish, empty, one, record]
+  let attempts := List.replicate losses none ++ (responses passes).map some
+  have visible : attempts.filterMap id = responses passes := by simp [attempts]
+  have issued : attempts.length = losses + (responses passes).length := by simp [attempts]
+  have total := count_losses attempts
+  rw [visible] at total
+  exact ⟨passes, last, attempts, loaded, record, by omega, by omega, visible, by omega, by omega⟩
+
 /-- The first page carries evidence through position four. A trim at
 the second position discards its record but keeps that obligation.
 Restarting to the original target of three alone cannot complete. -/

@@ -1403,6 +1403,8 @@ The same positions name the same entries across any writer change that extends t
 `Tail.work_under_loss` counts nonempty page responses, trim reports and the optional terminal empty probe.
 If the transport retries a lost reply without advancing the reader, the request count equals the visible response count plus losses and is at most `c + 1 + losses`.
 Inserting arbitrarily many losses preserves the response sequence, so no finite bound on attempts follows without a loss bound.
+`Tail.retained_sharp` reaches all three upper bounds at once for every positive final cut and every loss count.
+The reader skips one trimmed position per attempt, obtains a single record from a sealed segment and ends on the empty active segment.
 The model does not bound physical reads, internal replication or retries that abandon the entire invocation.
 `CheckpointReadback.selected_replay` composes this computation with publication selection, physical readback, clipping and suffix replay.
 It gives the exact final position and fold, every ordered suffix receipt with its original ordinal, the lengths decoded and replayed and the page and pass bounds.
