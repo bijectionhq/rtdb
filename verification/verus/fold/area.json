@@ -1339,6 +1339,11 @@
           "file": "verification/verus/fold/journal_pages.rs",
           "function": "resume_preserves_the_anchor",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "function": "unchanged_verifies_one_anchor",
+          "category": "assertion failed"
         }
       ]
     },
