@@ -48,6 +48,7 @@ import RTDB.System.Multi.PhysicalRetirement
 import RTDB.System.Multi.ProducedSuffix
 import RTDB.System.Multi.ProducedGates
 import RTDB.System.Multi.ProducedPublication
+import RTDB.System.Multi.RewriteRetention
 import RTDB.System.Multi.RetirementA
 import RTDB.System.Multi.Restart
 import RTDB.System.Multi.RewriteRefinement

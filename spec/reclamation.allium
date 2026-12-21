@@ -35,6 +35,10 @@
 -- The release operation names only the ID, so authenticating the caller remains external.
 -- At an applied cut, trim after that release is safe exactly when no dependency from the head, in-flight allocations or other live roots reaches a positive position through the cut.
 -- Replica trim authorization bounds physical completion, including across a lost release.
+-- A rewrite closes each selected input lifetime at publication, excluding the publication cut.
+-- Earlier readers inside that lifetime and retained checkpoint descriptors independently require the old backing.
+-- A pending provider send prevents close even after an identical retry answers.
+-- Forgetting a paid transfer destination preserves the permanent closed name.
 -- A completed storage trim neither expires a retry claim nor unmasks an erased result.
 -- For a decided suspension, the recorded segment reading and the already dropped prefix bound the permitted sweep.
 -- Releasing the reader cannot substitute for that reading or for the protected predecessor basis.
