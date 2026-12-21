@@ -11,7 +11,8 @@ Quantities are bytes of one database: `T` is the keeper quota (`CellLimits::quot
 held stock plus the group's charge fits its ceiling.
 Retained bytes fall only when a read reports a higher stand floor (`RTDB.Writer.RetainedRelease`): on a continuing
 seat, after a covered segment drop answered `Dropped` under a published root, which needs flush-class appends; a
-keeper's trim inside a retained segment lowers nothing until that drop or a boot.
+keeper's trim inside a retained segment lowers nothing until that drop, a boot, or a verify read at a head the keepers
+trimmed through exactly.
 
 This is a byte budget per quota.
 It counts no positions: an abstract schedule of `k` slots costs at least `k` bytes natively, so slot

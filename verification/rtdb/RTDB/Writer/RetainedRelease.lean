@@ -1,9 +1,11 @@
+import RTDB.Writer.RecordCharge
+
 /-!
 # Which acknowledgement lowers the writer's retained log charge
 
 The writer's native log stock is `Committed::retained_bytes` (rust/crates/tx/src/replay.rs), the `Charges` total
 (rust/crates/tx/src/replay/charges.rs): one row per applied record above the state's floor, each the keeper charge
-`retained_charge(len) = max 1 len` (rust/crates/log/src/segment_log/charge.rs). `LogBudget::admit`
+`RTDB.Writer.RecordCharge.retained` of its stored length, summed by `RecordCharge.total`. `LogBudget::admit`
 (`RTDB.Writer.LogHeadroom`) adds a group's charges to this stock.
 
 The stock falls in exactly one place, `Committed::trim_to`, by `Charges::trim(removed)` with
@@ -28,9 +30,9 @@ further behind restarts, which is a boot. A boot reads the retained prefix from 
 * the rollback of an interrupted or refused candidate restores the stock it started from (`rollbackRestores`). It is
   not a release.
 
-`continuing` and `rebooted` are the separating history: one seat holding positions 6–20, segment 6–18 then 19–20,
-keepers trimmed through 13. The continuing seat keeps all fifteen charges, a reboot keeps seven, and the drop of
-segment 6–18 leaves two on either.
+`continuing` and `rebooted` are the separating history: one seat holding positions 6–20 at the least record charge
+(242 bytes, `RecordCharge.charge_floor`), segment 6–18 then 19–20, keepers trimmed through 13. The continuing seat
+keeps all fifteen charges, a reboot keeps seven, and the drop of segment 6–18 leaves two on either.
 
 Units are retained-charge bytes of one database. A drop deducts at `Dropped`, before the segment's bytes are known to
 be absent: a key tombstone, a key lease deadline, a cold page or a third copy can still hold them. This module says
@@ -39,27 +41,7 @@ nothing about physical absence.
 
 namespace RTDB.Writer.RetainedRelease
 
-/-- `retained_charge`: at least one byte even for an empty payload. -/
-def charge (len : Nat) : Nat := if len = 0 then 1 else len
-
-theorem charge_pos (len : Nat) : 0 < charge len := by
-  unfold charge
-  split <;> omega
-
-def total : List Nat → Nat
-  | [] => 0
-  | r :: rs => r + total rs
-
-theorem total_append (a b : List Nat) : total (a ++ b) = total a + total b := by
-  induction a with
-  | nil => simp only [List.nil_append, total, Nat.zero_add]
-  | cons r rs ih =>
-    simp only [List.cons_append, total, ih]
-    omega
-
-theorem total_split (rows : List Nat) (k : Nat) :
-    total (rows.take k) + total (rows.drop k) = total rows := by
-  rw [← total_append, List.take_append_drop]
+open RTDB.Writer.RecordCharge (total total_append)
 
 theorem total_take_pos (rows : List Nat) (k : Nat) (pos : ∀ r ∈ rows, 0 < r) (hk : 0 < k)
     (len : 0 < rows.length) : 0 < total (rows.take k) := by
@@ -98,7 +80,8 @@ def Prefix.rollback (p : Prefix) (kept : Nat) : Prefix := ⟨p.floor, p.rows.tak
 
 /-- The trim is exact: what stays plus what is freed is what was held. No truncation. -/
 theorem trimExact (p : Prefix) (φ : Nat) : (p.trimTo φ).held + p.freed φ = p.held := by
-  have h := total_split p.rows (p.removed φ)
+  have h := RTDB.Writer.RecordCharge.trim_frees p.rows (p.removed φ)
+  simp only [RTDB.Writer.RecordCharge.trimmed] at h
   simp only [Prefix.held, Prefix.trimTo, Prefix.freed]
   omega
 
@@ -185,20 +168,20 @@ theorem observeDropped (p : Prefix) (base : Nat) :
 
 /-! ## The separating history -/
 
-/-- Positions 6–20 in one charge each: segment 6–18, then 19–20. -/
-def seat : Prefix := ⟨6, List.replicate 15 1⟩
+/-- Positions 6–20 at the least record charge: segment 6–18, then 19–20. -/
+def seat : Prefix := ⟨6, List.replicate 15 242⟩
 
 /-- A continuing seat after the keepers trimmed through 13 inside segment 6–18: the trim and the floor raise are
 answered, and the stand floor is still 6. -/
 def continuing : Prefix := (seat.observe .keeperTrim).observe .floorRaised
 
 /-- A boot after the same trim reads 14–20 from the keepers. -/
-def rebooted : Prefix := seat.observe (.boot 14 (List.replicate 7 1))
+def rebooted : Prefix := seat.observe (.boot 14 (List.replicate 7 242))
 
 theorem separated :
-    continuing.held = 15 ∧ rebooted.held = 7 ∧
-      (continuing.observe (.dropped 19)).held = 2 ∧ (rebooted.observe (.dropped 19)).held = 2 ∧
-      dropFreed continuing 19 = 13 ∧ dropFreed rebooted 19 = 5 := by
+    continuing.held = 15 * 242 ∧ rebooted.held = 7 * 242 ∧
+      (continuing.observe (.dropped 19)).held = 2 * 242 ∧ (rebooted.observe (.dropped 19)).held = 2 * 242 ∧
+      dropFreed continuing 19 = 13 * 242 ∧ dropFreed rebooted 19 = 5 * 242 := by
   decide
 
 end RTDB.Writer.RetainedRelease
