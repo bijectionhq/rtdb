@@ -26,6 +26,9 @@ import RTDB.System.Multi.LossInquiry
 import RTDB.System.Multi.RepeatedFaults
 import RTDB.System.Multi.Logkeeper
 import RTDB.System.Multi.ReaderEnrollment
+import RTDB.System.Multi.ReaderTurnover
+import RTDB.System.Multi.ReclamationBudget
+import RTDB.System.Multi.SuccessorInstallation
 import RTDB.System.Multi.Record
 import RTDB.System.Multi.RegisteredTrim
 import RTDB.System.Multi.RegisteredPublication
