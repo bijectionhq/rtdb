@@ -2246,9 +2246,8 @@ struct ColumnarPut {
     units: Vec<Vec<u8>>,
     expires: Option<i64>,
     written: Option<Basis>,
-    /// One entry per column in `def.columns`: `Some((field, 1-row zero-copy ArrayRef slice))`
-    /// for columns needed by projection or filtering, `None` when absent/null/unneeded.
-    cells: Vec<Option<(arrow_schema::FieldRef, arrow_array::ArrayRef)>>,
+    /// Keep the page array and dense put offset together until history resolution and ordering finish.
+    cells: Vec<Option<(arrow_schema::FieldRef, arrow_array::ArrayRef, usize)>>,
     charged: usize,
 }
 
@@ -2381,11 +2380,9 @@ fn columnar_put<'a>(
                 cells_vec.push(None);
                 continue;
             }
-            if let Some((field, array, row)) = event.put_column(&column.name) {
-                // Zero-copy 1-row Arrow buffer slice — no BTreeMap or Value allocation.
-                let sliced = array.slice(row, 1);
+            if let Some((field, array, row)) = event.shared_put_column(&column.name) {
                 charged = charged.saturating_add(32);
-                cells_vec.push(Some((Arc::clone(field), sliced)));
+                cells_vec.push(Some((Arc::clone(field), Arc::clone(array), row)));
             } else {
                 cells_vec.push(None);
             }
@@ -2665,21 +2662,39 @@ fn build_column_from_slices(
         )
         && slices.iter().all(|s| match &s.put.cells[col_idx] {
             None => true,
-            Some((field, arr)) => {
+            Some((field, arr, _)) => {
                 !field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY) && arr.data_type() == &target_ty
             }
         });
     if direct_compatible {
+        if let Some((_, source, start)) = &slices[0].put.cells[col_idx]
+            && slices.iter().all(|s| s.put.cells[col_idx].as_ref().is_some_and(|(_, array, _)| Arc::ptr_eq(source, array)))
+        {
+            let offsets = slices.iter().map(|s| s.put.cells[col_idx].as_ref().unwrap().2);
+            if offsets.clone().eq(*start..*start + slices.len()) {
+                return Ok(source.slice(*start, slices.len()));
+            }
+            let indices = arrow_array::UInt64Array::from_iter_values(offsets.map(|i| i as u64));
+            return arrow_select::take::take(source.as_ref(), &indices, None)
+                .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("Columnar take failed: {e}")));
+        }
         let single_null = new_null_array(&target_ty, 1);
-        let refs: Vec<&dyn Array> = slices
-            .iter()
-            .map(|s| match &s.put.cells[col_idx] {
-                Some((_, arr)) => arr.as_ref(),
-                None => single_null.as_ref(),
-            })
-            .collect();
-        return arrow_select::concat::concat(&refs)
-            .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("Columnar concat failed: {e}")));
+        // A merged history can span several pages or lack a column on older pages.
+        // Gather directly from the source runs, including repeated valid-time slices.
+        let mut sources: Vec<&dyn Array> = Vec::new();
+        let mut indices = Vec::with_capacity(slices.len());
+        for slice in slices {
+            let (array, row) = match &slice.put.cells[col_idx] {
+                Some((_, arr, offset)) => (arr.as_ref(), *offset),
+                None => (single_null.as_ref(), 0),
+            };
+            if sources.last().is_none_or(|last| !std::ptr::eq(*last, array)) {
+                sources.push(array);
+            }
+            indices.push((sources.len() - 1, row));
+        }
+        return arrow_select::interleave::interleave(&sources, &indices)
+            .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("Columnar interleave failed: {e}")));
     }
 
     // Typed Arrow-to-Arrow builder for scalar columns with backfills/promotions/unions, avoiding BTreeMap.
@@ -2695,8 +2710,8 @@ fn build_column_from_slices(
                         None | Some(TV::Null) => None,
                         _ => return Err(mismatch()),
                     });
-                } else if let Some((field, arr)) = &s.put.cells[col_idx] {
-                    let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: 0 }.physical()?;
+                } else if let Some((field, arr, offset)) = &s.put.cells[col_idx] {
+                    let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: *offset }.physical()?;
                     if cell.is_null()? {
                         out.push(None);
                     } else if !cell.field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY) {
@@ -2719,8 +2734,8 @@ fn build_column_from_slices(
                         None | Some(TV::Null) => None,
                         _ => return Err(mismatch()),
                     });
-                } else if let Some((field, arr)) = &s.put.cells[col_idx] {
-                    let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: 0 }.physical()?;
+                } else if let Some((field, arr, offset)) = &s.put.cells[col_idx] {
+                    let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: *offset }.physical()?;
                     if cell.is_null()? {
                         out.push(None);
                     } else {
@@ -2741,8 +2756,8 @@ fn build_column_from_slices(
                         None | Some(TV::Null) => None,
                         _ => return Err(mismatch()),
                     });
-                } else if let Some((field, arr)) = &s.put.cells[col_idx] {
-                    let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: 0 }.physical()?;
+                } else if let Some((field, arr, offset)) = &s.put.cells[col_idx] {
+                    let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: *offset }.physical()?;
                     if cell.is_null()? {
                         out.push(None);
                     } else {
@@ -2763,8 +2778,8 @@ fn build_column_from_slices(
                         None | Some(TV::Null) => None,
                         _ => return Err(mismatch()),
                     });
-                } else if let Some((field, arr)) = &s.put.cells[col_idx] {
-                    let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: 0 }.physical()?;
+                } else if let Some((field, arr, offset)) = &s.put.cells[col_idx] {
+                    let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: *offset }.physical()?;
                     if cell.is_null()? {
                         out.push(None);
                     } else {
@@ -2795,8 +2810,8 @@ fn build_column_from_slices(
                         None | Some(TV::Null) => builder.append_null(),
                         _ => return Err(mismatch()),
                     }
-                } else if let Some((field, arr)) = &s.put.cells[col_idx] {
-                    let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: 0 }.physical()?;
+                } else if let Some((field, arr, offset)) = &s.put.cells[col_idx] {
+                    let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: *offset }.physical()?;
                     if cell.is_null()? {
                         builder.append_null();
                     } else {
@@ -2817,8 +2832,8 @@ fn build_column_from_slices(
                         None | Some(TV::Null) => builder.append_null(),
                         _ => return Err(mismatch()),
                     }
-                } else if let Some((field, arr)) = &s.put.cells[col_idx] {
-                    let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: 0 }.physical()?;
+                } else if let Some((field, arr, offset)) = &s.put.cells[col_idx] {
+                    let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: *offset }.physical()?;
                     if cell.is_null()? {
                         builder.append_null();
                     } else {
@@ -2839,8 +2854,8 @@ fn build_column_from_slices(
                         None | Some(TV::Null) => None,
                         _ => return Err(mismatch()),
                     });
-                } else if let Some((field, arr)) = &s.put.cells[col_idx] {
-                    let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: 0 }.physical()?;
+                } else if let Some((field, arr, offset)) = &s.put.cells[col_idx] {
+                    let cell = rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: *offset }.physical()?;
                     if cell.is_null()? {
                         out.push(None);
                     } else {
@@ -2857,8 +2872,8 @@ fn build_column_from_slices(
             for s in slices {
                 let v = if has_backfill && defined.predates(&column.name, written_pos(s)) {
                     column.backfill.clone().unwrap_or(TV::Null)
-                } else if let Some((field, arr)) = &s.put.cells[col_idx] {
-                    cell_to_typed_value(&column.ty, rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: 0 })?
+                } else if let Some((field, arr, offset)) = &s.put.cells[col_idx] {
+                    cell_to_typed_value(&column.ty, rtdb_columnar::ArrowCell { field, array: arr.as_ref(), row: *offset })?
                 } else {
                     TV::Null
                 };
@@ -3116,9 +3131,8 @@ async fn eval_primary_columnar(
     Ok((read::ColumnarRows { batch: projected, resume }, row_erasure, examined))
 }
 
-/// Projects a single storage `EventBatch` directly from `EventBatch::arrow()` using Arrow column projection,
-/// liveness/visibility `BooleanBuffer` + `take` slices, and vectorized `filter_record_batch` — without allocating
-/// any per-row `BTreeMap<String, Value>` (`cells::event_row`).
+/// Exercise the primary projection on a single page of already resolved puts.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn project_event_batch_columnar(
     batch: &rtdb_format::batch::EventBatch,
@@ -3132,187 +3146,28 @@ pub fn project_event_batch_columnar(
     valid_select: rtdb_typed::filter::ValidSelect,
     limit: Option<usize>,
 ) -> Result<arrow_array::RecordBatch> {
-    use arrow_array::{
-        Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, RecordBatch, StructArray,
-        TimestampMicrosecondArray, UInt32Array, UInt64Array, UnionArray,
-        builder::{BinaryBuilder, ListBuilder},
-        new_null_array,
-    };
-    use arrow_schema::{DataType, Field};
-    use rtdb_typed::model::ColumnType;
-
-    let arrow_batch = batch.arrow();
-    let schema = read::arrow_read_schema(&defined.def);
-    if arrow_batch.num_rows() == 0 {
-        return Ok(RecordBatch::new_empty(schema));
-    }
-    let op_col = arrow_batch
-        .column_by_name("op")
-        .and_then(|c| c.as_any().downcast_ref::<UnionArray>())
-        .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "EventBatch lacks dense op union"))?;
-    let DataType::Union(op_fields, _) = op_col.data_type() else {
-        return Err(Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "EventBatch op is not a union"));
-    };
-    let Some((put_tag, _)) = op_fields.iter().find(|(_, f)| f.name() == "put") else {
-        return Ok(RecordBatch::new_empty(schema));
-    };
-    let put_struct = op_col
-        .child(put_tag)
-        .as_any()
-        .downcast_ref::<StructArray>()
-        .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "EventBatch put leg is not a struct"))?;
-
-    let needed_cols = project.input_columns(&defined.def, filter);
-
-    // Pass 1: build selection indices (row_index, put_offset) with liveness, visibility & valid-time checks directly over Arrow arrays.
-    let mut put_indices: Vec<u32> = Vec::new();
-    let mut ids: Vec<Vec<u8>> = Vec::new();
-    let mut places: Vec<Vec<u8>> = Vec::new();
-    let mut units_list: Vec<Vec<Vec<u8>>> = Vec::new();
-    let mut valid_froms: Vec<Option<i64>> = Vec::new();
-    let mut valid_tos: Vec<Option<i64>> = Vec::new();
-    let mut expires_vec: Vec<Option<i64>> = Vec::new();
-    let mut origins: Vec<u64> = Vec::new();
-    let mut origin_dbs: Vec<Option<[u8; 16]>> = Vec::new();
-    let mut written_positions: Vec<Option<u64>> = Vec::new();
-
+    let needed = project.input_columns(&defined.def, filter);
+    let decode = columnar_put(defined, visibility, access, &needed);
+    let mut slices = Vec::new();
     for row in 0..batch.len() {
-        if op_col.type_id(row) != put_tag {
-            continue;
-        }
         let event = batch.borrow_event(row)?;
-        if !access.admits(visibility.and_then(|held| cells::event_visibility_label(&event, &held.column))) {
-            continue;
-        }
         let header = event.header();
+        if header.op != EventOp::Put { continue; }
+        let Some(put) = decode(&event)? else { continue };
         let valid = if defined.def.valid_time() {
             ValidTime {
                 from: header.valid_time.lower().0,
                 to: (header.valid_time.upper() != Timestamp::MAX).then_some(header.valid_time.upper().0),
             }
-        } else {
-            ValidTime::ALWAYS
-        };
-        if !valid_select.admits(&valid) {
-            continue;
-        }
-        let expires = if defined.def.expires {
-            match event.put_column(rtdb_typed::model::EXPIRES) {
-                Some((field, array, r)) => {
-                    let cell = rtdb_columnar::ArrowCell { field, array, row: r };
-                    if cell.is_null()? { None } else { columnar_timestamp_micros(cell) }
-                }
-                None => None,
-            }
-        } else {
-            None
-        };
-        if expires.is_some_and(|e| e <= live_at.0) {
-            continue;
-        }
-        let key = cells::event_binary(&event, ID).ok_or_else(|| not_typed(&defined.def.table))?;
-        let (place, id) = split_key(key)
-            .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Invalid typed storage key"))?;
-        let units = extract_columnar_units(&event, &defined.def.table)?;
-        let written = cells::event_written_basis(&event);
-        let origin = recorded_origin(own_database, written, header)
+        } else { ValidTime::ALWAYS };
+        if !valid_select.admits(&valid) || !put.live_at(live_at.0) { continue; }
+        let origin = recorded_origin(own_database, put.written, header)
             .unwrap_or(AdapterOrigin::Committed { database: None, position: 0 });
-        let (pos, db) = match origin {
-            AdapterOrigin::Committed { database, position } => (position, database),
-            AdapterOrigin::Staged => (0, None),
-        };
-        put_indices.push(op_col.value_offset(row) as u32);
-        ids.push(id.to_vec());
-        places.push(place.to_vec());
-        units_list.push(units);
-        valid_froms.push((valid != ValidTime::ALWAYS).then_some(valid.from));
-        valid_tos.push(valid.to);
-        expires_vec.push(expires);
-        origins.push(pos);
-        origin_dbs.push(db);
-        written_positions.push(written.map(|b| b.position()));
+        slices.push(ColumnarSlice {
+            key: put.key.clone(), version: header.version().into(), put: Arc::new(put), valid, origin,
+        });
     }
-
-    if put_indices.is_empty() {
-        return Ok(RecordBatch::new_empty(schema));
-    }
-
-    // Pass 2: direct Arrow `take` projection on `put_struct` columns from `EventBatch::arrow()`.
-    let take_indices = UInt32Array::from(put_indices.clone());
-    let mut columns: Vec<ArrayRef> = Vec::with_capacity(schema.fields().len());
-    columns.push(Arc::new(ids.iter().map(|v| Some(v.as_slice())).collect::<BinaryArray>()));
-    columns.push(Arc::new(places.iter().map(|v| Some(v.as_slice())).collect::<BinaryArray>()));
-    let mut units_builder = ListBuilder::new(BinaryBuilder::new()).with_field(Arc::new(Field::new("item", DataType::Binary, false)));
-    for row_units in &units_list {
-        for u in row_units {
-            units_builder.values().append_value(u);
-        }
-        units_builder.append(true);
-    }
-    columns.push(Arc::new(units_builder.finish()));
-    columns.push(Arc::new(TimestampMicrosecondArray::from(valid_froms).with_timezone("UTC")));
-    columns.push(Arc::new(TimestampMicrosecondArray::from(valid_tos).with_timezone("UTC")));
-    columns.push(Arc::new(TimestampMicrosecondArray::from(expires_vec).with_timezone("UTC")));
-
-    for (col_idx, column) in defined.def.columns.iter().enumerate() {
-        let target_ty = read::arrow_data_type(&column.ty);
-        if !needed_cols[col_idx] {
-            columns.push(new_null_array(&target_ty, put_indices.len()));
-            continue;
-        }
-        let has_backfill = defined.added.contains_key(&column.name);
-        if !has_backfill
-            && let Some((field_idx, field)) = put_struct.fields().find(&column.name)
-            && !field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY)
-            && put_struct.column(field_idx).data_type() == &target_ty
-            && matches!(
-                column.ty,
-                ColumnType::Bool
-                    | ColumnType::Int64
-                    | ColumnType::Float64
-                    | ColumnType::Utf8
-                    | ColumnType::Binary
-                    | ColumnType::Id
-                    | ColumnType::Timestamp
-            )
-        {
-            // Direct zero-copy Arrow `take` over `EventBatch::arrow()`'s put column!
-            let taken = arrow_select::take::take(put_struct.column(field_idx).as_ref(), &take_indices, None)
-                .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("Arrow take failed: {e}")))?;
-            columns.push(taken);
-            continue;
-        }
-        // Fallback column projection for backfilled/promoted/nested storage columns (still no BTreeMap Row!).
-        let mut vals = Vec::with_capacity(put_indices.len());
-        let found_field = put_struct.fields().find(&column.name);
-        for (i, &put_row) in put_indices.iter().enumerate() {
-            let v = if has_backfill && defined.predates(&column.name, written_positions[i]) {
-                column.backfill.clone().unwrap_or(rtdb_typed::model::Value::Null)
-            } else if let Some((f_idx, field)) = found_field {
-                cell_to_typed_value(
-                    &column.ty,
-                    rtdb_columnar::ArrowCell {
-                        field,
-                        array: put_struct.column(f_idx).as_ref(),
-                        row: put_row as usize,
-                    },
-                )?
-            } else {
-                rtdb_typed::model::Value::Null
-            };
-            vals.push(v);
-        }
-        let refs: Vec<&rtdb_typed::model::Value> = vals.iter().collect();
-        columns.push(append_typed_value_to_array(&column.ty, &refs)?);
-    }
-
-    columns.push(Arc::new(UInt64Array::from(origins)));
-    columns.push(Arc::new(
-        FixedSizeBinaryArray::try_from_sparse_iter_with_size(origin_dbs.into_iter(), 16)
-            .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, e.to_string()))?,
-    ));
-    let mut result = RecordBatch::try_new(schema, columns)
-        .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("Projected batch mismatch: {e}")))?;
+    let mut result = build_wire_batch_from_slices(defined, &slices, &needed)?;
     if let Some(filter) = filter {
         result = read::filter_columnar_batch(&result, &defined.def, filter)
             .ok_or_else(|| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Unsupported columnar filter"))??;
@@ -5748,6 +5603,61 @@ mod columnar_read_tests {
     }
 
     #[test]
+    fn authorized_page_shares_passing_buffers_and_matches_row_ipc() {
+        use rtdb_format::ipc::{ArrowFile, write_file, write_stream};
+        let defined = test_def();
+        let db = [7; 16];
+        let rows: Vec<_> = (0..3u8).map(|i| (Row {
+            id: vec![i], place: b"us".to_vec(), units: BTreeSet::new(),
+            valid: ValidTime::ALWAYS, expires: None,
+            columns: BTreeMap::from([
+                ("amount".into(), TV::Int64(i.into())),
+                ("tag".into(), TV::Binary(vec![i % 2])),
+            ]),
+        }, 6, None)).collect();
+        let built = make_event_batch(&defined, db, &rows);
+        let bytes = write_file(&built.arrow().schema(), std::slice::from_ref(built.arrow())).unwrap();
+        let mut file = ArrowFile::from_reader(std::io::Cursor::new(bytes), None).unwrap();
+        let page = EventBatch::new(file.read_page(0).unwrap()).unwrap();
+        let visibility = Visibility { column: "tag".into() };
+        let labels = BTreeSet::from([vec![0]]);
+        let both = BTreeSet::from([vec![0], vec![1]]);
+        let filter = Filter::Compare { column: Column::Field("amount".into()), op: Compare::Gt, value: TV::Int64(0) };
+        let project = Projection::Columns(["amount".into(), "tag".into()].into());
+        for (access, predicate, selected) in [
+            (RowAccess::All, None, vec![0, 1, 2]),
+            (RowAccess::Labels(&both), None, vec![0, 1, 2]),
+            (RowAccess::Labels(&labels), None, vec![0, 2]),
+            (RowAccess::Labels(&labels), Some(&filter), vec![2]),
+        ] {
+            let batch = project_event_batch_columnar(
+                &page, &defined, &project, predicate, Some(&visibility), access, db, Timestamp(1000), ValidSelect::All, None,
+            ).unwrap();
+            let expected: Vec<_> = selected.iter().map(|&i| {
+                let event = page.borrow_event(i).unwrap();
+                let row = cells::event_row(&defined, &event, cells::event_binary(&event, ID).unwrap()).unwrap();
+                (project.apply(row), recorded_origin(db, cells::event_written_basis(&event), event.header()).unwrap())
+            }).collect();
+            let reference = build_wire_batch_from_rows(&defined.def, &expected, Some(&project)).unwrap();
+            assert_eq!(batch, reference);
+            let ipc = |b: &arrow_array::RecordBatch| write_stream(&b.schema(), std::slice::from_ref(b)).unwrap();
+            assert_eq!(ipc(&batch), ipc(&reference));
+            if selected.len() == page.len() {
+                let event = page.borrow_event(0).unwrap();
+                for name in ["amount", "tag"] {
+                    let source = event.put_column(name).unwrap().1.to_data();
+                    let output = batch.column_by_name(name).unwrap().to_data();
+                    assert!(!source.buffers().is_empty());
+                    assert_eq!(source.buffers().len(), output.buffers().len());
+                    for (left, right) in source.buffers().iter().zip(output.buffers()) {
+                        assert!(left.ptr_eq(right), "{name}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn columnar_pipeline_matches_row_path_across_filters_projections_system_columns_and_limits() {
         let own_db = [7u8; 16];
         let parent_db = [9u8; 16];
@@ -6461,7 +6371,7 @@ mod covering_scan_tests {
         let make_row = |place: &[u8], id: &[u8], status: &str, amount: i64, notes: &str, valid: (i64, i64), expires: Option<i64>| Row {
             id: id.to_vec(),
             place: place.to_vec(),
-            units: BTreeSet::new(),
+            units: if id == b"ord-4" { [b"unit/erased".to_vec()].into() } else { BTreeSet::new() },
             valid: ValidTime { from: valid.0, to: Some(valid.1) },
             expires,
             columns: BTreeMap::from([
@@ -6705,6 +6615,30 @@ mod covering_scan_tests {
         let opened = OrderedRanges::open(&captured, &files, head.cut(), &BTreeSet::from([table.clone()])).await.unwrap();
         let restored = rtdb_fold_persisted::index::section_snapshot(opened.head(), &table).unwrap();
         assert!(!restored.trie_entries(&table).is_empty());
+    }
+
+    #[tokio::test]
+    async fn authorized_primary_page_excludes_erased_unit_and_matches_row_ipc() {
+        let (head, files, def) = build_live_and_persisted_indexed_db().await;
+        let queries = [Query {
+            predicate: Predicate {
+                table: def.table.clone(), places: [b"us".to_vec()].into(), families: BTreeSet::new(),
+                valid: ValidSelect::At(500), filter: None,
+            },
+            shape: Shape::Rows { project: Projection::All, order: vec![], limit: 32, after: None },
+            staged: Staged::default(), section_after: None,
+        }];
+        let scope = ReaderScope::Unrestricted;
+        let reference = read_typed(&head, &files, &queries, None, &scope, ReadReport::default()).await.unwrap();
+        let direct = read_typed_columnar(&head, &files, &queries, None, &scope, false, ReadReport::default()).await.unwrap();
+        let Answer::Rows { rows, .. } = &reference.answers[0].answer else { panic!() };
+        assert!(!rows.is_empty());
+        assert!(rows.iter().all(|(row, _)| row.id != b"ord-4"));
+        let expected = build_wire_batch_from_rows(&def, rows, None).unwrap();
+        let actual = &direct.columnar_answers[&0].batch;
+        assert_eq!(actual, &expected);
+        let ipc = |b: &arrow_array::RecordBatch| rtdb_format::ipc::write_stream(&b.schema(), std::slice::from_ref(b)).unwrap();
+        assert_eq!(ipc(actual), ipc(&expected));
     }
 
     #[tokio::test]

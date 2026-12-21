@@ -517,9 +517,15 @@ impl<'a> EventRef<'a> {
 
     /// Borrows a named column cell (`field`, `array`, `row_offset`) from a put document, if present.
     pub fn put_column(&self, name: &str) -> Option<(&'a arrow_schema::FieldRef, &'a dyn Array, usize)> {
+        let (field, array, row) = self.shared_put_column(name)?;
+        Some((field, array.as_ref(), row))
+    }
+
+    /// Retain the source array and offset when assembling a projection across events.
+    pub fn shared_put_column(&self, name: &str) -> Option<(&'a arrow_schema::FieldRef, &'a arrow_array::ArrayRef, usize)> {
         let put = self.put?;
         let pos = put.position(name)?;
-        Some((&put.array.fields()[pos], put.array.column(pos).as_ref(), put.offset))
+        Some((&put.array.fields()[pos], put.array.column(pos), put.offset))
     }
 
     /// Clears any physical recency annotation before rebuilding the event.
