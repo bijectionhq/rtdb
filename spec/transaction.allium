@@ -37,6 +37,13 @@
 -- A positive unit key absence stops retry of that read, while an unsettled write remains unknown even if it names a missing key.
 -- A swap below the inclusive closure uses GenerationBelowFloor without fabricating a row mutation or wrapping.
 -- A mismatched applied head or contradictory native outcome is invalid evidence.
+-- The exclusive local fold installs a checked transaction or staged group only after every catalog taint succeeds.
+-- A staged write must carry the transaction key of the receipt cut, and its metadata must name that cut.
+-- Failure leaves the previous head and owed notice installed and releases no new receipt from that fold.
+-- Replay exposes the checked record's effects in order, even when the selected arm has no row effects.
+-- A later original grant on the same line strictly exceeds the installed version, including across erase, restore and floor events.
+-- Withdrawal invalidates speculative candidates even at an unchanged cut and makes no claim of remote absence.
+-- A retained reply may be read repeatedly without installing its transaction again.
 -- The decoder cannot substitute the retry head or interpret damaged evidence as key conflict.
 -- The recorded adapter head comes from the original receipt database, version and time for either outcome.
 -- Scoped evidence can be ordered only within its log.

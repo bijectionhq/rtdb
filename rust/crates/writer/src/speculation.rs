@@ -1166,6 +1166,13 @@ mod tests {
         assert_eq!(pipeline.predecessor(), head.cut());
         assert_eq!(pipeline.stage_decided(first).err().unwrap().code, rtdb_fold_persisted::errors::TRANSACTION_ORDER);
         assert_eq!(pipeline.in_flight(), 0);
+        let SpeculationDecision::Append(delayed) = decide(&pipeline, &reads, 5, 101)? else { panic!("expected candidate") };
+        let SpeculationDecision::Append(aborted) = decide(&pipeline, &reads, 5, 101)? else { panic!("expected duplicate") };
+        let _ = pipeline.stage_decided(aborted)?;
+        assert_eq!(pipeline.withdraw().len(), 1);
+        assert_eq!(pipeline.predecessor(), head.cut());
+        assert_eq!(pipeline.stage_decided(delayed).err().unwrap().code, rtdb_fold_persisted::errors::TRANSACTION_ORDER);
+        assert_eq!(pipeline.in_flight(), 0);
         let SpeculationDecision::Append(fresh) = decide(&pipeline, &reads, 5, 101)? else { panic!("expected new turn") };
         let SpeculationDecision::Append(rival) = decide(&pipeline, &reads, 7, 101)? else { panic!("expected rival") };
         let _ = pipeline.stage_decided(fresh)?;

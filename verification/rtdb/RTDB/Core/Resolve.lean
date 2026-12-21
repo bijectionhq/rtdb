@@ -1096,6 +1096,60 @@ theorem read_back_can_publish_without_append_reply (p : Pipeline V) (head : Stag
       some ⟨p.applied ++ [some (.batch head.batch)], tail⟩ := by
   simp [Pipeline.publish, queue, predecessor, confirms]
 
+/-- One local owner. Rejected calls and dropped replies leave the pipeline unchanged.
+    Discard drops speculative work without saying whether a remote append took effect. -/
+inductive Pipeline.Reaches (start : Pipeline V) : Pipeline V → Prop where
+  | here : Reaches start start
+  | stage {p q : Pipeline V} {batch : Staged V} :
+      Reaches start p → p.stage batch = some q → Reaches start q
+  | discard {p : Pipeline V} : Reaches start p → Reaches start p.discard
+  | publish {p q : Pipeline V} {seen : ReadBack} :
+      Reaches start p → p.publish seen = some q → Reaches start q
+
+theorem Pipeline.Reaches.applied_mono {start finish : Pipeline V} (run : start.Reaches finish) :
+    start.applied.length ≤ finish.applied.length := by
+  induction run with
+  | here => exact Nat.le_refl _
+  | stage _ staged ih => rwa [staging_preserves_applied _ _ _ staged]
+  | discard _ ih => exact ih
+  | publish _ made ih =>
+    obtain ⟨_, _, _, _, _, applied, _⟩ := publication_consumes_confirmed_head _ _ _ made
+    rw [applied, List.length_append]
+    exact Nat.le_trans ih (Nat.le_add_right _ _)
+
+theorem publication_position {p q : Pipeline V} {seen : ReadBack} (made : p.publish seen = some q) :
+    seen.pos = p.applied.length + 1 ∧ q.applied.length = seen.pos := by
+  obtain ⟨head, _, _, pred, confirmed, applied, _⟩ := publication_consumes_confirmed_head _ _ _ made
+  simp only [confirms, decide_eq_true_eq] at confirmed
+  rw [confirmed.1, pred, applied, List.length_append]
+  exact ⟨rfl, rfl⟩
+
+/-- After one successful installation, even a different digest at that position is too old. -/
+theorem publication_excludes_reentry {p q later : Pipeline V} {seen rival : ReadBack}
+    (made : p.publish seen = some q) (delay : q.Reaches later) (old : rival.pos ≤ seen.pos) :
+    later.publish rival = none := by
+  cases h : later.publish rival with
+  | none => rfl
+  | some next =>
+    have first := (publication_position made).2
+    have second := (publication_position h).1
+    have monotone := delay.applied_mono
+    omega
+
+/-- Before installation a discard alone cannot revoke evidence of the identical durable batch.
+    Restaging at that position still requires the exact digest and an effective read-back. -/
+theorem restaged_confirmation (p : Pipeline V) (batch : Staged V)
+    (pred : batch.predecessor = p.applied.length) (seen : ReadBack) :
+    ((p.discard.stage batch).bind (fun q => q.publish seen)).isSome = true ↔
+      seen.pos = p.applied.length + 1 ∧ seen.digest = batch.digest ∧ seen.effective = true := by
+  by_cases matched : seen.pos = p.applied.length + 1 ∧ seen.digest = batch.digest ∧ seen.effective = true
+  · simp [Pipeline.discard, Pipeline.stage, Pipeline.resolverView, Pipeline.publish, pred, confirms,
+      matched.1, matched.2.1, matched.2.2]
+  · have no : confirms (p.applied.length + 1) batch.digest seen = false := by
+      unfold confirms
+      exact decide_eq_false_iff_not.mpr matched
+    simp [Pipeline.discard, Pipeline.stage, Pipeline.resolverView, Pipeline.publish, pred, no, matched]
+
 namespace Receipt
 
 structure Ticket where

@@ -384,24 +384,52 @@ theorem serialized_ordered {orders : Retained.Orders A} {s : Retained.State A}
       | _ => trivial
     · exact @ih _ (And.right run)
 
-/-- Two transaction events cannot even share a version under different
-    slots. Both would have to be the output of the same original turn. -/
+private theorem grant_after_last {s : Retained.State A} {t : Retained.Turn A}
+    {x y : Retained.Tx A} (last : s.lastTx = some (x.pos, x.time))
+    (made : Retained.judge s t = .append y) : x.pos < y.pos := by
+  have ready := (Retained.judge_append _ _ _ made).1
+  obtain ⟨r, reads, _, _, _, after⟩ := Retained.ordered_read _ _ _ made
+  simp only [Retained.Turn.ready, reads, last, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at ready
+  obtain ⟨_, _, _, _, _, _, previous, _⟩ := ready
+  exact Nat.lt_of_le_of_lt previous after
+
+private theorem serialized_after_last {orders : Retained.Orders A} {s : Retained.State A}
+    {x y : Retained.Tx A} {middle tail : List (Retained.Event A)}
+    (last : s.lastTx = some (x.pos, x.time))
+    (run : Retained.Serialized orders s (middle ++ .tx y :: tail)) : x.pos < y.pos := by
+  induction middle generalizing x s with
+  | nil =>
+    rw [List.nil_append] at run
+    obtain ⟨_, _, made, _⟩ := Retained.original_turn run
+    exact grant_after_last (x := x) last made
+  | cons event rest ih =>
+    rw [List.cons_append] at run
+    cases event with
+    | tx z =>
+      obtain ⟨_, _, made, fresh⟩ := Retained.original_turn run
+      have advanced : (Retained.step s (.tx z)).lastTx = some (z.pos, z.time) := by
+        simp [Retained.step, fresh.1]
+      exact Nat.lt_trans (grant_after_last (x := x) last made) (ih (x := z) (s := Retained.step s (.tx z)) advanced (And.right run))
+    | erase u => exact ih (x := x) (s := Retained.step s (.erase u)) last (And.right run)
+    | restore cap bound => exact ih (x := x) (s := Retained.step s (.restore cap bound)) last (And.right run)
+    | floor atTime => exact ih (x := x) (s := Retained.step s (.floor atTime)) last (And.right run)
+
+/-- The actual ordered reads force strict progress even for sparse version grants,
+    unrelated keys, or a delayed contender after redaction and floor movement. -/
+theorem serialized_increasing_versions {orders : Retained.Orders A} {s : Retained.State A}
+    {x y : Retained.Tx A} {middle tail : List (Retained.Event A)}
+    (run : Retained.Serialized orders s (.tx x :: (middle ++ .tx y :: tail))) :
+    x.pos < y.pos := by
+  obtain ⟨_, _, _, fresh⟩ := Retained.original_turn run
+  have installed : (Retained.step s (.tx x)).lastTx = some (x.pos, x.time) := by
+    simp [Retained.step, fresh.1]
+  exact serialized_after_last (s := Retained.step s (.tx x)) (x := x) (y := y) (middle := middle) (tail := tail) installed (And.right run)
+
 theorem serialized_distinct_versions {orders : Retained.Orders A} {s : Retained.State A}
     {x y : Retained.Tx A} {middle tail : List (Retained.Event A)}
     (run : Retained.Serialized orders s (.tx x :: (middle ++ .tx y :: tail))) :
-    y.pos ≠ x.pos := by
-  intro same
-  have different := ordered_distinct _ _ _ _ _ (serialized_ordered run)
-  obtain ⟨first, atFirst, madeFirst, _⟩ := Retained.original_turn run
-  rw [Retained.Serialized] at run
-  obtain ⟨later, atLater, madeLater, _⟩ :=
-    Retained.original_turn (((Retained.serialized_append _ _ _ _).mp run.2).2)
-  rw [same, atFirst] at atLater
-  have equal := Option.some.inj atLater
-  subst later
-  have left := (Retained.judge_append _ _ _ madeFirst).2.2.1
-  have right := (Retained.judge_append _ _ _ madeLater).2.2.1
-  exact different (congrArg Retained.Request.slot (right.symm.trans left))
+    y.pos ≠ x.pos :=
+  Nat.ne_of_gt (serialized_increasing_versions run)
 
 private theorem occupied_no_decisions {s : Retained.State A} {es : List (Retained.Event A)}
     (run : orderedEvents s es) (k : Retained.Slot) (used : (s.rows k).isSome = true) :

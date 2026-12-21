@@ -1974,9 +1974,15 @@ impl TransactState {
     /// Folds one committed record. A published record's staged write is applied to this state's
     /// head and returned for the writer's live index.
     pub fn apply_staged(&mut self, position: u64, record: TransactionRecord) -> Result<Applied> {
-        let TransactionRecord::Tx(tx) = record;
-        self.check_record(position, &tx)?;
-        self.publish(tx.receipt.clone(), &tx, tx.effects.clone())
+        let (TransactionRecord::Tx(tx), write) = super::publication::publish(record, |TransactionRecord::Tx(tx)| {
+            self.check_record(position, tx)?;
+            self.install_record(tx)
+        })?;
+        Ok(Applied {
+            receipt: Some(Receipt { admission: tx.write_admission, ..tx.receipt }),
+            effects: tx.effects,
+            staged: Some(write),
+        })
     }
 
     /// The checks a record must pass at the committed position. A follower holds no read set,
@@ -2082,7 +2088,9 @@ impl TransactState {
             let tx = frame.tx;
             let position = frame.cut.basis.position();
             self.check_staged_record(position, tx, head_cut, census_moment_floor)?;
-            if frame.cut != (Cut { basis: tx.receipt.basis, system_time: tx.receipt.system_time }) {
+            if frame.cut != (Cut { basis: tx.receipt.basis, system_time: tx.receipt.system_time })
+                || frame.write.tx_key() != db_writer::tx_key(frame.cut)?
+            {
                 return Err(invalid_record());
             }
             let (frame_taints, owed) = taints(frame.meta, tx, &tx.effects, frame.write, position)?;
@@ -2099,10 +2107,8 @@ impl TransactState {
         }
 
         let snapshot = self.head.snapshot().with_applied_group(&writes)?;
-        self.head = HeadState::new(snapshot, Arc::clone(self.head.catalog()), last_meta);
-        if !all_taints.is_empty() || final_owed.is_some() {
-            self.taint(all_taints, final_owed)?;
-        }
+        let head = HeadState::new(snapshot, Arc::clone(self.head.catalog()), last_meta);
+        self.install_head(head, all_taints, final_owed)?;
         Ok(receipts)
     }
 }
@@ -2132,17 +2138,20 @@ impl TransactState {
     pub(super) fn adopt(&mut self, tx: &ResolvedTransact, write: Arc<StagedWrite>, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
         let position = cut.basis.position();
         self.check_record(position, tx)?;
-        if cut != (Cut { basis: tx.receipt.basis, system_time: tx.receipt.system_time }) {
+        if cut != (Cut { basis: tx.receipt.basis, system_time: tx.receipt.system_time })
+            || meta.head() != cut || write.tx_key() != db_writer::tx_key(cut)?
+        {
             return Err(invalid_record());
         }
         let (taints, owed) = taints(&meta, tx, &tx.effects, &write, position)?;
         let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
-        self.head = head;
-        self.taint(taints, owed)?;
+        self.install_head(head, taints, owed)?;
         Ok(tx.receipt.clone())
     }
 
-    fn publish(&mut self, receipt: Receipt, tx: &ResolvedTransact, effects: Vec<Effect>) -> Result<Applied> {
+    fn install_record(&mut self, tx: &ResolvedTransact) -> Result<Arc<StagedWrite>> {
+        let receipt = &tx.receipt;
+        let effects = &tx.effects;
         let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
         let stored = StoredReceipt::of(receipt.clone(), tx)?;
         // A shard taking over places writes the receipt row only when its anchor place is among them (SHARD-v1 §9).
@@ -2151,49 +2160,70 @@ impl TransactState {
         // the metadata sections that entry carries: the same definitions and hold address.
         let floor = tx.appended.as_ref().and_then(super::MetadataSections::floor).unwrap_or_else(|| self.head.catalog().fold().read_floor());
         let record = RecordBody {
-            metadata: &tx.metadata, effects: &effects, typed_puts: None, text_erase: tx.text_erase(),
+            metadata: &tx.metadata, effects, typed_puts: None, text_erase: tx.text_erase(),
             write_admission: tx.write_admission.as_ref(),
             text_writes: RecordTextWrites::Carried(tx.text_writes()), foreign_deadlines: &tx.foreign_deadlines, kept_owner: tx.kept_owner(),
             row_addresses: RecordRowAddresses::Replay(tx.appended.as_ref().and_then(|sections| sections.row_addresses.as_ref())),
-            erase_by: receipt.erasure, settles: &receipt,
+            erase_by: receipt.erasure, settles: receipt,
         };
         let head_at = self.head.cut();
         let reads = self.index_reads.take().filter(|reads| reads.cut() == head_at).unwrap_or_else(|| ReadSet::empty(head_at));
-        if self.receipt_replay.rechecks_binding_predecessor(&receipt)? {
+        if self.receipt_replay.rechecks_binding_predecessor(receipt)? {
             let reads = Reads::new(&reads, &self.head, self.record_facts());
             let view = View { head: &self.head, cut: head_at, reads: &reads };
-            super::adapter_resolve::check_binding_copy(&view, &effects, receipt.system_time)?;
+            super::adapter_resolve::check_binding_copy(&view, effects, receipt.system_time)?;
         }
         let Staged { write, meta, sections } =
             stage(&self.head, cut, tx.census_moment, record, row, floor, &self.memory, tx.adapter_frame.as_deref(), &reads)?;
         if tx.appended.as_ref().is_some_and(|appended| !appended.routed && *appended != sections) {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections differ from those staging its record builds"));
         }
-        let (taints, owed) = taints(&meta, tx, &effects, &write, cut.basis.position())?;
+        let (taints, owed) = taints(&meta, tx, effects, &write, cut.basis.position())?;
         let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
-        self.head = head;
-        self.taint(taints, owed)?;
-        Ok(Applied { receipt: Some(Receipt { admission: tx.write_admission.clone(), ..receipt }), effects, staged: Some(write) })
+        self.install_head(head, taints, owed)?;
+        Ok(write)
     }
 }
 
 impl TransactState {
-    fn taint(&mut self, taints: Vec<(rtdb_value::coord::Version, CatalogEvent)>, owed: Option<OwedNotice>) -> Result<()> {
-        for (at, event) in taints {
+    /// A rejected catalog step must leave the predecessor available for replay.
+    fn install_head(&mut self, head: HeadState, taints: Vec<(rtdb_value::coord::Version, CatalogEvent)>, owed: Option<OwedNotice>) -> Result<()> {
+        self.head = super::publication::apply_effects(head, taints, |candidate, (at, event)| {
             // A root cut while this erase was acknowledged folds its taint already: the cut's `RootPublish` follows it.
             if let CatalogEvent::Erase(taint) = &event
-                && self.head.catalog().last_erase(taint.table()).is_some_and(|erase| erase >= at)
+                && candidate.catalog().last_erase(taint.table()).is_some_and(|erase| erase >= at)
             {
-                continue;
+                return Ok(candidate);
             }
-            self.head = self.head.step(at, &event)?;
-        }
+            candidate.step(at, &event)
+        })?;
         if let Some(notice) = owed { self.owed_notice = Some(Arc::new(notice)); }
         Ok(())
     }
 
     /// The notice the latest erase folded here owes, until a later erase replaces it.
     pub fn owed_notice(&self) -> Option<&OwedNotice> { self.owed_notice.as_deref() }
+}
+
+#[test]
+fn rejected_erase_after_a_catalog_step_keeps_the_predecessor_and_notice() -> Result<()> {
+    use rtdb_value::coord::Version as Position;
+
+    let store = rtdb_unit_store::memory::writer();
+    let memory = MemoryBudget::new(4 << 20);
+    let head = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
+    let mut state = TransactState::new(head.clone(), memory);
+    let (events, notice) = Taint::erased(Position(3), Timestamp(30),
+        vec![(TableRef::new("public", "docs"), rtdb_value::id::Iid([1; 16]), 0)]);
+    let mut edits = vec![(Position(1), CatalogEvent::Advance)];
+    edits.extend(events.into_iter().map(|event| (Position(2), event)));
+    assert!(state.install_head(head.clone(), edits, notice).is_err());
+    assert!(Arc::ptr_eq(state.head().catalog(), head.catalog()));
+    assert!(state.owed_notice().is_none());
+    state.install_head(head, vec![(Position(1), CatalogEvent::Advance)], None)?;
+    assert_eq!(state.head().catalog().at(), Position(1));
+    Ok(())
 }
 
 /// The catalog taints a record leaves at `position`, under which files admitted before it are rewritten through the

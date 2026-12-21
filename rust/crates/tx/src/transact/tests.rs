@@ -1952,6 +1952,23 @@ impl BoundedSeats {
 }
 
 #[tokio::test]
+async fn adoption_rejects_write_or_metadata_from_a_competing_grant() -> Result<()> {
+    let mut seats = BoundedSeats::new().await?;
+    let request = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(1), 7)], DecisionVisibility::unrestricted());
+    let predecessor = seats.author.cut();
+    let (append, staged) = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
+    let (rival, other) = prepare_typed(&seats.author, &seats.buffers, &request, 3, None).await?;
+    let TransactionRecord::Tx(tx) = append.record();
+    assert!(seats.author.adopt_staged(tx, Arc::clone(&staged), Arc::clone(rival.meta()), append.cut()).is_err());
+    assert!(seats.author.adopt_staged(tx, other, Arc::clone(append.meta()), append.cut()).is_err());
+    assert_eq!(seats.author.cut(), predecessor);
+    let adopted = seats.author.adopt_staged(tx, staged, Arc::clone(append.meta()), append.cut())?;
+    assert_eq!(adopted, seats.follower.apply_prefetched(&seats.buffers, 2, append.into_record()).await?.unwrap());
+    assert_eq!(seats.author.cut(), seats.follower.cut());
+    Ok(())
+}
+
+#[tokio::test]
 async fn entry_and_share_rebuild_generation_raises_from_the_same_ordered_erase() -> Result<()> {
     use rtdb_fold_persisted::history::GenerationFloorSection;
     use rtdb_typed::{generation_floor::GenerationFloor, submit::{EraseUnits, Mutation}};
@@ -2352,7 +2369,15 @@ async fn empty_selected_arm_records_a_receipt_while_guard_only_validation_does_n
         panic!("missing keyed fallback record");
     };
     assert!(record.effects().is_empty());
-    let applied = state.apply_staged(1, TransactionRecord::Tx(record))?;
+    let mut rival = record.clone();
+    rival.receipt.basis = Basis::new(predecessor.basis.database_id(), 2);
+    assert!(state.apply_staged(1, TransactionRecord::Tx(rival)).is_err());
+    assert_eq!(state.cut(), predecessor);
+    let applied = state.apply_staged(1, TransactionRecord::Tx(record.clone()))?;
+    let installed = state.cut();
+    assert!(state.apply_staged(1, TransactionRecord::Tx(record)).is_err());
+    assert_eq!(state.cut(), installed);
+    assert!(applied.effects.is_empty());
     let receipt = applied.receipt.unwrap();
     assert_eq!(receipt.basis.position(), 1);
     assert!(matches!(receipt.outcome, Outcome::Otherwise { failed } if failed == [0]));

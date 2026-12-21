@@ -10,26 +10,21 @@ use vstd::prelude::*;
 verus! {
 
 fn accepted_publication_keeps_the_receipt_and_full_effect_order() {
-    let capture = |effects: &Vec<u64>| -> (out: Vec<u64>) ensures out@ == effects@ {
-        let copied = effects.clone();
-        assert(copied@ =~= effects@);
-        copied
-    };
-    let apply = |receipt: &u64, effects: Vec<u64>| -> (out: Result<(), u8>)
-        ensures out.is_ok() == (*receipt == 25 && effects@ == seq![3u64, 5u64, 8u64]),
+    let apply = |record: &(u64, Vec<u64>)| -> (out: Result<(), u8>)
+        ensures out.is_ok() == (record.0 == 25 && record.1@ == seq![3u64, 5u64, 8u64]),
                 out matches Err(error) ==> error == 9,
     {
-        if *receipt == 25 && effects.len() == 3 && effects[0] == 3 && effects[1] == 5 && effects[2] == 8 {
-            assert(effects@ =~= seq![3u64, 5u64, 8u64]);
+        if record.0 == 25 && record.1.len() == 3 && record.1[0] == 3 && record.1[1] == 5 && record.1[2] == 8 {
+            assert(record.1@ =~= seq![3u64, 5u64, 8u64]);
             Ok(())
         } else {
             Err(9)
         }
     };
-    let applied = publish(25u64, vec![3u64, 5, 8], capture, apply);
-    assert(applied matches Ok((group, ())) ==> group.receipt == 25 && group.effects@ == seq![3u64, 5u64, 8u64]);
+    let applied = publish((25u64, vec![3u64, 5, 8]), apply);
+    assert(applied matches Ok((group, ())) ==> group.0 == 25 && group.1@ == seq![3u64, 5u64, 8u64]);
     assert(applied.is_ok());
-    let rejected = publish(26u64, vec![3u64, 5, 8], capture, apply);
+    let rejected = publish((26u64, vec![3u64, 5, 8]), apply);
     assert(rejected matches Err(error) && error == 9);
 }
 

@@ -25,4 +25,12 @@ theorem observation_consumes_the_confirmed_head (pipeline : Pipeline Value) (see
     publication_consumes_confirmed_head pipeline next seen published
   exact ⟨head, rest, pending, predecessor, confirms⟩
 
+theorem observed_position_cannot_be_released_again (pipeline next later : Pipeline Value)
+    (seen rival : ReadBack) (made : pipeline.publish seen = some next)
+    (delay : next.Reaches later) (old : rival.pos ≤ seen.pos) :
+    may_observe (applyResult (pipeline.publish seen)) ∧
+      ¬ may_observe (applyResult (later.publish rival)) := by
+  rw [link_may_observe, link_may_observe]
+  exact ⟨⟨next, made⟩, by simp [RTDB.Core.Resolve.publication_excludes_reentry made delay old]⟩
+
 end RTDB.Link.apply_before_observe

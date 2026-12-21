@@ -3,33 +3,24 @@
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
-pub struct Publication<R, E> {
-    pub receipt: R,
-    pub effects: E,
-}
-
+/// Keep the entire input until its sole consumer finishes. The consumer may borrow
+/// the record for validation and installation, but cannot substitute the returned group.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires observe.requires((&effects,)), apply.requires((&receipt, effects)),
+    requires apply.requires((&record,)),
     ensures
-        out matches Ok((publication, state)) ==> publication.receipt == receipt
-            && observe.ensures((&effects,), publication.effects)
-            && apply.ensures((&receipt, effects), Ok(state)),
-        out matches Err(error) ==> apply.ensures((&receipt, effects), Err(error)),
+        out matches Ok((published, state)) ==> published == record
+            && apply.ensures((&record,), Ok(state)),
+        out matches Err(error) ==> apply.ensures((&record,), Err(error)),
 ))]
-pub(super) fn publish<R, E, Observed, State, Error>(
-    receipt: R,
-    effects: Vec<E>,
-    observe: impl FnOnce(&Vec<E>) -> Observed,
-    apply: impl FnOnce(&R, Vec<E>) -> Result<State, Error>,
-) -> Result<(Publication<R, Observed>, State), Error> {
-    let observed = observe(&effects);
+pub(super) fn publish<Record, State, Error>(
+    record: Record,
+    apply: impl FnOnce(&Record) -> Result<State, Error>,
+) -> Result<(Record, State), Error> {
+    let result = apply(&record);
     #[cfg(verus_keep_ghost)]
-    proof! { assert(observe.ensures((&effects,), observed)); };
-    let result = apply(&receipt, effects);
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(apply.ensures((&receipt, effects), result)); };
+    proof! { assert(apply.ensures((&record,), result)); };
     match result {
-        Ok(state) => Ok((Publication { receipt, effects: observed }, state)),
+        Ok(state) => Ok((record, state)),
         Err(error) => Err(error),
     }
 }

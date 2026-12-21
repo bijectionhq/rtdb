@@ -56,44 +56,34 @@
         }
       ]
     },
-    "capture_a_different_effect_group": {
+    "reverse_the_checked_record": {
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/publication.rs",
-          "find": "    let observed = observe(&effects);",
-          "replace": "    let observed = observe(&Vec::new());"
+          "file": "verification/verus/apply_before_observe/proof.rs",
+          "find": "let applied = publish((25u64, vec![3u64, 5, 8]), apply);",
+          "replace": "let applied = publish((25u64, vec![8u64, 5, 3]), apply);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/publication.rs",
-          "function": "publish",
-          "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
-        },
-        {
-          "file": "rust/crates/tx/src/transact/publication.rs",
-          "function": "publish",
+          "file": "verification/verus/apply_before_observe/proof.rs",
+          "function": "accepted_publication_keeps_the_receipt_and_full_effect_order",
           "category": "assertion failed"
         }
       ]
     },
-    "apply_a_different_effect_group": {
+    "expose_failed_installation": {
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/publication.rs",
-          "find": "    let result = apply(&receipt, effects);",
-          "replace": "    let result = apply(&receipt, Vec::new());"
+          "file": "verification/verus/apply_before_observe/link_projection.rs",
+          "find": "Err(_) => false,",
+          "replace": "Err(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/publication.rs",
-          "function": "publish",
-          "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
-        },
-        {
-          "file": "rust/crates/tx/src/transact/publication.rs",
-          "function": "publish",
+          "file": "verification/verus/apply_before_observe/link_projection.rs",
+          "function": "publication_verdict_follows_apply",
           "category": "assertion failed"
         }
       ]
