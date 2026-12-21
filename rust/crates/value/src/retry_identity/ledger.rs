@@ -72,6 +72,15 @@ pub enum RetryIdentity {
     Bounded(BoundedIdentity),
 }
 
+/// Verdict for a fresh attempt, after proving the receipt slot is empty.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum RetryWindow {
+    Open,
+    Expired(Timestamp),
+    TooLong(Timestamp),
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -168,6 +177,25 @@ pub open spec fn reached(key: Option<Timestamp>, floor: Option<Timestamp>) -> bo
     match (key, floor) {
         (Some(h), Some(w)) => h.0 <= w.0,
         _ => false,
+    }
+}
+
+/// Retained.checkWindow uses a mathematical difference, including when
+/// the sample and horizon lie at opposite signed timestamp extrema.
+pub open spec fn window(
+    horizon: Option<Timestamp>, sample: Timestamp, folded: Option<Timestamp>, max_micros: u128,
+) -> RetryWindow {
+    match horizon {
+        None => RetryWindow::Open,
+        Some(h) => {
+            let lower = match folded {
+                Some(t) if sample.0 < t.0 => t.0,
+                _ => sample.0,
+            };
+            if h.0 <= lower { RetryWindow::Expired(h) }
+            else if lower + max_micros < h.0 { RetryWindow::TooLong(h) }
+            else { RetryWindow::Open }
+        },
     }
 }
 
@@ -473,7 +501,37 @@ impl RetryIdentity {
         ensures out == reached(deadline(self.wire()), witnessed),
     ))]
     pub fn expired(&self, witnessed: Option<Timestamp>) -> bool {
-        expired(self.horizon(), witnessed)
+        self.expired_horizon(witnessed).is_some()
+    }
+
+    /// The original deadline when the key is already settled by the floor.
+    /// This decision precedes the receipt read, including after compaction.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.valid(),
+        ensures out == if reached(deadline(self.wire()), witnessed) { deadline(self.wire()) } else { None },
+    ))]
+    pub fn expired_horizon(&self, witnessed: Option<Timestamp>) -> Option<Timestamp> {
+        let horizon = self.horizon();
+        if expired(horizon, witnessed) { horizon } else { None }
+    }
+
+    /// A fresh sample can advance the lower bound but never weaken a
+    /// folded witness under which compaction may already have run.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.valid(),
+        ensures out == window(deadline(self.wire()), sample, folded, max_micros),
+    ))]
+    pub fn check_window(&self, sample: Timestamp, folded: Option<Timestamp>, max_micros: u128) -> RetryWindow {
+        let Some(h) = self.horizon() else { return RetryWindow::Open; };
+        let lower = match folded {
+            Some(t) if t.0 > sample.0 => t,
+            _ => sample,
+        };
+        if expired(Some(h), Some(lower)) {
+            return RetryWindow::Expired(h);
+        }
+        let span = (h.0 as i128 - lower.0 as i128) as u128;
+        if span > max_micros { RetryWindow::TooLong(h) } else { RetryWindow::Open }
     }
 
     /// The canonical bytes under which this key occupies a ledger slot.

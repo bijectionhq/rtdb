@@ -169,7 +169,7 @@ pub(super) fn find_receipt(reads: &Reads<'_>, key: &RetryIdentity, namespace: Op
 /// embedded host answers the same (`MemoryDatabase::undo_receipts`). This is every retained-receipt lookup's one read.
 pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdentity, namespace: Option<[u8; 32]>) -> Result<Option<Retained<StoredReceipt>>> {
     let meta = &reads.head().meta;
-    if let Some(horizon) = key.horizon().filter(|_| key.expired(meta.effective_retry_floor())) {
+    if let Some(horizon) = key.expired_horizon(meta.effective_retry_floor()) {
         return Ok(Some(Retained::Expired { horizon }));
     }
     if reads.cut() != reads.head().cut() {

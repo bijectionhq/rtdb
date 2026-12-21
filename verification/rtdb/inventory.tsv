@@ -769,6 +769,8 @@ verification/verus/readback_identity/projection.rs	-	verus	retire	r-w2-fold	clas
 verification/verus/readback_identity/projection.rs	readback_identity	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/readback_identity/proof.rs	-	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/readback_identity/proof.rs	readback_identity	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
+rust/crates/tx/src/ledger.rs	retry_identity	verus	keep	r-w1-core	Caller of RTDB.Core.Resolve.Retained.checkWindow and expiry before lookup [P6-08]	design	active
+rust/crates/tx/src/transact/receipts.rs	retry_identity	verus	keep	r-w1-core	Caller of RTDB.Core.Resolve.Retained.checkWindow and expiry before lookup [P6-08]	design	active
 rust/crates/value/src/retry_identity.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 rust/crates/value/src/retry_identity/ledger.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 rust/crates/value/src/timestamp.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active

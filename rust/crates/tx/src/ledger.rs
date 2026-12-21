@@ -14,7 +14,7 @@ use rtdb_value::{
     coord::Cut,
     error::{Anomaly, Result},
     labels::LabelScope,
-    retry_identity::RetryIdentity,
+    retry_identity::{RetryIdentity, RetryWindow},
     timestamp::Timestamp,
 };
 
@@ -119,37 +119,17 @@ pub fn retry_unverifiable(position: u64) -> Anomaly {
     Anomaly::from_code(kind.code(), "The recorded body cannot be compared at this key")
 }
 
-/// Effective maximum retry window: the configured cap bounded by the database's history window.
-pub fn effective_max_window(configured: Duration, history_window: Duration) -> Duration {
-    configured.min(history_window)
-}
-
-/// Judges a fresh request's horizon `not_after` against the keeper-witnessed lower bound `witnessed_lower`
-/// and `max_window`. Refuses `KeyExpired` when `witnessed_lower >= not_after`, and refuses
-/// `KeyWindowTooLong` (never clamps!) when `not_after - witnessed_lower > max_window`.
-pub fn check_not_after(
-    witnessed_lower: Timestamp,
-    not_after: Timestamp,
-    max_window: Duration,
-) -> std::result::Result<(), SubmitRefusal> {
-    if witnessed_lower >= not_after {
-        return Err(SubmitRefusal::KeyExpired { not_after });
-    }
-    let span = i128::from(not_after.0) - i128::from(witnessed_lower.0);
-    if span > i128::try_from(max_window.as_micros()).unwrap_or(i128::MAX) {
-        return Err(SubmitRefusal::KeyWindowTooLong { not_after, max_window });
-    }
-    Ok(())
-}
-
 /// Judges the key of a request no receipt answers, at the greater of the admission's keeper sample `witnessed_lower` and
 /// the bound the head folded (`folded`), which a row may already have been dropped under. A perpetual key always passes.
 pub fn admit_key(
     key: &RetryIdentity, witnessed_lower: Timestamp, folded: Option<Timestamp>, history_window: Duration,
 ) -> std::result::Result<(), SubmitRefusal> {
-    let Some(horizon) = key.horizon() else { return Ok(()) };
-    let lower = folded.map_or(witnessed_lower, |folded| folded.max(witnessed_lower));
-    check_not_after(lower, horizon, effective_max_window(DEFAULT_MAX_RETRY_WINDOW, history_window))
+    let max_window = DEFAULT_MAX_RETRY_WINDOW.min(history_window);
+    match key.check_window(witnessed_lower, folded, max_window.as_micros()) {
+        RetryWindow::Open => Ok(()),
+        RetryWindow::Expired(not_after) => Err(SubmitRefusal::KeyExpired { not_after }),
+        RetryWindow::TooLong(not_after) => Err(SubmitRefusal::KeyWindowTooLong { not_after, max_window }),
+    }
 }
 
 /// The refusal of a key the head's folded bound has passed. Its row may have been dropped, so whether the key was ever
@@ -179,28 +159,36 @@ mod tests {
     }
 
     #[test]
-    fn check_not_after_refuses_expired_and_window_too_long_without_clamping() {
-        let cap = effective_max_window(Duration::from_secs(3_600), Duration::from_secs(600));
-        assert_eq!(cap, Duration::from_secs(600));
-
+    fn admission_refuses_expired_and_window_too_long_without_clamping() {
+        let cap = Duration::from_secs(600);
+        let check = |sample, horizon, history| {
+            let key = RetryIdentity::bounded(Timestamp(horizon), [1; 16]).unwrap();
+            admit_key(&key, Timestamp(sample), None, history)
+        };
         assert_eq!(
-            check_not_after(Timestamp(1_000), Timestamp(1_000), cap),
+            check(1_000, 1_000, cap),
             Err(SubmitRefusal::KeyExpired { not_after: Timestamp(1_000) })
         );
         assert_eq!(
-            check_not_after(Timestamp(1_001), Timestamp(1_000), cap),
+            check(1_001, 1_000, cap),
             Err(SubmitRefusal::KeyExpired { not_after: Timestamp(1_000) })
         );
+        assert_eq!(check(1_000, 1_000 + 600_000_000, cap), Ok(()));
         assert_eq!(
-            check_not_after(Timestamp(1_000), Timestamp(1_000 + 600_000_000), cap),
-            Ok(())
-        );
-        assert_eq!(
-            check_not_after(Timestamp(1_000), Timestamp(1_000 + 600_000_001), cap),
+            check(1_000, 1_000 + 600_000_001, cap),
             Err(SubmitRefusal::KeyWindowTooLong {
                 not_after: Timestamp(1_000 + 600_000_001),
                 max_window: cap,
             })
+        );
+        assert_eq!(
+            check(i64::MIN, i64::MAX, Duration::MAX),
+            Err(SubmitRefusal::KeyWindowTooLong { not_after: Timestamp::MAX, max_window: DEFAULT_MAX_RETRY_WINDOW })
+        );
+        assert_eq!(check(-1, 0, Duration::from_micros(1)), Ok(()));
+        assert_eq!(
+            check(-1, 0, Duration::from_nanos(999)),
+            Err(SubmitRefusal::KeyWindowTooLong { not_after: Timestamp(0), max_window: Duration::from_nanos(999) })
         );
     }
 

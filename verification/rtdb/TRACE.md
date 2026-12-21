@@ -739,7 +739,11 @@ silent_fold and folded_equality connect DbHead.effective_retry_floor to receipt 
 The [retry_identity](../verus/retry_identity/area.json) Verus area mounts [the ledger codec](../../rust/crates/value/src/retry_identity/ledger.rs) and the production timestamp.
 For every byte sequence the borrowed inspection and the owned decoder agree on validity, class and horizon.
 Both compositions of the constructors and decoder preserve all bytes, and changing a bounded horizon, class or payload changes the canonical word.
+`RetryIdentity::check_window` implements `Retained.checkWindow` using an exact positive difference across the signed timestamp range.
+`fresh_window_is_exact` separates the sample and folded bounds and `fresh_sample_does_not_change_the_prior_lookup` distinguishes a fresh refusal from prior expiry.
 `compaction_and_retry_agree` needs no row at lookup and takes a nondecreasing witnessed bound.
+It binds the reported expiry and the fresh refusal to the same original horizon at every sample and cap.
+The `window-pending` and `anchored-receipts` shells bind the caller's duration conversion, exact error arms and refusal before lookup.
 The caller still supplies the stored key, the row's horizon after redaction and the recovered bound.
 Transport, serde, anomaly projection and extraction of these inputs are outside this area.
 Cell.ReceiptRace.Clock.recurrent_batch counts missed visits to one target across intervening completed batches after the last interruption.

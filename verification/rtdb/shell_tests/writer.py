@@ -197,10 +197,13 @@ class WriterShellTests(ShellCase):
         window = "a fresh retry must be above the effective floor and within the smaller window"
         stage = "stage_decided takes only a decided append and marks its key as deciding at its position"
         for law, original, mutant in (
-            (window, "if witnessed_lower >= not_after {", "if witnessed_lower > not_after {"),
-            (window, "if span > i128::try_from", "if span >= i128::try_from"),
-            (window, "configured.min(history_window)", "configured"),
-            (window, "folded.max(witnessed_lower)", "witnessed_lower"),
+            (window, "DEFAULT_MAX_RETRY_WINDOW.min(history_window)", "DEFAULT_MAX_RETRY_WINDOW"),
+            (window, "key.check_window(witnessed_lower, folded, max_window.as_micros())",
+             "key.check_window(witnessed_lower, None, max_window.as_micros())"),
+            (window, "RetryWindow::Expired(not_after) => Err(SubmitRefusal::KeyExpired { not_after }),",
+             "RetryWindow::Expired(_) => Ok(()),"),
+            (window, "RetryWindow::TooLong(not_after) => Err(SubmitRefusal::KeyWindowTooLong { not_after, max_window }),",
+             "RetryWindow::TooLong(_) => Ok(()),"),
             (stage, "!Arc::ptr_eq(&predecessor, self.predecessor_meta())", "false"),
             (stage, "generation != self.generation() || !Arc::ptr_eq", "!Arc::ptr_eq"),
             (stage, "pending.write.predecessor() != self.tx_basis()", "false"),

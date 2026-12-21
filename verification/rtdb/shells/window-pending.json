@@ -5,7 +5,7 @@
         "rust/crates/tx/src/ledger.rs"
       ],
       "require": {
-        "a fresh retry must be above the effective floor and within the smaller window": "(?s)DEFAULT_MAX_RETRY_WINDOW: Duration = Duration::from_secs\\(3_600\\);.*?configured\\.min\\(history_window\\).*?if witnessed_lower >= not_after \\{\\s*return Err\\(SubmitRefusal::KeyExpired \\{ not_after \\}\\);\\s*\\}\\s*let span = i128::from\\(not_after\\.0\\) - i128::from\\(witnessed_lower\\.0\\);\\s*if span > i128::try_from\\(max_window\\.as_micros\\(\\)\\)\\.unwrap_or\\(i128::MAX\\) \\{\\s*return Err\\(SubmitRefusal::KeyWindowTooLong.*?let lower = folded\\.map_or\\(witnessed_lower, \\|folded\\| folded\\.max\\(witnessed_lower\\)\\);\\s*check_not_after\\(lower, horizon, effective_max_window\\(DEFAULT_MAX_RETRY_WINDOW, history_window\\)\\)"
+        "a fresh retry must be above the effective floor and within the smaller window": "(?s)DEFAULT_MAX_RETRY_WINDOW: Duration = Duration::from_secs\\(3_600\\);.*?pub fn admit_key\\(.*?let max_window = DEFAULT_MAX_RETRY_WINDOW\\.min\\(history_window\\);\\s*match key\\.check_window\\(witnessed_lower, folded, max_window\\.as_micros\\(\\)\\) \\{\\s*RetryWindow::Open => Ok\\(\\(\\)\\),\\s*RetryWindow::Expired\\(not_after\\) => Err\\(SubmitRefusal::KeyExpired \\{ not_after \\}\\),\\s*RetryWindow::TooLong\\(not_after\\) => Err\\(SubmitRefusal::KeyWindowTooLong \\{ not_after, max_window \\}\\),\\s*\\}"
       }
     },
     {

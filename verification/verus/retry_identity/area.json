@@ -8,7 +8,9 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/value/src/retry_identity.rs"
+    "rust/crates/value/src/retry_identity.rs",
+    "rust/crates/tx/src/ledger.rs",
+    "rust/crates/tx/src/transact/receipts.rs"
   ],
   "required_functions": {
     "proof::ledger::header": "rust/crates/value/src/retry_identity/ledger.rs",
@@ -40,7 +42,11 @@
     "proof::canonical_inverse": "verification/verus/retry_identity/proof.rs",
     "proof::derived_key_retains_the_original_deadline": "verification/verus/retry_identity/proof.rs",
     "proof::compaction_and_retry_agree": "verification/verus/retry_identity/proof.rs",
-    "proof::malformed_cannot_be_perpetual": "verification/verus/retry_identity/proof.rs"
+    "proof::malformed_cannot_be_perpetual": "verification/verus/retry_identity/proof.rs",
+    "proof::ledger::RetryIdentity::check_window": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::ledger::RetryIdentity::expired_horizon": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::fresh_window_is_exact": "verification/verus/retry_identity/proof.rs",
+    "proof::fresh_sample_does_not_change_the_prior_lookup": "verification/verus/retry_identity/proof.rs"
   },
   "controls": {
     "untagged_opens_as_perpetual": {
@@ -164,6 +170,11 @@
           "file": "verification/verus/retry_identity/proof.rs",
           "function": "bounded_round_trip",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "check_window",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -198,6 +209,74 @@
           "file": "rust/crates/value/src/retry_identity/ledger.rs",
           "function": "decode",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "forget_folded_floor": {
+      "defect": "A lagging fresh sample can readmit a key reclaimed before restart.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "Some(t) if t.0 > sample.0 => t,",
+          "replace": "Some(t) if t.0 > sample.0 => sample,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "check_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_loses_last_instant": {
+      "defect": "A horizon exactly one cap away must be admissible.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "if span > max_micros {",
+          "replace": "if span >= max_micros {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "check_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "narrow_signed_difference": {
+      "defect": "A difference between opposite timestamp extrema cannot be narrowed to i64.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "let span = (h.0 as i128 - lower.0 as i128) as u128;",
+          "replace": "let span = (h.0 as i128 - lower.0 as i128) as i64 as u128;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "check_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_original_deadline": {
+      "defect": "Status after reclamation reports the later witness as the key deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "if expired(horizon, witnessed) { horizon } else { None }",
+          "replace": "if expired(horizon, witnessed) { witnessed } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "expired_horizon",
+          "category": "postcondition not satisfied"
         }
       ]
     }

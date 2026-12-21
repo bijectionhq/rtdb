@@ -2288,7 +2288,7 @@ inductive WindowCheck where
   | valid
   deriving DecidableEq, Repr
 
-/-- ledger::check_not_after with an unbounded signed difference. -/
+/-- RetryIdentity::check_window with an unbounded signed difference. -/
 def checkWindow (s : State A) (t : Turn A) : WindowCheck :=
   match t.request.slot.horizon with
   | none => .valid

@@ -6,7 +6,7 @@ mod timestamp;
 #[path = "../../../rust/crates/value/src/retry_identity/ledger.rs"]
 mod ledger;
 
-use ledger::{RetryIdentity, bounded, decode, expired, inspect, is_bounded,
+use ledger::{RetryIdentity, RetryWindow, bounded, decode, expired, inspect, is_bounded,
     is_perpetual, nonce_ok, nonzero, opens, payload_ok, perpetual, prefix};
 use timestamp::Timestamp;
 use vstd::prelude::*;
@@ -135,7 +135,9 @@ fn derived_key_retains_the_original_deadline(bytes: &[u8], digest: &[u8; 32]) {
 
 /// Reclamation at a reached deadline implies refusal at every successor
 /// with an equal or stronger witness, even if the row is gone by then.
-fn compaction_and_retry_agree(bytes: &[u8], planned: Timestamp, reopened: Timestamp)
+fn compaction_and_retry_agree(
+    bytes: &[u8], planned: Timestamp, reopened: Timestamp, sample: Timestamp, max_micros: u128,
+)
     requires planned.0 <= reopened.0,
 {
     let summary = inspect(bytes);
@@ -145,9 +147,45 @@ fn compaction_and_retry_agree(bytes: &[u8], planned: Timestamp, reopened: Timest
         let at_plan = expired(h, Some(planned));
         let at_lookup = key.expired(Some(planned));
         let after_reopen = key.expired(Some(reopened));
+        let before_read = key.expired_horizon(Some(reopened));
+        let fresh = key.check_window(sample, Some(reopened), max_micros);
         assert(at_plan == at_lookup);
         assert(at_plan ==> after_reopen && key is Bounded);
         assert(at_plan ==> (h matches Some(limit) && limit.0 <= planned.0));
+        assert(at_plan ==> before_read == h);
+        assert(at_plan ==> (fresh matches RetryWindow::Expired(t) && Some(t) == h));
+    }
+}
+
+/// Express the two lower bounds separately. The cap must hold at the
+/// stronger bound, even if the arithmetic cannot fit in a signed timestamp.
+fn fresh_window_is_exact(bytes: &[u8], sample: Timestamp, floor: Option<Timestamp>, cap: u128) {
+    if let Ok(key) = decode(bytes) {
+        let h = key.horizon();
+        let verdict = key.check_window(sample, floor, cap);
+        if let Some(t) = h {
+            let ghost expired = t.0 <= sample.0 || (floor matches Some(w) && t.0 <= w.0);
+            let ghost in_range = t.0 <= sample.0 + cap || (floor matches Some(w) && t.0 <= w.0 + cap);
+            assert((verdict == RetryWindow::Expired(t)) <==> expired);
+            assert((verdict == RetryWindow::Open) <==> (!expired && in_range));
+            assert((verdict == RetryWindow::TooLong(t)) <==> (!expired && !in_range));
+        } else {
+            assert(verdict == RetryWindow::Open);
+        }
+    }
+}
+
+/// A fresh-sample refusal alone cannot justify discarding a receipt.
+fn fresh_sample_does_not_change_the_prior_lookup(h: Timestamp, nonce: &[u8], folded: Timestamp)
+    requires nonce_ok(h.0, nonce@), folded.0 < h.0,
+{
+    let b = bounded(h, nonce);
+    assert(b is Ok);
+    if let Ok(id) = b {
+        let key = RetryIdentity::Bounded(id);
+        let status = key.expired_horizon(Some(folded));
+        let fresh = key.check_window(h, Some(folded), 0);
+        assert(status is None && fresh == RetryWindow::Expired(h));
     }
 }
 

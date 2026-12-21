@@ -3305,6 +3305,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - status: todo
 - The [typed ledger proof](verification/verus/retry_identity/proof.rs) covers binding, derivation and the expiry decision under a nondecreasing witnessed floor.
   The ledger now retains all 32 digest bytes under an explicit class prefix.
+  The checked fresh decision uses the stronger bound, an inclusive cap and an exclusive horizon.
+  The original deadline survives lookup at every stronger folded witness, independently of the fresh sample.
   The storage and caller obligations below remain separate.
 - note: Phase 6 lane 08. Narrows `P5-08-receipt-row-is-evidence`: its laws 1 and 3 and its storage bound (b) now hold for a key whose horizon the witnessed bound has not reached, and for every perpetual key.
 - files: `rust/crates/value/src/retry_identity.rs`; `rust/crates/tx/src/ledger.rs` (`admit_key`, `expired_key`); `rust/crates/tx/src/transact/receipts.rs` (`find_receipt_at`, `Retained::Expired`); `rust/crates/tx/src/transact/decide.rs`; `rust/crates/maintenance/src/job.rs` (`CompactionJob::retry_floor`, `plan_catalog_tables`); `rust/crates/maintenance/src/merge.rs` (`expired_receipt`); `rust/crates/fold-persisted/src/history.rs` (`IndexHead::witness`); `rust/crates/cell-records/src/records/principal_receipt_births.rs`; `rust/crates/host/src/key_births.rs`.
