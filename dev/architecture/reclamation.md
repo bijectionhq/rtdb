@@ -37,6 +37,15 @@ With only the recovery root left, completion advances the inclusive floor to ele
 The [archive gate](../../verification/rtdb/RTDB/System/Multi/RetirementA.lean) additionally needs the recorded suspension reading and issued pack coverage.
 Neither a logical floor nor a journal decision establishes physical cleanup.
 
+[Ordinary rewrite drainage](../../verification/rtdb/RTDB/System/Multi/RewriteDrain.lean) pairs the replay cut at eleven with a version-53 reader of the two-file clock catalog.
+The replacement at eighteen retains file three and replays nineteen through twenty-two.
+The [sealed archive gate](../../verification/rtdb/RTDB/System/Multi/RewriteArchive.lean) uses the pre-drop state after one member trims, with the original packet spans through six.
+The sealed basis still names file one.
+An exact deletion can preserve this basis and the replacement only for file two, and only after every other dependency on it has ended.
+A usable image at eleven keeps both inputs even if its reader has left.
+The archive projection assumes authenticated vectors, faithful pre-drop storage and the actual suspension limit.
+Bijection’s Worlds rulings RG-168 and RG-212 govern retained reads and pins, while Erasure rulings RG-124 and RG-129 distinguish removal and read masking.
+
 [Retirement authority](../../verification/rtdb/RTDB/System/Multi/RetirementAuthority.lean) binds the selected replay census to the writer database at the final edit.
 For a matched release at fifteen, the floor-eleven invariant tests the dependencies remaining after removing only that reader.
 A second session admitted before cancellation survives a writer change, while the same request after completion falls below the floor.

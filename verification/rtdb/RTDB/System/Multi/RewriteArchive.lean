@@ -170,5 +170,44 @@ theorem retire (auth : ∀ b ∈ packets r, signed 1 1 b)
     (gate r codec control signed mark u issued checked room auth limit read).1, steps, cover⟩
   exact ⟨rfl, rfl, (by decide : 7 ≤ 18), Nat.le_refl _⟩
 
+open Reclaim.RetirementIdentity (Publication deleteExact)
+open Reclaim.ReaderRetention (Covered)
+open RTDB.Repr.Catalog (File)
+
+/-- With the sealed basis still protected, only the tail can be removed
+without losing a required publication. Include every usable old root in
+extra. In particular a retained eleven basis rules out even that tail. -/
+theorem exact_survivors (target : File) (input : target ∈ required (MultiRoot.catalog r))
+    (extra : File → Prop) (resolve : File → Publication) (store : List Publication)
+    (present : resolve target ∈ store)
+    (unique : ∀ f, (resolve f).identity = (resolve target).identity → f = target) :
+    let s := RewriteDrain.census (Reclaim.ReplicaHoldClose.close RewriteDrain.enrolled 1)
+    let roots := fun f => extra f ∨ f ∈ required r.initial.pages ∨
+      f ∈ required (MultiRoot.Advance.tree r codec)
+    (∀ f, (roots f ∨ ∃ cut, Covered s cut ∧ RewriteRetention.uses (RewriteDrain.catalog r codec) f cut) →
+      resolve f ∈ store → resolve f ∈ deleteExact (resolve target).identity store) ↔
+      target = TableCommit.tailFile r.material.fileDigest ∧ ¬ extra target := by
+  intro s roots
+  obtain ⟨absent, safe⟩ := (RewriteDrain.survivors r codec).2.2.2.1 target input
+  have split : target ∉ required r.initial.pages ↔ target = TableCommit.tailFile r.material.fileDigest := by
+    change target ∈ [CheckpointMaterial.predecessor r.material.oldDigest,
+      TableCommit.tailFile r.material.fileDigest] at input
+    change target ∉ [CheckpointMaterial.predecessor r.material.oldDigest] ↔ _
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at input
+    rcases input with rfl | rfl <;>
+      simp [CheckpointMaterial.predecessor, TableCommit.tailFile]
+  refine (RewriteRetention.delete_iff r.material.oldDigest r.material.fileDigest
+    (MultiRoot.Advance.digest r codec) s (Nat.le_refl _) target input roots resolve store
+    present unique).trans ?_
+  constructor
+  · rintro ⟨free, _⟩
+    exact ⟨split.mp (fun h => free (.inr (.inl h))), fun h => free (.inl h)⟩
+  · rintro ⟨tail, free⟩
+    refine ⟨?_, Nat.le_refl _, fun k h => safe k (.inl h)⟩
+    rintro (other | first | current)
+    · exact free other
+    · exact split.mpr tail first
+    · exact absent current
+
 end
 end RTDB.System.Multi.RewriteArchive

@@ -46,6 +46,7 @@
 -- After expiry, the successor uses a distinct session registered at the completed cut and cites its own coverage revision on admission.
 -- At head 22 the ordinary register keeps the sealed boundary at six and the durable header at eleven can outlive replacement.
 -- A usable boundary image needs file one and a usable eleven image needs both old files.
+-- With six protected and only the replacement sweep remaining, removing an exact old publication preserves all dependencies precisely for file two with no independent hold.
 -- Segment one needs the protected boundary at six, archive openings through six, a sufficient drop limit and a settled sweep before physical retirement.
 -- Trimming the hot segment through eighteen needs the full roster query, while a reply from one voter leaves another copy possible.
 -- A pending provider send prevents close even after an identical retry answers.
