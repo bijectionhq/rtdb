@@ -41,7 +41,8 @@ inductive Phase where
   | own
   deriving DecidableEq, Repr
 
-/-- The records of a settled successor with `k` decisions, in keeper order. -/
+/-- The records of a settled successor with `k` decisions, in keeper order.
+This is a count only: `charged` equates its length with `schedule`, and positions are read from `schedule` and its replay, never from here. -/
 def phases (k : Nat) : List Phase :=
   [.boundary, .claim] ++ List.replicate k .decision ++ [.table, .table, .publish, .cover] ++
     [.own] ++ [.table, .table, .publish, .cover]
@@ -205,6 +206,26 @@ structure Admits {K Wr : Type} (g : _root_.Logkeeper.Ideal.Genesis K Wr) (basis 
 variable {V : Type} {s : NativeSegment.Keeper V} {S T epoch time n : Nat}
   {g : _root_.Logkeeper.Ideal.Genesis Nat Nat} {votes : Nat → Bool}
   {e : NativeControl.Encoding V} {rows : List (NativeControl.Slot V)}
+
+/-- Reporting the boundary and then `i` rows is the same keeper state as reporting `i+1` rows from the opened state,
+when the row supplied at `n+1` is the boundary row.
+So the native opening and a funded election that runs all rows from its opened state reach one keeper state. -/
+theorem unified (next : Nat → NativeControl.Slot V) (boundary : next (n+1) = NativeSegment.row e rows n)
+    (i : Nat) :
+    _root_.Logkeeper.ControlPackets.run (NativeSegment.after e rows s T n votes) T (n+1) votes next i =
+      _root_.Logkeeper.ControlPackets.run s T n votes next (i+1) := by
+  induction i with
+  | zero =>
+    show _root_.Logkeeper.ControlPackets.report s T n (NativeSegment.row e rows n) votes =
+      _root_.Logkeeper.ControlPackets.report s T n (next (n+1)) votes
+    rw [boundary]
+  | succ i ih =>
+    show _root_.Logkeeper.ControlPackets.report
+        (_root_.Logkeeper.ControlPackets.run (NativeSegment.after e rows s T n votes) T (n+1) votes next i)
+        T (n+1+i) (next (n+1+i+1)) votes =
+      _root_.Logkeeper.ControlPackets.report (_root_.Logkeeper.ControlPackets.run s T n votes next (i+1))
+        T (n+(i+1)) (next (n+(i+1)+1)) votes
+    rw [ih, show n + 1 + i = n + (i + 1) by omega]
 
 /-- The opened segment accepts `i` more reported rows after the boundary while its cutoff allows them.
 Each is committed and acknowledged, the rows are the supplied ones in order, and the head version stays the election's. -/
