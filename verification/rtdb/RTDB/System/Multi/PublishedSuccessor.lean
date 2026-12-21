@@ -33,6 +33,7 @@ structure Input (R : Type) where
   hash : Repr.Catalog.Pages.Bytes → Nat
   enc : Encoding
   tag : Nat → List R
+  project : List R → Nat
   digest : Header (List R) → List R
   readTable : R → Option (Nat × Repr.Catalog.Publication)
   sectionAt : R → Option NativePublication.Positioned.Section
@@ -66,6 +67,7 @@ def Input.rows := history (through15 x.row x.first x.data x.suffix)
 /-- Obligations of the scoped native codecs and the two independent uploads.
 The cut carries an attested seal for the end of the first publication. -/
 structure Decoded : Prop where
+  projected : x.project x.written.catalog = x.base.catalog
   mask : x.maskingBase ≤ x.base.mask
   early : x.earlier.accepts = true
   late : x.later.accepts = true
@@ -157,7 +159,7 @@ theorem committed_controls :
 /-- Lift the concrete run to the existing publication input. The image is
 a proof-side agreement view. This does not reconstruct canonical requests
 from comparison rows or supply a Run for projected chunks. -/
-def installation {V A : Type} (h : Decoded x)
+def publication {V A : Type} (h : Decoded x)
     (src : RecoveredImage.Source R V A) (store : Store A (List R)) (xs : List (Chunk V A))
     (scope : src.db = x.db) (basis : src.basis = HistoryA.basis)
     (pages : store.digest (writePages (image x.oldDigest x.file xs)) = x.written.catalog)
@@ -165,8 +167,8 @@ def installation {V A : Type} (h : Decoded x)
     (canonical : store.validHeader x.written)
     (encoded : store.validPages (writePages (image x.oldDigest x.file xs)))
     (observed : some (store.register x.db 11) = x.current) :
-    RecoveredImage.Published (SuccessorRun.line x.row x.first x.data x.suffix)
-      src store 5 11 (image x.oldDigest x.file xs) x.candidate.ref := by
+    RootPublication.Publication (SuccessorRun.line x.row x.first x.data x.suffix)
+      src store 5 (single x.base.catalog) (image x.oldDigest x.file xs) x.candidate.ref := by
   have bytes : header store (image x.oldDigest x.file xs) 11 51 x.base.mask = x.written := by
     unfold header
     rw [pages]
@@ -176,7 +178,6 @@ def installation {V A : Type} (h : Decoded x)
     unfold Input.prior
     rw [Plan.finish, if_pos h.early]
   have closed := (covered_iff (boundary x.old) (by decide : 6 ≤ 8)).2 rfl
-  apply RootPublication.published (p := single x.base.catalog)
   refine {
     evidence := x.candidate.evidence
     installed := SuccessorRun.installed11 x.row x.first x.data x.suffix
@@ -186,8 +187,8 @@ def installation {V A : Type} (h : Decoded x)
     emitted := ?_
     canonical := ?_
     encoded := encoded
-    tag := x.tag
-    named := pages
+    tag := x.project
+    named := (congrArg x.project pages).trans h.projected
     checks := x.later
     accepted := h.late
     ordered := (by decide : 11 ≤ 12)
@@ -226,6 +227,19 @@ def installation {V A : Type} (h : Decoded x)
   · rw [prior, Plan.registered, closed] <;> rfl
   · rw [scope, pages]
     exact observed
+
+def installation {V A : Type} (h : Decoded x)
+    (src : RecoveredImage.Source R V A) (store : Store A (List R)) (xs : List (Chunk V A))
+    (scope : src.db = x.db) (basis : src.basis = HistoryA.basis)
+    (pages : store.digest (writePages (image x.oldDigest x.file xs)) = x.written.catalog)
+    (hash : store.hash x.written = x.digest x.written)
+    (canonical : store.validHeader x.written)
+    (encoded : store.validPages (writePages (image x.oldDigest x.file xs)))
+    (observed : some (store.register x.db 11) = x.current) :
+    RecoveredImage.Published (SuccessorRun.line x.row x.first x.data x.suffix)
+      src store 5 11 (image x.oldDigest x.file xs) x.candidate.ref :=
+  RootPublication.published
+    (publication x h src store xs scope basis pages hash canonical encoded observed)
 
 /-- The selected checkpoint contains the file admitted after its data cut.
 Replay the actual table record against both the predecessor and the opened

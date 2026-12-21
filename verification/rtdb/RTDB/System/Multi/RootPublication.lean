@@ -275,8 +275,8 @@ structure Publication (line : Log.Logkeeper.Timeline H d0 key states) (src : Sou
     store.hash (header store image p.id.through frontier ref.lastMasking), ref.lastMasking⟩
   canonical : store.validHeader (header store image p.id.through frontier ref.lastMasking)
   encoded : store.validPages (writePages image)
-  tag : Nat → D
-  named : store.digest (writePages image) = tag p.id.digest
+  tag : D → Nat
+  named : tag (store.digest (writePages image)) = p.id.digest
   checks : Checks
   accepted : checks.accepts = true
   ordered : p.id.through ≤ p.start
@@ -346,12 +346,12 @@ reference. Only then can its catalog be identified with the winning slot. -/
 theorem selected (x : Publication line src store i p image ref) (binding : Binding store)
     (read : Opened store ref) :
     (store.register src.db p.id.through).winner = some read.fetched.bytes.catalog ∧
-    read.fetched.bytes.catalog = x.tag p.id.digest ∧
+    x.tag read.fetched.bytes.catalog = p.id.digest ∧
     read.pages = writePages image := by
   have pub := published x
   have selectedWinner := pub.winner binding read
   have same := Option.some.inj (selectedWinner.symm.trans pub.won)
-  exact ⟨selectedWinner, same.trans x.named,
+  exact ⟨selectedWinner, (congrArg x.tag same).trans x.named,
     (pub.toProtected.selected binding read).2.1⟩
 
 end
