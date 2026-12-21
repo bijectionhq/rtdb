@@ -36,6 +36,30 @@ private theorem first (h : Decoded x) :
 private theorem boundaryClosed (a : Nat) : (boundary a).closed = true :=
   (covered_iff (boundary a) (by decide : 6 ≤ 8)).2 rfl
 
+private theorem pendingOnly (a b : Nat) (old current : List R)
+    (prior pending : Tagged (List R))
+    (start : prior = (boundary a).registered old ⟨0, NativePublication.empty (List R)⟩)
+    (stage : pending = (single b).pending current prior) :
+    (pending.value.roots 11).winner = none ∧ (pending.value.roots 11).protects current := by
+  rw [stage, start, Plan.registered, boundaryClosed]
+  exact ⟨rfl, .inr (.inl List.mem_cons_self)⟩
+
+/-- A failed final check leaves the staged reference protected without
+promoting it. This covers both lease expiry and a changed ledger. -/
+theorem stagedSlot (checks : Checks) (result : Tagged (List R))
+    (early : x.earlier.accepts = true) (ready : checks.canStage = true)
+    (stopped : checks.accepts ≠ true)
+    (made : result = (single x.base.catalog).finish x.written.catalog x.prior checks) :
+    result = stagedBook x ∧ (result.value.roots 11).winner = none ∧
+    (result.value.roots 11).protects x.written.catalog := by
+  have start : x.prior = (boundary x.old).registered (x.tag x.old)
+      ⟨0, NativePublication.empty (List R)⟩ := by
+    rw [Input.prior, Plan.finish, ite_eq_left early]
+  have pending : result = (single x.base.catalog).pending x.written.catalog x.prior := by
+    rw [made, Plan.finish, ite_eq_right stopped, ite_eq_left ready]
+  exact ⟨pending, pendingOnly x.old x.base.catalog (x.tag x.old) x.written.catalog
+    x.prior result start pending⟩
+
 private theorem singleClosed (a : Nat) : (single a).closed = true :=
   (covered_iff (single a) (by decide : 11 ≤ 12)).2 rfl
 

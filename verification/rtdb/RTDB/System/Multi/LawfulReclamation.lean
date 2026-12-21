@@ -1,6 +1,7 @@
 import RTDB.Reclaim.ReaderDuty
 import RTDB.System.Compose.Resources
 import RTDB.System.Multi.ProducedSuffix
+import RTDB.System.Multi.RegisterObservation
 import RTDB.System.Multi.RetirementA
 
 set_option autoImplicit false
@@ -16,12 +17,11 @@ open RetirementA (Issued PublishedPack ManifestCovers LiveDropGate journalledDis
 noncomputable section
 
 set_option maxRecDepth 8192
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 variable {R : Type}
 
-def book (x : PublishedSuccessor.Input R) :=
-  (single x.base.catalog).finish x.written.catalog x.prior x.later
+open RegisterObservation (book)
 
 /-- Both observations must agree with the slots left by the second edit.
 The reader census can change independently of this inventory. -/
@@ -55,12 +55,15 @@ theorem Permission.handoff (h : Permission run db) : Handoff ⟨db, 11⟩ 0 11 1
 theorem Permission.covered (h : Permission run db) : 6 ≤ run.input.candidate.ref.through :=
   ((h.exactFloor 6).mpr (by decide)).2.2.2.2.1
 
+private theorem eligibleAt (x : PublishedSuccessor.Input R) (h : PublishedSuccessor.Decoded x)
+    {s : Reclaim.State} {n : Nat} (covered : n ≤ 11) (safe : n ≤ trimBound s) :
+    Eligible x s n := by
+  obtain ⟨old, _, current⟩ := PublishedSuccessor.readback x h
+  obtain ⟨_, _, _, _, six, eleven⟩ := RegisterObservation.transition x h
+  exact ⟨old, current, six, eleven, covered, safe⟩
+
 theorem permit (run : ProducedSuffix.Run R) (db : Core.Incarnation) : Permission run db := by
-  let x := run.input
   have path := ReaderDuty.succession ⟨db, 11⟩ 0 11 15 (by decide) (by decide)
-  obtain ⟨old, _, current⟩ := PublishedSuccessor.readback x run.decoded
-  obtain ⟨six, eleven, _⟩ := guarded_pair x.old x.base.catalog (x.tag x.old)
-    x.written.catalog x.earlier x.later run.decoded.early run.decoded.late
   refine ⟨path, ?_, ?_, ?_⟩
   · intro allowed
     have cap : 6 ≤ trimBound (heldGraph db) := allowed.2.2.2.2.2
@@ -70,7 +73,8 @@ theorem permit (run : ProducedSuffix.Run R) (db : Core.Incarnation) : Permission
     · intro allowed
       exact Nat.le_trans allowed.2.2.2.2.2 (Nat.le_of_eq path.releasedBound)
     · intro below
-      exact ⟨old, current, six, eleven, below, Nat.le_trans below (Nat.le_of_eq path.releasedBound.symm)⟩
+      exact eligibleAt run.input run.decoded below
+        (Nat.le_trans below (Nat.le_of_eq path.releasedBound.symm))
   · intro p lo hi
     obtain ⟨_, _, _, _, _, _, live⟩ := ReaderDuty.separation path (by decide) (by decide)
     exact .seed (.inr (.inr ⟨0, recoveryRoot ⟨db, 11⟩ 11, live,
@@ -206,11 +210,7 @@ theorem ledger_release (run : ProducedSuffix.Run R) (store : Compose.Store)
   · intro n below
     have applied := Nat.le_trans below (Nat.le_trans (show 11 ≤ 15 by decide) (Nat.le_of_eq head.symm))
     rw [← ReaderDuty.residual held release applied]
-    let x := run.input
-    obtain ⟨old, _, current⟩ := PublishedSuccessor.readback x run.decoded
-    obtain ⟨priorSlot, slot, _⟩ := guarded_pair x.old x.base.catalog (x.tag x.old)
-      x.written.catalog x.earlier x.later run.decoded.early run.decoded.late
-    exact ⟨fun h => h.2.2.2.2.2, fun safe => ⟨old, current, priorSlot, slot, below, safe⟩⟩
+    exact ⟨fun h => h.2.2.2.2.2, eligibleAt run.input run.decoded below⟩
 
 /-- Two starts in the same epoch. The later hold permits the predecessor
 sweep but keeps position seven until its own cancellation.
@@ -236,7 +236,7 @@ theorem staggered_release (h : Permission run db) :
     · cases bad
     · have eq : 7 = first := Option.some.inj start
       exact .seed (.inr (.inr ⟨1, ⟨.session db, replayTarget 0⟩, h.reader.held, .inr (.inr ⟨1, p, rfl, rfl,
-        by omega, hi⟩)⟩))
+        Nat.le_trans (by decide : 1 ≤ 7) (Nat.le_trans (Nat.le_of_eq eq) lo), hi⟩)⟩))
   have valid : hold.target.valid s := by
     refine ⟨?_, by simp [hold, replayTarget], by simp [hold, replayTarget]⟩
     intro p same
@@ -305,41 +305,63 @@ theorem staggered_release (h : Permission run db) :
   intro allowed
   exact (by decide : ¬ 11 ≤ 6) (Nat.le_trans allowed.2.2.2.2.2 (Nat.le_of_eq bound))
 
+/-- The guarded catalog was staged but cannot serve as authority for trimming. -/
+def Pending (x : PublishedSuccessor.Input R) (graph : Reclaim.State) : Prop :=
+  ((book x).value.roots 11).protects x.written.catalog ∧
+  ((book x).value.roots 11).winner = none ∧ ¬ Eligible x graph 11
+
+private theorem lateSlot (x : PublishedSuccessor.Input R) (graph : Reclaim.State)
+    (accepted : x.earlier.accepts = true) (canStage : x.later.canStage = true)
+    (stopped : x.later.accepts ≠ true) : Pending x graph := by
+  obtain ⟨_, absent, held⟩ :=
+    RegisterObservation.stagedSlot x x.later (book x) accepted canStage stopped rfl
+  refine ⟨held, absent, ?_⟩
+  intro permitted
+  have bad := absent.symm.trans permitted.2.2.2.1
+  cases bad
+
 /-- Delay only the last lease check. The pending put still protects its
 catalog, but even the released graph cannot promote it to a trim basis. -/
 theorem delayed_upload (h : Permission run db) :
     let x := run.input
     let late := { x with later := { x.later with beforeAppend := x.later.rootIssued + 600000000 } }
-    ((book late).value.roots 11).protects x.written.catalog ∧
-    ((book late).value.roots 11).winner = none ∧
-    ¬ Eligible late (releasedGraph db) 11 ∧ Eligible x (releasedGraph db) 11 := by
+    Pending late (releasedGraph db) ∧ Eligible x (releasedGraph db) 11 := by
   intro x late
-  have early : x.prior = (boundary x.old).registered (x.tag x.old)
-      ⟨0, NativePublication.empty (List R)⟩ := by
-    unfold PublishedSuccessor.Input.prior
-    rw [Plan.finish, ite_eq_left run.decoded.early]
-  have fresh : x.prior.value.epoch ≤ (single x.base.catalog).epoch := by
-    rw [early] <;> exact Nat.le_refl 2
-  have free : (x.prior.value.roots 11).winner = none := by
-    have closed := (covered_iff (boundary x.old) (by decide : 6 ≤ 8)).2 rfl
-    rw [early, Plan.registered, closed] <;> rfl
   have stage : x.later.canStage = true := by
     have ok : x.later.accepts = true := run.decoded.late
     simp only [Checks.accepts, Bool.and_eq_true] at ok
     exact ok.1.1
   have stop : late.later.accepts ≠ true := by
     simp [late, Checks.accepts, margin_equality]
-  have pending : book late = (single x.base.catalog).pending x.written.catalog x.prior := by
-    unfold book
-    rw [Plan.finish, ite_eq_right stop, ite_eq_left (show late.later.canStage = true from stage)] <;> rfl
-  have pendingSlot := RootPublication.staged (catalog := x.written.catalog) fresh
-  have absent : ((book late).value.roots 11).winner = none := by
-    rw [pending]
-    exact pendingSlot.2.trans free
-  refine ⟨by rw [pending]; exact pendingSlot.1, absent, ?_, (h.exactFloor 11).mpr (Nat.le_refl _)⟩
-  intro permitted
-  have bad := absent.symm.trans permitted.2.2.2.1
-  cases bad
+  exact ⟨lateSlot late (releasedGraph db) run.decoded.early stage stop,
+    (h.exactFloor 11).mpr (Nat.le_refl _)⟩
+
+/-- The sealed predecessor, its retained register and the reader floor all
+come from this publication and census. -/
+def archiveGate (x : PublishedSuccessor.Input R) (issued : Issued R)
+    (manifest : List (PublishedPack R)) (readThrough : Nat) (graph : Reclaim.State) : Prop :=
+  let s := through15 x.row x.first x.data x.suffix
+  let cp : Checkpoint (NativeHistory.Digest R) R :=
+    ⟨6, chainTo NativeHistory.link NativeHistory.seed (s.log 1) 6, s.log 1, .sealed 1⟩
+  LiveDropGate issued (x.tag x.old) s ⟨1, 1, 6⟩ HistoryA.genesis 2 cp
+    (book x).value.roots (min (trimBound graph) readThrough) false manifest
+
+private theorem grantAt (x : PublishedSuccessor.Input R) (graph : Reclaim.State)
+    (issued : Issued R) (manifest : List (PublishedPack R)) (readThrough : Nat)
+    (packs : ManifestCovers issued (through15 x.row x.first x.data x.suffix)
+      HistoryA.genesis ⟨1, 1, 6⟩ manifest)
+    (permitted : Eligible x graph 6) (read : 6 ≤ readThrough) :
+    archiveGate x issued manifest readThrough graph := by
+  unfold archiveGate
+  intro s cp
+  have sealedAt : s.sealed 1 = some ⟨6, HistoryA.votes, 39⟩ := rfl
+  have verified : cp.Verified NativeHistory.link NativeHistory.seed s :=
+    ⟨rfl, _, sealedAt, rfl, rfl⟩
+  refine ⟨rfl, by decide, ⟨liveGen, 39, rfl, rfl, rfl⟩, ⟨_, sealedAt, rfl⟩,
+    rfl, rfl, verified, ?_, Nat.le_min.mpr ⟨permitted.2.2.2.2.2, read⟩,
+    rfl, ⟨1, rfl⟩, packs⟩
+  rw [show cp.through = 6 from rfl]
+  exact permitted.2.2.1
 
 /-- The archive gate reads the actual surviving predecessor slot.
 The named oldest segment has no older pending predecessor.
@@ -349,32 +371,21 @@ theorem segment_gate (h : Permission run db) (readThrough lease : Nat)
     (packs : ManifestCovers issued
       (through15 run.input.row run.input.first run.input.data run.input.suffix)
       HistoryA.genesis ⟨1, 1, 6⟩ manifest) :
-    let x := run.input
-    let s := through15 x.row x.first x.data x.suffix
-    let cp : Checkpoint (NativeHistory.Digest R) R :=
-      ⟨6, chainTo NativeHistory.link NativeHistory.seed (s.log 1) 6, s.log 1, .sealed 1⟩
-    let gate := fun graph => LiveDropGate issued (x.tag x.old) s ⟨1, 1, 6⟩ HistoryA.genesis
-      2 cp (book x).value.roots (min (trimBound graph) readThrough) false manifest
+    let gate := archiveGate run.input issued manifest readThrough
     ¬ gate (heldGraph db) ∧
     (gate (releasedGraph db) ↔ 6 ≤ readThrough) ∧
     (6 ≤ readThrough →
       journalledDisposition (gate (releasedGraph db)) .absent .pending = (.pending, .pending) ∧
       journalledDisposition (gate (releasedGraph db)) .absent (.retired lease) =
         (.dropped, .settled lease)) := by
-  intro x s cp gate
-  have permitted := (h.exactFloor 6).mpr (by decide)
-  have grant : 6 ≤ readThrough → gate (releasedGraph db) := by
-    intro read
-    have sealedAt : s.sealed 1 = some ⟨6, HistoryA.votes, 39⟩ := rfl
-    have verified : cp.Verified NativeHistory.link NativeHistory.seed s :=
-      ⟨rfl, _, sealedAt, rfl, rfl⟩
-    exact ⟨rfl, by decide, ⟨liveGen, 39, rfl, rfl, rfl⟩, ⟨_, sealedAt, rfl⟩,
-      rfl, rfl, verified, permitted.2.2.1, Nat.le_min.mpr ⟨permitted.2.2.2.2.2, read⟩,
-      rfl, ⟨1, rfl⟩, packs⟩
+  intro gate
+  have grant : 6 ≤ readThrough → gate (releasedGraph db) :=
+    grantAt run.input (releasedGraph db) issued manifest readThrough packs
+      ((h.exactFloor 6).mpr (by decide))
   refine ⟨?_, ⟨fun g => Nat.le_trans g.readerCovered (Nat.min_le_right _ _), grant⟩, ?_⟩
   · intro g
-    exact h.blocked ⟨permitted.1, permitted.2.1, permitted.2.2.1, permitted.2.2.2.1,
-      h.covered, Nat.le_trans g.readerCovered (Nat.min_le_left _ _)⟩
+    exact h.blocked (eligibleAt run.input run.decoded (by decide)
+      (Nat.le_trans g.readerCovered (Nat.min_le_left _ _)))
   · intro read
     simp [journalledDisposition, grant read, RetirementA.beginLedger, RetirementA.settleLedger]
 

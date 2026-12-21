@@ -6,7 +6,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.LiveProtection
 
 open RTDB.Reclaim RTDB.Reclaim.Replacement
-open LawfulReclamation (heldGraph releasedGraph Authorization)
+open LawfulReclamation (heldGraph releasedGraph)
 
 noncomputable section
 
@@ -75,7 +75,7 @@ private theorem zero_floor (s : Reclaim.State) (floor : s.floor = 0)
     (openNames : ∀ x, ¬ s.granted x) (alive : ∀ x, ¬ s.dead x) : s.inv := by
   refine ⟨fun x _ h => h.elim (openNames x) (alive x), ?_, fun x h => (alive x h).elim⟩
   intro p pos hi
-  exact (Nat.not_le_of_lt pos (hi.trans floor.le)).elim
+  exact (Nat.not_le_of_lt pos (Nat.le_trans hi (Nat.le_of_eq floor))).elim
 
 theorem acquire (db : Core.Incarnation) :
     Reclaim.apply (vacant db) none (.retain (.session db) 1 (replayTarget 0)) =
@@ -205,14 +205,14 @@ theorem stages (db : Core.Incarnation) :
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem authorize (run : ProducedSuffix.Run R) (db : Core.Incarnation) :
-    Authorization run db (census db) :=
+    LawfulReclamation.Authorization run db (census db) :=
   LawfulReclamation.authorize run db _ (observed db)
 
 /-- Bind both table issuers and the observed writer at the last cover.
 Mapping the external database to the catalog's numeric key remains separate. -/
 theorem «scoped» (run : ProducedSuffix.Run R) :
     let db := run.gates.db
-    Authorization run db (census db) ∧
+    LawfulReclamation.Authorization run db (census db) ∧
     run.gates.a.work.db = db ∧ run.gates.b.work.db = db ∧
     run.gates.delivery.seat 15 db = some (⟨0, 2⟩, 2) ∧
     (census db).database = db ∧ (census db).head = 15 ∧ (census db).floor = 0 ∧

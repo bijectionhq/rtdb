@@ -189,11 +189,11 @@ theorem leave_old_second :
   have same : ({ holdLeft c with
       released := put 1 (some .released) (holdLeft c).released } : Reclaim.State) =
       vacated c := by
-    show ({ census c with released :=
-        put 1 (some Reclaim.Reason.released) (put 3 (some .released) (census c).released) } :
+    show ({ census c with
+      released := put 1 (some Reclaim.Reason.released) (put 3 (some .released) (census c).released) } :
           Reclaim.State) =
-      { census c with released :=
-        put 3 (some Reclaim.Reason.released) (put 1 (some .released) (census c).released) }
+      { census c with
+        released := put 3 (some Reclaim.Reason.released) (put 1 (some .released) (census c).released) }
     rw [ReaderDuty.put_comm (by decide : (1 : Nat) ≠ 3)]
   rw [← same]
   exact step

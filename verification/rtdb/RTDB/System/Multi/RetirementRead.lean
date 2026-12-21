@@ -13,12 +13,12 @@ open RTDB.Reclaim RTDB.Reclaim.Replacement
 open RTDB.Repr.Catalog.Pages
 open CheckpointMaterial
 open SuccessorRun (through15 liveGen)
-open LawfulReclamation (Authorization releasedGraph heldGraph)
-open RetirementA (Issued PublishedPack ManifestCovers LiveDropGate journalledDisposition dropTail)
+open LawfulReclamation (releasedGraph heldGraph)
+open RetirementA (Issued PublishedPack ManifestCovers journalledDisposition dropTail)
 
 noncomputable section
 set_option maxRecDepth 8192
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 variable {R : Type} {run : ProducedSuffix.Run R} {db : Core.Incarnation} {census : Reclaim.State}
 
@@ -28,7 +28,7 @@ def afterRelease (db : Core.Incarnation) : Reclaim.State :=
 /-- Transport the actual successful session operation across the writer
 epoch update. The new reader retains the recovery suffix without replacing
 the recovery root, restoring epoch one, or reviving the old reservation. -/
-theorem seated_read (auth : Authorization run db census) :
+theorem seated_read (auth : LawfulReclamation.Authorization run db census) :
     let s := afterRelease db
     Reclaim.apply s none (.retain (.session db) 2 (replayTarget 0)) = .error .belowFloor ∧
     ∃ next, Reclaim.apply s none (.retain (.session db) 2 (replayTarget 11)) = .ok next ∧
@@ -66,7 +66,7 @@ variable [DecidableEq R]
 
 /-- At the database boundary the caller supplies the observed live census.
 A second early pin contradicts Authorization by competing_reader. -/
-theorem authorized_path (auth : Authorization run db census)
+theorem authorized_path (auth : LawfulReclamation.Authorization run db census)
     {disk : RootDisk Nat (List R) (RecoveredImage.Header (List R))}
     {policy : RootPolicy Nat (List R)} {noRoot : List R}
     (received : Transfer disk policy run.input.digest noRoot run.input.candidate run.input.object) :
@@ -80,7 +80,7 @@ theorem authorized_path (auth : Authorization run db census)
 /-- The same authorized reader projection admits two ideal continuations.
 Restricting the query to the two voters would hide the dispatch obstruction.
 Catching up the third member changes direct recovery at the old cut. -/
-theorem authorized_round (auth : Authorization run db census)
+theorem authorized_round (auth : LawfulReclamation.Authorization run db census)
     {disk : RootDisk Nat (List R) (RecoveredImage.Header (List R))}
     {policy : RootPolicy Nat (List R)} {noRoot : List R}
     (received : Transfer disk policy run.input.digest noRoot run.input.candidate run.input.object) :
@@ -109,7 +109,7 @@ theorem authorized_round (auth : Authorization run db census)
 journal and the current transfer through eleven for the ideal steps.
 A delayed regional response stops the oldest-first sweep at the same
 segment even when the sealed gate succeeds. No lease-expiry inference. -/
-theorem journal_path (auth : Authorization run db census)
+theorem journal_path (auth : LawfulReclamation.Authorization run db census)
     {disk : RootDisk Nat (List R) (RecoveredImage.Header (List R))}
     {policy : RootPolicy Nat (List R)} {noRoot : List R}
     (received : Transfer disk policy run.input.digest noRoot run.input.candidate run.input.object)
@@ -119,17 +119,14 @@ theorem journal_path (auth : Authorization run db census)
       HistoryA.genesis ⟨1, 1, 6⟩ manifest) :
     let x := run.input
     let s := through15 x.row x.first x.data x.suffix
-    let cp : Checkpoint (NativeHistory.Digest R) R :=
-      ⟨6, chainTo NativeHistory.link NativeHistory.seed (s.log 1) 6, s.log 1, .sealed 1⟩
-    let gate := fun graph => LiveDropGate issued (x.tag x.old) s ⟨1, 1, 6⟩ HistoryA.genesis
-      2 cp (LawfulReclamation.book x).value.roots (min (trimBound graph) readThrough) false manifest
+    let gate := LawfulReclamation.archiveGate x issued manifest readThrough
     let sweep := fun ack => dropTail 6 (min (trimBound (releasedGraph db)) readThrough)
       (fun _ => (journalledDisposition (gate (releasedGraph db)) .absent ack).1) [⟨1, 1, 6⟩]
     ¬ gate (heldGraph db) ∧ (gate (releasedGraph db) ↔ 6 ≤ readThrough) ∧
     (6 ≤ readThrough → sweep .pending = [] ∧ sweep (.retired lease) = [1] ∧
       Steps HistoryA.hash [] s (survivor x) ∧
       CheckpointCovers HistoryA.hash [] (survivor x) 11) := by
-  intro x s cp gate sweep
+  intro x s gate sweep
   obtain ⟨held, gateIff, replies⟩ := LawfulReclamation.segment_gate auth.permission readThrough lease issued manifest packs
   refine ⟨held, gateIff, fun read => ?_⟩
   obtain ⟨pending, done⟩ := replies read
@@ -147,7 +144,7 @@ theorem journal_path (auth : Authorization run db census)
 /-- The selected receiver supplies the actual header and partial file
 decoder. One named wipe is charged to the original three members. A
 protected object name alone supplies neither pages nor a decoded file. -/
-theorem protected_read {P : Type} (auth : Authorization run db census)
+theorem protected_read {P : Type} (auth : LawfulReclamation.Authorization run db census)
     (mark₆ : Nat) (pending : List (UploadedSuccessor.Upload R))
     (keys : List (RootRef Nat (List R))) (policy : RootPolicy Nat (List R)) (noRoot : List R)
     (sample : _root_.Logkeeper.RegisterObservation.Scope Nat) (pin : Option (List R))
@@ -203,7 +200,7 @@ private theorem note_bound (notes : List Nat) (base : Nat) (start : base ≤ 14)
 piggybacked fourteen. X-3 still has to identify the slot's captured and
 opened notes, including any complete extra frames. No correspondence
 between a WAL generation number and a database position is used. -/
-theorem surviving_restart {State : Type} (auth : Authorization run db census)
+theorem surviving_restart {State : Type} (auth : LawfulReclamation.Authorization run db census)
     {disk : RootDisk Nat (List R) (RecoveredImage.Header (List R))}
     {policy : RootPolicy Nat (List R)} {noRoot : List R}
     (received : Transfer disk policy run.input.digest noRoot run.input.candidate run.input.object)
