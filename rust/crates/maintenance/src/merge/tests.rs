@@ -472,6 +472,29 @@ async fn compaction_keeps_versions_superseded_at_the_time_floor() -> Result<()> 
 }
 
 #[tokio::test]
+async fn retained_reader_and_fork_need_different_versions_across_delete_and_reinsert() -> Result<()> {
+    let put = |stock| StoredOperation::Put(StructFields::from([("stock".into(), Value::I64(stock))]));
+    let rows = versions(&[(40, put(3)), (30, StoredOperation::DELETE), (20, put(1)), (10, put(2))]);
+    let fork = ForkCap { at: 2, position: 2, system_time: Timestamp(20), valid_time: None };
+    for (cap, horizon, expected) in [
+        (None, 15, &rows[..]),
+        (None, 20, &rows[..]),
+        (None, 25, &rows[..3]),
+        (None, 35, &rows[..2]),
+        (None, 45, &rows[..1]),
+        (Some(fork), 15, &rows[2..]),
+        (Some(fork), 25, &rows[2..3]),
+    ] {
+        let merged = merged_by(&rows, cap, |job| {
+            job.table = TableRef::new("public", "stock");
+            job.horizon = Some(Timestamp(horizon));
+        }).await?;
+        assert_eq!(merged, expected, "cap {cap:?}, horizon {horizon}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_capped_input_rewrite_excludes_later_versions_at_the_caps_time() -> Result<()> {
     use rtdb_value::{position::TxId, time::EventPosition};
 

@@ -5,6 +5,12 @@
 -- A rewind at an admitted cap restricts each subsequent observation to the lesser of the cap and the requested cut until new edits arrive.
 -- Purge removes the closed body while its point retraction continues to hide the displaced start.
 -- Splitting a live page preserves deletion and redaction tags, original positions and the surviving nested values across layout changes.
+-- Every retained cut must preserve the winning event, including its identity and any winning delete, at each admitted valid instant.
+-- A whole retained version may cover more than its clipped fragments only within its original input span.
+-- A fork restricts inherited assertions before pruning and still observes applicable ancestral erases.
+-- A pending historical read needs both its position and system time covered, or its original backing until release.
+-- A fresh retry compares against the extended history at its new observation horizon, including newly observed erases.
+-- An expired cut cannot establish absence or authorize a fallback to the current head.
 -- At tied system times merge by descending transaction, then descending original ordinal, before source and page priority.
 -- Remap both the settled bitmap and each later versioned mask to the output order, leaving newer blocks unchanged.
 -- Stage all inline replacements before retiring feed events strictly below the floor.

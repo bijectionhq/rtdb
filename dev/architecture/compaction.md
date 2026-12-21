@@ -60,6 +60,12 @@ Compaction rewrites a legacy closed assertion with neither position nor origin u
 The origin is stable across attempts over the same file and persists through later rewrites.
 The input remains subject to ordinary catalog admission and physical retirement, and deadline standing uses the projected completion of outstanding rewrites.
 Horizon rewrites drop versions fully superseded strictly before the safe time horizon, which stays at or below live pins and the history floor.
+`SegmentCompactor::masked_page` applies the fork cap before `MergeStep::visit` considers supersession.
+For a put at 10, replacement at 20, delete at 30 and reinsert at 40, a reader at 15 still needs the first put, a fork at 20 needs the replacement and a read at 35 must see absence.
+A frozen reader with an older observation horizon needs its original backing because a later erase may change a fresh retry.
+`Catalog.CoversPieces` compares the surviving clipped spans to the actual output and the output to the selected inputs.
+`CatalogAt.retry_row_iff` compares that representation plus a physical suffix with rows from the full positional fold.
+It assumes faithful decoding and file coverage, and does not establish that the Rust polygon calculator or the pin inventory satisfies those obligations.
 An exact cut at the horizon can still see a version superseded later at the same time.
 The rewrite keeps erase markers until all older inputs have been rewritten.
 Row removal settles deadlines before history collection, which reclaims superseded versions and preserves the settled head's deadline roots.

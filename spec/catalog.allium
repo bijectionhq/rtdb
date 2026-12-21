@@ -11,6 +11,9 @@
 -- A checkpoint may write immutable pages before its RootPublish commits.
 -- At each physical cut the additive register keeps the first promoted catalog while pending competitors remain protected from collection.
 -- A pending basis can supply replay state but cannot alone justify publication or a declared-loss selection.
+-- An ordinary replacement covers all surviving fragments of the selected files and absorbed tail, with every output traceable to an input event.
+-- A marker-eliding replacement must absorb every selected marker through the elision bound before dropping it.
+-- File summaries and the unflushed boundary must exclude any unselected older assertion that could be resurrected.
 -- Fork pins retain their exact parent checkpoint even when a newer certification names the same catalog.
 -- Only a sealed checkpoint may raise the marker encoded in the root, never above the cut.
 -- After trim a reader authenticates the selected header and catalog and resumes strictly above its physical cut.

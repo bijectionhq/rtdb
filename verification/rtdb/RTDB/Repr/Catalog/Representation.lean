@@ -76,23 +76,68 @@ theorem applied_represents_the_output_plus_the_remaining_input
     den_add, Den.join_assoc]
   rw [Den.join_comm (den (publication.outputs.flatMap contents))]
 
+/-- A whole-row merge can retain the original valid span even when only a fragment
+survives clipping. Compare event identity and coverage before considering a query. -/
+def CoversPieces (outer inner : List (Piece Image)) : Prop :=
+  ∀ piece ∈ inner, ∃ source ∈ outer, source.event = piece.event ∧ source.span.encloses piece.span
+
+theorem CoversPieces.absorb {outer inner : List (Piece Image)} (covers : CoversPieces outer inner) :
+    (den outer).join (den inner) = den outer := by
+  unfold Den.join den
+  congr
+  · funext event
+    apply propext
+    refine ⟨fun present => present.elim id ?_, Or.inl⟩
+    rintro ⟨marker, piece, member, rfl⟩
+    obtain ⟨source, kept, same, _⟩ := covers piece member
+    exact ⟨marker, source, kept, same⟩
+  · funext valid event
+    apply propext
+    refine ⟨fun present => present.elim id ?_, Or.inl⟩
+    rintro ⟨write, piece, member, rfl, inside⟩
+    obtain ⟨source, kept, same, bounds⟩ := covers piece member
+    exact ⟨write, source, kept, same, Int.le_trans bounds.1 inside.1, Int.lt_of_lt_of_le inside.2 bounds.2⟩
+
+theorem packed_clipping_covers (floor : Floor) (markers : List (Event Image))
+    (input output : List (Piece Image))
+    (packed : output.Perm (clipStream floor [] (maskBeforeAll markers input))) :
+    CoversPieces output (clipStream floor [] (maskBeforeAll markers input)) ∧ CoversPieces input output := by
+  constructor
+  · intro piece present
+    exact ⟨piece, packed.mem_iff.mpr present, rfl, Int.le_refl _, Int.le_refl _⟩
+  · intro piece present
+    obtain ⟨source, member, event, span⟩ :=
+      clip_stream_sources floor [] (maskBeforeAll markers input) piece (packed.mem_iff.mp present)
+    have kept : source ∈ maskBeforeAll markers input := by simpa using member
+    exact ⟨source, ((mask_membership markers input source).mp kept).1, event, span⟩
+
 theorem applied_merge_preserves_admitted_points
     (contents : File → List (Piece Image)) (catalog next : TableCat) (publication : Publication)
     (tail : List (Piece Image)) (position head : Pos) (floor : Floor)
     (markers : List (Event Image)) (planned : publication.base ≤ head)
     (known : ∀ erase ∈ markers, (represented contents catalog tail).erases erase ∧ erase.pos ≤ publication.base)
     (applied : publish catalog position publication = (next, .applied))
-    (output : den (publication.outputs.flatMap contents) =
-      den (clipStream floor [] (maskBeforeAll markers (inputs contents catalog publication tail)))) :
+    (kept : CoversPieces (publication.outputs.flatMap contents)
+      (clipStream floor [] (maskBeforeAll markers (inputs contents catalog publication tail))))
+    (fromInput : CoversPieces (inputs contents catalog publication tail) (publication.outputs.flatMap contents)) :
     SameInContext floor head
       (represented contents next (tail.filter (fun piece => !absorbedBy publication.tail piece)))
       (represented contents catalog tail) := by
   have split := represented_partitions_into_inputs_and_remaining contents catalog publication tail
   rw [split] at known ⊢
-  rw [applied_represents_the_output_plus_the_remaining_input contents catalog next publication tail position applied,
-    output]
-  exact masked_clip_stream_preserves_admitted_points floor (remaining contents catalog publication tail)
+  rw [applied_represents_the_output_plus_the_remaining_input contents catalog next publication tail position applied]
+  have same := masked_clip_stream_preserves_admitted_points floor (remaining contents catalog publication tail)
     (inputs contents catalog publication tail) markers publication.base head planned known
+  have enlarged := same.prepend (den (publication.outputs.flatMap contents))
+  have swap (d : Den Image) :
+      (den (publication.outputs.flatMap contents)).join ((remaining contents catalog publication tail).join d) =
+      (remaining contents catalog publication tail).join ((den (publication.outputs.flatMap contents)).join d) := by
+    rw [← Den.join_assoc, Den.join_comm (den (publication.outputs.flatMap contents))
+      (remaining contents catalog publication tail), Den.join_assoc]
+  simp only [swap] at enlarged
+  rw [kept.absorb, Den.join_comm (den (publication.outputs.flatMap contents))
+    (den (inputs contents catalog publication tail)), fromInput.absorb] at enlarged
+  exact enlarged
 
 theorem marker_publication_covers_every_earlier_piece
     (contents : File → List (Piece Image)) (catalog : TableCat) (publication : Publication)
@@ -230,8 +275,9 @@ inductive AppliedTrace (contents : File → List (Piece Image)) :
       (∀ erase ∈ markers,
         (represented contents catalog tail).erases erase ∧ erase.pos ≤ publication.base) →
       publish catalog position publication = (next, .applied) →
-      den (publication.outputs.flatMap contents) =
-        den (clipStream floor [] (maskBeforeAll markers (inputs contents catalog publication tail))) →
+      CoversPieces (publication.outputs.flatMap contents)
+        (clipStream floor [] (maskBeforeAll markers (inputs contents catalog publication tail))) →
+      CoversPieces (inputs contents catalog publication tail) (publication.outputs.flatMap contents) →
       AppliedTrace contents next (tail.filter (fun piece => !absorbedBy publication.tail piece))
         floor head history
   | markerPublication : AppliedTrace contents catalog tail floor head history →
@@ -261,6 +307,59 @@ inductive AppliedTrace (contents : File → List (Piece Image)) :
   | recover : AppliedTrace contents catalog tail floor head history →
       AppliedTrace contents (restore (checkpoint catalog)) tail floor head history
 
+/-- Select markers from the very inputs removed by the publication, through its planning cut. -/
+def selectedMarkers (pieces : List (Piece Image)) (base : Pos) : List (Event Image) :=
+  (pieces.filter fun piece => piece.event.op.isErase && piece.event.pos ≤ base).map Piece.event
+
+theorem selected_markers_exact (pieces : List (Piece Image)) (base : Pos) (marker : Event Image) :
+    marker ∈ selectedMarkers pieces base ↔ (den pieces).erases marker ∧ marker.pos ≤ base := by
+  constructor
+  · intro member
+    obtain ⟨piece, filtered, rfl⟩ := List.mem_map.mp member
+    obtain ⟨present, keep⟩ := List.mem_filter.mp filtered
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at keep
+    exact ⟨⟨keep.1, piece, present, rfl⟩, keep.2⟩
+  · rintro ⟨⟨erase, piece, present, rfl⟩, below⟩
+    exact List.mem_map.mpr ⟨piece, List.mem_filter.mpr ⟨present, by simp [erase, below]⟩, rfl⟩
+
+/-- Only the marker-eliding publication needs a complete mask below its bound.
+The decision supplies the floor bound and the selected files supply every marker. -/
+theorem AppliedTrace.selected_elision (entries : List (RTDB.Core.Entry V))
+    (floorCut : Pos) (valid : RTDB.Core.WF entries)
+    (trace : AppliedTrace contents catalog tail ⟨floorCut, HistoryTime.through entries floorCut⟩ head history)
+    (publication : Publication) (position bound : Pos) (planned : publication.base ≤ head)
+    (aligned : catalog.floor ≤ floorCut) (atBase : bound ≤ publication.base)
+    (applied : publish catalog position publication = (next, .applied))
+    (elides : publication.dropMarkersBelow = some bound)
+    (summaryCovers : ∀ file ∈ catalog.live, ∀ piece ∈ contents file,
+      piece.event.pos ≤ bound → file.mightCoverBelow bound = true)
+    (unflushed : ∀ piece ∈ tail, catalog.flushed < piece.event.pos)
+    (outsideTimed : HistoryTime.CarriesCommitTimes entries (remainingPieces contents catalog publication tail))
+    (inputTimed : HistoryTime.CarriesCommitTimes entries (inputs contents catalog publication tail))
+    (packed :
+      let selected := inputs contents catalog publication tail
+      let markers := selectedMarkers selected publication.base
+      (publication.outputs.flatMap contents).Perm (dropMarkers bound
+        (clipStream ⟨floorCut, HistoryTime.through entries floorCut⟩ [] (maskBeforeAll markers selected)))) :
+    AppliedTrace contents next (tail.filter (fun piece => !absorbedBy publication.tail piece))
+      ⟨floorCut, HistoryTime.through entries floorCut⟩ head history := by
+  let selected := inputs contents catalog publication tail
+  let markers := selectedMarkers selected publication.base
+  have decision := publish_fn_sound catalog position publication
+  rw [applied] at decision
+  have bounded := Nat.le_trans (applied_requires_marker_floor decision.symm elides).1 aligned
+  refine AppliedTrace.markerPublication trace publication position bound markers planned aligned ?_
+    applied elides summaryCovers unflushed ?_
+  · intro marker member
+    have exactMarker := (selected_markers_exact selected publication.base marker).mp member
+    rw [represented_partitions_into_inputs_and_remaining contents catalog publication tail]
+    exact ⟨Or.inr exactMarker.1, exactMarker.2⟩
+  · refine elision_sound_from_timed_history entries contents catalog publication tail markers bound floorCut
+      valid bounded outsideTimed inputTimed ?_ (den_perm packed)
+    intro marker erased below
+    exact (selected_markers_exact selected publication.base marker).mpr
+      ⟨erased, Nat.le_trans below atBase⟩
+
 theorem applied_trace_preserves_admitted_points
     (trace : AppliedTrace contents catalog tail floor head history) :
     SameAfterFloor floor head (represented contents catalog tail) history := by
@@ -268,9 +367,9 @@ theorem applied_trace_preserves_admitted_points
   | start catalog tail floor head => exact (SameInContext.refl floor head _).afterFloor
   | batch _ _ _ pieces future files preserved =>
     simpa only [represented, files, List.append_assoc, ← den_add] using preserved.append pieces future
-  | publication _ publication position markers planned known applied output preserved =>
+  | publication _ publication position markers planned known applied kept fromInput preserved =>
     exact (applied_merge_preserves_admitted_points _ _ _ publication _ position _ _ markers
-      planned known applied output).afterFloor.trans preserved
+      planned known applied kept fromInput).afterFloor.trans preserved
   | markerPublication _ publication position bound markers planned floorAligned known applied elides
       summaryCovers unflushed sound preserved =>
     exact (applied_marker_merge_preserves_future_points _ _ _ publication _ position _ bound _ markers

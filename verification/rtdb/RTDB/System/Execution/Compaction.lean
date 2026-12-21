@@ -1,5 +1,6 @@
-import RTDB.Repr.Catalog.Representation
+import RTDB.Repr.Catalog.RangeRefinement
 import RTDB.System.Compose.Deployment
+import RTDB.System.Execution.ErasureRead
 import Logkeeper.Fold
 
 set_option autoImplicit false
@@ -144,6 +145,148 @@ theorem compacted_reread_preserves_winners {Value Image : Type} {backend : Backe
   have earlier := untouched marker member iid
   rw [observed] at earlier
   exact False.elim (Nat.not_lt_of_ge earlier (erasesAfter marker erased))
+
+/-- The suffix starts after the physical head, including any inert slots.
+Strict time order is needed only for batches, and comes from the extended history. -/
+theorem physical_suffix_precedes {Value Image : Type}
+    {prior later : Log.View (Database.Slot Value)}
+    {decode : Nat → Core.Batch Value → List (Piece Image)}
+    (suffix : List (Database.Slot Value)) (extended : prior.history ++ suffix = later.history)
+    (valid : Core.WF (later.history.filterMap Core.frameEntry))
+    (coordinates : ∀ position batch, ∀ piece ∈ decode position batch,
+      piece.event.pos = position ∧ piece.event.prec.system = batch.t_c)
+    (floor : PointTrace.Floor) (bounded : floor.position ≤ prior.head)
+    (timed : floor.system ≤ recordedTimeThrough later floor.position) :
+    floor.precedes (physicalPieces decode (1 + prior.head) suffix) := by
+  intro piece member
+  obtain ⟨frame, batch, afterHead, stored, entry, recorded⟩ :=
+    compaction_event_uses_recorded_commit coordinates member
+  have beyond : floor.position < piece.event.pos := by omega
+  have located : later.history[piece.event.pos - 1]? = some (some frame) := by
+    rw [← extended, List.getElem?_append_right
+      (show prior.history.length ≤ piece.event.pos - 1 by
+        change prior.head ≤ piece.event.pos - 1
+        omega)]
+    change suffix[piece.event.pos - 1 - prior.head]? = _
+    rw [show piece.event.pos - 1 - prior.head = piece.event.pos - (1 + prior.head) by omega]
+    exact stored
+  have aligned := batch_time_matches_physical_cut later floor.position valid
+    (show 0 < piece.event.pos by omega) located entry
+  refine ⟨beyond, ?_⟩
+  rw [recorded]
+  exact Int.lt_of_le_of_lt timed (Int.lt_of_not_ge fun early => Nat.not_lt_of_ge (aligned.mp early) beyond)
+
+/-- Start from an unflushed journal without assuming a catalog correspondence. -/
+def CatalogAt.unflushed {Value Image : Type} (view : Log.View (Database.Slot Value))
+    (decode : Nat → Core.Batch Value → List (Piece Image))
+    (contents : Catalog.File → List (Piece Image)) (floor : PointTrace.Floor) :
+    CatalogAt view decode contents where
+  catalog := {}
+  tail := physicalPieces decode 1 view.history
+  floor := floor
+  applied := Catalog.AppliedTrace.start {} _ floor view.head
+
+/-- The selected files and absorbed tail are determined by the actual publication.
+An ordinary merge keeps markers, including those from outside the planning cut. -/
+def CatalogAt.merge {Value Image : Type} {view : Log.View (Database.Slot Value)}
+    {decode : Nat → Core.Batch Value → List (Piece Image)}
+    {contents : Catalog.File → List (Piece Image)} (first : CatalogAt view decode contents)
+    (publication : Catalog.Publication) (position : Nat) (next : Catalog.TableCat)
+    (planned : publication.base ≤ view.head)
+    (applied : Catalog.publish first.catalog position publication = (next, .applied))
+    (kept : Catalog.CoversPieces (publication.outputs.flatMap contents)
+      (PointTrace.clipStream first.floor [] (Catalog.inputs contents first.catalog publication first.tail)))
+    (origin : Catalog.CoversPieces (Catalog.inputs contents first.catalog publication first.tail)
+      (publication.outputs.flatMap contents)) : CatalogAt view decode contents where
+  catalog := next
+  tail := first.tail.filter (fun piece => !Catalog.absorbedBy publication.tail piece)
+  floor := first.floor
+  applied := Catalog.AppliedTrace.publication first.applied publication position [] planned (by simp)
+    applied (by simpa [maskBeforeAll] using kept) origin
+
+/-- Appending the actual retry prefix gives the same winners as folding from genesis.
+A newly observed erase may change both answers. -/
+theorem CatalogAt.retry_after_suffix {Value Image : Type}
+    {prior later : Log.View (Database.Slot Value)}
+    {decode : Nat → Core.Batch Value → List (Piece Image)}
+    {contents : Catalog.File → List (Piece Image)}
+    (first : CatalogAt prior decode contents)
+    (suffix : List (Database.Slot Value)) (extended : prior.history ++ suffix = later.history)
+    (valid : Core.WF (later.history.filterMap Core.frameEntry))
+    (coordinates : ∀ position batch, ∀ piece ∈ decode position batch,
+      piece.event.pos = position ∧ piece.event.prec.system = batch.t_c)
+    (bounded : first.floor.position ≤ prior.head)
+    (timed : first.floor.system ≤ recordedTimeThrough later first.floor.position) :
+    PointTrace.SameAfterFloor first.floor later.head
+      ((Catalog.represented contents first.catalog first.tail).join
+        (den (physicalPieces decode (1 + prior.head) suffix)))
+      (compactionDenotation decode later) := by
+  have future := physical_suffix_precedes (prior := prior) (later := later) suffix extended valid
+    coordinates first.floor bounded timed
+  have same := (Catalog.applied_trace_preserves_admitted_points first.applied).append _ future
+  have grows : prior.head ≤ later.head := by
+    rw [Log.View.head, Log.View.head, ← extended, List.length_append]
+    exact Nat.le_add_right _ _
+  have split : compactionDenotation decode later =
+      (compactionDenotation decode prior).join (den (physicalPieces decode (1 + prior.head) suffix)) := by
+    unfold compactionDenotation
+    rw [← extended, (physicalPieces_reads decode).append, den_add]
+    rfl
+  rw [split]
+  exact same.advance (Nat.le_refl _) (Int.le_refl _) grows
+
+/-- A retained row (including its original coordinate and image) is observable exactly
+when the physical history produces it. A winning delete contributes no put. -/
+theorem CatalogAt.retry_row_iff {Value Image : Type}
+    {prior later : Log.View (Database.Slot Value)}
+    {decode : Nat → Core.Batch Value → List (Piece Image)}
+    {contents : Catalog.File → List (Piece Image)}
+    (first : CatalogAt prior decode contents)
+    (suffix : List (Database.Slot Value)) (extended : prior.history ++ suffix = later.history)
+    (valid : Core.WF (later.history.filterMap Core.frameEntry))
+    (coordinates : ∀ position batch, ∀ piece ∈ decode position batch,
+      piece.event.pos = position ∧ piece.event.prec.system = batch.t_c)
+    (bounded : first.floor.position ≤ prior.head)
+    (timed : first.floor.system ≤ recordedTimeThrough later first.floor.position)
+    (proper : ∀ position batch, ∀ piece ∈ decode position batch, piece.span.lower ≤ piece.span.upper)
+    (cut : Nat) (cap : Int) (probe : Range.Probe Image)
+    (admitted : first.floor.admits later.head ⟨cut, later.head, probe.iid, cap, probe.system, probe.valid⟩)
+    (addressable : probe.system < Core.tMax) :
+    probe.winningPut ((Catalog.represented contents first.catalog first.tail).join
+      (den (physicalPieces decode (1 + prior.head) suffix))) cut later.head cap ↔
+    probe.observed (Core.Temporal.admittedRows
+      ((physicalPieces decode 1 later.history).map Refinement.referenceEvent)
+      ⟨recordedTimeThrough later cut, recordedTimeThrough later later.head, cap⟩) := by
+  have aligned : Refinement.Aligned (physicalPieces decode 1 later.history) (recordedTimeThrough later) := by
+    intro piece member position
+    obtain ⟨frame, batch, positive, stored, entry, recorded⟩ :=
+      compaction_event_uses_recorded_commit coordinates member
+    rw [recorded]
+    exact batch_time_matches_physical_cut later position valid positive stored entry
+  have spans : ∀ piece ∈ physicalPieces decode 1 later.history, piece.span.lower ≤ piece.span.upper := by
+    intro piece member
+    obtain ⟨position, _, batch, _, _, _, included⟩ := physical_piece_source member
+    exact proper position batch piece included
+  have same := (first.retry_after_suffix suffix extended valid coordinates bounded timed).observe admitted
+  rw [Range.range_row_coverage_factors _ _ _ _ admitted.2.2.2.1 _ probe aligned spans addressable]
+  constructor
+  · rintro ⟨event, coord, put, wins⟩
+    exact ⟨event, coord, put, (same event).mp wins⟩
+  · rintro ⟨event, coord, put, wins⟩
+    exact ⟨event, coord, put, (same event).mpr wins⟩
+
+/-- The fork may keep its own backing while a pending read still needs an older
+cut on the parent. Advancing either coordinate independently can expire that read. -/
+theorem fork_and_pending_reader_require_distinct_cuts :
+    let fork : PointTrace.Point := ⟨2, 4, 7, 21, 20, 0⟩
+    let pending : PointTrace.Point := ⟨1, 4, 7, 41, 15, 0⟩
+    let held : PointTrace.Floor := ⟨1, 10⟩
+    let raised : PointTrace.Floor := ⟨2, 20⟩
+    held.admits 4 fork ∧ held.admits 4 pending ∧ raised.admits 4 fork ∧
+      ¬ raised.admits 4 pending ∧ ¬ held.admits 5 pending ∧
+      ¬ ({ held with system := 20 }).admits 4 pending ∧
+      ¬ ({ held with position := 2 }).admits 4 pending := by
+  simp [PointTrace.Floor.admits] <;> omega
 
 private def fixturePieces (position : Nat) (batch : Core.Batch Unit) : List (Piece Unit) :=
   [⟨⟨0, position, ⟨batch.t_c, 0⟩, ⟨0, 1⟩, .put ()⟩, ⟨0, 1⟩,
