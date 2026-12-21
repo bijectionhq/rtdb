@@ -37,6 +37,14 @@ With only the recovery root left, completion advances the inclusive floor to ele
 The [archive gate](../../verification/rtdb/RTDB/System/Multi/RetirementA.lean) additionally needs the recorded suspension reading and issued pack coverage.
 Neither a logical floor nor a journal decision establishes physical cleanup.
 
+[Retirement authority](../../verification/rtdb/RTDB/System/Multi/RetirementAuthority.lean) binds the selected replay census to the writer database at the final edit.
+For a matched release at fifteen, the floor-eleven invariant tests the dependencies remaining after removing only that reader.
+A second session admitted before cancellation survives a writer change, while the same request after completion falls below the floor.
+The [ordinary L0 tree](../../verification/rtdb/RTDB/System/Multi/MultiCatalog.lean) still requires the predecessor file for a direct read.
+The separate packed example uses Logkeeper `docs/endgame/CONTRACT.md` §§1 and 4 (rulings 2, 4 and 5) and a received checkpoint.
+Voter two can still serve seven through eleven after voter one trims and the sealed predecessor drops.
+This model assumes faithful census and database correspondence and makes no progress or all-copy deletion claim.
+
 Collection groups recorded seals, settled punctures and upload claims by keyring in a passive `RetirementBatch`.
 Its `RetirementLeases` remembers only successful witnessed writes for this database and this pass.
 The durable CAS ledger merges overlapping deadlines by maximum and collapses excess scopes to the unbounded maximum.

@@ -38,6 +38,7 @@ import RTDB.System.Multi.PublishedSuccessor
 import RTDB.System.Multi.RegisterObservation
 import RTDB.System.Multi.UploadedSuccessor
 import RTDB.System.Multi.RetirementRead
+import RTDB.System.Multi.RetirementAuthority
 import RTDB.System.Multi.PhysicalRetirement
 import RTDB.System.Multi.ProducedSuffix
 import RTDB.System.Multi.ProducedGates

@@ -49,6 +49,10 @@
 -- A surviving hold starting at seven can allow trimming through six while still blocking eleven.
 -- A pending upload at the append lease margin cannot supply the replacement winner.
 -- Completion projects the authorized inclusive floor onto the released graph without changing the installed epoch or the recovery suffix.
+-- At head fifteen with both winners, the graph after a matching release admits eleven exactly when projecting floor eleven preserves its invariant.
+-- A later writer installation fences the old writer while preserving the independent reader and its trim bound.
+-- A trim of one voter through eleven and a drop of the sealed predecessor through six can leave seven through eleven readable on another voter.
+-- The ordinary L0 catalog still requires direct access to both file descriptors for a direct read.
 -- Custody groups leave RTDB per cross-pass X13.
 
 use "./history.allium" as history
