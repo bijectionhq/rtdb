@@ -369,6 +369,10 @@ pub trait BoundListener: Send + Sync {
 /// Passive byte transport. Accepting and dialing always return plain streams.
 #[async_trait]
 pub trait Network: Send + Sync {
+    /// Bind on the calling reactor. Simulated networks must never open host sockets.
+    fn bind_reuse_port(&self, _address: SocketAddr) -> Result<Box<dyn BoundListener>> {
+        Err(Anomaly::from_code(errors::BIND_FAILED, "This network does not support port sharing"))
+    }
     fn monotonic(&self) -> &Arc<dyn Monotonic>;
     async fn bind(&self, addr: NetAddress) -> Result<Box<dyn BoundListener>>;
     async fn dial(&self, addr: &NetAddress, within: Duration) -> Result<NetStream>;
@@ -377,6 +381,10 @@ pub trait Network: Send + Sync {
 
 #[async_trait]
 impl<N: Network + ?Sized> Network for Arc<N> {
+    fn bind_reuse_port(&self, address: SocketAddr) -> Result<Box<dyn BoundListener>> {
+        (**self).bind_reuse_port(address)
+    }
+
     fn monotonic(&self) -> &Arc<dyn Monotonic> {
         (**self).monotonic()
     }

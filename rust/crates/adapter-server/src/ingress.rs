@@ -42,7 +42,7 @@ const DATA_READ: &str = "/rtdb.data.v1.Data/Read";
 pub struct RoutedIngress {
     router: Arc<CellRouter>,
     dialer: Dialer,
-    clients: ClientPoolTrust,
+    clients: Arc<ClientPoolTrust>,
     effects: Effects,
     candidates: usize,
     channels: Mutex<BTreeMap<Upstream, CachedChannel>>,
@@ -77,7 +77,15 @@ impl RoutedIngress {
     pub fn new(
         router: Arc<CellRouter>, dialer: Dialer, clients: ClientPoolTrust, effects: Effects, candidates: usize,
     ) -> Arc<Self> {
-        Arc::new(Self { router, dialer, clients, effects, candidates, channels: Mutex::default() })
+        Arc::new(Self { router, dialer, clients: Arc::new(clients), effects, candidates, channels: Mutex::default() })
+    }
+
+    /// Backend channels spawn transport tasks on the worker that first dials them.
+    pub fn for_worker(&self) -> Arc<Self> {
+        Arc::new(Self {
+            router: self.router.clone(), dialer: self.dialer.clone(), clients: self.clients.clone(),
+            effects: self.effects.clone(), candidates: self.candidates, channels: Mutex::default(),
+        })
     }
 
     /// Serves one HTTP/2 session terminated by the cell's client listener.

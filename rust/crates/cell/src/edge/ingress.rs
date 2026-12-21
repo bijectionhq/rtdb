@@ -43,8 +43,28 @@ async fn handshake(client: NetStream, tls: Arc<rustls::ServerConfig>) -> Result<
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IngressTopology {
+    #[default]
+    Shared,
+    ThreadPerCore(std::num::NonZeroUsize),
+}
+
+
+impl IngressTopology {
+    /// Stable worker index for an already numbered logical shard.
+    /// TCP flow selection itself belongs to the kernel.
+    pub fn worker_for_shard(self, shard: u64) -> usize {
+        match self {
+            Self::Shared => 0,
+            Self::ThreadPerCore(count) => (shard % count.get() as u64) as usize,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct IngressOptions {
+    pub topology: IngressTopology,
     /// Candidates offered the connection before the client is closed (O5: `k = 3`).
     pub k: usize,
     /// Deadline for the ClientHello and, for HTTP/2, the rest of the handshake.
@@ -63,6 +83,7 @@ pub struct IngressOptions {
 impl Default for IngressOptions {
     fn default() -> Self {
         Self {
+            topology: IngressTopology::Shared,
             k: 3,
             hello_within: Duration::from_secs(10),
             node_within: Duration::from_secs(10),

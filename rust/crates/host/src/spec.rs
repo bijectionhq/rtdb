@@ -11,6 +11,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::agent::AgentOptions;
 use rtdb_cell_records::records::HistoryPolicy;
 use rtdb_cell::edge::ingress::IngressOptions;
+pub use rtdb_cell::edge::ingress::IngressTopology;
 use rtdb_log::CellLimits;
 use rtdb_log::keeper::Scale;
 use rtdb_store::register::Cell;
@@ -52,6 +53,7 @@ impl Role {
 pub struct LocalListener {
     pgwire: Option<SocketAddr>,
     grpc: Option<SocketAddr>,
+    pub(crate) grpc_topology: IngressTopology,
 }
 
 impl LocalListener {
@@ -64,7 +66,13 @@ impl LocalListener {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_NODE_CONFIG,
                 format!("A local listener binds only loopback addresses, not {address}")));
         }
-        Ok(Self { pgwire, grpc })
+        Ok(Self { pgwire, grpc, grpc_topology: IngressTopology::Shared })
+    }
+
+    /// Keep each local HTTP/2 session on its accepting reactor.
+    pub fn with_grpc_topology(mut self, topology: IngressTopology) -> Self {
+        self.grpc_topology = topology;
+        self
     }
 
     /// Where developer clients reach the node's pgwire service in plaintext.

@@ -44,6 +44,7 @@ pub mod metric_export;
 pub(crate) mod metrics;
 mod runtime;
 mod local_listener;
+mod reactors;
 pub mod process_runtime;
 pub mod node_assembly;
 mod resources;

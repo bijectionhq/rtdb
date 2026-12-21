@@ -1865,7 +1865,10 @@ impl DataService {
         if let Some(CertifiedCut { basis, covering_seal }) = index {
             request.metadata_mut().insert_bin(READ_INDEX_HEADER, tonic::metadata::MetadataValue::from_bytes(&basis.to_bytes()));
             if let Some(seal) = covering_seal {
-                request.metadata_mut().insert_bin(READ_INDEX_COVERING_HEADER, tonic::metadata::MetadataValue::from_bytes(&seal.encode_to_vec()));
+                request.metadata_mut().insert_bin(READ_INDEX_COVERING_HEADER, crate::protocol::decode::data::with_scratch(|bytes| {
+                    seal.encode_raw(bytes);
+                    tonic::metadata::MetadataValue::from_bytes(bytes)
+                }));
             }
         }
         request.metadata_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static("forward"));

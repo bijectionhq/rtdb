@@ -31,6 +31,11 @@ impl MemberNetwork {
 
 #[async_trait]
 impl Network for MemberNetwork {
+    fn bind_reuse_port(&self, address: SocketAddr) -> Result<Box<dyn BoundListener>> {
+        crate::require_member_address(address)?;
+        self.0.bind_reuse_port(address)
+    }
+
     fn monotonic(&self) -> &Arc<dyn Monotonic> {
         self.0.monotonic()
     }
@@ -76,6 +81,22 @@ impl BoundListener for TcpBoundListener {
 
 #[async_trait]
 impl Network for TcpNetwork {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn bind_reuse_port(&self, address: SocketAddr) -> Result<Box<dyn BoundListener>> {
+        let bind = || -> io::Result<TcpBoundListener> {
+            let socket = Socket::new(Domain::for_address(address), Type::STREAM, Some(Protocol::TCP))?;
+            if address.is_ipv6() { socket.set_only_v6(true)?; }
+            socket.set_reuse_address(true)?;
+            socket.set_reuse_port(true)?;
+            socket.set_nonblocking(true)?;
+            socket.bind(&address.into())?;
+            socket.listen(1024)?;
+            let listener = TcpListener::from_std(socket.into())?;
+            Ok(TcpBoundListener { local: listener.local_addr()?.into(), listener, monotonic: self.monotonic.clone() })
+        };
+        Ok(Box::new(bind().map_err(|error| Anomaly::from_code(errors::BIND_FAILED, error.to_string()))?))
+    }
+
     fn monotonic(&self) -> &Arc<dyn Monotonic> {
         &self.monotonic
     }
@@ -122,4 +143,17 @@ fn bind_ipv6(address: SocketAddrV6) -> io::Result<TcpListener> {
 
 fn not_tcp(addr: &NetAddress) -> Anomaly {
     Anomaly::from_code(errors::ADDRESS_KIND, format!("Expected a socket address, received {addr}"))
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[tokio::test]
+async fn reuse_port_preserves_member_family_and_releases_last_listener() {
+    let net = MemberNetwork::new(rtdb_effects::system::monotonic());
+    assert!(net.bind_reuse_port("127.0.0.1:0".parse().unwrap()).is_err());
+    let first = net.bind_reuse_port("[::1]:0".parse().unwrap()).unwrap();
+    let address = first.local_addr().as_tcp().unwrap();
+    let second = net.bind_reuse_port(address).unwrap();
+    assert_eq!(second.local_addr(), first.local_addr());
+    drop((first, second));
+    net.bind(address.into()).await.unwrap();
 }

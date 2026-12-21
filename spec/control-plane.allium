@@ -1153,7 +1153,13 @@ entity PoolFeedShardHorizon {
 
 -- The pool front refuses a ClientHello naming another pool before sending TLS handshake bytes.
 -- The front and the ingress bound concurrent connections, and a slow ClientHello does not block later accepts.
--- The edge binds one client socket and shares its connection limit and handshake deadline across pgwire and HTTP/2.
+-- The edge binds one client address and shares its connection limit and handshake deadline across pgwire and HTTP/2.
+-- The default uses the process runtime.
+-- With ingressWorkers set, each worker owns a reuse-port socket, a single-thread reactor and its own backend channels.
+-- The edge partitions both connection limits across workers, giving the lowest indices the remainder.
+-- Startup fails if any worker cannot bind or obtain its own allowed Linux CPU.
+-- All workers bind before accepting and drain under the configured shutdown grace.
+-- A local node may likewise dedicate reactors to plaintext loopback gRPC while retaining node-wide RPC admission.
 -- The edge reads the ClientHello once and closes missing, unsupported or multiple ALPN offers before sending any handshake bytes.
 -- The sole ALPN postgresql selects a ranked member of the pool named in SNI and forwards the unchanged first flight.
 -- The sole ALPN h2 continues the handshake at the edge and routes each authorized RPC under rtdb-pool-http2/1 on the member's peer listener.

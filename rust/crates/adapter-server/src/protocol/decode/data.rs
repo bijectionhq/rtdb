@@ -21,6 +21,22 @@ use crate::protocol::interests::SealedInterests;
 use crate::protocol::status::{RefusalEffect, internal_status, status_from_external};
 use rtdb_adapter_api::data::v1 as proto;
 
+/// Borrowed only for synchronous codec work. Never retain a large frame.
+pub(crate) fn with_scratch<T>(use_buffer: impl FnOnce(&mut Vec<u8>) -> T) -> T {
+    thread_local! {
+        static SCRATCH: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
+    }
+    SCRATCH.with(|slot| {
+        let mut bytes = slot.take();
+        let result = use_buffer(&mut bytes);
+        if bytes.capacity() <= 64 * 1024 {
+            bytes.clear();
+            slot.set(bytes);
+        }
+        result
+    })
+}
+
 pub fn require_read_request_budget(bytes: usize) -> std::result::Result<(), Status> {
     require_limit(bytes <= READ_ENVELOPE_BYTES, proto::refusal::LimitKind::ReadRequestBytes,
         READ_ENVELOPE_BYTES as u64, "the request exceeds the typed read byte budget")
@@ -59,9 +75,19 @@ fn decode_read_frame<M: ReadFrame>(mut frame: impl Buf) -> std::result::Result<M
     let bytes = frame.remaining();
     M::check_frame_budget(bytes)?;
     let request = if M::CHECK_FIELDS {
-        let frame = frame.copy_to_bytes(bytes);
-        check_request_fields::<M>(&frame).map_err(|status| invalid_request_status(status.message()))?;
-        M::decode(frame)
+        let validate = |data: &[u8]| check_request_fields::<M>(data)
+            .map_err(|status| invalid_request_status(status.message()));
+        if frame.chunk().len() == bytes {
+            validate(frame.chunk())?;
+            M::decode(frame)
+        } else {
+            with_scratch(|scratch| {
+                scratch.resize(bytes, 0);
+                frame.copy_to_slice(scratch);
+                validate(scratch)?;
+                Ok::<_, Status>(M::decode(scratch.as_slice()))
+            })?
+        }
     } else {
         M::decode(frame)
     }.map_err(|error| internal_status(error.to_string(), RefusalEffect::NotApplied))?;
@@ -935,6 +961,22 @@ fn component_staged(query: &proto::Query) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scratch_reuses_small_buffers_without_aliasing_nested_frames() {
+        let ptr = with_scratch(|outer| {
+            outer.extend_from_slice(b"outer");
+            with_scratch(|inner| inner.extend_from_slice(b"inner"));
+            assert_eq!(outer, b"outer");
+            outer.as_ptr()
+        });
+        with_scratch(|next| {
+            assert!(next.is_empty());
+            assert_eq!(next.as_ptr(), ptr);
+            next.resize(65537, 0);
+        });
+        with_scratch(|next| assert_eq!(next.capacity(), 0));
+    }
 
     fn nested_fields(tags: &[u32], body: &[u8]) -> Bytes {
         use prost::encoding::{WireType, encode_key, encode_varint};

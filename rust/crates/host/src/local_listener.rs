@@ -18,8 +18,13 @@ use crate::spec::LocalListener;
 /// The bound sockets of a [`LocalListener`], before the node's supervision runs their accept loops.
 pub(crate) struct BoundLocal {
     pgwire: Option<Bound<rtdb_pgwire::ServerHandle>>,
-    grpc: Option<Bound<rtdb_grpc::server::ServerHandle>>,
+    grpc: Option<Grpc>,
     monotonic: Arc<dyn Monotonic>,
+}
+
+enum Grpc {
+    Shared(Bound<rtdb_grpc::server::ServerHandle>),
+    Dedicated(crate::reactors::Reactors, MetricRegistration),
 }
 
 struct Bound<S> {
@@ -51,17 +56,38 @@ pub(crate) async fn bind(
         }
         None => None,
     };
-    let grpc = match local.grpc() {
-        Some(address) => {
+    let grpc = match (local.grpc(), local.grpc_topology) {
+        (Some(address), crate::spec::IngressTopology::ThreadPerCore(count)) => {
+            let router = server.grpc_router.clone().ok_or_else(|| unserved("gRPC"))?;
+            let metrics = Arc::new(AcceptMetrics::default());
+            let registration = server.metric_registry().register_accept("local_grpc", metrics.clone())?;
+            let network = network.clone();
+            let workers = crate::reactors::Reactors::bind(address, count, move |index, address, stop| {
+                let max_connections = crate::reactors::quota(AcceptConfig::default().max_connections, count, index)?;
+                let listener = network.bind_reuse_port(address)?;
+                let bound = listener.local_addr().as_tcp().ok_or_else(|| unserved("TCP"))?;
+                let accept = Listening::new(listener, ListenerMode::Plain, AcceptConfig { max_connections, ..Default::default() },
+                    metrics.clone(), network.monotonic().clone(), stop.clone());
+                let (handle, driver) = rtdb_grpc::server::ServerDriver::new(stop);
+                let router = router.as_ref().clone();
+                Ok((bound, async move {
+                    tokio::try_join!(handle.listen(accept), driver.run(router))?;
+                    Ok(())
+                }))
+            }).await?;
+            config.require_bound_local_root_loopback(Some(workers.address))?;
+            Some(Grpc::Dedicated(workers, registration))
+        }
+        (Some(address), crate::spec::IngressTopology::Shared) => {
             let service = server.grpc().cloned().ok_or_else(|| unserved("gRPC"))?;
             let listener = network.bind(address.into()).await?;
             let bound = listener.local_addr();
             config.require_bound_local_root_loopback(bound.as_tcp())?;
             let metrics = Arc::new(AcceptMetrics::default());
             let _registration = server.metric_registry().register_accept("local_grpc", Arc::clone(&metrics))?;
-            Some(Bound { listener, address: bound, service, connections: AcceptConfig::default().max_connections, metrics, _registration })
+            Some(Grpc::Shared(Bound { listener, address: bound, service, connections: AcceptConfig::default().max_connections, metrics, _registration }))
         }
-        None => None,
+        (None, _) => None,
     };
     Ok(BoundLocal { pgwire, grpc, monotonic: Arc::clone(monotonic) })
 }
@@ -69,7 +95,10 @@ pub(crate) async fn bind(
 impl BoundLocal {
     pub(crate) fn pgwire_address(&self) -> Option<NetAddress> { self.pgwire.as_ref().map(|bound| bound.address.clone()) }
 
-    pub(crate) fn grpc_address(&self) -> Option<NetAddress> { self.grpc.as_ref().map(|bound| bound.address.clone()) }
+    pub(crate) fn grpc_address(&self) -> Option<NetAddress> { self.grpc.as_ref().map(|grpc| match grpc {
+        Grpc::Shared(bound) => bound.address.clone(),
+        Grpc::Dedicated(workers, _) => workers.address.into(),
+    }) }
 
     /// The accept loops, each running until `cancellation` fires.
     pub(crate) fn serve(self, memory: Arc<rtdb_budget::memory::MemoryBudget>, cancellation: CancellationToken) -> Vec<BoxFuture<'static, Result<()>>> {
@@ -92,14 +121,21 @@ impl BoundLocal {
                 ).await
             }));
         }
-        if let Some(bound) = self.grpc {
-            let Bound { listener, service, connections, metrics, _registration, .. } = bound;
-            let accept = Listening::new(listener, ListenerMode::Plain, AcceptConfig { max_connections: connections, ..AcceptConfig::default() },
-                metrics, Arc::clone(&self.monotonic), cancellation.child_token());
-            loops.push(Box::pin(async move {
-                let _registration = _registration;
-                service.listen(accept).await
-            }));
+        match self.grpc {
+            None => (),
+            Some(Grpc::Dedicated(workers, registration)) => loops.push(Box::pin(async move {
+                let _registration = registration;
+                workers.run(cancellation.cancelled_owned()).await
+            })),
+            Some(Grpc::Shared(bound)) => {
+                let Bound { listener, service, connections, metrics, _registration, .. } = bound;
+                let accept = Listening::new(listener, ListenerMode::Plain, AcceptConfig { max_connections: connections, ..AcceptConfig::default() },
+                    metrics, Arc::clone(&self.monotonic), cancellation.child_token());
+                loops.push(Box::pin(async move {
+                    let _registration = _registration;
+                    service.listen(accept).await
+                }));
+            }
         }
         loops
     }

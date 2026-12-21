@@ -213,6 +213,9 @@ pub struct FollowerProcess {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct IngressProcess {
+    /// Dedicated TCP reactors. Omit to use the process runtime.
+    #[serde(default)]
+    pub ingress_workers: Option<std::num::NonZeroUsize>,
     /// Optional address for this process's public HTTP probes.
     #[serde(default)]
     pub probe: Option<SocketAddr>,
@@ -552,6 +555,7 @@ impl IngressProcess {
     pub fn options(&self) -> IngressOptions {
         let defaults = IngressOptions::default();
         IngressOptions {
+            topology: self.ingress_workers.map_or(defaults.topology, rtdb_cell::edge::ingress::IngressTopology::ThreadPerCore),
             k: self.k.unwrap_or(defaults.k),
             maximum_connections: self.max_connections.unwrap_or(defaults.maximum_connections),
             maximum_connections_per_pool: self.max_connections_per_pool.unwrap_or(defaults.maximum_connections_per_pool),

@@ -1563,13 +1563,37 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     let dialer = rtdb_cell::peer::Dialer::new(network.clone(), identity, options.node_within, wall.clone())?;
     let reader_entropy = effects.entropy().clone();
     let ingress = rtdb_adapter_server::ingress::RoutedIngress::new(router.clone(), dialer, clients, effects, options.k);
-    let splice = Splice::new(network.clone(), router, options)?;
-    let listener = network.bind(listen.into()).await?;
-    let bound = listener.local_addr();
     let Supervision { mut driver, commands, lifecycle } = supervision;
     let cancellation = driver.cancellation();
     driver.hold(certification);
-    driver.spawn(rtdb_cell::edge::ingress::serve(listener, splice, tls, move |stream| ingress.clone().serve(stream), cancellation.clone()));
+    use crate::spec::IngressTopology;
+    use crate::reactors::{Reactors, quota};
+    let bound = match options.topology {
+        IngressTopology::Shared => {
+            let splice = Splice::new(network.clone(), router, options)?;
+            let listener = network.bind(listen.into()).await?;
+            let bound = listener.local_addr();
+            driver.spawn(rtdb_cell::edge::ingress::serve(listener, splice, tls, move |stream| ingress.clone().serve(stream), cancellation.clone()));
+            bound
+        }
+        IngressTopology::ThreadPerCore(count) => {
+            let workers = Reactors::bind(listen, count, move |index, address, stop| {
+                let mut limits = options.clone();
+                limits.maximum_connections = quota(options.maximum_connections, count, index)?;
+                limits.maximum_connections_per_pool = quota(options.maximum_connections_per_pool, count, index)?;
+                let splice = Splice::new(network.clone(), router.clone(), limits)?;
+                let listener = network.bind_reuse_port(address)?;
+                let bound = listener.local_addr().as_tcp().ok_or_else(|| Anomaly::from_code(
+                    rtdb_net::errors::ADDRESS_KIND, "Dedicated reactors require TCP"))?;
+                let ingress = ingress.for_worker();
+                Ok((bound, rtdb_cell::edge::ingress::serve(listener, splice, tls.clone(),
+                    move |stream| ingress.clone().serve(stream), stop)))
+            }).await?;
+            let bound = NetAddress::Tcp(workers.address);
+            driver.spawn(workers.run(cancellation.clone().cancelled_owned()));
+            bound
+        }
+    };
     {
         let cancellation = cancellation.clone();
         driver.spawn(async move {

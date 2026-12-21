@@ -105,6 +105,7 @@ pub struct ServerHandle {
     metrics: Arc<Registry>,
     pgwire: Option<rtdb_pgwire::ServerHandle>,
     grpc: Option<rtdb_grpc::server::ServerHandle>,
+    pub(crate) grpc_router: Option<Arc<rtdb_grpc::router::GrpcPathRouter>>,
     flight: Option<rtdb_flight_sql::ServerHandle>,
     flight_transport: Option<rtdb_flight_sql::FlightTransport>,
     analytical_directory: Option<Arc<rtdb_cell::analytical_pool::AnalyticalReaderDirectory>>,
@@ -389,6 +390,7 @@ impl ServerDriver {
             }
         };
         let handle = ServerHandle {
+            grpc_router: grpc.as_ref().map(|(_, _, router)| Arc::new(router.clone())),
             grpc: grpc.as_ref().map(|(handle, _, _)| handle.clone()), flight: flight.as_ref().map(|(handle, _)| handle.clone()),
             flight_transport,
             analytical_directory,
