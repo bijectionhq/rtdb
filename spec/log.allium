@@ -100,6 +100,8 @@
 -- At unknown length these probes identify a queue exactly up to trailing zero charges.
 -- With whole segment release the length in that formula counts segments.
 -- Without a length bound, zero charges and positive capacity admit no finite code.
+-- For an arbitrary number of positive charges, the minimum state count at cap b is exactly 2^b when all fitting queues are possible.
+-- With minimum charge m > 0 the count is one at zero and grows by the count at b - m whenever b reaches or exceeds m.
 -- A grant to release remains an independent condition.
 -- A scheduled checkpoint turn requires the current member and may do no publication work.
 -- Polling for a reached append cut preserves the observation until taken, even before a client reply.

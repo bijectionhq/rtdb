@@ -1488,6 +1488,12 @@ The count splits according to whether the first charge is zero or positive.
 `bit_budget` asks whether the initial code fits in a fixed number of bits.
 It leaves the decoder's working space and cost unrestricted.
 For positive capacity with no frame count bound, `unbounded` rules out any finite code using queues of zero charges.
+For minimum charge `m > 0` and no supplied length, `minimum_codes` gives the exact state count `queues (m - 1) b`.
+At capacity zero only the empty queue fits.
+At positive capacity the empty queue and queues starting above the minimum are in bijection with those fitting one byte less.
+Queues starting at the minimum contribute the count at capacity `b - m` when `b ≥ m`.
+`rankedAbove` and `decodedAbove` construct both directions without storing a separate length.
+When every positive charge is permitted, `positive_budget` gives exactly `b` bits for `b` bytes of capacity, already forced by the two-step probes.
 When only whole segments can be removed, `segment_iff` gives a smaller exact representation, one sum per segment.
 `segment_codes` proves the same binomial formula using the known number of segments even when a segment has arbitrarily many frames.
 The sequences `[1, 2]` and `[2, 1]` illustrate the difference.

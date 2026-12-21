@@ -526,6 +526,154 @@ theorem unbounded (positive : 0 < limit) (width : Nat) (store : List Nat → Fin
   apply Fin.ext
   simpa using congrArg List.length ((future_iff positive).mp eq)
 
+/-- Count all queues with no supplied length, aggregate cap `b` and
+minimum charge `floor + 1`. The first block is empty or starts above
+that minimum. Lowering its first charge pays back a byte. The second
+block starts at the minimum and pays for that entire charge. -/
+def queues (floor : Nat) : Nat → Nat
+  | 0 => 1
+  | b + 1 => queues floor b + if floor ≤ b then queues floor (b - floor) else 0
+termination_by b => b
+decreasing_by all_goals omega
+
+theorem queues_positive (floor b : Nat) : 0 < queues floor b := by
+  induction b with
+  | zero => rw [queues]; exact Nat.zero_lt_one
+  | succ b ih => rw [queues]; exact Nat.add_pos_left ih _
+
+def rankAbove (floor : Nat) : Nat → List Nat → Nat
+  | 0, _ => 0
+  | _ + 1, [] => 0
+  | b + 1, x :: xs =>
+    if x = floor + 1 then queues floor b + rankAbove floor (b - floor) xs
+    else rankAbove floor b ((x - 1) :: xs)
+termination_by b _ => b
+decreasing_by all_goals omega
+
+def decodeAbove (floor : Nat) : Nat → Nat → List Nat
+  | 0, _ => []
+  | b + 1, i =>
+    if i < queues floor b then bump (decodeAbove floor b i)
+    else (floor + 1) :: decodeAbove floor (b - floor) (i - queues floor b)
+termination_by b _ => b
+decreasing_by all_goals omega
+
+theorem rankedAbove (floor b : Nat) (xs : List Nat) (legal : Above floor xs)
+    (fits : xs.sum ≤ b) :
+    rankAbove floor b xs < queues floor b ∧
+    decodeAbove floor b (rankAbove floor b xs) = xs := by
+  induction b using Nat.strongRecOn generalizing xs with
+  | ind b ih =>
+    cases b with
+    | zero =>
+      cases xs with
+      | nil => rw [queues, rankAbove, decodeAbove]; exact ⟨Nat.zero_lt_one, rfl⟩
+      | cons x xs =>
+        have head := (above_cons.mp legal).1
+        rw [List.sum_cons] at fits
+        omega
+    | succ b =>
+      cases xs with
+      | nil =>
+        rw [rankAbove]
+        refine ⟨queues_positive _ _, ?_⟩
+        obtain ⟨_, empty⟩ := ih b (by omega) [] (by simp [Above]) (by simp)
+        have zero : rankAbove floor b [] = 0 := by cases b <;> rw [rankAbove]
+        rw [zero] at empty
+        rw [decodeAbove, ite_eq_left (queues_positive floor b), empty, bump]
+      | cons x xs =>
+        obtain ⟨head, tail⟩ := above_cons.mp legal
+        rw [List.sum_cons] at fits
+        by_cases min : x = floor + 1
+        · have enough : floor ≤ b := by omega
+          obtain ⟨index, back⟩ := ih (b - floor) (by omega) xs tail (by omega)
+          rw [rankAbove, ite_eq_left min, queues, ite_eq_left enough,
+            decodeAbove, ite_eq_right (by omega), Nat.add_sub_cancel_left, back, min]
+          exact ⟨by omega, rfl⟩
+        · have smaller : Above floor ((x - 1) :: xs) := above_cons.mpr ⟨by omega, tail⟩
+          obtain ⟨index, back⟩ := ih b (by omega) _ smaller (by rw [List.sum_cons]; omega)
+          rw [rankAbove, ite_eq_right min, queues, decodeAbove, ite_eq_left index, back, bump]
+          rw [Nat.sub_add_cancel (by omega : 1 ≤ x)]
+          exact ⟨by omega, rfl⟩
+
+theorem decodedAbove (floor b i : Nat) (valid : i < queues floor b) :
+    Above floor (decodeAbove floor b i) ∧ (decodeAbove floor b i).sum ≤ b ∧
+    rankAbove floor b (decodeAbove floor b i) = i := by
+  induction b using Nat.strongRecOn generalizing i with
+  | ind b ih =>
+    cases b with
+    | zero =>
+      rw [queues] at valid
+      have only : i = 0 := by omega
+      simp [decodeAbove, Above, rankAbove, only]
+    | succ b =>
+      rw [queues] at valid
+      rw [decodeAbove]
+      split
+      · rename_i low
+        obtain ⟨legal, fits, index⟩ := ih b (by omega) i low
+        cases h : decodeAbove floor b i with
+        | nil =>
+          rw [h] at index
+          have zero : rankAbove floor b [] = 0 := by cases b <;> rw [rankAbove]
+          rw [zero] at index
+          simp [bump, Above, rankAbove, index.symm]
+        | cons x xs =>
+          rw [h] at legal fits index
+          obtain ⟨head, tail⟩ := above_cons.mp legal
+          rw [List.sum_cons] at fits
+          rw [bump, above_cons, List.sum_cons, rankAbove, ite_eq_right (by omega),
+            Nat.add_sub_cancel, index]
+          exact ⟨⟨by omega, tail⟩, by omega, rfl⟩
+      · rename_i high
+        have enough : floor ≤ b := by
+          by_cases h : floor ≤ b
+          · exact h
+          · rw [ite_eq_right h] at valid
+            omega
+        rw [ite_eq_left enough] at valid
+        obtain ⟨legal, fits, index⟩ :=
+          ih (b - floor) (by omega) (i - queues floor b) (by omega)
+        rw [above_cons, List.sum_cons, rankAbove, ite_eq_left rfl, index]
+        exact ⟨⟨by omega, legal⟩, by omega, by omega⟩
+
+/-- All lengths are allowed. The positive minimum makes both the
+state count and the decoder finite at every capacity. -/
+theorem minimum_codes (floor b width : Nat) :
+    (RepresentsWhen (Above floor) b width ↔ queues floor b ≤ width) ∧
+    (SuffixCode (Above floor) b width ↔ queues floor b ≤ width) := by
+  have positive (xs : List Nat) (h : Above floor xs) : Above 0 xs :=
+    fun x mem => Nat.lt_of_le_of_lt (Nat.zero_le floor) (h x mem)
+  exact exact_sizes (Above floor) b width (queues floor b)
+    (rankAbove floor b) (decodeAbove floor b) (queues_positive floor b)
+    (fun _ _ l r => .inr ⟨positive _ l, positive _ r⟩) (rankedAbove floor b) (decodedAbove floor b)
+
+theorem one_byte (b : Nat) : queues 0 b = 2 ^ b := by
+  induction b with
+  | zero => rw [queues, Nat.pow_zero]
+  | succ b ih =>
+    rw [queues, ite_eq_left (Nat.zero_le b), Nat.sub_zero, ih, Nat.pow_succ]
+    omega
+
+private theorem bits_order (i j : Nat) : 2 ^ i ≤ 2 ^ j ↔ i ≤ j := by
+  refine ⟨?_, Nat.pow_le_pow_right (by decide)⟩
+  intro le
+  apply Nat.le_of_not_gt
+  intro gt
+  have larger : 2 ^ (j + 1) ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) gt
+  have positive : 0 < 2 ^ j := Nat.pow_pos (by decide)
+  rw [Nat.pow_succ] at larger
+  omega
+
+/-- With every positive charge permitted, a budget of b bytes requires
+and suffices for b bits of initial state, even without a frame count. -/
+theorem positive_budget (b bits : Nat) :
+    (RepresentsWhen (Above 0) b (2 ^ bits) ↔ b ≤ bits) ∧
+    (SuffixCode (Above 0) b (2 ^ bits) ↔ b ≤ bits) := by
+  rw [(minimum_codes _ _ _).1, (minimum_codes _ _ _).2, one_byte,
+    bits_order]
+  exact ⟨Iff.rfl, Iff.rfl⟩
+
 /-- The recovered charge list is indexed by the authenticated physical
 ordinal. Subsequent trim, retry and refusal observations coincide. -/
 theorem recovered {E : Type} (charge : Nat → E → Nat) (log : List E)
