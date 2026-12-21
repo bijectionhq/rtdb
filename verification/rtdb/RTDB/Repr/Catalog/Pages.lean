@@ -4,6 +4,92 @@ namespace RTDB.Repr.Catalog.Pages
 
 abbrev Bytes := List UInt8
 
+/-!
+The first field of fold-persisted/src/catalog/pages/codec.rs LeafPage is
+live : Vec<Vec<u8>>. Model its singleton case under fixed little-endian
+u64 vector lengths. The following life vector belongs to the same leaf.
+Descriptor decoding, held-unit evidence, matching life and parent digest
+checks still belong to the native reader.
+-/
+namespace SingletonLive
+
+private def little : Nat → Nat → Bytes
+  | 0, _ => []
+  | k + 1, n => UInt8.ofNat n :: little k (n / 256)
+
+private def number : Bytes → Nat
+  | [] => 0
+  | b :: bs => b.toNat + 256 * number bs
+
+private theorem inverse (k n : Nat) (fits : n < 256 ^ k) :
+    number (little k n) = n := by
+  induction k generalizing n with
+  | zero => simp [little, number] at * <;> omega
+  | succ k ih =>
+    rw [Nat.pow_succ] at fits
+    have smaller : n / 256 < 256 ^ k := by omega
+    rw [little, number, ih _ smaller]
+    change n % 256 + 256 * (n / 256) = n
+    exact Nat.mod_add_div n 256
+
+def header (n : Nat) : Bytes := little 8 1 ++ little 8 n
+
+def encode (body : Bytes) : Bytes := header body.length ++ body
+
+/-- On an isolated field the extent is known. Compare both count words
+with that extent before passing any bytes to the inner decoder.
+Only lengths below 2^64 have a native interpretation. -/
+def decode (field : Bytes) : Option Bytes :=
+  let body := field.drop 16
+  if field.take 16 = header body.length then some body else none
+
+theorem roundtrip (body : Bytes) : decode (encode body) = some body := by
+  have size : (header body.length).length = 16 := rfl
+  unfold decode encode
+  simp only [List.take_left' size, List.drop_left' size]
+  exact if_pos rfl
+
+theorem malformed (h body : Bytes) (size : h.length = 16)
+    (wrong : h ≠ header body.length) : decode (h ++ body) = none := by
+  simp only [decode, List.take_left' size, List.drop_left' size, if_neg wrong]
+
+/-- At the start of a whole leaf use the second word to find the life
+offset. No supplied length, reference answer or cut selects the split. -/
+def splitLive (leaf : Bytes) : Option (Bytes × Bytes) :=
+  let n := number ((leaf.drop 8).take 8)
+  let rest := leaf.drop 16
+  if leaf.take 16 = header n ∧ n ≤ rest.length then
+    some (rest.take n, rest.drop n)
+  else none
+
+theorem split_encode (body life : Bytes) (fits : body.length < 256 ^ 8) :
+    splitLive (encode body ++ life) = some (body, life) := by
+  have size : (header body.length).length = 16 := rfl
+  have word : ((header body.length ++ (body ++ life)).drop 8).take 8 =
+      little 8 body.length := by
+    unfold header
+    rw [List.append_assoc, List.drop_left' (show (little 8 1).length = 8 from rfl),
+      List.take_left' (show (little 8 body.length).length = 8 from rfl)]
+  unfold splitLive encode
+  rw [List.append_assoc]
+  simp only [word, inverse 8 _ fits, List.drop_left' size, List.take_left' size,
+    List.length_append]
+  have ok : header body.length = header body.length ∧
+      body.length ≤ body.length + life.length := ⟨rfl, Nat.le_add_right _ _⟩
+  rw [if_pos ok, List.take_left, List.drop_left]
+
+theorem truncated (n : Nat) (rest : Bytes) (short : rest.length < n)
+    (fits : n < 256 ^ 8) : splitLive (header n ++ rest) = none := by
+  have word : ((header n ++ rest).drop 8).take 8 = little 8 n := by
+    unfold header
+    rw [List.append_assoc, List.drop_left' (show (little 8 1).length = 8 from rfl),
+      List.take_left' (show (little 8 n).length = 8 from rfl)]
+  simp only [splitLive, word, inverse 8 n fits,
+    List.drop_left' (show (header n).length = 16 from rfl)]
+  exact if_neg (fun h => (Nat.not_le.mpr short) h.2)
+
+end SingletonLive
+
 structure Codec (Value : Type) where
   encode : Value → Bytes
   decode : Bytes → Option Value

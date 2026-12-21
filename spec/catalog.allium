@@ -18,6 +18,9 @@
 -- Only a sealed checkpoint may raise the marker encoded in the root, never above the cut.
 -- After trim a reader authenticates the selected header and catalog and resumes strictly above its physical cut.
 -- At the winning checkpoint the catalog digest of the surviving named pages must match the fetched header and the promoted register.
+-- In a singleton live vector, two fixed little-endian u64 counts precede the descriptor body at byte 16.
+-- Its byte count locates the following life vector.
+-- Opening this field alone establishes neither descriptor validity nor the required matching admission evidence.
 -- Successful traversal binds the top, ordered table references and leaf contents even when the reader obtains its pages independently.
 -- Digest binding is required between the written and fetched bytes at each level.
 -- A newly acquired suffix cannot replace missing catalog bytes or discharge a competing reader's hold.
