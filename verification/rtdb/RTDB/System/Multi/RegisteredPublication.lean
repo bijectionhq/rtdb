@@ -8,10 +8,10 @@ namespace RTDB.System.Multi.RegisteredPublication
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
 open _root_.Logkeeper.Composition
-open _root_.Logkeeper.ControlPackets (report quorum accept write)
+open _root_.Logkeeper.ControlPackets (report)
 
 set_option maxRecDepth 8192
-set_option maxHeartbeats 2000000
+set_option maxHeartbeats 500000
 open ThirdTenure (Keeper Synchronized)
 open HistoryA (votes)
 open RootPublication (Plan Reservation Checks Publication)
@@ -56,6 +56,16 @@ def afterTables (t : Keeper R) (n : Nat) (a b pub cover : R) : Keeper R :=
   let published := report second 3 (n+2) pub votes
   report published 3 (n+3) cover votes
 
+private theorem earlier {base n p : Nat} (ready : Synchronized t base n) (r : R)
+    (le : p ≤ n) : history (report t 3 n r votes) p = history t p := by
+  obtain ⟨_, active⟩ := ready
+  have hot : (report t 3 n r votes).head = .hot 3 := active.hot
+  unfold history
+  rw [hot, active.hot]
+  change (if (3 : Nat) = 3 ∧ p = t.wlen 3 + 1 then r else t.log 3 p) = t.log 3 p
+  have different : ¬ ((3 : Nat) = 3 ∧ p = n + 1) := by omega
+  rw [active.tip, ite_eq_right different]
+
 theorem suffixPackets {n : Nat} (ready : Synchronized t 22 n) (room : n + 4 ≤ 22 + 49)
     (a b pub cover : R) :
     let u := afterTables t n a b pub cover
@@ -64,16 +74,22 @@ theorem suffixPackets {n : Nat} (ready : Synchronized t 22 n) (room : n + 4 ≤ 
     u.head = .hot 3 ∧ history u (n+1) = a ∧ history u (n+2) = b ∧
     history u (n+3) = pub ∧ history u (n+4) = cover := by
   intro u
-  obtain ⟨one, x, _⟩ := ThirdTenure.packet ready a (by omega)
-  obtain ⟨two, y, _⟩ := ThirdTenure.packet x b (by omega)
-  obtain ⟨three, z, _⟩ := ThirdTenure.packet y pub (by omega)
-  obtain ⟨four, done, committed, ack, _, last⟩ := ThirdTenure.packet z cover (by omega)
-  obtain ⟨_, active⟩ := ready
-  have hot : u.head = .hot 3 := active.hot
-  refine ⟨one.trans (two.trans (three.trans four)), done, committed, ack, rfl, hot,
-    ?_, ?_, ?_, last⟩ <;> unfold history <;> rw [hot] <;>
-    simp [u, afterTables, report, quorum, accept, write, upd, active.tip] <;>
-    (repeat split) <;> first | rfl | omega
+  have one := ThirdTenure.packet ready a (by omega)
+  have x := one.2.1
+  have two := ThirdTenure.packet x b (by omega)
+  have y := two.2.1
+  have three := ThirdTenure.packet y pub (by omega)
+  have z := three.2.1
+  have four := ThirdTenure.packet z cover room
+  have same {v : Keeper R} {m : Nat} (_ : Synchronized v 22 m) (r : R) :
+      (report v 3 m r votes).installed = v.installed := rfl
+  have installed := (same z cover).trans ((same y pub).trans ((same x b).trans (same ready a)))
+  exact ⟨one.1.trans (two.1.trans (three.1.trans four.1)), four.2.1, four.2.2.1,
+    four.2.2.2.1, installed, four.2.1.choose_spec.hot,
+    (earlier z cover (by omega : n + 1 ≤ n + 3)).trans
+      ((earlier y pub (Nat.le_succ _)).trans ((earlier x b (Nat.le_refl _)).trans one.2.2.2.2.2)),
+    (earlier z cover (Nat.le_succ _)).trans ((earlier y pub (Nat.le_refl _)).trans two.2.2.2.2.2),
+    (earlier z cover (Nat.le_refl _)).trans three.2.2.2.2.2, four.2.2.2.2.2⟩
 
 def tip28 (t : Keeper R) (a b pub cover : R) : Keeper R :=
   afterTables t 24 a b pub cover
@@ -141,8 +157,11 @@ def issueAt (n : Nat) (ordered : 24 ≤ n) (later : i ≤ j)
     checks, accepted, ordered, tables, publish, rfl, rfl, coverage, j, later, 3, hot,
     committed, table, files, decode, atPublish, atCover, prior, current, free, ?_⟩
   rw [tables.next, publish.next, coverage.next]
-  exact (congrArg some sample).trans ((pairAt n digest).readback_exact 64 _ prior checks
-    (history (states j)) table decode files atPublish atCover).symm
+  rw [show (pairAt n digest).id.through = 24 from rfl, sample]
+  exact (RegisterObservation.registeredSlot (pairAt n digest) 64
+    (store.digest (writePages image)) prior checks (history (states j)) table decode 24
+    ((pairAt n digest).finish (store.digest (writePages image)) prior checks)
+    rfl rfl files atPublish atCover).symm
 
 /-- The environment supplies reservations, header authentication and a register sample.
 The two tables are one contiguous group.
@@ -166,7 +185,7 @@ def issue (ready : Synchronized (states i) 22 24)
     (prior : NativePublication.Tagged (List R)) (current : prior.value.epoch ≤ 3)
     (free : (prior.value.roots 24).winner = none)
     (sample : store.register src.db 24 =
-      ((plan digest).finish (store.digest (writePages image)) prior checks).value.roots 24) :
+      ((pairAt 24 digest).finish (store.digest (writePages image)) prior checks).value.roots 24) :
     Publication line src store i (plan digest) image ref := by
   have sent := packets ready a b pub cover
   dsimp only at sent
@@ -206,16 +225,17 @@ theorem cold {m : Material} {xs ys : List (Chunk V A)} {k last now : Nat}
     ys.flatten = xs.flatten ++ items ∧
     resumePage src.basis src.openFrame src.codec (advance src) linked 24 28 read.view
       [a,b,pub,cover] = full src ys := by
-  intro book
+  dsimp only
   have winner := RootPublication.published x
   have matched := Option.some.inj ((winner.winner binding read).symm.trans winner.won)
   have gen := x.generation
-  rw [← matched] at gen
+  dsimp only at gen
+  rw [← matched, show (plan digest).id.through = 24 from rfl] at gen
   obtain ⟨_, _, _, _, _, _, _, _, _, lastRow⟩ := packets ready a b pub cover
-  let d : Delivery line src linked 24 28 :=
+  let d : RecoveredImage.Delivery line src linked 24 28 :=
     { base := read.view, i := i, xs := xs, anchor := .winner winner binding read prior folded
       first := k, last := last, limit := 28, bytes := [a,b,pub,cover], pages := pages
-      later := x.later.trans afterCover, terminal := rfl, frames := frames, items := items
+      later := Nat.le_trans x.later afterCover, terminal := rfl, frames := frames, items := items
       opened := opened, links := links, parsed := parsed, legal := legal }
   refine ⟨gen.1, gen.2, (winner.history HistoryA.inj).2.2.1, ?_,
     d.reference run HistoryA.inj early (Nat.le_refl now) keep⟩
@@ -245,7 +265,7 @@ theorem checkpoint {p : Plan} {states : Nat → Keeper (Compose.Database.Slot V)
 namespace Installation
 
 set_option maxRecDepth 32768
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 open NativePublication (Tagged cas)
 
@@ -316,7 +336,7 @@ theorem other_database (s : Store A D) (db digest : Nat) (im : Image A)
 theorem sample (s : Store A D) (db digest : Nat) (im : Image A) :
     (media s db digest im).register db 24 =
       ((plan digest).finish (s.digest (writePages im)) (prior D) checks).value.roots 24 := by
-  simp only [media, view, ite_eq_left (Eq.refl db)]
+  simp only [media, view, ite_true]
 
 theorem binding {s : Store A D} (db digest : Nat) (im : Image A) (b : Binding s) :
     Binding (media s db digest im) := ⟨b.header, b.catalog⟩
@@ -360,7 +380,7 @@ theorem stale (s : Store A (List R)) (im : Image A) (digest : Nat)
   refine ⟨refused, held.1, ?_⟩
   rintro ⟨pub⟩
   have won := pub.won
-  simp only [view, refused, ite_eq_left (Eq.refl source.db)] at won
+  simp only [view, refused, ite_true] at won
   have vacant : (stage.value.roots 24).winner = none := held.2.trans (free (List R))
   have impossible := vacant.symm.trans won
   cases impossible
@@ -412,10 +432,24 @@ theorem shifted (digest : Nat) :
   have one := Schedule.reachable_step cut (.file .batches)
   have two := Schedule.reachable_step one (.file .receipts)
   have three := Schedule.reachable_step two (.publish false)
-  refine ⟨rfl, cut, two, three, rfl, rfl, rfl, rfl, ?_⟩
+  have image : seated.rs = ⟨24, ⟨24, 24, 24⟩, 0, 0, none, some Schedule.birth, false, true⟩ := rfl
+  refine ⟨?_, cut, two, three, rfl, rfl, rfl, ?_, ?_⟩
+  · unfold root
+    rw [image]
+    rfl
+  · have result : (published28.emit .beacon).rs =
+        ⟨29, ⟨24, 24, 24⟩, 0, 0, none, some ⟨24, 0, ⟨24, 24, 24⟩, 0⟩, false, false⟩ := rfl
+    unfold root
+    rw [image, result]
+    rfl
   intro n
-  have exactRef := Schedule.coverage_after_publish (rs := secondFile.rs) (r := root)
-    (by rfl) digest 29 id n
+  have before : secondFile.rs =
+      ⟨27, ⟨24, 24, 24⟩, 0, 0, some ⟨24, ⟨24, 24, 24⟩, false⟩, some Schedule.birth, false, false⟩ := rfl
+  have accepted : secondFile.rs.accepts root = true := by
+    unfold root
+    rw [before, image]
+    rfl
+  have exactRef := Schedule.coverage_after_publish accepted digest 29 id n
   change RTDB.Writer.RootLife.acceptsCoverage id 28 29 id n = true ↔
     id = id ∧ 28 = n ∧ n < 29 at exactRef
   rw [show published28.rs.lsn = 28 by rfl, exactRef]
