@@ -35,6 +35,8 @@ class NativeDecisions(ShellCase):
              " || seat.require_settlement(&packets).is_err()", ""),
             ("boundary checks both ends before appending",
              "if state.head != end || next(end)? != base {", "if next(end)? != base {"),
+            ("boundary checks both ends before appending",
+             "end: rtdb_value::coord::Lsn(end.0), through_tx", "end: rtdb_value::coord::Lsn(base.0), through_tx"),
             ("unsettled cuts defer policy and refuse park",
              "if !self.database.flush_read().settled_for_flush(writer_epoch)? {", "if false {"),
             ("pending precedes the fresh due decision",
