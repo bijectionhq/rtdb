@@ -1,0 +1,251 @@
+import RTDB.Writer.Schedule
+import RTDB.Writer.Sequencer
+
+/-!
+# Seat submission and recovery correspondence
+
+The writer's acknowledged end moves in exactly two places, and both are bound here to the native source.
+
+Submission and poll, `rust/crates/log/src/seat.rs`:
+- `Seat::send_on` claims `AppendExpectation::for_records(segment, at, records, _)` on the capability's segment after
+  its pre-send refusals (`Malformed` on an empty batch, `Fenced` on a moved stand, a seen fence or a withdrawal, an
+  unknown outcome while `Stand::unknown_seen`); every refusal claims nothing.
+- the `VerifiedPending` future verifies the reply against the exact sending segment and claim
+  (`appended.verify(&sent_segment, &bound, verifier)`), then rechecks the cell write fence;
+  a rejected, wrong-end, unbound, unauthorized or unknown outcome marks the stand unknown
+  (`Stand::mark_unknown_claim`, `Stand::mark_unknown`), so `Stand::is_current_authority` is false.
+- `writer/src/pipeline/writer/append.rs` then sets `writer.acknowledged = through` from the verified end.
+
+Recovery and restart, `rust/crates/writer/src/pipeline/writer/recovery.rs::recover_prefix`:
+- before `catch_up(head)`: `head < protected` withdraws, `protected = installed.map_or(acknowledged, max)`
+  (`Schedule.recoveryAdmits`);
+- after `catch_up(head)`: `state.epoch > writer_epoch.epoch || acknowledged + 1 < state.floor` withdraws, so a
+  replayed prefix written under a newer authority, or trimmed past the acknowledged end, never serves;
+- `resume_position(stream, head, through)` resumes the sequencer at `max(through, version(head))`
+  (`RTDB.Writer.Sequencer.resume`) and sets `writer.acknowledged = head`.
+
+Bound in `shells/funded-clock-range.json` (both recovery laws) with mutation controls in `shell_tests/writer.py`.
+`Schedule.recoveryAdmits` alone accepts the trimmed and the wrong-origin histories below (`head_only_admits_gap`,
+`head_only_admits_wrong_origin`); `admits` refuses both.
+
+Premises, not conclusions: the stored frame a reply names is the keeper's durable record (Logkeeper's WAL barrier,
+`Stored`), and the cell write fence answer is the authority's (`authorized`).
+-/
+
+set_option autoImplicit false
+
+namespace RTDB.System.Multi.SeatRecovery
+
+/-! ## Submission and poll -/
+
+/-- `AppendExpectation`: the sending segment and the claimed positions `[first, first + len)`. -/
+structure Claim where
+  segment : Nat
+  first : Nat
+  len : Nat
+  deriving DecidableEq, Repr
+
+/-- `AppendExpectation::last`. -/
+def Claim.last (c : Claim) : Nat := c.first + c.len - 1
+
+/-- The stored frame a reply authenticates (`VerifiedAppend::packet().expectation()`): its segment and positions. -/
+structure Stored where
+  segment : Nat
+  first : Nat
+  last : Nat
+  deriving DecidableEq, Repr
+
+/-- A `Stand`'s segment and its two latches. -/
+structure Stand where
+  segment : Nat
+  fence : Bool
+  unknown : Bool
+  deriving DecidableEq, Repr
+
+/-- `Stand::is_current_authority`. -/
+def Stand.current (s : Stand) : Bool := !s.fence && !s.unknown
+
+/-- `Stand::mark_unknown_claim` and `Stand::mark_unknown`. -/
+def Stand.markUnknown (s : Stand) : Stand := { s with unknown := true }
+
+/-- `Seat::send_on` up to the keeper call: the claim it sends, or `none` for a refusal that claims nothing. -/
+def send (s : Stand) (writer : Nat) (withdrawn : Bool) (first len : Nat) : Option Claim :=
+  if len = 0 then none
+  else if s.segment ≠ writer then none
+  else if (s.fence || withdrawn || s.unknown) = true then none
+  else some ⟨writer, first, len⟩
+
+/-- The keeper's answer to a sent claim: a stored frame, a definite refusal, or no answer (unknown, cancelled). -/
+inductive Reply where
+  | stored (frame : Stored)
+  | definite
+  | unknown
+  deriving DecidableEq, Repr
+
+/-- `VerifiedAppend::verify` against the sending segment and the bound claim. -/
+def verifies (c : Claim) (f : Stored) : Bool :=
+  decide (f.segment = c.segment ∧ f.first = c.first ∧ f.last = c.last)
+
+/-- The resolved `VerifiedPending`: the acknowledged end it yields and the stand after it.
+`authorized` is the cell write fence's recheck after verification. -/
+def poll (s : Stand) (c : Claim) (authorized : Bool) : Reply → Option Nat × Stand
+  | .stored f =>
+    if verifies c f = true then
+      if authorized = true then (some f.last, s) else (none, s.markUnknown)
+    else (none, s.markUnknown)
+  | .definite => (none, s)
+  | .unknown => (none, s.markUnknown)
+
+/-- A poll acknowledges only the exact stored frame of its own claim, under authority, at the claim's last position. -/
+theorem poll_acknowledges {s : Stand} {c : Claim} {authorized : Bool} {r : Reply} {last : Nat}
+    (acked : (poll s c authorized r).1 = some last) :
+    r = .stored ⟨c.segment, c.first, c.last⟩ ∧ authorized = true ∧ last = c.last := by
+  cases r with
+  | definite => simp [poll] at acked
+  | unknown => simp [poll] at acked
+  | stored f =>
+    obtain ⟨segment, first, fLast⟩ := f
+    by_cases v : segment = c.segment ∧ first = c.first ∧ fLast = c.last
+    · have yes : verifies c ⟨segment, first, fLast⟩ = true := by simpa [verifies] using v
+      obtain ⟨h1, h2, h3⟩ := v
+      cases authorized with
+      | false => simp [poll, yes] at acked
+      | true =>
+        simp [poll, yes] at acked
+        subst h1 h2 h3
+        exact ⟨rfl, rfl, acked.symm⟩
+    · have no : verifies c ⟨segment, first, fLast⟩ = false := by simpa [verifies] using v
+      simp [poll, no] at acked
+
+/-- Every answered poll that acknowledges nothing, other than a definite refusal, ends the stand's authority. -/
+theorem unverified_latches {s : Stand} {c : Claim} {authorized : Bool} {r : Reply}
+    (missing : (poll s c authorized r).1 = none) (answered : r ≠ .definite) :
+    (poll s c authorized r).2.current = false := by
+  cases r with
+  | definite => exact absurd rfl answered
+  | unknown => simp [poll, Stand.current, Stand.markUnknown]
+  | stored f =>
+    cases v : verifies c f <;> cases authorized <;> simp_all [poll, Stand.current, Stand.markUnknown]
+
+/-- A stand without authority claims nothing more until recovery replaces it. -/
+theorem latched_sends_nothing {s : Stand} (latched : s.current = false) (writer : Nat) (withdrawn : Bool)
+    (first len : Nat) : send s writer withdrawn first len = none := by
+  unfold send
+  cases hf : s.fence <;> cases hu : s.unknown <;> simp_all [Stand.current]
+
+/-! ### The concrete submission and its separators -/
+
+def live : Stand := ⟨7, false, false⟩
+
+/-- Positions 11 and 12 on segment 7. -/
+def claim : Claim := ⟨7, 11, 2⟩
+
+theorem submitted : send live 7 false 11 2 = some claim ∧
+    poll live claim true (.stored ⟨7, 11, 12⟩) = (some 12, live) := by decide
+
+/-- A frame stored on another segment (a reply of the predecessor or a successor) never acknowledges. -/
+theorem wrong_segment : poll live claim true (.stored ⟨8, 11, 12⟩) = (none, ⟨7, false, true⟩) := by decide
+
+/-- A frame ending at another position (a torn or merged packet) never acknowledges. -/
+theorem wrong_end : poll live claim true (.stored ⟨7, 11, 11⟩) = (none, ⟨7, false, true⟩) ∧
+    poll live claim true (.stored ⟨7, 12, 12⟩) = (none, ⟨7, false, true⟩) := by decide
+
+/-- The exact stored frame under revoked authority never acknowledges. -/
+theorem revoked : poll live claim false (.stored ⟨7, 11, 12⟩) = (none, ⟨7, false, true⟩) := by decide
+
+/-- A definite refusal claims nothing and keeps authority; an unknown outcome blocks every later send. -/
+theorem definite_and_unknown :
+    poll live claim true .definite = (none, live) ∧
+    poll live claim true .unknown = (none, ⟨7, false, true⟩) ∧
+    send ⟨7, false, true⟩ 7 false 13 1 = none ∧ send live 8 false 13 1 = none ∧
+    send live 7 true 13 1 = none ∧ send live 7 false 13 0 = none := by decide
+
+/-! ## Recovery admission and restart -/
+
+/-- The values `recover_prefix` compares: the writer's acknowledged end, the end a settled roll or resumption
+installed, the fresh head read under the writer epoch, the writer epoch, and the replayed prefix's epoch and floor. -/
+structure Recovery where
+  acknowledged : Nat
+  installed : Option Nat
+  head : Nat
+  writerEpoch : Nat
+  prefixEpoch : Nat
+  floor : Nat
+  deriving DecidableEq, Repr
+
+/-- The guard before `catch_up(head)`. -/
+def Recovery.headAdmits (r : Recovery) : Bool := Schedule.recoveryAdmits r.acknowledged r.installed r.head
+
+/-- The guard after `catch_up(head)`: `!(state.epoch > writer_epoch.epoch || acknowledged + 1 < state.floor)`. -/
+def Recovery.prefixAdmits (r : Recovery) : Bool :=
+  decide (r.prefixEpoch ≤ r.writerEpoch) && decide (r.floor ≤ r.acknowledged + 1)
+
+/-- `recover_prefix` reaches `writer.acknowledged = head` exactly when both guards pass. -/
+def Recovery.admits (r : Recovery) : Bool := r.headAdmits && r.prefixAdmits
+
+theorem admits_iff (r : Recovery) :
+    r.admits = true ↔
+      (r.acknowledged ≤ r.head ∧ ∀ last, r.installed = some last → last ≤ r.head) ∧
+      r.prefixEpoch ≤ r.writerEpoch ∧ r.floor ≤ r.acknowledged + 1 := by
+  unfold Recovery.admits Recovery.prefixAdmits Recovery.headAdmits
+  rw [Bool.and_eq_true, Schedule.recovery_bounds, Bool.and_eq_true, decide_eq_true_iff, decide_eq_true_iff]
+
+/-- Trim removed positions 12 and 13 above the acknowledged end 11, though head and installed end agree at 13. -/
+def gap : Recovery := ⟨11, some 13, 13, 2, 2, 14⟩
+
+/-- The same ends and floor, but the replayed prefix was written under epoch 3, above the recovering writer's 2. -/
+def wrongOrigin : Recovery := ⟨11, some 13, 13, 2, 3, 12⟩
+
+/-- The same ends under the writer's own epoch, with the floor at the first unacknowledged position. -/
+def contiguous : Recovery := ⟨11, some 13, 13, 2, 2, 12⟩
+
+theorem head_only_admits_gap : gap.headAdmits = true ∧ gap.admits = false := by decide
+
+theorem head_only_admits_wrong_origin :
+    wrongOrigin.headAdmits = true ∧ wrongOrigin.admits = false := by decide
+
+theorem contiguous_admits : contiguous.admits = true := by decide
+
+/-- An admitted recovery: the restarted writer serves at `acknowledged := head` under its own authority; every
+position it replays above its old acknowledged end is still retained; and the sequencer that `resume_position`
+resumes at `max(through, version(head))` is aligned with the next log position. -/
+theorem restart {r : Recovery} (ok : r.admits = true) {coordinates : RTDB.Writer.Sequencer.Coordinates}
+    {through : Nat} {home : RTDB.Writer.Sequencer.Home}
+    (resumed : RTDB.Writer.Sequencer.resume coordinates r.head
+      (max through (r.head + coordinates.offset)) = some home) :
+    r.acknowledged ≤ r.head ∧ (∀ last, r.installed = some last → last ≤ r.head) ∧
+    r.prefixEpoch ≤ r.writerEpoch ∧
+    (∀ p, r.acknowledged < p → p ≤ r.head → r.floor ≤ p) ∧
+    home.last + 1 = home.nextLsn + coordinates.offset := by
+  obtain ⟨⟨ackHead, installedHead⟩, epoch, floor⟩ := (admits_iff r).1 ok
+  refine ⟨ackHead, installedHead, epoch, fun p above _ => by omega, ?_⟩
+  exact RTDB.Writer.Sequencer.a_resume_realigns (Nat.le_max_right _ _) resumed
+
+/-! ## Correspondence -/
+
+/-- What this module gives 01 (`ControlReplay.resume`'s `floor ≤ cut ≤ head`), 35 (a nonempty tail after trim)
+and 48: the poll's acknowledgement is the exact stored frame, a failed poll ends authority, and the native recovery
+guard refuses gaps and wrong origins that the head bound alone admits. -/
+structure Result : Prop where
+  acknowledges : ∀ {s : Stand} {c : Claim} {authorized : Bool} {r : Reply} {last : Nat},
+    (poll s c authorized r).1 = some last →
+      r = .stored ⟨c.segment, c.first, c.last⟩ ∧ authorized = true ∧ last = c.last
+  latches : ∀ {s : Stand} {c : Claim} {authorized : Bool} {r : Reply},
+    (poll s c authorized r).1 = none → r ≠ .definite → (poll s c authorized r).2.current = false
+  blocked : ∀ {s : Stand}, s.current = false → ∀ writer withdrawn first len,
+    send s writer withdrawn first len = none
+  admitted : ∀ r : Recovery, r.admits = true ↔
+      (r.acknowledged ≤ r.head ∧ ∀ last, r.installed = some last → last ≤ r.head) ∧
+      r.prefixEpoch ≤ r.writerEpoch ∧ r.floor ≤ r.acknowledged + 1
+  separated : gap.headAdmits = true ∧ gap.admits = false ∧
+    wrongOrigin.headAdmits = true ∧ wrongOrigin.admits = false ∧ contiguous.admits = true
+
+theorem correspondence : Result where
+  acknowledges := poll_acknowledges
+  latches := unverified_latches
+  blocked := latched_sends_nothing
+  admitted := admits_iff
+  separated := ⟨head_only_admits_gap.1, head_only_admits_gap.2, head_only_admits_wrong_origin.1,
+    head_only_admits_wrong_origin.2, contiguous_admits⟩
+
+end RTDB.System.Multi.SeatRecovery
