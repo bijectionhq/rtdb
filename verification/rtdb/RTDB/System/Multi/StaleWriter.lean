@@ -39,20 +39,28 @@ theorem local_resume (late : List Reply) :
 
 /-- No open quorum remains. Even answers delayed from different earlier
 cuts cannot supply an append quorum for the old segment above six. -/
+theorem denial_from_open {u : Sys Nat Nat R Nat}
+    (run : Steps HistoryA.hash [] (takeover row) u) :
+    ¬ Writer.Tenure.FreshQuorum u 1 ∧ ∀ p, 6 < p →
+      ¬ Committed u 1 p ∧ ¬ Acked u 1 p ∧ ¬ Stale.Delayed HistoryA.hash [] u 1 p := by
+  have reach := (install_steps row).reachable (PriorWriter.reached row)
+  have winner := opened row
+  have exclusive := HistoryA.retained_exclusivity row (takeover_steps row)
+    winner.hot (cuts row).2.2.2.1 run
+  obtain ⟨sr, g, _, gen, below, deny⟩ := Stale.after_takeover HistoryA.inj reach
+    (S := 1) (i := 4) rfl (cuts row).2.1 (by decide)
+  obtain ⟨header, actual, _, base⟩ := winner.genesis
+  rw [gen] at actual
+  cases actual
+  exact ⟨exclusive.2, fun p hp => deny u run p (by omega)⟩
+
+/-- Neither the boundary nor B is needed to rule out old votes. -/
 theorem denial {u : Sys Nat Nat R Nat}
     (run : Steps HistoryA.hash [] (throughB row boundary b) u) :
     ¬ Writer.Tenure.FreshQuorum u 1 ∧ ∀ p, 6 < p →
       ¬ Committed u 1 p ∧ ¬ Acked u 1 p ∧ ¬ Stale.Delayed HistoryA.hash [] u 1 p := by
-  have suffix := (boundary_steps row boundary).trans ((append_steps row boundary b).trans run)
-  have exclusive := HistoryA.retained_exclusivity row (takeover_steps row)
-    (opened row).hot rfl suffix
-  obtain ⟨sr, g, _, gen, below, deny⟩ := Stale.after_takeover HistoryA.inj
-    (reachable row boundary b) (S := 1) (T := 2) (i := 4) (j := 39) rfl rfl (by decide)
-  have base : g.base = 7 := by
-    have eq : ((throughB row boundary b).gen 2).map Genesis.base = some 7 := rfl
-    rw [gen] at eq
-    exact Option.some.inj eq
-  exact ⟨exclusive.2, fun p hp => deny u run p (by omega)⟩
+  exact denial_from_open row
+    ((boundary_steps row boundary).trans ((append_steps row boundary b).trans run))
 
 /-- Dropping the segment from the evidence would count a genuine quorum
 at seven for the wrong writer. Nor can the authoritative rejection choose
