@@ -2179,3 +2179,5 @@ verification/rtdb/RTDB/System/Compose/OutputReservation.lean	-	lean	keep	r-w10-s
 verification/rtdb/RTDB/System/Compose/PacketDelivery.lean	-	lean	keep	r-w10-system	RTDB.System.Compose.PacketDelivery (routed, receiptA, receiptB, shortPage)	design	active
 verification/rtdb/RTDB/System/Multi/HistoryReclamation.lean	-	lean	keep	r-w10-system	RTDB.System.Multi.HistoryReclamation (Post.removed, reclaim, veto, interruptMember)	design	active
 verification/rtdb/RTDB/System/Multi/RootPromotion.lean	-	lean	keep	r-w10-system	RTDB.System.Multi.RootPromotion (selected, changed, race, transfer)	design	active
+verification/rtdb/RTDB/System/Multi/PublicationCycle.lean	-	lean	keep	r-w10-system	RTDB.System.Multi.PublicationCycle (Path.safe, Safe.recover, Path.removed)	design	active
+verification/rtdb/RTDB/System/Multi/SplitReclamation.lean	-	lean	keep	r-w10-system	RTDB.System.Multi.HistoryReclamation (afterElection, Retired)	design	active
