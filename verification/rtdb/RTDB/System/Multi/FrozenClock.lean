@@ -16,7 +16,7 @@ open FrozenPredecessor (afterB six)
 
 noncomputable section
 set_option maxRecDepth 16384
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 /-- Only the stream's batch positions and times survive this observation.
 No application effects or compact retry rows can be inferred from them. -/
@@ -51,7 +51,9 @@ def request (old digest : Nat) (w : Work 11 (tailFile digest))
 theorem receipt_iff (old digest : Nat) (w : Work 11 (tailFile digest))
     (recorded : List Receipt) :
     request old digest w recorded = .append [clockFile digest] ↔ recorded = w.done := by
-  have planned : plan 48 (tail old digest) = some [clockFile digest] := rfl
+  have planned : plan 48 (tail old digest) = some [clockFile digest] := by
+    simp only [plan, inputs, tail, List.mergeSort_nil]
+    rfl
   unfold request submit
   rw [planned, w.same]
   change commit w.scope (some w.scope.basis) w.checked (w.basis.cutAt - 1)
@@ -88,8 +90,8 @@ theorem grouped :
     (SuccessorRun.control_step r.row r.first r.data r.suffix 12 (by decide) (by decide)).1,
     r.committed, r.codec.read_emit r.owner 12 r.eleven (.cut r.frozenTip) rfl, ?_,
     (receipt_iff r.material.oldDigest r.material.fileDigest w w.done).2 rfl, ?_, ?_⟩
-  · rw [pos] <;> rfl
-  · rw [read] <;> rfl
+  · rw [pos, show entries 48 f = _ from tail_group _ _] <;> rfl
+  · rw [read, show entries 48 f = _ from tail_group _ _] <;> rfl
   · rw [read, pos] <;> rfl
 
 /-- Read the clock from physical slots 1 through 8. Missing bytes abort the
@@ -121,7 +123,8 @@ theorem from_packets {V : Type} (p : ProducedSuffix.L0 (RecoveredImage.Packet V)
     rw [ProducedSuffix.L0.readTable, p.readNine] <;> rfl
   have computed : fromHistory p = some [(1, tailRecord p.material.fileDigest)] := by
     unfold fromHistory
-    simp only [observed, nine] <;> rfl
+    simp only [observed, nine]
+    exact tail_group p.material.oldDigest p.material.fileDigest
   exact ⟨computed, by rw [computed, p.admitted.1] <;> rfl, (grouped p).2.2.2.2.2.1⟩
 
 /-- If the data census also contains one row at 48, the second publication
@@ -145,13 +148,16 @@ theorem interrupted :
     ∃ w v q, Step HistoryA.hash [] s w ∧ Step HistoryA.hash [] w v ∧
       Step HistoryA.hash [] v q ∧ w.log 2 14 = next ∧ Committed q 2 14 ∧ ¬ Acked q 2 14 := by
   intro f work rs next logs s
+  have planned : plan 48 f = some rs := by
+    simp only [plan, inputs, f, tail, List.mergeSort_singleton]
+    rfl
   have orderedRequest : submit work.scope work.pending work.checked 48 f
       (FrozenGroup.ready work.scope 11 [lastRun, clockFile r.material.fileDigest])
       (receipts work.scope 11 rs) = .append rs := by
-    have planned : plan 48 f = some rs := rfl
     have perm : (FrozenGroup.ready work.scope 11 [lastRun, clockFile r.material.fileDigest]).Perm
         (FrozenGroup.ready work.scope 11 rs) :=
-      List.Perm.swap ⟨work.scope, 11, clockFile r.material.fileDigest⟩ ⟨work.scope, 11, lastRun⟩ []
+      List.Perm.swap (⟨work.scope, 11, clockFile r.material.fileDigest⟩ : FrozenGroup.Ready)
+        ⟨work.scope, 11, lastRun⟩ []
     unfold submit
     rw [planned, work.same]
     change commit work.scope (some work.scope.basis) work.checked (work.basis.cutAt - 1)
@@ -161,7 +167,9 @@ theorem interrupted :
     simp [room, rs]
   obtain ⟨w, v, q, sent, accepted, quorum, _, slot, durable, pending⟩ :=
     SuccessorRun.control_edges r.row r.first r.data logs 13 (by decide) (by decide)
-  exact ⟨rfl, rfl, orderedRequest,
+  have files : entries 48 f = some [(1, tailRecord r.material.fileDigest), lastRun.entry 48] := by
+    rw [entries, planned] <;> rfl
+  exact ⟨files, by rw [files] <;> rfl, orderedRequest,
     (SuccessorRun.control_prefix r.row r.first r.data logs 13 (by decide)).reachable
       (SuccessorRun.reachable r.row r.first r.data),
     (SuccessorRun.control_step r.row r.first r.data logs 12 (by decide) (by decide)).2.2.2.2.2.1,
@@ -186,10 +194,9 @@ theorem remask (old digest replacement : Nat) :
   · have different : effects r.gates.b.work.scope 11 (tailFile digest) ≠
         effects r.gates.b.work.scope 11 fresh := by
       intro h
-      have impossible : (2 : Nat) = 3 := congrArg
-        (fun xs : List Receipt => ((xs[1]?).map fun e => match e.2 with
-          | .claim _ name => name
-          | _ => 0).getD 0) h
+      have put := congrArg Prod.snd (List.cons.inj h).1
+      have impossible : (2 : Nat) = 3 :=
+        congrArg Repr.Catalog.File.name (Effect.put.inj put)
       cases impossible
     change (if effects r.gates.b.work.scope 11 (tailFile digest) =
       effects r.gates.b.work.scope 11 fresh then some (1, masked) else none) = _
@@ -228,7 +235,7 @@ theorem submitted :
   have slot : (entries 48 f).bind List.head? = r.readTable r.thirteen :=
     (grouped r).2.2.2.2.2.2.1
   have read : r.readTable r.thirteen = some (1, tailRecord r.material.fileDigest) :=
-    slot.symm
+    by rw [← slot, show entries 48 f = _ from tail_group _ _] <;> rfl
   rw [read]
   exact ⟨FrozenGroup.tail_group _ _,
     FrozenGroup.tail_commit _ _ r.gates.b.work r.gates.b.reserve, rfl⟩

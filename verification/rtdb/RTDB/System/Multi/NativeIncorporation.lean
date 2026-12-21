@@ -51,13 +51,13 @@ theorem native (run : ProducedSuffix.Run (Slot V)) (e : NativeControl.Encoding V
   constructor
   · refine ⟨[a,b,c], slots, links, ?_⟩
     simp at slots
-    simpa only [List.mapM_cons, agrees 9 (by decide) (by decide) a slots.1,
+    simpa only [List.mapM_cons, List.mapM_nil, agrees 9 (by decide) (by decide) a slots.1,
       agrees 10 (by decide) (by decide) b slots.2.1,
       agrees 11 (by decide) (by decide) c slots.2.2, firstGroup] using read
   · refine selected run src _ [d,f,g,k] post ?_ ?_ (through_eleven src xs initial _) ?_
     · simp [pd, pf, pg, pk]
     · simp at post
-      simpa only [List.mapM_cons, agrees 12 (by decide) (by decide) d post.1,
+      simpa only [List.mapM_cons, List.mapM_nil, agrees 12 (by decide) (by decide) d post.1,
         agrees 13 (by decide) (by decide) f post.2.1,
         agrees 14 (by decide) (by decide) g post.2.2.1,
         agrees 15 (by decide) (by decide) k post.2.2.2, four, controls] using parsed

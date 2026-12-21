@@ -70,7 +70,8 @@ theorem opened (ok : valid version a b = true) :
     | some t => simp [valid, h] at ok
   unfold openFiles
   rw [applied version db old tail a b _ _ ok]
-  cases h : a.floor <;> simp [collectFile, combine, collect_eq, Option.orElse, floor, h]
+  simp only [collectFile, combine, collect_eq, List.nil_append]
+  cases a.floor <;> simp [Option.orElse, floor]
 
 /-- Every occurrence reaches the corresponding observer, even if a batch
 has no application effect. Receipt and application observers are separate. -/

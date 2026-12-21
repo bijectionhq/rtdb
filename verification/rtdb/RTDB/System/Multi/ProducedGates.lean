@@ -606,7 +606,7 @@ theorem continued (i : Nat) (lo : 7 ≤ i) (hi : i ≤ 9) :
 theorem short_cache (row : Nat → R) (firstRow data : R) (codec : Codec R) :
     ¬ Live (ordinary m db database row firstRow data codec).gates.samples db 7 ∧
       Live (extended m db database).samples db 7 := by
-  refine ⟨fun h => ?_, continued m db database 7 le_rfl (by decide)⟩
+  refine ⟨fun h => ?_, continued m db database 7 (Nat.le_refl _) (by decide)⟩
   have absent : grants db 16 db ⟨0,2⟩ 2 = none := by simp [grants]
   exact withdrawn absent h.eligible
 

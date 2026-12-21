@@ -16,7 +16,7 @@ open Reclaim.Replacement (Handoff finished)
 
 noncomputable section
 set_option maxRecDepth 16384
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 variable {R : Type} (row : Nat → R) (boundary b : R) (suffix : Nat → R)
 
@@ -47,6 +47,14 @@ theorem silent_sync :
 variable [DecidableEq R] {db : Core.Incarnation} {V : Type} {disk : RootDisk Nat (List R) V}
   {policy : RootPolicy Nat (List R)} {hash : V → List R} {noRoot root : List R}
   {numeric mask base : Nat} {obj : Object Nat (List R) V}
+
+omit [DecidableEq R] in
+private theorem bootHistory (t : Sys Nat Nat R Nat) :
+    let u := removeSegment (trimMember t 1 2 18) 1
+    let boot := reopened (loseTwo u) 1 2 0
+    history boot = history t ∧ history (trimMember boot 3 2 18) = history boot ∧
+      _root_.Logkeeper.TrimRound.slot boot 2 3 = slotReply t 3 :=
+  ⟨rfl, rfl, rfl⟩
 
 /-- One broadcast, two delivery times. Only member one answers before
 the client returns. After losing two and reopening one, a delayed trim
@@ -83,26 +91,31 @@ theorem ordinary_round (permission : Handoff ⟨db, 18⟩ 11 18 22)
   have repairPath := repair_steps row boundary b suffix
   have path := (steps22 row boundary b suffix).trans repairPath
   have first : Step HistoryA.hash [] ready one :=
-    deliver (g := liveGen) (k := 1) (S := 2) (q := 18) received HistoryA.inj reach basis path
-      (by intro loss lost; change none = some loss at lost; contradiction)
+    deliver (g := liveGen) (k := 1) (S := 2) (q := 18) (quorum := 2)
+      (sample := fun _ => slotReply ready) (extra := fun _ => false) received HistoryA.inj reach basis path
+      (by intro loss lost; change none = some loss at lost; cases lost)
       rfl (by decide) send (fun _ _ _ _ answer => answer) (by decide : 7 ≤ 19)
   obtain ⟨erase, drop, _, _, _, cover, _⟩ :=
     received.retire (S := 1) (sr := ⟨6, HistoryA.votes, 39⟩) HistoryA.inj reach basis
-      (path.tail first) (by intro loss lost; change none = some loss at lost; contradiction)
+      (path.tail first) (by intro loss lost; change none = some loss at lost; cases lost)
       rfl (by decide : 6 ≤ 18)
   have retired : Steps HistoryA.hash [] ready u :=
     ((Steps.tail Steps.refl first).tail erase).tail drop
   have wipeTwo : Step HistoryA.hash [] u (loseTwo u) := .wipe _ 2 2 liveGen rfl
   have crash : Step HistoryA.hash [] (loseTwo u) boot := .restart _ 1 2 0 (Nat.zero_le _)
   have reboot := (Steps.tail Steps.refl wipeTwo).tail crash
+  have journal := bootHistory ready
   have last : Step HistoryA.hash [] boot late :=
-    deliver (g := liveGen) (k := 3) (S := 2) (q := 18) received HistoryA.inj reach basis
+    deliver (g := liveGen) (k := 3) (S := 2) (q := 18) (quorum := 2)
+      (sample := fun _ => slotReply ready) (extra := fun _ => false) received HistoryA.inj reach basis
       ((path.trans retired).trans reboot)
-      (by intro loss lost; change none = some loss at lost; contradiction)
-      rfl (by decide) send (fun _ _ _ _ answer => answer) (by decide : 7 ≤ 19)
+      (by intro loss lost; change none = some loss at lost; cases lost)
+      rfl (by decide) send (fun _ _ _ _ answer => journal.2.2.trans answer) (by decide : 7 ≤ 19)
   have held : MemberHolds boot 3 2 18 := ⟨rfl, rfl, (by decide : 7 ≤ 18), Nat.le_refl _⟩
-  refine ⟨first, repairPath.trans retired, cover, retired, ask, rfl, reboot, rfl, rfl,
-    held, ⟨rfl, ⟨2, rfl⟩, liveGen, rfl, 3, by decide, held⟩, last, rfl,
+  have stable := (repair_frame row boundary b suffix).1
+  refine ⟨first, repairPath.trans retired, cover, retired, ask, rfl, reboot,
+    journal.1.trans stable, rfl,
+    held, ⟨rfl, ⟨2, rfl⟩, liveGen, rfl, 3, by decide, held⟩, last, journal.2.1,
     ((cover.step wipeTwo).step crash).step last, ?_, ?_⟩
   · rintro ⟨_, _, g, hg, j, hj, _, alive, floor, _⟩
     have same : liveGen = g := Option.some.inj hg
