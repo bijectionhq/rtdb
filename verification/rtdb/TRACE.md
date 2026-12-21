@@ -281,6 +281,10 @@ A redacted or undone receipt keeps its key occupied, by `Retained.erased`, `Reta
 `RecoveredImage.restored_slot` and `Restart.masked_replacement` project a covered decision onto its slot, position and persisted time through replay, settlement and the next guarded suffix.
 `Directory.focus_observe` folds only the queried slot and witnessed floor through the selected events, including other grants and masks.
 `marker_tick` separates retries after one floor advance despite identical masked status.
+`Surviving.after_transaction_retry` takes the installed producer guard through a chunk and excludes another append even when a mask or lag prevents replay.
+`Directory.retire_expired` characterizes single-row removal for all joint directory probes and guarded continuations with the floor intact.
+`lapse_keeps_original` contrasts two refusals at the same position that a longer retry still separates.
+The serial head and physical custody remain separate obligations.
 The point reader neither validates the global order nor licenses storage collection.
 `MemoryReceipt::position` uses the recorded head until permanent masking.
 `Restart.surviving_order` and `queue_order` separate mask membership from the order retained by `unresolved_birth_erases`.

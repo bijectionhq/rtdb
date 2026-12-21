@@ -2411,6 +2411,68 @@ theorem Directory.focus_permits (d : Directory A) (tx : Retained.Tx A)
   exact iff_of_eq (congrArg (fun answer : Retained.Observation A => answer = .miss)
     (d.focus_observe (.retry tx.request) es 0 true true))
 
+/-- Remove one entry without changing the floor or any other slot.
+This tests the joint reader and admission interface, not the serial head. -/
+def Directory.without (d : Directory A) (k : Retained.Slot) : Directory A :=
+  { d with lookup := fun j => if j = k then none else d.lookup j }
+
+theorem Directory.retire_expired (d : Directory A) (k : Retained.Slot) :
+    d.joint = (d.without k).joint ↔
+      Retained.reached d.floor k.horizon = true ∨ d.lookup k = none := by
+  constructor
+  · intro same
+    have status := congrArg Prod.fst (Option.some.inj
+      ((Directory.cuts_iff _ _).mp same [] trivial (.status k) 0))
+    cases passed : Retained.reached d.floor k.horizon with
+    | true => exact .inl rfl
+    | false =>
+      right
+      cases found : d.lookup k with
+      | none => rfl
+      | some entry =>
+        cases body : entry.body <;>
+          simp [Directory.probe, Directory.observe, Retained.observe, Retained.Query.slot,
+            annotate, Directory.without, passed, found, body, Retained.compareBody] at status
+  · intro safe
+    apply (Directory.replace_iff _ _).mpr
+    refine ⟨fun x y => ∀ j, x.focus j = y.focus j, ?_, ?_⟩
+    · intro j
+      by_cases eq : j = k
+      · subst j
+        rcases safe with h | h <;> simp [Directory.focus, Directory.without, h]
+      · simp [Directory.focus, Directory.without, eq]
+    intro x y same
+    constructor
+    · rintro ⟨q, n, available, caught⟩
+      have answer := x.focus_observe q [] n available caught
+      rw [same q.slot, y.focus_observe] at answer
+      have floor : x.floor = y.floor := congrArg Prod.fst (same q.slot)
+      have row := congrArg Prod.snd (same q.slot)
+      have work : x.unconsumed q.slot = y.unconsumed q.slot := by
+        cases passed : Retained.reached y.floor q.slot.horizon with
+        | true => simp [Directory.unconsumed, floor, passed]
+        | false =>
+          simp only [Directory.focus, floor, passed, Bool.false_eq_true, ite_false] at row
+          simp only [Directory.unconsumed, floor, passed, row]
+      change y.observe q n available caught = x.observe q n available caught at answer
+      simp only [Directory.probe, answer, work]
+    · intro e _ j
+      rw [← Directory.focus_step, ← Directory.focus_step, same j]
+
+/-- A selected transaction at another slot leaves this inquiry intact.
+The selection itself still needs the full predecessor. -/
+theorem observe_after_competitor (s : Retained.State A) (h : Coherent s)
+    (next : Retained.Tx A) (q : Retained.Query) (other : q.slot ≠ next.request.slot)
+    (duration : Nat) (available caughtUp : Bool) :
+    ((directory s).step (.tx next)).observe q duration available caughtUp =
+      Retained.observe s q duration available caughtUp := by
+  rw [directory_step _ h, observe_directory _ (coherent_step h _)]
+  have floor : (Retained.step s (.tx next)).floor = s.floor := by
+    unfold Retained.step
+    split <;> rfl
+  unfold Retained.observe
+  rw [floor, Retained.different_slot s next q.slot other]
+
 /-- At a fixed readable cut a position-only marker answers status.
 The precise extra information needed for retry is the lapse comparison at this policy.
 See masked_distinctions for two histories where it differs. -/
@@ -4092,6 +4154,52 @@ theorem Surviving.retry_not_fresh {source : Source (Packet V) V A}
       exact congrArg some miss)
   exact excluded.2.2.2.2 first ordered atSlot
 
+/-- Recheck the producer on installed rows. The retry can be pending or
+unready, and the newly ordered chunk can itself mask the original. -/
+theorem Surviving.after_transaction_retry {source : Source (Packet V) V A}
+    (w : Surviving row source xs ys) (items : Chunk V A)
+    (accepted : Logkeeper.Fold.guarded
+      (fun d item => Multi.Record.Agrees source.producer (Directory.resumeState d) item)
+      (fun d item => item.events.foldl Directory.step d) w.rows items)
+    (first : Retained.Tx A) (member : .tx first ∈ events [xs,ys])
+    (t : Retained.Turn A) (same : t.request.slot = first.request.slot)
+    (available caughtUp : Bool) :
+    let d := (events [items]).foldl Directory.step w.rows
+    (∀ other, Retained.judge d.resumeState t ≠ .append other) ∧
+    ∃ before after : List (Retained.Event A),
+      events [xs,ys] ++ events [items] = before ++ .tx first :: after ∧
+      d.observe (.retry t.request) t.retention available caughtUp =
+        (if !caughtUp then .behind else
+         if Retained.reached d.floor first.request.slot.horizon then .expired else
+         if !available then .unavailable else
+         if Retained.lapsed d.floor first.request.slot first.time t.retention then .expired else
+         if after.any (masks first) then .unverifiable first.pos
+         else Retained.compareBody (.retry t.request) first) := by
+  intro d
+  obtain ⟨valid, verdict⟩ := (w.transaction items t).mp accepted
+  have legal : Retained.Serialized source.producer.orders (Retained.project [])
+      (events [xs,ys] ++ events [items]) := by
+    apply (Retained.serialized_append _ _ _ _).mpr
+    exact ⟨(w.suffix.run w.prior).journal.serialized, by
+      simpa only [Retained.project, List.foldl_nil, events, List.flatten_cons,
+        List.flatten_nil, List.append_nil] using valid.serialized⟩
+  have inside : .tx first ∈ events [xs,ys] ++ events [items] :=
+    List.mem_append.mpr (.inl member)
+  constructor
+  · intro other made
+    unfold d at made
+    rw [verdict] at made
+    obtain ⟨_, _, req, _, _, _, _, _, fresh⟩ := Retained.judge_append _ _ _ made
+    obtain ⟨body, found, _⟩ := absorbed_row _ (serialized_ordered legal) first inside
+    have empty := fresh.1.2
+    rw [← req, same, found] at empty
+    contradiction
+  · unfold d
+    rw [w.installed.2, directory_suffix _ (coherent _), ← Retained.checkpoint,
+      observe_directory _ (coherent _)]
+    exact absorbed_lookup _ (serialized_ordered legal) t.request t.retention available caughtUp
+      first inside same
+
 theorem RecoveredA.recovered {source : Source (Packet V) V A}
     (h : RecoveredA row source xs ys) :
     ∃ (base : Material × Directory A) (rows : Directory A),
@@ -4879,6 +4987,28 @@ theorem focus_loses_other_guard :
   have bad : false = true := h.2
   cases bad
 
+/-- At equality an unbounded principal's short retry has lapsed.
+Even two histories with the same lapse answer and position need different
+bodies. Removing the row would also enable a second admission. -/
+theorem lapse_keeps_original :
+    let k := { request.slot with principal := some (Vector.replicate 32 1) }
+    let r := { request with slot := k }
+    let tx := fun n => { decision 90 with request := r, decision := .refused n }
+    let d := fun n => directory (Retained.project [.tx (tx n), .floor 130])
+    let read := fun n duration => (d n).observe (.retry r) duration true true
+    read 9 10 = .expired ∧ read 8 10 = .expired ∧
+    (d 9).observe (.status k) 10 true true = .original 45 (.refused 9) ∧
+    read 9 11 = .original 45 (.refused 9) ∧ read 8 11 = .original 45 (.refused 8) ∧
+    (d 9).observe (.retry r) 10 false true = .unavailable ∧
+    (d 9).observe (.retry r) 10 true false = .behind ∧
+    ((d 9).without k).observe (.retry r) 10 true true = .miss ∧
+    ((d 9).without k).permits (.tx (tx 9)) ∧ ¬ (d 9).permits (.tx (tx 9)) := by
+  intro k r tx d read
+  rw [permits_iff_miss _ _ 10, permits_iff_miss _ _ 10]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => by
+    change Retained.Observation.expired (A := Nat) = .miss at h
+    cases h⟩
+
 /-- Both readable markers have the same age verdict at 129.
 Even after the next tick status agrees, while retry separates them. -/
 theorem marker_tick :
@@ -4976,6 +5106,10 @@ end Witnesses
 #print axioms focus_restock
 #print axioms focus_loses_other_guard
 #print axioms marker_tick
+#print axioms lapse_keeps_original
+#print axioms Directory.retire_expired
+#print axioms observe_after_competitor
+#print axioms Surviving.after_transaction_retry
 #print axioms Directory.selected_iff
 #print axioms Directory.selected_split
 #print axioms restored_pair
