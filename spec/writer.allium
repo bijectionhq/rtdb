@@ -1015,8 +1015,8 @@ rule FlushOnBytesOrAge {
     -- In the observed two-flush schedule a reply or fresh read identifies the first winner before the next Own.
     -- Coverage consumes a position without supplying a new completed transaction for another cut.
     -- An outstanding boundary cut finishes before a new Own cut freezes the last transaction and seals the immediately preceding physical tip, including intervening controls.
-    -- From a predecessor end n with a claim and one application, settlement publishes the boundary root through n at n+6 and covers it at n+7, Own follows at n+8 through n+7, and its root is published at n+11 and covered at n+12 (RTDB.System.Multi.SuccessorFlush.settle, native).
-    -- That Own root's frontier is n+7 while the newest timed decision it freezes stays at n+3, and an Own at n+4 would replace the pending boundary cut (SuccessorFlush.frontier, skipped).
+    -- From a predecessor end n with a claim and k later decisions, settlement publishes the boundary root through n at n+k+5 and covers it at n+k+6, Own follows at n+k+7 through n+k+6, and its root is published at n+k+10 and covered at n+k+11 (RTDB.System.Multi.SuccessorFlush.settle, native).
+    -- That Own root's frontier is n+k+6 while the newest timed decision it freezes stays at n+k+2, and an Own at n+k+3 would replace the pending boundary cut (SuccessorFlush.frontier, skipped).
     -- Each leased table group and root publication needs strictly more than the commit margin at its own check.
     -- A changed lineage mark or a required sketch drop after the put leaves the object pending without authorizing RootPublish.
     -- After erase work has run or been armed the actor orders RootCovered only if no unrooted mark remains, naming the exact publication even across punctures.
