@@ -312,7 +312,7 @@ theorem end_session {s : State} {epoch : Option Epoch} {session : Incarnation} {
   have subset : Subset t.reach s.reach := closure_mono (fun _ _ edge => edge) seeds
   refine apply_of_draft rfl ?_ ⟨fun x h => legal.1 x (subset x h),
       fun p pos hi h => legal.2.1 p pos hi (subset _ h), legal.2.2⟩ ?_
-  · simp [draft, active, t]
+  · simp [draft, active]
   · rintro ⟨j, root, ckpt, live, own, known⟩
     refine ⟨j, root, ckpt, ⟨live.1, ?_, live.2.2⟩, own, known⟩
     have running := live.2.1
