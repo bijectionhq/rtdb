@@ -119,6 +119,11 @@
 -- A stale sample fails despite delivery of the full key, and a current read alone supplies no key.
 -- The repaired one-member trim admits a distinct session at eighteen and a third tenure on the surviving pair before any wipe.
 -- Delayed trim on member three preserves nineteen through twenty-two on member one and does not attest physical unlink.
+-- After release and completed trim, the restart view excludes earlier references of that database only.
+-- A surviving header or a register protection in any database keeps its catalog page through every partial sweep.
+-- In the leaf-page projection a visited page with neither dependency disappears, even when the interrupted sweep leaves other garbage.
+-- The selected successor still decodes its material and receipt directory without the old reference.
+-- Restricting a restart view does not authorize physical unlink from a shared bucket.
 -- The ordinary L0 catalog still requires direct access to both file descriptors for a direct read.
 -- Custody groups leave RTDB per cross-pass X13.
 
