@@ -12,6 +12,9 @@
 //! process; a host process embeds a node by attaching a database through its [`handle::HostHandle`].
 #![recursion_limit = "256"]
 
+#[cfg(all(feature = "dst-fast-crypto", not(feature = "sim")))]
+compile_error!("dst-fast-crypto requires the simulated host");
+
 pub mod errors;
 mod control;
 pub mod assemble;

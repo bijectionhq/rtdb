@@ -9,6 +9,7 @@
 -- Exactly three inputs are not functions of one line, and each enters through one law: the family closure (C2), a reporting party's evidence (C5) and claim end evidence (C6).
 -- The seven constitutional laws C1–C7 are stated over the shared state below; the twenty guarantees are instances or compositions of them.
 --
+-- Only a simulated host may opt into deterministic signature tags in place of Logkeeper signatures.
 -- Host simulation replay preserves the ordered observations between each pair of panic boundaries.
 -- Equal final diagnostics cannot replace a missing read cut, keyed attempt, uncertain outcome or keeper restart.
 -- Replay comparison supplies no settlement authority.
