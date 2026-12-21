@@ -86,7 +86,7 @@ theorem selected_patch_exact (weight : Row → Key → Int) (read : Bag Key → 
   | nil => simp
   | cons e rest ih =>
     cases ho : old e <;> cases hn : new e <;>
-      simp [List.filter_cons, ho, hn] at ih ⊢ <;> omega
+      simp [ho, hn] at ih ⊢ <;> omega
 
 /-- Equal signed counts do not license carrying the old admission across
 replacement. The newly hidden assertion cannot cancel the admitted exit. -/

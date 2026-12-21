@@ -681,7 +681,7 @@ theorem escrow_first_signed (opening : Int) (limit : Nat → Option Int) (ds : L
     · have h : d.2.1 - (d.1 - opening) < opening := by omega
       simp [List.find?, h, crossed]
     · have h : ¬ d.2.1 - (d.1 - opening) < opening := by omega
-      simp [List.find?, h, crossed, ih]
+      simpa [List.find?, h, crossed] using ih
 
 /-- At the recorded cut the opening is derived from the same rows as every
 movement. An unavailable predecessor cannot supply a zero opening. -/
@@ -707,6 +707,9 @@ theorem escrow_ordered_balance [DecidableEq V] (history : List (Database.Slot V)
   unfold escrowRecorded at read
   obtain ⟨slot, _, read⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.mp read
+  dsimp only at read
+  split at read
+  case h_2 => simp at read
   obtain ⟨batch, _, read⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨rows, found, changes⟩ := Option.bind_eq_some_iff.mp read
@@ -715,7 +718,7 @@ theorem escrow_ordered_balance [DecidableEq V] (history : List (Database.Slot V)
   subst initial
   obtain ⟨len, next, _, total, bounds⟩ := escrow_changes_prefix table batch.t_c units rows groups ds changes i
   refine ⟨escrowTotal units rows, ?_, len, ?_⟩
-  · simp [escrowBalance, found, valid.1, valid.2]
+  · simp [escrowBalance, found, guard, valid.1, valid.2]
   · rw [escrow_prefix_total, ← total]
     exact bounds
 
