@@ -114,12 +114,15 @@ theorem applied_replay (rs : RS) (time : Nat) (apps : List Decision) :
   decided_replay (rfl : replay verify rs [.boundary, .tx (.at .claim time)] = some (claimed rs time))
     rfl apps
 
-private def tables (rs : RS) := absorb (absorb rs (.file .material)) (.file .receipts)
+/-- The two table files a cut lands before its publication. -/
+def tables (rs : RS) := absorb (absorb rs (.file .material)) (.file .receipts)
 
-private def landing (rs : RS) (c : Cut) : List Entry :=
+/-- The four records that land a pending cut: two tables, the publication and its cover. -/
+def landing (rs : RS) (c : Cut) : List Entry :=
   [.file .material, .file .receipts, .publish ((tables rs).fresh c), .beacon]
 
-private def landed (rs : RS) (c : Cut) :=
+/-- The fold after `landing`. -/
+def landed (rs : RS) (c : Cut) :=
   absorb (absorb (tables rs) (.publish ((tables rs).fresh c))) .beacon
 
 /-- Publish the predecessor boundary even though later records have arrived.
