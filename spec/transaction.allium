@@ -7,6 +7,14 @@
 -- A successful primary returns the ordered effective deltas and records the concrete writes and procedure-bound fingerprint.
 -- Recovery and receipt replay never invoke a procedure.
 -- An installed inventory predicate binds the IR, runtime, export and exhaustive boolean table for a unit decrement.
+-- Its capacity is 1 through 4095 and its zero byte must deny.
+-- The owner certifies export equivalence and authorizes the target, independently of image shape.
+-- Registration reserves one read and write, five fuel, the complete image and encoded plan, and sixteen bytes for amount and input.
+-- Only unit amounts bind, and an out-of-domain predecessor refuses before any indexed decision.
+-- Clear the support of an absent observation too, and check later evidence after a failed bound.
+-- A registered alternative occupies the key with no writes or condition results.
+-- A decoded procedure identity can compare a receipt but cannot execute a fresh request.
+-- Replay checks each selected signed delta and corresponding row in order, preserving read dependencies even for a denial.
 -- Witness invalidation tests for any unpaid family key without copying the unit sets.
 -- The table, admitted places and router footprint still determine which conflict is observable.
 -- A native limit refusal carries its class in status metadata and data replies, including the pin class or account budget.
@@ -1047,6 +1055,7 @@ entity TypedSubmit {
     names_undefined_table: Boolean
     absent_match: Boolean
     unchanged_conflict: Boolean
+    -- Only a selected mutation can refuse this way. A condition miss selects its alternative.
     add_out_of_bounds: Boolean
     overflow: Overflow
     -- A put or a bounded add of the selected arm writes a row already expired at the batch's commit time.
@@ -1408,6 +1417,29 @@ rule ApplyBoundedAdd {
     requires: submit.add_out_of_bounds and submit.overflow == refuse
     ensures:
         submit.applied = false
+}
+
+entity InventoryDecision {
+    -- An admitted live call whose cell evidence is available at the assigned instant.
+    submit: TypedSubmit
+    capacity: Integer
+    stock: Integer
+    -- The installed canonical byte at stock, absent outside the image.
+    accepted: Boolean?
+    alternative: Boolean
+    recorded: Boolean
+    condition_deltas: List<Integer>
+}
+
+invariant InventoryDenialOccupiesItsSlot {
+    for decision in InventoryDecision:
+        decision.submit.applied implies
+            decision.recorded and decision.stock >= 0 and decision.stock <= decision.capacity
+            and decision.accepted != null
+            and (decision.stock == 0 implies decision.accepted == false)
+            and (decision.alternative == (decision.accepted == false))
+            and (decision.alternative implies decision.condition_deltas == [])
+            and (not decision.alternative implies decision.condition_deltas == [-1])
 }
 
 entity BoundedRetraction {

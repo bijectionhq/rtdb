@@ -1345,7 +1345,10 @@ pub(crate) fn condition(condition: &Condition) -> proto::alternative::Condition 
     use proto::alternative::{Adds, Condition as ProtoCondition, Guards};
     match condition {
         Condition::Guards(group) => ProtoCondition::Guards(Guards { guards: group.guards().iter().map(guard).collect() }),
-        Condition::Adds(group) => ProtoCondition::Adds(Adds { adds: group.adds().iter().map(bounded_add).collect() }),
+        Condition::Adds(group) => ProtoCondition::Adds(Adds {
+            adds: group.adds().iter().map(bounded_add).collect(),
+            procedure_digest: group.procedure_digest().map(|digest| digest.to_vec()),
+        }),
         Condition::RequireUnique(condition) => ProtoCondition::RequireUnique(unique(condition)),
         Condition::RequireUniqueAll(group) => ProtoCondition::RequireUniqueAll(proto::UniqueGroup {
             tuples: group.tuples().iter().map(unique).collect(),
@@ -1374,10 +1377,14 @@ pub(crate) fn condition_of(condition: proto::alternative::Condition) -> Result<C
             AdmittedBoundFit::new(condition.groups.into_iter().map(bound_group_of).collect::<Result<_>>()?)
                 .ok_or_else(|| invalid("An admitted fit names a nonempty set of distinct bound groups"))?,
         ),
-        ProtoCondition::Adds(group) => Condition::Adds(
-            BoundedAddGroup::new(group.adds.into_iter().map(bounded_add_of).collect::<Result<_>>()?)
-                .ok_or_else(|| invalid("An adapter counter group names distinct cells that refuse overflow"))?,
-        ),
+        ProtoCondition::Adds(group) => {
+            let adds = BoundedAddGroup::new(group.adds.into_iter().map(bounded_add_of).collect::<Result<_>>()?)
+                .ok_or_else(|| invalid("An adapter counter group names distinct cells that refuse overflow"))?;
+            Condition::Adds(match group.procedure_digest {
+                Some(bytes) => adds.recorded(array(bytes, "a registered procedure digest")?),
+                None => adds,
+            })
+        }
     })
 }
 

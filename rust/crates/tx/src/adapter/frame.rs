@@ -5,6 +5,7 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_typed::judge::{BatchOutcome, PreparedBatch};
 use rtdb_typed::submit::{Evidence, Head, Refusal, RetainedReceipt, WindowSide, Write};
 use crate::family::{proto, typed};
+use crate::family::proto::submit_frame::writes::EmptyOrder;
 use crate::system_time::{self, TimeReq};
 
 /// A durable Submit payload. The log binds its predecessor and payload to the writer's ordered cut.
@@ -24,7 +25,7 @@ pub struct SubmitFrame {
     fences: Option<Vec<rtdb_typed::fence::FenceState>>,
     outcome: BatchOutcome,
     reclaimed_bounds: Vec<Write>,
-    reaction_only: bool,
+    empty_order: EmptyOrder,
 }
 
 impl SubmitFrame {
@@ -43,7 +44,7 @@ impl SubmitFrame {
             fences: None,
             reclaimed_bounds: batch.reclaimed_bounds().to_vec(),
             outcome: batch.into_outcome(),
-            reaction_only: false,
+            empty_order: EmptyOrder::Unspecified,
         }
     }
 
@@ -60,18 +61,32 @@ impl SubmitFrame {
         self.metadata_digest = digest;
     }
 
-    pub(crate) fn bind_reaction_order(&mut self, ops: &[rtdb_typed::submit::Mutation]) {
-        self.reaction_only = self.needs_reaction_order() && orders_reactions(ops);
-    }
-
-    pub(crate) fn check_reaction_order(&self, ops: &[rtdb_typed::submit::Mutation]) -> Result<()> {
-        if self.reaction_only != (self.needs_reaction_order() && orders_reactions(ops)) {
-            return Err(invalid_frame());
-        }
+    pub(crate) fn bind_empty_order(&mut self, submit: &rtdb_typed::submit::Submit) -> Result<()> {
+        self.empty_order = self.expected_empty_order(submit)?;
         Ok(())
     }
 
-    fn needs_reaction_order(&self) -> bool {
+    pub(crate) fn check_empty_order(&self, submit: &rtdb_typed::submit::Submit) -> Result<()> {
+        if self.empty_order != self.expected_empty_order(submit)? { return Err(invalid_frame()); }
+        Ok(())
+    }
+
+    fn expected_empty_order(&self, submit: &rtdb_typed::submit::Submit) -> Result<EmptyOrder> {
+        let BatchOutcome::Writes { branch, writes, .. } = &self.outcome else { return Ok(EmptyOrder::Unspecified) };
+        let ops = submit.selected_ops(*branch).ok_or_else(invalid_frame)?;
+        let denial = submit.procedure_digest().is_some() && *branch == rtdb_typed::submit::Branch::Alternative;
+        if denial && (!ops.is_empty() || !writes.is_empty()) { return Err(invalid_frame()); }
+        if !self.needs_empty_order() { return Ok(EmptyOrder::Unspecified); }
+        if denial {
+            Ok(EmptyOrder::ProcedureDenial)
+        } else if orders_reactions(ops) {
+            Ok(EmptyOrder::Reaction)
+        } else {
+            Err(invalid_frame())
+        }
+    }
+
+    fn needs_empty_order(&self) -> bool {
         self.publication_manifest.is_none() && self.metadata_digest.is_none() && self.fences.is_none()
             && matches!(&self.outcome, BatchOutcome::Writes { writes, adds, row_deadlines, erasures, fit_denials, .. }
                 if writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && erasures.is_empty() && fit_denials.is_empty())
@@ -111,7 +126,7 @@ impl SubmitFrame {
             time_assignment: None,
             fences: None,
             reclaimed_bounds: Vec::new(),
-            reaction_only: false,
+            empty_order: EmptyOrder::Unspecified,
             fingerprint: super::fingerprint::ordered_fingerprint(submission, &submission.submit, tag).map_err(|_| invalid_frame())?,
             outcome: BatchOutcome::Writes {
                 branch, writes: Vec::new(), bindings: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(),
@@ -134,7 +149,7 @@ impl SubmitFrame {
                 row_deadlines: row_deadlines.iter().map(typed::row_deadline).collect(),
                 erasures: erasures.iter().map(|id| id.to_vec()).collect(),
                 cancelled: cancelled.iter().map(typed::row_deadline_cancelled).collect(),
-                reaction_only: self.reaction_only,
+                empty_order: self.empty_order as i32,
             }),
             BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Early)) => refused(proto::TimeRefusal::OutsideEarly),
             BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Late)) => refused(proto::TimeRefusal::OutsideLate),
@@ -216,10 +231,10 @@ impl SubmitFrame {
         {
             return Err(invalid_frame());
         }
-        let mut reaction_only = false;
+        let mut empty_order = EmptyOrder::Unspecified;
         let outcome = match present(frame.outcome)? {
             Outcome::Writes(applied) => {
-                reaction_only = applied.reaction_only;
+                empty_order = EmptyOrder::try_from(applied.empty_order).map_err(|_| invalid_frame())?;
                 let branch = typed::branch_of(applied.branch).map_err(|_| invalid_frame())?;
                 let writes = applied.writes.into_iter().map(typed::write_of).collect::<Result<Vec<_>>>().map_err(|_| invalid_frame())?;
                 let adds = applied.adds.into_iter().map(typed::add_result_of).collect::<Result<Vec<_>>>().map_err(|_| invalid_frame())?;
@@ -306,9 +321,12 @@ impl SubmitFrame {
             fences,
             outcome,
             reclaimed_bounds,
-            reaction_only,
+            empty_order,
         };
-        if opened.needs_reaction_order() != reaction_only {
+        if opened.needs_empty_order() != (empty_order != EmptyOrder::Unspecified)
+            || empty_order == EmptyOrder::ProcedureDenial && !matches!(&opened.outcome,
+                BatchOutcome::Writes { branch: rtdb_typed::submit::Branch::Alternative, .. })
+        {
             return Err(invalid_frame());
         }
         Ok(opened)
@@ -452,7 +470,7 @@ mod tests {
                 row_deadlines: Vec::new(),
                 erasures: Vec::new(),
                 cancelled: Vec::new(),
-                reaction_only: false,
+                empty_order: EmptyOrder::Unspecified as i32,
             })),
             ..valid()
         }
@@ -488,11 +506,16 @@ mod tests {
 
         let mut frame = applied(Vec::new(), Vec::new());
         let Some(proto::submit_frame::Outcome::Writes(writes)) = &mut frame.outcome else { unreachable!() };
-        writes.reaction_only = true;
+        writes.empty_order = EmptyOrder::Reaction as i32;
         let opened = SubmitFrame::decode(&frame.encode_to_vec()).unwrap();
-        let ops = [Mutation::Reaction(ReactionMutation::Withdraw(uuid::Uuid::from_u128(1)))];
-        opened.check_reaction_order(&ops).unwrap();
-        assert!(opened.check_reaction_order(&[]).is_err());
+        let mut submit = rtdb_typed::submit::Submit {
+            database_id: [1; 32], retry_key: opened.retry_key().clone(), guards: vec![], within: None,
+            ops: vec![Mutation::Reaction(ReactionMutation::Withdraw(uuid::Uuid::from_u128(1)))],
+            alternative: None, fence_lineage: None,
+        };
+        opened.check_empty_order(&submit).unwrap();
+        submit.ops.clear();
+        assert!(opened.check_empty_order(&submit).is_err());
     }
 
     #[test]

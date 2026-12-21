@@ -14,6 +14,27 @@ The caller can take the existing reservation after a conflict on a passed range.
 
 Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
 
+## Registered counter procedures
+
+The passive registry retains a checked group and either bounds alone, a trusted metered adapter, or just the boolean suffix of an inventory image.
+Its digest commits to the evaluator kind, entire artifact, ordered targets, signed deltas and limits.
+The deployment owner authenticates the export and target and supplies the current writer epoch, database, principal and visibility.
+Image parsing alone establishes neither authority nor correspondence to guest execution.
+For inventory, lookup at stock two and stock one under a reserve of one yields a put of one and a recorded empty alternative respectively.
+A bounded mutation with a minimum result of one would instead refuse at stock one.
+The condition opens a valid-time slice at the assigned instant and treats an absent, expired or null counter as zero.
+Unreadable or erased inputs refuse before guest execution.
+Fuel and byte limits charge each evaluation, excluding host row materialization, prefetch, retries, publication and physical storage.
+
+The canonical request stores the digest and scaled adds without a callable adapter.
+The positive amount is determined by any scaled nonzero registered delta and its plan.
+An empty alternative needs a frame reason distinct from a reaction-only order.
+Both become distinguishable on recovery from a malformed effect-free frame.
+The writer and follower bind ordered condition results to their puts and retain read dependencies for redaction.
+After restock, the same scoped key and body recover the denial while a different image conflicts within the comparison window.
+Resolution requires the original durable record and its authenticated prefix.
+Losing an answer, failing to read the slot or losing the registry never establishes a fresh turn.
+
 ## Scope and invariants
 
 An indexed aggregate guard resolves each retained registry range under its original valid window and the reader scope before building the signed page ranges.

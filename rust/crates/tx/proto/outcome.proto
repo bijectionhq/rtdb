@@ -1432,6 +1432,8 @@ message Alternative {
   }
   message Adds {
     repeated BoundedAdd adds = 1;
+    // Identity for receipt comparison only. Never executable after decoding.
+    optional bytes procedure_digest = 2;
   }
   reserved 5;
   reserved "fits_bound";
@@ -1908,8 +1910,14 @@ message SubmitFrame {
     repeated RowDeadlineCancelled cancelled = 6;
     repeated AddResult condition_adds = 7;
     repeated BoundGroup fit_denials = 8;
-    // The selected request arm orders reactions as the batch's sole effect.
-    bool reaction_only = 9;
+    enum EmptyOrder {
+      EMPTY_ORDER_UNSPECIFIED = 0;
+      EMPTY_ORDER_REACTION = 1;
+      EMPTY_ORDER_PROCEDURE_DENIAL = 2;
+    }
+    reserved 9;
+    reserved "reaction_only";
+    EmptyOrder empty_order = 10;
   }
   optional bytes database_id = 1;
   optional uint64 predecessor_position = 2;

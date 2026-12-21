@@ -9829,9 +9829,18 @@ fn shard_procedure_hot_pair_refuses_atomically_and_replays() {
     for tag in 4..=202 {
         assert!(matches!(execute(transfer, tag), Evidence::Applied { branch: Branch::Primary, .. }));
     }
-    assert!(matches!(execute(transfer, 203), Evidence::Validated { branch: Branch::Alternative, .. }));
+    let denied = execute(transfer, 203);
+    assert!(matches!(&denied, Evidence::Applied { branch: Branch::Alternative, condition_adds, .. } if condition_adds.is_empty()));
     assert!(matches!(execute(drain, 204), Evidence::Applied { branch: Branch::Primary, .. }));
-    assert!(matches!(execute(drain, 205), Evidence::Validated { branch: Branch::Alternative, .. }));
+    let empty = execute(drain, 205);
+    assert!(matches!(&empty, Evidence::Applied { branch: Branch::Alternative, .. }));
+    apply(&mut db, 206, vec![Mutation::Add(cell(1, 2, 201))]);
+    let retry = |db: &mut MemoryDatabase, digest, epoch| db.exec_procedure(&registry, ExecProcedure {
+        digest, canonical_args: 1_i64.to_be_bytes(), database_id, retry_key: perpetual_key(205), epoch, within: None,
+    }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(207));
+    assert_eq!(retry(&mut db, drain, epoch.wrapping_add(1)), Err(Rejected::Epoch));
+    assert_eq!(retry(&mut db, transfer, epoch), Ok(Err(Refusal::KeyConflict)));
+    assert_eq!(retry(&mut db, drain, epoch), Ok(Ok(empty)));
 }
 
 #[test]

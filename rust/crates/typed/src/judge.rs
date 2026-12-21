@@ -149,8 +149,14 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     }
 
     /// The row at storage key `key` live at the commit's time.
-    fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
-        let row = self.view.row(table, key)?.filter(|row| row.live_at(self.time));
+    fn row(&self, def: &TableDef, key: &[u8]) -> Result<Option<Row>, Refusal> {
+        // Predecessor::row uses the head time, which can precede a valid-time boundary.
+        let table = &def.table;
+        let row = if def.valid_time() {
+            self.stored_row(table, key)?
+        } else {
+            self.view.row(table, key)?
+        }.filter(|row| row.live_at(self.time));
         if let Some(row) = &row { self.require_visible(table, row)?; }
         Ok(row)
     }
@@ -467,7 +473,15 @@ fn updating_an_owned_counter_keeps_other_fields_and_live_units() {
 /// expired at the commit's time.
 fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submit::BoundedAddGroup) -> Result<Option<Vec<Write>>, Refusal> {
     let adds = group.adds();
-    let mut inputs = group.procedure.as_ref().map(|_| Vec::with_capacity(adds.len()));
+    use crate::procedure::Invocation;
+    let live_plan = match &group.procedure {
+        Some(Invocation::Recorded(_)) => return Err(Refusal::EvidenceUnavailable),
+        Some(Invocation::Live { plan, amount, .. }) => Some((plan, *amount)),
+        None => None,
+    };
+    let guest = live_plan.and_then(|(plan, amount)| plan.guest().map(|(vm, limits)| (vm, amount, limits)));
+    let mut inputs = Vec::with_capacity(if guest.is_some() { adds.len() } else { 0 });
+    let mut passed = true;
     let mut writes = Vec::with_capacity(adds.len());
     // The opening decides each distinct cell and its expiry independently. Only the
     // output image accumulates edits. Keep its index instead of cloning it into the map.
@@ -478,11 +492,19 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
         if crate::bound::is_bound_table(&add.table) || !add.bindings.is_empty() { return Err(Refusal::InvalidMutation { mutation }); }
         let def = &view.definition(&add.table)?.ok_or_else(|| Refusal::UnknownTable { table: add.table.clone() })?.def;
         checked_add(def, add, mutation)?;
+        if live_plan.is_some() && let Some(column) = view.view.label_column(&add.table) {
+            // Absence is an input too. Clear the point before observing its occupancy.
+            if column == crate::model::PLACE {
+                view.visibility.require(true, Some(&add.place)).map_err(|_| Refusal::ProtectedRowUnreadable)?;
+            } else {
+                view.visibility.clear(true, DecisionSupport::Open).map_err(|_| Refusal::ProtectedRowUnreadable)?;
+            }
+        }
         let key = row_key(&add.place, &add.id);
         let (opening, last) = match rows.entry((&add.table, key)) {
             std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::btree_map::Entry::Vacant(entry) => {
-                let opening = view.row(&add.table, &entry.key().1)?;
+                let opening = view.row(def, &entry.key().1)?;
                 entry.insert((opening, None))
             }
         };
@@ -491,10 +513,19 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
             unclosed(view.view, &BTreeSet::new(), &row.units, mutation)?;
         }
         let previous = counter_value(live, &add.column, mutation)?;
-        if let Some(values) = &mut inputs { values.push(previous); }
-        let Some(next) = bounded_add::checked(previous, add.delta, add.min, add.max) else { return Ok(None) };
-        let expires = added_expiry(live, add.expires);
-        if !expiry_live_at(expires, view.time) { return Ok(None); }
+        if let Some(table) = live_plan.and_then(|(plan, _)| plan.inventory()) {
+            let accepted = usize::try_from(previous).ok().and_then(|index| table.get(index))
+                .ok_or(Refusal::CounterBound { mutation })?;
+            passed &= *accepted == 1;
+        }
+        if guest.is_some() { inputs.push(previous); }
+        // A false cell cannot conceal unavailable evidence for a later cell.
+        let Some(next) = bounded_add::checked(previous, add.delta, add.min, add.max) else {
+            passed = false;
+            continue;
+        };
+        passed &= expiry_live_at(added_expiry(live, add.expires), view.time);
+        if !passed { continue; }
         let accumulated = match *last {
             None => None,
             Some(index) => {
@@ -510,10 +541,7 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
         *last = Some(writes.len());
         writes.push(Write::Put { table: add.table.clone(), row });
     }
-    if let (Some(proc), Some(values)) = (&group.procedure, inputs) && !proc.accepts(&values) {
-        return Ok(None);
-    }
-    Ok(Some(writes))
+    Ok((passed && guest.is_none_or(|(vm, amount, limits)| vm.accepts(&inputs, amount, limits))).then_some(writes))
 }
 
 fn conditional_assertions<V: Predecessor>(
@@ -2062,6 +2090,16 @@ impl SubmitJudge {
         if let Some(recorded) = Self::compare_receipt(view.receipt(&principal, &submit.retry_key)?, work, || fingerprint(submit))? {
             return Ok(Resolution::Replay(recorded));
         }
+        if let Some(Alternative { condition: Condition::Adds(group), on_false }) = &submit.alternative
+            && let Some(invocation) = &group.procedure
+        {
+            if matches!(invocation, crate::procedure::Invocation::Recorded(_)) {
+                return Err(Refusal::EvidenceUnavailable);
+            }
+            if !submit.ops.is_empty() || !submit.guards.is_empty() || !on_false.is_empty() || submit.fence_lineage.is_some() {
+                return Err(Refusal::InvalidMutation { mutation: 0 });
+            }
+        }
         crate::bound::require_fit_authority(submit, visibility.bound_authority())?;
         let position = judge_step::next_position(head.cut.through.0, head.time.map(|time| time.0))
             .map(Version)
@@ -2124,7 +2162,9 @@ impl SubmitJudge {
             | Mutation::RequireUnique(_) | Mutation::Observe(_) => true,
             Mutation::InstantSeries(_) | Mutation::Reaction(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => false,
         };
-        if writes.is_empty() && ops.is_empty() && submit.unique_conditions().is_empty() && submit.scoped_unique().is_none() {
+        // A registered denial consumes its retry key even when no row changes.
+        let may_validate = submit.procedure_digest().is_none();
+        if may_validate && writes.is_empty() && ops.is_empty() && submit.unique_conditions().is_empty() && submit.scoped_unique().is_none() {
             return Ok(Resolution::Validated { head, branch });
         }
         let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
@@ -2132,7 +2172,7 @@ impl SubmitJudge {
         let outcome = judge_arm(&judged, submit, branch, writes, ops, identity, &mut reclaims)?;
         require_arm_observations(&judged, head, submit, &outcome)?;
         if let BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures, fit_denials, .. } = &outcome
-            && ops.iter().all(may_validate_without_append)
+            && may_validate && ops.iter().all(may_validate_without_append)
             && writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()
         {
             return Ok(Resolution::Validated { head, branch: *branch });

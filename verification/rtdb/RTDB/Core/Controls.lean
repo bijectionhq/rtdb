@@ -105,6 +105,23 @@ private def counterCell : Resolve.CounterCell := ⟨guardedTable, Vector.replica
 private def counterWrite (value : Int64) : Op Int64 :=
   .put counterCell.table counterCell.iid counterCell.valid value
 
+theorem inventory_reserve_at_the_ordered_predecessor :
+    let sell : Resolve.ProposedOp Int64 := .inventory counterCell [false, false, true] 2
+    Resolve.runProgram counterPort 2 sell = .ok [counterWrite 1] ∧
+    Resolve.runProgram counterPort 1 sell = .ok [] ∧
+    Resolve.runProgram counterPort 2 (.sequence sell sell) = .ok [counterWrite 1] ∧
+    Resolve.runProgram counterPort 3 sell = .error (.counterOutOfBounds counterCell) ∧
+    Resolve.runProgram counterPort 1 (.boundedAdd counterCell ⟨-1, 1, 1⟩) =
+      .error (.counterOutOfBounds counterCell) := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+theorem inventory_missing_and_unavailable_differ :
+    let sell : Resolve.ProposedOp Int64 := .inventory counterCell [false, true] 1
+    Resolve.runProgram { counterPort with counter := fun _ _ => .ok none } 1 sell = .ok [] ∧
+    Resolve.runProgram { counterPort with counter := fun _ c => .error (.counterUnavailable c) } 1 sell =
+      .error (.counterUnavailable counterCell) := by
+  exact ⟨rfl, rfl⟩
+
 theorem bounded_add_uses_the_overlay_and_refuses_overflow :
     let add : Resolve.ProposedOp Int64 := .boundedAdd counterCell ⟨1, 0, 2⟩
     let overflow : Resolve.BoundedAdd := ⟨1, Int64.minValue, Int64.maxValue⟩

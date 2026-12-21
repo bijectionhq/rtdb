@@ -659,7 +659,20 @@ pub struct BoundedAddGroup {
 
 impl BoundedAddGroup {
     pub fn adds(&self) -> &[BoundedAdd] { &self.adds }
-    pub fn procedure_digest(&self) -> Option<Digest> { self.procedure.as_ref().map(|p| p.digest) }
+    pub fn procedure_digest(&self) -> Option<Digest> { self.procedure.as_ref().map(|p| p.digest()) }
+
+    /// Opening a recorded request restores identity only. It cannot authorize fresh execution.
+    pub fn recorded(mut self, digest: Digest) -> Self {
+        self.procedure = Some(crate::procedure::Invocation::Recorded(digest));
+        self
+    }
+
+    pub(crate) fn scaled(&self, amount: i64, invocation: crate::procedure::Invocation) -> Option<Self> {
+        // Scaling preserves distinct addresses, bindings and overflow policy.
+        let mut adds = self.adds.clone();
+        for add in &mut adds { add.delta = add.delta.checked_mul(amount)?; }
+        Some(Self { adds, procedure: Some(invocation) })
+    }
 
     pub fn new(adds: Vec<BoundedAdd>) -> Option<Self> {
         let cells = adds.iter().map(BoundedAdd::cell).collect::<BTreeSet<_>>();

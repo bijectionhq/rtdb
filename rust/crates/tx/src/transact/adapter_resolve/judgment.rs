@@ -287,10 +287,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         }
     };
     batch.set_metadata_digest(metadata.submit_digest()?);
-    if let BatchOutcome::Writes { branch, .. } = batch.outcome() {
-        let ops = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
-        batch.bind_reaction_order(ops);
-    }
+    batch.bind_empty_order(submit)?;
     batch.set_time_assignment(time);
     let frame = batch.encode()?;
     let evidence = batch.evidence(adapter::batch_digest(&frame));

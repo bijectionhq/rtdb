@@ -2342,13 +2342,45 @@ fn specialized_inventory_guard_reads_the_predecessor_and_keeps_erasure_checks() 
     image.extend(b"\0\x04sell");
     image.extend((0..=10).map(|stock| u8::from(stock > 1)));
     let limits = Limits { fuel: 5, memory_bytes: 4096, reads: 1, writes: 1 };
+    use rtdb_typed::procedure::Refusal as Rejected;
+    let mut invalid = image.clone();
+    let zero = invalid.len() - 11;
+    invalid[zero] = 1;
+    assert_eq!(registry.register_inventory(counter(-1, None), limits, invalid), Err(Rejected::InvalidPlan));
+    assert_eq!(registry.register_inventory(counter(-1, None), Limits { fuel: 4, ..limits }, image.clone()), Err(Rejected::Fuel));
+    assert_eq!(registry.register_inventory(counter(-1, None),
+        Limits { memory_bytes: image.len() as u32, ..limits }, image.clone()), Err(Rejected::Memory));
     let digest = registry.register_inventory(counter(-1, None), limits, image).unwrap();
+    assert_eq!(registry.bind(ExecProcedure {
+        digest, canonical_args: 2_i64.to_be_bytes(), database_id: DATABASE_ID.bytes(),
+        retry_key: submit(vec![]).retry_key, epoch: 1, within: None,
+    }), Err(Rejected::InvalidArgs));
     let request = registry.bind(ExecProcedure {
         digest, canonical_args: 1_i64.to_be_bytes(), database_id: DATABASE_ID.bytes(),
         retry_key: submit(vec![]).retry_key, epoch: 1, within: None,
     }).unwrap();
-    assert!(matches!(decide(&holding(counter_row(1, None)), &request),
-        Ok(Resolution::Validated { branch: Branch::Alternative, .. })));
+    for view in [with_lifetime(), holding(counter_row(1, None)), holding(counter_row(2, Some(120)))] {
+        assert!(matches!(outcome(&view, &request),
+            BatchOutcome::Writes { branch: Branch::Alternative, writes, condition_adds, .. }
+                if writes.is_empty() && condition_adds.is_empty()));
+    }
+    let mut before = counter_row(1, None);
+    before.valid = ValidTime::new(0, Some(120)).unwrap();
+    let mut at = counter_row(2, None);
+    at.valid = ValidTime::new(120, None).unwrap();
+    let mut temporal = with_lifetime();
+    temporal.definitions.get_mut(&table()).unwrap().def.valid_mode = true.into();
+    temporal.rows.insert((table(), before.key()), vec![before, at]);
+    assert!(matches!(outcome(&temporal, &request),
+        BatchOutcome::Writes { branch: Branch::Primary, writes, .. }
+            if matches!(writes.first(), Some(Write::Put { row, .. }) if row.valid.from == 120)));
+    for stock in [-1, 11] {
+        assert_eq!(decide(&holding(counter_row(stock, None)), &request).unwrap_err(),
+            Refusal::CounterBound { mutation: 0 }.at(rtdb_typed::submit::SubmitSite::Condition));
+    }
+    let decoded = crate::family::typed::submit_of(Some(crate::family::typed::submit(&request))).unwrap();
+    assert_eq!(super::fingerprint(&decoded), super::fingerprint(&request));
+    assert_eq!(decide(&holding(counter_row(2, None)), &decoded).unwrap_err(), Refusal::EvidenceUnavailable);
     let mut live = counter_row(2, None);
     let subject = b"unit/subject".to_vec();
     live.units.insert(subject.clone());
@@ -2366,4 +2398,27 @@ fn specialized_inventory_guard_reads_the_predecessor_and_keeps_erasure_checks() 
     protected.label_columns.insert(table(), "label".to_owned());
     let visibility = rtdb_value::labels::ReaderScope::PublicOnly.for_decision();
     assert_eq!(judge_scoped(&protected, &visibility, &request).unwrap_err(), Refusal::ProtectedRowUnreadable);
+    protected.rows.clear();
+    assert_eq!(judge_scoped(&protected, &visibility, &request).unwrap_err(), Refusal::ProtectedRowUnreadable);
+}
+
+#[test]
+fn a_failed_procedure_bound_does_not_hide_later_erasure() {
+    use rtdb_typed::procedure::{ExecProcedure, Limits, Registry};
+    let mut registry = Registry::default();
+    let mut missing = counter(-1, None);
+    missing.id = b"absent".to_vec();
+    let digest = registry.register(vec![missing, counter(1, None)],
+        Limits { fuel: 7, memory_bytes: 4096, reads: 2, writes: 2 }, None).unwrap();
+    let request = registry.bind(ExecProcedure {
+        digest, canonical_args: 1_i64.to_be_bytes(), database_id: DATABASE_ID.bytes(),
+        retry_key: submit(vec![]).retry_key, epoch: 1, within: None,
+    }).unwrap();
+    let mut row = counter_row(1, None);
+    let unit = b"unit/closed".to_vec();
+    row.units.insert(unit.clone());
+    let mut view = holding(row);
+    view.erased.insert(unit.clone());
+    assert_eq!(decide(&view, &request).unwrap_err(),
+        Refusal::Erased { mutation: 1, unit }.at(rtdb_typed::submit::SubmitSite::Condition));
 }

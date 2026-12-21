@@ -101,7 +101,7 @@ pub(in crate::transact) fn check_record(
             let page = submit.sweep_entries();
             if let Some(entries) = page { check_sweep(entries, writes)?; }
             let ops = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
-            frame.check_reaction_order(ops)?;
+            frame.check_empty_order(submit)?;
             check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view, runtime, partial,
                 tx.kept_owner.filter(|_| partial))?;
             let operations = super::super::fences::selected_fence_operations(ops);

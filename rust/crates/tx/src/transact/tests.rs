@@ -2689,3 +2689,59 @@ async fn series_and_rows_replay_one_decision_and_refuse_together() -> Result<()>
     assert_eq!(remaining[0].samples()?[1].value, [2]);
     Ok(())
 }
+
+#[tokio::test]
+async fn registered_denial_survives_restock_and_follower_replay() -> Result<()> {
+    use rtdb_fold_persisted::persisted::{prefetch, read_admission};
+    use rtdb_typed::{
+        procedure::{ExecProcedure, Limits, Registry},
+        submit::{BoundedAdd, Branch, Evidence, Refusal},
+    };
+
+    let mut seats = BoundedSeats::new().await?;
+    let put = |key, stock| BoundedSeats::request(key, vec![BoundedSeats::put(1, None, stock)], DecisionVisibility::unrestricted());
+    seats.adopt_and_replay(&put(2, 1), 2).await?;
+    let mut registry = Registry::default();
+    let mut install = |reserve| {
+        let mut image = b"bijection/inventory/v1\0".to_vec();
+        image.extend([7; 64]);
+        image.extend(b"\0\x04sell");
+        image.extend((0..=2).map(|stock| u8::from(stock > reserve)));
+        registry.register_inventory(BoundedAdd {
+            table: BoundedSeats::table(), place: b"home".to_vec(), id: vec![1], column: "note".into(),
+            delta: -1, min: 0, max: 2, overflow: rtdb_index::total::Overflow::Refuse,
+            expires: None, units_on_create: Default::default(), bindings: vec![], bound_debits: Default::default(),
+        }, Limits { fuel: 5, memory_bytes: 4096, reads: 1, writes: 1 }, image).unwrap()
+    };
+    let reserve = install(1);
+    let changed = install(0);
+    let call = |digest, tag| GuardedWrite::adapter_admitted([8; 32], registry.bind(ExecProcedure {
+        digest, canonical_args: 1_i64.to_be_bytes(), database_id: rtdb_value::coord::LogId::of(BoundedSeats::DATABASE).bytes(),
+        retry_key: test_key(&[tag; 16]), epoch: 1, within: None,
+    }).unwrap(), DecisionVisibility::unrestricted());
+    let request = call(reserve, 3);
+    let receipt = seats.adopt_and_replay(&request, 3).await?;
+    assert!(matches!(&receipt.adapter, Some(Evidence::Applied { branch: Branch::Alternative, condition_adds, .. })
+        if condition_adds.is_empty()));
+    seats.adopt_and_replay(&put(4, 2), 4).await?;
+    let rival = call(changed, 3);
+    let reopened = request.canonical_request()?.decode()?;
+    let fresh = call(reserve, 5);
+    drop(registry);
+    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    for owner in [&seats.author, &seats.follower] {
+        let mut budget = read_admission(4 << 20)?;
+        let keys = owner.read_keys(&reopened, None);
+        let reads = prefetch(owner.head(), &seats.buffers, &keys, owner.cut(), &mut budget).await?;
+        let Resolved::Answered(original) = owner.resolve(&reopened, &reads, 5, Timestamp(100), &[], &claims)?
+            else { panic!("expected recorded denial") };
+        assert_eq!(original, Receipt { replayed: true, ..receipt.clone() });
+        let Resolved::Answered(conflict) = owner.resolve(&rival, &reads, 5, Timestamp(100), &[], &claims)?
+            else { panic!("changed procedure cannot append") };
+        assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))));
+    }
+    let sold = seats.adopt_and_replay(&fresh, 5).await?;
+    assert!(matches!(sold.adapter, Some(Evidence::Applied { branch: Branch::Primary, condition_adds, .. })
+        if condition_adds.len() == 1 && condition_adds[0].effective_delta == -1));
+    Ok(())
+}
