@@ -1,0 +1,192 @@
+{
+  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "logkeeper_sources": [
+    "law/src/witnessed_time.rs"
+  ],
+  "required_functions": {
+    "proof::witnessed_receipt": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::witnessed_terminal": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::deadline::WitnessedDeadline::at": "rust/crates/log/src/time/deadline.rs",
+    "proof::deadline::WitnessedDeadline::from_micros": "rust/crates/log/src/time/deadline.rs",
+    "proof::deadline::WitnessedDeadline::as_timestamp": "rust/crates/log/src/time/deadline.rs",
+    "proof::deadline::WitnessedDeadline::as_micros": "rust/crates/log/src/time/deadline.rs",
+    "proof::deadline::WitnessedDeadline::judge_interval": "rust/crates/log/src/time/deadline.rs",
+    "proof::witnessed_time::judge_witness": "verification/rtdb/dependencies/segment_collection/witnessed_time.rs",
+    "proof::witnessed_time::witness_before": "verification/rtdb/dependencies/segment_collection/witnessed_time.rs",
+    "proof::witnessed_time::witness_passed": "verification/rtdb/dependencies/segment_collection/witnessed_time.rs",
+    "proof::frontier::link_reader": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::frontier::from_journal": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::frontier::collection": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::frontier::terminal": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::frontier::tiled_deadline": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::retirement::SegmentRetirementState::deadline": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+    "proof::laws::row_release_iff": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::release_covers_rows": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::collection_receipt_matches_journal": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::terminal_trace": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::production::certified_history_version": "rust/crates/reclaim/src/history.rs",
+    "proof::witnessed_time::RelayWitness::judge": "verification/rtdb/dependencies/segment_collection/witnessed_time.rs",
+    "proof::read_terminal": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::terminal_probe": "verification/rtdb/dependencies/segment_collection/proof.rs"
+  },
+  "controls": {
+    "strict": {
+      "defect": "Exclude exact equality from the keeper expiry rule.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/witnessed_time.rs",
+          "find": "Some(lo) => deadline <= lo,\n        None => false,",
+          "replace": "Some(lo) => deadline < lo,\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/witnessed_time.rs",
+          "function": "witness_passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unconstrained_past": {
+      "defect": "Remove evidence that the keeper floor actually reached the deadline.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/witnessed_time.rs",
+          "find": "DeadlineVerdict::Past => match floor { Some(lo) => deadline <= lo, None => false },",
+          "replace": "DeadlineVerdict::Past => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/time/deadline.rs",
+          "function": "judge_interval",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/witnessed_time.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ceiling": {
+      "defect": "Take the upper bound as the expiry floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/time/deadline.rs",
+          "find": "Some(lower.0), Some(upper.0), self.0.0",
+          "replace": "Some(upper.0), Some(upper.0), self.0.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/time/deadline.rs",
+          "function": "judge_interval",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore": {
+      "defect": "Replace the persisted lease by the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/time/deadline.rs",
+          "find": "Self(Timestamp(micros))",
+          "replace": "Self(Timestamp(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/time/deadline.rs",
+          "function": "from_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "readback": {
+      "defect": "Substitute the epoch for the terminal deadline reading.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/time/deadline.rs",
+          "find": "        self.0.0\n",
+          "replace": "        0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/time/deadline.rs",
+          "function": "as_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "undetermined": {
+      "defect": "Release an uncertain segment in the range calculation.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "matches!(until.judge_interval(lower, upper), DeadlineVerdict::Past)\n    };",
+          "replace": "!matches!(until.judge_interval(lower, upper), DeadlineVerdict::NotYet)\n    };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "witnessed_receipt",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "terminal_ceiling": {
+      "defect": "Release the whole tile on its upper bound.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "let past = matches!(until.judge_interval(lower, upper),",
+          "replace": "let past = matches!(until.judge_interval(upper, upper),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "read_terminal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "later_probe": {
+      "defect": "Probe the later of two distinct deadlines, where both leases have already expired.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "Timestamp(if left <= right { left } else { right })",
+          "replace": "Timestamp(if left >= right { left } else { right })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "terminal_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  },
+  "caller_sources": [
+    "rust/crates/log/src/time.rs",
+    "rust/crates/reclaim-ledger/src/collection.rs",
+    "rust/crates/erasure/src/passes/collection/history_floor.rs",
+    "rust/crates/erasure/src/passes/erasure/frames.rs",
+    "rust/crates/log/Cargo.toml",
+    "rust/crates/reclaim-ledger/Cargo.toml",
+    "rust/release/build.py",
+    "rust/release/manifest.py"
+  ]
+}

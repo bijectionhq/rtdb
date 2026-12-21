@@ -44,6 +44,7 @@
 -- Each linked position must be observed in the journal and match the requested predecessor identity and expected span boundary.
 -- Settlement is required before dropping a successor and lease expiry is additionally required before certifying physical collection.
 -- A whole-log tile ends at the exact terminal identity and position and accounts for every settled row even when several empty segments have equal spans.
+-- The stored terminal deadline is a witnessed deadline from one of those rows and preserves every future expiry decision on the tile.
 
 -- The passive family-head protocol prepares identical digest-addressed contents and all referenced material in both regions before the witness compares the predecessor and appends the successor.
 -- A family-header digest binds the storage domain, founder, revision, predecessor, operation and state root.

@@ -210,6 +210,7 @@ It maps each observed parent to a journal position and the walk checks the obser
 A live drop requires settlement of the linked predecessor prefix, even when several empty segments share a position.
 A whole-log journal decision uses one walk to bind the final segment to both its identity and its recorded end.
 Every observed key contributes its own settlement deadline.
+Once the terminal identity and position agree, the greatest settlement deadline preserves all future expiry answers for that tile.
 A single typed row supplies both the segment link and its settlement state.
 A collection receipt requires an expired settlement on every overlapping copy, even when that copy contributes no link.
 The [reclamation frontier](reclamation.md#pending-segment-attempts) accounts for rival keys even when they are outside the authenticated segment chain.

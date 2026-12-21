@@ -108,7 +108,8 @@
     "proof::frontier::predecessor": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
     "proof::frontier::terminal": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
     "proof::laws::release_covers_rows": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::laws::row_release_iff": "verification/verus/reclaim_kernel/laws.rs"
+    "proof::laws::row_release_iff": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::terminal_trace": "verification/verus/reclaim_kernel/laws.rs"
   },
   "controls": {
     "rows_invent_origin": {

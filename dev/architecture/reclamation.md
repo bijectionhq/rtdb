@@ -521,6 +521,12 @@ The [coverage proof](../../verification/verus/reclaim_kernel/laws.rs) shows that
 The last link must name the exact segment and position from the ending, including the control record for a declared loss.
 An empty lost segment can share the previous position while its key covers frames after that position.
 The check takes the maximum settlement deadline across the original journal and refuses any unsettled row.
+The [joint lease proof](../../verification/rtdb/dependencies/segment_collection/proof.rs) shows this maximum is attained by a real row.
+For every future keeper interval its expiry is equivalent to expiry of every row in the journal.
+Only the witnessed lower bound can release the tile, including equality at the deadline.
+If every signed point interval is observable, unequal terminal deadlines are distinguishable.
+At the earlier deadline one has expired and the other still holds.
+This necessity statement depends on the permitted observations, which can be narrower after a particular checkpoint.
 A complete regional key sweep at the same end can settle the log independently of the link walk.
 A checked empty terminal head or unborn fence supplies the empty case.
 A declared loss can release its objects without certifying an unrecorded volatile log tail.
@@ -701,7 +707,9 @@ The production collection, predecessor and terminal decisions read identity, anc
 Each certified local frame has a settled covering segment with an expired key lease.
 Every competing copy in that range also has an expired settlement, including empty spans and rows outside the linked walk.
 Every unsettled linked segment already contributes its own base to the global bound, so a separate lease scan of the linked chain cannot change the result.
-The proof needs authentic headers, complete enumeration of the journal, faithful key and deadline conversions and an accurate keeper deadline judgment.
+The [deadline decision](../../rust/crates/log/src/time/deadline.rs) consumes the same keeper code selected by Cargo and Lean.
+Its lower and upper observations can cross, and the proof covers all three verdicts.
+The proof needs authentic headers, complete enumeration, faithful conversion of segment identities and the two authentic bounds from the keeper round.
 Verus checks the index construction, duplicate detection and lookup against the standard library contracts for `BTreeSet` and `BTreeMap`.
 When a complete unambiguous chain exists, the walk recovers exactly that order.
 

@@ -193,7 +193,7 @@ proof fn linked_rows_tile(
     }
 }
 
-spec fn released<D>(row: Row<D>, past: spec_fn(D) -> bool) -> bool {
+pub(crate) open spec fn released<D>(row: Row<D>, past: spec_fn(D) -> bool) -> bool {
     row.state matches Settled(deadline) && past(deadline)
 }
 
@@ -205,7 +205,7 @@ proof fn row_release_iff<I, D>(
 {
 }
 
-spec fn released_position<I, D>(
+pub(crate) open spec fn released_position<I, D>(
     entries: Seq<(I, Row<D>)>, past: spec_fn(D) -> bool, position: u64,
 ) -> bool {
     exists|i: int| 0 <= i < entries.len()
@@ -215,7 +215,7 @@ spec fn released_position<I, D>(
 
 /// Every position has an expired settlement, and every competing copy
 /// in range has one too. The latter includes empty and unlinked copies.
-spec fn released_range<I, D>(
+pub(crate) open spec fn released_range<I, D>(
     entries: Seq<(I, Row<D>)>, past: spec_fn(D) -> bool, base: u64, cut: u64,
 ) -> bool {
     &&& forall|j: int| 0 <= j < entries.len() && #[trigger] entries[j].1.extent.base < cut
@@ -263,7 +263,7 @@ proof fn release_covers_rows<I, D>(
 
 /// Compose the installed rows and history admission. The archive bound
 /// is exclusive. The receipt is a logical version.
-fn collection_receipt_matches_journal<I: Copy, D: Copy, K: Fn(I) -> u128 + Copy, P: Fn(D) -> bool>(
+pub(crate) fn collection_receipt_matches_journal<I: Copy, D: Copy, K: Fn(I) -> u128 + Copy, P: Fn(D) -> bool>(
     entries: &[(I, Row<D>)], key: K, expired: P,
     candidate: u64, previous: u64, archive_bound: u64, stop: usize,
     Ghost(identity): Ghost<spec_fn(I) -> u128>, Ghost(past): Ghost<spec_fn(D) -> bool>,
@@ -459,23 +459,60 @@ proof fn complete_trace_recovered(links: Seq<Link>, expected: Seq<usize>)
 /// A successful decision binds the named final identity and actual end,
 /// covers every journal row exactly once and gives the latest observed
 /// lease. Conversely every unambiguous complete trace is decided.
+pub(crate) proof fn terminal_trace(
+    links: Seq<Link>, deadlines: Seq<Option<i64>>, terminal: u128, end: u64, result: Option<i64>,
+)
+    requires
+        links.len() == deadlines.len() <= usize::MAX,
+        terminal_result(links, deadlines, terminal, end, result),
+    ensures
+        result matches Some(t) ==> {
+            &&& distinct(links, links.len() as int)
+            &&& forall|i: int| 0 <= i < deadlines.len() ==>
+                (#[trigger] deadlines[i] matches Some(d) && d <= t)
+            &&& deadlines.contains(Some(t))
+            &&& exists|o: Seq<usize>| {
+                &&& #[trigger] follows(links, None, o)
+                &&& ends_at(links, o, terminal, end)
+                &&& o.no_duplicates()
+                &&& forall|i: usize| i < links.len() ==> #[trigger] o.contains(i)
+            }
+        },
+        forall|o: Seq<usize>| #[trigger] follows(links, None, o) && o.len() == links.len()
+            && distinct(links, links.len() as int) ==> if ends_at(links, o, terminal, end) {
+                max_deadline(deadlines, deadlines.len() as int, result)
+            } else {
+                result is None
+            },
+{
+    if result is Some {
+        let walked = choose|o: Seq<usize>| {
+            &&& #[trigger] follows(links, None, o)
+            &&& distinct(links, links.len() as int)
+            &&& stopped(links, None, o)
+            &&& if ends_at(links, o, terminal, end) {
+                max_deadline(deadlines, deadlines.len() as int, result)
+            } else {
+                result is None
+            }
+        };
+        full_order_covers_journal(links, walked);
+    }
+    assert forall|o: Seq<usize>| #[trigger] follows(links, None, o) && o.len() == links.len()
+        && distinct(links, links.len() as int) implies if ends_at(links, o, terminal, end) {
+            max_deadline(deadlines, deadlines.len() as int, result)
+        } else {
+            result is None
+        } by {
+        complete_trace_recovered(links, o);
+    }
+}
+
 fn checked_terminal_deadline(
     links: &[Link], deadlines: &[Option<i64>], terminal: u128, end: u64,
 ) -> (result: Option<i64>)
     requires links@.len() == deadlines@.len(),
     ensures
-        result matches Some(t) ==> {
-            &&& distinct(links@, links@.len() as int)
-            &&& forall|i: int| 0 <= i < deadlines@.len() ==>
-                (#[trigger] deadlines@[i] matches Some(d) && d <= t)
-            &&& deadlines@.contains(Some(t))
-            &&& exists|o: Seq<usize>| {
-                &&& #[trigger] follows(links@, None, o)
-                &&& ends_at(links@, o, terminal, end)
-                &&& o.no_duplicates()
-                &&& forall|i: usize| i < links@.len() ==> #[trigger] o.contains(i)
-            }
-        },
         forall|o: Seq<usize>| #[trigger] follows(links@, None, o) && o.len() == links@.len()
             && distinct(links@, links@.len() as int) ==> if ends_at(links@, o, terminal, end) {
                 max_deadline(deadlines@, deadlines@.len() as int, result)
@@ -498,30 +535,7 @@ fn checked_terminal_deadline(
     let result = tiled_deadline(
         terminal, end, links.len(), link_at, deadline_at, Ghost(links@), Ghost(deadlines@),
     );
-    proof {
-        assert(terminal_result(links@, deadlines@, terminal, end, result));
-        if result is Some {
-            let walked = choose|o: Seq<usize>| {
-                &&& #[trigger] follows(links@, None, o)
-                &&& distinct(links@, links@.len() as int)
-                &&& stopped(links@, None, o)
-                &&& if ends_at(links@, o, terminal, end) {
-                    max_deadline(deadlines@, deadlines@.len() as int, result)
-                } else {
-                    result is None
-                }
-            };
-            full_order_covers_journal(links@, walked);
-        }
-        assert forall|o: Seq<usize>| #[trigger] follows(links@, None, o) && o.len() == links@.len()
-            && distinct(links@, links@.len() as int) implies if ends_at(links@, o, terminal, end) {
-                max_deadline(deadlines@, deadlines@.len() as int, result)
-            } else {
-                result is None
-            } by {
-            complete_trace_recovered(links@, o);
-        }
-    }
+    proof { terminal_trace(links@, deadlines@, terminal, end, result); }
     result
 }
 

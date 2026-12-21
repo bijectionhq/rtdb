@@ -126,20 +126,10 @@ impl Witnessed {
     }
 }
 
-/// A persisted deadline judged only against keeper-witnessed [`Witnessed`] time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct WitnessedDeadline(Timestamp);
+mod deadline;
+pub use deadline::WitnessedDeadline;
 
 impl WitnessedDeadline {
-    pub const fn at(timestamp: Timestamp) -> Self {
-        Self(timestamp)
-    }
-
-    pub const fn from_micros(micros: i64) -> Self {
-        Self(Timestamp(micros))
-    }
-
     /// Bounds leases started before this round. Sample after the last key retirement.
     pub fn after_key_lease(now: Witnessed) -> Result<Self> {
         Self::after(now, now.key_lease_wait())
@@ -154,14 +144,6 @@ impl WitnessedDeadline {
         })
     }
 
-    pub const fn as_timestamp(self) -> Timestamp {
-        self.0
-    }
-
-    pub const fn as_micros(self) -> i64 {
-        self.0.0
-    }
-
     /// Pacing hint in milliseconds for timer wakeups; never used to decide expiry.
     pub const fn pacing_millis(self) -> i64 {
         self.0.0.div_euclid(1_000)
@@ -171,7 +153,7 @@ impl WitnessedDeadline {
     /// `Past` at the witnessed lower bound, `NotYet` at the upper bound,
     /// otherwise `Undetermined`.
     pub fn judge(self, now: Witnessed) -> DeadlineVerdict {
-        logkeeper_contract::judge_witness(Some(now.lower().0), Some(now.upper().0), self.0.0)
+        self.judge_interval(now.lower(), now.upper())
     }
 }
 

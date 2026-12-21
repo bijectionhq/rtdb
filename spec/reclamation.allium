@@ -565,6 +565,8 @@ rule EraseFrameDestruction {
     -- A terminal journal proof visits every observed row exactly once and its last link matches both the named segment and the recorded end.
     -- A previous segment at the same numeric end cannot substitute for an empty lost segment.
     -- Every journalled segment must have settled and the receipt uses the greatest observed settlement deadline.
+    -- The receipt expires exactly when the witnessed lower bound reaches every constituent deadline.
+    -- Equality releases a settled segment, and an undetermined verdict always holds it.
     -- A complete key sweep for this end also suffices independently of the journal.
     -- Once the successor has its own published root or has ended, and the release is admitted, the lost segment and every sealed predecessor still live are dropped under the same journal.
     -- The lineage record of the lost database stays until that journal settles; a predecessor whose genesis no keeper answers for, silence included, is still named by its checked successor, and its key is deleted by that name.
