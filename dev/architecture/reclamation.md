@@ -39,6 +39,13 @@ Neither a logical floor nor a journal decision establishes physical cleanup.
 
 [Ordinary rewrite drainage](../../verification/rtdb/RTDB/System/Multi/RewriteDrain.lean) pairs the replay cut at eleven with a version-53 reader of the two-file clock catalog.
 The replacement at eighteen retains file three and replays nineteen through twenty-two.
+`RewriteDrain.readerPath` follows the same root table across the head observation at 24.
+The retry of release 1 is inert, while release 2 changes the bound from 18 to 20 after recovery root 0 retires.
+`attributed` compares the live session and predecessor with the replica hold and the independently checked slot trace.
+`secondPath` retains publication 27 at cut 24 and retires recovery root 3 at observed head 28.
+These are decoded leaves with no supplied edges.
+The observations of applied heads and the correspondence of this census to a complete deployed ledger remain external.
+The physical floor remains 18 and no object receives a deletion grant.
 The [sealed archive gate](../../verification/rtdb/RTDB/System/Multi/RewriteArchive.lean) uses the pre-drop state after one member trims, with the original packet spans through six.
 The sealed basis still names file one.
 An exact deletion can preserve this basis and the replacement only for file two, and only after every other dependency on it has ended.

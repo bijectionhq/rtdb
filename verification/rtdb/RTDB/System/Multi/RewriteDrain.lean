@@ -1,3 +1,4 @@
+import RTDB.Reclaim.ReaderDuty
 import RTDB.System.Multi.GuardedClock
 import RTDB.System.Multi.MultiRoot
 import RTDB.Reclaim.Native
@@ -239,4 +240,477 @@ theorem fresh_reader (same : r.gates.db = session)
   · exact continued i (Nat.le_of_not_gt early) hi
 
 end
+end RTDB.System.Multi.RewriteDrain
+
+namespace RTDB.System.Multi.RewriteDrain
+
+open RTDB.Reclaim RTDB.Reclaim.Replacement
+open RTDB.Reclaim.Native (Observation LocalEdit)
+
+noncomputable section
+set_option maxRecDepth 16384
+set_option maxHeartbeats 8000000
+
+private def secondSlot (seq : Nat) (edit : LocalEdit) : Observation :=
+  .localSlot "ordinary" ⟨seq, ⟨successorSession, 2⟩, edit, none⟩
+
+def closingTwo := resumed ++ [secondSlot 18 .beginIO, cas 19 9 24 .advanceHead,
+  cas 20 10 24 .retain, cas 21 11 24 .retain, secondSlot 22 .close]
+
+def ceasedTwo := closingTwo ++ [secondSlot 23 .drain, secondSlot 24 .drop,
+  cas 25 12 24 (.session successorSession (.expire 9))]
+
+/-- The outstanding operation belongs to the second slot.
+Neither ledger expiry nor a second close of the first slot drains it. -/
+theorem secondDrain :
+    Native.verifyLedger closingTwo = .ok () ∧
+    (Native.verifyLedger (closingTwo ++ [cas 23 12 24 (.session successorSession (.expire 9)),
+      secondSlot 24 .drop])).toOption = none ∧
+    (Native.verifyLedger (closingTwo ++ [secondSlot 23 .beginIO])).toOption = none ∧
+    Native.verifyLedger ceasedTwo = .ok () := ⟨rfl, rfl, rfl, rfl⟩
+
+variable (db : Core.Incarnation)
+
+def readerTwo : Root := ⟨.session successorSession, replayTarget 18⟩
+
+def reading18 : State :=
+  let s := installed ⟨db,18⟩ 11 18 22
+  { s with roots := put 2 (some readerTwo) s.roots }
+
+/-- Head observations are inputs to reclamation. The graph operation
+alphabet has no head edit. All other fields survive the observation. -/
+def at24 : State := { reading18 db with head := 24 }
+
+private def allocateImage (s : State) (image : Core.ObjectName) : State :=
+  let x := Core.Name.obj image
+  { s with graph := { s.graph with decode := put x (some []) s.graph.decode }
+           born := fun y => s.born y ∨ y = x
+           allocations := put x (some image.incarnation) s.allocations }
+
+private def keepImage (s : State) (i : Nat) (image : Core.ObjectName) (cut publication : Nat) : State :=
+  { s with roots := put i (some ⟨.recovery publication, (recoveryRoot image cut).target⟩) s.roots }
+
+private def leave (s : State) (i : Nat) : State :=
+  { s with released := put i (some .released) s.released }
+
+def made20 := allocateImage (at24 db) ⟨db,20⟩
+def both20 := keepImage (made20 db) 3 ⟨db,20⟩ 20 20
+def held20 := leave (both20 db) 0
+def free20 := leave (held20 db) 2
+def at28 : State := { free20 db with head := 28 }
+def made24 := allocateImage (at28 db) ⟨db,24⟩
+def publishedRoot : Root := ⟨.recovery 27, (recoveryRoot ⟨db,24⟩ 24).target⟩
+def both24 := keepImage (made24 db) 4 ⟨db,24⟩ 24 27
+def free24 := leave (both24 db) 3
+
+/-- Only decoded leaves are allocated in this replay projection.
+No claim about transitive dependencies of an arbitrary catalog. -/
+private def Flat (s : State) : Prop :=
+  ∀ x y, s.edges x y → chain s.head x y
+
+private theorem leafEdges {s : State}
+    (empty : ∀ x, s.graph.decode x = none ∨ s.graph.decode x = some [])
+    (scope : ∀ x y, ¬ s.graph.scope x y) (external : ∀ x y, ¬ s.supplied x y) : Flat s := by
+  intro x y edge
+  have ways : s.graph.edges x y ∨ s.supplied x y ∨ chain s.head x y := by
+    cases y <;> first | exact edge | exact edge.2
+  have absent : ¬ s.graph.edges x y := by
+    rcases empty x with h | h <;> simp [Graph.edges, h, scope x y]
+  exact (ways.resolve_left absent).resolve_left (external x y)
+
+private theorem flat18 : Flat (reading18 db) := by
+  refine leafEdges ?_ (fun _ _ h => h) (fun _ _ h => h)
+  intro x
+  change (if x = .obj ⟨db,18⟩ then some ([] : List Edge) else none) = none ∨ _
+  by_cases same : x = .obj ⟨db,18⟩
+  · right
+    change (if x = .obj ⟨db,18⟩ then some ([] : List Edge) else none) = some []
+    rw [if_pos same]
+  · exact .inl (if_neg same)
+
+private theorem leaves20 (x : Name) :
+    (made20 db).graph.decode x = none ∨ (made20 db).graph.decode x = some [] := by
+  by_cases a : x = .obj ⟨db,20⟩
+  · subst x
+    right; simp [made20, allocateImage, put, at24, reading18, installed, drained, dropReader, pinned, reading, staged, atHead]
+  by_cases b : x = .obj ⟨db,18⟩
+  · subst x
+    right; simp [made20, allocateImage, put, at24, reading18, installed, drained, dropReader, pinned, reading, staged, atHead]
+  · left
+    simp [made20, allocateImage, put, a, at24, reading18, installed, drained,
+      dropReader, pinned, reading, staged, atHead, b]
+
+private theorem flat20 : Flat (made20 db) :=
+  leafEdges (leaves20 db) (fun _ _ h => h) (fun _ _ h => h)
+
+private theorem flat24 : Flat (made24 db) := by
+  refine leafEdges ?_ (fun _ _ h => h) (fun _ _ h => h)
+  intro x
+  by_cases same : x = .obj ⟨db,24⟩
+  · subst x
+    right; simp [made24, allocateImage]
+  · change put (.obj ⟨db,24⟩) (some []) (made20 db).graph.decode x = none ∨
+      put (.obj ⟨db,24⟩) (some []) (made20 db).graph.decode x = some []
+    simpa only [put, if_neg same] using leaves20 db x
+
+private theorem leafKnown {s : State} (flat : Flat s) (image : Core.ObjectName) (cut : Nat)
+    (decoded : s.graph.decode (.obj image) = some []) :
+    s.known (recoveryRoot image cut).target := by
+  intro x reached
+  cases reached with
+  | seed h =>
+    rcases h with direct | ⟨_, n, _, rfl, _⟩ | ⟨_, n, _, rfl, _⟩
+    · cases x <;> simp [State.explicitName, recoveryRoot] at direct
+      subst direct
+      exact .inr (.inr (.inr (by rw [decoded]; simp)))
+    · exact .inr (.inl ⟨n, rfl⟩)
+    · exact .inl ⟨n, rfl⟩
+  | edge _ h =>
+    obtain ⟨n, _, same, _⟩ := flat _ _ h
+    exact .inl ⟨n + 1, same⟩
+
+private def Above (k : Nat) (r : Root) : Prop :=
+  (∀ p, Core.Name.pos p ∉ r.target.names) ∧ ∀ n, r.target.suffix = some n → k < n
+
+private theorem safePrefix {s : State} {k : Nat} (flat : Flat s)
+    (noneBorn : ∀ p, ¬ s.born (.pos p))
+    (roots : ∀ i r, s.live i r → Above k r) : TrimSafe s k := by
+  let allowed : Names := fun x => ∀ p, x = .pos p → k < p
+  have seeds : Subset s.seeds allowed := by
+    rintro _ h p rfl
+    rcases h with bad | flight | ⟨i, r, live, expanded⟩
+    · cases bad
+    · exact (noneBorn p flight.1).elim
+    · rcases expanded with direct | ⟨_, _, _, bad, _⟩ | ⟨n, q, first, eq, lo, _⟩
+      · exact ((roots i r live).1 p direct).elim
+      · cases bad
+      · cases eq
+        exact Nat.lt_of_lt_of_le ((roots i r live).2 n first) lo
+  have step : ∀ x y, allowed x → s.edges x y → allowed y := by
+    intro x y hx edge p eq
+    obtain ⟨n, source, dest, _⟩ := flat x y edge
+    rw [dest] at eq
+    cases eq
+    exact Nat.lt_succ_of_lt (hx n source)
+  intro p _ hi reached
+  exact Nat.not_lt_of_ge hi (closure_least seeds step _ reached p rfl)
+
+private theorem beforeRelease : TrimSafe (both20 db) 18 := by
+  refine safePrefix (s := both20 db) (flat20 db) (fun _ h => by
+    rcases h with bad | bad <;> cases bad) ?_
+  intro i r h
+  rcases i with _ | (_ | (_ | (_ | i)))
+  · have eq : recoveryRoot ⟨db,18⟩ 18 = r := Option.some.inj h.1
+    rw [← eq]
+    simp [Above, publishedRoot, recoveryRoot]
+  · cases h.2.2
+  · have eq : readerTwo = r := Option.some.inj h.1
+    rw [← eq]
+    simp [Above, readerTwo, replayTarget]
+  · have eq : recoveryRoot ⟨db,20⟩ 20 = r := Option.some.inj h.1
+    rw [← eq]
+    simp [Above, publishedRoot, recoveryRoot]
+  · have bad : none = some r := h.1
+    cases bad
+
+private theorem afterRelease : TrimSafe (free20 db) 20 := by
+  refine safePrefix (s := free20 db) (flat20 db) (fun _ h => by
+    rcases h with bad | bad <;> cases bad) ?_
+  intro i r h
+  rcases i with _ | (_ | (_ | (_ | i)))
+  · cases h.2.2
+  · cases h.2.2
+  · cases h.2.2
+  · have eq : recoveryRoot ⟨db,20⟩ 20 = r := Option.some.inj h.1
+    rw [← eq]
+    simp [Above, publishedRoot, recoveryRoot]
+  · have bad : none = some r := h.1
+    cases bad
+
+private theorem finalSafe : TrimSafe (free24 db) 24 := by
+  refine safePrefix (s := free24 db) (flat24 db) (fun _ h => by
+    rcases h with (bad | bad) | bad <;> cases bad) ?_
+  intro i r h
+  rcases i with _ | (_ | (_ | (_ | (_ | i))))
+  · cases h.2.2
+  · cases h.2.2
+  · cases h.2.2
+  · cases h.2.2
+  · have eq : publishedRoot db = r := Option.some.inj h.1
+    rw [← eq]
+    simp [Above, publishedRoot, recoveryRoot]
+  · have bad : none = some r := h.1
+    cases bad
+
+private theorem beforeFinal : TrimSafe (both24 db) 20 := by
+  refine safePrefix (s := both24 db) (flat24 db) (fun _ h => by
+    rcases h with (bad | bad) | bad <;> cases bad) ?_
+  intro i r h
+  rcases i with _ | (_ | (_ | (_ | (_ | i))))
+  · cases h.2.2
+  · cases h.2.2
+  · cases h.2.2
+  · have eq : recoveryRoot ⟨db,20⟩ 20 = r := Option.some.inj h.1
+    rw [← eq]
+    simp [Above, publishedRoot, recoveryRoot]
+  · have eq : publishedRoot db = r := Option.some.inj h.1
+    rw [← eq]
+    simp [Above, publishedRoot, recoveryRoot]
+  · have bad : none = some r := h.1
+    cases bad
+
+private theorem fewerRoots {s t : State} {k : Nat}
+    (safe : TrimSafe t k) (edges : s.edges = t.edges)
+    (head : s.cutName s.head = t.cutName t.head)
+    (flight : s.inflight = t.inflight) (expand : s.expand = t.expand)
+    (subset : ∀ i r, s.live i r → t.live i r) : TrimSafe s k := by
+  intro p pos hi reached
+  apply safe p pos hi
+  refine closure_mono (edges := by rw [edges]; exact fun _ _ h => h) ?_ _ reached
+  rintro x (h | h | ⟨i, r, live, h⟩)
+  · exact .inl (h.trans head)
+  · exact .inr (.inl (flight ▸ h))
+  · rw [expand] at h
+    exact .inr (.inr ⟨i, r, subset i r live, h⟩)
+
+private theorem beforeKeep {s : State} {i cut k publication : Nat} {image : Core.ObjectName}
+    (safe : TrimSafe (keepImage s i image cut publication) k) (empty : s.roots i = none) :
+    TrimSafe s k := by
+  refine fewerRoots safe rfl rfl rfl rfl ?_
+  intro j r live
+  by_cases same : j = i
+  · subst j
+    have bad := live.1
+    rw [empty] at bad
+    cases bad
+  · exact ⟨by simp [keepImage, put, same, live.1], live.2⟩
+
+private theorem afterLeave {s : State} {k : Nat} (safe : TrimSafe s k) (i : Nat) :
+    TrimSafe (leave s i) k := by
+  refine fewerRoots safe rfl rfl rfl rfl ?_
+  intro j r live
+  have free := live.2.2
+  by_cases same : j = i
+  · subst j
+    cases free
+  · exact ⟨live.1, live.2.1, by simpa [leave, put, same] using free⟩
+
+private theorem createLeaf {s : State} {image : Core.ObjectName}
+    (active : s.ended (.session image.incarnation) = none)
+    (fresh : ¬ s.born (.obj image)) (empty : s.graph.decode (.obj image) = none)
+    (inv : (allocateImage s image).inv) (kept : (allocateImage s image).recovery) :
+    Reclaim.apply s none (.create image.incarnation (.obj image) []) =
+      .ok (allocateImage s image) := by
+  refine apply_of_draft rfl ?_ inv (fun _ => kept)
+  simp [draft, active, fresh, empty, producer, allocateImage]
+
+private theorem retainLeaf {s : State} {image : Core.ObjectName} {i cut publication : Nat}
+    (epoch : s.epoch = some 1) (active : s.ended (.recovery publication) = none)
+    (fresh : s.roots i = none) (free : s.released i = none)
+    (valid : (recoveryRoot image cut).target.valid s)
+    (known : s.known (recoveryRoot image cut).target)
+    (inv : (keepImage s i image cut publication).inv) :
+    Reclaim.apply s (some 1) (.retain (.recovery publication) i (recoveryRoot image cut).target) =
+      .ok (keepImage s i image cut publication) := by
+  have complete : completeRecovery s (recoveryRoot image cut).target :=
+    ⟨known, by simp [recoveryRoot], cut, rfl, rfl⟩
+  refine apply_of_draft (by simp [Op.fenced, Op.writerOnly, epoch]) ?_ inv
+    (fun _ => ⟨i, ⟨.recovery publication, (recoveryRoot image cut).target⟩, publication, ⟨put_here _ _ _, active, free⟩, rfl, known⟩)
+  simp [draft, active, fresh, free, valid, recoveryOwner, complete, keepImage] <;> rfl
+
+private theorem releaseLive {s : State} {i : Nat} {r : Root}
+    (live : s.live i r) (inv : (leave s i).inv) (kept : (leave s i).recovery) :
+    Reclaim.apply s none (.release i .released) = .ok (leave s i) := by
+  refine apply_of_draft rfl ?_ inv (fun _ => kept)
+  simp [draft, live.1, live.2.2, leave]
+
+namespace Admission
+open ReplicaTrimAdmission
+
+def acquired := setHold (finished 11 18) 2 (some 18)
+def blocked : ReplicaTrimAdmission.State Nat := { acquired with checkpoint := 20 }
+def releasedTwo := setHold blocked 2 none
+def permitted : ReplicaTrimAdmission.State Nat := { releasedTwo with authorized := 20 }
+def published24 : ReplicaTrimAdmission.State Nat := { permitted with checkpoint := 24 }
+def permitted24 : ReplicaTrimAdmission.State Nat := { published24 with authorized := 24 }
+
+theorem gates :
+    Reachable acquired ∧ ReplicaTrimAdmission.Step acquired blocked ∧
+    ¬ mayAuthorize blocked 20 ∧ ¬ mayAuthorize (setHold blocked 1 none) 20 ∧
+    ReplicaTrimAdmission.Step blocked releasedTwo ∧
+    ReplicaTrimAdmission.Step releasedTwo permitted ∧
+    ReplicaTrimAdmission.Step permitted published24 ∧
+    ReplicaTrimAdmission.Step published24 permitted24 ∧
+    permitted24.floor = 18 ∧ ¬ mayAcquire permitted24 20 := by
+  have empty : ∀ i, releasedTwo.held i = none := by
+    intro i
+    by_cases two : i = 2 <;> by_cases one : i = 1 <;>
+      simp [releasedTwo, blocked, acquired, setHold, finished, authorized, unpinned,
+        waiting, predecessor, two, one]
+  have noHold : ∀ i n, releasedTwo.held i = some n → False := by
+    intro i n h
+    rw [empty] at h
+    cases h
+  exact ⟨((handoff session).successor (by decide) successorSession).2.2.2.1,
+    .publish _ 20 (by decide), fun h => (by decide : ¬ 20 ≤ 18) (h 2 18 rfl),
+    fun h => (by decide : ¬ 20 ≤ 18) (h 2 18 rfl), .release _ 2,
+    .authorize _ 20 (by decide) (by decide) (fun i n h => (noHold i n h).elim),
+    .publish _ 24 (by decide),
+    .authorize _ 24 (by decide) (by decide) (fun i n h => (noHold i n h).elim),
+    rfl, by change ¬ 24 ≤ 20; decide⟩
+end Admission
+
+structure ReaderPath (db : Core.Incarnation) : Prop where
+  prior : Handoff ⟨db,18⟩ 11 18 22
+  enroll : Reclaim.apply (installed ⟨db,18⟩ 11 18 22) none
+    (.retain (.session successorSession) 2 (replayTarget 18)) = .ok (reading18 db)
+  create : Reclaim.apply (at24 db) none (.create db (.obj ⟨db,20⟩) []) = .ok (made20 db)
+  retain : Reclaim.apply (made20 db) (some 1)
+    (.retain (.recovery 20) 3 (recoveryRoot ⟨db,20⟩ 20).target) = .ok (both20 db)
+  retire : Reclaim.apply (both20 db) none (.release 0 .released) = .ok (held20 db)
+  reader : (held20 db).live 2 readerTwo
+  wrong : Reclaim.apply (held20 db) none (.release 1 .released) = .ok (held20 db)
+  blocked : (held20 db).reach (.pos 20) ∧ trimBound (held20 db) = 18
+  release : Reclaim.apply (held20 db) none (.release 2 .released) = .ok (free20 db)
+  head : (free20 db).head = 24
+  live : (free20 db).live 3 (recoveryRoot ⟨db,20⟩ 20)
+  known : (free20 db).known (recoveryRoot ⟨db,20⟩ 20).target
+  clear : ¬ (free20 db).reach (.pos 20)
+  bound : trimBound (free20 db) = 20
+  floor : (free20 db).floor = 18
+
+theorem readerPath : ReaderPath db := by
+  have path := handoff db
+  have inv : (installed ⟨db,18⟩ 11 18 22).inv := by
+    refine ⟨fun _ _ h => h.elim id id, ?_, fun _ h => h⟩
+    intro p pos hi
+    change p ≤ 18 at hi
+    rw [← path.releasedBound] at hi
+    exact trim_bound_safe (drained ⟨db,18⟩ 11 18 22) p pos hi
+  have old := leafKnown (flat18 db) ⟨db,18⟩ 18 (by
+    simp [reading18, installed, drained, dropReader, pinned, reading, staged, atHead])
+  have basis : ClosureComplete (installed ⟨db,18⟩ 11 18 22) 0 18 :=
+    ⟨⟨recoveryRoot ⟨db,18⟩ 18, 18, ⟨rfl, rfl, rfl⟩, rfl, rfl, old⟩⟩
+  have enter := (reacquire basis inv (Nat.le_refl _) successorSession 2 rfl rfl rfl).1
+  have prior := leafKnown (flat20 db) ⟨db,18⟩ 18 (by
+    simp [made20, allocateImage, put, at24, reading18, installed, drained, dropReader,
+      pinned, reading, staged, atHead])
+  have known := leafKnown (flat20 db) ⟨db,20⟩ 20 (by simp [made20, allocateImage])
+  have live : (free20 db).live 3 (recoveryRoot ⟨db,20⟩ 20) := ⟨rfl, rfl, rfl⟩
+  have kept : (free20 db).recovery := ⟨3, _, 20, live, rfl, known⟩
+  have held := afterLeave (beforeRelease db) 0
+  have heldInv : (held20 db).inv :=
+    ⟨fun _ _ h => h.elim id id, held, fun _ h => h⟩
+  have heldRecovery : (held20 db).recovery :=
+    ⟨3, recoveryRoot ⟨db,20⟩ 20, 20, ⟨rfl, rfl, rfl⟩, rfl, known⟩
+  have reader : (held20 db).live 2 readerTwo := ⟨rfl, rfl, rfl⟩
+  have safe := afterRelease db
+  have full : ClosureComplete (free20 db) 3 20 := ⟨⟨_, 20, live, rfl, rfl, known⟩⟩
+  refine ⟨path, enter, createLeaf (image := ⟨db,20⟩) rfl ?_ ?_ ?_ ?_,
+    retainLeaf (image := ⟨db,20⟩) rfl rfl rfl rfl ?_ known ?_,
+    releaseLive (r := recoveryRoot ⟨db,18⟩ 18) ⟨rfl, rfl, rfl⟩ heldInv heldRecovery,
+    reader, apply_of_draft rfl ?_ heldInv id, ⟨?_, ?_⟩,
+    releaseLive reader ?_ kept, rfl, live, known, safe 20 (by decide) (Nat.le_refl _),
+    (replacement_bound full (by decide : 20 ≤ 24)).mpr safe, rfl⟩
+  · intro bad
+    cases bad
+  · simp [at24, reading18, installed, drained, dropReader, pinned, reading, staged, atHead]
+  · exact ⟨fun _ _ h => h.elim id id, beforeKeep (beforeRelease db) rfl, fun _ h => h⟩
+  · exact ⟨0, recoveryRoot ⟨db,18⟩ 18, 18, ⟨rfl, rfl, rfl⟩, rfl, prior⟩
+  · simp [Target.valid, recoveryRoot, made20, allocateImage, at24, reading18,
+      installed, drained, dropReader, pinned, reading, staged, atHead, finished, authorized, unpinned, waiting, predecessor, ReplicaTrimAdmission.setHold, State.closed]
+  · exact ⟨fun _ _ h => h.elim id id, beforeRelease db, fun _ h => h⟩
+  · have done : (held20 db).released 1 = some .released := rfl
+    simp [draft, done]
+  · exact .seed (.inr (.inr ⟨2, _, reader,
+      .inr (.inr ⟨19, 20, rfl, rfl, by decide, (by decide : 20 ≤ 24)⟩)⟩))
+  · exact Nat.le_antisymm (Nat.le_of_lt_succ
+      (remaining_pin (first := 19) reader rfl (by decide) (by decide : 19 ≤ 24)))
+      (trim_bound_max (by decide : 18 ≤ 24) held)
+  · exact ⟨fun _ _ h => h.elim id id,
+      fun p pos hi => safe p pos (Nat.le_trans hi (by decide : 18 ≤ 20)), fun _ h => h⟩
+
+structure SecondPath (db : Core.Incarnation) : Prop where
+  first : ReaderPath db
+  create : Reclaim.apply (at28 db) none (.create db (.obj ⟨db,24⟩) []) = .ok (made24 db)
+  retain : Reclaim.apply (made24 db) (some 1)
+    (.retain (.recovery 27) 4 (recoveryRoot ⟨db,24⟩ 24).target) = .ok (both24 db)
+  blocked : (both24 db).reach (.pos 24)
+  retire : Reclaim.apply (both24 db) none (.release 3 .released) = .ok (free24 db)
+  head : (free24 db).head = 28
+  live : (free24 db).live 4 (publishedRoot db)
+  known : (free24 db).known (recoveryRoot ⟨db,24⟩ 24).target
+  clear : ¬ (free24 db).reach (.pos 24)
+  bound : trimBound (free24 db) = 24
+  retained : ∀ p, 24 < p → p ≤ 28 → (free24 db).reach (.pos p)
+  floor : (free24 db).floor = 18
+  undeleted : ∀ x, ¬ (free24 db).granted x ∧ ¬ (free24 db).dead x
+
+theorem secondPath : SecondPath db := by
+  have prior := leafKnown (flat24 db) ⟨db,20⟩ 20 (by
+    simp [made24, allocateImage, put, at28, free20, leave, held20, both20, keepImage, made20])
+  have known := leafKnown (flat24 db) ⟨db,24⟩ 24 (by simp [made24, allocateImage])
+  have live : (free24 db).live 4 (publishedRoot db) := ⟨rfl, rfl, rfl⟩
+  have old : (both24 db).live 3 (recoveryRoot ⟨db,20⟩ 20) := ⟨rfl, rfl, rfl⟩
+  have safe := finalSafe db
+  have full : ClosureComplete (free24 db) 4 24 := ⟨⟨_, 27, live, rfl, rfl, known⟩⟩
+  refine ⟨readerPath db, createLeaf (image := ⟨db,24⟩) rfl ?_ ?_ ?_ ?_,
+    retainLeaf (image := ⟨db,24⟩) rfl rfl rfl rfl ?_ known ?_,
+    .seed (.inr (.inr ⟨3, _, old, .inr (.inr ⟨21, 24, rfl, rfl, by decide, (by decide : 24 ≤ 28)⟩)⟩)),
+    releaseLive old ?_ ⟨4, _, 27, live, rfl, known⟩, rfl, live, known,
+    safe 24 (by decide) (Nat.le_refl _), (replacement_bound full (by decide : 24 ≤ 28)).mpr safe,
+    fun _ lo hi => recovery_suffix_reached full lo hi, rfl, fun _ => ⟨id, id⟩⟩
+  · rintro (bad | bad) <;> cases bad
+  · simp [at28, free20, leave, held20, both20, keepImage, made20, allocateImage, put,
+      at24, reading18, installed, drained, dropReader, pinned, reading, staged, atHead]
+  · have prefix := beforeKeep (beforeFinal db) rfl
+    exact ⟨fun _ _ h => h.elim id id,
+      fun p pos hi => prefix p pos (Nat.le_trans hi (by decide : 18 ≤ 20)), fun _ h => h⟩
+  · exact ⟨3, recoveryRoot ⟨db,20⟩ 20, 20, ⟨rfl, rfl, rfl⟩, rfl, prior⟩
+  · simp [Target.valid, recoveryRoot, made24, allocateImage, at28, free20, leave,
+      held20, both20, keepImage, made20, at24, reading18, installed, drained,
+      dropReader, pinned, reading, staged, atHead, finished, authorized, unpinned, waiting, predecessor, ReplicaTrimAdmission.setHold, State.closed]
+  · exact ⟨fun _ _ h => h.elim id id,
+      fun p pos hi => beforeFinal db p pos (Nat.le_trans hi (by decide : 18 ≤ 20)), fun _ h => h⟩
+  · exact ⟨fun _ _ h => h.elim id id,
+      fun p pos hi => safe p pos (Nat.le_trans hi (by decide : 18 ≤ 24)), fun _ h => h⟩
+
+end
+end RTDB.System.Multi.RewriteDrain
+
+namespace RTDB.System.Multi.RewriteDrain
+open RTDB.Reclaim RTDB.Reclaim.ReplicaTrimAdmission
+
+/-- Attribution and clearance on the same pair of graphs. The observation
+witness records one drain, independently of the replay cancellation. -/
+theorem attributed :
+    let a := held20 session
+    let b := free20 session
+    ReaderDuty.Due a 2 successorSession 18 ∧
+    (∀ owner cut, ReaderDuty.Due a 2 owner cut → owner = successorSession ∧ cut = 18) ∧
+    ¬ ReaderDuty.Due b 2 successorSession 18 ∧
+    a.roots = b.roots ∧ a.graph = b.graph ∧
+    (mayAuthorize Admission.blocked 20 ↔ 20 ≤ trimBound a) ∧
+    (mayAuthorize Admission.releasedTwo 20 ↔ 20 ≤ trimBound b) ∧
+    (∀ p, 0 < p → p ≤ 20 → ¬ Reach a.edges (ReaderDuty.remaining a 2) (.pos p)) ∧
+    Native.verifyLedger ceasedTwo = .ok () := by
+  intro a b
+  have path := readerPath session
+  have due : ReaderDuty.Due a 2 successorSession 18 := path.reader
+  have gone := ReaderDuty.cancel due path.release
+  have admitted : mayAuthorize Admission.releasedTwo 20 := by
+    intro i n held
+    by_cases two : i = 2 <;> by_cases one : i = 1 <;>
+      simp [Admission.releasedTwo, Admission.blocked, Admission.acquired, setHold,
+        Replacement.finished, Replacement.authorized, Replacement.unpinned,
+        Replacement.waiting, Replacement.predecessor, two, one] at held
+  have denied : ¬ 20 ≤ trimBound a := by
+    change ¬ 20 ≤ trimBound (held20 session)
+    rw [path.blocked.2]
+    decide
+  exact ⟨due, fun _ _ h => ReaderDuty.identity h due, gone.1, rfl, rfl,
+    iff_of_false Admission.gates.2.2.1 denied, iff_of_true admitted path.bound.ge,
+    (ReaderDuty.residual due path.release (by decide : 20 ≤ 24)).mp path.bound.ge,
+    secondDrain.2.2.2⟩
+
 end RTDB.System.Multi.RewriteDrain

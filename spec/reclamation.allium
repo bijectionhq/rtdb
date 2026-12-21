@@ -44,6 +44,10 @@
 -- For any positive applied cut, replay permission is equivalent to absence of the cut itself from the full dependency closure.
 -- At head 24 a complete recovery basis at 20 retains 21 through 24 and gives trim bound 20 exactly when position 20 is unreachable.
 -- A live reader starting at 19 or a still-live recovery basis at 18 separately prevents that advance.
+-- In the leaf census, retrying release of root 1 leaves reader 2 in the successor session at predecessor 18 and position 20 reachable.
+-- After recovery root 3 replaces root 0, releasing reader 2 permits 20 without completing a replica trim.
+-- At head 28 the root owned by publication 27 covers through 24 and retains 25 through 28.
+-- Permission through 24 also requires retiring root 3 in this census.
 -- In the single-reader replica projection, publishing a later checkpoint preserves the veto until release, and authorization fences old acquisitions before completion.
 -- The matching session expires against its own renewal revision.
 -- Closing the local slot excludes new IO and dropping it requires both started operations to finish, independently of session expiry.
