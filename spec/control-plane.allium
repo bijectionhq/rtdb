@@ -1510,6 +1510,9 @@ rule TerminalSealWritesEvidenceBeforeEnd {
     -- A held writer first parks, and the terminal order verifies the resulting Cold predecessor.
     -- That predecessor must hold the full history on Home's log.
     -- LifecycleActs stages create-only TerminalSealEvidenceRecord under the database and that predecessor's head version, and brackets the exact-version End CAS with cover and exact due reports.
+    -- An equal or higher cover joins an existing report at its stored position.
+    -- If the first report is a cover and the seal fails, a lower confirmed serving report joins it without lowering its position.
+    -- A higher confirmed seal replaces the stored set, while an equal or lower report against a confirmed seal cannot replace it.
     -- An annex change moves the predecessor just as a seal does.
     -- The predecessor travels explicitly to the conditional write, and a successor or split End without it leaves the order indeterminate.
     -- The seal envelope carries the selected terminal annex and exact predecessor through Logkeeper's sole seal entry.

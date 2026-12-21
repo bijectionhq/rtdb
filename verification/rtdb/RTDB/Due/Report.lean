@@ -104,9 +104,10 @@ def applyReport : Option (Position × DueSet) → Position → DueSet → Positi
   | none, p, s => (p, s)
   | some (cp, cs), p, s =>
     match p.cmp cp with
-    | .lt => (cp, cs)
+    | .lt =>
+      if cp.stage.isCover && !p.stage.isCover then (cp, joinSets cs s) else (cp, cs)
     | .eq => if p.stage.isCover then (cp, joinSets cs s) else (cp, cs)
-    | .gt => (p, s)
+    | .gt => if p.stage.isCover then (cp, joinSets cs s) else (p, s)
 
 /-- `derive`'s inputs. -/
 structure Input where
@@ -231,7 +232,7 @@ theorem a_higher_version_outranks_any_stage (v w : Nat) (s t : Stage) (higher : 
 /-- A cover written after the confirmed seal of its version never replaces the post-seal report. -/
 theorem a_late_cover_never_replaces_the_post_seal_report (v lsn : Nat) (exact cover : DueSet) :
     applyReport (some (⟨v, .sealed lsn⟩, exact)) ⟨v, .cover⟩ cover = (⟨v, .sealed lsn⟩, exact) := by
-  simp [applyReport, Position.cmp, Stage.cmp]
+  simp [applyReport, Position.cmp, Stage.cmp, Stage.isCover]
 
 /-- Equal covers join, so neither racer's hedge is lost. -/
 theorem equal_covers_join (v : Nat) (a b : DueSet) :
@@ -240,34 +241,70 @@ theorem equal_covers_join (v : Nat) (a b : DueSet) :
   refine ⟨?_, joinSets_left a b, joinSets_right a b⟩
   simp [applyReport, Position.cmp, Stage.cmp, Stage.isCover]
 
-/-- An equal sealed report is idempotent, and a lower report is ignored. -/
-theorem an_equal_seal_or_a_lower_report_is_ignored (p q : Position) (stored incoming : DueSet)
-    (lower : p.cmp q = .lt) (lsn : Nat) :
+/-- The exception for a first, unconfirmed cover does not apply to a sealed position. -/
+theorem sealed_ignores_lower_or_equal (p : Position) (version lsn : Nat) (stored incoming : DueSet)
+    (lower : p.cmp ⟨version, .sealed lsn⟩ = .lt) :
+    let q : Position := ⟨version, .sealed lsn⟩
     applyReport (some (q, stored)) p incoming = (q, stored) ∧
-      applyReport (some (⟨q.version, .sealed lsn⟩, stored)) ⟨q.version, .sealed lsn⟩ incoming =
-        (⟨q.version, .sealed lsn⟩, stored) := by
+      applyReport (some (q, stored)) q incoming = (q, stored) := by
+  intro q
   constructor
-  · simp [applyReport, lower]
-  · simp [applyReport, Position.cmp, Stage.cmp, Stage.isCover]
+  · simp [q, applyReport, lower, Stage.isCover]
+  · simp [q, applyReport, Position.cmp, Stage.cmp, Stage.isCover]
 
-/-- A bracketed seal keeps the stored report a superset of what the committed head owes at every step: the cover
-`standing ⊔ exact` covers the standing head before the seal and the sealed head after it, and the exact report then
-replaces it. -/
+/-- A cover joins the standing report at its existing position. Only
+the confirmed higher seal replaces it, so a failed seal has not moved
+the comparison point past reports from the surviving tenure. -/
 theorem a_bracketed_seal_keeps_the_report_a_superset (v lsn : Nat) (prior : Position) (standing exact : DueSet)
     (before : prior.version ≤ v) :
-    applyReport (some (prior, standing)) ⟨v + 1, .cover⟩ (joinSets standing exact) =
-        (⟨v + 1, .cover⟩, joinSets standing exact) ∧
-      Covers (joinSets standing exact) standing ∧ Covers (joinSets standing exact) exact ∧
-      applyReport (some (⟨v + 1, .cover⟩, joinSets standing exact)) ⟨v + 1, .sealed lsn⟩ exact =
+    let covered := applyReport (some (prior, standing)) ⟨v + 1, .cover⟩ (joinSets standing exact)
+    covered.1 = prior ∧ Covers covered.2 standing ∧ Covers covered.2 exact ∧
+      applyReport (some covered) ⟨v + 1, .sealed lsn⟩ exact =
         (⟨v + 1, .sealed lsn⟩, exact) := by
-  have h1 : ¬ v + 1 < prior.version := by omega
-  have h2 : prior.version < v + 1 := by omega
-  have hc : Position.cmp ⟨v + 1, .cover⟩ prior = .gt := by
-    simp only [Position.cmp]
-    rw [ite_eq_right h1, ite_eq_left h2]
-  refine ⟨?_, joinSets_left _ _, joinSets_right _ _, ?_⟩
-  · simp [applyReport, hc]
-  · simp [applyReport, Position.cmp, Stage.cmp]
+  have higher (stage : Stage) : Position.cmp ⟨v + 1, stage⟩ prior = .gt := by
+    have h1 : ¬ v + 1 < prior.version := by omega
+    have h2 : prior.version < v + 1 := by omega
+    simp [Position.cmp, h1, h2]
+  have joined : applyReport (some (prior, standing)) ⟨v + 1, .cover⟩ (joinSets standing exact) =
+      (prior, joinSets standing (joinSets standing exact)) := by
+    simp [applyReport, higher, Stage.isCover]
+  rw [joined]
+  refine ⟨rfl, joinSets_left _ _, ?_, ?_⟩
+  · exact fun k held => joinSets_right standing _ k (joinSets_right standing exact k held)
+  · simp [applyReport, higher, Stage.isCover]
+
+/-- A serving report is sealed at the observed writer epoch and folded
+position. Delivery alone does not imply the stored record changed.
+Coverage here concerns keys, with no promise of equal deadlines. -/
+theorem serving_report_coverage (prior : Position) (stored : DueSet) (version lsn : Nat) (i : Input) :
+    let incoming : Position := ⟨version, .sealed lsn⟩
+    Covers (applyReport (some (prior, stored)) incoming (derive i .serving)).2 (derive i .serving) ↔
+      incoming.cmp prior = .gt ∨ prior.stage = .cover ∨ Covers stored (derive i .serving) := by
+  intro incoming
+  cases prior with
+  | mk old stage =>
+    cases stage with
+    | cover =>
+      by_cases lower : version < old
+      · simp [incoming, applyReport, Position.cmp, lower, Stage.isCover, joinSets_right]
+      · by_cases higher : old < version <;>
+          simp [incoming, applyReport, Position.cmp, lower, higher, Stage.cmp, Stage.isCover, covers_refl]
+    | sealed pos =>
+      cases order : incoming.cmp ⟨old, .sealed pos⟩ <;>
+        simp [applyReport, order, show incoming.stage.isCover = false from rfl, Stage.isCover, covers_refl]
+
+/-- An interrupted first park keeps both its hedge and a lower serving
+writer's newly reported erase. A confirmed successor can replace both. -/
+theorem interrupted_first_cover (i : Input) (due : Option Int) (erase : i.erase = some due)
+    (hedge : DueSet) (absent : hedge .erase = none) (successor : DueSet) :
+    let first := applyReport none ⟨2, .cover⟩ hedge
+    let live := applyReport (some first) ⟨1, .sealed 6⟩ (derive i .serving)
+    live.1 = first.1 ∧ Covers live.2 hedge ∧ live.2 .erase = some (.erase due) ∧
+      (applyReport (some (⟨2, .sealed 7⟩, hedge)) ⟨1, .sealed 6⟩ (derive i .serving)).2 .erase = none ∧
+      applyReport (some live) ⟨2, .sealed 7⟩ successor = (⟨2, .sealed 7⟩, successor) := by
+  refine ⟨rfl, joinSets_left hedge (derive i .serving), ?_, absent, rfl⟩
+  change joinSets hedge (derive i .serving) .erase = _
+  simp [joinSets, absent, derive, deriveLive, erase]
 
 /-- An unbracketed seal (no cover) keeps the superset when the standing report already covers the exact set. -/
 theorem an_unbracketed_seal_keeps_the_superset_when_the_standing_covers_it (v lsn : Nat) (prior : Position)
@@ -279,7 +316,7 @@ theorem an_unbracketed_seal_keeps_the_superset_when_the_standing_covers_it (v ls
   have hc : Position.cmp ⟨v + 1, .sealed lsn⟩ prior = .gt := by
     simp only [Position.cmp]
     rw [ite_eq_right h1, ite_eq_left h2]
-  exact ⟨covered, by simp [applyReport, hc]⟩
+  exact ⟨covered, by simp [applyReport, hc, Stage.isCover]⟩
 
 /-- A park's cover is the parked set, which covers what the serving head owes. -/
 theorem a_parked_report_covers_the_serving_one (i : Input) : Covers (derive i .parked) (derive i .serving) := by
@@ -1753,7 +1790,7 @@ Each control is one rule with its guard ablated; the theorem exhibits the law it
 
 namespace Controls
 
-/-- Mutation: a cover outranks `Sealed` at the same version. -/
+/-- Mutation: a cover outranks `Sealed` at the same version and replaces the set outright. -/
 def stageCoverFirst : Stage → Stage → Ordering
   | .cover, .cover => .eq
   | .cover, .sealed _ => .gt
@@ -1774,7 +1811,7 @@ theorem a_cover_that_outranks_the_seal_replaces_the_exact_report (exact cover : 
       applyReport (some (⟨3, .sealed 9⟩, exact)) ⟨3, .cover⟩ cover = (⟨3, .sealed 9⟩, exact) := by
   constructor
   · simp [applyCoverFirst, stageCoverFirst]
-  · simp [applyReport, Position.cmp, Stage.cmp]
+  · simp [applyReport, Position.cmp, Stage.cmp, Stage.isCover]
 
 /-- Mutation: a row deadline is dropped while suspended. -/
 def fireDroppingRows : Purpose → Head → Fire
