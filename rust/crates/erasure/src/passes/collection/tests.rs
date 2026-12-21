@@ -1942,6 +1942,18 @@ mod erase_retirement {
         (cell, ledger, writer)
     }
 
+    async fn end_images(cell: &Fixture, member: Uuid, end: u64) {
+        CollectionRecords::new(&cell.store).write_final_retirement(
+            &FinalRetirement::from_keys(member, DisposalEnd::Dropped { end }, []).unwrap(),
+        ).await.unwrap();
+    }
+
+    async fn settle_disposal(cell: &Fixture, member: Uuid, end: u64) {
+        let records = CollectionRecords::new(&cell.store);
+        records.prepare_declared_loss_completion(member, end, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
+        assert_eq!(records.finish_disposal(member).await.unwrap().unwrap().end, end);
+    }
+
     async fn publish_erase(ledger: &EraseLedger, writer: &UnitStore, position: u64, units: &[[u8; 32]], generations: PurgedGenerations) {
         ledger.write_with_kept_totals(writer, OwedEntry {
             erase_ordinals: Default::default(),
@@ -2037,6 +2049,25 @@ mod erase_retirement {
     }
 
     #[tokio::test]
+    async fn custody_without_a_manifest_cannot_supply_a_shared_cut() {
+        let (cell, ledger, writer) = retirement_fixture();
+        lineage::acquire_filtered_copy(&cell.store, DATABASE, CHILD, 1).await.unwrap();
+        publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
+        let archive = cell.erasure.purge_archive().unwrap();
+        let entry = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
+        archive.prepare(DATABASE, 8, &entry, observed_receipt(&cell, 8).await).await.unwrap();
+        archive.publish(DATABASE, 8, &entry).await.unwrap();
+        record_child_clear(&cell, 8, 25).await;
+        end_images(&cell, DATABASE, 8).await;
+        cell.world.lock().unwrap().set_time(EXPIRED);
+        let restart = || Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
+        assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
+        settle_disposal(&cell, CHILD, 1).await;
+        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().deleted, 1);
+    }
+
+    #[tokio::test]
     async fn a_same_child_retry_owes_each_transfer_after_the_fence_and_owner_replacement() {
         use rtdb_blob::{BlobStore as _, ForkUploadId, sha256};
         use rtdb_store::{fork_upload::{ForkUpload, ForkUploadFence}, register::Db};
@@ -2071,6 +2102,8 @@ mod erase_retirement {
         lineage::open_birth_edge(&cell.store, DATABASE, CHILD, EXPIRED, replacement, EXPIRED + 100, None).await.unwrap();
         assert!(!lineage::close_birth_edge(&cell.store, DATABASE, CHILD, first_owner).await.unwrap());
         assert!(lineage::close_birth_edge(&cell.store, DATABASE, CHILD, replacement).await.unwrap());
+        end_images(&cell, DATABASE, 8).await;
+        end_images(&cell, CHILD, 1).await;
         let restart = || Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
         assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
         let refused = lineage::acquire_filtered_copy(&cell.store, DATABASE, CHILD, 1).await.unwrap_err();
@@ -2085,6 +2118,64 @@ mod erase_retirement {
         reopen().drain(attempt, cell.store.as_ref()).await.unwrap();
         assert_eq!(restart().retire_erases(DATABASE).await.unwrap().deleted, 1);
         assert_eq!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().unwrap().through, 8);
+    }
+
+    #[tokio::test]
+    async fn finished_duplicate_outlives_the_cached_review_until_claim_and_lease_settle() {
+        use super::super::{LeaseScope, Reachability, Release, RetirementBatch, claim_lease_scopes};
+        use rtdb_store::register::Db;
+        use rtdb_unit_store::{publication::{UploadTag, WriterEpoch}, unit_name::UnitName};
+
+        let (cell, ledger, writer) = retirement_fixture();
+        lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None).await.unwrap();
+        publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
+        let archive = cell.erasure.purge_archive().unwrap();
+        let entry = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
+        let receipt = observed_receipt(&cell, 8).await;
+        archive.prepare(DATABASE, 8, &entry, receipt.clone()).await.unwrap();
+        archive.publish(DATABASE, 8, &entry).await.unwrap();
+        record_child_clear(&cell, 8, 25).await;
+        cell.world.lock().unwrap().set_time(EXPIRED);
+        let stages = cell.erasure.fork_staging(Db(CHILD)).unwrap();
+        let writing = stages.start(stages.prepare(Uuid::from_u128(31), EXPIRED + 100).await.unwrap()).await.unwrap();
+        lineage::acquire_filtered_copy(&cell.store, DATABASE, CHILD, 1).await.unwrap();
+        let records = crate::settlement::ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks());
+        assert!(records.sources_current(&receipt, &entry, &SCOPE, EXPIRED).await.unwrap().is_some());
+        lineage::fence_forks(&cell.store, DATABASE, 13).await.unwrap();
+        let staged = cell.store.with_fork_staging(writing.clone());
+        let tag = UploadTag::writer(Arc::new(staged.clone()), CHILD, WriterEpoch::GENESIS);
+        let (keys, output) = staged.confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
+        let object = ObjectKey::new(format!("~objects/{}/finished", CHILD.simple())).unwrap();
+        output.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_layout::FIXED, Bytes::from_static(b"old")).await.unwrap();
+        keys.publish().await.unwrap();
+        writing.finish().await.unwrap();
+        assert!(!stages.has_writers().await.unwrap());
+        assert!(cell.raw.holds(&object).await);
+        end_images(&cell, DATABASE, 8).await;
+        end_images(&cell, CHILD, 1).await;
+        let restart = || Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
+        assert!(lineage::require_fork_cut(&cell.store, DATABASE, 12).await.is_err());
+        let collection = CollectionRecords::new(&cell.store);
+        let claims = collection.claims(CHILD).await.unwrap().remove(&object).unwrap();
+        let scopes = claim_lease_scopes(&claims);
+        assert_eq!(scopes, [LeaseScope::Unbounded]);
+        let owner = restart();
+        let mut family = Reachability::of(&owner, CHILD).await.unwrap();
+        let mut batch = RetirementBatch::new(CHILD);
+        let seal = cell.store.seal_of(&object).await.unwrap();
+        let probe = rtdb_unit_store::retirement::RetirementProbe::begin(&cell.store, &object).await.unwrap();
+        assert!(probe.close(&cell.store).await.unwrap());
+        owner.puncture_then_delete(&mut family, &mut batch, &object, Some(seal), &scopes).await.unwrap();
+        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
+        batch.orphan(Release::Deleted(&claims), &scopes);
+        owner.puncture_retired(batch).await.unwrap();
+        assert!(!collection.claims(CHILD).await.unwrap().contains_key(&object));
+        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
+        assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
+        let until = collection.retired_key_leases(CHILD).await.unwrap().max_deadline().unwrap();
+        cell.world.lock().unwrap().set_time(until.as_micros() + 1);
+        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().deleted, 1);
     }
 
     #[tokio::test]
@@ -2202,6 +2293,9 @@ mod erase_retirement {
         assert_eq!(collector.resume_archive(issuer, position, 0).await.unwrap(), crate::ArchiveVisit::Reviewed);
         let published = archive.read(DATABASE, 8).await.unwrap().unwrap();
         assert_eq!(&published.evidence, evidence);
+        end_images(&cell, DATABASE, 8).await;
+        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
+        settle_disposal(&cell, CHILD, 4).await;
         assert_eq!(restart().retire_erases(DATABASE).await.unwrap().deleted, 1);
         assert_eq!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().unwrap().through, 8);
         assert_eq!(collector.resume_archive(DATABASE, 8, 1).await.unwrap(), crate::ArchiveVisit::Done);
@@ -2241,6 +2335,9 @@ mod erase_retirement {
         records.write(DATABASE, 12, &EraseProgress::Covered { db: CHILD.into_bytes(), through: 4 }).await.unwrap();
         records.write(DATABASE, 12, &EraseProgress::Disposed { db: CHILD.into_bytes(), end: 4 }).await.unwrap();
         keys.publish().await.unwrap();
+        end_images(&cell, DATABASE, 8).await;
+        assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().pending, 1);
+        settle_disposal(&cell, CHILD, 4).await;
         assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().deleted, 1);
         assert_eq!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().unwrap().through, 8);
     }
@@ -2533,6 +2630,7 @@ mod erase_retirement {
             &FinalRetirement::from_keys(DATABASE, DisposalEnd::Dropped { end: position }, []).unwrap(),
         ).await.unwrap();
         record_child_clear(&cell, position, until + 1).await;
+        settle_disposal(&cell, CHILD, 1).await;
         assert_eq!(restart().retire_erases(DATABASE).await.unwrap().deleted, 1);
         assert_eq!(crate::Collector::over(&cell.erasure, cell.keeper_time(DATABASE))
             .resume_archive(DATABASE, position, 0).await.unwrap(), crate::ArchiveVisit::Done);
@@ -2566,6 +2664,9 @@ mod erase_retirement {
         cell.world.lock().unwrap().set_time(EXPIRED);
         assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().pending, 1);
         record_child_clear(&cell, position, 25).await;
+        end_images(&cell, DATABASE, position).await;
+        assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().pending, 1);
+        end_images(&cell, CHILD, 1).await;
         assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().deleted, 1);
         let frontier = retirement::admission_frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().unwrap();
         assert_eq!(frontier.record.through, position);

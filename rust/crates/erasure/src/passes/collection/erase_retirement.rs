@@ -1,10 +1,10 @@
 use rtdb_erase_ledger::{erase_ledger, retirement};
 use rtdb_lineage::lineage::{Ancestry, Birth, fence_forks};
-use std::collections::BTreeMap;
 use rtdb_value::error::Result;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
-use super::{Collected, Reclamation};
+use super::{Collected, CollectionRecords, Reclamation};
 
 impl Reclamation<'_> {
     pub(super) async fn retire_erases(&self, issuer: Uuid) -> Result<Collected> {
@@ -45,10 +45,10 @@ impl Reclamation<'_> {
             let now = self.time.witness_scope().await?;
             let Some(receipt) = &archived else { result.pending += 1; break };
             let scope = crate::passes::erasure::erase_scope(self.storage, issuer).await?;
-            if !records.sources_current(receipt, &entry, &scope, now.lower().0).await? {
+            let Some(images) = records.sources_current(receipt, &entry, &scope, now.lower().0).await? else {
                 result.pending += 1;
                 break;
-            }
+            };
             let Some(eligible) = retirement::retire_through(issuer, position, &entry, &subjects, archived.as_ref(), enabled, now, previous) else {
                 result.pending += 1;
                 break;
@@ -61,6 +61,7 @@ impl Reclamation<'_> {
                 if inherited.birth.birth != Birth::DeclaredLoss { break; }
                 origins.insert(inherited.birth.database, position.min(inherited.through));
             }
+            let collection = CollectionRecords::new(store);
             for &parent in &scope {
                 // A fork off a loss predecessor shares only the prefix up to
                 // both cuts. Its independent later history remains available.
@@ -72,20 +73,41 @@ impl Reclamation<'_> {
                 }
                 if let Some(cut) = through {
                     fence_forks(store, parent, cut + 1).await?;
+                } else if collection.disposal_settled(parent).await?.is_none() {
+                    // Permanent custody can precede the manifest. Without a shared
+                    // cut or terminal disposal there is no evidence this branch closed.
+                    result.pending += 1;
+                    break 'positions;
+                }
+            }
+            // A duplicate can finish between archive review and the staging
+            // scan without changing a name. Read staging before the live image
+            // inventory, bypassing review_member_images' historical fast path.
+            let fenced: BTreeSet<_> = scope.iter().copied().collect();
+            for (at, members) in images {
+                let borrowed;
+                let units = if at == position {
+                    &entry.units
+                } else {
+                    let Some(source) = records.committed(at).await? else {
+                        result.pending += 1;
+                        break 'positions;
+                    };
+                    borrowed = source;
+                    &borrowed.entry().units
+                };
+                for member in members {
+                    if (!fenced.contains(&member) && collection.disposal_settled(member).await?.is_none())
+                        || collector.images_through(member, issuer, at, now, units).await?.is_err()
+                    {
+                        result.pending += 1;
+                        break 'positions;
+                    }
                 }
             }
             if crate::passes::erasure::erase_scope(self.storage, issuer).await? != scope {
                 result.pending += 1;
                 break;
-            }
-            // A retry can reuse a permanent child without changing the scope.
-            // Writing precedes admission. After the floors, an old attempt still
-            // owing a transfer must survive into this scan, even after abort.
-            for member in scope {
-                if self.fork_uploads_in_flight(member).await? {
-                    result.pending += 1;
-                    break 'positions;
-                }
             }
             let record = retirement::publish(store, domain, eligible).await?;
             retirement::remove(store, objects, domain, issuer, position).await?;

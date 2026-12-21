@@ -234,7 +234,7 @@ impl WriterCore {
 }
 
 impl Forks<'_> {
-    fn birth_uploads(&self, child: Uuid, birth: Version, staging: Option<&WritingForkStaging>) -> (LineageStore, UploadTag) {
+    fn birth_uploads(&self, child: Uuid, staging: Option<&WritingForkStaging>) -> (LineageStore, UploadTag) {
         let parent_units = &self.database.options.units;
         let (units, tag_store) = match staging {
             Some(staging) => (
@@ -244,7 +244,9 @@ impl Forks<'_> {
             None => (parent_units.clone(), Arc::clone(&self.database.store)),
         };
         // Epoch zero keeps uploads covered until the child registers a writer root or is disposed.
-        (units, UploadTag::writer(tag_store, child, WriterEpoch::GENESIS).projected_at(birth.0))
+        // The aligned birth version can exceed the selected parent cut.
+        // Leave projection unknown until a reviewed root accounts for the bytes.
+        (units, UploadTag::writer(tag_store, child, WriterEpoch::GENESIS))
     }
 
     /// Writes a fork's selected rows and catalog before its birth root can point at them.
@@ -269,6 +271,8 @@ impl Forks<'_> {
         // before acquiring it. Uploads still check for a later closure.
         if let Some(attempt) = staging {
             attempt.ensure_open_for(child).await?;
+        } else if self.database.options.reclaim.erase_retirement_windows().is_some() {
+            return Err(rtdb_store::fork_upload::staging::staging_pending());
         }
         rtdb_lineage::lineage::acquire_filtered_copy(
             self.database.store.as_ref(), fork.parent, child, resolved.basis.position(),
@@ -287,7 +291,7 @@ impl Forks<'_> {
 
         // The freshly materialized files belong to the child's aligned birth line.
         let birth_version = Version(fork.at);
-        let (units, tag) = self.birth_uploads(child, birth_version, staging);
+        let (units, tag) = self.birth_uploads(child, staging);
         let last_cap = head.meta.fork_caps().iter().map(|cap| cap.at).max().unwrap_or(0);
         let mut attempts = 0..super::flush::DROP_ATTEMPTS;
         let root = loop {
@@ -321,7 +325,7 @@ impl Forks<'_> {
             let (keys, output) = units.publication(tag.clone());
             let (root, _) = write_root(&catalog, &empty, rtdb_value::coord::Lsn(fork.at), &output).await?;
             keys.publish().await?;
-            // The staged files of an overtaken attempt are named by no root and leave with the child's staging.
+            // An overtaken attempt leaves birth claims for collection even after staging closes.
             if self.database.erasure_work().masking_current(&masked_under).await? { break root; }
         };
         let at = rtdb_log::segment_log::next(Lsn(fork.at))?;

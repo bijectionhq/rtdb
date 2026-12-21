@@ -374,6 +374,21 @@ The evidence separates four distinct states and keeps its limits explicit:
 - **Rewritten/deleted live surfaces** (`Pages`, `Derived`, `IndexSections`, `IndexRouters` settling as `Deleted`) replace the live files; superseded copies are accounted for under `Objects` as `Punctured` plus best-effort object deletion.
 - **Provider limits** (provider object versions on data buckets, provider backups, keeper-local ciphertext retention, and unconfirmed physical media destruction) remain outside store evidence.
 
+### Completed fork uploads at selector retirement
+
+A retry of a known child can finish after the archived review and leave the same names and no outstanding handles.
+For both parked and serving parents, `Forks::birth_uploads` gives the child epoch-zero claims before transfer.
+The aligned child version does not prove which rows were selected from the parent.
+Collection transfers custody to a retained root or records an unbounded key lease before releasing an orphan claim.
+`ErasureRecords::sources_current` returns the logs of each contributing job, including loss predecessors.
+After fencing shared cuts, `Reclamation::retire_erases` calls `Collector::images_through` directly for each source and member, then rereads permanent scope.
+Each call checks staging before the inventory, even for terminal disposal.
+An untraced branch without settled disposal or a cold member without sufficient image evidence keeps the selector.
+A later higher floor cannot reopen the fenced prefix.
+`RTDB.Erase.Ledger.retry_material` depends on complete owner reads, ordered claim handoff and truthful keeper and provider evidence.
+The ordered pass can remain pending indefinitely while inventories change, a source is unavailable or cleanup stalls.
+It adds one live image walk per distinct source and log pair, retaining their identities and one walk's working set.
+
 Late fenced uploads, live-epoch reclamation, disposal retries, and large lineage closure follow these rules:
 - When collection retires an absent or emptied upload-claim keyring it tombstones and settles it in both key-home buckets (`KeyringRegions::Retired`) before releasing the claim, and runs best-effort deletion of any late-landed object before releasing claims, so a stalled fenced writer's late create refuses `Punctured` (X08-3).
 - A missing sealed upload whose upload keyring is still live (another stored object or claim names it) keeps its claim and holds `ImagesHeld::Upload` until either the upload lands and is punctured or the keyring empties and retires.

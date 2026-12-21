@@ -1223,6 +1223,8 @@ invariant SpeculativeReadObservesDecided {
 -- A fork compares its signed log proof with the position supplied by the checked aligned lifecycle.
 -- The fork of a parked parent uses the witnessed birth time acquired for that operation.
 -- It inherits the witnessed lower bound from the selected registered parent image even when no live writer prefix is installed.
+-- When retirement windows are configured, both parked and serving filtered forks require open child staging before permanent custody.
+-- Filtered birth uploads claim epoch zero with unknown projection because the aligned child version can exceed the selected parent cut.
 -- A certified fork request requiring a retired interpreter refuses typed.
 -- An aligned Exact submission returns the original authenticated frame once the receipt is durable.
 -- An aligned erase acknowledges after the ordered masking mark and its staged-part discard.

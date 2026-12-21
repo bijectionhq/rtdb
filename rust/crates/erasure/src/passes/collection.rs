@@ -3001,6 +3001,8 @@ fn claim_lease_scopes(claims: &[Claim]) -> Vec<LeaseScope> {
     let mut scopes = Vec::new();
     for claim in claims {
         let scope = match claim.claimant {
+            // A fork's aligned birth version does not bound its selected source.
+            Claimant::WriterEpoch { epoch: 0, .. } => LeaseScope::Unbounded,
             Claimant::WriterEpoch { projected, .. } => LeaseScope::OrphanProjected { projected },
             Claimant::LogTail { projected, .. } if projected > 0 => LeaseScope::OrphanProjected { projected },
             Claimant::EraseJob { .. } | Claimant::LogTail { .. } | Claimant::Rewrite(_) => LeaseScope::Unbounded,

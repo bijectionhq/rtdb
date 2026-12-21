@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_erase_ledger::{erase_ledger::{self, Entry, MaskingMarks}, purge_archive::{ArchivedPurge, PurgeArchive}, retirement};
 use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
+use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_typed::purge::{DurablePurge, DurableSettlement, ErasureState, FramesHeld, LogHold, LogReview, MemberDischarge, PurgeFacts, Retirement};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{
@@ -173,54 +174,65 @@ impl<'a> ErasureRecords<'a> {
 
     /// Reopen every archived discharge at its source, including the issuer's own.
     /// Coverage in a sibling job cannot supply a missing claim or disposal end.
-    pub(crate) async fn sources_current(&self, receipt: &ArchivedPurge, entry: &Entry, scope: &[Uuid], lower: i64) -> Result<bool> {
-        let Some(settlement) = &receipt.evidence.durable_settlement else { return Ok(false) };
+    /// Return every log whose historical image verdict needs a live review after fencing.
+    pub(crate) async fn sources_current(
+        &self, receipt: &ArchivedPurge, entry: &Entry, scope: &[Uuid], lower: i64,
+    ) -> Result<Option<BTreeMap<u64, BTreeSet<Uuid>>>> {
+        let Some(settlement) = &receipt.evidence.durable_settlement else { return Ok(None) };
         let own = receipt.erased.basis.position();
         if !settlement.settles(DatabaseId::from_uuid(self.issuer), own)
             || scope.iter().any(|db| !settlement.members.contains_key(&DatabaseId::from_uuid(*db)))
         {
-            return Ok(false);
+            return Ok(None);
         }
         let mut sources = BTreeMap::<u64, Vec<(Uuid, MemberDischarge)>>::new();
         sources.entry(own).or_default();
+        let collection = CollectionRecords::new(self.store);
         for (database, discharge) in &settlement.members {
+            if let MemberDischarge::Disposed { end, .. } = discharge
+                && collection.disposal_settled(database.uuid()).await?.is_none_or(|record| record.end != *end)
+            {
+                return Ok(None);
+            }
             sources.entry(discharge.source(own)).or_default().push((database.uuid(), *discharge));
         }
         let reviewed: BTreeSet<_> = receipt.evidence.databases.iter().copied().collect();
         let records = EraseProgressRecords::new(self.store, self.domain);
+        let mut images = BTreeMap::new();
         for (at, members) in sources {
             if at != own {
-                let Some(committed) = self.committed(at).await? else { return Ok(false) };
+                let Some(committed) = self.committed(at).await? else { return Ok(None) };
                 let closes: BTreeSet<_> = committed.entry.units.iter().copied().collect();
                 if committed.entry.recovery_bucket != entry.recovery_bucket || entry.units.is_empty()
                     || !entry.resolves.is_empty() || !entry.units.iter().all(|unit| closes.contains(unit))
                 {
-                    return Ok(false);
+                    return Ok(None);
                 }
             }
             let progress = records.evidence(self.issuer, at).await?;
             if !progress.reader_leases_expired(lower) || progress.settled.is_none()
                 || members.iter().any(|&(db, discharge)| !discharge_current(&progress, db, at, discharge))
             {
-                return Ok(false);
+                return Ok(None);
             }
             if at == own && (progress.claimed_members().iter().any(|db| !settlement.members.contains_key(&DatabaseId(*db)))
                 || progress.rewrite_retired.iter().any(|db| !matches!(
                     settlement.members.get(&DatabaseId(*db)), Some(MemberDischarge::Disposed { .. })
                 )))
             {
-                return Ok(false);
+                return Ok(None);
             }
-            if at != own && !progress.settle_keyrings(self.store, 0).await? { return Ok(false); }
+            if at != own && !progress.settle_keyrings(self.store, 0).await? { return Ok(None); }
             let source = MemberPurge::read(self, at, progress).await?;
             if !source.landings_judged || source.logs.iter().any(|(db, log)| {
                 !log.logged || log.frames_destroyed.is_none() || log.images_retired.is_none()
                     || (at == own && !reviewed.contains(&DatabaseId::from_uuid(*db)))
             }) || records.evidence(self.issuer, at).await? != source.progress {
-                return Ok(false);
+                return Ok(None);
             }
+            images.insert(at, source.logs.into_keys().collect());
         }
-        Ok(true)
+        Ok(Some(images))
     }
 
     /// What the erase at `position` owes, or its settled receipt.

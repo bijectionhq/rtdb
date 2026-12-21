@@ -1312,7 +1312,14 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Before permanent filtered-copy admission, require the supplied staging attempt to be open for this child.
 -- A later closure still bars new transfers and cannot undo custody.
 -- A retry of an existing child can leave the permanent names unchanged.
--- After the fences and matching rescan, exhaust each member's fork staging before publication, including attempts with logical closure but unpaid physical handles.
+-- An untraced custody edge holds retirement until its shared cut can be fenced or its exact member has settled disposal.
+-- After the fences, reopen every source log at its own issuer position and closed units, including borrowed discharges and lost logs.
+-- Each disposal discharge needs the member's settled end.
+-- Exhaust fork staging before reading that member's current image inventory, including attempts with logical closure but unpaid physical handles.
+-- Finished settles transfer handles only.
+-- A completed copy may survive under its birth claim, retained root, retirement record or key lease even when the archived image review passed.
+-- Check the live image inventory directly, then rescan permanent scope before publication.
+-- A birth claim carries no writer projection and its orphan lease holds every erase.
 -- A positive scan keeps ordered collection pending at this cut and a failed scan grants no authority.
 -- An interrupted fence can refuse old forks but never authorizes selector removal or a retirement receipt.
 -- The collector seals the record create-only and advances the monotone retirement head by compare-and-swap before removing ledger data.

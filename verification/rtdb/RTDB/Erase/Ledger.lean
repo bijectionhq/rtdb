@@ -68,8 +68,8 @@ theorem fork_fence_partition (before after : List (Nat × Nat)) (cut child versi
       (child, version) ∈ before := by
   simp [List.mem_filter, Nat.not_lt_of_ge old]
 
-/-- The rescan consumes names only. A matching rescan and the archived
-membership check suffice even when an old acquisition won during review. -/
+/-- The rescan consumes names only. Membership says nothing about the
+contents of an upload completed by a second attempt for the same name. -/
 theorem fork_fence_review (before after : List (Nat × Nat)) (cut child version : Nat)
     (reviewed otherNames settled : List Nat)
     (covered : reviewed.all (fun name => decide (name ∈ settled)) = true)
@@ -150,6 +150,94 @@ theorem same_child_control :
     observed Pages.book 3 1 [Pages.first, Pages.second] = true ∧
     observed Pages.book 3 1 [Pages.restart] = false := by
   decide
+
+/-- For one completed birth object, use transition times in a finite prefix.
+A time beyond the prefix denotes an unfinished step. The claim is published
+before transfer and remains until root adoption or regional key settlement.
+A rooted object may subsequently pass to retirement and then to a lease.
+The release times need not coincide with the successor's acquisition. -/
+structure BirthCopy where
+  claim : Nat
+  transfer : Nat
+  release : Nat
+  rooted : Nat
+  unroot : Nat
+  retired : Nat
+  forget : Nat
+  sealedAt : Nat
+  deadline : Nat
+
+/-- Production ordering for the two release paths. The time of sealing
+includes recording the final lease. No assumption that cleanup finishes. -/
+def BirthCopy.ordered (c : BirthCopy) : Prop :=
+  c.claim ≤ c.transfer ∧
+  (c.sealedAt ≤ c.release ∨
+    (c.rooted ≤ c.release ∧ c.retired ≤ c.unroot ∧ c.sealedAt ≤ c.forget))
+
+/-- The scan follows an unproven object through its owners. A reviewed
+root excluding the subject can discharge the object independently. -/
+def BirthCopy.held (c : BirthCopy) (claims roots retirements leases lower : Nat)
+    (cleanRoot : Bool) : Prop :=
+  ((c.claim ≤ claims ∧ claims < c.release) ∨
+   (c.rooted ≤ roots ∧ roots < c.unroot)) ∧ cleanRoot = false ∨
+  (c.retired ≤ retirements ∧ retirements < c.forget) ∨
+  (c.sealedAt ≤ leases ∧ lower < c.deadline)
+
+theorem retry_material {book : Attempts} {domain child id : Nat}
+    {pages : List Page} {a : Attempt} {past : List Nat}
+    {version cut readAt fence start stop claims roots retirements leases lower : Nat}
+    {c : BirthCopy} {cleanRoot : Bool}
+    (old : version ≤ cut) (writing : a.writing ≤ readAt)
+    (monotone : fence ≤ readAt → cut ∈ past)
+    (accepted : generationFloor past ≤ version)
+    (order : fence ≤ start) (span : start ≤ stop)
+    (listed : Covers book domain child pages start stop)
+    (clear : observed book domain child pages = false)
+    (row : book domain child id = some a) (keyed : a.Keyed domain child id)
+    (completed : c.transfer ≤ a.drained) (handoff : c.ordered)
+    (scan : stop ≤ claims ∧ claims ≤ roots ∧ roots ≤ retirements ∧ retirements ≤ leases)
+    (review : ¬ c.held claims roots retirements leases lower cleanRoot) :
+    cleanRoot = true ∨ (c.sealedAt ≤ leases ∧ c.deadline ≤ lower) := by
+  have drained := (retry_requires_payments old writing monotone accepted order span
+    listed clear row keyed).1
+  by_cases clean : cleanRoot = true
+  · exact Or.inl clean
+  have dirty : cleanRoot = false := by
+    cases cleanRoot with
+    | false => rfl
+    | true => exact False.elim (clean rfl)
+  rcases scan with ⟨s₁, s₂, s₃, s₄⟩
+  have prior := handoff.1
+  have released : c.release ≤ claims := by
+    apply Nat.le_of_not_gt
+    intro late
+    exact review (Or.inl ⟨Or.inl ⟨by omega, late⟩, dirty⟩)
+  have sealed : c.sealedAt ≤ leases := by
+    rcases handoff.2 with direct | ⟨adopt, retire, seal⟩
+    · omega
+    have moved : c.unroot ≤ roots := by
+      apply Nat.le_of_not_gt
+      intro late
+      exact review (Or.inl ⟨Or.inr ⟨by omega, late⟩, dirty⟩)
+    have forgotten : c.forget ≤ retirements := by
+      apply Nat.le_of_not_gt
+      intro late
+      exact review (Or.inr (Or.inl ⟨by omega, late⟩))
+    omega
+  exact Or.inr ⟨sealed, Nat.le_of_not_gt fun late => review (Or.inr (Or.inr ⟨sealed, late⟩))⟩
+
+/-- A scan before payment can see neither the claim nor its successor.
+The same drained register and the same archived review allow either result. -/
+theorem finished_copy_control :
+    let copy : BirthCopy := ⟨4, 5, 9, 20, 20, 20, 20, 8, 12⟩
+    observed Pages.book 3 1 [Pages.restart] = false ∧
+    copy.ordered ∧ ¬ copy.held 1 1 1 1 1 false ∧
+    copy.held 6 6 6 6 6 false ∧ copy.held 9 9 9 9 10 false ∧
+    ¬ copy.held 12 12 12 12 12 false := by
+  simp [BirthCopy.ordered, BirthCopy.held, same_child_control.2.2]
+
+#print axioms retry_material
+#print axioms finished_copy_control
 
 #print axioms retry_requires_payments
 #print axioms retry_service

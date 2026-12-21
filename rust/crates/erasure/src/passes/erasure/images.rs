@@ -55,7 +55,8 @@ fn reflected(image: &DbHead, issuer: Uuid, position: u64) -> Option<u64> {
 /// of this erase ever failed (`audit_failed`), a later erase's stopped upload holds it too.
 pub(crate) fn clean(claims: &[Claim], reflected_at: u64, issuer: Uuid, position: u64, audit_failed: bool) -> bool {
     claims.iter().any(|claim| match claim.claimant {
-        Claimant::WriterEpoch { projected, .. } => projected >= reflected_at,
+        // A birth claim cannot attest to a projection on the child history.
+        Claimant::WriterEpoch { epoch, projected, .. } => epoch != 0 && projected >= reflected_at,
         Claimant::LogTail { projected, .. } => projected > 0 && projected >= reflected_at,
         Claimant::EraseJob { issuer: job, position: at, .. } => !audit_failed && job == issuer && at > position,
         Claimant::Rewrite(_) => false,
@@ -124,16 +125,21 @@ impl Collector {
     }
 
     /// The oldest root `member` keeps, once everything it stores reflects the erase; zero where it keeps none.
-    async fn images_through(
+    pub(in crate::passes) async fn images_through(
         &self, member: Uuid, issuer: Uuid, position: u64, now: Witnessed, units: &[[u8; 32]],
     ) -> Result<std::result::Result<(u64, [u8; 32]), ImagesHeld>> {
         let store = self.storage.store();
         let records = CollectionRecords::new(store.as_ref());
-        if let Some(disposal) = records.disposal_settled(member).await? {
-            return Ok(if disposal.lease_deadline.judge(now) == DeadlineVerdict::Past { Ok((disposal.end, image_inventory(member, &BTreeSet::new(), BTreeSet::new()))) } else { Err(ImagesHeld::KeyLease) });
-        }
         if self.storage.fork_staging(rtdb_store::register::Db(member))?.has_writers().await? {
             return Ok(Err(ImagesHeld::Upload));
+        }
+        if let Some(disposal) = records.disposal_settled(member).await? {
+            // The terminal receipt seals the maximum lease. A remaining
+            // birth claim is independently observable even after that seal.
+            if records.any_writer_claim_before(member, 1).await? {
+                return Ok(Err(ImagesHeld::Upload));
+            }
+            return Ok(if disposal.lease_deadline.judge(now) == DeadlineVerdict::Past { Ok((disposal.end, image_inventory(member, &BTreeSet::new(), BTreeSet::new()))) } else { Err(ImagesHeld::KeyLease) });
         }
         let prefix: String = database_id(member).0.iter().map(|byte| format!("{byte:02x}")).collect();
         let pages = store.list(Some(&ObjectKey::new(format!("catalog/{prefix}"))?)).await?;
@@ -330,6 +336,7 @@ mod tests {
         let judge = |claimants: &[Claimant]| clean(&claims(claimants), 20, DATABASE, 20, false);
         let writer = |projected| Claimant::WriterEpoch { epoch: 3, projected, expires: 0 };
         assert!(!judge(&[writer(19)]));
+        assert!(!judge(&[Claimant::WriterEpoch { epoch: 0, projected: 21, expires: 0 }]));
         assert!(judge(&[writer(20)]));
         assert!(!judge(&[writer(0)]), "an upload that names no version proves nothing");
         assert!(judge(&[writer(19), writer(21)]), "one content has one name, so either projection proves it");
