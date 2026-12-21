@@ -17,6 +17,8 @@
 -- Fork pins retain their exact parent checkpoint even when a newer certification names the same catalog.
 -- Only a sealed checkpoint may raise the marker encoded in the root, never above the cut.
 -- After trim a reader authenticates the selected header and catalog and resumes strictly above its physical cut.
+-- At the winning checkpoint the catalog digest of the surviving named pages must match the fetched header and the promoted register.
+-- A newly acquired suffix cannot replace missing catalog bytes or discharge a competing reader's hold.
 -- Each numbered frame yields one interpretation for the receipt directory, selected operations and catalog changes.
 -- At each replay prefix the receipt floor and occupied slots determine eligibility for a new original.
 -- Erasure and rollback may remove the body but leave the slot occupied, including for a recorded refusal.
