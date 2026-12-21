@@ -30,6 +30,8 @@
 -- In the single-image replay projection, enrollment precedes access to the first record and survives the change of writer at six.
 -- When reader one leaves and session pin three remains, a cut must fit both the replacement checkpoint and the predecessor of pin three.
 -- Matching every pin ID and session without matching replay offsets cannot determine that decision.
+-- The predecessor page opens at the fence under the live pin.
+-- Agreement with a later journal does not require the predecessor segment to remain open after trim.
 -- The release operation names only the ID, so authenticating the caller remains external.
 -- At an applied cut, trim after that release is safe exactly when no dependency from the head, in-flight allocations or other live roots reaches a positive position through the cut.
 -- Replica trim authorization bounds physical completion, including across a lost release.

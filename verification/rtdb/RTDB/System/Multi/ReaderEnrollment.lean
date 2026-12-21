@@ -67,6 +67,46 @@ theorem scoped_read (run : ProducedSuffix.Run R) :
     exact ⟨protected_range advanced p lo hi, protected_range current p lo (Nat.le_trans hi head.ge)⟩
   · exact (SuccessorRun.publication_records run.row run.first run.data run.suffix).1
 
+section
+open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
+
+/-- Open the predecessor at the fence. The later journal identifies the
+returned rows, without requiring the old segment to stay open after trim.
+The release ends this reservation while its session remains unended. -/
+theorem predecessor_read (run : ProducedSuffix.Run R) :
+    let db := run.gates.db
+    let journal := SuccessorRun.through15 run.row run.first run.data run.suffix
+    ∃ rows, _root_.Logkeeper.RecoveredPrefix.select 6 (HistoryA.packets run.row)
+        (RecoveredA.retained run.row).records = some rows ∧
+      rows = (HistoryA.birthPage run.row).records ∧
+      (∀ i : Nat, i < 6 →
+        (six db).reach (.pos (i + 1)) ∧ (seated db).reach (.pos (i + 1)) ∧
+        SegmentOpenable (PriorWriter.fenced run.row) 1 (i + 1) ∧
+        rows[i]? = some (history journal (i + 1))) ∧
+      ReaderDuty.Due (census db) 1 db 0 ∧
+      Reclaim.apply (census db) none (.release 1 .released) = .ok (releasedGraph db) ∧
+      (releasedGraph db).released 1 = some .released ∧
+      (releasedGraph db).ended (.session db) = none ∧
+      ¬ ReaderDuty.Due (releasedGraph db) 1 db 0 ∧
+      (LiveProtection.current db).sessions = [(db, .active ⟨2, [⟨0, none⟩]⟩)] := by
+  intro db journal
+  obtain ⟨_, _, _, pins, _⟩ := scoped_read run
+  have steps : Steps HistoryA.hash [] (SuccessorRun.takeover run.row) journal :=
+    ((SuccessorRun.boundary_steps run.row run.first).trans
+      (SuccessorRun.append_steps run.row run.first run.data)).trans
+      (SuccessorRun.control_prefix run.row run.first run.data run.suffix 15 (by decide))
+  obtain ⟨_, rows, read, same, _, actual⟩ := RecoveredA.inherited run.row
+    (RecoveredA.retained run.row) rfl (Nat.le_refl 6) steps
+  have auth := enrolled run db
+  refine ⟨rows, read, same, ?_, auth.held, auth.release, rfl, rfl,
+    (ReaderDuty.cancel auth.held auth.release).1, (LiveProtection.active_after_release db).2.2⟩
+  intro i hi
+  obtain ⟨old, moved⟩ := pins (i + 1) (Nat.succ_pos i) hi
+  obtain ⟨_, _, _, _, opened⟩ := RecoveredA.member run.row (Nat.succ_pos i) hi
+  exact ⟨old, moved, opened, (actual i hi).1⟩
+
+end
+
 def together (db other : Core.Incarnation) (prior : Nat) : Reclaim.State :=
   { heldGraph db with roots := put 3 (some ⟨.session other, replayTarget prior⟩) (heldGraph db).roots }
 

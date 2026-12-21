@@ -30,6 +30,8 @@ The [enrollment model](../../verification/rtdb/RTDB/System/Multi/ReaderEnrollmen
 With a second session pin at ID three and reader one released, the exact upper bound in this graph is the smaller of eleven and the second pin's predecessor.
 Changing only that predecessor from zero to eleven preserves the owner at every ID and reverses the decision at eleven.
 This models replay protection, leaving provider census completeness, release authentication, physical access and disclosure authority external.
+The predecessor read uses the retained page at the fence and compares its six rows with the later journal.
+Releasing the replay root records no native session end or local slot cessation.
 A second hold starting at seven instead allows six, then permits eleven when it too leaves.
 With only the recovery root left, completion advances the inclusive floor to eleven and preserves controls twelve through fifteen.
 The [archive gate](../../verification/rtdb/RTDB/System/Multi/RetirementA.lean) additionally needs the recorded suspension reading and issued pack coverage.
