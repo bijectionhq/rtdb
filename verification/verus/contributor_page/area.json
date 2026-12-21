@@ -1,5 +1,5 @@
 {
-  "summary": "Count contributor selection, half-open fragment membership, signed valid-time ordering and exact cursor advancement through the delivered page.",
+  "summary": "Count contributor selection, measured prefix and charge, half-open fragment membership, signed valid-time ordering and exact cursor advancement through the delivered page.",
   "caller_sources": [
     "rust/crates/typed/src/count_contributors.rs"
   ],
@@ -9,6 +9,7 @@
   "required_functions": {
     "proof::cursor::admits_page": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::collect": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "proof::cursor::fill": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::finish": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::first_difference": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::in_fragment": "rust/crates/typed/src/count_contributors/cursor.rs",
@@ -344,6 +345,91 @@
         {
           "file": "rust/crates/typed/src/count_contributors/cursor.rs",
           "function": "spend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "project_empty_charge": {
+      "defect": "Report zero bytes for the fully measured prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "\n    Ok(Some((i, limit - remaining)))\n}",
+          "replace": "\n    Ok(Some((i, 0)))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "fill",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oversized_first": {
+      "defect": "Issue an empty page when even the first occurrence will not fit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "if i == 0 { return Ok(None); }",
+          "replace": "if i == 0 { return Ok(Some((0, 0))); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "fill",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_fitting_prefix": {
+      "defect": "Discard the measured prefix at a later unaffordable occurrence.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "return Ok(Some((i, limit - remaining)));",
+          "replace": "return Ok(None);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "fill",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "suppress_measurement_error": {
+      "defect": "Report the prior prefix when measuring the next occurrence fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "Err(error) => return Err(error),\n            Ok(bytes) => bytes,",
+          "replace": "Err(_) => return Ok(Some((i, limit - remaining))),\n            Ok(bytes) => bytes,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "fill",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "premature_row_cap": {
+      "defect": "Stop one occurrence short of the admitted slot limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "while i < rows.len() && i < PAGE_OCCURRENCES {",
+          "replace": "while i < rows.len() && i + 1 < PAGE_OCCURRENCES {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "fill",
           "category": "postcondition not satisfied"
         }
       ]

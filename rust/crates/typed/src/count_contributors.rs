@@ -232,7 +232,7 @@ pub async fn page<S: SectionSource>(
                 let Some(settled) = settled else { break };
                 // Every candidate through the settled key is known: the walk's and the staged overlay's.
                 let overlay = staged.partition_point(|row| row.key().as_slice() <= settled.as_slice());
-                if selected.len() + overlay > PAGE_OCCURRENCES {
+                if selected.len().saturating_add(overlay) > PAGE_OCCURRENCES {
                     staged.truncate(overlay);
                     exhausted = false;
                     break;
@@ -247,31 +247,17 @@ pub async fn page<S: SectionSource>(
         selected.extend(staged.into_iter().map(|row| (row, None)));
     }
     selected.sort_unstable_by(|left, right| primary(left).cmp(&primary(right)));
-    let known = selected.len();
-    let mut contributors = Vec::new();
-    let mut remaining = PAGE_BYTES as u64;
-    for (row, occurrence) in selected.into_iter().take(PAGE_OCCURRENCES) {
-        let mut size = size_of::<Contributor>().saturating_add(row.id.len()).saturating_add(row.place.len());
+    let (taken, bytes) = cursor::fill(&selected, PAGE_BYTES as u64, |(row, _)| {
+        projected_bytes(row, visibility, &request.columns)
+    })?.ok_or_else(AnswerReadToken::invalid)?;
+    let more = !exhausted || taken < selected.len();
+    if bytes != 0 { budget.charge(bytes)?; }
+    let mut contributors = Vec::with_capacity(taken);
+    for (row, occurrence) in selected.into_iter().take(taken) {
         let label = visibility.and_then(|column| row.visibility_label(column)).map(<[u8]>::to_vec);
-        size = size.saturating_add(label.as_ref().map_or(0, Vec::len));
-        let units = row.units;
-        size = units.iter().fold(size, |size, unit| size.saturating_add(size_of::<Vec<u8>>()).saturating_add(unit.len()));
-        let mut columns = BTreeMap::new();
-        for (name, value) in row.columns.into_iter().filter(|(name, _)| request.columns.contains(name)) {
-            let encoded = bincode::serialized_size(&value).map_err(|_| AnswerReadToken::invalid())?;
-            let encoded = usize::try_from(encoded).map_err(|_| AnswerReadToken::invalid())?;
-            size = size.saturating_add(size_of::<(String, Value)>()).saturating_add(name.len().saturating_mul(2)).saturating_add(encoded.saturating_mul(4));
-            columns.insert(name, value);
-        }
-        let Some(left) = cursor::spend(remaining, size as u64) else {
-            if contributors.is_empty() { return Err(AnswerReadToken::invalid()); }
-            break;
-        };
-        budget.charge(size as u64)?;
-        remaining = left;
-        contributors.push(Contributor { id: row.id, place: row.place, label, units, valid: row.valid, columns, occurrence });
+        let columns = row.columns.into_iter().filter(|(name, _)| request.columns.contains(name)).collect();
+        contributors.push(Contributor { id: row.id, place: row.place, label, units: row.units, valid: row.valid, columns, occurrence });
     }
-    let more = !exhausted || contributors.len() < known;
     let prior = after.map(|at| (at.key.as_slice(), at.valid_from));
     let next = match cursor::finish(count, delivered, prior, &contributors, more, |item| {
         (rtdb_value::place::row_key(&item.place, &item.id), item.valid.from)
@@ -281,6 +267,24 @@ pub async fn page<S: SectionSource>(
         cursor::End::More(key, valid_from, delivered) => Some(Position { key, valid_from, delivered }),
     };
     Ok(Page { contributors, next })
+}
+
+/// Projected working bytes, including names and encoding allowance. The
+/// probe borrows even the first row that cannot be admitted to this page.
+fn projected_bytes(row: &Row, visibility: Option<&str>, columns: &BTreeSet<String>) -> Result<u64> {
+    let mut size = size_of::<Contributor>().saturating_add(row.id.len()).saturating_add(row.place.len());
+    let label = visibility.and_then(|column| row.visibility_label(column));
+    size = size.saturating_add(label.map_or(0, <[u8]>::len));
+    for unit in &row.units {
+        size = size.saturating_add(size_of::<Vec<u8>>()).saturating_add(unit.len());
+    }
+    for (name, value) in &row.columns {
+        if !columns.contains(name) { continue; }
+        let encoded = bincode::serialized_size(value).map_err(|_| AnswerReadToken::invalid())?;
+        let encoded = usize::try_from(encoded).map_err(|_| AnswerReadToken::invalid())?;
+        size = size.saturating_add(size_of::<(String, Value)>()).saturating_add(name.len().saturating_mul(2)).saturating_add(encoded.saturating_mul(4));
+    }
+    Ok(size as u64)
 }
 
 fn frontier(cursor: Option<&SectionCursor>) -> Option<&[u8]> {
@@ -353,6 +357,18 @@ mod tests {
         assert_eq!(cursor::spend(remaining, 1), Some(0));
         assert_eq!(cursor::spend(0, 1), None);
         assert_eq!(cursor::spend(u64::MAX, u64::MAX), Some(0));
+    }
+
+    #[test]
+    fn measurement_stops_at_the_first_unaffordable_occurrence_or_the_row_cap() {
+        let cost = |size: &u64| if *size == u64::MAX { Err("measurement") } else { Ok(*size) };
+        assert_eq!(cursor::fill(&[], 3, cost), Ok(Some((0, 0))));
+        assert_eq!(cursor::fill(&[4, u64::MAX], 3, cost), Ok(None));
+        assert_eq!(cursor::fill(&[1, 2, 0, 1, u64::MAX], 3, cost), Ok(Some((3, 3))));
+        assert_eq!(cursor::fill(&[1, u64::MAX], 3, cost), Err("measurement"));
+        let mut capped = vec![0; PAGE_OCCURRENCES];
+        capped.push(u64::MAX);
+        assert_eq!(cursor::fill(&capped, 0, cost), Ok(Some((PAGE_OCCURRENCES, 0))));
     }
 
     #[test]

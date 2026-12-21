@@ -602,6 +602,101 @@ theorem fill_maximal (cost : T → Nat) (slots limit : Nat) (page tail : List T)
       have next := ih n (limit - cost x) ⟨by omega, by omega⟩
       simpa only [List.cons_append, fill, paid, List.length_cons] using Nat.succ_le_succ next
 
+variable {ε : Type}
+
+/-- The page probe returns the number to project and the single charge.
+Only the next measurement is inspected, and only while a slot remains.
+An oversized first row and a failed measurement are distinct refusals. -/
+def measured (probe : T → Except ε Nat) (limit : Nat) :
+    Nat → Nat → Nat → List T → Except ε (Option (Nat × Nat))
+  | 0, i, remaining, _ => .ok (some (i, limit - remaining))
+  | _ + 1, i, remaining, [] => .ok (some (i, limit - remaining))
+  | n + 1, i, remaining, x :: xs =>
+    match probe x with
+    | .error e => .error e
+    | .ok bytes =>
+      match spend remaining bytes with
+      | none => .ok (if i = 0 then none else some (i, limit - remaining))
+      | some left => measured probe limit n (i + 1) left xs
+
+/-- A measurement failure is reported exactly when a slot is available
+after a completely measured, affordable prefix. A malformed row beyond
+either stopping boundary cannot affect this page. -/
+theorem measured_error_iff (probe : T → Except ε Nat) (limit slots i remaining : Nat)
+    (rows : List T) (e : ε) :
+    measured probe limit slots i remaining rows = .error e ↔
+      ∃ (pre : List T) (bad : T) (tail : List T) (prices : List Nat),
+        rows = pre ++ bad :: tail ∧ pre.length < slots ∧
+        pre.map probe = prices.map Except.ok ∧ prices.sum ≤ remaining ∧ probe bad = .error e := by
+  constructor
+  · intro failed
+    induction slots generalizing i remaining rows with
+    | zero => simp [measured] at failed
+    | succ n ih =>
+      cases rows with
+      | nil => simp [measured] at failed
+      | cons x xs =>
+        cases read : probe x with
+        | error reason =>
+          have same : reason = e := by simpa [measured, read] using failed
+          exact ⟨[], x, xs, [], rfl, Nat.zero_lt_succ _, rfl, Nat.zero_le _, by rw [read, same]⟩
+        | ok price =>
+          cases paid : spend remaining price with
+          | none => simp [measured, read, paid] at failed
+          | some left =>
+            have rest : measured probe limit n (i + 1) left xs = .error e := by
+              simpa [measured, read, paid] using failed
+            obtain ⟨pre, bad, tail, prices, eq, room, reads, fits, broken⟩ := ih _ _ _ rest
+            have debit := spend_iff.mp paid
+            refine ⟨x :: pre, bad, tail, price :: prices, ?_, Nat.succ_lt_succ room, ?_, ?_, broken⟩
+            · rw [eq, List.cons_append]
+            · rw [List.map_cons, List.map_cons, read, reads]
+            · rw [List.sum_cons]; omega
+  · rintro ⟨pre, bad, tail, prices, rfl, room, reads, fits, broken⟩
+    induction pre generalizing slots i remaining prices with
+    | nil =>
+      cases slots with
+      | zero => simp at room
+      | succ n => simp [measured, broken]
+    | cons x xs ih =>
+      cases slots with
+      | zero => simp at room
+      | succ n =>
+        cases prices with
+        | nil => simp at reads
+        | cons price rest =>
+          simp only [List.map_cons, List.cons.injEq] at reads
+          rw [List.sum_cons] at fits
+          have paid : spend remaining price = some (remaining - price) := spend_iff.mpr (by omega)
+          have next := ih n (i + 1) (remaining - price) rest
+            (Nat.lt_of_succ_lt_succ room) reads.2 (by omega)
+          simpa [measured, reads.1, paid] using next
+
+/-- On total measurements the cursor charges exactly the maximal prefix
+used by the minimum-request schedule. This includes zero-price rows
+after an exact fit. -/
+theorem measured_fill (cost : T → Nat) (limit slots i remaining : Nat)
+    (rows : List T) (available : 0 < i + slots) (bound : remaining ≤ limit) :
+    let page := fill cost slots remaining rows
+    measured (fun x => (Except.ok (cost x) : Except ε Nat)) limit slots i remaining rows =
+      .ok (if i + page.length = 0 ∧ 0 < rows.length then none
+           else some (i + page.length, limit - remaining + (page.map cost).sum)) := by
+  induction slots generalizing i remaining rows with
+  | zero =>
+    have started : i ≠ 0 := by omega
+    simp [fill, measured, started]
+  | succ n ih =>
+    cases rows with
+    | nil => simp [fill, measured]
+    | cons x xs =>
+      cases paid : spend remaining (cost x) with
+      | none => simp [fill, measured, paid]
+      | some left =>
+        have debit := spend_iff.mp paid
+        have balance : limit - left = limit - remaining + cost x := by omega
+        have rest := ih (i + 1) left xs (by omega) (by omega)
+        simpa [fill, measured, paid, balance, Nat.succ_add, Nat.add_assoc] using rest
+
 /-- A legal schedule preserves order, charges every row exactly once and
 never sends an empty page. The empty selection requires no requests. -/
 def Schedule (cost : T → Nat) (slots limit requests : Nat) (rows : List T)

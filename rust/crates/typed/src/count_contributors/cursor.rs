@@ -188,6 +188,82 @@ pub(super) fn spend(remaining: u64, cost: u64) -> Option<u64> {
     remaining.checked_sub(cost)
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) type Measure<T, E> = spec_fn(T) -> Result<u64, E>;
+
+/// Consume successive measured occurrences. The first failing measurement
+/// is observable only if the occurrence limit has not already stopped us.
+pub(super) open spec fn measured<T, E>(
+    rows: Seq<T>, cost: Measure<T, E>, limit: u64, remaining: u64, i: usize,
+) -> Result<Option<(usize, u64)>, E>
+    decreases rows.len() - i,
+{
+    let done = Ok(Some((i, (limit - remaining) as u64)));
+    if i >= rows.len() || i >= PAGE_OCCURRENCES {
+        done
+    } else {
+        match cost(rows[i as int]) {
+            Err(error) => Err(error),
+            Ok(bytes) => if bytes <= remaining {
+                measured(rows, cost, limit, (remaining - bytes) as u64, (i + 1) as usize)
+            } else if i == 0 { Ok(None) } else { done },
+        }
+    }
+}
+
+}
+
+/// Measure before allocating the projected page. Return the number of
+/// occurrences and their single charge, or refuse an oversized first row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(cost): Ghost<Measure<T, E>>
+    requires
+        forall|item: &T| #[trigger] measure.requires((item,)),
+        forall|item: &T, value: Result<u64, E>| #[trigger] measure.ensures((item,), value)
+            ==> cost(*item) == value,
+    ensures
+        out == measured(rows@, cost, limit, limit, 0),
+        out matches Ok(Some((taken, bytes))) ==> (
+            taken <= rows@.len() && taken <= PAGE_OCCURRENCES && bytes <= limit
+            && (taken == 0 <==> rows@.len() == 0)
+        ),
+))]
+pub(super) fn fill<T, E, M>(rows: &[T], limit: u64, measure: M) -> Result<Option<(usize, u64)>, E>
+where
+    M: Fn(&T) -> Result<u64, E>,
+{
+    let mut remaining = limit;
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= rows@.len(), i <= PAGE_OCCURRENCES, remaining <= limit,
+            measured(rows@, cost, limit, limit, 0) == measured(rows@, cost, limit, remaining, i),
+            forall|item: &T| #[trigger] measure.requires((item,)),
+            forall|item: &T, value: Result<u64, E>| #[trigger] measure.ensures((item,), value)
+                ==> cost(*item) == value,
+        decreases rows@.len() - i,
+    ))]
+    while i < rows.len() && i < PAGE_OCCURRENCES {
+        let row = &rows[i];
+        let result = measure(row);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(measure.ensures((row,), result)); }
+        let bytes = match result {
+            Err(error) => return Err(error),
+            Ok(bytes) => bytes,
+        };
+        let Some(left) = spend(remaining, bytes) else {
+            if i == 0 { return Ok(None); }
+            return Ok(Some((i, limit - remaining)));
+        };
+        remaining = left;
+        i += 1;
+    }
+    Ok(Some((i, limit - remaining)))
+}
+
 pub(super) enum End {
     Invalid,
     Complete,

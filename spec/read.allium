@@ -716,6 +716,8 @@ entity TypedRead {
     -- A page walks the selected places in storage order from its position in bounded windows until it holds one admitted row beyond the page or the selection ends, so a complete redemption visits each selected row a bounded number of times however many pages it takes.
     -- A page refuses if two delivered rows share a storage key and valid start or fail to advance in that order, including across its predecessor boundary.
     -- Each page takes the longest ordered prefix that fits both the occurrence limit and the projected byte limit.
+    -- Measure from borrowed rows through the first unaffordable occurrence or the row limit.
+    -- Charge the admitted prefix once before allocating its projected contributors. A failed measurement or oversized first occurrence incurs no projection charge.
     -- An exact fit is admitted, and a first occurrence exceeding the byte limit refuses without issuing a successor.
     -- A page that names a successor contains at least one contributor and has delivered fewer than the count.
     -- A terminal page must reach the held count exactly.
