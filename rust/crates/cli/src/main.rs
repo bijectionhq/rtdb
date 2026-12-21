@@ -29,6 +29,9 @@ use tokio_util::sync::CancellationToken;
 
 const LOCAL_PROCESS_PROTOCOL: u32 = 3;
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> std::process::ExitCode {
     use std::process::ExitCode;
     let runtime = match tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES).enable_all().build() {

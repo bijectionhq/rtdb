@@ -163,6 +163,7 @@ aws-sdk-dynamodb = { version = "=1.140.0", default-features = false, features = 
 uuid = { version = "1", features = ["serde", "v4"] }
 url = "2"
 zeroize = "=1.9.1"
+mimalloc = "0.1"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
