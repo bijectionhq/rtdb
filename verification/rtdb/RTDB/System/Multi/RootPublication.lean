@@ -341,6 +341,24 @@ structure Publication (line : Log.Logkeeper.Timeline H d0 key states) (src : Sou
 variable {line : Log.Logkeeper.Timeline H d0 key states} {src : Source B V A}
   {store : Store A D} {i : Nat} {image : Image A} {ref : RootRef Nat D}
 
+/-- Count the two successful inventory edits at the same slot that
+supplies the winner. The tag is local to this recording of the CASes. -/
+theorem Publication.generation (x : Publication line src store i p image ref) :
+    let book := p.finish (store.digest (writePages image)) x.prior x.checks
+    book.tag = x.prior.tag + 2 ∧
+    (book.value.roots p.id.through).winner = some (store.digest (writePages image)) := by
+  intro book
+  let d := store.digest (writePages image)
+  have stagedTag : (p.pending d x.prior).tag = x.prior.tag + 1 := by
+    simp [Plan.pending, write, cas, Nat.not_lt.mpr x.current]
+  have epoch : (p.pending d x.prior).value.epoch = p.epoch := by
+    simp [Plan.pending, write, cas, Nat.not_lt.mpr x.current, NativePublication.Inventory.edit]
+  have finished : book = p.registered d x.prior := by
+    simp only [book, d, Plan.finish, x.accepted, ite_true]
+  rw [finished]
+  refine ⟨?_, winner x.current x.free x.ready x.ordered⟩
+  simp [Plan.registered, write, cas, epoch, stagedTag]
+
 /-- Neither a free-standing checkpoint nor a winner/protection premise.
 The ghost record function is obtained from the installed segment alone. -/
 def published (x : Publication line src store i p image ref) :

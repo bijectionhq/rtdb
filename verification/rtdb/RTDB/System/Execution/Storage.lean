@@ -115,6 +115,40 @@ private theorem written_object_present_or_granted {Value : Type} {backend : Back
           deleted ⟨node, deletedAt⟩))
     · exact Or.inr (published_grant_persists step previous)
 
+private theorem created_object_present {Value : Type} {backend : Backend Value}
+    {before after : State backend} {node : NodeId} {key : ObjectKey} {bytes : ByteArray}
+    (step : Next before (.object node (.put key bytes true)) after) :
+    after.store.objects key = some bytes := by
+  cases step with
+  | object _ accepted =>
+    cases accepted
+    exact update_at _ _ _
+
+/-- Reachability at the read suffices. Any intervening deletion would
+have left a permanent grant incompatible with this very ledger revision. -/
+theorem created_read_exact {Value : Type} {backend : Backend Value}
+    (run : Run (machine backend)) {key : ObjectKey} {bytes : ByteArray}
+    {start finish writer node : Nat} {returned : Option ByteArray} {ledger : Ledger}
+    (ordered : start < finish)
+    (initial : LedgerReady ((run.state 0).store.ledgers key.incarnation))
+    (put : run.action start = .object writer (.put key bytes true))
+    (current : (run.state finish).store.ledgers key.incarnation = some ledger)
+    (reached : ledger.image.reach (.obj key))
+    (read : run.action finish = .object node (.read key returned)) :
+    (run.state finish).store.objects key = some bytes ∧ returned = some bytes := by
+  have create := run.next start
+  rw [put] at create
+  have written := created_object_present create
+  rcases written_object_present_or_granted run (Nat.succ_le_of_lt ordered) written with
+    stored | ⟨granting, recorded, granted⟩
+  · have step := run.next finish
+    rw [read] at step
+    exact ⟨stored, (object_read_observes_store step).trans stored⟩
+  · rw [current] at recorded
+    cases recorded
+    exact False.elim ((ledger_stays_ready run key.incarnation initial finish ledger current).1.1
+      _ reached (Or.inl granted))
+
 /-- The native provider premise follows from the actual composed object and ledger transitions. -/
 def storePhysicalAt {Value : Type} {backend : Backend Value} (run : Run (machine backend))
     (db : DatabaseId) (time : Nat) {ledger : Ledger}
