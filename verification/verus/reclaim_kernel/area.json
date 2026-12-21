@@ -1,5 +1,5 @@
 {
-  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only through a settled physical archive prefix and is idempotent on retry. The physical frontier is the largest cut bounded by the authenticated chain and every unsettled copy. The BTree index accepts exactly unambiguous rows and resolves every named successor, rejecting duplicate identities and competing links. The bounded walk validates origin and geometry. It can stop early only at a missing successor or a gap. Each certified local frame has settled coverage and rescanning chain leases is redundant. Terminal disposal requires the exact last identity and position. A full walk covers each journal row exactly once and returns the latest settled lease. Completeness is derived from the observed rows. Live predecessor admission checks the exact linked barrier and all relevant unsettled copies. These checks imply settlement of the entire prefix, including repeated empty spans. S3 version identity. One row orders live admission, retry, withdrawal, terminal deletion and settlement. Every live retry has an uninterrupted prepared source. A terminal operation grants no live authority, and the first settlement deadline survives every later edit. Every accepted edit preserves precisely the complete descriptions common to the earlier row and offered evidence. Live sends require all known ancestry. Settlement rechecks the acknowledged recovery span. Complete reads, pending work, lease readback, later send decisions and a delayed withdrawal distinguish every pair of valid rows. A positive lease observation after registration places that decision in the original unswept row lifetime. A generation counts successful new authority intervals. A row changes monotonically, conditional deliveries refine one logical history and a delayed duplicate cannot apply twice. Exactly 2^128 single-sender intervals are reachable on one span before live exhaustion. A combined delivery and lease trace recovers the actual prepared write before every live send and the first installed acknowledgement for every pre-seal deadline.",
+  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only through a settled physical archive prefix and is idempotent on retry. The physical frontier is the largest cut bounded by the authenticated chain and every unsettled copy. The BTree index accepts exactly unambiguous rows and resolves every named successor, rejecting duplicate identities and competing links. The bounded walk validates origin and geometry. It can stop early only at a missing successor or a gap. Each certified local frame has an expired settlement and so does every overlapping copy, including unlinked and empty segments. Rescanning chain leases is redundant. Terminal disposal requires the exact last identity and position. A full walk covers each journal row exactly once and returns the latest settled lease. Completeness is derived from the observed rows. Live predecessor admission checks the exact linked barrier and all relevant unsettled copies. These checks imply settlement of the entire prefix, including repeated empty spans. S3 version identity. One row orders live admission, retry, withdrawal, terminal deletion and settlement. Every live retry has an uninterrupted prepared source. A terminal operation grants no live authority, and the first settlement deadline survives every later edit. Every accepted edit preserves precisely the complete descriptions common to the earlier row and offered evidence. Live sends require all known ancestry. Settlement rechecks the acknowledged recovery span. Complete reads, pending work, lease readback, later send decisions and a delayed withdrawal distinguish every pair of valid rows. A positive lease observation after registration places that decision in the original unswept row lifetime. A generation counts successful new authority intervals. A row changes monotonically, conditional deliveries refine one logical history and a delayed duplicate cannot apply twice. Exactly 2^128 single-sender intervals are reachable on one span before live exhaustion. A combined delivery and lease trace recovers the actual prepared write before every live send and the first installed acknowledgement for every pre-seal deadline. Collection, live admission and terminal receipts derive links and settlement from one borrowed journal. Only value conversion and the keeper deadline judgement remain external projections.",
   "flags": [
     "--edition",
     "2024",
@@ -102,9 +102,134 @@
     "proof::laws::before_sweep": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::prepared_delivery_before_send": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::settlement_from_delivery": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::laws::registration_survives_lost_reply_but_not_sweep": "verification/verus/reclaim_kernel/laws.rs"
+    "proof::laws::registration_survives_lost_reply_but_not_sweep": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::frontier::link_reader": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::frontier::collection": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::frontier::predecessor": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::frontier::terminal": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::laws::release_covers_rows": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::row_release_iff": "verification/verus/reclaim_kernel/laws.rs"
   },
   "controls": {
+    "rows_invent_origin": {
+      "defect": "Invent a beginning for a named-only segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "Link { id: key(id), predecessor: span.predecessor, begins_log: span.begins_log,",
+          "replace": "Link { id: key(id), predecessor: span.predecessor, begins_log: true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "link_reader",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "rows_erase_parent": {
+      "defect": "Discard a stored predecessor while constructing a link.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "Link { id: key(id), predecessor: span.predecessor, begins_log: span.begins_log,",
+          "replace": "Link { id: key(id), predecessor: None, begins_log: span.begins_log,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "link_reader",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "rows_substitute_key": {
+      "defect": "Substitute another segment identity for the observed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "Link { id: key(id), predecessor: span.predecessor, begins_log: span.begins_log,",
+          "replace": "Link { id: 0, predecessor: span.predecessor, begins_log: span.begins_log,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "link_reader",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "rows_omit_pending": {
+      "defect": "Release an unacknowledged copy from the all-copy bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "Some(until) => !expired(until),\n                None => true,",
+          "replace": "Some(until) => !expired(until),\n                None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "collection",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "rows_reverse_expiry": {
+      "defect": "Release a key whose lease is still live.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "Some(until) => !expired(until),",
+          "replace": "Some(until) => expired(until),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "collection",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "rows_admit_sender": {
+      "defect": "Treat a live sender registration as predecessor settlement.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "rows[i].1.state.deadline().is_some()",
+          "replace": "rows[i].1.state.prepared()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "predecessor",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "rows_invent_deadline": {
+      "defect": "Invent a receipt deadline for an unsettled row.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "Some(until) => Some(micros(until)),\n                None => None,",
+          "replace": "Some(until) => Some(micros(until)),\n                None => Some(i64::MIN),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "terminal",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
     "sweep_before_seal": {
       "defect": "Erase a journal row on an unsealed sweep attempt.",
       "mutate": [
@@ -1360,6 +1485,28 @@
         {
           "file": "rust/crates/reclaim/src/history.rs",
           "function": "below_history_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rows_erase_lease_and_contract": {
+      "defect": "Treat acknowledgment as lease expiry in both the collector and its projection contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "SegmentRetirementState::Settled(deadline) => !past(deadline),",
+          "replace": "SegmentRetirementState::Settled(_) => false,"
+        },
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "Some(until) => !expired(until),",
+          "replace": "Some(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "row_release_iff",
           "category": "postcondition not satisfied"
         }
       ]

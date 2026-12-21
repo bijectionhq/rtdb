@@ -697,9 +697,11 @@ The walk checks each position, the predecessor identity, the authenticated begin
 A missing successor or a numeric gap ends the prefix.
 An invalid proposal, duplicate identity or ambiguous link supplies no coverage beyond the local beginning.
 The [coverage proof](../../verification/verus/reclaim_kernel/laws.rs) derives contiguous coverage and maximality of the cut for the observed walk.
-Each certified local frame has a settled, expired covering segment.
+The production collection, predecessor and terminal decisions read identity, ancestry, span and settlement from the same borrowed row at each index.
+Each certified local frame has a settled covering segment with an expired key lease.
+Every competing copy in that range also has an expired settlement, including empty spans and rows outside the linked walk.
 Every unsettled linked segment already contributes its own base to the global bound, so a separate lease scan of the linked chain cannot change the result.
-The proof needs authentic headers, complete journal projections and an accurate keeper deadline judgment.
+The proof needs authentic headers, complete enumeration of the journal, faithful key and deadline conversions and an accurate keeper deadline judgment.
 Verus checks the index construction, duplicate detection and lookup against the standard library contracts for `BTreeSet` and `BTreeMap`.
 When a complete unambiguous chain exists, the walk recovers exactly that order.
 

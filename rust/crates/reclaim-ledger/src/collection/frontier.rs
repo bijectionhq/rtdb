@@ -3,6 +3,9 @@
 #![allow(unexpected_cfgs)]
 
 use std::collections::{BTreeMap, BTreeSet};
+use super::retirement::Row;
+#[cfg(verus_keep_ghost)]
+use super::retirement::SegmentRetirementState;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -661,4 +664,155 @@ where
         return false;
     };
     order.contains(&position)
+}
+
+// All three decisions use the same observed rows. Identity conversion
+// and interpretation of a deadline remain at the typed boundary.
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) type Projection<I, O> = spec_fn(I) -> O;
+
+pub(super) open spec fn projects<I, O, F: Fn(I) -> O>(f: F, view: Projection<I, O>) -> bool {
+    &&& forall|x: I| #[trigger] call_requires(f, (x,))
+    &&& forall|x: I, y: O| #[trigger] call_ensures(f, (x,), y) ==> y == view(x)
+}
+
+pub(super) open spec fn row_links<I, D>(
+    rows: Seq<(I, Row<D>)>, identity: Projection<I, u128>,
+) -> Seq<Link> {
+    Seq::new(rows.len(), |i: int| {
+        let span = rows[i].1.extent;
+        Link { id: identity(rows[i].0), predecessor: span.predecessor, begins_log: span.begins_log,
+            base: span.base, end: span.end }
+    })
+}
+
+pub(super) open spec fn row_holds<I, D>(
+    rows: Seq<(I, Row<D>)>, past: Projection<D, bool>,
+) -> Seq<bool> {
+    Seq::new(rows.len(), |i: int| match rows[i].1.state {
+        SegmentRetirementState::Settled(deadline) => !past(deadline),
+        _ => true,
+    })
+}
+
+pub(super) open spec fn row_settled<I, D>(rows: Seq<(I, Row<D>)>) -> Seq<bool> {
+    Seq::new(rows.len(), |i: int| rows[i].1.state is Settled)
+}
+
+pub(super) open spec fn row_deadlines<I, D>(
+    rows: Seq<(I, Row<D>)>, view: Projection<D, i64>,
+) -> Seq<Option<i64>> {
+    Seq::new(rows.len(), |i: int| match rows[i].1.state {
+        SegmentRetirementState::Settled(deadline) => Some(view(deadline)),
+        _ => None,
+    })
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires projects(key, identity@),
+    ensures observes(out, row_links(rows@, identity@)),
+))]
+pub(super) fn link_reader<'a, I: Copy, D: Copy, K: Fn(I) -> u128 + Copy + 'a>(
+    rows: &'a [(I, Row<D>)], key: K,
+    #[cfg(verus_keep_ghost)] identity: Ghost<Projection<I, u128>>,
+) -> impl Fn(usize) -> Link + Copy + 'a {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires i < rows@.len(),
+        ensures out == row_links(rows@, identity@)[i as int],
+    ))]
+    move |i: usize| -> Link {
+        let (id, row) = rows[i];
+        let span = row.extent;
+        Link { id: key(id), predecessor: span.predecessor, begins_log: span.begins_log,
+            base: span.base, end: span.end }
+    }
+}
+
+/// Only settlement followed by positive expiry releases a copy.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires projects(key, identity@), projects(expired, past@),
+    ensures observed_frontier(row_links(rows@, identity@),
+        copies(row_links(rows@, identity@), row_holds(rows@, past@)), out),
+))]
+pub(super) fn collection<I: Copy, D: Copy, K: Fn(I) -> u128 + Copy, P: Fn(D) -> bool>(
+    rows: &[(I, Row<D>)], key: K, expired: P,
+    #[cfg(verus_keep_ghost)] identity: Ghost<Projection<I, u128>>,
+    #[cfg(verus_keep_ghost)] past: Ghost<Projection<D, bool>>,
+) -> u64 {
+    let link_at = link_reader(rows, key, #[cfg(verus_keep_ghost)] identity);
+    let held = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+            requires i < rows@.len(),
+            ensures out == row_holds(rows@, past@)[i as int],
+        ))]
+        |i: usize| -> bool {
+            match rows[i].1.state.deadline() {
+                Some(until) => !expired(until),
+                None => true,
+            }
+        }
+    };
+    from_journal(
+        rows.len(), link_at, held,
+        #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(row_links(rows@, identity@)) },
+        #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(row_holds(rows@, past@)) },
+    )
+}
+
+/// Live admission requires settlement alone, including unexpired leases.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires projects(key, identity@),
+    ensures admission(row_links(rows@, identity@), row_settled(rows@), id, base, end, out),
+))]
+pub(super) fn predecessor<I: Copy, D: Copy, K: Fn(I) -> u128 + Copy>(
+    id: u128, base: u64, end: u64, rows: &[(I, Row<D>)], key: K,
+    #[cfg(verus_keep_ghost)] identity: Ghost<Projection<I, u128>>,
+) -> bool {
+    let link_at = link_reader(rows, key, #[cfg(verus_keep_ghost)] identity);
+    let is_settled = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+            requires i < rows@.len(),
+            ensures out == row_settled(rows@)[i as int],
+        ))]
+        |i: usize| -> bool { rows[i].1.state.deadline().is_some() }
+    };
+    predecessor_settled(
+        id, base, end, rows.len(), link_at, is_settled,
+        #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(row_links(rows@, identity@)) },
+        #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(row_settled(rows@)) },
+    )
+}
+
+/// The terminal receipt needs the greatest deadline on the exact chain.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires projects(key, identity@), projects(micros, view@),
+    ensures terminal_result(row_links(rows@, identity@), row_deadlines(rows@, view@), last, end, out),
+))]
+pub(super) fn terminal<I: Copy, D: Copy, K: Fn(I) -> u128 + Copy, M: Fn(D) -> i64>(
+    last: u128, end: u64, rows: &[(I, Row<D>)], key: K, micros: M,
+    #[cfg(verus_keep_ghost)] identity: Ghost<Projection<I, u128>>,
+    #[cfg(verus_keep_ghost)] view: Ghost<Projection<D, i64>>,
+) -> Option<i64> {
+    let link_at = link_reader(rows, key, #[cfg(verus_keep_ghost)] identity);
+    let read_deadline = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+            requires i < rows@.len(),
+            ensures out == row_deadlines(rows@, view@)[i as int],
+        ))]
+        |i: usize| -> Option<i64> {
+            match rows[i].1.state.deadline() {
+                Some(until) => Some(micros(until)),
+                None => None,
+            }
+        }
+    };
+    tiled_deadline(
+        last, end, rows.len(), link_at, read_deadline,
+        #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(row_links(rows@, identity@)) },
+        #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(row_deadlines(rows@, view@)) },
+    )
 }

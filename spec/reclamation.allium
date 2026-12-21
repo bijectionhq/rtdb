@@ -424,6 +424,8 @@ rule EraseFrameDestruction {
     -- Every `Tombstoned` predecessor observation persists its authentic extent (`begins_log` preserved or monotonically upgraded from an authenticated genesis, never fabricated from absence) before keepers can purge that segment.
     -- `segment_collection_frontier` never manufactures `begins_log` at position 1, blocks on unsettled empty segments and overlapping copies, and advances only across expired `Settled` extents (`now.lower >= deadline`).
     -- The first unproved position is the greatest cut bounded by the linked end plus one and every unsettled copy reaching the local beginning.
+    -- Each local position before a certified archive bound has an expired settlement covering it.
+    -- Every other copy in range must also have an expired settlement, including empty and unlinked copies.
     -- Duplicate segment identities and competing successors, including competing beginnings, refuse the index.
     -- Each proposed successor must identify an observed journal entry whose parent matches the previous identity and whose base follows the previous end.
     -- The walk begins at an authenticated origin and takes at most one step per journal row.

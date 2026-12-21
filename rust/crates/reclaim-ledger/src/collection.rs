@@ -967,10 +967,8 @@ pub fn segment_collection_frontier(
     now: rtdb_log::Witnessed,
     retirements: &[(Uuid, SegmentRetirement)],
 ) -> logkeeper_contract::Lsn {
-    logkeeper_contract::Lsn(frontier::from_journal(
-        retirements.len(),
-        |i| journal_link(&retirements[i]),
-        |i| retirements[i].1.state.deadline().is_none_or(|until| until.judge(now) != rtdb_log::DeadlineVerdict::Past),
+    logkeeper_contract::Lsn(frontier::collection(
+        retirements, |id| id.as_u128(), |until| until.judge(now) == rtdb_log::DeadlineVerdict::Past,
     ))
 }
 
@@ -995,10 +993,8 @@ fn ended_log_deadline(
     if let Some(whole) = whole {
         return (whole.end == end).then_some(whole.lease_deadline);
     }
-    frontier::tiled_deadline(
-        terminal.as_u128(), end, retirements.len(),
-        |i| journal_link(&retirements[i]),
-        |i| retirements[i].1.state.deadline().map(rtdb_log::WitnessedDeadline::as_micros),
+    frontier::terminal(
+        terminal.as_u128(), end, retirements, |id| id.as_u128(), rtdb_log::WitnessedDeadline::as_micros,
     ).map(rtdb_log::WitnessedDeadline::from_micros)
 }
 
@@ -1077,22 +1073,7 @@ pub fn journal_tiles_predecessor_prefix(
     barrier_base: u64,
     barrier_end: u64,
 ) -> bool {
-    frontier::predecessor_settled(
-        barrier.as_u128(), barrier_base, barrier_end, retirements.len(),
-        |i| journal_link(&retirements[i]),
-        |i| retirements[i].1.state.deadline().is_some(),
-    )
-}
-
-fn journal_link((id, row): &(Uuid, SegmentRetirement)) -> frontier::Link {
-    let extent = row.extent;
-    frontier::Link {
-        id: id.as_u128(),
-        predecessor: extent.predecessor,
-        begins_log: extent.begins_log,
-        base: extent.base,
-        end: extent.end,
-    }
+    frontier::predecessor(barrier.as_u128(), barrier_base, barrier_end, retirements, |id| id.as_u128())
 }
 
 fn segment_retirement_prefix(database: Uuid) -> String {
@@ -2898,11 +2879,11 @@ mod tests {
         let empty = row(2, 1, 0, false, SegmentRetirementState::Settled(until(20)));
         let barrier = row(3, 1, 5, false, SegmentRetirementState::Settled(until(12)));
         let linked_prefix = |rows: &[(Uuid, SegmentRetirement)]| {
-            frontier::linked_indices(rows.len(), None, |i| journal_link(&rows[i]))
+            frontier::linked_indices(rows.len(), None, frontier::link_reader(rows, |id| id.as_u128()))
         };
         let shuffled = [empty, initial, barrier];
         assert_eq!(linked_prefix(&shuffled), Some(vec![1, 0, 2]));
-        let link = |i: usize| journal_link(&shuffled[i]);
+        let link = frontier::link_reader(&shuffled, |id| id.as_u128());
         assert_eq!(frontier::linked_indices(3, Some(2), link), Some(vec![]));
         assert_eq!(linked_prefix(&[initial, empty, empty]), None);
         assert_eq!(linked_prefix(&[initial, empty, (barrier.0, empty.1)]), None);

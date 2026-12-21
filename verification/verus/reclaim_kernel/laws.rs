@@ -1,7 +1,7 @@
 use crate::frontier::{
     Link, SegmentCopy, after_chain, blocks, clear_through, copies, distinct, ends_at, exact, expected_at,
-    first_in, follows, from_journal, indexed_link, last_end, malformed, matched, max_deadline,
-    observed_barrier, parent_at, predecessor_settled, proposed, sound_index, stopped, supported,
+    collection, first_in, follows, indexed_link, last_end, malformed, matched, max_deadline,
+    observed_barrier, parent_at, predecessor_settled, projects, proposed, row_holds, row_links, sound_index, stopped, supported,
     terminal_result, tight, tiled_deadline, walked,
 };
 use crate::production::{below_history_floor, certified_history_version, replacement_version};
@@ -193,55 +193,115 @@ proof fn linked_rows_tile(
     }
 }
 
-/// Compose the two production crates. The archive bound is a physical
-/// exclusive frontier, so equality suffices. The resulting receipt remains
-/// a logical version.
-fn collection_receipt_matches_journal(
-    links: &[Link], unsettled: &[bool],
-    candidate: u64, previous: u64, archive_bound: u64, stop: usize, position: u64,
+spec fn released<D>(row: Row<D>, past: spec_fn(D) -> bool) -> bool {
+    row.state matches Settled(deadline) && past(deadline)
+}
+
+proof fn row_release_iff<I, D>(
+    entries: Seq<(I, Row<D>)>, past: spec_fn(D) -> bool, i: int,
 )
-    requires
-        links@.len() == unsettled@.len(),
+    requires 0 <= i < entries.len(),
+    ensures !row_holds(entries, past)[i] <==> released(entries[i].1, past),
 {
-    let link_at = |i: usize| -> (answer: Link)
-        requires i < links@.len(),
-        ensures answer == links@[i as int],
-    {
-        links[i]
-    };
-    let held = |i: usize| -> (answer: bool)
-        requires i < unsettled@.len(),
-        ensures answer == unsettled@[i as int],
-    {
-        unsettled[i]
-    };
-    let frontier = from_journal(
-        links.len(), link_at, held, Ghost(links@), Ghost(unsettled@),
-    );
+}
+
+spec fn released_position<I, D>(
+    entries: Seq<(I, Row<D>)>, past: spec_fn(D) -> bool, position: u64,
+) -> bool {
+    exists|i: int| 0 <= i < entries.len()
+        && #[trigger] entries[i].1.extent.base <= position <= entries[i].1.extent.end
+        && released(entries[i].1, past)
+}
+
+/// Every position has an expired settlement, and every competing copy
+/// in range has one too. The latter includes empty and unlinked copies.
+spec fn released_range<I, D>(
+    entries: Seq<(I, Row<D>)>, past: spec_fn(D) -> bool, base: u64, cut: u64,
+) -> bool {
+    &&& forall|j: int| 0 <= j < entries.len() && #[trigger] entries[j].1.extent.base < cut
+        && (base <= entries[j].1.extent.end || base <= entries[j].1.extent.base)
+        ==> released(entries[j].1, past)
+    &&& forall|position: u64| base <= position < cut ==>
+        #[trigger] released_position(entries, past, position)
+}
+
+proof fn release_covers_rows<I, D>(
+    entries: Seq<(I, Row<D>)>, identity: spec_fn(I) -> u128, past: spec_fn(D) -> bool,
+    base: u64, cut: u64, order: Seq<usize>,
+)
+    requires ({
+        let links = row_links(entries, identity);
+        let rows = copies(links, row_holds(entries, past));
+        &&& follows(links, Some(base), order)
+        &&& supported(rows, rows.len() as int, base, after_chain(base, last_end(links, order)), cut)
+    }),
+    ensures released_range(entries, past, base, cut),
+{
+    let links = row_links(entries, identity);
+    let unsettled = row_holds(entries, past);
+    let rows = copies(links, unsettled);
+    linked_rows_tile(links, unsettled, order, Some(base), base);
+    let chain = selected_rows(rows, order);
+    assert forall|j: int| 0 <= j < entries.len() && #[trigger] entries[j].1.extent.base < cut
+        && (base <= entries[j].1.extent.end || base <= entries[j].1.extent.base)
+        implies released(entries[j].1, past) by {
+        assert(!blocks(rows[j], base));
+        row_release_iff(entries, past, j);
+    }
+    assert forall|position: u64| base <= position < cut implies
+        #[trigger] released_position(entries, past, position) by {
+        settled_coverage(rows, chain, base, chain.len() as int, cut, position);
+        let j = choose|j: int| 0 <= j < chain.len() && #[trigger] chain[j].base <= position <= chain[j].end
+            && !chain[j].unsettled;
+        let i = order[j] as int;
+        assert(0 <= i < entries.len());
+        assert(entries[i].1.extent.base <= position <= entries[i].1.extent.end);
+        row_release_iff(entries, past, i);
+        assert(released(entries[i].1, past));
+    }
+}
+
+/// Compose the installed rows and history admission. The archive bound
+/// is exclusive. The receipt is a logical version.
+fn collection_receipt_matches_journal<I: Copy, D: Copy, K: Fn(I) -> u128 + Copy, P: Fn(D) -> bool>(
+    entries: &[(I, Row<D>)], key: K, expired: P,
+    candidate: u64, previous: u64, archive_bound: u64, stop: usize,
+    Ghost(identity): Ghost<spec_fn(I) -> u128>, Ghost(past): Ghost<spec_fn(D) -> bool>,
+) -> (receipt: Option<u64>)
+    requires projects(key, identity), projects(expired, past),
+    ensures receipt matches Some(version) ==> {
+        let links = row_links(entries@, identity);
+        &&& version == candidate && previous < version
+        &&& (archive_bound <= 1 || (exists|base: u64|
+            #[trigger] first_in(links, links.len() as int, Some(base))
+                && released_range(entries@, past, base, archive_bound)))
+    },
+{
+    let frontier = collection(entries, key, expired, Ghost(identity), Ghost(past));
     let receipt = certified_history_version(candidate, previous, frontier, archive_bound);
     proof {
-        let rows = copies(links@, unsettled@);
-        if first_in(links@, links@.len() as int, None) {
-            assert(forall|i: int| 0 <= i < rows.len() ==> !(#[trigger] links@[i].begins_log));
+        let links = row_links(entries@, identity);
+        let unsettled = row_holds(entries@, past);
+        let rows = copies(links, unsettled);
+        if first_in(links, links.len() as int, None) {
+            assert(forall|i: int| 0 <= i < rows.len() ==> !(#[trigger] links[i].begins_log));
             assert((receipt is Some) == (previous < candidate && archive_bound <= 1));
         } else {
             let (base, order) = choose|base: u64, order: Seq<usize>| {
-                &&& first_in(links@, links@.len() as int, Some(base))
-                &&& #[trigger] follows(links@, Some(base), order)
-                &&& walked(links@, base, order)
-                &&& tight(rows, rows.len() as int, base, after_chain(base, last_end(links@, order)), frontier)
+                &&& first_in(links, links.len() as int, Some(base))
+                &&& #[trigger] follows(links, Some(base), order)
+                &&& walked(links, base, order)
+                &&& tight(rows, rows.len() as int, base, after_chain(base, last_end(links, order)), frontier)
             };
-            let last = last_end(links@, order);
+            let last = last_end(links, order);
             maximal_frontier(rows, base, after_chain(base, last), frontier, archive_bound);
             assert((receipt is Some) == (previous < candidate
                 && supported(rows, rows.len() as int, base, after_chain(base, last), archive_bound)));
-            linked_rows_tile(links@, unsettled@, order, Some(base), base);
+            linked_rows_tile(links, unsettled, order, Some(base), base);
             let chain = selected_rows(rows, order);
             let n = chain.len() as int;
-            if (receipt is Some) && base <= position < archive_bound {
-                settled_coverage(rows, chain, base, n, archive_bound, position);
-                assert(exists|i: int| 0 <= i < n && #[trigger] chain[i].base <= position <= chain[i].end
-                    && !chain[i].unsettled);
+            if receipt is Some {
+                release_covers_rows(entries@, identity, past, base, archive_bound, order);
             }
             if stop <= n && (stop < n ==> chain[stop as int].unsettled) {
                 chain_lease_rescan_is_redundant(rows, chain, base, stop as int, archive_bound);
@@ -251,6 +311,7 @@ fn collection_receipt_matches_journal(
             }
         }
     }
+    receipt
 }
 
 /// The checked index rules out two positions with the same identity.

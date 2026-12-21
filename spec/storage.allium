@@ -36,6 +36,7 @@
 -- An authenticated beginning and a local predecessor are exclusive. Neither means the ancestry remains unknown.
 -- The predecessor is the exact unsigned 128-bit identity in the checked segment link.
 -- The physical collection frontier comes only from the retained segment journal and the witnessed time.
+-- Each observed identity, link and settlement refer to the same journal row for the entire decision.
 -- Every unsettled segment whose base or end reaches the local beginning caps the frontier at its base, including empty segments.
 -- A journal without an authenticated beginning leaves the first unproved position at one.
 -- Every identity is unique and the index accepts at most one beginning and one successor per parent.
