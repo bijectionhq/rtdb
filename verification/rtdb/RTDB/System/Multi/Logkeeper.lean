@@ -4,6 +4,8 @@ import RTDB.Log.FrameCommitment
 import RTDB.Reclaim.Kernel
 import RTDB.System.Assumptions
 import RTDB.Writer.Session
+import RTDB.Writer.Suspension
+import Logkeeper.HotPublication
 
 set_option autoImplicit false
 
@@ -75,6 +77,52 @@ theorem capped_fork_page_numbers_child_records_at_the_keeper_positions :
     let records := ([7, 9] : List Nat).zipIdx (cap + 1)
     (7, 11) ∈ records ∧ (9, 12) ∈ records ∧ (7, 21) ∉ records := by
   decide
+
+namespace ObservedSeat
+
+open _root_.Logkeeper.HotPublication
+open RTDB.Writer.Suspension
+
+/-- The same successful readback and seat projection before and after a loss
+of ordinary authority. The request names the epoch returned by the seat.
+The separate suspension-register path starts vacant and clears at the fence
+it verified, with no later traffic. The parked fence and observed version at
+clear are external inputs, never inferred from the opening read.
+This concerns bound writer calls, not the erasure exception or service readiness. -/
+theorem grant_cut {K W D R X : Type} [DecidableEq K] {H : D → R → D} {d0 : D}
+    {t : Sys K W R X} {S T E epoch : Nat} {writer : W}
+    (opened : Opened H d0 t S T E epoch writer)
+    (suspendKey resumeKey fence observedVersion : Nat) (visible : epoch ≤ observedVersion) :
+    ∃ (prior : _root_.Logkeeper.HeadAnnex.Observation Nat)
+      (sent : _root_.Logkeeper.HeadAnnex.Record Nat)
+      (core : _root_.Logkeeper.WriterLifecycle.Core (Nat × W)),
+      _root_.Logkeeper.HeadAnnex.comparePut prior
+        (_root_.Logkeeper.HeadAnnex.sealCandidate prior T (prior.record.nonce + 1) true) = some sent ∧
+      _root_.Logkeeper.WriterLifecycle.start (some (T, writer)) (judge sent sent) = some core ∧
+      lease sent.version core sent = some ((T, writer), epoch) ∧
+      let request : RTDB.Writer.Suspension.Request := ⟨epoch, suspendKey⟩
+      let receipt : RTDB.Writer.Suspension.Receipt := ⟨request, fence⟩
+      let resume : Resume := ⟨receipt, resumeKey, fence⟩
+      let narrowing := Record.suspending request 0
+      let parked := Record.suspended receipt fence none 0
+      let cleared := Record.resuming resume observedVersion
+      routeScope .writerAuthority .vacant (some epoch) = .allowed ∧
+      RTDB.Writer.Suspension.Step .vacant narrowing ∧
+      routeScope .writerAuthority narrowing (some epoch) = .suspended ∧
+      RTDB.Writer.Suspension.Step narrowing parked ∧
+      routeScope .headsEvidence parked (some epoch) = .allowed ∧
+      RTDB.Writer.Suspension.Step parked cleared ∧
+      routeScope .writerAuthority cleared (some epoch) = .gone := by
+  obtain ⟨prior, sent, core, _, next, put, started, seated⟩ := opened.seated
+  have positive : 0 < epoch := by omega
+  refine ⟨prior, sent, core, put, started, seated, ?_⟩
+  dsimp only
+  refine ⟨?_, .beginFirst _ positive, ?_, .decide _ _, rfl,
+    .clear _ _ _ (Nat.zero_le _) visible, a_writer_seen_at_clear_is_gone _ _ _ visible⟩
+  · simp [routeScope, scopeDecision, Record.retiredThrough, Record.blocksCommits, Nat.ne_of_gt positive]
+  · simp [routeScope, scopeDecision, Record.retiredThrough, Record.blocksCommits, Nat.ne_of_gt positive]
+
+end ObservedSeat
 
 /-- Losing a seat invalidates its old callbacks even if the same node later
 wins it back. The new opener can itself have rolled before this observation. -/

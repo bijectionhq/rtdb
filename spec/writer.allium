@@ -1284,6 +1284,9 @@ entity CensusFencedAppend {
 }
 
 -- Suspension parks after the writer settles admitted work and fences its segment.
+-- ObservedSeat.grant_cut follows a bound ordinary call on the epoch read at seat opening.
+-- A matching Hot read confers no exemption from suspension or retirement at clear.
+-- Head evidence uses its own route and erasure retains its separate admission rule.
 -- A suspension scan classifies the exact entries already applied through its bound and reads the retained log when those entries are outside the replay prefix.
 -- The Park seal publishes the checked root and the prepared standing together.
 -- The suspension fence's physical position, optional time and frame digest come from the parked cut.
