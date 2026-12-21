@@ -711,6 +711,9 @@ rule DurablePrefixCuts {
     -- Compare at the exact applied ordinal by the stored frame digest if present.
     -- Without it require the same epoch and a held matching record and sections, propagating a failed decode.
     -- A successful anchor check returns the observed digest for subsequent reads (RTDB.Recovery.Tail.anchor_matches_iff, warm_identity).
+    -- A serving writer checking an unchanged head asks for one record. Reuse requires the exact fresh head, the same positive floor at or below it, a singleton page at that head and the held digest.
+    -- A successful shortcut is the ordinary warm comparison with zero applications (RTDB.Recovery.Tail.reuse_warm).
+    -- For the reuse bit alone, all states without an admissible held digest coincide. A single record separates every distinct admissible triple of position, floor and digest (RTDB.Recovery.Tail.reuse_observations_iff).
     -- A held digest accepts exactly the same reread bytes, absent a collision (RTDB.Recovery.CheckpointReadback.same_visited_bytes).
     -- A cold open installs the selected image only when its object names that cut and published root, its visited pages reconstruct the published root and fold, and its metadata is covered at the published time; the first unapplied position is then the cut's successor (RTDB.Recovery.CheckpointReadback.opened).
     -- Another cut's object, another catalog at the right name, a time mismatch and a retained cut below the physical predecessor each refuse (wrong_file, stale_catalog, time_mismatch, gap_refuses).

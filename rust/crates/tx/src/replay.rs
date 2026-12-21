@@ -739,11 +739,10 @@ impl Committed {
             return Ok(false);
         }
         let head = db_log.head().await.map_err(segment_log_error)?;
-        if head < self.head {
-            return Err(log_head_regressed(head, self.head));
-        }
-        if head > self.head {
-            return Ok(false);
+        match replay_order::resume(self.head.0, head.0, false) {
+            replay_order::Resume::Regressed => return Err(log_head_regressed(head, self.head)),
+            replay_order::Resume::Current => (),
+            replay_order::Resume::Verify | replay_order::Resume::Advance(_) => return Ok(false),
         }
         let Some(bytes) = db_log.unchanged_tail(self.head, self.log_floor).await? else { return Ok(false); };
         if self.replayed(db_log, self.head, &bytes)?.is_none() {

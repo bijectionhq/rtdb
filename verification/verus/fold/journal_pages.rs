@@ -277,6 +277,43 @@ fn resume_preserves_the_anchor(
     }
 }
 
+// The unchanged-head shortcut applies no records. A successful answer
+// must be the one anchor the regular warm scan would admit and release.
+// Each payload below is its supplied digest. Signature checking, hashing
+// and the asynchronous reads are outside this projection.
+fn unchanged_verifies_one_anchor<D>(
+    applied: u64, selected: u64, epoch: u64, held: [u8; 32], held_floor: u64,
+    floor: u64, head: u64, records: Vec<(u64, [u8; 32])>, unavailable: D,
+)
+    where D: Fn() -> Result<(u64, bool, bool), u8>,
+{
+    let quick = resume(applied, selected, false);
+    let warm = resume(applied, selected, true);
+    assert((quick is Regressed) <==> (warm is Regressed));
+    assert((quick is Current) <==> applied == selected);
+    let Resume::Current = quick else { return; };
+    assert(warm is Verify);
+    let ghost page = records@;
+    let ghost project = |p: u64| p;
+    let position = |p: u64| -> (q: u64) ensures q == p, { p };
+    let opened = #[verus_spec(with Ghost(project))]
+        crate::replay_order::unchanged(applied, held_floor, floor, head, records, position);
+    assert((opened is Some) <==> (page.len() == 1 && page[0].0 == applied
+        && 0 < held_floor <= applied && floor == held_floor && head == selected));
+    let Some(observed) = opened else { return; };
+    assert(observed == page[0].1);
+    let start = page_start(floor, head, applied, false, false);
+    assert(start is Read);
+    let ordinary = deliver(floor, head, selected, applied, applied, observed);
+    assert(ordinary == Delivery::Record(observed, None));
+    let refused: Result<(u64, bool, bool), u8> = Err(1);
+    let read = #[verus_spec(with Ghost(refused))]
+        crate::anchor::readback(applied, applied, epoch, Some(held), observed, unavailable);
+    assert(read == if held@ == page[0].1@ { Ok(Some(observed)) } else { Ok(None) });
+    let released = resume(applied, selected, !matches!(read, Ok(Some(_))));
+    assert((released is Current) <==> held@ == page[0].1@);
+}
+
 // Decode an anchor for which no bytes were cached, then compare that
 // byte identity on another warm read. No precondition or postcondition
 // is assumed for the second decoder, so the read cannot depend on it.

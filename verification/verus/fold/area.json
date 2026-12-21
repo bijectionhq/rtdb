@@ -11,12 +11,14 @@
     "rust/crates/history/src/writer_evidence.rs",
     "rust/crates/log/src/seal_pack.rs",
     "rust/crates/log/src/sealed_frame.rs",
+    "rust/crates/log/src/segment_log.rs",
     "rust/crates/log/src/segment_log/commitment.rs",
     "rust/crates/log/src/segment_log/retained.rs",
     "rust/crates/log/src/segment_log/scan.rs",
     "rust/crates/tx/src/replay.rs",
     "rust/crates/writer/src/pipeline/cut_evidence.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/writer/src/pipeline/replay.rs",
     "rust/crates/writer/src/pipeline/restore.rs",
     "rust/crates/writer/src/pipeline/seat.rs",
     "rust/crates/writer/src/pipeline/writer/append.rs"
@@ -76,6 +78,7 @@
     "proof::journal_pages::retained_retry_covers_partial_read": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::trim_and_open_leave_no_hole": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::trim_through_the_anchor_preserves_the_applied_cut": "verification/verus/fold/journal_pages.rs",
+    "proof::journal_pages::unchanged_verifies_one_anchor": "verification/verus/fold/journal_pages.rs",
     "proof::laws::a_reader_at_the_head_frontier_is_fresh": "verification/verus/fold/laws.rs",
     "proof::laws::a_version_without_a_record_is_refused": "verification/verus/fold/laws.rs",
     "proof::laws::acknowledged_head_cannot_prove_regression": "verification/verus/fold/laws.rs",
@@ -106,6 +109,7 @@
     "proof::replay_order::observed_head": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::page_start": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::resume": "rust/crates/log/src/segment_log/replay_order.rs",
+    "proof::replay_order::unchanged": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::retained_next": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::retained_retry": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::retained_span": "rust/crates/log/src/segment_log/replay_order.rs",
@@ -116,6 +120,101 @@
     "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs"
   },
   "controls": {
+    "unchanged_forgets_point": {
+      "defect": "Replace the page member with the position requested.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "deliver(floor, head, applied, applied, point, bytes)",
+          "replace": "deliver(floor, head, applied, applied, applied, bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "unchanged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unchanged_refuses_floor": {
+      "defect": "Lose the unchanged anchor exactly at the first retained record.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "floor != held_floor || records.len() != 1",
+          "replace": "floor != held_floor || floor >= applied || records.len() != 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "unchanged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unchanged_loses_payload": {
+      "defect": "Drop the only accepted record.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "Delivery::Record(payload, None) => Some(payload),",
+          "replace": "Delivery::Record(_, None) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "unchanged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unchanged_contract_ignores_trim": {
+      "defect": "Weaken the shortcut and its local contract to accept a different retention floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": " || floor != held_floor || records.len() != 1",
+          "replace": " || records.len() != 1"
+        },
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "&& head == applied && floor == held_floor",
+          "replace": "&& head == applied"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "function": "unchanged_verifies_one_anchor",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "unchanged_contract_accepts_newer_head": {
+      "defect": "Treat an older tip as current on a page already witnessing a later commit in both code and contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "head != applied || floor != held_floor",
+          "replace": "head < applied || floor != held_floor"
+        },
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "&& head == applied && floor == held_floor",
+          "replace": "&& head >= applied && floor == held_floor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "function": "unchanged_verifies_one_anchor",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "position_forgets_index": {
       "defect": "Read the first member for every path.",
       "mutate": [

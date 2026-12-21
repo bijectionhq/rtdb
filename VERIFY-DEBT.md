@@ -1219,3 +1219,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   The combined native cases await `cargo test --locked -p rtdb-tx --lib replay::checkpoint::tests`.
   The updated caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_retained_lookahead_and_exact_replay_release shell_tests.native_decisions.NativeDecisions.test_native_callers`.
   The checkpoint projection supplied by the asynchronous caller still requires refinement.
+- refactor(replay): check the current tip with one ordinary page member.
+  Run `cargo test --locked -p rtdb-log --lib record_scan_unchanged_tail_requires_the_same_head_floor_and_position` and `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_record_scan_carries_the_admitted_next_position_and_preserves_unread_results`.
+  The page selector and comparison compose on supplied position, head and digest observations. Provider calls, freshness of those observations, field projection and byte identity still need separate proofs.

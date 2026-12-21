@@ -81,11 +81,8 @@ struct Page {
 impl Page {
     /// A page whose commit evidence ends below `at` certifies nothing: another quorum, or a keeper restarted since,
     /// can report less than the evidence `at` was applied on (Logkeeper K7), so it is no regression of the log.
-    fn unchanged_tail(mut self, at: Lsn, floor: Lsn) -> Option<Bytes> {
-        if self.head != at || self.floor != floor || self.records.len() != 1 {
-            return None;
-        }
-        self.records.pop().filter(|(position, _)| *position == at).map(|(_, bytes)| bytes)
+    fn unchanged_tail(self, at: Lsn, floor: Lsn) -> Option<Bytes> {
+        replay_order::unchanged(at.0, floor.0, self.floor.0, self.head.0, self.records, |position| position.0)
     }
 }
 
@@ -824,7 +821,7 @@ impl SegmentLog {
 
     /// The frame at `at` if its page still names the same retained floor and ends there.
     pub async fn unchanged_tail(&self, at: Lsn, floor: Lsn) -> Result<Option<Bytes>> {
-        let page = match self.page(at, PAGE_SIZE, commitment::OpeningPurpose::Read).await {
+        let page = match self.page(at, 1, commitment::OpeningPurpose::Read).await {
             Ok(page) => page,
             Err(SegmentLogError::Trimmed { .. }) => return Ok(None),
             Err(error) => return Err(segment_log_error(error)),
@@ -3654,8 +3651,20 @@ mod tests {
         assert_eq!(page.clone().unchanged_tail(Lsn(2), Lsn(2)), None);
         assert_eq!(page.clone().unchanged_tail(Lsn(3), Lsn(1)), None);
         assert_eq!(page.clone().unchanged_tail(Lsn(4), Lsn(2)), None, "lower commit evidence certifies nothing and faults nothing");
+        for floor in [Lsn(0), Lsn(4)] {
+            let impossible = Page { floor, ..page.clone() };
+            assert_eq!(impossible.unchanged_tail(Lsn(3), floor), None);
+        }
+        let newer = Page { head: Lsn(4), ..page.clone() };
+        assert_eq!(newer.unchanged_tail(Lsn(3), Lsn(2)), None);
+        let mut duplicate = page.clone();
+        duplicate.records.extend(page.records.clone());
+        assert_eq!(duplicate.unchanged_tail(Lsn(3), Lsn(2)), None);
         let wrong_position = Page { records: vec![(Lsn(2), Bytes::new())], ..page };
         assert_eq!(wrong_position.unchanged_tail(Lsn(3), Lsn(2)), None);
+        let last = Lsn(u64::MAX);
+        let tip = Page { floor: last, head: last, records: vec![(last, Bytes::from_static(b"tip"))] };
+        assert_eq!(tip.unchanged_tail(last, last), Some(Bytes::from_static(b"tip")));
     }
 
     #[test]

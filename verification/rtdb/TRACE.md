@@ -1223,7 +1223,27 @@ The [resident chain fold](../../rust/crates/writer/src/pipeline/flush/resident.r
 `link_resident_suffix` composes the checked successor, index read and ordered fold through the target for any total link operation matching its projection.
 The bit-level hash function, the correspondence between the mathematical option map and the Verus byte projection, the log's batch authentication, the caller's header projection and propagation through the asynchronous writer remain separate obligations.
 The caller bindings live in `root-chain` and `multi-replay`.
+The [installation law](RTDB/System/Compose/Installation.lean) gives an exact state after each ordinary restart, checkpoint, replay and head inquiry for any backend.
+`boot_iff` preserves prior requests and appends one request from the new session.
+`load_afterRestart` and `resume_atCursor` identify the same intermediate states for an offered opening and decoded page.
+`current_afterBoot` still requires the journal head, even when replay to an earlier cut succeeds.
+`ControlReplay.served_boot_iff` supplies the replay and head checks on the elected keeper, which yields `Reacquisition.boot`.
+The checkpoint certificate, correspondence of the supplied page, and refinement of native session identity remain separate obligations.
+
+The [ordinary page selector](../../rust/crates/log/src/segment_log/replay_order.rs) also handles the one-record unchanged-tip read.
+`unchanged` consumes the original payload through `deliver` after requiring one returned position, the same retained floor and the same page head.
+`unchanged_verifies_one_anchor` composes that selection, the fresh head decision and the cached anchor comparison on supplied digest values.
+The [tail model](RTDB/Recovery/Tail.lean) derives zero applications from successful reuse in `reuse_warm`.
+`reuse_observations_iff` characterizes the minimal state for the reuse bit. Every positive-floor retained tip distinguishes its position, floor and digest by a singleton read.
+An unavailable digest and impossible retained spans always withhold reuse.
+The distinction between retryable unavailability, mismatch and regression is outside this Boolean observation.
+The async reader, current seat, actual position projection, digest computation and head freshness remain caller obligations.
+
 The [address model](RTDB/Log/FrameAddress.lean) checks both numeric bounds in `inverse` and `earlier_cut_iff`.
+For signed path membership, `member_iff` and `singleton_iff` relate point lookup to the packet position and the unique birth slot.
+`packet_version_iff` and `packet_slot_unique` carry the correspondence through signed version translation.
+Verus checks the [production scalar decisions](../../rust/crates/history/src/frame_header/placement.rs) in `signed_member` and `birth_identity`.
+The production certificate, point, packet and archival callers supply segment identity, header projection and the original seal.
 A filtered fork seals at the staged unit. An unfiltered point may have a positive offset.
 For catalog-free import at position one, `import_iff` accepts exactly predecessor versions from one through the signed maximum and `imported_successor` recovers the successor version.
 These are coordinate checks after validating the birth and any fork catalog and filter. The byte decoders and their arguments are separate obligations.

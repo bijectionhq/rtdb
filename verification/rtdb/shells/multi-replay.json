@@ -1,6 +1,18 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/log/src/segment_log.rs"],
+      "require": {
+        "the unchanged head reads exactly one record and checks its page coordinates": "(?s)fn unchanged_tail\\(self, at: Lsn, floor: Lsn\\) -> Option<Bytes> \\{\\s*replay_order::unchanged\\(at\\.0, floor\\.0, self\\.floor\\.0, self\\.head\\.0, self\\.records, \\|position\\| position\\.0\\)\\s*\\}.*?pub async fn unchanged_tail\\(&self, at: Lsn, floor: Lsn\\).*?self\\.page\\(at, 1, commitment::OpeningPurpose::Read\\)\\.await.*?Err\\(SegmentLogError::Trimmed \\{ \\.\\. \\}\\) => return Ok\\(None\\),.*?Ok\\(page\\.unchanged_tail\\(at, floor\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/pipeline/replay.rs"],
+      "require": {
+        "only a serving writer refreshing the latest head can reuse the checked tip": "(?s)async fn replay\\(&mut self, end: Option<Lsn>\\).*?self\\.require_quarantine_clear\\(\\)\\.await\\?;\\s*if end\\.is_none\\(\\)\\s*&& self\\.seat\\.phase\\.serving\\(\\)\\.is_some\\(\\)\\s*&& let Some\\(state\\) = self\\.seat\\.phase\\.prefix\\(\\)\\s*\\{\\s*match state\\.verify_unchanged_head\\(&self\\.db_log\\)\\.await \\{\\s*Ok\\(true\\) => return Ok\\(\\(\\)\\),\\s*Ok\\(false\\) => \\(\\),.*?let \\(previous, occupant\\) = self\\.seat\\.phase\\.take_prefix\\(\\);"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/src/replay.rs"],
       "require": {
         "a warmed reader uses the resume decision for its exact cut and held record": "let \\(mut verify, mut from\\) = match replay_order::resume\\(state\\.head\\.0, end\\.0, !state\\.records\\.is_empty\\(\\)\\) \\{\\s+replay_order::Resume::Regressed => return Err\\(ReplayError::Regressed\\(log_head_regressed\\(end, state\\.head\\)\\)\\),\\s+replay_order::Resume::Current => return Ok\\(state\\),\\s+replay_order::Resume::Verify => \\(Some\\(state\\.head\\), state\\.head\\),\\s+replay_order::Resume::Advance\\(from\\) => \\(None, Lsn\\(from\\)\\),\\s+\\};\\s+'rescan: loop \\{\\s+let mut records = db_log\\.records_for_replay\\(from\\.\\.=end\\);"
@@ -205,7 +217,7 @@
       ],
       "require": {
         "replay uses the applied-record comparison": "fn replayed\\(&self, db_log: &SegmentLog, lsn: Lsn, bytes: &\\[u8\\]\\) -> Result<Option<\\[u8; 32\\]>> \\{\\s+anchor::readback\\(self\\.head\\.0, lsn\\.0, self\\.epoch\\.0, self\\.tail, Sha256::digest\\(bytes\\)\\.into\\(\\), \\|\\| \\{\\s+let entry = db_log\\.decode\\(lsn, bytes\\)\\?;\\s+Ok\\(\\(\\s+entry\\.epoch\\.0,\\s+self\\.records\\.last\\(\\) == Some\\(&entry\\.record\\),\\s+self\\.entry_sections\\.last\\(\\) == Some\\(&entry\\.sections\\),\\s+\\)\\)\\s+\\}\\)\\s+\\}",
-        "unchanged head validation requires a matching digest": "if self\\.replayed\\(db_log, self\\.head, &bytes\\)\\?\\.is_none\\(\\) \\{\\s+return Err\\(log_record_regressed\\(self\\.head\\)\\);\\s+\\}\\s+Ok\\(true\\)",
+        "unchanged head validation requires a matching digest": "pub async fn verify_unchanged_head\\(&self, db_log: &SegmentLog\\) -> Result<bool> \\{\\s*if self\\.tail\\.is_none\\(\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*let head = db_log\\.head\\(\\)\\.await\\.map_err\\(segment_log_error\\)\\?;\\s*match replay_order::resume\\(self\\.head\\.0, head\\.0, false\\) \\{\\s*replay_order::Resume::Regressed => return Err\\(log_head_regressed\\(head, self\\.head\\)\\),\\s*replay_order::Resume::Current => \\(\\),\\s*replay_order::Resume::Verify \\| replay_order::Resume::Advance\\(_\\) => return Ok\\(false\\),\\s*\\}\\s*let Some\\(bytes\\) = db_log\\.unchanged_tail\\(self\\.head, self\\.log_floor\\)\\.await\\? else \\{ return Ok\\(false\\); \\};\\s*if self\\.replayed\\(db_log, self\\.head, &bytes\\)\\?\\.is_none\\(\\) \\{\\s+return Err\\(log_record_regressed\\(self\\.head\\)\\);\\s+\\}\\s+Ok\\(true\\)",
         "branch reuse requires matching the observed position and digest": "Some\\(Ok\\(\\(lsn, bytes\\)\\)\\) => self\\.replayed\\(db_log, lsn, &bytes\\)\\.map\\(\\|digest\\| digest\\.is_some\\(\\)\\),"
       }
     },

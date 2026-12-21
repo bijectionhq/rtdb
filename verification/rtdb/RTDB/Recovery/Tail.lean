@@ -234,6 +234,103 @@ theorem warm_anchor (applied target : Nat) (agrees : E → Bool)
   · simp [done]
   · simp [done, Ne.symm done]
 
+/-- `Page::unchanged_tail` checks a single returned member at the held
+floor. A weak quorum head withholds this shortcut. -/
+def unchanged (applied heldFloor floor head : Nat) : List (Nat × E) → Option E
+  | [(p, payload)] =>
+    if head = applied ∧ floor = heldFloor then
+      match deliverRecord floor head applied applied p payload with
+      | .record value none => some value
+      | _ => none
+    else none
+  | _ => none
+
+theorem unchanged_iff {applied heldFloor floor head : Nat} {records : List (Nat × E)} {e : E} :
+    unchanged applied heldFloor floor head records = some e ↔
+      head = applied ∧ floor = heldFloor ∧ 0 < heldFloor ∧ heldFloor ≤ applied ∧
+      records = [(applied, e)] := by
+  constructor
+  · intro accepted
+    match records with
+    | [] | _ :: _ :: _ => cases accepted
+    | [(p, payload)] =>
+      simp only [unchanged] at accepted
+      split at accepted
+      · rename_i same
+        by_cases ok : admitsPagePosition floor head applied applied p = true
+        · obtain ⟨positive, retained, _, _, rfl⟩ := admits_iff.mp ok
+          simp [deliverRecord, ok, afterPage_admitted (Nat.le_refl p)] at accepted
+          exact ⟨same.1, same.2, same.2 ▸ positive, same.2 ▸ retained, by rw [accepted]⟩
+        · by_cases before : p < applied <;> by_cases after : applied < p <;>
+            simp [deliverRecord, ok, before, after] at accepted
+      · cases accepted
+  · rintro ⟨rfl, rfl, positive, retained, rfl⟩
+    have ok := admits_iff.mpr ⟨positive, retained, Nat.le_refl _, Nat.le_refl _, rfl⟩
+    simp [unchanged, deliverRecord, ok, afterPage_admitted (Nat.le_refl _)]
+
+/-- Boolean observation of reuse, with a successful fresh head query
+and a completed page read. The payload is the observed digest. -/
+def Reuses (applied heldFloor : Nat) (held : Option E) (selected floor head : Nat)
+    (records : List (Nat × E)) : Prop :=
+  ∃ e, held = some e ∧ resume applied selected false = .current ∧
+    unchanged applied heldFloor floor head records = some e
+
+/-- The least information needed for the reuse bit alone. A missing
+digest or an impossible retained interval gives the same constant answer. -/
+def reuseKey (applied heldFloor : Nat) (held : Option E) : Option (Nat × Nat × E) :=
+  if 0 < heldFloor ∧ heldFloor ≤ applied then held.map fun e => (applied, heldFloor, e)
+  else none
+
+theorem reuse_iff {applied heldFloor selected floor head : Nat} {held : Option E}
+    {records : List (Nat × E)} :
+    Reuses applied heldFloor held selected floor head records ↔
+      ∃ e, reuseKey applied heldFloor held = some (selected, floor, e) ∧
+        head = selected ∧ records = [(selected, e)] := by
+  constructor
+  · rintro ⟨e, rfl, same, opened⟩
+    obtain ⟨rfl, _⟩ := (release_iff ..).mp same
+    obtain ⟨rfl, rfl, positive, retained, rfl⟩ := unchanged_iff.mp opened
+    exact ⟨e, by simp [reuseKey, positive, retained], rfl, rfl⟩
+  · rintro ⟨e, key, rfl, rfl⟩
+    unfold reuseKey at key
+    split at key
+    · rename_i valid
+      obtain ⟨payload, someHeld, eq⟩ := Option.map_eq_some_iff.mp key
+      cases eq
+      exact ⟨_, someHeld, (release_iff ..).mpr ⟨rfl, rfl⟩,
+        unchanged_iff.mpr ⟨rfl, rfl, valid.1, valid.2, rfl⟩⟩
+    · cases key
+
+/-- Every key distinction has a separating singleton read. No conclusion
+about hiding errors, serving a newer read or reconstructing a digest
+from its payload is needed for this observation language. -/
+theorem reuse_observations_iff (a f b g : Nat) (left right : Option E) :
+    (∀ selected floor head records, Reuses a f left selected floor head records ↔
+      Reuses b g right selected floor head records) ↔
+    reuseKey a f left = reuseKey b g right := by
+  constructor
+  · intro equiv
+    apply Option.ext
+    rintro ⟨selected, floor, e⟩
+    simpa [reuse_iff] using equiv selected floor selected [(selected, e)]
+  · intro same selected floor head records
+    rw [reuse_iff, reuse_iff, same]
+
+/-- A successful shortcut is a zero-application warm read. The only
+record consumed is the held anchor and every later read stays unused. -/
+theorem reuse_warm {applied heldFloor selected floor head : Nat} {held : Option E}
+    {records : List (Nat × E)} (accepted : Reuses applied heldFloor held selected floor head records)
+    (agrees : E → Bool) (compares : ∀ e, held = some e → agrees e = true) (rest : List (Read E)) :
+    warm applied selected true agrees
+      (records.map (fun r => ⟨floor, head, r.1, r.2⟩) ++ rest) = .ok [] := by
+  obtain ⟨e, he, same, opened⟩ := accepted
+  obtain ⟨rfl, rfl, positive, retained, rfl⟩ := unchanged_iff.mp opened
+  obtain ⟨rfl, _⟩ := (release_iff ..).mp same
+  simp only [List.map_cons, List.map_nil, List.cons_append, List.nil_append]
+  rw [warm_anchor head head agrees ⟨floor, head, head, e⟩ rest
+    (admits_iff.mpr ⟨positive, retained, Nat.le_refl _, Nat.le_refl _, rfl⟩)]
+  simp [compares e he, warm, resume]
+
 /-- An exact criterion for a completed anchor comparison to preserve a
 successful suffix. In particular identical user records alone do not suffice. -/
 theorem warm_identity (applied target heldEpoch : Nat)
