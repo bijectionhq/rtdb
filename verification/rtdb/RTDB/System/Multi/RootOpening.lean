@@ -302,4 +302,92 @@ theorem selected_retry {A E : Type} {t : Tree} {reader : Header D → Option (Tr
 #print axioms pair_open
 #print axioms pending_patch
 
+/-- Compare the full winning digest before projecting it to the catalog
+model. No inverse to the writer's projection is needed. -/
+def fromRegister (project : D → Nat) (hash : Bytes → Nat) (enc : Encoding)
+    (decode : Bytes → Option P) (db through mask floor : Nat) (winner : Option D)
+    (media : Option (CheckpointPages Nat)) (files : Nat → Option Bytes) (h : Header D) :=
+  if winner = some h.catalog then
+    media.bind fun pages =>
+      openRegistered hash enc decode db through mask floor (winner.map project) pages files
+        ⟨h.through, h.frontier, h.mask, project h.catalog, h.owed⟩
+  else none
+
+theorem projected_rival (project : D → Nat) (rival : D)
+    (collision : project rival = project h.catalog) (distinct : rival ≠ h.catalog) :
+    (some rival).map project = some (project h.catalog) ∧
+    fromRegister project hash enc decode db through mask floor (some rival) (some pages) files h = none := by
+  simp [fromRegister, collision, distinct]
+
+open RecoveredImage (Source Store Chunk events)
+open _root_.Logkeeper.Ideal (Sys)
+
+variable {W B X V A E : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
+  {states : Nat → Sys Nat W B X} {line : Log.Logkeeper.Timeline H d0 key states}
+  {src : Source B V A} {store : Store A D} {i : Nat}
+
+/-- The guarded publication supplies the scope, emitted header, top digest
+and winning slot. The physical read depends only on the current reference,
+fixed codecs, register and retained media. The image is for agreement. -/
+theorem publication_open (project : D → Nat) (fp : Retained.Request → Core.Digest) (xs : List (Chunk V A))
+    (effects : List E) (codec : Codec (Payload A E)) (lineage : Nat)
+    (trees : Nat → Option (CheckpointPages Nat)) (objects : Nat → Nat → Option Bytes)
+    (access : Nat → Repr.Catalog.Cold.Storage)
+    (transfer : Published.Transfer disk store.policy store.hash store.noRoot candidate obj)
+    (current : candidate.ref.lastMasking = mask) (held : floor ≤ 11)
+    (valid : store.validHeader obj.bytes)
+    (binding : ∀ a b, store.validHeader a → store.validHeader b → store.hash a = store.hash b → a = b) :
+    let payload := pack fp (events xs) effects
+    let outputFile := file hash codec 2 42 48 payload
+    let t := tree src.db 11 1 outputFile
+    let plan := RootPublication.single (rootDigest hash enc t)
+    let snapshot := image outputFile xs
+    ∀ x : RootPublication.Publication line src store i plan snapshot candidate.ref,
+    x.tag = project →
+    winner = (store.register src.db 11).winner →
+    trees lineage = some (checkpointPages hash enc t) →
+    objects lineage 2 = some (codec.encode payload) →
+    (access lineage).permitted 2 = true →
+    (access lineage).successor src.db 2 = none →
+    (access lineage).metadata 2 = some 2 →
+    Published.Opens disk store.policy store.hash store.noRoot candidate
+      (directRead (access lineage) src.db
+        (fromRegister project hash enc codec.decode src.db 11 mask floor winner
+          (trees lineage) (objects lineage))) (t, [payload]) := by
+  intro payload outputFile t plan snapshot x aligned now retained kept allowed direct descriptor
+  let written := RecoveredImage.header store snapshot 11 x.frontier candidate.ref.lastMasking
+  have emitted : store.hash written = candidate.ref.root :=
+    (congrArg (fun ref : RootRef Nat D => ref.root) x.emitted).symm
+  have same : obj.bytes = written :=
+    binding _ _ valid x.canonical (transfer.lookup_exact.2.2.trans emitted.symm)
+  have won : winner = some written.catalog := now.trans (RootPublication.published x).won
+  have named : project written.catalog = rootDigest hash enc t := by
+    rw [← aligned]
+    exact x.named
+  have bounded : mask ≤ 11 := current ▸ (show candidate.ref.lastMasking ≤ 11 from x.bounded)
+  let projected : Header Nat :=
+    ⟨written.through, written.frontier, written.mask, project written.catalog, written.owed⟩
+  have read : openRegistered hash enc codec.decode src.db 11 mask floor (winner.map project)
+      (checkpointPages hash enc t) (objects lineage) projected = some (t, [payload]) := by
+    exact read_written (tag := id) (h := projected) (f := outputFile)
+      (bytes := codec.encode payload) (winner := winner.map project) (t := t)
+      (decode := codec.decode) (files := objects lineage) (hash := hash) (enc := enc)
+      rfl current bounded held (by rw [won] <;> rfl)
+      named rfl rfl rfl kept (codec.decode_encode payload)
+  have terminal : Repr.Catalog.Cold.follow (access lineage) src.db 0 outputFile = .opened outputFile := by
+    simp [Repr.Catalog.Cold.follow, outputFile, file, allowed, direct,
+      Repr.Catalog.Cold.terminal, descriptor]
+  have one : required t = [outputFile] := rfl
+  apply transfer.opened
+  rw [same]
+  have decoded : fromRegister project hash enc codec.decode src.db 11 mask floor winner
+      (trees lineage) (objects lineage) written = some (t, [payload]) := by
+    unfold fromRegister
+    rw [if_pos won, retained]
+    exact read
+  simp [directRead, decoded, one, terminal]
+
+#print axioms projected_rival
+#print axioms publication_open
+
 end RTDB.System.Multi.RootOpening

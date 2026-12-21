@@ -46,6 +46,7 @@
 -- This comparison gives no authority to reuse material pages or skip packet checks.
 -- The catalog winner selects a digest, while the checked object supplies its full checkpoint reference and masking evidence.
 -- At an ordinary owned cut the reader uses the current lineage, validates the selected file descriptors and refuses a stale masking position.
+-- Compare the complete winning digest with the fetched header before projecting either digest into a smaller catalog model.
 -- A pending scoped replacement prevents direct use of its input.
 -- Missing sketch bytes may leave the announced sealed sketch reference intact.
 -- A missing required page withholds its dependent answer, while an available receipt conveys no present disclosure or point authority.
