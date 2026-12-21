@@ -1,5 +1,5 @@
 {
-  "summary": "At the chosen system cut the first covering row ahead of an active erase wins. A covering row, an active erase or an unrepresentable upper endpoint settles all possible older suffixes. The actual stored operation and receipt projection recover the selected position, system time and present body, preserving occupancy after redaction. The event precedence key preserves signed transactions and full-width ordinals, including the commit order of unpositioned rows. The publication judge compares the selected receipt after validation and restore. Redacted and restored bodies supply only the original position, while invalid addresses or coordinates cannot become a fresh decision. A first expiry is terminal. Adapter retention uses the recording time of either a body or a redaction and never overrides a live bounded identity. A position-indexed lookup supplies the undo decision after origin validation.",
+  "summary": "At the chosen system cut the first covering row ahead of an active erase wins. A covering row, an active erase or an unrepresentable upper endpoint settles all possible older suffixes. The actual stored operation and receipt projection recover the selected position, system time and present body, preserving occupancy after redaction. The event precedence key preserves signed transactions and full-width ordinals, including the commit order of unpositioned rows. The publication judge compares the selected receipt after validation and restore. Redacted and restored bodies supply only the original position, while invalid addresses or coordinates cannot become a fresh decision. A first expiry is terminal. Adapter retention uses the recording time of either a body or a redaction and never overrides a live bounded identity. A position-indexed lookup supplies the undo decision after origin validation. Verify the full retry identity and namespace and locate inherited origins through every intervening fork.",
   "flags": [
     "--edition",
     "2024",
@@ -21,7 +21,9 @@
     "rust/crates/fold-persisted/src/persisted/read_set/histories.rs",
     "rust/crates/value/src/time.rs",
     "rust/crates/tx/src/transact/receipts.rs",
-    "rust/crates/tx/src/transact/db_writer.rs"
+    "rust/crates/tx/src/transact/db_writer.rs",
+    "rust/crates/fold-persisted/src/meta/fold_meta.rs",
+    "rust/crates/value/src/coord.rs"
   ],
   "required_functions": {
     "proof::selected": "verification/verus/receipt_visibility/proof.rs",
@@ -51,7 +53,15 @@
     "proof::delivery::deliver": "verification/verus/receipt_visibility/delivery.rs",
     "proof::delivery::retry_at": "verification/verus/receipt_visibility/delivery.rs",
     "proof::delivery::read": "verification/verus/receipt_visibility/delivery.rs",
-    "proof::retained::Retained::at_deadline": "rust/crates/tx/src/transact/receipts/retained.rs"
+    "proof::retained::Retained::at_deadline": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::delivery::Scope::accepts": "verification/verus/receipt_visibility/delivery.rs",
+    "proof::retained::same_slot": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::cut_selection::on_history": "rust/crates/value/src/cut_selection.rs",
+    "proof::ancestry::Ancestor::shared_through": "rust/crates/fold-core/src/ancestry.rs",
+    "proof::ancestry::Ancestor::contains_origin": "rust/crates/fold-core/src/ancestry.rs",
+    "proof::prepend": "verification/verus/receipt_visibility/proof.rs",
+    "proof::issuer_state": "verification/verus/receipt_visibility/proof.rs",
+    "proof::intervening_fork": "verification/verus/receipt_visibility/proof.rs"
   },
   "controls": {
     "drop_same_cut": {
@@ -588,6 +598,113 @@
           "file": "verification/verus/receipt_visibility/delivery.rs",
           "find": "(lookup(body.position), body.position, body.time)",
           "replace": "(lookup(0), body.position, body.time)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "function": "deliver",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "slot_namespace": {
+      "defect": "The same key from another namespace aliases this receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "same && namespace == owner",
+          "replace": "same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "same_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "slot_key": {
+      "defect": "A different key in the same namespace aliases this receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "same && namespace == owner",
+          "replace": "namespace == owner"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "same_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "allow_foreign": {
+      "defect": "A disconnected issuer is treated as local.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "find": "on_history(own, inherited, position)",
+          "replace": "on_history(true, inherited, position)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "function": "contains_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_fork": {
+      "defect": "A near fork ceases to limit a distant issuer.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "find": "through = through.min(ancestor.forked_at);",
+          "replace": "through = ancestor.forked_at;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "function": "shared_through",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "function": "shared_through",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "missing_origin": {
+      "defect": "A missing issuer shares position zero with this history.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "find": "            i += 1;\n        }\n        None\n    }",
+          "replace": "            i += 1;\n        }\n        Some(0)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "function": "shared_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "identity_gate": {
+      "defect": "A direct answer ignores the selected issuer and namespace.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "find": "if scope.accepts(key, row) { Ok(row) }",
+          "replace": "if true { Ok(row) }"
         }
       ],
       "expect": [

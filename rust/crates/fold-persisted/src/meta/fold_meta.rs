@@ -578,21 +578,16 @@ impl DbHead {
 
     pub fn ancestors(&self) -> &[Ancestor] { self.index.lineage.ancestors() }
 
-    /// An inherited receipt keeps its issuer. Only its common prefix can be
-    /// interpreted on this database, even after the replacement grows past it.
+    /// An inherited receipt or erase keeps its issuer. Only their common
+    /// prefix belongs to both histories, even after the replacement grows.
     pub fn contains_origin(&self, origin: Basis) -> bool {
-        let local = origin.database == self.head().basis.database;
-        let inherited = if local { None } else { self.shared_ancestor_through(origin.database_id()) };
-        rtdb_value::cut_selection::on_history(local, inherited, origin.position())
+        Ancestor::contains_origin(self.ancestors(), self.head().basis.database_id(), origin.database_id(), origin.position())
     }
 
     /// The version at which the issuer's erase is ordered on this history.
     /// An erase beyond the shared prefix takes the version of its first local reflection.
     pub fn erase_on_history(&self, issuer: [u8; 16], position: u64) -> Option<Version> {
-        if issuer == self.head().basis.database_id() {
-            return Some(Version(position));
-        }
-        if self.shared_ancestor_through(issuer).is_some_and(|through| position <= through) {
+        if self.contains_origin(Basis::new(issuer, position)) {
             return Some(Version(position));
         }
         self.index.erasure.reflected_erase_at(issuer, position)
@@ -604,8 +599,7 @@ impl DbHead {
     ) -> Option<rtdb_fold_core::erasure::Slot> {
         use rtdb_fold_core::erasure::{EraseMark, LedgerTarget, Slot};
 
-        let shares_source = boundary.issuer == self.head().basis.database_id()
-            || self.shared_ancestor_through(boundary.issuer).is_some_and(|through| source.version <= through);
+        let shares_source = self.contains_origin(Basis::new(boundary.issuer, source.version));
         match &boundary.target {
             LedgerTarget::Exact(versions) =>
                 (shares_source && versions.contains(&source)).then_some(Slot::Tombstone),
@@ -641,10 +635,7 @@ impl DbHead {
 
     /// The common version prefix with the named ancestor, bounded by every intervening fork.
     pub fn shared_ancestor_through(&self, issuer: [u8; 16]) -> Option<u64> {
-        self.ancestors().iter().scan(u64::MAX, |through, ancestor| {
-            *through = (*through).min(ancestor.forked_at);
-            Some((ancestor.database_id, *through))
-        }).find_map(|(ancestor, through)| (ancestor == issuer).then_some(through))
+        Ancestor::shared_through(self.ancestors(), issuer)
     }
 
     pub fn birth_edge(&self) -> Option<ForkEdge> { self.index.lineage.birth_edge() }

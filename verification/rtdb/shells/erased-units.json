@@ -322,7 +322,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
-        "an issuer position is local only on the common prefix across all intervening forks": "(?s)if issuer == self\\.head\\(\\)\\.basis\\.database_id\\(\\) \\{\\s*return Some\\(Version\\(position\\)\\);.*?if self\\.shared_ancestor_through\\(issuer\\)\\.is_some_and\\(\\|through\\| position <= through\\) \\{\\s*return Some\\(Version\\(position\\)\\);.*?self\\.index\\.erasure\\.reflected_erase_at\\(issuer, position\\).*?\\*through = \\(\\*through\\)\\.min\\(ancestor\\.forked_at\\);"
+        "an issuer position is local only on the common prefix across all intervening forks": "(?s)fn contains_origin\\(&self, origin: Basis\\) -> bool \\{\\s*Ancestor::contains_origin\\(self\\.ancestors\\(\\), self\\.head\\(\\)\\.basis\\.database_id\\(\\), origin\\.database_id\\(\\), origin\\.position\\(\\)\\)\\s*\\}.*?if self\\.contains_origin\\(Basis::new\\(issuer, position\\)\\) \\{\\s*return Some\\(Version\\(position\\)\\);\\s*\\}\\s*self\\.index\\.erasure\\.reflected_erase_at\\(issuer, position\\).*?fn shared_ancestor_through\\(&self, issuer: \\[u8; 16\\]\\) -> Option<u64> \\{\\s*Ancestor::shared_through\\(self\\.ancestors\\(\\), issuer\\)\\s*\\}"
       }
     },
     {

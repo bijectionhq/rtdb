@@ -1,5 +1,5 @@
 {
-  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, body decoding, field projections and physical authority over the restore records remain caller obligations.",
+  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, body decoding, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork.",
   "flags": [
     "--edition",
     "2024",
@@ -31,7 +31,9 @@
     "rust/crates/fold-persisted/src/history/restore.rs",
     "rust/crates/fold-persisted/src/history/lineage.rs",
     "rust/crates/fold-persisted/src/history/snapshots.rs",
-    "rust/crates/history/src/basis.rs"
+    "rust/crates/history/src/basis.rs",
+    "rust/crates/fold-persisted/src/meta/fold_meta.rs",
+    "rust/crates/value/src/coord.rs"
   ],
   "required_functions": {
     "proof::tight_deadline": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
@@ -106,7 +108,12 @@
     "proof::Restores::checked": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::exact_mask_observation": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::imposed": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
-    "proof::additional_restore": "verification/rtdb/dependencies/receipt_lifetime/proof.rs"
+    "proof::additional_restore": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+    "proof::delivery::Scope::accepts": "verification/verus/receipt_visibility/delivery.rs",
+    "proof::retained::same_slot": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::cut_selection::on_history": "rust/crates/value/src/cut_selection.rs",
+    "proof::ancestry::Ancestor::shared_through": "rust/crates/fold-core/src/ancestry.rs",
+    "proof::ancestry::Ancestor::contains_origin": "rust/crates/fold-core/src/ancestry.rs"
   },
   "controls": {
     "truncate": {
@@ -463,6 +470,113 @@
           "file": "rust/crates/history/src/basis/interval.rs",
           "function": "valid",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "slot_namespace": {
+      "defect": "The same key from another namespace aliases this receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "same && namespace == owner",
+          "replace": "same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "same_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "slot_key": {
+      "defect": "A different key in the same namespace aliases this receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "same && namespace == owner",
+          "replace": "namespace == owner"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "same_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "allow_foreign": {
+      "defect": "A disconnected issuer is treated as local.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "find": "on_history(own, inherited, position)",
+          "replace": "on_history(true, inherited, position)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "function": "contains_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_fork": {
+      "defect": "A near fork ceases to limit a distant issuer.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "find": "through = through.min(ancestor.forked_at);",
+          "replace": "through = ancestor.forked_at;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "function": "shared_through",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "function": "shared_through",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "missing_origin": {
+      "defect": "A missing issuer shares position zero with this history.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "find": "            i += 1;\n        }\n        None\n    }",
+          "replace": "            i += 1;\n        }\n        Some(0)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "function": "shared_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "identity_gate": {
+      "defect": "A direct answer ignores the selected issuer and namespace.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "find": "if scope.accepts(key, row) { Ok(row) }",
+          "replace": "if true { Ok(row) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "function": "deliver",
+          "category": "unable to prove post-condition of closure"
         }
       ]
     }

@@ -1762,9 +1762,12 @@ class TransactionShellTests(ShellCase):
              "**at >= floor || baseline.get(issuer) == Some(through)",
              ("**at >= floor", "**at > floor || baseline.get(issuer) == Some(through)")),
             ("an issuer position is local only on the common prefix across all intervening forks",
-             "*through = (*through).min(ancestor.forked_at);", ("*through = ancestor.forked_at;",)),
+             "Ancestor::shared_through(self.ancestors(), issuer)", ("Some(u64::MAX)",)),
             ("an issuer position is local only on the common prefix across all intervening forks",
-             "|through| position <= through", ("|_| true", "|through| position < through")),
+             "self.contains_origin(Basis::new(issuer, position))", ("true", "self.contains_origin(Basis::new(issuer, 0))")),
+            ("an issuer position is local only on the common prefix across all intervening forks",
+             "Ancestor::contains_origin(self.ancestors(), self.head().basis.database_id(), origin.database_id(), origin.position())",
+             ("true", "Ancestor::contains_origin(self.ancestors(), origin.database_id(), origin.database_id(), origin.position())")),
         ):
             self.check_rejected_replacements("erased-units", law, original, mutants)
 
@@ -3297,7 +3300,8 @@ class TransactionShellTests(ShellCase):
             ("recovery compares the exact unexpired adapter receipt at the requested anchor",
              "&& retired_sources_evidence(&stored.receipt).is_none()", ("",)),
             ("retained decoding borrows the body at the checked slot",
-             "&stored.receipt.key != key || stored.receipt_namespace != namespace", ("false",)),
+             "!retained::same_slot(key.as_bytes(), namespace, stored.receipt.key.as_bytes(), stored.receipt_namespace)",
+             ("false", "!retained::same_slot(key.as_bytes(), namespace, key.as_bytes(), stored.receipt_namespace)")),
             ("retained decoding borrows the body at the checked slot",
              "!meta.contains_origin(stored.receipt.basis)", ("false",)),
             ("adapter body position and time must match the selected event",

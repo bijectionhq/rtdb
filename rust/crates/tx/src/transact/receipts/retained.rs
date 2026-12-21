@@ -109,6 +109,20 @@ impl<T> Retained<T> {
     }
 }
 
+/// Both key words include the lifetime class and the whole supplied
+/// payload. An absent namespace is distinct from every named namespace.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (key@ == recorded@ && namespace == owner),
+))]
+pub(super) fn same_slot(
+    key: &[u8], namespace: Option<[u8; 32]>, recorded: &[u8], owner: Option<[u8; 32]>,
+) -> bool {
+    let same = key == recorded;
+    #[cfg(verus_keep_ghost)]
+    proof! { if same { assert(key@ =~= recorded@); } }
+    same && namespace == owner
+}
+
 /// Direct adapter evidence, including a frameless refusal, must have
 /// been written at the selected event itself.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

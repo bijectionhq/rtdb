@@ -812,13 +812,15 @@ The [event precedence key](../../rust/crates/value/src/time/event_order.rs) is s
 `tied_unpositioned_events` exhibits opposite document and occupancy answers when the commit order of two such rows is lost. This is a witness over input events to the reader.
 The caller supplies the coordinates, masking, order and cut. Checking the sort key does not establish the sort implementation or that every physical reader supplied all relevant rows.
 The [delivery proof](../verus/receipt_visibility/delivery.rs) follows a selected adapter receipt through [retained decoding and projection](../../rust/crates/tx/src/transact/receipts/retained.rs) and the [production judge](../../rust/crates/typed/src/judge/judge_step.rs).
+It checks the requested key against the complete stored word, including its lifetime prefix, then compares the optional namespace and consults the [issuer's common history](../../rust/crates/fold-core/src/ancestry.rs).
+`prepend` proves that one fork intersects the parent's shared prefix with the new cut. For a foreign issuer, `issuer_state` distinguishes every pair of unequal shared prefixes at one version, even absence versus a version-zero prefix. The same origin decision now serves erase reflection and exact ledger masks.
 For a live slot, `retry_at` reaches `Proceed` exactly when no put or redaction wins. It compares all bytes of the requested intent with the selected body's own publication intent.
 An address error or mismatched recording position or time cannot become a vacancy. A matching live request obtains the original answer, including a refusal. Redaction or undo gives only the original position.
 The harness models a direct adapter answer or a frameless firing refusal.
 [Retry after reopening](dependencies/receipt_lifetime/proof.rs) supplies the position-indexed lookup by opening the compact and whole restore links and applying the [same interval search](../verus/restore_spans/lookup.rs) to these records and the inherited spans.
 `exact_mask_observation` establishes both directions. Two admitted restore images change a selected receipt comparison precisely when a live, validated body is selected and the images disagree about its position.
 `additional_restore` derives checkpoint refusal for an illegal next restore. On acceptance, the answer changes exactly at such a body that was visible and now lies strictly inside the new interval. The result holds across the eviction boundary.
-The caller supplies decoded identity and body fields, authenticated checkpoint projections, physical order and the clock evidence. Final disclosure and external replies remain separate.
+The caller supplies decoded identity and body fields, the selected place, authenticated checkpoint and ancestry projections, physical order and clock evidence. Issuer membership places a coordinate on a history. Read-set completeness, the selected head bound, final disclosure and external replies remain separate.
 
 For every byte sequence the borrowed inspection and the owned decoder agree on validity, class and horizon.
 Both compositions of the constructors and decoder preserve all bytes, and changing a bounded horizon, class or payload changes the canonical word.

@@ -155,7 +155,7 @@ pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdent
     let Some(row) = reads.receipt_at(anchor, namespace, key)? else { return Ok(None) };
     let retained = row.try_map(|(body, position, system_time)| {
         let stored = StoredReceipt::decode(body, anchor, reads.record_facts())?;
-        if &stored.receipt.key != key || stored.receipt_namespace != namespace
+        if !retained::same_slot(key.as_bytes(), namespace, stored.receipt.key.as_bytes(), stored.receipt_namespace)
             || !meta.contains_origin(stored.receipt.basis)
         {
             return Err(invalid_record());

@@ -5,6 +5,12 @@ extern crate self as rtdb_value;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_typed;
 
+#[path = "../../../rust/crates/fold-core/src/ancestry.rs"]
+mod ancestry;
+
+#[path = "../../../rust/crates/value/src/cut_selection.rs"]
+mod cut_selection;
+
 mod persisted {
     pub use crate::receipt::ReceiptVersion;
 }
@@ -253,6 +259,91 @@ fn erase_respects_both_cuts() {
     assert(erased is None);
     assert(restored == Some(&newest));
     assert(upper is None);
+}
+
+/// Prepending a fork edge intersects the parent's shared prefix with
+/// the new cut. The parent itself shares exactly through the cut.
+proof fn prepend(
+    rows: Seq<ancestry::Ancestor>, edge: ancestry::Ancestor, id: [u8; 16], p: u64,
+)
+    ensures ancestry::inherited(seq![edge] + rows, id, p) <==>
+        p <= edge.forked_at && (id == edge.database_id || ancestry::inherited(rows, id, p)),
+{
+    let next = seq![edge] + rows;
+    if ancestry::inherited(next, id, p) {
+        let i = choose|i: int| #[trigger] ancestry::path(next, id, p, i);
+        assert(next[0] == edge);
+        if i > 0 {
+            assert(next[i] == rows[i - 1]);
+            assert forall|j: int| 0 <= j < i implies p <= (#[trigger] rows[j]).forked_at by {
+                assert(next[j + 1] == rows[j]);
+            }
+            assert(ancestry::path(rows, id, p, i - 1));
+        }
+    } else if p <= edge.forked_at {
+        if id == edge.database_id {
+            assert(ancestry::path(next, id, p, 0));
+        } else if ancestry::inherited(rows, id, p) {
+            let i = choose|i: int| #[trigger] ancestry::path(rows, id, p, i);
+            assert(next[i + 1] == rows[i]);
+            assert forall|j: int| 0 <= j <= i + 1 implies p <= (#[trigger] next[j]).forked_at by {
+                if j > 0 { assert(next[j] == rows[j - 1]); }
+            }
+            assert(ancestry::path(next, id, p, i + 1));
+        }
+    }
+}
+
+/// A returned bound is the exact state for one foreign issuer. The
+/// larger endpoint distinguishes any unequal pair, including a zero
+/// prefix on one path and no path at all on the other.
+fn issuer_state(
+    a: &[ancestry::Ancestor], b: &[ancestry::Ancestor], local: [u8; 16], issuer: [u8; 16],
+) -> (witness: Option<u64>)
+    requires local != issuer,
+    ensures
+        witness is None <==> (forall|p: u64| #[trigger] ancestry::inherited(a@, issuer, p)
+            == ancestry::inherited(b@, issuer, p)),
+        witness matches Some(p) ==> ancestry::inherited(a@, issuer, p) != ancestry::inherited(b@, issuer, p),
+{
+    let left = ancestry::Ancestor::shared_through(a, issuer);
+    let right = ancestry::Ancestor::shared_through(b, issuer);
+    if left == right {
+        assert forall|p: u64| #[trigger] ancestry::inherited(a@, issuer, p) == ancestry::inherited(b@, issuer, p) by {}
+        return None;
+    }
+    let p = match (left, right) {
+        (Some(x), Some(y)) => x.max(y),
+        (Some(x), None) => x,
+        (None, Some(y)) => y,
+        (None, None) => return None,
+    };
+    let stays = ancestry::Ancestor::contains_origin(a, local, issuer, p);
+    let changes = ancestry::Ancestor::contains_origin(b, local, issuer, p);
+    assert(stays != changes);
+    Some(p)
+}
+
+/// The nearest fork can shorten the reach of a distant issuer. Dropping
+/// that edge admits a receipt outside the shared history.
+fn intervening_fork(local: [u8; 16], parent: [u8; 16], issuer: [u8; 16])
+    requires local != issuer, parent != issuer,
+{
+    let edge = ancestry::Ancestor { database_id: parent, forked_at: 4 };
+    let older = ancestry::Ancestor { database_id: issuer, forked_at: 8 };
+    let child = [edge, older];
+    let direct = [older];
+    let shared = ancestry::Ancestor::contains_origin(&child, local, issuer, 4);
+    let beyond = ancestry::Ancestor::contains_origin(&child, local, issuer, 5);
+    let lost = ancestry::Ancestor::contains_origin(&direct, local, issuer, 5);
+    proof {
+        assert(child@ =~= seq![edge] + direct@);
+        prepend(direct@, edge, issuer, 4);
+        prepend(direct@, edge, issuer, 5);
+        assert(ancestry::path(direct@, issuer, 4, 0));
+        assert(ancestry::path(direct@, issuer, 5, 0));
+    }
+    assert(shared && !beyond && lost);
 }
 
 }

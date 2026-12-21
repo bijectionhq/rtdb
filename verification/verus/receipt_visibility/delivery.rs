@@ -84,12 +84,38 @@ pub(super) fn read<B, U>(
 }
 
 pub(super) struct Recorded<R> {
-    pub(super) identity_matches: bool,
+    pub(super) key: Vec<u8>,
+    pub(super) issuer: [u8; 16],
+    pub(super) namespace: Option<[u8; 32]>,
     pub(super) position: u64,
     pub(super) time: Timestamp,
     pub(super) frameless: bool,
     pub(super) intent: Option<[u8; 32]>,
     pub(super) answer: R,
+}
+
+/// The selected database and physical namespace, including the path
+/// of parent cuts. The stored body supplies its own issuer and key.
+#[derive(Clone, Copy)]
+pub(super) struct Scope<'a> {
+    pub(super) local: [u8; 16],
+    pub(super) ancestors: &'a [ancestry::Ancestor],
+    pub(super) namespace: Option<[u8; 32]>,
+}
+
+impl<'a> Scope<'a> {
+    pub(super) open spec fn identifies<R>(self, key: Seq<u8>, body: Recorded<R>) -> bool {
+        &&& body.key@ == key
+        &&& body.namespace == self.namespace
+        &&& self.local == body.issuer || ancestry::inherited(self.ancestors@, body.issuer, body.position)
+    }
+
+    fn accepts<R>(self, key: &[u8], body: &Recorded<R>) -> (ok: bool)
+        ensures ok == self.identifies(key@, *body),
+    {
+        retained::same_slot(key, self.namespace, body.key.as_slice(), body.namespace)
+            && ancestry::Ancestor::contains_origin(self.ancestors, self.local, body.issuer, body.position)
+    }
 }
 
 pub(super) enum Invalid {
@@ -100,14 +126,14 @@ pub(super) enum Invalid {
 
 pub(super) open spec fn expected<'a, R>(
     version: Option<ReceiptVersion<&'a Recorded<R>>>, intent: [u8; 32],
-    mask: spec_fn(u64) -> bool,
+    mask: spec_fn(u64) -> bool, scope: Scope<'_>, key: Seq<u8>,
 ) -> Result<ReceiptStep<&'a R>, Invalid> {
     match version {
         None => Ok(ReceiptStep::Proceed),
         Some(ReceiptVersion::Redacted { position, .. }) =>
             Ok(ReceiptStep::RetryUnverifiable { position }),
         Some(ReceiptVersion::Body { cells, position, system_time }) =>
-            if !cells.identity_matches {
+            if !scope.identifies(key, *cells) {
                 Err(Invalid::Identity)
             } else if cells.position != position || cells.time != system_time {
                 Err(Invalid::Origin)
@@ -124,9 +150,9 @@ pub(super) open spec fn expected<'a, R>(
 pub(super) open spec fn expected_at<'a, R>(
     version: Option<ReceiptVersion<&'a Recorded<R>>>, intent: [u8; 32],
     key_horizon: Option<Timestamp>, expiry: spec_fn(Timestamp) -> Option<Timestamp>,
-    mask: spec_fn(u64) -> bool,
+    mask: spec_fn(u64) -> bool, scope: Scope<'_>, key: Seq<u8>,
 ) -> Result<ReceiptStep<&'a R>, Invalid> {
-    let answer = expected(version, intent, mask);
+    let answer = expected(version, intent, mask, scope, key);
     let expired = match version {
         None => false,
         Some(ReceiptVersion::Body { system_time, .. }) => expiry(system_time) is Some,
@@ -160,19 +186,19 @@ pub(super) open spec fn observes<M: Fn(u64) -> bool>(
 fn deliver<'a, R, G: Fn(Timestamp) -> Option<Timestamp>, M: Fn(u64) -> bool>(
     version: Option<ReceiptVersion<&'a Recorded<R>>>, intent: [u8; 32],
     key_horizon: Option<Timestamp>, expire: G, Ghost(expiry): Ghost<spec_fn(Timestamp) -> Option<Timestamp>>,
-    lookup: M, Ghost(mask): Ghost<spec_fn(u64) -> bool>,
+    lookup: M, Ghost(mask): Ghost<spec_fn(u64) -> bool>, scope: Scope<'_>, key: &[u8],
 ) -> (out: Result<ReceiptStep<&'a R>, Invalid>)
     requires projects(expire, expiry), observes(lookup, mask),
-    ensures out == expected_at(version, intent, key_horizon, expiry, mask),
+    ensures out == expected_at(version, intent, key_horizon, expiry, mask, scope, key@),
 {
     let decode = |row: &'a Recorded<R>| -> (out: Result<&'a Recorded<R>, Invalid>)
-        ensures out == if row.identity_matches { Ok(row) } else { Err(Invalid::Identity) },
+        ensures out == if scope.identifies(key@, *row) { Ok(row) } else { Err(Invalid::Identity) },
     {
-        if row.identity_matches { Ok(row) } else { Err(Invalid::Identity) }
+        if scope.accepts(key, row) { Ok(row) } else { Err(Invalid::Identity) }
     };
     let raw = retained::from_read(version, decode)?;
     assert(version matches Some(ReceiptVersion::Body { cells, position, system_time }) ==>
-        cells.identity_matches && raw == Some(Retained::Body((cells, position, system_time))));
+        scope.identifies(key@, *cells) && raw == Some(Retained::Body((cells, position, system_time))));
     let checked = match raw {
         None => None,
         Some(row) => {
@@ -249,17 +275,17 @@ fn deliver<'a, R, G: Fn(Timestamp) -> Option<Timestamp>, M: Fn(u64) -> bool>(
 pub(super) fn retry_at<'a, R, U, G: Fn(Timestamp) -> Option<Timestamp>, M: Fn(u64) -> bool>(
     history: &'a [Event<Recorded<R>, U>], valid: i64, system: Option<i64>, intent: [u8; 32],
     key_horizon: Option<Timestamp>, expire: G, Ghost(expiry): Ghost<spec_fn(Timestamp) -> Option<Timestamp>>,
-    lookup: M, Ghost(mask): Ghost<spec_fn(u64) -> bool>,
+    lookup: M, Ghost(mask): Ghost<spec_fn(u64) -> bool>, scope: Scope<'_>, key: &[u8],
 ) -> (out: Result<ReceiptStep<&'a R>, Invalid>)
     requires projects(expire, expiry), observes(lookup, mask),
     ensures
         (out == Ok(ReceiptStep::Proceed)) <==> !(exists|i: int|
             #[trigger] wins(coordinates(history@), valid, system, i) && history@[i].occupied()),
         forall|i: int| #[trigger] wins(coordinates(history@), valid, system, i) ==>
-            out == expected_at(history@[i].presentation(), intent, key_horizon, expiry, mask),
+            out == expected_at(history@[i].presentation(), intent, key_horizon, expiry, mask, scope, key@),
 {
     let (_, version) = read(history, valid, system);
-    deliver(version, intent, key_horizon, expire, Ghost(expiry), lookup, Ghost(mask))
+    deliver(version, intent, key_horizon, expire, Ghost(expiry), lookup, Ghost(mask), scope, key)
 }
 
 } // verus!
