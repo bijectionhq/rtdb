@@ -40,28 +40,24 @@ theorem direct_iff {s : Keeper R} {g : Genesis Nat Nat} {segment start floor tip
       ∃ j ∈ g.members, Whole s j segment floor tip :=
   and_congr Iff.rfl (suffix_iff gen nonempty trim)
 
-/-- Use a particular voter even beyond the uniform loss budget, or use
-the combined bound without knowing which voters survived. Neither branch
-supplies packet authentication, decoding, or a responding majority. -/
+/-- Exact for a direct cut backed by an original voter. A repaired
+nonvoter can supply DirectCut alone even when this test fails. -/
 theorem voterCut {s : Keeper R} {g : Genesis Nat Nat} {segment start floor tip : Nat}
     {packets : List (BatchSeal D)} {f : Fact Nat}
     (reach : Reachable HistoryA.hash [] s) (gen : s.gen segment = some g)
     (recorded : f ∈ s.facts) (writer : f.src = .writer) (seg : f.seg = segment)
-    (pos : f.pos = tip) (cut : PacketCut start packets floor)
-    (kept : s.dropped segment = false) (key : KeyOpenable s segment)
-    (budget : (∃ j ∈ g.members, f.A j = true ∧ s.gone j segment = false ∧
-        s.trimBase j segment ≤ floor + 1) ∨
-      ¬ Quorum g.members (fun j => s.gone j segment || decide (floor + 1 < s.trimBase j segment))) :
-    (∃ j ∈ g.members, f.A j = true ∧ Whole s j segment floor tip) ∧
-      DirectCut s segment start tip packets floor := by
-  have source : ∃ j ∈ g.members, f.A j = true ∧ Whole s j segment floor tip := by
-    rcases budget with ⟨j, member, yes, safe⟩ | few
-    · exact ⟨j, member, yes,
-        (committed_survivor HistoryA.inj reach gen recorded writer seg pos member yes).mpr safe⟩
-    · exact committed_suffix HistoryA.inj reach gen recorded writer seg pos few
-  refine ⟨source, cut, ?_⟩
-  obtain ⟨j, member, _, whole⟩ := source
-  exact open_suffix gen kept key member whole
+    (pos : f.pos = tip) (kept : s.dropped segment = false) (key : KeyOpenable s segment) :
+    ((∃ j ∈ g.members, f.A j = true ∧ Whole s j segment floor tip) ∧
+      DirectCut s segment start tip packets floor) ↔
+    ∃ j ∈ g.members, f.A j = true ∧ s.gone j segment = false ∧
+      s.trimBase j segment ≤ floor + 1 ∧ PacketCut start packets floor := by
+  rw [← committed_source_iff (floor := floor) HistoryA.inj reach gen recorded writer seg pos
+    (fun _ => PacketCut start packets floor)]
+  constructor
+  · rintro ⟨⟨j, member, yes, whole⟩, direct⟩
+    exact ⟨j, member, yes, whole, direct.1⟩
+  · rintro ⟨j, member, yes, whole, cut⟩
+    exact ⟨⟨j, member, yes, whole⟩, cut, open_suffix gen kept key member whole⟩
 
 /-- The selected transfer and its uninterrupted installation record.
 The old writer fact keeps its own time and voting set. The successor
@@ -125,8 +121,11 @@ theorem DurableHandoff.direct {s t : Keeper R} {n start floor : Nat}
     (cut : PacketCut start packets floor) (kept : t.dropped 2 = false) (key : KeyOpenable t 2)
     (few : ¬ Quorum liveGen.members (fun j => t.gone j 2 || decide (floor + 1 < t.trimBase j 2))) :
     DirectCut t 2 start n packets floor := by
-  obtain ⟨_, _, writer, seg, pos, recorded, _⟩ := h.ack
-  exact (voterCut h.reached h.priorGen recorded writer seg pos cut kept key (.inr few)).2
+  obtain ⟨_, _, writer, seg, pos, recorded, majority⟩ := h.ack
+  obtain ⟨j, member, yes, alive, trim⟩ :=
+    surviving_vote (g := liveGen) (s := t) (S := 2) (floor := floor) majority few
+  exact ((voterCut (start := start) (packets := packets) (floor := floor)
+    h.reached h.priorGen recorded writer seg pos kept key).mpr ⟨j, member, yes, alive, trim, cut⟩).2
 
 /-- Even reselecting signers from this roster cannot supply a majority. -/
 theorem both_no_quorum (s : Keeper R) {A : Nat → Bool} (majority : Quorum liveGen.members A) :
@@ -203,6 +202,26 @@ theorem doubleLoss :
     · exact Nat.not_lt_of_ge (show p ≤ 18 from hi) lo
   exact ⟨losses s rfl, rfl, rfl, ⟨rfl, rfl, (by decide : 7 ≤ 18), Nat.le_refl 18⟩,
     missing, fun _ _ direct => missing 19 (by decide) (direct.2 19 (by decide) (by decide))⟩
+
+/-- The second wipe changes neither the writer observation nor the key.
+Member three still reports 22 but cannot supply position 19. -/
+theorem reportedGap :
+    let s := partialState row boundary b suffix
+    let u := wipe s 1
+    let t := both s
+    Step HistoryA.hash [] u t ∧ u.facts = t.facts ∧
+    (∃ time, AckedAt u 2 22 time ∧ AckedAt t 2 22 time) ∧
+    t.cseen 3 2 = 22 ∧ t.dropped 2 = false ∧ KeyOpenable t 2 ∧
+    SegmentOpenable u 2 19 ∧ ¬ SegmentOpenable t 2 19 := by
+  intro s u t
+  let time := (controlState row boundary b suffix 21).now + 3
+  have ack : AckedAt u 2 22 time :=
+    ⟨⟨2, 22, HistoryA.votes, time, .writer⟩, List.mem_cons_self, rfl, rfl, rfl, rfl⟩
+  have before := single row boundary b suffix (start := 18) (packets := ([] : List (BatchSeal Nat)))
+    (.inl rfl) 1 (by decide)
+  have after := doubleLoss (D := Nat) row boundary b suffix
+  exact ⟨.wipe u 2 2 liveGen rfl, rfl, ⟨time, ack, ack⟩, after.2.2.1, rfl, ⟨2, rfl⟩,
+    before.2.2.2.1.2 19 (by decide) (by decide), after.2.2.2.2.1 19 (by decide)⟩
 
 /-- Same losses, different delivery prefix. Recompute the witnesses after
 the four accepts. The surviving copy still cannot stand in for voter one. -/

@@ -517,8 +517,9 @@ invariant EncoderIdentity {
 -- ThirdTenure.tenurePath retains the predecessor writer mapping across collection and the epoch-three installation.
 -- RecoveryLoss.durableHandoff extends that path through any keeper continuation with unchanged installation map.
 -- The old genesis, writer fact with its original voters, and history through the seal remain tied to that continuation.
--- RecoveryLoss.voterCut derives the whole slot interval for an original writer voter that survives without trimming the requested suffix.
--- Alternatively, a non-majority union of wiped and over-trimmed members guarantees such a voter.
+-- With segment and key retained, RecoveryLoss.voterCut characterizes a direct cut with a whole original voter by packet alignment and an unwiped vote trimmed no further than the first requested position.
+-- DurableHandoff.direct uses the recorded majority to select such a voter when wiped and over-trimmed members together lack a majority.
+-- RecoveryLoss.reportedGap preserves the exact writer report, key and observed tip 22 across the second wipe while position 19 becomes unavailable.
 -- DirectCut still requires an undropped segment, an openable key and packet alignment, with packet provenance and read delivery separate.
 -- RecoveryLoss.afterPair loses old slot one after reports 23 and 24 and retains the direct suffix above 18 without the old selected pair.
 -- Multi.RecoveryLoss uses the partial delivery to member one after member three accepts through 18 at tip 22.
