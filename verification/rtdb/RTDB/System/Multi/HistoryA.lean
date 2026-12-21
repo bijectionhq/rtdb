@@ -382,6 +382,138 @@ def line : Log.Logkeeper.Timeline hash [] id (states row) where
 theorem ack3 : fact3 ∈ (states row 0).facts := List.mem_cons_self
 theorem ack6 : fact6 ∈ (states row 15).facts := List.mem_cons_self
 
+section Packets
+
+open _root_.Logkeeper.Plain (HashInput Input merkle)
+
+/-- HistoryA commits to the ordered list itself.
+This projection is only used on the two known packet shapes. -/
+def plain : HashInput R (List R) → List R
+  | .empty => []
+  | .leaf _ r => [r]
+  | .node l r => l ++ r
+
+def signed (writer segment : Nat) (b : BatchSeal (List R)) : Prop :=
+  writer = 1 ∧ segment = 1 ∧ b ∈ [batch1 row, batch3 row, batch6 row]
+
+def inputs3 : List (Input R R) := [⟨row 2, row 2⟩, ⟨row 3, row 3⟩]
+def inputs6 : List (Input R R) := [⟨row 4, row 4⟩, ⟨row 5, row 5⟩, ⟨row 6, row 6⟩]
+
+def expectation (b : BatchSeal (List R)) : AppendExpectationModel (List R) :=
+  ⟨1, b.previousLast + 1, b.last, b.plainRoot, some (b.previous, b.chain), none⟩
+
+def stamp (b : BatchSeal (List R)) (k : Nat) : SignedAcceptance (List R) :=
+  ⟨k, true, b.last, b.chain, 0, ⟨0, 0, 0, by decide, by decide, by decide, by decide⟩, 0⟩
+
+def reports (b : BatchSeal (List R)) := [stamp b 1, stamp b 2]
+
+private theorem counted (b : BatchSeal (List R)) : acceptingSet (reports b) = votes := by
+  funext k
+  simp [acceptingSet, reports, stamp, votes]
+
+private def checkedBatch {gen : Nat → Option (Genesis Nat Nat)} (named : gen 1 = some genesis)
+    (b : BatchSeal (List R)) (xs : List (Input R R)) (issued : signed row 1 1 b)
+    (size : 0 < xs.length) (limit : xs.length ≤ 4096)
+    (span : b.last = b.previousLast + 1 + xs.length - 1) (allowed : b.last ≤ 6)
+    (rootEq : b.plainRoot = merkle plain
+      ((_root_.Logkeeper.Plain.atPositions (b.previousLast + 1) (xs.map Input.commitment)).map
+        (fun e => plain (.leaf e.1 e.2))))
+    (chain : b.chain = (_root_.Logkeeper.Plain.encrypt (fun _ r => r) (b.previousLast + 1) xs).foldl
+      (fun d r => hash d r.bytes) b.previous) :
+    VerifiedBatch hash plain (fun _ r => r) (signed row) gen (expectation b) xs b [] (reports b) where
+  gen := genesis
+  hasGen := named
+  nonempty := size
+  maxRecords := limit
+  atInRange := Nat.succ_le_succ (Nat.zero_le _)
+  lastEq := span
+  lastAllowed := allowed
+  expectedPlainRoot := rootEq
+  linkWrites := by intro l h; cases h
+  sealAuthentic := issued
+  sealPrevLast := rfl
+  sealLast := rfl
+  sealChain := chain
+  sealPlainRoot := rfl
+  sealedChainMatches := by
+    intro p c eq
+    exact Prod.mk.inj (Option.some.inj eq)
+  linksValid := .nil _
+  uniqueKeepers := by change [1, 2].Nodup; decide
+  quorumCount := by change 3 / 2 < 2; decide
+  acceptancesValid := by
+    intro a ha
+    simp only [reports, List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl
+    · exact ⟨show 1 ∈ [1, 2, 3] by decide, rfl, rfl, .inl ⟨rfl, rfl⟩, fun _ h => by cases h⟩
+    · exact ⟨show 2 ∈ [1, 2, 3] by decide, rfl, rfl, .inl ⟨rfl, rfl⟩, fun _ h => by cases h⟩
+
+private def checked3 : VerifiedBatch hash plain (fun _ r => r) (signed row)
+    (votes3 row).b.s.gen (expectation (batch3 row)) (inputs3 row) (batch3 row) [] (reports (batch3 row)) :=
+  checkedBatch row (gen := (votes3 row).b.s.gen) rfl (batch3 row) (inputs3 row)
+    ⟨rfl, rfl, List.mem_cons_of_mem _ List.mem_cons_self⟩
+    (show 0 < 2 by decide) (show 2 ≤ 4096 by decide) rfl (show 3 ≤ 6 by decide)
+    (by
+      change [row 2, row 3] = merkle plain [[row 2], [row 3]]
+      rw [merkle]
+      change [row 2, row 3] = plain (.node (merkle plain [[row 2]]) (merkle plain [[row 3]]))
+      rw [merkle, merkle] <;> rfl) rfl
+
+def evidence3 : VerifiedAppendEvidence hash [] plain (fun _ r => r) (signed row)
+    (states row 12) ((line row).prefixAt 12).tenure ((line row).prefixAt 12).sync Int.ofNat
+    (expectation (batch3 row)) (inputs3 row) (batch3 row) [] (reports (batch3 row)) fact3 where
+  toVerifiedBatch := checked3 row
+  prevChainMatches := rfl
+  logMatchesEncrypted := by
+    intro i hi
+    change i < 2 at hi
+    rcases (show i = 0 ∨ i = 1 by omega) with rfl | rfl <;> rfl
+  trace := ((line row).prefixAt 12).rooted.syncTrace
+  stepTimeMono := fun _ _ h => by omega
+  factRecorded := ack3 row
+  factWriter := rfl
+  factSeg := rfl
+  factEnd := rfl
+  factMatchesAcceptances := fun k _ => congrFun (counted (batch3 row)).symm k
+
+def evidence6 : VerifiedAppendEvidence hash [] plain (fun _ r => r) (signed row)
+    (states row 22) ((line row).prefixAt 22).tenure ((line row).prefixAt 22).sync Int.ofNat
+    (expectation (batch6 row)) (inputs6 row) (batch6 row) [] (reports (batch6 row)) fact6 where
+  toVerifiedBatch := checkedBatch row (gen := (states row 22).gen) rfl (batch6 row) (inputs6 row)
+    ⟨rfl, rfl, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)⟩
+    (show 0 < 3 by decide) (show 3 ≤ 4096 by decide) rfl (Nat.le_refl 6)
+    (by
+      change [row 4, row 5, row 6] = merkle plain [[row 4], [row 5], [row 6]]
+      rw [merkle]
+      change [row 4, row 5, row 6] =
+        plain (.node (merkle plain [[row 4], [row 5]]) (merkle plain [[row 6]]))
+      rw [merkle]
+      change [row 4, row 5, row 6] =
+        plain (.node (plain (.node (merkle plain [[row 4]]) (merkle plain [[row 5]])))
+          (merkle plain [[row 6]]))
+      rw [merkle, merkle, merkle] <;> rfl) rfl
+  prevChainMatches := rfl
+  logMatchesEncrypted := by
+    intro i hi
+    change i < 3 at hi
+    rcases (show i = 0 ∨ i = 1 ∨ i = 2 by omega) with rfl | rfl | rfl <;> rfl
+  trace := ((line row).prefixAt 22).rooted.syncTrace
+  stepTimeMono := fun _ _ h => by omega
+  factRecorded := ack6 row
+  factWriter := rfl
+  factSeg := rfl
+  factEnd := rfl
+  factMatchesAcceptances := fun k _ => congrFun (counted (batch6 row)).symm k
+
+theorem prior3 : PacketRun hash [] ((states row 12).log 1) 0 1 [batch1 row] :=
+  .append (batch1 row) .start (show 0 < 1 by decide) rfl rfl
+
+theorem prior6 : PacketRun hash [] ((states row 22).log 1) 0 3 [batch3 row, batch1 row] :=
+  .append (batch3 row) (.append (batch1 row) .start (show 0 < 1 by decide) rfl rfl)
+    (show 1 < 3 by decide) rfl rfl
+
+end Packets
+
 /-- The later observation can still select the old writer occurrence.
 The keeper state alone cannot distinguish a lost reply from a late poll. -/
 theorem late_writer {t : Nat} (late : 15 ≤ t) :
