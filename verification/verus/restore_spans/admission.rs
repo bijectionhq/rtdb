@@ -3,9 +3,9 @@
 //! microsecond is in the input language of RestoreLink::follows. No
 //! assumption is made that an external issuer can sign every such link.
 
-use crate::chain::{Named, accepts, available, prior};
+use crate::chain::{Named, accepts, available, ordered, prior, represents, survives};
 use crate::coord::Version;
-use crate::interval::RestoreLink;
+use crate::interval::{RestoreLink, UndoneSpan};
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
 
@@ -167,15 +167,131 @@ proof fn exact_state(a: History, b: History)
     }
 }
 
-/// The production checkpoint stack and all accepted links give the same
-/// trace for every continuation, including arbitrarily many refusals.
-proof fn checkpoint(stack: History, history: Seq<Named>, future: Seq<Named>)
-    requires crate::chain::represents(stack, history),
-    ensures replies(stack, future) == replies(crate::chain::links(history), future),
+/// Any two accepted histories leaving the same production stack, latest
+/// marker and instant give the same trace for every continuation.
+proof fn checkpoint(stack: Seq<UndoneSpan>, a: Seq<Named>, b: Seq<Named>, future: Seq<Named>)
+    requires
+        crate::chain::represents(stack, a),
+        crate::chain::represents(stack, b),
+        name(crate::chain::links(a)) == name(crate::chain::links(b)),
+        clock(crate::chain::links(a)) == clock(crate::chain::links(b)),
+    ensures replies(crate::chain::links(a), future) == replies(crate::chain::links(b), future),
 {
-    let rows = crate::chain::links(history);
-    assert(same(stack, rows));
-    suffix(stack, rows, future);
+    let x = crate::chain::links(a);
+    let y = crate::chain::links(b);
+    assert forall|p: u64| #[trigger] available(x, p) == available(y, p) by {
+        assert(crate::chain::survives(stack, p) == available(x, p));
+    }
+    suffix(x, y, future);
+}
+
+/// A nonempty mask is determined from right to left. Start immediately
+/// after the last hidden position and go back to the last surviving cap.
+proof fn boundary(s: Seq<UndoneSpan>, head: Option<RestoreLink>)
+    requires ordered(s, head), s.len() > 0,
+    ensures
+        ordered(s.drop_last(), head),
+        s.last().cap + 1 < s.last().marker,
+        survives(s, s.last().cap),
+        forall|p: u64| #[trigger] survives(s, p) == (
+            if p <= s.last().cap { survives(s.drop_last(), p) } else { p >= s.last().marker }
+        ),
+        forall|p: u64| p > s.last().cap ==> #[trigger] survives(s.drop_last(), p),
+{
+    let earlier = s.drop_last();
+    let last = s.last();
+    assert(s[s.len() - 1] == last);
+    assert forall|i: int| 0 <= i < earlier.len() implies {
+        &&& (#[trigger] earlier[i]).cap + 1 < earlier[i].marker
+        &&& earlier[i].marker <= last.cap
+    } by {
+        assert(earlier[i] == s[i]);
+    }
+    assert forall|i: int, j: int| 0 <= i < j < earlier.len()
+        implies (#[trigger] earlier[i]).marker <= (#[trigger] earlier[j]).cap by {
+        assert(earlier[i] == s[i] && earlier[j] == s[j]);
+    }
+    assert forall|p: u64| #[trigger] survives(s, p) == (
+        if p <= last.cap { survives(earlier, p) } else { p >= last.marker }
+    ) by {
+        if survives(s, p) {
+            assert forall|i: int| 0 <= i < earlier.len()
+                implies !((#[trigger] earlier[i]).cap < p < earlier[i].marker) by {
+                assert(earlier[i] == s[i]);
+            }
+        } else {
+            let i = choose|i: int| 0 <= i < s.len() && (#[trigger] s[i]).cap < p < s[i].marker;
+            if i < earlier.len() { assert(earlier[i] == s[i]); }
+        }
+    }
+    assert(survives(earlier, last.cap));
+}
+
+proof fn canonical_stack(
+    a: Seq<UndoneSpan>, b: Seq<UndoneSpan>, x: Option<RestoreLink>, y: Option<RestoreLink>,
+)
+    requires
+        ordered(a, x), ordered(b, y),
+        forall|p: u64| #[trigger] survives(a, p) == survives(b, p),
+    ensures a == b,
+    decreases a.len(),
+{
+    if a.len() > 0 {
+        boundary(a, x);
+        let last = a.last();
+        let p = (last.marker - 1) as u64;
+        assert(!survives(a, p));
+        assert(!survives(b, p));
+        assert(b.len() > 0);
+        boundary(b, y);
+        let other = b.last();
+        let q = (other.marker - 1) as u64;
+        assert(!survives(b, q));
+        assert(!survives(a, q));
+        assert(last.marker == other.marker);
+        assert(survives(a, other.cap));
+        assert(survives(b, last.cap));
+        assert(last == other);
+        assert forall|v: u64| #[trigger] survives(a.drop_last(), v) == survives(b.drop_last(), v) by {
+            assert(survives(a, v) == survives(b, v));
+        }
+        canonical_stack(a.drop_last(), b.drop_last(), x, y);
+        assert(a =~= a.drop_last().push(last));
+        assert(b =~= b.drop_last().push(other));
+    } else if b.len() > 0 {
+        boundary(b, y);
+        let q = (b.last().marker - 1) as u64;
+        assert(!survives(b, q));
+        assert(survives(a, q));
+    } else {
+        assert(a =~= b);
+    }
+}
+
+/// Away from the all-refusal class the computed vector itself is
+/// canonical. Neither empty intervals nor subsumed entries survive.
+proof fn exact_stack(a: Seq<Named>, b: Seq<Named>, x: Seq<UndoneSpan>, y: Seq<UndoneSpan>)
+    requires represents(x, a), represents(y, b), !terminal(crate::chain::links(a)),
+    ensures ({
+        let h = crate::chain::links(a);
+        let k = crate::chain::links(b);
+        (forall|w: Seq<Named>| #[trigger] replies(h, w) == replies(k, w))
+            <==> (x == y && name(h) == name(k) && clock(h) == clock(k))
+    }),
+{
+    let h = crate::chain::links(a);
+    let k = crate::chain::links(b);
+    exact_state(h, k);
+    if same(h, k) {
+        assert forall|p: u64| #[trigger] survives(x, p) == survives(y, p) by {
+            assert(available(h, p) == available(k, p));
+        }
+        canonical_stack(x, y, prior(h), prior(k));
+    } else if x == y && name(h) == name(k) && clock(h) == clock(k) {
+        assert forall|w: Seq<Named>| #[trigger] replies(h, w) == replies(k, w) by {
+            checkpoint(x, a, b, w);
+        }
+    }
 }
 
 }

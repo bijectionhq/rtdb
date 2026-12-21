@@ -13,7 +13,7 @@ mod timestamp;
 mod interval;
 
 pub mod basis {
-    pub use super::interval::RestoreLink;
+    pub use super::interval::{RestoreLink, UndoneSpan};
 }
 
 #[path = "../../../rust/crates/fold-persisted/src/history/restore/chain.rs"]

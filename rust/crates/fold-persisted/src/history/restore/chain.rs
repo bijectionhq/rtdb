@@ -1,11 +1,10 @@
-//! Validate reopened restores in their original order. A restore may
-//! rewind over whole earlier intervals. Only their outermost intervals
-//! can affect the next admission. The newest link remains on top even
-//! when its own interval contains no versions.
+//! Validate reopened restores in their original order. Only the last
+//! link supplies a name and a clock. Older links contribute their masked
+//! positions, represented by disjoint nonempty open intervals.
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_history::basis::RestoreLink;
+use rtdb_history::basis::{RestoreLink, UndoneSpan};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -20,54 +19,60 @@ pub open spec fn available(rows: Seq<RestoreLink>, p: u64) -> bool {
     forall|i: int| 0 <= i < rows.len() ==> !((#[trigger] rows[i]).cap.0 < p < rows[i].marker.0)
 }
 
-pub open spec fn ordered(stack: Seq<RestoreLink>) -> bool {
-    &&& forall|i: int| 0 <= i < stack.len() ==> (#[trigger] stack[i]).cap.0 < stack[i].marker.0
+pub open spec fn accepts(rows: Seq<RestoreLink>, name: Option<u64>, next: RestoreLink) -> bool {
+    RestoreLink::successor(prior(rows), name, next) && available(rows, next.cap.0)
+}
+
+pub open spec fn survives(stack: Seq<UndoneSpan>, p: u64) -> bool {
+    forall|i: int| 0 <= i < stack.len() ==> !((#[trigger] stack[i]).cap < p < stack[i].marker)
+}
+
+pub open spec fn ordered(stack: Seq<UndoneSpan>, head: Option<RestoreLink>) -> bool {
+    &&& forall|i: int| 0 <= i < stack.len() ==> {
+        &&& (#[trigger] stack[i]).cap + 1 < stack[i].marker
+        &&& head is Some && stack[i].marker <= head.unwrap().marker.0
+    }
     &&& forall|i: int, j: int| 0 <= i < j < stack.len()
-        ==> (#[trigger] stack[i]).marker.0 <= (#[trigger] stack[j]).cap.0
+        ==> (#[trigger] stack[i]).marker <= (#[trigger] stack[j]).cap
 }
 
-pub open spec fn accepts(stack: Seq<RestoreLink>, name: Option<u64>, next: RestoreLink) -> bool {
-    RestoreLink::successor(prior(stack), name, next) && available(stack, next.cap.0)
-}
-
-proof fn subsumed(stack: Seq<RestoreLink>, keep: int, next: RestoreLink)
+proof fn subsumed(stack: Seq<UndoneSpan>, keep: int, last: Option<RestoreLink>, next: RestoreLink)
     requires
-        ordered(stack),
+        ordered(stack, last),
         0 <= keep <= stack.len(),
-        stack.len() > 0 ==> stack.last().marker.0 < next.marker.0,
-        forall|i: int| 0 <= i < keep ==> (#[trigger] stack[i]).marker.0 <= next.cap.0,
-        forall|i: int| keep <= i < stack.len() ==> next.cap.0 <= (#[trigger] stack[i]).cap.0,
-        next.cap.0 < next.marker.0,
-    ensures
-        ordered(stack.take(keep).push(next)),
-        available(stack, next.cap.0),
-        forall|p: u64| #[trigger] available(stack.take(keep).push(next), p)
-            == (available(stack, p) && !(next.cap.0 < p < next.marker.0)),
+        last is Some ==> last.unwrap().marker.0 < next.marker.0,
+        forall|i: int| 0 <= i < keep ==> (#[trigger] stack[i]).marker <= next.cap.0,
+        forall|i: int| keep <= i < stack.len() ==> next.cap.0 <= (#[trigger] stack[i]).cap,
+        next.cap.0 + 1 < next.marker.0,
+    ensures ({
+        let out = stack.take(keep).push(UndoneSpan { cap: next.cap.0, marker: next.marker.0 });
+        &&& ordered(out, Some(next))
+        &&& survives(stack, next.cap.0)
+        &&& forall|p: u64| #[trigger] survives(out, p)
+            == (survives(stack, p) && !(next.cap.0 < p < next.marker.0))
+    }),
 {
-    let out = stack.take(keep).push(next);
-    assert forall|i: int| 0 <= i < out.len() implies (#[trigger] out[i]).cap.0 < out[i].marker.0 by {
+    let span = UndoneSpan { cap: next.cap.0, marker: next.marker.0 };
+    let out = stack.take(keep).push(span);
+    assert forall|i: int| 0 <= i < out.len() implies
+        (#[trigger] out[i]).cap + 1 < out[i].marker <= next.marker.0 by {
         if i < keep { assert(out[i] == stack[i]); }
     }
     assert forall|i: int, j: int| 0 <= i < j < out.len()
-        implies (#[trigger] out[i]).marker.0 <= (#[trigger] out[j]).cap.0 by {
+        implies (#[trigger] out[i]).marker <= (#[trigger] out[j]).cap by {
         assert(out[i] == stack[i]);
         if j < keep { assert(out[j] == stack[j]); }
     }
-    assert forall|p: u64| #[trigger] available(out, p)
-        == (available(stack, p) && !(next.cap.0 < p < next.marker.0)) by {
-        if available(out, p) {
-            assert(out[keep] == next);
+    assert forall|p: u64| #[trigger] survives(out, p)
+        == (survives(stack, p) && !(next.cap.0 < p < next.marker.0)) by {
+        if survives(out, p) {
+            assert(out[keep] == span);
             assert forall|i: int| 0 <= i < stack.len()
-                implies !((#[trigger] stack[i]).cap.0 < p < stack[i].marker.0) by {
-                if i < keep {
-                    assert(out[i] == stack[i]);
-                } else {
-                    assert(stack[stack.len() - 1] == stack.last());
-                    assert(stack[i].marker.0 <= stack.last().marker.0);
-                }
+                implies !((#[trigger] stack[i]).cap < p < stack[i].marker) by {
+                if i < keep { assert(out[i] == stack[i]); }
             }
-        } else if available(stack, p) {
-            let i = choose|i: int| 0 <= i < out.len() && (#[trigger] out[i]).cap.0 < p < out[i].marker.0;
+        } else if survives(stack, p) {
+            let i = choose|i: int| 0 <= i < out.len() && (#[trigger] out[i]).cap < p < out[i].marker;
             if i < keep { assert(out[i] == stack[i]); }
         }
     }
@@ -75,46 +80,51 @@ proof fn subsumed(stack: Seq<RestoreLink>, keep: int, next: RestoreLink)
 
 } // verus!
 
-/// A failed extension leaves the prefix intact. A successful one pushes
-/// exactly one link and removes only those subsumed by the new restore.
+/// Keep the union of masked positions. In particular, if every restore
+/// is adjacent to its cap the whole validation uses no interval storage.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    requires ordered(old(stack)@),
+    requires ordered(old(stack)@, last),
     ensures
-        ok == accepts(old(stack)@, name, next),
+        ok == (RestoreLink::successor(last, name, next) && survives(old(stack)@, next.cap.0)),
         !ok ==> final(stack)@ == old(stack)@,
-        ok ==> ordered(final(stack)@) && prior(final(stack)@) == Some(next),
+        ok ==> ordered(final(stack)@, Some(next)),
         ok ==> final(stack)@.len() <= old(stack)@.len() + 1,
-        ok ==> forall|p: u64| #[trigger] available(final(stack)@, p)
-            == (available(old(stack)@, p) && !(next.cap.0 < p < next.marker.0)),
+        ok && next.cap.0 + 1 == next.marker.0 ==> final(stack)@ == old(stack)@,
+        ok ==> forall|p: u64| #[trigger] survives(final(stack)@, p)
+            == (survives(old(stack)@, p) && !(next.cap.0 < p < next.marker.0)),
 ))]
-fn extend(stack: &mut Vec<RestoreLink>, name: Option<u64>, next: RestoreLink) -> bool {
-    if !next.follows(stack.last().copied(), name) { return false; }
+fn extend(
+    stack: &mut Vec<UndoneSpan>, last: Option<RestoreLink>, name: Option<u64>, next: RestoreLink,
+) -> bool {
+    if !next.follows(last, name) { return false; }
+    if next.cap.0 + 1 == next.marker.0 { return true; }
     let mut keep = stack.len();
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            ordered(stack@),
+            ordered(stack@, last),
             stack@ == old(stack)@,
-            RestoreLink::successor(prior(stack@), name, next),
+            RestoreLink::successor(last, name, next),
+            next.cap.0 + 1 < next.marker.0,
             keep <= stack@.len(),
-            forall|i: int| keep <= i < stack@.len() ==> next.cap.0 <= (#[trigger] stack@[i]).cap.0,
-        ensures keep == 0 || stack@[keep - 1].marker.0 <= next.cap.0,
+            forall|i: int| keep <= i < stack@.len() ==> next.cap.0 <= (#[trigger] stack@[i]).cap,
+        ensures keep == 0 || stack@[keep - 1].marker <= next.cap.0,
         decreases keep,
     ))]
     while keep > 0 {
         let older = stack[keep - 1];
-        if older.marker.0 <= next.cap.0 { break; }
-        if older.cap.0 < next.cap.0 { return false; }
+        if older.marker <= next.cap.0 { break; }
+        if older.cap < next.cap.0 { return false; }
         keep -= 1;
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert forall|i: int| 0 <= i < keep implies (#[trigger] stack@[i]).marker.0 <= next.cap.0 by {
-            assert(stack@[keep - 1].marker.0 <= next.cap.0);
+        assert forall|i: int| 0 <= i < keep implies (#[trigger] stack@[i]).marker <= next.cap.0 by {
+            assert(stack@[keep - 1].marker <= next.cap.0);
         }
-        subsumed(stack@, keep as int, next);
+        subsumed(stack@, keep as int, last, next);
     }
     stack.truncate(keep);
-    stack.push(next);
+    stack.push(next.span());
     true
 }
 
@@ -140,11 +150,15 @@ pub(super) open spec fn legal(history: Seq<Named>) -> bool {
         accepts(links(history.take(i)), (#[trigger] history[i]).0, history[i].1)
 }
 
-pub(super) open spec fn represents(stack: Seq<RestoreLink>, history: Seq<Named>) -> bool {
-    &&& ordered(stack)
-    &&& stack.len() <= history.len()
-    &&& prior(stack) == prior(links(history))
-    &&& forall|p: u64| #[trigger] available(stack, p) == available(links(history), p)
+pub(super) open spec fn contributes() -> spec_fn(Named) -> bool {
+    |e: Named| e.1.cap.0 + 1 < e.1.marker.0
+}
+
+pub(super) open spec fn represents(stack: Seq<UndoneSpan>, history: Seq<Named>) -> bool {
+    &&& ordered(stack, prior(links(history)))
+    &&& stack.len() <= history.filter(contributes()).len()
+    &&& history.filter(contributes()).len() <= history.len()
+    &&& forall|p: u64| #[trigger] survives(stack, p) == available(links(history), p)
 }
 
 pub(super) open spec fn projects<'a, E: 'a, Project: Fn(&'a E) -> Named>(
@@ -170,22 +184,23 @@ proof fn prefix(history: Seq<Named>, n: int)
 }
 
 proof fn advance(
-    before: Seq<RestoreLink>, history: Seq<Named>, pair: Named, after: Seq<RestoreLink>, ok: bool,
+    before: Seq<UndoneSpan>, history: Seq<Named>, pair: Named, after: Seq<UndoneSpan>, ok: bool,
 )
     requires
         legal(history), represents(before, history),
-        ok == accepts(before, pair.0, pair.1),
-        ok ==> ordered(after) && prior(after) == Some(pair.1),
+        ok == (RestoreLink::successor(prior(links(history)), pair.0, pair.1) && survives(before, pair.1.cap.0)),
+        ok ==> ordered(after, Some(pair.1)),
         ok ==> after.len() <= before.len() + 1,
-        ok ==> forall|p: u64| #[trigger] available(after, p)
-            == (available(before, p) && !(pair.1.cap.0 < p < pair.1.marker.0)),
+        ok && pair.1.cap.0 + 1 == pair.1.marker.0 ==> after == before,
+        ok ==> forall|p: u64| #[trigger] survives(after, p)
+            == (survives(before, p) && !(pair.1.cap.0 < p < pair.1.marker.0)),
     ensures
         ok == legal(history.push(pair)),
         ok ==> represents(after, history.push(pair)),
 {
     reveal(legal);
     let extended = history.push(pair);
-    assert(accepts(before, pair.0, pair.1) == accepts(links(history), pair.0, pair.1));
+    assert(ok == accepts(links(history), pair.0, pair.1));
     assert(extended.take(history.len() as int) =~= history);
     if ok {
         assert forall|i: int| 0 <= i < extended.len() implies
@@ -195,11 +210,13 @@ proof fn advance(
                 assert(extended.take(i) =~= history.take(i));
             }
         }
+        history.lemma_filter_push(pair, contributes());
+        assert(after.len() <= extended.filter(contributes()).len());
         let older = links(history);
         let all = links(extended);
         assert(all =~= older.push(pair.1));
-        assert forall|p: u64| #[trigger] available(after, p) == available(all, p) by {
-            if available(after, p) {
+        assert forall|p: u64| #[trigger] survives(after, p) == available(all, p) by {
+            if survives(after, p) {
                 assert forall|i: int| 0 <= i < all.len()
                     implies !((#[trigger] all[i]).cap.0 < p < all[i].marker.0) by {
                     if i < older.len() { assert(all[i] == older[i]); }
@@ -223,13 +240,15 @@ proof fn advance(
     with Ghost(preceding): Ghost<Seq<Named>>, Ghost(rows): Ghost<Seq<Named>>
     requires
         legal(preceding), represents(old(stack)@, preceding),
+        *old(last) == prior(links(preceding)),
         projects(records@, project, rows),
     ensures
         ok == legal(preceding + rows),
         ok ==> represents(final(stack)@, preceding + rows),
+        ok ==> *final(last) == prior(links(preceding + rows)),
 ))]
 fn visit<'a, E: 'a, Project: Fn(&'a E) -> Named>(
-    stack: &mut Vec<RestoreLink>, records: &'a [E], project: Project,
+    stack: &mut Vec<UndoneSpan>, last: &mut Option<RestoreLink>, records: &'a [E], project: Project,
 ) -> bool {
     let mut at = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -238,13 +257,14 @@ fn visit<'a, E: 'a, Project: Fn(&'a E) -> Named>(
             at <= rows.len(),
             legal(preceding + rows.take(at as int)),
             represents(stack@, preceding + rows.take(at as int)),
+            *last == prior(links(preceding + rows.take(at as int))),
         decreases rows.len() - at,
     ))]
     while at < records.len() {
         let pair = project(&records[at]);
         #[cfg(verus_keep_ghost)]
         let before = verus_exec_expr!(Ghost(stack@));
-        let ok = extend(stack, pair.0, pair.1);
+        let ok = extend(stack, *last, pair.0, pair.1);
         #[cfg(verus_keep_ghost)]
         proof! {
             let history = preceding + rows.take(at as int);
@@ -256,6 +276,7 @@ fn visit<'a, E: 'a, Project: Fn(&'a E) -> Named>(
             }
         }
         if !ok { return false; }
+        *last = Some(pair.1);
         at += 1;
     }
     #[cfg(verus_keep_ghost)]
@@ -280,9 +301,10 @@ pub(super) fn valid<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn(
     #[cfg(verus_keep_ghost)]
     proof! { assert(legal(Seq::empty())) by { reveal(legal); } }
     let mut stack = Vec::new();
+    let mut tip = None;
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(Seq::empty()), first }
-    let prior_valid = visit(&mut stack, compact, older);
+    let prior_valid = visit(&mut stack, &mut tip, compact, older);
     #[cfg(verus_keep_ghost)]
     proof! { assert(Seq::empty() + first@ =~= first@); }
     if !prior_valid {
@@ -297,5 +319,5 @@ pub(super) fn valid<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn(
     }
     #[cfg(verus_keep_ghost)]
     proof_with! { first, last }
-    visit(&mut stack, full, recent)
+    visit(&mut stack, &mut tip, full, recent)
 }

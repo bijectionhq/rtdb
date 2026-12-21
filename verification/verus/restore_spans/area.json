@@ -1,5 +1,5 @@
 {
-  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair.",
+  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix allocates at most one span per restore with a nonempty interior.",
   "flags": [
     "--edition",
     "2024",
@@ -53,7 +53,10 @@
     "proof::admission::congruent": "verification/verus/restore_spans/admission.rs",
     "proof::admission::suffix": "verification/verus/restore_spans/admission.rs",
     "proof::admission::exact_state": "verification/verus/restore_spans/admission.rs",
-    "proof::admission::checkpoint": "verification/verus/restore_spans/admission.rs"
+    "proof::admission::checkpoint": "verification/verus/restore_spans/admission.rs",
+    "proof::admission::boundary": "verification/verus/restore_spans/admission.rs",
+    "proof::admission::canonical_stack": "verification/verus/restore_spans/admission.rs",
+    "proof::admission::exact_stack": "verification/verus/restore_spans/admission.rs"
   },
   "controls": {
     "hide_cap": {
@@ -316,8 +319,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
-          "find": "if !next.follows(stack.last().copied(), name) { return false; }",
-          "replace": "if !next.follows(stack.last().copied(), name) { return true; }"
+          "find": "if !next.follows(last, name) { return false; }",
+          "replace": "if !next.follows(last, name) { return true; }"
         }
       ],
       "expect": [
@@ -333,8 +336,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
-          "find": "if older.cap.0 < next.cap.0 { return false; }",
-          "replace": "if older.cap.0 < next.cap.0 { return true; }"
+          "find": "if older.cap < next.cap.0 { return false; }",
+          "replace": "if older.cap < next.cap.0 { return true; }"
         }
       ],
       "expect": [
@@ -350,8 +353,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
-          "find": "if older.cap.0 < next.cap.0 { return false; }",
-          "replace": "if older.cap.0 <= next.cap.0 { return false; }"
+          "find": "if older.cap < next.cap.0 { return false; }",
+          "replace": "if older.cap <= next.cap.0 { return false; }"
         }
       ],
       "expect": [
@@ -363,11 +366,11 @@
       ]
     },
     "absent_append": {
-      "defect": "The newest restore vanishes from the scan.",
+      "defect": "The newest nonempty mask vanishes from the scan.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
-          "find": "stack.push(next);",
+          "find": "stack.push(next.span());",
           "replace": "let _ = next;"
         }
       ],
@@ -444,6 +447,11 @@
           "file": "verification/verus/restore_spans/admission.rs",
           "function": "congruent",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/restore_spans/admission.rs",
+          "function": "exact_stack",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -461,6 +469,11 @@
           "file": "verification/verus/restore_spans/admission.rs",
           "function": "congruent",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/restore_spans/admission.rs",
+          "function": "exact_stack",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -477,6 +490,11 @@
         {
           "file": "verification/verus/restore_spans/admission.rs",
           "function": "congruent",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/restore_spans/admission.rs",
+          "function": "exact_stack",
           "category": "assertion failed"
         }
       ]
@@ -495,6 +513,40 @@
           "file": "verification/verus/restore_spans/admission.rs",
           "function": "distinguish",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_becomes_gap": {
+      "defect": "A restore masking just one position allocates no interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "if next.cap.0 + 1 == next.marker.0 { return true; }",
+          "replace": "if next.marker.0 - next.cap.0 <= 2 { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "extend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_empty_predecessor": {
+      "defect": "When a marker masks no positions the following record loses its predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "*last = Some(pair.1);",
+          "replace": "if pair.1.marker.0 > pair.1.cap.0 + 1 { *last = Some(pair.1); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "visit",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }
