@@ -21,7 +21,7 @@ Production correspondence (`shells/window-pending.json`):
   grant's time.
 - `rust/crates/writer/src/speculation.rs`: `SpeculativeHead::decide_kernel` and `stage_decided` (`stageDecided`):
   only a `Decided` dispatch is staged; `deciding` holds a key until its record is acknowledged (`pending`).
-- `rust/crates/writer/src/pipeline.rs`: `Speculation::{grant_witnessed, took}`: a grant takes nothing, and `took` moves
+- `rust/crates/writer/src/pipeline.rs`: `Speculation::{grant_witnessed, take_grant}`: a grant takes nothing, and `take_grant` moves
   the next log position only for `Decision::Append` (`step`).
 - `rust/crates/writer/src/pipeline/writer.rs`: `WriteView::{retry_receipt, write_witness}`, `Writes::{decide_one,
   decide_group}`: every seated write is witnessed, its `now` is the witness's `lo` and its grant the same witness's
@@ -31,8 +31,8 @@ Deadline judged at ordering (Pass E item 6, `DeadlineJudgedAtOrdering`, RTDB e91
 `before` is judged on its assigned time `t = assign(predecessor, hi)` (`decide_request`'s `decision_time`, the later of
 `lo` and the grant's time, which is `t` for a well-formed witness). `t < before` commits and `t ≥ before` decides
 `Refused(rtdb/window-expired)` (`decide_ops`, a caller error `decide_request` receipts), either way in one record at the
-grant's own position: no request takes a terminal slot (`GuardedWrite::takes_terminal` is `false` and `decide_request`'s
-`before` is `None`; the workload and funded paths are deleted, RTDB 3006f24173), and `grant_witnessed_timed` is deleted. Both outcomes are `decidedReceipt`, staged by `step` at one position.
+grant's own position. The sequencer issues one version per decision. Both outcomes
+are `decidedReceipt`, staged by `step` at one position.
 
 The assignment `assign` is `system_time::assign` over the witnessed upper bound with exhaustion elided (Pass E-assign,
 `verification/verus/system_time/laws.rs`); times are integers.

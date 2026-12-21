@@ -49,10 +49,10 @@ pub use fresh::ReadIndex;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub mod writer;
-pub mod sequencer;
+mod sequencer;
 pub mod turns;
 pub mod read_pins;
-use sequencer::{Grant, GrantRequest, Predecessor, Sequencer};
+use sequencer::{Grant, Sequencer};
 pub mod suspension;
 mod quarantine;
 mod refresh;
@@ -245,10 +245,26 @@ struct Speculation {
     hold_gate: Option<Arc<rtdb_lineage::lineage::hold_fence::HoldGate>>,
     /// Every record the writer appends reserves its `Lsn` here.
     next: Lsn,
-    /// Grants every transaction its versions and time.
+    /// Grants one version and time per transaction.
     sequencer: Sequencer,
     acknowledged: Lsn,
     flush_pressure: bool,
+}
+
+impl Grant {
+    fn frame(self) -> rtdb_tx::transact::Frame {
+        rtdb_tx::transact::Frame::at(self.version).granted(self.time)
+    }
+}
+
+impl sequencer::Fault {
+    fn anomaly(self) -> Anomaly {
+        let message = match self {
+            Self::Order => "A witnessed decision must follow earlier reservations",
+            Self::Exhausted => "The log position space is exhausted",
+        };
+        Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, message)
+    }
 }
 
 impl Speculation {
@@ -259,7 +275,7 @@ impl Speculation {
         Ok(at)
     }
 
-    /// Grants a transaction its version, optional terminal slot and time from the Home writer's next log position
+    /// Grants a transaction its version and time from the Home writer's next log position
     /// and speculative predecessor. Nothing is taken until the decision stages an append.
     fn grant_witnessed(
         &self, stream: FrameCoordinates, witnessed: &rtdb_log::Witnessed, census_moment: Timestamp,
@@ -271,25 +287,18 @@ impl Speculation {
     fn grant_at_floor(
         &self, stream: FrameCoordinates, floor: Timestamp, window: rtdb_tx::time_window::TimeWindow,
     ) -> Result<Grant> {
-        if stream.version(self.next)? <= self.sequencer.last() {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A witnessed decision must follow earlier reservations"));
-        }
-        let after = Predecessor { next_lsn: self.next, time: self.pipeline.grant_predecessor_time() };
-        let request = GrantRequest { window, ..GrantRequest::observed(floor, false) };
-        self.sequencer.grant(stream, after, &[request])?.pop()
-            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every request"))
+        let first = stream.version(self.next)?;
+        self.sequencer.grant(first, self.pipeline.grant_predecessor_time(), floor, window)
+            .map_err(sequencer::Fault::anomaly)
     }
 
     fn grant_batch_at_floor(
         &self, stream: FrameCoordinates, floor: Timestamp, count: usize,
     ) -> Result<Vec<Grant>> {
         if count == 0 { return Ok(Vec::new()); }
-        if stream.version(self.next)? <= self.sequencer.last() {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A witnessed decision must follow earlier reservations"));
-        }
-        let after = Predecessor { next_lsn: self.next, time: self.pipeline.grant_predecessor_time() };
-        let requests = vec![GrantRequest::observed(floor, false); count];
-        self.sequencer.grant(stream, after, &requests)
+        let first = stream.version(self.next)?;
+        self.sequencer.batch(self.next.0, first, self.pipeline.grant_predecessor_time(), floor, count)
+            .map_err(sequencer::Fault::anomaly)
     }
 
     /// Checks the append position and computes the following position before changing the sequencer.
@@ -298,11 +307,11 @@ impl Speculation {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision appends at the version it was granted"));
         }
         stream.check_aligned(self.next, position)?;
-        next(stream.own_lsn(grant.last())?)
+        next(self.next)
     }
 
     fn take_grant(&mut self, grant: Grant, next: Lsn) {
-        self.sequencer.took(grant.last());
+        self.sequencer.took(grant.version);
         self.next = next;
     }
 }

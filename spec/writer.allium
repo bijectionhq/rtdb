@@ -599,8 +599,10 @@ entity WriterState {
 
     invariant TimeWindowFilledAtGrant {
         -- A submission carries an admitted window [not_before, before) for assignment at grant.
-        -- Within a batch, only a following request needs the checked successor of the grant's last version (terminal if present).
-        -- Its log position advances by the same distance from the grant's first version, with version exhaustion checked before log position exhaustion.
+        -- A witnessed batch samples one floor and grants one contiguous version per decision, starting at the mapped next position above every taken version.
+        -- Both inclusive endpoints must fit. An empty batch skips the frontier entirely.
+        -- Staging a record requires a physical successor even when the record was granted at the last available logical version.
+        -- A failed time assignment leaves the next grant's predecessor unchanged.
         -- Granting reserves no durable position and leaves the writer cursor unchanged until the decision stages an append.
         -- The sequencer assigns the instant at grant, non-decreasing in version with ties ordered by version.
         -- The floor of every timed ask covers its own floor, both witnessed bounds, and the census commit timestamp.

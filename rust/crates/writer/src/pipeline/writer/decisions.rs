@@ -252,9 +252,9 @@ impl GroupClock {
             let window = rtdb_tx::time_window::TimeWindow::of(request);
             let fits_before = match window.before {
                 None => window.not_before.is_none(),
-                Some(before) if window.not_before.is_none() => {
+                Some(_) if window.not_before.is_none() => {
                     let provisional = writer.grant_at_floor(stream, census_moment.max(lower), window)?;
-                    provisional.time.assigned().is_ok_and(|assigned| assigned < before)
+                    provisional.time.assigned().is_ok() && provisional.fit == rtdb_tx::time_window::WindowFit::Inside
                 }
                 Some(_) => false,
             };

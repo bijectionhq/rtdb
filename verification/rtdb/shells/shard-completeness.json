@@ -5,8 +5,8 @@
         "rust/crates/writer/src/pipeline/sequencer.rs"
       ],
       "require": {
-        "the sequencer's last only rises as versions are taken": "pub\\s*fn\\s*took\\(\\&mut\\s*self,\\s*last:\\s*Version\\)\\s*\\{\\s*self\\.last\\s*=\\s*self\\.last\\.max\\(last\\);\\s*\\}",
-        "a grant starts above the sequencer's last": "let\\s*mut\\s*version\\s*=\\s*Version\\(self\\.last\\.0\\.checked_add\\(1\\)\\.ok_or_else\\(exhausted\\)\\?\\)\\.max\\(stream\\.version\\(after\\.next_lsn\\)\\?\\);"
+        "the sequencer's last only rises as versions are taken": "pub\\(super\\) fn took\\(&mut self, last: Version\\) \\{\\s*self\\.last\\.0 = self\\.last\\.0\\.max\\(last\\.0\\);\\s*\\}",
+        "a grant starts above the sequencer's last": "fn check\\(&self, first: Version\\) -> Result<\\(\\), Fault> \\{\\s*if first\\.0 <= self\\.last\\(\\)\\.0 \\{ Err\\(Fault::Order\\) \\} else \\{ Ok\\(\\(\\)\\) \\}\\s*\\}[\\s\\S]*?self\\.check\\(first\\)\\?;\\s*Ok\\(issue\\(first, previous, floor, window\\)\\.0\\)"
       }
     }
   ]

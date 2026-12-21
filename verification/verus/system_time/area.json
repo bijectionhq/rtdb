@@ -1,21 +1,32 @@
 {
-  "summary": "Addressable system-time assignment, typed grants and half-open window judgments at a witnessed write.",
+  "summary": "Typed grant assignment, half-open windows and exact batch reservations after writer recovery on the aligned stream.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline.rs",
+    "rust/crates/writer/src/pipeline/writer.rs",
+    "rust/crates/writer/src/pipeline/writer/decisions.rs",
+    "rust/crates/writer/src/pipeline/writer/recovery.rs",
+    "rust/crates/writer/src/speculation.rs",
+    "rust/crates/history/src/frame_header.rs",
+    "rust/crates/tx/src/transact/decide.rs"
+  ],
   "flags": [
-    "--no-external-by-default",
-    "--verify-module",
-    "production",
-    "--verify-module",
-    "laws",
-    "--verify-module",
-    "link_projection",
-    "--verify-module",
-    "transact",
-    "--verify-module",
-    "time_window",
-    "--verify-module",
-    "timestamp"
+    "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::cursor::after": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs",
+    "proof::version_line::position": "rust/crates/history/src/frame_header/version_line.rs",
+    "proof::sequencer::home": "rust/crates/writer/src/pipeline/sequencer.rs",
+    "proof::sequencer::issue": "rust/crates/writer/src/pipeline/sequencer.rs",
+    "proof::sequencer::Sequencer::last": "rust/crates/writer/src/pipeline/sequencer.rs",
+    "proof::sequencer::Sequencer::check": "rust/crates/writer/src/pipeline/sequencer.rs",
+    "proof::sequencer::Sequencer::grant": "rust/crates/writer/src/pipeline/sequencer.rs",
+    "proof::sequencer::Sequencer::batch": "rust/crates/writer/src/pipeline/sequencer.rs",
+    "proof::sequencer::Sequencer::took": "rust/crates/writer/src/pipeline/sequencer.rs",
+    "proof::sequencer::Sequencer::resume": "rust/crates/writer/src/pipeline/sequencer.rs",
+    "proof::laws::mapped_batch": "verification/verus/system_time/laws.rs",
+    "proof::laws::resumed_batch": "verification/verus/system_time/laws.rs",
+    "proof::laws::before_bound": "verification/verus/system_time/laws.rs",
     "proof::transact::GrantedTime::assigned": "rust/crates/tx/src/model/granted.rs",
     "proof::time_window::TimeWindow::fit": "rust/crates/tx/src/time_window/fit.rs",
     "proof::production::assign": "rust/crates/tx/src/system_time.rs",
@@ -30,6 +41,232 @@
     "proof::laws::a_write_admitted_at_its_window_is_never_before_not_before": "verification/verus/system_time/laws.rs"
   },
   "controls": {
+    "overlap": {
+      "defect": "A retry of an already staged version is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "if first.0 <= self.last().0",
+          "replace": "if first.0 < self.last().0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "last_record": {
+      "defect": "Granting demands an unused logical and physical successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "let more = (count - 1) as u64;",
+          "replace": "let more = count as u64;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "physical_limit": {
+      "defect": "The physical end is ignored on signed streams.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": " || next.checked_add(more).is_none()",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "version_limit": {
+      "defect": "The logical end is ignored when the physical end fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "first.0.checked_add(more).is_none() || ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "batch",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "batch_skips_order": {
+      "defect": "Only the single writer path checks the previous grant.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "self.check(first)?;\n        let more =",
+          "replace": "let more ="
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grant_drops_window": {
+      "defect": "A submitted window is ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "Ok(issue(first, previous, floor, window).0)",
+          "replace": "Ok(issue(first, previous, floor, TimeWindow::OPEN).0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "grant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grant_empty_first": {
+      "defect": "An empty batch checks overlap before returning.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "if count == 0 { return Ok(Vec::new()); }\n        self.check(first)?;",
+          "replace": "self.check(first)?;\n        if count == 0 { return Ok(Vec::new()); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grant_breaks_chain": {
+      "defect": "Every member observes the original time instead of the previous assignment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "prior = following;",
+          "replace": "prior = previous;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "batch",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "grant_repeats_position": {
+      "defect": "Every member is issued the first version.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "let version = Version(first.0 + grants.len() as u64);",
+          "replace": "let version = first;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "batch",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "grant_loses_predecessor": {
+      "defect": "On time exhaustion the next member loses the last successful time.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "Err(_) => (WindowFit::Inside, previous)",
+          "replace": "Err(_) => (WindowFit::Inside, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "issue",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resume_rewinds_contract": {
+      "defect": "A jointly weakened resume and its contract rewind the writer to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "ensures final(self).taken() == last",
+          "replace": "ensures final(self).taken().0 == 0"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "self.last = last;",
+          "replace": "self.last = Version(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "resumed_batch",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "taken_drops_invariant": {
+      "defect": "Taking a version can lower the previous one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "self.last.0 = self.last.0.max(last.0);",
+          "replace": "self.last = last;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "took",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "clock_issued_at_wrong_floor": {
+      "defect": "Issuance discards the supplied sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "let time = GrantedTime { predecessor: previous, request: TimeReq::Observed(floor.0), lead: None };",
+          "replace": "let time = GrantedTime { predecessor: previous, request: TimeReq::Observed(0), lead: None };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "issue",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "grant_drops_predecessor": {
       "defect": "A typed assignment silently steps over the pipeline predecessor.",
       "mutate": [
@@ -135,6 +372,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "issue",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "verification/verus/system_time/laws.rs",
           "function": "a_write_admitted_at_its_window_is_never_before_not_before",

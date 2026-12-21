@@ -2056,9 +2056,12 @@ class TransactionShellTests(ShellCase):
              "None => Self { not_before: None, before: request.window.before },",
              "None => Self { not_before: request.window.not_before, before: request.window.before },"),
             ("the sequencer judges the instant it assigned against the submission's window at grant, once",
-             "request.window.fit(time)", "WindowFit::Inside"),
+             "Ok(at) => (window.fit(at), Some(at))", "Ok(at) => (WindowFit::Inside, Some(at))"),
             ("a grant request carries the window of its own submission",
-             "window: TimeWindow::of(request), ..Self::observed", "window: TimeWindow::OPEN, ..Self::observed"),
+             "writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?",
+             "writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::OPEN)?"),
+            ("the upper-bound shortcut needs an assigned instant inside the submitted window",
+             "provisional.time.assigned().is_ok() && provisional.fit", "provisional.fit"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

@@ -6,13 +6,16 @@ import RTDB.Log.StreamBasis
 sequencer's aligned grant at N = 1 is today's reservation.
 
 Source, bound step by step in `shells/funded-clock-range.json`:
-- `writer/src/pipeline/sequencer.rs`: `Sequencer::{grant, took, resume}`, `Grant::{frame, last}`, `Slots` and `GrantRequest`.
-  Production uses the aligned line and owner gate of this model.
+- `writer/src/pipeline/sequencer.rs`: `Sequencer::{grant, batch, took, resume}`, `home` and `issue`.
+  Production uses the aligned line, the owner gate and one observed floor per batch.
+  `witnessed_batch` and `witnessed_iff` prove this specialization of the general model.
+  Framed, heterogeneous and gated requests below are reference cases only.
+  `verification/verus/system_time` also checks the typed loop and its inclusive endpoints.
 - `writer/src/pipeline.rs`: `Speculation::{grant_at_floor, grant_batch_at_floor, after_grant, take_grant}`.
   `decide_group` in `pipeline/writer/decisions.rs` attempts `try_parallel_adapter_wave` with single-slot requests.
   Advancing inside the returned batch does not take a grant.
 - `writer/src/pipeline/writer.rs`: the `Sequencer::resume` of `recover_writer`'s reload and replay resume and of
-  `begin_write_recovery`, and `install_writer`'s `Sequencer::home` at the head's version. `decide_terminal`'s `Refuse`
+  `begin_write_recovery`, and `install_writer`'s `sequencer::home` at the selected version. `decide_terminal`'s `Refuse`
   was an instance until the two-record timed protocol was deleted (Pass E, 9d2d9492d5); no live caller frees versions
   by a `Refuse` any more.
 - `writer/src/speculation.rs`: `SpeculativeHead::{predecessor, speculative, durable_read}`, which the task names
@@ -48,9 +51,8 @@ theorem checkedAdd_eq {a b c : Nat} (sum : checkedAdd a b = some c) : a + b = c 
   · exact Option.some.inj sum
   · cases sum
 
-/-- `Slots`: a transaction's own version, and the adjacent one of a terminal. No production request
-takes a terminal slot (`Kind::framed` is false on a shard writer and the two-record timed protocol is gone, Pass E
-9d2d9492d5); the sequencer still grants one to a framed ask. -/
+/-- A transaction's own version and the optional adjacent terminal of the general model.
+The writer specializes this choice to `.one`. -/
 inductive Slots where
   | one
   | framed
@@ -70,13 +72,13 @@ def Slots.terminalAt : Slots → Nat → Option Nat
   | .one, _ => none
   | .framed, version => some (version + 1)
 
-/-- `GrantRequest`. It carries no lead (retired with e8fb8ba837): every grant assigns its time with no lead bound. -/
+/-- A general ask. The writer takes the observed time and imposes no lead bound. -/
 structure Request where
   floor : Int
   time : TimeReq
   slots : Slots
 
-/-- `GrantRequest::observed`, the ask of every production caller. -/
+/-- The writer issues this ask with `terminal = false`. -/
 def Request.observed (floor : Int) (terminal : Bool) : Request :=
   ⟨floor, .observed floor, Slots.ofTerminal terminal⟩
 
@@ -98,7 +100,7 @@ structure Grant where
   terminal : Option Nat
   time : Except TimeRefusal Int
 
-/-- `Grant::last`. -/
+/-- The version of the last record in a general grant. -/
 def Grant.last (granted : Grant) : Nat :=
   granted.terminal.getD granted.version
 
@@ -653,8 +655,8 @@ structure Home where
 def Aligned (coordinates : StreamBasis) (home : Home) : Prop :=
   home.last + 1 ≤ home.nextLsn + coordinates.offset
 
-/-- `Speculation::took` for a decision that appends: `check_aligned(self.next, grant.version)`, then
-`Sequencer::took(grant.last())` and `self.next = next(own_lsn(grant.last())?)?`. -/
+/-- The reference advance for a decision that appends. It computes the
+successor of the last slot of a general grant. -/
 def took (coordinates : StreamBasis) (home : Home) (granted : Grant) : Option Home :=
   if coordinates.version home.nextLsn = some granted.version then
     match coordinates.position granted.last with
@@ -665,8 +667,24 @@ def took (coordinates : StreamBasis) (home : Home) (granted : Grant) : Option Ho
     | none => none
   else none
 
-/-- `Writer::took` sets `last` to `Grant::last` and `next` to `own_lsn(Grant::last) + 1`, so the precondition holds
-again, with equality. -/
+/-- A one-slot grant needs no inverse conversion after checking its
+    position. An exhausted physical successor still prevents staging. -/
+theorem took_witnessed {b : StreamBasis} {home : Home} {granted : Grant}
+    (one : granted.terminal = none) :
+    took b home granted =
+      if b.version home.nextLsn = some granted.version then
+        (checkedAdd home.nextLsn 1).map (fun next => ⟨max home.last granted.version, next⟩)
+      else none := by
+  unfold took
+  split
+  · rename_i mapped
+    have old := (b.position_iff home.nextLsn granted.version).mpr mapped
+    have same : granted.last = granted.version := by simp [Grant.last, one]
+    simp only [same, old]
+    cases checkedAdd home.nextLsn 1 <;> rfl
+  · rfl
+
+/-- Taking the grant restores alignment with equality. -/
 theorem took_realigns {coordinates : StreamBasis} {home taken : Home} {granted : Grant}
     (behind : Aligned coordinates home) (grows : granted.version ≤ granted.last)
     (taking : took coordinates home granted = some taken) :
@@ -793,7 +811,7 @@ def decidedCut (head : Cut) (receiptPosition : Nat) (time : Option (Except TimeR
   | none => (assign none (previousOf head) (.observed now)).map fun t => ⟨receiptPosition, t⟩
 
 /-- `decide_request` with `Some(granted)` stages the cut it staged with `None`: the grant followed
-`SpeculativeHead::predecessor`, which is `view.cut`, at the floor `now` (`GrantRequest::of(request, now, ..)`). -/
+`SpeculativeHead::predecessor`, which is `view.cut`, at the floor `now`. -/
 theorem a_granted_decision_stages_the_cut_it_staged_alone (pipeline : Pipeline) (coordinates : StreamBasis)
     (nextLsn receiptPosition : Nat) (now : Int) (terminal : Bool) :
     decidedCut pipeline.viewCut receiptPosition

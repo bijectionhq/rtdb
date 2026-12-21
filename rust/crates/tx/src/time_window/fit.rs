@@ -28,6 +28,7 @@ pub struct TimeWindow {
 
 impl TimeWindow {
     /// No bound: every instant fits.
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const OPEN: Self = Self { not_before: None, before: None };
 
     /// Where `at` sits against the window. The late side wins where the bounds cross: no instant of an empty window

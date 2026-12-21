@@ -439,22 +439,25 @@ class WriterShellTests(ShellCase):
     def test_a_witnessed_write_is_assigned_after_its_speculative_predecessor_at_its_next_position(self):
         shell = "witnessed-assignment"
         one = (
-            "            grant.frame().with_witnessed_lower(witnessed.lower()).with_census_moment(census_moment), now,\n"
+            "            grant.frame().with_witnessed_lower(witnessed.lower()).with_witnessed_upper(witnessed.upper())\n"
+            "                .with_census_moment(census_moment), now,\n"
             "            write_ctx.with_counter_epoch(writer_epoch.epoch));"
         )
-        group = "let frame = grant.frame().with_witnessed_lower(now).with_census_moment(census_moment);"
+        group = "let frame = grant.frame().with_witnessed_lower(member_clock.now).with_census_moment(census_moment);"
         for law, original, replacement in (
             ("a witnessed time is the verified automatic assignment over the witnessed upper bound and the predecessor",
-             "assign(None, predecessor,", "assign(None, None,"),
+             "let time = GrantedTime { predecessor: previous,", "let time = GrantedTime { predecessor: None,"),
             ("the predecessor is the newest staged decision while any is staged",
              "|last| last.meta.head()", "|_| self.durable.head().cut()"),
             ("a witnessed time steps past the pipeline's predecessor",
              "let predecessor = self.predecessor();\n        let meta = &self.durable.head().meta;",
              "let predecessor = self.durable.head().cut();\n        let meta = &self.durable.head().meta;"),
             ("a witnessed grant proposes the writer's next log position in the active stream with the witnessed time",
-             "next_lsn: self.next, time: self.pipeline.grant_predecessor_time()", "next_lsn: self.acknowledged, time: self.pipeline.grant_predecessor_time()"),
+             "let first = stream.version(self.next)?;\n        self.sequencer.grant(",
+             "let first = stream.version(self.acknowledged)?;\n        self.sequencer.grant("),
             ("a witnessed grant proposes the writer's next log position in the active stream with the witnessed time",
-             "time: self.pipeline.grant_predecessor_time()", "time: None"),
+             "self.sequencer.grant(first, self.pipeline.grant_predecessor_time(), floor, window)",
+             "self.sequencer.grant(first, None, floor, window)"),
             ("a decision takes its grant only at the granted position, aligned with the next log position",
              "if position != grant.version {", "if false {"),
             ("every seated write is witnessed by the keepers",
@@ -464,18 +467,19 @@ class WriterShellTests(ShellCase):
             ("a single witnessed write decides at its witnessed grant's frame",
              one, one.replace(".with_witnessed_lower(witnessed.lower())", "")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
-             "DecisionContext::for_write(frame, now, write);", "DecisionContext::for_write(frame, census_moment, write);"),
+             "DecisionContext::for_write(frame, member_clock.now, write.with_answer_replays",
+             "DecisionContext::for_write(frame, census_moment, write.with_answer_replays"),
             ("a grouped witnessed write decides at its witnessed grant's frame",
              group, group.replace("grant.frame()", "Frame::at(grant.version)")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
              group, group.replace(".with_census_moment(census_moment)", "")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
-             group, group.replace(".with_witnessed_lower(now)", "")),
+             group, group.replace(".with_witnessed_lower(member_clock.now)", "")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
              "                    checked.as_ref(),\n                    &kernel,", "                    None,\n                    &kernel,"),
             ("a grouped witnessed write decides at its witnessed grant's frame",
-             "self.database.with_local_fence_gate(admitted, head)?",
-             "request.clone()"),
+             "let kernel = enrich_group_request(self.database, request).await?;",
+             "let kernel = None;"),
             ("a grouped witnessed write decides at its witnessed grant's frame",
              "let planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read.clone())?;",
              "let planned = stage_ordered(writer, decision, other_grant, writer_epoch, stream, family_mask_read.clone())?;"),
@@ -516,7 +520,7 @@ class WriterShellTests(ShellCase):
             (one, one_now, one_now.replace("witnessed.lower()", "(self.database.clock)()")),
             (one, one_now, one_now.replace("witnessed.lower()", "witnessed.upper()")),
             (one, one_grant, one_grant.replace("writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?",
-                                               "writer.grant(stream, GrantRequest::of(request, now, false))?")),
+                                               "writer.grant_at_floor(stream, now, rtdb_tx::time_window::TimeWindow::of(request))?")),
             ("a retry receipt is read from the durable ledger",
              "&& prepared.durable.cut() == state.cut()", "&& true"),
             ("a retry receipt is read from the durable ledger",
@@ -950,22 +954,23 @@ class WriterShellTests(ShellCase):
     def test_the_home_grant_is_todays_reservation(self):
         shell = "funded-clock-range"
         for law, original, replacement in (
-            ("an aligned grant starts at the larger of the version above the last taken and the next log position's version",
-             "Version(self.last.0.checked_add(1).ok_or_else(exhausted)?).max(stream.version(after.next_lsn)?);",
-             "Version(self.last.0.checked_add(1).ok_or_else(exhausted)?);"),
-            ("a framed request takes the next version for its terminal and a single one takes none",
-             "Slots::One => None,", "Slots::One => Some(Version(version.0.checked_add(1).ok_or_else(exhausted)?)),"),
-            ("a grant's floor is the maximum floor of its batch",
-             ".map(|request| request.floor).max()", ".map(|request| request.floor).next()"),
-            ("the sequencer grants time after the database-wide predecessor at its batch's maximum floor",
-             "observed_at(request.time, floor.0)", "request.time"),
-            ("a grant's frame carries its versions and its time",
-             "Frame::at(self.version).granted(self.time)",
-             "Frame::at(self.version)"),
-            ("a grant's last version is its terminal's, else its own",
-             "self.terminal.unwrap_or(self.version)", "self.version"),
-            ("a grant's last version is its terminal's, else its own",
-             "self.terminal.unwrap_or(self.version)", "self.terminal.expect(\"a terminal version\")"),
+            ("the first requested version must follow the staged frontier",
+             "if first.0 <= self.last().0", "if first.0 < self.last().0"),
+            ("both inclusive endpoints fit before allocating a batch",
+             "let more = (count - 1) as u64;", "let more = count as u64;"),
+            ("both inclusive endpoints fit before allocating a batch",
+             " || next.checked_add(more).is_none()", ""),
+            ("the next grant uses the adjacent version and the last successful time",
+             "let version = Version(first.0 + grants.len() as u64);", "let version = first;"),
+            ("the next grant uses the adjacent version and the last successful time",
+             "prior = following;", "prior = previous;"),
+            ("one witnessed floor and the prior assignment determine every granted time",
+             "Err(_) => (WindowFit::Inside, previous)", "Err(_) => (WindowFit::Inside, None)"),
+            ("a grant's frame carries its version and time",
+             "Frame::at(self.version).granted(self.time)", "Frame::at(self.version)"),
+            ("the batch uses the same mapped head and the shared floor",
+             "self.sequencer.batch(self.next.0, first, self.pipeline.grant_predecessor_time(), floor, count)",
+             "self.sequencer.batch(self.acknowledged.0, first, None, floor, count)"),
             ("the resume position covers the log head and every decided version",
              "let current = stream.version(head)?;", "let current = through;"),
             ("the resume position covers the log head and every decided version",
@@ -997,22 +1002,22 @@ class WriterShellTests(ShellCase):
              "self.last = last;",
              "let _ = last;"),
             ("taking a grant raises the last version to the grant's last",
-             "self.last = self.last.max(last);", "self.last = last;"),
+             "self.last.0 = self.last.0.max(last.0);", "self.last = last;"),
             ("a witnessed grant starts strictly above the last taken version at the next log position and assigns time after the pipeline predecessor",
-             "if stream.version(self.next)? <= self.sequencer.last() {",
-             "if stream.version(self.next)? < self.sequencer.last() {"),
+             "let first = stream.version(self.next)?;\n        self.sequencer.grant(",
+             "let first = stream.version(self.acknowledged)?;\n        self.sequencer.grant("),
             ("a witnessed grant starts strictly above the last taken version at the next log position and assigns time after the pipeline predecessor",
-             "time: self.pipeline.grant_predecessor_time()",
-             "time: Some(witnessed.upper())"),
+             "self.sequencer.grant(first, self.pipeline.grant_predecessor_time(), floor, window)",
+             "self.sequencer.grant(first, None, floor, window)"),
             ("the grant's predecessor is the durable head's cut while nothing is staged, else the staged metadata's head",
              "self.in_flight.back().map_or_else(|| self.durable.head().cut(), |last| last.meta.head())",
              "self.durable.head().cut()"),
             ("an appended decision takes its grant at the next log position and moves past its last",
-             "self.sequencer.took(grant.last());",
-             "self.sequencer.took(grant.version);"),
+             "self.sequencer.took(grant.version);",
+             "self.sequencer.took(Version(next.0));"),
             ("an appended decision takes its grant at the next log position and moves past its last",
-             "next(stream.own_lsn(grant.last())?)\n    }",
-             "next(self.next)\n    }"),
+             "stream.check_aligned(self.next, position)?;\n        next(self.next)",
+             "stream.check_aligned(self.next, position)?;\n        next(self.acknowledged)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1373,7 +1378,7 @@ class WriterShellTests(ShellCase):
         shell = "home-resume"
         for law, original, replacement in (
             ("home's sequencer grants from its last version's successor",
-             "Version(self.last.0.checked_add(1).ok_or_else(exhausted)?)", "Version(self.last.0)"),
+             "Sequencer { last }", "Sequencer { last: Version(0) }"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1684,8 +1689,11 @@ class WriterShellTests(ShellCase):
             ("today's writer resumes its sequencer at the greater of the mapped head and the decided frontier",
              "recovery::resume_position(state.stream, state.head, Version(pipeline.decided_through()))?",
              "recovery::resume_position(state.stream, state.head, Version(0))?"),
-            ("a grant's first version is above the sequencer's last and at the stream's version of the next position",
-             ".max(stream.version(after.next_lsn)?);", ";"),
+            ("a grant starts at the mapped next position",
+             "let first = stream.version(self.next)?;\n        self.sequencer.grant(",
+             "let first = self.sequencer.last();\n        self.sequencer.grant("),
+            ("a grant starts strictly beyond the taken frontier",
+             "first.0 <= self.last().0", "first.0 < self.last().0"),
             ("the aligned map is home's stream at ordinal 0, and aligned_at takes the version's offset from its position",
              "Self { stream: FrameStream::Home, offset, ordinal: 0 }", "Self { stream: FrameStream::Home, offset, ordinal: 1 }"),
         ):
@@ -1706,7 +1714,7 @@ class WriterShellTests(ShellCase):
         shell = "shard-completeness"
         for law, original, replacement in (
             ("the sequencer's last only rises as versions are taken",
-             "self.last = self.last.max(last);", "self.last = last;"),
+             "self.last.0 = self.last.0.max(last.0);", "self.last = last;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1803,29 +1811,17 @@ class WriterShellTests(ShellCase):
     def test_the_writer_s_grant_asks_carry_no_explicit_time_and_no_lead(self):
         shell = "funded-clock-range"
         law = "the writer's grant asks carry no explicit time and no lead"
-        for original, replacement in (
-            ("        TimeReq::Hint { hint, .. } => TimeReq::Hint { hint: hint.max(floor), observed: floor },\n",
-             "        TimeReq::Hint { hint, .. } => TimeReq::Hint { hint: hint.max(floor), observed: floor },\n"
-             "        TimeReq::Explicit { requested, .. } => TimeReq::Explicit { requested, observed: floor },\n"),
-            ("    pub time: TimeReq,\n    /// The admitted window the transaction's instant must fall in (R55)",
-             "    pub time: TimeReq,\n    pub(super) lead: Option<u64>,\n"
-             "    /// The admitted window the transaction's instant must fall in (R55)"),
+        ask = "let time = GrantedTime { predecessor: previous, request: TimeReq::Observed(floor.0), lead: None };"
+        for replacement in (
+            ask.replace("TimeReq::Observed(floor.0)", "TimeReq::Explicit { requested: 0, observed: floor.0 }"),
+            "let lead: Option<u64> = Some(1);\n    " + ask,
         ):
-            self.check_forbidden_replacements(shell, law, original, (replacement,))
+            self.check_forbidden_replacements(shell, law, ask, (replacement,))
         self.check_rejected_replacements(
-            shell, "a grant's observation is replaced by its batch's floor",
-            "TimeReq::Hint { hint, .. } => TimeReq::Hint { hint: hint.max(floor), observed: floor },",
-            ("TimeReq::Hint { hint, observed } => TimeReq::Hint { hint, observed },",),
-        )
-        self.check_rejected_replacements(
-            shell, "the sequencer grants time after the database-wide predecessor at its batch's maximum floor",
-            "predecessor: previous, request: observed_at(request.time, floor.0), lead: None",
-            ("predecessor: None, request: observed_at(request.time, floor.0), lead: None",),
-        )
-        self.check_rejected_replacements(
-            shell, "every production ask takes the observed time at its floor with no lead",
-            "time: TimeReq::Observed(floor.0), window: TimeWindow::OPEN, slots: Slots::of(terminal) }",
-            ("time: TimeReq::Hint { hint: floor.0, observed: floor.0 }, window: TimeWindow::OPEN, slots: Slots::of(terminal) }",),
+            shell, "one witnessed floor and the prior assignment determine every granted time", ask,
+            (ask.replace("predecessor: previous", "predecessor: None"),
+             ask.replace("TimeReq::Observed(floor.0)", "TimeReq::Hint { hint: 0, observed: floor.0 }"),
+             ask.replace("lead: None", "lead: Some(0)")),
         )
 
     def test_a_session_write_s_joined_read_across_shards_seals_its_claim_at_the_read(self):

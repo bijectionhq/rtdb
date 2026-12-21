@@ -226,7 +226,15 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "today's writer resumes its sequencer at the greater of the mapped head and the decided frontier": "let pipeline = self\\.database\\.write_view\\(\\)\\.new_pipeline\\(\\)\\?;\\s*let \\(decided, next\\) = recovery::resume_position\\(state\\.stream, state\\.head, Version\\(pipeline\\.decided_through\\(\\)\\)\\)\\?;\\s*let sequencer = Sequencer::home\\(decided\\);"
+        "today's writer resumes its sequencer at the greater of the mapped head and the decided frontier": "let pipeline = self\\.database\\.write_view\\(\\)\\.new_pipeline\\(\\)\\?;\\s*let \\(decided, next\\) = recovery::resume_position\\(state\\.stream, state\\.head, Version\\(pipeline\\.decided_through\\(\\)\\)\\)\\?;\\s*let sequencer = sequencer::home\\(decided\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline.rs"
+      ],
+      "require": {
+        "a grant starts at the mapped next position": "let first = stream\\.version\\(self\\.next\\)\\?;\\s*self\\.sequencer\\.grant\\(first, self\\.pipeline\\.grant_predecessor_time\\(\\), floor, window\\)"
       }
     },
     {
@@ -234,7 +242,7 @@
         "rust/crates/writer/src/pipeline/sequencer.rs"
       ],
       "require": {
-        "a grant's first version is above the sequencer's last and at the stream's version of the next position": "let\\s+mut\\s+version\\s*=\\s*Version\\(self\\.last\\.0\\.checked_add\\(1\\)\\.ok_or_else\\(exhausted\\)\\?\\)\\.max\\(stream\\.version\\(after\\.next_lsn\\)\\?\\);"
+        "a grant starts strictly beyond the taken frontier": "fn check\\(&self, first: Version\\) -> Result<\\(\\), Fault> \\{\\s*if first\\.0 <= self\\.last\\(\\)\\.0 \\{ Err\\(Fault::Order\\) \\} else \\{ Ok\\(\\(\\)\\) \\}\\s*\\}[\\s\\S]*?self\\.check\\(first\\)\\?;\\s*Ok\\(issue\\(first, previous, floor, window\\)\\.0\\)"
       }
     },
     {

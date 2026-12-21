@@ -4,6 +4,7 @@
 mod production;
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_tx;
 use production as system_time;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
@@ -14,6 +15,18 @@ mod transact;
 
 #[path = "../../../rust/crates/tx/src/time_window/fit.rs"]
 mod time_window;
+
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+mod coord;
+
+#[path = "../../../rust/crates/history/src/frame_header/version_line.rs"]
+mod version_line;
+
+#[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"]
+mod cursor;
+
+#[path = "../../../rust/crates/writer/src/pipeline/sequencer.rs"]
+mod sequencer;
 
 mod laws;
 mod link_projection;

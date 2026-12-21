@@ -138,7 +138,7 @@
         "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
-        "only an appended decision takes the next log position": "fn after_grant\\(&self, stream: FrameCoordinates, grant: Grant, position: Version\\) -> Result<Lsn> \\{\\s*if position != grant\\.version \\{\\s*return Err\\([^\\n]+\\);\\s*\\}\\s*stream\\.check_aligned\\(self\\.next, position\\)\\?;\\s*next\\(stream\\.own_lsn\\(grant\\.last\\(\\)\\)\\?\\)\\s*\\}\\s*fn take_grant\\(&mut self, grant: Grant, next: Lsn\\) \\{\\s*self\\.sequencer\\.took\\(grant\\.last\\(\\)\\);\\s*self\\.next = next;\\s*\\}"
+        "only an appended decision takes the next log position": "fn after_grant\\(&self, stream: FrameCoordinates, grant: Grant, position: Version\\) -> Result<Lsn> \\{\\s*if position != grant\\.version \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::TRANSACTION_ORDER, \"A decision appends at the version it was granted\"\\)\\);\\s*\\}\\s*stream\\.check_aligned\\(self\\.next, position\\)\\?;\\s*next\\(self\\.next\\)\\s*\\}\\s*fn take_grant\\(&mut self, grant: Grant, next: Lsn\\) \\{\\s*self\\.sequencer\\.took\\(grant\\.version\\);\\s*self\\.next = next;\\s*\\}"
       }
     },
     {

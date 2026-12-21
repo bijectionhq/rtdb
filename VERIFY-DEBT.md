@@ -1346,3 +1346,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   The native regression awaits `cargo test --locked -p rtdb-typed --lib primary_order_reverses_keys_but_preserves_the_whole_valid_timeline`.
   Verus checked primary comparison, the single-key future-slice law and all 32 contributor page controls.
   Projection and traversal of every eligible row, completion of the search and native performance on long common prefixes remain unmeasured or unproved.
+- refactor(writer): issue a single checked interval of witnessed grants.
+  Run `cargo test --locked -p rtdb-writer --lib sequencer::tests`, `cargo test --locked -p rtdb-writer --lib witnessed_write_grant_advances_only_after_position_validation` and `cd verification/rtdb && python3 -B -m unittest shell_tests.writer shell_tests.transaction`.
+  Verus checked the production grant loop with 27 controls. Lean checked the witnessed specialization and physical successor rule. Native allocation, selection of samples, the actual staged append and shell mutations await separate checks.

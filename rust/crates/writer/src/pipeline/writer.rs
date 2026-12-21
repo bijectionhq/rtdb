@@ -78,7 +78,7 @@ use super::flush::{CheckpointOwner, CutWork, DROP_ATTEMPTS, PreparedCut, Prepare
 use super::{
     Entry, LogAppend, LogBudget, AppendAuthority, WriterCore, Parked, Role,
     SegmentLog, Speculation, Uuid, missing_receipt, next,
-    sequencer::Sequencer,
+    sequencer,
 };
 
 const SUBMISSION_QUEUE_CAPACITY: usize = 2048;
@@ -2964,7 +2964,7 @@ impl Writes<'_> {
         let state = self.database.state();
         let pipeline = self.database.write_view().new_pipeline()?;
         let (decided, next) = recovery::resume_position(state.stream, state.head, Version(pipeline.decided_through()))?;
-        let sequencer = Sequencer::home(decided);
+        let sequencer = sequencer::home(decided);
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let writer = Speculation {
             writer_epoch,
