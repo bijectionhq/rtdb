@@ -363,4 +363,64 @@ theorem selected_replay {E M R : Type} [DecidableEq D] (F : Fold E M) (answer : 
     exact (by simpa only [Nat.add_sub_add_right] using
       Tail.receipts_preserved answer log epoch target _ suffix out auth scanned)
 
+/-- The same bounds are attainable after checkpoint selection and readback.
+The only surviving frame announces exactly the requested prefix, after
+its last position. Readback accepts the published values, and the fold
+recovers without applying that future announcement. -/
+theorem selected_sharp {M : Type} [DecidableEq D]
+    (F : Fold (Option (Published D)) M) (priorLog : List (Option (Published D)))
+    (root : D) (encode : M → D) (interpret : D → M)
+    (roundtrip : ∀ m, interpret (encode m) = m)
+    (frontier losses epoch : Nat) (time : Int) (fits : priorLog.length < 2 ^ 62) :
+    let target := priorLog.length
+    let pub : Published D := ⟨target, frontier, time, root, encode (F.run priorLog)⟩
+    let history := priorLog ++ [some pub]
+    let image : Installed D := ⟨topPage + target, root, root, pub.fold, frontier, time⟩
+    let edge : Edges (Published D) Unit := ⟨pub, target, target, []⟩
+    ∃ (passes : List (Tail.PassReply history)) (last : Tail.Reply history)
+      (attempts : List (Option (Tail.Response history))),
+      Tail.readRetained target 1 1 0 (.target target) [] passes =
+        some (target + 1, target + 1, [last]) ∧
+      (native target target (announcements id last.reads)).answer =
+        .image target true edge (some edge) ∧
+      image.seq < 2 ^ 64 ∧ accepts image pub = true ∧
+      Holds F history ⟨target, epoch, interpret image.fold⟩ ∧
+      Tail.decoded passes + (passes.filterMap Tail.PassReply.trimmed).length = target + 1 ∧
+      passes.length = (target + 1) + 2 ∧ attempts.filterMap id = Tail.responses passes ∧
+      (attempts.filter Option.isNone).length = losses ∧
+      attempts.length = (target + 1) + 1 + losses := by
+  intro target pub history image edge
+  obtain ⟨passes, last, attempts, loaded, row, work⟩ :=
+    Tail.retained_sharp priorLog (some pub) losses
+  have found : (native target target (announcements id last.reads)).answer =
+      .image target true edge (some edge) := by
+    rw [row]
+    simp [native, nativeStep, announcements, Opening.place, Opening.Placement.apply,
+      Opening.Scan.answer, edge, pub, target]
+  have accepted : accepts image pub = true :=
+    (accepts_iff _ _).mpr ⟨rfl, rfl, rfl, rfl, Nat.le_refl _, rfl⟩
+  have real : image.seq < 2 ^ 64 := by
+    change topPage + priorLog.length < 2 ^ 64
+    unfold topPage
+    omega
+  have published : ∀ r ∈ [last].flatMap Tail.Reply.reads, ∀ p, id r.entry = some p →
+      p.through < r.position ∧ interpret p.fold = F.run (history.take p.through) := by
+    intro r mem p named
+    simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, row,
+      List.mem_singleton] at mem
+    subst r
+    change some pub = some p at named
+    have := Option.some.inj named
+    subst p
+    simp [history, pub, target, roundtrip]
+  have selected : (native (target + 1 - 1) target
+      (announcements id ([last].flatMap Tail.Reply.reads))).answer =
+      .image target true edge (some edge) := by simpa using found
+  have fitsLast : target + 1 < 2 ^ 64 := by unfold target; omega
+  have result := selected_replay F (fun _ _ => (none : Option Unit)) id interpret
+    history [last] 1 epoch image loaded fitsLast published selected accepted
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, held, _⟩ := result
+  refine ⟨passes, last, attempts, loaded, found, real, accepted, ?_, work⟩
+  simpa [edge, pub, target, replay] using held
+
 end RTDB.Recovery.CheckpointReadback
