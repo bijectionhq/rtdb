@@ -174,21 +174,22 @@ theorem committed_group_waits_for_apply_and_replies_once :
     advance group (begin group) [.committed 7 5, .applied 7 5,
       .applied 7 6, .applied 7 7] = [.ack] := by decide
 
-/-- A session can see the first writer poll and the delivered reply, not the
-actor's later work. Only non-deciding attempts enter the retry prefix.
-A pre-poll stop never constructs the writer future. -/
+/-- Non-deciding observations within a call. A pre-poll stop never
+constructs the writer future. A selected-history miss leaves any earlier
+doubt intact. A hit shows occupation without comparing the intent. -/
 inductive Unsettled where
   | beforePoll
   | dropped
   | returned (failure : Logkeeper.WriterPipeline.Failure)
+  | status (occupied : Bool)
 
 inductive Standing where
   | clean | inDoubt
   deriving DecidableEq
 
 def afterSend (prior : Standing) : Unsettled → Standing
-  | .beforePoll | .returned .definite => prior
-  | .dropped | .returned .unknown => .inDoubt
+  | .beforePoll | .returned .definite | .status false => prior
+  | .dropped | .returned .unknown | .status true => .inDoubt
 
 theorem doubt_absorbing (later : List Unsettled) :
     later.foldl afterSend .inDoubt = .inDoubt := by
@@ -197,16 +198,17 @@ theorem doubt_absorbing (later : List Unsettled) :
   | cons attempt later ih =>
     cases attempt with
     | returned failure => cases failure <;> exact ih
+    | status occupied => cases occupied <;> exact ih
     | beforePoll => exact ih
     | dropped => exact ih
 
-/-- Starting clean with no intervening occupied-key observation, each
-attempt either never polled or returned an explicit definite failure
-exactly when the undecided prefix remains clean. Absence of a delivered
-reply cannot be substituted for either observation. -/
+/-- The exact clean prefixes include only certain status misses, unpolled
+attempts and delivered definite refusals. A failed refresh cannot supply
+a certain miss and terminates the lookup before resolution. -/
 theorem clean_prefix (attempts : List Unsettled) :
     attempts.foldl afterSend .clean = .clean ↔
-      ∀ attempt ∈ attempts, attempt = .beforePoll ∨ attempt = .returned .definite := by
+      ∀ attempt ∈ attempts,
+        attempt = .beforePoll ∨ attempt = .status false ∨ attempt = .returned .definite := by
   induction attempts with
   | nil => simp
   | cons attempt attempts ih =>
@@ -214,10 +216,141 @@ theorem clean_prefix (attempts : List Unsettled) :
     cases attempt with
     | beforePoll => simp [afterSend, ih]
     | dropped => simp [afterSend, doubt_absorbing]
+    | status occupied => cases occupied <;> simp [afterSend, doubt_absorbing, ih]
     | returned failure =>
       cases failure with
       | definite => simp [afterSend, ih]
       | unknown => simp [afterSend, doubt_absorbing]
+
+/-! ## Observing an in-flight call
+
+The observation is the standing exposed to cancellation, including the
+legality of the continuation. Each send owns one poll and at most one
+reply. The alphabet includes neither final decisions nor the retry clock. -/
+
+namespace Poll
+
+inductive Cursor where
+  | idle (prior : Standing)
+  | waiting (saved : Standing)
+
+inductive Action where
+  | start
+  | status (occupied : Bool)
+  | drop
+  | reply (failure : Logkeeper.WriterPipeline.Failure)
+
+def report : Cursor → Standing
+  | .idle prior => prior
+  | .waiting _ => .inDoubt
+
+def step : Cursor → Action → Option Cursor
+  | .idle prior, .start => some (.waiting prior)
+  | .idle prior, .status hit => some (.idle (afterSend prior (.status hit)))
+  | .waiting _, .drop => some (.idle .inDoubt)
+  | .waiting saved, .reply .definite => some (.idle saved)
+  | .waiting _, .reply .unknown => some (.idle .inDoubt)
+  | _, _ => none
+
+def run (s : Cursor) : List Action → Option Cursor
+  | [] => some s
+  | a :: rest => (step s a).bind (fun t => run t rest)
+
+theorem run_append (s : Cursor) (first last : List Action) :
+    run s (first ++ last) = (run s first).bind (fun t => run t last) := by
+  induction first generalizing s with
+  | nil => rfl
+  | cons a rest ih =>
+    simp only [List.cons_append, run]
+    cases step s a with
+    | none => rfl
+    | some t => exact ih t
+
+def expand : Unsettled → List Action
+  | .beforePoll => []
+  | .status hit => [.status hit]
+  | .dropped => [.start, .drop]
+  | .returned result => [.start, .reply result]
+
+/-- Every completed sequence, including drops, agrees with the small
+summary used at the call's retry boundaries. -/
+theorem run_expanded (events : List Unsettled) (prior : Standing) :
+    run (.idle prior) (events.flatMap expand) =
+      some (.idle (events.foldl afterSend prior)) := by
+  induction events generalizing prior with
+  | nil => rfl
+  | cons a rest ih =>
+    rw [List.flatMap_cons, run_append, List.foldl_cons]
+    have one : run (.idle prior) (expand a) = some (.idle (afterSend prior a)) := by
+      cases a with
+      | returned result => cases result <;> rfl
+      | _ => rfl
+    rw [one]
+    exact ih _
+
+def answer (s : Cursor) (future : List Action) : Option Standing :=
+  (run s future).map report
+
+/-- A zero-action observation and one definite reply separate every
+pair. Both waiting states report uncertainty until that reply arrives. -/
+theorem probes_iff (s t : Cursor) :
+    (answer s [] = answer t [] ∧
+      answer s [.reply .definite] = answer t [.reply .definite]) ↔ s = t := by
+  cases s <;> cases t <;> simp [answer, run, step, report]
+
+theorem observations_iff (s t : Cursor) :
+    (∀ future, answer s future = answer t future) ↔ s = t := by
+  constructor
+  · intro same
+    exact (probes_iff s t).mp ⟨same [], same [.reply .definite]⟩
+  · rintro rfl _
+    rfl
+
+def initial := Cursor.idle .clean
+
+theorem histories_iff {a b : List Action} {s t : Cursor}
+    (left : run initial a = some s) (right : run initial b = some t) :
+    (∀ w, answer initial (a ++ w) = answer initial (b ++ w)) ↔ s = t := by
+  rw [← observations_iff]
+  simp only [answer, run_append, left, right, Option.bind_some]
+
+/-- At the boundaries between attempts exactly one bit suffices, even
+when the future can interrupt a send. -/
+theorem stable_iff (a b : List Unsettled) :
+    (∀ w, answer initial (a.flatMap expand ++ w) = answer initial (b.flatMap expand ++ w)) ↔
+      a.foldl afterSend .clean = b.foldl afterSend .clean := by
+  rw [histories_iff (run_expanded a .clean) (run_expanded b .clean), Cursor.idle.injEq]
+
+theorem saved_required :
+    let a := Cursor.waiting .clean
+    let b := Cursor.waiting .inDoubt
+    report a = report b ∧ answer a [.reply .definite] ≠ answer b [.reply .definite] :=
+  ⟨rfl, by intro impossible; cases impossible⟩
+
+def reach : Cursor → List Action
+  | .idle .clean => []
+  | .idle .inDoubt => [.status true]
+  | .waiting .clean => [.start]
+  | .waiting .inDoubt => [.status true, .start]
+
+theorem reachable (s : Cursor) : run initial (reach s) = some s := by
+  cases s with
+  | idle prior | waiting prior => cases prior <;> rfl
+
+/-- Any implementation answering cancellation after arbitrary later
+interactions has at least four distinguishable representations. The
+saved state resides in the outstanding future in `Submitting::send`. -/
+theorem lower_bound {S : Type} (store : List Action → S)
+    (query : S → List Action → Option Standing)
+    (correct : ∀ h s, run initial h = some s →
+      ∀ w, query (store h) w = answer initial (h ++ w)) :
+    Function.Injective (fun s => store (reach s)) := by
+  intro a b equal
+  apply (histories_iff (reachable a) (reachable b)).mp
+  intro w
+  rw [← correct _ _ (reachable a), ← correct _ _ (reachable b), show store (reach a) = store (reach b) from equal]
+
+end Poll
 
 open Logkeeper.WriterPipeline (abandon observe worker_interrupted)
 
