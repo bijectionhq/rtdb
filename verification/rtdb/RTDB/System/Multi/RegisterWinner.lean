@@ -128,10 +128,8 @@ theorem select_origin (s : Inventory D) (epoch : Nat) (required : List Nat)
     (newest : Proposal D) (staging : Option (Point D)) {n : Nat} {c : D}
     (won : ((s.select epoch required newest staging).roots n).winner = some c) :
     (s.roots n).winner = some c := by
-  dsimp only [NativePublication.Inventory.select] at won
-  split at won
-  · exact won
-  · cases won
+  cases newest <;> dsimp only [NativePublication.Inventory.select] at won <;>
+    split at won <;> first | exact won | cases won
 
 theorem propose_origin (s : Inventory D) (newest : Proposal D) {n : Nat} {c : D}
     (won : ((s.propose newest).roots n).winner = some c) :
@@ -243,7 +241,7 @@ theorem carried_iff (obj : Obj R) (pin : Option (List R)) (catalog : List R) :
   · rename_i ok
     exact ⟨fun _ => ok, fun _ => rfl⟩
   · rename_i bad
-    exact ⟨fun h => by cases h, fun ok => absurd ok bad⟩
+    exact ⟨(fun h => by cases h), fun ok => absurd ok bad⟩
 
 theorem carried_none (obj : Obj R) (pin : Option (List R)) (catalog : List R)
     (differs : obj.bytes.catalog ≠ catalog) : carried obj pin catalog = none := by
@@ -255,7 +253,7 @@ private theorem resolved (obj : Obj R) (pin : Option (List R)) (candidate : Root
     slot.bind (carried obj pin) = some candidate.ref ↔
       slot = some obj.bytes.catalog ∧ (pin = none ∨ pin = some candidate.ref.root) := by
   cases slot with
-  | none => exact ⟨fun h => by cases h, fun h => by cases h.1⟩
+  | none => exact ⟨(fun h => by cases h), fun h => by cases h.1⟩
   | some c =>
     rw [← same]
     show carried obj pin c = some obj.witness.ref ↔ _

@@ -68,24 +68,17 @@ open _root_.Logkeeper.Served
 change what Revocations::serve or settlement discovery sees. This
 compares two durable replay prefixes, not a queued decision with a
 durable one. The caller projects one existing (database, segment) tail. -/
-theorem late_keep_after_loss (prior later : List Event) (f through p : Nat)
-    (first : (prior.foldl step Tail.init).lost = none) :
+theorem late_keep_after_loss (prior later : List Event) (f through p : Nat) :
     ((((prior ++ [Event.revoked f]) ++ [Event.kept through]) ++ later).foldl step Tail.init).observe p =
       (((prior ++ [Event.revoked f]) ++ later).foldl step Tail.init).observe p := by
-  apply substitute_replay
-  rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
-  have recorded : ((prior ++ [Event.revoked f]).foldl step Tail.init).lost = some f := by
-    rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
-    simp [step, first, no_loss_live prior first]
-    unfold Tail.lose
-    split <;> rfl
-  generalize (prior ++ [Event.revoked f]).foldl step Tail.init = t at recorded ⊢
-  cases t with
-  | mk w k l =>
-    change l = some f at recorded
-    subst l
-    simp only [step]
-    split <;> rfl
+  have stable (state : Residual) :
+      (state.next (.revoked f)).next (.kept through) = state.next (.revoked f) := by
+    have judged (q : Nat) : (Residual.judge q f).next (.kept through) = Residual.judge q f := by
+      unfold Residual.judge
+      split <;> rfl
+    cases state <;> first | rfl | exact judged _
+  rw [← residual_future, ← residual_future (prior ++ [Event.revoked f]) later]
+  simp only [residual_suffix, List.foldl_cons, List.foldl_nil, stable]
 
 /-- A refused attempt can owe a Claim record. Once a loss is recorded,
 a request crossing it revokes even if the outstanding claim survived.
