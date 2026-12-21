@@ -53,6 +53,7 @@ mod epochs;
 mod place_census;
 mod purge;
 mod reads;
+mod points;
 mod retention;
 mod stats;
 mod submissions;
@@ -373,8 +374,7 @@ impl std::ops::Index<usize> for EventList {
 
 /// Persistent ordered row map with `BTreeMap`-compatible `range<T, R>` type parameter order.
 #[derive(Clone, Default)]
-#[repr(transparent)]
-struct RowMap(imbl::OrdMap<Vec<u8>, EventList>);
+struct RowMap(imbl::OrdMap<Vec<u8>, EventList>, points::Points);
 
 impl RowMap {
     fn range<T: ?Sized, R>(&self, range: R) -> imbl::ordmap::RangedIter<'_, Vec<u8>, EventList, imbl::shared_ptr::DefaultSharedPtr>
@@ -391,8 +391,26 @@ impl std::ops::Deref for RowMap {
     fn deref(&self) -> &Self::Target { &self.0 }
 }
 
-impl std::ops::DerefMut for RowMap {
-    fn deref_mut(&mut self) -> &mut Self::Target { &mut self.0 }
+impl RowMap {
+    fn get_key_value(&self, key: &[u8]) -> Option<(&Vec<u8>, &EventList)> {
+        self.1.get(key)
+    }
+
+    fn get(&self, key: &[u8]) -> Option<&EventList> {
+        self.get_key_value(key).map(|(_, events)| events)
+    }
+
+    fn insert(&mut self, key: Vec<u8>, events: EventList) {
+        self.0.insert(key.clone(), events.clone());
+        self.1.insert(key, events, self.0.len());
+    }
+
+    fn purge(&mut self, key: &[u8], index: usize) {
+        if let Some(events) = self.0.get_mut(key) {
+            events.purge(index);
+            self.1.insert(key.to_vec(), events.clone(), self.0.len());
+        }
+    }
 }
 
 impl<'a> IntoIterator for &'a RowMap {
@@ -1754,9 +1772,10 @@ impl Table {
                 .or_insert_with(|| (place.to_vec(), 0));
             entry.1 += 1;
         }
-        let events = self.rows.entry(key.clone()).or_default();
-        self.version_keys.insert(event.version, (key, events.len()));
+        let mut events = self.rows.get(&key).cloned().unwrap_or_default();
+        self.version_keys.insert(event.version, (key.clone(), events.len()));
         events.push(event);
+        self.rows.insert(key, events);
     }
 }
 

@@ -1,0 +1,100 @@
+//! Linear hashing over copy-on-write SwissTables. A split touches one bucket,
+//! so retaining a cut never forces a copy of the complete point index.
+use super::EventList;
+use std::{collections::HashMap, hash::{BuildHasher, RandomState}, sync::Arc};
+
+type Bucket = HashMap<Vec<u8>, EventList>;
+
+#[derive(Clone, Default)]
+pub(super) struct Points {
+    hash: RandomState,
+    buckets: imbl::Vector<Arc<Bucket>>,
+}
+
+impl Points {
+    fn bucket(&self, key: &[u8]) -> usize {
+        let count = self.buckets.len();
+        let width = count.next_power_of_two();
+        let slot = self.hash.hash_one(key) as usize & (width - 1);
+        if slot < count { slot } else { slot - width / 2 }
+    }
+
+    pub(super) fn get(&self, key: &[u8]) -> Option<(&Vec<u8>, &EventList)> {
+        self.buckets.get(self.bucket(key))?.get_key_value(key)
+    }
+
+    pub(super) fn insert(&mut self, key: Vec<u8>, events: EventList, rows: usize) {
+        if self.buckets.is_empty() {
+            self.buckets.push_back(Arc::default());
+        } else if rows > self.buckets.len() * 32 {
+            let next = self.buckets.len();
+            let split = next - (next + 1).next_power_of_two() / 2;
+            self.buckets.push_back(Arc::default());
+            let mut low = Bucket::new();
+            let mut high = Bucket::new();
+            for (key, value) in self.buckets[split].iter() {
+                let target = if self.bucket(key) == next { &mut high } else { &mut low };
+                target.insert(key.clone(), value.clone());
+            }
+            self.buckets[split] = Arc::new(low);
+            self.buckets[next] = Arc::new(high);
+        }
+        let slot = self.bucket(&key);
+        Arc::make_mut(&mut self.buckets[slot]).insert(key, events);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::*;
+
+    #[test]
+    fn retained_points_and_ordered_scans_match_tree_after_splits_and_rollback() {
+        let mut rows = RowMap::default();
+        let mut reference = BTreeMap::<Vec<u8>, Vec<Event>>::new();
+        let mut cuts = Vec::new();
+        for at in 0..2048u64 {
+            let n = (at * 113 % 521) as u16;
+            let key = if n == 0 { vec![] } else { n.to_be_bytes().to_vec() };
+            let from = (at % 9) as i64;
+            let valid = ValidTime { from, to: Some(from + 4) };
+            let operation = if at % 3 == 0 {
+                EventOperation::Delete(BTreeSet::new())
+            } else {
+                EventOperation::Put(Row {
+                    id: key.clone(), place: vec![], units: BTreeSet::new(), valid,
+                    expires: None, columns: BTreeMap::new(),
+                })
+            };
+            let event = Event {
+                version: VersionId { iid: [0; 16], system_from: 0, version: at, ordinal: 0 },
+                owner: [0; 16], at, valid, operation,
+            };
+            reference.entry(key.clone()).or_default().push(event.clone());
+            let mut events = rows.get(&key).cloned().unwrap_or_default();
+            events.push(event);
+            rows.insert(key, events);
+            if at % 127 == 0 { cuts.push((rows.clone(), reference.clone())); }
+        }
+        cuts.push((rows, reference));
+        for (mut rows, reference) in cuts.into_iter().rev() {
+            assert!(rows.get(&[255]).is_none());
+            for (key, history) in &reference {
+                let events = rows.get(key).unwrap();
+                assert!(events.ptr_eq(&rows[key]));
+                for t in -1..14 {
+                    let winner = |e: &Event| (e.version, matches!(e.operation, EventOperation::Put(_)));
+                    assert_eq!(events.at(t).map(winner), history.iter().rev().find(|e| e.valid.contains(t)).map(winner));
+                }
+            }
+            for p in 0..=254u8 {
+                let actual = rows.range::<Vec<u8>, _>(vec![p]..vec![p + 1]).map(|(k, _)| k);
+                assert!(actual.eq(reference.keys().filter(|k| k.starts_with(&[p]))));
+            }
+            let held = rows.clone();
+            rows.purge(&[], 0);
+            assert!(rows.get(&[]).unwrap().ptr_eq(&rows[&Vec::new()]));
+            assert!(!rows.get(&[]).unwrap().ptr_eq(held.get(&[]).unwrap()));
+        }
+    }
+}

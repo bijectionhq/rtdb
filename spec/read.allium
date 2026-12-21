@@ -1,4 +1,5 @@
 -- allium: 3
+-- At every retained cut the point index and ordered row scan expose the same event history, including deletes and purged slots.
 -- When replica admission observes progress or closure together with its timer, it consumes the watch result first.
 -- A native instant scan seeks the newest incarnation at the retained cut and prunes by the probe extent and applicable sample labels.
 -- A predecessor probe includes earlier starts and a moving probe also seeks the next visible start.

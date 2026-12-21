@@ -583,10 +583,8 @@ impl MemoryDatabase {
                     if let Some(table) = state.tables.get_mut(&name) {
                         let table = Arc::make_mut(table);
                         for version in &versions {
-                            if let Some((key, index)) = table.version_keys.get(version)
-                                && let Some(events) = table.rows.get_mut(key)
-                            {
-                                events.purge(*index);
+                            if let Some((key, index)) = table.version_keys.get(version) {
+                                table.rows.purge(key, *index);
                             }
                         }
                         table.stats.mark_erased();
