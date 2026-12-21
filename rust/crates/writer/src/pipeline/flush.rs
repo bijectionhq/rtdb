@@ -1209,15 +1209,15 @@ impl FlushWriter<'_> {
         }))
     }
 
-    /// This writer's committed seal over the committed tip, which a new cut covers. A writer cuts its own tip only above
+    /// This writer's committed seal over the committed tip, which a new cut covers. A writer cuts its own tip at or above
     /// its segment's first record, which a claim's boundary cut, a birth or a write takes before any row can be live.
     async fn seal_tip(&mut self, _writer_epoch: AppendAuthority) -> Result<[u8; rtdb_fold_persisted::sections::BATCH_SEAL_BYTES]> {
-        let base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.base;
-        if self.database.state().head < base {
+        let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
+        let head = self.database.state().head;
+        if head < seat.segment().genesis.base {
             return Err(Anomaly::from_code(crate::errors::FLUSH, "A writer's own cut lies below its segment's first record"));
         }
-        let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        let seal = seat.writer.committed_seal(self.database.state().head).await
+        let seal = seat.writer.committed_seal(head).await
             .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?;
         let mut bytes = Vec::with_capacity(rtdb_fold_persisted::sections::BATCH_SEAL_BYTES);
         seal.put(&mut bytes);
