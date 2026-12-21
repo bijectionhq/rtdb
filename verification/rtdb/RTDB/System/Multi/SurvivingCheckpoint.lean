@@ -231,6 +231,21 @@ def bootCatalog [DecidableEq D] (machine : Compose.State backend) (key : Compose
     some (decodePages pages got.bytes.owed)
   else none
 
+private theorem bootCatalog_write [DecidableEq D] {machine : Compose.State backend}
+    {key : Compose.ObjectKey} {decode : ByteArray → Option (Pages A)}
+    {got : RootFetch Nat D (Header D)}
+    (read : retainedPages machine key decode = some (writePages image))
+    (named : got.bytes.catalog = store.digest (writePages image))
+    (owed : got.bytes.owed = image.material.owed)
+    (winner : (store.register got.db got.through).winner = some got.bytes.catalog) :
+    bootCatalog machine key decode store.digest store.register got =
+      some (image.material, directory image.receipts) := by
+  rw [bootCatalog, read]
+  change (if store.digest (writePages image) = got.bytes.catalog ∧
+    (store.register got.db got.through).winner = some got.bytes.catalog then
+    some (decodePages (writePages image) got.bytes.owed) else none) = _
+  rw [ite_eq_left ⟨named.symm, winner⟩, owed, decoded_write]
+
 theorem bootCatalog_stop [DecidableEq D] (machine : Compose.State backend)
     (key : Compose.ObjectKey) (decode : ByteArray → Option (Pages A)) (digest : Pages A → D)
     (register : Nat → Nat → Register D) (got : RootFetch Nat D (Header D))
@@ -291,7 +306,11 @@ theorem Published.reacquired [DecidableEq D] (pub : Published line source store 
     rw [retainedPages, kept, crash.crash_durable.2.1, written]
     exact roundtrip _ _ encoded
   refine ⟨blocked, bound, ⟨next, admitted, pin, tail⟩, position, ?_⟩
-  simp [bootCatalog, read, database, position, headerEq, header, pub.won, decoded_write]
+  have namedCatalog : got.bytes.catalog = store.digest (writePages image) :=
+    congrArg Header.catalog headerEq
+  apply bootCatalog_write read namedCatalog (congrArg Header.owed headerEq)
+  rw [database, position, namedCatalog]
+  exact pub.won
 
 /-- Keep the very same fetch, register, object name and decoder.
 Even another valid catalog at that address cannot stand in for the
@@ -396,7 +415,10 @@ theorem Publication.retained_catalog {Value W B D X V A : Type} [DecidableEq D]
       (bootCatalog (run.state x.j) key decode store.digest store.register got).bind
         (fun view => replay source view ys) = full source (xs ++ ys)) ∧
     ∀ pos, p.id.through < pos → pos ≤ ledger.image.head → ledger.image.reach (.pos pos) := by
-  intro book
+  -- Use the two observed projections without normalizing the register implementation.
+  have generation := x.generation
+  generalize p.finish (store.digest (writePages image)) x.prior x.checks = book at generation ⊢
+  dsimp only at generation ⊢
   have reach : ledger.image.reach (.obj key) :=
     .seed (Or.inr (Or.inr ⟨id, root, live, Or.inl names⟩))
   obtain ⟨present, delivered⟩ :=
@@ -413,9 +435,11 @@ theorem Publication.retained_catalog {Value W B D X V A : Type} [DecidableEq D]
     exact roundtrip _ _ encoded
   have opened : bootCatalog (run.state x.j) key decode store.digest store.register got =
       some (image.material, directory image.receipts) := by
-    simp [bootCatalog, pages, database, position, same, header, (published x).won, decoded_write]
-  refine ⟨x.generation.1, database.trans scope.symm, position,
-    x.generation.2.trans (congrArg some named.symm), delivered, ?_, opened,
+    apply bootCatalog_write pages named (congrArg Header.owed same)
+    rw [database, position, named]
+    exact (published x).won
+  refine ⟨generation.1, database.trans scope.symm, position,
+    generation.2.trans (congrArg some named.symm), delivered, ?_, opened,
     prior.slot_count.trans position.symm, ?_,
     fun _ later applied => Reclaim.recovery_suffix_reached closed later applied⟩
   · rw [delivered]
@@ -483,5 +507,8 @@ noncomputable def Publication.openedFromRead {Value W B D X V A : Type}
     canonical := valid
     decoded := x.encoded
   }, db.trans ((congrArg RootRef.db x.emitted).trans scope.symm)⟩
+
+#print axioms Publication.retained_catalog
+#print axioms Publication.openedFromRead
 
 end RTDB.System.Multi.RootPublication
