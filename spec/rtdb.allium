@@ -1240,6 +1240,11 @@ guarantee SerializableDecision {
     -- Both orders leave one unit, but a live retry of ticket 2 distinguishes them.
     -- Record.reserve_race compares per-buyer write counts under a fixed relabelling, without equating native requests or positions.
     -- In Record.reserve_restock a refill leaves both live originals intact, whereas an unrecorded bounds error leaves the key free.
+    -- Retained.reserve_observer_iff compares the same turn at one predecessor with the same authorized cell and result-independent gates.
+    -- The ordinary turn drops exactly the new empty append, preserving prior answers and the whole winning record in this cell projection.
+    -- After that omission the journals can diverge even without a refill.
+    -- ReserveHistory.spent_suffix excludes another winner while the cell stays at one, without equating receipt lookups.
+    -- In reserve_retry_locations the losing key expires at floor 14 on the recorded path and wins after refill on the ordinary path, expiring at 15.
     -- An authorized index observation of stock equal to one changes from empty to present across the first decision.
     -- This companion question does not attach an extra guard to a registered procedure or turn ordinary rejection into a recorded arm.
     -- Real-time precedence requires corresponding invocation and receipt events, while replacement may change availability and erase the retained body.

@@ -2956,6 +2956,129 @@ theorem stale_second_primary :
       (b := ⟨raceRequest 4, 4, 4, .applied (some 1), [], 4⟩) (n := 1) rfl rfl
     cases bad.2
 
+/-- Compare the same ordered input before either result is published.
+The standalone bound has no decision to record on failure. -/
+def ordinaryReserveTurn (s : State (Option Int64) × Int64) (t : Turn (Option Int64)) :
+    Verdict (Option Int64) :=
+  judge s.1 { t with result := (reserve s.2).map fun n => .applied (some n) }
+
+/-- This projection is for a fresh reserve comparison. It does not hide a
+prior original, even an empty original returned by retry. -/
+def omitEmptyCommit : Verdict (Option Int64) → Verdict (Option Int64)
+  | .append tx => if tx.decision = .applied none then .unrecorded else .append tx
+  | v => v
+
+theorem ordinary_reserve_projection (s : State (Option Int64) × Int64)
+    (t : Turn (Option Int64)) :
+    ordinaryReserveTurn s t = omitEmptyCommit (reserveTurn s t) := by
+  have ready : ∀ result, Turn.ready s.1 { t with result := result } = t.ready s.1 :=
+    fun _ => rfl
+  have window : ∀ result, checkWindow s.1 { t with result := result } = checkWindow s.1 t :=
+    fun _ => rfl
+  simp only [ordinaryReserveTurn, reserveTurn, reserveDecision, judge, ready, window]
+  split
+  · rfl
+  split
+  · split <;> rfl
+  cases observe s.1 (.retry t.request) t.retention true true <;> try rfl
+  cases checkWindow s.1 t <;> try rfl
+  cases reserve s.2 <;> rfl
+
+/-- Exact loss of information at a common cut. The observer may include
+the whole record, including position and units, on every winning append. -/
+theorem reserve_observer_iff {O : Type} (view : Verdict (Option Int64) → O)
+    (s : State (Option Int64) × Int64) (t : Turn (Option Int64)) :
+    view (reserveTurn s t) = view (ordinaryReserveTurn s t) ↔
+      ∀ tx, reserveTurn s t = .append tx → tx.decision = .applied none →
+        view (.append tx) = view .unrecorded := by
+  rw [ordinary_reserve_projection]
+  cases reserveTurn s t <;> simp [omitEmptyCommit]
+  all_goals split <;> simp_all
+
+/-- Reuse each actual grant at its own predecessor. No assumption about
+the winner, grant number or a vacant slot is supplied by the observer.
+This does not replay a shorter journal after deleting the empty records. -/
+theorem ReserveHistory.ordinary_at_tx (legal : ReserveHistory orders root 2 es)
+    (cut : es = xs ++ .tx a :: ys) :
+    ∃ t, orders a.pos = some t ∧
+      reserveTurn ((stockMachine root 2).run xs) t = .append a ∧
+      ((∀ prior, Event.tx prior ∉ xs) →
+        a.decision = .applied (some 1) ∧
+        ordinaryReserveTurn ((stockMachine root 2).run xs) t = .append a) ∧
+      (∀ prior, Event.tx prior ∈ xs →
+        a.decision = .applied none ∧
+        ordinaryReserveTurn ((stockMachine root 2).run xs) t = .unrecorded) := by
+  obtain ⟨t, issued, _, made⟩ := legal.at_tx cut
+  obtain ⟨empty, seen⟩ := last_unit_prefix legal cut
+  have arm := (reserve_cut legal cut).1
+  refine ⟨t, issued, made, ?_, ?_⟩
+  · intro first
+    rw [empty first] at arm
+    refine ⟨arm, ?_⟩
+    rw [ordinary_reserve_projection, made, omitEmptyCommit, arm] <;> rfl
+  · intro prior mem
+    rw [seen prior mem] at arm
+    refine ⟨arm, ?_⟩
+    rw [ordinary_reserve_projection, made, omitEmptyCommit, arm] <;> rfl
+
+/-- After the winner the journals can have different rows, positions,
+prefetches and even different retry schedules. At every remaining reserve
+cut, the shorter journal needs only the unchanged cell to exclude another
+winner. No equality of the two lookups follows. -/
+theorem ReserveHistory.spent_suffix (legal : ReserveHistory orders root 2 es)
+    (cut : es = xs ++ ys) (seen : Event.tx a ∈ xs)
+    (other : State (Option Int64)) (left right : Turn (Option Int64)) :
+    let s := (stockMachine root 2).run xs
+    s.2 = 1 ∧
+    (∀ tx, reserveTurn s left = .append tx → tx.decision = .applied none) ∧
+    (∀ tx, ordinaryReserveTurn (other, s.2) right ≠ .append tx) := by
+  intro s
+  have spent : s.2 = 1 := (last_unit_prefix legal cut).2 a seen
+  refine ⟨spent, ?_, ?_⟩
+  · intro tx made
+    have result := (reserve_append root 2 xs left tx made).1
+    change tx.decision = reserveDecision s.2 at result
+    rw [spent] at result
+    exact result
+  · intro tx made
+    rw [spent] at made
+    change judge other { right with result := none } = .append tx at made
+    obtain ⟨_, _, _, _, _, impossible, _⟩ := judge_append _ _ _ made
+    cases impossible
+
+/-- Continue the two journals separately. Refill takes the first free
+position on each side. At floor 14 the empty receipt has lapsed but the
+new winning receipt is still live. At 15 both lapse, without undoing a put. -/
+theorem reserve_retry_locations (reverse : Bool) :
+    let winner : UInt8 := if reverse then 4 else 3
+    let other : UInt8 := if reverse then 3 else 4
+    let m := stockMachine (project []) 2
+    let both := raceEvents winner other none
+    let first := both.take 1
+    let lose := raceTurn other ⟨1, 3, 3⟩ 4 4 none
+    let refill : Tx (Option Int64) := ⟨raceRequest 5, 5, 5, .applied (some 2), [], 5⟩
+    let early := { refill with pos := 4, time := 4, admittedAt := 4 }
+    let retry := raceTurn other ⟨1, 4, 4⟩ 5 5 none
+    let won : Tx (Option Int64) := ⟨raceRequest other, 5, 5, .applied (some 1), [], 5⟩
+    let booked := m.run (both ++ [.tx refill])
+    let free := m.run (first ++ [.tx early])
+    let spent := m.run (first ++ [.tx early, .tx won])
+    let lookup := fun (s : State (Option Int64)) (lo : Time) =>
+      observe (step s (.floor lo)) (.retry lose.request) 10 true true
+    reserveTurn (m.run first) lose = .append ⟨lose.request, 4, 4, .applied none, [], 4⟩ ∧
+    ordinaryReserveTurn (m.run first) lose = .unrecorded ∧
+    judge (m.run both).1 (raceTurn 5 ⟨1, 4, 4⟩ 5 5 (some 2)) = .append refill ∧
+    judge (m.run first).1 (raceTurn 5 ⟨1, 3, 3⟩ 4 4 (some 2)) = .append early ∧
+    booked.2 = free.2 ∧
+    reserveTurn booked (raceTurn other ⟨1, 5, 5⟩ 6 6 none) =
+      .answer (.original 4 (.applied none)) ∧
+    ordinaryReserveTurn free retry = .append won ∧
+    lookup booked.1 14 = .expired ∧ lookup spent.1 14 = .original 5 (.applied (some 1)) ∧
+    lookup booked.1 15 = .expired ∧ lookup spent.1 15 = .expired ∧
+    booked.2 = 2 ∧ spent.2 = 1 := by
+  cases reverse <;>
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 end LastUnit
 end RTDB.Core.Resolve.Retained
 
