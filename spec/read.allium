@@ -1394,7 +1394,8 @@ entity TypedFeedPage {
     -- An erasure known to lie outside the interest's range triggers no range erase for that interest.
     -- When the ledger cannot resolve membership and the key may lie in the range, the feed still emits an erase of the requested range.
     -- A feed over exact places on a single-owner history opens only the rows its signed keyed routes name in the page's window.
-    -- It reads the whole ranges when an erase, restore, floor raise or inherited fork prefix reaches the window, so both reads give the same page.
+    -- Where every interest of a place pins row ids by a conjunct, only the routes of those rows open a row or end the page.
+    -- It reads the whole ranges when an erase, restore, floor raise or inherited fork prefix reaches the window, so an interest receives the same rows from both reads and an erase keeps the same receipt whichever rows are pinned.
     -- A positioned page counts only the requested table's receipts, and only the requested places' receipts when the routes name them.
     -- A hosted range erase of a place or a subrange of it carries the interest's exact half-open storage-key bounds.
     -- Its end is absent when the range is unbounded.

@@ -2092,7 +2092,7 @@ impl HostedDatabase {
             ranges: Vec::new(),
             after: position - 1,
             after_event: None,
-            scan_events: None,
+            pinned_rows: Default::default(), scan_events: None,
             through: Some(position),
             scope: ReaderScope::Unrestricted,
         };

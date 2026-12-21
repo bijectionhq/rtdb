@@ -26,7 +26,7 @@ use crate::ordered_reads::{RangeErasures, SeenRangeErase};
 use rtdb_fold_core::erasure::Slot;
 use crate::read_files::{DatabaseFiles, ReadBudget};
 use {
-    rtdb_value::{labels::{ReaderScope, RowAccess}, error::{Anomaly, Result}, id::{Iid, TableRef}, ordered::StructFields, place::{place_key_range, places_of_ranges, split_key}, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_value::{labels::{ReaderScope, RowAccess}, error::{Anomaly, Result}, id::{Iid, TableRef}, ordered::StructFields, place::{place_key_range, places_of_ranges, row_key, split_key}, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
 };
 
 /// What a key's touch did at its position.
@@ -77,6 +77,9 @@ pub struct AdapterChangesRequest {
     pub columns: Option<BTreeSet<String>>,
     pub table: TableRef,
     pub ranges: Vec<(Vec<u8>, Option<Vec<u8>>)>,
+    /// The only row ids the caller needs of a place that `ranges` names whole.
+    /// The read may still return the place's other rows, and an erase keeps the bounds and the receipt of the whole range.
+    pub pinned_rows: BTreeMap<Vec<u8>, BTreeSet<Vec<u8>>>,
     pub after: u64,
     /// Resume within `after` at this inclusive writer receipt.
     /// The adapter resolves how many interests already received the receipt itself.
@@ -605,7 +608,7 @@ impl Nomination {
 
     /// The owner signs a keyed route with every put and delete of a typed row, so its postings name each changed row of a
     /// place. An erase can change a row that no route in the window names, and a fork child holds none of the routes its
-    /// ancestors signed: both read the whole ranges.
+    /// ancestors signed: both read the whole ranges. Where the caller pins a place's rows, only their routes count.
     fn signed(
         head: &CapturedHead, order: &CapturedHead, request: &AdapterChangesRequest, through: u64, budget: &ReadBudget,
     ) -> Result<Option<Self>> {
@@ -629,10 +632,26 @@ impl Nomination {
         let mut scratch = budget.projection()?;
         let mut receipts = BTreeMap::new();
         let by_row = KeySelector::RowId;
+        let row_iids = head.fold().snapshot().row_iids(table)?;
         for place in places {
+            let pinned = match request.pinned_rows.get(&place) {
+                Some(ids) => {
+                    scratch.charge(ids.len().saturating_mul(4 * size_of::<Iid>()) as u64)?;
+                    // A row whose key does not settle its IID leaves every route of the place in the page.
+                    ids.iter().map(|id| {
+                        let key = row_key(&place, id);
+                        let end = [key.as_slice(), &[0]].concat();
+                        let iids = feed_iid_bounds(&row_iids, &key, Some(&end));
+                        (iids.start() == iids.end()).then(|| *iids.start())
+                    }).collect::<Option<BTreeSet<_>>>()
+                }
+                None => None,
+            };
             let place = head.fold().snapshot().lineage_keys().change_place(table, &place);
             let routes = meta.index().keyed_row_addresses(table, place, every_key, &by_row, start, Version(through));
-            for (at, row) in routes.filter(|(_, row)| is_writer_change_key(&row.writer_receipt)) {
+            for (at, row) in routes.filter(|(_, row)| is_writer_change_key(&row.writer_receipt)
+                && pinned.as_ref().is_none_or(|pinned| pinned.contains(&row.iid)))
+            {
                 let position = EventPosition { at, key: row.writer_receipt };
                 if wanted.is_some_and(|wanted| receipts.len() == wanted) {
                     // Each place yields its receipts in order, so none after this one can enter the page either.
@@ -1406,7 +1425,7 @@ mod tests {
     fn retained_images_charge_only_selected_payloads_before_copying() {
         let mut request = AdapterChangesRequest {
             table: TableRef::new("app", "products"), columns: Some(["title".into()].into()),
-            ranges: Vec::new(), after: 0, after_event: None, scan_events: None,
+            ranges: Vec::new(), after: 0, after_event: None, pinned_rows: Default::default(), scan_events: None,
             through: None, scope: ReaderScope::Unrestricted,
         };
         let cells = StructFields::from([
@@ -1494,7 +1513,7 @@ mod tests {
             .with_meta(Arc::new(base.state().meta.advance(cut).unwrap())).with_lineage_erasures(Arc::new(masks)));
         let request = AdapterChangesRequest {
             columns: Some(["score".into()].into()), table, ranges: vec![(Vec::new(), None), (a.clone(), None)],
-            after: 1, after_event: None, scan_events: None, through: Some(3), scope: ReaderScope::Unrestricted,
+            after: 1, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(3), scope: ReaderScope::Unrestricted,
         };
         let touches = collect_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(),
             1, Timestamp(20), 3, Timestamp(30), &Nomination::default(), &|_| async { Ok(Timestamp(30)) }, head.fold(), None,
@@ -1555,7 +1574,7 @@ mod tests {
         let mut request = AdapterChangesRequest {
             columns: Some(["score".into()].into()), table: table.clone(),
             ranges: vec![place_key_range(b"a").unwrap(), (key.clone(), Some([key.as_slice(), &[0]].concat()))],
-            after: 1, after_event: None, scan_events: None, through: Some(2),
+            after: 1, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(2),
             scope: ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![1]]), ..LabelScope::default() }),
         };
         let time = |_| async { Ok(Timestamp(20)) };
@@ -1637,7 +1656,7 @@ mod tests {
             1 << 20, rtdb_effects::system::monotonic(),
         )));
         let request = AdapterChangesRequest {
-            columns: Some(["value".into()].into()), table, ranges: Vec::new(), after: 0, after_event: None, scan_events: Some(2), through: Some(3), scope: ReaderScope::Unrestricted,
+            columns: Some(["value".into()].into()), table, ranges: Vec::new(), after: 0, after_event: None, pinned_rows: Default::default(), scan_events: Some(2), through: Some(3), scope: ReaderScope::Unrestricted,
         };
         let mut budget = ReadBudget::new(48 << 10).unwrap();
         let (touches, markers) = read_keyed_owner_touches(&head, &storage, &request, &mut budget,
@@ -1698,7 +1717,7 @@ mod tests {
             };
             let request = AdapterChangesRequest {
                 columns: None, table: table.clone(), ranges: Vec::new(), after: 1, after_event: None,
-                scan_events: None, through: Some(3), scope,
+                pinned_rows: Default::default(), scan_events: None, through: Some(3), scope,
             };
             let erasures = RangeErasures::new(&head, &head.fold().meta, &table);
             let mut touches = Vec::new();
@@ -1762,7 +1781,7 @@ mod tests {
             let head = CapturedHead::from(head.fold().with_lineage_erasures(Arc::new(masks)));
             let request = AdapterChangesRequest {
                 columns: None, table: table.clone(), ranges: Vec::new(), after: 1, after_event: None,
-                scan_events: None, through: Some(2), scope,
+                pinned_rows: Default::default(), scan_events: None, through: Some(2), scope,
             };
             let erasures = RangeErasures::new(&head, &head.fold().meta, &table);
             let mut touches = Vec::new();
@@ -1806,7 +1825,7 @@ mod tests {
             1 << 20, rtdb_effects::system::monotonic(),
         )));
         let request = AdapterChangesRequest {
-            columns: None, table, ranges: Vec::new(), after: 0, after_event: None, scan_events: Some(1),
+            columns: None, table, ranges: Vec::new(), after: 0, after_event: None, pinned_rows: Default::default(), scan_events: Some(1),
             through: Some(3), scope: ReaderScope::Unrestricted,
         };
         let layout = Layout { generation: Version(1), count: LaneCount::try_from(2).unwrap() };
@@ -1832,7 +1851,7 @@ mod tests {
         let boundary = [8; 32];
         let mut request = AdapterChangesRequest {
             columns: None, table: TableRef::new("app", "jobs"), ranges: Vec::new(), after: 3, after_event: Some(boundary),
-            scan_events: Some(1), through: None, scope: ReaderScope::Unrestricted,
+            pinned_rows: Default::default(), scan_events: Some(1), through: None, scope: ReaderScope::Unrestricted,
         };
         assert_eq!(request.scan_after(WriterChangeCursor::commit(Version(2))), Bound::Included((Version(3), boundary)));
         assert_eq!(request.scan_after(WriterChangeCursor::event(Version(3), boundary)), Bound::Excluded((Version(3), boundary)));
@@ -1857,7 +1876,7 @@ mod tests {
         let repair = change_event_key(&table, ChangeEventOrder::ExactImage, &[&iid.0]);
         let receipts = [ledger, repair].map(|key| KeyedOwnerReceipt { position: EventPosition { at, key }, iid, access: Access::default() });
         let request = AdapterChangesRequest {
-            columns: None, table, ranges: Vec::new(), after: 0, after_event: None, scan_events: None, through: Some(at.0),
+            columns: None, table, ranges: Vec::new(), after: 0, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(at.0),
             scope: ReaderScope::Unrestricted,
         };
         let window = KeyedOwnerWindow { after_time: Timestamp::MIN, through: cut, frontier: None };
@@ -2041,7 +2060,7 @@ mod tests {
             before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         };
         let mut request = AdapterChangesRequest {
-            columns: None, table: table.clone(), ranges: Vec::new(), after: 6, after_event: Some(receipt(3)), scan_events: None, through: Some(6),
+            columns: None, table: table.clone(), ranges: Vec::new(), after: 6, after_event: Some(receipt(3)), pinned_rows: Default::default(), scan_events: None, through: Some(6),
             scope: ReaderScope::Unrestricted,
         };
         let head = rtdb_fold_persisted::history::DbHead::genesis([1; 16]);

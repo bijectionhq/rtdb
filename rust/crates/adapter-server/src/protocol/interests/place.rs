@@ -79,6 +79,12 @@ pub(super) struct PlaceInterests {
 impl PlaceInterests {
     pub(super) fn is_empty(&self) -> bool { self.all.is_empty() }
 
+    /// The row ids these interests pin, or `None` when one of them can select another row of the place.
+    pub(super) fn pinned(&self) -> Option<impl Iterator<Item = &[u8]>> {
+        (self.by_equality.is_empty() && self.ranges.is_empty() && self.residual.is_empty())
+            .then(|| self.by_id.keys().map(Arc::as_ref))
+    }
+
     pub(super) fn insert(&mut self, id: InterestId, shape: &Shape) {
         self.all.insert(id);
         match shape {

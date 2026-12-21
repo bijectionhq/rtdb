@@ -147,6 +147,7 @@ async fn project_change_window<A>(
         let request = AdapterChangesRequest {
             columns: columns.clone(),
             table: name.table_ref(), ranges, after: scan_after, after_event: scan_receipt,
+            pinned_rows: if keyed.is_some() { Default::default() } else { read.interests.pinned_rows(name) },
             through: read.through, scope: scope.clone(), scan_events: read.event_pages.map(ChangeLimits::event_limit),
         };
         let changes = match keyed {

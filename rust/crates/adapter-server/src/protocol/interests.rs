@@ -556,6 +556,14 @@ impl<A> InterestIndex<A> {
         TableRead::Places(ranges)
     }
 
+    /// The row ids that a page needs of each explicit place whose every interest pins row ids: a write of another row
+    /// reaches none of them.
+    pub fn pinned_rows(&self, table: &TableName) -> BTreeMap<Vec<u8>, BTreeSet<Vec<u8>>> {
+        self.tables.get(table).into_iter().flat_map(|interests| &interests.places)
+            .filter_map(|(place, interests)| Some((place.clone(), interests.pinned()?.map(<[u8]>::to_vec).collect())))
+            .collect()
+    }
+
     /// Candidates for a put, including each before image so a row leaving a selection produces a delete.
     /// For an erase or delete, consider all place subscribers: a visible address can be delivered without an image.
     pub fn reading<'a>(
@@ -845,6 +853,28 @@ mod tests {
         assert!(held(&rtdb_value::place::row_key(b"home", b"id")));
         assert!(!held(&rtdb_value::place::row_key(b"homes", b"id")), "a longer place sharing the bytes is another prefix");
         assert!(!held(&rtdb_value::place::row_key(b"hom", b"eid")));
+    }
+
+    #[test]
+    fn a_place_pins_its_rows_only_while_every_interest_of_it_pins_one() {
+        use rtdb_typed::{filter::{Column, Compare, Filter}, model::Value};
+
+        let id = |id: &[u8]| Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id.to_vec()) };
+        let body = Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("y".into()) };
+        let filtered = |filter: Filter| Selection { filter: Some(filter), ..selection("items", &[b"home"], &[]) };
+        let pinned = BTreeMap::from([(b"home".to_vec(), BTreeSet::from([b"a".to_vec(), b"b".to_vec()]))]);
+        let mut index = InterestIndex::default();
+        index.register_scoped(1, filtered(id(b"b")), ReaderScope::Unrestricted, None).unwrap();
+        index.register_scoped(2, filtered(Filter::And(vec![id(b"a"), body.clone()])), ReaderScope::PublicOnly, None).unwrap();
+        assert_eq!(index.pinned_rows(&table("items")), pinned);
+        for (interest, wider) in [(3, Filter::Or(vec![id(b"a"), body.clone()])), (4, body)] {
+            index.register_scoped(interest, filtered(wider), ReaderScope::Unrestricted, None).unwrap();
+            assert!(index.pinned_rows(&table("items")).is_empty(), "one interest can select another row");
+            index.unregister(interest);
+        }
+        index.register_scoped(5, selection("items", &[b"away"], &[]), ReaderScope::Unrestricted, None).unwrap();
+        assert_eq!(index.pinned_rows(&table("items")), pinned, "another place's interest leaves these rows pinned");
+        assert_eq!(index.table_read(&table("items")), TableRead::Places(vec![place_keys(b"away").unwrap(), place_keys(b"home").unwrap()]));
     }
 
     #[test]

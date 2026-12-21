@@ -1599,6 +1599,9 @@ Unavailable required files, missing table or routing metadata for retained files
 A selection of exact places on a single-owner history reads the owner's signed postings first.
 Every put and delete of a typed row signs a keyed route with its place digest and storage IID, so the postings name each row of the place changed in the window.
 The reader opens only those histories, and a page costs the changed rows and their retained versions instead of every row the places hold.
+When every interest of a place pins row ids by a conjunct of its filter, the page still walks the place's postings in the window, but opens only the pinned histories and ends only by their receipts.
+The ids come from the interest index, so one interest that can select another row restores every row of the place.
+The request still names the whole place, because an unnamed erase takes its receipt from the range: a cursor stopped inside a commit stays valid when a registration changes which rows are pinned.
 A positioned page takes its end from the same postings, so changes to other places or tables neither shorten it nor make the server project the window again.
 Without exact places the slots still name their table, and only the requested table's slots count.
 An erase, restore or floor raise above the cursor, an inherited fork prefix, a placed history or a head without the address schema keeps the whole range read.
