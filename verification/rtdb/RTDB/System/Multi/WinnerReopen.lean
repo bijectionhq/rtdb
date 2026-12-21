@@ -69,7 +69,7 @@ theorem read_current (hash : Bytes → Nat) (enc : Encoding) (c : TableCodecs M 
     (boot root : Nat) (pages : CheckpointPages Nat) (d : Disk) :
     checkedRead hash enc c boot ⟨boot, root, pages⟩ d = openImage hash enc c root pages d.durable := by
   unfold checkedRead
-  exact if_pos rfl
+  exact ite_eq_left rfl
 
 theorem reopen_winner (hash : Bytes → Nat) (enc : Encoding) (c : TableCodecs M S R) (boot : Nat)
     {s : Survivor} {root : Nat} (pages : CheckpointPages Nat) (won : s.register.winner = some root) :
