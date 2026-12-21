@@ -3639,6 +3639,22 @@ theorem interrupted_suffix (source : Source B V A) (linked : Nat → List (Core.
     resumePage source.basis source.openFrame source.codec (advance source) linked after target base bytes = none := by
   simp only [resumePage, ite_eq_right wrong]
 
+/-- Use the fence end from the continuing run as the replay target.
+Even a self-consistent earlier page ending at the claim or the interior
+member fails this request before invoking the payload decoder. -/
+theorem stale_acknowledged (row : Nat → B) (source : Source B V A)
+    (linked : Nat → List (Core.Framed V) → Bool) (base : Material × Directory A)
+    {later : Sys Nat Nat B Nat} {wf : _root_.Logkeeper.Ideal.Export.WriterFaithfulTenure later}
+    {st : AppendOp (List B) → Nat → Option Nat} {F : Nat → Bool} {target : Nat}
+    (run : HistoryRunSteps HistoryA.hash [] (HistoryA.states row 0)
+      ((HistoryA.line row).prefixAt 0).tenure ((HistoryA.line row).prefixAt 0).sync later wf st)
+    (cert : Cert later 1 F target) (after : Nat) (bytes : List B)
+    (short : after + bytes.length < 3) :
+    resumePage source.basis source.openFrame source.codec (advance source) linked after target base bytes =
+      none :=
+  interrupted_suffix source linked after target base bytes
+    (Nat.ne_of_lt (Nat.lt_of_lt_of_le short (HistoryA.acknowledged_floor row run cert)))
+
 section Reconstruction
 
 variable {line : Log.Logkeeper.Timeline H d0 key states} {src : Source B V A}

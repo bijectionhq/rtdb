@@ -1569,6 +1569,11 @@ guarantee BoundedResources {
 -- Placement.first_packet opens physical slot two at flattened index one even after the checkpoint replaces its readable segment.
 -- Reported3.selected keeps each keeper ticket at its own relative offset through a successful manifest selection.
 -- A covered ticket identifies an input to the checkpoint fold, without granting a read of the retired file.
+-- HistoryA.surviving_report selects an original counted opening after at most one unavailable identity among the three genesis members.
+-- Before coverage, PacketInput.surviving_pair reads both positions from that opening under LK-4, X-1 and X-3 with the stated extent.
+-- Losing both voters can leave no counted opening even though the third member remains.
+-- HistoryA.acknowledged_floor bounds the continuing fence by the full packet end, so RecoveredImage.stale_acknowledged refuses replay ending below three at that target.
+-- A surviving copy alone supplies neither a fence nor current read authority.
 -- PacketInput.selected derives the file generation from the releasing flight recorded in the supplied positioned writes.
 -- The same ticket fixes the complete valid ordinary change and opens both members under the issuing codec.
 -- A cancelled writer receiver can observe nothing on that same committed prefix.

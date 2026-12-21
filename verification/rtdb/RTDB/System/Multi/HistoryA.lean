@@ -787,6 +787,51 @@ theorem reported3 (encode : Nat → SignedAcceptance (List R) → List UInt8) :
   rw [counted] at quorum
   exact ⟨quorum, committed, synced, cancelled, interrupted, delivered⟩
 
+/-- The selected keeper comes from the actual stamped list. Count lost
+identities on this genesis, including a loss outside the voting pair.
+The original writer receiver may disappear at the same fact. -/
+theorem surviving_report (lost : Nat → Bool) (budget : genesis.members.countP lost ≤ 1) :
+    ∃ a ∈ reports (batch3 row), lost a.keeper = false ∧
+      fact3 ∈ (native row 16).facts ∧ observe false (some .committed) = none ∧
+      a.accepted = 3 ∧ a.chain = (batch3 row).chain ∧
+      let sync := ((nativeLine row).prefixAt 16).sync
+      ∃ prior member tip, prior < member ∧ member < tip ∧ tip < fact3.time ∧
+        sync ⟨1, 1, (batch3 row).previous⟩ a.keeper = some prior ∧
+        sync ⟨1, 2, [row 2, row 1]⟩ a.keeper = some member ∧
+        sync ⟨1, a.accepted, a.chain⟩ a.keeper = some tip := by
+  have quorum := majority
+  unfold Quorum at quorum
+  change 3 < 2 * genesis.members.countP votes at quorum
+  have fewer : genesis.members.countP lost < genesis.members.countP votes := by omega
+  obtain ⟨k, _, yes, live⟩ := AcknowledgedPrefix.survivor fewer
+  rw [← counted (batch3 row)] at yes
+  have mem : k ∈ (reports (batch3 row)).map SignedAcceptance.keeper := of_decide_eq_true yes
+  obtain ⟨a, ha, eq⟩ := List.mem_map.mp mem
+  obtain ⟨_, _, endAt, chain, times⟩ :=
+    voter_coverage3 row (n := 16) (by decide) a ha
+  have ack : fact3 ∈ (native row 16).facts := by rw [native_three]; exact ack3 row
+  exact ⟨a, ha, by rw [eq]; exact live, ack, rfl, endAt, chain, times⟩
+
+/-- Neither the claim alone nor the interior member can be the end of
+a subsequent fence. The extending run supplies persistence of fact3. -/
+theorem acknowledged_floor {s : Sys Nat Nat R Nat} {wf : WriterFaithfulTenure s}
+    {st : AppendOp (List R) → Nat → Option Nat} {F : Nat → Bool} {last : Nat}
+    (run : HistoryRunSteps hash [] (states row 0) ((line row).prefixAt 0).tenure
+      ((line row).prefixAt 0).sync s wf st) (cert : Cert s 1 F last) : 3 ≤ last := by
+  have trace := ((line row).prefixAt 0).rooted.syncTrace
+  have fact := (run.syncExtends inj trace).keepsFacts fact3 (ack3 row)
+  exact AcknowledgedPrefix.cert_floor inj (run.steps.reachable trace.reachable) fact cert
+
+/-- Beyond the budget, even retaining a genesis member need not retain
+a single counted opening. This says nothing about uncounted copies. -/
+theorem both_voters_lost :
+    genesis.members.countP votes = 2 ∧ votes 3 = false ∧
+    ∀ a ∈ reports (batch3 row), votes a.keeper = true := by
+  refine ⟨by decide, rfl, ?_⟩
+  intro a ha
+  simp only [reports, List.mem_cons, List.not_mem_nil, or_false] at ha
+  rcases ha with rfl | rfl <;> rfl
+
 section OrdinaryPacket
 
 open _root_.Logkeeper.WalPrefix _root_.Logkeeper.Keeper.DoubleBuffer
@@ -1107,6 +1152,39 @@ theorem selected (limit : (input.packet.body input.codec).length ≤ 268435456)
   · have bound : base.bounds.1 < f.codec.generation :=
       of_decide_eq_true (List.mem_filter.mp retainedFile).2
     exact Or.inr ⟨same ▸ bound, retainedFile, input.identifies limit hit⟩
+
+/-- Before the next checkpoint, read the selected reporting store's own
+ordinary frame. The cut is computed by its completion, not supplied by
+the reader. X-3 covers the same unchanged allocation. The readable
+extent and X-1 opening are those of this packet input. -/
+theorem surviving_pair (limit : (input.packet.body input.codec).length ≤ 268435456)
+    (lost : Nat → Bool) (budget : genesis.members.countP lost ≤ 1) :
+    ∃ a ∈ reports (batch3 row), lost a.keeper = false ∧
+      let sent := input.packet.body input.codec
+      let b := batch3 row
+      let g := Receipt.pairFlight (stamp b 1) (stamp b 2) (fun _ _ => sent) a.keeper
+      Receipt.ReportOrigin 1 sent g a.keeper a.keeper true (fun k => (k,k)) a.keeper ∧
+      g.origin = a.keeper ∧ g.generation = input.codec.generation ∧
+      ∃ old, Positioned input.codec.writePacked g 24 (36 + sent.length)
+          (g.image input.codec 24) old ∧
+        ∀ disk, PowerLoss old disk g.protectedEnd →
+          Encoded input.codec disk 24 sent ∧
+          input.payload.reader.ticket input.codec disk 24 = some ((2, row 2), (3, row 3)) ∧
+          input.Identifies (some (slice disk 36 sent.length)) := by
+  obtain ⟨a, ha, live, _⟩ := surviving_report row lost budget
+  refine ⟨a, ha, live, ?_⟩
+  intro sent b g
+  let port := input.port limit
+  have recorded := recorded3 row port
+  obtain ⟨_, _, _, owner, generation, _, old, _, _, _, placed, enc, _⟩ := recorded.2.2 a ha
+  obtain ⟨_, _, report⟩ := recorded.1.2.2.1 a ha
+  refine ⟨report, owner, generation, old, placed, ?_⟩
+  intro disk power
+  have recovered := (AcknowledgedPrefix.protected_frame report placed enc power).2
+  exact ⟨recovered, input.payload.ticket (row 2) (row 3) 1 (input.seals.wire b)
+    input.signature input.sequence input.timeBits input.genesisBytes input.leftEncoded
+    input.rightEncoded port.valid recovered port.fits,
+    input.identifies limit (congrArg some recovered.bytes)⟩
 
 end PacketInput
 
