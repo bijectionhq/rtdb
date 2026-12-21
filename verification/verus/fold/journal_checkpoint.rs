@@ -1,11 +1,86 @@
 use crate::checkpoint::{Announcement, Image, Scan, last};
-use crate::frame_index::{Admission, admit, retain, window};
+use crate::frame_index::{Admission, Index, admit, empty, retain, window};
 use crate::readback::{covered_head, names_publication, representable, same_image, sequence};
 use crate::replay_order::{admits_entry, following};
 use crate::version_line::{alignment, earlier_cut, position, version};
 use vstd::prelude::*;
 
 verus! {
+
+// Recovery may fill in the predecessor of an already resident tail.
+// The same two-slot read must succeed in either arrival order.
+fn backfilled_tail(first: u64, a: [u8; 32], b: [u8; 32], changed: [u8; 32]) {
+    if first == 0 || first == u64::MAX { return; }
+    let second = first + 1;
+    let mut index = empty();
+    assert(index.get(second).is_none());
+    assert(index.get(first).is_none());
+    let later = index.bind(second, &b);
+    let hole = index.read(first, second);
+    assert(index.get(first).is_none());
+    assert(index.get(second) == Some(b@));
+    assert(later && hole.is_none());
+    let earlier = index.bind(first, &a);
+    assert(index.get(first) == Some(a@));
+    assert(index.get(second) == Some(b@));
+    let duplicate = index.bind(second, &changed);
+    assert(earlier && duplicate == (changed@ == b@));
+    let assembled = index.read(first, second);
+    assert forall |p: u64| first <= p <= second implies #[trigger] index.get(p).is_some() by {
+        assert(p == first || p == second);
+    }
+    assert(assembled.is_some());
+    if let Some(data) = assembled {
+        assert(index.get(first) == Some(a@));
+        assert(index.get(second) == Some(b@));
+        assert(data@.subrange(0, 32) == a@);
+        assert(data@.subrange(32, 64) == b@);
+        assert(data@ =~= a@ + b@);
+    }
+    index.trim(second);
+    let missing = index.read(first, second);
+    let kept = index.read(second, second);
+    assert(index.get(first).is_none());
+    assert(index.get(second) == Some(b@));
+    assert(missing.is_none() && kept.is_some());
+    if let Some(data) = kept { assert(data@ =~= b@); }
+}
+
+// For an arbitrary previously populated representation the floor is
+// the only new cause of a miss, even if it bisects an earlier run.
+fn resident_after_trim(mut index: Index, floor: u64, first: u64, last: u64)
+    requires index.valid(),
+{
+    let before = index.read(first, last);
+    let ghost original = index;
+    index.trim(floor);
+    let after = index.read(first, last);
+    if before.is_some() && floor <= first {
+        assert forall |p: u64| first <= p <= last implies #[trigger] index.get(p).is_some() by {
+            assert(original.get(p).is_some());
+        }
+    }
+    if after.is_some() {
+        assert(index.get(first).is_some());
+        assert(floor <= first);
+        assert forall |p: u64| first <= p <= last implies #[trigger] original.get(p).is_some() by {
+            assert(index.get(p).is_some());
+        }
+    }
+    assert(after.is_some() == (before.is_some() && floor <= first));
+    if let (Some(prior), Some(current)) = (before, after) {
+        assert forall |i: int| 0 <= i < current@.len() implies #[trigger] current@[i] == prior@[i] by {
+            let p = (first + i / 32) as u64;
+            assert(first <= p <= last);
+            assert(index.get(p) == original.get(p));
+            let k = (p - first) * 32;
+            assert(current@.subrange(k, k + 32) == prior@.subrange(k, k + 32));
+            assert(current@.subrange(k, k + 32)[i - k] == current@[i]);
+            assert(prior@.subrange(k, k + 32)[i - k] == prior@[i]);
+        }
+        assert(current@ =~= prior@);
+    }
+}
 
 // Physical trim removes exactly the windows that start before the new
 // floor. Every surviving range retains all its bytes, in the same order.

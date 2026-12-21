@@ -22,6 +22,19 @@
     "proof::checkpoint::into_basis": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::checkpoint::placement": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::checkpoint::select": "rust/crates/tx/src/replay/checkpoint.rs",
+    "proof::frame_index::Index::bind": "rust/crates/tx/src/replay/frame_index.rs",
+    "proof::frame_index::Index::pivot": "rust/crates/tx/src/replay/frame_index.rs",
+    "proof::frame_index::Index::read": "rust/crates/tx/src/replay/frame_index.rs",
+    "proof::frame_index::Index::trim": "rust/crates/tx/src/replay/frame_index.rs",
+    "proof::frame_index::append": "rust/crates/tx/src/replay/frame_index.rs",
+    "proof::frame_index::copied": "rust/crates/tx/src/replay/frame_index.rs",
+    "proof::frame_index::empty": "rust/crates/tx/src/replay/frame_index.rs",
+    "proof::frame_index::extended": "rust/crates/tx/src/replay/frame_index.rs",
+    "proof::frame_index::found": "rust/crates/tx/src/replay/frame_index.rs",
+    "proof::frame_index::inserted": "rust/crates/tx/src/replay/frame_index.rs",
+    "proof::frame_index::missing": "rust/crates/tx/src/replay/frame_index.rs",
+    "proof::frame_index::trimmed": "rust/crates/tx/src/replay/frame_index.rs",
+    "proof::frame_index::vacant": "rust/crates/tx/src/replay/frame_index.rs",
     "proof::frame_index::admit": "rust/crates/tx/src/replay/frame_index.rs",
     "proof::frame_index::offset": "rust/crates/tx/src/replay/frame_index.rs",
     "proof::frame_index::retain": "rust/crates/tx/src/replay/frame_index.rs",
@@ -29,11 +42,13 @@
     "proof::intake::advances_coordinate": "rust/crates/fold-core/src/intake.rs",
     "proof::intake::next_ordinal": "rust/crates/fold-core/src/intake.rs",
     "proof::journal_checkpoint::admitted_step_is_one_successor": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::backfilled_tail": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::independent_admission_basis": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::indexed_tail": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::indexed_trim": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::physical_checkpoint_readback": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::publication_coordinates": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::resident_after_trim": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_pages::admitted_page_extends_the_applied_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::anchor_readback_is_stable": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::only_unpromised_tail_can_end": "verification/verus/fold/journal_pages.rs",
@@ -75,6 +90,101 @@
     "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs"
   },
   "controls": {
+    "index_allows_conflict": {
+      "defect": "Approve changed evidence at a bound position.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "Admission::Conflict => return false",
+          "replace": "Admission::Conflict => return true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "bind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "index_keeps_retired": {
+      "defect": "Skip a nontrivial retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "let pivot = self.pivot(floor);",
+          "replace": "if floor == 2 { return; }\n        let pivot = self.pivot(floor);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "trim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "index_loses_appended_bytes": {
+      "defect": "Skip the stored bytes of the appended digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "bytes.extend_from_slice(data);",
+          "replace": "if data.is_empty() { bytes.extend_from_slice(data); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "append",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "index_drops_multirun": {
+      "defect": "Require a single physical run for a contiguous interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "if i == self.runs.len() {",
+          "replace": "if at > first { return None; }\n            if i == self.runs.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "index_contract_restricts_reads_to_singletons": {
+      "defect": "Restrict both the public gathered result and its contract to singleton reads. The backfilled tail still requires both frames.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "if first == 0 || last < first || last - first",
+          "replace": "if first == 0 || last != first || last - first"
+        },
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "out.is_some() == (0 < first <= last && (last - first + 1)",
+          "replace": "out.is_some() == (0 < first && first == last && (last - first + 1)"
+        },
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "0 < first <= at <= last,",
+          "replace": "0 < first <= at <= last, first == last,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "backfilled_tail",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "digest_accepts_zero_base": {
       "defect": "Allow a run to start at the sentinel position.",
       "mutate": [
@@ -179,6 +289,11 @@
           "file": "verification/verus/fold/journal_checkpoint.rs",
           "function": "indexed_tail",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "read",
+          "category": "precondition not satisfied"
         }
       ]
     },

@@ -1075,7 +1075,7 @@ mod tests {
                     assert_eq!(expectation.authenticated_position(&origin, &batch, five_at, verifier.as_ref()).unwrap(),
                         packet[1].plain_commit);
                     assert!(expectation.authenticated_position(&origin, &batch, Lsn(start.0 - 1), verifier.as_ref()).is_err());
-                    assert_eq!(db_b.state().frame_digests(five_at, five_at), Some(five_digest.as_slice()));
+                    assert_eq!(db_b.state().frame_digests(five_at, five_at).as_deref(), Some(five_digest.as_slice()));
                 }
                 logkeeper_contract::AppendSettlement::Excluded { through } => {
                     assert!(!installed);
@@ -1110,7 +1110,7 @@ mod tests {
             let five_position = five_position.unwrap();
             if !installed {
                 assert!(five_position > two + 4);
-                assert_ne!(db_b.state().frame_digests(five_at, five_at), Some(five_digest.as_slice()));
+                assert_ne!(db_b.state().frame_digests(five_at, five_at).as_deref(), Some(five_digest.as_slice()));
             }
             let conflict = db_b.apply_transaction(&put(5, 5, "changed")).await.unwrap_err();
             assert_eq!(conflict.code.name, "rtdb/idempotency-key");

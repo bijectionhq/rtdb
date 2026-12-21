@@ -410,6 +410,13 @@ Before promotion the writer checks every frame against that binding, the log ord
 An overlap, birth, segment boundary requiring a cut, prepared census, control or unmatched frame sends the entire group through ordinary replay.
 Promotion folds the signed witnesses, carries their lower bound into each staged metadata image and adopts the staged writes without opening the batches or fetching index reads again.
 Both paths retain the same records, charges, frame digests and tail evidence.
+The [resident frame index](../../rust/crates/tx/src/replay/frame_index.rs) records one 32-byte digest per observed physical position.
+Overlapping recovery and replay observations must agree.
+A root can link an entire resident range even when takeover read the older frames after a prewarmed suffix.
+The index stores sorted disjoint runs, extending the last run on an ordered append in amortized constant time.
+With r runs, a historical insertion uses a binary search and can shift up to r descriptors when a new run is necessary.
+A complete k-frame read copies exactly 32k payload bytes into the result across as many adjacent runs as needed.
+Retirement can move the surviving descriptors and copy the surviving suffix of the single run it splits.
 After installation, authority checks and any required evidence packs, the writer compares all receipts with the staged prefix and checks its predecessor chain and final applied version.
 The writer restores each request-local reservation guard before comparison.
 The speculative pipeline adopts the committed fold with its catalog, shared erase obligation and applied coordinates, then propagates the keeper lower bound to the remaining suffix.

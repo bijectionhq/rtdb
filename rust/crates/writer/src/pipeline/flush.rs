@@ -2713,24 +2713,28 @@ impl FlushRead<'_> {
         }
         // Keep the authenticated prefix with the checkpoint. Keeper reads may
         // still lag these acknowledged frames while the beacon is in flight.
-        if let Some(digests) = state.frame_digests(from, target) {
-            let (frames, remainder) = digests.as_chunks::<32>();
-            debug_assert!(remainder.is_empty());
-            return Ok(ChainScan::Applied { chain, frames: frames.to_vec() });
+        if let Some(frames) = state.frame_digests(from, target) {
+            return Ok(ChainScan::Applied { chain, frames });
         }
         Ok(ChainScan::Log { log: self.database.db_log.clone(), chain, from, target })
     }
 }
 
 enum ChainScan {
-    Applied { chain: Digest, frames: Vec<Digest> },
+    Applied { chain: Digest, frames: Vec<u8> },
     Log { log: rtdb_log::segment_log::SegmentLog, chain: Digest, from: Lsn, target: Lsn },
 }
 
 impl ChainScan {
     async fn read(self) -> Result<Digest> {
         let (log, mut chain, from, target) = match self {
-            Self::Applied { chain, frames } => return Ok(frames.into_iter().fold(chain, chain_link)),
+            Self::Applied { chain, frames } => {
+                let (digests, remainder) = frames.as_chunks::<32>();
+                if !remainder.is_empty() {
+                    return Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The applied range ends inside a frame digest"));
+                }
+                return Ok(digests.iter().copied().fold(chain, chain_link));
+            }
             Self::Log { log, chain, from, target } => (log, chain, from, target),
         };
         let mut records = log.records(from..=target);

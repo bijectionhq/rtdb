@@ -2293,17 +2293,19 @@ class WriterShellTests(ShellCase):
             ("a conflicting reread refuses before the tail digest changes",
              "self.index_frame(self.head, exact)?;", "let _ = self.index_frame(self.head, exact);"),
             ("a conflicting reread refuses before the tail digest changes",
-             "Admission::Conflict => return Err(log_record_regressed(at))", "Admission::Conflict => return Ok(())"),
+             "if !self.resident_frames.bind(at.0, &digest)", "if false"),
             ("a conflicting reread refuses before the tail digest changes",
-             "self.archived_frames.range_mut(..=at).next_back()", "self.archived_frames.iter_mut().next_back()"),
+             "self.resident_frames.bind(at.0, &digest)", "self.resident_frames.bind(self.head.0, &digest)"),
             ("a trim keeps each suffix at the verified new base",
-             "self.archived_frames.insert(Lsn(at), bytes);", "self.archived_frames.insert(first, bytes);"),
+             "self.resident_frames.trim(floor.0);", "self.resident_frames.trim(self.head.0);"),
             ("each root read uses the exact inclusive digest window",
-             "frame_index::window(bytes, base.0, first.0, last.0)", "frame_index::window(bytes, first.0, first.0, last.0)"),
+             "self.resident_frames.read(first.0, last.0)", "self.resident_frames.read(last.0, last.0)"),
             ("takeover propagates a digest conflict before advancing",
              ".index_frame(at, digest)?;", ".index_frame(at, digest).ok();"),
             ("a missing digest window reads the entire range from the log",
              "state.frame_digests(from, target)", "state.frame_digests(from, from)"),
+            ("a missing digest window reads the entire range from the log",
+             "digests.iter().copied().fold(chain, chain_link)", "digests.iter().rev().copied().fold(chain, chain_link)"),
         ):
             self.check_rejected_replacements("root-chain", law, original, (mutant,))
 

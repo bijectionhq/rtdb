@@ -5,9 +5,9 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a conflicting reread refuses before the tail digest changes": "self\\.index_frame\\(self\\.head, exact\\)\\?;\\s*self\\.tail = Some\\(stored\\);[\\s\\S]*?self\\.archived_frames\\.range_mut\\(\\.\\.=at\\)\\.next_back\\(\\) \\{\\s*match frame_index::admit\\(bytes, base\\.0, at\\.0, &digest\\) \\{\\s*Admission::Duplicate => return Ok\\(\\(\\)\\),\\s*Admission::Conflict => return Err\\(log_record_regressed\\(at\\)\\),\\s*Admission::Append => \\{\\s*bytes\\.extend_from_slice\\(&digest\\);\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*Admission::Separate => \\{\\}\\s*\\}\\s*\\}\\s*self\\.archived_frames\\.insert\\(at, bytes::BytesMut::from\\(digest\\.as_slice\\(\\)\\)\\);",
-        "a trim keeps each suffix at the verified new base": "let Some\\(\\(at, skip\\)\\) = frame_index::retain\\(first\\.0, bytes\\.len\\(\\), floor\\.0\\) else \\{ continue; \\};\\s*let _retired = bytes\\.split_to\\(skip\\);\\s*self\\.archived_frames\\.insert\\(Lsn\\(at\\), bytes\\);",
-        "each root read uses the exact inclusive digest window": "let \\(base, bytes\\) = self\\.archived_frames\\.range\\(\\.\\.=first\\)\\.next_back\\(\\)\\?;\\s*frame_index::window\\(bytes, base\\.0, first\\.0, last\\.0\\)\\s*\\}"
+        "a conflicting reread refuses before the tail digest changes": "self\\.index_frame\\(self\\.head, exact\\)\\?;\\s*self\\.tail = Some\\(stored\\);[\\s\\S]*?if at\\.0 == 0 \\{ return Err\\(segment_log_error\\(SegmentLogError::Corrupted\\)\\); \\}\\s*if !self\\.resident_frames\\.bind\\(at\\.0, &digest\\) \\{ return Err\\(log_record_regressed\\(at\\)\\); \\}\\s*Ok\\(\\(\\)\\)",
+        "a trim keeps each suffix at the verified new base": "self\\.floor = floor;\\s*self\\.log_floor = floor;\\s*self\\.resident_frames\\.trim\\(floor\\.0\\);",
+        "each root read uses the exact inclusive digest window": "pub fn frame_digests\\(&self, first: Lsn, last: Lsn\\) -> Option<Vec<u8>> \\{\\s*self\\.resident_frames\\.read\\(first\\.0, last\\.0\\)\\s*\\}"
       }
     },
     {
@@ -23,7 +23,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "a missing digest window reads the entire range from the log": "if let Some\\(digests\\) = state\\.frame_digests\\(from, target\\) \\{\\s*let \\(frames, remainder\\) = digests\\.as_chunks::<32>\\(\\);\\s*debug_assert!\\(remainder\\.is_empty\\(\\)\\);\\s*return Ok\\(ChainScan::Applied \\{ chain, frames: frames\\.to_vec\\(\\) \\}\\);\\s*\\}\\s*Ok\\(ChainScan::Log \\{ log: self\\.database\\.db_log\\.clone\\(\\), chain, from, target \\}\\)"
+        "a missing digest window reads the entire range from the log": "if let Some\\(frames\\) = state\\.frame_digests\\(from, target\\) \\{\\s*return Ok\\(ChainScan::Applied \\{ chain, frames \\}\\);\\s*\\}\\s*Ok\\(ChainScan::Log \\{ log: self\\.database\\.db_log\\.clone\\(\\), chain, from, target \\}\\)[\\s\\S]*?Self::Applied \\{ chain, frames \\} => \\{\\s*let \\(digests, remainder\\) = frames\\.as_chunks::<32>\\(\\);\\s*if !remainder\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FLUSH_CHAIN, \"[^\"]+\"\\)\\);\\s*\\}\\s*return Ok\\(digests\\.iter\\(\\)\\.copied\\(\\)\\.fold\\(chain, chain_link\\)\\);"
       }
     },
     {

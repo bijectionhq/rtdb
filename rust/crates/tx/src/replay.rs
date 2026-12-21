@@ -13,7 +13,7 @@
 //!   Delivery order is `segment_log::replay_order`, whose decisions are `Logkeeper.Fold.Fold.{admits, afterPage,
 //!   afterTrim}`.
 
-use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
+use std::{collections::VecDeque, sync::Arc};
 
 use futures::StreamExt;
 
@@ -158,7 +158,7 @@ pub struct Committed {
     pub witnessed: Option<logkeeper_contract::DurableTimeFact>,
     /// The digest of the log bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
-    archived_frames: BTreeMap<Lsn, bytes::BytesMut>,
+    resident_frames: frame_index::Index,
 }
 
 /// An application decision bound to the exact sections it emitted, without retaining a second batch payload.
@@ -846,7 +846,7 @@ impl Committed {
             since_root: SinceRoot { delta_base, metadata: None },
             witnessed: None,
             tail: None,
-            archived_frames: BTreeMap::new(),
+            resident_frames: frame_index::empty(),
         })
     }
 
@@ -1250,12 +1250,7 @@ impl Committed {
         self.retained_bytes_complete = true;
         self.floor = floor;
         self.log_floor = floor;
-        let older = std::mem::take(&mut self.archived_frames);
-        for (first, mut bytes) in older {
-            let Some((at, skip)) = frame_index::retain(first.0, bytes.len(), floor.0) else { continue; };
-            let _retired = bytes.split_to(skip);
-            self.archived_frames.insert(Lsn(at), bytes);
-        }
+        self.resident_frames.trim(floor.0);
         if let Some((previous, _)) = self.root_publishes.as_mut()
             && previous.as_ref().is_some_and(|previous| previous.at < floor)
         {
@@ -1301,27 +1296,14 @@ impl Committed {
     /// Takeover may fill in an older segment after a prefix was prewarmed.
     /// Re-reading it must agree with every digest the prefix already holds.
     pub fn index_frame(&mut self, at: Lsn, digest: [u8; 32]) -> Result<()> {
-        use frame_index::Admission;
-
         if at.0 == 0 { return Err(segment_log_error(SegmentLogError::Corrupted)); }
-        if let Some((base, bytes)) = self.archived_frames.range_mut(..=at).next_back() {
-            match frame_index::admit(bytes, base.0, at.0, &digest) {
-                Admission::Duplicate => return Ok(()),
-                Admission::Conflict => return Err(log_record_regressed(at)),
-                Admission::Append => {
-                    bytes.extend_from_slice(&digest);
-                    return Ok(());
-                }
-                Admission::Separate => {}
-            }
-        }
-        self.archived_frames.insert(at, bytes::BytesMut::from(digest.as_slice()));
+        if !self.resident_frames.bind(at.0, &digest) { return Err(log_record_regressed(at)); }
         Ok(())
     }
 
-    pub fn frame_digests(&self, first: Lsn, last: Lsn) -> Option<&[u8]> {
-        let (base, bytes) = self.archived_frames.range(..=first).next_back()?;
-        frame_index::window(bytes, base.0, first.0, last.0)
+    /// Gather a complete interval in physical order for the next checkpoint.
+    pub fn frame_digests(&self, first: Lsn, last: Lsn) -> Option<Vec<u8>> {
+        self.resident_frames.read(first.0, last.0)
     }
 
     /// Only a match at this exact head supplies a digest for later comparisons.
@@ -2107,17 +2089,21 @@ mod schema_admission_tests {
         }
         assert!(state.index_frame(Lsn(0), [0; 32]).is_err());
         assert!(state.index_frame(Lsn(6), [0; 32]).is_err());
-        assert_eq!(state.frame_digests(Lsn(6), Lsn(6)), Some([6; 32].as_slice()));
-        assert_eq!(state.frame_digests(Lsn(5), Lsn(7)), Some([[5; 32], [6; 32], [7; 32]].as_flattened()));
+        assert_eq!(state.frame_digests(Lsn(6), Lsn(6)), Some(vec![6; 32]));
+        assert_eq!(state.frame_digests(Lsn(5), Lsn(7)), Some([[5; 32], [6; 32], [7; 32]].concat()));
         assert!(state.frame_digests(Lsn(3), Lsn(5)).is_none());
+        state.index_frame(Lsn(4), [4; 32])?;
+        assert_eq!(state.frame_digests(Lsn(3), Lsn(6)), Some([[3; 32], [4; 32], [5; 32], [6; 32]].concat()));
         assert!(state.frame_digests(Lsn(5), Lsn(1)).is_none());
         assert!(state.frame_digests(Lsn(6), Lsn(5)).is_none());
         state.index_frame(Lsn(u64::MAX), [8; 32])?;
         state.index_frame(Lsn(u64::MAX), [8; 32])?;
-        assert_eq!(state.frame_digests(Lsn(u64::MAX), Lsn(u64::MAX)), Some([8; 32].as_slice()));
+        assert_eq!(state.frame_digests(Lsn(u64::MAX), Lsn(u64::MAX)), Some(vec![8; 32]));
+        state.trim_to(Lsn(3));
+        assert_eq!(state.frame_digests(Lsn(4), Lsn(5)), Some([[4; 32], [5; 32]].concat()));
         state.trim_to(Lsn(6));
         assert!(state.frame_digests(Lsn(5), Lsn(5)).is_none());
-        assert_eq!(state.frame_digests(Lsn(6), Lsn(7)), Some([[6; 32], [7; 32]].as_flattened()));
+        assert_eq!(state.frame_digests(Lsn(6), Lsn(7)), Some([[6; 32], [7; 32]].concat()));
         Ok(())
     }
 

@@ -1193,3 +1193,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   The caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.transaction.TransactionShellTests.test_held_count_contributor_admission_and_page_boundaries`.
   Verus checked the production cursor and Lean checked the numerical links and complete-chain coverage theorem.
   The source projections, asynchronous selection and host consumption remain separate obligations.
+- fix(replay): assemble complete resident frame ranges across recovery runs.
+  The expanded native case `cargo test --locked -p rtdb-tx --lib recovered_frames_cannot_shadow_or_displace_a_resident_digest`, writer recovery cases and `shell_tests.writer.WriterShellTests.test_root_chain_requires_exact_resident_digests` remain unrun.
+  Verus now covers the ordered index and vector operations. The asynchronous callers and chain fold remain separate obligations.
