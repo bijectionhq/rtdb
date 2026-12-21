@@ -206,6 +206,10 @@ pub fn kept_covered_by_birth(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        evidence::{Claims, Coverage, RootSet},
+        removal::{KeepReason, RemovalDecision, decide_object_removal},
+    };
 
     const PARENT: Uuid = Uuid::from_u128(1);
     const CHILD: Uuid = Uuid::from_u128(2);
@@ -274,6 +278,95 @@ mod tests {
             reach(&missing_birth_pages, CHILD, &key("x"), ReachReaders::Any),
             Err(MissingEvidence::BirthHistoricalObjects(BIRTH)),
         );
+    }
+
+    const SIBLING: Uuid = Uuid::from_u128(8);
+    const SIBLING_BIRTH: CatalogRoot = (PARENT, 9, [10; 32]);
+    const SIBLING_ROOT: CatalogRoot = (SIBLING, 11, [12; 32]);
+
+    fn shared_lineage() -> ReachEvidence {
+        let mut evidence = ReachEvidence::default();
+        evidence.disposed.insert(CHILD);
+        evidence.member_roots.insert(PARENT, BTreeSet::from([PARENT_ROOT]));
+        evidence.member_roots.insert(CHILD, BTreeSet::new());
+        evidence.member_roots.insert(SIBLING, BTreeSet::from([SIBLING_ROOT]));
+        evidence.root_objects.insert(PARENT_ROOT, BTreeSet::from([key("parent-private")]));
+        evidence.root_objects.insert(SIBLING_ROOT, BTreeSet::from([key("shared")]));
+        for birth in [BIRTH, SIBLING_BIRTH] {
+            evidence.birth_index_pages.insert(birth, BTreeSet::new());
+            evidence.birth_historical_objects.insert(birth, BTreeSet::from([key("shared")]));
+        }
+        evidence.incoming_birth.insert(CHILD, BirthReference { database: PARENT, root: BIRTH });
+        evidence.incoming_birth.insert(SIBLING, BirthReference { database: PARENT, root: SIBLING_BIRTH });
+        evidence.outgoing_births.insert(PARENT, vec![
+            BirthReference { database: CHILD, root: BIRTH },
+            BirthReference { database: SIBLING, root: SIBLING_BIRTH },
+        ]);
+        evidence
+    }
+
+    fn removal(evidence: &ReachEvidence, database: Uuid, readers: ReachReaders)
+        -> Result<RemovalDecision, MissingEvidence> {
+        decide_object_removal(database, &key("shared"), Coverage::Known, None, &RootSet::default(), evidence,
+            &Claims::default(), false, readers)
+    }
+
+    #[test]
+    fn a_disposed_leaf_keeps_an_object_its_sibling_reads_through_the_parent() {
+        let evidence = shared_lineage();
+        assert_eq!(reach(&evidence, CHILD, &key("shared"), ReachReaders::OtherThan(CHILD)), Ok(Some(SIBLING)));
+        assert_eq!(removal(&evidence, CHILD, ReachReaders::OtherThan(CHILD)),
+            Ok(RemovalDecision::Keep(KeepReason::ReachableBy(SIBLING))));
+        assert_eq!(reach(&evidence, CHILD, &key("shared"), ReachReaders::Live), Ok(Some(SIBLING)));
+    }
+
+    #[test]
+    fn overlapping_leaves_answer_from_one_sharing_closure() {
+        let evidence = shared_lineage();
+        for readers in [ReachReaders::Any, ReachReaders::Live] {
+            assert_eq!(reach(&evidence, CHILD, &key("shared"), readers), Ok(Some(SIBLING)));
+            assert_eq!(reach(&evidence, SIBLING, &key("shared"), readers), Ok(Some(SIBLING)));
+            assert_eq!(reach(&evidence, PARENT, &key("shared"), readers), Ok(Some(SIBLING)));
+        }
+    }
+
+    #[test]
+    fn the_last_leaf_of_a_sharing_component_collects_the_shared_object() {
+        let mut evidence = shared_lineage();
+        assert_eq!(reach(&evidence, SIBLING, &key("shared"), ReachReaders::OtherThan(SIBLING)), Ok(None));
+        assert_eq!(removal(&evidence, SIBLING, ReachReaders::OtherThan(SIBLING)), Ok(RemovalDecision::Delete));
+
+        evidence.fork_pins.insert(SIBLING, BTreeSet::from([SIBLING_ROOT]));
+        assert_eq!(removal(&evidence, SIBLING, ReachReaders::OtherThan(SIBLING)),
+            Ok(RemovalDecision::Keep(KeepReason::ReachableBy(SIBLING))));
+
+        evidence.fork_pins.clear();
+        evidence.disposed.insert(SIBLING);
+        assert_eq!(reach(&evidence, CHILD, &key("shared"), ReachReaders::Live), Ok(None));
+        assert_eq!(removal(&evidence, CHILD, ReachReaders::Live), Ok(RemovalDecision::Delete));
+    }
+
+    #[test]
+    fn a_partially_projected_sharing_closure_aborts_instead_of_authorizing_deletion() {
+        let mut unprojected_sibling = shared_lineage();
+        unprojected_sibling.member_roots.remove(&SIBLING);
+        assert_eq!(removal(&unprojected_sibling, CHILD, ReachReaders::OtherThan(CHILD)),
+            Err(MissingEvidence::MemberRoots(SIBLING)));
+
+        let mut unprojected_sibling_root = shared_lineage();
+        unprojected_sibling_root.root_objects.remove(&SIBLING_ROOT);
+        assert_eq!(removal(&unprojected_sibling_root, CHILD, ReachReaders::OtherThan(CHILD)),
+            Err(MissingEvidence::RootObjects(SIBLING_ROOT)));
+
+        let mut unprojected_sibling_birth = shared_lineage();
+        unprojected_sibling_birth.birth_index_pages.remove(&SIBLING_BIRTH);
+        assert_eq!(removal(&unprojected_sibling_birth, CHILD, ReachReaders::OtherThan(CHILD)),
+            Err(MissingEvidence::BirthIndexPages(SIBLING_BIRTH)));
+
+        let mut unprojected_sibling_share = shared_lineage();
+        unprojected_sibling_share.birth_historical_objects.remove(&SIBLING_BIRTH);
+        assert_eq!(removal(&unprojected_sibling_share, CHILD, ReachReaders::OtherThan(CHILD)),
+            Err(MissingEvidence::BirthHistoricalObjects(SIBLING_BIRTH)));
     }
 
     #[test]
