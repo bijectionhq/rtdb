@@ -393,7 +393,7 @@ impl std::ops::Index<usize> for EventList {
 
 /// Persistent ordered row map with `BTreeMap`-compatible `range<T, R>` type parameter order.
 #[derive(Clone, Default)]
-struct RowMap(imbl::OrdMap<Vec<u8>, EventList>, points::Points);
+struct RowMap(imbl::OrdMap<Vec<u8>, EventList>, Option<Box<points::Points>>);
 
 impl RowMap {
     fn range<T: ?Sized, R>(&self, range: R) -> imbl::ordmap::RangedIter<'_, Vec<u8>, EventList, imbl::shared_ptr::DefaultSharedPtr>
@@ -410,9 +410,14 @@ impl std::ops::Deref for RowMap {
     fn deref(&self) -> &Self::Target { &self.0 }
 }
 
+const POINTS_INDEX_THRESHOLD: usize = 256;
+
 impl RowMap {
     fn get_key_value(&self, key: &[u8]) -> Option<(&Vec<u8>, &EventList)> {
-        self.1.get(key)
+        match &self.1 {
+            None => self.0.get_key_value(key),
+            Some(points) => points.get(key),
+        }
     }
 
     fn get(&self, key: &[u8]) -> Option<&EventList> {
@@ -420,8 +425,20 @@ impl RowMap {
     }
 
     fn insert(&mut self, key: Vec<u8>, events: EventList) {
-        self.0.insert(key.clone(), events.clone());
-        self.1.insert(key, events, self.0.len());
+        if let Some(points) = &mut self.1 {
+            self.0.insert(key.clone(), events.clone());
+            points.insert(key, events, self.0.len());
+        } else {
+            self.0.insert(key, events);
+            if self.0.len() >= POINTS_INDEX_THRESHOLD {
+                let len = self.0.len();
+                let mut points = Box::new(points::Points::default());
+                for (existing_key, existing_events) in self.0.iter() {
+                    points.insert(existing_key.clone(), existing_events.clone(), len);
+                }
+                self.1 = Some(points);
+            }
+        }
     }
 
     fn purge(&mut self, key: &[u8], index: usize) {

@@ -202,7 +202,8 @@ impl<'a> PredecessorView<'a> {
         // Deduplicate scanned tables/places/keys across guards and skip tables that carry no erasure units.
         let mut noted_all_tables: BTreeSet<&TableName> = BTreeSet::new();
         let mut noted_places: BTreeMap<&TableName, BTreeSet<Vec<u8>>> = BTreeMap::new();
-        let mut points = BTreeMap::<&TableName, BTreeSet<Vec<u8>>>::new();
+        let mut noted_keys: BTreeSet<(&TableName, &[u8])> = BTreeSet::new();
+        let mut scratch = Vec::new();
         let mut units = self.read_units.borrow_mut();
         let mut record_events = |table: &TableName, data: &Table, events: &EventList| {
             data.visit_visible_rows(events, |event| event.erased(erased), |row| {
@@ -224,7 +225,12 @@ impl<'a> PredecessorView<'a> {
             if let (Some(places), Some(id)) = (predicate.closed_places(), predicate.point_id()) {
                 for place in places {
                     if noted_places.get(&predicate.table).is_some_and(|seen| seen.contains(place)) { continue; }
-                    points.entry(&predicate.table).or_default().insert(rtdb_value::place::row_key(place, id));
+                    rtdb_value::place::row_key_into(place, id, &mut scratch);
+                    if let Some((stored, events)) = data.rows.get_key_value(&scratch)
+                        && noted_keys.insert((&predicate.table, stored.as_slice()))
+                    {
+                        record_events(&predicate.table, data, events);
+                    }
                 }
             } else if let Some(keys) = predicate.pinned_keys() {
                 let table_places = noted_places.get(&predicate.table);
@@ -232,7 +238,11 @@ impl<'a> PredecessorView<'a> {
                     if table_places.is_some_and(|places| rtdb_value::place::split_key(&key).is_some_and(|(place, _)| places.contains(place))) {
                         continue;
                     }
-                    points.entry(&predicate.table).or_default().insert(key);
+                    if let Some((stored, events)) = data.rows.get_key_value(&key)
+                        && noted_keys.insert((&predicate.table, stored.as_slice()))
+                    {
+                        record_events(&predicate.table, data, events);
+                    }
                 }
             } else if predicate.every_place() {
                 noted_all_tables.insert(&predicate.table);
@@ -255,13 +265,6 @@ impl<'a> PredecessorView<'a> {
                 }
             }
         }
-        for (table, keys) in points {
-            if noted_all_tables.contains(table) { continue; }
-            let Some(data) = db.state.tables.get(table) else { continue };
-            for (_, events) in probed_rows(&data.rows, &keys) {
-                record_events(table, data, events);
-            }
-        }
         drop(units);
         for (predicate, since) in guards.iter().filter_map(|guard| guard.indexed_basis()) {
             if db.state.tables.get(&predicate.table).is_none_or(|table| predicate.check_read(&table.def.def).is_err()) { continue; }
@@ -276,7 +279,15 @@ impl<'a> PredecessorView<'a> {
                 // Registry expansion belongs to this view, unlike the request predicates.
                 Cow::Owned(data.clone())
             } else { Cow::Borrowed(predicate) };
-            if self.changes.get(&Version(*since)).is_some_and(|seen| seen.contains_key(predicate.as_ref())) { continue; }
+            let by_version = self.changes.entry(Version(*since)).or_default();
+            if by_version.contains_key(predicate.as_ref()) { continue; }
+            if *since == db.head
+                && let Ok(state) = db.retained(*since)
+                && !state.tables.get(&predicate.table).is_some_and(|table| table.def.def.expires)
+            {
+                by_version.insert(predicate, Ok(TableChanges::default()));
+                continue;
+            }
             pending.entry((*since, predicate.table.clone())).or_default()
                 .entry(predicate).or_insert_with(|| Ok(TableChanges::default()));
         }
@@ -304,11 +315,15 @@ impl<'a> PredecessorView<'a> {
         db: &MemoryDatabase, since_state: &State, since: u64, table: &TableName,
         answers: &mut BTreeMap<Cow<'a, Predicate>, Result<TableChanges, ChangeError>>,
     ) -> Result<(), ChangeError> {
+        let mut history = db.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded)).peekable();
+        if history.peek().is_none() {
+            return if since == db.head { Ok(()) } else { Err(ChangeError::Unavailable) };
+        }
         let since_time = since_state.time.unwrap_or(Timestamp::MIN).0;
         let mut selections: Vec<_> = answers.iter_mut().map(|(predicate, answer)|
             (predicate.as_ref(), predicate.erased_addresses(), answer)).collect();
         let mut through = since;
-        for (&at, entry) in db.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded)) {
+        for (&at, entry) in history {
             if through.checked_add(1) != Some(at) || at > db.head { return Err(ChangeError::Unavailable); }
             through = at;
             let change = entry.changes.get(table);

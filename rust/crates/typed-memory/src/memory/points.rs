@@ -26,7 +26,7 @@ impl Points {
     pub(super) fn insert(&mut self, key: Vec<u8>, events: EventList, rows: usize) {
         if self.buckets.is_empty() {
             self.buckets.push_back(Arc::default());
-        } else if rows > self.buckets.len() * 32 {
+        } else if rows > self.buckets.len() * 8 {
             let next = self.buckets.len();
             let split = next - (next + 1).next_power_of_two() / 2;
             self.buckets.push_back(Arc::default());
