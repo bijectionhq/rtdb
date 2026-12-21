@@ -193,6 +193,16 @@ fn intersects_selection(interval: &FeedInterval, selection: &[FeedInterval]) -> 
     selection.iter().any(|selected| interval.intersects(selected))
 }
 
+fn validate_more_range(range_id: &RangeId, next_cursor: &RangeCursor) -> std::result::Result<(), String> {
+    if &next_cursor.range_id != range_id {
+        return Err(format!(
+            "More cursor range mismatch: expected {:?}, got {:?}",
+            range_id, next_cursor.range_id
+        ));
+    }
+    Ok(())
+}
+
 /// Pure step: advances a non-closed range cursor to `next_cursor` after a [`RangePageEnd::More`]
 /// page. Never closes the range (a view epoch change never closes a range).
 pub fn apply_more(
@@ -200,12 +210,7 @@ pub fn apply_more(
     range_id: &RangeId,
     next_cursor: RangeCursor,
 ) -> std::result::Result<FeedPosition, String> {
-    if &next_cursor.range_id != range_id {
-        return Err(format!(
-            "More cursor range mismatch: expected {:?}, got {:?}",
-            range_id, next_cursor.range_id
-        ));
-    }
+    validate_more_range(range_id, &next_cursor)?;
     let mut next = position.clone();
     let Some(slot) = next.cursors.iter_mut().find(|c| &c.range_id == range_id) else {
         return Err(format!("Cursor for range {:?} not present in FeedPosition", range_id));
@@ -778,22 +783,19 @@ impl PoolFeed {
         };
         let mut changes = Vec::new();
         let mut remaining = limit.max(1);
-        let mut idle: BTreeSet<RangeId> = BTreeSet::new();
+        // A stationary live range is sampled once per page, even without a watermark.
         let mut sampled = FeedHorizons::new();
         let mut advanced = false;
 
         while remaining > 0 {
-            let Some(cursor) = pos
-                .cursors
-                .iter()
-                .find(|c| !idle.contains(&c.range_id))
-                .cloned()
+            let Some((index, cursor)) = pos.cursors.iter().enumerate()
+                .find(|(_, cursor)| !sampled.contains_key(&cursor.range_id))
             else {
                 break;
             };
 
             let read_limit = if rtdb_effects::buggify!("pool_feed::short_range_read") { 1 } else { remaining };
-            let read_result = self.source.read(&cursor, read_limit).await;
+            let read_result = self.source.read(cursor, read_limit).await;
             if rtdb_effects::buggify!("pool_feed::delay_range_reply") {
                 rtdb_effects::yield_now().await;
             }
@@ -804,7 +806,7 @@ impl PoolFeed {
                 }
                 Err(ReadRangeError::CursorExpired { keeper_floor }) => {
                     let span = ReplaySpan { to: Some(keeper_floor), limit: remaining, selection };
-                    match self.source.replay(&cursor, &span).await {
+                    match self.source.replay(cursor, &span).await {
                         Ok(ReplayOutcome::Page { page, examined }) => (page, examined, true),
                         Ok(ReplayOutcome::ReplayRefused { gap }) => {
                             if advanced || !changes.is_empty() {
@@ -861,24 +863,24 @@ impl PoolFeed {
 
             match page.end {
                 RangePageEnd::More { next_cursor } => {
-                    let stalled = examined == 0 && next_cursor == cursor;
-                    if stalled && from_replay {
-                        return Err(FeedPollError::MalformedFrame {
-                            detail: "Replay made no progress on expired cursor".into(),
-                        });
-                    }
-                    if examined != 0 && next_cursor == cursor {
-                        return Err(FeedPollError::MalformedFrame {
-                            detail: "Keeper page examined advances without advancing its cursor".into(),
-                        });
-                    }
-                    if stalled {
-                        idle.insert(cursor.range_id.clone());
+                    if next_cursor == *cursor {
+                        if examined != 0 {
+                            return Err(FeedPollError::MalformedFrame {
+                                detail: "Keeper page examined advances without advancing its cursor".into(),
+                            });
+                        }
+                        if from_replay {
+                            return Err(FeedPollError::MalformedFrame {
+                                detail: "Replay made no progress on expired cursor".into(),
+                            });
+                        }
                         sampled.insert(cursor.range_id.clone(), page.complete_through_us);
+                    } else {
+                        validate_more_range(&cursor.range_id, &next_cursor)
+                            .map_err(|detail| FeedPollError::MalformedFrame { detail })?;
+                        pos.cursors[index] = next_cursor;
+                        advanced = true;
                     }
-                    advanced |= next_cursor != cursor;
-                    pos = apply_more(&pos, &cursor.range_id, next_cursor)
-                        .map_err(|detail| FeedPollError::MalformedFrame { detail })?;
                 }
                 RangePageEnd::Successors { ranges, start_cursors } => {
                     let (next_pos, _activated) =
@@ -1017,19 +1019,21 @@ impl FeedSubscription {
                     let wait = (page.changes.is_empty() && page.end == FeedPageEnd::CaughtUp) || is_reset;
                     let horizon_advanced = page.horizons != delivered_horizons
                         && page.horizons.values().any(Option::is_some);
-                    let position = page.position.clone();
-                    self.position = Some(position.clone());
-                    if !page.changes.is_empty() || is_reset || horizon_advanced {
+                    let position = if !page.changes.is_empty() || is_reset || horizon_advanced {
+                        let position = self.position.insert(page.position.clone());
                         delivered_horizons.clone_from(&page.horizons);
                         if !deliver(page).await {
                             return FeedEnd::Cancelled;
                         }
-                    }
+                        position
+                    } else {
+                        self.position.insert(page.position)
+                    };
                     if wait {
                         tokio::select! {
                             biased;
                             _ = cancellation.cancelled() => return FeedEnd::Cancelled,
-                            waited = self.feed.await_advance(&position, self.config.advance_wait) => waited.map(|_| ()),
+                            waited = self.feed.await_advance(position, self.config.advance_wait) => waited.map(|_| ()),
                         }
                     } else {
                         Ok(())
@@ -2289,6 +2293,32 @@ mod tests {
             reason: ResetReason::Gap { range: right.clone(), from: cursor(&right, 1).at, to: cursor(&right, 8).at },
         });
         assert_eq!(*source.read_log.lock(), vec![(left, 2), (right, 1)]);
+    }
+
+    #[tokio::test]
+    async fn unavailable_resumes_after_an_undelivered_filtered_prefix() {
+        let idle = range_id(b"a", Some(b"b"), 1);
+        let active = range_id(b"b", Some(b"d"), 1);
+        let missing = range_id(b"d", None, 1);
+        let source = Arc::new(MockSource::new(
+            vec![range_ref(&idle, 1), range_ref(&active, 1), range_ref(&missing, 1)],
+            BTreeMap::from([
+                (idle.clone(), MockRange::new(1, Vec::new())),
+                (active.clone(), MockRange::new(1, vec![advance(b"b", 1, 1, 1)])),
+            ]),
+        ));
+        let sub = FeedSubscription::new(
+            Arc::new(PoolFeed::new(source.clone())),
+            vec![idle.interval.clone(), interval(b"c", None)],
+            None,
+            SubscriptionConfig { page_limit: 1, max_consecutive_failures: 1, ..SubscriptionConfig::default() },
+        );
+        let end = sub.run(CancellationToken::new(), |_| async { false }).await;
+        let resume = FeedPosition::new(vec![cursor(&idle, 1), cursor(&active, 2), cursor(&missing, 1)]);
+        assert_eq!(end, FeedEnd::Unavailable { position: Some(resume) });
+        assert_eq!(*source.read_log.lock(), vec![
+            (idle.clone(), 1), (active.clone(), 1), (idle, 1), (active, 2), (missing, 1),
+        ]);
     }
 
     #[tokio::test]
