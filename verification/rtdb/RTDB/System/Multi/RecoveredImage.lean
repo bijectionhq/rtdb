@@ -4754,6 +4754,36 @@ theorem masked_distinctions :
     (hidden adapter 121).observe (.retry { request with slot := adapter }) 10 true true = .unverifiable 45 := by
   decide
 
+/-- For a bounded key, even the position disappears from the point view
+at the horizon. Catch-up still precedes expiration. -/
+theorem focus_horizon :
+    let k := { request.slot with horizon := some 130 }
+    let r := { request with slot := k }
+    let d := directory (Retained.project [.tx { decision 90 with request := r }, .floor 129])
+    let v := Directory.advanceSlot k (d.focus k) (.floor 130)
+    (d.focus k).2.isSome = true ∧ v = (some 130, none) ∧
+    (Directory.atSlot k v).observe (.status k) 10 false true = .expired ∧
+    (Directory.atSlot k v).observe (.retry r) 10 false false = .behind ∧
+    (Directory.atSlot k v).observe (.retry r) 10 true true = .expired := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+open Retained in
+/-- The two orders from Record.reserve_restock give different live answers.
+A refill cannot replace either one. Lapse leaves both status answers intact. -/
+theorem focus_restock (reverse : Bool) :
+    let both := raceEvents (if reverse then 4 else 3) (if reverse then 3 else 4) none
+    let refill : Tx (Option Int64) := ⟨raceRequest 5, 5, 5, .applied (some 2), [], 5⟩
+    let k := (raceRequest 3).slot
+    let v := (directory (project both)).focus k
+    let late := Directory.atSlot k (Directory.advanceSlot k v (.floor 14))
+    let answer : Observation (Option Int64) :=
+      if reverse then .original 4 (.applied none) else .original 3 (.applied (some 1))
+    Directory.advanceSlot k v (.tx refill) = v ∧
+    (Directory.atSlot k v).observe (.retry (raceRequest 3)) 10 true true = answer ∧
+    late.observe (.retry (raceRequest 3)) 10 true true = .expired ∧
+    late.observe (.status k) 10 true true = answer := by
+  cases reverse <;> exact ⟨rfl, rfl, rfl, rfl⟩
+
 /-- Moving global validation behind the projection would admit a duplicate. -/
 theorem focus_loses_other_guard :
     let k := { request.slot with ticket := [6] }
@@ -4857,6 +4887,12 @@ end Witnesses
 #print axioms Placement.concurrent_cut
 #print axioms Placement.serial_reserve
 #print axioms serial_reserve_reachable
+#print axioms Directory.focus_observe
+#print axioms Directory.focus_permits
+#print axioms focus_horizon
+#print axioms focus_restock
+#print axioms focus_loses_other_guard
+#print axioms marker_tick
 #print axioms Directory.selected_iff
 #print axioms Directory.selected_split
 #print axioms restored_pair
