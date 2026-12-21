@@ -312,7 +312,7 @@ theorem readyAt (n : Nat) (lo : 8 ≤ n) :
   rw [Nat.add_sub_of_le lo] at h
   exact h
 
-private theorem nextState (n : Nat) (lo : 8 ≤ n) :
+theorem nextState (n : Nat) (lo : 8 ≤ n) :
     controlState row boundary b suffix (n+1) =
       _root_.Logkeeper.ControlPackets.report (controlState row boundary b suffix n)
         2 n (suffix (n+1)) HistoryA.votes := by
@@ -409,7 +409,7 @@ theorem stale_control (n : Nat) (hi : n ≤ 15) {t : Sys Nat Nat R Nat} {p : Nat
 
 /-- The first lane has admitted the packet. Any majority still needs
 one of the two unchanged members, whose old log stops at n. -/
-theorem first_only (n : Nat) (lo : 8 ≤ n) (hi : n ≤ 14) :
+theorem first_only (n : Nat) (lo : 8 ≤ n) (hi : n ≤ 64) :
     let s := controlState row boundary b suffix n
     let w := _root_.Logkeeper.ControlPackets.write s 2 (suffix (n+1))
     let a := _root_.Logkeeper.ControlPackets.accept w 2 1 (n+1)
@@ -427,7 +427,8 @@ theorem first_only (n : Nat) (lo : 8 ≤ n) (hi : n ≤ 14) :
   have ne : k ≠ 1 := of_decide_eq_true different
   have old : a.aacc k 2 = s.aacc k 2 := by
     simp [a, w, _root_.Logkeeper.ControlPackets.accept, _root_.Logkeeper.ControlPackets.write, ne]
-  have reach := (control_prefix row boundary b suffix n (by omega)).reachable (reachable row boundary b)
+  have reach := ((readyB row boundary b).steps HistoryA.hash [] suffix (n-8)
+    (show 8+(n-8) ≤ 64 by omega)).reachable (reachable row boundary b)
   have bounds := (reachable_inv HistoryA.inj reach).acc_bounds 2 liveGen k h.gen
   have late := counted k member yes
   rw [old] at late

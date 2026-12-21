@@ -552,6 +552,12 @@ invariant EncoderIdentity {
 -- In the single-table projection, the predecessor coverage at eleven precedes the own cut at twelve.
 -- SuccessorRun.control_edges separates write, first admission, quorum and the writer report on each supplied singleton (Logkeeper SPEC §9.3 A3–A4).
 -- InterruptedPrefixes keeps quorum commitment across keeper restart even without a writer report.
+-- In the selected ordinary run at each position 18 through 22, the write fixes the row, the second admission establishes commitment and the report adds the writer fact.
+-- Restart may lower the visible note at any of these stops without changing those conclusions.
+-- The first admission and quorum can leave identical writer journals, logs and restarted notes.
+-- Projecting the committed row into later history requires no declared loss on segment two.
+-- Continuing through the repaired roster requires the matching handoff and received transfer.
+-- One member wipe preserves the selected fence input exactly when it removes member three.
 -- Read installation after an ambiguous election and refetch after promotion conflicts.
 -- Key erasure can precede physical drop while the logical cover survives.
 -- SuccessorRun.control_durability binds the exact pre-send chain to both sync tickets by the writer report tick in the ideal schedule.

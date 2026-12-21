@@ -1,3 +1,4 @@
+import RTDB.System.Multi.RepairedReentry
 import Logkeeper.Ideal.RepeatedFence
 import Logkeeper.Ideal.WalRestart
 import RTDB.System.Multi.PublicationReentry
@@ -324,6 +325,188 @@ theorem ordinary (row : Nat → R) (boundary b : R) (suffix : Nat → R) :
   have kept := preserve HistoryA.inj (run.reachable reach) ((Steps.tail .refl crash).trans later)
   exact ⟨kept.committed 2 18 held,
     (kept.written 2 liveGen ready.gen 18 (Nat.le_of_eq (ready.advance (suffix 18)).tip.symm)).trans (ready.slot (suffix 18))⟩
+
+open _root_.Logkeeper.ControlPackets (write accept report)
+open ThirdTenure (Keeper)
+
+/-- Every boundary of the four ideal edges of a singleton packet.
+The reported state is also the next packet's starting state. -/
+inductive Phase where
+  | start | written | first | quorum | reported
+
+def stop (s : Keeper R) (n : Nat) (r : R) : Phase → Keeper R
+  | .start => s
+  | .written => write s 2 r
+  | .first => accept (write s 2 r) 2 1 (n+1)
+  | .quorum => _root_.Logkeeper.ControlPackets.quorum s 2 n r
+  | .reported => report s 2 n r HistoryA.votes
+
+variable (row : Nat → R) (boundary b : R) (suffix : Nat → R)
+
+private theorem interval {n m : Nat} (lo : 8 ≤ n) (le : n ≤ m) (hi : m ≤ 64) :
+    Steps HistoryA.hash [] (controlState row boundary b suffix n)
+      (controlState row boundary b suffix m) := by
+  induction m with
+  | zero => omega
+  | succ m ih =>
+    by_cases same : n = m+1
+    · rw [same]
+      exact .refl
+    have start := ih (by omega) (by omega)
+    rw [SuccessorRun.nextState row boundary b suffix m (by omega)]
+    obtain ⟨w, a, c, _, _, z, _⟩ :=
+      (readyAt row boundary b suffix m (by omega)).packet HistoryA.hash [] (suffix (m+1)) hi
+    exact (((start.tail w).tail a).tail c).tail z
+
+/-- Split the actual run on both sides of any stop. The second path is
+an option before restart, never an assumption that a report arrives. -/
+theorem ordinaryPrefix (n : Nat) (lo : 17 ≤ n) (hi : n ≤ 21) (phase : Phase) :
+    let s := controlState row boundary b suffix n
+    let t := stop s n (suffix (n+1)) phase
+    Steps HistoryA.hash [] (controlState row boundary b suffix 17) t ∧
+    Steps HistoryA.hash [] t (controlState row boundary b suffix 22) ∧
+    Reachable HistoryA.hash [] t ∧ Cut s t ∧
+    (Committed t 2 (n+1) ↔ phase = .quorum ∨ phase = .reported) ∧
+    (Acked t 2 (n+1) ↔ phase = .reported) ∧
+    (∀ k c, c ≤ t.cseen k 2 →
+      let u := reopened t k 2 c
+      Step HistoryA.hash [] t u ∧
+      (Committed u 2 (n+1) ↔ Committed t 2 (n+1)) ∧
+      (Acked u 2 (n+1) ↔ Acked t 2 (n+1)) ∧
+      ∀ v, Steps HistoryA.hash [] u v → Cut t v) ∧
+    (phase ≠ .start → ∀ v, Steps HistoryA.hash [] t v → v.log 2 (n+1) = suffix (n+1)) ∧
+    (Committed t 2 (n+1) → ∀ v, Steps HistoryA.hash [] t v → v.lost 2 = none →
+      Agree (history v) (history s) n ∧ history v (n+1) = suffix (n+1)) := by
+  intro s t
+  let r := suffix (n+1)
+  have before := interval row boundary b suffix (by decide : 8 ≤ 17) lo (by omega)
+  have reach := before.reachable (PublicationReentry.reachable17 row boundary b suffix)
+  have after := interval row boundary b suffix (show 8 ≤ n+1 by omega)
+    (show n+1 ≤ 22 by omega) (by decide)
+  rw [SuccessorRun.nextState row boundary b suffix n (by omega)] at after
+  have ready := readyAt row boundary b suffix n (by omega)
+  have room : n+1 ≤ liveGen.lastAllowed := show n+1 ≤ 64 by omega
+  obtain ⟨w, a, c, _, _, z, _, ack⟩ := ready.packet HistoryA.hash [] r room
+  obtain ⟨path, held, silent, _, _, keep⟩ := ready.silentPrefix HistoryA.inj reach r room
+  have first := (first_only row boundary b suffix n (by omega) (by omega)).2.2
+  have one := (Steps.tail .refl w).tail a
+  have missing : ¬ Committed s 2 (n+1) :=
+    fun h => first (one.keeps_commit HistoryA.inj reach h)
+  have split : Steps HistoryA.hash [] s t ∧ Steps HistoryA.hash [] t
+      (report s 2 n r HistoryA.votes) := by
+    cases phase with
+    | start => exact ⟨.refl, path.tail z⟩
+    | written => exact ⟨.tail .refl w, .tail (.tail (.tail .refl a) c) z⟩
+    | first => exact ⟨one, .tail (.tail .refl c) z⟩
+    | quorum => exact ⟨path, .tail .refl z⟩
+    | reported => exact ⟨path.tail z, .refl⟩
+  have atStop := split.1.reachable reach
+  have counted : Committed t 2 (n+1) ↔ phase = .quorum ∨ phase = .reported := by
+    cases phase with
+    | start => exact iff_of_false missing (by simp)
+    | written => exact iff_of_false missing (by simp)
+    | first => exact iff_of_false first (by simp)
+    | quorum => exact iff_of_true held (.inl rfl)
+    | reported => exact iff_of_true held (.inr rfl)
+  refine ⟨before.trans split.1, split.2.trans after, atStop,
+    preserve HistoryA.inj reach split.1, counted, ?_, ?_, ?_, ?_⟩
+  · cases phase with
+    | start | written | first | quorum => exact iff_of_false silent (by simp)
+    | reported => exact iff_of_true ⟨_, ack⟩ rfl
+  · intro k note visible u
+    have edge : Step HistoryA.hash [] t u := .restart t k 2 note visible
+    exact ⟨edge, Iff.rfl, Iff.rfl, fun v later =>
+      preserve HistoryA.inj atStop ((Steps.tail .refl edge).trans later)⟩
+  · intro started v later
+    have written : Steps HistoryA.hash [] (write s 2 r) t := by
+      cases phase with
+      | start => exact False.elim (started rfl)
+      | written => exact .refl
+      | first => exact .tail .refl a
+      | quorum => exact .tail (.tail .refl a) c
+      | reported => exact .tail (.tail (.tail .refl a) c) z
+    have tip : (write s 2 r).wlen 2 = n+1 := (ready.advance r).tip
+    exact ((written.trans later).keeps_written ready.gen (Nat.le_of_eq tip.symm)).1.trans
+      (ready.slot r)
+  · intro committed v later intact
+    rcases counted.mp committed with h | h
+    · subst phase
+      exact keep v later intact
+    · subst phase
+      exact keep v ((Steps.tail .refl z).trans later) intact
+
+/-- Even the written row and the restarted second keeper's visible
+cursor agree. Only the right branch has the admissions for a fresh
+report at the new tick. No report delivery is assumed. -/
+theorem ordinaryAmbiguous (n : Nat) (lo : 17 ≤ n) (hi : n ≤ 21) :
+    let s := controlState row boundary b suffix n
+    let left := reopened (stop s n (suffix (n+1)) .first) 2 2 0
+    let right := reopened (stop s n (suffix (n+1)) .quorum) 2 2 0
+    Reachable HistoryA.hash [] left ∧ Reachable HistoryA.hash [] right ∧
+    left.facts = right.facts ∧ left.wcommit 2 = right.wcommit 2 ∧
+    left.cseen 2 2 = right.cseen 2 2 ∧ left.log 2 = right.log 2 ∧
+    ¬ Committed left 2 (n+1) ∧ Committed right 2 (n+1) ∧
+    ¬ Acked right 2 (n+1) ∧
+    ∃ v, Step HistoryA.hash [] right v ∧ AckedAt v 2 (n+1) right.now ∧
+      ∀ u, Steps HistoryA.hash [] v u → u.lost 2 = none →
+        Agree (history u) (history s) n ∧ history u (n+1) = suffix (n+1) := by
+  intro s left right
+  obtain ⟨_, _, l, _, early, _, restartL, _⟩ :=
+    ordinaryPrefix row boundary b suffix n lo hi .first
+  obtain ⟨_, _, r, _, late, quiet, restartR, _, keep⟩ :=
+    ordinaryPrefix row boundary b suffix n lo hi .quorum
+  obtain ⟨a, before, _⟩ := restartL 2 0 (Nat.zero_le _)
+  obtain ⟨bump, after, seen, _⟩ := restartR 2 0 (Nat.zero_le _)
+  have held := late.mpr (.inl rfl)
+  have ready := readyAt row boundary b suffix n (by omega)
+  have count := Step.commit (H := HistoryA.hash) (d0 := []) right 2 (n+1)
+    HistoryA.votes liveGen 39 ready.gen ready.won ready.majority
+    (ready.admitted (suffix (n+1))) ready.base (Nat.le.step ready.counted)
+  refine ⟨l.step a, r.step bump, rfl, rfl, rfl, rfl,
+    fun h => (by simp : ¬ (Phase.first = .quorum ∨ Phase.first = .reported))
+      (early.mp (before.mp h)), after.mpr held,
+    fun h => (by simp : Phase.quorum ≠ .reported) (quiet.mp (seen.mp h)),
+    _, count, ⟨⟨2, n+1, HistoryA.votes, right.now, .writer⟩, List.mem_cons_self, rfl, rfl, rfl, rfl⟩, ?_⟩
+  intro u later intact
+  exact keep held u (((Steps.tail .refl bump).tail count).trans later) intact
+
+/-- Continuing the selected packet schedule through the supplied
+transfer gives the same repaired deployment from every stop. Wiping
+one member preserves the fixed fence input exactly for member three.
+This continuation does not splice a restarted clock into the old run. -/
+theorem ordinaryContinuation [DecidableEq R] {V : Type}
+    {disk : RootDisk Nat (List R) V} {policy : RootPolicy Nat (List R)}
+    {hash : V → List R} {noRoot root : List R} {numeric mask base : Nat}
+    {obj : Object Nat (List R) V} (scope : Nat → Core.Incarnation)
+    (permission : Handoff ⟨scope numeric,18⟩ 11 18 22)
+    (received : Transfer disk policy hash noRoot
+      (PublicationReentry.candidate row boundary b suffix numeric root mask base) obj)
+    (n : Nat) (lo : 17 ≤ n) (hi : n ≤ 21) (phase : Phase)
+    (k : Nat) (member : k ∈ liveGen.members) :
+    let s := controlState row boundary b suffix n
+    let t := stop s n (suffix (n+1)) phase
+    let u := RecoveryLoss.partialState row boundary b suffix
+    let v := RecoveryLoss.wipe u k
+    Steps HistoryA.hash [] t u ∧ Step HistoryA.hash [] u v ∧
+    Cut t v ∧ Committed v 2 (n+1) ∧ Acked v 2 (n+1) ∧
+    Agree (history v) (history s) n ∧ history v (n+1) = suffix (n+1) ∧
+    (RepeatedFence.Input HistoryA.hash [] v 2 2 22 ↔ k = 3) := by
+  intro s t u v
+  obtain ⟨_, rest, reach, _⟩ := ordinaryPrefix row boundary b suffix n lo hi phase
+  obtain ⟨path, input, _⟩ :=
+    RepairedReentry.handoff row boundary b suffix permission received
+  have loss : Step HistoryA.hash [] u v := .wipe u k 2 liveGen input.header
+  have finish := rest.trans path
+  obtain ⟨_, tail, reported, _, counted, seen, _, _, keep⟩ :=
+    ordinaryPrefix row boundary b suffix n lo hi .reported
+  have later := (tail.trans path).tail loss
+  have held := counted.mpr (.inr rfl)
+  have kept := preserve HistoryA.inj reported later
+  obtain ⟨time, f, mem, src, seg, pos, stamp⟩ := seen.mpr rfl
+  obtain ⟨prior, slot⟩ := keep held v later rfl
+  exact ⟨finish, loss, preserve HistoryA.inj reach (finish.tail loss),
+    kept.committed 2 (n+1) held, ⟨time, f, kept.fact f mem, src, seg, pos, stamp⟩,
+    prior, slot, RepairedReentry.singleRoute (ThirdTenure.roundInput input) member⟩
 
 end
 end RTDB.System.Multi.InterruptedPrefixes
