@@ -1,4 +1,5 @@
 import Logkeeper.Fold
+import RTDB.Log.Port
 import RTDB.Recovery.Cover
 
 set_option autoImplicit false
@@ -8,9 +9,9 @@ set_option autoImplicit false
 
 A restored reader holds an admitted checkpoint at `through` and reads the tail
 `through + 1 ..= target` from the retained log in pages.
-`segment_log::scan::records_from` admits each record with
-`replay_order::admits_page_position` against its own page's floor and commit
-evidence, and asks `replay_order::after_page` for the next position.
+`segment_log::scan::records_from` checks the page header with
+`replay_order::page_start` and releases the payload and cursor together
+through `replay_order::deliver`.
 `scan` is that loop over the records in the order the pages supply them.
 
 The tail it accepts is exactly the authenticated entries at the consecutive
@@ -48,30 +49,47 @@ inductive Refusal where
   | torn
   deriving DecidableEq, Repr
 
-/-- The refusal `records_from` reports for a record its page check rejects:
-a zero floor is corrupt, a floor above the next position is a trim, and
-otherwise the position is compared with the expected one.
-An expected position beyond the page's commit evidence is a torn page. -/
-def refusal (floor expected position : Nat) : Refusal :=
-  if floor = 0 then .torn
-  else if expected < floor then .trimmed
+variable {E : Type}
+
+/-- The product returns the original payload and its cursor together. -/
+inductive RecordDelivery (E : Type) where
+  | record (entry : E) (next : Option Nat)
+  | regressed
+  | gap
+  | torn
+
+def deliverRecord (floor head target expected position : Nat) (payload : E) : RecordDelivery E :=
+  if admitsPagePosition floor head target expected position then
+    match afterPage expected position target with
+    | .complete => .record payload none
+    | .fetch next => .record payload (some next)
+    | .unavailable => .gap
   else if position < expected then .regressed
   else if expected < position then .gap
   else .torn
 
-variable {E : Type}
+/-- Validate the new page before looking at its first position. On later
+records of the same page the header remains valid and the cursor advances. -/
+def step (target expected : Nat) (r : Read E) : Except Refusal (E × Option Nat) :=
+  match Log.Page.start r.floor r.head expected false false with
+  | .corrupted => .error .torn
+  | .trimmed => .error .trimmed
+  | .gap | .probeEnd => .error .gap
+  | .read =>
+    match deliverRecord r.floor r.head target expected r.position r.entry with
+    | .record entry next => .ok (entry, next)
+    | .regressed => .error .regressed
+    | .gap => .error .gap
+    | .torn => .error .torn
 
-/-- `records_from` over `expected ..= target`.
-Input that ends while a position is still expected is the `Gap` of an empty page. -/
+/-- One required range. A missing reply while a position is due is a gap. -/
 def scan (target : Nat) : Nat → List (Read E) → Except Refusal (List (Nat × E))
   | _, [] => .error .gap
   | expected, r :: rest =>
-    if admitsPagePosition r.floor r.head target expected r.position then
-      match afterPage expected r.position target with
-      | .complete => .ok [(r.position, r.entry)]
-      | .fetch next => (scan target next rest).map ((r.position, r.entry) :: ·)
-      | .unavailable => .error .gap
-    else .error (refusal r.floor expected r.position)
+    match step target expected r with
+    | .error refusal => .error refusal
+    | .ok (entry, none) => .ok [(r.position, entry)]
+    | .ok (entry, some next) => (scan target next rest).map ((r.position, entry) :: ·)
 
 theorem admits_iff {floor head target expected position : Nat} :
     admitsPagePosition floor head target expected position = true ↔
@@ -89,6 +107,32 @@ theorem afterPage_admitted {expected target : Nat} (le : expected ≤ target) :
   · have go : expected < target ∧ expected < expected + 1 := ⟨by omega, by omega⟩
     simp [done, go]
 
+theorem scan_cons (target expected : Nat) (r : Read E) (rest : List (Read E))
+    (out : List (Nat × E)) :
+    scan target expected (r :: rest) = .ok out ↔
+      admitsPagePosition r.floor r.head target expected r.position = true ∧
+      if expected = target then out = [(expected, r.entry)]
+      else ∃ more, scan target (expected + 1) rest = .ok more ∧
+        out = (expected, r.entry) :: more := by
+  rw [scan]
+  by_cases adm : admitsPagePosition r.floor r.head target expected r.position = true
+  · obtain ⟨floor0, floorLe, hi, upper, same⟩ := admits_iff.mp adm
+    have read : Log.Page.start r.floor r.head expected false false = .read := by
+      simp [Log.Page.start, Nat.ne_of_gt floor0, Nat.not_lt.mpr (show r.floor - 1 ≤ r.head by omega),
+        Nat.not_lt.mpr (show r.floor ≤ expected by omega)]
+    simp only [step, read, deliverRecord, adm, ↓reduceIte, true_and]
+    rw [same, afterPage_admitted (by omega)]
+    by_cases done : expected = target
+    · simp [done] <;> exact eq_comm
+    · rw [ite_eq_right done, ite_eq_right done]
+      cases tail : scan target (expected + 1) rest <;> simp [Except.map, tail] <;> exact eq_comm
+  · rw [iff_false_intro adm, false_and, iff_false]
+    unfold step deliverRecord
+    rw [ite_eq_right adm]
+    cases Log.Page.start r.floor r.head expected false false <;>
+      by_cases lt : r.position < expected <;> by_cases gt : expected < r.position <;>
+        simp_all only [↓reduceIte, reduceCtorEq, not_false_eq_true]
+
 /-- Exact ordinals: an accepted tail names every position from `expected`
 through `target` once, in order. -/
 theorem scan_positions (target : Nat) :
@@ -101,30 +145,16 @@ theorem scan_positions (target : Nat) :
   | nil => intro expected out h; simp [scan] at h
   | cons r rest ih =>
     intro expected out h
-    simp only [scan] at h
-    by_cases adm : admitsPagePosition r.floor r.head target expected r.position = true
-    · obtain ⟨floor0, floorLe, _, upper, same⟩ := admits_iff.mp adm
-      rw [if_pos adm, same, afterPage_admitted (by omega : expected ≤ target)] at h
-      by_cases done : expected = target
-      · rw [if_pos done] at h
-        try simp only at h
-        cases h
-        refine ⟨by omega, by omega, ?_⟩
-        rw [← done, Nat.add_sub_cancel_left] <;> rfl
-      · rw [if_neg done] at h
-        try simp only at h
-        cases tail : scan target (expected + 1) rest with
-        | error e => rw [tail] at h; cases h
-        | ok more =>
-          rw [tail] at h
-          cases h
-          obtain ⟨_, below, positions⟩ := ih (expected + 1) more tail
-          refine ⟨by omega, by omega, ?_⟩
-          have count : target + 1 - expected = (target + 1 - (expected + 1)) + 1 := by omega
-          simp only [List.map_cons]
-          rw [positions, count, List.range'_succ]
-    · rw [if_neg adm] at h
-      cases h
+    obtain ⟨adm, accepted⟩ := (scan_cons ..).mp h
+    obtain ⟨floor0, floorLe, _, upper, same⟩ := admits_iff.mp adm
+    refine ⟨by omega, by omega, ?_⟩
+    split at accepted
+    · rename_i done
+      rw [accepted, ← done, Nat.add_sub_cancel_left] <;> rfl
+    · obtain ⟨more, tail, rfl⟩ := accepted
+      have count : target + 1 - expected = (target + 1 - (expected + 1)) + 1 := by omega
+      simp only [List.map_cons]
+      rw [(ih _ _ tail).2.2, count, List.range'_succ]
 
 /-- Every record the keeper authenticated is the log's entry at its position. -/
 def Authentic (log : List E) (reads : List (Read E)) : Prop :=
@@ -150,39 +180,23 @@ theorem scan_inOrder (log : List E) (epoch target : Nat) :
   | nil => intro expected out _ h; simp [scan] at h
   | cons r rest ih =>
     intro expected out auth h
-    simp only [scan] at h
-    by_cases adm : admitsPagePosition r.floor r.head target expected r.position = true
-    · obtain ⟨floor0, floorLe, _, upper, same⟩ := admits_iff.mp adm
-      have found : log[expected - 1]? = some r.entry := by
-        have stored := auth r (by simp)
-        rwa [same] at stored
-      rw [if_pos adm, same, afterPage_admitted (by omega : expected ≤ target)] at h
-      by_cases done : expected = target
-      · rw [if_pos done] at h
-        try simp only at h
-        cases h
-        have within : expected - 1 < log.length := by
-          rcases List.getElem?_eq_some_iff.mp found with ⟨lt, _⟩
-          exact lt
-        refine ⟨by omega, ?_⟩
-        have one : target + 1 - expected = 0 + 1 := by omega
-        rw [one, inOrder_cons 0 found] <;> rfl
-      · rw [if_neg done] at h
-        try simp only at h
-        cases tail : scan target (expected + 1) rest with
-        | error e => rw [tail] at h; cases h
-        | ok more =>
-          rw [tail] at h
-          cases h
-          obtain ⟨fits, delivered⟩ :=
-            ih (expected + 1) more (fun r' m => auth r' (List.mem_cons_of_mem _ m)) tail
-          obtain ⟨_, below, _⟩ := scan_positions target rest (expected + 1) more tail
-          refine ⟨fits, ?_⟩
-          have count : target + 1 - expected = (target + 1 - (expected + 1)) + 1 := by omega
-          simp only [List.map_cons]
-          rw [delivered, count, inOrder_cons _ found] <;> rfl
-    · rw [if_neg adm] at h
-      cases h
+    obtain ⟨adm, accepted⟩ := (scan_cons ..).mp h
+    obtain ⟨floor0, floorLe, _, upper, same⟩ := admits_iff.mp adm
+    have found : log[expected - 1]? = some r.entry := by
+      have stored := auth r (by simp)
+      rwa [same] at stored
+    split at accepted
+    · have within : expected - 1 < log.length := (List.getElem?_eq_some_iff.mp found).1
+      refine ⟨by omega, ?_⟩
+      have one : target + 1 - expected = 0 + 1 := by omega
+      rw [accepted, one, inOrder_cons 0 found] <;> rfl
+    · obtain ⟨more, tail, rfl⟩ := accepted
+      obtain ⟨fits, delivered⟩ :=
+        ih (expected + 1) more (fun r' m => auth r' (List.mem_cons_of_mem _ m)) tail
+      refine ⟨fits, ?_⟩
+      have count : target + 1 - expected = (target + 1 - (expected + 1)) + 1 := by omega
+      simp only [List.map_cons]
+      rw [delivered, count, inOrder_cons _ found] <;> rfl
 
 /-- A successful tail derives the admission of the checkpoint it continues:
 the first page's retained floor reaches no further than `through + 1`.
@@ -191,14 +205,10 @@ check at the first tail position, not an extra premise of the tail. -/
 theorem admitted (target through : Nat) (first : Read E) (rest : List (Read E))
     (out : List (Nat × E)) (scanned : scan target (through + 1) (first :: rest) = .ok out) :
     Cover.admitsCheckpoint (first.floor - 1) through = true ∧ 0 < first.floor := by
-  simp only [scan] at scanned
-  by_cases adm : admitsPagePosition first.floor first.head target (through + 1) first.position = true
-  · obtain ⟨floor0, floorLe, _, _, same⟩ := admits_iff.mp adm
-    refine ⟨?_, floor0⟩
-    simp only [Cover.admitsCheckpoint, decide_eq_true_eq]
-    omega
-  · rw [if_neg adm] at scanned
-    cases scanned
+  obtain ⟨floor0, floorLe, _, _, same⟩ := admits_iff.mp ((scan_cons ..).mp scanned).1
+  refine ⟨?_, floor0⟩
+  simp only [Cover.admitsCheckpoint, decide_eq_true_eq]
+  omega
 
 /-- A target at the checkpoint reads no tail; an accepted tail is never empty. -/
 theorem nonempty (target expected : Nat) (reads : List (Read E)) (out : List (Nat × E))
@@ -304,6 +314,15 @@ theorem at_checkpoint (target : Nat) (reads : List (Read E)) (out : List (Nat ×
   intro scanned
   have := (scan_positions target reads (target + 1) out scanned).2.1
   omega
+
+/-- At the same requested position a malformed page takes precedence over
+both trim and ordinal comparison. The actual first retained slot still trims. -/
+theorem malformed_precedes_trim :
+    scan (E := Item) 7 4 [⟨5, 3, 5, .debit 2⟩] = .error .torn ∧
+    scan (E := Item) 7 4 [⟨5, 4, 5, .debit 2⟩] = .error .trimmed ∧
+    scan (E := Item) 7 4 [⟨4, 2, 3, .settle⟩] = .error .torn ∧
+    scan (E := Item) 7 4 [⟨4, 3, 3, .settle⟩] = .error .regressed := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
 
 /-- Separating histories over the same checkpoint and target. -/
 theorem separating :

@@ -179,7 +179,7 @@ rust/crates/format/src/trie/summary_step.rs	page_summary	verus	keep	r-w5-compact
 rust/crates/format/src/trie_retirement_step.rs	reclaim_kernel	verus	retire	r-w2-replication	input deleted at 111ca4971e; was: P25 retained source binding after classic replication removal	design	retired
 rust/crates/format/src/trie_retirement_step.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/keys/src/key_state.rs	key_state	verus	keep	r-w7-erase	RTDB.Erase.Keys	design	active
-rust/crates/log/src/segment_log/replay_order.rs	fold	verus	keep	eg-multi-holder	P25 retained source binding; Lean reference Logkeeper.Fold.Fold replay reader via link area fold (link_following, link_admits_checkpoint, link_admits_entry, link_admits_page_position, link_after_page, link_after_trim) and RTDB.Log.Page (link_page_start, link_observed_head)	design	active
+rust/crates/log/src/segment_log/replay_order.rs	fold	verus	keep	eg-multi-holder	P25 retained source binding; Lean reference Logkeeper.Fold.Fold replay reader via link area fold (link_following, link_admits_checkpoint, link_admits_entry, link_admits_page_position, link_after_page, link_after_trim), RTDB.Log.Page (link_page_start, link_observed_head), RTDB.Recovery.Tail (link_deliver)	design	active
 rust/crates/log/src/segment_log/scan.rs	fold	verus	keep	r-w2-fold	Caller of page admission, record delivery and maximum evidence retention in the ordered stream	design	active
 rust/crates/maintenance/src/compact/decision_step.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
 rust/crates/maintenance/src/compact/horizon_step.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
@@ -1243,7 +1243,7 @@ verification/rtdb/RTDB/Recovery/OrderedTemporal.lean	-	lean	keep	r-w10-system	RT
 verification/rtdb/RTDB/Recovery/Readiness.lean	-	lean	keep	r-w10-system	RTDB.Recovery.Readiness (readiness_regressed_iff_linearizable_below, readiness_writable_iff) [spec/log.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Recovery/Select.lean	-	lean	keep	r-w10-system	RTDB.Recovery.Select (bases_admissible, bases_sorted) [spec/log.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Recovery/Successor.lean	-	lean	keep	r-w10-system	RTDB.Recovery.Successor (successor_exact) [spec/log.allium; rtdb-fold-persisted]	design	active
-verification/rtdb/RTDB/Recovery/Tail.lean	-	lean	keep	r-math15-35	RTDB.Recovery.Tail (scan_positions, scan_inOrder, restored, admitted, nonempty, at_checkpoint, receipts_preserved, restoredTail, exact_restores, separating) [spec/log.allium; rtdb-log]	design	active
+verification/rtdb/RTDB/Recovery/Tail.lean	-	lean	keep	r-w2-fold	RTDB.Recovery.Tail (deliverRecord, scan_cons, scan_positions, scan_inOrder, restored, admitted, nonempty, at_checkpoint, receipts_preserved, restoredTail, exact_restores, malformed_precedes_trim, separating) [spec/log.allium; rtdb-log]	design	active
 verification/rtdb/RTDB/Recovery/Trace.lean	-	lean	keep	r-w10-system	RTDB.Recovery.Trace (verdictName_sound, step_fn_sound, verify_sound) [spec/log.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Recovery/TraceLegacy.lean	-	lean	keep	r-w10-system	RTDB.Recovery.TraceLegacy [spec/log.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Recovery/TraceMain.lean	-	lean	keep	r-w10-system	RTDB.Recovery.TraceMain [spec/log.allium; rtdb-fold-persisted]	design	active

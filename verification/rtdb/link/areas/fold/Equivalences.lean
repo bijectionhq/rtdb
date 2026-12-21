@@ -4,6 +4,7 @@ import RTDB.Log.Port
 import RTDB.Read.Ack
 import RTDB.Recovery.Cover
 import RTDB.Recovery.Readiness
+import RTDB.Recovery.Tail
 import Logkeeper.Fold
 
 namespace RTDB.Link.fold
@@ -89,6 +90,31 @@ theorem link_observed_head (previous : Option Nat) (head : Nat) :
     simp [observed_head, RTDB.Log.Page.observedHead]
     split <;> omega
 
+theorem link_deliver {E : Type} [Nonempty E]
+    (floor head target expected position : Nat) (payload : E) (bounded : target < 2 ^ 64) :
+    deliver floor head target expected position payload =
+      RTDB.Recovery.Tail.deliverRecord floor head target expected position payload := by
+  unfold deliver RTDB.Recovery.Tail.deliverRecord
+  by_cases admitted : Logkeeper.Fold.Fold.admitsPagePosition floor head target expected position = true
+  · rw [ite_eq_left admitted]
+    obtain ⟨floor0, lo, hi, upper, same⟩ := RTDB.Recovery.Tail.admits_iff.mp admitted
+    subst expected
+    have safe : ¬ (floor = 0 ∨ position < floor ∨ head < position ∨ target < position) := by omega
+    rw [RTDB.Recovery.Tail.afterPage_admitted upper]
+    simp only [Nat.lt_irrefl, gt_iff_lt, ↓reduceIte, or_assoc, safe]
+    by_cases done : position = target
+    · simp [done]
+    · have cast : ((position : Int) + 1) = ((position + 1 : Nat) : Int) := by omega
+      simp only [done, ↓reduceIte, cast, clipUnsigned_nat 64 _ (show position + 1 < 2 ^ 64 by omega)]
+  · rw [ite_eq_right admitted]
+    rw [RTDB.Recovery.Tail.admits_iff] at admitted
+    by_cases earlier : position < expected
+    · simp [earlier]
+    by_cases later : expected < position
+    · simp [earlier, gt_iff_lt, later]
+    have bad : ((floor = 0 ∨ position < floor) ∨ head < position) ∨ target < position := by omega
+    simp [earlier, gt_iff_lt, later, bad]
+
 theorem link_after_page (requestedFrom applied target : Nat) (bounded : target < 2 ^ 64) :
     after_page requestedFrom applied target =
       Logkeeper.Fold.Fold.afterPage requestedFrom applied target := by
@@ -112,6 +138,7 @@ theorem link_after_trim (requestedFrom : Nat) (verify : Option Nat) (target floo
   simp only [same, checkpoint, and_assoc]
 
 #print axioms link_following
+#print axioms link_deliver
 #print axioms link_admits_checkpoint
 #print axioms link_after_page
 #print axioms link_after_trim

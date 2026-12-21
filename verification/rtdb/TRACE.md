@@ -1043,6 +1043,11 @@ The record stream in `segment_log/scan.rs` validates page bounds before deciding
 `observed_bound` identifies the retained head as the least upper bound of all accepted record evidence and the initial promise.
 The [fold links](link/areas/fold/Equivalences.lean) check these decisions against `page_start` and `observed_head`.
 The production `deliver` function returns the supplied payload with exactly the next cursor, including exhaustion at the captured target.
+`link_deliver` identifies that generic contract with `Recovery.Tail.deliverRecord` for every representable target, including refusals.
+`Tail.scan_cons` characterizes each successful step of a required range, including the first-page guard before ordinal comparison.
+The model repeats that guard for records from the same cached page, whose floor and head are fixed as the cursor increases.
+The scan assumes authenticated input for `restored` and `receipts_preserved`.
+It represents a missing required position as a gap and omits transport errors and scheduling.
 `admitted_page_extends_the_applied_prefix` proves both directions of admission on any finite sequence of position and page bounds after a captured prefix.
 It requires a nonempty sequence unless already at the target, and identifies the greatest observed head with an actual occurrence.
 The [source rules](shells/multi-replay.json) bind the asynchronous stream to these functions.
