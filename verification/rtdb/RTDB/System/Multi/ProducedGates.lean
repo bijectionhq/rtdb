@@ -504,6 +504,52 @@ theorem registered (row : Nat → R) (firstRow data : R) (codec : Codec R) :
   · rw [← prior] <;> rfl
   · exact r.observedSamples.image.trans (congrArg some (r.ordered.firstEdit.trans prior.symm))
 
+/-- The same frozen cut and clocks with a fresh receipt sequence for the
+single tail extent. The original predecessor is never an upload input. -/
+def tailCapture : Capture db 11 (TableCommit.tailFile m.fileDigest) late where
+  basis := basis ⟨11, SecondFlush.tip.stamp, false⟩
+  cut := rfl
+  lineage := rfl
+  pending := (writerAt 13).rs.cut.map basis
+  same := by
+    change (Schedule.advance SecondFlush.promoted .cut).rs.cut.map basis = _
+    rw [SecondFlush.continuation.2.2.2.2.1, SecondFlush.replay.2.2.2.2.1] <;> rfl
+  issued := 8
+  receipts := TableCommit.effects
+    ⟨db, basis ⟨11, SecondFlush.tip.stamp, false⟩, 8⟩ 11 (TableCommit.tailFile m.fileDigest)
+  recorded := rfl
+  checked := 9
+  ordered := by decide
+  finite := by decide
+  timely := by decide
+
+def ordinary (row : Nat → R) (firstRow data : R) (codec : Codec R) : L0 R :=
+  ⟨row, firstRow, data, m, codec,
+    produceL0 m db database (grants db)
+      ⟨1, atSlot db 8 (by decide) (by decide), by decide⟩
+      (fun i hi => (atSlot db (9+i) (by omega) (by omega)).trans
+        (atSlot db 8 (by decide) (by decide)).symm)
+      6 early late (first m db) (tailCapture m db) (by show 2 ≤ 3; decide)
+      (calls m db) (by show 9 ≤ 10; decide)⟩
+
+/-- Hold the prefix through Own fixed, even sharing the nominal digest.
+The retained controls separate the histories regardless of codec collisions. -/
+theorem layouts (row : Nat → R) (firstRow data : R) (codec : Codec R) :
+    let a := ordinary m db database row firstRow data codec
+    let b : Run R := ⟨row, firstRow, data, m, codec, produce m db (quiet m db database)⟩
+    a.nine = b.nine ∧ a.ten = b.ten ∧ a.eleven = b.eleven ∧ a.twelve = b.twelve ∧
+    a.readTable a.thirteen ≠ b.readTable b.thirteen ∧
+    (TableCommit.l0Hot m.oldDigest m.fileDigest).live ≠
+      (hot m.oldDigest (TableCommit.packedFile m.fileDigest)).live ∧
+    _root_.Logkeeper.Ideal.Committed
+      (SuccessorRun.controlState row firstRow data a.suffix 13) 2 13 := by
+  intro a b
+  refine ⟨rfl, rfl, rfl, rfl, ?_, (a.catalog m.fileDigest).2.2.2, a.committed⟩
+  rw [a.admitted.1, Run.readTable, b.readThirteen]
+  intro same
+  have inputs := congrArg (fun e : Option TableCommit.Entry => e.map (fun x => x.2.inputs)) same
+  exact (by decide : (some ([] : List Nat)) ≠ some [1]) inputs
+
 end Quiet
 
 end
