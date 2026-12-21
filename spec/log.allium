@@ -17,6 +17,10 @@
 -- Equal packet contents need not give keepers the same local sequence or advance time.
 -- The released writer fact ends exactly at the verified packet end.
 -- Prepared settlement checks the complete ordered partition before sampling sending authority.
+-- Each range refines the positioned plain commitments and ceiling and matches the sending digest over ordered input bytes and masking bits.
+-- Under one WAL codec a valid ordinary body fixes the seal bytes, genesis, advance sequence and time bits as well as both records.
+-- A plain detached body does not identify a keeper or file generation.
+-- A covered ticket names the input to checkpoint installation, while a retained ticket is read at its original ordinal.
 -- A later covering vote preserves the original member's sync time bound and cannot extend the packet.
 -- The original writer step fixes the accepting members and time even after later facts prepend.
 -- Decode every physical slot in order before projecting the digests following a selected member.

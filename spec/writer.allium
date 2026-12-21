@@ -39,6 +39,9 @@
 -- Commit diagnostics use monotonic elapsed time and never enter a log record or decision.
 -- Queue wait includes channel backpressure and ends at the first ordering attempt.
 -- A grouped append measures its own send through observation of its ordered outcome.
+-- Join contiguous sealing chunks in submission order and project writes, records and frame digests from the same ordered frames.
+-- The span and final read-back hash do not authenticate interior bytes.
+-- Settle the observed packets against the prepared records on the sending seat before binding the acknowledged head.
 -- Grouped frame encoding offloads sealing only to the blocking threads of the multi-threaded runtime that hosts the writer actor, which drives the key assignment they await.
 -- An isolated single-threaded writer runtime still offloads to its multi-threaded host, and a writer hosted on a single-threaded runtime seals on its own task, avoiding paused-clock auto-advance deadlocks.
 -- Materialization observations map a pending cut through the stream coordinates and report the newest covered root in log coordinates.

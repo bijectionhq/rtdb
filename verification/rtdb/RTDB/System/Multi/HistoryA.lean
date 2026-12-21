@@ -994,6 +994,122 @@ theorem Reported3.selected {encode : Nat → SignedAcceptance (List R) → List 
     member sorted pin names protectedFiles ok
   exact ⟨parent, link, located⟩
 
+namespace PacketInput
+
+open _root_.Logkeeper.Keeper.DoubleBuffer _root_.Logkeeper.Keeper.Checkpoint
+  _root_.Logkeeper.Ideal.WalNamespace _root_.Logkeeper.Ideal.WalRestart
+  _root_.Logkeeper.WalPrefix
+
+variable {row} (input : PacketInput row)
+
+/-- Read the selected ticket with the sending decoder.
+A second valid interpretation must agree even on fields omitted by members. -/
+def Identifies (ticket : Option (List UInt8)) : Prop :=
+  ticket = some (input.packet.body input.codec) ∧
+  (ticket.bind (Ordinary.members input.codec)).map
+    (fun records => records.map fun r => (r.position, input.payload.read 1 r)) =
+      some [(2, some (row 2)), (3, some (row 3))] ∧
+  ∀ (other : Ordinary) (first : Nat), other.ValidAt input.codec first →
+    ticket = some (other.body input.codec) → other = input.packet ∧
+      input.seals.authenticate other.segment other.sealBytes = some (batch3 row)
+
+theorem identifies (limit : (input.packet.body input.codec).length ≤ 268435456)
+    {ticket : Option (List UInt8)} (hit : ticket = some (input.packet.body input.codec)) :
+    input.Identifies ticket := by
+  let port := input.port limit
+  refine ⟨hit, ?_, ?_⟩
+  · rw [hit, Option.bind_some, Ordinary.roundtrip port.valid]
+    change some [(input.packet.left.position, port.read input.packet.left),
+      (input.packet.right.position, port.read input.packet.right)] = _
+    rw [port.valid.leftPos, port.valid.rightPos, port.left, port.right]
+  · intro other first valid read
+    have eq := Ordinary.body_injective valid port.valid (Option.some.inj (read.symm.trans hit))
+    refine ⟨eq, ?_⟩
+    rw [eq]
+    exact port.sealOpened
+
+/-- A new release puts this flight at the head of the receipt list.
+The pinned name in Writes then determines the file generation. -/
+theorem released_generation {q : Queue} {g : Flight} {initialEnd : Nat} {c : Codec} {old : Bytes}
+    (advanced : q.durable < (q.finishFlight g).durable)
+    (writes : Receipt.Writes (q.finishFlight g) 0 initialEnd c old) :
+    c.generation = g.generation := by
+  obtain ⟨_, pinned, groups⟩ := writes
+  cases frontier : q.frontier with
+  | none => simp [Queue.finishFlight, frontier] at advanced
+  | some cut =>
+    simp only [Queue.finishFlight, frontier] at advanced groups
+    split at advanced
+    · rename_i ok
+      rw [if_pos ok] at groups
+      have positive : 0 < cut := Nat.lt_of_le_of_lt (Nat.zero_le _) advanced
+      have name := (groups q.durable cut g (List.mem_cons_self ..) positive).1
+      exact (Prod.mk.inj (Option.some.inj (name.symm.trans ok.2.2.1))).1
+    · exact (Nat.lt_irrefl _ advanced).elim
+
+/-- The selected queue ordinal belongs to the reporting keeper.
+The file mapping at that ordinal determines the generation.
+Covered bytes are historical checkpoint inputs, not a read after deletion. -/
+theorem selected (limit : (input.packet.body input.codec).length ≤ 268435456)
+    {a : SignedAcceptance (List R)} (voter : a ∈ reports (batch3 row)) :
+    let sent := input.packet.body input.codec
+    let b := batch3 row
+    let g := Receipt.pairFlight (stamp b 1) (stamp b 2) (fun _ _ => sent) a.keeper
+    ∃ (t : Nat) (q : Queue) (i : Nat),
+      ((line row).prefixAt 12).sync ⟨1, 2, [row 2, row 1]⟩ a.keeper = some t ∧ t < fact3.time ∧
+      q.origin = a.keeper ∧ g.origin = q.origin ∧ g.generation = input.codec.generation ∧
+      q.durable ≤ i ∧ g.visible[i - q.durable]? = some sent ∧
+      let out := q.finishFlight g
+      Receipt.Ordered 1 sent i out ∧ i + 1 ≤ out.durable ∧
+      ∀ {State : Type} (f : Segment State) {initialEnd : Nat} {prior : List Nat},
+        Frames (readTicket f.codec f.old) 24 prior initialEnd →
+        f.cut = frameEnd initialEnd (Receipt.bodies out 0) (out.durable - 0) →
+        f.cut ≤ f.codec.extent →
+        f.synced = ticketNotes f.codec prior (Receipt.bodies out 0) (out.durable - 0) →
+        Receipt.Writes out 0 initialEnd f.codec f.old →
+        ∀ {files directory : List (Segment State)}, f ∈ files →
+          files.Pairwise (fun x y => x.codec.generation < y.codec.generation) →
+          ∀ {base : NamedCut} {visible readback : Option NamedCut} {barrier : ParentResult},
+            stabilized visible barrier readback = some base →
+            retained base.bounds.1 directory = retained base.bounds.1 files →
+            protectedWrites (retained base.bounds.1 files) →
+            ∀ {isFloor : Nat → Bool} {rootEnd : Nat × Nat} {heads : List SelectedHead}
+              {priorRepair : Option (NamedCut × Nat × Nat)}
+              {returned : Option (NamedCut × (Nat × Nat) × List SelectedHead)} {opened : List Nat},
+              reopenSelected isFloor base rootEnd heads priorRepair returned directory = some opened →
+              barrier = .returned ∧ rootEnd.2 = base.predecessorEnd ∧
+              f.codec.generation = input.codec.generation ∧
+              ((input.codec.generation ≤ base.bounds.1 ∧ f ∈ covered base.bounds.1 files ∧
+                input.Identifies ((installedBodies f)[prior.length + i]?)) ∨
+               (base.bounds.1 < input.codec.generation ∧ f ∈ retained base.bounds.1 directory ∧
+                input.Identifies (Receipt.bodyAt f.codec f.disk (prior.length + i) 24))) := by
+  intro sent b g
+  have recorded := recorded3 row (input.port limit)
+  obtain ⟨_, _, _, owner, generation, _⟩ := recorded.2.2 a voter
+  obtain ⟨t, q, i, sync, early, origin, le, visibleBody, ordered, released, locate⟩ :=
+    Reported3.selected row recorded.1 voter
+  refine ⟨t, q, i, sync, early, origin, owner.trans origin.symm, generation,
+    le, visibleBody, ordered, released, ?_⟩
+  intro State f initialEnd prior earlier cut extent notes writes files directory
+    member sorted base visible readback barrier pin names protectedFiles isFloor rootEnd heads
+    priorRepair returned opened ok
+  obtain ⟨parent, link, located⟩ := locate f earlier cut extent notes writes member sorted
+    pin names protectedFiles ok
+  have advanced : q.durable < (q.finishFlight g).durable :=
+    Nat.lt_of_le_of_lt le released
+  have same : f.codec.generation = input.codec.generation :=
+    (released_generation advanced writes).trans generation
+  refine ⟨parent, link, same, ?_⟩
+  rcases located with ⟨coveredFile, hit⟩ | ⟨retainedFile, hit⟩
+  · have bound : f.codec.generation ≤ base.bounds.1 :=
+      of_decide_eq_true (List.mem_filter.mp coveredFile).2
+    exact Or.inl ⟨same ▸ bound, coveredFile, input.identifies limit hit⟩
+  · have bound : base.bounds.1 < f.codec.generation :=
+      of_decide_eq_true (List.mem_filter.mp retainedFile).2
+    exact Or.inr ⟨same ▸ bound, retainedFile, input.identifies limit hit⟩
+
+end PacketInput
+
 end Packets
 
 /-- The later observation can still select the old writer occurrence.

@@ -1106,7 +1106,13 @@ mod tests {
         let first = inputs[0].0.at;
         let last = inputs[3].0.at;
         let mut sealed = encode_group(authority.runtime.as_ref(), inputs, last).await.unwrap();
-        assert!(sealed_tail(first, 4, &sealed).is_ok());
+        let tail = sealed_tail(first, 4, &sealed).unwrap();
+        let original = sealed[1].record.bytes.clone();
+        let mut changed = original.to_vec();
+        changed[0] ^= 1;
+        sealed[1].record.bytes = Bytes::from(changed);
+        assert_eq!(sealed_tail(first, 4, &sealed).unwrap(), tail);
+        sealed[1].record.bytes = original;
         assert!(sealed_tail(first, 4, &[]).is_err());
         sealed.swap(1, 2);
         assert!(sealed_tail(first, 4, &sealed).is_err());
@@ -1114,6 +1120,36 @@ mod tests {
         assert!(sealed_tail(first, 4, &sealed).is_err());
         sealed.remove(1);
         assert!(sealed_tail(first, 4, &sealed).is_err());
+    }
+
+    #[tokio::test]
+    async fn ordinary_settlement_binds_interior_bytes_then_rechecks_the_sending_seat() {
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let writes = (0..2).map(|_| writer.writes().reserve_control(epoch, Record::Beacon).unwrap()).collect();
+        let Ok(batch) = authority.prepare(writes, 0).await else { panic!("prepare pair") };
+        let records = Arc::clone(&batch.records);
+        let ceiling = batch.witness_ceiling;
+        let Sending::Sent(pending) = authority.send(batch, AppendKind::Other).await else { panic!("send pair") };
+        let Ok(appended) = pending.await else { panic!("acknowledge pair") };
+        let seat = authority.db_log.seat().unwrap();
+        let packets = &appended.accepted.packets;
+        assert_eq!(packets.len(), 1);
+        assert!(Arc::ptr_eq(&appended.accepted.writer, &seat.writer));
+        assert_eq!(seat.settle_prepared(packets, &records, ceiling).unwrap(), records[1].0);
+
+        let mut changed = records.as_ref().clone();
+        let mut bytes = changed[0].1.bytes.to_vec();
+        bytes[0] ^= 1;
+        changed[0].1.bytes = Bytes::from(bytes);
+        assert!(matches!(seat.settle_prepared(packets, &changed, ceiling), Err(SegmentLogError::Corrupted)));
+
+        drop(seat.writer.withdraw().await);
+        assert!(matches!(seat.settle_prepared(packets, &records, ceiling), Err(SegmentLogError::Fenced)));
+        assert_eq!(cell.committed(DATABASE).await, records[1].0);
     }
 
     #[tokio::test]

@@ -1569,6 +1569,8 @@ guarantee BoundedResources {
 -- Placement.first_packet opens physical slot two at flattened index one even after the checkpoint replaces its readable segment.
 -- Reported3.selected keeps each keeper ticket at its own relative offset through a successful manifest selection.
 -- A covered ticket identifies an input to the checkpoint fold, without granting a read of the retired file.
+-- PacketInput.selected derives the file generation from the releasing flight recorded in the supplied positioned writes.
+-- The same ticket fixes the complete valid ordinary change and opens both members under the issuing codec.
 -- A cancelled writer receiver can observe nothing on that same committed prefix.
 -- The list projection makes no claim of collision freedom for general tagged hash inputs.
 -- The signed predecessor names the lost source of the imported image at version forty and recorded time zero.
