@@ -419,6 +419,15 @@ impl RootRegister {
         (next, winner)
     }
 
+    fn successor(
+        current: &Self, epoch: u64, covered: Vec<CoveredRoot>, pending: Vec<RegisteredRoot>,
+    ) -> Self {
+        Self {
+            epoch, covered, pending,
+            first_split_scan: (current.epoch == epoch).then_some(current.first_split_scan).flatten(),
+        }
+    }
+
     fn validate(&self) -> Result<()> {
         let mut positions = BTreeSet::new();
         let mut identities = BTreeSet::new();
@@ -1196,9 +1205,7 @@ impl<'a> CollectionRecords<'a> {
     pub async fn stage_boundary(&self, database: Uuid, epoch: u64, root: RegisteredRoot) -> Result<Option<RegisteredRoot>> {
         self.edit_roots(database, epoch, |current| {
             if current.root_published().any(|held| held.0 > root.0) { return (current.clone(), None); }
-            let mut next = current.clone();
-            if next.epoch != epoch { next.first_split_scan = None; }
-            next.epoch = epoch;
+            let mut next = RootRegister::successor(current, epoch, current.covered.clone(), current.pending.clone());
             next.protect(root);
             let held = next.root_published().find(|held| held.0 == root.0).unwrap_or(root);
             (next, Some(held))
@@ -1229,9 +1236,7 @@ impl<'a> CollectionRecords<'a> {
             {
                 return (current.clone(), None);
             }
-            let mut next = current.clone();
-            if next.epoch != epoch { next.first_split_scan = None; }
-            next.epoch = epoch;
+            let mut next = RootRegister::successor(current, epoch, current.covered.clone(), current.pending.clone());
             let winner = next.insert(record);
             (next, Some(winner))
         }).await
@@ -1278,11 +1283,7 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, epoch: u64, covered: Vec<CoveredRoot>, pending: Vec<RegisteredRoot>,
     ) -> Result<()> {
         self.edit_roots(database, epoch, |current| {
-            let next = RootRegister {
-                epoch, covered: covered.clone(), pending: pending.clone(),
-                first_split_scan: (current.epoch == epoch).then_some(current.first_split_scan).flatten(),
-            };
-            (next, ())
+            (RootRegister::successor(current, epoch, covered.clone(), pending.clone()), ())
         }).await
     }
 
@@ -3681,6 +3682,31 @@ mod tests {
         assert!(matches!(store.replace(&key, &tag, Bytes::from_static(bad)).await.unwrap(), ReplaceOutcome::Replaced(_)));
         let refused = records.read_root_register(db).await.unwrap_err();
         assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Unsupported, "rtdb/root-registry-format"));
+    }
+
+    #[tokio::test]
+    async fn only_an_accepted_boundary_takeover_releases_the_scan() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(1);
+        let (scan, boundary, later) = ((6, [1; 32]), (8, [2; 32]), (10, [3; 32]));
+        records.write_root_register(db, 1, [scan], None).await.unwrap();
+        records.hold_first_split_root(db, 1, scan).await.unwrap();
+        records.write_root_register(db, 1, [], None).await.unwrap();
+        assert_eq!(records.stage_boundary(db, 1, boundary).await.unwrap(), Some(boundary));
+        assert_eq!(records.observe_boundary(db, 2, test_seal(boundary), true).await.unwrap(), None);
+        assert!(records.registered_root(db, scan.0, scan.1).await.unwrap());
+        assert!(!records.has_published_root(db).await.unwrap());
+        assert_eq!(records.observe_boundary(db, 1, test_seal(boundary), true).await.unwrap(), Some(boundary));
+        assert_eq!(records.stage_boundary(db, 2, scan).await.unwrap(), None);
+        assert!(records.registered_root(db, scan.0, scan.1).await.unwrap());
+        assert_eq!(records.stage_boundary(db, 2, later).await.unwrap(), Some(later));
+        assert!(!records.registered_root(db, scan.0, scan.1).await.unwrap());
+        records.hold_first_split_root(db, 2, boundary).await.unwrap();
+        assert_eq!(records.observe_boundary(db, 3, test_seal(later), false).await.unwrap(), Some(later));
+        let current = records.read_root_register(db).await.unwrap().unwrap();
+        assert_eq!(current.first_split_scan, None);
+        assert_eq!(current.root_published().collect::<Vec<_>>(), [boundary, later]);
     }
 
     #[tokio::test]
