@@ -816,6 +816,8 @@ rule SettleInterruptedExactRemoval {
     -- A delayed member stays owed and keeps its copy until its own request lands and its own listing settles it.
     -- Settlement assumes no later admission can re-create the identity, as the closed retirement gate guarantees.
     -- Provider erasure of every version at one key equals exact removal only when no other version shares that key.
+    -- Root collection grants a key from the ranking, and the retirement probe on that key fixes the certified version before the key is erased.
+    -- The key erase is that exact removal only when the probe's complete listing shows no other version at the key, and a live pin grants no key at all.
     when: ExactRemovalListed(removal, holder, generation, listing)
     requires: generation = removal.generation
         and listing.complete

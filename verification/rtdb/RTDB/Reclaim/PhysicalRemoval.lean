@@ -1,6 +1,7 @@
 import RTDB.Reclaim.Provider
 import RTDB.Reclaim.RetirementCertificate
 import RTDB.Reclaim.PhysicalRetirement
+import RTDB.Reclaim.RootRetention
 
 /-!
 Interrupted exact removal of one certified object version.
@@ -459,6 +460,109 @@ theorem missing_census : ¬ Settled partialCensus := by
   intro ok
   exact ok (.member 2) (by decide) retired (by decide) rfl
 
+/-! ## From the root ranking to removal
+
+The ranking grants keys, not versions (`rank_root_objects`, `root_deletion_key`).
+`retire_root_objects` (erasure `passes/collection/root_objects.rs`) begins and closes a
+`RetirementProbe` on the key and then retires the key, which `BlobRetirement::erase` does
+for every version at it. The key-level erase is the exact removal of the certified version
+precisely when the probe's complete listing shows no other version at that key. -/
+
+open RTDB.Reclaim.RootRetention (rank)
+
+/-- The keys whose ranked decision is `Delete`, in listing order. -/
+def retiredKeys (keys : List (Nat × Nat)) (decisions : List RootRetention.Decision) :
+    List (Nat × Nat) :=
+  ((keys.zip decisions).filter fun kd => decide (kd.2 = .delete)).map Prod.fst
+
+/-- The probe's complete listing at one key shows only the selected version. -/
+def SoleAt (key : Nat × Nat) (selected : ObjectVersion) (listing : List Publication) : Prop :=
+  providerKey selected = key ∧ ∀ p ∈ listing, providerKey p.identity = key → p.identity = selected
+
+/-- Under a sole probe, erasing the key at the provider is the exact landing of the grant. -/
+theorem keyed_land (w : World) (generation : Nat) (key : Nat × Nat)
+    (sole : SoleAt key w.record.target (w.copies .provider)) :
+    eraseKey key (w.copies .provider) = (w.land (generation, .provider)).copies .provider := by
+  obtain ⟨atKey, only⟩ := sole
+  rw [← atKey, eraseKey_eq_deleteExact _ _ (fun p member same => only p member (same.trans atKey))]
+  simp [World.land, removeAt]
+
+/-- The campaign's root objects: the first image at key 7, then the second and the successor. -/
+def rootKeys : List (Nat × Nat) := [providerKey retired.identity, (1, 9), (1, 12)]
+
+/-- 16's released ranking grants exactly the first image's key. -/
+theorem ranked :
+    retiredKeys rootKeys
+        (rank [RootRetention.Campaign.first, RootRetention.Campaign.second,
+            RootRetention.Campaign.successor]
+          (RootRetention.Campaign.floor RootRetention.Campaign.releasedLease none) false false) =
+      [providerKey retired.identity] := by
+  rw [RootRetention.Campaign.released_first]
+  decide
+
+/-- With 12's pin still live the ranking grants no key and nothing is removed. -/
+theorem pinned_grants_nothing :
+    retiredKeys rootKeys
+        (rank [RootRetention.Campaign.first, RootRetention.Campaign.second,
+            RootRetention.Campaign.successor]
+          (RootRetention.Campaign.floor RootRetention.Campaign.releasedLease (some 30)) false false) =
+      [] := by
+  rw [RootRetention.Campaign.pin_keeps_first]
+  decide
+
+/-- The provider at the probe: the first image, its bytes in another namespace and a shared page. -/
+def probed : List Publication := [retired, anotherResidence, page]
+
+def keyed : World := initial retired.identity 1 [.provider] fun h => if h = .provider then probed else []
+def keyedSent := keyed.send 1 .provider
+def keyedLanded := keyedSent.land (1, .provider)
+def keyedDone := keyedLanded.settle .provider
+
+/-- Ranking, probe, certificate and removal in one chain: the granted key selects the
+certified version, the production key erase equals its exact landing, and settlement
+leaves the other namespace and the shared page. -/
+theorem ranked_removal :
+    retiredKeys rootKeys
+        (rank [RootRetention.Campaign.first, RootRetention.Campaign.second,
+            RootRetention.Campaign.successor]
+          (RootRetention.Campaign.floor RootRetention.Campaign.releasedLease none) false false) =
+      [providerKey keyed.record.target] ∧
+    SoleAt (providerKey keyed.record.target) keyed.record.target (keyed.copies .provider) ∧
+    (∃ state, Reached 11 retired.identity 11 state ∧ state.certified = some keyed.record.target) ∧
+    eraseKey (providerKey keyed.record.target) (keyed.copies .provider) =
+      keyedLanded.copies .provider ∧
+    Steps keyed keyedDone ∧ Settled keyedDone ∧ keyedDone.record.owed = [] ∧
+    keyedDone.copies .provider = [anotherResidence, page] := by
+  have sole : SoleAt (providerKey keyed.record.target) keyed.record.target (keyed.copies .provider) := by
+    unfold SoleAt
+    decide
+  have census : Settled keyed := by
+    intro h free p kept
+    have other : h ≠ .provider := fun same => free (by rw [same]; decide)
+    simp [keyed, initial, other] at kept
+  have run : Steps keyed keyedDone := by
+    refine .tail (b := keyedLanded) ?_
+      (.settle keyedLanded .provider 1 [anotherResidence, page] rfl (by decide) (by decide))
+    refine .tail (b := keyedSent) ?_ (.land keyedSent (1, .provider) (by decide))
+    exact .tail .refl (.send keyed 1 .provider rfl (by decide))
+  exact ⟨ranked, sole,
+    RetirementCertificate.current_unheld_retirement_can_be_certified 11 retired.identity,
+    keyed_land keyed 1 _ sole, run, Steps.settled run census, by decide, by decide⟩
+
+/-- A re-uploaded newer version at the same key breaks the sole probe, and the key erase
+would then remove a version the grant does not name. -/
+theorem reupload_breaks_probe :
+    ¬ SoleAt (providerKey retired.identity) retired.identity (replacement :: probed) ∧
+    eraseKey (providerKey retired.identity) (replacement :: probed) ≠
+      deleteExact retired.identity (replacement :: probed) := by
+  unfold SoleAt
+  decide
+
+#print axioms keyed_land
+#print axioms ranked
+#print axioms pinned_grants_nothing
+#print axioms ranked_removal
+#print axioms reupload_breaks_probe
 #print axioms removeAt_retains
 #print axioms land_provider
 #print axioms Steps.retains
