@@ -1372,6 +1372,16 @@ The constructor preserves the family name, 32-byte schema identity and complete 
 A different family takes precedence over a different descriptor.
 Only exact agreement releases the original bytes.
 The [typed caller](../../rust/crates/value/src/schema.rs) supplies the descriptor, maps the two refusals and delegates the released body to the schema decoder.
+The [entry codec](../../rust/crates/history/src/entry/wire.rs) emits one canonical length-delimited section per frame in order.
+`emitted` reopens any index and derives the family bytes, UTF-8 validity and decoded characters, exact 32-byte descriptor and unchanged body.
+`accepted` reconstructs the canonical input from every structurally accepted section, including a present empty payload.
+That equality also holds after constructing the stored frame whenever the standard library returns the UTF-8 decoding of the accepted name.
+The section body takes 38–56 bytes beyond the name and payload.
+The wrapped section takes 40–67 beyond them and exactly 41 total at a one-byte family with empty payload.
+The [history caller](../../rust/crates/history/src/entry.rs) delegates name decoding to the standard library and disallows empty, retired and duplicate names.
+The [continuing log reader](../../rust/crates/tx/src/log_entry.rs) and [checkpoint reader](../../rust/crates/fold-persisted/src/catalog/pages/root.rs) use this same decoder.
+The caller's UTF-8 conversion, section admission and placement, successful allocations and authenticated total length remain separate obligations.
+The shared parser catches an incomplete field, while dropping a whole section can leave another valid entry.
 
 Verus `varint` checks the [shared unsigned field reader and writer](../../rust/crates/value/src/varint.rs).
 For every unsigned 64-bit value and positive byte count k, the shortest base-128 encoding fits in k bytes exactly when the value is below 128^k.

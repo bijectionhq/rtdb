@@ -496,7 +496,10 @@ fn a_transaction_and_its_dedicated_turn_end_share_one_continuing_entry() -> Resu
     {
         use rtdb_value::schema::Schema;
         let standalone = crate::log_entry::encode_continuing(&record, &Entry::default())?;
-        let envelope = crate::log_entry::continuing_entry(&standalone)?;
+        let envelope = Entry::try_decode(&standalone)?;
+        let mut extra = standalone.clone();
+        extra.extend_from_slice(&[16, 0]);
+        assert_eq!(crate::log_entry::decode_continuing(&extra).unwrap_err().code, rtdb_history::errors::INVALID_ENTRY);
         let section = envelope.section(ReservationRecord::NAME).unwrap();
         assert_eq!(section.schema().0, *b"RTDB dedicated turn section v1\0\0");
         assert_eq!(section.bytes(), b"\x08\x0c\x1a\x00");

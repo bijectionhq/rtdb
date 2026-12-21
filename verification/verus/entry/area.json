@@ -1,7 +1,10 @@
 {
-  "summary": "Prove the family-first schema decision and exact payload of a persisted history section.",
+  "summary": "Prove exact ordered section encoding, canonical field admission, storage bounds and the family-first schema decision.",
   "caller_sources": [
-    "rust/crates/value/src/schema.rs"
+    "rust/crates/value/src/schema.rs",
+    "rust/crates/history/src/entry.rs",
+    "rust/crates/tx/src/log_entry.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/root.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -12,9 +15,159 @@
     "proof::schema::Framed::family": "rust/crates/value/src/schema/frame.rs",
     "proof::schema::Framed::schema": "rust/crates/value/src/schema/frame.rs",
     "proof::schema::Framed::bytes": "rust/crates/value/src/schema/frame.rs",
-    "proof::schema::Framed::open_as": "rust/crates/value/src/schema/frame.rs"
+    "proof::schema::Framed::open_as": "rust/crates/value/src/schema/frame.rs",
+    "proof::wire::framed": "rust/crates/history/src/entry/wire.rs",
+    "proof::wire::append": "rust/crates/history/src/entry/wire.rs",
+    "proof::wire::encode": "rust/crates/history/src/entry/wire.rs",
+    "proof::wire::sections": "rust/crates/history/src/entry/wire.rs",
+    "proof::wire::read": "rust/crates/history/src/entry/wire.rs",
+    "proof::emitted": "verification/verus/entry/proof.rs",
+    "proof::accepted": "verification/verus/entry/proof.rs",
+    "proof::wrong_width": "verification/verus/entry/proof.rs",
+    "proof::missing_payload": "verification/verus/entry/proof.rs",
+    "proof::extra_field": "verification/verus/entry/proof.rs",
+    "proof::torn": "verification/verus/entry/proof.rs",
+    "proof::cost": "verification/verus/entry/proof.rs",
+    "proof::varint::append": "rust/crates/value/src/varint.rs",
+    "proof::varint::take": "rust/crates/value/src/varint.rs",
+    "proof::varint::split": "rust/crates/value/src/varint.rs",
+    "proof::varint::width": "rust/crates/value/src/varint.rs",
+    "proof::varint::prepend": "rust/crates/value/src/varint.rs",
+    "proof::varint::canonical": "rust/crates/value/src/varint.rs",
+    "proof::submessage::append": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::split": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::appended": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::canonical": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::interrupted": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::with_rows": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::unpack": "rust/crates/value/src/submessage.rs",
+    "proof::wire::restore": "rust/crates/history/src/entry/wire.rs"
   },
   "controls": {
+    "replaced_schema": {
+      "defect": "Clear a descriptor byte while reopening the frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "id.copy_from_slice(schema);",
+          "replace": "id.copy_from_slice(schema);\n    id[31] = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "function": "read",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_payload": {
+      "defect": "Refuse a present empty payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "let (payload, tail) = submessage::split(last, PAYLOAD)?;",
+          "replace": "let (payload, tail) = submessage::split(last, PAYLOAD)?;\n    if payload.is_empty() { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "substitute_family": {
+      "defect": "Reverse the family and payload in the reopened body.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "Some((name, SchemaId(id), payload))",
+          "replace": "Some((payload, SchemaId(id), name))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_field": {
+      "defect": "Write a family name under the schema tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "submessage::append(&mut section, FAMILY, frame.family().as_bytes());",
+          "replace": "submessage::append(&mut section, SCHEMA, frame.family().as_bytes());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "function": "append",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "wrong_list": {
+      "defect": "Change the outer entry tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "submessage::append(out, SECTION, &section);",
+          "replace": "submessage::append(out, SCHEMA, &section);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extra_entry": {
+      "defect": "Permit a trailing unknown field after the section list.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "if !tail.is_empty() { return None; }\n    #[cfg(verus_keep_ghost)]",
+          "replace": "if tail.len() > 2 { return None; }\n    #[cfg(verus_keep_ghost)]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "function": "sections",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "extra_section": {
+      "defect": "Permit a trailing field inside the section.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "if !tail.is_empty() { return None; }\n    let mut id",
+          "replace": "if tail.len() > 2 { return None; }\n    let mut id"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "schema": {
       "defect": "Open a family under an unrelated schema identity.",
       "mutate": [
@@ -62,6 +215,23 @@
         {
           "file": "rust/crates/value/src/schema/frame.rs",
           "function": "open_as",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_payload": {
+      "defect": "Drop a section body while converting borrowed bytes to the owned frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "bytes.extend_from_slice(payload);",
+          "replace": "bytes.extend_from_slice(&[]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "function": "restore",
           "category": "postcondition not satisfied"
         }
       ]

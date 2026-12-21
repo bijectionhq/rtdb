@@ -572,7 +572,7 @@ pub fn decode_continuing(bytes: &[u8]) -> Result<(Record, HistoryEntry)> {
 }
 
 pub fn decode_continuing_body(bytes: &[u8]) -> Result<ContinuingBody> {
-    let entry = continuing_entry(bytes)?;
+    let entry = HistoryEntry::try_decode(bytes)?;
     if let Some(operation) = entry.decode_section::<Operation>()? {
         if entry.sections().len() != 1 { return Err(mixed_entry()); }
         return Ok(ContinuingBody::Extension(operation));
@@ -597,14 +597,6 @@ fn require_reservation_sections(edit: &ReservationRecord, sections: &HistoryEntr
         return Ok(());
     }
     Err(mixed_entry())
-}
-
-pub fn continuing_entry(bytes: &[u8]) -> Result<HistoryEntry> {
-    let entry = HistoryEntry::try_decode(bytes)?;
-    if entry.encode()? != bytes {
-        return Err(Anomaly::from_code(rtdb_unit_store::errors::PLAIN_COMMITMENT, "Noncanonical continuing log entry"));
-    }
-    Ok(entry)
 }
 
 pub fn mixed_entry() -> Anomaly {

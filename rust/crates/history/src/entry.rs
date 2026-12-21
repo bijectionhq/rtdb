@@ -1,10 +1,9 @@
 use std::collections::BTreeSet;
 
-use prost::Message;
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::proto;
+mod wire;
 
 use crate::schemas::{ENTRY_ID, ENTRY_NAME};
 
@@ -57,34 +56,20 @@ impl Schema for Entry {
     const ID: SchemaId = ENTRY_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::Entry {
-            sections: self.sections.iter().map(|section| proto::Section {
-                family: Some(section.family().into()),
-                schema: Some(section.schema().0.to_vec()),
-                payload: Some(section.bytes().to_vec()),
-            }).collect(),
-        }.encode_to_vec())
+        Ok(wire::encode(&self.sections))
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::Entry::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
+        let sections = wire::sections(bytes).ok_or_else(|| invalid("A history entry requires complete canonical sections"))?;
+        Self::new(sections.into_iter().map(decode_section).collect::<Result<_>>()?)
     }
 }
 
-impl TryFrom<proto::Entry> for Entry {
-    type Error = Anomaly;
-
-    fn try_from(entry: proto::Entry) -> Result<Self> {
-        Self::new(entry.sections.into_iter().map(decode_section).collect::<Result<_>>()?)
-    }
-}
-
-fn decode_section(section: proto::Section) -> Result<Section> {
-    let family = section.family.filter(|family| !family.is_empty()).ok_or_else(|| invalid("Section family is absent"))?;
-    let schema = section.schema.and_then(|schema| schema.try_into().ok()).map(SchemaId)
-        .ok_or_else(|| invalid("Section schema must contain 32 bytes"))?;
-    let payload = section.payload.ok_or_else(|| invalid("Section payload is absent"))?;
-    Ok(Section::from_parts(family, schema, payload))
+fn decode_section(bytes: &[u8]) -> Result<Section> {
+    let (name, schema, payload) = wire::read(bytes)
+        .ok_or_else(|| invalid("A section requires its family, 32-byte schema and payload in canonical order"))?;
+    let family = std::str::from_utf8(name).map_err(|_| invalid("A section family requires UTF-8"))?;
+    Ok(wire::restore(family, schema, payload))
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
@@ -94,6 +79,8 @@ fn invalid(message: impl Into<String>) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::proto;
+    use prost::Message;
 
     fn section(family: &str) -> Section {
         Section::from_parts(family.into(), SchemaId([1; 32]), Vec::new())
@@ -105,6 +92,58 @@ mod tests {
         let frame = Framed::encode(&entry).unwrap();
         assert_eq!(frame.decode::<Entry>().unwrap(), entry);
         assert_eq!(Entry::try_decode(&[]).unwrap(), Entry::default());
+    }
+
+    #[test]
+    fn canonical_sections_match_the_declared_protobuf_and_refuse_torn_fields() {
+        for size in [0, 1, 127, 128, 16_383, 16_384] {
+            let frame = Section::from_parts("rtdb.Δ".into(), SchemaId([2; 32]), vec![7; size]);
+            let entry = Entry::new(vec![frame, section("rtdb.A")]).unwrap();
+            let declared = proto::Entry {
+                sections: entry.sections().iter().map(|s| proto::Section {
+                    family: Some(s.family().into()),
+                    schema: Some(s.schema().0.to_vec()),
+                    payload: Some(s.bytes().to_vec()),
+                }).collect(),
+            }.encode_to_vec();
+            assert_eq!(entry.encode().unwrap(), declared);
+            assert_eq!(Entry::try_decode(&declared).unwrap(), entry);
+        }
+        let one = Entry::new(vec![section("rtdb.A")]).unwrap().encode().unwrap();
+        for end in 1..one.len() {
+            assert_eq!(Entry::try_decode(&one[..end]).unwrap_err().code, crate::errors::INVALID_ENTRY);
+        }
+    }
+
+    #[test]
+    fn a_history_entry_rejects_noncanonical_wrappers_and_noncanonical_sections() {
+        use rtdb_value::submessage;
+        let good = proto::Section {
+            family: Some("A".into()), schema: Some(vec![3; 32]), payload: Some(Vec::new()),
+        }.encode_to_vec();
+        let correct = submessage::pack(10, std::slice::from_ref(&good));
+        assert_eq!(Entry::try_decode(&correct).unwrap().sections()[0].family(), "A");
+        let mut bad_utf8 = good.clone();
+        bad_utf8[2] = 255;
+        for body in [
+            bad_utf8,
+            [&[10, 1, 65][..], &good].concat(),
+            [&good[3..], &good[..3]].concat(),
+            [&[10, 129, 0, 65][..], &good[3..]].concat(),
+            [good.as_slice(), &[26, 0]].concat(),
+            [good.as_slice(), &[34, 0]].concat(),
+        ] {
+            let bytes = submessage::pack(10, &[body]);
+            assert_eq!(Entry::try_decode(&bytes).unwrap_err().code, crate::errors::INVALID_ENTRY);
+        }
+        for bytes in [
+            [&[10, 128 | good.len() as u8, 0][..], &good].concat(),
+            [correct.as_slice(), &[16, 0]].concat(),
+            [correct.as_slice(), &[10, 1]].concat(),
+            submessage::pack(18, &[good]),
+        ] {
+            assert_eq!(Entry::try_decode(&bytes).unwrap_err().code, crate::errors::INVALID_ENTRY);
+        }
     }
 
     #[test]

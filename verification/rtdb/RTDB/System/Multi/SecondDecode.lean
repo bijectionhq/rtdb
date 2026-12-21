@@ -393,7 +393,7 @@ theorem reacquired (e : Encoding V) (a : Anchor) (s : Suffix V) (fits : s.Fits a
 
 The keeper's row is the stored entry itself, never a Core frame with a page beside it.
 In production the continuing payload of a control is its canonically encoded section list
-(`rtdb_tx::log_entry::encode_continuing`, refused when noncanonical by `continuing_entry`), sealed
+(`rtdb_tx::log_entry::encode_continuing`, refused when noncanonical by `rtdb_history::Entry::try_decode`), sealed
 under the frame header digest (`SegmentLog::frame`) that the writer's packet seal commits to, and
 reopened from the same bytes (`decode_record_frame`, `decode_continuing_body`).
 A FlushCut (Own or boundary), RootCovered or CatalogPublish section is never stored apart from its

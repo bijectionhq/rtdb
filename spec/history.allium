@@ -1244,6 +1244,13 @@ rule RaiseFloor {
         raised.catalog_floor_micros = raised.raised_time_micros
 }
 
+-- Continuing records and register checkpoints decode the same canonical ordered history entry.
+-- Each section requires one UTF-8 family name, one 32-byte schema identity and one payload in that order.
+-- A present empty payload is distinct from a missing payload.
+-- Empty, retired or duplicate family names and unknown, reordered, repeated or noncanonical fields make the entry invalid.
+-- A malformed continuing envelope reports the history invalid-entry refusal before any operation dispatch.
+-- The surrounding authenticated length determines whether an entire section is missing.
+
 rule TransactionEntryLeadsWithItsMetadata {
     -- A transaction's metadata (the definitions it sets, the scoped hold it takes or releases, and its control edits) is no effect on its rows: a record carries it beside its effects, and the head folds it ahead of them, each part into its own register.
     -- A transaction's entry carries its metadata as its owners' sections ahead of its batch (Pass B §3.4), and its batch carries none; a batch that carries metadata of its own is refused.
