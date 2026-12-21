@@ -124,6 +124,7 @@ import RTDB.System.Multi.TwoFile
 import RTDB.System.Multi.OrdinaryReplay
 import RTDB.System.Multi.SecondImage
 import RTDB.System.Multi.SecondDecode
+import RTDB.System.Multi.FourthDecode
 import RTDB.System.Multi.WinnerReopen
 import RTDB.System.Multi.SettlementFiles
 import RTDB.System.Multi.SeatRecovery
