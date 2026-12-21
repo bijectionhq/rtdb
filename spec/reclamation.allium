@@ -81,6 +81,8 @@
 -- Closing the local slot excludes new IO and dropping it requires both started operations to finish, independently of session expiry.
 -- After expiry, the successor uses a distinct session registered at the completed cut and cites its own coverage revision on admission.
 -- At head 22 the ordinary register keeps the sealed boundary at six and the durable header at eleven can outlive replacement.
+-- Every required winner survives a fenced edit, a failed upload, staging alone and a complete register publication.
+-- The upload margin at eighteen controls transfer of the new root, independently of protection of the sealed boundary at six.
 -- A usable boundary image needs file one and a usable eleven image needs both old files.
 -- With six protected and only the replacement sweep remaining, removing an exact old publication preserves all dependencies precisely for file two with no independent hold.
 -- Segment one needs the protected boundary at six, archive openings through six, a sufficient drop limit and a settled sweep before physical retirement.
