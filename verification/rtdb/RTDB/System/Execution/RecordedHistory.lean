@@ -18,6 +18,25 @@ def overlapMatch {Value : Type} {original : Log.View (Log.StoredSlot Value)}
   else
     none
 
+/-- Replaying an overlapping page really compares the retained occurrence.
+The cursor can also skip with no comparison, so expose the match separately. -/
+theorem stored_overlap_skip {Value : Type} {original observed : Log.View (Log.StoredSlot Value)}
+    (growth : original.Grows observed) (window : Log.Page original) (replay : Log.Page observed)
+    {position : Nat} (lo : window.after < position) (hi : position ≤ window.through)
+    (start : replay.after < position) (stop : position ≤ replay.through) (extendsTip : Bool) :
+    overlapMatch window observed position = some true ∧
+      Recovery.Cursor.decide window.through position extendsTip
+        (overlapMatch window observed position) = .skip := by
+  have same := Log.Page.overlap growth window replay lo hi start stop
+  rw [replay.at_position start stop] at same
+  have bound : position ≤ observed.history.length := stop.trans replay.available
+  have index : position - 1 < observed.history.length := by omega
+  have readable := Nat.lt_of_le_of_lt replay.retained start
+  have matched : overlapMatch window observed position = some true := by
+    simp [overlapMatch, lo, hi, readable, same, List.getElem?_eq_getElem index]
+  rw [matched]
+  exact ⟨rfl, Recovery.Cursor.decide_skip_preserves_overlap _ _ _ (by omega) hi⟩
+
 /-- A changed digest in the retained overlap causes regression, including on an inert slot. -/
 theorem stored_overlap_detects_rewrite {Value : Type} {original : Log.View (Log.StoredSlot Value)}
     (window : Log.Page original) (observed : Log.View (Log.StoredSlot Value))
@@ -39,6 +58,18 @@ theorem an_inert_slot_rewrite_is_still_detected :
     (original.history.map Log.StoredSlot.entry) = (observed.history.map Log.StoredSlot.entry) ∧
       Recovery.Cursor.decide 1 1 true (overlapMatch window observed 1) = .regressed := by
   constructor <;> cbv
+
+/-- The same stored slot is returned at local index zero twice across trim.
+Only the second page advances a cursor already through the first position. -/
+theorem repeated_slot_after_trim (slot : Log.StoredSlot Unit) :
+    let first : Log.View (Log.StoredSlot Unit) := ⟨[slot], 0, Nat.zero_le _⟩
+    let last : Log.View (Log.StoredSlot Unit) := ⟨[slot, slot], 1, by simp⟩
+    let a : Log.Page first := ⟨0, 1, Nat.le_refl _, Nat.zero_le _, Nat.le_refl _⟩
+    let b : Log.Page last := ⟨1, 2, Nat.le_refl _, by decide, Nat.le_refl _⟩
+    first.Grows last ∧ a.records = b.records ∧ a.after + 1 ≠ b.after + 1 ∧
+      Recovery.Cursor.decide 1 (a.after + 1) true (some true) = .skip ∧
+      Recovery.Cursor.decide 1 (b.after + 1) true (some true) = .apply := by
+  exact ⟨⟨⟨[slot], rfl⟩, Nat.zero_le _⟩, rfl, show 1 ≠ 2 by decide, rfl, rfl⟩
 
 /-- Lift a particular occurrence, not just membership of its value.
 Hidden steps before the selected emission stay in its predecessor. -/
@@ -63,6 +94,30 @@ theorem project_cut {α β : Type} (f : α → Option β) (xs : List α)
         simp only [List.filterMap_cons, seen, List.cons_append, List.cons.injEq] at split
         obtain ⟨pre, x, post, eq, hit, left, right⟩ := ih split.2
         exact ⟨a :: pre, x, post, congrArg (List.cons a) eq, hit, by simp [seen, left, split.1], right⟩
+
+/-- Recover the absolute position from a projected split, including silent slots.
+Replay needs coverage of that position, regardless of its new local ordinal. -/
+theorem projected_overlap {α β : Type} {first last : Log.View α}
+    (growth : first.Grows last) (a : Log.Page first) (b : Log.Page last)
+    (f : α → Option β) {front back : List β} {y : β}
+    (split : a.records.filterMap f = front ++ y :: back) :
+    ∃ pre x post, a.records = pre ++ x :: post ∧ f x = some y ∧
+      pre.filterMap f = front ∧ post.filterMap f = back ∧
+      let p := a.after + pre.length + 1
+      a.after < p ∧ p ≤ a.through ∧
+        (b.after < p → p ≤ b.through → b.records[p - b.after - 1]? = some x) := by
+  obtain ⟨pre, x, post, cut, emitted, left, right⟩ := project_cut f a.records split
+  refine ⟨pre, x, post, cut, emitted, left, right, ?_⟩
+  intro p
+  have size := Log.page_length a
+  rw [cut, List.length_append, List.length_cons] at size
+  have lo : a.after < p := by dsimp [p]; omega
+  have hi : p ≤ a.through := by dsimp [p]; omega
+  refine ⟨lo, hi, ?_⟩
+  intro start stop
+  rw [← Log.Page.overlap growth a b lo hi start stop,
+    show p - a.after - 1 = pre.length by dsimp [p]; omega, cut,
+    List.getElem?_append_right (Nat.le_refl _), Nat.sub_self] <;> rfl
 
 /-- Choose one finite cut before considering outcomes. Every possible observation
 at that cut must refine an allowed answer. No converse, termination or bound on

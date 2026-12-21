@@ -373,6 +373,38 @@ theorem Valid.packet_coordinates {frames : List (Core.Framed V)} {after j : Nat}
   exact ⟨located, (basis.position_iff _ _).mpr mapped, version, hoff,
     i, issued, hglob, pred, made, chosen⟩
 
+/-- The first page identifies the frame. The later page can start elsewhere,
+including after trim. Recover the replay ordinal before projecting controls,
+then use the replay's own valid fold to recover the issuer and read cut. -/
+theorem Valid.overlap_coordinates
+    {first last : Log.View (Option (Core.Framed V))}
+    (a : Log.Page first) (b : Log.Page last)
+    (lo : a.after < f.pos) (hi : f.pos ≤ a.through)
+    (start : b.after < f.pos) (stop : f.pos ≤ b.through)
+    (same : first.history.take f.pos = last.history.take f.pos)
+    (selected : a.records[f.pos - a.after - 1]? = some (some f))
+    {frames : List (Core.Framed V)} (present : b.records = frames.map some)
+    (valid : Valid p s rs) (parsed : frames.mapM (codec.read basis) = some rs)
+    (read : codec.read basis f = some (.tx tx ops)) :
+    let j := f.pos - b.after - 1
+    let prior := ((rs.take j).map Item.events).flatten.foldl Retained.step s
+    rs[j]? = some (.tx tx ops) ∧ basis.position tx.pos = some f.pos ∧
+    tx.pos = f.pos + basis.offset ∧
+    ∃ i, p.input tx.pos = some i ∧ i.globalThrough + 1 = tx.pos ∧
+      (i.turn.predecessor.pos, i.turn.predecessor.time) = prior.lastTx.getD p.birth ∧
+      Retained.judge prior i.turn = .append tx ∧ i.selected = ops := by
+  intro j prior
+  have hit := (a.overlap_of_prefix b lo hi start stop same).symm.trans selected
+  rw [present, List.getElem?_map] at hit
+  have member : frames[j]? = some f := by
+    change (frames[j]?).map some = some (some f) at hit
+    cases h : frames[j]? <;> simp [h] at hit ⊢
+    exact hit
+  have position : f.pos = b.after + j + 1 := by dsimp [j]; omega
+  obtain ⟨located, mapped, version, _, i, issued, guardPos, pred, made, chosen⟩ :=
+    valid.packet_coordinates parsed member position read
+  exact ⟨located, mapped, version, i, issued, by omega, pred, made, chosen⟩
+
 /-- Interrupting immediately before the original leaves no occurrence
     under its slot. Even an empty arm changes this list from [] to [[]]. -/
 theorem Valid.arm_cut {xs ys : List (Item V A C)}

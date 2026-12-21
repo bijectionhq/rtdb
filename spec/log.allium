@@ -40,6 +40,9 @@
 -- Across retries only declared loss can shorten that journal, preserving every position through the certified cut.
 -- Logical coverage grants no permission to fetch trimmed bytes and does not attest to a caller receiving a response.
 -- A later verified page covering a surviving effective position carries its original bytes at that physical slot.
+-- In one journal, pages agreeing through position p select it at zero-based index p - after - 1 on each page.
+-- Count silent controls before projecting transactions.
+-- After trim a repeated value at the same local index can be a new occurrence.
 -- A declared loss below the position reports the certified frontier and cannot serve as a terminal seal.
 -- A possible writer advance becomes recorded evidence only at a cut containing its original segment, end, voter set and step time.
 -- Each packet position keeps its original sync quorum under the sending genesis, even after a roster change.

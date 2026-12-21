@@ -45,6 +45,41 @@ theorem page_stable {Slot : Type} {first last : View Slot}
   · rw [List.length_drop]
     omega
 
+namespace Page
+
+variable {Slot : Type} {first last : View Slot} {p : Nat}
+
+theorem at_position (page : Page first) (lo : page.after < p) (hi : p ≤ page.through) :
+    page.records[p - page.after - 1]? = first.history[p - 1]? := by
+  unfold records
+  have index : p - page.after - 1 < page.through - page.after := by omega
+  rw [List.getElem?_take_of_lt index, List.getElem?_drop,
+    show page.after + (p - page.after - 1) = p - 1 by omega]
+
+/-- Logical restriction remains available even when the new floor excludes a read. -/
+theorem shared_prefix (growth : first.Grows last) (bound : p ≤ first.head) :
+    first.history.take p = last.history.take p := by
+  obtain ⟨suffix, same⟩ := growth.1
+  unfold View.head at bound
+  rw [← same, List.take_append_of_le_length bound]
+
+/-- Only agreement through the occurrence is needed. The two tails may diverge. -/
+theorem overlap_of_prefix (a : Page first) (b : Page last)
+    (alo : a.after < p) (ahi : p ≤ a.through) (blo : b.after < p) (bhi : p ≤ b.through)
+    (same : first.history.take p = last.history.take p) :
+    a.records[p - a.after - 1]? = b.records[p - b.after - 1]? := by
+  rw [a.at_position alo ahi, b.at_position blo bhi]
+  have lt : p - 1 < p := by omega
+  simpa only [List.getElem?_take_of_lt lt] using
+    congrArg (fun xs : List Slot => xs[p - 1]?) same
+
+theorem overlap (growth : first.Grows last) (a : Page first) (b : Page last)
+    (alo : a.after < p) (ahi : p ≤ a.through) (blo : b.after < p) (bhi : p ≤ b.through) :
+    a.records[p - a.after - 1]? = b.records[p - b.after - 1]? :=
+  a.overlap_of_prefix b alo ahi blo bhi (shared_prefix growth (ahi.trans a.available))
+
+end Page
+
 /-- A completed linearizable head call covers all positions acknowledged at invocation. -/
 structure Head (Slot : Type) (acknowledged : Nat → Prop) where
   view : View Slot
