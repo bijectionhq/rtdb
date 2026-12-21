@@ -3,6 +3,7 @@
 //! The replay reader's decisions: the Lean references are `Logkeeper.Fold.Fold.{following, admits,
 //! admitsPagePosition, afterPage, afterTrim}`, bound by the `fold` Link area; their composition (soundness and
 //! completeness over every delivery schedule, cleaned-log reads) is proved there once.
+//! The retained checkpoint comparison links to RTDB.Recovery.Cover.admitsCheckpoint.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -12,6 +13,14 @@ use vstd::prelude::*;
 ))]
 pub fn following(head: u64) -> Option<u64> {
     head.checked_add(1)
+}
+
+/// After selection at the requested head, the image must reach the last removed position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (predecessor <= through),
+))]
+pub fn admits_checkpoint(predecessor: u64, through: u64) -> bool {
+    predecessor <= through
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -94,6 +103,14 @@ mod fold_oracle {
     use super::*;
 
     const LOG: [u64; 4] = [1, 2, 4, 8];
+
+    #[test]
+    fn a_checkpoint_can_meet_the_trim_exactly_but_cannot_leave_one_missing_record() {
+        assert!(admits_checkpoint(24, 24));
+        assert!(admits_checkpoint(24, 30));
+        assert!(!admits_checkpoint(25, 24));
+        assert!(admits_checkpoint(u64::MAX, u64::MAX));
+    }
 
     fn prefix(applied: u64) -> u64 {
         LOG[..applied as usize].iter().sum()

@@ -1,3 +1,5 @@
+import Std
+
 namespace RTDB.Recovery.Cover
 
 structure Edges (D K : Type) where
@@ -43,6 +45,38 @@ structure AnnouncedBase (D K : Type) where
 def CoversRetained {D K : Type} (base : AnnouncedBase D K) (floor head : Nat) : Prop :=
   floor ≤ base.edges.through + 1 ∧ base.edges.through < base.position ∧
   base.position ≤ head ∧ base.edges.head = head
+
+/-- The native reader subtracts one from a positive retained floor.
+The ledger already records that predecessor. -/
+def admitsCheckpoint (predecessor through : Nat) : Bool :=
+  decide (predecessor ≤ through)
+
+/-- Filter by the image cut before choosing the last publication in delivery order.
+The selected announcement can still be in the future of a historical read. -/
+def selected {D K : Type} (roots : List (AnnouncedBase D K)) (target : Nat) :=
+  (roots.filter (fun b => decide (b.edges.through ≤ target))).getLast?
+
+theorem selected_coverage {roots : List (AnnouncedBase D K)} {base : AnnouncedBase D K}
+    {target : Nat} (predecessor : Nat) (choice : selected roots target = some base)
+    (frames : ∀ b ∈ roots, b.edges.through < b.position)
+    (same : base.edges.head = target) :
+    base ∈ roots ∧ base.edges.through ≤ target ∧
+      (CoversRetained base (predecessor + 1) target ↔
+        admitsCheckpoint predecessor base.edges.through = true ∧ base.position ≤ target) := by
+  unfold selected at choice
+  obtain ⟨member, bound⟩ := List.mem_filter.mp (List.mem_of_getLast? choice)
+  refine ⟨member, of_decide_eq_true bound, ?_⟩
+  simp [CoversRetained, admitsCheckpoint, frames base member, same]
+
+theorem delayed_publication :
+    let b : AnnouncedBase Unit Unit := ⟨28, ⟨(), 24, 27, []⟩⟩
+    let later := { b with edges := { b.edges with head := 28 } }
+    selected [b] 27 = some b ∧ admitsCheckpoint 24 b.edges.through = true ∧
+      ¬ CoversRetained b 25 27 ∧ admitsCheckpoint 25 b.edges.through = false ∧
+      CoversRetained later 25 28 := by
+  intro b later
+  exact ⟨rfl, rfl, fun h => (by decide : ¬ 28 ≤ 27) h.2.2.1, rfl,
+    Nat.le_refl _, (by decide : 24 < 28), Nat.le_refl _, rfl⟩
 
 theorem always_recoverable
     (floor head : Nat) (liveRoots : List (AnnouncedBase D K))

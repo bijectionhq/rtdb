@@ -23,6 +23,7 @@
     "proof::laws::unapplied_record_cannot_be_acknowledged": "verification/verus/fold/laws.rs",
     "proof::projections::readiness_code_commutes": "verification/verus/fold/projections.rs",
     "proof::ready::readiness": "verification/verus/fold/ready.rs",
+    "proof::replay_order::admits_checkpoint": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::admits_entry": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::admits_page_position": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::after_page": "rust/crates/log/src/segment_log/replay_order.rs",
@@ -128,6 +129,22 @@
         {
           "file": "rust/crates/fold-core/src/intake.rs",
           "function": "advances_coordinate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_checkpoint_ignore_a_gap": {
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "    predecessor <= through\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "admits_checkpoint",
           "category": "postcondition not satisfied"
         }
       ]

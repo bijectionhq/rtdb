@@ -1,6 +1,7 @@
 import RTDB.Core.Fold
 import RTDB.Link.Generated
 import RTDB.Read.Ack
+import RTDB.Recovery.Cover
 import RTDB.Recovery.Readiness
 import Logkeeper.Fold
 
@@ -58,6 +59,11 @@ theorem link_following (head : Nat) :
   · rw [clipUnsigned_nat 64 _ (by omega)]
   · rfl
 
+theorem link_admits_checkpoint (predecessor through : Nat) :
+    admits_checkpoint predecessor through ↔
+      RTDB.Recovery.Cover.admitsCheckpoint predecessor through = true := by
+  simp [admits_checkpoint, RTDB.Recovery.Cover.admitsCheckpoint]
+
 theorem link_admits_entry (next position currentEpoch entryEpoch : Nat) :
     admits_entry next position currentEpoch entryEpoch ↔
       Logkeeper.Fold.Fold.admits next position currentEpoch entryEpoch = true := by
@@ -91,6 +97,7 @@ theorem link_after_trim (requestedFrom : Nat) (verify : Option Nat) (target floo
   simp only [same, checkpoint, and_assoc]
 
 #print axioms link_following
+#print axioms link_admits_checkpoint
 #print axioms link_after_page
 #print axioms link_after_trim
 

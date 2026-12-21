@@ -1099,7 +1099,7 @@ impl Committed {
             false => root,
         });
         let predecessor = Lsn(floor.0.checked_sub(1).ok_or_else(|| ReplayError::failed(no_retained_admission_basis(), None))?);
-        if root.as_ref().is_some_and(|root| root.root_publish.through.0 < predecessor.0) {
+        if root.as_ref().is_some_and(|root| !replay_order::admits_checkpoint(predecessor.0, root.root_publish.through.0)) {
             return Err(ReplayError::failed(no_retained_admission_basis(), None));
         }
         // A fork child with no root of its own opens from the parent root its first record pins: its log starts right

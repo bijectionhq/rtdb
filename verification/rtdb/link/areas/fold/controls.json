@@ -1,5 +1,12 @@
 [
   {
+    "name": "checkpoint_rejects_exact_trim",
+    "file": "rust/crates/log/src/segment_log/replay_order.rs",
+    "find": "out == (predecessor <= through),",
+    "replace": "out == (predecessor < through),",
+    "theorem": "link_admits_checkpoint"
+  },
+  {
     "name": "acknowledges_unapplied_record",
     "file": "verification/verus/fold/ack.rs",
     "find": "ensures out == (at > 0 && at <= durable_through && at <= applied_through && readback_matches)",

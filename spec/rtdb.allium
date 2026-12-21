@@ -25,6 +25,10 @@
 -- Its recovery database must be the one named by the target incarnation's journal.
 -- Even an identical list of packets cannot supply a missing database binding.
 -- Ordinary replay cannot cross a trimmed gap from genesis.
+-- At a matched ledger and journal head the selected applied recovery root supplies its own page, image bytes and live keys.
+-- Its active suffix exclusion derives the trim bound even when the last removed position equals the checkpoint.
+-- A historical image opened before its publication does not yet supply that applied owner.
+-- The page still needs authenticated frame decoding and the database binding before installation.
 -- The new boot replays from the checkpoint through its own head before serving that head.
 -- Compose retains in-flight backend demands across crash and restart.
 -- Consuming a fresh successor demand leaves every older request in its original order.

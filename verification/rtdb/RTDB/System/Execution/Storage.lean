@@ -171,8 +171,8 @@ theorem recovery_cover_from_execution {Value : Type} {backend : Backend Value} (
     (initial : LedgerReady ((run.state 0).store.ledgers db))
     (current : (run.state time).store.ledgers db = some ledger)
     (roots : List (Recovery.Cover.AnnouncedBase ObjectKey Core.KeyName))
-    (coverage : ledger.image.floor = 0 ∨
-      ∃ base ∈ roots, Recovery.Cover.CoversRetained base (ledger.image.floor + 1) ledger.image.head)
+    (announced : ledger.image.floor = 0 ∨
+      ∃ base ∈ roots, base.edges.through < base.position ∧ base.position ≤ ledger.image.head)
     (rooted : ∀ base ∈ roots, ∃ id root,
       Recovery.Cover.LedgerProtects ledger.image (storePhysicalAt run db time current) base id root) :
     let view := ((run.state time).database db).journal.view
@@ -184,8 +184,8 @@ theorem recovery_cover_from_execution {Value : Type} {backend : Backend Value} (
   intro view floor head
   have valid := (ledger_stays_ready run db initial time ledger current).1
   have atFirstSlot : ledger.image.floor + 1 = 1 ∨
-      ∃ base ∈ roots, Recovery.Cover.CoversRetained base (ledger.image.floor + 1) ledger.image.head := by
-    exact coverage.imp (congrArg (· + 1)) id
+      ∃ base ∈ roots, base.edges.through < base.position ∧ base.position ≤ ledger.image.head := by
+    exact announced.imp (congrArg (· + 1)) id
   rcases Recovery.Cover.always_recoverable_from_ledger ledger.image
       (storePhysicalAt run db time current) valid roots atFirstSlot rooted with untrimmed | recovered
   · exact Or.inl (floor.symm.trans (Nat.succ.inj untrimmed))
@@ -195,6 +195,43 @@ theorem recovery_cover_from_execution {Value : Type} {backend : Backend Value} (
     cases same
     let page := recoveryPage retained
     exact Or.inr ⟨base, member, page, bytes, rfl, rfl, stored, keys⟩
+
+/-- Keep the reader's actual choice, including when no trim has occurred.
+Only the selected root needs custody.
+A future publication supplies no applied announcement at this target. -/
+theorem selected_recovery_from_execution {Value : Type} {backend : Backend Value}
+    (run : Run (machine backend)) (db : DatabaseId) (time : Nat) {ledger : Ledger}
+    (initial : LedgerReady ((run.state 0).store.ledgers db))
+    (current : (run.state time).store.ledgers db = some ledger)
+    {roots : List (Recovery.Cover.AnnouncedBase ObjectKey Core.KeyName)}
+    {base : Recovery.Cover.AnnouncedBase ObjectKey Core.KeyName}
+    (frames : ∀ b ∈ roots, b.edges.through < b.position)
+    (choice : Recovery.Cover.selected roots ledger.image.head = some base)
+    (applied : base.position ≤ ledger.image.head)
+    {id : Reclaim.RootId} {root : Reclaim.Root}
+    (held : Recovery.Cover.LedgerProtects ledger.image (storePhysicalAt run db time current) base id root) :
+    let view := ((run.state time).database db).journal.view
+    ledger.image.floor = view.floor → ledger.image.head = view.head →
+    Recovery.Cover.admitsCheckpoint view.floor base.edges.through = true ∧
+      ∃ (page : Log.Page view) (bytes : ByteArray),
+        page.after = base.edges.through ∧ page.through = view.head ∧
+        (run.state time).store.objects base.edges.imageRoot = some bytes ∧
+        ∀ key ∈ base.edges.keys, ¬ ledger.image.closed (.key key) := by
+  intro view floor head
+  obtain ⟨member, _, coverage⟩ :=
+    Recovery.Cover.selected_coverage ledger.image.floor choice frames held.exactHead
+  have valid := (ledger_stays_ready run db initial time ledger current).1
+  have admitted := held.admitted valid (Nat.lt_of_lt_of_le (frames base member) applied)
+  have retained := coverage.mpr ⟨admitted, applied⟩
+  rw [floor, head] at retained
+  rw [floor] at admitted
+  have reachable : ledger.image.reach (.obj base.edges.imageRoot) :=
+    .seed (Or.inr (Or.inr ⟨id, root, held.live, Or.inl held.image⟩))
+  obtain ⟨key, bytes, same, stored⟩ := Reclaim.live_roots_present valid
+    (storePhysicalAt run db time current) reachable held.written
+  cases same
+  exact ⟨admitted, recoveryPage retained, bytes, rfl, rfl, stored, fun k required =>
+    Erase.Reclamation.recovery_root_keeps_its_keys valid held.live (held.keys k required)⟩
 
 /-- A live collector can grant, delete and settle an unreachable object through the deployment. -/
 theorem collection_path_enabled {Value : Type} {backend : Backend Value} {before : State backend}
