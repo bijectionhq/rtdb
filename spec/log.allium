@@ -1098,6 +1098,8 @@ rule RecoverWriterlessBoundary {
     -- A later published position refuses both staging and promotion, even when a park or in-place roll retained the epoch.
     -- A checked wake checkpoint supplies independent evidence for a parked predecessor.
     -- A retry and a publisher both resolve the register winner and check its stored checkpoint against the sealed predecessor, chain and masking floor.
+    -- The winner a read observes is the predecessor's or the published point of an applied conditional write at a named arrival; staging and withheld proposals never create one (RTDB.System.Multi.RegisterWinner.winner_source).
+    -- The published output is bound through that observed winner and the durable object carrying its catalog, never through a conditional write's reply: a matching winner does not identify which writer's attempt applied, and a competing catalog, an object absent at the barrier or a missing named file selects or opens nothing.
     -- An empty predecessor at the same position has its own signed base chain. Its fence and the earlier published checkpoint are checked independently.
     -- A pending object at the boundary can supply replay state only. The reader still needs the verified predecessor to certify a new root.
     when: LossDeclaredBelowBoundary(log, recovered)
