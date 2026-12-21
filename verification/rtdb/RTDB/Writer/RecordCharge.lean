@@ -156,7 +156,7 @@ theorem charge_stored (f : Frame) : f.charge = f.stored := by
   have pos : f.stored ≠ 0 := by
     unfold Frame.stored
     omega
-  exact if_neg pos
+  exact ite_eq_right pos
 
 theorem charge_whole (h : Header) (w : Nat) (b : Body) :
     (Frame.mk h w b .whole).charge =
@@ -261,9 +261,9 @@ theorem admit_whole (T held : Nat) (cs : List Nat) (c : LogHeadroom.Class) :
     admit (some T) held cs c = some (held + total cs) ∨ admit (some T) held cs c = none := by
   by_cases fits : total cs ≤ LogHeadroom.ceiling T c - held
   · left
-    simp only [admit, if_pos fits]
+    simp only [admit, ite_eq_left fits]
   · right
-    simp only [admit, if_neg fits]
+    simp only [admit, ite_eq_right fits]
 
 /-- On a group of positive charge the Rust comparison is `LogHeadroom.run`. -/
 theorem admit_run (T held : Nat) (cs : List Nat) (c : LogHeadroom.Class) (pos : 0 < total cs) :
@@ -271,9 +271,9 @@ theorem admit_run (T held : Nat) (cs : List Nat) (c : LogHeadroom.Class) (pos : 
   simp only [admit, LogHeadroom.run]
   by_cases fits : held + total cs ≤ LogHeadroom.ceiling T c
   · have g : total cs ≤ LogHeadroom.ceiling T c - held := by omega
-    rw [if_pos g, if_pos fits]
+    rw [ite_eq_left g, ite_eq_left fits]
   · have g : ¬ total cs ≤ LogHeadroom.ceiling T c - held := by omega
-    rw [if_neg g, if_neg fits]
+    rw [ite_eq_right g, ite_eq_right fits]
 
 /-- Every sealed group has positive charge. -/
 theorem group_pos (fs : List Frame) (nonempty : fs ≠ []) : 0 < group fs := by
