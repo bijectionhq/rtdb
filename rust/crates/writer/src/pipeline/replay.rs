@@ -13,21 +13,7 @@ use rtdb_unit_store::{IoClass, ReadContext};
 use rtdb_tx::replay::{Committed, ReplayError};
 use rtdb_value::error::{Anomaly, ConflictKind, FaultKind, InterruptedKind, Kind, Result};
 
-use super::{WriterCore, seat::{Health, WriterMode}};
-
-/// What a refresh does when the keepers report this writer's segment fenced.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Refresh {
-    /// Withdraws the writer: a successor fenced the seat.
-    Read,
-    /// A fenced local prefix cannot establish receipt absence or the current masks.
-    Current,
-    /// Before a mutating serial transaction: a serving writer on an empty segment the head register still names keeps
-    /// its seat, since `Query` cannot tell keeper expiry (`Slot::Tombstone`) from a successor's pre-CAS fence there.
-    /// The upcoming append settles the cause: `Definite(Expired)` refuses `rtdb/segment-expired` without withdrawing
-    /// the writer, `Definite(Fenced)` withdraws it.
-    Write,
-}
+use super::{WriterCore, refresh::Refresh, seat::{Health, WriterMode}};
 
 impl WriterCore {
     pub async fn refresh(&mut self) -> Result<()> {
@@ -40,9 +26,6 @@ impl WriterCore {
 
     /// Neither a receipt lookup nor held delivery can use a prefix left behind by a fence.
     pub(super) async fn refresh_current(&mut self) -> Result<()> {
-        if self.seat.phase.recovering() {
-            return Err(rtdb_log::no_writer());
-        }
         self.refresh_as(Refresh::Current).await
     }
 
@@ -53,9 +36,8 @@ impl WriterCore {
 
     async fn refresh_as(&mut self, purpose: Refresh) -> Result<()> {
         Box::pin(async move {
-        let purpose = match purpose {
-            Refresh::Write if self.seat.phase.serving().is_none() => Refresh::Read,
-            Refresh::Write | Refresh::Read | Refresh::Current => purpose,
+        let Some(purpose) = purpose.start(self.seat.phase.serving().is_some(), self.seat.phase.recovering()) else {
+            return Err(rtdb_log::no_writer());
         };
         // Opened from a Cold head with no seat: its root is its whole state, and there is no tail to ask the log for.
         if self.db_log.seat().is_none() && self.seat.phase.ready().is_some() {

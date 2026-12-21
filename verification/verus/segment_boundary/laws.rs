@@ -2,11 +2,37 @@ use crate::boundary::{AdvanceError, BatchClock, stage};
 use crate::coord::{Lsn, Version};
 use crate::cut::{classify, opens, CutReplay, FrameSegment, Misplaced};
 use crate::position::{TransactionKey, TxId};
+use crate::refresh::{empty_at, Refresh};
 use crate::sections::FlushCut;
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
 
 verus! {
+
+// The writer and replay agree on the physical predecessor independently
+// of the logical offset, installed root, and boundary payload.
+pub fn opening_at_prefix(
+    applied: Lsn, base: Lsn, through_tx: Option<Version>,
+    position: Version, root: Option<Version>, before: bool,
+) {
+    let empty = empty_at(applied.0, base.0);
+    let first = FrameSegment::First { boundary: Some(applied) };
+    let cut = FlushCut::Boundary { end: applied, through_tx };
+    let opened = first.replay(&cut, base, position, root, before);
+    assert(empty == (opened is Ok));
+    assert(empty == (applied.0 + 1 == base.0));
+    assert(empty ==> 0 < base.0 && applied.0 < u64::MAX);
+}
+
+pub fn admission(serving: bool, recovering: bool) {
+    let current = Refresh::Current.start(serving, recovering);
+    let read = Refresh::Read.start(serving, recovering);
+    let write = Refresh::Write.start(serving, recovering);
+    assert((current == None) == recovering);
+    assert(!recovering ==> current == Some(Refresh::Current));
+    assert(read == Some(Refresh::Read));
+    assert(write == if serving { Some(Refresh::Write) } else { read });
+}
 
 // The live clock can contain an already absorbed head. A receipt-only
 // transaction above it must still be frozen, even with no visible rows.

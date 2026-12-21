@@ -7,11 +7,17 @@
     "rust/crates/fold-persisted/src/live/state/index.rs",
     "rust/crates/fold-persisted/src/live/state/staged.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/writer/src/pipeline/seat.rs",
+    "rust/crates/writer/src/pipeline/replay.rs",
     "rust/crates/tx/src/replay.rs",
     "rust/crates/writer/src/flush_cut.rs",
     "rust/crates/log/src/segment_log.rs"
   ],
   "required_functions": {
+    "proof::refresh::empty_at": "rust/crates/writer/src/pipeline/refresh.rs",
+    "proof::refresh::Refresh::start": "rust/crates/writer/src/pipeline/refresh.rs",
+    "proof::laws::opening_at_prefix": "verification/verus/segment_boundary/laws.rs",
+    "proof::laws::admission": "verification/verus/segment_boundary/laws.rs",
     "proof::position::TransactionKey::advances": "rust/crates/value/src/position/key.rs",
     "proof::position::TransactionKey::at_or_before": "rust/crates/value/src/position/key.rs",
     "proof::boundary::Boundary::through_tx": "rust/crates/fold-persisted/src/live/boundary.rs",
@@ -46,6 +52,79 @@
     "proof::laws::version_not_time": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
+    "skip_predecessor": {
+      "defect": "Treat every earlier prefix as the end of the sealed segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "find": "Some(next) if next == base",
+          "replace": "Some(next) if next <= base"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "function": "empty_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_predecessor_contract": {
+      "defect": "Change both writer code and contract to admit a gap that would fail replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "find": "Some(next) if next == base",
+          "replace": "Some(next) if next <= base"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "find": "out == (applied + 1 == base),",
+          "replace": "out == (applied + 1 <= base),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "opening_at_prefix",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "current_while_recovering": {
+      "defect": "Allow the recovering writer to check for a missing receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "find": "Self::Current if recovering => None,",
+          "replace": "Self::Current if recovering => Some(self),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "start_without_writer": {
+      "defect": "Let an absent writer defer a fence to a later append.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "find": "Self::Write if !serving => Some(Self::Read),",
+          "replace": "Self::Write if !serving => Some(Self::Write),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/refresh.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "repeat_position": {
       "defect": "Admit a second transaction at the same log position.",
       "mutate": [

@@ -11,6 +11,8 @@ pub mod sections;
 mod replay_order;
 #[path = "../../../rust/crates/tx/src/replay/cut.rs"]
 mod cut;
+#[path = "../../../rust/crates/writer/src/pipeline/refresh.rs"]
+mod refresh;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;

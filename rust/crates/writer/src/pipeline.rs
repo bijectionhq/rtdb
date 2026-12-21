@@ -55,6 +55,7 @@ pub mod read_pins;
 use sequencer::{Grant, GrantRequest, Predecessor, Sequencer};
 pub mod suspension;
 mod quarantine;
+mod refresh;
 mod replay;
 pub use flush::Parked;
 use flush::FlushCut;

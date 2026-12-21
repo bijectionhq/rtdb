@@ -7,7 +7,12 @@ class NativeDecisions(ShellCase):
     def test_opening_and_reservation(self):
         self.check_rejected_replacements(
             "boundary-basis", "the applied prefix selects the segment opening",
-            "if head != genesis.predecessor_end() {", ("if head > genesis.predecessor_end() {",))
+            "super::refresh::empty_at(head.0, genesis.base.0)", ("head < genesis.base",))
+        admission = "receipt refresh requires a current prefix before consulting the cold head or replaying"
+        self.check_rejected_replacements(
+            "multi-replay", admission, "self.refresh_as(Refresh::Current).await", ("self.refresh_as(Refresh::Read).await",))
+        self.check_rejected_replacements(
+            "multi-replay", admission, "self.seat.phase.recovering()) else {", ("false) else {",))
         self.check_rejected_replacements(
             "staged-publication", "a settled epoch checks the live serving opening and the entire reservation frontier",
             "writer.next == next(state.head)?", ("writer.next >= next(state.head)?",))

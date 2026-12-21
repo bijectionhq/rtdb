@@ -1226,3 +1226,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Native examples await `cargo test --locked -p rtdb-log --lib retained_range_carries_partial_evidence_over_trim_but_does_not_chase_new_writes`.
   Caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_retained_replay_requires_every_evidenced_position`.
   The proofs count decoded frames, trim restarts, passes and responses in one completed read. They assume authentic pages from a common history and exclude provider work and abandoned invocations.
+- refactor(writer): prove admission and exact segment opening against replay.
+  Run `cargo test --locked -p rtdb-writer --lib a_takeover_flushes_only_the_sibling_above_the_interrupted_publication` and `cd verification/rtdb && python3 -B -m unittest shell_tests.native_decisions.NativeDecisions.test_opening_and_reservation`.
+  The proof compares physical adjacency with replay of the actual boundary cut. Projection from the live seat and the asynchronous refresh remain outside that proof.

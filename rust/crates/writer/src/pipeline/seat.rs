@@ -548,7 +548,7 @@ pub(super) enum SegmentOpening {
 impl SegmentOpening {
     pub(super) fn at(genesis: &logkeeper_contract::SegmentGenesis, head: Lsn) -> Result<Self> {
         if head >= genesis.base { return Ok(Self::Written); }
-        if head != genesis.predecessor_end() {
+        if !super::refresh::empty_at(head.0, genesis.base.0) {
             return Err(Anomaly::from_code(crate::errors::ROOT_UNSETTLED, "The applied prefix does not reach the segment"));
         }
         Ok(match &genesis.predecessor {
