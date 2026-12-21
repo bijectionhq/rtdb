@@ -50,6 +50,8 @@
 -- Permission through 24 also requires retiring root 3 in this census.
 -- In the single-reader replica projection, publishing a later checkpoint preserves the veto until release, and authorization fences old acquisitions before completion.
 -- The matching session expires against its own renewal revision.
+-- Equal committed expiry observations can leave different local IO counts and opposite answers to dropping the successor slot.
+-- Acceptance of a native trim observation does not discharge the replica admission or replay clearance obligations.
 -- Closing the local slot excludes new IO and dropping it requires both started operations to finish, independently of session expiry.
 -- After expiry, the successor uses a distinct session registered at the completed cut and cites its own coverage revision on admission.
 -- At head 22 the ordinary register keeps the sealed boundary at six and the durable header at eleven can outlive replacement.

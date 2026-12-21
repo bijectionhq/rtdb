@@ -261,7 +261,7 @@ def ceasedTwo := closingTwo ++ [secondSlot 23 .drain, secondSlot 24 .drop,
   cas 25 12 24 (.session successorSession (.expire 9))]
 
 /-- The outstanding operation belongs to the second slot.
-Neither ledger expiry nor a second close of the first slot drains it. -/
+Expiry leaves the operation outstanding and close prevents a new start. -/
 theorem secondDrain :
     Native.verifyLedger closingTwo = .ok () ∧
     (Native.verifyLedger (closingTwo ++ [cas 23 12 24 (.session successorSession (.expire 9)),
@@ -712,5 +712,28 @@ theorem attributed :
     iff_of_false Admission.gates.2.2.1 denied, iff_of_true admitted path.bound.ge,
     (ReaderDuty.residual due path.release (by decide : 20 ≤ 24)).mp path.bound.ge,
     secondDrain.2.2.2⟩
+
+end RTDB.System.Multi.RewriteDrain
+
+namespace RTDB.System.Multi.RewriteDrain
+set_option maxRecDepth 16384
+set_option maxHeartbeats 8000000
+
+/-- Two prefixes with identical committed edits, including expiry at
+the same revision. A later drop separates the local histories.
+A trim observation alone checks head and monotonicity. -/
+theorem outstanding :
+    let expire := cas 25 12 24 (.session successorSession (.expire 9))
+    let pending := closingTwo ++ [expire]
+    let settled := closingTwo ++ [secondSlot 23 .drain, expire]
+    let drop := secondSlot 26 .drop
+    Native.verifyLedger pending = .ok () ∧
+    Native.verifyLedger settled = .ok () ∧
+    (Native.verifyLedger (pending ++ [drop])).toOption = none ∧
+    Native.verifyLedger (settled ++ [drop]) = .ok () ∧
+    Native.verifyLedger (closingTwo ++ [cas 23 12 24 (.trimReplica 20)]) = .ok () ∧
+    ¬ Reclaim.ReplicaTrimAdmission.mayAuthorize Admission.blocked 20 ∧
+    (held20 session).reach (.pos 20) :=
+  ⟨rfl, rfl, rfl, rfl, rfl, Admission.gates.2.2.1, (readerPath session).blocked.1⟩
 
 end RTDB.System.Multi.RewriteDrain
