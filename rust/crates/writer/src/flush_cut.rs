@@ -31,6 +31,8 @@ use {
 };
 use tokio_util::sync::CancellationToken;
 
+mod receipt;
+
 /// When the live index is cut: at `bytes` of live rows, or once its oldest batch is `max_age` old.
 /// Park and fork cut regardless of either.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -333,11 +335,9 @@ fn observe_receipt_horizons(
     use rtdb_format::batch::EventBatch;
 
     let events = EventBatch::new(page.clone())?;
-    for row in 0..events.len() {
-        if let Some(horizon) = rtdb_fold_persisted::live::receipt_horizon(&events.borrow_event(row)?)? {
-            *earliest = Some(earliest.map_or(horizon, |min| min.min(horizon)));
-        }
-    }
+    *earliest = receipt::observe(*earliest, events.len(), |row| {
+        rtdb_fold_persisted::live::receipt_horizon(&events.borrow_event(row)?)
+    })?;
     Ok(())
 }
 

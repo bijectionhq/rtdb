@@ -3574,7 +3574,10 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## P7-06-quiet-receipt-reclamation Quiet receipt files and quiet databases reclaim without looping or starving erasure
 
 - status: todo
-- note: Phase 7 lane 06, reconciled in Phase 8 lane 12. Source only; nothing was compiled, tested, proved or checked. Codex-owned proof task.
+- The [Verus area](verification/verus/retry_identity/proof.rs) checks the production writer page fold, the combiner used by the compactor and the complete expiration filter.
+  At every witnessed floor a valid file summary reports exactly whether the filter shortens the file. The resulting summary is never due at that floor.
+  Equal summaries are necessary and sufficient for all such answers, and every bounded horizon plus the perpetual case occurs on a singleton file.
+  The proof assumes a faithful projection from the physical pages. File selection, publication of empty outputs and eventual scheduling need separate arguments.
 - files: `rust/crates/catalog/proto/publication.proto` (`Summary.earliest_retry_horizon`), `rust/crates/writer/src/flush_cut.rs`, `rust/crates/maintenance/src/merge/layout.rs`, `rust/crates/maintenance/src/job.rs` (`plan_receipt_reclamation_jobs`, `JobRank::ReceiptReclamation`), `rust/crates/maintenance/src/key_tables.rs` (`publish_outputs`), `rust/crates/maintenance/src/jobs/domain.rs` (`receipt_work`), `rust/crates/writer/src/due.rs`, `rust/crates/writer/src/pipeline/{erasure.rs, writer.rs}`, `rust/crates/cell-due/src/due.rs`, `rust/crates/cell/src/agent/residency.rs`.
 - model: `FileSummary.earliest_h = min { h | row ∈ file ∧ row.col_h = Some h }`. Planner selects untaken `rtdb$receipts` files at `level ≥ 1` with `earliest_h ≤ lo` (and `masked ∨ ¬tainted`), capped by `RECEIPT_RECLAMATION_REWRITES_PER_PLAN`.
 - obligation:

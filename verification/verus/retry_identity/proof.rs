@@ -1,10 +1,17 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
 
 #[path = "../../../rust/crates/value/src/retry_identity/ledger.rs"]
 mod ledger;
+
+use ledger as retry_identity;
+
+#[path = "../../../rust/crates/writer/src/flush_cut/receipt.rs"]
+mod flush;
 
 use ledger::{ReceiptKey, RetryIdentity, RetryWindow, bounded, decode, expired, inspect, is_bounded,
     is_perpetual, nonce_ok, nonzero, opens, payload_ok, perpetual, prefix, receipt_horizon};
@@ -225,6 +232,164 @@ fn fresh_sample_does_not_change_the_prior_lookup(h: Timestamp, nonce: &[u8], fol
         let fresh = key.check_window(h, Some(folded), 0);
         assert(status is None && fresh == RetryWindow::Expired(h));
     }
+}
+
+spec fn page(heights: Seq<Option<Timestamp>>) -> flush::Rows<()> {
+    Seq::new(heights.len(), |i: int| Ok(heights[i]))
+}
+
+spec fn eligible(heights: Seq<Option<Timestamp>>, floor: Option<Timestamp>) -> bool {
+    exists|i: int| 0 <= i < heights.len() && ledger::reached(#[trigger] heights[i], floor)
+}
+
+/// Exercise the production page fold with a concrete read projection.
+fn summarize(prior: Option<Timestamp>, values: &[Option<Timestamp>]) -> (out: Option<Timestamp>)
+    ensures forall|w: Option<Timestamp>| #[trigger] ledger::reached(out, w) == (ledger::reached(prior, w) || eligible(values@, w)),
+{
+    let read = |i: usize| -> (reply: Result<Option<Timestamp>, ()>)
+        requires i < values@.len(),
+        ensures reply == Ok(values@[i as int]),
+    { Ok(values[i]) };
+    let ghost rows = page(values@);
+    assert(flush::observations(read, rows));
+    let found = flush::observe(prior, values.len(), read, Ghost(rows));
+    assert(found is Ok);
+    assert forall|w: Option<Timestamp>| flush::due(rows, rows.len() as int, w)
+        == #[trigger] eligible(values@, w) by {
+        if eligible(values@, w) {
+            let i = choose|i: int| 0 <= i < values@.len() && ledger::reached(#[trigger] values@[i], w);
+            assert(rows[i] == Ok(values@[i]));
+        }
+    }
+    found.unwrap()
+}
+
+/// This observation language asks only whether some receipt in the file
+/// is due. Distinct file summaries are distinguished by a single floor,
+/// even if one of the files contains only perpetual receipts.
+fn file_summary_quotient(left: &[Option<Timestamp>], right: &[Option<Timestamp>]) {
+    let a = summarize(None, left);
+    let b = summarize(None, right);
+    let witness = ledger::earlier_horizon(a, b);
+    let first = expired(a, witness);
+    let second = expired(b, witness);
+    assert(a != b ==> first != second && eligible(left@, witness) != eligible(right@, witness));
+    assert forall|w: Option<Timestamp>| a == b implies #[trigger] eligible(left@, w) == eligible(right@, w) by {
+        assert(eligible(left@, w) == ledger::reached(a, w));
+        assert(eligible(right@, w) == ledger::reached(b, w));
+    }
+    assert((a == b) <==> (forall|w: Option<Timestamp>| #[trigger] eligible(left@, w) == eligible(right@, w)));
+}
+
+/// The physical page boundary does not change the file statistic.
+fn split_file(left: &[Option<Timestamp>], right: &[Option<Timestamp>], all: &[Option<Timestamp>])
+    requires all@ == left@ + right@,
+{
+    let a = summarize(None, left);
+    let b = summarize(None, right);
+    let streamed = summarize(a, right);
+    let combined = ledger::earlier_horizon(a, b);
+    let direct = summarize(None, all);
+    let w = ledger::earlier_horizon(combined, direct);
+    assert(eligible(all@, w) == (eligible(left@, w) || eligible(right@, w))) by {
+        if eligible(all@, w) {
+            let i = choose|i: int| 0 <= i < all@.len() && ledger::reached(#[trigger] all@[i], w);
+            if i < left@.len() {
+                assert(all@[i] == left@[i]);
+            } else {
+                assert(all@[i] == right@[i - left@.len()]);
+            }
+        }
+        if eligible(right@, w) {
+            let i = choose|i: int| 0 <= i < right@.len() && ledger::reached(#[trigger] right@[i], w);
+            assert(all@[i + left@.len()] == right@[i]);
+        }
+        if eligible(left@, w) {
+            let i = choose|i: int| 0 <= i < left@.len() && ledger::reached(#[trigger] left@[i], w);
+            assert(all@[i] == left@[i]);
+        }
+    }
+    assert(ledger::reached(combined, w) == ledger::reached(direct, w));
+    assert(combined == direct);
+    let test = ledger::earlier_horizon(streamed, combined);
+    assert(ledger::reached(streamed, test) == ledger::reached(combined, test));
+    assert(streamed == direct);
+}
+
+/// Every allowed deadline and the perpetual case are realized by one
+/// canonical key. The quotient has no unreachable threshold values.
+fn singleton_threshold(threshold: Option<Timestamp>)
+    requires threshold matches Some(t) ==> t.0 >= 0,
+{
+    let nonce = [1u8; 16];
+    assert(nonce@[0] != 0);
+    let key = match threshold {
+        Some(h) => {
+            let opened = bounded(h, &nonce);
+            assert(opened is Ok);
+            let Ok(key) = opened else { return };
+            RetryIdentity::Bounded(key)
+        },
+        None => {
+            let opened = perpetual(&nonce);
+            assert(opened is Ok);
+            let Ok(key) = opened else { return };
+            RetryIdentity::Perpetual(key)
+        },
+    };
+    let checked = receipt_horizon(ReceiptKey::Visible(key.as_bytes()), None);
+    assert(checked == Ok::<Option<Timestamp>, ledger::Invalid>(threshold));
+    let Ok(column) = checked else { return };
+    let page = [column];
+    let summary = summarize(None, &page);
+    let w = ledger::earlier_horizon(summary, threshold);
+    assert(ledger::reached(summary, w) == ledger::reached(threshold, w));
+    assert(summary == threshold);
+}
+
+proof fn filter_changes(values: Seq<Option<Timestamp>>, floor: Option<Timestamp>)
+    ensures ({
+        let kept = values.filter(ledger::survives(|t: Option<Timestamp>| t, floor));
+        &&& kept.len() <= values.len()
+        &&& (kept.len() < values.len()) == eligible(values, floor)
+        &&& (kept != values) == eligible(values, floor)
+    }),
+    decreases values.len(),
+{
+    let live = ledger::survives(|t: Option<Timestamp>| t, floor);
+    if values.len() == 0 {
+        assert(values.filter(live) =~= values);
+    } else {
+        let prefix = values.drop_last();
+        let last = values.last();
+        filter_changes(prefix, floor);
+        assert(values =~= prefix.push(last));
+        prefix.lemma_filter_push(last, live);
+        assert(eligible(values, floor) == (eligible(prefix, floor) || ledger::reached(last, floor)));
+    }
+}
+
+/// The summary sends the planner to exactly those files whose receipt
+/// pass changes the physical row sequence at this witnessed bound.
+fn summary_drives_filter(values: &mut Vec<Option<Timestamp>>, floor: Option<Timestamp>) {
+    let summary = summarize(None, values.as_slice());
+    let due = expired(summary, floor);
+    let read = |t: &Option<Timestamp>| -> (answer: Option<Timestamp>)
+        ensures answer == *t,
+    { *t };
+    let ghost view = |t: Option<Timestamp>| t;
+    proof { filter_changes(values@, floor); }
+    assert(ledger::column(read, view));
+    ledger::retain_unexpired(values, floor, read, Ghost(view));
+    assert(due == (values@ != old(values)@));
+    assert(due == (values@.len() < old(values)@.len()));
+    let remaining = summarize(None, values.as_slice());
+    let again = expired(remaining, floor);
+    proof {
+        absorb_rewrite(old(values)@, view, floor, floor);
+        filter_changes(values@, floor);
+    }
+    assert(!again);
 }
 
 /// A recovered root has folded every planning root still visible to it.

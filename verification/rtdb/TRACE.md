@@ -752,6 +752,12 @@ The [shared event reader](../../rust/crates/fold-persisted/src/live/rows.rs) pas
 `retain_unexpired` is the production in-place filter. It preserves the exact survivor sequence, including order and multiplicity.
 `successive_jobs` runs this loop for any finite list of prior passes whose bounds the final pass covers, even out of order.
 The result equals a single final pass. For every nonnegative planning bound, `rollback_loses_a_live_receipt` constructs a bounded key distinguishing a weaker recovered bound.
+The [writer page fold](../../rust/crates/writer/src/flush_cut/receipt.rs) either returns the first invalid row's error or extends the file's minimum bounded horizon.
+`split_file` equates a streamed fold, combined page summaries and the unsplit fold.
+`file_summary_quotient` asks whether any receipt is due at each possible witnessed floor. Equal answers at all floors are equivalent to equal summaries.
+The earlier of two distinct summaries gives a distinguishing floor, and `singleton_threshold` realizes every nonnegative threshold and the perpetual case with one key.
+`summary_drives_filter` connects this decision to a strict decrease in the production filter's output length.
+Folding that output again rules out a second receipt rewrite at the same floor.
 The proof still needs faithful event decoding, preservation of the checked column across physical redaction, and a nondecreasing recovered bound.
 Transport, serde, anomaly projection and extraction of these inputs are outside this area.
 Cell.ReceiptRace.Clock.recurrent_batch counts missed visits to one target across intervening completed batches after the last interruption.

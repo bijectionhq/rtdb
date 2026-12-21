@@ -145,8 +145,9 @@ impl FinalWriter<'_> {
         let mut zm_builder = PageZoneMapBuilder::new(&self.zone_map_salt);
         for row in 0..events.len() {
             let event = events.borrow_event(row)?;
-            if is_receipts && let Some(horizon) = rtdb_fold_persisted::live::receipt_horizon(&event)? {
-                self.earliest_retry_horizon = Some(self.earliest_retry_horizon.map_or(horizon, |min| min.min(horizon)));
+            if is_receipts {
+                let horizon = rtdb_fold_persisted::live::receipt_horizon(&event)?;
+                self.earliest_retry_horizon = rtdb_value::retry_identity::earlier_horizon(self.earliest_retry_horizon, horizon);
             }
             let units = rtdb_catalog::erasure_units_of(self.table, &event, self.memory)?;
             self.ownership.observe(&units);

@@ -58,7 +58,15 @@
     "proof::ledger::retain_unexpired": "rust/crates/value/src/retry_identity/ledger.rs",
     "proof::absorb_rewrite": "verification/verus/retry_identity/proof.rs",
     "proof::successive_jobs": "verification/verus/retry_identity/proof.rs",
-    "proof::rollback_loses_a_live_receipt": "verification/verus/retry_identity/proof.rs"
+    "proof::rollback_loses_a_live_receipt": "verification/verus/retry_identity/proof.rs",
+    "proof::ledger::earlier_horizon": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::summarize": "verification/verus/retry_identity/proof.rs",
+    "proof::file_summary_quotient": "verification/verus/retry_identity/proof.rs",
+    "proof::filter_changes": "verification/verus/retry_identity/proof.rs",
+    "proof::summary_drives_filter": "verification/verus/retry_identity/proof.rs",
+    "proof::split_file": "verification/verus/retry_identity/proof.rs",
+    "proof::singleton_threshold": "verification/verus/retry_identity/proof.rs",
+    "proof::flush::observe": "rust/crates/writer/src/flush_cut/receipt.rs"
   },
   "controls": {
     "untagged_opens_as_perpetual": {
@@ -191,6 +199,21 @@
         {
           "file": "verification/verus/retry_identity/proof.rs",
           "function": "rollback_loses_a_live_receipt",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/retry_identity/proof.rs",
+          "function": "file_summary_quotient",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/retry_identity/proof.rs",
+          "function": "singleton_threshold",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/retry_identity/proof.rs",
+          "function": "split_file",
           "category": "assertion failed"
         }
       ]
@@ -413,6 +436,74 @@
           "file": "rust/crates/value/src/retry_identity/ledger.rs",
           "function": "retain_unexpired",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "later_summary": {
+      "defect": "The planner cannot see the earlier of two deadlines.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "(Some(a), Some(b)) if a.0 <= b.0 => prior,",
+          "replace": "(Some(a), Some(b)) if a.0 >= b.0 => prior,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "earlier_horizon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_earlier_pages": {
+      "defect": "A new page discards a previous file deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/receipt.rs",
+          "find": "let mut summary = prior;",
+          "replace": "let mut summary = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/receipt.rs",
+          "function": "observe",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "last_file_row_wins": {
+      "defect": "A perpetual row can erase a bounded deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/receipt.rs",
+          "find": "summary = earlier_horizon(summary, next);",
+          "replace": "summary = next;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/receipt.rs",
+          "function": "observe",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "ignore_bad_row": {
+      "defect": "An invalid row can pass as a perpetual row.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/receipt.rs",
+          "find": "let next = read(at)?;",
+          "replace": "let next = read(at).unwrap_or(None);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/flush_cut/receipt.rs",
+          "function": "observe",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

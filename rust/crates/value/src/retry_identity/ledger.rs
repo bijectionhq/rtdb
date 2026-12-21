@@ -191,6 +191,14 @@ pub open spec fn reached(key: Option<Timestamp>, floor: Option<Timestamp>) -> bo
     }
 }
 
+pub open spec fn earliest(a: Option<Timestamp>, b: Option<Timestamp>) -> Option<Timestamp> {
+    match (a, b) {
+        (None, _) => b,
+        (_, None) => a,
+        (Some(x), Some(y)) => if x.0 <= y.0 { a } else { b },
+    }
+}
+
 pub open spec fn agrees(key: ReceiptKey, stored: Option<Timestamp>) -> bool {
     match key {
         ReceiptKey::Visible(bytes) =>
@@ -538,6 +546,22 @@ pub fn expired(horizon: Option<Timestamp>, witnessed: Option<Timestamp>) -> bool
     match (horizon, witnessed) {
         (Some(h), Some(w)) => w.0 >= h.0,
         _ => false,
+    }
+}
+
+/// Extend a file summary or combine two summaries. No bounded deadline
+/// means the summary is empty, even when perpetual receipts are present.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == earliest(prior, next),
+        forall|w: Option<Timestamp>| #[trigger] reached(out, w)
+            == (reached(prior, w) || reached(next, w)),
+))]
+pub fn earlier_horizon(prior: Option<Timestamp>, next: Option<Timestamp>) -> Option<Timestamp> {
+    match (prior, next) {
+        (Some(a), Some(b)) if a.0 <= b.0 => prior,
+        (_, None) => prior,
+        _ => next,
     }
 }
 
