@@ -294,6 +294,36 @@ theorem second_reader (positive : 0 < cut) (applied : cut ≤ head) :
   · intro p lo hi
     exact .seed (.inr (.inr ⟨2, _, live, .inr (.inr ⟨cut + 1, p, rfl, rfl, lo, hi⟩)⟩))
 
+/-- Even deleting just the first record while the original hold remains
+breaks the invariant. The same fresh session loses an enabled request.
+The counterfactual floor update is deliberately not a legal Step. -/
+theorem first_loss (positive : 0 < cut) (applied : cut ≤ head) :
+    let s := atHead image cut head
+    let early : State := { s with floor := 1 }
+    let ask := Op.retain (.session image.incarnation) 2 (replayTarget 0)
+    s.inv ∧ trimBound s = 0 ∧ ¬ early.inv ∧
+    (∃ next, apply s none ask = .ok next) ∧ apply early none ask = .error .belowFloor := by
+  intro s early ask
+  have inv : s.inv :=
+    ⟨fun _ _ h => h.elim id id, fun _ pos hi => (Nat.not_lt_of_ge hi pos).elim,
+      fun _ h => h⟩
+  have blocked : ¬ TrimSafe s 1 :=
+    suffix_blocker (s := s) (id := 1) (root := reader) (after := 0)
+      ⟨rfl, rfl, rfl⟩ rfl (by decide) (Nat.le_trans positive applied)
+  have zero : trimBound s = 0 := by
+    have none : ¬ 1 ≤ trimBound s := fun pos =>
+      blocked ((trim_bound_iff (s := s) (through := 1) (Nat.le_trans positive applied)).mp pos)
+    omega
+  have covered : Subset (s.expand (replayTarget 0)) s.reach :=
+    fun _ h => .seed (.inr (.inr ⟨1, reader, ⟨rfl, rfl, rfl⟩, h⟩))
+  have valid : (replayTarget 0).valid s := by
+    simp [Target.valid, replayTarget, s, atHead]
+  exact ⟨inv, zero, fun bad => blocked bad.2.1,
+    ⟨_, held_targets_admit s (.session image.incarnation) 2 _ none inv rfl rfl rfl
+      valid rfl (by intro h; cases h) covered⟩,
+    stale_reacquire (s := early) (after := 0) (by exact Nat.zero_lt_succ 0)
+      image.incarnation 2 rfl rfl rfl⟩
+
 end Replacement
 
 theorem authenticated_checkpoint_dependencies {s : State} {id : RootId} {root : Root}
