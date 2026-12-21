@@ -362,12 +362,17 @@ impl RootRegister {
         self.covered.iter().map(|record| record.root)
     }
 
+    /// Keep a sealed winner's whole-image digest attached during recovery selection.
+    pub fn published_objects(&self) -> impl Iterator<Item = (&RegisteredRoot, Option<&[u8; 32]>)> + '_ {
+        self.covered.iter().map(|record| (&record.root, match &record.evidence {
+            Coverage::Seal { object } => Some(object),
+            Coverage::ImportedBirth | Coverage::Log { .. } => None,
+        }))
+    }
+
     /// A sealed observation binds the whole image in addition to its catalog.
     pub fn sealed_object(&self, root: RegisteredRoot) -> Option<[u8; 32]> {
-        self.covered.iter().find_map(|record| match record.evidence {
-            Coverage::Seal { object } if record.root == root => Some(object),
-            _ => None,
-        })
+        self.published_objects().find_map(|(held, object)| if *held == root { object.copied() } else { None })
     }
 
     pub fn protected(&self) -> impl Iterator<Item = &RegisteredRoot> {
@@ -2929,6 +2934,24 @@ fn malformed_disposal() -> Anomaly {
 mod tests {
     use std::sync::Arc;
     use super::*;
+
+    #[test]
+    fn published_objects_keep_seals_with_their_catalog_and_exclude_pending_twins() {
+        let log = (11, [1; 32]);
+        let sealed = (6, [2; 32]);
+        let mut register = RootRegister {
+            covered: vec![
+                CoveredRoot { root: log, evidence: Coverage::Log { publication: 14, covered: 15 } },
+                CoveredRoot { root: sealed, evidence: Coverage::Seal { object: [3; 32] } },
+            ],
+            ..RootRegister::default()
+        };
+        assert_eq!(register.protect((6, [4; 32])), Some(sealed));
+        let read = RootRegister::decode(&register.encode().unwrap()).unwrap();
+        assert_eq!(read.published_objects().collect::<Vec<_>>(), vec![(&log, None), (&sealed, Some(&[3; 32]))]);
+        assert_eq!(read.sealed_object(sealed), Some([3; 32]));
+        assert_eq!(read.sealed_object(log), None);
+    }
 
     fn retired_object(name: &str) -> RetiredObject {
         RetiredObject::from_key(ObjectKey::new(format!("~objects/{}/{name}", Uuid::from_u128(5).simple())).unwrap()).unwrap()

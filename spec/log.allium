@@ -231,6 +231,7 @@
 -- A pinned observed_frame never consults a later head, even for birth.
 -- When point evidence falls back to the seal archive after a nominated segment is released, the archived frame's genesis must match the nominated segment's exact genesis.
 -- For live retirement the current register must still publish the selected catalog digest at the physical cut.
+-- Recovery visits published identities in descending order with each optional whole-object seal from that same validated row.
 -- The writer carries the corresponding full checkpoint reference from that same stored image into the log guard.
 -- A pending catalog or the hash of the encoded reference in place of its catalog digest cannot satisfy this check.
 -- An installed parked predecessor can separately establish coverage from the walked chain.

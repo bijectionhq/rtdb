@@ -27,26 +27,23 @@ pub struct PublishedCheckpoint {
     catalog: [u8; 32],
 }
 
-enum PublishedName<'a> {
-    Applied(&'a RootPublish),
-    Registered(RegisteredRoot),
-}
-
 impl PublishedCheckpoint {
     /// The checkpoint of `db`'s root `publish` names, carried by the object of exactly that publication. `None` while the
     /// register does not record the root as published, and when its object is absent or carries no checkpoint.
     pub async fn of(store: &UnitStore, db: Uuid, publish: &RootPublish) -> Result<Option<Self>> {
         let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else { return Ok(None) };
-        Self::carried(store, db, &register, PublishedName::Applied(publish)).await
+        let root = (publish.through.0, publish.root);
+        let Some(entry) = register.published_objects().find(|(held, _)| **held == root) else { return Ok(None) };
+        Self::carried(store, db, entry, RootNamed::Publication(publish)).await
     }
 
     /// Hand over only an installed seal's own bytes when the register names them.
     pub async fn newest_in(store: &UnitStore, db: Uuid, segment: SegmentId) -> Result<Option<Self>> {
         let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else { return Ok(None) };
-        let mut roots: Vec<_> = register.root_published().collect();
-        roots.sort_unstable_by(|a, b| b.cmp(a));
-        for root in roots {
-            let published = Self::carried(store, db, &register, PublishedName::Registered(root)).await?;
+        let mut roots: Vec<_> = register.published_objects().collect();
+        roots.sort_unstable_by(|a, b| b.0.cmp(a.0));
+        for (root, sealed) in roots {
+            let published = Self::carried(store, db, (root, sealed), RootNamed::Catalog(root.1)).await?;
             if let Some(published) = published.filter(|published| published.checkpoint.genesis().id() == segment) {
                 return Ok(Some(published));
             }
@@ -55,19 +52,12 @@ impl PublishedCheckpoint {
     }
 
     /// Resolve the applied publication or an entry enumerated from this register.
-    async fn carried(store: &UnitStore, db: Uuid, register: &RootRegister, name: PublishedName<'_>) -> Result<Option<Self>> {
-        let (root, named) = match name {
-            PublishedName::Applied(publish) => {
-                let root = (publish.through.0, publish.root);
-                if !register.root_published().any(|published| published == root) { return Ok(None); }
-                (root, RootNamed::Publication(publish))
-            }
-            PublishedName::Registered(root) => (root, RootNamed::Catalog(root.1)),
-        };
+    async fn carried(
+        store: &UnitStore, db: Uuid, (root, sealed): (&RegisteredRoot, Option<&[u8; 32]>), named: RootNamed<'_>,
+    ) -> Result<Option<Self>> {
         let through = Lsn(root.0);
-        let sealed = register.sealed_object(root);
         let keys = object_keys_at(store, db, through).await?;
-        let selector = sealed.map_or(named, RootNamed::Object);
+        let selector = sealed.copied().map_or(named, RootNamed::Object);
         let Some(image) = select_image(store, db, keys, Some(selector)).await? else { return Ok(None) };
         // Only a seal displaced the publication predicate during selection.
         if sealed.is_some() && !named.names(&image)? { return Ok(None); }
