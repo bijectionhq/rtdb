@@ -573,28 +573,77 @@ private def checked3 : VerifiedBatch hash plain (fun _ r => r) (signed row)
       change [row 2, row 3] = plain (.node (merkle plain [[row 2]]) (merkle plain [[row 3]]))
       rw [merkle, merkle] <;> rfl) rfl
 
-def evidence3 : VerifiedAppendEvidence hash [] plain (fun _ r => r) (signed row)
-    (states row 12) ((line row).prefixAt 12).tenure ((line row).prefixAt 12).sync Int.ofNat
-    (expectation (batch3 row)) (inputs3 row) (batch3 row) [] (reports (batch3 row)) fact3 where
-  toVerifiedBatch := checked3 row
-  prevChainMatches := rfl
-  logMatchesEncrypted := by
-    dsimp only
-    intro i hi
-    change i < 2 at hi
-    rcases (show i = 0 ∨ i = 1 by omega) with rfl | rfl <;> rfl
-  trace := ((line row).prefixAt 12).rooted.syncTrace
-  stepTimeMono := fun _ _ h => Int.ofNat_le.mpr h
-  factRecorded := ack3 row
-  factWriter := rfl
-  factSeg := rfl
-  factEnd := rfl
-  factMatchesAcceptances := fun k _ => congrFun (counted (batch3 row)).symm k
+/-- Lift the exact accepting edge only as far as the writer's input cut. -/
+private theorem heldTicket {n cut k p : Nat} {d : List R}
+    (h : n < 33) (le : n + 1 ≤ cut)
+    (hg : (native row (n+1)).gen 1 = some genesis) (lo : 1 ≤ p)
+    (old : (native row n).aacc k 1 < p) (held : p ≤ (native row (n+1)).aacc k 1)
+    (chain : chainTo hash [] ((native row (n+1)).log 1) p = d) :
+    ((nativeLine row).prefixAt cut).sync ⟨1, p, d⟩ k = some n := by
+  subst d
+  exact (((nativeLine row).interval le).syncExtends inj
+    ((nativeLine row).prefixAt (n+1)).rooted.syncTrace).keepsSync _ _ _
+      (native_ticket row (k := k) (p := p) h hg lo old held).2
 
-def evidence6 : VerifiedAppendEvidence hash [] plain (fun _ r => r) (signed row)
-    (states row 22) ((line row).prefixAt 22).tenure ((line row).prefixAt 22).sync Int.ofNat
-    (expectation (batch6 row)) (inputs6 row) (batch6 row) [] (reports (batch6 row)) fact6 where
-  toVerifiedBatch := checkedBatch row (gen := (states row 22).gen) rfl (batch6 row) (inputs6 row)
+theorem native_reports_three :
+    ((nativeLine row).prefixAt 15).sync ⟨1, 3, (batch3 row).chain⟩ 1 = some 12 ∧
+    ((nativeLine row).prefixAt 15).sync ⟨1, 3, (batch3 row).chain⟩ 2 = some 14 :=
+  ⟨heldTicket row (cut := 15) (k := 1) (p := 3) (show 12 < 33 by decide) (by decide) rfl (by decide)
+     (show 2 < 3 by decide) (Nat.le_refl 3) rfl,
+   heldTicket row (cut := 15) (k := 2) (p := 3) (show 14 < 33 by decide) (by decide) rfl (by decide)
+     (show 2 < 3 by decide) (Nat.le_refl 3) rfl⟩
+
+/-- The suffix was written in full before the first holder advanced.
+Each member then crossed the three positions in order, without an
+intermediate writer fact. -/
+theorem native_suffix {p : Nat} (lo : 4 ≤ p) (hi : p ≤ 6) :
+    let op : AppendOp (List R) := ⟨1, p, chainTo hash [] ((native row 26).log 1) p⟩
+    ((nativeLine row).prefixAt 32).sync op 1 = some (p + 22) ∧
+    ((nativeLine row).prefixAt 32).sync op 2 = some (p + 25) := by
+  dsimp only
+  constructor
+  · refine heldTicket row (n := p + 22) (cut := 32) (k := 1) (p := p)
+      (by omega) (by omega) ?_ (by omega) ?_ ?_ ?_ <;>
+      rcases (show p = 4 ∨ p = 5 ∨ p = 6 by omega) with rfl | rfl | rfl <;>
+      first | rfl | exact Nat.le_refl _ | exact Nat.lt_succ_self _
+  · refine heldTicket row (n := p + 25) (cut := 32) (k := 2) (p := p)
+      (by omega) (by omega) ?_ (by omega) ?_ ?_ ?_ <;>
+      rcases (show p = 4 ∨ p = 5 ∨ p = 6 by omega) with rfl | rfl | rfl <;>
+      first | rfl | exact Nat.le_refl _ | exact Nat.lt_succ_self _
+
+theorem native_reports_six :
+    ((nativeLine row).prefixAt 32).sync ⟨1, 6, (batch6 row).chain⟩ 1 = some 28 ∧
+    ((nativeLine row).prefixAt 32).sync ⟨1, 6, (batch6 row).chain⟩ 2 = some 31 :=
+  native_suffix row (show 4 ≤ 6 by decide) (Nat.le_refl 6)
+
+/-- Recover both the predecessor and every stored row from the two
+pre-report tickets. The observed writer fact is not an input. -/
+private theorem priorOpening {cut left right : Nat} {b : BatchSeal (List R)}
+    {xs : List (Input R R)}
+    (v : VerifiedBatch hash plain (fun _ r => r) (signed row) (native row cut).gen
+      (expectation b) xs b [] (reports b))
+    (ordered : (native row cut).wcommit 1 ≤ b.last)
+    (tickets : ((nativeLine row).prefixAt cut).sync ⟨1, b.last, b.chain⟩ 1 = some left ∧
+      ((nativeLine row).prefixAt cut).sync ⟨1, b.last, b.chain⟩ 2 = some right) :
+    b.previous = chainTo hash [] ((native row cut).log 1) ((expectation b).atPos - 1) ∧
+    (let stored := _root_.Logkeeper.Plain.encrypt (fun _ r => r) (expectation b).atPos xs
+     ∀ i (hi : i < stored.length),
+       (native row cut).log 1 ((expectation b).atPos + i) = (stored[i]'hi).bytes) := by
+  have released : ∀ a ∈ reports b, ∃ t,
+      ((nativeLine row).prefixAt cut).sync ⟨1, a.accepted, a.chain⟩ a.keeper = some t := by
+    intro a ha
+    simp only [reports, List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl
+    · exact ⟨left, tickets.1⟩
+    · exact ⟨right, tickets.2⟩
+  obtain ⟨_, _, ⟨ev⟩⟩ := VerifiedBatch.commit (s := native row cut) (clock := Int.ofNat)
+    v inj ((nativeLine row).prefixAt cut).tenure ((nativeLine row).prefixAt cut).rooted.syncTrace
+    (fun _ _ h => Int.ofNat_le.mpr h) ordered released
+  exact ⟨ev.prevChainMatches, ev.logMatchesEncrypted⟩
+
+private def checked6 : VerifiedBatch hash plain (fun _ r => r) (signed row)
+    (native row 32).gen (expectation (batch6 row)) (inputs6 row) (batch6 row) [] (reports (batch6 row)) :=
+  checkedBatch row (gen := (native row 32).gen) rfl (batch6 row) (inputs6 row)
     ⟨rfl, rfl, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)⟩
     (show 0 < 3 by decide) (show 3 ≤ 4096 by decide) rfl (Nat.le_refl 6)
     (by
@@ -608,13 +657,34 @@ def evidence6 : VerifiedAppendEvidence hash [] plain (fun _ r => r) (signed row)
       simp only [List.length_cons, List.length_nil, h2, List.take_succ_cons, List.take_zero,
         List.drop_succ_cons, List.drop_zero, merkle, plain]
       rfl) rfl
-  prevChainMatches := rfl
-  logMatchesEncrypted := by
-    dsimp only
-    intro i hi
-    change i < 3 at hi
-    rcases (show i = 0 ∨ i = 1 ∨ i = 2 by omega) with rfl | rfl | rfl <;> rfl
-  trace := ((line row).prefixAt 22).rooted.syncTrace
+
+def evidence3 : VerifiedAppendEvidence hash [] plain (fun _ r => r) (signed row)
+    (states row 12) ((line row).prefixAt 12).tenure ((line row).prefixAt 12).sync Int.ofNat
+    (expectation (batch3 row)) (inputs3 row) (batch3 row) [] (reports (batch3 row)) fact3 where
+  toVerifiedBatch := checked3 row
+  prevChainMatches := (priorOpening row (cut := 15) (checked3 row)
+    (show 1 ≤ 3 by decide) (native_reports_three row)).1
+  logMatchesEncrypted := (priorOpening row (cut := 15) (checked3 row)
+    (show 1 ≤ 3 by decide) (native_reports_three row)).2
+  trace := (native_step row (show 15 < 33 by decide)).liftSyncTrace
+    ((nativeLine row).prefixAt 15).rooted.syncTrace
+  stepTimeMono := fun _ _ h => Int.ofNat_le.mpr h
+  factRecorded := ack3 row
+  factWriter := rfl
+  factSeg := rfl
+  factEnd := rfl
+  factMatchesAcceptances := fun k _ => congrFun (counted (batch3 row)).symm k
+
+def evidence6 : VerifiedAppendEvidence hash [] plain (fun _ r => r) (signed row)
+    (states row 22) ((line row).prefixAt 22).tenure ((line row).prefixAt 22).sync Int.ofNat
+    (expectation (batch6 row)) (inputs6 row) (batch6 row) [] (reports (batch6 row)) fact6 where
+  toVerifiedBatch := checked6 row
+  prevChainMatches := (priorOpening row (cut := 32) (checked6 row)
+    (show 3 ≤ 6 by decide) (native_reports_six row)).1
+  logMatchesEncrypted := (priorOpening row (cut := 32) (checked6 row)
+    (show 3 ≤ 6 by decide) (native_reports_six row)).2
+  trace := (native_step row (show 32 < 33 by decide)).liftSyncTrace
+    ((nativeLine row).prefixAt 32).rooted.syncTrace
   stepTimeMono := fun _ _ h => Int.ofNat_le.mpr h
   factRecorded := ack6 row
   factWriter := rfl

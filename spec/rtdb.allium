@@ -1555,6 +1555,9 @@ guarantee BoundedResources {
 -- HistoryA.nativeLine retains each keeper transition from the empty prefix, then stutters after cut 33.
 -- The two sampled states are cuts 16 and 33, never the starting state or a clock shared with replica submissions.
 -- A newly accepted position gets its own member and chain ticket on that transition (native_ticket, unchecked).
+-- The two tip tickets at 12 and 14 precede report 15, and those at 28 and 31 precede report 32.
+-- The writer uses those tickets to recover packet rows before recording the fact (native_reports_three and native_reports_six, unchecked).
+-- HistoryA.voter_coverage3 and voter_times3 concern the pre-report voters, without assuming later receipt delivery.
 -- HistoryA.evidence3 and evidence6 use the original voter pair and the ordered plaintext list at observations twelve and twenty-two.
 -- HistoryA.reported3 dates the two original keeper syncs before writer step fifteen, independently of the observer index twelve.
 -- Placement.first_packet opens physical slot two at flattened index one even after the checkpoint replaces its readable segment.
