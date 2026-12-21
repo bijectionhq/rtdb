@@ -1093,6 +1093,45 @@ def prepareSubmissionWithEraseRanges (port : ProgramPort S V) (m : Machine S (Ba
     | [], some ticket => return .writes (h.length + 1) ⟨⟨t, [], some ticket, none⟩, .inr rfl⟩
     | first :: rest, k => return .writes (h.length + 1) ⟨⟨t, first :: rest, k, none⟩, .inl (by simp)⟩
 
+/-- Already selected literal writes need neither a counter nor an assertion
+lookup. Preserve order and multiplicity, including the keyed empty arm. -/
+def literalWrites (ops : List (Op V)) : ProposedOp V :=
+  ops.foldr (fun op tail => .sequence (.write op) tail) .empty
+
+theorem run_literalWrites (port : ProgramPort S V) (state : S) (ops : List (Op V)) :
+    runProgram port state (literalWrites ops) = .ok ops := by
+  induction ops generalizing state with
+  | nil => rfl
+  | cons op ops ih =>
+    change (runProgram port (port.apply state op) (literalWrites ops) >>= fun rest =>
+      Except.ok ([op] ++ rest)) = .ok (op :: ops)
+    rw [ih]
+    rfl
+
+/-- Invert a keyed literal submission at its actual predecessor. Positions
+are local to h, including non-batch entries. This checks ranges only.
+Scope, time-only changes and completeness of the projection of typed
+effects into those ranges are separate obligations of the caller. -/
+theorem prepared_guard_window (port : ProgramPort S V) (m : Machine S (Batch V))
+    (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos)
+    (t : Time) (key : RetryKey) (guards : List Guard) (ops : List (Op V)) :
+    prepareSubmissionWithEraseRanges port m projection h floor t (some key)
+      (.guardedWrite guards (literalWrites ops)) =
+      .ok (.writes (h.length + 1) ⟨⟨t, ops, some key, none⟩, .inr rfl⟩) ↔
+      (∀ g ∈ guards, floor ≤ g.since ∧ g.since ≤ h.length) ∧
+      ∀ g ∈ guards, ∀ entry pos, h[pos - 1]? = some entry →
+        g.since < pos → pos < h.length + 1 →
+          Guard.entryTouchesWithEraseRanges projection g entry = false := by
+  rw [← guard_exact]
+  cases admitted : Guard.admitWithEraseRanges projection h floor guards with
+  | error cause =>
+    rw [prepareSubmissionWithEraseRanges, Submission.guards, admitted]
+    exact iff_of_false (by intro eq; cases eq) (by intro eq; cases eq)
+  | ok unit =>
+    cases unit
+    rw [prepareSubmissionWithEraseRanges, Submission.guards, admitted, run_literalWrites]
+    cases ops <;> exact iff_of_true rfl rfl
+
 theorem guards_only_validated_after_range_admission (port : ProgramPort S V) (m : Machine S (Batch V))
     (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos) (t : Time) (key : Option RetryKey)
     (guards : List Guard) :

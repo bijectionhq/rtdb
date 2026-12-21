@@ -115,6 +115,8 @@
 -- For an admitted fixed-point equality scan in one place, an exhausted empty first page covers every id of that key.
 -- At the ordered predecessor, Absent compares live matches at the assigned clock.
 -- Replaying that empty answer requires the same scope and no live match, including when the row limit is zero and only the continuation bit can change.
+-- A keyed literal write sequence preserves order and multiplicity after range admission through the actual predecessor, including intervening controls.
+-- A conservative range projection must cover each conflicting image, sweep and schema edit, with separate evidence for checked scope and clock-only expiry.
 -- Unchanged also conflicts on a selected insertion removed before ordering.
 -- A write outside the selection can leave both judgments clear while advancing an independently required whole-domain epoch.
 -- An ordered Witnessed guard judges the exact signed index range from the answering cut through the predecessor.
