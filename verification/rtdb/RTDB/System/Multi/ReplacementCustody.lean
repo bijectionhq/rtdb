@@ -52,7 +52,9 @@ erasure. Registration retirement happens only when the register selects
 another reference, never because of a keeper deletion; the old object and
 its completion stay durable (`Custody.lifetime`, `oldReleased`). Object
 retirement of an earlier catalog by a page sweep is conditional on no
-register protecting it (`protectedKept`, `supersededCollected`).
+register protecting it (`protectedKept`, `supersededCollected`), and
+unlists pages without claiming byte absence. A hold vetoes it through any
+number of sweeps (`holdVetoes`): only a register change releases it.
 -/
 
 set_option autoImplicit false
@@ -197,6 +199,16 @@ theorem Custody.early {x : Publication line src store i p image ref} (before : k
     ¬ Custody x disk obj m k :=
   fun c => Nat.not_le_of_lt before c.acked
 
+/-- The object retention of custody. The register selects the
+publication's reference and the durable name holds the checked object.
+With the predecessor's fence as evidence, `retained` is true in every
+state and says nothing about the object; this is the fact that does. -/
+theorem Custody.kept {x : Publication line src store i p image ref}
+    (c : Custody x disk obj m k) : disk.1 = some ref ∧ disk.2 ref = some obj :=
+  let selected :=
+    (_root_.Logkeeper.Composition.Published.selected_iff _ _ _ _).mp c.transfer.selected
+  ⟨selected.1, selected.2.2⟩
+
 /-- Pin and basis correspondence. The object the keeper holds is the
 RTDB header of the publication, and its catalog is the register winner. -/
 theorem Custody.basis {x : Publication line src store i p image ref}
@@ -260,11 +272,33 @@ theorem protectedKept {d : D} {owner n : Nat} (held : (store.register owner n).p
     (HistoryReclamation.during store db cut visited).pages d = store.pages d :=
   HistoryReclamation.shared held visited
 
+/-- Any finite sequence of RTDB sweeps, each at its own database, cut and
+visited set, complete or interrupted. -/
+def sweeps (st : Store A D) : List (Nat × Nat × (D → Prop)) → Store A D
+  | [] => st
+  | (db, cut, visited) :: rest => sweeps (HistoryReclamation.during st db cut visited) rest
+
+/-- A hold vetoes object retirement indefinitely. Sweeps keep the
+register, so a catalog a register protects keeps its pages through every
+finite sequence of sweeps. Nothing expires by silence: release is a
+change of the register, never the passage of sweeps. -/
+theorem holdVetoes {d : D} {owner n : Nat} (st : Store A D)
+    (held : (st.register owner n).protects d) (plan : List (Nat × Nat × (D → Prop))) :
+    (sweeps st plan).pages d = st.pages d := by
+  induction plan generalizing st with
+  | nil => rfl
+  | cons step rest ih =>
+    obtain ⟨db, cut, visited⟩ := step
+    exact (ih (HistoryReclamation.during st db cut visited) held).trans
+      (HistoryReclamation.shared held visited)
+
 /-- Model simplification of the page sweep, not of production root
 retirement. In this model, once no register protects an earlier catalog
 and every surviving lookup citing it is a reference of this database below
-the replacement's cut, the sweep at that cut removes its pages; the
-replacement's own catalog never meets this condition. Production
+the replacement's cut, the sweep at that cut unlists its pages from the
+model's page map; the replacement's own catalog never meets this
+condition. Unlisting is unreachability, not byte absence: nothing here
+says the backing object's bytes are gone. Production
 `rank_root_objects` (`kernel_step::root_may_retire`) additionally keeps
 such a root while any fork, birth, pin or claim holds it, and otherwise
 until either a checked replacement selected as newest supersedes it or it
@@ -461,8 +495,8 @@ distinct. Key retirement (the keeper destroys the key of `P`) leaves the
 replacement registered and found. Registration retirement (the register
 selects another reference) leaves the replacement's durable object and
 its completion, but it is no longer found or opened. Object retirement
-(an RTDB page sweep) never reaches the replacement's catalog while the
-register elects it. -/
+(an RTDB page sweep, which unlists pages and claims no byte absence)
+never reaches the replacement's catalog while the register elects it. -/
 
 /-- Key retirement does not retire registration or the object. -/
 theorem Survival.keyOnly {x : Publication line src store i p image ref} {P : Nat}

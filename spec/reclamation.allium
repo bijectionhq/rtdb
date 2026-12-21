@@ -128,6 +128,7 @@
 -- After retirement the predecessor never opens again and its key stays destroyed across crashes and restarts, while the replacement stays found and served to every live reader, including during an interrupted sweep at its cut.
 -- Custody of the replacement ends only when the register selects another reference, never because the keeper deleted the predecessor.
 -- Key retirement, registration retirement and object retirement are distinct: the first leaves the replacement registered and protected, the second leaves the superseded object durable, and the third needs no remaining hold.
+-- Object retirement unlists pages and never claims byte absence; a register hold vetoes it through any number of sweeps, and only a register change releases it.
 -- The replacement catalog is protected by the published register winner, not by a native pin, so every sweep at its cut keeps its pages and its readers.
 -- An earlier catalog stays a third copy while any register or other independent hold protects it.
 -- A sweep removes it only once no such hold remains and either a checked replacement selected as newest supersedes it, or it has left the failover window and the restore floor covers it.
