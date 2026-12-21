@@ -468,6 +468,11 @@
           "file": "rust/crates/writer/src/pipeline/refresh.rs",
           "function": "failed",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "emitted_boundary",
+          "category": "assertion failed"
         }
       ]
     },
