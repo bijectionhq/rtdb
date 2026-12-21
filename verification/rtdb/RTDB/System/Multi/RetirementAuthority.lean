@@ -11,7 +11,7 @@ namespace RTDB.System.Multi.RetirementAuthority
 open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
 open RTDB.Reclaim RTDB.Reclaim.Replacement
-open LawfulReclamation (Eligible Authorization releasedGraph)
+open LawfulReclamation (Eligible eligible_iff releasedGraph)
 open PhysicalRetirement (afterRelease survivor wipe)
 open SuccessorRun (through15 liveGen)
 
@@ -22,23 +22,14 @@ set_option maxHeartbeats 8000000
 variable {R : Type} (run : ProducedSuffix.Run R) {db : Core.Incarnation}
   {s t : Reclaim.State}
 
-/-- The two selected slots are facts about the produced records.
-Only the reachability test depends on the particular graph. -/
-private theorem bound_iff (graph : Reclaim.State) :
-    Eligible run.input graph 11 ↔ 11 ≤ trimBound graph := by
-  let x := run.input
-  obtain ⟨old, _, current⟩ := PublishedSuccessor.readback x run.decoded
-  obtain ⟨priorSlot, slot, _⟩ := RootPublication.guarded_pair x.old x.base.catalog
-    (x.tag x.old) x.written.catalog x.earlier x.later run.decoded.early run.decoded.late
-  exact ⟨fun h => h.2.2.2.2.2, fun safe => ⟨old, current, priorSlot, slot, Nat.le_refl _, safe⟩⟩
-
 /-- No singleton-census assumption. The exclusion test runs on the input
 of cancellation, including allocations and transitive dependencies. -/
 theorem residual_iff (head : s.head = 15) (held : ReaderDuty.Due s 1 db 0)
     (release : Reclaim.apply s none (.release 1 .released) = .ok t) :
     Eligible run.input t 11 ↔
       ∀ p, 0 < p → p ≤ 11 → ¬ Reach s.edges (ReaderDuty.remaining s 1) (.pos p) :=
-  (bound_iff run t).trans (ReaderDuty.residual held release (by rw [head]; decide))
+  (eligible_iff run.input run.decoded (Nat.le_refl 11)).trans
+    (ReaderDuty.residual held release (by rw [head]; decide))
 
 /-- The invariant at the projected floor is both necessary and sufficient.
 This statement projects a completion and does not issue a storage command. -/
@@ -47,7 +38,8 @@ theorem floor_iff (head : s.head = 15) (held : ReaderDuty.Due s 1 db 0)
     Eligible run.input t 11 ↔ ({ t with floor := 11 } : Reclaim.State).inv := by
   have same := (ReaderDuty.cancel held release).2.2.2.1
   have legal := (apply_sound release).1
-  rw [bound_iff run t, trim_bound_iff (s := t) (through := 11) (by rw [same, head]; decide)]
+  rw [eligible_iff run.input run.decoded (Nat.le_refl 11),
+    trim_bound_iff (s := t) (through := 11) (by rw [same, head]; decide)]
   exact ⟨fun safe => ⟨legal.1, safe, legal.2.2⟩, fun h => h.2.1⟩
 
 theorem competing {i first : Nat} {root : Root} (head : s.head = 15)
@@ -58,7 +50,7 @@ theorem competing {i first : Nat} {root : Root} (head : s.head = 15)
   intro allowed
   exact (residual_iff run head held release).mp allowed first positive early
     (.seed (.inr (.inr ⟨i, root, other, live, .inr (.inr
-      ⟨first, first, start, rfl, Nat.le_refl _, by rw [head]; exact early.trans (by decide)⟩)⟩)))
+      ⟨first, first, start, rfl, Nat.le_refl _, by rw [head]; exact Nat.le_trans early (by decide)⟩)⟩)))
 
 theorem inflight {p : Nat} {obj : Core.ObjectName} (head : s.head = 15) (held : ReaderDuty.Due s 1 db 0)
     (release : Reclaim.apply s none (.release 1 .released) = .ok t)
@@ -70,7 +62,7 @@ theorem inflight {p : Nat} {obj : Core.ObjectName} (head : s.head = 15) (held : 
     (.edge (.seed (.inr (.inl allocated))) depends)
 
 theorem selected (db : Core.Incarnation) :
-    Authorization run db (LiveProtection.census db) :=
+    LawfulReclamation.Authorization run db (LiveProtection.census db) :=
   ReaderEnrollment.enrolled run db
 
 theorem eligible (db : Core.Incarnation) : Eligible run.input (releasedGraph db) 11 :=
@@ -80,7 +72,7 @@ theorem eligible (db : Core.Incarnation) : Eligible run.input (releasedGraph db)
 The numeric catalog namespace still needs its external interpretation. -/
 theorem «scoped» :
     run.gates.delivery.seat 15 run.gates.db = some (⟨0, 2⟩, 2) ∧
-    Authorization run run.gates.db (LiveProtection.census run.gates.db) ∧
+    LawfulReclamation.Authorization run run.gates.db (LiveProtection.census run.gates.db) ∧
     Eligible run.input (releasedGraph run.gates.db) 11 :=
   ⟨run.gates.delivery.occupied 6 (by decide), selected run _, eligible run _⟩
 
@@ -116,8 +108,8 @@ theorem interleaving (db other : Core.Incarnation) :
     (show 0 < 11 by decide) other 3 rfl rfl rfl, both, after, enter, leave,
     install, fenced, (kept 3 _).mpr due, ?_⟩
   intro allowed
-  exact blocked ((bound_iff run after).mpr
-    (Nat.le_trans ((bound_iff run _).mp allowed) bound.le))
+  exact blocked ((eligible_iff run.input run.decoded (Nat.le_refl 11)).mpr
+    (Nat.le_trans allowed.2.2.2.2.2 (Nat.le_of_eq bound)))
 
 /-- The selected graph discharges both tests without a supplied ledger
 equality. The floor is still zero at the end of cancellation. -/
@@ -218,7 +210,7 @@ theorem completed
     deleted, dropped, ?_, cover, direct, j, voter, ?_⟩
   · intro p lo hi
     have interval := reached p (Nat.lt_of_lt_of_le (by decide : 0 < 7) lo)
-      (hi.trans (by decide : 11 ≤ 15))
+      (Nat.le_trans hi (by decide : 11 ≤ 15))
     exact ⟨fun h => Nat.not_lt_of_ge hi (interval.mp h), copies p lo hi⟩
   · intro p lo hi
     exact ⟨(reached p (Nat.lt_of_lt_of_le (by decide : 0 < 12) lo) hi).mpr lo, tail p lo hi⟩
@@ -236,9 +228,9 @@ theorem stale_root {P : Type} (db : Core.Incarnation)
     ∀ result, ¬ Opens disk policy x.digest noRoot x.candidate
       (RootOpening.directRead access x.db (RootOpening.fromRegister x.project x.hash x.enc
         decode x.db 11 x.base.mask (afterRelease db).floor (some rival) (some pages) files)) result :=
-  ⟨eligible run db, NativeCustody.catalog_conflict received run.input.project rival collision
+  ⟨eligible run db, (NativeCustody.catalog_conflict received run.input.project rival collision
     distinct access run.input.hash run.input.enc decode run.input.db 11 run.input.base.mask
-    (afterRelease db).floor pages files⟩
+    (afterRelease db).floor pages files).2⟩
 
 end
 end RTDB.System.Multi.RetirementAuthority

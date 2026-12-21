@@ -55,9 +55,12 @@ theorem Permission.handoff (h : Permission run db) : Handoff ⟨db, 11⟩ 0 11 1
 theorem Permission.covered (h : Permission run db) : 6 ≤ run.input.candidate.ref.through :=
   ((h.exactFloor 6).mpr (by decide)).2.2.2.2.1
 
-private theorem eligibleAt (x : PublishedSuccessor.Input R) (h : PublishedSuccessor.Decoded x)
-    {s : Reclaim.State} {n : Nat} (covered : n ≤ 11) (safe : n ≤ trimBound s) :
-    Eligible x s n := by
+/-- The two selected slots follow from the decoded publication. Within
+its cut, only the reader graph can restrict the reclaimable prefix. -/
+theorem eligible_iff (x : PublishedSuccessor.Input R) (h : PublishedSuccessor.Decoded x)
+    {s : Reclaim.State} {n : Nat} (covered : n ≤ 11) :
+    Eligible x s n ↔ n ≤ trimBound s := by
+  refine ⟨fun allowed => allowed.2.2.2.2.2, fun safe => ?_⟩
   obtain ⟨old, _, current⟩ := PublishedSuccessor.readback x h
   obtain ⟨_, _, _, _, six, eleven⟩ := RegisterObservation.transition x h
   exact ⟨old, current, six, eleven, covered, safe⟩
@@ -73,7 +76,7 @@ theorem permit (run : ProducedSuffix.Run R) (db : Core.Incarnation) : Permission
     · intro allowed
       exact Nat.le_trans allowed.2.2.2.2.2 (Nat.le_of_eq path.releasedBound)
     · intro below
-      exact eligibleAt run.input run.decoded below
+      exact (eligible_iff run.input run.decoded below).mpr
         (Nat.le_trans below (Nat.le_of_eq path.releasedBound.symm))
   · intro p lo hi
     obtain ⟨_, _, _, _, _, _, live⟩ := ReaderDuty.separation path (by decide) (by decide)
@@ -210,7 +213,7 @@ theorem ledger_release (run : ProducedSuffix.Run R) (store : Compose.Store)
   · intro n below
     have applied := Nat.le_trans below (Nat.le_trans (show 11 ≤ 15 by decide) (Nat.le_of_eq head.symm))
     rw [← ReaderDuty.residual held release applied]
-    exact ⟨fun h => h.2.2.2.2.2, eligibleAt run.input run.decoded below⟩
+    exact eligible_iff run.input run.decoded below
 
 /-- Two starts in the same epoch. The later hold permits the predecessor
 sweep but keeps position seven until its own cancellation.
@@ -294,14 +297,14 @@ theorem staggered_release (h : Permission run db) :
         have free : put 3 (some Reason.released) middle.released j = none := alive.2.2
         rw [put, ite_eq_right three] at entry free
         exact .inr (.inr ⟨j, r, ⟨entry, rfl, free⟩, target⟩)
-  obtain ⟨old, current, priorSlot, slot, cap, bound11⟩ := (h.exactFloor 11).mpr (Nat.le_refl _)
+  have bound11 : 11 ≤ trimBound (releasedGraph db) := Nat.le_of_eq h.reader.releasedBound.symm
   have safeLast : TrimSafe last 11 := fun p pos hi reached =>
     trim_bound_safe (releasedGraph db) p pos (Nat.le_trans hi bound11)
       (closure_mono (fun _ _ edge => edge) finalSeeds _ reached)
   refine ⟨both, middle, last, takeHold, leave, live, bound,
-    ⟨old, current, priorSlot, slot, h.covered, Nat.le_of_eq bound.symm⟩, ?_, finish,
-    rfl, rfl, rfl, old, current, priorSlot, slot, cap,
-    trim_bound_max (show 11 ≤ 15 by decide) safeLast⟩
+    (eligible_iff run.input run.decoded (by decide : 6 ≤ 11)).mpr (Nat.le_of_eq bound.symm),
+    ?_, finish, rfl, rfl, rfl, (eligible_iff run.input run.decoded (Nat.le_refl 11)).mpr
+      (trim_bound_max (show 11 ≤ 15 by decide) safeLast)⟩
   intro allowed
   exact (by decide : ¬ 11 ≤ 6) (Nat.le_trans allowed.2.2.2.2.2 (Nat.le_of_eq bound))
 
@@ -384,13 +387,14 @@ theorem segment_gate (h : Permission run db) (readThrough lease : Nat)
       ((h.exactFloor 6).mpr (by decide))
   refine ⟨?_, ⟨fun g => Nat.le_trans g.readerCovered (Nat.min_le_right _ _), grant⟩, ?_⟩
   · intro g
-    exact h.blocked (eligibleAt run.input run.decoded (by decide)
+    exact h.blocked ((eligible_iff run.input run.decoded (by decide : 6 ≤ 11)).mpr
       (Nat.le_trans g.readerCovered (Nat.min_le_left _ _)))
   · intro read
     simp [journalledDisposition, grant read, RetirementA.beginLedger, RetirementA.settleLedger]
 
 end
 
+#print axioms eligible_iff
 #print axioms permit
 #print axioms authorize
 #print axioms competing_reader

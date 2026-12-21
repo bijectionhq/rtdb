@@ -5,7 +5,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.ReaderEnrollment
 
 open RTDB.Reclaim RTDB.Reclaim.Replacement
-open LawfulReclamation (Authorization Eligible heldGraph releasedGraph)
+open LawfulReclamation (Eligible eligible_iff heldGraph releasedGraph)
 open LiveProtection (vacant entered six seated applied census)
 
 noncomputable section
@@ -201,10 +201,8 @@ theorem criterion (run : ProducedSuffix.Run R) (db other : Core.Incarnation) (pr
     exact suffix_blocker (after := prior) (id := 3) (root := ⟨.session other, replayTarget prior⟩)
       live rfl early inside ((trim_bound_iff inside).mp bound)
   · rintro ⟨cap, before⟩
-    obtain ⟨old, current, previous, next, enough, _⟩ :=
-      ((enrolled run db).permission.exactFloor cut).mpr cap
-    exact ⟨old, current, previous, next, enough,
-      trim_bound_max (Nat.le_trans cap (show 11 ≤ 15 by decide)) (safe cap before)⟩
+    exact (eligible_iff run.input run.decoded cap).mpr
+      (trim_bound_max (Nat.le_trans cap (show 11 ≤ 15 by decide)) (safe cap before))
 
 theorem concurrent (run : ProducedSuffix.Run R) (db other : Core.Incarnation) :
     ∃ both after, Reclaim.apply (census db) none (.retain (.session other) 3 (replayTarget 0)) = .ok both ∧
