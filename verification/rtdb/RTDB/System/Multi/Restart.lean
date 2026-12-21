@@ -568,6 +568,38 @@ theorem read_eq (header : R → Option Frame) (decode : R → Option (Retained.T
   unfold read
   rw [h] <;> rfl
 
+/-- The mask reader's actual opened page supplies the inherited queue.
+A successful restart removes a job exactly at a matching marked resolution
+within the replayed logical frontier. The suffix need not be empty. -/
+theorem read_debt (header : R → Option Frame) (decode : R → Option (Retained.Tx A))
+    (ledger : Ledger) (s : Survives R A) (v : View R A)
+    (success : read header decode ledger s = some v) :
+    ∃ frames base, s.records.mapM header = some frames ∧
+      reopen { s with frames := frames } = some base ∧
+      v.owed = outstanding 1 v.head ledger base.1.owed ∧
+      ∀ job ∈ base.1.owed, job ∉ v.owed ↔
+        ∃ e ∈ ledger.entries, e.member = 1 ∧ e.version ≤ v.head ∧
+          (∃ mark, ledger.marked 1 = some mark ∧ e.version ≤ mark) ∧
+          (job.issuer, job.position) ∈ e.resolves := by
+  cases headers : s.records.mapM header with
+  | none => simp [read, headers] at success
+  | some frames =>
+    unfold read at success
+    rw [headers, Option.bind_some] at success
+    unfold resume at success
+    cases opened : reopen { s with frames := frames } with
+    | none => simp [opened] at success
+    | some base =>
+      rw [opened, Option.bind_some] at success
+      split at success
+      · unfold replayTail at success
+        split at success
+        · have value := Option.some.inj success
+          subst v
+          exact ⟨frames, base, rfl, opened, rfl, fun _ held => discharge held⟩
+        · contradiction
+      · contradiction
+
 /-- Neither the prefix nor its producer is an argument to resume.
     The historical side establishes what was written and the live side
     supplies only checked pages, decoded headers and readable records. -/
@@ -2799,3 +2831,178 @@ theorem inquiry_boundaries (src : Source B V Nat) :
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end RTDB.System.Multi.RecoveredImage
+
+namespace RTDB.System.Multi.StreamBasis
+
+/-- A reservation above the recovered frontier changes the next grant.
+It cannot be forgotten to make the next physical position fit. -/
+theorem contiguous_grant (basis : StreamBasis) (head reserved : Nat) :
+    basis.resume head reserved = some (head + basis.offset, head + 1) ↔
+      reserved ≤ head + basis.offset ∧ head + basis.offset < 18446744073709551615 := by
+  constructor
+  · intro resumed
+    obtain ⟨_, decided, versioned⟩ := basis.resume_exact resumed
+    unfold version at versioned
+    split at versioned
+    · omega
+    · contradiction
+  · rintro ⟨within, room⟩
+    have mapped : basis.version head = some (head + basis.offset) := by
+      simp [version, Nat.le_of_lt room]
+    unfold resume
+    rw [mapped, Option.bind_some]
+    simp [Nat.max_eq_right within, room]
+
+theorem boundary_grant (reserved : Nat) :
+    let basis : StreamBasis := ⟨40, by decide⟩
+    (basis.resume 7 reserved = some (47, 8) ↔ reserved ≤ 47) ∧
+    basis.resume 7 48 = some (48, 9) := by
+  intro basis
+  exact ⟨by simpa [basis] using contiguous_grant basis 7 reserved, rfl⟩
+
+end RTDB.System.Multi.StreamBasis
+
+namespace RTDB.System.Multi.Schedule
+
+open RTDB.Writer
+
+/-- At the applied end, acknowledging the one covered key is sufficient
+exactly when no other decision remains staged. -/
+theorem settled_decision_prefix {K B : Type} [DecidableEq K]
+    (w : W) (s : Window.State K B) (epoch : Nat) (key : K) (receipt : Window.Receipt B)
+    (serving : w.phase = .serving) (next : s.position = w.rs.lsn + 1)
+    (staged : s.staged key = some receipt) :
+    ¬ HeldPrefix w s epoch epoch epoch w.rs.lsn (some epoch) ∧
+    (HeldPrefix w (Window.acknowledge s key) epoch epoch epoch w.rs.lsn (some epoch) ↔
+      ∀ k, k ≠ key → s.staged k = none) := by
+  constructor
+  · intro held
+    have clear := held.2.2.2.2.2 key
+    rw [staged] at clear
+    contradiction
+  constructor
+  · intro held k other
+    simpa [Window.acknowledge, staged, Window.update, other] using held.2.2.2.2.2 k
+  · intro clear
+    refine ⟨by simp [W.seatPhase, serving], rfl, Nat.le_refl _, rfl, ?_, ?_⟩
+    · simp [Window.acknowledge, staged, next]
+    · intro k
+      by_cases same : k = key
+      · simp [Window.acknowledge, staged, Window.update, same]
+      · simp [Window.acknowledge, staged, Window.update, same, clear k same]
+
+/-- A pending recovery cannot emit a transaction. The old writer may
+still occupy its seat and have the whole applied prefix. -/
+theorem pending_blocks_transaction {w : W} (reach : Reachable fixed w)
+    (waiting : w.phase = .recovering) (d : Decision) :
+    ¬ Appends (step fixed w (.retry .pending)) (.tx d) := by
+  let pending := step fixed w (.retry .pending)
+  have phase : pending.phase = .recovering := retry_progress reach waiting .pending
+  intro sent
+  have grows : (pending.onTx fixed d).log = pending.log ++ [.tx d] := sent.1
+  have size := congrArg List.length grows
+  simp [W.onTx, canAppend, phase] at size <;> omega
+
+/-- A is the last applied decision before the continuing segment.
+The window is an agreement projection of the applied decisions. The
+boundary advances its physical cursor once without deciding a request.
+Neither the root's publication nor a native receipt decoder is inferred
+from this projection. The new claim is a separate event after revocation. -/
+theorem settled_successor_admission {K B : Type} [DecidableEq K] [DecidableEq B]
+    {prior : W} (reachable : Reachable fixed prior)
+    (serving : prior.phase = .serving) (idle : prior.rolling = false)
+    (s : Window.State K B) (a b : Window.Request K B) (wa wb : Window.Witness)
+    (receipt : Window.Receipt B) (decided : Window.decideRequest s a wa = .decided receipt)
+    (kind : Timed) (time : Nat) (stamp : receipt.time = Int.ofNat time)
+    (atEnd : s.position = prior.rs.lsn + 1) (others : ∀ k, k ≠ a.key → s.staged k = none)
+    (distinct : b.key ≠ a.key) (fresh : s.durable b.key = none)
+    (ready : Window.pendingWindow b.window wb.lo = none)
+    (group : Outcome.Group) (covered : group.last = s.position)
+    (installed : Nat) (changed : installed ≠ group.sender)
+    (successor wall : Nat) (nextKind : Timed) :
+    let applied := step fixed prior (.tx (.at kind time))
+    let w := step fixed applied .interrupt
+    let staged := (Window.step s a wa).2
+    let drained := Window.acknowledge staged a.key
+    let fenced := step fixed w (.retry .revoked)
+    let claimed := step fixed fenced (.claim w.rs.current wall)
+    let opened := step fixed claimed .boundaryCut
+    let window := { drained with position := drained.position + 1 }
+    let next := Window.acknowledge (Window.step window b wb).2 b.key
+    let d := Decision.at nextKind (Window.decidedReceipt window b wb).time.toNat
+    replay verify w.base.rs (prior.log ++ [.tx (.at kind receipt.time.toNat)]) = some w.rs ∧
+    staged.staged a.key = some receipt ∧
+    Window.decideRequest staged a wb = .pending ∧
+    ¬ Appends (step fixed w (.retry .pending)) (.tx d) ∧
+    fenced.phase = .withdrawn ∧ claimed.rs.owed = true ∧
+    opened.log = [.boundary] ∧ opened.rs.lsn = group.last + 1 ∧
+    Outcome.afterSend .clean Outcome.OrderCut.published.observation = .inDoubt ∧
+    Outcome.step group (Outcome.begin group) (.committed group.sender group.basis) =
+      (.pending .committed, none) ∧
+    Outcome.step group (.pending .committed) (.applied installed opened.rs.lsn) =
+      (.finished .unknown, some .unknown) ∧
+    Window.decideRequest window a wb = .answered receipt ∧
+    HeldPrefix opened window successor successor successor opened.rs.lsn (some successor) ∧
+    Window.decideRequest window b wb = .decided (Window.decidedReceipt window b wb) ∧
+    (∀ (basis : StreamBasis) (reserved : Nat),
+      basis.resume opened.rs.lsn reserved = some (opened.rs.lsn + basis.offset, group.last + 2) ↔
+        reserved ≤ opened.rs.lsn + basis.offset ∧ opened.rs.lsn + basis.offset < 18446744073709551615) ∧
+    Appends opened (.tx d) ∧
+    HeldPrefix (step fixed opened (.tx d)) next successor successor successor
+      (group.last + 2) (some successor) := by
+  intro applied w staged drained fenced claimed opened window next d
+  have allowed : canAppend fixed prior :=
+    ⟨serving, Or.inl (serving_not_owed reachable (Or.inl ⟨serving, idle⟩))⟩
+  have emitted : applied = prior.emit (.tx (.at kind time)) := by
+    change prior.onTx fixed (.at kind time) = _
+    rw [W.onTx, ite_eq_left allowed]
+  have allowedAfter : canAppend fixed applied := by
+    rw [emitted]
+    exact allowed
+  have interrupted : w = { applied with phase := .recovering, armed := fixed.backgroundRetry } := by
+    change applied.onInterrupt fixed = _
+    rw [W.onInterrupt, ite_eq_left allowedAfter]
+  have reach : Reachable fixed w :=
+    reachable_step (reachable_step reachable (.tx (.at kind time))) .interrupt
+  have waiting : w.phase = .recovering := by rw [interrupted]
+  have recorded : w.log = prior.log ++ [.tx (.at kind time)] := by rw [interrupted, emitted] <;> rfl
+  have cursorEq : s.position = w.rs.lsn := by rw [interrupted, emitted]; exact atEnd
+  have stagedEq : staged = Window.stageDecided s a.key receipt := by
+    simp [staged, Window.step, decided]
+  have entry := Window.a_decided_write_takes_one_position s a wa receipt decided
+  have present : staged.staged a.key = some receipt := entry.2
+  have cursor : staged.position = w.rs.lsn + 1 := entry.1.trans (congrArg Nat.succ cursorEq)
+  have endEq : opened.rs.lsn = group.last + 1 := congrArg Nat.succ (covered.trans cursorEq).symm
+  have reaches := reachable_step (reachable_step (reachable_step reach (.retry .revoked))
+    (.claim w.rs.current wall)) .boundaryCut
+  have aligned : HeldPrefix opened window successor successor successor opened.rs.lsn (some successor) := by
+    let moved := { staged with position := staged.position + 1 }
+    have movedEnd : moved.position = opened.rs.lsn + 1 := congrArg Nat.succ cursor
+    have commute : window = Window.acknowledge moved a.key := by
+      simp [window, drained, moved, Window.acknowledge, present]
+    rw [commute]
+    apply (settled_decision_prefix opened moved successor a.key receipt rfl movedEnd present).2.mpr
+    intro k other
+    simp [moved, stagedEq, Window.stageDecided, Window.update, other, others k other]
+  have made : Window.decideRequest window b wb = .decided (Window.decidedReceipt window b wb) := by
+    have unused : window.durable b.key = none := by
+      have keep : staged.durable b.key = none := by rw [stagedEq]; exact fresh
+      simp [window, drained, Window.acknowledge, present, Window.update, distinct, keep]
+    simp [Window.decideRequest, aligned.2.2.2.2.2 b.key, unused, ready]
+  have folded := replay_total reach
+  rw [recorded] at folded
+  refine ⟨by simpa [stamp] using folded, present, Window.a_key_being_decided_is_pending staged a wb receipt present,
+    pending_blocks_transaction reach waiting d, retry_progress reach waiting .revoked, rfl, rfl, endEq,
+    rfl, Outcome.commit_waits_for_apply group (first := group.basis + 1) (uncertain := false) group.nonempty,
+    Outcome.replaced_during_apply group installed opened.rs.lsn changed,
+    ?_, aligned, made, ?_, ⟨rfl, rfl⟩, ?_⟩
+  · simpa only [window, drained, staged, Window.decideRequest, Window.decidedReceipt] using
+      Window.an_acknowledged_retry_answers_its_receipt s a wa wb receipt decided
+  · intro basis reserved
+    rw [endEq]
+    exact basis.contiguous_grant (group.last + 1) reserved
+  · have result := (admission_then_apply aligned reaches rfl b wb _ d made).2.2
+    rw [endEq] at result
+    exact result
+
+end RTDB.System.Multi.Schedule
