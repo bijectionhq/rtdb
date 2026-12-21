@@ -69,6 +69,7 @@ import RTDB.System.Multi.RetirementA
 import RTDB.System.Multi.Restart
 import RTDB.System.Multi.RestartContract
 import RTDB.System.Multi.FreshJournal
+import RTDB.System.Multi.FreshDelivery
 import RTDB.System.Multi.RewriteRefinement
 import RTDB.System.Multi.RootPublication
 import RTDB.System.Multi.RootAppend
