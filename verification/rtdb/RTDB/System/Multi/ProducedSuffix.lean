@@ -49,6 +49,20 @@ theorem Upload.done (u : Upload) : NativePublication.covered u.jobs = true := by
   intro j hj
   simp [u.settled j hj]
 
+/-- Local occupancy is sampled separately from the grant cache.
+The receipt records when this incarnation's first final edit became
+available to the writer, either by reply or by a matching refetch. -/
+structure Delivery (db : Compose.DatabaseId) (early : Upload) (nextIssue : Nat) where
+  seat : Nat → Compose.DatabaseId → Option (Compose.SessionId × Nat)
+  occupied : ∀ i, i < 7 → seat (9+i) db = some (⟨0, 2⟩, 2)
+  receivedAt : Compose.DatabaseId → Nat → Option Nat
+  seen : Nat
+  beginAt : Nat
+  returned : early.append ≤ seen
+  received : receivedAt db 2 = some seen
+  ordered : seen ≤ beginAt
+  upload : beginAt ≤ nextIssue
+
 /-- The same serving scope supplies both table commits.
 The later table is the maintained packed replacement, not a native L0 inference. -/
 structure Gates (m : Material R) where
@@ -72,7 +86,7 @@ structure Gates (m : Material R) where
   firstBasis : a.work.basis.erase = early.planned
   secondBasis : b.work.basis.erase = late.planned
   firstOrdered : a.checked ≤ early.issued
-  between : early.append ≤ b.issued
+  delivery : Delivery db early b.issued
   secondOrdered : b.checked ≤ late.issued
 
 structure Run (R : Type) where

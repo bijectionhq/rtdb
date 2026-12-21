@@ -45,7 +45,7 @@ structure Environment (m : Material R) (db : Compose.DatabaseId) where
   second : Capture
   late : Upload
   firstOrdered : first.checked ≤ early.issued
-  between : early.append ≤ second.issued
+  calls : Delivery db early second.issued
   secondOrdered : second.checked ≤ late.issued
 
 /-- The slot indexes the writer immediately before its append.
@@ -119,7 +119,7 @@ def produce (m : Material R) (db : Compose.DatabaseId) (env : Environment m db) 
   firstBasis := rfl
   secondBasis := rfl
   firstOrdered := env.firstOrdered
-  between := env.between
+  delivery := env.calls
   secondOrdered := env.secondOrdered
 
 /-- A single local withdrawal breaks this branch even if all previous
@@ -132,6 +132,30 @@ namespace Run
 
 variable (r : Run R)
 
+def firstEdit := r.initial.edit r.material.tag (FirstPublication.initial R) r.earlier []
+  r.gates.early.debt r.gates.early.jobs
+
+/-- Only the delivery of the actual edit permits this observation.
+Neither the received time nor the grant supplies a catalog value. -/
+def readFirst (db : Compose.DatabaseId) (atTime : Nat) :=
+  if db = r.gates.db ∧ r.gates.delivery.receivedAt db r.firstEdit.tag = some atTime
+  then some r.firstEdit else none
+
+theorem observedSamples : SecondObservation.Samples r r.readFirst r.gates.firstMark
+    r.gates.delivery.seen r.gates.delivery.beginAt := by
+  have first := FirstPublication.complete r.input r.gates.a r.earlyFences rfl rfl
+    r.gates.early.debt r.gates.early.jobs r.gates.early.done
+  have tag : r.firstEdit.tag = 2 :=
+    (congrArg (fun book : NativePublication.Tagged (List R) => book.tag) first.edit).trans
+      first.generation
+  refine ⟨r.gates.firstOrdered, r.gates.early.issuedBeforePut, r.gates.early.putBeforeAppend,
+    r.gates.firstBasis, r.gates.delivery.returned, ?_, r.gates.delivery.ordered,
+    r.gates.delivery.upload, r.gates.secondOrdered, r.gates.late.issuedBeforePut,
+    r.gates.late.putBeforeAppend, r.gates.secondBasis⟩
+  have seen : r.gates.delivery.receivedAt r.gates.db r.firstEdit.tag =
+      some r.gates.delivery.seen := by rw [tag]; exact r.gates.delivery.received
+  exact if_pos (And.intro rfl seen)
+
 /-- The first observed inventory is the one edited after the first walk.
 Only the first three records are available when the writer seals its tip. -/
 structure Ordered : Prop where
@@ -141,8 +165,9 @@ structure Ordered : Prop where
     [(10, r.initial.publish), (11, r.initial.cover)]
   firstEdit : r.initial.edit r.material.tag ⟨0, NativePublication.empty (List R)⟩
     r.earlier [] r.gates.early.debt r.gates.early.jobs = r.input.prior
-  observed : SecondFlush.observed r.row r.first r.data r.prefixRows r.input.old 10
-    (some r.input.prior) = some (r.input.tag r.input.old, r.frozenTip)
+  observed : (SecondFlush.observed r.row r.first r.data r.prefixRows r.input.old 10
+    (r.readFirst r.gates.db r.gates.delivery.seen)).map (fun p =>
+      (p.1, r.codec.putCut 12 r.eleven p.2.1 p.2.2)) = some (r.material.tag r.input.old, r.twelve)
   allowed : Schedule.Appends (r.gates.through 3 (by decide)).reserve.writer .cut
   advanced : r.gates.b.writer =
     Schedule.advance (r.gates.through 3 (by decide)).reserve.writer .cut
@@ -158,12 +183,15 @@ theorem ordered : Ordered r := by
   have first := FirstPublication.complete r.input r.gates.a r.earlyFences rfl rfl
     r.gates.early.debt r.gates.early.jobs r.gates.early.done
   have seat := SecondObservation.sameSeat r r.gates.beforeCut r.gates.afterCut
+  have seen := SecondObservation.read_before_cut r r.readFirst r.gates.firstMark
+    r.gates.delivery.seen r.gates.delivery.beginAt r.observedSamples
   have second := SecondPublication.complete r.row r.first r.data r.prefixRows
     r.material.db r.material.mark r.material.oldDigest r.material.fileDigest
     r.material.hash r.material.enc r.material.tag r.earlier r.later r.earlyFences r.lateFences
     (r.reserve 11 (by decide) (by decide)) r.gates.b
     (r.reserve 13 (by decide) (by decide)) (r.reserve 14 (by decide) (by decide))
-  exact ⟨r.gates.a.committed, first.sections, first.edit, second.own, seat.1, seat.2.1, second.committed,
+  exact ⟨r.gates.a.committed, first.sections, first.edit, seen.2.2.2.2.2,
+    seat.1, seat.2.1, second.committed,
     second.sections r.gates.late.debt r.gates.late.jobs r.gates.late.done,
     r.sealedTip, r.decoded⟩
 

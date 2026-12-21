@@ -966,6 +966,8 @@ rule FlushOnBytesOrAge {
     -- The boundary checkpoint uses the installed predecessor fence, while the Own checkpoint uses the committed batch seal at the frozen physical tip.
     -- In the quiet single-table projection the Own seal includes the preceding coverage record and excludes the Own record itself.
     -- A committed record at the coverage position cannot replace the reference to the matching publication.
+    -- The observed continuation samples local occupancy at each append and receives the first edit before starting Own.
+    -- Losing that reply without a matching refetch does not establish this observation.
     -- A table publication committed after the frozen tip can already be incorporated in the root catalog.
     -- Resuming that catalog preserves the incorporated file without a second fresh admission.
     -- The following register edit projects replayed coverage without consuming a log position.
