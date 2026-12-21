@@ -485,8 +485,8 @@ struct Table {
     rows: RowMap,
     // Candidate rows by unit digest, in the same key order as the durable member index.
     unit_keys: imbl::OrdSet<Vec<u8>>,
-    // Ordered place keys (`places_key(place)`) mapped to `(raw_place, row_count)` so place scans stay O(places).
-    place_counts: imbl::OrdMap<Vec<u8>, (Vec<u8>, usize)>,
+    // Retained row keys only add places. Fork filtering and snapshot restore rebuild this directory.
+    place_directory: imbl::OrdMap<Vec<u8>, Vec<u8>>,
     // Row key of every recorded event version so witness admission and purge stay O(log rows).
     version_keys: imbl::OrdMap<VersionId, (Vec<u8>, usize)>,
     // Incremental cut-consistent statistics for public atemporal tables (empty on protected/temporal tables).
@@ -502,14 +502,14 @@ impl Table {
             generation,
             rows: RowMap::default(),
             unit_keys: imbl::OrdSet::new(),
-            place_counts: imbl::OrdMap::new(),
+            place_directory: imbl::OrdMap::new(),
             version_keys: imbl::OrdMap::new(),
             stats: stats::TableStats::default(),
         }
     }
 
     fn places(&self) -> impl Iterator<Item = &[u8]> {
-        self.place_counts.values().map(|(place, _)| place.as_slice())
+        self.place_directory.values().map(Vec::as_slice)
     }
 
     fn event_by_version(&self, version: &VersionId) -> Option<&Event> {
@@ -1850,9 +1850,8 @@ impl Table {
         if existing.is_none()
             && let Some((place, _)) = rtdb_value::place::split_key(&key)
         {
-            let entry = self.place_counts.entry(rtdb_typed::seek::places_key(place))
-                .or_insert_with(|| (place.to_vec(), 0));
-            entry.1 += 1;
+            self.place_directory.entry(rtdb_typed::seek::places_key(place))
+                .or_insert_with(|| place.to_vec());
         }
         let mut events = existing.cloned().unwrap_or_default();
         self.version_keys.insert(event.version, (key.clone(), events.len()));

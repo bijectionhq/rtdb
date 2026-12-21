@@ -9,14 +9,13 @@ impl State {
             let table_ref = name.table_ref();
             let mut next = table.as_ref().clone();
             let mut rows = RowMap::default();
-            let mut place_counts = imbl::OrdMap::new();
+            let mut place_directory = imbl::OrdMap::new();
             let mut version_keys = imbl::OrdMap::new();
             for (key, events) in table.rows.iter() {
                 if filter.contains(&table_ref, key) {
                     if let Some((place, _)) = rtdb_value::place::split_key(key) {
-                        let entry = place_counts.entry(rtdb_typed::seek::places_key(place))
-                            .or_insert_with(|| (place.to_vec(), 0));
-                        entry.1 += 1;
+                        place_directory.entry(rtdb_typed::seek::places_key(place))
+                            .or_insert_with(|| place.to_vec());
                     }
                     for (index, event) in events.iter().enumerate() {
                         version_keys.insert(event.version, (key.clone(), index));
@@ -25,7 +24,7 @@ impl State {
                 }
             }
             next.rows = rows;
-            next.place_counts = place_counts;
+            next.place_directory = place_directory;
             next.version_keys = version_keys;
             next.unit_keys = table.unit_keys.iter()
                 .filter(|entry| rtdb_typed::seek::unit_row(entry).is_some_and(|key| filter.contains(&table_ref, &key)))

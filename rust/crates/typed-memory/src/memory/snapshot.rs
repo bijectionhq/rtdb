@@ -384,7 +384,7 @@ fn decode_table(input: &mut &[u8], def: Defined, cut: u64, closed: &BTreeSet<Uni
         let (key, purged, len): (Vec<u8>, bool, usize) = snapshot_read!(input);
         let (place, _) = rtdb_value::place::split_key(&key).ok_or_else(invalid)?;
         if len == 0 || table.rows.contains_key(&key) { return Err(invalid()); }
-        table.place_counts.entry(rtdb_typed::seek::places_key(place)).or_insert_with(|| (place.to_vec(), 0)).1 += 1;
+        table.place_directory.entry(rtdb_typed::seek::places_key(place)).or_insert_with(|| place.to_vec());
         let mut events = EventList { purged, ..EventList::default() };
         for index in 0..len {
             let (version, owner, valid, tag): (VersionId, _, ValidTime, u8) = snapshot_read!(input);

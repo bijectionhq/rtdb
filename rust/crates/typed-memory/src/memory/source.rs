@@ -209,7 +209,7 @@ impl SectionSource for MemorySections<'_> {
         match index {
             KeyIndex::Places => {
                 for range in &ranges {
-                    for (entry, _) in table.place_counts.range::<_, Vec<u8>>(&range.0..)
+                    for (entry, _) in table.place_directory.range::<_, Vec<u8>>(&range.0..)
                         .take_while(|(key, _)| inside(range, key))
                     {
                         entries.insert(entry.clone());

@@ -947,6 +947,9 @@ entity TypedRead {
     -- answer is the one a seek of every row at its places gives.
     -- A query naming no place and no family selects every place.
     -- A ranked text query enumerates those places through the places index.
+    -- In typed memory each retained row key contributes its place once to an ordered set of candidates.
+    -- A tombstone retains the key, so directory membership alone cannot establish a live match.
+    -- Fork filtering and snapshot restore derive the same set from the retained keys.
     -- Admission requires the current writer epoch or unrestricted Read over the database.
     cut: history/Version
     query_count: Integer

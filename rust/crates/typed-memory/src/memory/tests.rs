@@ -8519,7 +8519,13 @@ fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure
         &seeded_state.tables[&legal_hold_definition().table],
         &head_state.tables[&legal_hold_definition().table],
     ));
-    assert_eq!(head_table.place_counts.len(), 2);
+    let expected_places = [b"tenant\0a".as_slice(), b"tenant\0b".as_slice()];
+    for retained in [seeded_table, head_table] {
+        assert!(retained.places().eq(expected_places));
+        for place in expected_places {
+            assert_eq!(retained.place_directory[&rtdb_typed::seek::places_key(place)].as_slice(), place);
+        }
+    }
 
     let read_body = |db: &MemoryDatabase, at: u64, place: &[u8], id: u32| -> Option<String> {
         let query = Query {
