@@ -633,6 +633,12 @@ Settlement rechecks the span used for recovery retirement against the latest tag
 A delayed acknowledgment with weaker ancestry retains the stronger stored link.
 A different range, a competing link or a claimed beginning over a known predecessor blocks the edit.
 After a lost compare-and-swap the caller reads the row again and recomputes the transition.
+A registration that would send must then observe the database lease register open.
+A missing row requires a successful conditional creation before the caller can send.
+This costs one extra tagged read and at most one create per prospective live send.
+Checking before registration would let a concurrent permanent seal and journal sweep intervene.
+A delayed request can still recreate a swept row, but it can no longer earn live authority.
+An earlier authorized RPC may outlive its caller, and clearing late metadata still depends on the storage protocol.
 
 One uncontended decision takes a tagged read and at most one conditional write.
 A scan takes one object read per listed segment, including pending segments.

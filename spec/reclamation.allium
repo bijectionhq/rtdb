@@ -243,6 +243,9 @@ entity SegmentRetirement {
     -- The first sender can withdraw only on its own definite Needed refusal while that token still owns the row.
     -- Competing live sends install Shared before sending so a delayed refusal cannot withdraw a possible effect.
     -- A retry rechecks First or Shared at the row decision and never recreates missing authority.
+    -- After live registration and before invoking Logkeeper, require a positive open database lease read or a successful create of that open row.
+    -- A tagged miss, a lost creation reply or a conflict with the permanent disposal seal withholds the send.
+    -- A late segment journal write after sweep cannot pass this gate.
     -- Pending and Withdrawn require fresh preparation before a live send.
     -- Terminal work and positive tombstone observation revoke live authority and cannot prepare a retry.
     -- A withdrawn extent blocks collection until a fresh admission or independently confirmed disposal reaches settlement.

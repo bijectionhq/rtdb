@@ -1541,6 +1541,21 @@ impl<'a> CollectionRecords<'a> {
         self.send_segment_drop(log, segment, extent, coverage, LiveDrop::Prepared(owner)).await
     }
 
+    /// The permanent lease seal precedes reclamation of the segment
+    /// journal. Read it after registration so a delayed create can never
+    /// restore live authority once a sweep can have removed the row.
+    async fn segment_sends_open(&self, database: Uuid) -> Result<bool> {
+        let key = CollectionKey::RetiredKeyLeases { database }.encode()?;
+        let (row, tag) = self.tagged_lease_row(&key).await?;
+        match row {
+            LeaseRow::Sealed => Ok(false),
+            LeaseRow::Open(_) if tag.is_some() => Ok(true),
+            // A tagged miss alone need not certify absence. Publication
+            // creates an open row only if no competing seal won.
+            LeaseRow::Open(leases) => self.publish_lease_row(&key, None, LeaseRow::Open(leases)).await,
+        }
+    }
+
     async fn send_segment_drop(
         &self, log: &DatabaseLog, segment: &SegmentRef, extent: SegmentExtent, coverage: &Checkpoint, request: LiveDrop,
     ) -> std::result::Result<DropDisposition, DropCoveredError> {
@@ -1552,7 +1567,9 @@ impl<'a> CollectionRecords<'a> {
         if row.state.deadline().is_some() {
             return Ok(DropDisposition::Dropped);
         }
-        if !row.state.prepared() {
+        if !row.state.prepared()
+            || !self.segment_sends_open(log.database()).await.map_err(DropCoveredError::Evidence)?
+        {
             return Ok(DropDisposition::StillNeeded);
         }
 
@@ -3264,6 +3281,26 @@ mod tests {
         assert_eq!(retried.state, SegmentRetirementState::Shared);
         records.edit_segment_drop(db, segment, DropEdit::Withdraw(7)).await.unwrap().unwrap();
         assert_eq!(reopened.segment_drop(db, segment, extent).await.unwrap(), Some(SegmentRetirementState::Shared));
+    }
+
+    #[tokio::test]
+    async fn a_delayed_journal_create_after_disposal_cannot_authorize_a_live_send() {
+        let store = rtdb_unit_store::memory::units();
+        let db = Uuid::from_u128(1);
+        let id = Uuid::from_u128(2);
+        let records = CollectionRecords::new(&store);
+        let span = SegmentExtent { base: 1, end: 1, begins_log: true, predecessor: None };
+        let request = DropEdit::Send(span, LiveDrop::Prepared(1));
+        records.edit_segment_drop(db, id, request).await.unwrap().unwrap();
+        assert!(records.segment_sends_open(db).await.unwrap());
+        let ready = DisposalSettled { end: 1, lease_deadline: rtdb_log::WitnessedDeadline::from_micros(1) };
+        records.prepare_declared_loss_completion(db, ready.end, ready.lease_deadline).await.unwrap();
+        assert!(records.seal_disposal_leases(db, ready).await.unwrap());
+        records.sweep_segment_journals(db).await.unwrap();
+        let reopened = CollectionRecords::new(&store);
+        let stale = reopened.edit_segment_drop(db, id, request).await.unwrap().unwrap();
+        assert!(stale.state.prepared());
+        assert!(!reopened.segment_sends_open(db).await.unwrap());
     }
 
     #[tokio::test]

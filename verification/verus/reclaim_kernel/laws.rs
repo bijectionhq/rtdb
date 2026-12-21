@@ -1030,4 +1030,96 @@ fn named_terminal_requires_checked_span<D: Copy>(
     }
 }
 
+
+/// Project the database lease register to the facts needed for live
+/// registration. The transition records storage effects at delivery,
+/// even if a future was cancelled or its caller never learned the reply.
+enum LeaseState { Missing, Open, Sealed }
+
+enum LeaseEvent {
+    /// An actual positive read, independent of later response delivery.
+    Read,
+    /// A reported miss may be ambiguous. It never suffices by itself.
+    Miss,
+    /// A conditional creation after a miss.
+    CreateOpen,
+    /// An open-to-open replacement, including delayed comparisons.
+    ReplaceOpen,
+    /// A successful permanent disposal seal.
+    Seal,
+    Sweep,
+    /// Registration, crash, timeout, conflict, or other local work.
+    Other,
+}
+
+spec fn lease_effect(state: LeaseState, event: LeaseEvent) -> LeaseState {
+    match event {
+        LeaseEvent::Seal => LeaseState::Sealed,
+        LeaseEvent::CreateOpen if state is Missing => LeaseState::Open,
+        LeaseEvent::ReplaceOpen if state is Open => LeaseState::Open,
+        _ => state,
+    }
+}
+
+spec fn lease_before(events: Seq<LeaseEvent>, n: int) -> LeaseState
+    recommends 0 <= n <= events.len(),
+    decreases n,
+{
+    if n <= 0 { LeaseState::Missing }
+    else { lease_effect(lease_before(events, n - 1), events[n - 1]) }
+}
+
+spec fn proves_open(state: LeaseState, event: LeaseEvent) -> bool {
+    match event {
+        LeaseEvent::Read => state is Open,
+        LeaseEvent::CreateOpen => state is Missing,
+        _ => false,
+    }
+}
+
+spec fn swept(events: Seq<LeaseEvent>, i: int) -> bool
+    recommends 0 <= i < events.len(),
+{
+    events[i] is Sweep && lease_before(events, i) is Sealed
+}
+
+proof fn sealed_lease_cannot_reopen(events: Seq<LeaseEvent>, start: int, n: int)
+    requires 0 <= start <= n <= events.len(), lease_before(events, start) is Sealed,
+    ensures lease_before(events, n) is Sealed,
+    decreases n - start,
+{
+    if start < n { sealed_lease_cannot_reopen(events, start, n - 1); }
+}
+
+/// Every genuine open witness after the row decision puts registration
+/// in the original unswept lifetime. This concerns the decision point.
+/// The RPC itself may remain in flight past the seal.
+proof fn registration_before_sweep(events: Seq<LeaseEvent>, registration: int, witness: int)
+    requires
+        0 <= registration < witness < events.len(),
+        proves_open(lease_before(events, witness), events[witness]),
+    ensures
+        lease_effect(lease_before(events, witness), events[witness]) is Open,
+        forall|i: int| 0 <= i <= registration ==> !#[trigger] swept(events, i),
+        forall|i: int| 0 <= i <= witness ==> !(#[trigger] lease_before(events, i) is Sealed),
+{
+    assert forall|i: int| 0 <= i <= witness implies !(#[trigger] lease_before(events, i) is Sealed) by {
+        if lease_before(events, i) is Sealed { sealed_lease_cannot_reopen(events, i, witness); }
+    }
+}
+
+/// Checking at the start of a call admits a stale registration after
+/// the sweep. The same schedule cannot pass a fresh post-registration
+/// check, even when the provider reports a miss followed by a late create.
+proof fn early_open_cannot_guard_a_late_registration() {
+    let events = seq![LeaseEvent::CreateOpen, LeaseEvent::Read, LeaseEvent::Seal, LeaseEvent::Sweep,
+        LeaseEvent::Other, LeaseEvent::Miss, LeaseEvent::CreateOpen, LeaseEvent::Read];
+    reveal_with_fuel(lease_before, 9);
+    assert(proves_open(lease_before(events, 1), events[1]));
+    assert(swept(events, 3));
+    assert(!proves_open(lease_before(events, 5), events[5]));
+    assert(!proves_open(lease_before(events, 6), events[6]));
+    assert(!proves_open(lease_before(events, 7), events[7]));
+}
+
 }
