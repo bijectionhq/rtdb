@@ -22,6 +22,7 @@
     "contract/src/append_packet.rs",
     "contract/src/append_path.rs",
     "contract/src/batch_seal.rs",
+    "contract/src/batch_wire.rs",
     "contract/src/duration.rs",
     "contract/src/identity_fields.rs",
     "contract/src/member_votes.rs",
@@ -31,14 +32,17 @@
     "contract/src/signed_positions.rs"
   ],
   "caller_sources": [
-    "rust/crates/log/src/segment_log.rs"
+    "rust/crates/log/src/segment_log.rs",
+    "rust/crates/log/src/signed_time.rs"
   ],
   "required_functions": {
     "proof::append_packet::VerifiedPacket::expectation": "verification/rtdb/dependencies/packet_cover/append_packet.rs",
+    "proof::append_packet::VerifiedAppend::packet": "verification/rtdb/dependencies/packet_cover/append_packet.rs",
+    "proof::append_packet::VerifiedAppend::into_evidence": "verification/rtdb/dependencies/packet_cover/append_packet.rs",
     "proof::append_claim::AppendExpectation::at": "verification/rtdb/dependencies/packet_cover/append_claim.rs",
     "proof::append_claim::AppendExpectation::last": "verification/rtdb/dependencies/packet_cover/append_claim.rs",
     "proof::append_claim::AppendExpectation::commitment": "verification/rtdb/dependencies/packet_cover/append_claim.rs",
-    "proof::batch_seal::BatchSeal::reseals": "verification/rtdb/dependencies/packet_cover/batch_seal.rs",
+    "proof::batch_wire::BatchSeal::reseals": "verification/rtdb/dependencies/packet_cover/batch_seal.rs",
     "proof::cover::Cover::seals": "rust/crates/log/src/segment_log/cover.rs",
     "proof::cover::advance_cover": "rust/crates/log/src/segment_log/cover.rs",
     "proof::cover::survivor": "rust/crates/log/src/segment_log/cover.rs",
@@ -47,6 +51,23 @@
     "proof::cover::advance_index": "rust/crates/log/src/segment_log/cover.rs"
   },
   "controls": {
+    "drop_owned_path": {
+      "defect": "The verified packet and stamp evidence is transferred without its original covering votes.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/append_packet.rs",
+          "find": "(self.packet(), self.stamps, self.links)",
+          "replace": "(self.packet(), self.stamps, Vec::new())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/append_packet.rs",
+          "function": "into_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "last_reply": {
       "defect": "Settlement skips its last incoming reply.",
       "mutate": [

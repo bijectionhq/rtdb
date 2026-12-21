@@ -90,6 +90,8 @@ class LogkeeperShellTests(ShellCase):
         if self.logkeeper is None:
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
         for law, original, changed in (
+            ("a reseal preserves its batch span and both digests including the plain root",
+             "logkeeper_law::digest_eq(&self.plain_root, &held.plain_root)", "true"),
             ("fence recovery checks identities under the predecessor segment and returns the certified quorum",
              ".is_none_or(|m| m.zone == zone)", ".is_none_or(|_| true)"),
             ("fence recovery checks identities under the predecessor segment and returns the certified quorum",

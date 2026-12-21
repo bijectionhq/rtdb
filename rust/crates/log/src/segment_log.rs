@@ -1894,10 +1894,8 @@ impl VerifiedGroupObservation {
             self.origin.log.observe_clock_bounds(bounds);
         }
         let bounds = self.origin.log.policy_floor();
-        let receipt = verified.packet();
-        let links = verified.links().to_vec();
         self.origin.witnessed.committed(at, end);
-        let stamps = self.origin.witnessed.observe_verified(verified, bounds);
+        let (receipt, stamps, links) = self.origin.witnessed.observe_verified(verified, bounds);
         self.origin.sent_stand.observed_reply(receipt.expectation());
         let packet = PacketSettlement {
             sent_digest: self.origin.sent_digest,
@@ -3030,13 +3028,16 @@ mod tests {
             VerifiedGroupObservation::bind(f.origin(&records), Lsn(1), Lsn(1), verified).unwrap()
         };
         let mut prefix = VerifiedPrefix::default();
-        prefix.push(first(false)).unwrap();
+        let opening = first(false);
+        let links = opening.reply().links().as_ptr();
+        prefix.push(opening).unwrap();
         prefix.push(group(2)).unwrap();
         assert_eq!(prefix.covering, 0);
         prefix.push(group(3)).unwrap();
         assert_eq!(prefix.covering, 2);
         let good = prefix.observe_all().unwrap();
         assert_eq!(good.head, Lsn(3));
+        assert_eq!(good.packets[0].links.as_ptr(), links);
         assert_eq!(PacketSettlement::remaining(&good.packets[..1]).unwrap(), &good.packets[0].links[..]);
         assert_eq!(PacketSettlement::remaining(&good.packets[..2]).unwrap(), &good.packets[0].links[1..]);
         assert!(PacketSettlement::remaining(&good.packets).unwrap().is_empty());

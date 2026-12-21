@@ -35,10 +35,10 @@
     },
     {
       "paths": [
-        "contract/src/segment.rs"
+        "contract/src/batch_seal.rs"
       ],
       "require": {
-        "a reseal preserves its batch span and both digests including the plain root": "pub\\s+fn\\s+reseals\\(\\&self,\\s+held:\\s+\\&BatchSeal\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.last\\s+==\\s+held\\.last\\s+\\&\\&\\s+matches!\\(\\s+logkeeper_law::reseal_admission\\(\\s+held\\.previous_last\\.0,\\s+self\\.previous_last\\.0,\\s+self\\.previous\\s+==\\s+held\\.previous,\\s+self\\.chain\\s+==\\s+held\\.chain\\s+\\&\\&\\s+self\\.plain_root\\s+==\\s+held\\.plain_root,\\s+\\),\\s+logkeeper_law::ResealAdmission::Admit\\s+\\)\\s+\\}"
+        "a reseal preserves its batch span and both digests including the plain root": "pub\\s+fn\\s+reseals\\(&self,\\s+held:\\s+&BatchSeal\\)\\s+->\\s+bool\\s+\\{\\s+self\\.last\\.0\\s+==\\s+held\\.last\\.0\\s+&&\\s+matches!\\(\\s+logkeeper_law::reseal_admission\\(\\s+held\\.previous_last\\.0,\\s+self\\.previous_last\\.0,\\s+logkeeper_law::digest_eq\\(&self\\.previous, &held\\.previous\\),\\s+logkeeper_law::digest_eq\\(&self\\.chain, &held\\.chain\\)\\s+&&\\s+logkeeper_law::digest_eq\\(&self\\.plain_root, &held\\.plain_root\\),\\s+\\),\\s+logkeeper_law::ResealAdmission::Admit\\s+\\)\\s+\\}"
       }
     },
     {

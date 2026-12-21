@@ -1295,3 +1295,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Native empty, single, short, spent and conflicting prefix cases await `cargo test --locked -p rtdb-log --lib a_shorter_reply_cannot_hide_a_conflicting_covering_seal`.
   Caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.log.LogShellTests.test_packet_adjacency_uses_the_owned_path_from_the_sending_stand`.
   The Verus loop takes the link and adjacency projections from the caller.
+- refactor(log): transfer verified packet evidence at Logkeeper 8c29bf1d.
+  The original link vector's address awaits `cargo test --locked -p rtdb-log --lib a_shorter_reply_cannot_hide_a_conflicting_covering_seal`.
+  Witness and pinned re-signature mutations await `cd verification/rtdb && python3 -B shell_gate.py --selftest --logkeeper-root .lake/packages/logkeeper`.
+  The mounted contract verifies the returned contents. The native witness update and allocation identity remain outside that proof.

@@ -1,5 +1,5 @@
 use logkeeper_contract::{
-    ClockBounds, DurableTimeFact, Lsn, SafeLowerBound, Stamps, TimeWitness, VerifiedAppend,
+    BatchSeal, ClockBounds, DurableTimeFact, Lsn, SafeLowerBound, Stamps, TimeWitness, VerifiedAppend, VerifiedPacket,
 };
 use rtdb_value::lapse::WitnessedLower;
 
@@ -187,12 +187,14 @@ impl WitnessedTime {
 
     /// Consume only the original verified packet. Neither a settlement
     /// without acknowledgements nor replay has the evidence for this step.
-    pub(crate) fn observe_verified(&self, append: VerifiedAppend, bounds: ClockBounds) -> Stamps {
+    pub(crate) fn observe_verified(
+        &self, append: VerifiedAppend, bounds: ClockBounds,
+    ) -> (VerifiedPacket, Stamps, Vec<BatchSeal>) {
         let through = append.end();
         let faulty = append.replication().clock_fault_tolerance();
-        let stamps = append.into_stamps();
+        let (receipt, stamps, links) = append.into_evidence();
         self.witnessed(through, stamps.clone(), faulty, bounds);
-        stamps
+        (receipt, stamps, links)
     }
 
     /// Records `stamps` from the append its quorum acknowledged through `through`,

@@ -11,6 +11,13 @@ from shell_tests.base import ShellCase
 
 class LogShellTests(ShellCase):
     def test_completion_retains_each_committed_range_until_ordered_observation(self):
+        law = "one verified reply supplies the packet votes and original links"
+        for original, replacement in (
+            ("let (receipt, stamps, links) = append.into_evidence();", ""),
+            ("self.witnessed(through, stamps.clone(), faulty, bounds);", ""),
+            ("(receipt, stamps, links)\n    }", "(receipt, stamps, Vec::new())\n    }"),
+        ):
+            self.check_rejected_replacements("append-witness", law, original, (replacement,))
         law = "the placed append updates the witness at the acknowledged end and checks that end"
         for original, replacement in (
             ("self.origin.sent_stand.mark_unknown_claim(verified.packet().expectation());", ""),
