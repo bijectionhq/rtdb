@@ -259,5 +259,202 @@ theorem ordered : Ordered r := by
 
 end Run
 
+namespace Quiet
+
+/-- The grant cache is scoped independently of the local writer.
+The boundary, B and seven controls sample this uninterrupted interval. -/
+def grants (db : Compose.DatabaseId) (slot : Nat) : Current := fun d id epoch =>
+  if 7 ≤ slot ∧ slot ≤ 15 ∧ d = db ∧ id = ⟨0, 2⟩ ∧ epoch = 2 then
+    grant (.live (.serving 1) none) .serving
+  else none
+
+theorem atSlot (db : Compose.DatabaseId) (slot : Nat) (lo : 7 ≤ slot) (hi : slot ≤ 15) :
+    grants db slot db ⟨0, 2⟩ 2 = grant (.live (.serving 1) none) .serving := by
+  unfold grants
+  exact if_pos ⟨lo, hi, rfl, rfl, rfl⟩
+
+def seat (db : Compose.DatabaseId) (slot : Nat) (d : Compose.DatabaseId) :
+    Option (Compose.SessionId × Nat) :=
+  if d = db then
+    match (writerAt slot).seatPhase 2 with
+    | .serving epoch => some (⟨0, 2⟩, epoch)
+    | _ => none
+  else none
+
+/-- Local identity tokens for the two distinct frozen snapshots.
+The erase lineage is empty on this branch, independently of last_masking. -/
+def basis (cut : Schedule.Cut) : TableCommit.Basis :=
+  ⟨cut.through + 1, if cut.boundary then 1 else 2, cut.stamp.row,
+    if cut.boundary then 0 else 1, []⟩
+
+def early : Upload where
+  issued := 3
+  put := 4
+  append := 5
+  issuedBeforePut := by decide
+  putBeforeAppend := by decide
+  bounded := by decide
+  putRoom := by decide
+  appendRoom := by decide
+  planned := []
+  refreshed := []
+  current := rfl
+  drops := []
+  clean := rfl
+  debt := 6
+  jobs := [.ran]
+  settled := by simp
+
+def late : Upload where
+  issued := 10
+  put := 11
+  append := 12
+  issuedBeforePut := by decide
+  putBeforeAppend := by decide
+  bounded := by decide
+  putRoom := by decide
+  appendRoom := by decide
+  planned := []
+  refreshed := []
+  current := rfl
+  drops := []
+  clean := rfl
+  debt := 11
+  jobs := [.ran]
+  settled := by simp
+
+variable (m : Material R) (db : Compose.DatabaseId)
+
+/-- Capture before B and reread the pending boundary after applying B.
+The second capture uses the replayed Own and rereads the live writer. -/
+def first : Capture db 6 (predecessor m.oldDigest) early where
+  basis := basis ⟨6, FrozenPredecessor.recovered.stamp, true⟩
+  cut := rfl
+  lineage := rfl
+  pending := (writerAt 9).rs.cut.map basis
+  same := congrArg (Option.map basis) (FrozenPredecessor.pending.2.2.2.2.1.trans
+    FrozenPredecessor.pending.2.2.2.1)
+  issued := 1
+  receipts := TableCommit.effects
+    ⟨db, basis ⟨6, FrozenPredecessor.recovered.stamp, true⟩, 1⟩ 6 (predecessor m.oldDigest)
+  recorded := rfl
+  checked := 2
+  ordered := by decide
+  finite := by decide
+  timely := by decide
+
+def second : Capture db 11 (TableCommit.packedFile m.fileDigest) late where
+  basis := basis ⟨11, SecondFlush.tip.stamp, false⟩
+  cut := rfl
+  lineage := rfl
+  pending := (writerAt 13).rs.cut.map basis
+  same := by
+    change (Schedule.advance SecondFlush.promoted .cut).rs.cut.map basis = _
+    rw [SecondFlush.continuation.2.2.2.2.1, SecondFlush.replay.2.2.2.2.1] <;> rfl
+  issued := 8
+  receipts := TableCommit.effects
+    ⟨db, basis ⟨11, SecondFlush.tip.stamp, false⟩, 8⟩ 11 (TableCommit.packedFile m.fileDigest)
+  recorded := rfl
+  checked := 9
+  ordered := by decide
+  finite := by decide
+  timely := by decide
+
+def catalog := m.tag (FirstPublication.request m.db 6 m.oldDigest m.hash m.enc).id.digest
+
+def stage := NativePublication.cas (FirstPublication.initial R) 0 2
+  (.hot [0, 6, 6] .absent (some (6, catalog m)))
+
+def promote := NativePublication.cas (stage m).2 1 2
+  (.hot [0, 6, 6] (.covered (6, catalog m)) none)
+
+/-- Record a returned generation only for the two matching CAS replies. -/
+def receivedAt (d : Compose.DatabaseId) (generation : Nat) : Option Nat :=
+  match (stage m).1, promote m with
+  | .applied, (.applied, book) =>
+    if d = db ∧ generation = book.tag then some 6 else none
+  | _, _ => none
+
+def calls : Delivery db early (second m db).issued where
+  seat := seat db
+  occupied := by
+    intro i hi
+    unfold seat
+    rw [if_pos rfl]
+    have slots : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 := by omega
+    rcases slots with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+  receivedAt := receivedAt m db
+  seen := 6
+  beginAt := 7
+  returned := by decide
+  received := by
+    change (if db = db ∧ (2 : Nat) = 2 then some 6 else none) = some 6
+    exact if_pos ⟨rfl, rfl⟩
+  ordered := by decide
+  upload := by show 7 ≤ 8; decide
+
+end Quiet
+
+/-- One finite packed execution for the supplied media.
+The deployment interprets stream one as db. -/
+def quiet (m : Material R) (db : Compose.DatabaseId) (database : m.db = 1) :
+    Environment m db where
+  database := database
+  grants := Quiet.grants db
+  retired := 1
+  fresh := by decide
+  delivery := Quiet.atSlot db 8 (by decide) (by decide)
+  retained := by
+    intro i hi
+    exact (Quiet.atSlot db (9+i) (by omega) (by omega)).trans
+      (Quiet.atSlot db 8 (by decide) (by decide)).symm
+  firstMark := 6
+  early := Quiet.early
+  first := Quiet.first m db
+  tailDigest := m.fileDigest + 1
+  late := Quiet.late
+  second := Quiet.second m db
+  firstOrdered := by show 2 ≤ 3; decide
+  calls := Quiet.calls m db
+  secondOrdered := by show 9 ≤ 10; decide
+
+namespace Quiet
+
+variable (m : Material R) (db : Compose.DatabaseId) (database : m.db = 1)
+
+/-- Same receipts, pending cut, grant and reservation.
+Equality at the remaining lease margin blocks the first file. -/
+theorem lease_boundary :
+    let a := (quiet m db database).firstTable
+    let attempt := fun checked => TableCommit.commitTables a.reserve a.work.grant
+      a.work.basis a.work.pending a.issued checked {} a.work.done
+      (TableCommit.boundaryUpload m.oldDigest)
+    attempt a.checked = some a.entry ∧ attempt (a.issued + 600000000) = none := by
+  intro a attempt
+  exact ⟨a.committed, (a.work.blocked a.reserve {} (TableCommit.boundaryUpload m.oldDigest)
+    none (by simp)).2⟩
+
+/-- Delivery carries the complete inventory produced by the two sends.
+The same schedule derives both the observed cut and the decoded suffix.
+At thirteen the single file requires the explicit packed replacement. -/
+theorem registered (row : Nat → R) (firstRow data : R) (codec : Codec R) :
+    let r : Run R := ⟨row, firstRow, data, m, codec, produce m db (quiet m db database)⟩
+    (stage m).1 = .applied ∧ ((stage m).2.value.roots 6).winner = none ∧
+    promote m = (.applied, r.input.prior) ∧
+    r.readFirst db 6 = some (promote m).2 ∧ r.Ordered ∧
+    TableCommit.tailUpload m.oldDigest r.gates.b.tailDigest ≠ some r.gates.b.entry := by
+  intro r
+  have prior : (promote m).2 = r.input.prior := by
+    rw [PublishedSuccessor.Input.prior, RootPublication.Plan.finish, if_pos r.decoded.early,
+      RootPublication.Plan.registered,
+      (RootPublication.covered_iff (RootPublication.boundary r.input.old)
+        (by decide : 6 ≤ 8)).2 rfl] <;> rfl
+  refine ⟨rfl, rfl, ?_, ?_, r.ordered,
+    (TableCommit.different_live_sets m.oldDigest r.gates.b.tailDigest m.fileDigest).2.2.2⟩
+  · rw [← prior] <;> rfl
+  · exact r.observedSamples.image.trans (congrArg some (r.ordered.firstEdit.trans prior.symm))
+
+end Quiet
+
 end
 end RTDB.System.Multi.ProducedSuffix

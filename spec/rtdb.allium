@@ -513,6 +513,11 @@ invariant EncoderIdentity {
 -- The local seat readback describes one schedule and cannot establish continued authority after withdrawal.
 -- A stale segment cannot commit above six, while a different packet on the winning segment can yield the same voter fact.
 -- Upload margins, authenticated delivery and registration remain separate from this ideal schedule.
+-- ProducedSuffix.quiet samples one uninterrupted grant at seven through fifteen and rereads each pending cut at its table send.
+-- Quiet.registered observes the first matched promotion at generation two before beginning the second upload.
+-- Quiet.lease_boundary keeps the first file receipts fixed and loses admission at exactly the remaining lease margin.
+-- This packed replacement consumes file one at thirteen, whereas the ordinary L0 tail leaves it live (TableCommit.different_live_sets).
+-- Sample times, identity tokens, completed effects and reply delivery describe one model history and require independent physical evidence.
 -- SuccessorRun.installed11 uses the writer fact at eleven before the publication and coverage at fourteen and fifteen.
 -- The record function proves prefix agreement only and supplies no decoder input.
 -- SuccessorRun.line continues the same tenure and acceptance history through both publication groups.
