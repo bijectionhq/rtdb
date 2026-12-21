@@ -40,6 +40,8 @@
 -- In the ordinary clock example the reader at version 53 still needs files one and two after the rewrite at 58.
 -- Retiring the old basis and cancelling its sole reader leaves file three and the replacement catalog pages at physical cut 18, with replay through 22.
 -- A second hold at replay cut 11 and version 53 prevents both releases even after the first reader cancels.
+-- The matching session expires against its own renewal revision.
+-- Closing the local slot excludes new IO and dropping it requires both started operations to finish, independently of session expiry.
 -- A pending provider send prevents close even after an identical retry answers.
 -- Forgetting a paid transfer destination preserves the permanent closed name.
 -- A completed storage trim neither expires a retry claim nor unmasks an erased result.
