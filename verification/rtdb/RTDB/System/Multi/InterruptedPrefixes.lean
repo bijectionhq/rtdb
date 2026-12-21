@@ -1,4 +1,6 @@
 import Logkeeper.Ideal.RepeatedFence
+import Logkeeper.Ideal.WalRestart
+import RTDB.System.Multi.PublicationReentry
 import RTDB.System.Multi.InterruptedDurability
 import RTDB.System.Multi.PhysicalRetirement
 
@@ -168,6 +170,58 @@ theorem retirement [DecidableEq R] (x : PublishedSuccessor.Input R)
   obtain ⟨time, f, hf, src, seg, pos, stamp⟩ := seen
   exact ⟨(preserve inj reach ((Steps.tail .refl ack).trans later)).committed 2 15 held,
     time, f, (preserve inj (reach.step ack) later).fact f hf, src, seg, pos, stamp⟩
+
+open _root_.Logkeeper.Ideal.WalRestart (reopened)
+
+/-- Erase the visible note on the second voter at either side of the
+last acceptance. Even after restart the same journal hides different
+commitments. This is a keeper restart, not an arbitrary disk loss. -/
+theorem restarted (row : Nat → R) :
+    let a := native row 14
+    let b := native row 15
+    let left := reopened a 2 1 0
+    let right := reopened b 2 1 0
+    Step HistoryA.hash [] a left ∧ Step HistoryA.hash [] b right ∧
+      Reachable HistoryA.hash [] left ∧ Reachable HistoryA.hash [] right ∧
+      left.facts = right.facts ∧ left.wcommit 1 = right.wcommit 1 ∧
+      left.cseen 2 1 = right.cseen 2 1 ∧ fact3 ∉ right.facts ∧
+      ¬ Committed left 1 3 ∧ Committed right 1 3 := by
+  intro a b left right
+  obtain ⟨reach, edge, facts, cursor, absent, _, no, _, keep⟩ := transfer row
+  have l : Step HistoryA.hash [] a left := .restart a 2 1 0 (Nat.zero_le _)
+  have r : Step HistoryA.hash [] b right := .restart b 2 1 0 (Nat.zero_le _)
+  exact ⟨l, r, reach.step l, (reach.step edge).step r, facts, cursor, rfl, absent,
+    no, (keep right (.tail .refl r)).2.1⟩
+
+/-- At the ordinary rewrite slot, branch from exactly the same quorum.
+Only the report branch reaches the supplied publication trace by these
+edges. No checkpoint, trim or receipt is inferred on the restart branch. -/
+theorem ordinary (row : Nat → R) (boundary b : R) (suffix : Nat → R) :
+    let start := controlState row boundary b suffix 17
+    let reported := controlState row boundary b suffix 18
+    ∃ silent, Steps HistoryA.hash [] start silent ∧ Committed silent 2 18 ∧
+      ¬ Acked silent 2 18 ∧ Step HistoryA.hash [] silent reported ∧
+      Steps HistoryA.hash [] reported (controlState row boundary b suffix 22) ∧
+      Step HistoryA.hash [] silent (reopened silent 1 2 0) ∧
+      ¬ Acked (reopened silent 1 2 0) 2 18 ∧
+      ∀ u, Steps HistoryA.hash [] (reopened silent 1 2 0) u →
+        Committed u 2 18 ∧ u.log 2 18 = suffix 18 := by
+  intro start reported
+  have ready := readyAt row boundary b suffix 17 (by decide)
+  have reach := PublicationReentry.reachable17 row boundary b suffix
+  obtain ⟨write, first, second, held, _, report, _⟩ :=
+    ready.packet HistoryA.hash [] (suffix 18) (by decide : 18 ≤ 64)
+  have run := ((Steps.tail .refl write).tail first).tail second
+  let silent := _root_.Logkeeper.ControlPackets.quorum start 2 17 (suffix 18)
+  have crash : Step HistoryA.hash [] silent (reopened silent 1 2 0) :=
+    .restart silent 1 2 0 (Nat.zero_le _)
+  have quiet := ready.unreported HistoryA.inj reach (suffix 18)
+  refine ⟨silent, run, held, quiet, report, PublicationReentry.steps22 row boundary b suffix,
+    crash, quiet, ?_⟩
+  intro u later
+  have kept := preserve HistoryA.inj (run.reachable reach) ((Steps.tail .refl crash).trans later)
+  exact ⟨kept.committed 2 18 held,
+    (kept.written 2 liveGen ready.gen 18 (Nat.le_of_eq (ready.advance (suffix 18)).tip.symm)).trans (ready.slot (suffix 18))⟩
 
 end
 end RTDB.System.Multi.InterruptedPrefixes
