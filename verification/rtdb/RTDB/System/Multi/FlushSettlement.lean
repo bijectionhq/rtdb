@@ -15,15 +15,15 @@ noncomputable section
 set_option maxRecDepth 8192
 set_option maxHeartbeats 8000000
 
-/- The single-principal, single-byte tickets of ExampleA.
+/- The first byte distinguishes the selected tickets only.
 Only the pending domain, receipt time and physical cursor are observed here.
 The full request and retry comparison remain in Retained. -/
 abbrev DecisionWindow := Window.State Nat Nat
 
-def ticket (tx : Retained.Tx Nat) : Nat :=
+def ticket {A : Type} (tx : Retained.Tx A) : Nat :=
   (tx.request.slot.ticket.headD 0).toNat
 
-def stage (s : DecisionWindow) (tx : Retained.Tx Nat) : DecisionWindow :=
+def stage {A : Type} (s : DecisionWindow) (tx : Retained.Tx A) : DecisionWindow :=
   Window.stageDecided s (ticket tx) ⟨tx.pos, tx.time, match tx.decision with
     | .applied _ => true
     | .refused _ | .sourcesRetired => false⟩
@@ -74,8 +74,8 @@ def drained : DecisionWindow := Window.acknowledge staged request.key
 
 /-- Only the ticket, granted version, assigned time and applied verdict
 are needed from the downstream issued transaction. -/
-theorem issued_projection (tx : Retained.Tx Nat)
-    (key : tx.request.slot.ticket = [9]) (version : tx.pos = 48)
+theorem issued_projection {A : Type} (tx : Retained.Tx A)
+    (key : tx.request.slot.ticket = List.replicate 31 (9 : UInt8)) (version : tx.pos = 48)
     (time : tx.time = 222) (answer : ∃ a, tx.decision = .applied a) :
     stage opened tx = staged ∧
     Window.acknowledge (stage opened tx) (ticket tx) = drained := by
@@ -121,6 +121,98 @@ theorem blocked (w : Schedule.W) (serving : w.phase = .serving) (tip : w.rs.lsn 
   · intro held
     have ahead : 10 = w.rs.lsn + 1 := held.2.2.2.2.1
     omega
+
+/-- At the fresh capture the native family check uses presence in the
+marked resolution index. At a historical cut it must use the version too. -/
+def unresolved (ledger : Ledger) (work : List Closure) : Bool :=
+  work.any fun d => (firstResolution 1 ledger d ledger.entries).isNone
+
+theorem capture (ledger : Ledger) (family : List Closure)
+    (current : ∀ mark, ledger.marked 1 = some mark → mark ≤ 47) :
+    unresolved ledger (emptyMaterial.owed ++ family) = false ↔
+      ∀ d ∈ family, ∃ e ∈ ledger.entries, e.member = 1 ∧ e.version ≤ 47 ∧
+        (∃ mark, ledger.marked 1 = some mark ∧ e.version ≤ mark) ∧
+        (d.issuer, d.position) ∈ e.resolves := by
+  have gate := has_unresolved_iff 1 47 ledger family current
+  change unresolved ledger family = false ↔ _
+  change unresolved ledger family = true ↔ _ at gate
+  constructor
+  · intro clear d member
+    apply (discharge member).mp
+    intro due
+    have blocked := gate.mpr (fun gone => by rw [gone] at due; cases due)
+    rw [clear] at blocked
+    contradiction
+  · intro paid
+    have settled := WriterOpening.closed 1 47 ledger family paid
+    cases h : unresolved ledger family with
+    | false => rfl
+    | true => exact False.elim (gate.mp h settled)
+
+/-- Same resolution bytes, same boundary, different committed ledger end.
+Even the later observation invalidates a put prepared at the old mark. -/
+theorem moved (d : Closure) (c : RootPublication.Checks) :
+    let seen := fun mark => (⟨fun _ => some mark, [⟨1, 46, [(d.issuer, d.position)]⟩]⟩ : Ledger)
+    unresolved (seen 45) [d] = true ∧ unresolved (seen 46) [d] = false ∧
+    ({ c with planned := [(1, 45)], refreshed := [(1, 46)] } : RootPublication.Checks).accepts =
+      false := by
+  intro seen
+  have pair := WriterOpening.markedResolution d
+  have bounded (n : Nat) (le : n ≤ 47) : ∀ mark, (seen n).marked 1 = some mark → mark ≤ 47 := by
+    intro mark h
+    have eq : n = mark := Option.some.inj h
+    exact eq ▸ le
+  refine ⟨?_, ?_, by simp [RootPublication.Checks.accepts]⟩
+  · apply (has_unresolved_iff 1 47 (seen 45) [d] (bounded 45 (by decide))).mpr
+    rw [show outstanding 1 47 (seen 45) [d] = [d] from pair.1]
+    simp
+  · apply (capture (seen 46) [d] (bounded 46 (by decide))).mpr
+    intro x member
+    apply (discharge member).mp
+    rw [show outstanding 1 47 (seen 46) [d] = [] from pair.2.1]
+    simp
+
+open RTDB.Due.Report (Input DueSet derive applyReport)
+
+/-- The configured report may carry live work. A cover at this epoch
+is replaced by the sealed report, while a later seal defeats this one.
+The same ledger is used through B, with no intervening family issue.
+The environment supplies the actual hold, sample, delivery and seat match. -/
+theorem opening {E : Type} (w : Schedule.W) (tip : w.rs.lsn = 8)
+    (ledger : Ledger) (family : List Closure)
+    (current : ∀ mark, ledger.marked 1 = some mark → mark ≤ 47)
+    (entries : ∀ d ∈ family, ∃ e ∈ ledger.entries, e.member = 1 ∧
+      (∃ mark, ledger.marked 1 = some mark ∧ e.version ≤ mark) ∧
+      (d.issuer, d.position) ∈ e.resolves)
+    (hold : Except E Ledger) (held : hold = .ok ledger)
+    (send : WriterOpening.Reporter E) (sample : Ledger → Except E Input)
+    (input : Input) (sampled : sample ledger = .ok input)
+    (reported : send ⟨2, .sealed 7⟩ (derive input .serving) = .ok ())
+    (same : w.seatPhase 2 = WriterOpening.postOpen 2 7 hold (some send) sample)
+    (stored : DueSet) :
+    unresolved ledger (emptyMaterial.owed ++ family) = false ∧
+    outstanding 1 48 ledger (emptyMaterial.owed ++ family) = [] ∧
+    applyReport (some (⟨2, .cover⟩, stored)) ⟨2, .sealed 7⟩ (derive input .serving) =
+      (⟨2, .sealed 7⟩, derive input .serving) ∧
+    applyReport (some (⟨2, .sealed 8⟩, stored)) ⟨2, .sealed 7⟩ (derive input .serving) =
+      (⟨2, .sealed 8⟩, stored) ∧
+    ∃ r : RootPublication.Reservation 2 8, r.writer = w ∧ r.window = drained ∧
+      r.window.position = 9 := by
+  have resolved : unresolved ledger (emptyMaterial.owed ++ family) = false := by
+    apply (capture ledger family current).mpr
+    intro d member
+    obtain ⟨e, found, localMember, ⟨mark, seen, through⟩, covers⟩ := entries d member
+    exact ⟨e, found, localMember, through.trans (current mark seen), ⟨mark, seen, through⟩, covers⟩
+  have paid := (capture ledger family current).mp resolved
+  have clear := WriterOpening.closed 1 47 ledger family paid
+  have serving : w.phase = .serving := by
+    apply Schedule.seatPhase_serving (epoch := 2) (e := 2)
+    rw [same, held]
+    simp [WriterOpening.postOpen, sampled, reported]
+  refine ⟨resolved, ?_, rfl, rfl, reserve w 0 serving tip, rfl, rfl, rfl⟩
+  change outstanding 1 48 ledger family = []
+  rw [← outstanding_absorb 1 (show 47 ≤ 48 by decide) ledger family, clear]
+  rfl
 
 end
 

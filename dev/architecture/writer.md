@@ -165,6 +165,10 @@ Recovery retains its seat to settle the suffix and rebuild the cursor before ser
 The actor releases at most 16 queued publications plus one catalog turn.
 Each ordinary turn may yield one intake window under current pressure.
 The actor reacquires the prefix after the window, and each section group checks it before reserving consecutive positions.
+`System.Multi.FlushSettlement` projects the selected decisions into that window, including acknowledgement of the decision after the boundary.
+The projection uses the distinguishing first byte of these tickets only and cannot establish general receipt identity.
+The configured serving report at physical position seven can carry due work even after the local marked resolutions through version 47 discharge the family list.
+The report cannot overwrite a later sealed position, and a refreshed ledger mark can invalidate publication even when it resolves more work.
 A pending cut can survive this refusal.
 After application the same cut can continue against its own frozen frontier, subject to the existing catalog, retention and erase checks.
 A job carries its upload epoch through each preparation, so a new writer cannot adopt a prior epoch's lease by preparing the same files again.
