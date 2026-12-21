@@ -770,6 +770,12 @@ The [extension charge](../../rust/crates/fold-persisted/src/history/staging/exte
 `smallest_width` proves that every unsigned length uses the least positive number of seven-bit groups. A present empty message therefore adds two bytes.
 `renew_extension` equates the incremental charge with recomputation for every representable prior descriptor, including overflow on the first lease.
 The production sum refuses exactly those totals greater than `u64::MAX`. The two nested payload lengths are supplied by Prost.
+The [writer balance](../../rust/crates/writer/src/publication/balance.rs) implements `AdmitPublicationGrowth` in [writer.allium](../../spec/writer.allium) both before allocation and at installation.
+It distinguishes a contribution exceeding the held stock from an unaffordable increase. An overflow is always unaffordable.
+The `settlement` harness starts empty, applies an arbitrary finite edit stream with changing limits and proves both the exact resulting contributions and the sum of all held charges by comparison with mathematical replay.
+`renew_balance` proves that charging only lease growth agrees with replacing the full part. `retire` proves that a sequence of releases succeeds exactly when its sum fits the remaining stock and returns its exact total.
+For the abstract language of arbitrary byte charges and limits, `balance_witness` distinguishes unequal totals with a free slot and `contribution_witness` distinguishes unequal held charges at one slot even at equal totals.
+These witnesses assume the stated charges are admissible inputs. The harness takes slot identity and held contributions from the caller and does not prove that the physical directory scan supplies each exactly once.
 The UUID wrapper, caller projections, allocation uniqueness, the trustworthiness of page reads and the digest and protobuf implementations remain separate.
 For every byte sequence the borrowed inspection and the owned decoder agree on validity, class and horizon.
 Both compositions of the constructors and decoder preserve all bytes, and changing a bounded horizon, class or payload changes the canonical word.

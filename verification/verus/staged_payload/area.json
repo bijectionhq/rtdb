@@ -1,5 +1,5 @@
 {
-  "summary": "Tree rows and protected references cover the same canonical body lengths with distinct empty-body conventions. Every accepted protected inventory has the least possible number of 64 KiB references for its declared byte count. Allocated page references identify the exact database, sequence, digest, length, height and summary by a reversible binary grammar.",
+  "summary": "Tree rows and protected references cover the same canonical body lengths with distinct empty-body conventions. Every accepted protected inventory has the least possible number of 64 KiB references for its declared byte count. Allocated page references identify the exact database, sequence, digest, length, height and summary by a reversible binary grammar. The same admission law governs replacing one held contribution, growth at installation and release. A slot-indexed replay conserves the total under arbitrary limit changes.",
   "flags": [
     "--edition",
     "2024",
@@ -12,7 +12,9 @@
     "rust/crates/fold-persisted/src/history/staging/body.rs",
     "rust/crates/fold-persisted/src/history/staging/fold_set.rs",
     "rust/crates/format/src/cow_page.rs",
-    "rust/crates/writer/src/publication/directory.rs"
+    "rust/crates/writer/src/publication/directory.rs",
+    "rust/crates/writer/src/publication.rs",
+    "rust/crates/writer/src/pipeline/writer/publication.rs"
   ],
   "required_functions": {
     "proof::visit": "verification/verus/staged_payload/proof.rs",
@@ -45,7 +47,17 @@
     "proof::extensions::renewal_growth": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
     "proof::smallest_width": "verification/verus/staged_payload/proof.rs",
     "proof::renew_extension": "verification/verus/staged_payload/proof.rs",
-    "proof::extension_presence": "verification/verus/staged_payload/proof.rs"
+    "proof::extension_presence": "verification/verus/staged_payload/proof.rs",
+    "proof::balance::permits": "rust/crates/writer/src/publication/balance.rs",
+    "proof::balance::revise": "rust/crates/writer/src/publication/balance.rs",
+    "proof::contribution": "verification/verus/staged_payload/proof.rs",
+    "proof::nonnegative": "verification/verus/staged_payload/proof.rs",
+    "proof::settlement": "verification/verus/staged_payload/proof.rs",
+    "proof::balance_witness": "verification/verus/staged_payload/proof.rs",
+    "proof::contribution_witness": "verification/verus/staged_payload/proof.rs",
+    "proof::renew_balance": "verification/verus/staged_payload/proof.rs",
+    "proof::retire": "verification/verus/staged_payload/proof.rs",
+    "proof::prefix_cost": "verification/verus/staged_payload/proof.rs"
   },
   "controls": {
     "partial_reference_free": {
@@ -401,6 +413,159 @@
         {
           "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
           "function": "charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_prior_stock": {
+      "defect": "Admission permits overspending under an unchanged limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/publication/balance.rs",
+          "find": "next <= used || next <= limit",
+          "replace": "next <= used || next - used <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/publication/balance.rs",
+          "function": "permits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refuse_drawdown": {
+      "defect": "A lower limit blocks releases.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/publication/balance.rs",
+          "find": "next <= used || next <= limit",
+          "replace": "next <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/publication/balance.rs",
+          "function": "permits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_replaced": {
+      "defect": "A mutation charges both versions of a part.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/publication/balance.rs",
+          "find": "used.checked_sub(held)",
+          "replace": "used.checked_sub(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/publication/balance.rs",
+          "function": "revise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_new_charge": {
+      "defect": "Replacements discard their own stock.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/publication/balance.rs",
+          "find": "remaining.checked_add(replacement)",
+          "replace": "remaining.checked_add(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/publication/balance.rs",
+          "function": "revise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overspend_at_order": {
+      "defect": "The order point ignores the shared limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/publication/balance.rs",
+          "find": "if !permits(used, next, limit)",
+          "replace": "if !permits(used, next, u64::MAX)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/publication/balance.rs",
+          "function": "revise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "confuse_underflow": {
+      "defect": "An overdrawn held contribution becomes an ordinary stock refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/publication/balance.rs",
+          "find": "return Err(Refusal::Overdrawn)",
+          "replace": "return Err(Refusal::Exhausted)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/publication/balance.rs",
+          "function": "revise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lease_delta_zero": {
+      "defect": "A first lease silently spends zero stock.",
+      "mutate": [
+        {
+          "file": "verification/verus/staged_payload/proof.rs",
+          "find": "let update = balance::revise(used, 0, delta, limit);",
+          "replace": "let update = balance::revise(used, 0, 0, limit);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/staged_payload/proof.rs",
+          "function": "renew_balance",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "lose_slot_update": {
+      "defect": "Replacement revises the total but leaves the recorded slot unchanged.",
+      "mutate": [
+        {
+          "file": "verification/verus/staged_payload/proof.rs",
+          "find": "charges.set(edit.slot, edit.charge);",
+          "replace": "charges.set(edit.slot, held);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/staged_payload/proof.rs",
+          "function": "settlement",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "report_remainder": {
+      "defect": "Retirement reports what remains in the stock.",
+      "mutate": [
+        {
+          "file": "verification/verus/staged_payload/proof.rs",
+          "find": "Some((remaining, used - remaining))",
+          "replace": "Some((remaining, remaining))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/staged_payload/proof.rs",
+          "function": "retire",
           "category": "postcondition not satisfied"
         }
       ]

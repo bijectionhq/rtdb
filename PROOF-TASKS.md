@@ -4126,8 +4126,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
   The [staged payload proof](verification/verus/staged_payload/proof.rs) checks canonical reopening, total body length and minimum direct page charge for a fixed 64 KiB payload bound.
   The allocated reference codec proves exact field recovery and a 73-byte fixed prefix. Two protobuf framing bytes bring each empty-summary reference to 75 bytes.
   The extension charge checks tag, minimal length and nested message bytes, lease growth and overflow, given the two embedded payload lengths.
+  The checked writer balance implements the growth rule over exact slot charges, including refused edits, renewals and releases. An arbitrary finite sequence agrees with mathematical replay from empty and preserves the exact aggregate.
   Distinct allocation checks, the UUID wrapper, protobuf, authentication and payload I/O remain separate obligations.
-  Follow the wrapper, caller, tree traversal, aggregate balance and wire paths separately.
+  Follow the wrapper, caller, physical slot identity, tree traversal and wire paths separately.
 - note: Phase 7 lane 05 (`5330114b0c`), reconciled in Phase 8 lane 12 (`b0eed1dd87` added `KeyExpired` refusal in `anchored_tx_status`, unified with `admit_key` on single-widened `effective_retry_floor()` in Lane 05 `8a82a62d15`, closing `F15-P8-4`). Stale shells moved to `P8-12-stale-shells-and-dependencies`.
 - files:
   - `rust/crates/value/src/retry_identity.rs` (`RetryIdentity`, `PerpetualIdentity`, `BoundedIdentity`, `RetryLifetime`, `PERPETUAL_TAG = 0x00`, `BOUNDED_BIT = 0x80`, `decode_ledger_bytes`, `horizon_of_ledger_bytes`, `expired_ledger_bytes`, `derived`, tagged serde `#[serde(tag = "lifetime", rename_all = "snake_case", deny_unknown_fields)]`)

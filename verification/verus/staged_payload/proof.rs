@@ -15,6 +15,9 @@ mod pages;
 #[path = "../../../rust/crates/fold-persisted/src/history/staging/extensions.rs"]
 mod extensions;
 
+#[path = "../../../rust/crates/writer/src/publication/balance.rs"]
+mod balance;
+
 use vstd::prelude::*;
 
 verus! {
@@ -59,6 +62,29 @@ fn renew_extension(
     } else {
         assert(after is None);
     }
+}
+
+/// When the held charge includes the old extension, revising just the
+/// lease delta is equivalent to replacing that entire slot. This also
+/// covers overflow of the new extension or of the replacement itself.
+fn renew_balance(
+    used: u64, held: u64, limit: u64, body: u64, protected: bool,
+    prefix: Option<u64>, fold: Option<u64>, leased: bool,
+) {
+    let Some(old) = extensions::charge(body, protected, prefix, fold, leased) else { return; };
+    if held > used || old > held { return; }
+    let delta = extensions::renewal_growth(leased);
+    let update = balance::revise(used, 0, delta, limit);
+    let Some(next) = extensions::charge(body, protected, prefix, fold, true) else {
+        assert(update matches Err(balance::Refusal::Exhausted));
+        return;
+    };
+    let Some(replacement) = (held - old).checked_add(next) else {
+        assert(update matches Err(balance::Refusal::Exhausted));
+        return;
+    };
+    let full = balance::revise(used, held, replacement, limit);
+    assert(update == full);
 }
 
 fn extension_presence() {
@@ -223,6 +249,170 @@ spec fn amount(chunks: Seq<u64>) -> int
     decreases chunks.len(),
 {
     if chunks.len() == 0 { 0 } else { chunks.last() as int + amount(chunks.drop_last()) }
+}
+
+proof fn contribution(charges: Seq<u64>, slot: int, next: u64)
+    requires 0 <= slot < charges.len(),
+    ensures
+        charges[slot] <= amount(charges),
+        amount(charges.update(slot, next)) == amount(charges) - charges[slot] + next,
+    decreases charges.len(),
+{
+    if slot + 1 == charges.len() {
+        assert(charges.update(slot, next).drop_last() =~= charges.drop_last());
+        nonnegative(charges.drop_last());
+    } else {
+        contribution(charges.drop_last(), slot, next);
+        assert(charges.update(slot, next).drop_last() =~= charges.drop_last().update(slot, next));
+    }
+}
+
+proof fn nonnegative(xs: Seq<u64>)
+    ensures amount(xs) >= 0,
+    decreases xs.len(),
+{
+    if xs.len() > 0 { nonnegative(xs.drop_last()); }
+}
+
+#[derive(Clone, Copy)]
+struct Edit {
+    slot: usize,
+    charge: u64,
+    limit: u64,
+}
+
+spec fn replay(start: Seq<u64>, edits: Seq<Edit>) -> Seq<u64>
+    decreases edits.len(),
+{
+    if edits.len() == 0 { start } else {
+        let held = replay(start, edits.drop_last());
+        let edit = edits.last();
+        let used = amount(held);
+        let room = if used < edit.limit { edit.limit - used } else { 0int };
+        if edit.charge - held[edit.slot as int] <= room {
+            held.update(edit.slot as int, edit.charge)
+        } else {
+            held
+        }
+    }
+}
+
+/// Any sequence of replacements and releases, including changed limits
+/// and refused edits. Slot identity here is the caller's directory lookup.
+fn settlement(parts: usize, edits: &[Edit]) -> (out: (u64, Vec<u64>))
+    requires forall|i: int| 0 <= i < edits@.len() ==> #[trigger] edits@[i].slot < parts,
+    ensures
+        out.1@.len() == parts, amount(out.1@) == out.0,
+        out.1@ == replay(Seq::new(parts as nat, |_: int| 0u64), edits@),
+{
+    let mut charges: Vec<u64> = Vec::new();
+    while charges.len() < parts
+        invariant
+            charges@.len() <= parts, amount(charges@) == 0,
+            forall|i: int| 0 <= i < charges@.len() ==> #[trigger] charges@[i] == 0,
+        decreases parts - charges.len(),
+    {
+        let ghost prior = charges@;
+        charges.push(0);
+        assert(charges@.drop_last() =~= prior);
+    }
+    let ghost empty = Seq::new(parts as nat, |_: int| 0u64);
+    assert(charges@ =~= empty);
+    let mut used = 0u64;
+    let mut i = 0;
+    while i < edits.len()
+        invariant
+            i <= edits@.len(), charges@.len() == parts,
+            amount(charges@) == used,
+            charges@ == replay(empty, edits@.take(i as int)),
+            forall|j: int| 0 <= j < edits@.len() ==> #[trigger] edits@[j].slot < parts,
+        decreases edits.len() - i,
+    {
+        let edit = edits[i];
+        let held = charges[edit.slot];
+        assert(edits@.take(i + 1).drop_last() =~= edits@.take(i as int));
+        assert(edits@.take(i + 1).last() == edit);
+        proof { contribution(charges@, edit.slot as int, edit.charge); }
+        let result = balance::revise(used, held, edit.charge, edit.limit);
+        assert(result is Ok <==> edit.charge - held <= balance::available(used, edit.limit));
+        if let Ok(next) = result {
+            let installed = balance::permits(used, next, edit.limit);
+            assert(installed);
+            assert(next <= used || next <= edit.limit);
+            charges.set(edit.slot, edit.charge);
+            used = next;
+        } else {
+            assert(edit.charge > held);
+        }
+        i += 1;
+    }
+    assert(edits@.take(i as int) =~= edits@);
+    (used, charges)
+}
+
+/// Every pair of representable distinct balances has a distinguishing
+/// growth request if a free slot and any positive budget are available.
+fn balance_witness(low: u64, high: u64)
+    requires low < high,
+{
+    let limit = low + 1;
+    let fits = balance::revise(low, 0, 1, limit);
+    let refused = balance::revise(high, 0, 1, limit);
+    assert(fits == Ok(limit));
+    assert(refused matches Err(balance::Refusal::Exhausted));
+}
+
+/// Even with the total fixed, an exact replacement observes which
+/// part contributed which charge. The total alone cannot decide it.
+fn contribution_witness(used: u64, low: u64, high: u64)
+    requires low < high <= used,
+{
+    let fits = balance::revise(used, high, high, used);
+    let refused = balance::revise(used, low, high, used);
+    assert(fits == Ok(used));
+    assert(refused matches Err(balance::Refusal::Exhausted));
+}
+
+/// The projected retirement loop permits every affordable sequence of
+/// charges with a zero limit and returns precisely its total.
+fn retire(used: u64, charges: &[u64]) -> (out: Option<(u64, u64)>)
+    ensures
+        out is Some <==> amount(charges@) <= used,
+        out matches Some((left, released)) ==> released == amount(charges@) && left + released == used,
+{
+    let mut remaining = used;
+    let mut i = 0;
+    while i < charges.len()
+        invariant
+            i <= charges@.len(),
+            remaining <= used,
+            remaining + amount(charges@.take(i as int)) == used,
+        decreases charges.len() - i,
+    {
+        assert(charges@.take(i + 1).drop_last() =~= charges@.take(i as int));
+        assert(charges@.take(i + 1).last() == charges@[i as int]);
+        let Ok(next) = balance::revise(remaining, charges[i], 0, 0) else {
+            proof { prefix_cost(charges@, i + 1); }
+            return None;
+        };
+        remaining = next;
+        i += 1;
+    }
+    assert(charges@.take(i as int) =~= charges@);
+    Some((remaining, used - remaining))
+}
+
+proof fn prefix_cost(xs: Seq<u64>, n: int)
+    requires 0 <= n <= xs.len(),
+    ensures amount(xs.take(n)) <= amount(xs),
+    decreases xs.len() - n,
+{
+    if n < xs.len() {
+        prefix_cost(xs.drop_last(), n);
+        assert(xs.take(n) =~= xs.drop_last().take(n));
+    } else {
+        assert(xs.take(n) =~= xs);
+    }
 }
 
 proof fn capacity(chunks: Seq<u64>)

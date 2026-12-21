@@ -12,7 +12,7 @@ use rtdb_domain::admission::WriteAdmission;
 use rtdb_value::{admission::ClientAdmissionTag, error::{IncorrectKind, PublicationMoveCause, Result}, object::PhysicalObjectName, unit_digest::ProtectedUnits};
 use uuid::Uuid;
 
-use crate::publication::{Directory, ReleaseSlot, release_refusal};
+use crate::publication::{Directory, ReleaseSlot, permits, release_refusal};
 
 use super::super::flush::Publication;
 use super::{Anomaly, ConflictKind, DecisionVisibility, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, no_writer};
@@ -536,7 +536,7 @@ impl WriterCore {
             return Err(Anomaly::publication_moved(PublicationMoveCause::Root, "The staged-publication directory moved"));
         }
         let charged = current.charged_bytes();
-        if edit.next.charged_bytes().saturating_sub(charged) > staging_limit.saturating_sub(charged) {
+        if !permits(charged, edit.next.charged_bytes(), staging_limit) {
             return Err(Anomaly::from_code(crate::errors::STAGING_EXHAUSTED, "The staging stock has insufficient bytes"));
         }
         let edit = match install {

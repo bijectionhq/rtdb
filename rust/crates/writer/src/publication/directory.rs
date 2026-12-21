@@ -15,7 +15,7 @@ use rtdb_tx::{publication::{self, Part, PartKey, PublicationId, PublicationPlace
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, PublicationMoveCause, Result}, hash::Digest, labels::DecisionVisibility, retry_identity::split_derived, timestamp::Timestamp, unit_digest::UnitDigest};
 
-use super::stock::part_charge;
+use super::{balance::{Refusal, revise}, stock::part_charge};
 
 pub struct Directory<'a> {
     pages: &'a dyn AllocatedPageStore,
@@ -117,8 +117,7 @@ impl<'a> Directory<'a> {
             let mut part = previous.clone();
             part.lease_until = Some(until);
             let growth = previous.renewal_growth();
-            let next_charge = root.charged_bytes().checked_add(growth).filter(|used| growth == 0 || *used <= limit)
-                .ok_or_else(exhausted)?;
+            let next_charge = revise(root.charged_bytes(), 0, growth, limit).map_err(stock_refusal)?;
             let put = Edit::Put(Row { key: entry_key(id, &address), value: part.encode() });
             let edit = self.edit(root, vec![put], Vec::new(), next_charge, root.release_ledger().cloned()).await?;
             return Ok((staged, Some(edit)));
@@ -132,16 +131,12 @@ impl<'a> Directory<'a> {
             Some(part) => stored_charge(&address, &key, part).ok_or_else(exhausted)?,
             None => 0,
         };
-        let remaining = root.charged_bytes().checked_sub(old_charge).ok_or_else(|| invalid("The part exceeds its staging balance"))?;
         let body_bytes = encoded.len() as u64;
         let extensions = StagingPartRef::charge_extensions(
             body_bytes, !units.is_empty(), unchanged_prefix.as_ref(), decision_fold_set.as_ref(), lease.is_some(),
         ).ok_or_else(exhausted)?;
-        let next_charge = part_charge(&address, &key, body_bytes, units.len(), extensions)
-            .and_then(|bytes| remaining.checked_add(bytes)).ok_or_else(exhausted)?;
-        if next_charge.saturating_sub(root.charged_bytes()) > limit.saturating_sub(root.charged_bytes()) {
-            return Err(exhausted());
-        }
+        let charge = part_charge(&address, &key, body_bytes, units.len(), extensions).ok_or_else(exhausted)?;
+        let next_charge = revise(root.charged_bytes(), old_charge, charge, limit).map_err(stock_refusal)?;
         let mut part = StagingPartRef::store_body(self.pages, self.memory, &encoded, digest, units).await?;
         part.unchanged_prefix = unchanged_prefix;
         part.decision_fold_set = decision_fold_set;
@@ -276,7 +271,8 @@ impl<'a> Directory<'a> {
         for (key, address, part) in parts {
             let charge = stored_charge(address, &key, part)
                 .ok_or_else(|| invalid("The staged part charge overflowed"))?;
-            remaining = remaining.checked_sub(charge).ok_or_else(|| invalid("The staged parts exceed their staging balance"))?;
+            remaining = revise(remaining, charge, 0, 0)
+                .map_err(|_| invalid("The staged parts exceed their staging balance"))?;
             custody.extend(part.units().iter().map(|unit| custody_key(*unit, &key)));
             if !keys.insert(key) { return Err(invalid("The same staged part is being retired twice")); }
         }
@@ -544,6 +540,13 @@ fn parse_entry(key: &[u8]) -> Result<(&[u8], PartKey)> {
 
 fn exhausted() -> Anomaly {
     Anomaly::from_code(crate::errors::STAGING_EXHAUSTED, "The staging stock has insufficient bytes")
+}
+
+fn stock_refusal(refusal: Refusal) -> Anomaly {
+    match refusal {
+        Refusal::Overdrawn => invalid("The part exceeds its staging balance"),
+        Refusal::Exhausted => exhausted(),
+    }
 }
 
 fn moved(cause: PublicationMoveCause) -> Anomaly {
@@ -884,7 +887,8 @@ mod tests {
         let full = directory.stage(&held, &other, key.clone(), None, body(6), limit).await.unwrap_err();
         assert_eq!(full.code, crate::errors::STAGING_EXHAUSTED);
 
-        let (second, edit) = directory.stage(&held, &id, key, Some(first.part), body(6), limit).await.unwrap();
+        // A lower limit still permits replacing the exact held contribution.
+        let (second, edit) = directory.stage(&held, &id, key, Some(first.part), body(6), 0).await.unwrap();
         let edit = Framed::encode(&edit.unwrap()).unwrap().into_untyped().decode::<StagingRootEdit>().unwrap();
         assert!(edit.clone().apply(&StagingRoot::EMPTY).is_err());
         let replaced = edit.apply(&held).unwrap();

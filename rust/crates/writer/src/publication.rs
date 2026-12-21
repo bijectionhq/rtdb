@@ -2,8 +2,10 @@
 
 use rtdb_typed::submit::{AdapterWriter, SubmitGrant};
 
+mod balance;
 mod directory;
 mod stock;
+pub(crate) use balance::permits;
 pub use directory::{Directory, PreparedStagePart, StagedPart};
 pub(crate) use directory::{ReleaseSlot, release_refusal};
 
