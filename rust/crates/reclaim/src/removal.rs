@@ -154,18 +154,12 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RootDecisi
     let mut ordered = input.listed.clone();
     ordered.sort_by(|a, b| (a.through, a.epoch, a.key.as_str()).cmp(&(b.through, b.epoch, b.key.as_str())));
 
-    let own_roots_withheld = kernel_step::own_roots_withheld(
-        input.has_final_retirement,
-        input.checked_ending.is_some_and(|ending| ending.database() == input.database),
-    );
-
     let is_published = |i: usize| {
         ordered[i].coord().is_some_and(|(at, digest)| {
             input.roots.published.contains(&(at, digest))
                 || input.roots.checked_head_root == Some((input.database, at, digest))
         })
     };
-    let published = kernel_step::published_roots(ordered.len(), is_published);
 
     let floor = kernel_step::RestoreFloor {
         version: input.restorable_version.0,
@@ -181,35 +175,31 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RootDecisi
             time: info.system_time_through.map(|t| t.0),
         }
     };
-    let restorable_anchor_index = published.and_then(|roots| {
-        kernel_step::restore_anchor(roots, floor, point_at, is_published, |i| input.claimed_keys.contains(&ordered[i].key))
-    });
-
-    let policy = kernel_step::RootRetention {
-        published,
-        anchor: restorable_anchor_index,
-        floor,
-        withheld: own_roots_withheld,
+    let inspect = |i: usize| {
+        let info = &ordered[i];
+        let coord = info.coord();
+        kernel_step::RootHolds {
+            registered: coord.is_some_and(|(at, digest)| input.roots.live.contains(&(input.database, at, digest))),
+            fork: coord.is_some_and(|c| input.fork_edge_roots.contains(&c)),
+            birth: coord.is_some_and(|c| input.birth_roots.contains(&c)),
+            pinned: coord.is_some_and(|c| input.pinned_roots.contains(&c)),
+            claimed: input.claimed_keys.contains(&info.key),
+        }
     };
-    let mut decisions = Vec::with_capacity(ordered.len());
-    for (idx, info) in ordered.iter().enumerate() {
+    let object_at = |i: usize| {
+        let info = &ordered[i];
         let replacement = input.replacement.as_ref().map(|basis| kernel_step::Replacement {
             through: basis.through.0,
             materialized_birth: basis.materialized_birth.as_ref() == Some(&info.key),
         });
-        let decision = kernel_step::rank_root(policy, idx, point_at(idx), info.through.0, replacement, || {
-            let coord = info.coord();
-            kernel_step::RootHolds {
-                registered: coord.is_some_and(|(at, digest)| input.roots.live.contains(&(input.database, at, digest))),
-                fork: coord.is_some_and(|c| input.fork_edge_roots.contains(&c)),
-                birth: coord.is_some_and(|c| input.birth_roots.contains(&c)),
-                pinned: coord.is_some_and(|c| input.pinned_roots.contains(&c)),
-                claimed: input.claimed_keys.contains(&info.key),
-            }
-        });
-        decisions.push((info.key.clone(), decision));
-    }
-    decisions
+        (info.key.clone(), info.through.0, replacement)
+    };
+    kernel_step::rank_roots(
+        ordered.len(), floor,
+        input.has_final_retirement,
+        input.checked_ending.is_some_and(|ending| ending.database() == input.database),
+        is_published, point_at, inspect, object_at,
+    )
 }
 
 #[cfg(test)]
@@ -299,6 +289,34 @@ mod tests {
             (adjacent.key, RootDecision::PreviousRoot),
             (head.key, RootDecision::NewestRoot),
             (later.key, RootDecision::AboveNewestRoot),
+        ]);
+    }
+
+    #[test]
+    fn ranking_preserves_keys_across_equal_positions_and_a_claimed_upload() {
+        let retired = root(8, 1, 1, 80);
+        let anchor = root(8, 2, 1, 80);
+        let claimed = root(8, 3, 1, 80);
+        let previous = root(9, 0, 2, 90);
+        let newest = root(10, 0, 3, 100);
+        let input = RootRankingInput {
+            database: DB,
+            listed: vec![claimed.clone(), newest.clone(), retired.clone(), previous.clone(), anchor.clone()],
+            roots: RootSet {
+                published: BTreeSet::from([previous.coord().unwrap(), newest.coord().unwrap()]),
+                ..RootSet::default()
+            },
+            restorable_version: Version(8),
+            claimed_keys: BTreeSet::from([claimed.key.clone()]),
+            ..RootRankingInput::default()
+        };
+        assert_eq!(retired_keys(&input), vec![retired.key.clone()]);
+        assert_eq!(rank_root_objects(&input), vec![
+            (retired.key, RootDecision::Delete),
+            (anchor.key, RootDecision::RestorableFloor),
+            (claimed.key, RootDecision::LiveClaim),
+            (previous.key, RootDecision::PreviousRoot),
+            (newest.key, RootDecision::NewestRoot),
         ]);
     }
 

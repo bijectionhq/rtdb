@@ -5,8 +5,8 @@
 // on a closed graph it terminates after visiting each reachable id once, and `removal_step` deletes only
 // when no kept id among them reaches the object (obligations 1 and 7 end to end).
 use crate::production::{
-    Replacement, RootDecision, RootHolds, RootPoint, RootRetention, RestoreFloor,
-    below_restorable, candidate, rank_root, restore_anchor, root_deletion_key,
+    Replacement, RootHolds, RootListing, RootPoint, RootRetention, RestoreFloor,
+    candidate, covered_by, rank_roots, ranked_prefix, root_deletion_key, selected_policy,
     ClaimStep, Disposal, DisposalFacts, EndingStep, Removal, claim_collectable_step, compact_through, disposal_step,
     hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step, own_roots_withheld, project_step,
     index_map, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
@@ -73,15 +73,14 @@ pub fn failover_window_covers_the_latest_predecessor(entries: &[bool], prior: us
     }
 }
 
-/// Compose the two production scans over an arbitrary stable listing.
-/// Every eligible point at or before the winner is covered by the chosen
-/// anchor. A claimed unpublished upload cannot displace it.
+/// Instantiate the complete production pass on arbitrary aligned slices.
+/// The ordinal used for the anchor, the decision and the collector key is
+/// the same. The key itself need not equal the ordinal or physical position.
 pub(crate) fn restore_selects_the_latest_usable_checkpoint(
-    points: &[RootPoint], published: &[bool], claims: &[bool], floor: RestoreFloor, target: usize,
-    through: u64, replacement: Option<Replacement>, holds: RootHolds,
-    final_retirement: bool, matching_ending: bool,
+    points: &[RootPoint], published: &[bool], holds: &[RootHolds], objects: &[(u64, u64, Option<Replacement>)],
+    floor: RestoreFloor, target: usize, final_retirement: bool, matching_ending: bool,
 )
-    requires points@.len() == published@.len() == claims@.len(),
+    requires points@.len() == published@.len() == holds@.len() == objects@.len(),
 {
     let is_published = |i: usize| -> (answer: bool)
         requires i < published@.len(),
@@ -89,11 +88,11 @@ pub(crate) fn restore_selects_the_latest_usable_checkpoint(
     {
         published[i]
     };
-    let is_claimed = |i: usize| -> (answer: bool)
-        requires i < claims@.len(),
-        ensures answer == claims@[i as int],
+    let inspect = |i: usize| -> (answer: RootHolds)
+        requires i < holds@.len(),
+        ensures answer == holds@[i as int],
     {
-        claims[i]
+        holds[i]
     };
     let point_at = |i: usize| -> (answer: RootPoint)
         requires i < points@.len(),
@@ -101,65 +100,68 @@ pub(crate) fn restore_selects_the_latest_usable_checkpoint(
     {
         points[i]
     };
-    let window = published_roots(published.len(), is_published, Ghost(published@));
-    let anchor = if let Some(roots) = window {
-        let anchor = restore_anchor(roots, floor, point_at, is_published, is_claimed,
-            Ghost(points@), Ghost(published@), Ghost(claims@));
-        if let Some(i) = anchor {
-            let point = points[i];
-            assert(i <= roots.newest);
-            if !point.birth_or_empty {
-                assert(published@[i as int] || (i < roots.oldest && !claims@[i as int]));
-                assert(point.version matches Some(v) && v <= floor.version);
-                assert(floor.time matches Some(t) ==> (point.time matches Some(at) && at <= t));
-                assert(floor.pin matches Some(t) ==> (point.time matches Some(at) && at <= t));
-                assert(floor.hold matches Some(t) ==> (point.time matches Some(at) && at <= t));
-            }
-        }
-        if target <= roots.newest && (published[target] || points[target].birth_or_empty
-            || (target < roots.oldest && !claims[target])) && below_restorable(points[target], floor)
-        {
-            assert(candidate(points@, published@, claims@, roots, floor, target as int));
-            assert(anchor matches Some(i) && target <= i);
-        }
-        anchor
-    } else {
-        assert(forall|i: int| 0 <= i < published@.len() ==> !#[trigger] published@[i]);
-        None
+    let object_at = |i: usize| -> (answer: (u64, u64, Option<Replacement>))
+        requires i < objects@.len(),
+        ensures answer == objects@[i as int],
+    {
+        objects[i]
     };
+    let ghost listing = RootListing { publications: published@, points: points@, holds: holds@, objects: objects@ };
+    let decisions = rank_roots(
+        published.len(), floor, final_retirement, matching_ending, is_published, point_at, inspect, object_at,
+        Ghost(published@), Ghost(points@), Ghost(holds@), Ghost(objects@),
+    );
+    let ghost policy = choose|p: RootRetention| #[trigger] selected_policy(listing, floor, final_retirement, matching_ending, p)
+        && ranked_prefix(listing, p, decisions@);
     if target < points.len() {
-        let withheld = own_roots_withheld(final_retirement, matching_ending);
-        let policy = RootRetention { published: window, anchor, floor, withheld };
-        let observed = RootHolds { claimed: claims[target], ..holds };
-        let inspect = || -> (out: RootHolds)
-            ensures out == observed,
-        {
-            observed
-        };
+        let (key, through, replacement) = objects[target];
         let point = points[target];
-        let decision = rank_root(policy, target, point, through, replacement, inspect, Ghost(observed));
-        if let Some(key) = root_deletion_key((target, decision)) {
-            assert(key == target);
-            assert(!holds.registered && !holds.fork && !holds.birth && !holds.pinned && !claims@[target as int]);
+        let held = holds[target];
+        let (ranked_key, decision) = decisions[target];
+        assert(ranked_key == key);
+        let selected = root_deletion_key((ranked_key, decision));
+        if let Some(selected_key) = selected {
+            assert(selected_key == key);
+            assert(!held.registered && !held.fork && !held.birth && !held.pinned && !held.claimed);
             if !final_retirement || !matching_ending {
-                assert(window matches Some(w) && target < w.newest);
-                let w = window.unwrap();
-                if (matches!(anchor, Some(a) if target == a)
-                    || matches!(w.previous, Some(p) if p <= target)
-                    || !below_restorable(point, floor))
-                {
-                    assert(replacement matches Some(r)
-                        && if point.birth_or_empty { r.materialized_birth } else { through < r.through });
+                assert(policy.published matches Some(w) && target < w.newest);
+                proof {
+                    let w = policy.published.unwrap();
+                    if policy.anchor == Some(target)
+                        || (w.previous matches Some(p) && p <= target)
+                        || !covered_by(point, floor)
+                    {
+                        assert(replacement matches Some(r)
+                            && if point.birth_or_empty { r.materialized_birth } else { through < r.through });
+                    }
                 }
             }
         }
-        if !withheld {
-            if let Some(w) = window {
-                if w.newest == target {
+        proof {
+            if let Some(roots) = policy.published {
+                if let Some(i) = policy.anchor {
+                    let basis = points@[i as int];
+                    assert(i <= roots.newest);
+                    if !basis.birth_or_empty {
+                        assert(published@[i as int] || (i < roots.oldest && !holds@[i as int].claimed));
+                        assert(basis.version matches Some(v) && v <= floor.version);
+                        assert(floor.time matches Some(t) ==> (basis.time matches Some(at) && at <= t));
+                        assert(floor.pin matches Some(t) ==> (basis.time matches Some(at) && at <= t));
+                        assert(floor.hold matches Some(t) ==> (basis.time matches Some(at) && at <= t));
+                    }
+                }
+                if target <= roots.newest && (published@[target as int] || point.birth_or_empty
+                    || (target < roots.oldest && !held.claimed)) && covered_by(point, floor)
+                {
+                    assert(candidate(points@, published@, holds@, roots, floor, target as int));
+                    assert(policy.anchor matches Some(i) && target <= i);
+                }
+                if roots.newest == target && (!final_retirement || !matching_ending) {
                     assert(decision is NewestRoot);
                 }
             } else {
-                assert(decision is AboveNewestRoot);
+                assert(forall|i: int| 0 <= i < published@.len() ==> !#[trigger] published@[i]);
+                assert(!policy.withheld ==> (decision is AboveNewestRoot));
             }
         }
     }

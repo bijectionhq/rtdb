@@ -982,7 +982,7 @@ class ReclamationShellTests(ShellCase):
              "ReachReaders::OtherThan(excluded) if member == excluded => evidence.fork_pins.get(&member),",
              "ReachReaders::OtherThan(excluded) if member == excluded => None,"),
             ("rank_root_objects withholds own-root keep reasons only when both FinalRetirement and CheckedEnding hold",
-             "point_at(idx), info.through.0, replacement,", "point_at(idx), 0, replacement,"),
+             "(info.key.clone(), info.through.0, replacement)", "(info.key.clone(), 0, replacement)"),
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
         literal = "no production erasure code constructs Known coverage from a literal"
@@ -1113,22 +1113,13 @@ class ReclamationShellTests(ShellCase):
             self.check_rejected_replacements("reverse-birth", pure_reach_law, original, (replacement,))
 
         ranking_law = "rank_root_objects withholds own-root keep reasons only when both FinalRetirement and CheckedEnding hold"
-        withheld = (
-            "let own_roots_withheld = kernel_step::own_roots_withheld(\n"
-            "        input.has_final_retirement,\n"
-            "        input.checked_ending.is_some_and(|ending| ending.database() == input.database),\n"
-            "    );"
-        )
-        self.check_rejected_replacements(
-            "reverse-birth",
-            ranking_law,
-            withheld,
-            (
-                "let own_roots_withheld = input.has_final_retirement;",
-                "let own_roots_withheld = input.checked_ending.is_some_and(|ending| ending.database() == input.database);",
-                withheld.replace("input.has_final_retirement,", "true,"),
-            ),
-        )
+        for original, replacement in (
+            ("input.has_final_retirement,", "true,"),
+            ("input.checked_ending.is_some_and(|ending| ending.database() == input.database),", "true,"),
+            ("(info.key.clone(), info.through.0, replacement)", "(ordered[0].key.clone(), info.through.0, replacement)"),
+            ("materialized_birth: basis.materialized_birth.as_ref() == Some(&info.key),", "materialized_birth: true,"),
+        ):
+            self.check_rejected_replacements("reverse-birth", ranking_law, original, (replacement,))
 
         retention_law = "disposal_verdict enforces drop retention holds strictly on keeper-witnessed lower bounds"
         lower_check = "Some(lower) if lower >= until => None,"
@@ -1415,7 +1406,7 @@ class ReclamationShellTests(ShellCase):
             self.check_forbidden_replacements(shell, law, original, (replacement,))
         for law, original, replacement in (
             ("root ranking scans the ordered register and checked head for its published bounds",
-             "kernel_step::published_roots(ordered.len(), is_published)", "None"),
+             "is_published, point_at, inspect, object_at,", "|_| false, point_at, inspect, object_at,"),
             ("root ranking scans the ordered register and checked head for its published bounds",
              "input.roots.checked_head_root == Some((input.database, at, digest))", "false"),
             ("removal_step keeps in order and deletes only with nothing holding the object",

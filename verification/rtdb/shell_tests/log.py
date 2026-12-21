@@ -547,7 +547,7 @@ class LogShellTests(ShellCase):
             ("root retirement excludes the restore basis at the floor",
              "version: info.version_frontier.map(|version| version.0),", "version: Some(info.through.0),"),
             ("root retirement excludes the restore basis at the floor",
-             "|i| input.claimed_keys.contains(&ordered[i].key)", "|_| false"),
+             "claimed: input.claimed_keys.contains(&info.key),", "claimed: false,"),
             ("root ranking admits the published version frontier with the physical root coordinates",
              "version_frontier: Some(root.root_publish.frontier),",
              "version_frontier: Some(Version(root.through.0)),"),
