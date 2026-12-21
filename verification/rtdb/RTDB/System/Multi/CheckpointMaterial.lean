@@ -100,6 +100,26 @@ theorem incorporated {V A : Type} (xs : List (Chunk V A)) (db old : Nat) (f : Fi
     exact congrArg Prod.fst seen
   · simp only [s, image, RecoveredImage.change, Repr.Catalog.step, seen] <;> rfl
 
+/-- The active file suffices for this read projection. Reconstructing
+the entire two-publication catalog additionally needs exactly the old
+digest in this layout. A held predecessor can distinguish the histories. -/
+theorem lifetime_boundary (a b current : Nat) :
+    let f : File := ⟨2, current, 2, 42, 48, true⟩
+    (hot a f).live = (hot b f).live ∧
+    (Repr.Catalog.checkpoint (hot a f) = Repr.Catalog.checkpoint (hot b f) ↔ a = b) := by
+  intro f
+  refine ⟨rfl, ?_, ?_⟩
+  · intro same
+    have life : [Repr.Catalog.Life.mk (predecessor a) 49 (some 53), ⟨f, 53, none⟩] =
+        [Repr.Catalog.Life.mk (predecessor b) 49 (some 53), ⟨f, 53, none⟩] :=
+      congrArg Repr.Catalog.Checkpoint.life same
+    have first : Repr.Catalog.Life.mk (predecessor a) 49 (some 53) =
+        Repr.Catalog.Life.mk (predecessor b) 49 (some 53) :=
+      (List.cons.inj life).1
+    exact congrArg (fun entry : Repr.Catalog.Life => entry.file.digest) first
+  · intro same
+    rw [same]
+
 /-- A held sketch can remain unreadable. The only required file in the
 packed layout is still selected, even when its bytes are unavailable. -/
 theorem held_sketch (db through table : Nat) (f : File) (sketch : Nat × Nat)
@@ -113,6 +133,7 @@ theorem held_sketch (db through table : Nat) (f : File) (sketch : Nat × Nat)
 #print axioms admitted
 #print axioms closure
 #print axioms incorporated
+#print axioms lifetime_boundary
 #print axioms held_sketch
 
 open RTDB.System.Multi.RecoveredImage
@@ -204,7 +225,8 @@ theorem substitution (hash : Bytes → Nat) (enc : Encoding) (codec : Codec (Pay
       identity hash enc (tree db 11 1 (file hash codec 2 42 48 q)) := by
   intro same
   have eq := root_digest_binds hash enc _ _ bindPages (congrArg Writer.RootLife.RootId.digest same)
-  have files := congrArg required eq
+  have files : [file hash codec 2 42 48 p] = [file hash codec 2 42 48 q] :=
+    congrArg required eq
   have matchFile : file hash codec 2 42 48 p = file hash codec 2 42 48 q :=
     (List.cons.inj files).1
   exact different (congrArg Payload.effects
