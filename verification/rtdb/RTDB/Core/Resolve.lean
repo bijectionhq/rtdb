@@ -620,6 +620,27 @@ theorem run_single_add_condition (port : ProgramPort S V) (s : S) (cell : Counte
     simp only [Bind.bind, Except.bind, ite_eq_right (Int.not_lt.mpr bounds), Pure.pure, Except.pure, Except.map]
     cases spec.apply (current.getD 0) <;> rfl
 
+/-- The two-cell group condition with empty arms when both reads succeed. -/
+theorem run_pair_add_condition (port : ProgramPort S V) (s : S)
+    (c1 c2 : CounterCell) (spec1 spec2 : BoundedAdd)
+    (nonempty : [(c1, spec1), (c2, spec2)] ≠ [])
+    (distinct : ([(c1, spec1), (c2, spec2)].map fun (cell, _) => (cell.table, cell.iid)).Nodup)
+    (cur1 cur2 : Option Int64)
+    (read1 : port.counter s c1 = .ok cur1) (read2 : port.counter s c2 = .ok cur2)
+    (bounds1 : spec1.min.toInt ≤ spec1.max.toInt)
+    (bounds2 : spec2.min.toInt ≤ spec2.max.toInt) :
+    runProgram port s (.assertElse (.boundedAddGroup ⟨[(c1, spec1), (c2, spec2)], nonempty, distinct⟩) .empty .empty) =
+      .ok (match spec1.apply (cur1.getD 0), spec2.apply (cur2.getD 0) with
+        | some n, some m =>
+            [Op.put c1.table c1.iid c1.valid (port.counterValue s c1 n),
+             Op.put c2.table c2.iid c2.valid (port.counterValue s c2 m)]
+        | _, _ => []) := by
+  rw [runProgram, boundedGroupWrites]
+  simp only [List.mapM_cons, List.mapM_nil, boundedWrite, selectedWrite, read1, read2,
+    Bind.bind, Except.bind, Pure.pure, Except.pure, Int.not_lt.mpr bounds1, Int.not_lt.mpr bounds2,
+    ite_false]
+  cases spec1.apply (cur1.getD 0) <;> cases spec2.apply (cur2.getD 0) <;> rfl
+
 /-- Compare one ordered opening, including an unavailable read.
 This is the operation projection only, before binding a request or charging it. -/
 theorem inventory_as_condition (port : ProgramPort S V) (s : S) (cell : CounterCell)
@@ -1127,8 +1148,8 @@ theorem prepared_guard_window (port : ProgramPort S V) (m : Machine S (Batch V))
   | error cause =>
     rw [prepareSubmissionWithEraseRanges, Submission.guards, admitted]
     exact iff_of_false (by intro eq; cases eq) (by intro eq; cases eq)
-  | ok unit =>
-    cases unit
+  | ok done =>
+    cases done
     rw [prepareSubmissionWithEraseRanges, Submission.guards, admitted, run_literalWrites]
     cases ops <;> exact iff_of_true rfl rfl
 

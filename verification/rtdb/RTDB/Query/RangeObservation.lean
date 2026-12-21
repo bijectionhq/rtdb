@@ -350,7 +350,7 @@ theorem rebuild_history (hash : Nat → Nat → Bucket) (split : Nat → List In
   | succ n ih =>
     by_cases branch : split depth rows
     · simp only [rebuild, branch, ↓reduceIte, contents, append, ih, bucket_history]
-      cases h : hash id depth <;> simp [h]
+      cases hash id depth <;> simp
     · simp [rebuild, branch, contents]
 
 /-- Only the physical enumeration changes. The caller supplies one
@@ -401,7 +401,8 @@ theorem rebuild_observations (hash : Nat → Nat → Bucket) (split : Nat → Li
   intro a b
   obtain ⟨ids, histories⟩ := rebuild_inputs hash split fuel c batch
   have routes (r : OrderedGuard) : route r a = route r b := by
-    simp only [route, indexedRows, postings, a, b, visible, ids, histories]
+    have hvis : visible r a = visible r b := by funext id key; rfl
+    simp only [route, indexedRows, postings, hvis, a, b, ids, histories]
   have answers (r : OrderedGuard) : retainedAnswer r a = retainedAnswer r b := by
     unfold retainedAnswer
     rw [routes] <;> rfl

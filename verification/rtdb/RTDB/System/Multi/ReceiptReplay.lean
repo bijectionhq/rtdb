@@ -40,7 +40,8 @@ theorem grant_row {d : Directory A} (fresh : d.permits (.tx tx)) (tail : List (R
       some ⟨tx.pos, tx.time, some tx⟩ := by simp [Retained.step, fresh]
   change (tail.foldl Directory.step (directory (Retained.step r (.tx tx)))).lookup tx.request.slot = _
   rw [directory_suffix _ (coherent_step (coherent_base d) (.tx tx))]
-  simp only [directory, preserve_row tx tail _ _ found (.inr rfl)]
+  simp only [directory]
+  rw [preserve_row tx tail _ _ found (.inr rfl)]
   cases tail.any (masks tx) <;> rfl
 
 /-- The selected occurrence may lie inside a page.

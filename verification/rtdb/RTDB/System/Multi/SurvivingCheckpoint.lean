@@ -207,7 +207,7 @@ theorem Surviving.no_object (w : Surviving row src xs ys) (s : Compose.State bac
       resumePage src.basis src.openFrame src.codec (advance src) linkedA 3 6
         (decodePages pages w.cold.owed) w.cold.suffix) = none := by
   rw [retainedPages_missing s key decode missing, w.cold_selected.1]
-  exact ⟨by intro h; cases h, rfl⟩
+  exact ⟨(by intro h; cases h), rfl⟩
 
 section Reacquisition
 

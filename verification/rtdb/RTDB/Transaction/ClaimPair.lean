@@ -349,13 +349,13 @@ theorem seed_guard_iff (a b : RetryKey) (i x : Bool) :
   have taken : (some 10 : Option Int64) ≠ none := by decide
   cases i <;> cases x
   · have lost : ¬ preservesSeed a b false false := fun h => low h.1
-    exact ⟨⟨fun h => by cases h, fun h => (lost h).elim⟩,
+    exact ⟨⟨(fun h => by cases h), fun h => (lost h).elim⟩,
       ⟨fun h => (lost h).elim, fun h => by cases h.1⟩⟩
   · have lost : ¬ preservesSeed a b false true := fun h => low h.1
-    exact ⟨⟨fun h => by cases h, fun h => (lost h).elim⟩,
+    exact ⟨⟨(fun h => by cases h), fun h => (lost h).elim⟩,
       ⟨fun h => (lost h).elim, fun h => by cases h.1⟩⟩
   · have lost : ¬ preservesSeed a b true false := fun h => taken h.2.1
-    exact ⟨⟨fun h => by cases h, fun h => (lost h).elim⟩,
+    exact ⟨⟨(fun h => by cases h), fun h => (lost h).elim⟩,
       ⟨fun h => (lost h).elim, fun h => by cases h.2⟩⟩
   · have kept : preservesSeed a b true true := ⟨rfl, rfl, rfl⟩
     exact ⟨⟨fun _ => kept, fun _ => rfl⟩, ⟨fun _ => ⟨rfl, rfl⟩, fun _ => kept⟩⟩
@@ -456,10 +456,10 @@ theorem relative_primary_iff (n : Int64) :
   change (∃ next, (if (1 : Int) ≤ n.toInt + -1 ∧ n.toInt + -1 ≤ 9223372036854775807
     then some (Int64.ofInt (n.toInt + -1)) else none) = some next) ↔ _
   by_cases ok : (1 : Int) ≤ n.toInt + -1 ∧ n.toInt + -1 ≤ 9223372036854775807
-  · simp only [if_pos ok]
-    simp <;> omega
-  · simp only [if_neg ok]
-    simp <;> omega
+  · simp [ok]
+    omega
+  · simp [ok]
+    omega
 
 def allocation (i x : Bool) (balance charge : Int64) : List (Op Int64) :=
   [.put stock (iid i) ⟨0, 1⟩ balance, .put claims (iid x) ⟨0, 1⟩ charge]
@@ -475,16 +475,9 @@ theorem allocation_result (rows : Rows) (i x : Bool) :
           chargeNext ((rows claims (iid x)).getD 0) with
         | some n, some m => allocation i x n m
         | _, _ => []) := by
-  let finish (a b : Option Int64) : Except ProgramRefusal (List (Op Int64)) := do
-    let selected := [a.map (fun n => Op.put stock (iid i) ⟨0, 1⟩ n),
-                     b.map (fun m => Op.put claims (iid x) ⟨0, 1⟩ m)].mapM id
-    match selected with
-    | none => pure []
-    | some ops => pure (ops ++ [])
-  change finish (reserve ((rows stock (iid i)).getD 0))
-    (chargeNext ((rows claims (iid x)).getD 0)) = _
-  cases reserve ((rows stock (iid i)).getD 0) <;>
-    cases chargeNext ((rows claims (iid x)).getD 0) <;> rfl
+  exact run_pair_add_condition port rows (cell stock i) (cell claims x)
+    ⟨-1, 1, Int64.maxValue⟩ ⟨10, 0, 10⟩ _ _ (rows stock (iid i)) (rows claims (iid x))
+    rfl rfl (by decide) (by decide)
 
 /-- Exact precondition for reusing a concrete pair, not just winning again.
     The second counter need not be absent. A live zero selects the same put. -/
@@ -519,10 +512,10 @@ theorem empty_iff (rows : Rows) (i x : Bool) :
     change (∃ next, (if (0 : Int) ≤ n.toInt + 10 ∧ n.toInt + 10 ≤ 10
       then some (Int64.ofInt (n.toInt + 10)) else none) = some next) ↔ _
     by_cases ok : (0 : Int) ≤ n.toInt + 10 ∧ n.toInt + 10 ≤ 10
-    · simp only [if_pos ok]
-      simp <;> omega
-    · simp only [if_neg ok]
-      simp <;> omega
+    · simp [ok]
+      omega
+    · simp [ok]
+      omega
   rw [allocation_result, ← claim, ← Int.not_le, ← relative_primary_iff]
   cases reserve ((rows stock (iid i)).getD 0) <;>
     cases chargeNext ((rows claims (iid x)).getD 0) <;> simp [allocation]
@@ -551,7 +544,7 @@ theorem sequence_iff (rows : Rows) (i x : Bool) :
     simp only [Bind.bind, Except.bind, List.foldl_cons, List.foldl_nil]
     rw [claim n]
     cases BoundedAdd.apply ⟨10, 0, 10⟩ ((rows claims (iid x)).getD 0) <;>
-      simp [Bind.bind, Except.bind, Pure.pure, Except.pure, allocation, port, cell]
+      simp [Pure.pure, Except.pure, allocation, port, cell]
 
 /-- Feed the exact predicate into the guarded, keyed submission. -/
 theorem submit_allocation_iff (bs : List (Batch Int64)) (key : RetryKey)

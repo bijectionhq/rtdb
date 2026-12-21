@@ -44,7 +44,7 @@ def directSlot (k : Retained.Slot) : Bool :=
 def checkedOwner (fp : Retained.Request → Core.Digest)
     (section? : Option (DurableOutcome.RecordFields A)) : Option (Retained.Tx A) := do
   let record ← section?
-  let (tx, stored, _) ← decodeRecord aligned record
+  let (tx, stored, _) ← DurableOutcome.decodeRecord aligned record
   if stored = fp tx.request ∧ directSlot tx.request.slot then some tx else none
 
 theorem checked_sent (fp : Retained.Request → Core.Digest) (tx : Retained.Tx A)
@@ -159,7 +159,7 @@ record. The latter sees neither the original turn nor the installed row. -/
 def staged (ticket : Option (Pair Nat Nat)) : Option (Body Nat) := do
   let pair ← ticket
   let record ← pair.1.2.2
-  let (tx, _, _) ← decodeRecord aligned record
+  let (tx, _, _) ← DurableOutcome.decodeRecord aligned record
   DurableOutcome.recover aligned tx.request.slot tx.pos tx.time record
 
 theorem staged_sent :
@@ -167,10 +167,10 @@ theorem staged_sent :
       some (Body.ofTx (issued 2 42 100 90) (fp (req 2)) none none) := by
   let tx := issued 2 42 100 90
   let record := encodeRecord tx (fp (req 2)) none
-  change ((decodeRecord aligned record).bind fun result =>
+  change ((DurableOutcome.decodeRecord aligned record).bind fun result =>
     DurableOutcome.recover aligned result.1.request.slot result.1.pos result.1.time record) = _
   have ordered : tx.admittedAt ≤ tx.time := show (90 : Core.Time) ≤ 100 by decide
-  rw [show decodeRecord aligned record = some (tx, fp (req 2), none) from
+  rw [show DurableOutcome.decodeRecord aligned record = some (tx, fp (req 2), none) from
     aligned_record tx _ ordered]
   exact recover_record tx _ none aligned rfl rfl ordered
 

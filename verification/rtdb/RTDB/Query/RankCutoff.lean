@@ -2198,7 +2198,7 @@ theorem ranked_frontier_delivery {Scope Value : Type} (order : Order α)
     cases excluded <;> rfl
   simp only [checkedRanked, heap_frontier] at issued ⊢
   dsimp only at distinct
-  rw [if_pos distinct]
+  simp only [distinct, ite_true]
   split at issued
   · simpa only [finishCharged, present, rows, extra] using issued
   · contradiction

@@ -50,8 +50,9 @@ theorem retry_iff (d : Directory A) (t : Retained.Turn A) (original : Retained.R
   have hit : d.lookup t.request.slot =
       some ⟨pos, time, some ⟨original, body.recorded.decision, units⟩⟩ := by rw [same, row]
   rw [d.occupied_judge t _ hit, retry_clear]
+  rw [free, ready, same, live, kept]
   by_cases fp : presented = body.fingerprint <;> by_cases req : t.request = original <;>
-    simp only [free, ready, same, live, kept] <;> simp [fp, req]
+    simp [fp, req]
 
 open Multi.Record.ExampleA
 open _root_.Logkeeper.Composition.Published (receive syncWrites receive_written)
@@ -157,7 +158,7 @@ theorem common_retry (fingerprint : Retained.Request → Core.Digest) :
   have lookup := (observe_iff w.rows (req 2) (req 2) 42 100 (body42 fp) fp 3600
     rfl hit live kept).mpr (by simp [body42])
   have verdict := (retry_iff w.rows nextInput.turn (req 2) 42 100 (body42 fp) fp
-    rfl hit live kept rfl ready).mpr (by simp [body42, nextInput, intake])
+    rfl hit live (by rw [floor]; rfl) rfl ready).mpr (by simp [body42, nextInput, intake])
   refine ⟨first_window.1, rfl, w, (transferred w).1, hit, ?_, ?_, ?_, ?_⟩
   · rw [(embedded42 fingerprint).1, Option.map_some, retry_clear]
     simp [body42, Recorded.decision]

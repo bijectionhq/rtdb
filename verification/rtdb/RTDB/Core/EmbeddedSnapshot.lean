@@ -155,7 +155,7 @@ theorem folded_refusal (fp : Digest) (cause : A) :
       retry (before ++ later) fp restored = .unverifiable 2 := by
   constructor
   · change (if fp = fp then Observation.original 2 (.refused cause) else .conflict) = _
-    rw [if_pos rfl]
+    simp
   · rfl
 
 /-- The same scoped directory is used for retry_route and comparison.

@@ -24,7 +24,7 @@ theorem Directory.retry_ready (d : Directory A) (t : Retained.Turn A)
     t.ready d.resumeState = true := by
   simp only [Retained.Turn.ready, reads, head, covered, Bool.and_eq_true,
     decide_eq_true_eq, and_assoc]
-  exact ⟨rfl, rfl, rfl, grant.1, grant.2.1, grant.2.2, prior⟩
+  exact ⟨trivial, trivial, trivial, grant.1, grant.2.1, grant.2.2, prior⟩
 
 /-- An installed hit bypasses fresh admission even if the body is gone.
 Readiness still tests the current turn against the recovered head.
@@ -189,7 +189,7 @@ theorem stored_retry_iff
     (held : Retained.lapsed out.2.floor input.turn.request.slot tx.time input.turn.retention = false)
     (visible : back.any (masks tx) = false) (c : Retained.RetryCodec)
     (wire : RecordFields A)
-    (decoded : decodeRecord aligned wire = some (tx, Retained.submitFingerprint c tx.request, none)) :
+    (decoded : DurableOutcome.decodeRecord aligned wire = some (tx, Retained.submitFingerprint c tx.request, none)) :
     (recover aligned input.turn.request.slot tx.pos tx.time wire).map
         (fun b => Retained.Verdict.answer (b.retry (Retained.submitFingerprint c input.turn.request))) =
       some (Retained.judge out.2.resumeState input.turn) ↔

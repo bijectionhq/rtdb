@@ -88,7 +88,7 @@ theorem replacement_bound {s : State} {id : RootId} {cut : Position}
     trimBound s = cut ↔ TrimSafe s cut := by
   constructor
   · intro eq
-    exact (trim_bound_iff applied).mp eq.ge
+    exact (trim_bound_iff applied).mp (Nat.le_of_eq eq.symm)
   · intro safe
     refine Nat.le_antisymm ?_ (trim_bound_max applied safe)
     have bound : trimBound s ≤ s.head := maxPrefix_le _ _
@@ -122,7 +122,7 @@ theorem reacquire {s : State} {id cut : Nat} (basis : ClosureComplete s id cut)
     · cases x <;> simp [State.explicitName, replayTarget] at direct
     · cases impossible
     · have firstEq : cut + 1 = first := Option.some.inj start
-      exact recovery_suffix_reached basis (Nat.lt_of_succ_le (firstEq.symm ▸ lo)) hi
+      exact recovery_suffix_reached basis (by rw [← firstEq] at lo; exact lo) hi
   have valid : (replayTarget cut).valid s := by
     refine ⟨?_, by simp [replayTarget], by simp [replayTarget]⟩
     intro p same
@@ -202,10 +202,11 @@ private theorem expanded (x : Name)
     allowed image cut x := by
   rcases hx with direct | ⟨_, n, _, rfl, _⟩ | ⟨first, n, start, rfl, lo, _⟩
   · left
-    cases x <;> simpa [State.explicitName, recoveryRoot] using direct
+    cases x <;> simp [State.explicitName, recoveryRoot] at direct
+    subst direct; rfl
   · exact .inr (.inl ⟨n, rfl⟩)
   · have eq : cut + 1 = first := Option.some.inj start
-    exact .inr (.inr ⟨n, rfl, Nat.lt_of_succ_le (eq.symm ▸ lo)⟩)
+    exact .inr (.inr ⟨n, rfl, by rw [← eq] at lo; exact lo⟩)
 
 private theorem complete :
     ClosureComplete (dropReader (atHead image cut head)) 0 cut := by
@@ -258,7 +259,7 @@ theorem retirement_tail (positive : 0 < cut) (applied : cut ≤ head) :
   have safe := cleared image cut head
   refine ⟨?_, suffix_blocker (s := before) (id := 1) (root := reader) (after := 0)
     ⟨rfl, rfl, rfl⟩ rfl positive applied,
-    (replacement_bound basis applied).mpr safe, basis,
+    (replacement_bound basis applied).mpr safe, ⟨basis.root⟩,
     ⟨fun _ _ h => h.elim id id, safe, fun _ h => h⟩⟩
   refine apply_of_draft (s := before) (after := after) (epoch := none)
     (op := .release 1 .released) rfl ?_ ⟨fun _ _ h => h.elim id id, ?_, fun _ h => h⟩ ?_
@@ -313,7 +314,7 @@ theorem first_loss (positive : 0 < cut) (applied : cut ≤ head) :
   have zero : trimBound s = 0 := by
     have none : ¬ 1 ≤ trimBound s := fun pos =>
       blocked ((trim_bound_iff (s := s) (through := 1) (Nat.le_trans positive applied)).mp pos)
-    omega
+    exact Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ (Nat.lt_of_not_ge none))
   have covered : Subset (s.expand (replayTarget 0)) s.reach :=
     fun _ h => .seed (.inr (.inr ⟨1, reader, ⟨rfl, rfl, rfl⟩, h⟩))
   have valid : (replayTarget 0).valid s := by

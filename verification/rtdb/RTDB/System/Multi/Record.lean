@@ -362,8 +362,16 @@ theorem Valid.packet_coordinates {frames : List (Core.Framed V)} {after j : Nat}
     split at mapped
     · exact (Option.some.inj mapped).symm
     · contradiction
-  exact ⟨located, (basis.position_iff _ _).mpr mapped, version, by omega,
-    i, issued, by omega, pred, made, chosen⟩
+  have hoff : f.pos - (after + 1) = j := by
+    rw [position, Nat.add_right_comm]
+    exact Nat.add_sub_cancel_left (after + 1) j
+  have hglob : i.globalThrough = after + j + basis.offset := by
+    rw [position] at version
+    have h1 : i.globalThrough + 1 = after + j + basis.offset + 1 := by
+      rw [guardPos, version, Nat.add_right_comm]
+    exact Nat.add_right_cancel h1
+  exact ⟨located, (basis.position_iff _ _).mpr mapped, version, hoff,
+    i, issued, hglob, pred, made, chosen⟩
 
 /-- Interrupting immediately before the original leaves no occurrence
     under its slot. Even an empty arm changes this list from [] to [[]]. -/

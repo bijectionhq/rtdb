@@ -80,14 +80,15 @@ private def push (x : Path a) {s : State R} {wf : WriterFaithfulTenure s}
   let cut := fun i => if i ≤ x.b.s.now then x.cut i else b
   have tick : b.s.now = x.b.s.now + 1 := h.tick
   ⟨b, x.steps.tail h, cut,
-    fun i hi => if_neg (show ¬ i ≤ x.b.s.now by omega), by
+    fun i hi => by simp only [cut, show ¬ i ≤ x.b.s.now by omega, ite_false], by
       intro i lo hi
       unfold cut
-      rw [if_pos (show i ≤ x.b.s.now by omega)]
+      simp only [show i ≤ x.b.s.now by omega, ite_true]
       by_cases earlier : i < x.b.s.now
-      · rw [if_pos (show i + 1 ≤ x.b.s.now from earlier)]
+      · simp only [show i + 1 ≤ x.b.s.now from earlier, ite_true]
         exact x.edge i lo earlier
-      rw [if_neg (show ¬ i + 1 ≤ x.b.s.now by omega), x.doneAt i (Nat.le_of_not_lt earlier)]
+      simp only [show ¬ i + 1 ≤ x.b.s.now by omega, ite_false]
+      rw [x.doneAt i (Nat.le_of_not_lt earlier)]
       exact h⟩
 
 private def initial (row : Nat → R) : Point R :=
@@ -413,20 +414,20 @@ private theorem nextPoint {n : Nat} (h : n < 33) :
     (nativePoint row n).Next (nativePoint row (n+1)) := by
   unfold nativePoint
   by_cases early : n + 1 < 16
-  · rw [if_pos (show n < 16 by omega), if_pos early]
-    exact (throughThree row).edge n (Nat.zero_le _) early
-  rw [if_neg early]
+  · simp only [show n < 16 by omega, early, ite_true]
+    exact (throughThree row).edge n (Nat.zero_le _) (show n < 16 by omega)
+  simp only [early, ite_false]
   by_cases last : n < 16
-  · rw [if_pos last]
+  · simp only [last, ite_true]
     have eq : n = 15 := by omega
     subst n
     exact (throughThree row).edge 15 (Nat.zero_le _) (show 15 < 16 by decide)
-  rw [if_neg last]
+  simp only [last, ite_false]
   exact (later row).edge n (Nat.le_of_not_lt last) h
 
 private theorem finished {n : Nat} (h : 33 ≤ n) : nativePoint row n = (later row).b := by
   unfold nativePoint
-  rw [if_neg (show ¬ n < 16 by omega)]
+  simp only [show ¬ n < 16 by omega, ite_false]
   exact (later row).doneAt n h
 
 def native (n : Nat) : Sys Nat Nat R Nat := (nativePoint row n).s
@@ -1087,7 +1088,7 @@ theorem released_generation {q : Queue} {g : Flight} {initialEnd : Nat} {c : Cod
     simp only [Queue.finishFlight, frontier] at advanced groups
     split at advanced
     · rename_i ok
-      rw [if_pos ok] at groups
+      simp only [ok] at groups
       have positive : 0 < cut := Nat.lt_of_le_of_lt (Nat.zero_le _) advanced
       have name := (groups q.durable cut g (List.mem_cons_self ..) positive).1
       exact (Prod.mk.inj (Option.some.inj (name.symm.trans ok.2.2.1))).1
@@ -1171,7 +1172,7 @@ theorem positioned_pair (limit : (input.packet.body input.codec).length ≤ 2684
   let port := input.port limit
   have recorded := recorded3 row port
   obtain ⟨_, _, _, _, _, _, original, _, _, _, issued, enc, _⟩ := recorded.2.2 a voter
-  obtain ⟨_, _, report⟩ := recorded.1.2.2.1 a voter
+  obtain ⟨_, _, _, report⟩ := recorded.1.2.2.1 a voter
   obtain ⟨_, _, _, _, _, _, _, barriers, _⟩ := report.opening
   have here : Encoded input.codec old 24 sent := enc.transfer fun k lo hi =>
     (placed.bytes barriers.2.1 k lo hi).trans (issued.bytes barriers.2.1 k lo hi).symm
@@ -1204,7 +1205,7 @@ theorem surviving_pair (limit : (input.packet.body input.codec).length ≤ 26843
   intro sent b g
   have recorded := recorded3 row (input.port limit)
   obtain ⟨_, _, _, owner, generation, _, old, _, _, _, placed, _⟩ := recorded.2.2 a ha
-  obtain ⟨_, _, report⟩ := recorded.1.2.2.1 a ha
+  obtain ⟨_, _, _, report⟩ := recorded.1.2.2.1 a ha
   exact ⟨report, owner, generation, old, placed,
     fun disk power => input.positioned_pair limit ha old disk placed power⟩
 
@@ -1426,20 +1427,20 @@ private theorem retainedEdge {n : Nat} (h : n < 34) :
     (retainedCut row fresh n).Next (retainedCut row fresh (n+1)) := by
   unfold retainedCut
   by_cases early : n + 1 < 16
-  · rw [if_pos (show n < 16 by omega), if_pos early]
-    exact (throughThree row).edge n (Nat.zero_le _) early
-  rw [if_neg early]
+  · simp only [show n < 16 by omega, early, ite_true]
+    exact (throughThree row).edge n (Nat.zero_le _) (show n < 16 by omega)
+  simp only [early, ite_false]
   by_cases last : n < 16
-  · rw [if_pos last]
+  · simp only [last, ite_true]
     have eq : n = 15 := by omega
     subst n
     exact (throughThree row).edge 15 (Nat.zero_le _) (show 15 < 16 by decide)
-  rw [if_neg last]
+  simp only [last, ite_false]
   exact (extendedPath row fresh).edge n (Nat.le_of_not_lt last) h
 
 private theorem retainedDone {n : Nat} (h : 34 ≤ n) : retainedCut row fresh n = (extendedPath row fresh).b := by
   unfold retainedCut
-  rw [if_neg (show ¬ n < 16 by omega)]
+  simp only [show ¬ n < 16 by omega, ite_false]
   exact (extendedPath row fresh).doneAt n h
 
 def continued (n : Nat) : Sys Nat Nat R Nat := (retainedCut row fresh n).s
@@ -1468,7 +1469,7 @@ theorem continued_now {n : Nat} (h : n ≤ 34) : (continued row fresh n).now = n
 
 theorem continued_early {n : Nat} (h : n ≤ 16) : continued row fresh n = native row n := by
   rcases Nat.lt_or_eq_of_le h with early | rfl
-  · simp only [continued, native, retainedCut, nativePoint, if_pos early]
+  · simp only [continued, native, retainedCut, nativePoint, early, ite_true]
   · rfl
 
 theorem continued_six : continued row fresh 30 = untrimmed row 15 := rfl
@@ -1484,16 +1485,16 @@ theorem continued_independent (other : R) {n : Nat} (early : n ≤ 30) :
     calc
       (extendedPath row v).cut n = y.cut n := by
         change (if n ≤ 33 then y.cut n else (extendedPath row v).b) = y.cut n
-        exact if_pos (by omega)
+        simp [show n ≤ 33 by omega]
       _ = x.cut n := by
         change (if n ≤ 32 then x.cut n else y.b) = x.cut n
-        exact if_pos (by omega)
+        simp [show n ≤ 32 by omega]
       _ = w.cut n := by
         change (if n ≤ 31 then w.cut n else x.b) = w.cut n
-        exact if_pos (by omega)
+        simp [show n ≤ 31 by omega]
       _ = (retainedPath row).cut n := by
         change (if n ≤ 30 then (retainedPath row).cut n else w.b) = (retainedPath row).cut n
-        exact if_pos early
+        simp [early]
   unfold continued retainedCut
   rw [prior fresh, prior other]
 

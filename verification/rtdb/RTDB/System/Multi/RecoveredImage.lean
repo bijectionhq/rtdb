@@ -2431,7 +2431,7 @@ theorem Directory.retire_expired (d : Directory A) (k : Retained.Slot) :
       | none => rfl
       | some entry =>
         cases body : entry.body <;>
-          simp [Directory.probe, Directory.observe, Retained.observe, Retained.Query.slot,
+          simp [Directory.observe, Retained.observe, Retained.Query.slot,
             annotate, Directory.without, passed, found, body, Retained.compareBody] at status
   · intro safe
     apply (Directory.replace_iff _ _).mpr
@@ -2468,7 +2468,7 @@ theorem observe_after_competitor (s : Retained.State A) (h : Coherent s)
       Retained.observe s q duration available caughtUp := by
   rw [directory_step _ h, observe_directory _ (coherent_step h _)]
   have floor : (Retained.step s (.tx next)).floor = s.floor := by
-    unfold Retained.step
+    dsimp only [Retained.step]
     split <;> rfl
   unfold Retained.observe
   rw [floor, Retained.different_slot s next q.slot other]

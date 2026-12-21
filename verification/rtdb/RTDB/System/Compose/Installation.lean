@@ -65,7 +65,7 @@ theorem load_next {s t : State backend} {id : SessionId} {db : DatabaseId} {cut 
   cases live : s.nodes id.node with
   | stopped => simp [load, live] at loaded
   | running boot replicas =>
-    simp only [load, Option.bind_some, live] at loaded
+    simp only [load, live] at loaded
     split at loaded
     · rename_i ok
       obtain ⟨same, fresh, floor, bound⟩ := ok

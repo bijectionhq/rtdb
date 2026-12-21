@@ -169,7 +169,7 @@ theorem head_read {α : Type} (s : Image) (legal : s.pins.floor ≤ s.pins.head)
   have h : s.freeze.undone s.pins.head = false := survives
   have found : s.freeze.history s.pins.head = some slice := by
     simp [Image.freeze, Image.collect, kept, present]
-  simp only [Image.read, h, Bool.false_eq_true, if_false, selected, found] <;> rfl
+  simp only [Image.read, h, Bool.false_eq_true, ite_false, selected, found] <;> rfl
 
 theorem before_iff {α : Type} (s : Image) (legal : s.pins.floor ≤ s.pins.head)
     (c : Nat) (ask : Slice → List Nat → α) :
@@ -182,7 +182,7 @@ theorem before_iff {α : Type} (s : Image) (legal : s.pins.floor ≤ s.pins.head
     simp [Image.read, h, u]
   | false =>
     have u : s.freeze.undone c = false := h
-    simp only [Image.read, h, u, Bool.false_eq_true, if_false, true_and]
+    simp only [Image.read, h, u, Bool.false_eq_true, ite_false, true_and]
     by_cases old : c < s.pins.floor
     · have below : c < s.pins.frozenFloor := by omega
       simp [Image.freeze, Image.collect, CutView.select, CutView.retired, old, below,
@@ -190,15 +190,15 @@ theorem before_iff {α : Type} (s : Image) (legal : s.pins.floor ≤ s.pins.head
     by_cases dropped : c < s.pins.frozenFloor
     · have within : c ≤ s.pins.head := by omega
       have prior : s.pins.floor ≤ c := by omega
-      cases e : s.history c <;>
+      cases s.history c <;>
         simp [Image.freeze, Image.collect, CutView.select, CutView.retired, CutView.ahead,
-          old, dropped, prior, Nat.not_lt.mpr within, e]
+          old, dropped, prior, Nat.not_lt.mpr within]
     · have keep : s.pins.frozenFloor ≤ c := by omega
       by_cases ahead : s.pins.head < c
       · simp [Image.freeze, Image.collect, CutView.select, CutView.retired, CutView.ahead,
           old, dropped, ahead]
-      · simp [Image.freeze, Image.collect, CutView.select, CutView.retired, old, dropped, keep,
-          Nat.le_of_not_gt ahead]
+      · simp [Image.freeze, Image.collect, CutView.select, CutView.retired, CutView.ahead,
+          old, dropped, keep, ahead, Nat.le_of_not_gt ahead]
 
 /-- One already authenticated handle and matching recipe, under the
 unit-only erasure check of MemoryDatabase.open_recorded_answer. -/
@@ -293,7 +293,7 @@ theorem asof_neighbors (s t : Image) (c : Nat) (d : Direction) (instant : Int)
     s.freeze.read c (asof d instant limit) = t.read c (asof d instant limit) := by
   have selected : CutView.select s.freeze.pins.floor s.freeze.pins.head c = .admitted := left
   have survives : s.freeze.undone c = false := ls
-  simp only [Image.read, survives, lt, Bool.false_eq_true, if_false, selected, right, hs, ht]
+  simp only [Image.read, survives, lt, Bool.false_eq_true, ite_false, selected, right, hs, ht]
   exact congrArg (fun pair => Result.answer (choose d instant limit pair)) near
 
 /-- After a common release, another independent collection and another

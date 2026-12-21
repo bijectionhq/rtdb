@@ -18,6 +18,7 @@ theorem replay_flat (src : Source B V A) (base : Material × Directory A)
     replay src base [xs.flatten] = replay src base xs := by
   simp only [replay, events, List.flatten_cons, List.flatten_nil, List.append_nil,
     List.foldl_cons, List.foldl_nil, advance, applyChunk, List.foldl_flatten]
+  rfl
 
 private theorem failed (src : Source B V A) (xs : List (Chunk V A)) :
     xs.foldl (advance src) none = none := by
@@ -97,7 +98,7 @@ theorem install_iff :
         exact ⟨interval, ((Logkeeper.Catalog.Factors.run_iff _ _ _ _ _).mp h).1, ran⟩
     · contradiction
   · rintro ⟨interval, legal, ran⟩
-    rw [interval, if_pos rfl, (Logkeeper.Fold.guarded_iff_machineM _ _ _ _).mp legal]
+    simp only [interval, ite_true, (Logkeeper.Fold.guarded_iff_machineM _ _ _ _).mp legal]
     exact ran
 
 private theorem directory_result (ran : replay src base [items] = some out) :
@@ -129,7 +130,7 @@ theorem install_append (xs ys : Chunk V A) :
     | none => rw [h] at ran; contradiction
     | some mid =>
       rw [h] at ran
-      exact ⟨mid, ⟨a, c, h⟩, b, by rw [directory_result h]; exact d, ran⟩
+      exact ⟨mid, ⟨a, c, rfl⟩, b, by rw [directory_result h]; exact d, ran⟩
   · rintro ⟨mid, ⟨a, c, h⟩, b, d, ran⟩
     rw [directory_result h] at d
     rw [h]

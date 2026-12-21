@@ -1300,7 +1300,7 @@ theorem originalPoints_eq (row : Nat → PublicOpening) :
   obtain ⟨_,_,pt,_⟩ := archived_position row
   have auth : archivePoint (signed row) 1 oldGen 2 (publishedPack row) =
       some ⟨1,1,1,2,1,3,1,row 2⟩ :=
-    point_from_packet pt (oldVector row) (show 3 ≤ 6 by decide)
+    point_from_packet pt (oldVector row) (show 3 ≤ 7 by decide)
   have terminal := fromLive (reachable row) (live_gen row) (live_installed row) (live_run row)
     (live_held row) (committed row) (liveVector row) (show 13 ≤ 15 by decide)
     rfl rfl rfl (fun _ => rfl)
@@ -1349,7 +1349,7 @@ theorem alternatePoints_eq (row : Nat → PublicOpening) :
   obtain ⟨_,_,pt⟩ := PacketOpening.sealed_position NativeHistory.injective (reachable row)
     NativeHistory.free old fenced (old_run row) held vec Steps.refl
   have auth : archivePoint (signed row) 1 NativeHistory.oldGen 2 (alternatePack row) =
-      some ⟨1,1,1,2,1,2,1,row 2⟩ := point_from_packet pt vec (show 2 ≤ 6 by decide)
+      some ⟨1,1,1,2,1,2,1,row 2⟩ := point_from_packet pt vec (show 2 ≤ 7 by decide)
   have gen : (restart row).gen 3 = some liveGen := rfl
   have installed : (restart row).installed 3 = some 63 := rfl
   have terminal := fromLive (auth := signed row) (p := 16) (b := batch16 row)
