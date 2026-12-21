@@ -1789,6 +1789,10 @@ guarantee BoundedResources {
 -- RestartContract.ordinary28 loses voter one and compares losing voter two before or after copying to member three.
 -- The same commit and checkpoint survive both orders, but only copying before the last loss preserves direct access.
 -- Neither order restores a present majority or implies native delivery.
+-- RestartContract.repair28 preserves the same verified anchor across both losses.
+-- With a fixed readable base and accepting decoder, resumeElsewhere needs one authenticated surviving response per suffix position.
+-- Responses may overlap or come from different sites.
+-- A missing position excludes this replay route only, independently of voter quorum.
 -- Reconstruct each chunk at its verified physical offset, carrying the predecessor receipt state across every split.
 -- A shorter delivery, broken link, failed decode or refused material command supplies no directory at the requested end.
 -- A resumable earlier prefix answers only at its own cut.

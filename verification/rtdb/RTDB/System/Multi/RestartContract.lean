@@ -250,5 +250,77 @@ theorem ordinary28 (h : ThirdTenure.Input s 22) (claim data a b pub cover : R) :
   exact ⟨handoff, last.hot, direct, fun idle free => FenceRenewal.renew handoff ⟨time, last⟩ ack idle free,
     fork, committed, committed, yes, no, cp, rfl, verified, verified, verified⟩
 
+set_option maxRecDepth 16384 in
+set_option maxHeartbeats 8000000 in
+/-- Preserve the actual pre-loss response. Its proof walks still verify
+after either wipe order. Possessing that response is a separate premise. -/
+theorem repair28 (h : ThirdTenure.Input s 22) (claim data a b pub cover : R) :
+    let t := RegisteredPublication.tip28 (reported24 s claim data) a b pub cover
+    let good := survivor t 28
+    let bad := interrupted t
+    RepairFork s t 28 ∧ Committed good 3 28 ∧ Committed bad 3 28 ∧
+    LossInquiry.DirectPage good 3 24 28 ∧ ¬ LossInquiry.DirectPage bad 3 24 28 ∧
+    ∃ page : Log.Logkeeper.VerifiedPage HistoryA.hash [] bad,
+      page.checkpoint.through = 28 ∧ page.after = 24 ∧ page.records = [a,b,pub,cover] ∧
+      page.checkpoint.Verified HistoryA.hash [] good ∧ page.checkpoint.Verified HistoryA.hash [] t := by
+  intro t good bad
+  obtain ⟨hand, hot, direct, _, fork, yes, still, read, missing, cp, pos, valid, left, right⟩ :=
+    ordinary28 h claim data a b pub cover
+  obtain ⟨page, named, offset, _, rows⟩ :=
+    LossInquiry.readablePage hand.reached valid pos.ge (by decide : 24 ≤ 28) direct
+      (fun _ _ _ _ => by simp [history, hot])
+  have checked : page.checkpoint.Verified HistoryA.hash [] bad := named.symm ▸ right
+  exact ⟨fork, yes, still, read, missing,
+    ⟨page.checkpoint, checked, page.after, page.records, page.available, page.proofAt⟩,
+    (congrArg Checkpoint.through named).trans pos, offset, rows.trans rfl,
+    named.symm ▸ left, page.verified⟩
+
+variable {Site : Type}
+
+/-- An independent response may cover just part of the suffix.
+The read includes authentication under the selected keeper state. -/
+def Fragment (live : Site → Prop)
+    (read : Site → Option (Log.Logkeeper.VerifiedPage HistoryA.hash [] t)) (p : Nat) (r : R) : Prop :=
+  ∃ site, live site ∧ ∃ page, read site = some page ∧
+    ∃ i : Nat, ∃ hi : i < page.records.length, page.after + i + 1 = p ∧ page.records[i] = r
+
+theorem Fragment.exactRecord {live : Site → Prop}
+    {read : Site → Option (Log.Logkeeper.VerifiedPage HistoryA.hash [] t)} {p : Nat} {r : R}
+    (frag : Fragment live read p r) (reach : Reachable HistoryA.hash [] t) :
+    r = history t p := by
+  obtain ⟨_, _, page, _, i, hi, rfl, rfl⟩ := frag
+  exact (Log.Logkeeper.page_record_committed HistoryA.inj reach page i hi).1.symm
+
+/-- Different sites can supply different positions. This is the exact
+loss boundary for this four-record consumer with a fixed base and reader. -/
+theorem resumeElsewhere {Answer : Type} (reach : Reachable HistoryA.hash [] t)
+    (live : Site → Prop) (read : Site → Option (Log.Logkeeper.VerifiedPage HistoryA.hash [] t))
+    (resume : List R → Option Answer) (out : Answer) :
+    (∃ a b c d, Fragment live read 25 a ∧ Fragment live read 26 b ∧
+      Fragment live read 27 c ∧ Fragment live read 28 d ∧ resume [a,b,c,d] = some out) ↔
+    (∀ p, 24 < p → p ≤ 28 → ∃ r, Fragment live read p r) ∧
+      resume [history t 25, history t 26, history t 27, history t 28] = some out := by
+  constructor
+  · rintro ⟨a,b,c,d,ha,hb,hc,hd,done⟩
+    refine ⟨?_, ?_⟩
+    · intro p lo hi
+      have cases4 : p = 25 ∨ p = 26 ∨ p = 27 ∨ p = 28 := by omega
+      rcases cases4 with rfl | rfl | rfl | rfl
+      · exact ⟨_, ha⟩
+      · exact ⟨_, hb⟩
+      · exact ⟨_, hc⟩
+      · exact ⟨_, hd⟩
+    · rw [← ha.exactRecord reach, ← hb.exactRecord reach, ← hc.exactRecord reach,
+        ← hd.exactRecord reach]
+      exact done
+  · rintro ⟨all, done⟩
+    obtain ⟨a, ha⟩ := all 25 (by decide) (by decide)
+    obtain ⟨b, hb⟩ := all 26 (by decide) (by decide)
+    obtain ⟨c, hc⟩ := all 27 (by decide) (by decide)
+    obtain ⟨d, hd⟩ := all 28 (by decide) (by decide)
+    refine ⟨a,b,c,d,ha,hb,hc,hd,?_⟩
+    rw [ha.exactRecord reach, hb.exactRecord reach, hc.exactRecord reach, hd.exactRecord reach]
+    exact done
+
 end
 end RTDB.System.Multi.RestartContract
