@@ -94,6 +94,11 @@ This model assumes faithful census and database correspondence and makes no prog
 The [physical retirement model](../../verification/rtdb/RTDB/System/Multi/PhysicalRetirement.lean) separates a legal keeper step from a dispatch by the Logkeeper client.
 The source anchors below are relative to RTDB `rust/crates/` or the Logkeeper repository.
 
+The [interrupted removal model](../../verification/rtdb/RTDB/Reclaim/PhysicalRemoval.lean) carries the certified object version from `RetirementCertificate` into deletion at the provider and at each member store.
+Lost replies, lost requests and a writer rotation leave the record owing every unconfirmed holder, and only a complete fresh listing of one holder settles it.
+Every other identity on every holder survives, so pages that certified holds read stay present throughout.
+It assumes no later admission re-creates the identity, and it shows that `BlobRetirement::erase`, which deletes every version at one key, is exact only when no other version shares that key.
+
 * **Authority.** Logkeeper `src/log/heads/seal.rs` (`seal_steps`, `seal_attempt`) checks scope and predecessor, relinquishes the old writer for fencing and reads back a lost comparison without retrying over a new version.
   `src/log/maintenance/fence.rs` (`FenceRound::recover`) needs a fenced quorum, and `src/log/genesis.rs` (`install`) can still halt a locally fenced writer.
   RTDB `log/src/seat.rs` (`mark_unknown_claim`, `observed_reply`) keeps an uncertain packet even if an old reply arrives.

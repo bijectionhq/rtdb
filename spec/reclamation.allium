@@ -802,6 +802,28 @@ rule CollectRetiredAndStrayArtefacts {
             state.stray_artefacts = state.stray_artefacts.remove(obj)
 }
 
+rule SettleInterruptedExactRemoval {
+    -- Physical removal consumes the certified retirement identity: provider namespace, physical key and version.
+    -- One durable removal record names that identity, the generation allowed to act on it and every holder that may hold a copy, the provider and each member store.
+    -- A holder left out of that census can keep its copy after the record empties.
+    -- Requests travel apart from the record and carry the generation that sent them.
+    -- A holder may apply a request whose reply is lost, or never receive the request, and neither changes the record.
+    -- After a restart or writer rotation the newer generation re-sends exact requests to every holder still owed, and a repeated exact removal is idempotent.
+    -- An older generation sends and settles nothing, and its delayed request can still remove only the granted identity.
+    -- Every other identity on every holder survives, including a newer version at the same key, the same bytes in another namespace and pages that certified holds still read.
+    -- A holder is settled only by a complete fresh listing of that holder showing no copy of the granted identity.
+    -- An unavailable, truncated or partial listing, a missing reply or a silent request settles nothing.
+    -- A delayed member stays owed and keeps its copy until its own request lands and its own listing settles it.
+    -- Settlement assumes no later admission can re-create the identity, as the closed retirement gate guarantees.
+    -- Provider erasure of every version at one key equals exact removal only when no other version shares that key.
+    when: ExactRemovalListed(removal, holder, generation, listing)
+    requires: generation = removal.generation
+        and listing.complete
+        and not listing.contains(removal.target)
+
+    ensures: ExactRemovalSettled(removal, holder)
+}
+
 rule TwoPhaseLeafBirthRelease {
     -- A disposed fork leaf releases its incoming birth reference only after certified disposal with no lineage holds,
     -- no pending registry work, and every still-stored object covered by the birth.

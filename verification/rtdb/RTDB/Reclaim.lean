@@ -29,6 +29,7 @@ import RTDB.Reclaim.ReferenceManifest
 import RTDB.Reclaim.ReferenceRevision
 import RTDB.Reclaim.PageReach
 import RTDB.Reclaim.PhysicalRetirement
+import RTDB.Reclaim.PhysicalRemoval
 import RTDB.Reclaim.Policy
 import RTDB.Reclaim.Exec
 import RTDB.Reclaim.Trace
