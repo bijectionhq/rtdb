@@ -1581,6 +1581,43 @@ theorem Placement.concurrent_cut (p : Placement line src store i n xs s) (bindin
   exact ⟨pre, post, split, before, after, left, right,
     fun a b => serial.2.2.1 pre post a b split, answers⟩
 
+/-- For an externally named action boundary, keep that exact split, including
+silent actions. Failure to align the placed stream has an indexed witness,
+even when the only difference is a missing tail. No conclusion about an
+unplaced journal suffix or the availability of the selected reader follows. -/
+theorem Placement.action_cut (p : Placement line src store i n xs s) (binding : Binding store)
+    (pre post : List (Execution.Concurrent.Action A))
+    (valid : Execution.Concurrent.Valid (pre ++ post)) :
+    (∃ k, (events xs)[k]? ≠ (Execution.Concurrent.events (pre ++ post))[k]?) ∨
+    (events xs = Execution.Concurrent.events pre ++ Execution.Concurrent.events post ∧
+      s.receipts = (Execution.Concurrent.events post).foldl Retained.step
+        (Retained.project (Execution.Concurrent.events pre)) ∧
+      Retained.Serialized src.producer.orders (Retained.project [])
+        (Execution.Concurrent.events pre) ∧
+      (∀ a b, Execution.Concurrent.Action.receive a ∈ pre →
+        Execution.Concurrent.Action.invoke b ∈ post →
+        b ∈ Execution.Concurrent.serial (pre ++ post) →
+        a ∈ Execution.Concurrent.serial pre ∧ b ∈ Execution.Concurrent.serial post) ∧
+      ∀ q duration ready current,
+        (directory (Retained.project ((events xs).take (Execution.Concurrent.events pre).length))).observe
+          q duration ready current =
+        Retained.observe (Retained.project (Execution.Concurrent.events pre)) q duration ready current) := by
+  classical
+  by_cases mismatch : ∃ k, (events xs)[k]? ≠ (Execution.Concurrent.events (pre ++ post))[k]?
+  · exact .inl mismatch
+  have aligned : events xs = Execution.Concurrent.events (pre ++ post) :=
+    List.ext_getElem? fun k => Classical.byContradiction fun ne => mismatch ⟨k, ne⟩
+  have split := aligned.trans (Execution.Concurrent.events_append pre post)
+  obtain ⟨run, _, rows⟩ := p.sound binding
+  have legal := run.journal.serialized
+  rw [split] at legal
+  refine .inr ⟨split, ?_, ((Retained.serialized_append _ _ _ _).mp legal).1,
+    fun _ _ done start ordered => Execution.Concurrent.real_time valid done start ordered, ?_⟩
+  · rw [rows, split, Retained.checkpoint]
+  · intro q duration ready current
+    rw [split, List.take_left' rfl]
+    exact observe_directory _ (coherent _) q duration ready current
+
 /-- Only decoded directory fields and the remaining event list are needed
     for this query. The prefix is used in the proof of agreement. -/
 theorem Published.resume {m : Material}
