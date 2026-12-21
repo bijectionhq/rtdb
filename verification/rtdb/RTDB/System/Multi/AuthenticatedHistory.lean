@@ -71,8 +71,6 @@ noncomputable section
 
 variable {R : Type} (row : Nat → R)
 
-def batch1 : BatchSeal (List R) := ⟨1, 0, [], [row 1], [row 1], 1⟩
-
 def packets := [batch6 row, batch3 row, batch1 row]
 
 /-- Endpoints are those of the three writer facts. A checkpoint re-signs

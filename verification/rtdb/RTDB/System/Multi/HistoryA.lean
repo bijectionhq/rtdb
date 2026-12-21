@@ -267,18 +267,22 @@ private def first : Path (initial row) :=
   let y := accept x 2 1 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 1)
   commit y 1 rfl rfl (by decide) (Nat.zero_le _) (Nat.le_refl _) (Nat.le_refl _)
 
-private def before : Point R :=
+private def votes3 : Path (initial row) :=
   let w := write (first row) (row 2) rfl rfl (show 2 ≤ 6 by decide)
   let z := write w (row 3) rfl rfl (show 3 ≤ 6 by decide)
   let x := accept z 1 2 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_succ 2)
   let y := accept x 1 3 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 3)
   let u := accept y 2 2 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_succ 2)
-  let v := accept u 2 3 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 3)
-  (commit v 3 rfl rfl (by decide) (show 1 ≤ 3 by decide) (Nat.le_refl _) (Nat.le_refl _)).b
+  accept u 2 3 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 3)
+
+private def before : Point R :=
+  (commit (votes3 row) 3 rfl rfl (by decide) (show 1 ≤ 3 by decide) (Nat.le_refl _) (Nat.le_refl _)).b
 
 def fact1 : Fact Nat := ⟨1, 1, votes, 8, .writer⟩
 def fact3 : Fact Nat := ⟨1, 3, votes, 15, .writer⟩
 def fact6 : Fact Nat := ⟨1, 6, votes, 32, .writer⟩
+
+def batch1 : BatchSeal (List R) := ⟨1, 0, [], [row 1], [row 1], 1⟩
 
 /-- The symbolic plaintext commitment represents the ordered records of
     this packet only. The chain includes all preceding packets. -/
