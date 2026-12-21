@@ -111,6 +111,41 @@ private theorem replayContinuation (db : Compose.DatabaseId) (grants : Nat → C
     have choices : i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 := by omega
     rcases choices with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
 
+/-- Use the same replayed occupants for the ordinary tail.
+Only the two original files require scoped storage observations. -/
+def produceL0 (m : Material R) (db : Compose.DatabaseId) (database : m.db = 1)
+    (grants : Nat → Current) (eligible : Eligible (grants 8) db ⟨0, 2⟩ 2)
+    (retained : ∀ i, i < 7 → grants (9+i) db ⟨0, 2⟩ 2 = grants 8 db ⟨0, 2⟩ 2)
+    (firstMark : Nat) (early late : Upload)
+    (first : Capture db 6 (predecessor m.oldDigest) early)
+    (second : Capture db 11 (TableCommit.tailFile m.fileDigest) late)
+    (beforeRoot : first.checked ≤ early.issued) (calls : Delivery db early second.issued)
+    (afterTable : second.checked ≤ late.issued) : L0Gates m := by
+  have through := (replayContinuation db grants retained).through eligible
+  exact {
+    samples := replaySamples db grants
+    db := db
+    through := through
+    a := ⟨first.work (grants 9) (through 0 (by decide)).eligible⟩
+    b := ⟨second.work (grants 13) (through 4 (by decide)).eligible⟩
+    database := database
+    firstDb := rfl
+    secondDb := rfl
+    firstGrant := rfl
+    secondGrant := rfl
+    firstSeat := replaySeat db grants 9
+    beforeCut := replaySeat db grants 12
+    afterCut := replaySeat db grants 13
+    firstMark := firstMark
+    early := early
+    late := late
+    firstBasis := first.lineage
+    secondBasis := second.lineage
+    firstOrdered := beforeRoot
+    delivery := calls
+    secondOrdered := afterTable
+  }
+
 namespace Environment
 
 variable {m : Material R} {db : Compose.DatabaseId} (e : Environment m db)
