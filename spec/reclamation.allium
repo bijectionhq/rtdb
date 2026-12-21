@@ -121,13 +121,14 @@
 -- A surviving hold starting at seven can allow trimming through six while still blocking eleven.
 -- A pending upload at the append lease margin cannot supply the replacement winner.
 -- A sealed predecessor whose positions the reader census still needs is retired only through custody of an installed replacement: the register selects the publication's own reference, the delivery completed, and the keeper retains the publication's own evidence.
--- Custody of the replacement starts only once its cover is committed, and that acknowledgement stays committed through the retirement and every later keeper step.
+-- A drop pass takes a published replacement as coverage only once the writer's committed fold records its cover and the register selects its reference.
+-- That cover stays committed through the retirement and every later keeper step.
 -- That replacement's cut reaches the sealed end; with the predecessor's fence as evidence the reach is derived, never supplied.
 -- An upload the register does not select, an object whose catalog is not the register winner, custody before the cover acknowledgement, a selected reference whose durable name is missing, and a citation whose cut stops below the sealed end each refuse that retirement.
 -- Key deletion keeps every member's bytes, segment removal then drops the slot, and members other than the trimmed ones keep their copies.
 -- After retirement the predecessor never opens again and its key stays destroyed across crashes and restarts, while the replacement stays found and served to every live reader, including during an interrupted sweep at its cut.
 -- Custody of the replacement ends only when the register selects another reference, never because the keeper deleted the predecessor.
--- Key retirement, registration retirement and object retirement are distinct: the first leaves the replacement registered and protected, the second leaves the superseded object durable, and the third needs no remaining hold.
+-- Key retirement, registration retirement and object retirement are distinct: the first leaves the replacement registered and protected, the second leaves the superseded object durable, and the third requires that no hold remains.
 -- Object retirement unlists pages and never claims byte absence; a register hold vetoes it through any number of sweeps, and only a register change releases it.
 -- The replacement catalog is protected by the published register winner, not by a native pin, so every sweep at its cut keeps its pages and its readers.
 -- An earlier catalog stays a third copy while any register or other independent hold protects it.
