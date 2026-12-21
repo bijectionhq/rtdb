@@ -6,6 +6,7 @@ import RTDB.System.Multi.ClaimOrigin
 import RTDB.System.Multi.CutReplacement
 import RTDB.System.Multi.FlushSettlement
 import RTDB.System.Multi.Freshness
+import RTDB.System.Multi.FrozenPredecessor
 import RTDB.System.Multi.HistoryA
 import RTDB.System.Multi.PriorWriter
 import RTDB.System.Multi.InterruptedPublication
