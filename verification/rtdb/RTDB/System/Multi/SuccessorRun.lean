@@ -14,7 +14,7 @@ open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
 
 noncomputable section
 set_option maxRecDepth 8192
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 variable {R : Type} (row : Nat → R) (boundary b : R)
 
@@ -599,50 +599,72 @@ def line : Log.Logkeeper.Timeline HistoryA.hash [] id (states row boundary b suf
     | 5 => (publishedHistory row boundary b suffix).path
     | _ + 6 => HistoryRunSteps.refl _ _
 
-private def rewriteHistory :=
+private def rewriteHistory :
+    Extension ((line row boundary b suffix).prefixAt 6) (controlState row boundary b suffix 18) :=
   extendPackets (readyAt row boundary b suffix 15 (by decide)) suffix
-    (publishedHistory row boundary b suffix).result 3 (by decide)
+    ((line row boundary b suffix).prefixAt 6) 3 (by decide)
 
-private def headHistory :=
+private def headHistory :
+    Extension (rewriteHistory row boundary b suffix).result (controlState row boundary b suffix 20) :=
   extendPackets (readyAt row boundary b suffix 18 (by decide)) suffix
     (rewriteHistory row boundary b suffix).result 2 (by decide)
 
+/-- Extending a timeline reuses the actual prefixes. Abstracting over the
+old line keeps its hidden sync traces out of the endpoint equalities. -/
+private def continued (base : Nat → State R) (rewrite head : State R) : Nat → State R
+  | 0 => base 0
+  | 1 => base 1
+  | 2 => base 2
+  | 3 => base 3
+  | 4 => base 4
+  | 5 => base 5
+  | 6 => base 6
+  | 7 => rewrite
+  | _ + 8 => head
+
+section Continuation
+
+variable {base : Nat → State R} {rewrite head : State R}
+    (prior : Log.Logkeeper.Timeline HistoryA.hash [] id base)
+    (first : Extension (prior.prefixAt 6) rewrite)
+    (second : Extension first.result head)
+
+private def sealPrefixes (i : Nat) : PrefixAt (continued base rewrite head i) :=
+  match i with
+  | 0 => prior.prefixAt 0
+  | 1 => prior.prefixAt 1
+  | 2 => prior.prefixAt 2
+  | 3 => prior.prefixAt 3
+  | 4 => prior.prefixAt 4
+  | 5 => prior.prefixAt 5
+  | 6 => prior.prefixAt 6
+  | 7 => first.result
+  | _ + 8 => second.result
+
+private def continueLine :
+    Log.Logkeeper.Timeline HistoryA.hash [] id (continued base rewrite head) where
+  prefixAt := sealPrefixes prior first second
+  adjacent
+    | 0 => prior.adjacent 0
+    | 1 => prior.adjacent 1
+    | 2 => prior.adjacent 2
+    | 3 => prior.adjacent 3
+    | 4 => prior.adjacent 4
+    | 5 => prior.adjacent 5
+    | 6 => first.path
+    | 7 => second.path
+    | _ + 8 => HistoryRunSteps.refl _ _
+
+end Continuation
+
 /-- Continue the same observations through the intervening reports and
 rewrite, then observe the head publication and cover separately. -/
-def sealStates : Nat → Sys Nat Nat R Nat
-  | 0 => states row boundary b suffix 0
-  | 1 => states row boundary b suffix 1
-  | 2 => states row boundary b suffix 2
-  | 3 => states row boundary b suffix 3
-  | 4 => states row boundary b suffix 4
-  | 5 => states row boundary b suffix 5
-  | 6 => states row boundary b suffix 6
-  | 7 => controlState row boundary b suffix 18
-  | _ + 8 => controlState row boundary b suffix 20
+def sealStates := continued (states row boundary b suffix)
+  (controlState row boundary b suffix 18) (controlState row boundary b suffix 20)
 
-private def sealPrefixes : (i : Nat) → PrefixAt (sealStates row boundary b suffix i)
-  | 0 => prefixes row boundary b suffix 0
-  | 1 => prefixes row boundary b suffix 1
-  | 2 => prefixes row boundary b suffix 2
-  | 3 => prefixes row boundary b suffix 3
-  | 4 => prefixes row boundary b suffix 4
-  | 5 => prefixes row boundary b suffix 5
-  | 6 => prefixes row boundary b suffix 6
-  | 7 => (rewriteHistory row boundary b suffix).result
-  | _ + 8 => (headHistory row boundary b suffix).result
-
-def sealLine : Log.Logkeeper.Timeline HistoryA.hash [] id (sealStates row boundary b suffix) where
-  prefixAt := sealPrefixes row boundary b suffix
-  adjacent
-    | 0 => (line row boundary b suffix).adjacent 0
-    | 1 => (line row boundary b suffix).adjacent 1
-    | 2 => (line row boundary b suffix).adjacent 2
-    | 3 => (line row boundary b suffix).adjacent 3
-    | 4 => (line row boundary b suffix).adjacent 4
-    | 5 => (line row boundary b suffix).adjacent 5
-    | 6 => (rewriteHistory row boundary b suffix).path
-    | 7 => (headHistory row boundary b suffix).path
-    | _ + 8 => HistoryRunSteps.refl _ _
+def sealLine : Log.Logkeeper.Timeline HistoryA.hash [] id (sealStates row boundary b suffix) :=
+  continueLine (line row boundary b suffix)
+    (rewriteHistory row boundary b suffix) (headHistory row boundary b suffix)
 
 /- Transfer every page along agreeing observations. This keeps the page's
    decoded records independent of the later states of either timeline. -/
