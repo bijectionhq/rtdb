@@ -4357,6 +4357,84 @@ async fn adapter_changes_history_skips_the_consumed_writer_prefix_but_keeps_the_
 }
 
 #[tokio::test]
+async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_table_feed() {
+    use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, read_adapter_changes};
+    use rtdb_typed::submit::{EraseUnits, Mutation};
+    use rtdb_value::{labels::ReaderScope, place::{place_key_range, row_key}, value::Value};
+
+    let at_place = |place: &[u8], id: &[u8], text: Option<&str>| match note_write(id, text) {
+        Mutation::Put { table, mut row } => { row.place = place.to_vec(); Mutation::Put { table, row } }
+        Mutation::Delete { table, id, units, .. } => Mutation::Delete { table, place: place.to_vec(), id, units },
+        _ => unreachable!(),
+    };
+    let (cell, clock) = HostedClock::new(100);
+    let id = Uuid::from_u128(2);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    submit_typed!(&writer, epoch, 1, vec![notes_definition()]);
+    clock.advance_by(10);
+    let start = submit_typed!(&writer, epoch, 2, vec![
+        at_place(b"site", b"a", Some("old")), at_place(b"site", b"b", Some("old")), at_place(b"site", b"quiet", Some("old")),
+    ]).basis.position();
+    writer.retained_root(None).await.unwrap();
+    for retry in 3..9 {
+        clock.advance_by(10);
+        submit_typed!(&writer, epoch, retry, vec![at_place(b"busy", &[retry], Some("noise"))]);
+    }
+    clock.advance_by(10);
+    let changed = submit_typed!(&writer, epoch, 9, vec![at_place(b"site", b"a", Some("new"))]).basis.position();
+    clock.advance_by(10);
+    let removed = submit_typed!(&writer, epoch, 10, vec![at_place(b"site", b"b", None)]).basis.position();
+    clock.advance_by(10);
+    let quiet = submit_typed!(&writer, epoch, 11, vec![at_place(b"busy", b"last", Some("noise"))]).basis.position();
+
+    let seat = Seat::new(writer);
+    let files = seat.handle().files();
+    let site = AdapterChangesRequest {
+        columns: None, table: notes().table_ref(), ranges: vec![place_key_range(b"site").unwrap()], after: start,
+        after_event: None, scan_events: None, through: None, scope: ReaderScope::Unrestricted,
+    };
+    let page = async |request: &AdapterChangesRequest| {
+        let head = seat.handle().current_head().await.unwrap();
+        let AdapterChanges::Touches { touches, through, through_event, .. } =
+            read_adapter_changes(&head, &files, request).await.unwrap() else { panic!("the window is retained") };
+        (touches, through, through_event)
+    };
+    let of_site = |touches: Vec<AdapterTouch>| touches.into_iter()
+        .filter(|touch| touch.key.starts_with(&row_key(b"site", b""))).collect::<Vec<_>>();
+
+    let (delta, through, _) = page(&site).await;
+    assert_eq!(through, quiet);
+    assert_eq!(delta, of_site(page(&AdapterChangesRequest { ranges: Vec::new(), ..site.clone() }).await.0));
+    let [update, deletion] = delta.as_slice() else { panic!("two edits of the place: {delta:?}") };
+    assert_eq!((update.at, &update.key), (changed, &row_key(b"site", b"a")));
+    assert!(matches!(&update.change, AdapterChange::Put { cells, .. } if cells.get("text") == Some(&Value::Utf8("new".into()))));
+    assert_eq!(update.before[0].1.get("text"), Some(&Value::Utf8("old".into())));
+    assert!(update.transition_cut.is_some());
+    assert_eq!((deletion.at, &deletion.key, &deletion.change), (removed, &row_key(b"site", b"b"), &AdapterChange::Delete));
+    assert_eq!(deletion.before[0].1.get("text"), Some(&Value::Utf8("old".into())));
+
+    let (positioned, through, through_event) = page(&AdapterChangesRequest { scan_events: Some(1), ..site.clone() }).await;
+    assert_eq!((positioned, through, through_event), (delta.clone(), quiet, None), "other places never end this page");
+    let resumed = AdapterChangesRequest { after: changed, after_event: Some(update.event_key), ..site.clone() };
+    assert_eq!(page(&resumed).await.0, delta);
+
+    clock.advance_by(10);
+    let Mutation::Put { table, mut row } = at_place(b"site", b"hidden", Some("private")) else { unreachable!() };
+    row.units.insert(b"unit/site".to_vec());
+    let private = submit_typed!(seat.handle(), epoch, 12, vec![Mutation::Put { table, row }]).basis.position();
+    clock.advance_by(10);
+    let erased = submit_typed!(seat.handle(), epoch, 13, vec![Mutation::Erase(EraseUnits {
+        units: BTreeSet::from([b"unit/site".to_vec()]), permit: [9; 32], hold: None,
+    })]).basis.position();
+    let (erasure, through, _) = page(&AdapterChangesRequest { after: private, ..site }).await;
+    assert!(through >= erased);
+    assert!(erasure.iter().any(|touch| touch.at == erased && matches!(touch.change, AdapterChange::Erase { .. })),
+        "an erase that no keyed route names still reaches the place: {erasure:?}");
+}
+
+#[tokio::test]
 async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_erase() {
     use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
     use rtdb_typed::submit::{EraseUnits, Mutation};

@@ -189,6 +189,21 @@ impl DatabaseFiles {
         result
     }
 
+    /// The rows of exact places that the owner's signed postings name in a feed window.
+    pub(crate) async fn feed_signed_histories(
+        &self, head: &CapturedHead, table: &TableRef, rows: &BTreeSet<Iid>, places: &[(Vec<u8>, Option<Vec<u8>>)],
+        columns: Option<&BTreeSet<String>>, scope: &ReaderScope, budget: &mut ReadBudget,
+    ) -> Result<persisted::FeedRanges> {
+        let (storage, mut observation) = self.feed_storage(scope, "signed");
+        let result = async {
+            let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0, columns).await?;
+            reader.signed(rows, places).await
+        }.await;
+        observation.outcome = if result.is_ok() { "complete" } else { "refused" };
+        observation.retained_bytes = result.as_ref().map_or(0, |ranges| ranges.bytes());
+        result
+    }
+
     pub async fn range_histories(
         &self, head: &CapturedHead, cut: Cut, table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)], budget: &mut ReadBudget,
     ) -> Result<RangeHistories> {

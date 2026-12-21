@@ -281,7 +281,8 @@ fn series_touches<'a>(
         })
 }
 
-fn activity_uncertain(head: &HeadState, after: u64) -> bool {
+/// Whether the signed row addresses above `after` can miss a change to a row.
+pub(crate) fn activity_uncertain(head: &HeadState, after: u64) -> bool {
     use rtdb_fold_persisted::sections::RowAddresses;
     use rtdb_value::schema::Schema;
 

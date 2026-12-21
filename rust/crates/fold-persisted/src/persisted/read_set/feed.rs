@@ -150,6 +150,21 @@ impl<'a> FeedReader<'a> {
         Ok(set)
     }
 
+    /// The rows of `bounds` that an owner's signed postings name. The caller has established that no other row of the
+    /// bounds has an event in its window, so the result covers that window and says nothing about the rest of the range.
+    pub async fn signed(mut self, entities: &BTreeSet<Iid>, bounds: &[(Vec<u8>, Option<Vec<u8>>)]) -> Result<FeedRanges> {
+        if entities.is_empty() { return Ok(FeedRanges { rows: Vec::new(), bytes: 0 }); }
+        let _scratch = self.reader.memory.reserve(bounds.len().saturating_mul(size_of::<(&[u8], &[u8])>())
+            .saturating_add(entities.len().saturating_mul(size_of::<Iid>() + size_of::<Vec<StoredEvent>>())))?;
+        let mut intervals = bounds.iter().map(|(lo, hi)| (lo.as_slice(), hi.as_deref().unwrap_or_default())).collect::<Vec<_>>();
+        merge_intervals(&mut intervals);
+        let iids = entities.iter().copied().collect::<Vec<_>>();
+        let sources = self.sources(selection(&iids)).await?;
+        let histories = self.histories(&sources, &iids).await?;
+        let rows = self.addressed(histories, &intervals)?;
+        self.finish(rows)
+    }
+
     /// Histories opened by identity take their key from their own retained puts.
     fn addressed(&mut self, histories: Vec<Vec<StoredEvent>>, intervals: &[(&[u8], &[u8])]) -> Result<RangeEntries> {
         self.charge.hold(histories.len().saturating_mul(size_of::<(Vec<u8>, Vec<StoredEvent>)>()))?;

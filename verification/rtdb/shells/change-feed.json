@@ -363,7 +363,7 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "an owner page that stops early bounds the positioned feed before image materialization": "(?s)let routed = scan\\.as_ref\\(\\)\\.filter\\(\\|scan\\| !scan\\.exhausted\\)\\.and_then\\(\\|scan\\| scan\\.through\\);\\s*let frontier = local\\.into_iter\\(\\)\\.chain\\(routed\\)\\.min\\(\\);\\s*let through = frontier\\.map_or\\(through, \\|position\\| position\\.at\\.0\\);.*?collect_touches\\(owner, storage, request, &mut budget, after, after_time, through, through_time,\\s*frontier, &time, home\\.fold\\(\\), cells\\)"
+        "an owner page that stops early bounds the positioned feed before image materialization": "(?s)let routed = scan\\.as_ref\\(\\)\\.filter\\(\\|scan\\| !scan\\.exhausted\\)\\.and_then\\(\\|scan\\| scan\\.through\\);\\s*let frontier = nomination\\.frontier\\.into_iter\\(\\)\\.chain\\(routed\\)\\.min\\(\\);\\s*nomination\\.frontier = frontier;\\s*let through = frontier\\.map_or\\(through, \\|position\\| position\\.at\\.0\\);.*?collect_touches\\(owner, storage, request, &mut budget, after, after_time, through, through_time,\\s*&nomination, &time, home\\.fold\\(\\), cells\\)"
       }
     },
     {

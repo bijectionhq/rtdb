@@ -14,7 +14,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, ops::Bound, sync::Arc};
 
-use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, writer_change_key};
+use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, is_writer_change_key, writer_change_key};
 use rtdb_fold_persisted::persisted::{feed_iid_bounds, feed_put_key};
 use rtdb_fold_persisted::{history::IndexHead, sections::{KeyedRowAddress, RowAddresses}};
 use super::events::{Access, EventPosition, Marker, admits_reader};
@@ -26,7 +26,7 @@ use crate::ordered_reads::{RangeErasures, SeenRangeErase};
 use rtdb_fold_core::erasure::Slot;
 use crate::read_files::{DatabaseFiles, ReadBudget};
 use {
-    rtdb_value::{labels::{ReaderScope, RowAccess}, error::{Anomaly, Result}, id::{Iid, TableRef}, ordered::StructFields, place::{place_key_range, split_key}, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_value::{labels::{ReaderScope, RowAccess}, error::{Anomaly, Result}, id::{Iid, TableRef}, ordered::StructFields, place::{place_key_range, places_of_ranges, split_key}, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
 };
 
 /// What a key's touch did at its position.
@@ -332,12 +332,13 @@ pub async fn read_adapter_changes_from_floor(
     let time = |position: u64| batch_time_at(head, storage, current, position);
     let mut budget = storage.read_budget()?;
     let index = head.fold().meta.index().as_ref();
-    let frontier = request.scan_events.and_then(|limit| local_slot_frontier(index, request, through, limit));
+    let nomination = Nomination::of(head, head, request, through, &budget)?;
+    let frontier = nomination.frontier;
     if let Some(position) = frontier {
         through = position.at.0;
         through_time = time(through).await?;
     }
-    let touches = collect_touches(head, storage, request, &mut budget, after, after_time, through, through_time, frontier, &time, head.fold(), None).await?;
+    let touches = collect_touches(head, storage, request, &mut budget, after, after_time, through, through_time, &nomination, &time, head.fold(), None).await?;
     let markers = read_address_markers(index, request, through, frontier, &touches, &mut budget, None)?;
     let times = page_times(&touches, &markers, through, through_time, &time).await?;
     Ok(AdapterChanges::Touches {
@@ -517,14 +518,18 @@ pub async fn read_adapter_owner_changes(
         scan_owner_addresses(owner.fold().meta.index().as_ref(), request, Version(through), requested, cells)
     });
     let index = home.fold().meta.index().as_ref();
-    let local = request.scan_events.filter(|_| cells.is_none())
-        .and_then(|limit| local_slot_frontier(index, request, through, limit));
+    let mut nomination = if cells.is_none() {
+        Nomination::of(owner, home, request, through, &budget)?
+    } else {
+        Nomination::default()
+    };
     let routed = scan.as_ref().filter(|scan| !scan.exhausted).and_then(|scan| scan.through);
-    let frontier = local.into_iter().chain(routed).min();
+    let frontier = nomination.frontier.into_iter().chain(routed).min();
+    nomination.frontier = frontier;
     let through = frontier.map_or(through, |position| position.at.0);
     let through_time = time(through).await?;
     let mut touches = collect_touches(owner, storage, request, &mut budget, after, after_time, through, through_time,
-        frontier, &time, home.fold(), cells).await?;
+        &nomination, &time, home.fold(), cells).await?;
     touches.sort_by_key(|touch| (touch.at, touch.event_key));
     let mut unique: Vec<AdapterTouch> = Vec::with_capacity(touches.len());
     for touch in touches {
@@ -576,7 +581,80 @@ pub async fn read_adapter_owner_changes(
     })
 }
 
+/// What a page opens, settled before any row history is read.
+#[derive(Default)]
+struct Nomination {
+    /// The last receipt within the page's event allowance, when another selected receipt follows it.
+    frontier: Option<EventPosition>,
+    /// The only rows of the requested places with an event through the frontier. `None` reads the whole ranges.
+    rows: Option<BTreeSet<Iid>>,
+    _scratch: Option<ReadBudget>,
+}
 
+impl Nomination {
+    fn of(
+        head: &CapturedHead, order: &CapturedHead, request: &AdapterChangesRequest, through: u64, budget: &ReadBudget,
+    ) -> Result<Self> {
+        if let Some(signed) = Self::signed(head, order, request, through, budget)? { return Ok(signed); }
+        let index = order.fold().meta.index().as_ref();
+        Ok(Self {
+            frontier: request.scan_events.and_then(|limit| local_slot_frontier(index, request, through, limit)),
+            ..Self::default()
+        })
+    }
+
+    /// The owner signs a keyed route with every put and delete of a typed row, so its postings name each changed row of a
+    /// place. An erase can change a row that no route in the window names, and a fork child holds none of the routes its
+    /// ancestors signed: both read the whole ranges.
+    fn signed(
+        head: &CapturedHead, order: &CapturedHead, request: &AdapterChangesRequest, through: u64, budget: &ReadBudget,
+    ) -> Result<Option<Self>> {
+        let table = &request.table;
+        let Some(places) = places_of_ranges(&request.ranges) else { return Ok(None); };
+        let meta = &head.fold().meta;
+        let first = request.after.saturating_add(u64::from(request.after_event.is_none()));
+        if head.cut().basis != order.cut().basis || meta.placed()
+            || !rtdb_typed::model::typed_table(&table.schema, &table.table)
+            || meta.instant_series().is_instant_series_table(table)
+            || meta.ancestors().first().is_some_and(|parent| first <= parent.forked_at)
+            || crate::read_progress::activity_uncertain(head.fold(), first.saturating_sub(1))
+            || RangeErasures::new(head, &order.fold().meta, table).boundaries(Iid::MIN..=Iid::MAX).any(|(_, at)| at >= first)
+        {
+            return Ok(None);
+        }
+        let every_key = rtdb_domain::cell::KeyHashRange::new(0, rtdb_domain::cell::PLACE_CELLS).expect("the whole key hash domain");
+        let start = Bound::Included((Version(first), request.after_event.unwrap_or_default()));
+        // One receipt past the frontier proves that the frontier leaves work behind.
+        let wanted = request.scan_events.map(|events| events.max(1).saturating_add(2));
+        let mut scratch = budget.projection()?;
+        let mut receipts = BTreeMap::new();
+        let by_row = KeySelector::RowId;
+        for place in places {
+            let place = head.fold().snapshot().lineage_keys().change_place(table, &place);
+            let routes = meta.index().keyed_row_addresses(table, place, every_key, &by_row, start, Version(through));
+            for (at, row) in routes.filter(|(_, row)| is_writer_change_key(&row.writer_receipt)) {
+                let position = EventPosition { at, key: row.writer_receipt };
+                if wanted.is_some_and(|wanted| receipts.len() == wanted) {
+                    // Each place yields its receipts in order, so none after this one can enter the page either.
+                    if receipts.last_key_value().is_some_and(|(last, _)| position > *last) { break; }
+                    receipts.pop_last();
+                } else {
+                    scratch.charge((4 * size_of::<(EventPosition, Iid)>()) as u64)?;
+                }
+                receipts.insert(position, row.iid);
+            }
+        }
+        let frontier = if wanted.is_some_and(|wanted| receipts.len() == wanted) {
+            receipts.pop_last();
+            receipts.last_key_value().map(|(position, _)| *position)
+        } else {
+            None
+        };
+        Ok(Some(Self { frontier, rows: Some(receipts.into_values().collect()), _scratch: Some(scratch) }))
+    }
+}
+
+/// The page end of a scan over the table's writer slots, which name no place.
 fn local_slot_frontier(
     index: &IndexHead, request: &AdapterChangesRequest, through: u64, requested: usize,
 ) -> Option<EventPosition> {
@@ -599,7 +677,8 @@ fn local_slot_frontier(
         let slots = commit.local_writer_slots().unwrap_or_default();
         let start = request.after_event.filter(|_| at.0 == request.after)
             .map_or(0, |key| slots.partition_point(|slot| slot.writer_receipt < key));
-        slots[start..].iter().map(move |slot| EventPosition { at, key: slot.writer_receipt })
+        slots[start..].iter().filter(move |slot| slot.table == request.table)
+            .map(move |slot| EventPosition { at, key: slot.writer_receipt })
     });
     let last = positions.nth(requested.max(1))?;
     positions.next().map(|_| last)
@@ -625,7 +704,7 @@ fn scan_owner_addresses(
         let at = commit.version();
         let after = request.after_event.filter(|_| at.0 == request.after);
         commit.positioned_writer_rows_from(after).into_iter().flatten()
-            .filter(move |(row, _)| cells.is_none_or(|cells| cells.contains(row.cell)))
+            .filter(move |(row, _)| row.table == request.table && cells.is_none_or(|cells| cells.contains(row.cell)))
             .map(move |(row, key)| (EventPosition { at, key }, row.table.clone(), Access { governed: row.governed }))
     });
     let mut last = None;
@@ -713,14 +792,14 @@ fn admits_local_marker(head: &IndexHead, commit: &RowAddresses, request: &Adapte
 /// the caller.
 async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, budget: &mut ReadBudget,
-    after: u64, after_time: Timestamp, through: u64, through_time: Timestamp, frontier: Option<EventPosition>,
+    after: u64, after_time: Timestamp, through: u64, through_time: Timestamp, nomination: &Nomination,
     time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::HeadState,
     cells: Option<rtdb_domain::cell::CellRange>,
 ) -> Result<Vec<AdapterTouch>> {
     let AdapterChangesRequest { table, ranges, scope, .. } = request;
     let includes = |position| (after < position || (request.after_event.is_some() && after == position)) && position <= through;
     let includes_time = |time| (after_time < time || (request.after_event.is_some() && after_time == time)) && time <= through_time;
-    let within_frontier = |at, key| frontier.is_none_or(|end| (EventPosition { at: Version(at), key }) <= end);
+    let within_frontier = |at, key| nomination.frontier.is_none_or(|end| (EventPosition { at: Version(at), key }) <= end);
     let current = head.cut();
     let from = rtdb_value::coord::TimedCut { basis: Basis::new(current.basis.database_id(), after), system_time: after_time };
     head.check_erasure_pending(from, &[table.clone()]).await?;
@@ -761,7 +840,10 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     let mut pending = PendingTouches::new(budget, &request.scope);
     let budget = &mut *pending.budget;
     let mut scratch = budget.projection()?;
-    let set = storage.feed_range_histories(head, table, ranges, cells, request.columns.as_ref(), scope, &mut scratch).await?;
+    let set = match &nomination.rows {
+        Some(rows) => storage.feed_signed_histories(head, table, rows, ranges, request.columns.as_ref(), scope, &mut scratch).await?,
+        None => storage.feed_range_histories(head, table, ranges, cells, request.columns.as_ref(), scope, &mut scratch).await?,
+    };
     let all = set.rows();
     scratch.charge(all.len().saturating_mul(256) as u64)?;
     let named = all.iter().filter_map(|(_, events)| events.first().map(|event| event.iid)).collect::<BTreeSet<_>>();
@@ -1415,7 +1497,7 @@ mod tests {
             after: 1, after_event: None, scan_events: None, through: Some(3), scope: ReaderScope::Unrestricted,
         };
         let touches = collect_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(),
-            1, Timestamp(20), 3, Timestamp(30), None, &|_| async { Ok(Timestamp(30)) }, head.fold(), None,
+            1, Timestamp(20), 3, Timestamp(30), &Nomination::default(), &|_| async { Ok(Timestamp(30)) }, head.fold(), None,
         ).await.unwrap();
         let edits = touches.iter().filter(|touch| touch.at == 2).collect::<Vec<_>>();
         assert_eq!(edits.len(), 2);
@@ -1479,7 +1561,7 @@ mod tests {
         let time = |_| async { Ok(Timestamp(20)) };
         let mut budget = ReadBudget::new(64 << 10)?;
         let touches = collect_touches(&head, &storage, &request, &mut budget,
-            1, Timestamp(20), 2, Timestamp(20), None, &time, head.fold(), None).await?;
+            1, Timestamp(20), 2, Timestamp(20), &Nomination::default(), &time, head.fold(), None).await?;
         let [edit] = touches.as_slice() else { panic!("one update of the selected place") };
         assert_eq!(edit.key, key);
         assert!(!edit.visible);
@@ -1495,13 +1577,13 @@ mod tests {
         let masked = CapturedHead::from(head.fold().with_lineage_erasures(Arc::new(masks)));
         let mut budget = ReadBudget::new(64 << 10)?;
         let touches = collect_touches(&masked, &storage, &request, &mut budget,
-            1, Timestamp(20), 2, Timestamp(20), None, &time, masked.fold(), None).await?;
+            1, Timestamp(20), 2, Timestamp(20), &Nomination::default(), &time, masked.fold(), None).await?;
         let [edit] = touches.as_slice() else { panic!("one update over a closed unit") };
         assert!(edit.masked_before && edit.before.is_empty() && edit.transition_cut.is_none());
         request.columns = None;
         let mut budget = ReadBudget::new(64 << 10)?;
         assert!(collect_touches(&head, &storage, &request, &mut budget,
-            1, Timestamp(20), 2, Timestamp(20), None, &time, head.fold(), None).await.is_err());
+            1, Timestamp(20), 2, Timestamp(20), &Nomination::default(), &time, head.fold(), None).await.is_err());
         assert_eq!(budget.0.charged(), 0);
         budget.charge(42)?;
         let pending = PendingTouches::new(&mut budget, &request.scope);

@@ -1596,6 +1596,16 @@ The payload walk routes the distinct IIDs together, including pages without put 
 Each nominated put must be accounted for at its original address. This consistency check cannot establish coverage of a missing source.
 Unavailable required files, missing table or routing metadata for retained files, mismatched manifests, contradictory addresses and exhausted admission abort the request.
 
+A selection of exact places on a single-owner history reads the owner's signed postings first.
+Every put and delete of a typed row signs a keyed route with its place digest and storage IID, so the postings name each row of the place changed in the window.
+The reader opens only those histories, and a page costs the changed rows and their retained versions instead of every row the places hold.
+A positioned page takes its end from the same postings, so changes to other places or tables neither shorten it nor make the server project the window again.
+Without exact places the slots still name their table, and only the requested table's slots count.
+An erase, restore or floor raise above the cursor, an inherited fork prefix, a placed history or a head without the address schema keeps the whole range read.
+An erase needs it because a ledger entry can change a row that no route names, and a range erase sends the surviving rows again.
+Families and whole tables keep it because no posting namespace covers them.
+Work counters report this read as `signed`.
+
 A narrow walk requests predicate and delivery fields plus identity, place, units, expiry, written basis, mask inputs and visibility columns from all retained definitions.
 The reader limits owned values again on borrowed live and persisted rows. It probes applicable masks before copying a put payload.
 Physical pages can still be wider. A full obligation in the same scan requires full readable puts.
