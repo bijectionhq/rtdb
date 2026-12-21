@@ -557,6 +557,251 @@ theorem claimed_prefix :
       ¬ drain (· < ·) (fun n : Nat => n ∈ [1, 2]) 2 none 0 [[2]] := by
   simp [initial, drain, follows, through]
 
+/-- Maximal ordered prefix under two independent caps. The cost is the
+projected amount debited at admission. It may be zero. -/
+def fill (cost : T → Nat) : Nat → Nat → List T → List T
+  | 0, _, _ => []
+  | _ + 1, _, [] => []
+  | n + 1, remaining, x :: xs =>
+    match spend remaining (cost x) with
+    | none => []
+    | some left => x :: fill cost n left xs
+
+def Fits (cost : T → Nat) (slots limit : Nat) (page : List T) : Prop :=
+  page.length ≤ slots ∧ (page.map cost).sum ≤ limit
+
+theorem fill_prefix (cost : T → Nat) (slots limit : Nat) (rows : List T) :
+    Fits cost slots limit (fill cost slots limit rows) ∧
+    fill cost slots limit rows ++ rows.drop (fill cost slots limit rows).length = rows := by
+  induction slots generalizing limit rows with
+  | zero => simp [fill, Fits]
+  | succ n ih =>
+    cases rows with
+    | nil => simp [fill, Fits]
+    | cons x xs =>
+      cases paid : spend limit (cost x) with
+      | none => simp [fill, paid, Fits]
+      | some left =>
+        obtain ⟨⟨size, bytes⟩, tail⟩ := ih left xs
+        have debit := spend_iff.mp paid
+        simp only [fill, paid, Fits, List.length_cons, List.map_cons, List.sum_cons,
+          List.drop_succ_cons, List.cons_append, List.cons.injEq]
+        exact ⟨⟨Nat.succ_le_succ size, by omega⟩, trivial, tail⟩
+
+theorem fill_maximal (cost : T → Nat) (slots limit : Nat) (page tail : List T)
+    (legal : Fits cost slots limit page) :
+    page.length ≤ (fill cost slots limit (page ++ tail)).length := by
+  induction page generalizing slots limit with
+  | nil => exact Nat.zero_le _
+  | cons x xs ih =>
+    cases slots with
+    | zero => simp [Fits] at legal
+    | succ n =>
+      simp only [Fits, List.length_cons, List.map_cons, List.sum_cons] at legal
+      have paid : spend limit (cost x) = some (limit - cost x) := spend_iff.mpr (by omega)
+      have next := ih n (limit - cost x) ⟨by omega, by omega⟩
+      simpa only [List.cons_append, fill, paid, List.length_cons] using Nat.succ_le_succ next
+
+/-- A legal schedule preserves order, charges every row exactly once and
+never sends an empty page. The empty selection requires no requests. -/
+def Schedule (cost : T → Nat) (slots limit requests : Nat) (rows : List T)
+    (pages : List (List T)) : Prop :=
+  pages.flatten = rows ∧ pages.length ≤ requests ∧
+    ∀ page ∈ pages, page ≠ [] ∧ Fits cost slots limit page
+
+def Feasible (cost : T → Nat) (slots limit requests : Nat) (rows : List T) : Prop :=
+  ∃ pages, Schedule cost slots limit requests rows pages
+
+theorem Fits.drop {cost : T → Nat} {slots limit : Nat} {page : List T}
+    (legal : Fits cost slots limit page) (n : Nat) :
+    Fits cost slots limit (page.drop n) := by
+  have split := congrArg (fun xs => (xs.map cost).sum) (List.take_append_drop n page)
+  simp only [List.map_append, List.sum_append_nat] at split
+  unfold Fits at *
+  rw [List.length_drop]
+  omega
+
+/-- Discarding any prefix of a legal schedule never increases its request
+budget. The cut may fall inside a page. -/
+theorem Feasible.drop {cost : T → Nat} {slots limit requests : Nat} {rows : List T}
+    (ok : Feasible cost slots limit requests rows) (n : Nat) :
+    Feasible cost slots limit requests (rows.drop n) := by
+  obtain ⟨pages, rfl, count, legal⟩ := ok
+  induction pages generalizing n with
+  | nil => exact ⟨[], by simp [Schedule]⟩
+  | cons p ps ih =>
+    have rest := fun q h => legal q (List.mem_cons_of_mem p h)
+    simp only [List.length_cons] at count
+    rw [List.flatten_cons, List.drop_append]
+    by_cases inside : n < p.length
+    · have kept : p.drop n ≠ [] := by simp [List.drop_eq_nil_iff, Nat.not_le.mpr inside]
+      refine ⟨p.drop n :: ps, ?_, count, ?_⟩
+      · simp [Nat.sub_eq_zero_of_le (Nat.le_of_lt inside)]
+      · intro q h
+        rcases List.mem_cons.mp h with rfl | later
+        · exact ⟨kept, (legal p (by simp)).2.drop n⟩
+        · exact rest q later
+    · rw [List.drop_eq_nil_of_le (by omega : p.length ≤ n), List.nil_append]
+      exact ih (n - p.length) (by omega) rest
+
+/-- Consume at most the given request budget. Failure means the budget
+ran out or the leading row could not be sent even on an empty page. -/
+def greedy (cost : T → Nat) (slots limit : Nat) : Nat → List T → Option (List (List T))
+  | 0, [] => some []
+  | 0, _ :: _ => none
+  | _ + 1, [] => some []
+  | n + 1, x :: xs =>
+    let rows := x :: xs
+    let first := fill cost slots limit rows
+    if first.isEmpty then none else
+    (greedy cost slots limit n (rows.drop first.length)).map (first :: ·)
+
+theorem greedy_sound {cost : T → Nat} {slots limit requests : Nat} {rows : List T}
+    {pages : List (List T)} (sent : greedy cost slots limit requests rows = some pages) :
+    Schedule cost slots limit requests rows pages := by
+  induction requests generalizing rows pages with
+  | zero =>
+    cases rows <;> simp [greedy] at sent
+    subst pages
+    simp [Schedule]
+  | succ n ih =>
+    cases rows with
+    | nil =>
+      simp [greedy] at sent
+      subst pages
+      simp [Schedule]
+    | cons x xs =>
+      let first := fill cost slots limit (x :: xs)
+      have bound := fill_prefix cost slots limit (x :: xs)
+      by_cases empty : first.isEmpty
+      · simp [greedy, show (fill cost slots limit (x :: xs)).isEmpty = true from empty] at sent
+      · have kept : first ≠ [] := List.isEmpty_eq_false_iff.mp (by simpa using empty)
+        simp only [greedy, show (fill cost slots limit (x :: xs)).isEmpty = false from
+          List.isEmpty_eq_false_iff.mpr kept, Bool.false_eq_true, ite_false] at sent
+        obtain ⟨rest, step, rfl⟩ := Option.map_eq_some_iff.mp sent
+        obtain ⟨covers, count, legal⟩ := ih step
+        refine ⟨?_, Nat.succ_le_succ count, ?_⟩
+        · rw [List.flatten_cons, covers]
+          exact bound.2
+        · intro q h
+          rcases List.mem_cons.mp h with rfl | later
+          · exact ⟨kept, bound.1⟩
+          · exact legal q later
+
+/-- After taking the maximal first page, a legal schedule for the rest
+fits in the remaining requests. Dropping the extra prefix is the exchange
+argument. It does not depend on the costs being positive or uniform. -/
+theorem greedy_complete {cost : T → Nat} {slots limit requests : Nat} {rows : List T}
+    (ok : Feasible cost slots limit requests rows) :
+    ∃ pages, greedy cost slots limit requests rows = some pages := by
+  induction requests generalizing rows with
+  | zero =>
+    obtain ⟨pages, rfl, count, _⟩ := ok
+    have empty : pages = [] := by simpa using count
+    exact ⟨[], by simp [empty, greedy]⟩
+  | succ n ih =>
+    cases rows with
+    | nil => exact ⟨[], rfl⟩
+    | cons x xs =>
+      obtain ⟨pages, covers, count, legal⟩ := ok
+      cases pages with
+      | nil => simp at covers
+      | cons p ps =>
+        rw [List.flatten_cons] at covers
+        have first := legal p (by simp)
+        have max := fill_maximal cost slots limit p ps.flatten first.2
+        rw [covers] at max
+        let head := fill cost slots limit (x :: xs)
+        have progress : head ≠ [] := by
+          have pos := List.length_pos_iff.mpr first.1
+          exact List.length_pos_iff.mp (Nat.lt_of_lt_of_le pos max)
+        have tail : Feasible cost slots limit n ps.flatten :=
+          ⟨ps, rfl, Nat.le_of_succ_le_succ count, fun q h => legal q (List.mem_cons_of_mem p h)⟩
+        have rest : Feasible cost slots limit n ((x :: xs).drop head.length) := by
+          have eq : (x :: xs).drop head.length = ps.flatten.drop (head.length - p.length) := by
+            rw [← covers, List.drop_append, List.drop_eq_nil_of_le max, List.nil_append]
+          rw [eq]
+          exact tail.drop _
+        obtain ⟨later, sent⟩ := ih rest
+        refine ⟨head :: later, ?_⟩
+        rw [greedy]
+        change (if head.isEmpty then none else
+          (greedy cost slots limit n ((x :: xs).drop head.length)).map (head :: ·)) = _
+        rw [List.isEmpty_eq_false_iff.mpr progress, sent]
+        rfl
+
+theorem greedy_iff (cost : T → Nat) (slots limit requests : Nat) (rows : List T) :
+    (∃ pages, greedy cost slots limit requests rows = some pages) ↔
+      Feasible cost slots limit requests rows :=
+  ⟨fun ⟨pages, ok⟩ => ⟨pages, greedy_sound ok⟩, greedy_complete⟩
+
+/-- Aggregate bounds are necessary. They need not be sufficient for a
+specific order, as shown by `order_matters`. -/
+theorem Schedule.capacity {cost : T → Nat} {slots limit requests : Nat} {rows : List T}
+    {pages : List (List T)} (ok : Schedule cost slots limit requests rows pages) :
+    rows.length ≤ requests * slots ∧ (rows.map cost).sum ≤ requests * limit := by
+  obtain ⟨rfl, count, legal⟩ := ok
+  induction pages generalizing requests with
+  | nil => simp
+  | cons p ps ih =>
+    cases requests with
+    | zero => simp at count
+    | succ n =>
+      have ⟨size, bytes⟩ := (legal p (by simp)).2
+      have ⟨items, total⟩ := ih (Nat.le_of_succ_le_succ count)
+        (fun q h => legal q (List.mem_cons_of_mem p h))
+      simp only [List.flatten_cons, List.length_append, List.map_append, List.sum_append_nat,
+        Nat.succ_mul]
+      exact ⟨by omega, by omega⟩
+
+theorem greedy_mono {cost : T → Nat} {slots limit requests more : Nat} {rows : List T}
+    {pages : List (List T)} (sent : greedy cost slots limit requests rows = some pages)
+    (increase : requests ≤ more) : greedy cost slots limit more rows = some pages := by
+  induction requests generalizing more rows pages with
+  | zero =>
+    cases rows with
+    | nil => cases more <;> exact sent
+    | cons => contradiction
+  | succ n ih =>
+    cases more with
+    | zero => omega
+    | succ m =>
+      cases rows with
+      | nil => exact sent
+      | cons x xs =>
+        simp only [greedy] at sent ⊢
+        split at sent
+        · contradiction
+        · rename_i h
+          simp only [h]
+          obtain ⟨rest, step, rfl⟩ := Option.map_eq_some_iff.mp sent
+          rw [ih step (Nat.le_of_succ_le_succ increase)]
+          rfl
+
+/-- A successful run uses the fewest requests among *all* legal ordered
+partitions, even those planned with complete knowledge of future costs. -/
+theorem greedy_minimum {cost : T → Nat} {slots limit requests : Nat} {rows : List T}
+    {pages : List (List T)} (sent : greedy cost slots limit requests rows = some pages)
+    (budget : Nat) :
+    Feasible cost slots limit budget rows ↔ pages.length ≤ budget := by
+  have ⟨covers, count, legal⟩ := greedy_sound sent
+  refine ⟨fun ok => ?_, fun h => ⟨pages, covers, h, legal⟩⟩
+  obtain ⟨other, plan⟩ := greedy_complete ok
+  have eq : pages = other := Option.some.inj <|
+    (greedy_mono sent (Nat.le_max_left requests budget)).symm.trans
+      (greedy_mono plan (Nat.le_max_right requests budget))
+  exact eq.symm ▸ (greedy_sound plan).2.1
+
+/-- Fixed cardinality, total cost and multiset, but different legal budgets. -/
+theorem order_matters :
+    Feasible id 2 10 2 [6, 4, 6, 4] ∧ ¬ Feasible id 2 10 2 [6, 6, 4, 4] ∧
+    Feasible id 2 10 3 [6, 6, 4, 4] := by
+  rw [← greedy_iff, ← greedy_iff, ← greedy_iff]
+  exact ⟨⟨[[6, 4], [6, 4]], rfl⟩, fun ⟨pages, h⟩ => by
+    change none = some pages at h
+    contradiction,
+    ⟨[[6], [6, 4], [4]], rfl⟩⟩
+
 end Cursor
 
 end RTDB.Read.Contributors

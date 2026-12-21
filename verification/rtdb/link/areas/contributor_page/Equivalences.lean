@@ -41,6 +41,10 @@ theorem link_spend (remaining cost : Nat) (bounded : remaining < 2 ^ 64) :
 #print axioms link_spend
 #print axioms link_initial
 #print axioms link_through
+#print axioms RTDB.Read.Contributors.Cursor.greedy_iff
+#print axioms RTDB.Read.Contributors.Cursor.greedy_minimum
+#print axioms RTDB.Read.Contributors.Cursor.Schedule.capacity
+#print axioms RTDB.Read.Contributors.Cursor.order_matters
 #print axioms RTDB.Read.Contributors.Cursor.redeemed
 
 end RTDB.Link.contributor_page

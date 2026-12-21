@@ -1279,6 +1279,13 @@ The key and valid start must come from the supplied projection, and a different 
 `strict_page` lifts the adjacent checks to distinctness and order at every pair of indices under the byte ordering with signed valid start as its only tie breaker.
 `link_initial` and `link_through` identify the two cursor count contracts with `RTDB.Read.Contributors.Cursor`, including overflow refusal.
 
+For projected costs on an ordered selection, `Cursor.greedy_iff` constructs a schedule within a request budget exactly when any order-preserving partition fits the occurrence and byte caps.
+`Cursor.greedy_minimum` proves that every successful greedy schedule uses the fewest requests.
+`Cursor.Schedule.capacity` gives the two aggregate lower bounds.
+The four costs `6, 6, 4, 4` require three pages under caps of two occurrences and ten bytes, even though alternating the same costs fits in two.
+This counts page requests only, assuming known costs, a fixed selection and successful admission.
+The link to `spend` covers the single debit, leaving the projection loop and cost measurement open.
+
 `Cursor.redeemed` derives exact output order and coverage from a strictly ordered held list, membership of admitted rows and a complete chain of pages starting at zero.
 It does not assume that the window walk found every contributor.
 `repeated_boundary` and `claimed_prefix` distinguish a duplicate and a caller claiming an earlier prefix without reading it.
