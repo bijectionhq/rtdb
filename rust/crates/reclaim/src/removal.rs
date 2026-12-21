@@ -181,13 +181,10 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RemovalDec
         })
     };
 
-    let newest_index = ordered.iter().rposition(is_published);
-    let oldest_published_index = ordered.iter().position(is_published).unwrap_or(ordered.len());
-    // The root before the newest, which a failover and an epoch trim open from: the previous published root when
-    // there is one, else the object just before the newest. Everything from it up to the newest is kept.
-    let previous_index = newest_index.and_then(|newest| {
-        ordered[..newest].iter().rposition(is_published).or_else(|| newest.checked_sub(1))
-    });
+    let published = kernel_step::published_roots(ordered.len(), |i| is_published(&ordered[i]));
+    let newest_index = published.map(|roots| roots.newest);
+    let oldest_published_index = published.map_or(ordered.len(), |roots| roots.oldest);
+    let previous_index = published.and_then(|roots| roots.previous);
 
     let effective_time_floor = [
         input.restorable_time,
@@ -319,6 +316,27 @@ mod tests {
             (second.key, RemovalDecision::Keep(KeepReason::AboveNewestRoot)),
         ]);
         assert!(rank_root_objects(&RootRankingInput::default()).is_empty());
+    }
+
+    #[test]
+    fn sole_checked_publication_retains_the_adjacent_object_at_the_same_position() {
+        let older = root(10, 0, 1, 100);
+        let adjacent = root(20, 1, 2, 200);
+        let head = RootObjectInfo { published_through: Some(Lsn(19)), ..root(20, 2, 3, 200) };
+        let later = root(21, 0, 4, 210);
+        let ranked = rank_root_objects(&RootRankingInput {
+            database: DB,
+            listed: vec![head.clone(), older.clone(), later.clone(), adjacent.clone()],
+            roots: RootSet { checked_head_root: Some((DB, 19, [3; 32])), ..RootSet::default() },
+            restorable_version: Version(21),
+            ..RootRankingInput::default()
+        });
+        assert_eq!(ranked, vec![
+            (older.key, RemovalDecision::Delete),
+            (adjacent.key, RemovalDecision::Keep(KeepReason::PreviousRoot)),
+            (head.key, RemovalDecision::Keep(KeepReason::NewestRoot)),
+            (later.key, RemovalDecision::Keep(KeepReason::AboveNewestRoot)),
+        ]);
     }
 
     #[test]

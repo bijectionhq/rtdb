@@ -1,10 +1,10 @@
 //! The pass D kernel's decisions over plain integers and booleans (Pass D §2, laws 1 to 8).
 //!
 //! Self-contained so that a proof area can mount it: it imports nothing, names no database identifier, object key,
-//! time or budget type, walks no ordered-collection range and takes no closure. Opaque values the callers carry through a decision (a reader, a successor, a hold deadline)
-//! are type parameters. The kernel functions call these steps and only translate their own evidence and verdict types:
+//! time or budget type, and walks no ordered-collection range. Opaque readers, successors and hold deadlines
+//! are type parameters. Callers project evidence and translate verdicts:
 //! [`crate::evidence::CertifiedGenerations::project`] and `compact`, [`crate::removal::decide_object_removal`],
-//! [`crate::removal::claim_collectable`], [`crate::removal::rank_root_objects`]'s own-root withholding,
+//! [`crate::removal::claim_collectable`], [`crate::removal::rank_root_objects`]'s publication scan and own-root withholding,
 //! [`crate::disposal::retention_hold_active`],
 //! [`crate::disposal::disposal_verdict`] and [`crate::evidence::CheckedEnding::lost`].
 //!
@@ -64,6 +64,46 @@ pub open spec fn hold_until(
 /// Own-root keep reasons are withheld only with both witnesses.
 pub open spec fn withholds_own_roots(final_retirement: bool, checked_ending: bool) -> bool {
     final_retirement && checked_ending
+}
+
+/// The publication oracle reads the identity (position, digest) of the
+/// ordered candidate, including the checked head on this database.
+pub(crate) open spec fn publication_map<P: Fn(usize) -> bool>(published: P, entries: Seq<bool>) -> bool {
+    &&& forall|i: usize| i < entries.len() ==> #[trigger] call_requires(published, (i,))
+    &&& forall|i: usize, answer: bool| i < entries.len() && #[trigger] call_ensures(published, (i,), answer)
+        ==> answer == entries[i as int]
+}
+
+/// A maximum over a strict prefix, including the no-publication case.
+pub(crate) open spec fn last_in(entries: Seq<bool>, end: usize, answer: Option<usize>) -> bool {
+    match answer {
+        None => forall|i: int| 0 <= i < end ==> !#[trigger] entries[i],
+        Some(at) => at < end && entries[at as int] && forall|i: int| at < i < end ==> !#[trigger] entries[i],
+    }
+}
+
+/// If only one publication survives, its immediate predecessor is the
+/// conservative restart basis. There is no predecessor at index zero.
+pub(crate) open spec fn predecessor(entries: Seq<bool>, newest: usize, previous: Option<usize>) -> bool {
+    match previous {
+        None => newest == 0,
+        Some(at) => at < newest
+            && (forall|i: int| at < i < newest ==> !#[trigger] entries[i])
+            && (entries[at as int] || (at + 1 == newest && last_in(entries, newest, None))),
+    }
+}
+
+pub(crate) open spec fn publication_bounds(entries: Seq<bool>, window: Option<PublishedRoots>) -> bool {
+    match window {
+        None => forall|i: int| 0 <= i < entries.len() ==> !#[trigger] entries[i],
+        Some(w) => {
+            &&& w.oldest <= w.newest < entries.len()
+            &&& entries[w.oldest as int]
+            &&& entries[w.newest as int]
+            &&& forall|i: int| 0 <= i < entries.len() && #[trigger] entries[i] ==> w.oldest <= i <= w.newest
+            &&& predecessor(entries, w.newest, w.previous)
+        },
+    }
 }
 
 /// `claim_collectable`: the end releases every claim; otherwise an older writer epoch (a fork child's birth epoch
@@ -261,6 +301,67 @@ pub fn lost_step<S>(successor: Option<S>) -> Option<S> {
 ))]
 pub fn own_roots_withheld(has_final_retirement: bool, ending_names_database: bool) -> bool {
     has_final_retirement && ending_names_database
+}
+
+/// The first and last published roots and the start of the failover window.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub(crate) struct PublishedRoots {
+    pub oldest: usize,
+    pub newest: usize,
+    pub previous: Option<usize>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires end <= entries@.len(), publication_map(published, entries@),
+    ensures last_in(entries@, end, out),
+))]
+fn latest_publication<P: Fn(usize) -> bool + Copy>(
+    end: usize, published: P, #[cfg(verus_keep_ghost)] entries: Ghost<Seq<bool>>,
+) -> Option<usize> {
+    let mut i = end;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= end <= entries@.len(),
+            publication_map(published, entries@),
+            forall|k: int| i <= k < end ==> !#[trigger] entries@[k],
+        decreases i,
+    ))]
+    while i > 0 {
+        i -= 1;
+        if published(i) {
+            return Some(i);
+        }
+    }
+    None
+}
+
+/// Scan from the ends without copying the listing or reading its interior
+/// once the first and the last two publications are known.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires count == entries@.len(), publication_map(published, entries@),
+    ensures publication_bounds(entries@, out),
+))]
+pub(crate) fn published_roots<P: Fn(usize) -> bool + Copy>(
+    count: usize, published: P, #[cfg(verus_keep_ghost)] entries: Ghost<Seq<bool>>,
+) -> Option<PublishedRoots> {
+    let newest = latest_publication(count, published, #[cfg(verus_keep_ghost)] entries)?;
+    let previous = match latest_publication(newest, published, #[cfg(verus_keep_ghost)] entries) {
+        Some(at) => Some(at),
+        None => newest.checked_sub(1),
+    };
+    let mut oldest = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            oldest <= newest < entries@.len(),
+            publication_map(published, entries@),
+            forall|i: int| 0 <= i < oldest ==> !#[trigger] entries@[i],
+        decreases newest - oldest,
+    ))]
+    while oldest < newest && !published(oldest) {
+        oldest += 1;
+    }
+    Some(PublishedRoots { oldest, newest, previous })
 }
 
 /// What holds one upload claim, as the collectability rule sees it.

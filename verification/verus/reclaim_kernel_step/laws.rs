@@ -7,7 +7,7 @@
 use crate::production::{
     ClaimStep, Disposal, DisposalFacts, EndingStep, Removal, claim_collectable_step, compact_through, disposal_step,
     hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step, own_roots_withheld, project_step,
-    pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
+    publication_map, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
     skips_coverage_step,
 };
 use vstd::prelude::*;
@@ -41,6 +41,34 @@ pub fn one_witness_alone_withholds_nothing() {
     let retirement_only = own_roots_withheld(true, false);
     let ending_only = own_roots_withheld(false, true);
     assert(!retirement_only && !ending_only);
+}
+
+/// The failover window starts at the last publication strictly before
+/// the winner. If it has no published predecessor, retain the preceding
+/// physical object instead. No earlier publication can lie above that start.
+pub fn failover_window_covers_the_latest_predecessor(entries: &[bool], prior: usize) {
+    let published = |i: usize| -> (answer: bool)
+        requires i < entries@.len(),
+        ensures answer == entries@[i as int],
+    {
+        entries[i]
+    };
+    assert(publication_map(published, entries@));
+    let found = published_roots(entries.len(), published, Ghost(entries@));
+    if let Some(w) = found {
+        assert(entries@[w.newest as int] && entries@[w.oldest as int]);
+        if w.oldest == w.newest && w.newest > 0 {
+            assert(w.previous matches Some(p) && p + 1 == w.newest);
+        }
+    }
+    if prior < entries.len() && entries[prior] {
+        assert(found is Some);
+        let w = found.unwrap();
+        assert(w.oldest <= prior <= w.newest);
+        if prior < w.newest {
+            assert(w.previous matches Some(p) && prior <= p < w.newest && entries@[p as int]);
+        }
+    }
 }
 
 // Obligation 3: Gone needs no active hold and complete swept evidence, and a held drop retires only after a keeper

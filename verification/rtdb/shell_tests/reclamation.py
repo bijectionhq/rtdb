@@ -1405,7 +1405,7 @@ class ReclamationShellTests(ShellCase):
              "pub fn project_step(after: u64,", "use std::collections::BTreeSet;\n\npub fn project_step(after: u64,"),
             ("the kernel step imports no uuid, blob, value or budget type and walks no BTree collection",
              "dropped_until: Option<i64>, tombstone_present", "dropped_until: Option<Timestamp>, tombstone_present"),
-            ("the kernel step takes no closure", "let until = dropped_until?;", "let until = dropped_until.map(|until| until)?;"),
+            ("the kernel step constructs no local closure", "let until = dropped_until?;", "let until = dropped_until.map(|until| until)?;"),
             ("the kernel step never reads a local clock", "let until = dropped_until?;",
              "let _ = std::time::SystemTime::now();\n    let until = dropped_until?;"),
             ("the kernel step protects forks only by reachability", "pub lineage_holds: bool,",
@@ -1413,6 +1413,10 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_forbidden_replacements(shell, law, original, (replacement,))
         for law, original, replacement in (
+            ("root ranking scans the ordered register and checked head for its published bounds",
+             "published.and_then(|roots| roots.previous)", "published.map(|roots| roots.oldest)"),
+            ("root ranking scans the ordered register and checked head for its published bounds",
+             "input.roots.checked_head_root == Some((input.database, at, digest))", "false"),
             ("removal_step keeps in order and deletes only with nothing holding the object",
              "    if !coverage_known {\n        return Removal::KeepUnknownCoverage;\n    }\n", ""),
             ("removal_step keeps in order and deletes only with nothing holding the object",
