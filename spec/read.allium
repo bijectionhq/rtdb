@@ -1936,6 +1936,11 @@ entity CutView {
 
 -- A delegated scan opens its table and transaction records at the fragment's admitted cut.
 -- The serving node compares the exact batch position and time even after its records flush.
+-- Before publishing any batch of this prefix, a decline or ordinary unavailability can select the original confined partition.
+-- Erasure under the view, retired basis, other definite failures and malformed replies terminate that fragment.
+-- Committing a completely decoded reply, including an empty reply, consumes the local alternative.
+-- Abandoning a dispatch while awaiting its result also consumes that alternative and grants no restart on a later pull.
+-- Earlier prefixes, measured work, live backing, reader obligations and deadline samples survive route selection.
 -- The fragment catch-up duration bounds waiting for applied progress; an available cut is admitted even when it is zero.
 
 rule CaptureReadAtCut {

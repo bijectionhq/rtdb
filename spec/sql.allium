@@ -29,6 +29,10 @@
 -- Unsupported operands or denied speculative word or bitmap admission discard the entire speculative result before evaluating the complete bound program on the original batch.
 -- A refusal from that evaluation remains a refusal, distinct from a funded empty mask.
 
+-- Scalar substitution preserves reached roots and effects in order, and the first refusal, under every remaining projection.
+-- A full interpreter restart may discard only private work that reached no such observation.
+-- Equal projected values alone do not equate elapsed time, memory charges or reader obligations.
+
 -- SQL LIKE parses its ESCAPE expression and reserves its lexical parameter slots without binding or executing it.
 -- Binary LIKE applies wildcard substitutions to hexadecimal text.
 -- ILIKE is text-only and matches all four forms of dotted and dotless I.

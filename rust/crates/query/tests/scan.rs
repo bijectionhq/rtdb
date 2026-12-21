@@ -115,7 +115,7 @@ async fn a_delegated_scan_preserves_definite_refusals() {
     use rtdb_query_scan::{FragmentDepth, ScanFragment, ScanFragmenter};
     use rtdb_value::error::Anomaly;
 
-    enum Answer { Declined, Unavailable, Refused(&'static str), Faulted, Corrupt }
+    enum Answer { Declined, Unavailable, Refused(&'static str), Faulted, Corrupt, Empty, Late(rtdb_value::error::Code) }
     struct Peer(Answer);
 
     #[async_trait::async_trait]
@@ -128,8 +128,21 @@ async fn a_delegated_scan_preserves_definite_refusals() {
                 Answer::Unavailable => Err(Anomaly::from_code(rtdb_value::error::Code::new("test/peer-down", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable)), "The fragment's reader is down")),
                 Answer::Refused(code) => Err(Anomaly::from_code(rtdb_value::error::Code::new(code, rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable)), "The captured cut refused the read")),
                 Answer::Faulted => Err(Anomaly::from_code(rtdb_value::error::Code::new("test/peer-fault", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "The fragment's reader failed")),
+                Answer::Empty => Ok(Some(Vec::new())),
+                Answer::Late(_) => unreachable!(),
                 Answer::Corrupt => Ok(Some(vec![0, 0, 0, 0, 0, 0, 0, 4, 0xff, 0xff, 0xff, 0xff])),
             }
+        }
+
+        fn start(&self, work: rtdb_query_scan::FragmentDispatch) -> rtdb_query_scan::FragmentDispatch {
+            let Answer::Late(code) = &self.0 else { return work };
+            let code = code.clone();
+            Box::pin(async move {
+                let reply: rtdb_query_scan::FragmentReply = Box::pin(async move {
+                    Err(Anomaly::from_code(code, "Fragment reply failed"))
+                });
+                Ok(Some(reply))
+            })
         }
     }
 
@@ -152,6 +165,11 @@ async fn a_delegated_scan_preserves_definite_refusals() {
     let local = vec![vec![Value::Utf8("persisted".into())]];
     assert_eq!(run(Answer::Declined).await.unwrap(), local);
     assert_eq!(run(Answer::Unavailable).await.unwrap(), local);
+    assert_eq!(run(Answer::Late(rtdb_query_scan::errors::FRAGMENT_BASIS)).await.unwrap(), local);
+    assert!(run(Answer::Empty).await.unwrap().is_empty());
+    for code in [rtdb_blob::error::ERASED_UNDER_VIEW, rtdb_fold_persisted::errors::BASIS_RETIRED] {
+        assert_eq!(run(Answer::Late(code.clone())).await.unwrap_err().code.name, code.name);
+    }
     for code in ["rtdb/erased-under-view", "rtdb/basis-retired"] {
         assert_eq!(run(Answer::Refused(code)).await.unwrap_err().code.name, code);
     }

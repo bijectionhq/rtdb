@@ -2,6 +2,17 @@ import Logkeeper.Fold
 
 set_option linter.unusedSectionVars false
 
+/-- A private miss restarts from the original answer source.
+Only the answer projects away the route-specific state. -/
+theorem RTDB.Query.answer_after_private_miss {A : Type u} {S : Type v} (attempt : Option A)
+    (original : A) (hit miss : S) (sound : ∀ a, attempt = some a → a = original) :
+    (match attempt with
+     | some a => (a, hit)
+     | none => (original, miss)).1 = original := by
+  cases attempt with
+  | none => rfl
+  | some a => exact sound a rfl
+
 namespace RTDB.Query.SharedPlans
 
 /-!
@@ -308,13 +319,12 @@ theorem a_stale_plan_is_never_served (c : Cache K Q A P) (e : Entry K Q A P) (ca
 
 theorem every_request_is_served_the_fresh_plan (c : Cache K Q A P) (kind : Kind) (k : K) (cat : Q → A) (bytes : Nat)
     (hi : Inv planner budget capacity c) : (serve planner budget capacity c kind k cat bytes).1 = fresh planner k cat := by
-  unfold serve
-  split
-  · split
-    · rename_i p found
-      exact a_cached_plan_is_the_fresh_plan planner budget capacity c k cat p hi found
-    · rfl
-  · rfl
+  cases kind with
+  | query =>
+    exact answer_after_private_miss (lookup c.entries k cat) (fresh planner k cat) c
+      (admitEntry planner budget capacity k cat bytes (removeKey k c))
+      (fun p found => a_cached_plan_is_the_fresh_plan planner budget capacity c k cat p hi found)
+  | explain | dml => rfl
 
 /-- Law 3: EXPLAIN and DML are planned afresh and leave the cache as it was. -/
 theorem explain_and_dml_bypass_the_cache (c : Cache K Q A P) (kind : Kind) (k : K) (cat : Q → A) (bytes : Nat)

@@ -222,4 +222,43 @@ theorem missing_interior_and_loss :
     Settle.endAgrees .revoked none true 2 3 2 = false := by
   decide
 
+section TerminalWindow
+
+open _root_.Logkeeper.Keeper.DoubleBuffer
+
+/-- Compare the written interval, even when chunk boundaries and tags differ.
+The direct or linked path must finish its pair. The buffered polling path
+must consume its separate barrier. Neither tag is a client receipt. -/
+theorem terminal_window_agreement
+    {origin file start limit cap cap' off off' tag tag' receipt : Nat}
+    {image disk disk' : _root_.Logkeeper.WalPrefix.Bytes}
+    {chunks chunks' : List ChunkReturn} {write buffered : Returns} {retry barriers : List Returns}
+    (left : Emitted origin file start limit cap image chunks off tag disk)
+    (right : Emitted origin file start limit cap' image chunks' off' tag' disk')
+    (finished : ((issue off limit cap tag write).finish limit retry).isSome = true)
+    (synced : pollFinish off' limit cap' tag' buffered barriers = some receipt) :
+    ∃ n : Int, buffered.cq = [(tag' + 1, n)] ∧ barriers ≠ [] ∧
+      ∀ k, start ≤ k → k < limit →
+        returnedImage disk image (issue off limit cap tag write) k =
+          putBytes disk' image off' n.toNat k := by
+  obtain ⟨⟨n, cq, _, extent, _⟩, barrier, _⟩ := pollFinish_exact synced
+  refine ⟨n, cq, barrier, ?_⟩
+  intro k lo hi
+  rw [left.completed finished k lo hi]
+  unfold putBytes
+  split
+  · rfl
+  · exact (right.coverage k lo (by omega)).symm
+
+theorem equal_write_count_does_not_replace_a_barrier :
+    let buffered : Returns := ⟨false, true, 0, [(1, 8)]⟩
+    let direct : Returns := ⟨true, true, 0, [(1, 8)]⟩
+    (issue 0 8 8 0 direct).finish 8 [] = some 1 ∧
+    pollFinish 0 8 8 0 buffered [] = none ∧
+    pollFinish 0 8 8 0 buffered [⟨false, true, 0, [(1, 0)]⟩] = none ∧
+    pollFinish 0 8 8 0 buffered [⟨false, true, 0, [(3, 0)]⟩] = some 3 := by
+  decide
+
+end TerminalWindow
+
 end RTDB.Log.Logkeeper

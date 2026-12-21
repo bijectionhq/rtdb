@@ -24,6 +24,52 @@ def observe : List Step → List Event × Option Failure
     let (observed, failure) := observe rest
     (event :: observed, failure)
 
+/-- The first refusal absorbs every continuation. Otherwise the interpreter
+continues after exactly the events already reached. -/
+theorem observe_append (run rest : List Step) :
+    observe (run ++ rest) =
+      match observe run with
+      | (events, some failure) => (events, some failure)
+      | (events, none) => (events ++ (observe rest).1, (observe rest).2) := by
+  induction run with
+  | nil => simp [observe]
+  | cons step run ih =>
+    cases step with
+    | refuse => rfl
+    | reach event =>
+      simp only [List.cons_append, observe, ih]
+      cases h : observe run with
+      | mk events failure => cases failure <;> rfl
+
+theorem substitution_iff (native interpreter : List Step) :
+    (∀ rest, observe (native ++ rest) = observe (interpreter ++ rest)) ↔
+      observe native = observe interpreter := by
+  constructor
+  · intro same
+    simpa using same []
+  · intro same rest
+    rw [observe_append, observe_append interpreter, same]
+
+/-- Every Step is observable. A private computation contributes no Step. -/
+theorem restart_interpreter_iff (trial : List Step) :
+    (∀ rest, observe (trial ++ rest) = observe rest) ↔ trial = [] := by
+  constructor
+  · intro same
+    have empty : observe trial = ([], none) := by simpa [observe] using same []
+    cases trial with
+    | nil => rfl
+    | cons step tail =>
+      cases step with
+      | refuse => contradiction
+      | reach event =>
+        cases h : observe tail with
+        | mk events failure => simp [observe, h] at empty
+  · rintro rfl rest
+    rfl
+
+#print axioms substitution_iff
+#print axioms restart_interpreter_iff
+
 private def firstRoot : List Step := [.reach (.root 0 0)]
 
 private def division : List Step := [.reach (.root 0 1), .refuse .divisionByZero]

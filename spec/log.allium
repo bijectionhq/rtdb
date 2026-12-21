@@ -663,6 +663,8 @@ rule DurablePrefixCuts {
     -- It can also keep accepted positions no one acknowledged, whose callers hold an unknown outcome.
     -- Premise KeeperProtectedPrefix (LK-4, X-3) under exclusive namespace ownership.
     -- Exact completions and ordered file and parent barriers protect unchanged bytes and readable extent through the synced end until durable checkpoint coverage.
+    -- Direct and buffered completion agree on the written interval only after each route supplies its own terminal evidence.
+    -- A buffered polling write count cannot stand in for the separate sync return, even at the exact end.
     -- Losing that extent can hide a synced group behind an apparently clean EOF.
     -- A torn suffix may force refusal even with the prefix intact.
     -- Successful replay also relies on storage never synthesizing a different valid continuation.

@@ -13,40 +13,51 @@ pub enum ScanPart<W: ScanEvaluator> {
     Resolved(Option<ColumnBatch>),
 }
 
-/// A fragment dispatched to the node it belongs to, read here instead when that node is this one or does not answer.
-pub struct Fragment<W: ScanEvaluator> { request: Arc<ScanFragment>, fallback: PartitionScan<W>, state: FragmentState }
-enum FragmentState {
-    Pending,
-    Dispatched(FragmentDispatch),
-    Remote { batches: VecDeque<ColumnBatch> },
-    Local,
+/// Only an undecided fragment owns both a remote attempt and the captured local scan.
+/// A committed reply, including an empty one, can never restart the partition.
+pub enum Fragment<W: ScanEvaluator> {
+    Pending { request: Arc<ScanFragment>, fallback: PartitionScan<W> },
+    Dispatched { dispatch: FragmentDispatch, fallback: PartitionScan<W> },
+    Remote(VecDeque<ColumnBatch>),
+    Local(PartitionScan<W>),
     Failed,
 }
 
 impl<W: ScanEvaluator> Fragment<W> {
     fn dispatch(&mut self, fragmenter: &Arc<dyn ScanFragmenter>, memory: &Arc<MemoryBudget>) {
-        if !matches!(self.state, FragmentState::Pending) { return; }
-        let (peer, request) = (Arc::clone(fragmenter), Arc::clone(&self.request));
+        let prior = std::mem::replace(self, Self::Failed);
+        let Self::Pending { request, fallback } = prior else {
+            *self = prior;
+            return;
+        };
+        let peer = Arc::clone(fragmenter);
         let memory = Arc::clone(memory);
         let work = Box::pin(async move { peer.dispatch_reply(&request, &memory).await });
-        self.state = FragmentState::Dispatched(fragmenter.start(work));
+        *self = Self::Dispatched { dispatch: fragmenter.start(work), fallback };
     }
+
     async fn next_batch(&mut self, memory: &Arc<MemoryBudget>, observation: &dyn ScanObservation) -> Result<Option<ColumnBatch>> {
-        if matches!(self.state, FragmentState::Dispatched(_)) {
-            let FragmentState::Dispatched(dispatch) = std::mem::replace(&mut self.state, FragmentState::Failed) else { unreachable!() };
-            self.state = Self::answered(dispatch, memory, observation).await?;
-        }
-        match &mut self.state {
-            FragmentState::Remote { batches } => Ok(batches.pop_front()),
-            FragmentState::Pending | FragmentState::Local => self.fallback.next_batch().await,
-            FragmentState::Dispatched(_) => Err(invalid(crate::errors::FRAGMENT_STATE, "A dispatched fragment was not awaited")),
-            FragmentState::Failed => Err(invalid(crate::errors::FRAGMENT_STATE, "A failed fragment has no further rows")),
+        loop {
+            match self {
+                Self::Remote(batches) => return Ok(batches.pop_front()),
+                Self::Pending { fallback, .. } | Self::Local(fallback) => return fallback.next_batch().await,
+                Self::Failed => return Err(invalid(crate::errors::FRAGMENT_STATE, "A failed fragment has no further rows")),
+                Self::Dispatched { .. } => {
+                    // Cancellation while awaiting either future leaves no authority to restart.
+                    let Self::Dispatched { dispatch, fallback } = std::mem::replace(self, Self::Failed) else { unreachable!() };
+                    *self = match Self::answered(dispatch, memory, observation).await? {
+                        Some(batches) => Self::Remote(batches),
+                        None => Self::Local(fallback),
+                    };
+                }
+            }
         }
     }
-    async fn answered(dispatch: FragmentDispatch, memory: &Arc<MemoryBudget>, observation: &dyn ScanObservation) -> Result<FragmentState> {
+
+    async fn answered(dispatch: FragmentDispatch, memory: &Arc<MemoryBudget>, observation: &dyn ScanObservation) -> Result<Option<VecDeque<ColumnBatch>>> {
         let bytes = match dispatch.await {
             Ok(Some(reply)) => reply.await,
-            Ok(None) => return Ok(FragmentState::Local),
+            Ok(None) => return Ok(None),
             Err(error) => Err(error),
         };
         match bytes {
@@ -60,11 +71,11 @@ impl<W: ScanEvaluator> Fragment<W> {
                 } else {
                     rtdb_format::decode_batches(bytes, memory)?
                 };
-                Ok(FragmentState::Remote { batches: batches.into() })
+                Ok(Some(batches.into()))
             }
             Err(error) if error.code.name == rtdb_blob::error::ERASED_UNDER_VIEW.name
                 || error.code.name == rtdb_fold_persisted::errors::BASIS_RETIRED.name => Err(error),
-            Err(error) if error.category() == rtdb_value::error::AnomalyCategory::Unavailable => Ok(FragmentState::Local),
+            Err(error) if error.category() == rtdb_value::error::AnomalyCategory::Unavailable => Ok(None),
             Err(error) => Err(error),
         }
     }
@@ -76,22 +87,24 @@ impl<W: ScanEvaluator> ScanPart<W> {
     }
 
     pub fn fragment(request: Arc<ScanFragment>, fallback: PartitionScan<W>) -> Self {
-        Self::Fragment(Fragment { request, fallback, state: FragmentState::Pending })
+        Self::Fragment(Fragment::Pending { request, fallback })
     }
 
     pub fn partition(&self) -> Option<&PartitionScan<W>> {
         match self {
             Self::Local(partition) => Some(partition),
-            Self::Fragment(fragment) => Some(&fragment.fallback),
-            Self::Resolved(_) => None,
+            Self::Fragment(Fragment::Pending { fallback, .. } | Fragment::Dispatched { fallback, .. }
+                | Fragment::Local(fallback)) => Some(fallback),
+            Self::Fragment(Fragment::Remote(_) | Fragment::Failed) | Self::Resolved(_) => None,
         }
     }
 
     pub fn partition_mut(&mut self) -> Option<&mut PartitionScan<W>> {
         match self {
             Self::Local(partition) => Some(partition),
-            Self::Fragment(fragment) => Some(&mut fragment.fallback),
-            Self::Resolved(_) => None,
+            Self::Fragment(Fragment::Pending { fallback, .. } | Fragment::Dispatched { fallback, .. }
+                | Fragment::Local(fallback)) => Some(fallback),
+            Self::Fragment(Fragment::Remote(_) | Fragment::Failed) | Self::Resolved(_) => None,
         }
     }
 }

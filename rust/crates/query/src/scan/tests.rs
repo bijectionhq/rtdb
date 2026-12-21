@@ -207,6 +207,39 @@ pub(super) fn descriptor_scan(snapshot: Snapshot, table: TableRef, storage: Arc<
 }
 
 #[tokio::test]
+async fn cancelling_a_dispatched_fragment_consumes_the_local_alternative() {
+    use rtdb_query_scan::{FragmentDepth, ScanFragmenter};
+
+    struct Stalled;
+    #[async_trait::async_trait]
+    impl ScanFragmenter for Stalled {
+        fn depth(&self, _: &str, _: &TableRef, _: u64) -> Option<FragmentDepth> {
+            FragmentDepth::new(1).ok()
+        }
+
+        async fn dispatch(&self, _: &ScanFragment) -> Result<Option<Vec<u8>>> {
+            std::future::pending().await
+        }
+    }
+
+    let (state, table, _) = live_table();
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let (scan, mut execution, _) = descriptor_scan(state.value().snapshot(), table, storage);
+    let context = Arc::get_mut(&mut execution.context).unwrap();
+    context.catalog = context.catalog.clone().with_fragmenter(Some(Arc::new(Stalled)), None);
+    let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
+    assert!(matches!(cursor.parts.front(), Some(ScanPart::Fragment(_))));
+    assert!(cursor.front_partition().is_some());
+    {
+        let mut pull = std::pin::pin!(cursor.next_batch());
+        assert!(futures::poll!(&mut pull).is_pending());
+    }
+    assert!(cursor.front_partition().is_none());
+    let failure = cursor.next_batch().await.err().unwrap();
+    assert_eq!(failure.code.name, rtdb_query_scan::errors::FRAGMENT_STATE.name);
+}
+
+#[tokio::test]
 async fn late_scan_reuses_all_passing_predicate_columns_and_their_charge() {
     let (state, table, _) = live_table();
     let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));

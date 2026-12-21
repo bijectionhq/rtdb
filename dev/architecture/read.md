@@ -19,6 +19,32 @@ A directory end excludes padding even when the final data byte is zero.
 A valid slice can still fail the caller's value grammar.
 The local origin position identifies neither a database nor a read cut, so the surrounding read must supply both and retain its witnesses.
 
+## Delegated scan commitment
+
+`ScanCursor::open` pairs each request with the coordinator’s confined partition.
+`evaluate_fragment_batches` rejects overlays, a different system cap or missing matching transaction evidence before opening the worker scan.
+The position, statement, lineage, scope, portable predicate semantics and faithful peer/IPC implementation remain common inputs to the answer law.
+A peer that lies about an empty queue can suppress rows.
+
+`ScanParts::next_batch` starts the peers together and drains in prefix order.
+`Fragment::answered` handles both dispatch and reply errors before any batch of that prefix escapes.
+A decline or ordinary unavailability selects local execution, including a basis miss.
+Definite erasure, retirement and decode errors propagate.
+The first pull consumes the dispatch, leaving a failed cursor on cancellation.
+After decode only the remote queue remains, even if empty.
+Dropping the unused partition releases its references, while returned batches keep their own backing and the cursor keeps its scan permit.
+Cancellation cannot certify that peer work stopped.
+A stalled first prefix can block every later prefix even after their replies arrive.
+
+`Query.DelegatedScan.projected_capture` composes occurrence coverage and projection with the same private-miss rule used by `SharedPlans`.
+`successful_settlement` includes successful answers only, since a definitive failure can replace success.
+`restart_iff` compares the ordered prefix, all subsequent polls within a live CPU window and all ordinary fresh-child reservations at fixed capacity.
+An extra event, a positive debit or one retained byte separates these histories.
+Admission and deadline observers can also distinguish a stalled reader or a later sample.
+Private numeric execution can discard an unexported accumulator under the same answer rule.
+A buffered or direct write already issued to storage has an outstanding completion and possibly a barrier even before a caller sees a reply.
+Silence at that caller cannot authorize physical replay.
+
 ## Indexed scan resource observations
 
 The session node shares a scan gate across openings.
