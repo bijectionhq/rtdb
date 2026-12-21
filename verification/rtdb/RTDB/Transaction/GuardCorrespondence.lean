@@ -110,4 +110,27 @@ theorem missing_slot {V : Type} (projection : Guard.TouchProjection) (g : Guard)
       List.any_eq_true.mpr ⟨op, written, hit⟩
     exact Bool.noConfusion (touch.symm.trans miss)
 
+open RTDB.Core.Resolve.Retained
+
+/-- Hold the request, terminal intent, result, clock and position fixed.
+ReadSet::dependencies includes nonmatching seek rows.
+A single later erasure can distinguish two materializations exactly when
+the corresponding unit belongs to just one receipt.
+The authenticated unit projection and the ability to erase that unit
+are external to this observation law. -/
+theorem publish_after_erase {A : Type} (s : Retained.State A) (tx : Tx A)
+    (intent u : Digest) (duration : Nat)
+    (bound : tx.request.intent = some intent)
+    (fresh : admissible s tx.request.slot)
+    (live : lapsed s.floor tx.request.slot tx.time duration = false)
+    (left right : List Digest) :
+    observe (step (step s (.tx { tx with units := left })) (.erase u))
+      (.publish tx.request.slot intent) duration true true =
+    observe (step (step s (.tx { tx with units := right })) (.erase u))
+      (.publish tx.request.slot intent) duration true true ↔
+      left.contains u = right.contains u := by
+  cases l : left.contains u <;> cases r : right.contains u <;>
+    simp [observe, Query.slot, step, fresh, fresh.1, redact, Option.filter_some,
+      l, r, live, compareBody, bound]
+
 end RTDB.Transaction.GuardCorrespondence
