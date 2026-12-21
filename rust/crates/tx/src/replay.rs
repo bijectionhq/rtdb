@@ -401,6 +401,20 @@ struct RetainedAdmissions {
 impl RetainedAdmissions {
     fn new(map: AdmittedSchemas, chain: [u8; 32]) -> Self { Self { map, chain } }
 
+    // A publication beyond the requested end is represented at its covered cut.
+    // That position can also be the real publication position of the floor basis.
+    async fn open(
+        basis: &RootPublished, selected: &RootPublish, head: &HeadState, catalogs: &Catalogs,
+    ) -> Result<Self> {
+        let map = if &basis.root_publish == selected {
+            head.meta.admitted_schemas().clone()
+        } else {
+            rtdb_fold_persisted::catalog::roots::open(basis.root, &basis.root_publish, catalogs).await?
+                .meta.admitted_schemas().clone()
+        };
+        Ok(Self::new(map, basis.root_publish.chain))
+    }
+
     fn advance(
         &mut self, checked: &CheckedEntry, sections: &rtdb_history::Entry, inventory: &SchemaInventory, digest: [u8; 32],
     ) -> Result<()> {
@@ -1132,15 +1146,10 @@ impl Committed {
         let opened_root = imported.as_ref().and_then(|cold| cold.imported()).map(imported_root);
         let exact_basis = publications.iter().rev().find(|publication| publication.root_publish.through.0 == predecessor.0);
         let mut covered = match (&root, exact_basis) {
-            (Some(root), Some(basis)) => {
-                let map = if basis.at == root.at {
-                    head.meta.admitted_schemas().clone()
-                } else {
-                    rtdb_fold_persisted::catalog::roots::open(basis.root, &basis.root_publish, catalogs).await
-                        .map_err(|error| ReplayError::failed(error, None))?.meta.admitted_schemas().clone()
-                };
-                Some(RetainedAdmissions::new(map, basis.root_publish.chain))
-            }
+            (Some(root), Some(basis)) => Some(
+                RetainedAdmissions::open(basis, &root.root_publish, &head, catalogs).await
+                    .map_err(|error| ReplayError::failed(error, None))?,
+            ),
             (Some(_), None) if predecessor == Lsn(0) && forked.is_none() => Some(RetainedAdmissions::new(
                 AdmittedSchemas::default(),
                 rtdb_fold_core::digest::chain_seed(rtdb_fold_persisted::catalog::database_id(db_log.database)),
@@ -2234,6 +2243,32 @@ mod schema_admission_tests {
         assert!(state.apply(Lsn(3), beacon(observation), 0).await?.is_none());
         assert_eq!(state.transactions.head().meta.principal_revocations().receipt(&row.principal()), Some((&row, Version(3))));
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_future_root_at_the_basis_publication_position_cannot_supply_missing_admissions() -> Result<()> {
+        use super::{RetainedAdmissions, RootPublished};
+        use logkeeper_contract::Lsn;
+        use rtdb_catalog::publish::RootPublish;
+        use rtdb_value::{coord::Version, timestamp::Timestamp};
+        use uuid::Uuid;
+
+        let catalogs = crate::follower::tests::test_catalogs();
+        let db = Uuid::from_u128(42);
+        let head = rtdb_fold_persisted::catalog::roots::empty(db, &catalogs);
+        let publish = |through| RootPublish {
+            through: rtdb_value::coord::Lsn(through), frontier: Version(through), root: [1; 32], codec: 0,
+            chain: [through as u8; 32], fold: [2; 32], t_through: Timestamp::MIN,
+            reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+        };
+        let basis = publish(10);
+        let missing = RootPublished {
+            at: Lsn(12), root: rtdb_fold_persisted::catalog::roots::root(db, &basis), root_publish: basis,
+        };
+        let future = publish(missing.at.0);
+        assert!(RetainedAdmissions::open(&missing, &future, &head, &catalogs).await.is_err());
+        let same = RetainedAdmissions::open(&missing, &missing.root_publish, &head, &catalogs).await?;
+        same.confirm(head.meta.admitted_schemas(), &missing.root_publish.chain)
     }
 
     #[tokio::test]
