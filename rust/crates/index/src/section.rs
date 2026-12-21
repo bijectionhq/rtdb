@@ -219,6 +219,19 @@ impl ValidSlice {
 
     pub fn width(self) -> i128 { (i128::from(self.to) - i128::from(self.from)).max(0) }
 
+    /// Exact for a decoded slice and an upper bound for a block's enclosing slice and latest expiry.
+    fn live_width(self, window: Self, now: i64, expiry: i64) -> i128 {
+        if now < expiry { self.within(window) } else { 0 }
+    }
+
+    fn moving_boundary(self, valid_at: i64, live_at: i64, expiry: i64) -> Option<i64> {
+        if expiry <= live_at || self.to <= valid_at { return None; }
+        let admission = clock_at_valid_boundary(live_at, valid_at, self.from);
+        if admission.is_some_and(|clock| clock >= expiry) { return None; }
+        let removal = clock_at_valid_boundary(live_at, valid_at, self.to);
+        admission.into_iter().chain(removal).chain((expiry < i64::MAX).then_some(expiry)).min()
+    }
+
     /// The width of this valid slice inside the requested window.
     pub fn within(self, window: Self) -> i128 {
         Self { from: self.from.max(window.from), to: self.to.min(window.to) }.width()
@@ -744,9 +757,9 @@ impl EntryBlock {
         self.first_at <= cut && match selection {
             Selection::All => true,
             Selection::Writes { after } => after < self.last_at,
-            Selection::Valid { window, now } => now < self.last_expiry && self.valid.within(window) > 0,
+            Selection::Valid { window, now } => self.valid.live_width(window, now, self.last_expiry) > 0,
             Selection::Bitemporal { window, now, system } =>
-                self.first_system < system.to && now < self.last_expiry && self.valid.within(window) > 0,
+                self.first_system < system.to && self.valid.live_width(window, now, self.last_expiry) > 0,
         }
     }
 }
@@ -779,7 +792,7 @@ impl SummaryBlock {
     fn add_at(&self, cut: u64, window: Option<(ValidSlice, i64)>, total: &mut SectionSummary) {
         if let Some((window, now)) = window {
             for (slice, expiry, summary) in &self.temporal {
-                if now < *expiry && slice.within(window) > 0 {
+                if slice.live_width(window, now, *expiry) > 0 {
                     summary.add_at(cut, total);
                 }
             }
@@ -1275,13 +1288,9 @@ impl<'a> IndexRead<'a> {
                 .map(|(_, expiry)| expiry).filter(|expiry| *expiry < i64::MAX).min();
         }
         self.active_sections().flat_map(|section| section.in_range(range)).filter(|entry| self.counted(entry))
-            .filter_map(temporal_bounds).filter_map(|(slice, expiry)| {
-                if expiry <= live_at || slice.to <= window.from { return None; }
-                let admission = clock_at_valid_boundary(live_at, window.from, slice.from);
-                if admission.is_some_and(|at| at >= expiry) { return None; }
-                let removal = clock_at_valid_boundary(live_at, window.from, slice.to);
-                admission.into_iter().chain(removal).chain((expiry < i64::MAX).then_some(expiry)).min()
-            }).min()
+            .filter_map(temporal_bounds)
+            .filter_map(|(slice, expiry)| slice.moving_boundary(window.from, live_at, expiry))
+            .min()
     }
 
     /// The earliest clock boundary strictly after `at` among netted live slices in `range`.
@@ -1290,13 +1299,7 @@ impl<'a> IndexRead<'a> {
         let horizon = ValidSlice { from: at, to: i64::MAX };
         self.scan_valid_slices(range, horizon, live_at)
             .filter_map(temporal_bounds)
-            .filter_map(|(slice, expiry)| {
-                if expiry <= live_at || slice.to <= at { return None; }
-                let admission = clock_at_valid_boundary(live_at, at, slice.from);
-                if admission.is_some_and(|clock| clock >= expiry) { return None; }
-                let removal = clock_at_valid_boundary(live_at, at, slice.to);
-                admission.into_iter().chain(removal).chain((expiry < i64::MAX).then_some(expiry)).min()
-            })
+            .filter_map(|(slice, expiry)| slice.moving_boundary(at, live_at, expiry))
             .min()
     }
 
@@ -1418,7 +1421,7 @@ pub fn clock_at_valid_boundary(live_at: i64, valid_at: i64, boundary: i64) -> Op
 }
 
 fn valid_weight(entry: &SignedEntry, window: ValidSlice, now: i64) -> i128 {
-    temporal_bounds(entry).filter(|(_, expiry)| now < *expiry).map_or(0, |(slice, _)| slice.within(window))
+    temporal_bounds(entry).map_or(0, |(slice, expiry)| slice.live_width(window, now, expiry))
 }
 
 fn temporal_bounds(entry: &SignedEntry) -> Option<(ValidSlice, i64)> {
@@ -1548,6 +1551,27 @@ mod tests {
         let index = read(&held, 2, &mask);
         assert_eq!(index.summary_valid(&all, window, 7).rows, SUMMARY_BLOCK_ENTRIES as i128);
         assert!(held[0].data.blocks[..3].iter().all(|block| block.summary.get().is_none()));
+    }
+
+    #[test]
+    fn temporal_exclusion_does_not_transfer_to_adjacent_windows_or_signed_writes() {
+        let mut item = entry(b"a", 1, 1, Sign::Plus, 0);
+        item.version.encode(&mut item.key);
+        ValidSlice { from: 10, to: 20 }.append(&mut item.key);
+        item.payload = 30_i64.to_be_bytes().to_vec();
+        let erased = EraseMask::new([item.version]);
+        let sections = [Section::new(vec![item])];
+        let mask = EraseMask::default();
+        let index = read(&sections, 1, &mask);
+        let all = (vec![], vec![]);
+        let before = ValidSlice { from: 0, to: 10 };
+        let adjacent = ValidSlice { from: 10, to: 11 };
+        assert_eq!(index.summary_slices(&all, before, 12, 0).rows, 0);
+        assert_eq!(index.scan_valid(&all, before, 12).count(), 0);
+        assert_eq!(index.signed_writes(&all, 0).count(), 1);
+        assert_eq!(index.summary_valid(&all, adjacent, 12).rows, 1);
+        assert_eq!(index.scan_valid(&all, adjacent, 12).count(), 1);
+        assert_eq!(read(&sections, 1, &erased).summary_valid(&all, adjacent, 12).rows, 0);
     }
 
     #[test]
@@ -2248,7 +2272,13 @@ mod tests {
         ]);
         let mask = EraseMask::default();
         let us_range = prefix_range(ordered_place(b"us"));
-        let reader = read(&[section], 5, &mask);
+        let sections = [section];
+        let reader = read(&sections, 5, &mask);
+        let window = ValidSlice { from: 100, to: 101 };
+        assert_eq!(reader.total_boundary(&us_range, window, 100, true), Some(120));
+        assert_eq!(reader.total_boundary(&us_range, window, 100, false), Some(170));
+        assert_eq!(reader.total_boundary(&us_range, window, 150, true), Some(170));
+        assert_eq!(reader.next_valid_boundary(&us_range, 100, 150), Some(170));
 
         // At at=100, live_at=100: earliest live edge is expiry 170 (not retracted 120, not expired-before-start 150/180).
         assert_eq!(reader.next_valid_boundary(&us_range, 100, 100), Some(170));

@@ -249,13 +249,40 @@ theorem signed_possible (q : Query) (b : Bounds) (born edit : Int) (mask : Bool)
 /-- Every downstream operation sees the same admitted sequence in its original order.
 The seed is arbitrary, so an overestimate from outside a clipped view is safe. -/
 theorem skip_block (q : Query) (bounds : α → Bounds) (seed : Bounds)
-    (xs : List α) (keep : α → Bool)
-    (necessary : ∀ x ∈ xs, keep x = true → possible q (bounds x))
-    (miss : ¬ possible q (xs.foldr (fun y acc => join (bounds y) acc) seed)) :
-    xs.filter keep = [] := by
+    (xs : List α) (born edit : α → Int) (mask : α → Bool)
+    (miss : ¬ possible q (xs.foldr (fun x acc =>
+      join { (bounds x) with system := max (born x) (edit x) } acc) seed)) :
+    xs.filter (fun x => signedAt q (bounds x) (born x) (edit x) (mask x)) = [] := by
   apply List.filter_eq_nil_iff.mpr
   intro x member kept
-  exact miss (covers q bounds seed xs x member (necessary x member kept))
+  exact miss (covers q (fun y => { (bounds y) with system := max (born y) (edit y) })
+    seed xs x member (signed_possible q (bounds x) (born x) (edit x) (mask x) kept))
+
+/-- A miss at a wider valid window transfers to any mask on the same
+immutable occurrences, at an earlier retained cut and a no-earlier clock.
+This transports only exclusion, never a positive answer or section coverage. -/
+theorem reuse_miss (bounds : α → Bounds) (seed : Bounds) (xs : List α)
+    (born edit : α → Int) (mask : α → Bool)
+    {cut cut' : Nat} {lo hi clock lo' hi' clock' : Int}
+    (earlier : cut' ≤ cut) (left : lo ≤ lo') (right : hi' ≤ hi) (later : clock ≤ clock')
+    (miss : ¬ possible ⟨cut, some (lo, hi, clock), none⟩ (xs.foldr (fun x acc =>
+      join { (bounds x) with system := max (born x) (edit x) } acc) seed)) :
+    xs.filter (fun x => signedAt ⟨cut', some (lo', hi', clock'), none⟩
+      (bounds x) (born x) (edit x) (mask x)) = [] := by
+  apply skip_block ⟨cut', some (lo', hi', clock'), none⟩ bounds seed xs born edit mask
+  intro hit
+  apply miss
+  simp [possible] at hit ⊢
+  omega
+
+/-- At the same commit the adjacent window needs the posting, and its
+erasure changes that answer even though neither time coordinate moves. -/
+theorem window_separator :
+    let b : Bounds := ⟨1, 10, 20, 30, 0⟩
+    let adjacent : Query := ⟨1, some (10, 11, 12), none⟩
+    ¬ possible ⟨1, some (0, 10, 12), none⟩ b ∧
+      signedAt adjacent b 0 0 true = true ∧ signedAt adjacent b 0 0 false = false := by
+  simp [possible, signedAt] <;> omega
 
 /-- The immutable block is built before clipping, version admission and erase.
 The seed is the largest representable commit on the native path. -/
@@ -1225,9 +1252,7 @@ theorem persisted_page {β γ δ : Type}
     induction xs with
     | nil => rfl
     | cons x xs ih => simp only [List.map_cons, roundTrip, ih]
-  have empty := skip_block q (fun x => { (bounds x) with system := max (born x) (edit x) })
-    seed block (fun x => signedAt q (bounds x) (born x) (edit x) (mask x))
-    (fun x _ => signed_possible q (bounds x) (born x) (edit x) (mask x)) miss
+  have empty := skip_block q bounds seed block born edit mask miss
   have same : (before ++ block ++ after).filter
       (fun x => signedAt q (bounds x) (born x) (edit x) (mask x)) =
       (before ++ after).filter (fun x => signedAt q (bounds x) (born x) (edit x) (mask x)) := by

@@ -46,6 +46,10 @@ value RowVersion {
 -- Signed writes in (after, cut] also omit blocks whose latest commit is at or before after.
 -- Each new interval starts from the original blocks and checks every surviving occurrence against its own version mask.
 -- A temporal reader may also omit it if the enclosing slice misses the half-open window or its latest expiry is at or before the clock.
+-- For the same immutable block a temporal miss without a system window remains a miss at a contained valid window, no later retained cut and no earlier clock, under any version admission.
+-- This does not establish completeness for another table generation, projection, place or restore, or carry a ranked answer across changed corpus statistics or residual predicates.
+-- Moving totals and live-slice scans project the same future edges at the current clock offset, dropping slices already ended or expired and projected admissions at or after expiry.
+-- Totals may wake conservatively on either sign while live-slice scans net exact slices before choosing a deadline.
 -- For bitemporal reads take the minimum over both signs of the later of version birth and edit time.
 -- If this minimum reaches the exclusive system end, no sampled instant can count an entry in this block.
 -- A retraction before that end still needs the exact first-instant test.
