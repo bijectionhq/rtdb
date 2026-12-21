@@ -159,6 +159,7 @@
 -- A mismatch leaves the grant, conflict window and deciding set untouched.
 -- A joined waiter reads its own anchored receipt after publication and never contributes a second application.
 -- The final read round uses the predecessor row cut and time, including earlier speculative transactions.
+-- Point guards may share a predecessor lookup within a table while retaining every erasure dependency and the original verdict order.
 -- Global guard evaluation covers the preceding database version, including controls since the last row decision.
 -- A mapped authenticated record determines the retained event, ordered application operations and affected catalog instruction together.
 -- Replay installs the operations of the selected arm in order, even when the answer alone cannot identify them.

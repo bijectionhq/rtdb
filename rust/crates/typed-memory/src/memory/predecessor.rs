@@ -8,6 +8,28 @@ use rtdb_typed::{
     submit::reaction::{DeclaredReactionKeys, LayoutToken, LayoutWitness},
 };
 
+/// Merge nearby requests through one tree iterator. Bound the work across sparse gaps.
+fn probed_rows<'a>(
+    rows: &'a RowMap, keys: &'a BTreeSet<Vec<u8>>,
+) -> impl Iterator<Item = (&'a Vec<u8>, &'a EventList)> {
+    let mut scan = None;
+    keys.iter().filter_map(move |key| {
+        if keys.len() == 1 {
+            return rows.get_key_value(key);
+        }
+        let iter = scan.get_or_insert_with(|| rows.range::<Vec<u8>, _>(key.clone()..).peekable());
+        for _ in 0..16 {
+            let &(stored, _) = iter.peek()?;
+            if stored >= key {
+                return if stored == key { iter.next() } else { None };
+            }
+            iter.next();
+        }
+        *iter = rows.range::<Vec<u8>, _>(key.clone()..).peekable();
+        if iter.peek()?.0 == key { iter.next() } else { None }
+    })
+}
+
 pub(super) struct PredecessorView<'a> {
     pub(super) db: &'a MemoryDatabase,
     reflected: &'a CarryBook,
@@ -113,7 +135,7 @@ impl<'a> PredecessorView<'a> {
                     data.unit_keys.range(lo..).take_while(move |entry| hi.is_empty() || entry.as_slice() < hi.as_slice())
                         .filter_map(|entry| rtdb_typed::seek::unit_row(entry))
                 }).collect();
-                for (key, events) in keys.iter().filter_map(|key| Some((key, data.rows.get(key)?))) {
+                for (key, events) in probed_rows(&data.rows, &keys) {
                     units.extend(events.iter().filter(|event| !event.erased(erased)).filter_map(|event| {
                         let carried = event.units().filter(|carried| !carried.is_disjoint(&requested))?;
                         Some(UnitVersion {
@@ -163,8 +185,16 @@ impl<'a> PredecessorView<'a> {
         // Deduplicate scanned tables/places/keys across guards and skip tables that carry no erasure units.
         let mut noted_all_tables: BTreeSet<&TableName> = BTreeSet::new();
         let mut noted_places: BTreeMap<&TableName, BTreeSet<Vec<u8>>> = BTreeMap::new();
-        let mut noted_keys = BTreeSet::new();
-        let mut scratch = Vec::new();
+        let mut points = BTreeMap::<&TableName, BTreeSet<Vec<u8>>>::new();
+        let mut units = self.read_units.borrow_mut();
+        let mut record_events = |table: &TableName, data: &Table, events: &EventList| {
+            data.visit_visible_rows(events, |event| event.erased(erased), |row| {
+                if rtdb_typed::bound::is_bound_table(table) {
+                    self.folded.borrow_mut().note_ledger(row);
+                }
+                units.extend(rtdb_typed::erase::row_units(table, row).iter().map(|unit| UnitDigest::of(unit)));
+            });
+        };
         for predicate in guards.iter().filter_map(|guard| guard.predicate()) {
             if noted_all_tables.contains(&predicate.table) { continue; }
             let Some(data) = db.state.tables.get(&predicate.table) else { continue; };
@@ -174,22 +204,10 @@ impl<'a> PredecessorView<'a> {
                 noted_all_tables.insert(&predicate.table);
                 continue;
             }
-            let mut units = self.read_units.borrow_mut();
-            let mut record_events = |events: &EventList| {
-                data.visit_visible_rows(events, |event| event.erased(erased), |row| {
-                    if is_bound {
-                        self.folded.borrow_mut().note_ledger(row);
-                    }
-                    units.extend(rtdb_typed::erase::row_units(&predicate.table, row).iter().map(|unit| UnitDigest::of(unit)));
-                });
-            };
             if let (Some(places), Some(id)) = (predicate.closed_places(), predicate.point_id()) {
                 for place in places {
                     if noted_places.get(&predicate.table).is_some_and(|seen| seen.contains(place)) { continue; }
-                    rtdb_value::place::row_key_into(place, id, &mut scratch);
-                    if let Some((stored, events)) = data.rows.get_key_value(&scratch) && noted_keys.insert((&predicate.table, stored.as_slice())) {
-                        record_events(events);
-                    }
+                    points.entry(&predicate.table).or_default().insert(rtdb_value::place::row_key(place, id));
                 }
             } else if let Some(keys) = predicate.pinned_keys() {
                 let table_places = noted_places.get(&predicate.table);
@@ -197,16 +215,12 @@ impl<'a> PredecessorView<'a> {
                     if table_places.is_some_and(|places| rtdb_value::place::split_key(&key).is_some_and(|(place, _)| places.contains(place))) {
                         continue;
                     }
-                    if let Some((stored, events)) = data.rows.get_key_value(&key)
-                        && noted_keys.insert((&predicate.table, stored.as_slice()))
-                    {
-                        record_events(events);
-                    }
+                    points.entry(&predicate.table).or_default().insert(key);
                 }
             } else if predicate.every_place() {
                 noted_all_tables.insert(&predicate.table);
                 for events in data.rows.values() {
-                    record_events(events);
+                    record_events(&predicate.table, data, events);
                 }
             } else {
                 let places: Vec<&[u8]> = if predicate.has_membership() || !predicate.families.is_empty() {
@@ -219,11 +233,19 @@ impl<'a> PredecessorView<'a> {
                     if !seen_places.insert(place.to_vec()) { continue; }
                     let (lo, hi) = rtdb_typed::seek::place_rows(place);
                     for (_, events) in data.rows.range::<Vec<u8>, _>(lo..).take_while(|(key, _)| hi.is_empty() || key.as_slice() < hi.as_slice()) {
-                        record_events(events);
+                        record_events(&predicate.table, data, events);
                     }
                 }
             }
         }
+        for (table, keys) in points {
+            if noted_all_tables.contains(table) { continue; }
+            let Some(data) = db.state.tables.get(table) else { continue };
+            for (_, events) in probed_rows(&data.rows, &keys) {
+                record_events(table, data, events);
+            }
+        }
+        drop(units);
         for (predicate, since) in guards.iter().filter_map(|guard| guard.indexed_basis()) {
             if db.state.tables.get(&predicate.table).is_none_or(|table| predicate.check_read(&table.def.def).is_err()) { continue; }
             self.indexed_guards.entry(since).or_default().entry(predicate).or_insert_with(|| Self::indexed_guard(db, predicate, since, erased, scope));
@@ -686,4 +708,20 @@ impl Predecessor for PredecessorView<'_> {
     }
     /// A memory database is one owner: every row spends `Home`'s block.
     fn bound_owner(&self, _: &TableName, _: &[u8]) -> u64 { 0 }
+}
+
+#[test]
+fn predecessor_probes_match_individual_lookups_across_tree_gaps() {
+    let mut rows = RowMap::default();
+    for n in (0..4096u32).step_by(2) {
+        rows.insert(n.to_be_bytes().to_vec(), EventList::default());
+    }
+    for n in [0u32, 1, 16, 64, 256, 1024] {
+        for stride in [1u32, 2, 33, 257] {
+            let keys: BTreeSet<_> = (0..n).rev().map(|i| (i * stride % 4200).to_be_bytes().to_vec()).collect();
+            let expected: Vec<_> = keys.iter().filter(|key| rows.contains_key(*key)).collect();
+            let actual: Vec<_> = probed_rows(&rows, &keys).map(|(key, _)| key).collect();
+            assert_eq!(actual, expected);
+        }
+    }
 }
