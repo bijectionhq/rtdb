@@ -75,6 +75,9 @@
 -- A grant closes its slot, a floor closes reached horizons, and restore and erase reopen none.
 -- A perpetual adapter deadline beyond the timestamp carrier cannot arm, so even the maximum floor cannot expire it.
 -- Retry readers additionally distinguish expiry, absence, redacted occupancy and the original recorded decision.
+-- For one slot the witnessed floor and its entry suffice across selected grants, restores and erasures.
+-- A reached bounded horizon absorbs the entry for this inquiry.
+-- A masked perpetual adapter needs the recorded time because a later floor can separate equal lapse answers.
 -- A retained receipt body must belong to this history before any fingerprint comparison, including Publish and adapter replay.
 -- Session commit diagnostics measure each resolution and decision attempt separately from the outer submission.
 -- Timing events contain durations and counts without SQL, keys, values or caller identity.

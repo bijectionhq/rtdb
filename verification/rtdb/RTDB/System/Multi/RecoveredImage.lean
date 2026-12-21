@@ -2321,6 +2321,96 @@ theorem Placement.fresh_turn (placed : Placement line src store i n xs s) (bindi
     simp [Retained.observe, Retained.Query.slot, live, empty]
   exact ⟨(placed.observe binding _ _ _ _).trans miss, by simp [Retained.judge, alone, ready, miss]⟩
 
+/-- A point reader consumes already selected events.
+It cannot validate grants for other slots.
+A reached bounded horizon absorbs the row even for status. -/
+def Directory.focus (d : Directory A) (k : Retained.Slot) :
+    Option Core.Time × Option (Entry A) :=
+  (d.floor, if Retained.reached d.floor k.horizon then none else d.lookup k)
+
+def Directory.atSlot (k : Retained.Slot) (v : Option Core.Time × Option (Entry A)) :
+    Directory A :=
+  ⟨v.1, fun j => if j = k then v.2 else none⟩
+
+def Directory.advanceSlot (k : Retained.Slot) (v : Option Core.Time × Option (Entry A))
+    (e : Retained.Event A) :=
+  ((Directory.atSlot k v).step e).focus k
+
+private theorem Directory.step_floor (d : Directory A) (e : Retained.Event A) :
+    (d.step e).floor = match e with
+      | .floor t => some (max t (d.floor.getD t))
+      | _ => d.floor := by
+  cases e with
+  | tx tx =>
+    simp only [Directory.step, directory, Retained.step]
+    split <;> rfl
+  | floor _ | erase _ | restore _ _ => rfl
+
+private theorem Directory.step_lookup (x y : Directory A) (k : Retained.Slot)
+    (floor : x.floor = y.floor) (row : x.lookup k = y.lookup k) (e : Retained.Event A) :
+    (x.step e).lookup k = (y.step e).lookup k := by
+  cases e with
+  | tx tx =>
+    by_cases same : k = tx.request.slot
+    · subst k
+      have guard : Retained.admissible (annotate x (Retained.project [])) tx.request.slot ↔
+          Retained.admissible (annotate y (Retained.project [])) tx.request.slot := by
+        simp only [Retained.admissible, annotate, floor, row]
+      simp only [Directory.step, directory, Retained.step, guard]
+      split <;> simp [annotate, row]
+    · by_cases hx : Retained.admissible (annotate x (Retained.project [])) tx.request.slot <;>
+        by_cases hy : Retained.admissible (annotate y (Retained.project [])) tx.request.slot <;>
+          simp only [Directory.step, directory, Retained.step, hx, hy, if_true, if_false,
+            if_neg same] <;> simp [annotate, row, same]
+  | floor _ | erase _ | restore _ _ =>
+    simp only [Directory.step, directory, Retained.step, Retained.redact, annotate, row]
+
+theorem Directory.focus_step (d : Directory A) (k : Retained.Slot) (e : Retained.Event A) :
+    Directory.advanceSlot k (d.focus k) e = (d.step e).focus k := by
+  let x := Directory.atSlot k (d.focus k)
+  have floor : x.floor = d.floor := rfl
+  have next : (x.step e).floor = (d.step e).floor := by
+    rw [Directory.step_floor, Directory.step_floor, floor]
+  change (x.step e).focus k = _
+  unfold Directory.focus
+  rw [next]
+  cases passed : Retained.reached d.floor k.horizon with
+  | true =>
+    have later : Retained.reached (d.step e).floor k.horizon = true :=
+      Retained.reached_step (annotate d (Retained.project [])) _ e passed
+    simp [later]
+  | false =>
+    have row : x.lookup k = d.lookup k := by
+      simp [x, Directory.atSlot, Directory.focus, passed]
+    rw [Directory.step_lookup x d k floor row e]
+
+theorem Directory.focus_future (d : Directory A) (k : Retained.Slot)
+    (es : List (Retained.Event A)) :
+    es.foldl (Directory.advanceSlot k) (d.focus k) = (es.foldl Directory.step d).focus k := by
+  induction es generalizing d with
+  | nil => rfl
+  | cons e es ih => rw [List.foldl_cons, List.foldl_cons, Directory.focus_step, ih]
+
+theorem Directory.focus_observe (d : Directory A) (q : Retained.Query)
+    (es : List (Retained.Event A)) (duration : Nat) (available caughtUp : Bool) :
+    (Directory.atSlot q.slot (es.foldl (Directory.advanceSlot q.slot) (d.focus q.slot))).observe
+      q duration available caughtUp =
+    (es.foldl Directory.step d).observe q duration available caughtUp := by
+  rw [Directory.focus_future]
+  cases passed : Retained.reached (es.foldl Directory.step d).floor q.slot.horizon <;>
+    simp [Directory.observe, annotate, Retained.observe, Directory.atSlot, Directory.focus, passed]
+
+/-- The selected slot's guard survives every cut.
+Legality of the incoming stream still belongs to the full predecessor. -/
+theorem Directory.focus_permits (d : Directory A) (tx : Retained.Tx A)
+    (es : List (Retained.Event A)) :
+    (Directory.atSlot tx.request.slot
+      (es.foldl (Directory.advanceSlot tx.request.slot) (d.focus tx.request.slot))).permits (.tx tx) ↔
+      (es.foldl Directory.step d).permits (.tx tx) := by
+  rw [permits_iff_miss _ tx 0, permits_iff_miss _ tx 0]
+  exact iff_of_eq (congrArg (fun answer => answer = .miss)
+    (d.focus_observe (.retry tx.request) es 0 true true))
+
 /-- At a fixed readable cut a position-only marker answers status.
 The precise extra information needed for retry is the lapse comparison at this policy.
 See masked_distinctions for two histories where it differs. -/
@@ -4663,6 +4753,41 @@ theorem masked_distinctions :
     (hidden adapter 120).observe (.retry { request with slot := adapter }) 10 true true = .expired ∧
     (hidden adapter 121).observe (.retry { request with slot := adapter }) 10 true true = .unverifiable 45 := by
   decide
+
+/-- Moving global validation behind the projection would admit a duplicate. -/
+theorem focus_loses_other_guard :
+    let k := { request.slot with ticket := [6] }
+    let empty := directory (Retained.project (A := Nat) [])
+    let used := empty.step (.tx (decision 90))
+    empty.focus k = used.focus k ∧
+    empty.permits (.tx (decision 90)) ∧ ¬ used.permits (.tx (decision 90)) := by
+  refine ⟨rfl, ⟨rfl, rfl⟩, ?_⟩
+  intro h
+  have bad : false = true := h.2
+  cases bad
+
+/-- Both readable markers have the same age verdict at 129.
+Even after the next tick status agrees, while retry separates them. -/
+theorem marker_tick :
+    let k := { request.slot with principal := some (Vector.replicate 32 1) }
+    let r := { request with slot := k }
+    let past := fun t => [Retained.Event.tx { decision 90 with request := r, time := t },
+      .restore 44 45, .floor 129]
+    let d := fun t => directory (Retained.project (past t))
+    let next := fun t => (d t).step (.floor 130)
+    orderedEvents (Retained.project []) (past 120 ++ [.floor 130]) ∧
+    orderedEvents (Retained.project []) (past 121 ++ [.floor 130]) ∧
+    Retained.lapsed (d 120).floor k 120 10 = false ∧
+    Retained.lapsed (d 121).floor k 121 10 = false ∧
+    (d 120).observe (.retry r) 10 true true = .unverifiable 45 ∧
+    (d 121).observe (.retry r) 10 true true = .unverifiable 45 ∧
+    (next 120).observe (.status k) 10 true true = .unverifiable 45 ∧
+    (next 121).observe (.status k) 10 true true = .unverifiable 45 ∧
+    (next 120).observe (.retry r) 10 true true = .expired ∧
+    (next 121).observe (.retry r) 10 true true = .unverifiable 45 ∧
+    (next 120).observe (.retry r) 11 true true = .unverifiable 45 := by
+  exact ⟨⟨⟨rfl, rfl⟩, trivial, trivial, trivial, trivial⟩,
+    ⟨⟨rfl, rfl⟩, trivial, trivial, trivial, trivial⟩, by decide⟩
 
 /-- Dropping the admission sample is valid for both readers together,
 including on suffixes with a different retention policy. -/
