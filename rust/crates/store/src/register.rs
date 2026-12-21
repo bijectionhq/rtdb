@@ -15,10 +15,9 @@ use std::{collections::BTreeSet, fmt, time::Duration};
 use std::marker::PhantomData;
 
 use bytes::Bytes;
-use logkeeper_law::{
-    Attempt, MutationSends, Sent, TaggedSettlement, settle_tagged_delete, settle_tagged_mutation,
-    settled_tagged_write,
-};
+use logkeeper_law::{settle_tagged_delete, settle_tagged_mutation, settled_tagged_write};
+/// The send-doubt latch and settlement verdicts every identified register mutation shares, whatever store carries it.
+pub use logkeeper_law::{Attempt, MutationSends, Sent, TaggedSettlement};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
@@ -499,26 +498,8 @@ impl<T> PreparedWrite<T> {
     /// identical bytes (`A -> B -> A`) settles [`WriteSettlement::Unknown`], never
     /// [`WriteSettlement::Applied`].
     pub fn settle_observed(&self, observed: Option<Identified<T>>) -> WriteSettlement<T> {
-        let discipline = self.key.1.write_discipline();
-        let (is_create, predecessor_matches) = match &self.precondition {
-            WritePrecondition::Absent => (true, false),
-            WritePrecondition::Matches { tag, write: predecessor } => (
-                false,
-                observed.as_ref().is_some_and(|current| {
-                    current.write == *predecessor && current.tag == *tag
-                }),
-            ),
-        };
-        let observed_present = observed.is_some();
-        let mutation_matches = observed.as_ref().is_some_and(|current| current.write == self.write);
-        match settle_tagged_mutation(
-            is_create,
-            discipline.allows_replace(),
-            discipline.allows_delete(),
-            observed_present,
-            mutation_matches,
-            predecessor_matches,
-        ) {
+        let identity = observed.as_ref().map(|current| (&current.tag, current.write));
+        match settle_identified(self.key.1.write_discipline(), &self.precondition, self.write, identity) {
             TaggedSettlement::Landed => {
                 let current = observed
                     .expect("settle_tagged_mutation returns Landed only when observed_present");
@@ -529,6 +510,33 @@ impl<T> PreparedWrite<T> {
             TaggedSettlement::Superseded => WriteSettlement::Unknown(observed),
         }
     }
+}
+
+/// Settles one identified conditional mutation against a fresh read-back of its key by delegating to
+/// [`logkeeper_law::settle_tagged_mutation`].
+///
+/// `write` is the mutation's own [`WriteId`], stored inside the bytes it schedules; `observed` is the provider tag and
+/// stored [`WriteId`] a read-back found, or `None` for an absent key. The verdict depends only on these identities,
+/// never on payload equality, so any store that keeps the write identity inside its stored bytes settles by this one
+/// law whether or not it is a [`RegisterSpace`].
+pub fn settle_identified(
+    discipline: WriteDiscipline, precondition: &WritePrecondition, write: WriteId, observed: Option<(&Tag, WriteId)>,
+) -> TaggedSettlement {
+    let (is_create, predecessor_matches) = match precondition {
+        WritePrecondition::Absent => (true, false),
+        WritePrecondition::Matches { tag, write: predecessor } => (
+            false,
+            observed.is_some_and(|(current, held)| held == *predecessor && current == tag),
+        ),
+    };
+    settle_tagged_mutation(
+        is_create,
+        discipline.allows_replace(),
+        discipline.allows_delete(),
+        observed.is_some(),
+        observed.is_some_and(|(_, held)| held == write),
+        predecessor_matches,
+    )
 }
 
 /// Outcome of one send of a [`PreparedWrite`], honoring [`MutationSends`] (`in_doubt`).
