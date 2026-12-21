@@ -447,20 +447,21 @@ rust/crates/log/src/segment_log/commitment.rs	codec	verus	keep	r-w2-fold	Caller 
 rust/crates/log/src/segment_log.rs	codec	verus	keep	r-w2-fold	Caller supplies both bodies or the retained record and returns the charge with the entry	design	active
 rust/crates/log/src/signed_time.rs	codec	verus	keep	r-w2-fold	Folded witness intervals supplied to and recovered from the journal entry	design	active
 rust/crates/tx/src/log_entry.rs	codec	verus	keep	r-w2-fold	Caller projects the entry, charge, digest and imported birth from one decode	design	active
-rust/crates/tx/src/replay.rs	codec	verus	keep	r-w2-fold	Caller checks uncovered imported origins and applies the entry at the original charge on both replay paths	design	active
+rust/crates/tx/src/replay.rs	codec	verus	keep	r-w2-fold	Caller projects the selected image and recorded birth, checks uncovered imported origins and applies the entry at the original charge on both replay paths	design	active
+rust/crates/tx/src/replay/birth.rs	codec	verus	keep	r-w2-fold	Image selection, exact first origin agreement and refusal order, no import read at other positions	design	active
 rust/crates/writer/src/pipeline/restore.rs	codec	verus	keep	r-w2-fold	Caller binds restore readback to the decoded entry and original charge	design	active
 rust/crates/writer/src/pipeline/fork/import.rs	codec	verus	keep	r-w2-fold	Caller applies each image suffix record with its decoded charge	design	active
 rust/crates/writer/src/image_export.rs	codec	verus	keep	r-w2-fold	Caller reads decoded bodies without the quota projection	design	active
 rust/crates/log/src/segment_log/record_frame.rs	codec	verus	keep	r-w2-fold	RTDB.System.Multi.unpackRecord, select_frame and entry_round_trip for raw and compressed payloads	design	active
 rust/crates/value/src/big_endian.rs	codec	verus	keep	r-w2-fold	Epoch and position-indexed witness words in entry_round_trip	design	active
-verification/verus/codec/area.json	-	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip, charged_lengths, envelope_pair and framed_replay	design	active
-verification/verus/codec/area.json	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip, charged_lengths, envelope_pair and framed_replay	design	active
+verification/verus/codec/area.json	-	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip, charged_lengths, envelope_pair, framed_replay, imported_identity and no_import_read	design	active
+verification/verus/codec/area.json	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip, charged_lengths, envelope_pair, framed_replay, imported_identity and no_import_read	design	active
 verification/verus/codec/codec.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Image model without a production codec version	design	active
 verification/verus/codec/codec.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image model without a production codec version	design	active
-verification/verus/codec/laws.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip, charged_lengths, envelope_pair and framed_replay	design	active
-verification/verus/codec/laws.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip, charged_lengths, envelope_pair and framed_replay	design	active
-verification/verus/codec/proof.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip, charged_lengths, envelope_pair and framed_replay	design	active
-verification/verus/codec/proof.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip, charged_lengths, envelope_pair and framed_replay	design	active
+verification/verus/codec/laws.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip, charged_lengths, envelope_pair, framed_replay, imported_identity and no_import_read	design	active
+verification/verus/codec/laws.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip, charged_lengths, envelope_pair, framed_replay, imported_identity and no_import_read	design	active
+verification/verus/codec/proof.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip, charged_lengths, envelope_pair, framed_replay, imported_identity and no_import_read	design	active
+verification/verus/codec/proof.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image, entry_round_trip, charged_roundtrip, charged_lengths, envelope_pair, framed_replay, imported_identity and no_import_read	design	active
 verification/verus/compaction_heap/area.json	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 verification/verus/compaction_heap/area.json	compaction_heap	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 verification/verus/compaction_heap/laws.rs	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active

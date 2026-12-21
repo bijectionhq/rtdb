@@ -1534,7 +1534,13 @@ The parser refuses truncated prefixes and different markers and returns the unch
 `StoredFrame::opened` returns the decoded frame and charge together.
 `RecordLog::decode_charged` passes the projected entry, original charge, frame digest and any imported birth to both replay paths in one `DecodedEntry`.
 Uncovered frames still check the imported origin against the selected image. Both restore paths reuse the same decoded digest.
-These caller bindings are source observations. The byte proof ends at the supplied opening.
+The byte proof ends at the supplied opening. The projection from typed headers and catalog state remains a source binding.
+Given those projections, [birth::check](../../rust/crates/tx/src/replay/birth.rs) compares the supplied origin with the selected image.
+Only a nonzero frontier at physical zero selects an imported image. At physical one the check requires an import exactly when that image is selected.
+Missing image, digest and predecessor have separate refusals before a mismatched origin.
+`imported_identity` presents each consistent origin's own image and distinguishes any different source, predecessor, child, version, time or digest.
+`no_import_read` needs no precondition on the metadata reader at any other position.
+The proof treats identifiers and digests as supplied values. It assumes neither equality of the two projections nor a successful decision.
 The writer supplies both bodies to `charge::pair` with one encoded opening, and readback passes the retained record itself.
 `charge::reopen` inspects the retained envelope before delivering plaintext.
 It requires the canonical encoding supplied by the caller to agree byte for byte with the retained opening, including when a different opening has the same length.

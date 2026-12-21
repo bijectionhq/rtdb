@@ -1,5 +1,5 @@
 {
-  "summary": "Prove stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, and the checkpoint image version model.",
+  "summary": "Prove stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model.",
   "caller_sources": [
     "rust/crates/log/src/segment_log.rs",
     "rust/crates/log/src/signed_time.rs",
@@ -14,6 +14,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::birth::check": "rust/crates/tx/src/replay/birth.rs",
+    "proof::laws::imported_identity": "verification/verus/codec/laws.rs",
+    "proof::laws::no_import_read": "verification/verus/codec/laws.rs",
     "proof::charge::pair": "rust/crates/log/src/segment_log/charge.rs",
     "proof::laws::framed_replay": "verification/verus/codec/laws.rs",
     "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
@@ -50,6 +53,220 @@
     "proof::record_frame::select_frame": "rust/crates/log/src/segment_log/record_frame.rs"
   },
   "controls": {
+    "birth_unchecked": {
+      "defect": "Skip the comparison at physical one and request a birth on subsequent records.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": "if at != 1 { return Ok(()); }",
+          "replace": "if at <= 1 { return Ok(()); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "function": "check",
+          "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
+        },
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_nonzero": {
+      "defect": "Treat an ordinary catalog publication as the imported image.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": "Some(image) if image.at == 0 && image.version > 0 => image,",
+          "replace": "Some(image) if image.version > 0 => image,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_empty": {
+      "defect": "Admit the empty initial frontier as an imported cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": "Some(image) if image.at == 0 && image.version > 0 => image,",
+          "replace": "Some(image) if image.at == 0 => image,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_absent": {
+      "defect": "Treat a missing image as sufficient for a recorded import.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": "_ => Err(Refusal::MissingImage),",
+          "replace": "_ => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_priority": {
+      "defect": "Report missing lineage instead of the earlier missing digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": "let Some(expected) = image.digest else { return Err(Refusal::MissingDigest); };",
+          "replace": "let Some(expected) = image.digest else { return Err(Refusal::MissingPredecessor); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_missing_predecessor": {
+      "defect": "Treat a missing predecessor as an observed origin mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": "let Some(previous) = image.lost else { return Err(Refusal::MissingPredecessor); };",
+          "replace": "let Some(previous) = image.lost else { return Err(Refusal::Mismatch); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_digest": {
+      "defect": "Accept an imported image without comparing its digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": "digest == expected && ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "function": "check",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "birth_child": {
+      "defect": "Accept an imported image without comparing its child.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": "child == image.child && ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "function": "check",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "birth_predecessor": {
+      "defect": "Accept an imported image without comparing its predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": "lost == previous && ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "function": "check",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "birth_source": {
+      "defect": "Accept an imported image without comparing its source.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": " && source == previous",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "function": "check",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "birth_version": {
+      "defect": "Ignore the recorded version when comparing the imported cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": "&& version == image.version && time == image.time",
+          "replace": "&& time == image.time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_time": {
+      "defect": "Drop time from both the decision and its contract. The two-origin comparison must detect this.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": " && time == image.time",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": " && image.time == time",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "function": "imported_identity",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "reopen_charge": {
       "defect": "Charge the decoded plaintext instead of the full retained record.",
       "mutate": [

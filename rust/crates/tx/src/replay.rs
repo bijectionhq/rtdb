@@ -44,6 +44,7 @@ use crate::log_entry::{DecodedEntry, RecordLog};
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
 mod anchor;
+mod birth;
 mod checkpoint;
 mod charges;
 mod cut;
@@ -568,30 +569,39 @@ fn imported_root(imported: &rtdb_fold_persisted::durable_roots::ImportedRoot) ->
 
 impl DecodedEntry {
     fn check_import(&self, at: Lsn, state: &Committed) -> Result<()> {
-        if at != Lsn(1) {
-            return Ok(());
-        }
-        let Some(root) = state.root.as_ref().filter(|root| root.at == Lsn(0) && root.root_publish.frontier.0 > 0) else {
-            return if self.imported.is_none() { Ok(()) } else { Err(invalid("The imported genesis has no birth image")) };
-        };
-        let digest = state.imported_digest.ok_or_else(|| invalid("Missing imported root commitment"))?;
-        let meta = &state.transactions.head().meta;
-        let lost = meta.succeeds_loss().ok_or_else(|| invalid("The imported image has no predecessor"))?;
-        self.require_origin(digest, meta.head().basis.database_id(), lost, root.root_publish.frontier, root.root_publish.t_through)
+        birth::check(at.0, || {
+            let image = state.root.as_ref().map(|root| {
+                let meta = &state.transactions.head().meta;
+                birth::Image {
+                    at: root.at.0, digest: state.imported_digest,
+                    child: meta.head().basis.database_id(), lost: meta.succeeds_loss(),
+                    version: root.root_publish.frontier.0, time: root.root_publish.t_through.0,
+                }
+            });
+            (import_origin(self.imported.as_deref()), image)
+        }).map_err(invalid_import)
     }
+}
 
-    fn require_origin(&self, digest: [u8; 32], child: [u8; 16], lost: [u8; 16], version: Version, time: Timestamp) -> Result<()> {
-        use rtdb_history::lineage::{ForkOrigin, ForkPoint, LossStart};
-        if let Some(birth) = self.imported.as_deref()
-            && birth.imported_root() == Some(digest)
-            && let ForkOrigin::SucceedsLoss { lost: predecessor, start: LossStart::At(ForkPoint { cut, filter: None }) } = birth.origin()
-            && birth.child().0 == child && predecessor.0 == lost && cut.basis.database_id() == lost
-            && cut.basis.version() == version && cut.system_time == time
-        {
-            return Ok(());
-        }
-        Err(invalid("The imported genesis disagrees with the image's predecessor or certified cut"))
+fn import_origin(birth: Option<&ForkedBirth>) -> birth::Origin {
+    use rtdb_history::lineage::{ForkOrigin, ForkPoint, LossStart};
+    let Some(birth) = birth else { return birth::Origin::Absent; };
+    let Some(digest) = birth.imported_root() else { return birth::Origin::Malformed; };
+    let ForkOrigin::SucceedsLoss { lost, start: LossStart::At(ForkPoint { cut, filter: None }) } = birth.origin()
+        else { return birth::Origin::Malformed; };
+    birth::Origin::Imported {
+        digest, child: birth.child().0, lost: lost.0, source: cut.basis.database_id(),
+        version: cut.basis.version().0, time: cut.system_time.0,
     }
+}
+
+fn invalid_import(reason: birth::Refusal) -> Anomaly {
+    invalid(match reason {
+        birth::Refusal::MissingImage => "The imported genesis has no birth image",
+        birth::Refusal::MissingDigest => "Missing imported root commitment",
+        birth::Refusal::MissingPredecessor => "The imported image has no predecessor",
+        birth::Refusal::Mismatch => "The imported genesis disagrees with the image's predecessor or certified cut",
+    })
 }
 
 /// The imported birth root of a database whose retained log starts at its first position with no root of its own.
@@ -2713,24 +2723,31 @@ mod stream_index_tests {
         let source = Uuid::from_u128(2);
         let cut = TimedCut { basis: rtdb_value::coord::Cut::new(source.into_bytes(), 40), system_time: Timestamp(100) };
         let birth = ForkedBirth::imported(child.into(), source.into(), ForkPoint { cut, filter: None }, [8; 32])?;
-        let opening = DecodedEntry {
-            entry: Entry {
-                epoch: WriterEpoch(1), record: Record::Beacon, witnessed: Vec::new(), fork: None,
-                sections: rtdb_history::Entry::default(), coordinates: FrameCoordinates::aligned_at(Lsn(0), Version(40))?,
-            },
-            charge: 1, digest: [7; 32], imported: Some(Box::new(birth)),
+        let origin = import_origin(Some(&birth));
+        let image = birth::Image {
+            at: 0, digest: Some([8; 32]), child: child.into_bytes(), lost: Some(source.into_bytes()),
+            version: 40, time: 100,
         };
-        let child = child.into_bytes();
-        let source = source.into_bytes();
-        opening.require_origin([8; 32], child, source, Version(40), Timestamp(100))?;
-        assert!(opening.require_origin([9; 32], child, source, Version(40), Timestamp(100)).is_err());
-        for time in [Timestamp::MIN, Timestamp(99), Timestamp(101)] {
-            assert_eq!(opening.require_origin([8; 32], child, source, Version(40), time).unwrap_err().code, crate::errors::MULTI_REPLAY);
+        let check = |candidate| birth::check(1, || (origin, Some(candidate))).map_err(invalid_import);
+        check(image)?;
+        for wrong in [
+            birth::Image { at: 1, ..image },
+            birth::Image { digest: None, ..image },
+            birth::Image { digest: Some([9; 32]), ..image },
+            birth::Image { child: [3; 16], ..image },
+            birth::Image { lost: None, ..image },
+            birth::Image { lost: Some([3; 16]), ..image },
+            birth::Image { version: 41, ..image },
+            birth::Image { time: Timestamp::MIN.0, ..image },
+            birth::Image { time: 99, ..image },
+            birth::Image { time: 101, ..image },
+        ] {
+            assert_eq!(check(wrong).unwrap_err().code, crate::errors::MULTI_REPLAY);
         }
-        assert!(opening.require_origin([8; 32], child, [3; 16], Version(40), Timestamp(100)).is_err());
-        assert!(opening.require_origin([8; 32], child, source, Version(41), Timestamp(100)).is_err());
-        let missing = DecodedEntry { imported: None, ..opening };
-        assert!(missing.require_origin([8; 32], child, source, Version(40), Timestamp(100)).is_err());
+        assert!(birth::check(1, || (import_origin(None), Some(image))).is_err());
+        assert!(birth::check(1, || (origin, None)).is_err());
+        assert!(birth::check(1, || (import_origin(None), None)).is_ok());
+        assert!(birth::check(2, || panic!("ordinary records have no birth to load")).is_ok());
         Ok(())
     }
 

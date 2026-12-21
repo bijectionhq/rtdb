@@ -282,3 +282,42 @@ fn framed_replay<T, F: Fn(Witness) -> Option<T>, G: Fn(&[u8], usize) -> Option<V
 }
 
 }
+
+use crate::birth::{self, Image, Origin, Refusal};
+
+verus! {
+
+/// Every consistent first origin is distinguished by presenting its own image.
+/// A different cut, source or child cannot give the same acceptance result.
+/// Identifiers and digests here are supplied byte strings.
+fn imported_identity(
+    origin: Origin, digest: [u8; 32], child: [u8; 16], lost: [u8; 16], version: u64, time: i64,
+)
+    requires version > 0,
+{
+    let image = Image { at: 0, digest: Some(digest), child, lost: Some(lost), version, time };
+    let original = Origin::Imported { digest, child, lost, source: lost, version, time };
+    let first = || -> (v: (Origin, Option<Image>))
+        ensures v == (original, Some(image)) { (original, Some(image)) };
+    let ok = #[verus_spec(with Ghost((original, Some(image))))] birth::check(1, first);
+    assert(ok is Ok);
+    let next = || -> (v: (Origin, Option<Image>))
+        ensures v == (origin, Some(image)) { (origin, Some(image)) };
+    let tested = #[verus_spec(with Ghost((origin, Some(image))))] birth::check(1, next);
+    assert((tested is Ok) == match origin {
+        Origin::Imported { digest: d, child: c, lost: l, source: s, version: x, time: t } =>
+            d@ == digest@ && c@ == child@ && l@ == lost@ && s@ == lost@ && x == version && t == time,
+        _ => false,
+    });
+    assert(tested is Err ==> tested == Err::<(),_>(Refusal::Mismatch));
+}
+
+/// A non-initial position can be checked even if the image is inaccessible.
+fn no_import_read<F: Fn() -> (Origin, Option<Image>)>(position: u64, read: F)
+    requires position != 1,
+{
+    let out = #[verus_spec(with Ghost((Origin::Absent, None)))] birth::check(position, read);
+    assert(out is Ok);
+}
+
+}

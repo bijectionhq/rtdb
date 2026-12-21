@@ -1263,6 +1263,9 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(log): admit exactly the requested packet members before opening.
   Run `cargo test --locked -p rtdb-log --lib packet_`, `cargo test --locked -p rtdb-log --lib a_point_page_requires_one_record_and_evidence_for_the_whole_packet` and `cd verification/rtdb && python3 -B -m unittest shell_tests.protocols.ProtocolsShellTests.test_signed_packet_pages_preserve_the_member_bound shell_tests.protocols.ProtocolsShellTests.test_receipt_seals_follow_the_original_cut_until_its_pack_retires`.
   The checked decision starts with the observed head and page, leaving the provider and live segment projection outside the proof.
+- proof(replay): verify imported image agreement and refusal order.
+  Run `cargo test --locked -p rtdb-tx --lib a_replayed_import_requires_the_opened_predecessor_and_recorded_time`, `cargo test --locked -p rtdb-tx --lib a_replacements_imported_genesis_sits_above_its_certified_cut` and `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_import_origin_is_checked_on_both_replay_paths`.
+  The checked decision takes supplied projections. The selected catalog, typed birth projection and async caller are separate obligations.
 - refactor(replay): retain the opening through transaction decode.
   Run `cargo test --locked -p rtdb-tx --lib a_replayed_import_requires_the_opened_predecessor_and_recorded_time`, `cargo test --locked -p rtdb-writer --lib promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledged_frames` and `cd verification/rtdb && python3 -B -m unittest shell_tests.protocols.ProtocolsShellTests.test_replay_charges_the_original_wire_size_once shell_tests.writer.WriterShellTests.test_import_origin_is_checked_on_both_replay_paths`.
   The byte proof leaves the typed opening, transaction projection and asynchronous caller execution outside its boundary.

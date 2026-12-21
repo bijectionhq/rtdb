@@ -11,6 +11,9 @@ mod record_frame;
 #[path = "../../../rust/crates/log/src/segment_log/charge.rs"]
 mod charge;
 
+#[path = "../../../rust/crates/tx/src/replay/birth.rs"]
+mod birth;
+
 mod codec;
 
 mod laws;

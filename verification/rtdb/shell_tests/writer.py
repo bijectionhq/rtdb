@@ -2149,9 +2149,13 @@ class WriterShellTests(ShellCase):
              "state.read_back(stored, opening.digest)", "state.read_back(stored, stored)"),
             ("replay refuses until the applied position reaches the selected end",
              "let DecodedEntry { entry, charge, .. } = opening;", "let DecodedEntry { entry, .. } = opening; let charge = 1;"),
-            (origin, "birth.child().0 == child && predecessor.0 == lost", "birth.child().0 == child"),
-            (origin, "cut.basis.version() == version && cut.system_time == time", "cut.basis.version() == version"),
-            (origin, "cut.basis.version() == version && cut.system_time == time", "cut.system_time == time"),
+            (origin, "digest: state.imported_digest,", "digest: Some(self.digest),"),
+            (origin, "lost: meta.succeeds_loss(),", "lost: None,"),
+            (origin, "time: root.root_publish.t_through.0,", "time: 0,"),
+            (origin, "digest, child: birth.child().0, lost: lost.0", "digest, child: lost.0, lost: lost.0"),
+            (origin, "source: cut.basis.database_id(),", "source: lost.0,"),
+            (origin, "version: cut.basis.version().0, time: cut.system_time.0,", "version: cut.basis.version().0, time: 0,"),
+            (origin, "version: cut.basis.version().0, time: cut.system_time.0,", "version: 1, time: cut.system_time.0,"),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (replacement,))
 
