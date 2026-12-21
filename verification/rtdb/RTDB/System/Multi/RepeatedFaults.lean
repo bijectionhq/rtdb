@@ -17,7 +17,7 @@ open RegisteredTrim (tip24)
 
 noncomputable section
 set_option maxRecDepth 32768
-set_option maxHeartbeats 12000000
+set_option maxHeartbeats 500000
 
 variable {R D : Type} {s : Keeper R} {ps : List (BatchSeal D)} {floor : Nat}
 
@@ -51,6 +51,19 @@ def repair (t : Keeper R) : Nat → Keeper R
   | i+1 => accept (repair t i) 2 3 (18+i+1)
 
 variable (row : Nat → R) (boundary b : R) (suffix : Nat → R) (first data : R)
+
+/-- A delayed acceptance preserves the third member's observation of the writer tip.
+This remains true for every prefix, even after losing the other original voter. -/
+private theorem reported (t : Keeper R) (known : t.cseen 3 2 = 22) (counted : t.wcommit 2 = 22)
+    (i : Nat) :
+    let u := repair t i
+    u.cseen 3 2 = 22 ∧ (wipe u 2).cseen 3 2 = 22 ∧ u.wcommit 2 = 22 := by
+  induction i with
+  | zero => exact ⟨known, known, counted⟩
+  | succ i ih =>
+    have seen : max ((repair t i).cseen 3 2) ((repair t i).wcommit 2) = 22 := by
+      rw [ih.1, ih.2.2, Nat.max_self]
+    exact ⟨seen, seen, ih.2.2⟩
 
 private theorem prefixPath (i : Nat) (bound : i ≤ 4) :
     let t := tip24 row boundary b suffix first data
@@ -215,6 +228,14 @@ theorem ordinary (permission : Reclaim.Replacement.Handoff ⟨db,18⟩ 11 18 22)
   have secondLoss : Step HistoryA.hash [] u (wipe u 2) := .wipe _ 2 2 liveGen gen
   have before := (reports.tail firstLoss).trans run
   have after := before.tail secondLoss
+  have inherited (p : Keeper R) (known : p.cseen 3 2 = 22) (counted : p.wcommit 2 = 22) :
+      let v := ThirdTenure.installed p 22
+      let w := _root_.Logkeeper.ControlPackets.report v 3 22 first HistoryA.votes
+      let t := _root_.Logkeeper.ControlPackets.report w 3 23 data HistoryA.votes
+      t.cseen 3 2 = 22 ∧ t.wcommit 2 = 22 :=
+    ⟨known, counted⟩
+  have info := inherited s (RepairedReentry.distinct row boundary b suffix).2.2.2 input.counted
+  have seen := reported t info.1 info.2 i
   have casesI : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 := by omega
   have inv : Inventory u (18+i) := by
     rcases casesI with rfl | rfl | rfl | rfl | rfl <;>
@@ -223,13 +244,13 @@ theorem ordinary (permission : Reclaim.Replacement.Handoff ⟨db,18⟩ 11 18 22)
   refine ⟨run, next, secondLoss, inv, ?_, ?_, ?_, ?_⟩
   · rcases casesI with rfl | rfl | rfl | rfl | rfl <;>
       exact retained row boundary b suffix first data input before (cover.later before)
-        (RepairedReentry.partition row boundary b suffix) rfl rfl
+        (RepairedReentry.partition row boundary b suffix) seen.1 rfl
         ⟨stamp, h.hot, h.version, h.won, h.gen, h.majority, h.pair, h.left, h.right,
           ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, rfl, rfl, h.tip, rfl, rfl, h.base, h.counted⟩
         rfl rfl rfl rfl rfl
   · rcases casesI with rfl | rfl | rfl | rfl | rfl <;>
       exact retained row boundary b suffix first data input after (cover.later after)
-        (RepairedReentry.partition row boundary b suffix) rfl rfl
+        (RepairedReentry.partition row boundary b suffix) seen.2.1 rfl
         ⟨stamp, h.hot, h.version, h.won, h.gen, h.majority, h.pair, h.left, h.right,
           ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, rfl, rfl, h.tip, rfl, rfl, h.base, h.counted⟩
         rfl rfl rfl rfl rfl
@@ -259,14 +280,18 @@ theorem separation (permission : Reclaim.Replacement.Handoff ⟨db,18⟩ 11 18 2
   intro t a c ps
   obtain ⟨_, _, _, _, _, loss, stops⟩ :=
     ordinary row boundary b suffix first data permission received
-  obtain ⟨path, next, left, inv, _, _, past, early⟩ := stops 3 (by decide)
-  obtain ⟨_, _, right, _, _, _, later, complete⟩ := stops 4 (by decide)
+  obtain ⟨path, next, left, inv, _, old, past, early⟩ := stops 3 (by decide)
+  obtain ⟨_, _, right, _, _, fresh, later, complete⟩ := stops 4 (by decide)
+  have before := old.2.2.2.2.2.2.2.1
+  have after := fresh.2.2.2.2.2.2.2.1
   refine ⟨(Steps.tail .refl loss).trans path, next (by decide), left, right,
-    past.trans later.symm, rfl, (inv.after 21).mpr (by decide),
+    past.trans later.symm, before.trans after.symm, (inv.after 21).mpr (by decide),
     fun opened => (by decide : ¬ (7 ≤ 22 ∧ 22 ≤ 18+3)) ((inv.after 22).mp opened), ?_⟩
   intro f choice
   exact ⟨fun read => (by decide : (3 : Nat) ≠ 4) ((early f choice).2.1.mp read),
     (complete f choice).2.1.mpr rfl⟩
+
+omit [DecidableEq R]
 
 open _root_.Logkeeper.Ideal.Membership (Whole committed_survivor open_suffix no_present_quorum)
 open _root_.Logkeeper.ControlPackets (report quorum)

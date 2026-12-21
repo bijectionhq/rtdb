@@ -12,11 +12,11 @@ open SuccessorRun (controlState liveGen)
 open RecoveryLoss (partialState wipe both single doubleLoss catchup reentry)
 open RepairedReentry (sent partition)
 open ThirdTenure (Keeper)
-open RecoveredImage (DirectCut Delivery Source)
+open RecoveredImage (DirectCut Source)
 
 noncomputable section
 set_option maxRecDepth 16384
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 variable {R : Type} (row : Nat → R) (boundary b : R) (suffix : Nat → R)
 
@@ -87,7 +87,7 @@ the same read is still available after both voters disappear. -/
 theorem direct {V A : Type} {states : Nat → Keeper R} {key : Nat → Nat}
     {line : Log.Logkeeper.Timeline HistoryA.hash [] key states}
     {src : Source R V A} {linked : Nat → List (Core.Framed V) → Bool}
-    (d : Delivery line src linked 18 22) (t : Nat) (r : Reclaim.State)
+    (d : RecoveredImage.Delivery line src linked 18 22) (t : Nat) (r : Reclaim.State)
     (observed : d.last ≤ t) (floor : r.floor ≤ 18) (applied : 22 ≤ r.head) :
     let s := partialState row boundary b suffix
     let ps := sent row boundary b suffix
@@ -141,8 +141,10 @@ theorem ordinary (scope : Nat → Core.Incarnation)
   obtain ⟨_, ready, opened, _, sync⟩ := reentry row boundary b suffix retired
   obtain ⟨t, more, lost, same, missing, restored, blocked⟩ :=
     catchup row boundary b suffix (start := 18) (packets := ps) (.inl rfl)
-  refine ⟨path, partition row boundary b suffix, ?_, opened, sync,
-    path.trans (doubleLoss (D := List R) row boundary b suffix).1, rfl, missing, t, more, lost, same, restored, blocked⟩
+  have losses := doubleLoss (D := List R) row boundary b suffix
+  refine ⟨path, partition row boundary b suffix, ?_, opened, sync, path.trans losses.1,
+    losses.2.1.trans (RepairedReentry.partialHistory row boundary b suffix),
+    missing, t, more, lost, same, restored, blocked⟩
   intro k member
   obtain ⟨loss, equal, _, available, refuses⟩ :=
     single row boundary b suffix (start := 18) (packets := ps) (.inl rfl) k member
@@ -203,6 +205,8 @@ theorem stoppedRead (first data : R) {db : Core.Incarnation}
     exact page.trans ⟨fun h => after.mp ⟨before.1, h⟩, fun h => (after.mpr h).2⟩
 
 open RepeatedFaults (RepairFork survivor interrupted reported24)
+
+omit [DecidableEq R]
 
 /-- Even a page with the very same verification evidence can describe
 the interrupted branch. Only the completed copy supplies a direct reader. -/
