@@ -2554,6 +2554,54 @@ theorem Placement.serial_decision (placed : Placement line src store i n xs s)
     simp only [placed.observe binding, rows]
     exact absorbed_retry _ (placed.sound binding).1.journal.ordered _ _ _ _ tx member same
 
+/-- Start with a verified send, before choosing a recovery candidate.
+A declared loss can end the line below this position. Even surviving bytes
+do not supply an installed image, an available page or a caller reply. -/
+theorem serial_packet {M C : Type}
+    {plainHash : _root_.Logkeeper.Plain.HashInput C D → D}
+    {sealPayload : Nat → M → B} {authentic : W → Nat → BatchSeal D → Prop}
+    {expected : AppendExpectationModel D} {inputs : List (_root_.Logkeeper.Plain.Input M C)}
+    {batch : BatchSeal D} {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
+    {stepTime : Nat → Int} {fact : Fact Nat} {sent stop p : Nat}
+    (line : Log.Logkeeper.Timeline H d0 key states) (inj : ChainInjective H) (le : sent ≤ stop)
+    (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states sent)
+      (line.prefixAt sent).tenure (line.prefixAt sent).sync stepTime expected inputs batch links acks fact)
+    (lo : expected.atPos ≤ p + 1) (hi : p + 1 ≤ expected.lastPos) :
+    _root_.Logkeeper.DurableTime.DurableAt ev.gen.members
+      (fun k => ((line.prefixAt stop).sync (ev.opAt (p + 1)) k).map stepTime)
+      (ev.gen.members.length / 2 + 1) (stepTime fact.time) ∧
+    ((∃ loss, (states stop).lost expected.segment = some loss ∧ loss.through < p + 1 ∧
+      (states stop).head = .done ∧ (states stop).frontier = loss.through) ∨
+    ∃ h : p + 1 - expected.atPos < inputs.length,
+      let bytes := sealPayload (p + 1) (inputs[p + 1 - expected.atPos]'h).message
+      history (states stop) (p + 1) = bytes ∧
+      (∀ loss, (states stop).lost expected.segment = some loss → p + 1 ≤ loss.through) ∧
+      ∀ {V A : Type} {src : Source B V A} {store : Store A D} {i n seg : Nat}
+        {xs : List (Chunk V A)} {s : Image A},
+        Placement line src store i n xs s → Binding store → (states stop).head = .hot seg →
+        i ≤ stop → p < n →
+        ∃ (frame : Core.Framed V) item, frame.pos = p + 1 ∧
+          src.openFrame (p + 1) bytes = some (src.basis.coordinates, frame) ∧
+          src.codec.read src.basis frame = some item ∧ xs.flatten[p]? = some item ∧
+          Retained.Serialized src.producer.orders (Retained.project []) (events xs) ∧
+          ∀ q duration available caughtUp,
+            (directory s.receipts).observe q duration available caughtUp =
+              Retained.observe (Retained.project (events xs)) q duration available caughtUp) := by
+  obtain ⟨_, _, _, _, slots⟩ := line.storage inj le collisionFree ev
+  obtain ⟨h, durable, disposition⟩ := slots (p + 1) lo hi
+  refine ⟨durable, ?_⟩
+  rcases disposition with ⟨bound, kept, _⟩ | ⟨loss, lost, below, terminal, frontier, _⟩
+  · refine Or.inr ⟨h, kept, bound, ?_⟩
+    intro V A source storage i n seg chunks image placed binding hot later inside
+    obtain ⟨frame, item, pos, opened, read, ordinal, legal, _, rows⟩ :=
+      placed.serial_history binding inj hot later inside
+    rw [kept] at opened
+    refine ⟨frame, item, pos, opened, read, ordinal, legal.serialized, ?_⟩
+    intro q duration available caughtUp
+    rw [placed.observe binding, rows]
+  · exact Or.inl ⟨loss, lost, below, terminal, frontier⟩
+
 /-- Independent openings at any two Hot frontiers along a finite history.
 The endpoints may coincide and the intervening installs need no reader.
 The first directory may be replaced by any jointly equivalent representation.

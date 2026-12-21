@@ -1224,6 +1224,9 @@ guarantee SerializableDecision {
 }
 
 guarantee DurableAcknowledgement {
+    -- RecoveredImage.serial_packet carries the quorum time bound through both outcomes of a verified packet.
+    -- A terminal loss below a member ends its guarantee of surviving bytes.
+    -- Otherwise a covering installation on that line must decode that member at its own ordinal.
     -- An acknowledgement is constructible only from a durable log receipt, and the acknowledged record survives crashes and restarts on its database identity until a declared loss ends that identity.
     -- premises: LogSegment.PrefixDurable, LogSegment.LostEndCertified.
     -- class: safety.
