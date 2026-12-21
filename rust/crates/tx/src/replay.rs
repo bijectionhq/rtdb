@@ -321,7 +321,7 @@ impl FrameSegment {
     fn of(log: &SegmentLog, lsn: Lsn) -> Self {
         let Some(seat) = log.seat() else { return Self::Unknown };
         let stand = seat.stand();
-        let Some(segment) = stand.newest_first().find(|segment| segment.genesis.base <= lsn) else { return Self::Unknown };
+        let Some((segment, _)) = stand.segment_holding(lsn) else { return Self::Unknown };
         SegmentStart::of(&segment.genesis).locate(rtdb_value::coord::Lsn(lsn.0))
     }
 }

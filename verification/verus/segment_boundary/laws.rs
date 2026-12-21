@@ -68,6 +68,60 @@ fn repeated_segment_bases() {
     assert(held.1 == 3 && end == Some(8u64));
 }
 
+// The same physical lookup feeds page reads, seated replay and the
+// checkpoint fence. No adjacency or uniqueness of segment bases is
+// assumed. A gap before all retained segments gives no seated placement.
+fn selected_boundary(
+    active: &(u64, bool), tail: &[(u64, bool)], at: Lsn, end: Lsn,
+    writer: BatchClock, position: Version, root: Option<Version>, before: bool,
+) {
+    let ghost project = |segment: (u64, bool)| segment.0;
+    let base = |segment: &(u64, bool)| -> (n: u64) ensures n == segment.0, { segment.0 };
+    let located = #[verus_spec(with Ghost(project))]
+        crate::selection::select(at.0, active, tail, base);
+    let Some((segment, last)) = located else {
+        assert(at.0 < active.0);
+        assert(forall|i: int| 0 <= i < tail@.len() ==> at.0 < #[trigger] tail@[i].0);
+        return;
+    };
+    assert(last matches Some(k) ==> at.0 <= k);
+    let selected = crate::cut::segment_start(Lsn(segment.0), segment.1);
+    let placed = selected.locate(at);
+    assert(!(placed is Unknown));
+    let cut = writer.select().section(end);
+    let read = placed.replay(&cut, at, position, root, before);
+    let issued = selected.boundary(end, end, writer.select());
+    assert((read is Ok) == (at.0 == segment.0 && issued == Ok(cut)));
+    assert((read is Ok) == (segment.1 && at.0 == segment.0 && end.0 + 1 == at.0));
+    if read.is_ok() {
+        let needed = placed.required(at, false);
+        assert(needed == if at.0 == 1 { None } else { Some(end) });
+        let named = opens(end, Some(cut));
+        assert(named);
+    }
+}
+
+// A checkpoint opens at 5, is rolled empty, then the successor writes
+// at 5. Selecting by base alone would replay that frame as a cold start.
+fn empty_roll_changes_placement(writer: BatchClock, position: Version) {
+    let active = (8u64, true);
+    let tail = [(5u64, false), (5u64, true)];
+    let ghost project = |segment: (u64, bool)| segment.0;
+    let base = |segment: &(u64, bool)| -> (n: u64) ensures n == segment.0, { segment.0 };
+    let located = #[verus_spec(with Ghost(project))]
+        crate::selection::select(5, &active, tail.as_slice(), base);
+    assert(tail@[1].0 <= 5);
+    let (selected, _) = located.unwrap();
+    assert(*selected == (5u64, true));
+    let continuing = crate::cut::segment_start(Lsn(selected.0), selected.1);
+    let earlier = crate::cut::segment_start(Lsn(tail[0].0), tail[0].1);
+    let cut = continuing.boundary(Lsn(4), Lsn(4), writer.select()).ok().unwrap();
+    let accepted = continuing.locate(Lsn(5)).replay(&cut, Lsn(5), position, Some(position), false);
+    let refused = earlier.locate(Lsn(5)).replay(&cut, Lsn(5), position, Some(position), false);
+    assert(accepted == Ok(CutReplay::Covered));
+    assert(refused == Err(Misplaced::NotFirst));
+}
+
 // The writer and replay agree on the physical predecessor independently
 // of the logical offset, installed root, and boundary payload.
 pub fn opening_at_prefix(

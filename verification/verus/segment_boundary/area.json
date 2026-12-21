@@ -85,7 +85,9 @@
     "proof::cut::SegmentStart::opening": "rust/crates/tx/src/replay/cut.rs",
     "proof::cut::SegmentStart::boundary": "rust/crates/tx/src/replay/cut.rs",
     "proof::cut::SegmentStart::locate": "rust/crates/tx/src/replay/cut.rs",
-    "proof::laws::emitted_boundary": "verification/verus/segment_boundary/laws.rs"
+    "proof::laws::emitted_boundary": "verification/verus/segment_boundary/laws.rs",
+    "proof::laws::selected_boundary": "verification/verus/segment_boundary/laws.rs",
+    "proof::laws::empty_roll_changes_placement": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
     "sealed_end_includes_successor": {

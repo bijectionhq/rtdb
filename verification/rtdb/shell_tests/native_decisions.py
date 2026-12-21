@@ -92,6 +92,18 @@ class NativeDecisions(ShellCase):
             "SegmentStart::of(&segment.genesis).locate(rtdb_value::coord::Lsn(lsn.0))",
             ("SegmentStart::of(&segment.genesis).locate(rtdb_value::coord::Lsn(segment.genesis.base.0))",))
         self.check_rejected_replacements(
+            "boundary-basis", "a seated reader distinguishes the first frame from later frames",
+            "stand.segment_holding(lsn)", ("stand.segment_holding(Lsn(1))",))
+        fence = "boundary evidence comes from the newest segment holding the first record"
+        self.check_rejected_replacements(
+            "boundary-basis", fence, "stand.segment_holding(first)", ("stand.segment_holding(end)",))
+        self.check_rejected_replacements(
+            "boundary-basis", fence, "continuing.genesis.base == first && *sealed == end",
+            ("*sealed == end", "continuing.genesis.base == first"))
+        self.check_rejected_replacements(
+            "seat-roll", "page reads use the published current segment and its tail",
+            "stand.segment_holding(from)", ("stand.segment_holding(floor)",))
+        self.check_rejected_replacements(
             "boundary-basis", "a boundary cut supersedes any pending cut and freezes every row not yet in files",
             "live.boundary().replay(through_tx)", ("Some(live.latest_completed_tx())",))
         label = "the cut replay action controls both the opening and pending state"

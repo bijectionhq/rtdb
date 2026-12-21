@@ -331,11 +331,6 @@ impl Stand {
     /// Whether no fence or unknown append outcome has been observed on this stand.
     pub fn is_current_authority(&self) -> bool { !self.fence_seen() && !self.unknown_seen() }
 
-    /// The segments a read walks, newest first.
-    pub fn newest_first(&self) -> impl Iterator<Item = &SegmentRef> {
-        once(&self.segment).chain(self.tail.iter().rev())
-    }
-
     /// The segment in this stand covering `at`, paired with its certified sealed end
     /// (`None` for the active segment, `Some(successor.predecessor_end())` for fenced tail segments).
     pub fn segment_holding(&self, at: Lsn) -> Option<(&SegmentRef, Option<Lsn>)> {

@@ -2299,12 +2299,13 @@ async fn certify_root(
 /// segment is not in the seat's tail.
 fn boundary_checkpoint(seat: &rtdb_log::segment_log::SeatedLog, end: Lsn, root: logkeeper_contract::Digest32, last_masking: Lsn) -> Result<Option<logkeeper_contract::Checkpoint>> {
     let stand = seat.stand();
-    let Some((continuing, id)) = stand.newest_first()
-        .find_map(|segment| match &segment.genesis.predecessor {
-            logkeeper_contract::Predecessor::Segment { id, end: sealed, .. } if *sealed == end => Some((segment, *id)),
-            _ => None,
-        }) else {
-        return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary root names no sealed segment of the seat that ends there"));
+    let first = next(end)?;
+    let missing = || Anomaly::from_code(crate::errors::FLUSH, "A boundary root names no sealed segment of the seat that ends there");
+    let (continuing, _) = stand.segment_holding(first).ok_or_else(missing)?;
+    let id = match &continuing.genesis.predecessor {
+        logkeeper_contract::Predecessor::Segment { id, end: sealed, .. }
+            if continuing.genesis.base == first && *sealed == end => *id,
+        _ => return Err(missing()),
     };
     let Some(sealed) = stand.tail.iter().find(|segment| segment.id == id) else { return Ok(None) };
     logkeeper_contract::Checkpoint::boundary(&continuing.genesis, sealed, root, last_masking, seat.log.verifier.as_ref())

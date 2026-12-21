@@ -5648,6 +5648,7 @@ async fn a_claim_after_an_empty_wake_segment_publishes_its_boundary_root_beside_
     // The wake continues a checkpoint. Only the next claimant continues a sealed segment.
     assert!(matches!(woken.segment_opening(), Ok(rtdb_tx::replay::SegmentOpening::Beacon)));
     let epoch = woken.authority().unwrap();
+    let empty = woken.db_log.seat().unwrap().segment();
     let error = woken.flush_writer().cut_boundary(epoch, at).await.unwrap_err();
     assert_eq!(error.code, crate::errors::FLUSH);
     assert_eq!(woken.state().head, at);
@@ -5656,6 +5657,10 @@ async fn a_claim_after_an_empty_wake_segment_publishes_its_boundary_root_beside_
     let (mut second, _) = fail_over(&cell, &log, [2; 32]).await;
     let g = segment(&handle).await;
     assert_eq!(g.genesis.predecessor_end(), at, "the empty wake segment ends at the park root");
+    assert_eq!(empty.genesis.base, g.genesis.base);
+    assert_ne!(empty.id, g.id);
+    let stand = second.db_log.seat().unwrap().stand();
+    assert_eq!(stand.segment_holding(g.genesis.base).unwrap().0.id, g.id);
     assert_eq!(first_cut(&second, &g), Some(rtdb_fold_persisted::sections::FlushCut::Boundary { end: boundary_of(&g), through_tx: None }));
     assert_eq!(rtdb_fold_persisted::durable_roots::object_keys_at(cell.store.as_ref(), DATABASE, at).await.unwrap().len(), 2,
         "the boundary root sits beside the park root object");

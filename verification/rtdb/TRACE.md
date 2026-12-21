@@ -1393,6 +1393,11 @@ Its end is absent for the active segment and otherwise exactly one before the im
 Missing selection means every retained base exceeds the request.
 The `segment_boundary` proof `selected_probe` connects the located base, page limit, next position after puncture and trim decision.
 `repeated_segment_bases` checks both identity and end after a repeated base.
+Page reads, seated frame placement and boundary checkpoint construction all call `Stand::segment_holding`.
+The checkpoint caller looks up the first position after the promised end and requires the selected segment to start there and carry that exact predecessor end.
+`selected_boundary` proves that replay of a boundary at any retained position succeeds exactly at the selected segment's base when its writer could emit that boundary.
+`empty_roll_changes_placement` exhibits a checkpoint segment and its empty roll at the same base.
+Only the newer segment admits the boundary, even under a covering root.
 The projection still depends on the stand being the intended authenticated snapshot.
 
 `SegmentLog::read_retained_prefix` derives the next position from the actual decoded prefix.
