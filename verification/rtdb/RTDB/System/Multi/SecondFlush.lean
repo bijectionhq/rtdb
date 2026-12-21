@@ -1,0 +1,136 @@
+import RTDB.System.Multi.RootPublication
+import RTDB.System.Multi.SuccessorRun
+
+set_option autoImplicit false
+
+namespace RTDB.System.Multi.SecondFlush
+
+open RootPublication
+open _root_.RTDB.Writer.RootLife (acceptsCoverage)
+open _root_.Logkeeper.Ideal (BatchSeal Evidence)
+
+noncomputable section
+
+/-- Prefix of RootPublication.two_cuts, exposing the actual pending cut at each step.
+The beacon projects the occupancy of coverage only. RootLife checks its reference. -/
+def opening : Schedule.RS := ⟨6, ⟨6, 6, 220⟩, 0, 0, none, none, true, true⟩
+def afterB := Schedule.absorb (Schedule.absorb opening .boundary) (.tx (.at .terminal 222))
+def afterTable := Schedule.absorb afterB (.file .material)
+def predecessor : Schedule.Root := ⟨opening.lsn, 0, opening.stamp, 0⟩
+def afterRoot := Schedule.absorb afterTable (.publish predecessor)
+def tip := Schedule.absorb afterRoot .beacon
+def frozen := Schedule.absorb tip .cut
+def successor : Schedule.Root := ⟨tip.lsn, 0, tip.stamp, 0⟩
+def finished := Schedule.absorb
+  (Schedule.absorb (Schedule.absorb frozen (.file .material)) (.publish successor)) .beacon
+
+theorem replay :
+    Schedule.replay Schedule.verify opening
+      [.boundary, .tx (.at .terminal 222), .file .material, .publish predecessor, .beacon] =
+        some tip ∧
+    afterTable.cut = some ⟨6, opening.stamp, true⟩ ∧ afterRoot.cut = none ∧
+    tip.stamp = ⟨7, 8, 222⟩ ∧ frozen.cut = some ⟨11, tip.stamp, false⟩ ∧
+    Schedule.replay Schedule.verify tip [.cut, .file .material, .publish successor, .beacon] =
+      some finished ∧ finished = ⟨15, tip.stamp, 0, 0, none, some successor, false, false⟩ :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Park bypasses the policy thresholds, but cannot create a completed live transaction.
+In this timed singleton projection every dirty suffix has one completed timed row.
+The result selects only a *new* Own, excluding resumption of an existing upload. -/
+def beginCut (s : Schedule.RS) : Option Nat :=
+  if s.cut.isNone && s.dirty then some (s.stamp.row + 40) else none
+
+theorem active (s : Schedule.RS) (c : Schedule.Cut) (pending : s.cut = some c) :
+    beginCut s = none := by simp [beginCut, pending]
+
+theorem no_completion :
+    beginCut afterB = none ∧ beginCut afterTable = none ∧
+    beginCut tip = some 48 ∧ finished.stamp = tip.stamp ∧ beginCut finished = none :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+/-- The append uses the held writer itself. The replay projection must agree at the lock,
+and the old reservation no longer suffices after the append. -/
+theorem locked (r : Reservation 2 11) (same : r.writer.rs = tip) :
+    Schedule.Appends r.writer .cut ∧
+    (Schedule.advance r.writer .cut).rs = frozen ∧
+    ¬ Schedule.HeldPrefix (Schedule.advance r.writer .cut) r.window 2 2 r.appliedEpoch 11 (some 2) := by
+  have allowed : Schedule.canAppend Schedule.fixed r.writer :=
+    ⟨Schedule.seatPhase_serving r.held.1, Or.inl (by rw [same] <;> rfl)⟩
+  have emits : Schedule.advance r.writer .cut = r.writer.emit .cut := by
+    change Schedule.W.onFlush Schedule.fixed r.writer = _
+    have guard : Schedule.canAppend Schedule.fixed r.writer ∧ r.writer.rs.cut = none ∧
+        r.writer.rs.dirty = true := ⟨allowed, by rw [same] <;> rfl, by rw [same] <;> rfl⟩
+    rw [Schedule.W.onFlush, if_pos guard]
+  have state : (Schedule.advance r.writer .cut).rs = frozen := by
+    rw [emits]
+    change Schedule.absorb r.writer.rs .cut = frozen
+    rw [same] <;> rfl
+  refine ⟨?_, state, ?_⟩
+  · unfold Schedule.Appends
+    rw [emits]
+    exact ⟨rfl, rfl⟩
+  · intro stale
+    have atTip := stale.2.2.2.1
+    rw [state] at atTip
+    exact (by decide : (11 : Nat) ≠ 12) atTip
+
+variable {R : Type} (row : Nat → R) (first data : R) (suffix : Nat → R)
+
+def payload : Nat × BatchSeal (List R) :=
+  (tip.stamp.row + 40, SuccessorRun.attested11 row first data suffix)
+
+theorem frame :
+    (tip.frame 2 11 .cut).map (Schedule.Frame.shift 40) =
+      some ⟨2, 12, 52, .cut (payload row first data suffix).2.last
+        (payload row first data suffix).1, 48, 222, 51, 222, 12⟩ := rfl
+
+theorem seal_tip :
+    let seal := (payload row first data suffix).2
+    SuccessorRun.liveGen.base ≤ tip.lsn ∧ seal.last = tip.lsn ∧
+    (Evidence.committed 2 seal).Installed HistoryA.hash []
+      (SuccessorRun.through11 row first data suffix) tip.lsn seal.chain :=
+  ⟨show 7 ≤ 11 by decide, rfl, SuccessorRun.installed11 row first data suffix⟩
+
+def book (a : Nat) (old : List R) (c : Checks) :=
+  (boundary a).finish old ⟨0, NativePublication.empty (List R)⟩ c
+
+/-- A returned register image or a fresh read of that image. No observation means
+that this schedule cannot proceed. Rust clears the pending cut at RootPublish. -/
+def observed (a ref : Nat) (read : Option (NativePublication.Tagged (List R))) :
+    Option (List R × (Nat × BatchSeal (List R))) :=
+  if acceptsCoverage ⟨6, a⟩ 10 11 ⟨6, a⟩ ref then
+    read.bind fun image => ((image.value.roots 6).winner).bind fun winner =>
+      (beginCut tip).map fun tx => (winner, tx, SuccessorRun.attested11 row first data suffix)
+  else none
+
+theorem selected (a : Nat) (old : List R) (c : Checks) (ok : c.accepts = true)
+    (r : Reservation 2 11) :
+    observed row first data suffix a 10 (some (book a old c)) =
+      some (old, payload row first data suffix) ∧
+    r.window.position = 12 ∧ ((book a old c).value.roots 6).winner = some old := by
+  have won : ((book a old c).value.roots 6).winner = some old := by
+    unfold book Plan.finish
+    rw [if_pos ok]
+    exact winner (p := boundary a) (prior := ⟨0, NativePublication.empty (List R)⟩)
+      (catalog := old) (Nat.zero_le 2) rfl rfl (show 6 ≤ 8 by decide)
+  refine ⟨?_, r.next, won⟩
+  have linked : acceptsCoverage ⟨6, a⟩ 10 11 ⟨6, a⟩ 10 = true := by
+    simp [acceptsCoverage, RTDB.Writer.RootLife.precedes]
+  rw [observed, if_pos linked]
+  simp only [Option.bind_some, won] <;> rfl
+
+theorem wrong_cover (a : Nat) (read : Option (NativePublication.Tagged (List R))) :
+    observed row first data suffix a 9 read = none := by
+  simp [observed, acceptsCoverage]
+
+theorem lost_reply (a : Nat) (old : List R) (c : Checks) (ok : c.accepts = true)
+    (r : Reservation 2 11) :
+    observed row first data suffix a 10 none = none ∧
+    ((book a old c).value.roots 6).winner = some old ∧
+    observed row first data suffix a 10 (some (book a old c)) =
+      some (old, payload row first data suffix) := by
+  obtain ⟨read, _, won⟩ := selected row first data suffix a old c ok r
+  exact ⟨by simp [observed], won, read⟩
+
+end
+end RTDB.System.Multi.SecondFlush

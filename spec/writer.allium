@@ -936,6 +936,9 @@ rule FlushOnBytesOrAge {
     -- Preparation keeps the original cut metadata throughout retention planning and commit.
     -- If the cut already names the unchanged catalog, both publication paths use its immutable image and original publication facts.
     -- The actor registers the pending root and stores the certified checkpoint before checking the erase ledgers again and ordering RootPublish.
+    -- Applying the matching RootPublish clears the pending cut even if the caller later loses the registration reply.
+    -- In the observed two-flush schedule a reply or fresh read identifies the first winner before the next Own.
+    -- Coverage consumes a position without supplying a new completed transaction for another cut.
     -- An outstanding boundary cut finishes before a new Own cut freezes the last transaction and seals the immediately preceding physical tip, including intervening controls.
     -- Each leased table group and root publication needs strictly more than the commit margin at its own check.
     -- A changed lineage mark or a required sketch drop after the put leaves the object pending without authorizing RootPublish.
