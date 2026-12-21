@@ -108,6 +108,9 @@ entity LogSegment {
         -- The fence bounds positions, not time. Keeper a admits 9, then a and b are fenced with end 9, then c admits 9: 9 becomes effective after the fence, and the successor keeps it.
         -- System.Multi.PriorWriter derives end six from the retained writer fact at step 29 and the absence of a later write at collection.
         -- Only fenced replies for segment 1 in invocation 1 count here, and replication through the selected end is a separate guard.
+        -- System.Multi.TenureAllocation uses separate invocation, genesis, key slot and draw history at the predecessor.
+        -- The modeled two-record successor needs both positions within its genesis and the writer position bound.
+        -- A fresh Compose proposal cannot replace the scoped delivery or either keeper vote.
         -- The five provider steps give no elapsed-time evidence for FenceRequiresQuiet.
         -- A minority admission of seven can raise the fence maximum without establishing replication, quorum admission or a writer fact at seven.
         -- After two permanent slot losses, old fenced replies still bound admissions but cannot establish a fresh quorum.
