@@ -76,23 +76,28 @@ impl TextPredicate {
     fn select(&self, name: &str, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
         memory: &Arc<MemoryBudget>) -> Option<PredicateSelection> {
         let handle = rows.first()?.source.0;
-        if rows.iter().any(|row| row.source.0 != handle) { return None; }
         let batch = batches.get(handle as usize)?;
         let operations = batch.view().operations().ok()?;
         let DataType::Union(fields, _) = operations.data_type() else { return None };
         let (put, _) = fields.iter().find(|(_, field)| field.name() == "put")?;
         if rows.iter().any(|row| {
             let at = row.source.1 as usize;
-            at >= operations.len() || operations.type_id(at) != put
+            row.source.0 != handle || at >= operations.len() || operations.type_id(at) != put
         }) { return None; }
         let (literal, prefix) = match self {
             Self::Equal(text) => (text, false),
             Self::Prefix(text) => (text, true),
         };
-        let _scratch = memory.try_reserve(literal.len().checked_mul(4)?.checked_add(4096)?)?;
         let column = batch.compressed_text(name)?;
-        let matches = column.prepare(literal.as_bytes(), prefix);
-        PredicateSelection::from_bits(rows.iter().map(|row| matches(operations.value_offset(row.source.1 as usize))), memory).ok()
+        PredicateSelection::build(rows.len(), memory, |bits| {
+            for row in rows {
+                let at = row.source.1 as usize;
+                let keep = column.matches(operations.value_offset(at), literal.as_bytes(), prefix)
+                    .ok_or_else(|| invalid(crate::errors::EVENT_SCHEMA, "Invalid compressed put cell"))?;
+                bits.append(keep);
+            }
+            Ok(())
+        }).ok()
     }
 }
 
@@ -1755,6 +1760,56 @@ mod pruning_tests {
             let selected = predicate.select("text", &rows, &batches, &memory).unwrap();
             for (i, keep) in bits.into_iter().enumerate() { assert_eq!(selected.contains(i), keep); }
         }
+    }
+
+    #[test]
+    fn resolved_text_tail_skips_a_delete_and_discards_incomplete_masks() {
+        let memory = MemoryBudget::new(8 << 20);
+        let mut fields = schema_fields(false);
+        fields.insert("text".into(), LogicalType::Scalar(ScalarType::Utf8));
+        let mut events: Vec<_> = (0..128u8).map(|i| {
+            let mut event = put_event(Iid([i; 16]), 1, (0, 10), b"a", 1, &[]);
+            let StoredOperation::Put(cells) = &mut event.operation else { unreachable!() };
+            cells.insert("text".into(), Value::Utf8(if i == 1 { "" } else { "café☀" }.into()));
+            event
+        }).collect();
+        events.insert(0, delete_event(Iid([0; 16]), 2, (0, 10)));
+        let batch = IndexBatch::new(build_event_batch(&events, Some(fields), None).unwrap(), &memory).unwrap();
+        let batches = [batch];
+        let resolve = |cut| {
+            let bounds = TemporalBounds {
+                valid_time: Interval::at(Timestamp(5)).unwrap(),
+                system_time: Interval::at(Timestamp(cut)).unwrap(),
+            };
+            let mut resolver = HistoryResolver::new_in(bounds, false, Arc::clone(&memory));
+            let mut visible = Vec::new();
+            for (position, header) in batches[0].headers().iter().enumerate() {
+                visible.extend(resolver.resolve(header, (0u32, position as u32)).unwrap());
+            }
+            visible
+        };
+        let before = resolve(1);
+        let after = resolve(2);
+        assert_eq!(before[0].source, (0, 1));
+        assert_eq!(after[0].source, (0, 2));
+        let mut rows: Vec<_> = (0..65).map(|i| after[if i % 2 == 0 { 126 } else { 0 }].clone()).collect();
+        let prefix = TextPredicate::Prefix("café".into());
+        assert_eq!(prefix.select("text", &before, &batches, &memory).unwrap().count(), 127);
+        assert_eq!(prefix.select("text", &after, &batches, &memory).unwrap().count(), 126);
+        for (predicate, even) in [(&prefix, true), (&TextPredicate::Equal(String::new()), false)] {
+            let mask = predicate.select("text", &rows, &batches, &memory).unwrap();
+            mask.validate_len(65).unwrap();
+            assert_eq!(mask.count(), if even { 33 } else { 32 });
+            for i in 0..65 { assert_eq!(mask.contains(i), (i % 2 == 0) == even); }
+        }
+        rows.push(after[0].clone());
+        rows.last_mut().unwrap().source = (0, 0);
+        assert!(prefix.select("text", &rows, &batches, &memory).is_none());
+        rows.last_mut().unwrap().source = (0, 129);
+        assert!(prefix.select("text", &rows, &batches, &memory).is_none());
+        assert!(gather(&rows, &batches, &[], &memory, |_| Ok(None)).is_err());
+        rows.last_mut().unwrap().source = (1, 2);
+        assert!(prefix.select("text", &rows, &batches, &memory).is_none());
     }
 
     fn published_trie(key: &TrieKey, seq: u64, stats: rtdb_format::trie::proto::TrieMetadata) -> CatalogTrie {

@@ -18,6 +18,11 @@
 -- Neither an origin position nor an advisory shared epoch authenticates the surrounding read cut.
 -- After visibility resolution, UTF-8 equality and case-sensitive literal prefix scans may compare compressed put cells directly.
 -- A prefix ending inside a symbol matches that symbol when all bytes through the end of the prefix agree.
+-- Each resolved put occurrence selects its own column dictionary and dense operation offset, including repeated positions in a short final bitmap.
+-- A dictionary code emits its bytes and 255 quotes one following byte, even when a UTF-8 scalar spans tokens.
+-- Equality requires simultaneous exhaustion and an empty prefix accepts every present string including the empty string.
+-- A missing code, dangling escape or unavailable cell invalidates the whole accelerated mask even after a decisive comparison.
+-- The ordinary gather and bound evaluator then determine the answer or refusal, without reviving shadowed or deleted puts.
 -- At every retained cut the point index and ordered row scan expose the same event history, including deletes and purged slots.
 -- A replacement publishes one complete slot sequence under the full place and id in both indexes.
 -- Splitting a bucket changes no retained cut, and a hash match alone never identifies a row.

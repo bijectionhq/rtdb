@@ -55,6 +55,9 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
             batch => batch,
         };
         let (op, custody, legs) = &mut batches[batch];
+        if position >= op.len() {
+            return Err(invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved event exceeds its batch"));
+        }
         let leg = op.type_id(position);
         let source = match legs.iter().find(|(known, _)| *known == leg) {
             Some((_, source)) => *source,
@@ -65,7 +68,11 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
                 sources.len() - 1
             }
         };
-        cells.push((source, op.value_offset(position)));
+        let offset = op.value_offset(position);
+        if offset >= sources[source].put.len() {
+            return Err(invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved put exceeds its document column"));
+        }
+        cells.push((source, offset));
     }
     let cells = Arc::new(cells);
     let base = columns.len().checked_mul(size_of::<Column>())

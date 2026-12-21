@@ -70,6 +70,18 @@ False and unknown both drop the occurrence, leaving its effect on older versions
 A mixed fragment predicate stays at the coordinator so a later portable conjunct cannot move ahead of an earlier guard.
 An observed cancellation aborts the pull, including at a queued morsel or exhaustion.
 
+For a single UTF-8 equality or case-sensitive literal prefix, `TextPredicate::select` uses each resolved operation’s dense put offset.
+A later delete can leave the same physical text in the batch while removing its handle from the group.
+`IndexBatch::compressed_text` retains one funded, non-null string column per batch, so identical codes in different batches can denote different bytes.
+`FsstSymbolTable::visit` feeds the same symbol slices and escaped bytes to decoding and comparison.
+Comparison keeps an unmatched literal suffix or a mismatch and validates through the last token in either case.
+This costs one pass through every selected occurrence’s encoded bytes with constant comparison space and one bitmap bit per occurrence, including repeats.
+It trades early exits on mismatches for full stream validation and removes literal encoding and crossing tables.
+A missing offset, malformed token or denied allocation discards the speculative mask before any handles are removed.
+Ordinary gather and the bound program can still fail.
+`RTDB.Query.EncodedText.compare_decoded` covers arbitrary tokenizations and `grouped_comparison` applies it to the covered source groups.
+The correspondence of the immutable Arrow cells to the encoder input, budget admission and cancellation remain production obligations.
+
 `RTDB.Query.SearchVisibility.filtered_fold_exact_iff` characterizes complete selection over ordered history.
 `filter_exact_iff` characterizes occurrence-preserving pushdown and `projected_fold_iff` requires each planned slot to have succeeded as well as coverage of true visible rows.
 `identity_fold` derives coverage from literal membership and forward row keying, without needing injectivity.

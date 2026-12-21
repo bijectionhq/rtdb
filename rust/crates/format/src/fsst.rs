@@ -85,18 +85,35 @@ impl FsstSymbolTable {
         output
     }
 
-    /// Reject a dangling escape or a code missing from this table.
-    pub fn decompress(&self, encoded: &[u8]) -> Option<Vec<u8>> {
-        let mut output = Vec::new();
+    fn visit(&self, encoded: &[u8], mut emit: impl FnMut(&[u8])) -> Option<()> {
         let mut stream = encoded.iter();
         while let Some(&code) = stream.next() {
             if code == ESC {
-                output.push(*stream.next()?);
+                emit(std::slice::from_ref(stream.next()?));
             } else {
-                output.extend_from_slice(self.symbols.get(code as usize)?.slice());
+                emit(self.symbols.get(code as usize)?.slice());
             }
         }
+        Some(())
+    }
+
+    /// Reject a dangling escape or a code missing from this table.
+    pub fn decompress(&self, encoded: &[u8]) -> Option<Vec<u8>> {
+        let mut output = Vec::new();
+        self.visit(encoded, |bytes| output.extend_from_slice(bytes))?;
         Some(output)
+    }
+
+    fn compare(&self, encoded: &[u8], literal: &[u8], prefix: bool) -> Option<bool> {
+        // A mismatch settles the value, but only a complete stream settles validity.
+        let mut remaining = Some(literal);
+        self.visit(encoded, |bytes| {
+            remaining = remaining.and_then(|rest| {
+                let compared = if prefix { &bytes[..bytes.len().min(rest.len())] } else { bytes };
+                rest.strip_prefix(compared)
+            });
+        })?;
+        Some(remaining == Some(&[]))
     }
 }
 
@@ -122,65 +139,52 @@ impl FsstStringColumn {
 
     pub fn encoded_bytes(&self) -> usize { self.data.len() }
 
+    fn encoded(&self, row: usize) -> Option<&[u8]> {
+        let offsets = self.offsets.get(row..)?.get(..2)?;
+        self.data.get(offsets[0]..offsets[1])
+    }
+
     pub fn decode(&self, row: usize) -> Option<Vec<u8>> {
-        let start = *self.offsets.get(row)?;
-        self.table.decompress(&self.data[start..*self.offsets.get(row + 1)?])
+        self.table.decompress(self.encoded(row)?)
     }
 
     pub fn retained_bound(&self) -> usize {
         self.data.capacity() + self.offsets.capacity() * size_of::<usize>() + 32768
     }
 
-    pub fn equal(&self, literal: &[u8]) -> impl Iterator<Item = usize> + '_ {
-        let matches = self.prepare(literal, false);
-        (0..self.offsets.len() - 1).filter(move |&i| matches(i))
-    }
-
-    pub fn prefix(&self, literal: &[u8]) -> impl Iterator<Item = usize> + '_ {
-        let matches = self.prepare(literal, true);
-        (0..self.offsets.len() - 1).filter(move |&i| matches(i))
-    }
-
-    /// The returned predicate accepts physical row offsets in this column.
-    pub fn prepare<'a>(&'a self, literal: &[u8], prefix: bool) -> impl Fn(usize) -> bool + use<'a> {
-        let encoded = self.table.compress(literal);
-        // Longest-match encoding can first diverge only at a token spanning
-        // the end of the literal. Compile those alternatives once per scan.
-        let mut crossings = Vec::new();
-        let (mut raw, mut pos) = (0, 0);
-        while prefix && pos < encoded.len() {
-            let suffix = &literal[raw..];
-            if suffix.len() < WIDTH {
-                let mut allowed = [false; 256];
-                for (id, symbol) in self.table.symbols.iter().enumerate() {
-                    let bytes = symbol.slice();
-                    allowed[id] = bytes.len() > suffix.len() && bytes.starts_with(suffix);
-                }
-                crossings.push((pos, allowed));
-            }
-            if encoded[pos] == ESC {
-                pos += 2;
-                raw += 1;
-            } else {
-                raw += self.table.symbols[encoded[pos] as usize].len as usize;
-                pos += 1;
-            }
-        }
-        move |i| {
-            let Some(&start) = self.offsets.get(i) else { return false };
-            let Some(&end) = self.offsets.get(i + 1) else { return false };
-            let row = &self.data[start..end];
-            if !prefix { return row == encoded.as_slice(); }
-            row.starts_with(&encoded) || crossings.iter().any(|(at, allowed)| {
-                row.get(*at).is_some_and(|&code| allowed[code as usize]) && row[..*at] == encoded[..*at]
-            })
-        }
+    /// None invalidates the entire speculative selection, including earlier bits.
+    pub fn matches(&self, row: usize, literal: &[u8], prefix: bool) -> Option<bool> {
+        self.table.compare(self.encoded(row)?, literal, prefix)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comparison_uses_the_local_dictionary_and_validates_the_whole_row() {
+        let a = FsstSymbolTable::train(&["café☀"; 4]);
+        let b = FsstSymbolTable::train(&["abcdefgh"; 4]);
+        let word = "café☀".as_bytes();
+        let code = a.compress(word);
+        assert_eq!(code, b.compress(b"abcdefgh"));
+        assert_eq!(a.compare(&code, "café".as_bytes(), true), Some(true));
+        assert_eq!(b.compare(&code, "café".as_bytes(), true), Some(false));
+        let escaped: Vec<_> = word.iter().flat_map(|&byte| [ESC, byte]).collect();
+        assert_eq!(a.compare(&escaped, word, false), Some(true));
+        for n in 0..=word.len() {
+            assert_eq!(a.compare(&code, &word[..n], true), Some(true));
+            assert_eq!(a.compare(&code, &word[..n], false), Some(n == word.len()));
+        }
+        let empty = FsstStringColumn::new(&[b""]);
+        assert_eq!(empty.matches(0, b"", false), Some(true));
+        assert_eq!(empty.matches(usize::MAX, b"", true), None);
+        for bad in [vec![ESC, b'a', ESC], vec![ESC, b'a', 0]] {
+            assert_eq!(empty.table.compare(&bad, b"a", true), None);
+            assert_eq!(empty.table.compare(&bad, b"x", false), None);
+        }
+    }
 
     #[test]
     fn escaped_binary_and_invalid_streams() {
@@ -201,7 +205,7 @@ mod tests {
         assert_eq!(a.data, b.data);
         assert_eq!(a.encoded_bytes(), 64 * 128);
         for n in 0..=32 {
-            assert_eq!(a.prefix(&rows[0][..n]).count(), rows.len());
+            assert!((0..rows.len()).all(|i| a.matches(i, &rows[0][..n], true) == Some(true)));
         }
     }
 
@@ -223,8 +227,10 @@ mod tests {
             assert_eq!(column.decode(i).as_ref(), Some(row));
             for n in 0..=row.len() {
                 let key = &row[..n];
-                assert!(column.equal(key).eq((0..rows.len()).filter(|&j| rows[j].as_slice() == key)));
-                assert!(column.prefix(key).eq((0..rows.len()).filter(|&j| rows[j].starts_with(key))));
+                for (j, value) in rows.iter().enumerate() {
+                    assert_eq!(column.matches(j, key, false), Some(value.as_slice() == key));
+                    assert_eq!(column.matches(j, key, true), Some(value.starts_with(key)));
+                }
             }
         }
     }

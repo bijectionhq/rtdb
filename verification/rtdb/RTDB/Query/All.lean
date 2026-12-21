@@ -1,6 +1,7 @@
 import RTDB.Query.ByteKeyRange
 import RTDB.Query.Controls
 import RTDB.Query.DelegatedScan
+import RTDB.Query.EncodedText
 import RTDB.Query.ExplicitSession
 import RTDB.Query.LimitOpen
 import RTDB.Query.MemoryAdmission

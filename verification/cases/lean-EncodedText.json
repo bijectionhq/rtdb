@@ -1,0 +1,35 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": ["verification/rtdb/RTDB/Query/EncodedText.lean"],
+    "files": ["verification/rtdb/RTDB/Query/EncodedText.lean"]
+  },
+  "cases": [
+    {
+      "name": "lean-encoded-text-baseline",
+      "expect": {"axiom_reports": "at-least-one"}
+    },
+    {
+      "name": "lean-encoded-text-reuse-foreign-dictionary",
+      "expect": {"failed_theorems": ["dictionary_and_tail_controls"]},
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Query/EncodedText.lean",
+          "find": "compareStream b [0] [195, 169] true",
+          "replace": "compareStream a [0] [195, 169] true"
+        }
+      ]
+    },
+    {
+      "name": "lean-encoded-text-ignore-dangling-escape",
+      "expect": {"failed_theorems": ["dictionary_and_tail_controls"]},
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Query/EncodedText.lean",
+          "find": "compareStream a [0, 255] [] true = none",
+          "replace": "compareStream a [0, 255] [] true = some true"
+        }
+      ]
+    }
+  ]
+}
