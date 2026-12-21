@@ -2300,6 +2300,36 @@ def plainFingerprint (c : RetryCodec) (place : Option (Vector UInt8 4)) (body : 
   | none => c.canonicalDigest (plainCanonical place body tag)
   | some intent => bindAdmission c intent tag
 
+/-- Projection after native key decoding and feature normalization.
+The scope comes from the route. Ticket and horizon are the two parts
+of one ledger key. The place codec relates Slot.anchor to the wire. -/
+def plainRequest (placeBytes : UInt32 → Vector UInt8 4) (anchor : Option UInt32)
+    (scope : Option Digest) (ticket : List UInt8) (horizon : Option Time)
+    (body : List UInt8) (tag intent : Option Digest) : Request :=
+  let identity := match intent with
+    | none => plainCanonical (anchor.map placeBytes) body tag
+    | some original => original.toList
+  ⟨⟨anchor, scope, none, false, ticket, horizon⟩, identity, none, none, none, [], none, tag⟩
+
+/-- In the plain append branch of decide_request the canonical record
+and retry identity can differ. On a session retry even a new resolution
+body is immaterial. Without an override the same normalized body suffices.
+Validation and missed resolutions return answers and supply no append. -/
+theorem plain_append (c : RetryCodec) (placeBytes : UInt32 → Vector UInt8 4)
+    (anchor : Option UInt32) (scope : Option Digest) (ticket : List UInt8)
+    (horizon : Option Time) (body retryBody : List UInt8) (tag intent : Option Digest)
+    (s : State A) (t : Turn A) (tx : Tx A)
+    (input : t.request = plainRequest placeBytes anchor scope ticket horizon body tag intent)
+    (made : judge s t = .append tx) (ordinary : intent = none → retryBody = body) :
+    tx.request = plainRequest placeBytes anchor scope ticket horizon retryBody tag intent ∧
+    plainFingerprint c (anchor.map placeBytes) body tag intent =
+      plainFingerprint c (anchor.map placeBytes) retryBody tag intent := by
+  have committed := (judge_append s t tx made).2.2.1.symm.trans input
+  rw [committed]
+  cases intent with
+  | none => rw [ordinary rfl] <;> exact ⟨rfl, rfl⟩
+  | some original => exact ⟨rfl, rfl⟩
+
 theorem session_needs_intent (c : RetryCodec) (place : Option (Vector UInt8 4)) (bytes : List UInt8)
     (x y : Digest) (different : x ≠ y) :
     plainFingerprint c place bytes none (some x) ≠ plainFingerprint c place bytes none (some y) :=

@@ -183,6 +183,7 @@
 -- The canonical request retains only the commitment and a forwarded live request presents that commitment's original payload for verification.
 -- A forwarded present tag must agree with both the recorded permit and the canonical commitment.
 -- Plain retry hashes the anchored encoding unless a separate session intent supplied the base.
+-- Re-resolving that session may change the guarded body while preserving its scoped key, intent and admission commitment.
 -- Ordinary Submit binds lineage, fence premises and custody before the optional tag.
 -- At a comparable occupied slot, agreement with symbolic retry requires separation only for the two different requests under comparison.
 -- Fingerprint equality alone never establishes the database, anchor, namespace or principal-scoped retry key.
