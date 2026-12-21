@@ -247,7 +247,7 @@ pub fn reaction_id(bytes: &[u8]) -> Option<Uuid> {
 }
 
 /// The R63 row address reserved for a reaction wake.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
 pub struct ReactionAddress(RowAddress);
 
 impl ReactionAddress {

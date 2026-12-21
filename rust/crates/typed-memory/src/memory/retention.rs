@@ -535,3 +535,52 @@ impl MemoryDatabase {
         Ok(self.timed_cut(floor, &self.history[&floor].state))
     }
 }
+
+/// The armed index is derived from the holds. Fork leases belong to the live family.
+#[derive(Clone)]
+pub(super) struct FrozenPins {
+    floor: u64,
+    holds: Shared<BTreeMap<String, HistoryPinState>>,
+    witnessed_lo: Option<Timestamp>,
+    refused: Shared<BTreeMap<Digest, Timestamp>>,
+    closed: ClosedPins,
+}
+
+impl Retention {
+    pub(super) fn freeze(&self) -> FrozenPins {
+        FrozenPins {
+            floor: self.floor, holds: self.holds.clone(), witnessed_lo: self.witnessed_lo,
+            refused: self.refused.clone(), closed: self.closed.clone(),
+        }
+    }
+
+    pub(super) fn decode_snapshot(input: &mut &[u8], floor: u64, head: u64) -> Result<Self> {
+        let (holds, witnessed_lo, refused, closed): (BTreeMap<String, HistoryPinState>, _, _, _) = snapshot_read!(input);
+        let mut pins = Self {
+            floor, witnessed_lo, refused: Shared(Arc::new(refused)),
+            closed: ClosedPins::restore(closed).ok_or_else(super::snapshot::invalid)?,
+            ..Self::default()
+        };
+        for (name, pin) in holds {
+            if pin.after.is_some_and(|at| !(floor..=head).contains(&at)) || pin.at.is_some_and(|at| at > head) {
+                return Err(super::snapshot::invalid());
+            }
+            pins.install(name, pin);
+        }
+        Ok(pins)
+    }
+}
+
+impl FrozenPins {
+    pub(super) fn floor(&self, head: u64, state: &super::State) -> u64 {
+        self.holds.values().filter_map(|pin| pin.after)
+            .chain(state.reaction_history_after().map(|version| version.0))
+            .fold(head, u64::min).max(self.floor)
+    }
+
+    pub(super) fn encode(&self, out: &mut Vec<u8>) -> Result<()> {
+        let closed: BTreeMap<_, _> = self.closed.entries().collect();
+        snapshot_write!(out, (&*self.holds, self.witnessed_lo, &*self.refused, closed));
+        Ok(())
+    }
+}

@@ -1,4 +1,9 @@
 -- allium: 3
+-- A standalone embedded checkpoint freezes the materialized head and the suffix from the oldest feed or reaction hold, as if collecting through the head.
+-- Each retained cut preserves its winning valid slices, occupancy extents, change evidence and structural epochs.
+-- Reopening authenticates the complete frame under the original token key before installing any state.
+-- The erase ledger, generation floors, retry outcomes, reservations and pin register survive reopening.
+-- Linked families require coordinated recovery and refuse a standalone checkpoint.
 -- An in-memory string column encodes each row independently with its own column dictionary of up to 255 symbols of one to eight bytes.
 -- Code 255 escapes the following literal byte and longest matching symbols take precedence.
 -- A table fixes its valid mode at definition, with wire values zero for None, one for Period and two for Instant.

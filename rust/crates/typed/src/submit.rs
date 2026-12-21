@@ -1603,7 +1603,7 @@ pub fn erasure_of(id: [u8; 16]) -> Option<(Version, u32)> {
     (position > 0).then_some((Version(position), ordinal))
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Recorded {
     Applied {
         head: Head,
@@ -1685,7 +1685,7 @@ pub enum CopyPresence {
 /// Changes at a guard's places after its basis, including whole-table changes (restore or schema).
 /// For this guard, an identical image already recorded at an earlier or equal in-window position
 /// also witnesses its subsequent removal. Never reuse that summary for a different basis.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TableChanges {
     pub images: Vec<(Version, Row)>,
     /// A selected address and valid slice whose image an ordered erase removed.

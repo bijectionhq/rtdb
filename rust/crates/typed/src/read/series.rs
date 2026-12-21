@@ -50,6 +50,13 @@ pub struct IndexedTimeline {
 }
 
 impl IndexedTimeline {
+    /// Build range evidence directly from the resolved sample starts at a retained cut.
+    pub fn from_timeline(rows: Timeline) -> Self {
+        let mut index = range::Index::default();
+        for (version, sample) in rows.values() { index.put(*version, sample); }
+        Self { rows, index }
+    }
+
     pub fn apply(&mut self, version: Version, reduction: &Reduction) {
         for (lo, hi) in reduction.displaced() { self.index.remove(lo, hi); }
         reduction.overlay(&mut self.rows, |sample| {

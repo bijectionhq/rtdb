@@ -37,7 +37,7 @@ pub struct SectionKey {
 pub type IndexDelta = BTreeMap<SectionKey, Vec<SignedEntry>>;
 
 /// Whether an entry asserts or retracts its version's entry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Sign {
     Minus,
     Plus,
@@ -54,7 +54,7 @@ impl Sign {
 
 /// The additive summary of a set of entries: rows, a length (a text document's token count, or a term's frequency)
 /// and one unscaled sum per measure. A stored entry uses the 128-bit contribution type.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Summary {
     pub rows: i64,
     pub length: i64,
@@ -80,6 +80,11 @@ impl Summary {
 }
 
 impl WideSummary {
+    /// Recover full-width contributions without narrowing through a stored entry.
+    pub fn from_le_sums(rows: i128, length: i128, sums: Vec<[u8; 32]>) -> Self {
+        Self { rows, length, sums: sums.into_iter().map(i256::from_le_bytes).collect() }
+    }
+
     /// The summary of no entries, with `sums` summed columns.
     pub fn zero(sums: usize) -> Self { Self { rows: 0, length: 0, sums: vec![i256::ZERO; sums] } }
 
@@ -113,7 +118,7 @@ impl WideSummary {
 
 /// One signed entry: its key, the version it derives from, the commit position and system time that wrote it, its sign,
 /// the payload the scan checks (filter fields and the kind's residual input), and its summary contribution.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SignedEntry {
     pub key: Vec<u8>,
     pub version: VersionId,

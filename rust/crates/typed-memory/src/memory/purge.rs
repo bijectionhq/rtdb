@@ -619,3 +619,46 @@ impl MemoryDatabase {
         work
     }
 }
+
+impl Family {
+    pub(super) fn encode_snapshot(&self, id: DatabaseId, out: &mut Vec<u8>) -> Result<()> {
+        let member = self.members.get(&id).ok_or_else(super::snapshot::invalid)?;
+        if self.members.len() != 1 || member.parent.is_some() {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "Linked databases require a family checkpoint"));
+        }
+        snapshot_write!(out, (member.terminal, member.mask_cover, &member.purged_generations, self.erases.len()));
+        for erase in self.erases.values() {
+            let Some(MemberPurge::Settled { observed, work }) = erase.members.get(&id) else {
+                return Err(super::snapshot::invalid());
+            };
+            snapshot_write!(out, (erase.erased, &erase.ids, &erase.units, &erase.tables, erase.held,
+                &erase.kept_totals, observed, work.snapshots, work.sections));
+        }
+        Ok(())
+    }
+
+    pub(super) fn decode_snapshot(id: DatabaseId, head: u64, input: &mut &[u8]) -> Result<(Self, Arc<MemberHistory>)> {
+        let (terminal, cover, generations, count): (bool, Option<u64>, _, usize) = snapshot_read!(input);
+        let mut family = Self::default();
+        let lease = family.join(id, None)?;
+        let mut previous = 0;
+        for _ in 0..count {
+            let (cut, ids, units, tables, held, totals, observed, snapshots, sections):
+                (TimedCut, Vec<[u8; 16]>, _, _, _, _, Timestamp, _, _) = snapshot_read!(input);
+            let at = cut.basis.position();
+            if cut.basis.database_id() != id.0 || at <= previous || at > head || ids.is_empty() || observed < cut.system_time {
+                return Err(super::snapshot::invalid());
+            }
+            family.record(cut, &ids, units, tables, held, totals, Default::default(), cover)?;
+            let erase = family.erases.get_mut(&(id, Version(at))).ok_or_else(super::snapshot::invalid)?;
+            erase.members.insert(id, MemberPurge::Settled { observed, work: PurgeWork { snapshots, sections } });
+            previous = at;
+        }
+        let member = family.members.get_mut(&id).ok_or_else(super::snapshot::invalid)?;
+        member.terminal = terminal;
+        member.mask_cover = cover;
+        member.purged_generations = generations;
+        Ok((family, lease))
+    }
+}

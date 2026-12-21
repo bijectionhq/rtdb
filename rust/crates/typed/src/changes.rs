@@ -34,7 +34,7 @@ pub fn group_limit(requested: u32) -> usize {
 }
 
 /// An exclusive cursor. An ordinal is assigned before selection and erase masking.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ChangeCursor {
     Commit(Version),
     Event { version: Version, ordinal: NonZeroU64 },
@@ -229,7 +229,7 @@ pub fn retain_latest_rows<T, K: Ord>(groups: &mut Vec<ChangeGroup<T>>, mut key: 
     groups.retain(|group| !group.events.is_empty());
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RowChange<Image = Row> {
     pub table: TableName,
     pub place: Vec<u8>,
@@ -239,7 +239,7 @@ pub struct RowChange<Image = Row> {
     pub action: ChangeAction<Image>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ChangeAction<Image = Row> {
     InstantSeries(crate::instant::Edit),
     Put(Image),

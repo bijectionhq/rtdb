@@ -48,6 +48,10 @@ use rtdb_typed::{
 use rtdb_index::{derive::{Asserted, ProjectableImage, derive_event}, kept_total::{KeptGroup, KeptTotalIdentity}, projection::VersionId, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, TokenPayload, TokenSealer}, section::{HeadSection, IndexDelta, Section, SectionKey}};
 use rtdb_index_witness::{footprint::{Effect, Use}, witness::{KeptCount, SummaryClock, WitnessEvidence}};
 
+#[macro_use]
+mod snapshot;
+pub use snapshot::MaterializedSnapshot;
+
 mod deadlines;
 mod epochs;
 mod place_census;

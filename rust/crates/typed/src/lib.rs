@@ -45,3 +45,29 @@ impl instant::Sample {
         self.units.iter().any(|unit| closed(&rtdb_value::unit_digest::UnitDigest::of(unit)))
     }
 }
+
+/// Records with optional fields that require a self-describing checkpoint representation.
+pub mod checkpoint {
+    use crate::{
+        changes::{ChangeCursor, lanes::LaneProgress},
+        model::Defined,
+        submit::{Recorded, reaction::{AdmittedInterest, ReactionAddress}},
+    };
+
+    #[derive(serde::Serialize, serde::Deserialize)]
+    pub struct Catalog {
+        pub definitions: Vec<Defined>,
+        pub enrollments: Vec<AdmittedInterest>,
+        pub progress: Vec<(ReactionAddress, LaneProgress<ChangeCursor>)>,
+    }
+
+    impl Catalog {
+        pub fn encode(&self) -> serde_json::Result<Vec<u8>> { serde_json::to_vec(self) }
+        pub fn decode(bytes: &[u8]) -> serde_json::Result<Self> { serde_json::from_slice(bytes) }
+    }
+
+    impl Recorded {
+        pub fn checkpoint_bytes(&self) -> serde_json::Result<Vec<u8>> { serde_json::to_vec(self) }
+        pub fn from_checkpoint_bytes(bytes: &[u8]) -> serde_json::Result<Self> { serde_json::from_slice(bytes) }
+    }
+}

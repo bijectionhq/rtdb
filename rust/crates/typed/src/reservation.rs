@@ -13,7 +13,7 @@ use rtdb_value::{error::{ReservationStock, ReservationStockExhaustion}, hash::Di
 
 use crate::{filter::Predicate, model::TableName, submit::TableChanges, summary_witness::SummaryWitness};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Limits {
     pub outstanding: NonZeroU32,
     pub attempt_lease_micros: NonZeroU64,
@@ -356,7 +356,7 @@ pub struct RestoreFence {
 /// A new database, a fork child or a home-loss successor `successor`, born from `predecessor`'s state at the cut `cut` (time
 /// `cut_time`) (SHARD-v2 R60 §3): a ticket or deciding conflict of `predecessor` presented to `successor`'s book is refused
 /// [`Refusal::Succeeded`]. The owner that opens the successor sets it ([`Book::succeed`]).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Succession {
     pub predecessor: [u8; 16],
     pub successor: [u8; 16],

@@ -10410,3 +10410,148 @@ fn hot_delta_history_matches_serial_balance_and_never_resurrects_a_row() {
     apply(&mut db, 74, vec![erase_unit(b"unit/account")]);
     assert_eq!(debit(&mut db, 75), Err(Refusal::CounterBound { mutation: 0 }));
 }
+
+#[test]
+fn materialized_snapshot_freezes_indexes_epochs_and_retry_outcomes_across_erasure() {
+    use rtdb_value::domain::{DomainDecl, DomainName};
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut other) = definition() else { unreachable!() };
+    other.table = TableName::new("app", "other").unwrap();
+    other.domain = Some(DomainDecl { name: DomainName::new("inventory").unwrap(), partition: None });
+    let Mutation::Put { row, .. } = put(7, "other", b"unit/other") else { unreachable!() };
+    let other_name = other.table.clone();
+    apply(&mut db, 1, vec![definition(), Mutation::Define(other), Mutation::Put { table: other_name.clone(), row }]);
+    let original = apply(&mut db, 2, vec![put(1, "fox", b"unit/one")]);
+    apply(&mut db, 3, vec![put(2, "fox secret", b"unit/two")]);
+    let frozen = db.capture_snapshot();
+    let before = hits(&db, None);
+    let Evidence::Applied { erasures, .. } = apply(&mut db, 4, vec![erase_unit(b"unit/two")]) else { panic!("erase") };
+    let old = MemoryDatabase::from_snapshot_bytes([9; 32], &frozen.clone().to_bytes().unwrap()).unwrap();
+    assert_eq!(hits(&old, None), before);
+    let bytes = db.export_snapshot_bytes().unwrap();
+    assert!(!bytes.windows(10).any(|window| window == b"fox secret"));
+    let mut restored = MemoryDatabase::from_snapshot_bytes([9; 32], &bytes).unwrap();
+    assert_eq!(restored.cut(), db.cut());
+    assert_eq!(restored.structural_epochs(), db.structural_epochs());
+    assert_eq!(restored.erase_status(&erasures[0]).unwrap(), db.erase_status(&erasures[0]).unwrap());
+    assert_eq!(hits(&restored, None), hits(&db, None));
+    assert_eq!(hits(&restored, None).len(), 1);
+    let key = rtdb_value::place::row_key(b"one", &[7]);
+    assert_eq!(restored.state.tables[&other_name].rows.get(&key).unwrap().last().unwrap().row(),
+        db.state.tables[&other_name].rows.get(&key).unwrap().last().unwrap().row());
+    let scan = |db: &MemoryDatabase| {
+        let query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 10, after: None }, ..text() };
+        let mut read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20), None)).unwrap();
+        let Answer::Rows { rows, .. } = read.result.answers.remove(0).answer else { panic!("primary scan") };
+        rows
+    };
+    assert_eq!(scan(&restored), scan(&db));
+    let retry = |db: &mut MemoryDatabase, tag, op| db.submit(&Submit {
+        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(tag),
+        guards: Vec::new(), alternative: None, within: None, ops: vec![op],
+    }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(5));
+    assert_eq!(retry(&mut restored, 2, put(1, "fox", b"unit/one")), Ok(original));
+    let refusal = retry(&mut restored, 3, put(2, "fox secret", b"unit/two")).unwrap_err();
+    assert!(matches!(refusal.site_and_cause().1, Refusal::RetryUnverifiable { position: Version(3) }));
+    assert_eq!(retry(&mut restored, 5, put(2, "again", b"unit/two")), retry(&mut db, 5, put(2, "again", b"unit/two")));
+    assert_eq!(scan(&restored), scan(&db));
+}
+
+#[test]
+fn materialized_snapshot_retains_the_pin_and_conflict_window_then_collects_it() {
+    use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinTerms};
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![put(1, "fox", b"unit/one")]);
+    db.pin_feed(FeedPinRequest {
+        database: DatabaseId(db.id), client_id: 7, after: Version(2), until: Timestamp(100), class: PinClass::Read,
+    }, b"reader", PinTerms::default(), Timestamp(3)).unwrap();
+    apply(&mut db, 4, vec![put(1, "dog", b"unit/one")]);
+    let mut restored = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
+    assert_eq!(restored.retention.floor, 2);
+    assert_eq!(restored.live_feed_pin(b"reader", 7), db.live_feed_pin(b"reader", 7));
+    assert_eq!(hits(&restored, Some(2)), hits(&db, Some(2)));
+    assert_eq!(hits(&restored, None), hits(&db, None));
+    let predicate = filtered_at(b"one", "fox");
+    let conflict = unchanged_guard(&mut db, 5, &predicate, 2);
+    assert!(conflict.is_err());
+    assert_eq!(unchanged_guard(&mut restored, 5, &predicate, 2), conflict);
+    assert_eq!(apply(&mut restored, 6, vec![put(3, "fox", b"unit/new")]),
+        apply(&mut db, 6, vec![put(3, "fox", b"unit/new")]));
+    assert_eq!(hits(&restored, None), hits(&db, None));
+    restored.release_feed_pin(7, b"reader", Timestamp(7)).unwrap();
+    let collected = MemoryDatabase::from_snapshot_bytes([9; 32], &restored.export_snapshot_bytes().unwrap()).unwrap();
+    assert_eq!(collected.history.len(), 1);
+    assert!(collected.retained(2).is_err());
+}
+
+#[test]
+fn materialized_snapshot_size_excludes_superseded_rows_and_expired_receipts() {
+    fn checkpoint(writes: i64) -> Vec<u8> {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        for i in 0..writes {
+            let request = Submit {
+                fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(),
+                retry_key: rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(1000), i128::from(i + 1).to_be_bytes()).unwrap(),
+                guards: Vec::new(), alternative: None, within: None,
+                ops: vec![put((i % 10) as u8, "fox", b"unit/one")],
+            };
+            db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i + 2)).unwrap();
+        }
+        db.witness_time(Timestamp(1000));
+        assert_eq!(db.reclaim_expired_receipts(), writes as usize);
+        db.export_snapshot_bytes().unwrap()
+    }
+    let short = checkpoint(30);
+    let long = checkpoint(500);
+    assert!(long.len() <= short.len() + 256);
+    let db = MemoryDatabase::from_snapshot_bytes([9; 32], &long).unwrap();
+    assert_eq!(db.history.len(), 1);
+    assert_eq!(db.state.tables[&table()].rows.len(), 10);
+    assert_eq!(db.head, 501);
+}
+
+#[test]
+fn materialized_snapshot_authenticates_the_complete_frame_before_decode() {
+    let db = MemoryDatabase::create([1; 16], [9; 32]);
+    let bytes = db.export_snapshot_bytes().unwrap();
+    assert_eq!(MemoryDatabase::from_snapshot_bytes([9; 32], &bytes).unwrap().cut(), db.cut());
+    assert!(!bytes.windows(32).any(|window| window == [9; 32]));
+    assert!(MemoryDatabase::from_snapshot_bytes([8; 32], &bytes).is_err());
+    for end in [0, 7, 10, bytes.len() / 2, bytes.len() - 1] {
+        assert!(MemoryDatabase::from_snapshot_bytes([9; 32], &bytes[..end]).is_err());
+    }
+    for offset in [0, 8, bytes.len() / 2, bytes.len() - 1] {
+        let mut damaged = bytes.clone();
+        damaged[offset] ^= 1;
+        assert!(MemoryDatabase::from_snapshot_bytes([9; 32], &damaged).is_err());
+    }
+    let child = db.fork([2; 16], 0, [8; 32], None).unwrap();
+    assert!(child.export_snapshot_bytes().is_err());
+    assert!(db.export_snapshot_bytes().is_err());
+}
+
+#[test]
+fn materialized_snapshot_preserves_restored_receipts_and_live_reservation_sequences() {
+    let limits = reservation::Limits {
+        outstanding: std::num::NonZeroU32::new(2).unwrap(), attempt_lease_micros: NonZeroU64::new(100).unwrap(),
+    };
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]).with_reservation_limits(limits);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![put(1, "undone", b"unit/one")]);
+    db.restore(1, Timestamp(3)).unwrap();
+    let footprint = vec![reservation::Footprint::Predicate(text().predicate)];
+    db.reservations.restore(7, reservation::Reservation { principal: [3; 32], footprint: footprint.clone(), lapse: Timestamp(50) });
+    db.reservations.resume_above(9);
+    let restored = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
+    assert_eq!(restored.binding_cell(b"one", &[3; 32]), db.binding_cell(b"one", &[3; 32]));
+    assert_eq!(restored.procedure_epoch(), db.procedure_epoch());
+    assert_eq!(restored.reservation_limits, Some(limits));
+    assert_eq!(restored.reservations.sequence(), 9);
+    let turn = restored.reservations.get(7).unwrap();
+    assert_eq!((turn.principal, turn.lapse), ([3; 32], Timestamp(50)));
+    assert_eq!(reservation::Footprint::encode_all(&turn.footprint), reservation::Footprint::encode_all(&footprint));
+    assert!(matches!(&restored.receipts[&([4; 32], perpetual_key(2))], MemoryReceipt::Redacted { position: Version(2) }));
+    assert!(restored.state.tables[&table()].rows.is_empty());
+}
