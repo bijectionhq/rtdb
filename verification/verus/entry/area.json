@@ -76,6 +76,23 @@
     "proof::wire::descriptor": "rust/crates/history/src/entry/wire.rs"
   },
   "controls": {
+    "substitute_family": {
+      "defect": "Reverse the family and payload in the reopened body.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "\n    Some((name, id, payload))\n}",
+          "replace": "\n    Some((payload, id, name))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "replaced_schema": {
       "defect": "Clear a descriptor byte while reopening the frame.",
       "mutate": [
@@ -355,23 +372,6 @@
           "file": "rust/crates/history/src/entry/wire.rs",
           "find": "let (payload, tail) = submessage::split(last, PAYLOAD)?;",
           "replace": "let (payload, tail) = submessage::split(last, PAYLOAD)?;\n    if payload.is_empty() { return None; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/entry/wire.rs",
-          "function": "read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "substitute_family": {
-      "defect": "Reverse the family and payload in the reopened body.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/entry/wire.rs",
-          "find": "Some((name, id, payload))",
-          "replace": "Some((payload, id, name))"
         }
       ],
       "expect": [
