@@ -1,3 +1,4 @@
+import Logkeeper.Ideal.PriorWriter
 import Logkeeper.Ideal.SealedRead
 import Logkeeper.WriterPipeline
 import RTDB.System.Multi.SuccessorRun
@@ -89,6 +90,39 @@ theorem earlier_completion :
     fun k hk vote => ⟨_, prior, path, rfl, admitted k hk vote⟩⟩,
     Stale.late_commit HistoryA.inj prior path (g := HistoryA.genesis) (i := 4) rfl rfl
       ⟨HistoryA.genesis, rfl, HistoryA.votes, majority, admitted⟩ (by decide) (Nat.le_refl 6)⟩
+
+/-- Move the fence between the second acceptance and the first report of
+seven. In this alternative the fence cannot certify six, even though the
+writer cursor still says six. The late report advances only that cursor. -/
+theorem in_flight :
+    let a := HistoryA.continued row c 33
+    Committed a 1 7 ∧ ∃ t u, Steps HistoryA.hash [] a t ∧
+      t.wcommit 1 = 6 ∧ Cert t 1 HistoryA.votes 7 ∧
+      (∀ F, ¬ Cert t 1 F 6) ∧ Step HistoryA.hash [] t u ∧
+      AckedAt u 1 7 t.now := by
+  intro a
+  have reached := ((HistoryA.continuedLine row c).prefixAt 33).rooted.syncTrace.reachable
+  have majority : Quorum HistoryA.genesis.members HistoryA.votes := by unfold Quorum; decide
+  have held : Committed a 1 7 := by
+    refine ⟨HistoryA.genesis, rfl, HistoryA.votes, majority, ?_⟩
+    intro k _ voted
+    unfold HistoryA.votes at voted
+    rcases of_decide_eq_true voted with rfl | rfl <;> exact Nat.le_refl 7
+  have first := Step.fence (H := HistoryA.hash) (d0 := []) a 1 1 HistoryA.genesis
+    rfl (by decide) ⟨rfl, rfl⟩
+  have both := (Steps.tail .refl first).tail
+    (.fence _ 2 1 HistoryA.genesis rfl (by decide) ⟨rfl, rfl⟩)
+  obtain ⟨u, record, ack⟩ := Stale.late_commit HistoryA.inj reached both
+    (g := HistoryA.genesis) (i := 4) rfl rfl held (by decide) (Nat.le_succ 6)
+  refine ⟨held, _, u, both, rfl, ?_, ?_, record, ack⟩
+  · refine ⟨HistoryA.genesis, rfl, majority, ?_, 1, by decide, by decide, Nat.le_refl 7⟩
+    intro k _ voted
+    unfold HistoryA.votes at voted
+    rcases of_decide_eq_true voted with rfl | rfl <;> exact ⟨rfl, Nat.le_refl 7⟩
+  · intro F short
+    have impossible := _root_.Logkeeper.Ideal.PriorWriter.ceiling short
+      (Steps.refl (H := HistoryA.hash) (d0 := [])) (both.keeps_commit HistoryA.inj reached held)
+    exact (by decide : ¬ (7 ≤ 6)) impossible
 
 /-- Same retained prefix and local queue. With no takeover the seventh
 old record gets a writer fact. After B even an actual old-key local write

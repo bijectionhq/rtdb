@@ -1588,6 +1588,7 @@ guarantee BoundedResources {
 -- A delayed head read after the old claim can still name segment one and release a lane request (Logkeeper SPEC §9.3 A4).
 -- Once segment two wins, no quorum of old append admissions above six can be assembled even from delayed replies.
 -- The old quorum through six can still be reported, and a missing reply alone cannot settle a sent request (A3).
+-- In the alternate in_flight order both voters have already accepted seven before fencing, so six is no longer a legal fence end.
 -- The old seventh position and the new boundary at seven belong to distinct segments.
 -- HistoryA.nativeLine retains each keeper transition from the empty prefix, then stutters after cut 33.
 -- The two sampled states are cuts 16 and 33, never the starting state or a clock shared with replica submissions.
