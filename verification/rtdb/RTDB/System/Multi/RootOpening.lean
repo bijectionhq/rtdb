@@ -328,9 +328,10 @@ variable {W B X V A E : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
 
 /-- The guarded publication supplies the scope, emitted header, top digest
 and winning slot. The physical read depends only on the current reference,
-fixed codecs, register and retained media. The image is for agreement. -/
+fixed codecs, register and retained media. The predecessor digest is
+needed for the publication history only. Its retired file is never read. -/
 theorem publication_open (project : D → Nat) (fp : Retained.Request → Core.Digest) (xs : List (Chunk V A))
-    (effects : List E) (codec : Codec (Payload A E)) (lineage : Nat)
+    (effects : List E) (codec : Codec (Payload A E)) (lineage predecessorDigest : Nat)
     (trees : Nat → Option (CheckpointPages Nat)) (objects : Nat → Nat → Option Bytes)
     (access : Nat → Repr.Catalog.Cold.Storage)
     (transfer : Published.Transfer disk store.policy store.hash store.noRoot candidate obj)
@@ -341,7 +342,7 @@ theorem publication_open (project : D → Nat) (fp : Retained.Request → Core.D
     let outputFile := file hash codec 2 42 48 payload
     let t := tree src.db 11 1 outputFile
     let plan := RootPublication.single (rootDigest hash enc t)
-    let snapshot := image outputFile xs
+    let snapshot := image predecessorDigest outputFile xs
     ∀ x : RootPublication.Publication line src store i plan snapshot candidate.ref,
     x.tag = project →
     winner = (store.register src.db 11).winner →
