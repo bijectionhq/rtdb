@@ -1,4 +1,4 @@
-use crate::boundary::{AdvanceError, BatchClock, stage};
+use crate::boundary::{AdvanceError, BatchClock, BatchOrder, stage};
 use crate::coord::{Lsn, Version};
 use crate::cut::{classify, opens, CutReplay, FrameSegment, Misplaced};
 use crate::position::{TransactionKey, TxId};
@@ -154,47 +154,101 @@ pub fn version_not_time(position: i64, written_time: Timestamp, local_time: Time
     assert((recovered == Some(Some(written_key))) == (local_time == written_time));
 }
 
-// Absorbing the earlier cut commutes with the later application. The
-// outstanding receipt survives until its own cut, even at equal times.
-pub fn pending_cut(flushed: Option<TransactionKey>, first: TransactionKey, last: TransactionKey, end: Lsn)
+// A successful chain has room for every staged transaction. The bound
+// charges actual version positions, including writes with zero rows.
+proof fn room(start: BatchClock, first: TransactionKey, orders: Seq<BatchOrder>, n: int)
+    requires start.marks().1 == Some(first), start.accepted(orders, n),
+    ensures start.head_at(orders, n) matches Some(last) &&
+        first.tx_id.0 + n <= last.tx_id.0 && first.system_time.0 <= last.system_time.0,
+    decreases n,
+{
+    if n > 0 {
+        assert(start.refusal(orders, n - 1) == None);
+        room(start, first, orders, n - 1);
+    }
+}
+
+// Absorbing the earlier cut cannot move the first invalid link in a group.
+proof fn rejected(
+    start: BatchClock, other: BatchClock, orders: Seq<BatchOrder>, error: AdvanceError,
+)
+    requires
+        start.marks().1 == other.marks().1,
+        exists |i: int| 0 <= i < orders.len() && start.accepted(orders, i)
+            && #[trigger] start.refusal(orders, i) == Some(error),
+    ensures
+        !other.accepted(orders, orders.len() as int),
+        forall|j: int| 0 <= j < orders.len() && other.accepted(orders, j)
+            && #[trigger] other.refusal(orders, j) != None ==> other.refusal(orders, j) == Some(error),
+{
+    let i = choose |i: int| 0 <= i < orders.len() && start.accepted(orders, i)
+        && #[trigger] start.refusal(orders, i) == Some(error);
+    assert(other.refusal(orders, i) == Some(error));
+    assert forall|j: int| 0 <= j < orders.len() && other.accepted(orders, j)
+        && #[trigger] other.refusal(orders, j) != None implies other.refusal(orders, j) == Some(error) by {
+        if i < j { assert(other.refusal(orders, i) == None); }
+        if j < i { assert(start.refusal(orders, j) == None); }
+    }
+}
+
+// Absorption commutes with any group applied after a nonempty cut.
+// An empty group leaves only the first cut. Every nonempty successful
+// group supplies the same new selection before and after absorption.
+pub fn pending_cut(flushed: Option<TransactionKey>, first: TransactionKey, writes: &[BatchOrder], end: Lsn)
     requires
         first.tx_id.0 >= 0,
         flushed matches Some(p) ==> p.tx_id.0 < first.tx_id.0 && p.system_time.0 <= first.system_time.0,
-        first.tx_id.0 < last.tx_id.0,
-        first.system_time.0 <= last.system_time.0,
 {
     let start = crate::boundary::opened(flushed);
-    let opened = start.select().replay(None);
-    assert(opened == Some(None));
-    let first_ok = first.advances(flushed);
-    let last_ok = last.advances(Some(first));
-    assert(first_ok && last_ok);
     let sealed = start.advance(stage(flushed, first).unwrap()).ok().unwrap().0;
-    let one = sealed.select();
-    let version = one.section(end).through_tx();
-    assert(version == Some(Version(first.tx_id.0 as u64)));
-    let original = one.replay(version);
+    let frozen = sealed.select();
+    let first_version = frozen.section(end).through_tx();
+    assert(first_version == Some(Version(first.tx_id.0 as u64)));
+    let original = frozen.replay(first_version);
     assert(original == Some(Some(first)));
-
-    let grouped = sealed.advance(stage(Some(first), last).unwrap()).ok().unwrap().0;
-    let delayed = grouped.absorb(first).unwrap();
     let early = sealed.absorb(first).unwrap();
     let empty = early.select().replay(None);
     assert(empty == Some(None));
-    let resumed = early.advance(stage(Some(first), last).unwrap()).ok().unwrap().0;
-    assert(delayed.marks() == resumed.marks());
-    let duplicate = delayed.absorb(first);
-    assert(duplicate == None);
-    let recorded = grouped.select().section(end).through_tx();
-    let replayed = delayed.select().replay(recorded);
-    assert(recorded == Some(Version(last.tx_id.0 as u64)));
-    assert(replayed == Some(Some(last)));
-    let wrong = resumed.select().replay(version);
-    assert(wrong == None);
-
-    let complete = delayed.absorb(last).unwrap();
-    let done = complete.select().replay(None);
-    assert(done == Some(None));
+    let ghost orders = writes@;
+    let read = |o: &BatchOrder| -> (v: BatchOrder) ensures v == *o, { *o };
+    let before = #[verus_spec(with Ghost(orders))] sealed.group(writes, read);
+    let after = #[verus_spec(with Ghost(orders))] early.group(writes, read);
+    match (before, after) {
+        (Err(error), result) => {
+            proof { rejected(sealed, early, orders, error); }
+            assert(result == Err(error));
+        }
+        (Ok(_), Err(error)) => {
+            proof { rejected(early, sealed, orders, error); }
+            assert(false);
+        }
+        (Ok((pending, left)), Ok((resumed, right))) => {
+            assert(left@ =~= right@);
+            proof { room(sealed, first, orders, orders.len() as int); }
+            let delayed = pending.absorb(first).unwrap();
+            assert(delayed.marks() == resumed.marks());
+            let repeated = delayed.absorb(first);
+            assert(repeated == None);
+            let written = pending.select().section(end).through_tx();
+            let version = delayed.select().section(end).through_tx();
+            let observed = resumed.select().replay(version);
+            let stale = resumed.select().replay(first_version);
+            assert(stale == None);
+            assert(writes@.len() <= i64::MAX - first.tx_id.0);
+            if writes.len() == 0 {
+                assert(written == first_version && version == None && observed == Some(None));
+            } else {
+                let latest = resumed.latest().unwrap();
+                assert(first.tx_id.0 + writes@.len() <= latest.tx_id.0);
+                assert(first.system_time.0 <= latest.system_time.0);
+                assert(written == version && version == Some(Version(latest.tx_id.0 as u64)));
+                assert(observed == Some(Some(latest)));
+                let final_clock = resumed.absorb(latest).unwrap();
+                let done = final_clock.select().replay(None);
+                assert(done == Some(None));
+            }
+        }
+    }
 }
 
 // A seated opening demands the exact physical predecessor before consulting

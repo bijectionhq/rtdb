@@ -51,7 +51,10 @@
     "proof::boundary::BatchOrder::previous": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::boundary::BatchOrder::key": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::boundary::BatchOrder::same": "rust/crates/fold-persisted/src/live/boundary.rs",
-    "proof::laws::version_not_time": "verification/verus/segment_boundary/laws.rs"
+    "proof::laws::version_not_time": "verification/verus/segment_boundary/laws.rs",
+    "proof::boundary::BatchClock::group": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::laws::room": "verification/verus/segment_boundary/laws.rs",
+    "proof::laws::rejected": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
     "probe_over_hole": {
@@ -751,6 +754,57 @@
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
           "function": "advance",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_group_head": {
+      "defect": "Keep the initial head after all checked appends.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "Ok((clock, positions))",
+          "replace": "Ok((self, positions))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replace_group_error": {
+      "defect": "Misreport a stale predecessor as a negative position.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "return Err(error);",
+          "replace": "return Err(AdvanceError::BeforeLog);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_group_positions": {
+      "defect": "Assign a different logical position to a checked transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "positions.push(at.0);",
+          "replace": "positions.push(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "group",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

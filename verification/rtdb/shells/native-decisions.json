@@ -2,6 +2,20 @@
   "requires": ["boundary-basis", "staged-publication"],
   "checks": [
     {
+      "paths": ["rust/crates/fold-persisted/src/live/state/staged.rs"],
+      "require": {
+        "staging retains the checked transaction order": "let order = boundary::stage[(]predecessor, tx_key[)]\\s*[.]ok_or_else[(][^;]+[)][?];[\\s\\S]*?Ok[(]Self [{]\\s*order,\\s*tables,",
+        "prepared effects use the same staged order": "if !self[.]order[.]same[(]prepared[.]order[)] [|][|] prepared[.]tables[.]keys[(][)][.]any[(][^;]+[\\s]*[{]\\s*return Err"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/live/state/index.rs"],
+      "require": {
+        "singleton application uses the checked position and clock": "let [(]clock, Version[(]at[)][)] = self[.]clock[.]advance[(]staged[.]order[)][.]map_err[(]invalid_order[)][?];[\\s\\S]*?next[.]batch_times[.]insert[(]at, system_time[)];\\s*next[.]clock = clock;",
+        "all grouped positions come from the stored orders": "let [(]clock, positions[)] = self[.]clock[.]group[(]staged_writes, [|]staged[|] staged[.]order[)][.]map_err[(]invalid_order[)][?];\\s*let mut next = self[.]clone[(][)];[\\s\\S]*?for [(]&staged, &at[)] in staged_writes[.]iter[(][)][.]zip[(]&positions[)] [{]\\s*let system_time = staged[.]tx_key[(][)][.]system_time;\\s*next[.]batches[.]insert[(]at,[^;]+;\\s*next[.]batch_times[.]insert[(]at, system_time[)];\\s*[}]\\s*next[.]clock = clock;"
+      }
+    },
+    {
       "paths": ["rust/crates/log/src/seat.rs"],
       "require": {
         "the reply is verified against the sending segment": "Ok\\(appended\\) => match appended\\.verify\\(&sent_segment, &bound, verifier\\.as_ref\\(\\)\\) \\{\\s*Ok\\(verified\\) => \\{\\s*guard\\.claim = verified\\.packet\\(\\)\\.expectation\\(\\);\\s*stand\\.retain_verified\\(guard\\.claim\\);"

@@ -56,6 +56,15 @@ class NativeDecisions(ShellCase):
 
     def test_native_callers(self):
         cases = (
+            ("staging retains the checked transaction order",
+             "boundary::stage(predecessor, tx_key)", "boundary::stage(None, tx_key)"),
+            ("prepared effects use the same staged order",
+             "!self.order.same(prepared.order)", "false"),
+            ("singleton application uses the checked position and clock",
+             "self.clock.advance(staged.order)", "crate::live::boundary::opened(staged.predecessor()).advance(staged.order)"),
+            ("all grouped positions come from the stored orders",
+             "self.clock.group(staged_writes, |staged| staged.order)",
+             "self.clock.group(staged_writes, |_| first.order)"),
             ("the reply is verified against the sending segment",
              "appended.verify(&sent_segment, &bound, verifier.as_ref())",
              "appended.verify(&stand.segment, &bound, verifier.as_ref())"),

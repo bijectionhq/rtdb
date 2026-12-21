@@ -414,6 +414,35 @@ fn boundary_freezes_only_the_unabsorbed_head_and_rejoins_its_clock() {
 }
 
 #[test]
+fn grouped_positions_match_singletons_across_receipt_only_gaps() {
+    use rtdb_value::position::TxId;
+
+    let key = |n, t| TransactionKey { tx_id: TxId(n), system_time: Timestamp(t) };
+    let base = LiveIndex::new(None, TrieConfig::default());
+    let keys = [key(0, 7), key(3, 7), key(4, 8), key(21, 8), key(i64::MAX, 10)];
+    let mut previous = None;
+    let writes = keys.map(|tx| {
+        let staged = StagedWrite::new(tx, previous, BTreeMap::new()).unwrap();
+        previous = Some(tx);
+        staged
+    });
+    let group = base.apply_group(&writes.each_ref()).unwrap();
+    let serial = writes.iter().fold(base.clone(), |index, write| index.apply(write).unwrap());
+    assert_eq!(group.latest_completed_tx(), serial.latest_completed_tx());
+    assert_eq!(group.batches(), serial.batches());
+    assert_eq!(group.batch_times(), serial.batch_times());
+    assert_eq!(group.batch_times().len(), keys.len());
+    assert_eq!(group.boundary().replay(Some(Version(i64::MAX as u64))), Some(Some(keys[4])));
+
+    let stale = StagedWrite::new(keys[4], Some(key(21, 9)), BTreeMap::new()).unwrap();
+    let mut stale_group = writes.each_ref();
+    stale_group[4] = &stale;
+    assert!(base.apply_group(&stale_group).is_err());
+    assert!(base.batches().is_empty());
+    assert_eq!(base.boundary().replay(None), Some(None));
+}
+
+#[test]
 fn grouped_boundary_requires_the_exact_predecessor_and_keeps_later_writes() {
     use rtdb_value::position::TxId;
 

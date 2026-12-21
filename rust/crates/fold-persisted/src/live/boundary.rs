@@ -112,6 +112,48 @@ verus! {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    /// The caller reads the stored order of each input without changing it.
+    pub(super) open spec fn projection<W, F: Fn(&W) -> BatchOrder>(
+        writes: Seq<W>, read: F, orders: Seq<BatchOrder>,
+    ) -> bool {
+        &&& writes.len() == orders.len()
+        &&& forall|i: int| 0 <= i < writes.len() ==> #[trigger] read.requires((&writes[i],))
+        &&& forall|i: int, found: BatchOrder| 0 <= i < writes.len()
+            && #[trigger] read.ensures((&writes[i],), found) ==> found == orders[i]
+    }
+
+    pub(super) open spec fn assigned(orders: Seq<BatchOrder>, positions: Seq<u64>) -> bool {
+        &&& positions.len() <= orders.len()
+        &&& forall|i: int| 0 <= i < positions.len() ==>
+            #[trigger] positions[i] == orders[i].pair().1.tx_id.0
+    }
+
+    impl BatchClock {
+        pub(super) open spec fn head_at(self, orders: Seq<BatchOrder>, count: int) -> Option<TransactionKey> {
+            if count == 0 { self.marks().1 } else { Some(orders[count - 1].pair().1) }
+        }
+
+        pub(super) open spec fn refusal(self, orders: Seq<BatchOrder>, index: int) -> Option<AdvanceError> {
+            let (base, key) = orders[index].pair();
+            if base != self.head_at(orders, index) { Some(AdvanceError::StalePredecessor) }
+            else if key.tx_id.0 < 0 { Some(AdvanceError::BeforeLog) }
+            else { None }
+        }
+
+        pub(super) open spec fn accepted(self, orders: Seq<BatchOrder>, count: int) -> bool {
+            &&& 0 <= count <= orders.len()
+            &&& forall|i: int| 0 <= i < count ==> {
+                &&& #[trigger] self.refusal(orders, i) == None
+                &&& self.head_at(orders, i) matches Some(p) ==>
+                    p.tx_id.0 < orders[i].pair().1.tx_id.0 &&
+                    p.system_time.0 <= orders[i].pair().1.system_time.0
+            }
+        }
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.marks() == (flushed, flushed)))]
 pub(super) fn opened(flushed: Option<TransactionKey>) -> BatchClock {
     BatchClock { flushed, latest: flushed }
@@ -147,6 +189,57 @@ impl BatchClock {
         if !same_key(self.latest, order.previous) { return Err(AdvanceError::StalePredecessor); }
         let Some(at) = order.key.version() else { return Err(AdvanceError::BeforeLog); };
         Ok((Self { flushed: self.flushed, latest: Some(order.key) }, at))
+    }
+
+    /// Assign every batch position before modifying tables. On failure,
+    /// the first invalid link refuses the group without publishing a prefix.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        with Ghost(orders): Ghost<Seq<BatchOrder>>
+        requires projection(writes@, read, orders),
+        ensures match out {
+            Ok((next, positions)) => self.accepted(orders, orders.len() as int)
+                && next.marks() == (self.marks().0, self.head_at(orders, orders.len() as int))
+                && positions@.len() == orders.len() && assigned(orders, positions@),
+            Err(error) => exists |i: int| 0 <= i < orders.len() && self.accepted(orders, i)
+                && #[trigger] self.refusal(orders, i) == Some(error),
+        },
+    ))]
+    pub(super) fn group<W, F: Fn(&W) -> BatchOrder>(
+        self, writes: &[W], read: F,
+    ) -> Result<(Self, Vec<u64>), AdvanceError> {
+        let mut clock = self;
+        let mut positions = Vec::with_capacity(writes.len());
+        let mut i = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(invariant
+            projection(writes@, read, orders),
+            i <= writes@.len(),
+            self.accepted(orders, i as int),
+            clock.marks() == (self.marks().0, self.head_at(orders, i as int)),
+            positions@.len() == i,
+            assigned(orders, positions@),
+            decreases writes@.len() - i,
+        ))]
+        while i < writes.len() {
+            let item = &writes[i];
+            let order = read(item);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(read.ensures((item,), order));
+                assert(order == orders[i as int]);
+            }
+            let (next, at) = match clock.advance(order) {
+                Ok(step) => step,
+                Err(error) => {
+                    #[cfg(verus_keep_ghost)]
+                    proof! { assert(self.refusal(orders, i as int) == Some(error)); }
+                    return Err(error);
+                }
+            };
+            positions.push(at.0);
+            clock = next;
+            i += 1;
+        }
+        Ok((clock, positions))
     }
 
     /// A cut already absorbed needs no work, including at equality.

@@ -2228,7 +2228,7 @@ rust/crates/tx/src/replay/cut.rs	segment_boundary	verus	keep	r-w2-fold	Physical 
 rust/crates/value/src/position/key.rs	segment_boundary	verus	keep	r-w2-fold	Production completed key, ordering and checked conversion to the logical version	design	active
 rust/crates/value/src/timestamp.rs	segment_boundary	verus	keep	r-w2-fold	Production system time retained on boundary replay	design	active
 rust/crates/fold-persisted/src/live/boundary.rs	segment_boundary	verus	keep	r-w2-fold	Checked staged order, exact batch position assignment, total boundary selection and replay [rtdb-fold-persisted]	design	active
-rust/crates/fold-persisted/src/live/state/index.rs	segment_boundary	verus	keep	r-w2-fold	Caller opens, advances and absorbs the same batch clock for singleton and grouped writes	design	active
+rust/crates/fold-persisted/src/live/state/index.rs	segment_boundary	verus	keep	r-w2-fold	Caller opens and absorbs the same clock, projecting stored orders for singleton and grouped writes	design	active
 rust/crates/fold-persisted/src/live/state/staged.rs	segment_boundary	verus	keep	r-w2-fold	Caller retains the checked order and requires the same order for prepared effects	design	active
 rust/crates/tx/src/replay.rs	segment_boundary	verus	keep	r-w2-fold	Caller uses the shared frontier and retains pending empty boundaries on replay	design	active
 rust/crates/tx/src/replay.rs	fold	verus	keep	r-w2-fold	Caller projects retained frame announcements for the checkpoint scan, reopens the prior admission basis and supplies the position, digest and decoded components for warm replay	design	active

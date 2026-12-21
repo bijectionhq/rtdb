@@ -1108,8 +1108,14 @@ The writer uses it when sampling an own cut, uploading files and comparing their
 `BatchClock::advance` checks the complete staged predecessor, including its time, and returns the position used by the batch tables.
 It rejects a negative transaction before changing the completed clock.
 `BatchClock::absorb` leaves the completed head unchanged and rejects a second absorption at the same position.
-`pending_cut` proves that absorbing the earlier publication commutes with applying a later write.
-Both orders select the later key, reject the earlier version and yield an empty boundary once the later key is absorbed.
+`BatchClock::group` checks the entire group and returns every assigned logical position before any table is modified.
+Its contract requires the caller to project the stored order of each write.
+`pending_cut` invokes that loop twice and proves that an earlier absorption commutes with every finite group.
+Both executions report the same first failing link or return identical positions and the same completed head.
+An empty group leaves an empty boundary after absorption.
+Every successful nonempty group selects the same final key, rejects the earlier version and yields an empty boundary once the last key is absorbed.
+`room` proves the final transaction position exceeds the starting position by at least the number of successful stages.
+The production table edits, allocation and transfer of the checked positions into the batch indexes remain caller obligations.
 `BatchClock::select` compares the absorbed and latest transaction identifiers directly.
 `Boundary` stores only the selected key, so its projected version and local time cannot come from separate inputs.
 `transfer` compares any two batch clocks and proves that a matching version recovers exactly the reader's selected key.

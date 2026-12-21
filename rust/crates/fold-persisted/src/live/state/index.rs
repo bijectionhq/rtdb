@@ -372,13 +372,7 @@ impl LiveIndex {
         if staged_writes.len() == 1 {
             return self.apply(first);
         }
-        let mut clock = self.clock;
-        let mut positions = Vec::with_capacity(staged_writes.len());
-        for &staged in staged_writes {
-            let (after, at) = clock.advance(staged.order).map_err(invalid_order)?;
-            clock = after;
-            positions.push(at.0);
-        }
+        let (clock, positions) = self.clock.group(staged_writes, |staged| staged.order).map_err(invalid_order)?;
         let mut next = self.clone();
         let mut by_table: BTreeMap<&TableRef, Vec<(&TableWrite, Timestamp)>> = BTreeMap::new();
         let mut latest_write: BTreeMap<&TableRef, TransactionKey> = BTreeMap::new();
