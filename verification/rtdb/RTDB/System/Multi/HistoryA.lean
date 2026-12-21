@@ -527,8 +527,9 @@ private theorem counted (b : BatchSeal (List R)) : acceptingSet (reports b) = vo
   funext k
   simp [acceptingSet, reports, stamp, votes]
 
-private def checkedBatch {gen : Nat → Option (Genesis Nat Nat)} (named : gen 1 = some genesis)
-    (b : BatchSeal (List R)) (xs : List (Input R R)) (issued : signed row 1 1 b)
+private def checkedBatch (auth : Nat → Nat → BatchSeal (List R) → Prop)
+    {gen : Nat → Option (Genesis Nat Nat)} (named : gen 1 = some genesis)
+    (b : BatchSeal (List R)) (xs : List (Input R R)) (issued : auth 1 1 b)
     (size : 0 < xs.length) (limit : xs.length ≤ 4096)
     (span : b.last = b.previousLast + 1 + xs.length - 1) (allowed : b.last ≤ 6)
     (rootEq : b.plainRoot = merkle plain
@@ -536,7 +537,7 @@ private def checkedBatch {gen : Nat → Option (Genesis Nat Nat)} (named : gen 1
         (fun e => plain (.leaf e.1 e.2))))
     (chain : b.chain = (_root_.Logkeeper.Plain.encrypt (fun _ r => r) (b.previousLast + 1) xs).foldl
       (fun d r => hash d r.bytes) b.previous) :
-    VerifiedBatch hash plain (fun _ r => r) (signed row) gen (expectation b) xs b [] (reports b) where
+    VerifiedBatch hash plain (fun _ r => r) auth gen (expectation b) xs b [] (reports b) where
   gen := genesis
   hasGen := named
   nonempty := size
@@ -566,7 +567,7 @@ private def checkedBatch {gen : Nat → Option (Genesis Nat Nat)} (named : gen 1
 
 private def checked3 : VerifiedBatch hash plain (fun _ r => r) (signed row)
     (votes3 row).b.s.gen (expectation (batch3 row)) (inputs3 row) (batch3 row) [] (reports (batch3 row)) :=
-  checkedBatch row (gen := (votes3 row).b.s.gen) rfl (batch3 row) (inputs3 row)
+  checkedBatch (signed row) (gen := (votes3 row).b.s.gen) rfl (batch3 row) (inputs3 row)
     ⟨rfl, rfl, List.mem_cons_of_mem _ List.mem_cons_self⟩
     (show 0 < 2 by decide) (show 2 ≤ 4096 by decide) rfl (show 3 ≤ 6 by decide)
     (by
@@ -645,7 +646,7 @@ private theorem priorOpening {cut left right : Nat} {b : BatchSeal (List R)}
 
 private def checked6 : VerifiedBatch hash plain (fun _ r => r) (signed row)
     (native row 32).gen (expectation (batch6 row)) (inputs6 row) (batch6 row) [] (reports (batch6 row)) :=
-  checkedBatch row (gen := (native row 32).gen) rfl (batch6 row) (inputs6 row)
+  checkedBatch (signed row) (gen := (native row 32).gen) rfl (batch6 row) (inputs6 row)
     ⟨rfl, rfl, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)⟩
     (show 0 < 3 by decide) (show 3 ≤ 4096 by decide) rfl (Nat.le_refl 6)
     (by
@@ -1555,6 +1556,331 @@ theorem seventh_binding {t : Sys Nat Nat R Nat} {S i : Nat} {g : Genesis Nat Nat
     (i := 4) (g := genesis) (S := 1) rfl installed rfl gen (show 1 ≤ 7 by decide)
     localPos commit effective
   exact ⟨same.symm, owner.symm, record.symm⟩
+
+/- The sampled clock belongs to the caller. Each jump below consumes
+an actual path, with separate keeper clocks for write, both accepts
+and commit. In particular B has not been written at A's reply. -/
+namespace Split
+
+open _root_.Logkeeper.Plain (Input merkle)
+open _root_.Logkeeper.WriterPipeline (observe)
+
+private def paidVotes : Path (first row).b :=
+  let w := write (start (first row).b) (row 2) rfl rfl (show 2 ≤ 7 by decide)
+  let x := accept w 1 2 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 2)
+  accept x 2 2 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 2)
+
+private def paid : Path (first row).b :=
+  commit (paidVotes row) 2 rfl rfl (by decide) (Nat.le_succ 1) (Nat.le_refl 2) (Nat.le_refl 2)
+
+private def recordedVotes : Path (paid row).b :=
+  let w := write (start (paid row).b) (row 3) rfl rfl (show 3 ≤ 7 by decide)
+  let x := accept w 1 3 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 3)
+  accept x 2 3 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 3)
+
+private def recorded : Path (paid row).b :=
+  commit (recordedVotes row) 3 rfl rfl (by decide) (Nat.le_succ 2) (Nat.le_refl 3) (Nat.le_refl 3)
+
+private def sample (t : Nat) : Point R :=
+  if t < 3 then initial row else if t < 8 then (first row).b
+  else if t < 12 then (paid row).b else (recorded row).b
+
+def states (t : Nat) : Sys Nat Nat R Nat := (sample row t).s
+
+private theorem adjacent (t : Nat) :
+    HistoryRunSteps hash [] (sample row t).s (sample row t).wf (sample row t).sync
+      (sample row (t+1)).s (sample row (t+1)).wf (sample row (t+1)).sync := by
+  match t with
+  | 0 | 1 | 3 | 4 | 5 | 6 | 8 | 9 | 10 => exact .refl _ _
+  | 2 => exact (first row).steps
+  | 7 => exact (paid row).steps
+  | 11 => exact (recorded row).steps
+  | n + 12 =>
+    unfold sample
+    simp only [show ¬ n + 12 < 3 by omega, show ¬ n + 12 < 8 by omega,
+      show ¬ n + 12 < 12 by omega, show ¬ n + 12 + 1 < 3 by omega,
+      show ¬ n + 12 + 1 < 8 by omega, show ¬ n + 12 + 1 < 12 by omega, ite_false]
+    exact .refl _ _
+
+def line : Log.Logkeeper.Timeline hash [] id (states row) where
+  prefixAt t := ⟨(sample row t).wf, (sample row t).sync, (sample row t).run⟩
+  adjacent := adjacent row
+
+theorem stable {t : Nat} (h : 12 ≤ t) : states row t = states row 13 := by
+  unfold states sample
+  rw [if_neg (show ¬ t < 3 by omega), if_neg (show ¬ t < 8 by omega), if_neg (Nat.not_lt.mpr h)] <;> rfl
+
+def fact2 : Fact Nat := ⟨1, 2, votes, 12, .writer⟩
+def fact3 : Fact Nat := ⟨1, 3, votes, 16, .writer⟩
+
+theorem ack1 : fact1 ∈ (states row 3).facts := List.mem_cons_self
+theorem ack2 : fact2 ∈ (states row 9).facts := List.mem_cons_self
+theorem ack3 : fact3 ∈ (states row 13).facts := List.mem_cons_self
+
+def batch2 : BatchSeal (List R) := ⟨2, 1, (batch1 row).chain, [row 2, row 1], [row 2], 2⟩
+def batch3 : BatchSeal (List R) := ⟨3, 2, (batch2 row).chain, [row 3, row 2, row 1], [row 3], 3⟩
+def inputs2 : List (Input R R) := [⟨row 2, row 2⟩]
+def inputs3 : List (Input R R) := [⟨row 3, row 3⟩]
+
+def packets := [batch3 row, batch2 row, batch1 row]
+
+def signed (writer segment : Nat) (b : BatchSeal (List R)) : Prop :=
+  writer = 1 ∧ segment = 1 ∧ b ∈ packets row
+
+theorem packet_run : PacketRun hash [] ((states row 13).log 1) 0 3 (packets row) :=
+  .append (batch3 row) (.append (batch2 row)
+    (.append (batch1 row) .start (show 0 < 1 by decide) rfl rfl)
+    (Nat.lt_succ_self 1) rfl rfl) (Nat.lt_succ_self 2) rfl rfl
+
+private def checked2 : VerifiedBatch hash plain (fun _ r => r) (signed row)
+    (paidVotes row).b.s.gen (expectation (batch2 row)) (inputs2 row) (batch2 row) [] (reports (batch2 row)) :=
+  checkedBatch (signed row) (gen := (paidVotes row).b.s.gen) rfl (batch2 row) (inputs2 row)
+    ⟨rfl, rfl, List.mem_cons_of_mem _ List.mem_cons_self⟩
+    (Nat.lt_succ_self 0) (show 1 ≤ 4096 by decide) rfl (show 2 ≤ 6 by decide)
+    (by change [row 2] = merkle plain [[row 2]]; rw [merkle]) rfl
+
+private def checked3 : VerifiedBatch hash plain (fun _ r => r) (signed row)
+    (recordedVotes row).b.s.gen (expectation (batch3 row)) (inputs3 row) (batch3 row) [] (reports (batch3 row)) :=
+  checkedBatch (signed row) (gen := (recordedVotes row).b.s.gen) rfl (batch3 row) (inputs3 row)
+    ⟨rfl, rfl, List.mem_cons_self⟩
+    (Nat.lt_succ_self 0) (show 1 ≤ 4096 by decide) rfl (show 3 ≤ 6 by decide)
+    (by change [row 3] = merkle plain [[row 3]]; rw [merkle]) rfl
+
+/-- Each vote is obtained from its own crossing. The first ticket
+survives the second transition without resampling the first member. -/
+private theorem tickets {x y z : Point R} {p : Nat} {d : List R}
+    (left : x.Next y) (right : y.Next z)
+    (gy : y.s.gen 1 = some genesis) (gz : z.s.gen 1 = some genesis) (lo : 1 ≤ p)
+    (l0 : x.s.aacc 1 1 < p) (l1 : p ≤ y.s.aacc 1 1)
+    (r0 : y.s.aacc 2 1 < p) (r1 : p ≤ z.s.aacc 2 1)
+    (ly : chainTo hash [] (y.s.log 1) p = d) (lz : chainTo hash [] (z.s.log 1) p = d) :
+    z.sync ⟨1, p, d⟩ 1 = some x.s.now ∧ z.sync ⟨1, p, d⟩ 2 = some y.s.now := by
+  unfold Point.Next at left right
+  have one := (left.sync_crossing inj x.run.syncTrace gy lo l0 l1).2
+  have two := (right.sync_crossing inj y.run.syncTrace gz lo r0 r1).2
+  rw [ly] at one
+  rw [lz] at two
+  exact ⟨(right.syncExtends inj y.run.syncTrace).keepsSync _ _ _ one, two⟩
+
+private theorem tickets2 :
+    (paidVotes row).b.sync ⟨1, 2, (batch2 row).chain⟩ 1 = some 10 ∧
+    (paidVotes row).b.sync ⟨1, 2, (batch2 row).chain⟩ 2 = some 11 :=
+  tickets (p := 2) (d := (batch2 row).chain)
+    ((paidVotes row).edge 10 (Nat.le_succ 9) (show 10 < 12 by decide))
+    ((paidVotes row).edge 11 (show 9 ≤ 11 by decide) (Nat.lt_succ_self 11))
+    rfl rfl (Nat.le_succ 1) (Nat.lt_succ_self 1) (Nat.le_refl 2)
+    (Nat.lt_succ_self 1) (Nat.le_refl 2) rfl rfl
+
+private theorem tickets3 :
+    (recordedVotes row).b.sync ⟨1, 3, (batch3 row).chain⟩ 1 = some 14 ∧
+    (recordedVotes row).b.sync ⟨1, 3, (batch3 row).chain⟩ 2 = some 15 :=
+  tickets (p := 3) (d := (batch3 row).chain)
+    ((recordedVotes row).edge 14 (Nat.le_succ 13) (show 14 < 16 by decide))
+    ((recordedVotes row).edge 15 (show 13 ≤ 15 by decide) (Nat.lt_succ_self 15))
+    rfl rfl (show 1 ≤ 3 by decide) (Nat.lt_succ_self 2) (Nat.le_refl 3)
+    (Nat.lt_succ_self 2) (Nat.le_refl 3) rfl rfl
+
+def Reported (s : Sys Nat Nat R Nat) (sync : AppendOp (List R) → Nat → Option Nat)
+    (b : BatchSeal (List R)) (f : Fact Nat)
+    (encode : Nat → SignedAcceptance (List R) → List UInt8) : Prop :=
+  let flight := Receipt.pairFlight (stamp b 1) (stamp b 2) encode
+  Quorum genesis.members f.A ∧ Committed s 1 b.last ∧
+  (∀ a ∈ reports b, ∃ t,
+    sync ⟨1, b.last, b.chain⟩ a.keeper = some t ∧
+    t < f.time ∧ Receipt.ReportOrigin 1 (encode 1 a) (flight a.keeper)
+      a.keeper a.keeper true (fun k => (k, k)) a.keeper) ∧
+  observe false (some .committed) = none ∧ observe true none = some .unknown ∧
+  observe true (some .committed) = some .committed
+
+def Reported2 := Reported (states row 9) ((line row).prefixAt 9).sync (batch2 row) fact2
+def Reported3 := Reported (states row 13) ((line row).prefixAt 13).sync (batch3 row) fact3
+
+/-- Produce the opening and the report from the same precommit cut.
+The encoder labels symbolic keeper pushes. It supplies no authentication. -/
+private theorem produce (cut : Point R) (b : BatchSeal (List R)) (xs : List (Input R R))
+    (v : VerifiedBatch hash plain (fun _ r => r) (signed row) cut.s.gen
+      (expectation b) xs b [] (reports b))
+    (named : v.gen = genesis) (ordered : cut.s.wcommit 1 ≤ b.last)
+    {left right : Nat}
+    (held : cut.sync ⟨1, b.last, b.chain⟩ 1 = some left ∧
+      cut.sync ⟨1, b.last, b.chain⟩ 2 = some right)
+    (encode : Nat → SignedAcceptance (List R) → List UInt8) :
+    (b.previous = chainTo hash [] (cut.s.log 1) ((expectation b).atPos - 1) ∧
+      (let stored := _root_.Logkeeper.Plain.encrypt (fun _ r => r) (expectation b).atPos xs
+       ∀ i (hi : i < stored.length),
+         cut.s.log 1 ((expectation b).atPos + i) = (stored[i]'hi).bytes)) ∧
+    Reported (recordBatch cut.s (expectation b) (reports b)) cut.sync b
+      (writerFact cut.s (expectation b) (reports b)) encode := by
+  have released : ∀ a ∈ reports b, ∃ t, cut.sync ⟨1, a.accepted, a.chain⟩ a.keeper = some t := by
+    intro a ha
+    simp only [reports, List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl
+    · exact ⟨left, held.1⟩
+    · exact ⟨right, held.2⟩
+  have sent := Receipt.pair_reports (stamp b 1) (stamp b 2) encode rfl rfl
+  obtain ⟨_, _, ev, quorum, committed, synced⟩ :=
+    VerifiedBatch.reported_endpoint (s := cut.s) (clock := Int.ofNat) v inj cut.wf
+      cut.run.syncTrace (fun _ _ h => Int.ofNat_le.mpr h) ordered
+      (fun _ k => k) (fun a => a.keeper) (fun k => (k, k)) encode
+      (Receipt.pairFlight (stamp b 1) (stamp b 2) encode) (fun _ => true) sent
+      (fun a ha _ _ _ _ => released a ha)
+  obtain ⟨_, cancelled, interrupted, delivered⟩ := ev.lost_receiver inj 0 v.nonempty
+  rw [named] at quorum
+  exact ⟨⟨ev.prevChainMatches, ev.logMatchesEncrypted⟩,
+    quorum, committed, synced, cancelled, interrupted, delivered⟩
+
+private def produce2 (encode : Nat → SignedAcceptance (List R) → List UInt8) :=
+  produce row (paidVotes row).b (batch2 row) (inputs2 row) (checked2 row) rfl
+    (Nat.le_succ 1) (tickets2 row) encode
+
+private def produce3 (encode : Nat → SignedAcceptance (List R) → List UInt8) :=
+  produce row (recordedVotes row).b (batch3 row) (inputs3 row) (checked3 row) rfl
+    (Nat.le_succ 2) (tickets3 row) encode
+
+theorem reported2 (encode : Nat → SignedAcceptance (List R) → List UInt8) :
+    Reported2 row encode := by
+  have h := (produce2 row encode).2
+  unfold recordBatch writerFact at h
+  rw [counted] at h
+  exact h
+
+theorem reported3 (encode : Nat → SignedAcceptance (List R) → List UInt8) :
+    Reported3 row encode := by
+  have h := (produce3 row encode).2
+  unfold recordBatch writerFact at h
+  rw [counted] at h
+  exact h
+
+def evidence2 : VerifiedAppendEvidence hash [] plain (fun _ r => r) (signed row)
+    (states row 9) ((line row).prefixAt 9).tenure ((line row).prefixAt 9).sync Int.ofNat
+    (expectation (batch2 row)) (inputs2 row) (batch2 row) [] (reports (batch2 row)) fact2 where
+  toVerifiedBatch := checked2 row
+  prevChainMatches := (produce2 row (fun _ _ => [])).1.1
+  logMatchesEncrypted := (produce2 row (fun _ _ => [])).1.2
+  trace := ((line row).prefixAt 9).rooted.syncTrace
+  stepTimeMono := fun _ _ h => Int.ofNat_le.mpr h
+  factRecorded := ack2 row
+  factWriter := rfl
+  factSeg := rfl
+  factEnd := rfl
+  factMatchesAcceptances := fun k _ => congrFun (counted (batch2 row)).symm k
+
+def evidence3 : VerifiedAppendEvidence hash [] plain (fun _ r => r) (signed row)
+    (states row 13) ((line row).prefixAt 13).tenure ((line row).prefixAt 13).sync Int.ofNat
+    (expectation (batch3 row)) (inputs3 row) (batch3 row) [] (reports (batch3 row)) fact3 where
+  toVerifiedBatch := checked3 row
+  prevChainMatches := (produce3 row (fun _ _ => [])).1.1
+  logMatchesEncrypted := (produce3 row (fun _ _ => [])).1.2
+  trace := ((line row).prefixAt 13).rooted.syncTrace
+  stepTimeMono := fun _ _ h => Int.ofNat_le.mpr h
+  factRecorded := ack3 row
+  factWriter := rfl
+  factSeg := rfl
+  factEnd := rfl
+  factMatchesAcceptances := fun k _ => congrFun (counted (batch3 row)).symm k
+
+def page1 : Log.Logkeeper.VerifiedPage hash [] (states row 3) where
+  checkpoint := ⟨1, (batch1 row).chain, row, .committed 1 (batch1 row)⟩
+  verified := ⟨rfl, rfl, Nat.le_refl _, rfl,
+    ⟨⟨genesis, rfl, Nat.le_refl 1⟩, rfl, .inr ⟨fact1, ack1 row, rfl, rfl, Nat.le_refl _⟩⟩,
+    fun _ h => by cases h⟩
+  after := 0
+  records := [row 1]
+  available := Nat.le_refl _
+  proofAt := by
+    intro i hi
+    change i < 1 at hi
+    obtain rfl : i = 0 := by omega
+    exact ⟨[], row, rfl⟩
+
+def page2 : Log.Logkeeper.VerifiedPage hash [] (states row 9) where
+  checkpoint := ⟨2, (batch2 row).chain, row, .committed 1 (batch2 row)⟩
+  verified := ⟨rfl, rfl, Nat.le_refl _, rfl,
+    ⟨⟨genesis, rfl, Nat.le_succ 1⟩, (evidence2 row).seal_chain_eq_chainTo,
+      .inr ⟨fact2, ack2 row, rfl, rfl, Nat.le_refl _⟩⟩,
+    fun _ h => by cases h⟩
+  after := 0
+  records := [row 1, row 2]
+  available := Nat.le_refl _
+  proofAt := by
+    intro i hi
+    change i < 2 at hi
+    have choices : i = 0 ∨ i = 1 := by omega
+    rcases choices with rfl | rfl
+    · exact ⟨[], row, rfl⟩
+    · exact ⟨[row 1], row, rfl⟩
+
+def page3 : Log.Logkeeper.VerifiedPage hash [] (states row 13) where
+  checkpoint := ⟨3, (batch3 row).chain, row, .committed 1 (batch3 row)⟩
+  verified := ⟨rfl, rfl, Nat.le_refl _, rfl,
+    ⟨⟨genesis, rfl, show 1 ≤ 3 by decide⟩, (evidence3 row).seal_chain_eq_chainTo,
+      .inr ⟨fact3, ack3 row, rfl, rfl, Nat.le_refl _⟩⟩,
+    fun _ h => by cases h⟩
+  after := 0
+  records := [row 1, row 2, row 3]
+  available := Nat.le_refl _
+  proofAt := by
+    intro i hi
+    change i < 3 at hi
+    have choices : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+    rcases choices with rfl | rfl | rfl
+    · exact ⟨[], row, rfl⟩
+    · exact ⟨[row 1], row, rfl⟩
+    · exact ⟨[row 2, row 1], row, rfl⟩
+
+theorem ordered :
+    (states row 9).wlen 1 = 2 ∧ fact2.time < fact3.time ∧
+    ((line row).prefixAt 13).tenure.epochOf 1 = ((line row).prefixAt 9).tenure.epochOf 1 ∧
+    (batch3 row).previousLast = (batch2 row).last ∧ (batch3 row).previous = (batch2 row).chain ∧
+    (page3 row).records = (page2 row).records ++ [row 3] ∧
+    (states row 13).facts = [fact3, fact2, fact1] := by
+  obtain ⟨_, epoch, prior, link⟩ := (evidence2 row).linked_continuation (evidence3 row)
+    inj ((line row).interval (show 9 ≤ 13 by decide)) rfl rfl
+  exact ⟨rfl, show 12 < 16 by decide, epoch, prior, link, rfl, rfl⟩
+
+/-- The dropped A receiver does not remove its writer fact or either
+sync ticket from the later prefix. Access here still requires retained
+bytes. No statement about custody after trim follows from these facts. -/
+theorem lost_reply (encode : Nat → SignedAcceptance (List R) → List UInt8) :
+    observe false (some .committed) = none ∧
+    fact2 ∈ (states row 13).facts ∧ Committed (states row 13) 1 2 ∧
+    SegmentOpenable (states row 13) 1 2 ∧
+    (∀ a ∈ reports (batch2 row), ∃ t, t < fact2.time ∧
+      ((line row).prefixAt 13).sync ⟨1, 2, (batch2 row).chain⟩ a.keeper = some t) ∧
+    Reported3 row encode := by
+  obtain ⟨_, _, synced, dropped, _, _⟩ := reported2 row encode
+  have keep := ((line row).interval (show 9 ≤ 13 by decide)).syncExtends inj
+    ((line row).prefixAt 9).rooted.syncTrace
+  have fact := keep.keepsFacts _ (ack2 row)
+  have reach := ((line row).prefixAt 13).rooted.syncTrace.reachable
+  refine ⟨dropped, fact, (reachable_inv inj reach).fact_committed fact,
+    ⟨rfl, ⟨1, rfl⟩, genesis, rfl, 1, by decide, rfl, rfl, Nat.le_succ 1,
+      Nat.le_succ 2⟩, ?_, reported3 row encode⟩
+  intro a ha
+  obtain ⟨t, ticket, earlier, _⟩ := synced a ha
+  exact ⟨t, earlier, keep.keepsSync _ _ _ ticket⟩
+
+/-- Equal final records and chain, even with a committed interior
+position, do not imply that the grouped writer issued A's fact. -/
+theorem grouped_separation :
+    (page3 row).records = (HistoryA.«prefix» row).records ∧
+    (batch3 row).chain = (HistoryA.batch3 row).chain ∧
+    Committed (HistoryA.states row 0) 1 2 ∧
+    fact2 ∈ (states row 9).facts ∧
+    ∀ t, ∀ f ∈ (HistoryA.states row t).facts, f.pos ≠ 2 := by
+  refine ⟨rfl, rfl, (HistoryA.reported3 row (fun _ _ => [])).2.1, ack2 row, ?_⟩
+  intro t f hf
+  by_cases early : t < 15
+  · rw [HistoryA.initial_cut row early] at hf
+    change f ∈ [HistoryA.fact3, fact1] at hf
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl <;> decide
+  · rw [HistoryA.stable row (Nat.le_of_not_gt early)] at hf
+    change f ∈ [fact6, HistoryA.fact3, fact1] at hf
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl | rfl <;> decide
+
+end Split
 
 end
 end RTDB.System.Multi.HistoryA
