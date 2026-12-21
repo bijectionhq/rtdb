@@ -1,0 +1,199 @@
+import RTDB.System.Multi.RepairedReentry
+import RTDB.System.Multi.RegisteredTrim
+import RTDB.System.Multi.CheckpointCuts
+
+set_option autoImplicit false
+
+namespace RTDB.System.Multi.RegisteredPublication
+
+open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
+open _root_.Logkeeper.Composition
+open _root_.Logkeeper.ControlPackets (report quorum accept write)
+
+set_option maxRecDepth 8192
+set_option maxHeartbeats 2000000
+open ThirdTenure (Keeper Synchronized)
+open HistoryA (votes)
+open RootPublication (Plan Reservation Checks Publication)
+open RecoveredImage
+open RTDB.Core.Resolve
+
+noncomputable section
+
+/-- Two table references in allocation order.
+The references cost log positions even when the objects already exist. -/
+def plan (digest : Nat) : Plan := ⟨⟨24, digest⟩, 3, 24, [0, 3], [], none⟩
+
+theorem positions (digest : Nat) :
+    (plan digest).closed = true ∧ (plan digest).publishAt = 27 ∧ (plan digest).endAt = 28 :=
+  ⟨(RootPublication.covered_iff (plan digest) (Nat.le_refl 24)).mpr rfl, rfl, rfl⟩
+
+theorem earliest (p : Plan) (cut : p.id.through = 24) (ordered : p.id.through ≤ p.start)
+    (closed : p.closed = true) :
+    ¬ p.endAt ≤ 25 ∧
+    (p.tables.length = 2 → 28 ≤ p.endAt ∧
+      (p.endAt = 28 ↔ p.start = 24 ∧ p.punctures = [])) := by
+  have lower := (RepairedReentry.coverDistance p ordered closed).1
+  refine ⟨by omega, fun cost => ?_⟩
+  have clear := (RootPublication.covered_iff p ordered).mp closed
+  unfold Plan.endAt Plan.publishAt
+  rw [clear, cost]
+  change 28 ≤ p.start + 2 + 1 + p.punctures.length + 1 ∧
+    (p.start + 2 + 1 + p.punctures.length + 1 = 28 ↔ _)
+  rw [← show p.punctures.length = 0 ↔ p.punctures = [] by simp]
+  omega
+
+variable {R : Type} {t : Keeper R}
+
+def tip28 (t : Keeper R) (a b pub cover : R) : Keeper R :=
+  let first := report t 3 24 a votes
+  let second := report first 3 25 b votes
+  let published := report second 3 26 pub votes
+  report published 3 27 cover votes
+
+theorem packets (ready : Synchronized t 22 24) (a b pub cover : R) :
+    let u := tip28 t a b pub cover
+    Steps HistoryA.hash [] t u ∧ Synchronized u 22 28 ∧
+    Committed u 3 28 ∧ Acked u 3 28 ∧ u.installed = t.installed ∧
+    u.head = .hot 3 ∧ history u 25 = a ∧ history u 26 = b ∧
+    history u 27 = pub ∧ history u 28 = cover := by
+  intro u
+  obtain ⟨one, x, _⟩ := ThirdTenure.packet ready a (by decide)
+  obtain ⟨two, y, _⟩ := ThirdTenure.packet x b (by decide)
+  obtain ⟨three, z, _⟩ := ThirdTenure.packet y pub (by decide)
+  obtain ⟨four, done, committed, ack, _, last⟩ := ThirdTenure.packet z cover (by decide)
+  obtain ⟨_, active⟩ := ready
+  have hot : u.head = .hot 3 := active.hot
+  refine ⟨one.trans (two.trans (three.trans four)), done, committed, ack, rfl, hot,
+    ?_, ?_, ?_, last⟩ <;> unfold history <;> rw [hot] <;>
+    simp [u, tip28, report, quorum, accept, write, upd, active.tip]
+
+theorem ordinary {s : Keeper R} (input : ThirdTenure.Input s 22)
+    (claim data a b pub cover : R) :
+    let v := ThirdTenure.installed s 22
+    let t := report (report v 3 22 claim votes) 3 23 data votes
+    let u := tip28 t a b pub cover
+    Steps HistoryA.hash [] v t ∧ Synchronized t 22 24 ∧ Steps HistoryA.hash [] v u ∧
+    u.installed = v.installed ∧ history u 23 = claim ∧ history u 24 = data ∧
+    Synchronized u 22 28 := by
+  intro v t u
+  obtain ⟨first, active, _⟩ := ThirdTenure.packet (ThirdTenure.initial input) claim (by decide)
+  obtain ⟨second, ready, _⟩ := ThirdTenure.packet active data (by decide)
+  obtain ⟨more, done, _⟩ := packets ready a b pub cover
+  have path : Steps HistoryA.hash [] v t := first.trans second
+  exact ⟨path, ready, path.trans more, rfl, rfl, rfl, done⟩
+
+variable {V A : Type} {states : Nat → Keeper R} {key : Nat → Nat}
+  {line : Log.Logkeeper.Timeline HistoryA.hash [] key states}
+  {src : Source R V A} {store : Store A (List R)} {i j digest : Nat}
+  {image : Image A} {ref : RootRef Nat (List R)} {a b pub cover : R}
+
+/-- The environment supplies reservations, header authentication and a register sample.
+The two tables are one contiguous group.
+The group, publish and cover are read back from the same committed keeper. -/
+def issue (ready : Synchronized (states i) 22 24)
+    (later : i ≤ j) (tip : states j = tip28 (states i) a b pub cover)
+    (evidence : Evidence (List R))
+    (installed : evidence.Installed HistoryA.hash [] (states i) 24 ref.chain)
+    (mapped : src.basis.version 24 = some 64) (bounded : ref.lastMasking ≤ 24)
+    (emitted : ref = ⟨src.db, 24, ref.chain,
+      store.hash (header store image 24 64 ref.lastMasking), ref.lastMasking⟩)
+    (canonical : store.validHeader (header store image 24 64 ref.lastMasking))
+    (encoded : store.validPages (writePages image))
+    (tag : List R → Nat) (named : tag (store.digest (writePages image)) = digest)
+    (checks : Checks) (accepted : checks.accepts = true)
+    (tables : Reservation 3 24) (publish : Reservation 3 26) (coverage : Reservation 3 27)
+    (table : R → Option Nat) (first : table a = some 0) (second : table b = some 3)
+    (decode : R → Option NativePublication.Positioned.Section)
+    (written : decode pub = some (.publish (plan digest).id 64))
+    (closed : decode cover = some (.cover (plan digest).id 27))
+    (prior : NativePublication.Tagged (List R)) (current : prior.value.epoch ≤ 3)
+    (free : (prior.value.roots 24).winner = none)
+    (sample : store.register src.db 24 =
+      ((plan digest).finish (store.digest (writePages image)) prior checks).value.roots 24) :
+    Publication line src store i (plan digest) image ref := by
+  have sent := packets ready a b pub cover
+  dsimp only at sent
+  rw [← tip] at sent
+  obtain ⟨_, _, committed, _, _, hot, h25, h26, h27, h28⟩ := sent
+  have files : (List.range' ((plan digest).start + 1) (plan digest).tables.length).mapM
+      (fun n => table (history (states j) n)) = some (plan digest).tables := by
+    change [25, 26].mapM (fun n => table (history (states j) n)) = some [0, 3]
+    simp [List.mapM_cons, h25, h26, first, second]
+  have at27 : decode (history (states j) 27) = some (.publish (plan digest).id 64) :=
+    (congrArg decode h27).trans written
+  have at28 : decode (history (states j) 28) = some (.cover (plan digest).id 27) :=
+    (congrArg decode h28).trans closed
+  refine ⟨evidence, installed, 64, mapped, bounded, emitted, canonical, encoded, tag, named,
+    checks, accepted, Nat.le_refl 24, tables, publish, rfl, rfl, coverage, j, later, 3, hot,
+    committed, table, files, decode, at27, at28, prior, current, free, ?_⟩
+  rw [tables.next, publish.next, coverage.next]
+  exact (congrArg some sample).trans ((plan digest).readback_exact 64 _ prior checks
+    (history (states j)) table decode files at27 at28).symm
+
+/-- Only the post-cover reader sees the four delivered records.
+The authenticated reference names the chain through the registered decision.
+Its catalog is selected from the same generation used to open the cold base. -/
+theorem cold {m : Material} {xs ys : List (Chunk V A)} {k last now : Nat}
+    (x : Publication line src store i (plan digest) ⟨m, Retained.project (events xs)⟩ ref)
+    (ready : Synchronized (states i) 22 24)
+    (tip : states x.j = tip28 (states i) a b pub cover)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i 24 xs) (folded : materialize src xs = some m)
+    (afterCover : x.j ≤ k)
+    (pages : ReadPages HistoryA.hash [] states k last 24 [a,b,pub,cover] 28)
+    (linked : Nat → List (Core.Framed V) → Bool) (frames : List (Core.Framed V))
+    (items : Chunk V A)
+    (opened : pageFrames src.basis src.openFrame 24 [a,b,pub,cover] = some frames)
+    (links : linked 24 frames = true)
+    (parsed : frames.mapM (src.codec.read src.basis) = some items)
+    (legal : Multi.Record.Valid src.producer (Retained.project (events xs)) items)
+    (run : Run line src now 28 ys) (early : last ≤ now)
+    (keep : ∀ S L, (states now).lost S = some L → 28 ≤ L.through) :
+    let book := (plan digest).finish read.fetched.bytes.catalog x.prior x.checks
+    book.tag = x.prior.tag + 2 ∧
+    (book.value.roots 24).winner = some read.fetched.bytes.catalog ∧
+    chainTo HistoryA.hash [] (history (states i)) 24 = ref.chain ∧
+    history (states x.j) 28 = cover ∧
+    ys.flatten = xs.flatten ++ items ∧
+    resumePage src.basis src.openFrame src.codec (advance src) linked 24 28 read.view
+      [a,b,pub,cover] = full src ys := by
+  intro book
+  have winner := RootPublication.published x
+  have matched := Option.some.inj ((winner.winner binding read).symm.trans winner.won)
+  have gen := x.generation
+  rw [← matched] at gen
+  obtain ⟨_, _, _, _, _, _, _, _, _, lastRow⟩ := packets ready a b pub cover
+  let d : Delivery line src linked 24 28 :=
+    { base := read.view, i := i, xs := xs, anchor := .winner winner binding read prior folded
+      first := k, last := last, limit := 28, bytes := [a,b,pub,cover], pages := pages
+      later := x.later.trans afterCover, terminal := rfl, frames := frames, items := items
+      opened := opened, links := links, parsed := parsed, legal := legal }
+  refine ⟨gen.1, gen.2, (winner.history HistoryA.inj).2.2.1, ?_,
+    d.reference run HistoryA.inj early (Nat.le_refl now) keep⟩
+  rw [tip]
+  exact lastRow
+
+/-- Appending the two table references and root pair preserves the opened prefix.
+This path requires the prefix fold itself, without incorporating any later edit. -/
+theorem checkpoint {states : Nat → Keeper (Compose.Database.Slot V)}
+    {line : Log.Logkeeper.Timeline HistoryA.hash [] key states}
+    {src : Source (Compose.Database.Slot V) V A}
+    {store : Store A (List (Compose.Database.Slot V))}
+    {ref : RootRef Nat (List (Compose.Database.Slot V))}
+    {m : Material} {xs : List (Chunk V A)}
+    (x : Publication line src store i (plan digest) ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i 24 xs) (folded : materialize src xs = some m)
+    {journal : Compose.Database.Journal V} (scope : journal.recoveryDb = some src.db)
+    {before suffix : List (Compose.Database.Slot V)}
+    (same : before = (historySlots (states i) 0 24).map Prod.fst)
+    (extended : journal.view.history = before ++ suffix) : Compose.Database.Checkpoint journal 24 := by
+  refine .opened HistoryA.inj scope prior folded (RootPublication.published x) binding read ?_
+  have size : before.length = 24 := by simp [same, historySlots]
+  rw [extended, List.take_append_of_le_length (Nat.le_of_eq size.symm),
+    List.take_of_length_le (Nat.le_of_eq size), same]
+
+end
+
+end RTDB.System.Multi.RegisteredPublication

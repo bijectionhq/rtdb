@@ -5,6 +5,9 @@
 -- An Instant definition and its edits share the ordered transaction section and never expand into primary marker rows.
 -- Each coalesced edit extent seeks the latest committed slot per start and groups retractions by block at the assigned version.
 -- Checkpoint publication packs only transaction blocks covered by the captured raised floor.
+-- In the ordinary two-table projection through 24 the contiguous group occupies 25 and 26.
+-- Publication at 27 needs a separate referencing cover at 28 before the register selects the new catalog.
+-- These positions establish neither custody of the named files nor retirement of any earlier root.
 -- Each opener takes its replication profile, frame and record interpreters, staging stock and reservation policy at construction.
 -- Cold readers, family reads and recovery replay retain those interpreters.
 -- A reader decodes the Cold head itself or the image selected by the authenticated Hot walk.
