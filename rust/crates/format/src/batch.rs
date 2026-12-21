@@ -365,9 +365,7 @@ impl EventBatch {
             });
             let valid_time = Interval::new(Timestamp(valid_from[row]), Timestamp(valid_to[row]))?;
             let iid = iids.get(row)?;
-            let position = event_positions.filter(|positions| positions.is_valid(row)).map(|positions| {
-                positions.value(row).try_into().map(EventPosition::from_bytes).map_err(invalid)
-            }).transpose()?;
+            let position = Self::decode_position(event_positions, row)?;
             Self::require_redacted_position(op, origin, position, valid_time)?;
             let retry_horizon = retry_horizons.filter(|horizons| horizons.is_valid(row)).map(|horizons| Timestamp(horizons.value(row)));
             Ok(PageEvent { page: Arc::clone(&page), offset: union.value_offset(row), row, iid, system_from: Timestamp(system_from[row]),
@@ -482,9 +480,13 @@ impl EventBatch {
         let Some(index) = self.event_positions else { return Ok(None); };
         let positions = self.batch.column(index).as_any().downcast_ref::<FixedSizeBinaryArray>()
             .ok_or_else(|| invalid("Event position array type changed"))?;
-        if positions.is_null(row) { return Ok(None); }
-        let bytes = positions.value(row).try_into().map_err(invalid)?;
-        Ok(Some(EventPosition::from_bytes(bytes)))
+        Self::decode_position(Some(positions), row)
+    }
+
+    fn decode_position(column: Option<&FixedSizeBinaryArray>, row: usize) -> Result<Option<EventPosition>> {
+        column.filter(|positions| positions.is_valid(row)).map(|positions| {
+            positions.value(row).try_into().map(EventPosition::from_bytes).map_err(invalid)
+        }).transpose()
     }
 
     fn keys(&self) -> Option<&BinaryArray> {
@@ -1852,13 +1854,13 @@ mod tests {
     fn a_mixed_event_page_keeps_positions_and_requires_origins_for_unpositioned_rows() {
         let legacy = StoredEvent {
             admission: None,
-            position: None, origin: Some(EventOrigin([1; 32])), entity_key: None, commit_position: 0,
+            position: None, origin: Some(EventOrigin([1; 32])), entity_key: None, commit_position: u32::MAX,
             iid: Iid([1; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
             operation: StoredOperation::DELETE, recency: None,
         };
         let positioned = StoredEvent {
-            position: Some(EventPosition { transaction: rtdb_value::position::TxId(17), ordinal: 2 }),
-            origin: None, iid: Iid([2; 16]), ..legacy.clone()
+            position: Some(EventPosition { transaction: rtdb_value::position::TxId(i64::MIN), ordinal: u64::MAX }),
+            origin: None, commit_position: 0, ..legacy.clone()
         };
         let rows = [legacy.clone(), positioned.clone()];
         let memory = MemoryBudget::new(1 << 20);
@@ -1866,6 +1868,7 @@ mod tests {
         let layout = Some(EventPositionLayout::Mixed);
         let batch = copy_compaction_batch(&rows, None, None, false, false, layout, &memory).unwrap();
         let page = EventBatch::new(batch.as_record_batch().clone()).unwrap();
+        assert!(page.header(0).unwrap().precedence() < page.header(1).unwrap().precedence());
         for (index, event) in page.page_events().unwrap().iter().enumerate() {
             assert_eq!(page.read_event(index).unwrap(), rows[index]);
             assert_eq!(event.header(), rows[index].header());
