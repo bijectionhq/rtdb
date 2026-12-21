@@ -3309,6 +3309,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
   The original deadline survives lookup at every stronger folded witness, independently of the fresh sample.
   Reclamation now opens the visible key before using the horizon column.
   A different column is an error. For a redacted row the key is gone, so the proof requires faithful preservation of the column.
+  The checked in-place loop returns exactly the ordered surviving rows. Any sequence of earlier rewrites at covered bounds gives the same result as one final rewrite.
+  For every nonnegative planning floor, a singleton row with that deadline witnesses loss at any lower restored floor.
   The storage and caller obligations below remain separate.
 - note: Phase 6 lane 08. Narrows `P5-08-receipt-row-is-evidence`: its laws 1 and 3 and its storage bound (b) now hold for a key whose horizon the witnessed bound has not reached, and for every perpetual key.
 - files: `rust/crates/value/src/retry_identity.rs`; `rust/crates/tx/src/ledger.rs` (`admit_key`, `expired_key`); `rust/crates/tx/src/transact/receipts.rs` (`find_receipt_at`, `Retained::Expired`); `rust/crates/tx/src/transact/decide.rs`; `rust/crates/maintenance/src/job.rs` (`CompactionJob::retry_floor`, `plan_catalog_tables`); `rust/crates/maintenance/src/merge.rs` (`masked_page`); `rust/crates/fold-persisted/src/history.rs` (`IndexHead::witness`); `rust/crates/cell-records/src/records/principal_receipt_births.rs`; `rust/crates/host/src/key_births.rs`.
@@ -3554,7 +3556,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 - status: todo
 - The [receipt proof](verification/verus/retry_identity/proof.rs) covers horizon validation, agreement with expiry on the visible key and preservation on a redacted row given the original column.
-  The Arrow projection, masking transitions and compaction scheduling remain outside that proof.
+  It also checks the in-place removal loop given a faithful horizon projection. The Arrow projection, masking transitions and compaction scheduling remain outside that proof.
 - files: `rust/crates/format/src/event.rs` (`RETRY_HORIZON_FIELD`, `PageEvent.retry_horizon`), `rust/crates/format/src/batch.rs` (`EventBatch.retry_horizon`, `append_retry_horizons`), `rust/crates/fold-persisted/src/live/{rows.rs, transaction.rs, state/table.rs}`, `rust/crates/maintenance/src/merge.rs` (`masked_page`), `rust/crates/maintenance/src/merge/layout.rs`.
 - model: each `rtdb$receipts` row is `(op : Put | Redacted, key_class : Bounded(h) | Perpetual, col_h : Option Timestamp)`. `inv(row)`: `key_class = Bounded(h) -> col_h = Some h` and `key_class = Perpetual -> col_h = None`.
 - obligation:

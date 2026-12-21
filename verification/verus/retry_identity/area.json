@@ -54,7 +54,11 @@
     "proof::fresh_sample_does_not_change_the_prior_lookup": "verification/verus/retry_identity/proof.rs",
     "proof::ledger::receipt_horizon": "rust/crates/value/src/retry_identity/ledger.rs",
     "proof::visible_mismatch_aborts": "verification/verus/retry_identity/proof.rs",
-    "proof::no_invented_expiry": "verification/verus/retry_identity/proof.rs"
+    "proof::no_invented_expiry": "verification/verus/retry_identity/proof.rs",
+    "proof::ledger::retain_unexpired": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::absorb_rewrite": "verification/verus/retry_identity/proof.rs",
+    "proof::successive_jobs": "verification/verus/retry_identity/proof.rs",
+    "proof::rollback_loses_a_live_receipt": "verification/verus/retry_identity/proof.rs"
   },
   "controls": {
     "untagged_opens_as_perpetual": {
@@ -183,6 +187,11 @@
           "file": "rust/crates/value/src/retry_identity/ledger.rs",
           "function": "check_window",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/retry_identity/proof.rs",
+          "function": "rollback_loses_a_live_receipt",
+          "category": "assertion failed"
         }
       ]
     },
@@ -352,6 +361,57 @@
         {
           "file": "rust/crates/value/src/retry_identity/ledger.rs",
           "function": "receipt_horizon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_witnessed_floor": {
+      "defect": "Expired entries evade the pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "if !expired(read(&rows[at]), floor) {",
+          "replace": "if !expired(read(&rows[at]), None) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "retain_unexpired",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "skip_survivor_move": {
+      "defect": "A reclaimed row survives in place of its live successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "rows.swap(kept, at);",
+          "replace": "rows.swap(at, at);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "retain_unexpired",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "preserve_reclaimed_tail": {
+      "defect": "Rows marked for removal leak into the output page.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "rows.truncate(kept);",
+          "replace": "rows.truncate(at);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "retain_unexpired",
           "category": "postcondition not satisfied"
         }
       ]

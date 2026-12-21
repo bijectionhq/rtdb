@@ -227,6 +227,102 @@ fn fresh_sample_does_not_change_the_prior_lookup(h: Timestamp, nonce: &[u8], fol
     }
 }
 
+/// A recovered root has folded every planning root still visible to it.
+/// The plans themselves may have completed in any order.
+spec fn covers(recovered: Option<Timestamp>, plan: Option<Timestamp>) -> bool {
+    match plan {
+        None => true,
+        Some(f) => recovered matches Some(w) && f.0 <= w.0,
+    }
+}
+
+proof fn absorb_rewrite<T>(
+    rows: Seq<T>, deadlines: ledger::Deadlines<T>,
+    plan: Option<Timestamp>, recovered: Option<Timestamp>,
+)
+    requires covers(recovered, plan),
+    ensures
+        rows.filter(ledger::survives(deadlines, plan)).filter(ledger::survives(deadlines, recovered))
+            == rows.filter(ledger::survives(deadlines, recovered)),
+    decreases rows.len(),
+{
+    let first = ledger::survives(deadlines, plan);
+    let last = ledger::survives(deadlines, recovered);
+    if rows.len() == 0 {
+        assert(rows.filter(first) =~= rows);
+    } else {
+        let earlier = rows.drop_last();
+        let row = rows.last();
+        absorb_rewrite(earlier, deadlines, plan, recovered);
+        assert(rows =~= earlier.push(row));
+        earlier.lemma_filter_push(row, first);
+        earlier.lemma_filter_push(row, last);
+        earlier.filter(first).lemma_filter_push(row, last);
+        assert(last(row) ==> first(row));
+    }
+}
+
+/// Run the production filter over arbitrary prior passes, then the
+/// recovered root. The final rows agree exactly with a single pass,
+/// including duplicates and the relative order of equal-time events.
+fn successive_jobs<T, Read: Fn(&T) -> Option<Timestamp> + Copy>(
+    rows: &mut Vec<T>, plans: &[Option<Timestamp>], recovered: Option<Timestamp>,
+    read: Read, deadlines: Ghost<ledger::Deadlines<T>>,
+)
+    requires
+        ledger::column(read, deadlines@),
+        forall|i: int| 0 <= i < plans@.len() ==> covers(recovered, #[trigger] plans@[i]),
+    ensures final(rows)@ == old(rows)@.filter(ledger::survives(deadlines@, recovered)),
+{
+    let mut at = 0;
+    while at < plans.len()
+        invariant
+            at <= plans@.len(),
+            ledger::column(read, deadlines@),
+            forall|i: int| 0 <= i < plans@.len() ==> covers(recovered, #[trigger] plans@[i]),
+            rows@.filter(ledger::survives(deadlines@, recovered))
+                == old(rows)@.filter(ledger::survives(deadlines@, recovered)),
+        decreases plans@.len() - at,
+    {
+        proof { absorb_rewrite(rows@, deadlines@, plans@[at as int], recovered); }
+        ledger::retain_unexpired(rows, plans[at], read, deadlines);
+        at += 1;
+    }
+    ledger::retain_unexpired(rows, recovered, read, deadlines);
+}
+
+/// The covering condition is necessary for nonnegative planning roots.
+/// A single real bounded key at the planning instant witnesses every
+/// rollback past that instant, including a forgotten floor.
+fn rollback_loses_a_live_receipt(h: Timestamp, nonce: &[u8], restored: Option<Timestamp>)
+    requires nonce_ok(h.0, nonce@), !covers(restored, Some(h)),
+{
+    let b = bounded(h, nonce);
+    assert(b is Ok);
+    if let Ok(key) = b {
+        let opened = receipt_horizon(ReceiptKey::Visible(key.as_bytes()), None);
+        assert(opened == Ok::<Option<Timestamp>, ledger::Invalid>(Some(h)));
+        let column = Some(key.horizon());
+        let mut compacted = Vec::new();
+        let mut uninterrupted = Vec::new();
+        compacted.push(column);
+        uninterrupted.push(column);
+        let read = |t: &Option<Timestamp>| -> (answer: Option<Timestamp>)
+            ensures answer == *t,
+        { *t };
+        let ghost view = |t: Option<Timestamp>| t;
+        assert(ledger::column(read, view));
+        proof {
+            Seq::<Option<Timestamp>>::empty().lemma_filter_push(column, ledger::survives(view, Some(h)));
+            Seq::<Option<Timestamp>>::empty().lemma_filter_push(column, ledger::survives(view, restored));
+        }
+        ledger::retain_unexpired(&mut compacted, Some(h), read, Ghost(view));
+        ledger::retain_unexpired(&mut uninterrupted, restored, read, Ghost(view));
+        let refused = key.expired(restored);
+        assert(!refused && compacted@.len() == 0 && uninterrupted@.len() == 1);
+    }
+}
+
 fn malformed_cannot_be_perpetual(bytes: &[u8]) {
     let summary = inspect(bytes);
     let opened = decode(bytes);

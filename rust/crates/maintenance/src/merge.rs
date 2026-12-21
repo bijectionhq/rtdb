@@ -373,7 +373,7 @@ impl SegmentCompactor {
             for event in &mut events {
                 event.retry_horizon = rtdb_fold_persisted::live::receipt_horizon(event)?;
             }
-            events.retain(|event| !rtdb_value::retry_identity::expired(event.retry_horizon, job.retry_floor));
+            rtdb_value::retry_identity::retain_unexpired(&mut events, job.retry_floor, |event| event.retry_horizon);
         }
         if let Some(mask) = &job.mask {
             let mut retained = 0;

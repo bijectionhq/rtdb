@@ -748,6 +748,9 @@ The `window-pending` and `anchored-receipts` shells bind the caller's duration c
 The [shared event reader](../../rust/crates/fold-persisted/src/live/rows.rs) passes the visible key and optional column to `receipt_horizon` before materialization, live masking, flush, compaction removal and summary publication.
 `visible_mismatch_aborts` rejects a substituted deadline in either direction.
 `no_invented_expiry` excludes collection from missing or perpetual evidence, and `compaction_and_retry_agree` follows a validated horizon through redaction.
+`retain_unexpired` is the production in-place filter. It preserves the exact survivor sequence, including order and multiplicity.
+`successive_jobs` runs this loop for any finite list of prior passes whose bounds the final pass covers, even out of order.
+The result equals a single final pass. For every nonnegative planning bound, `rollback_loses_a_live_receipt` constructs a bounded key distinguishing a weaker recovered bound.
 The proof still needs faithful event decoding, preservation of the checked column across physical redaction, and a nondecreasing recovered bound.
 Transport, serde, anomaly projection and extraction of these inputs are outside this area.
 Cell.ReceiptRace.Clock.recurrent_batch counts missed visits to one target across intervening completed batches after the last interruption.

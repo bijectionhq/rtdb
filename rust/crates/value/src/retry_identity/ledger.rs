@@ -628,3 +628,63 @@ impl RetryIdentity {
         }
     }
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub type Deadlines<T> = spec_fn(T) -> Option<Timestamp>;
+
+pub open spec fn column<T, Read: Fn(&T) -> Option<Timestamp>>(
+    read: Read, deadlines: Deadlines<T>,
+) -> bool {
+    &&& forall|item: &T| #[trigger] call_requires(read, (item,))
+    &&& forall|item: &T, answer: Option<Timestamp>| #[trigger] call_ensures(read, (item,), answer)
+        ==> answer == deadlines(*item)
+}
+
+pub open spec fn survives<T>(deadlines: Deadlines<T>, floor: Option<Timestamp>) -> spec_fn(T) -> bool {
+    |item: T| !reached(deadlines(item), floor)
+}
+
+} // verus!
+
+/// Remove only receipts witnessed at the planning root. The order and
+/// multiplicity of the remaining rows are part of the persisted result.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires column(read, deadlines@),
+    ensures final(rows)@ == old(rows)@.filter(survives(deadlines@, floor)),
+))]
+pub fn retain_unexpired<T, Read: Fn(&T) -> Option<Timestamp>>(
+    rows: &mut Vec<T>, floor: Option<Timestamp>, read: Read,
+    #[cfg(verus_keep_ghost)] deadlines: Ghost<Deadlines<T>>,
+) {
+    let mut at = 0;
+    let mut kept = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            column(read, deadlines@),
+            kept <= at <= rows@.len(),
+            rows@.len() == old(rows)@.len(),
+            rows@.take(kept as int) == old(rows)@.take(at as int).filter(survives(deadlines@, floor)),
+            forall|i: int| at <= i < rows@.len() ==> #[trigger] rows@[i] == old(rows)@[i],
+        decreases rows@.len() - at,
+    ))]
+    while at < rows.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let prefix = old(rows)@.take(at as int);
+            assert(old(rows)@.take(at + 1) =~= prefix.push(rows@[at as int]));
+            prefix.lemma_filter_push(rows@[at as int], survives(deadlines@, floor));
+        }
+        if !expired(read(&rows[at]), floor) {
+            if kept != at { rows.swap(kept, at); }
+            kept += 1;
+        }
+        at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(old(rows)@.take(at as int) =~= old(rows)@);
+    }
+    rows.truncate(kept);
+}

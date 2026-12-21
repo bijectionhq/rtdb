@@ -20,7 +20,7 @@ mod ledger;
 pub use ledger::{
     BOUNDED_BIT, BoundedIdentity, HORIZON_BYTES, MAX_LEDGER_BYTES, MAX_NONCE_BYTES, MAX_PERPETUAL_PAYLOAD_BYTES,
     MIN_BOUNDED_LEDGER_BYTES, MIN_NONCE_BYTES, MIN_PERPETUAL_LEDGER_BYTES, MIN_PERPETUAL_PAYLOAD_BYTES,
-    PERPETUAL_TAG, PerpetualIdentity, ReceiptKey, RetryIdentity, RetryWindow, expired,
+    PERPETUAL_TAG, PerpetualIdentity, ReceiptKey, RetryIdentity, RetryWindow, expired, retain_unexpired,
 };
 
 fn invalid(error: ledger::Invalid) -> Anomaly {
@@ -267,6 +267,19 @@ mod tests {
                 assert_eq!(recovered.expired(floor), RetryIdentity::expired_ledger_bytes(&bytes, floor).unwrap());
             }
         }
+    }
+
+    #[test]
+    fn repeated_rewrites_keep_live_rows_in_order_with_multiplicity() {
+        let rows = vec![(1, Some(Timestamp(4))), (2, None), (3, Some(Timestamp(5))), (2, None), (4, Some(Timestamp(9)))];
+        let mut compacted = rows.clone();
+        for floor in [None, Some(Timestamp(4)), Some(Timestamp(3)), Some(Timestamp(5))] {
+            retain_unexpired(&mut compacted, floor, |row| row.1);
+        }
+        let mut direct = rows;
+        retain_unexpired(&mut direct, Some(Timestamp(5)), |row| row.1);
+        assert_eq!(compacted, direct);
+        assert_eq!(direct, [(2, None), (2, None), (4, Some(Timestamp(9)))]);
     }
 
     #[test]
