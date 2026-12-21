@@ -153,12 +153,12 @@ theorem falls (p : Prefix) (a : Ack) (lt : (p.observe a).held < p.held) :
 /-- A forgotten drop above the floor deducts exactly the discarded rows. -/
 theorem dropExact (p : Prefix) (base : Nat) (above : p.floor < base) :
     p.observe (.dropped base) = p.trimTo base ∧ (p.trimTo base).held + p.freed base = p.held :=
-  ⟨if_pos above, trimExact p base⟩
+  ⟨ite_eq_left above, trimExact p base⟩
 
 /-- A drop that leaves the stand floor at or below the state's floor deducts nothing. -/
 theorem notAbove (p : Prefix) (base : Nat) (below : base ≤ p.floor) :
     p.observe (.dropped base) = p :=
-  if_neg (Nat.not_lt.mpr below)
+  ite_eq_right (Nat.not_lt.mpr below)
 
 /-- The charge a drop to `base` frees. -/
 def dropFreed (p : Prefix) (base : Nat) : Nat := if p.floor < base then p.freed base else 0
@@ -168,11 +168,11 @@ theorem observeDropped (p : Prefix) (base : Nat) :
   by_cases h : p.floor < base
   · rw [(dropExact p base h).1]
     show (p.trimTo base).held + (if p.floor < base then p.freed base else 0) = p.held
-    rw [if_pos h]
+    rw [ite_eq_left h]
     exact trimExact p base
   · rw [notAbove p base (Nat.not_lt.mp h)]
     show p.held + (if p.floor < base then p.freed base else 0) = p.held
-    simp only [if_neg h, Nat.add_zero]
+    simp only [ite_eq_right h, Nat.add_zero]
 
 /-! ## The separating history -/
 
