@@ -452,8 +452,9 @@ fn a_redacted_receipt_occupies_its_key_and_shows_no_body() {
     let mut row = put(1, 1, (0, i64::MAX), StructFields::from([("receipt".into(), Value::I64(1))]));
     row.position = Some(rtdb_value::time::EventPosition { transaction: rtdb_value::position::TxId(7), ordinal: 0 });
     let redacted = StoredEvent { operation: StoredOperation::Redacted, admission: None, ..row.clone() };
+    let older = StoredEvent { system_from: Timestamp(0), position: None, ..row.clone() };
     let mut reads = read_at(9);
-    reads.receipts.insert((anchor, None, key.to_vec()), ReceiptRead { iid: row.iid, events: vec![redacted], at: Timestamp(4) });
+    reads.receipts.insert((anchor, None, key.to_vec()), ReceiptRead { iid: row.iid, events: vec![redacted, older], at: Timestamp(4) });
     assert_eq!(reads.receipt(anchor, None, key).unwrap(), Some(ReceiptVersion::Redacted { position: 7, system_time: Timestamp(1) }));
     reads.receipts.insert((anchor, None, key.to_vec()), ReceiptRead { iid: row.iid, events: vec![row.clone()], at: Timestamp(4) });
     assert!(matches!(reads.receipt(anchor, None, key).unwrap(), Some(ReceiptVersion::Body { position: 7, system_time: Timestamp(1), .. })));

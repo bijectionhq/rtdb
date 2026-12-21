@@ -1,5 +1,5 @@
 {
-  "summary": "At the chosen system cut the first covering row ahead of an active erase wins. A covering row, an active erase or an unrepresentable upper endpoint settles all possible older suffixes.",
+  "summary": "At the chosen system cut the first covering row ahead of an active erase wins. A covering row, an active erase or an unrepresentable upper endpoint settles all possible older suffixes. The actual stored operation and receipt projection recover the selected position, system time and present body, preserving occupancy after redaction.",
   "flags": [
     "--edition",
     "2024",
@@ -14,7 +14,9 @@
     "rust/crates/fold-persisted/src/persisted/read_set/keys.rs",
     "rust/crates/fold-persisted/src/history/scoped_hold.rs",
     "rust/crates/tx/src/transact/adapter_resolve/expiry.rs",
-    "rust/crates/tx/src/transact/adapter_resolve/erasure.rs"
+    "rust/crates/tx/src/transact/adapter_resolve/erasure.rs",
+    "rust/crates/format/src/event.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set.rs"
   ],
   "required_functions": {
     "proof::selected": "verification/verus/receipt_visibility/proof.rs",
@@ -22,7 +24,12 @@
     "proof::exact_stop": "verification/verus/receipt_visibility/proof.rs",
     "proof::stop_after": "verification/verus/receipt_visibility/proof.rs",
     "proof::erase_respects_both_cuts": "verification/verus/receipt_visibility/proof.rs",
-    "proof::selection::select": "rust/crates/fold-persisted/src/persisted/visible/selection.rs"
+    "proof::selection::select": "rust/crates/fold-persisted/src/persisted/visible/selection.rs",
+    "proof::event::Operation::document": "rust/crates/format/src/event/operation.rs",
+    "proof::event::Operation::erases_history": "rust/crates/format/src/event/operation.rs",
+    "proof::receipt::selected_receipt": "rust/crates/fold-persisted/src/persisted/visible/receipt.rs",
+    "proof::read": "verification/verus/receipt_visibility/proof.rs",
+    "proof::redaction_does_not_fall_through": "verification/verus/receipt_visibility/proof.rs"
   },
   "controls": {
     "drop_same_cut": {
@@ -123,6 +130,108 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/visible/selection.rs",
           "function": "select",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tombstone_as_erase": {
+      "defect": "A valid-time tombstone hides every earlier interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/event/operation.rs",
+          "find": "matches!(self, Self::Erase)",
+          "replace": "matches!(self, Self::Erase | Self::Delete(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/event/operation.rs",
+          "function": "erases_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_document": {
+      "defect": "A visible body no longer yields its document.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/event/operation.rs",
+          "find": "Self::Put(cells) => Some(cells),",
+          "replace": "Self::Put(cells) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/event/operation.rs",
+          "function": "document",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "redaction_as_absence": {
+      "defect": "A redacted key appears available for a new decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/receipt.rs",
+          "find": "Operation::Redacted => Some(ReceiptVersion::Redacted { position, system_time }),",
+          "replace": "Operation::Redacted => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/receipt.rs",
+          "function": "selected_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_original_position": {
+      "defect": "A redacted receipt loses its original decision position.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/receipt.rs",
+          "find": "Operation::Redacted => Some(ReceiptVersion::Redacted { position, system_time }),",
+          "replace": "Operation::Redacted => Some(ReceiptVersion::Redacted { position: 0, system_time }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/receipt.rs",
+          "function": "selected_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "change_recorded_time": {
+      "defect": "Reopening a retained body resets its retention origin.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/receipt.rs",
+          "find": "Operation::Put(cells) => Some(ReceiptVersion::Body { cells, position, system_time }),",
+          "replace": "Operation::Put(cells) => Some(ReceiptVersion::Body { cells, position, system_time: Timestamp(0) }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/receipt.rs",
+          "function": "selected_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "deletion_as_redaction": {
+      "defect": "A deleted key acquires spurious occupancy.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/receipt.rs",
+          "find": "Operation::Delete(_) | Operation::Erase => None,",
+          "replace": "Operation::Delete(_) | Operation::Erase => Some(ReceiptVersion::Redacted { position, system_time }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/receipt.rs",
+          "function": "selected_receipt",
           "category": "postcondition not satisfied"
         }
       ]

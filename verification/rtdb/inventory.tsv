@@ -812,6 +812,8 @@ rust/crates/writer/src/publication.rs	staged_payload	verus	keep	r-w1-core	Aggreg
 rust/crates/writer/src/pipeline/writer/publication.rs	staged_payload	verus	keep	r-w1-core	Aggregate staging stock under replacement, charge limits and release [P7-05]	design	active
 rust/crates/writer/src/publication/balance.rs	staged_payload	verus	keep	r-w1-core	Aggregate staging stock under replacement, charge limits and release [P7-05]	design	active
 rust/crates/fold-persisted/src/persisted/visible/selection.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
+rust/crates/format/src/event/operation.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
+rust/crates/fold-persisted/src/persisted/visible/receipt.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/value/src/retry_identity.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 rust/crates/value/src/retry_identity/ledger.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 rust/crates/value/src/timestamp.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
@@ -830,6 +832,9 @@ rust/crates/fold-persisted/src/persisted/read_set/keys.rs	receipt_visibility	ver
 rust/crates/fold-persisted/src/history/scoped_hold.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/tx/src/transact/adapter_resolve/expiry.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
+rust/crates/format/src/event.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
+rust/crates/fold-persisted/src/persisted/read_set.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
+rust/crates/value/src/timestamp.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 verification/verus/receipt_visibility/area.json	-	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 verification/verus/receipt_visibility/area.json	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 verification/verus/receipt_visibility/proof.rs	-	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active

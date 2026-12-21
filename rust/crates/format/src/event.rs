@@ -144,14 +144,11 @@ impl PieceKey {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum StoredOperation {
-    Put(StructFields<Value>),
-    /// A delete and the erasure units it depends on.
-    Delete(DeleteUnits),
-    Erase,
-    Redacted,
-}
+mod operation;
+pub use operation::Operation;
+
+/// A decoded event has document fields and erasure dependencies on deletes.
+pub type StoredOperation = Operation<StructFields<Value>, DeleteUnits>;
 
 impl StoredOperation {
     /// A delete that depends on nothing, which is also what a masked delete reads as.

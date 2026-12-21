@@ -114,9 +114,8 @@ class NativeDecisions(ShellCase):
             ("receipt reads select the winner at the requested valid time",
              "visible::selected_event(&self.events, self.at, None)", "self.events.first()"),
             ("a redacted receipt remains occupied at its recorded time",
-             "StoredOperation::Redacted => Some(ReceiptVersion::Redacted {\n"
-             "                position: event.header().version().transaction_version().0, system_time: event.system_from,\n"
-             "            }),", "StoredOperation::Redacted => None,"),
+             "visible::selected_receipt(&event.operation, event.header().version().transaction_version().0, event.system_from)",
+             "visible::selected_receipt(&event.operation, 0, event.system_from)"),
             ("repair precedes disclosure or absence",
              "if !misses.is_empty() { return Ok(Lookup::NeedReads(misses)); }", ""),
             ("the read footprint seeds the attachment", "let mut entries = set.dependencies();", "let mut entries = BTreeSet::new();"),

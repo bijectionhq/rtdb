@@ -781,6 +781,9 @@ The [receipt visibility area](../verus/receipt_visibility/area.json) mounts the 
 For a supplied newest-first history it returns precisely the first covering event visible at the system cut unless an erase at that cut blocks it. A delete or redaction can win and suppresses fallback.
 `exact_stop` proves that a prefix determines the winner against all older coordinate sequences exactly when it contains a covering row, contains a visible erase, or the valid time equals the open upper sentinel.
 `stop_after` compares the actual selector on a sufficient prefix and on the complete sequence.
+The [operation](../../rust/crates/format/src/event/operation.rs) and [receipt projection](../../rust/crates/fold-persisted/src/persisted/visible/receipt.rs) share the same winner.
+`read` recovers the exact selected body for a put and only the original position and recording time for a redacted receipt, while a delete answers neither observer.
+`redaction_does_not_fall_through` places an arbitrary older body under a redaction and proves that neither observer obtains it.
 The caller supplies the coordinates, event ordering, masking and cut. The proof does not establish that every physical reader supplied all relevant rows.
 
 For every byte sequence the borrowed inspection and the owned decoder agree on validity, class and horizon.

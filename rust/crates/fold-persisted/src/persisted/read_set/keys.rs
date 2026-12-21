@@ -113,29 +113,10 @@ pub(super) struct ReceiptRead {
     pub(super) at: Timestamp,
 }
 
-/// What a receipt row shows at a cut: its body, or only its occupancy once erasure redacted it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum ReceiptVersion<'a> {
-    Body { cells: &'a StructFields<Value>, position: u64, system_time: Timestamp },
-    /// A family erase closed a unit the receipt depends on (`spec/erasure.allium` `ReceiptsRedactWhatErasureCovers`): the
-    /// body is gone, yet the row still occupies its key, recorded at `position` and `system_time` (which its retention
-    /// runs from), so a retry never reads it as absent.
-    Redacted { position: u64, system_time: Timestamp },
-}
-
 impl ReceiptRead {
-    /// The receipt version visible at the read's time. Unlike an application row ([`visible_at`]), a redacted receipt is
-    /// not absent: it answers its occupancy, never its body.
-    pub(super) fn visible(&self) -> Option<ReceiptVersion<'_>> {
+    /// A redacted receipt still occupies its key at the original position and time.
+    pub(super) fn visible(&self) -> Option<ReceiptVersion<&StructFields<Value>>> {
         let event = visible::selected_event(&self.events, self.at, None)?;
-        match &event.operation {
-            StoredOperation::Put(cells) => Some(ReceiptVersion::Body {
-                cells, position: event.header().version().transaction_version().0, system_time: event.system_from,
-            }),
-            StoredOperation::Redacted => Some(ReceiptVersion::Redacted {
-                position: event.header().version().transaction_version().0, system_time: event.system_from,
-            }),
-            StoredOperation::Delete(_) | StoredOperation::Erase => None,
-        }
+        visible::selected_receipt(&event.operation, event.header().version().transaction_version().0, event.system_from)
     }
 }

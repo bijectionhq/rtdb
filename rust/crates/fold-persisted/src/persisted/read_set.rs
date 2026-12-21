@@ -7,6 +7,7 @@ use super::{StoredEvent, StoredOperation};
 use crate::erasure::{hides_stored_event, masked_stored_event, unit_mask_columns};
 use crate::snapshot::ReadBasis;
 use super::visible::{self, HistoryEvent};
+pub use super::visible::ReceiptVersion;
 use rtdb_format::{batch::EventBatch, event::EventRef};
 use rtdb_value::time::{EventHeader, EventOp};
 use rtdb_catalog::Admission;
@@ -320,7 +321,7 @@ impl ReadSet {
     }
 
     /// The receipt row at `anchor` visible at the cut, its body or its redacted occupancy, or `None` where there is none.
-    pub fn receipt(&self, anchor: rtdb_value::id::Place, namespace: Option<&[u8; 32]>, key: &[u8]) -> Result<Option<ReceiptVersion<'_>>> {
+    pub fn receipt(&self, anchor: rtdb_value::id::Place, namespace: Option<&[u8; 32]>, key: &[u8]) -> Result<Option<ReceiptVersion<&StructFields<Value>>>> {
         self.receipts.get(&(anchor, namespace.copied(), key.to_vec())).map(ReceiptRead::visible).ok_or_else(miss)
     }
 

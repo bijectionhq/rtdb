@@ -8,11 +8,15 @@
 
 use std::borrow::Borrow;
 
-use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_format::event::StoredEvent;
 use rtdb_value::time::{EventHeader, EventOp, EventPosition, Interval};
 use rtdb_value::timestamp::Timestamp;
 
+mod receipt;
 mod selection;
+
+pub use receipt::ReceiptVersion;
+pub(super) use receipt::selected_receipt;
 
 /// Select the newest event covering the requested valid time before
 /// the first erase at this system cut. Omit the system bound for a
@@ -27,7 +31,7 @@ pub fn selected_event<E: Borrow<StoredEvent>>(
             system: event.system_from.0,
             lower: event.valid_time.lower().0,
             upper: event.valid_time.upper().0,
-            erase: matches!(event.operation, StoredOperation::Erase),
+            erase: event.operation.erases_history(),
         }
     })?;
     Some(winner.borrow())
@@ -209,6 +213,7 @@ fn valid_time(valid: Interval) -> rtdb_typed::model::ValidTime {
 #[cfg(test)]
 mod tests {
     use std::borrow::Cow;
+    use rtdb_format::event::StoredOperation;
     use rtdb_value::{id::Iid, position::TxId};
 
     use super::*;
