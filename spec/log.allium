@@ -397,6 +397,10 @@ entity SegmentLog {
 
     invariant SingleWriterEpochAtOrderPoint {
         -- RTDB's sole write fence: at most one writer epoch appends at any log order point.
+        -- Writer.Tenure.unique_append counts only positions at or above the local genesis base on one installed history.
+        -- Writer.Tenure.succession closes the previous segment even when a self-seal preserves its epoch.
+        -- A delayed vote can complete an earlier request through the sealed end (R87 SL′).
+        -- HistoryA.retained_exclusivity and seventh_binding distinguish the seal through six from a seventh predecessor write.
         for pos in appended_by_epoch.keys:
             appended_by_epoch[pos].epoch <= active_segment.writer_epoch.epoch
     }

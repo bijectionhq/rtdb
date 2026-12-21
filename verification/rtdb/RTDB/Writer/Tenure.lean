@@ -1,4 +1,5 @@
 import Std
+import Logkeeper.Ideal.Export
 
 namespace RTDB.Writer.Tenure
 
@@ -116,5 +117,174 @@ theorem retirement_has_no_suffix {epoch : Nat} {log : List Record}
   cases afterRetire with
   | nil => rfl
   | cons authorization _ => cases authorization
+
+/-! Scoped seats over one authenticated database register.
+The scope describes an independently held capability, never its issuance.
+A segment identifier must bind the native genesis, node and ephemeral key.
+Register revision is an observation coordinate, not a component of the scope. -/
+
+open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
+
+structure Grant where
+  pool : Nat
+  segment : Nat
+  owner : Nat
+  epoch : Nat
+
+variable {W R X D : Type} {H : D → R → D} {d0 : D}
+  {s t : Sys Nat W R X} {ws : WriterFaithfulTenure s} {wt : WriterFaithfulTenure t}
+  {old next : Grant} {S T p : Nat}
+
+def Matches (wf : WriterFaithfulTenure s) (grant : Grant) : Prop :=
+  s.head = .hot grant.segment ∧ s.pool = grant.pool ∧
+    wf.ownerOf grant.segment = grant.owner ∧ wf.epochOf grant.segment = grant.epoch
+
+theorem scope_unique (a : Matches ws old) (b : Matches ws next) : old = next := by
+  cases old
+  cases next
+  simp only [Matches] at a b
+  grind
+
+/-- Capacity for fresh votes only. No inference about previously sent votes,
+clock validity, payload acceptance or actual possession of the capability. -/
+def FreshQuorum (state : Sys Nat W R X) (segment : Nat) : Prop :=
+  ∃ (g : Genesis Nat W) (A : Nat → Bool), state.gen segment = some g ∧ Quorum g.members A ∧
+    ∀ k ∈ g.members, A k = true → state.Present k segment ∧ state.fenced k segment = false
+
+private theorem sealed_no_fresh (inv : Inv s) {sr : SealRec Nat}
+    (sealed : s.sealed S = some sr) : ¬ FreshQuorum s S := by
+  rintro ⟨g, A, gen, votes, live⟩
+  obtain ⟨fence, bounds⟩ := inv.cert S sr g sealed gen
+  obtain ⟨k, member, yes, stopped⟩ := quorum_intersect votes fence
+  have clash := (live k member yes).2.symm.trans (bounds k member stopped).1
+  cases clash
+
+theorem fresh_hot (inv : Inv s) {i : Nat} (installed : s.installed S = some i)
+    (fresh : FreshQuorum s S) : s.head = .hot S := by
+  rcases inv.current_or_sealed installed with hot | ⟨_, sealed⟩ | ⟨loss, lost⟩
+  · exact hot
+  · exact False.elim (sealed_no_fresh inv sealed fresh)
+  obtain ⟨g, A, gen, votes, live⟩ := fresh
+  obtain ⟨_, _, _, ⟨other, named, blocked⟩, _⟩ := inv.lost_ok S loss lost
+  have same := Option.some.inj (named.symm.trans gen)
+  subst other
+  obtain ⟨k, member, yes⟩ := quorum_nonempty votes
+  obtain ⟨⟨_, here⟩, free⟩ := live k member yes
+  rcases blocked k member with gone | fenced
+  · cases here.symm.trans gone
+  · cases free.symm.trans fenced
+
+private theorem hot_install (inv : Inv s) (hot : s.head = .hot S) :
+    (∃ i, s.installed S = some i) ∧ s.sealed S = none := by
+  have ok := inv.head_ok
+  unfold HeadOk at ok
+  rw [hot] at ok
+  exact ⟨ok.1, ok.2.1⟩
+
+/-- An older observation and fresh roster evidence suffice for the segment
+check at a later cut. A revision equality test would be superfluous. -/
+theorem revalidate (inj : ChainInjective H) (reach : Reachable H d0 s)
+    (run : TenureHistorySteps H d0 s ws t wt) (seen : Matches ws old)
+    (pool : t.pool = old.pool) (votes : FreshQuorum t old.segment) : Matches wt old := by
+  obtain ⟨i, installed⟩ := (hot_install (reachable_inv inj reach) seen.1).1
+  exact ⟨fresh_hot (reachable_inv inj (run.steps.reachable reach))
+    (run.steps.keeps_installed installed) votes, pool,
+    (run.extends.keepsOwner _ i installed).trans seen.2.2.1,
+    (run.extends.keepsEpoch _ i installed).trans seen.2.2.2⟩
+
+/-- The two observations need not have the same revision or cut. -/
+theorem exclusive {r : Sys Nat W R X} {wr : WriterFaithfulTenure r}
+    (inj : ChainInjective H) (left : Reachable H d0 s) (right : Reachable H d0 r)
+    (first : TenureHistorySteps H d0 s ws t wt) (second : TenureHistorySteps H d0 r wr t wt)
+    (a : Matches ws old) (b : Matches wr next)
+    (poolA : t.pool = old.pool) (poolB : t.pool = next.pool)
+    (votesA : FreshQuorum t old.segment) (votesB : FreshQuorum t next.segment) : old = next :=
+  scope_unique (revalidate inj left first a poolA votesA)
+    (revalidate inj right second b poolB votesB)
+
+/-- Inherited quorum counts below genesis base are not writes by the new
+segment. At a local position neither the writer nor the record can fork. -/
+theorem unique_append (inj : ChainInjective H) (reach : Reachable H d0 s)
+    (run : Steps H d0 s t) {i j : Nat} {g h : Genesis Nat W}
+    (first : s.installed S = some i) (second : t.installed T = some j)
+    (gen : s.gen S = some g) (other : t.gen T = some h)
+    (lo : g.base ≤ p) (hi : h.base ≤ p)
+    (a : _root_.Logkeeper.Ideal.Committed s S p) (b : _root_.Logkeeper.Ideal.Committed t T p) :
+    S = T ∧ g.writer = h.writer ∧ s.log S p = t.log T p := by
+  have kept := run.keeps_genesis gen
+  have same := effective_positions_unique inj (run.reachable reach) (run.keeps_installed first)
+    second kept other lo hi (run.keeps_commit inj reach a) b
+  subst T
+  have eq := Option.some.inj (kept.symm.trans other)
+  subst h
+  exact ⟨rfl, rfl, (run.keeps_written gen ((reachable_inv inj reach).effective_written a)).1.symm⟩
+
+/-- Also covers a late completion whose last vote arrives after the fence. -/
+theorem displaced (inj : ChainInjective H) (reach : Reachable H d0 s)
+    (run : Steps H d0 s t) (before : s.head = .hot S) (after : t.head = .hot T)
+    (changed : S ≠ T) :
+    ∃ sr, t.sealed S = some sr ∧ sr.E ≤ t.frontier ∧
+      ∀ {v}, Steps H d0 t v →
+        (∀ q, _root_.Logkeeper.Ideal.Committed v S q → q ≤ sr.E) ∧ ¬ FreshQuorum v S := by
+  obtain ⟨_, installed⟩ := (hot_install (reachable_inv inj reach) before).1
+  have reached := run.reachable reach
+  have inv := reachable_inv inj reached
+  obtain ⟨sr, sealed⟩ := inv.others_sealed after (run.keeps_installed installed) changed
+  refine ⟨sr, sealed, (inv.history_agree sealed).2, ?_⟩
+  intro v later
+  have kept := (sealed_prefix_is_history inj reached sealed later).1
+  have finalInv := reachable_inv inj (later.reachable reached)
+  exact ⟨fun _ c => finalInv.committed_le_E kept c, sealed_no_fresh finalInv kept⟩
+
+/-- Even a same-node return advances the epoch when the new segment
+opens a tenure. A self-seal can instead retain the owner and epoch. -/
+theorem succession (inj : ChainInjective H) (reach : Reachable H d0 s)
+    (run : TenureHistorySteps H d0 s ws t wt) (a : Matches ws old) (b : Matches wt next)
+    (changed : old.segment ≠ next.segment) :
+    old.epoch ≤ next.epoch ∧ (old.epoch = next.epoch → old.owner = next.owner) ∧
+    (wt.opener next.epoch = some next.segment → old.epoch < next.epoch) ∧
+    ∃ sr g, t.sealed old.segment = some sr ∧ t.gen next.segment = some g ∧ sr.E < g.base ∧
+      ∀ {v}, Steps H d0 t v →
+        (∀ q, _root_.Logkeeper.Ideal.Committed v old.segment q → q ≤ sr.E) ∧
+        ¬ FreshQuorum v old.segment := by
+  have inv := reachable_inv inj (run.steps.reachable reach)
+  obtain ⟨i, installed⟩ := (hot_install (reachable_inv inj reach) a.1).1
+  have prior := run.steps.keeps_installed installed
+  obtain ⟨⟨j, current⟩, unsealed⟩ := hot_install inv b.1
+  have earlier : i < j := by
+    rcases Nat.lt_trichotomy i j with lt | eq | gt
+    · exact lt
+    · subst j
+      exact False.elim (changed (inv.inst_inj _ _ i prior current))
+    · obtain ⟨_, _, sealed, _⟩ := inv.order _ _ j i current prior gt
+      cases unsealed.symm.trans sealed
+  have epoch := (run.extends.keepsEpoch _ i installed).trans a.2.2.2
+  have owner := (run.extends.keepsOwner _ i installed).trans a.2.2.1
+  have le : old.epoch ≤ next.epoch := by
+    rw [← epoch, ← b.2.2.2]
+    exact Nat.le_of_not_gt fun gt => Nat.lt_asymm earlier (wt.epoch_order _ _ j i current prior gt)
+  obtain ⟨first, start, opened, seen, bound, who⟩ := wt.segment_in_tenure _ i prior
+  rw [epoch] at opened
+  refine ⟨le, ?_, ?_, ?_⟩
+  · intro eq
+    obtain ⟨other, _, named, _, _, writer⟩ := wt.segment_in_tenure _ j current
+    rw [b.2.2.2, ← eq] at named
+    have same := Option.some.inj (opened.symm.trans named)
+    subst other
+    exact owner.symm.trans (who.trans (writer.symm.trans b.2.2.1))
+  · intro starts
+    apply Nat.lt_of_le_of_ne le
+    intro eq
+    rw [eq, starts] at opened
+    have same := Option.some.inj opened
+    subst first
+    have time := Option.some.inj (seen.symm.trans current)
+    omega
+  · obtain ⟨sr, sealed, limit, future⟩ := displaced inj reach run.steps a.1 b.1 changed
+    have ok := inv.head_ok
+    unfold HeadOk at ok
+    rw [b.1] at ok
+    obtain ⟨g, gen, base⟩ := ok.2.2.1
+    exact ⟨sr, g, sealed, gen, by omega, future⟩
 
 end RTDB.Writer.Tenure

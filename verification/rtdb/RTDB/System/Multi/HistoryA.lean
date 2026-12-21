@@ -1,5 +1,6 @@
 import RTDB.Serve.InheritedRestore
 import RTDB.System.Multi.Logkeeper
+import RTDB.Writer.Tenure
 
 set_option autoImplicit false
 
@@ -1385,6 +1386,21 @@ theorem birth_open {p : Nat} (lo : 0 < p) (hi : p ≤ 6) :
     SegmentOpenable (untrimmed row 15) 1 p :=
   ⟨rfl, ⟨1, rfl⟩, genesis, rfl, 1, by decide, rfl, rfl, lo, hi⟩
 
+/-- A takeover inheriting six rules out new votes by a fresh majority on
+the predecessor, even if its earlier records can still be opened. -/
+theorem retained_exclusivity {t : Sys Nat Nat R Nat}
+    (run : Steps hash [] (untrimmed row 15) t) (hot : t.head = .hot 2)
+    (frontier : t.frontier = 6) :
+    ∀ {u}, Steps hash [] t u → (∀ p, Committed u 1 p → p ≤ 6) ∧
+      ¬ Writer.Tenure.FreshQuorum u 1 := by
+  have reach := ((untrimmedLine row).prefixAt 15).rooted.syncTrace.reachable
+  obtain ⟨_, _, bound, future⟩ := Writer.Tenure.displaced inj reach run
+    (S := 1) rfl hot (by decide)
+  rw [frontier] at bound
+  intro u later
+  obtain ⟨limit, stopped⟩ := future later
+  exact ⟨fun p committed => Nat.le_trans (limit p committed) bound, stopped⟩
+
 theorem birth_separates :
     (birthPage row).checkpoint = (suffix row).checkpoint ∧
     SegmentOpenable (untrimmed row 15) 1 2 ∧ ¬ SegmentOpenable (states row 15) 1 2 :=
@@ -1522,6 +1538,22 @@ theorem continued_report :
    continuedTicket row fresh (n := 32) (by decide) (by decide) rfl (by decide)
       (show 6 < 7 by decide) (Nat.le_refl 7) rfl,
    rfl, rfl, rfl⟩
+
+/-- In contrast, if the original seventh write succeeded, any later
+effective local write at seven is that same segment and payload.
+This statement compares ordered cuts, never independent continuations. -/
+theorem seventh_binding {t : Sys Nat Nat R Nat} {S i : Nat} {g : Genesis Nat Nat}
+    (run : Steps hash [] (continued row fresh 34) t) (installed : t.installed S = some i)
+    (gen : t.gen S = some g) (localPos : g.base ≤ 7) (effective : Committed t S 7) :
+    S = 1 ∧ g.writer = 1 ∧ t.log S 7 = fresh := by
+  have reach := ((continuedLine row fresh).prefixAt 34).rooted.syncTrace.reachable
+  have fact : seventhFact ∈ (continued row fresh 34).facts := List.mem_cons_self
+  have commit : Committed (continued row fresh 34) 1 7 :=
+    (reachable_inv inj reach).fact_committed fact
+  obtain ⟨same, owner, record⟩ := Writer.Tenure.unique_append inj reach run
+    (i := 4) (g := genesis) (S := 1) rfl installed rfl gen (show 1 ≤ 7 by decide)
+    localPos commit effective
+  exact ⟨same.symm, owner.symm, record.symm⟩
 
 end
 end RTDB.System.Multi.HistoryA
