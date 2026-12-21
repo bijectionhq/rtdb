@@ -956,6 +956,8 @@ rule FlushOnBytesOrAge {
     -- An erase run that failed but acquired a durable due item permits coverage when every other issuer is also current, complete or armed.
     -- An interrupted walk or one unarmed failure retains the mark.
     -- The boundary checkpoint uses the installed predecessor fence, while the Own checkpoint uses the committed batch seal at the frozen physical tip.
+    -- In the quiet single-table projection the Own seal includes the preceding coverage record and excludes the Own record itself.
+    -- A committed record at the coverage position cannot replace the reference to the matching publication.
     -- A table publication committed after the frozen tip can already be incorporated in the root catalog.
     -- Resuming that catalog preserves the incorporated file without a second fresh admission.
     -- The following register edit projects replayed coverage without consuming a log position.
