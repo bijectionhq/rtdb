@@ -47,15 +47,6 @@ def sectionAt (row : R) :=
 
 def rows := history (SuccessorRun.through15 r.row r.first r.data (suffix r))
 def «seal» := SuccessorRun.attested11 r.row r.first r.data (suffix r)
-
-private theorem emitted :
-    rows r 12 = r.twelve ∧ rows r 13 = r.thirteen ∧ rows r 14 = fourteen r ∧
-      rows r 15 = fifteen r := by
-  have tail : [rows r 12, rows r 13, rows r 14, rows r 15] =
-      [r.twelve, r.thirteen, fourteen r, fifteen r] :=
-    congrArg (List.drop 11) (SuccessorRun.publication_records r.row r.first r.data (suffix r)).1
-  simpa only [List.cons.injEq, and_true] using tail
-
 def written : Header (List R) :=
   ⟨11, 51, (base r).mask, r.material.tag (base r).catalog, []⟩
 def candidate : RootWitness Nat (List R) :=
@@ -90,38 +81,6 @@ def current := (plan r).readback 51 (written r).catalog (prior r) r.later (rows 
   (r.gates.through 5 (by decide)).reserve.window.position
   (r.gates.through 6 (by decide)).reserve.window.position
 
-/-- Transport the selected slot along the finished book equality without
-normalizing all the other entries of the concrete register. -/
-private theorem current_read : current r = some ((book r).value.roots 11) := by
-  have thirteen := (emitted r).2.1
-  have pubRow := (emitted r).2.2.1
-  have covRow := (emitted r).2.2.2
-  have files : [13].mapM (fun n => (r.readTable (rows r n)).map Prod.fst) = some [1] := by
-    simp [List.mapM_cons, thirteen, r.admitted.1]
-  have pub : sectionAt r (rows r 14) = some (publish r) := by
-    rewrite [pubRow]
-    have read : r.codec.read (owner r) (fourteen r) = some (.sectionAt (publish r)) :=
-      r.codec.read_emit (owner r) 14 r.thirteen (.sectionAt (publish r)) rfl
-    rw [sectionAt, read] <;> rfl
-  have cov : sectionAt r (rows r 15) = some (cover r) := by
-    rewrite [covRow]
-    have read : r.codec.read (owner r) (fifteen r) = some (.sectionAt (cover r)) :=
-      r.codec.read_emit (owner r) 15 (fourteen r) (.sectionAt (cover r)) rfl
-    rw [sectionAt, read] <;> rfl
-  have p := (plan r).readback_exact 51 (written r).catalog (prior r) r.later (rows r)
-    (fun row => (r.readTable row).map Prod.fst) (sectionAt r) files pub cov
-  have fileAt : r.gates.b.reserve.window.position = (plan r).start + 1 := r.gates.b.position
-  have pubAt : (r.gates.through 5 (by decide)).reserve.window.position =
-      (plan r).publishAt := (r.gates.through 5 (by decide)).position
-  have covAt : (r.gates.through 6 (by decide)).reserve.window.position =
-      (plan r).endAt := (r.gates.through 6 (by decide)).position
-  have slot : (plan r).id.through = 11 := rfl
-  rewrite [← fileAt, ← pubAt, ← covAt, slot] at p
-  have basis : book r =
-      (plan r).finish (written r).catalog (prior r) r.later := rfl
-  exact p.trans (congrArg (fun b : NativePublication.Tagged (List R) =>
-    some (b.value.roots 11)) basis.symm)
-
 /-- The suffix extension leaves the seal taken at eleven unchanged.
 The readback uses the three reserved positions on the committed history. -/
 theorem readback :
@@ -131,7 +90,6 @@ theorem readback :
       Repr.Catalog.publish (CheckpointMaterial.before r.material.oldDigest) 53 e.2) =
       some (MultiCatalog.live r.material.oldDigest r.material.fileDigest, .applied) ∧
     current r = some ((book r).value.roots 11) := by
-<<<<<<< Updated upstream
   refine ⟨SuccessorRun.committed15 r.row r.first r.data (suffix r), ?_, r.admitted.2, ?_⟩
   · exact r.codec.read_emit (owner r) 12 r.eleven (.cut r.frozenTip) rfl
   · have files : [13].mapM (fun n => (r.readTable (rows r n)).map Prod.fst) = some [1] := by
@@ -153,14 +111,6 @@ theorem readback :
     exact RegisterObservation.registeredSlot (plan r) 51 (written r).catalog (prior r) r.later
       (rows r) (fun row => (r.readTable row).map Prod.fst) (sectionAt r)
       11 (book r) rfl rfl files pub cov
-=======
-  refine ⟨SuccessorRun.committed15 r.row r.first r.data (suffix r), ?_, ?_, current_read r⟩
-  · have same : r.frozenTip = (48, «seal» r) := rfl
-    rewrite [(emitted r).1, ← same]
-    exact r.codec.read_emit (owner r) 12 r.eleven (.cut r.frozenTip) rfl
-  · rewrite [(emitted r).2.1]
-    exact r.admitted.2
->>>>>>> Stashed changes
 
 /-- The frozen singleton group, the scoped commit and the retained entry agree.
 The catalog in the selected tree needs no additional live-set premise. -/
@@ -175,42 +125,21 @@ theorem frozen_group :
     (candidate r).evidence.Installed HistoryA.hash []
       (SuccessorRun.through11 r.row r.first r.data (suffix r)) 11 (candidate r).ref.chain := by
   intro group
-  have entry : r.readTable (rows r 13) = some (1, TableCommit.tailRecord r.material.fileDigest) := by
-    rewrite [(emitted r).2.1]
-    exact r.admitted.1
+  have entry : r.readTable (rows r 13) = some (1, TableCommit.tailRecord r.material.fileDigest) :=
+    r.admitted.1
   refine ⟨(FrozenGroup.tail_commit r.material.oldDigest r.material.fileDigest r.gates.b.work r.gates.b.reserve).trans entry.symm,
     ?_, SuccessorRun.installed11 r.row r.first r.data (suffix r)⟩
   rw [entry] <;> rfl
 
 def winner := (current r).bind fun slot => slot.winner
 
-private theorem observed_pair (a b : Nat) (old current : List R) (u v : Checks)
-    (hu : u.accepts = true) (hv : v.accepts = true)
-    (before after : NativePublication.Tagged (List R))
-    (seen : Option (RecoveredImage.Register (List R)))
-    (start : before = (boundary a).finish old ⟨0, NativePublication.empty (List R)⟩ u)
-    (finish : after = (single b).finish current before v)
-    (read : seen = some (after.value.roots 11)) :
-    (after.value.roots 6).winner = some old ∧
-    (seen.bind fun slot => slot.winner) = some current := by
-  rewrite [read, Option.bind_some, finish, start]
-  have h := guarded_pair a b old current u v hu hv
-  exact ⟨h.1, h.2.1⟩
-
 theorem winners :
     ((book r).value.roots 6).winner = some (r.material.tag r.initial.id.digest) ∧
-<<<<<<< Updated upstream
     winner r = some (written r).catalog := by
   have h := RegisterObservation.transitionFor r.initial.id.digest (base r).catalog
     (r.material.tag r.initial.id.digest) (written r).catalog r.earlier r.later
     r.earlyFences.accepts r.lateFences.accepts (prior r) (book r) rfl rfl
   exact ⟨h.2.2.2.2.1, RegisterObservation.readWinner (readback r).2.2.2 h.2.2.2.2.2⟩
-=======
-    winner r = some (written r).catalog :=
-  observed_pair r.initial.id.digest (base r).catalog (r.material.tag r.initial.id.digest)
-    (written r).catalog r.earlier r.later r.earlyFences.accepts r.lateFences.accepts
-    (prior r) (book r) (current r) rfl rfl (current_read r)
->>>>>>> Stashed changes
 
 def earlierObject : Object Nat (List R) (Header (List R)) :=
   let s := SuccessorRun.through15 r.row r.first r.data (suffix r)
