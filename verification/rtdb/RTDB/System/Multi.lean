@@ -66,3 +66,5 @@ import RTDB.System.Multi.WriterOpening
 import RTDB.System.Multi.SeatedOpening
 import RTDB.System.Multi.ProducedIncorporation
 import RTDB.System.Multi.ResidualReplay
+import RTDB.System.Multi.NativeReplay
+import RTDB.System.Multi.NativeIncorporation
