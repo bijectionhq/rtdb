@@ -18,7 +18,7 @@ impl HostHandle {
 
     /// Return once the writer has paused, before releasing the two clients.
     pub async fn simulated_pair(&self, db: &Attachment)
-        -> Result<tokio::sync::oneshot::Receiver<rtdb_value::retry_identity::RetryIdentity>>
+        -> Result<tokio::sync::oneshot::Receiver<rtdb_writer::writer::PairArrival>>
     {
         let arrival = self.simulated_seats(db)?.simulated_pair(db.serving_scope()).await?;
         self.simulated_seats(db)?;

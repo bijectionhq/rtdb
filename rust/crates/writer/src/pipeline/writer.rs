@@ -97,9 +97,25 @@ pub struct AnchoredReceipt<'a> {
     pub wanted: rtdb_tx::transact::ReceiptMatch,
 }
 
+/// Simulation observations of the FIFO head and the first prepared group
+/// in that burst. Neither observation is an append acknowledgement.
+#[cfg(feature = "test-support")]
+pub struct PairArrival {
+    pub first: rtdb_value::retry_identity::RetryIdentity,
+    pub prepared: oneshot::Receiver<[PreparedMember; 2]>,
+}
+
+#[cfg(feature = "test-support")]
+#[derive(Debug)]
+pub struct PreparedMember {
+    pub key: rtdb_value::retry_identity::RetryIdentity,
+    pub position: Lsn,
+    pub commitment: logkeeper_contract::Digest32,
+}
+
 enum Submission {
     #[cfg(feature = "test-support")]
-    AwaitPair(Reply<oneshot::Receiver<rtdb_value::retry_identity::RetryIdentity>>),
+    AwaitPair(Reply<oneshot::Receiver<PairArrival>>),
     RevocationPoll(AppendAuthority, Observation),
     Write(Work),
     Control(Box<ports::WriterControl>),
@@ -1225,7 +1241,7 @@ impl WriterHandle {
     /// Pause dispatch before the next FIFO drain. The callers still enter through
     /// order, and only the ordinary burst rules decide what shares a seal.
     #[cfg(feature = "test-support")]
-    pub async fn simulated_pair(&self) -> Result<oneshot::Receiver<rtdb_value::retry_identity::RetryIdentity>> {
+    pub async fn simulated_pair(&self) -> Result<oneshot::Receiver<PairArrival>> {
         self.request(Submission::AwaitPair).await
     }
 
@@ -2074,8 +2090,13 @@ impl Writer {
                             () = monotonic.sleep_until(end) => {}
                         }
                         if let Some(Submission::Write(work)) = &barrier
-                            && work.batchable() && first.send(work.request.key.clone()).is_ok()
+                            && work.batchable()
                         {
+                            let (observe, prepared) = oneshot::channel();
+                            if first.send(PairArrival { first: work.request.key.clone(), prepared }).is_err() {
+                                continue;
+                            }
+                            database.write_state.observe_pair = Some(observe);
                             while input.is_empty() && !input.is_closed() && monotonic.now() < end {
                                 let next = monotonic.now().saturating_add(std::time::Duration::from_millis(1));
                                 monotonic.sleep_until(next.min(end)).await;
@@ -2610,6 +2631,8 @@ impl Planned {
 }
 
 pub(super) struct WriteState {
+    #[cfg(feature = "test-support")]
+    observe_pair: Option<oneshot::Sender<[PreparedMember; 2]>>,
     /// Speculation cannot occupy the entire node budget while publication needs working space.
     prefetch_memory: Arc<rtdb_budget::memory::MemoryBudget>,
     /// Bytes admitted before they are absorbed into a flush.
@@ -2639,6 +2662,8 @@ fn flow_control_leaves_node_capacity_outside_speculative_reads() {
 impl WriteState {
     pub(super) fn new(unpublished: Arc<UnpublishedBudget>, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Self {
         Self {
+            #[cfg(feature = "test-support")]
+            observe_pair: None,
             prefetch_memory: memory.scope_with_limit(memory.limit_bytes() / 2),
             unpublished,
             erase_hold: erase_hold::EraseHold::default(),

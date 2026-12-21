@@ -423,6 +423,8 @@ pub(super) async fn burst(
     let mut time = BurstTime::default();
     let before = database.write_state.unpublished.unpublished();
     drive(database, status, input, barrier, controls, pending, revocations, Box::new(first), turn, pipeline_depth, &mut time).await;
+    #[cfg(feature = "test-support")]
+    drop(database.write_state.observe_pair.take());
     let elapsed = clock.now().saturating_duration_since(started);
     let after = database.write_state.unpublished.unpublished();
     database.flush_cut.flow.observe_turn(after.saturating_sub(before), elapsed);
@@ -572,6 +574,16 @@ async fn drive(
                     .map_or(0, |capacity| capacity.in_flight_byte_budget());
                 tracing::debug!(target: "rtdb::writer::commit", encoded_group_bytes,
                     in_flight_byte_budget, pending_groups = flight.len() as u64);
+            }
+            #[cfg(feature = "test-support")]
+            if let Some(observe) = database.write_state.observe_pair.take()
+                && waiters.len() == 2 && batch.records.len() == 2
+            {
+                let _ = observe.send(std::array::from_fn(|i| PreparedMember {
+                    key: waiters[i].request.key.clone(),
+                    position: batch.records[i].0,
+                    commitment: batch.records[i].1.plain_commit,
+                }));
             }
             let submitting = clock.now();
             let (writer_epoch, sending) = {

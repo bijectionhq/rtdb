@@ -53,7 +53,7 @@ impl Seats {
     }
 
     pub async fn simulated_pair(&self, scope: &ServingScope)
-        -> Result<tokio::sync::oneshot::Receiver<rtdb_value::retry_identity::RetryIdentity>>
+        -> Result<tokio::sync::oneshot::Receiver<rtdb_writer::writer::PairArrival>>
     {
         let seat = self.physical_seat(scope).await?;
         let arrival = seat.writer().simulated_pair().await?;

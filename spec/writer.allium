@@ -128,7 +128,9 @@
 -- The decision sees the retained lower bound as now even when reusing a pre-resolved candidate.
 -- The minimum assigned instant among proposals bounds every physical append in the group.
 -- A simulation pause reports the first batchable FIFO head by its actual retry identity before releasing a second caller.
--- Observing this head guarantees neither coalescing nor settlement.
+-- The first preparation in that burst exposes both waiter keys with their ordered positions and commitments only at exact width two.
+-- The observer expires with the burst even if nothing was prepared.
+-- Neither observation guarantees settlement.
 -- The FIFO owner advances the retained lower bound from verified append stamps before publishing the group.
 -- Only after every claim is definitely refused on WallAhead may the writer rebuild reads for the rewound suffix at the renewed stand.
 -- All affected requests stay pinned in original order and acquire their stamp in the ordered pass.
