@@ -150,9 +150,6 @@ impl TryFrom<rtdb_wire::session::v1::TxnCharacteristics> for TxnCharacteristics 
 /// The resubmission window of a keyless write's minted key when its session sets no statement timeout.
 pub const MINTED_KEY_WINDOW: Duration = Duration::from_secs(60);
 
-/// The longest pause between two sends of one submission.
-const MAX_BACKOFF: Duration = Duration::from_millis(500);
-
 /// The key of one submission (Pass E's `RetryKey`): the transaction's client key, or a key the session mints at
 /// commit for a keyless write, which lives only in that commit call.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -238,13 +235,12 @@ pub struct SubmittingMachine {
     key: SubmissionKey,
     budget: budget::Budget,
     standing: Standing,
-    backoff: Duration,
     last_retry_after: Option<Duration>,
 }
 
 impl SubmittingMachine {
     /// Initial backoff before the first retry wait.
-    pub const INITIAL_BACKOFF: Duration = Duration::from_millis(10);
+    pub const INITIAL_BACKOFF: Duration = Duration::from_micros(budget::INITIAL_US);
 
     /// A submission state machine starting at `now`, with budget `min(now + statement_timeout, not_after)`.
     pub fn new(key: SubmissionKey, now: Timestamp, statement_timeout: Option<Duration>) -> Self {
@@ -253,7 +249,6 @@ impl SubmittingMachine {
             budget: budget::start(now, key.not_after(), timeout_ns),
             key,
             standing: Standing::Clean,
-            backoff: Self::INITIAL_BACKOFF,
             last_retry_after: None,
         }
     }
@@ -275,7 +270,7 @@ impl SubmittingMachine {
     }
 
     pub fn backoff(&self) -> Duration {
-        self.backoff
+        Duration::from_micros(self.budget.backoff())
     }
 
     /// Admits the next send at `now`: refused once the call is cancelled or its budget has lapsed.
@@ -303,10 +298,10 @@ impl SubmittingMachine {
         self.plan_pause(now, reply)
     }
 
-    /// Charge the elapsed monotonic wait even when the wall clock stalls or moves backwards.
+    /// Charge at least the planned wait even when the monotonic tick repeats.
     pub fn on_wait_completed(&mut self, elapsed: Duration) {
-        self.budget.charge(elapsed.as_nanos());
-        self.backoff = self.backoff.saturating_mul(2).min(MAX_BACKOFF);
+        let floor_ns = self.last_retry_after.map_or(0, |floor| floor.as_nanos());
+        self.budget.complete(elapsed.as_nanos(), floor_ns);
     }
 
     /// Produces the terminal cancellation anomaly when cancelled during a retry wait.
@@ -322,8 +317,9 @@ impl SubmittingMachine {
 
     fn plan_pause(&mut self, now: Timestamp, reply: &Anomaly) -> RetryAction {
         self.last_retry_after = reply.retry_after();
-        let wait = self.last_retry_after.map_or(self.backoff, |floor| self.backoff.max(floor));
-        if !self.budget.allows(now, wait.as_nanos()) {
+        let hint = self.last_retry_after.map(|floor| (floor.as_nanos(), floor));
+        let (ns, wait) = self.budget.delay(self.backoff(), hint);
+        if !self.budget.allows(now, ns) {
             return RetryAction::Stop(self.finish_budget_lapsed());
         }
         RetryAction::Wait(wait)
@@ -488,7 +484,7 @@ impl Submitting {
             _ = monotonic.sleep(wait) => {}
         }
         let elapsed = self.sample(monotonic.now());
-        self.machine.on_wait_completed(elapsed.max(wait));
+        self.machine.on_wait_completed(elapsed);
         Ok(())
     }
 }
@@ -501,6 +497,8 @@ mod tests {
     use rtdb_value::error::{BusyKind, OutcomeEffect, Overload};
 
     use super::*;
+
+    const MAX_BACKOFF: Duration = Duration::from_millis(500);
 
     /// A wall clock whose sleeps advance it, so a submission's waits run instantly against its budget.
     struct SteppingClock(AtomicI64);
@@ -616,6 +614,42 @@ mod tests {
         none.admit(Timestamp(0), false).unwrap();
         none.budget.charge(1);
         assert!(none.admit(Timestamp(0), false).is_err());
+    }
+
+    #[test]
+    fn a_repeated_tick_cannot_make_any_backoff_free() {
+        let waits_ms = [10_u64, 20, 40, 80, 160, 320, 500, 500];
+        let busy = overloaded(Duration::ZERO);
+        for count in 1..=waits_ms.len() {
+            let cost = waits_ms[..count].iter().sum::<u64>() * 1000;
+            for spare in [0, 1] {
+                let key = SubmissionKey::Client(client_key(b"retry", Timestamp((cost + spare) as i64)));
+                let mut machine = SubmittingMachine::new(key, Timestamp(0), None);
+                for (i, &ms) in waits_ms[..count].iter().enumerate() {
+                    machine.admit(Timestamp(0), false).unwrap();
+                    let plan = machine.on_not_decided(Timestamp(0), &busy);
+                    if spare == 0 && i + 1 == count {
+                        assert!(matches!(plan, RetryAction::Stop(_)));
+                        break;
+                    }
+                    assert!(matches!(plan, RetryAction::Wait(delay) if delay == Duration::from_millis(ms)));
+                    machine.on_wait_completed(Duration::ZERO);
+                }
+                if spare == 1 { machine.admit(Timestamp(0), false).unwrap(); }
+            }
+        }
+    }
+
+    #[test]
+    fn completed_wait_rounds_the_full_fractional_retry_hint_up() {
+        let key = SubmissionKey::Client(client_key(b"floor", Timestamp(10_001)));
+        let mut machine = SubmittingMachine::new(key, Timestamp(0), None);
+        let hint = Duration::from_nanos(10_000_001);
+        assert!(matches!(machine.on_in_doubt(Timestamp(0), &overloaded(hint)), RetryAction::Wait(delay) if delay == hint));
+        machine.on_wait_completed(Duration::ZERO);
+        let refused = machine.admit(Timestamp(0), false).unwrap_err();
+        assert_eq!(refused.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+        assert_eq!(refused.retry_after(), Some(hint));
     }
 
     #[test]

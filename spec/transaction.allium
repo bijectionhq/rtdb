@@ -988,6 +988,10 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- Round each interval up to microseconds and take the greater of the advanced floor and the sampled wall at admission and retry planning.
 -- A regressing monotonic sample exhausts the budget.
 -- A completed wait charges at least its requested delay (initially 10 ms), even at a repeated tick.
+-- The backoff doubles after each completed wait through 10, 20, 40, 80, 160 and 320 milliseconds, then stays at 500 milliseconds.
+-- A longer retry hint raises the requested wait without changing that backoff sequence.
+-- The cost of the first six waits is at least 630000 microseconds, plus 500000 for each further wait.
+-- With a stalled wall, repeated monotonic ticks and no hints, the next send is possible exactly when this cumulative cost is strictly below both effective limits.
 -- With W completed waits before a send, 10000 * W is strictly below the original available microseconds.
 -- Each of the at most 16 resolution rounds can send once without a wait, including same-tick conflicts.
 -- A supplied unread resolution spends the first round, leaving at most 15 fresh resolutions.

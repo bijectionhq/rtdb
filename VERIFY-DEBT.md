@@ -1257,6 +1257,9 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(session): retain the exact remaining distance to a retry deadline.
   Run `cargo test --locked -p rtdb-session --lib txn::tests` and `cd verification/rtdb && python3 -B -m unittest shell_tests.native_decisions.NativeDecisions.test_retry_budget`.
   Key decoding and elapsed, wall and wait inputs are covered by the proof. Runtime sampling and duration conversions remain caller obligations.
+- fix(session): charge each completed retry at its planned minimum.
+  Run `cargo test --locked -p rtdb-session --lib txn::tests` and `cd verification/rtdb && python3 -B -m unittest shell_tests.native_decisions.NativeDecisions.test_retry_budget`.
+  The checked bound ranges over arbitrary samples, hints and completed waits. It does not bound a blocked send or imply that a real clock yields the least-cost schedule.
 - refactor(writer): decide fenced probes from the segment opening.
   Run `cargo test --locked -p rtdb-writer --lib a_fenced_refresh_probes_only_at_the_exact_predecessor` and `cd verification/rtdb && python3 -B -m unittest shell_tests.native_decisions.NativeDecisions.test_failed_refresh`.
   The proof checks agreement with replay on the supplied seat. The live seat projection and asynchronous register read remain outside it.

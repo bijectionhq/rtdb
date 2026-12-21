@@ -89,6 +89,107 @@ fn remaining_is_necessary(now: Timestamp, h: Timestamp, shorter: u64, longer: u6
     assert(!first && second);
 }
 
+/// Minimum cumulative microseconds before the send following n waits.
+/// The first six waits double. All subsequent waits spend half a second.
+spec fn cost(n: int) -> int {
+    if n <= 0 { 0 }
+    else if n == 1 { 10000 }
+    else if n == 2 { 30000 }
+    else if n == 3 { 70000 }
+    else if n == 4 { 150000 }
+    else if n == 5 { 310000 }
+    else { 630000 + (n - 6) * 500000 }
+}
+
+spec fn delay(n: int) -> int { cost(n + 1) - cost(n) }
+
+proof fn schedule(i: int, n: int)
+    requires 0 <= i < n,
+    ensures
+        10000 <= delay(i) <= 500000,
+        delay(i + 1) == if 2 * delay(i) < 500000 { 2 * delay(i) } else { 500000 },
+        cost(i + 1) <= cost(n),
+        10000 * n <= cost(n),
+{}
+
+spec fn possible(now: Timestamp, h: Timestamp, timeout_ns: u128, n: int) -> bool {
+    now.0 + cost(n) < h.0 && (timeout_ns == 0 || cost(n) < timeout_ns / 1000)
+}
+
+struct Round {
+    preparing_ns: u128,
+    sent_at: Timestamp,
+    sending_ns: u128,
+    replied_at: Timestamp,
+    retry_after_ns: u128,
+    sleeping_ns: u128,
+}
+
+/// Arbitrary wall observations, disjoint elapsed intervals, hints and
+/// oversleeps. Every successful next send pays the cumulative price.
+fn retry_prefix(
+    now: Timestamp, h: Timestamp, timeout_ns: u128, waits: &[Round],
+    preparing_ns: u128, sent_at: Timestamp,
+) -> (sent: bool)
+    ensures sent ==> possible(now, h, timeout_ns, waits@.len() as int),
+{
+    let mut b = budget::start(now, h, timeout_ns);
+    let ghost end = b.deadline() as int;
+    let mut i = 0;
+    while i < waits.len()
+        invariant
+            i <= waits@.len(),
+            b.deadline() == end,
+            b.next() == delay(i as int),
+            b.available() == 0 || now.0 + cost(i as int) + b.available() <= end,
+        decreases waits@.len() - i,
+    {
+        proof { schedule(i as int, waits@.len() as int); }
+        let w = &waits[i];
+        b.charge(w.preparing_ns);
+        if !b.allows(w.sent_at, 0) { return false; }
+        b.charge(w.sending_ns);
+        let normal = b.backoff() as u128 * 1000;
+        let hint = w.retry_after_ns;
+        let (ns, wait) = b.delay(normal, Some((hint, hint)));
+        assert(ns == wait && ns == if normal < hint { hint } else { normal });
+        if !b.allows(w.replied_at, ns) { return false; }
+        b.complete(w.sleeping_ns, hint);
+        i += 1;
+    }
+    b.charge(preparing_ns);
+    b.allows(sent_at, 0)
+}
+
+/// The bound is attained for every count and every pair of deadlines.
+/// A stalled wall, repeated ticks and zero retry hints are sufficient.
+fn earliest_retry(now: Timestamp, h: Timestamp, timeout_ns: u128, count: u64) -> (sent: bool)
+    ensures sent == possible(now, h, timeout_ns, count as int),
+{
+    let mut b = budget::start(now, h, timeout_ns);
+    let ghost end = b.deadline() as int;
+    let mut i = 0;
+    while i < count
+        invariant
+            i <= count,
+            b.deadline() == end,
+            possible(now, h, timeout_ns, count as int) == (now.0 + cost(count as int) < end),
+            b.next() == delay(i as int),
+            b.available() == if now.0 + cost(i as int) < end { end - now.0 - cost(i as int) } else { 0 },
+        decreases count - i,
+    {
+        proof { schedule(i as int, count as int); }
+        if !b.allows(now, 0) { return false; }
+        let normal = b.backoff() as u128 * 1000;
+        let (ns, wait) = b.delay(normal, None);
+        assert(ns == wait && ns == normal);
+        if !b.allows(now, ns) { return false; }
+        b.complete(0, 0);
+        i += 1;
+    }
+    b.allows(now, 0)
+}
+
 /// One ledger word identifies one class, horizon and complete payload. Equality
 /// never relies on a digest comparison or on an independently supplied time.
 proof fn identity_injective(

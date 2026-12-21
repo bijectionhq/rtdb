@@ -34,6 +34,12 @@
     "proof::budget::Budget::end": "rust/crates/session/src/txn/budget.rs",
     "proof::budget::Budget::allows": "rust/crates/session/src/txn/budget.rs",
     "proof::budget::Budget::charge": "rust/crates/session/src/txn/budget.rs",
+    "proof::budget::Budget::backoff": "rust/crates/session/src/txn/budget.rs",
+    "proof::budget::Budget::delay": "rust/crates/session/src/txn/budget.rs",
+    "proof::budget::Budget::complete": "rust/crates/session/src/txn/budget.rs",
+    "proof::schedule": "verification/verus/retry_identity/proof.rs",
+    "proof::retry_prefix": "verification/verus/retry_identity/proof.rs",
+    "proof::earliest_retry": "verification/verus/retry_identity/proof.rs",
     "proof::call_at_key": "verification/verus/retry_identity/proof.rs",
     "proof::remaining_is_necessary": "verification/verus/retry_identity/proof.rs",
     "proof::timestamp::Timestamp::micros_until": "rust/crates/value/src/timestamp.rs",
@@ -122,6 +128,118 @@
     "proof::stock::part_charge": "rust/crates/writer/src/publication/stock.rs"
   },
   "controls": {
+    "shorten_wait": {
+      "defect": "Schedule the shorter of the backoff and the reply's retry floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "if ns > normal => (ns, value)",
+          "replace": "if ns < normal => (ns, value)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "function": "delay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_delay_payload": {
+      "defect": "Admit the right duration but hand a different wait to the timer.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "if ns > normal => (ns, value)",
+          "replace": "if ns > normal => (ns, backoff)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "function": "delay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "free_repeated_tick": {
+      "defect": "A repeated sample avoids charging the planned backoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "let (spent, ()) = self.delay((), Some((observed, ())));",
+          "replace": "let spent = observed;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_retry_floor": {
+      "defect": "Complete a wait without charging the larger retry hint.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "let observed = if elapsed_ns < floor_ns { floor_ns } else { elapsed_ns };\n        let (spent, ())",
+          "replace": "let observed = elapsed_ns;\n        let (spent, ())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "undercharge_capped_wait": {
+      "defect": "Lower the half-second cap by a microsecond.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "self.backoff_us = if self.backoff_us < CAP_US / 2 { self.backoff_us * 2 } else { CAP_US };",
+          "replace": "self.backoff_us = if self.backoff_us < CAP_US / 2 { self.backoff_us * 2 } else { CAP_US - 1 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "constant_backoff_contract": {
+      "defect": "Change both completion and its contract to stop doubling the backoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "self.backoff_us = if self.backoff_us < CAP_US / 2 { self.backoff_us * 2 } else { CAP_US };",
+          "replace": "self.backoff_us = self.backoff_us;"
+        },
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "final(self).next() == if old(self).next() * 2 < 500000 { old(self).next() * 2 } else { 500000 },",
+          "replace": "final(self).next() == old(self).next(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retry_identity/proof.rs",
+          "function": "retry_prefix",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "verification/verus/retry_identity/proof.rs",
+          "function": "earliest_retry",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
     "narrow_timeout": {
       "defect": "A deadline crossing the epoch truncates the timeout before adding it.",
       "mutate": [
@@ -248,6 +366,16 @@
           "file": "verification/verus/retry_identity/proof.rs",
           "function": "remaining_is_necessary",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/retry_identity/proof.rs",
+          "function": "retry_prefix",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/retry_identity/proof.rs",
+          "function": "earliest_retry",
+          "category": "postcondition not satisfied"
         }
       ]
     },
