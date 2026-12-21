@@ -51,6 +51,16 @@ class FleetTests(unittest.TestCase):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             parser.parse_args(["--shrink-mode", "always"])
 
+    def test_fast_crypto_features_and_staging(self):
+        parser = fleet.argument_parser()
+        self.assertFalse(parser.parse_args([]).fast_crypto)
+        self.assertTrue(parser.parse_args(["--fast-crypto"]).fast_crypto)
+        self.assertEqual(fleet.feature_args(False, False), [])
+        self.assertEqual(fleet.feature_args(False, True), ["--features", "dst-fast-crypto"])
+        self.assertEqual(fleet.feature_args(True, True), ["--features", "rtdb-effects/buggify,dst-fast-crypto"])
+        binary = fleet.staged_binary(Path("bin"), "sim", "dst", True, True)
+        self.assertEqual(binary.name, "sim-dst-buggify-fast-crypto")
+
     def test_build_environment(self):
         artifact = {"reason": "compiler-artifact", "target": {"name": "sim"}, "executable": "/sim"}
         for initial, detect, expected in [({}, True, "/cache"), ({}, False, None),
@@ -88,7 +98,7 @@ class FleetTests(unittest.TestCase):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / "receipt.json"
                 argv = ["fleet", "--sim-seeds", "0", "--model-seeds", "0", "--wire-seeds", "3",
-                        "--receipt", str(path), "--shrink-mode", mode, "--artifacts-dir", tmp]
+                        "--fast-crypto", "--receipt", str(path), "--shrink-mode", mode, "--artifacts-dir", tmp]
                 with patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()) as table, \
                         redirect_stderr(io.StringIO()), patch.object(fleet, "run_test_filter", execute), \
                         patch.object(fleet, "build_test_binaries", return_value={"sim_wire": Path("/wire")}):
@@ -102,6 +112,7 @@ class FleetTests(unittest.TestCase):
                     self.assertEqual([f["seed"] for f in receipt["failures"]], [1, 2, 3])
                     for failure in receipt["failures"]:
                         masked = mode == "inline" or (mode == "unique" and failure["seed"] != 2)
+                        self.assertIn("--features rtdb-effects/buggify,dst-fast-crypto", failure["command"])
                         self.assertEqual("RTDB_DST_MASK=2,4" in failure["command"], masked)
                         self.assertEqual("mask" in failure, masked)
 

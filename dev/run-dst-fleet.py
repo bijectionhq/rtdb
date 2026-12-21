@@ -9,7 +9,7 @@ bit-for-bit replay corpus.
 
 By default, replay one seed per distinct panic after all sweep shards finish.
 Use --shrink-mode inline for per-shard minimization or none for seed-only diagnostics.
-Fast crypto is selected by the Rust sweep harness from the seed.
+Use --fast-crypto to enable dst-fast-crypto for eligible sweep seeds.
 Sweeps default to RUST_LOG=warn and print a RUST_LOG=debug command for each reproducer.
 Use RTDB_DST_ALLOW_SHORT_RUN=1 for cluster or model sweeps of 2–7 seeds.
 Apply the printed seed and mask to the same standalone Rust sweep.
@@ -89,6 +89,15 @@ def failure_signature(output: str) -> str:
     return " ".join(filter(None, parts))
 
 
+def feature_args(buggify: bool, fast_crypto: bool) -> list[str]:
+    features = []
+    if buggify:
+        features.append("rtdb-effects/buggify")
+    if fast_crypto:
+        features.append("dst-fast-crypto")
+    return ["--features", ",".join(features)] if features else []
+
+
 def build_test_binaries(
     profile: str,
     buggify: bool,
@@ -96,6 +105,7 @@ def build_test_binaries(
     targets: tuple[str, ...] = ("sim", "sim_model", "sim_wire"),
     *,
     use_sccache: bool = True,
+    fast_crypto: bool = False,
 ) -> dict[str, Path]:
     if not targets:
         return {}
@@ -112,8 +122,7 @@ def build_test_binaries(
     ]
     for target in targets:
         cmd.extend(["--test", target])
-    if buggify:
-        cmd.extend(["--features", "rtdb-effects/buggify"])
+    cmd.extend(feature_args(buggify, fast_crypto))
 
     env = os.environ.copy()
     env.setdefault("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
@@ -161,7 +170,7 @@ def build_test_binaries(
     return binaries
 
 
-def staged_binary(directory: Path, target: str, profile: str, buggify: bool) -> Path:
+def staged_binary(directory: Path, target: str, profile: str, buggify: bool, fast_crypto: bool = False) -> Path:
     """Keep the profile and feature in the filename so replay flags match the build.
 
     >>> staged_binary(Path("bin"), "sim", "dst-farm", True).name
@@ -169,7 +178,8 @@ def staged_binary(directory: Path, target: str, profile: str, buggify: bool) -> 
     >>> staged_binary(Path("bin"), "sim", "dst", False).name
     'sim-dst'
     """
-    return directory.resolve() / f"{target}-{profile}{'-buggify' if buggify else ''}"
+    suffix = ("-buggify" if buggify else "") + ("-fast-crypto" if fast_crypto else "")
+    return directory.resolve() / f"{target}-{profile}{suffix}"
 
 
 def run_test_filter(
@@ -368,6 +378,7 @@ def summarize_suite(
     artifacts_dir: Path | None = None,
     profile: str = "dst",
     buggify: bool = True,
+    fast_crypto: bool = False,
     shrink_mode: str = "unique",
 ) -> dict[str, Any]:
     """Merge completed ranges in seed order and check coverage over the whole suite.
@@ -443,7 +454,7 @@ def summarize_suite(
                         and "mask" not in reproducer):
                     attempted.add(signature)
                     shrink_failure(suite, failure_record, artifacts_dir)
-                features_flag = " --features rtdb-effects/buggify" if buggify else ""
+                features_flag = "".join(f" {arg}" for arg in feature_args(buggify, fast_crypto))
                 failure_record["command"] = (
                     f"RUST_LOG=debug {failure_record['replay_line']} cargo test --locked --profile {profile}{features_flag} "
                     f"-p rtdb-host --test {target_name} -- --exact {suite.test} --nocapture"
@@ -540,6 +551,7 @@ def argument_parser() -> argparse.ArgumentParser:
     build.add_argument("--build-only", type=Path, metavar="DIR", help="Stage all three DST binaries in DIR and exit")
     build.add_argument("--binaries-dir", type=Path, metavar="DIR", help="Run binaries staged by --build-only without building")
     parser.add_argument("--buggify", dest="buggify", action="store_true", default=True, help="Enable rtdb-effects/buggify (default)")
+    parser.add_argument("--fast-crypto", action="store_true", help="Enable dst-fast-crypto for eligible sweep seeds")
     parser.add_argument("--no-buggify", dest="buggify", action="store_false", help="Disable rtdb-effects/buggify")
     parser.add_argument("--regression-corpus", action="store_true", help="Run pinned regression & RAW replay corpus")
     parser.add_argument("--receipt", type=Path, default=None, help="Write aggregated fleet receipt JSON to PATH")
@@ -557,10 +569,13 @@ def main() -> int:
     if args.shards < 1 or args.workers < 1 or args.build_jobs < 1:
         parser.error("--shards, --workers and --build-jobs must be positive")
     if args.build_only is not None:
-        binaries = build_test_binaries(args.profile, args.buggify, args.build_jobs, use_sccache=not args.no_sccache)
+        binaries = build_test_binaries(
+            args.profile, args.buggify, args.build_jobs,
+            use_sccache=not args.no_sccache, fast_crypto=args.fast_crypto,
+        )
         args.build_only.mkdir(parents=True, exist_ok=True)
         for target, binary in binaries.items():
-            shutil.copy(binary, staged_binary(args.build_only, target, args.profile, args.buggify))
+            shutil.copy(binary, staged_binary(args.build_only, target, args.profile, args.buggify, args.fast_crypto))
         return 0
 
     pgwire_seeds = args.wire_seeds if args.pgwire_seeds is None else args.pgwire_seeds
@@ -588,10 +603,13 @@ def main() -> int:
         )
     )
     if args.binaries_dir is None:
-        binaries = build_test_binaries(args.profile, args.buggify, args.build_jobs, needed_targets, use_sccache=not args.no_sccache)
+        binaries = build_test_binaries(
+            args.profile, args.buggify, args.build_jobs, needed_targets,
+            use_sccache=not args.no_sccache, fast_crypto=args.fast_crypto,
+        )
     else:
         binaries = {
-            name: staged_binary(args.binaries_dir, name, args.profile, args.buggify)
+            name: staged_binary(args.binaries_dir, name, args.profile, args.buggify, args.fast_crypto)
             for name in needed_targets
         }
         for binary in binaries.values():
@@ -656,6 +674,7 @@ def main() -> int:
                 artifacts_dir=args.artifacts_dir,
                 profile=args.profile,
                 buggify=args.buggify,
+                fast_crypto=args.fast_crypto,
             )
             suite_receipts[suite.name] = entry
             any_failed |= not entry["passed"]
@@ -680,6 +699,7 @@ def main() -> int:
         "shards": args.shards,
         "workers": args.workers,
         "buggify": args.buggify,
+        "fast_crypto": args.fast_crypto,
         "total_seeds": total_seeds,
         "elapsed_secs": round(fleet_elapsed, 3),
         "seeds_per_sec": round(fleet_rate, 3),
