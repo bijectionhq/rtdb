@@ -40,6 +40,7 @@ import RTDB.System.Multi.SuccessorTenure
 import RTDB.System.Multi.SurvivingCheckpoint
 import RTDB.System.Multi.ServingAuthority
 import RTDB.System.Multi.ServingReservation
+import RTDB.System.Multi.ServingOpening
 import RTDB.System.Multi.SnapshotComparison
 import RTDB.System.Multi.SuccessorRun
 import RTDB.System.Multi.SecondFlush

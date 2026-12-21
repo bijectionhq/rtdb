@@ -27,6 +27,8 @@
 -- A moved segment refuses the lease and a failed family hold or configured report vacates the local seat.
 -- The same successful opening under an erasure-only grant gives no ordinary write permission.
 -- ServingAuthority reads the current seat for the database, running session and epoch after any narrowing.
+-- The ordinary submit uses the routed claimant’s proposal, installed ledger and current grant at the same boot.
+-- Reopening on a later boot requires its own observations.
 -- Each control uses its own observation of that seat and its settled window at the applied tip.
 -- Local withdrawal blocks the next control even if the cached grant and installed ledger are unchanged.
 -- Even a live Serving standing can supply a transient erasure seat.
