@@ -31,7 +31,7 @@ pub(super) fn position(version: u64, offset: i64) -> Option<u64> {
         out.is_some() == (0 <= version - at <= i64::MAX),
         out matches Some(d) ==> d >= 0 && at + d == version as int,
 ))]
-pub(super) fn alignment(at: u64, version: u64) -> Option<i64> {
+pub(crate) fn alignment(at: u64, version: u64) -> Option<i64> {
     let offset = version.checked_sub(at)?;
     if offset > i64::MAX as u64 { None } else { Some(offset as i64) }
 }

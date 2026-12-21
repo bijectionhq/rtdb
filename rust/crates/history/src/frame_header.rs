@@ -207,6 +207,7 @@ impl FrameStream {
 
 mod placement;
 mod version_line;
+pub(crate) use version_line::alignment;
 
 fn unmapped_version() -> Anomaly {
     Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A log position's version is outside the version range")

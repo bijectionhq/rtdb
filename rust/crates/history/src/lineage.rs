@@ -350,12 +350,10 @@ impl ForkedBirth {
     }
 
     /// Only catalog-free imports start at physical one with the surviving version as offset.
-    pub fn opens_import(self, position: u64, coordinates: crate::frame_header::FrameCoordinates) -> bool {
-        let Some(cut) = self.import_cut() else { return false; };
-        let (_, _, _, version, _) = cut.fields();
-        position == 1
-            && crate::frame_header::FrameCoordinates::aligned_at(logkeeper_contract::Lsn(0), Version(version))
-                .is_ok_and(|expected| coordinates == expected)
+    pub fn open_import(self, position: u64, coordinates: crate::frame_header::FrameCoordinates) -> Option<Imported> {
+        self.import_cut()?.placed(
+            position, coordinates.stream == crate::frame_header::FrameStream::Home, coordinates.offset, coordinates.ordinal,
+        )
     }
 
     pub fn imported_root(self) -> Option<[u8; 32]> {
@@ -653,9 +651,22 @@ mod tests {
         assert!(ForkedBirth::imported(lost, lost, point, [3; 32]).is_err());
         assert!(ForkedBirth::imported(child, DatabaseId([4; 16]), point, [3; 32]).is_err());
         let aligned = crate::frame_header::FrameCoordinates::aligned_at(logkeeper_contract::Lsn(0), point.cut.basis.version()).unwrap();
-        assert!(signed.opens_import(1, aligned));
-        assert!(!signed.opens_import(2, aligned));
-        assert!(!signed.opens_import(1, crate::frame_header::FrameCoordinates::default()));
+        assert_eq!(signed.open_import(1, aligned), Some(imported));
+        assert!(signed.open_import(2, aligned).is_none());
+        assert!(signed.open_import(1, crate::frame_header::FrameCoordinates::default()).is_none());
+        let mut wrong = aligned;
+        wrong.ordinal = 1;
+        assert!(signed.open_import(1, wrong).is_none());
+        wrong = aligned;
+        wrong.stream = crate::frame_header::FrameStream::Control;
+        assert!(signed.open_import(1, wrong).is_none());
+        for version in [i64::MAX as u64, (i64::MAX as u64) + 1, u64::MAX] {
+            let mut last = point;
+            last.cut.basis = Cut::new(lost.0, version);
+            let signed = ForkedBirth::imported(child, lost, last, [3; 32]).unwrap();
+            let at_limit = crate::frame_header::FrameCoordinates::aligned(i64::MAX);
+            assert_eq!(signed.open_import(1, at_limit).is_some(), version == i64::MAX as u64);
+        }
         point.filter = Some(FilterDigest([5; 32]));
         assert!(ForkedBirth::imported(child, lost, point, [3; 32]).is_err());
         point.filter = None;

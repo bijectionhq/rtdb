@@ -1267,7 +1267,7 @@ impl ForkHistory<'_> {
                     if !cut.agrees(
                         logkeeper_contract::root_digest(&cold.root), log.database().into_bytes(),
                         imported.predecessor().into_bytes(), imported.birth_version().0, imported.root_publish.t_through.0,
-                    ) || !fork.opens_import(genesis.base.0, birth.frame.opening.header.coordinates()?)
+                    ) || fork.open_import(genesis.base.0, birth.frame.opening.header.coordinates()?).is_none()
                         || (imported.lost.is_none() && (imported.owner != log.database()
                             || !matches!(cold.basis, logkeeper_contract::RootBasis::Empty)
                             || !matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)))

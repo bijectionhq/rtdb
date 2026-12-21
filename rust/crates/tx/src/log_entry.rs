@@ -80,7 +80,7 @@ pub enum OpenedBody {
     Created(HistoryEntry),
     EmptyLoss(rtdb_history::lineage::ForkedBirth, HistoryEntry),
     /// A regional replacement's genesis: a loss succession at a point, whose body carries no fork catalog.
-    Imported(rtdb_history::lineage::ForkedBirth, HistoryEntry),
+    Imported(rtdb_history::lineage::Imported, HistoryEntry),
     Forked {
         genesis: ForkGenesis,
         opening: Option<ForkFilterOpening>,
@@ -157,7 +157,7 @@ impl RecordLog for SegmentLog {
             }
             GenesisAppend::Imported => {
                 let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The replacement has no authenticated birth"))?;
-                if !birth.opens_import(lsn.0, coordinates) {
+                if birth.open_import(lsn.0, coordinates).is_none() {
                     return Err(invalid_genesis());
                 }
                 (Birth::Forked(birth), None, sections, None)
@@ -199,10 +199,7 @@ impl RecordLog for SegmentLog {
             match decode_body(&framed.record, &header, at)? {
                 OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) =>
                     (Record::Beacon, None, sections, None),
-                OpenedBody::Imported(birth, sections) => {
-                    let cut = birth.import_cut().ok_or_else(invalid_genesis)?;
-                    (Record::Beacon, None, sections, Some(Box::new(cut)))
-                }
+                OpenedBody::Imported(cut, sections) => (Record::Beacon, None, sections, Some(Box::new(cut))),
                 OpenedBody::Forked { genesis, sections, .. } => (Record::Beacon, Some(genesis), sections, None),
                 OpenedBody::Sections(_) | OpenedBody::Reservation(_, _) | OpenedBody::Extension(_) => return Err(invalid_genesis()),
             }
@@ -427,10 +424,8 @@ fn decode_fork_body(
     let (qualifiers, lineage): (Vec<_>, Vec<_>) = entry.sections().iter().cloned()
         .partition(|section| genesis_qualifier(section.family()));
     if lineage.is_empty() {
-        if !birth.opens_import(at.0, coordinates) {
-            return Err(invalid_genesis());
-        }
-        return Ok(OpenedBody::Imported(birth, genesis_qualifiers(&entry, false)?));
+        let cut = birth.open_import(at.0, coordinates).ok_or_else(invalid_genesis)?;
+        return Ok(OpenedBody::Imported(cut, genesis_qualifiers(&entry, false)?));
     }
     let sections = genesis_qualifiers(&HistoryEntry::new(qualifiers)?, true)?;
     let lineage = HistoryEntry::new(lineage)?;
@@ -486,10 +481,9 @@ pub fn agrees_with_header(
                 && at == 1
                 && header.coordinates()?.version(Lsn(at))?.0 == 1,
         ),
-        (OpenedBody::Imported(body_birth, _), FrameHeader::Genesis { birth: Birth::Forked(header_birth), .. }) => Ok(
-            body_birth == header_birth
-                && header_birth.child().0 == database.into_bytes()
-                && header_birth.opens_import(at, header.coordinates()?),
+        (OpenedBody::Imported(cut, _), FrameHeader::Genesis { birth: Birth::Forked(header_birth), .. }) => Ok(
+            header_birth.child().0 == database.into_bytes()
+                && header_birth.open_import(at, header.coordinates()?) == Some(*cut),
         ),
         (OpenedBody::Forked { genesis, opening, .. }, FrameHeader::Genesis { birth: Birth::Forked(birth), .. }) => Ok(
             *birth == genesis.origin() && birth.child().0 == database.into_bytes()
@@ -997,7 +991,7 @@ mod tests {
         let aligned = FrameCoordinates::aligned_at(Lsn(0), Version(40))?;
         let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(birth), coordinates: aligned, digest: [0; 32] };
         let body = decode_body(&HistoryEntry::default().encode()?, &header, Lsn(1))?;
-        assert!(matches!(&body, OpenedBody::Imported(opened, sections) if *opened == birth && sections.is_empty()));
+        assert!(matches!(&body, OpenedBody::Imported(opened, sections) if Some(*opened) == birth.import_cut() && sections.is_empty()));
         let read = rtdb_log::segment_log::commitment::OpeningPurpose::Read;
         assert!(agrees_with_header(database, 1, WriterEpoch(2), &body, &header, read, || [0; 32], |_| unreachable!())?);
         assert!(!agrees_with_header(database, 2, WriterEpoch(2), &body, &header, read, || [0; 32], |_| unreachable!())?);
@@ -1035,7 +1029,7 @@ mod tests {
         let unrelated = ForkedBirth::new(database.into(), ForkOrigin::SucceedsLoss {
             lost: uuid::Uuid::from_u128(3).into(), start: LossStart::At(point),
         })?;
-        assert!(!unrelated.opens_import(1, aligned));
+        assert!(unrelated.open_import(1, aligned).is_none());
         // At position one above the cut the birth is valid, and sealing requires an active writer.
         let error = log.encode_genesis(Lsn(1), aligned, &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
         assert_eq!(error.code, rtdb_log::errors::NO_WRITER);

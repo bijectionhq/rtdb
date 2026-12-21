@@ -419,7 +419,7 @@ fn require_genesis(
     let coordinates = birth.frame.opening.header.coordinates()?;
     let fork = birth.forked(&rtdb_history::frame_facts::AlignedFacts)?;
     if &genesis.db != db || !matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)
-        || fork != Some(expected) || !expected.opens_import(genesis.base.0, coordinates)
+        || fork != Some(expected) || expected.open_import(genesis.base.0, coordinates).is_none()
     {
         return Err(fault("The observed replacement genesis disagrees with the installed root"));
     }

@@ -10,6 +10,13 @@ mod lineage {
     pub use crate::imported::Imported;
 }
 
+#[path = "../../../rust/crates/history/src/frame_header/version_line.rs"]
+mod version_line;
+
+mod frame_header {
+    pub(crate) use crate::version_line::alignment;
+}
+
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 mod big_endian;
 

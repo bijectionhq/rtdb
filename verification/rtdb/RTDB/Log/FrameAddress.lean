@@ -288,7 +288,7 @@ def Genesis.starts : Genesis → Nat → Int → Bool
   | .forked _, _, _ => true
   | .imported basis, p, offset => p == 1 && basis > 0 && offset == (basis : Int)
 
-/-- The coordinate checks of `encode_genesis` and `opens_import`.
+/-- The coordinate checks of `encode_genesis` and `open_import`.
 Only an unfiltered point can be placed above its physical position. -/
 def acceptsGenesis (kind : Genesis) (stream : Coordinates) (lsn : Nat) : Option Coordinates := do
   let c ← requireAligned stream
@@ -359,6 +359,22 @@ theorem import_iff (basis : Nat) :
       simp [requireAligned, aligned]
     refine Option.bind_eq_some_iff.mpr ⟨_, home, Option.bind_eq_some_iff.mpr ⟨_, next, ?_⟩⟩
     simp [Genesis.starts, Genesis.placed, positive, aligned]
+
+/-- An arbitrary observed first frame opens exactly at the one admissible
+position, offset, Home stream and ordinal. The typed result retains that
+same address, including at the largest representable signed offset. -/
+theorem imported_at_iff {basis lsn : Nat} {stream c : Coordinates} :
+    acceptsGenesis (.imported basis) stream lsn = some c ↔
+      0 < basis ∧ basis < 2^63 ∧ lsn = 1 ∧ stream = aligned basis ∧ c = stream := by
+  constructor
+  · intro hit
+    have same := (genesis_coordinates hit).1
+    obtain ⟨first, positive, placed, _⟩ := imported_successor hit
+    have address := same.trans placed
+    rw [first, placed, address] at hit
+    exact ⟨positive, ((import_iff basis).mp hit).2, first, address, same.symm⟩
+  · rintro ⟨positive, bound, rfl, rfl, rfl⟩
+    exact (import_iff basis).mpr ⟨positive, bound⟩
 
 /-- The filter is essential. The same offset is legal without a filter,
 and the record would name a different unit than a staged filter. -/

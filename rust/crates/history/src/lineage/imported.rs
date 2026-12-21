@@ -71,6 +71,19 @@ impl Imported {
         (self.digest, self.child, self.lost, self.version, self.time)
     }
 
+    /// Only the first Home frame can carry this imported predecessor.
+    /// The stored version is unsigned but its placement offset is signed.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if position == 1 && home && ordinal == 0 && offset as int == self.identity().3 as int {
+            Some(self)
+        } else { None },
+    ))]
+    pub(super) fn placed(self, position: u64, home: bool, offset: i64, ordinal: u32) -> Option<Self> {
+        if position != 1 || !home || ordinal != 0 { return None; }
+        if crate::frame_header::alignment(0, self.version) != Some(offset) { return None; }
+        Some(self)
+    }
+
     /// Replay and restore must agree with the entire selected cut.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == (self.identity() == (digest@, child@, lost@, version, time)),

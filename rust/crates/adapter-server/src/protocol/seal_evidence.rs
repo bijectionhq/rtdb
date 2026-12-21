@@ -309,8 +309,8 @@ pub fn verify_fork_birth_with_genesis(
     let facts = &rtdb_history::frame_facts::AlignedFacts;
     let birth = facts.birth(&header).map_err(|error| frame_fact_error(error, SealRefused::Malformed))?
         .and_then(Birth::forked).ok_or(SealRefused::Malformed)?;
-    if birth.imported_root().is_some() && !birth.opens_import(genesis.base.0,
-        header.opening().header.coordinates().map_err(|_| SealRefused::Malformed)?)
+    if birth.import_cut().is_some() && birth.open_import(genesis.base.0,
+        header.opening().header.coordinates().map_err(|_| SealRefused::Malformed)?).is_none()
     {
         return Err(SealRefused::Discontinuous);
     }

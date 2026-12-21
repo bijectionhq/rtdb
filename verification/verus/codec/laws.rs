@@ -324,3 +324,36 @@ fn no_import_read<F: Fn() -> Option<Image>>(position: u64, origin: Option<&Impor
 }
 
 }
+
+verus! {
+
+/// Placement alone picks a single physical position, Home ordinal and offset.
+/// On that frame the version line maps directly above the source, including
+/// the largest representable offset. A larger origin has no placement.
+fn imported_position(
+    digest: [u8; 32], child: [u8; 16], lost: [u8; 16], version: u64, time: i64,
+    position: u64, home: bool, offset: i64, ordinal: u32,
+) {
+    let candidate = imported::checked(digest, child, lost, lost, version, time, false);
+    let Ok(cut) = candidate else { return };
+    let placed = cut.placed(position, home, offset, ordinal);
+    assert((placed is Some) == (position == 1 && home && ordinal == 0 && 0 < version <= i64::MAX
+        && offset as int == version as int));
+    if version <= i64::MAX as u64 {
+        let own = cut.placed(1, true, version as i64, 0);
+        assert(own == Some(cut));
+    }
+    let Some(opened) = placed else { return };
+    let mapped = crate::version_line::version(position, offset);
+    assert(mapped matches Some(v) && v as int == version + 1);
+    let read = || -> (v: Option<Image>)
+        ensures v == Some(Image { at: 0, digest: Some(digest), child, lost: Some(lost), version, time }) {
+        Some(Image { at: 0, digest: Some(digest), child, lost: Some(lost), version, time })
+    };
+    let accepted = #[verus_spec(with Ghost(Some(Image {
+        at: 0, digest: Some(digest), child, lost: Some(lost), version, time,
+    })))] birth::check(position, Some(&opened), read);
+    assert(accepted is Ok);
+}
+
+}

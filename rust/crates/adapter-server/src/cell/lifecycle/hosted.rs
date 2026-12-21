@@ -595,7 +595,7 @@ impl LifecycleApi {
                     point.cut.basis.version() == cut.mark.cap && point.time_micros() == cut.mark.cap_time_micros
                 }))
                 || !matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)
-                || !fork.opens_import(genesis.base.0, birth.frame.opening.header.coordinates()?)
+                || fork.open_import(genesis.base.0, birth.frame.opening.header.coordinates()?).is_none()
             {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER,
                     "The imported opening does not belong to this restore").with_prior_use_unknown());

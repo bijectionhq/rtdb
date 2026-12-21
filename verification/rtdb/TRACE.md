@@ -1553,6 +1553,10 @@ Only a nonzero frontier at physical zero selects an imported image. At physical 
 Missing image, digest and predecessor have separate refusals before a mismatched origin.
 `imported_identity` passes every constructor input through the production decision. For each accepted origin, its own image distinguishes any different predecessor, child, version, time or digest.
 Restore uses the same `Imported::agrees` comparison, after separately checking the predecessor against the inherited floor.
+`imported_position` composes construction with `Imported::placed`, the shared signed alignment and version map, and first-frame replay.
+The sole admissible address is Home at physical one with ordinal zero and offset equal to the surviving predecessor version.
+An offset up to the signed maximum yields the immediate successor. No signed offset can open a higher predecessor.
+`RTDB.Log.FrameAddress.imported_at_iff` proves the same equivalence for arbitrary observed coordinates and position.
 `no_import_read` needs no precondition on the metadata reader at any other position.
 The proof treats identifiers and digests as supplied values. Native derived comparison and debug implementations, wire encoding and asynchronous reads remain separate obligations.
 The writer supplies both bodies to `charge::pair` with one encoded opening, and readback passes the retained record itself.

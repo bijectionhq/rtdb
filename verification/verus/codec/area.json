@@ -1,6 +1,7 @@
 {
   "summary": "Prove stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model.",
   "caller_sources": [
+    "rust/crates/history/src/frame_header.rs",
     "rust/crates/history/src/lineage.rs",
     "rust/crates/writer/src/pipeline/seat.rs",
     "rust/crates/log/src/segment_log.rs",
@@ -16,6 +17,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::imported::Imported::placed": "rust/crates/history/src/lineage/imported.rs",
+    "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs",
+    "proof::version_line::alignment": "rust/crates/history/src/frame_header/version_line.rs",
+    "proof::laws::imported_position": "verification/verus/codec/laws.rs",
     "proof::imported::checked": "rust/crates/history/src/lineage/imported.rs",
     "proof::imported::Imported::fields": "rust/crates/history/src/lineage/imported.rs",
     "proof::imported::Imported::agrees": "rust/crates/history/src/lineage/imported.rs",
@@ -58,6 +63,96 @@
     "proof::record_frame::select_frame": "rust/crates/log/src/segment_log/record_frame.rs"
   },
   "controls": {
+    "import_first": {
+      "defect": "Treat a later frame as the imported singleton.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "find": "position != 1 || !home",
+          "replace": "position == 0 || !home"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "function": "placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "import_ordinal": {
+      "defect": "Accept a nonzero ordinal at the imported position.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "find": " || ordinal != 0 { return None; }",
+          "replace": " { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "function": "placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "import_offset": {
+      "defect": "Align the predecessor at the first positive position instead of zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "find": "alignment(0, self.version)",
+          "replace": "alignment(1, self.version)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "function": "placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "import_stream": {
+      "defect": "Remove the Home requirement from both decision and contract. The first frame law must distinguish another stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "find": " || !home || ordinal",
+          "replace": " || ordinal"
+        },
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "find": " && home && ordinal",
+          "replace": " && ordinal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/codec/laws.rs",
+          "function": "imported_position",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "import_limit": {
+      "defect": "Reject the largest signed offset in the shared version map.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "find": "offset > i64::MAX as u64",
+          "replace": "offset >= i64::MAX as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "function": "alignment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "import_root": {
       "defect": "Accept an unbound zero root in the physical constructor.",
       "mutate": [
