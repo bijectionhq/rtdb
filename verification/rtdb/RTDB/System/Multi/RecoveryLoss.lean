@@ -240,17 +240,15 @@ theorem catchup {start : Nat} {packets : List (BatchSeal D)}
   · exact input.left
   · exact input.right
 
-/-- Derive the new invocation on the actual repaired and retired keeper.
-The caller supplies the trim and Drop edges, including their release and
-transfer obligations. Only installation and genesis index the old tenure. -/
-theorem input (retired : Steps HistoryA.hash [] (repair18 row boundary b suffix)
+/-- The deployed retirement projects this entire path.
+No second decomposition into repair and trim steps is required. -/
+theorem inputAfter (path : Steps HistoryA.hash [] (controlState row boundary b suffix 22)
     (partialState row boundary b suffix)) :
     ThirdTenure.Input (partialState row boundary b suffix) 22 := by
   let s := partialState row boundary b suffix
   let old := ((SuccessorRun.line row boundary b suffix).prefixAt 6).tenure
   have reached := (PublicationReentry.steps22 row boundary b suffix).reachable
     (PublicationReentry.reachable18 row boundary b suffix)
-  have path := (repair_steps row boundary b suffix).trans retired
   refine ⟨path.reachable reached, rfl, rfl, rfl, rfl, rfl, ?_, rfl, ⟨rfl, rfl⟩,
     ⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, show 3 ∉ [2,1] by decide,
     ThirdTenure.retain (t := s) old rfl rfl, rfl, ?_⟩
@@ -263,6 +261,14 @@ theorem input (retired : Steps HistoryA.hash [] (repair18 row boundary b suffix)
     by_cases one : i = 1
     · subst i; exact show 1 < 3 by decide
     simp [upd, second, one] at active
+
+/-- Derive the new invocation on the actual repaired and retired keeper.
+The caller supplies the trim and Drop edges, including their release and
+transfer obligations. Only installation and genesis index the old tenure. -/
+theorem input (retired : Steps HistoryA.hash [] (repair18 row boundary b suffix)
+    (partialState row boundary b suffix)) :
+    ThirdTenure.Input (partialState row boundary b suffix) 22 := by
+  exact inputAfter row boundary b suffix ((repair_steps row boundary b suffix).trans retired)
 
 /-- The nonvoter loss preserves both fence responses and leaves the next
 segment ready at the exact same acknowledged predecessor. -/
