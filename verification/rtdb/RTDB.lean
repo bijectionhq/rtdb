@@ -116,6 +116,7 @@ import RTDB.Log.FrameCommitment
 import RTDB.Log.FrameAddress
 import RTDB.Log.LogkeeperControls
 import RTDB.Log.MessagePosition
+import RTDB.Log.PacketCover
 import RTDB.Log.Settle
 import RTDB.Reclaim
 import RTDB.Reclaim.Compaction
