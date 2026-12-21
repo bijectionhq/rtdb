@@ -1,4 +1,4 @@
-import RTDB.System.Compose.Deployment
+import RTDB.System.Compose.Provenance
 
 set_option autoImplicit false
 
@@ -104,5 +104,113 @@ theorem activate (s : State backend) (db : DatabaseId) (id : SessionId)
   · have unchanged : b.pending = s.pending := by simp [b, State.applyCommand, a, install]
     simp [c, State.applyCommand, next, waitingAt, replay, unchanged]
   · simp [c, State.applyCommand, next, waitingAt, replay]
+
+/-- The restarted follower already applied the six retained members.
+The session would issue an append at seven immediately after installation.
+Only the schedule below puts the visible control before the application. -/
+theorem claimedAtSix (s : State backend) (db : DatabaseId) (id : SessionId)
+    (rs : DatabaseId → Database.Replica) (proposal : Nat) (before : Ledger)
+    (running : s.nodes id.node = .running id.boot rs)
+    (waiting : (rs db).writer = ⟨.claiming 2 none 6, 2, 6⟩)
+    (ballot : (rs db).ballot = some ⟨2, proposal⟩)
+    (observed : (backend.journal s.log db).observed id (.claimed 2 6 proposal))
+    (stored : s.store.ledgers db = some before) (inv : before.image.inv)
+    (fresh : ∀ old, before.image.epoch = some old → old ≤ 2) :
+    ∃ a b c : State backend, ∃ ready : DatabaseId → Database.Replica,
+      Next s (.replica db id.node (.reply (.claimed 2 6 proposal))) a ∧
+      Next a (.ledger db id.node (.update before.version none (.install 2))) b ∧
+      Next b (.replica db id.node (.installed 2)) c ∧
+      (Database.Command.installed 2).effects
+        (((Database.Command.reply (.claimed 2 6 proposal)).step (rs db) s.nextProposal).1) =
+          [.serve 6] ∧
+      c.nodes id.node = .running id.boot ready ∧
+      (ready db).writer.phase = .writable 2 6 ∧ (ready db).writer.applied = 6 ∧
+      (ready db).ballot = some ⟨2, proposal⟩ ∧
+      c.store.ledgers db = some (advance before 2) ∧ c.log = s.log ∧
+      c.pending = s.pending ∧ c.nextProposal = s.nextProposal ∧
+      ∀ digest, ((Database.Command.submit 6 digest).step (ready db) c.nextProposal).2 =
+        [.append 2 7 proposal digest] := by
+  let cmd := Database.Command.reply (.claimed 2 6 proposal)
+  let r := (cmd.step (rs db) s.nextProposal).1
+  let apps := update rs db r
+  let a := s.applyCommand db id rs cmd
+  obtain ⟨accepted, phase, ticket, _⟩ := SuccessorClaim.accept (s := s) (db := db)
+    (id := id) running waiting ballot (Nat.le_refl 6) observed
+  have quiet : (cmd.step (rs db) s.nextProposal).2 = [] := by
+    simp [cmd, Database.Command.step, Database.Command.event, Database.Observation.event,
+      waiting, Writer.Session.step, Writer.Session.claimAdmission, Writer.Session.handoffOk,
+      Database.Command.logRequest]
+  have live : a.nodes id.node = .running id.boot apps := by
+    simp [a, State.applyCommand, apps, r]
+  have active : (apps db).writer = ⟨.install 2 6, 2, 6⟩ := by
+    rw [show apps db = r from update_at _ _ _]
+    exact phase
+  have cas : Ledger.Next (a.store.ledgers db) (.update before.version none (.install 2))
+      (some (advance before 2)) := by
+    change Ledger.Next (s.store.ledgers db) _ _
+    rw [stored]
+    exact installLedger before 2 inv fresh
+  let b := { a with store := a.store.updateLedger db cas }
+  let c := b.applyCommand db id apps (.installed 2)
+  let ready := update apps db (writable (apps db) 2 6)
+  have current : b.store.ledgers db = some (advance before 2) := by simp [b, Store.updateLedger]
+  obtain ⟨serve, done⟩ := atCover (apps db) 2 6 b.nextProposal
+    (by rw [active]) (by rw [active])
+  have same : ready db = writable (apps db) 2 6 := update_at _ _ _
+  have ticket' : (ready db).ballot = some ⟨2, proposal⟩ := by
+    rw [same, show apps db = r from update_at _ _ _]
+    exact ticket
+  have writableNow : (ready db).writer.phase = .writable 2 6 := by rw [same]; rfl
+  have applied : (ready db).writer.applied = 6 := by rw [same]; rfl
+  refine ⟨a, b, c, ready, accepted, .ledger live ⟨6, by rw [active]⟩ cas (by trivial),
+    .replica (s := b) live ⟨_, current, rfl⟩ (by simp [done]), ?_, ?_,
+    writableNow, applied, ticket', current, rfl, ?_, ?_, ?_⟩
+  · rw [show apps db = r from update_at _ _ _] at serve
+    exact serve
+  · simp [c, State.applyCommand, done, ready]
+  · have old : b.pending = s.pending := by simp [b, a, State.applyCommand, quiet]
+    simp [c, State.applyCommand, done, old]
+  · have old : b.nextProposal = s.nextProposal := by simp [b, a, State.applyCommand, quiet]
+    simp only [c, State.applyCommand, done]
+    exact old
+  · intro digest
+    exact (Database.Command.submit_iff _ _ _ _ _ _).mpr
+      ⟨⟨6, writableNow⟩, applied, by decide, ticket'⟩
+
+/-- After the backend exposes the control, replay advances the cursor
+without a second serve or a new ballot. -/
+theorem afterBoundary (s : State backend) (db : DatabaseId) (id : SessionId)
+    (rs : DatabaseId → Database.Replica) (proposal : Nat)
+    (running : s.nodes id.node = .running id.boot rs)
+    (phase : (rs db).writer.phase = .writable 2 6) (applied : (rs db).writer.applied = 6)
+    (ballot : (rs db).ballot = some ⟨2, proposal⟩)
+    (floor : (backend.journal s.log db).view.floor ≤ 6)
+    (decoded : (backend.journal s.log db).replayError 6 7 = none)
+    (visible : 7 ≤ (backend.journal s.log db).view.head) :
+    let cmd := Database.Command.replay 7
+    let r := (cmd.step (rs db) s.nextProposal).1
+    let t := s.applyCommand db id rs cmd
+    Next s (.replica db id.node cmd) t ∧ cmd.effects (rs db) = [] ∧
+    t.nodes id.node = .running id.boot (update rs db r) ∧
+    t.store = s.store ∧ t.log = s.log ∧ t.pending = s.pending ∧ t.nextProposal = s.nextProposal ∧
+    r.writer.phase = .writable 2 6 ∧ r.writer.applied = 7 ∧ r.ballot = some ⟨2, proposal⟩ ∧
+    ∀ digest, ((Database.Command.submit 7 digest).step r t.nextProposal).2 =
+      [.append 2 8 proposal digest] := by
+  intro cmd r t
+  have step : cmd.step (rs db) s.nextProposal =
+      ({ rs db with writer := { (rs db).writer with applied := 7 } }, []) := by
+    simp [cmd, Database.Command.step, Database.Command.event, Writer.Session.step, phase, applied]
+  have p : r.writer.phase = .writable 2 6 := by simp [r, step, phase]
+  have h : r.writer.applied = 7 := by simp [r, step]
+  have q : r.ballot = some ⟨2, proposal⟩ := by simp [r, step, ballot]
+  refine ⟨.replica running ?_ (by simp [step]), ?_, ?_, rfl, rfl, ?_, ?_, p, h, q, ?_⟩
+  · simp only [cmd, Database.Command.allows, applied]
+    exact ⟨⟨floor, decoded⟩, by decide, visible⟩
+  · simp [cmd, Database.Command.effects, Database.Command.event, Writer.Session.step, phase]
+  · simp [t, State.applyCommand, r]
+  · simp [t, State.applyCommand, step]
+  · simp [t, State.applyCommand, step]
+  · intro digest
+    exact (Database.Command.submit_iff _ _ _ _ _ _).mpr ⟨⟨6, p⟩, h, by decide, q⟩
 
 end RTDB.System.Multi.WriterOpening

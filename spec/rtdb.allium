@@ -470,6 +470,9 @@ invariant EncoderIdentity {
 -- WriterOpening separates installation from the session's serve effect.
 -- A replica at cover can emit serve on installation, while a replica behind it first requests replay through cover.
 -- Neither effect certifies completion of the native opening boundary, family closure or configured due report.
+-- At cover six the abstract session could already submit at seven.
+-- The continuing writer schedule reserves seven for its boundary and replays it before submitting at eight.
+-- A visible model control at that ordinal does not identify a native encoding.
 -- effective(owner, epoch, index): Committed at index on a segment of the tenure, with base <= index.
 -- acknowledged: effective and Acked (a writer fact of Step.commit). Acknowledged is not durable: durability is PrefixDurable, which a declared loss bounds at its lost end.
 -- effective_step: the first Ideal.Sys now at which Committed holds. An append that is sent and never Committed has no image in FencedLog.
