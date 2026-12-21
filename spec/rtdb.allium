@@ -471,9 +471,14 @@ invariant EncoderIdentity {
 -- A routed proposal used by an emitted append identifies the same earlier claim turn (Discharge.append_origin).
 -- Its reply requires the current ballot and an observation for that session, and requests ledger installation only.
 -- The installation CAS consumes no log position.
--- SuccessorClaim.refine_issued projects the observed lease and the installed genesis to the same epoch and cover as the faithful tenure export.
--- Correlating the leased segment and its writer with the emitted call in this database is external.
--- A missing seat produces no reply, even for an allocated proposal.
+-- For a fresh opener, SuccessorClaim.refine_issued uses HotPublication.Opened.delivered with a matched conditional update and two authenticated reads in this database and pool (LK-5, X-2).
+-- Annex writes between the update, settlement and Seat::leased preserve the opening epoch.
+-- Private custody associates the database, segment, authenticated writer key and seal nonce with one recipient proposal in the deployment (X-1, P4-11-tenure-binding).
+-- The emitted claim supplies the database, node, boot and guard, and Won.append_origin identifies that same turn for an append using its proposal.
+-- Losing delivery leaves the same public observations without a seat.
+-- A competing next seal prevents this conditional update, and a self-seal retaining the old epoch cannot answer a fresh claim for its higher version.
+-- WriterOpening.oldGrant excludes the predecessor scope even when its grant was Serving (writer/src/pipeline/grant.rs require_epoch).
+-- Current grant delivery and native correspondence remain separate from this opening evidence.
 -- Multi.SuccessorRun.replacement_claim specializes this projection at the retained six-slot cut for node 0, boot 2 and proposal 1.
 -- A separately replayed claim control at base is visible in the Compose history and does not increase the opener's cover.
 -- No encoding correspondence between that control and writer/src/pipeline/seat.rs open_writer's FirstRecord::Boundary is assumed.

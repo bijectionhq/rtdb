@@ -84,6 +84,17 @@ epoch. This is separate from the authorization of the application request. -/
 def ordinary (phase : Phase) (grant : Admission) (retired epoch : Nat) : Bool :=
   decide (phase = .serving epoch ∧ retired < epoch) && admits grant .write
 
+/-- The predecessor's scope is stale even when it was serving and no
+epoch has been retired. A bare Serving value carries no owner identity. -/
+theorem oldGrant {turn : Compose.SuccessorClaim.Turn} {S T epoch old : Nat}
+    (observed : Compose.SuccessorClaim.Observed turn S T epoch)
+    (previous : old ≤ turn.live.record.version) (retired : Nat) :
+    ordinary (.serving old) .serving retired epoch = false ∧
+    ordinary (.serving epoch) .serving retired old = false ∧
+    ordinary (.serving epoch) .serving epoch epoch = false := by
+  have earlier : old < epoch := observed.version ▸ Nat.lt_succ_of_le previous
+  simp [ordinary, Nat.ne_of_lt earlier, Nat.ne_of_gt earlier]
+
 theorem postFailure (epoch through retired : Nat) (ledger : RecoveredImage.Ledger)
     (send : Reporter E) (sample : RecoveredImage.Ledger → Except E Due.Report.Input)
     (input : Due.Report.Input) (err : E)
@@ -151,8 +162,9 @@ theorem openSeated (row : Nat → Packet V) (boundary : Core.Framed V)
     (prior : (backend.journal s.log (scope src.db)).view.history = (HistoryA.birthPage row).records)
     (live : s.nodes 0 = .running 2 apps) (follower : (apps (scope src.db)).writer = ⟨.follower, 1, 6⟩)
     (allocator : s.nextProposal = 1)
-    (routed : Nat → Nat → Option Compose.Request)
-    (binding : routed 2 2 = (Compose.emitted s (.replica (scope src.db) 0 (.claim .none none))).head?)
+    (turn : Compose.SuccessorClaim.Turn) (delivery : Compose.SuccessorClaim.Delivery)
+    (observed : Compose.SuccessorClaim.Observed turn 1 2 2)
+    (delivered : delivery (scope src.db) 2 2 turn.nonce = some 1)
     (reserved : Nat) (room : reserved ≤ 47)
     (ledger : RecoveredImage.Ledger) (family : List Closure)
     (paid : ∀ d ∈ m.owed ++ family, ∃ e ∈ ledger.entries, e.member = src.db ∧ e.version ≤ 47 ∧
@@ -165,22 +177,22 @@ theorem openSeated (row : Nat → Packet V) (boundary : Core.Framed V)
     (retired : Nat) (fresh : retired < 2) :
     Compose.Next s (.replica (scope src.db) 0 (.claim .none none))
       (s.applyCommand (scope src.db) ⟨0, 2⟩ apps (.claim .none none)) ∧
-    ∃ (sent : HeadAnnex.Record Nat) (core : WriterLifecycle.Core (Nat × Nat)),
-      HotPublication.lease sent.version core sent = some ((2, 2), 2) ∧
-      Compose.SuccessorClaim.replyAt (SuccessorRun.takeover row) routed
-        (HotPublication.lease sent.version core sent) = some (scope src.db, ⟨0, 2⟩, .none, .claimed 2 6 1) ∧
-      loadBirth src (HistoryA.packets row) (RecoveredA.retained row).records =
-        some (m, (events [items]).foldl Directory.step (directory (Retained.project []))) ∧
-      _root_.Logkeeper.Ideal.Steps HistoryA.hash [] (SuccessorRun.takeover row)
-        (SuccessorRun.atBoundary row (some boundary)) ∧
-      (SuccessorRun.atBoundary row (some boundary)).wlen 2 = 7 ∧
-      src.basis.resume 7 reserved = some (47, 8) ∧
-      outstanding src.db 47 ledger (m.owed ++ family) = [] ∧
-      ordinary (postOpen 2 7 closure (some send) sample) .serving retired 2 = true ∧
-      ordinary (postOpen 2 7 closure (some send) sample) .suspended retired 2 = false := by
-  obtain ⟨_, action, _, _, sent, core, leased, reply⟩ :=
-    SuccessorRun.replacement_claim (s := s) row (scope src.db) routed prior live follower allocator binding
-  refine ⟨action, sent, core, leased, reply, loaded row src read links parsed folded,
+    Compose.SuccessorClaim.Won (SuccessorRun.takeover row) turn delivery
+      (Compose.emitted s (.replica (scope src.db) 0 (.claim .none none)))
+      2 2 2 (scope src.db) ⟨0, 2⟩ .none 2 6 1 ∧
+    loadBirth src (HistoryA.packets row) (RecoveredA.retained row).records =
+      some (m, (events [items]).foldl Directory.step (directory (Retained.project []))) ∧
+    _root_.Logkeeper.Ideal.Steps HistoryA.hash [] (SuccessorRun.takeover row)
+      (SuccessorRun.atBoundary row (some boundary)) ∧
+    (SuccessorRun.atBoundary row (some boundary)).wlen 2 = 7 ∧
+    src.basis.resume 7 reserved = some (47, 8) ∧
+    outstanding src.db 47 ledger (m.owed ++ family) = [] ∧
+    ordinary (postOpen 2 7 closure (some send) sample) .serving retired 2 = true ∧
+    ordinary (postOpen 2 7 closure (some send) sample) .suspended retired 2 = false := by
+  obtain ⟨_, action, _, _, won⟩ :=
+    SuccessorRun.replacement_claim (s := s) row (scope src.db) prior live follower allocator
+      turn delivery observed delivered
+  refine ⟨action, won, loaded row src read links parsed folded,
     SuccessorRun.boundary_steps row (some boundary), rfl, ?_, closed _ _ _ _ paid, ?_, ?_⟩
   · rw [basis]
     exact (StreamBasis.boundary_grant reserved).1.mpr room
