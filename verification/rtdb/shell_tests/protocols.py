@@ -883,6 +883,13 @@ class ProtocolsShellTests(ShellCase):
         held = "if held_end != end || final_seal.is_some_and(|seal| !seal.reseals(held)) {"
         checkpoint = "if !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. })"
         for law, original, replacements in (
+            ("a recovered fence uses the consistent segment and its own append limit", "if !segment.consistent() || !segment.genesis.well_formed_with_replication(verifier.replication())",
+             ("if !segment.genesis.well_formed_with_replication(verifier.replication())",)),
+            ("a recovered fence uses the consistent segment and its own append limit", "match certificate.check(segment, verifier)",
+             ("match certificate.check_for(segment.id, segment.genesis.predecessor_end(), &segment.genesis.members, verifier)",)),
+            ("a recovered fence uses the consistent segment and its own append limit", "Ok((end, chain, true)) => Ok((end, chain)),",
+             ("Ok((end, chain, _)) => Ok((end, chain)),",)),
+            ("both continuity cases require the same database and feed", "!self.db.same_database(&prior.db) || ", ("",)),
             ("a roll must use the named predecessor and its roster", "if members != &prior.members {", ("if false {",)),
             ("a roll requires an authenticated quorum for the same end and chain", quorum,
              (".map(|(last, chain, _)| (last, chain)) != Some((end.last, end.chain))",
@@ -968,10 +975,14 @@ class ProtocolsShellTests(ShellCase):
         self.check_rejected_replacements(
             "seal-evidence", law, "if next.segment != at.segment || !linked {", ("if !linked {",),
         )
-        for check in ("seal.verifies_batch(&genesis.header())", "seal.span_valid(genesis.base)"):
+        for check, mutant in (
+            ("seal.verifies_batch(&genesis.header())", "true"),
+            ("seal.span_valid(genesis.base)", "true"),
+            ("seal.last > genesis.last_allowed", "false"),
+        ):
             self.check_rejected_replacements(
                 "seal-evidence", "a verified predecessor seal is signed under its genesis and spans a batch of its segment",
-                check, ("true",),
+                check, (mutant,),
             )
         self.check_rejected_replacements(
             "seal-evidence", "equivocation compares seals of the same segment",

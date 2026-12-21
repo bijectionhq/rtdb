@@ -65,12 +65,12 @@ impl Roll {
 #[test]
 fn genesis_authenticates_the_domain_and_refuses_prior_formats() {
     let genesis = Roll::new().prior;
-    assert_eq!(genesis.format, 26);
+    assert_eq!(genesis.format, 29);
     assert_eq!(SegmentGenesis::decode(&genesis.bytes()), Some(genesis.clone()));
     let mut foreign = genesis.clone();
     foreign.db.pool.domain = logkeeper_contract::DomainId::new("foreign").unwrap();
     assert_ne!(genesis.id(), foreign.id());
-    for format in [22, 23, 24, 25] {
+    for format in 22..LOG_FORMAT {
         let previous = SegmentGenesis { format, ..genesis.clone() };
         assert!(SegmentGenesis::decode(&previous.bytes()).is_none());
     }
@@ -99,6 +99,38 @@ fn continuity_across_pools_requires_the_same_domain_and_each_writer_binding() {
 fn segment_continuity_accepts_a_fenced_reseal() {
     let roll = Roll::new();
     assert_eq!(roll.check(), Ok(BatchEnd { segment: roll.prior.id(), last: roll.held.last, chain: roll.held.chain }));
+}
+
+#[test]
+fn writer_and_fence_evidence_stop_at_the_inclusive_segment_cutoff() {
+    let roll = Roll::new();
+    let segment = SegmentRef::new(roll.prior);
+    let limit = segment.genesis.last_allowed;
+    for last in [limit, Lsn(limit.0 + 1)] {
+        let seal = BatchSeal::sign_batch(&roll.writer, segment.id, last, Lsn(last.0 - 1),
+            [2; 32], [3; 32], [4; 32], last);
+        let end = BatchEnd { segment: segment.id, last, chain: seal.chain };
+        let certificate = fence(&roll.identities, &segment.genesis, end);
+        let signed = VerifiedSeal::verify(&segment.genesis, &seal);
+        let recovered = crate::fenced_end(&roll.identities, &segment, certificate);
+        if last == limit {
+            assert_eq!(signed.unwrap().end(), end);
+            assert_eq!(recovered.unwrap(), (last, seal.chain));
+        } else {
+            assert_eq!(signed, Err(SealVerificationError::BadSpan));
+            assert!(recovered.is_err());
+        }
+    }
+}
+
+#[test]
+fn a_fence_cannot_borrow_the_cutoff_from_another_genesis() {
+    let roll = Roll::new();
+    let mut segment = SegmentRef::new(roll.prior);
+    let end = BatchEnd { segment: segment.id, last: roll.held.last, chain: roll.held.chain };
+    let certificate = fence(&roll.identities, &segment.genesis, end);
+    segment.genesis.last_allowed = end.last;
+    assert!(crate::fenced_end(&roll.identities, &segment, certificate).is_err());
 }
 
 #[test]

@@ -2622,10 +2622,12 @@ pub enum QuorumFenced {
 /// could drop a record.
 pub fn fenced_end(verifier: &dyn IdentityVerifier, segment: &SegmentRef, certificate: FenceCertificate) -> Result<(Lsn, Digest32)> {
     let refused = || Anomaly::from_code(crate::errors::FENCE_CERTIFICATE, "The fence's certificate does not hold a quorum of signed replies");
-    if !segment.genesis.verify_writer_binding(verifier) {
+    if !segment.consistent() || !segment.genesis.well_formed_with_replication(verifier.replication())
+        || !segment.genesis.verify_writer_binding(verifier)
+    {
         return Err(refused());
     }
-    match certificate.check_for(segment.id, segment.genesis.predecessor_end(), &segment.genesis.members, verifier) {
+    match certificate.check(segment, verifier) {
         Ok((end, chain, true)) => Ok((end, chain)),
         Ok((_, _, false)) | Err(_) => Err(refused()),
     }

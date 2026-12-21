@@ -58,7 +58,7 @@ impl VerifiedSeal {
         if !seal.verifies_batch(&genesis.header()) {
             return Err(SealVerificationError::BadSignature);
         }
-        if !seal.span_valid(genesis.base) {
+        if !seal.span_valid(genesis.base) || seal.last > genesis.last_allowed {
             return Err(SealVerificationError::BadSpan);
         }
         Ok(Self {
