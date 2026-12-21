@@ -1325,6 +1325,7 @@ invariant DeclaredLossCoversSuffix {
 -- A conflicting seal stops observation at the preceding prefix and leaves the suffix unknown.
 -- A roll ends comparison of speculative links in the predecessor, whose installed end still governs its committed packets.
 -- Each contiguous group reconstructs the pre-send claim from its sending segment, first position, ordered commitments and original ceiling.
+-- The held sender removes positions only after checking each ordinal and preserves every record descriptor in order.
 -- Logkeeper reads each positioned record directly, checking its ordinal while constructing the same root as at send time.
 -- The sealed packet must refine that claim even when a tighter limit would also admit all signed times.
 -- Each sending origin folds the ordered input bytes and masking bits before Logkeeper encryption.

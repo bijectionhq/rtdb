@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/log/src/seat.rs"],
+      "require": {
+        "the held sender binds the checked group and ceiling before accepting the writer claim": "(?s)async fn send_group_on_held\\(.*?let \\(at, records\\) = crate::segment_log::claim_rows\\(group, Record::clone\\)\\s+\\.ok_or\\(WriteError::Definite\\(Refusal::Malformed\\)\\)\\?;\\s+self\\.send_on\\(held, at, records, kind, max_wall_us, verifier\\)\\.await.*?async fn send_on\\(.*?let caller_expected = AppendExpectation::for_records\\(sent_segment\\.id, at, &records, max_wall_us\\)\\s+\\.ok_or\\(WriteError::Definite\\(Refusal::Malformed\\)\\)\\?;.*?let outcome = observed\\(&stand, writer\\.append_with_ceiling\\(at, records, max_wall_us\\)\\);.*?let pending = outcome\\?;\\s+let Some\\(bound\\) = caller_expected\\.refine\\(&pending\\.expectation\\(\\)\\) else \\{\\s+stand\\.mark_unknown_claim\\(caller_expected\\);"
+      }
+    },
+    {
       "paths": ["rust/crates/log/src/signed_time.rs"],
       "require": {
         "one verified reply supplies the packet votes and original links": "let through = append\\.end\\(\\);\\s+let faulty = append\\.replication\\(\\)\\.clock_fault_tolerance\\(\\);\\s+let \\(receipt, stamps, links\\) = append\\.into_evidence\\(\\);\\s+self\\.witnessed\\(through, stamps\\.clone\\(\\), faulty, bounds\\);\\s+\\(receipt, stamps, links\\)\\s+\\}"

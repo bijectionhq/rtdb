@@ -184,7 +184,7 @@ impl std::error::Error for SegmentLogError {}
 
 const PAGE_SIZE: usize = 128;
 mod groups;
-pub(crate) use groups::APPEND_BYTES;
+pub(crate) use groups::{APPEND_BYTES, claim_rows};
 pub mod commitment;
 mod charge;
 pub use charge::retained_charge;
@@ -3255,10 +3255,35 @@ mod tests {
         for range in groups {
             let group = &valid[range];
             let actual = AppendExpectation::for_positioned_records(SegmentId(1), group, None);
-            let rows = group.iter().map(|(_, record)| record.clone()).collect::<Vec<_>>();
+            let (at, rows) = claim_rows(group, KeeperRecord::clone).unwrap();
             assert!(actual.is_some());
-            assert_eq!(actual, AppendExpectation::for_records(SegmentId(1), group[0].0, &rows, None));
+            assert_eq!(actual, AppendExpectation::for_records(SegmentId(1), at, &rows, None));
         }
+    }
+
+    #[test]
+    fn keeper_limits_sender_keeps_each_descriptor_and_refuses_gaps() {
+        let plain = KeeperRecord::plain(Bytes::from_static(b"first"), [1; 32]);
+        let masked = KeeperRecord::masking(Bytes::from_static(b"second"), [2; 32]);
+        let mut group = [(Lsn(12), plain), (Lsn(13), masked)];
+        let (at, rows) = claim_rows(&group, KeeperRecord::clone).unwrap();
+        assert_eq!(at, Lsn(12));
+        assert_eq!(rows.len(), group.len());
+        for (row, (_, input)) in rows.iter().zip(&group) {
+            assert_eq!(row, input);
+            assert_eq!(row.bytes.as_ptr(), input.bytes.as_ptr());
+        }
+        let claim = AppendExpectation::for_records(SegmentId(1), at, &rows, Some(99));
+        assert!(claim.is_some());
+        assert_eq!(claim, AppendExpectation::for_positioned_records(SegmentId(1), &group, Some(99)));
+        assert!(claim_rows(&[], KeeperRecord::clone).is_none());
+        for wrong in [11, 12, 14] {
+            group[1].0 = Lsn(wrong);
+            assert!(claim_rows(&group, KeeperRecord::clone).is_none());
+        }
+        group[0].0 = Lsn(u64::MAX);
+        group[1].0 = Lsn(0);
+        assert!(claim_rows(&group, KeeperRecord::clone).is_none());
     }
 
     #[test]

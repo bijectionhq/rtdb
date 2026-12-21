@@ -714,7 +714,8 @@ impl Seat {
         self.send_on(held, at, records, kind, None, verifier).await
     }
 
-    /// One nonempty range checked by `append_group_ranges`, verified against the sending segment.
+    /// One nonempty range from `append_group_ranges`. A gap or duplicate position
+    /// is refused before claiming, even for direct callers.
     pub async fn send_group(
         &self,
         group: &[(Lsn, Record)],
@@ -755,13 +756,8 @@ impl Seat {
                 return Err(WriteError::Definite(Refusal::Expired));
             }
         }
-        let at = group.first().ok_or(WriteError::Definite(Refusal::Malformed))?.0;
-        let records = group.iter().enumerate().map(|(index, (position, record))| {
-            if at.0.checked_add(index as u64) != Some(position.0) {
-                return Err(WriteError::Definite(Refusal::Malformed));
-            }
-            Ok(record.clone())
-        }).collect::<WriteResult<Vec<_>>>()?;
+        let (at, records) = crate::segment_log::claim_rows(group, Record::clone)
+            .ok_or(WriteError::Definite(Refusal::Malformed))?;
         self.send_on(held, at, records, kind, max_wall_us, verifier).await
     }
 
@@ -3761,6 +3757,22 @@ mod tests {
             assert_eq!(capacity.try_totals(), None);
             assert_eq!(seat.roll(segment.id, None).await, Err(WriteError::unknown(UnknownCause::Append)));
         });
+    }
+
+    #[tokio::test]
+    async fn keeper_limits_held_sender_refuses_a_gap_before_claiming() {
+        let (world, _, capability) = hot_writer().await;
+        let seat = Seat::new(capability, Vec::new(), std::time::Instant::now);
+        let stand = seat.stand();
+        let first = stand.segment.genesis.base;
+        let mut group = [(first, record().remove(0)), (Lsn(first.0 + 2), record().remove(0))];
+        let attempt = seat.send_group(&group, AppendKind::Other, None, identities(&world)).await;
+        assert!(matches!(attempt, Err(WriteError::Definite(Refusal::Malformed))));
+        assert!(stand.retained_claims().is_empty());
+        assert!(!stand.unknown_seen());
+        group[1].0 = Lsn(first.0 + 1);
+        let pending = seat.send_group(&group, AppendKind::Other, None, identities(&world)).await.unwrap();
+        assert_eq!(pending.await.unwrap().end(), group[1].0);
     }
 
     #[tokio::test]

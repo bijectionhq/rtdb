@@ -10,6 +10,19 @@ from shell_tests.base import ShellCase
 
 
 class LogShellTests(ShellCase):
+    def test_held_sender_binds_the_original_descriptors_and_ceiling(self):
+        law = "the held sender binds the checked group and ceiling before accepting the writer claim"
+        for original, replacement in (
+            ("claim_rows(group, Record::clone)", "claim_rows(&group[..1], Record::clone)"),
+            ("self.send_on(held, at, records, kind, max_wall_us, verifier).await",
+             "self.send_on(held, at, records, kind, None, verifier).await"),
+            ("AppendExpectation::for_records(sent_segment.id, at, &records, max_wall_us)",
+             "AppendExpectation::for_records(sent_segment.id, at, &records, None)"),
+            ("writer.append_with_ceiling(at, records, max_wall_us)", "writer.append_with_ceiling(at, records, None)"),
+            ("caller_expected.refine(&pending.expectation())", "caller_expected.refine(&caller_expected)"),
+        ):
+            self.check_rejected_replacements("append-witness", law, original, (replacement,))
+
     def test_group_ranges_are_validated_before_the_first_send(self):
         law = "the sender checks all group spans and sizes before the first send"
         for original, replacement in (

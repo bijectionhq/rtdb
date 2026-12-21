@@ -115,6 +115,52 @@ pub(super) open spec fn readable<T, F: Fn(&T) -> usize>(size: F, width: Width<T>
     &&& forall |row: &T| #[trigger] size.requires((row,))
     &&& forall |row: &T, n: usize| #[trigger] size.ensures((row,), n) ==> n == width(*row)
 }
+
+pub(super) open spec fn copies<T, F: Fn(&T) -> T>(copy: F) -> bool {
+    &&& forall |row: &T| #[trigger] copy.requires((row,))
+    &&& forall |row: &T, value: T| #[trigger] copy.ensures((row,), value) ==> value == *row
+}
+}
+
+/// Strip the positions only after checking each ordinal. A record copy
+/// shares the underlying bytes with the prepared submission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires copies(copy),
+    ensures
+        (out is Some) == (group@.len() > 0 && forall |i: int| 0 <= i < group@.len()
+            ==> (#[trigger] group@[i]).0.0 == group@[0].0.0 + i),
+        out matches Some((at, rows)) ==> {
+            &&& at == group@[0].0
+            &&& rows@.len() == group@.len()
+            &&& forall |i: int| 0 <= i < rows@.len() ==> #[trigger] rows@[i] == group@[i].1
+        },
+))]
+pub(crate) fn claim_rows<T, F: Fn(&T) -> T>(group: &[(Lsn, T)], copy: F) -> Option<(Lsn, Vec<T>)> {
+    if group.is_empty() { return None; }
+    let at = group[0].0;
+    let mut rows = Vec::with_capacity(group.len());
+    let mut index = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            copies(copy), group.len() > 0, at == group@[0].0,
+            rows.len() == index <= group.len(),
+            forall |i: int| 0 <= i < index ==> (#[trigger] group@[i]).0.0 == at.0 + i,
+            forall |i: int| 0 <= i < index ==> #[trigger] rows@[i] == group@[i].1,
+        decreases group.len() - index,
+    ))]
+    while index < group.len() {
+        let (position, row) = &group[index];
+        if at.0.checked_add(index as u64) != Some(position.0) { return None; }
+        let next = copy(row);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(copy.ensures((row,), next));
+            assert(next == group@[index as int].1);
+        }
+        rows.push(next);
+        index += 1;
+    }
+    Some((at, rows))
 }
 
 /// Return every boundary before the first send. A failure identifies the

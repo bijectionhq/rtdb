@@ -1336,3 +1336,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(writer): reserve once beyond the mapped head and durable decisions.
   Run `cargo test --locked -p rtdb-writer --lib recovery::tests` and `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_the_home_grant_is_todays_reservation`.
   The Verus result uses supplied head and decision values. Native alignment, anomaly mapping and actual selection of the pipeline cut remain separate.
+- refactor(log): check each held sender position and reconstruct its claim at settlement.
+  Direct submission with a gap, descriptor order, shared backing bytes and ceiling agreement await `cargo test --locked -p rtdb-log --lib keeper_limits_`.
+  Held dispatch and refinement wiring await `cd verification/rtdb && python3 -B -m unittest shell_tests.log.LogShellTests.test_held_sender_binds_the_original_descriptors_and_ceiling`.

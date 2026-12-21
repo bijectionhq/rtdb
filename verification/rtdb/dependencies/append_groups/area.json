@@ -1,5 +1,5 @@
 {
-  "summary": "The production loop checks every positioned record or reports the first bad one. Its greedy partition minimizes the number of ordered contiguous appends under both caps. Settlement reconstructs that partition, checks the count and adjacency verdict, calls the pinned Logkeeper refinement in order and recomputes the original input digest for each group. Payload size, adjacency, field and request projections, the digest step and asynchronous execution remain external.",
+  "summary": "The production split checks the first bad record and minimizes the number of ordered contiguous sends under both caps. Every selected group yields the same claim from copied descriptors or from the original positioned rows, including the plaintext root and ceiling. Settlement reconstructs those groups, checks count and adjacency, refines each claim and recomputes its input digest. Payload length, descriptor cloning, adjacency, field projections, deterministic digest primitives and asynchronous execution remain external.",
   "flags": [
     "--edition",
     "2024",
@@ -9,7 +9,17 @@
   ],
   "logkeeper_sources": [
     "law/src/acceptance.rs",
+    "law/src/big_endian.rs",
+    "law/src/head.rs",
+    "law/src/segment.rs",
+    "law/src/settlement.rs",
+    "contract/src/batch_seal.rs",
+    "contract/src/batch_wire.rs",
+    "contract/src/plain_path.rs",
+    "contract/src/plain_records.rs",
+    "contract/src/plain_tree.rs",
     "contract/src/positions.rs",
+    "contract/src/record.rs",
     "contract/src/append_claim.rs"
   ],
   "caller_sources": [
@@ -22,8 +32,19 @@
     "proof::dominates": "verification/rtdb/dependencies/append_groups/proof.rs",
     "proof::minimum": "verification/rtdb/dependencies/append_groups/proof.rs",
     "proof::canonical": "verification/rtdb/dependencies/append_groups/proof.rs",
-    "proof::request": "verification/rtdb/dependencies/append_groups/proof.rs",
-    "proof::submission": "verification/rtdb/dependencies/append_groups/proof.rs",
+    "proof::positioned::determined": "verification/rtdb/dependencies/append_groups/positioned.rs",
+    "proof::positioned::sent": "verification/rtdb/dependencies/append_groups/positioned.rs",
+    "proof::positioned::received": "verification/rtdb/dependencies/append_groups/positioned.rs",
+    "proof::positioned::packet": "verification/rtdb/dependencies/append_groups/positioned.rs",
+    "proof::positioned::submission": "verification/rtdb/dependencies/append_groups/positioned.rs",
+    "proof::append_claim::AppendExpectation::records_request": "verification/rtdb/dependencies/append_groups/plain_records.rs",
+    "proof::append_claim::AppendExpectation::positioned_request": "verification/rtdb/dependencies/append_groups/plain_records.rs",
+    "proof::append_claim::AppendExpectation::indexed_request": "verification/rtdb/dependencies/append_groups/plain_records.rs",
+    "proof::plain_records::input": "verification/rtdb/dependencies/append_groups/plain_records.rs",
+    "proof::plain_records::positioned_input": "verification/rtdb/dependencies/append_groups/plain_records.rs",
+    "proof::plain_tree::same_output": "verification/rtdb/dependencies/append_groups/plain_tree.rs",
+    "proof::plain_tree::read_exact": "verification/rtdb/dependencies/append_groups/plain_tree.rs",
+    "proof::append_claim::AppendExpectation::fields": "verification/rtdb/dependencies/append_groups/append_claim.rs",
     "proof::append_claim::plain_batch_fits": "verification/rtdb/dependencies/append_groups/append_claim.rs",
     "proof::append_claim::valid_nonempty_span": "verification/rtdb/dependencies/append_groups/append_claim.rs",
     "proof::append_claim::AppendExpectation::for_counted_root": "verification/rtdb/dependencies/append_groups/append_claim.rs",
@@ -31,6 +52,7 @@
     "proof::groups::admit": "rust/crates/log/src/segment_log/groups.rs",
     "proof::groups::reject": "rust/crates/log/src/segment_log/groups.rs",
     "proof::groups::more": "rust/crates/log/src/segment_log/groups.rs",
+    "proof::groups::claim_rows": "rust/crates/log/src/segment_log/groups.rs",
     "proof::prepared::digest": "rust/crates/log/src/segment_log/prepared.rs",
     "proof::prepared::bind": "rust/crates/log/src/segment_log/prepared.rs",
     "proof::append_claim::AppendExpectation::refine": "verification/rtdb/dependencies/append_groups/append_claim.rs",
@@ -38,6 +60,91 @@
     "proof::groups::close": "rust/crates/log/src/segment_log/groups.rs"
   },
   "controls": {
+    "changed_ceiling": {
+      "defect": "The caller discards the original wall ceiling.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/append_groups/positioned.rs",
+          "find": "let first = sent(segment, selected, ceiling, copy,",
+          "replace": "let first = sent(segment, selected, None, copy,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/append_groups/positioned.rs",
+          "function": "packet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_claim": {
+      "defect": "A nonempty group is offered as a zero-length claim.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/append_groups/positioned.rs",
+          "find": "let first = sent(segment, selected, ceiling, copy,",
+          "replace": "let first = sent(segment, &[], ceiling, copy,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/append_groups/positioned.rs",
+          "function": "packet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unchecked_position": {
+      "defect": "The sender strips a supplied position without checking its ordinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "find": "if at.0.checked_add(index as u64) != Some(position.0)",
+          "replace": "if false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "function": "claim_rows",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "repeated_descriptor": {
+      "defect": "Every ordinal uses the first descriptor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "find": "let next = copy(row);",
+          "replace": "let next = copy(&group[0].1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "function": "claim_rows",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "discard_limit": {
+      "defect": "The receiver forgets the ceiling of the group being settled.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/append_groups/positioned.rs",
+          "find": "received(segment, group, limit, &leaf, &node)",
+          "replace": "received(segment, group, None, &leaf, &node)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/append_groups/positioned.rs",
+          "function": "submission",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
     "wrong_group_count": {
       "defect": "A shorter partition can accept an extra receipt.",
       "mutate": [
@@ -243,40 +350,6 @@
         {
           "file": "rust/crates/log/src/segment_log/groups.rs",
           "function": "split",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "changed_ceiling": {
-      "defect": "The caller discards the original wall ceiling.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/append_groups/proof.rs",
-          "find": "selected.len(), root, ceiling);",
-          "replace": "selected.len(), root, None);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/append_groups/proof.rs",
-          "function": "request",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "empty_claim": {
-      "defect": "A nonempty group is offered as a zero-length claim.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/append_groups/proof.rs",
-          "find": "selected.len(), root, ceiling);",
-          "replace": "0, root, ceiling);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/append_groups/proof.rs",
-          "function": "request",
           "category": "postcondition not satisfied"
         }
       ]
