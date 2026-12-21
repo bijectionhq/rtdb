@@ -1,5 +1,5 @@
 {
-  "summary": "Tree rows and protected references cover the same canonical body lengths with distinct empty-body conventions. Every accepted protected inventory has the least possible number of 64 KiB references for its declared byte count.",
+  "summary": "Tree rows and protected references cover the same canonical body lengths with distinct empty-body conventions. Every accepted protected inventory has the least possible number of 64 KiB references for its declared byte count. Allocated page references identify the exact database, sequence, digest, length, height and summary by a reversible binary grammar.",
   "flags": [
     "--edition",
     "2024",
@@ -27,7 +27,18 @@
     "proof::pages::Pages::complete": "rust/crates/fold-persisted/src/history/staging/pages.rs",
     "proof::big_endian::split": "rust/crates/value/src/big_endian.rs",
     "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
-    "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs"
+    "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
+    "proof::cow_page::in_bounds": "rust/crates/format/src/cow_page/reference.rs",
+    "proof::cow_page::valid_database": "rust/crates/format/src/cow_page/reference.rs",
+    "proof::cow_page::allocation": "rust/crates/format/src/cow_page/reference.rs",
+    "proof::cow_page::open_allocation": "rust/crates/format/src/cow_page/reference.rs",
+    "proof::cow_page::Reference::encode": "rust/crates/format/src/cow_page/reference.rs",
+    "proof::cow_page::decode": "rust/crates/format/src/cow_page/reference.rs",
+    "proof::projected": "verification/verus/staged_payload/proof.rs",
+    "proof::unique_reference": "verification/verus/staged_payload/proof.rs",
+    "proof::reference_round_trip": "verification/verus/staged_payload/proof.rs",
+    "proof::canonical_reference": "verification/verus/staged_payload/proof.rs",
+    "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs"
   },
   "controls": {
     "partial_reference_free": {
@@ -162,6 +173,108 @@
         {
           "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
           "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bad_uuid_variant": {
+      "defect": "A reserved UUID variant names a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/reference.rs",
+          "find": "id[8] >= 128 && id[8] < 192",
+          "replace": "id[8] >= 128 && id[8] <= 192"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/reference.rs",
+          "function": "valid_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reset_sequence": {
+      "defect": "Root reopening silently selects allocation zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/reference.rs",
+          "find": "Ok((database, sequence))",
+          "replace": "Ok((database, 0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/reference.rs",
+          "function": "open_allocation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_maximum": {
+      "defect": "A maximum-size valid page becomes unreadable.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/reference.rs",
+          "find": "length <= MAX_PAGE_BYTES",
+          "replace": "length < MAX_PAGE_BYTES"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/reference.rs",
+          "function": "in_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_page_digest": {
+      "defect": "Two distinct page commitments share a reference.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/reference.rs",
+          "find": "bytes.extend_from_slice(&self.digest);",
+          "replace": "bytes.extend_from_slice(&[0; 32]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/reference.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_empty_summary": {
+      "defect": "A valid direct reference without a summary becomes unreadable.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/reference.rs",
+          "find": "if bytes.len() < ROOT_REF_FIXED_BYTES",
+          "replace": "if bytes.len() <= ROOT_REF_FIXED_BYTES"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/reference.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_summary": {
+      "defect": "Encoding discards the page summary.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/reference.rs",
+          "find": "bytes.extend_from_slice(self.summary);",
+          "replace": "bytes.extend_from_slice(&[]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/reference.rs",
+          "function": "encode",
           "category": "postcondition not satisfied"
         }
       ]

@@ -13,7 +13,7 @@ use vstd::prelude::*;
 pub(super) const BODY_PAGE_BYTES: usize = 64 * 1024;
 /// RootRef with an empty summary, wrapped in a length-delimited protobuf field.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-const PROTECTED_PAGE_REFERENCE_BYTES: u64 = 8 + 24 + 41 + 2;
+const PROTECTED_PAGE_REFERENCE_BYTES: u64 = rtdb_format::cow_page::ROOT_REF_FIXED_BYTES as u64 + 2;
 
 #[derive(Clone, Copy)]
 pub(super) struct Pages {

@@ -761,7 +761,11 @@ The [staged_payload](../verus/staged_payload/area.json) area mounts the [page cu
 Only an ordinary tree can represent zero bytes, with one empty row.
 `reference_stock` equates the direct charge with 75 bytes per accepted page. `minimum_charge` gives the lower bound for decompositions with the same total byte count and a 64 KiB cap.
 `equal_cost_is_insufficient` exhibits equally sized inventories with different acceptance.
-The 75-byte reference width, allocation uniqueness, the trustworthiness of page reads and the digest and protobuf implementations remain separate.
+The [allocated reference codec](../../rust/crates/format/src/cow_page/reference.rs) supplies the fixed width used by that charge.
+`reference_round_trip` proves that encoding then reopening recovers all six fields exactly for a valid descriptor and a nil or version-4 database identifier.
+`unique_reference` derives equality of every field from equality of encoded bytes. `canonical_reference` recovers the exact input bytes after every successful decode and proves a 73-byte image for an empty summary.
+Field 5 in [the staging schema](../../rust/crates/fold-persisted/proto/staging_part.proto) contributes one protobuf tag byte and one length byte for this image.
+The UUID wrapper, caller projections, allocation uniqueness, the trustworthiness of page reads and the digest and protobuf implementations remain separate.
 For every byte sequence the borrowed inspection and the owned decoder agree on validity, class and horizon.
 Both compositions of the constructors and decoder preserve all bytes, and changing a bounded horizon, class or payload changes the canonical word.
 `RetryIdentity::check_window` implements `Retained.checkWindow` using an exact positive difference across the signed timestamp range.

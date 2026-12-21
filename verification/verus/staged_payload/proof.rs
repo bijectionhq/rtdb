@@ -1,9 +1,13 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_format;
 
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 mod big_endian;
+
+#[path = "../../../rust/crates/format/src/cow_page/reference.rs"]
+mod cow_page;
 
 #[path = "../../../rust/crates/fold-persisted/src/history/staging/pages.rs"]
 mod pages;
@@ -11,6 +15,71 @@ mod pages;
 use vstd::prelude::*;
 
 verus! {
+
+proof fn projected(root: cow_page::Reference)
+    ensures
+        root.wire().take(8) == cow_page::MAGIC@,
+        root.wire().subrange(8, 24) == root.database@,
+        root.wire().subrange(24, 32) == big_endian::bytes(root.sequence),
+        root.wire().subrange(32, 64) == root.digest@,
+        root.wire().subrange(64, 72) == big_endian::bytes(root.length),
+        root.wire()[72] == root.height,
+        root.wire().skip(73) == root.summary@,
+        big_endian::value(root.wire().skip(64)) == root.length,
+{
+    assert(root.wire().take(8) =~= cow_page::MAGIC@);
+    assert(root.wire().subrange(8, 24) =~= root.database@);
+    assert(root.wire().subrange(24, 32) =~= big_endian::bytes(root.sequence));
+    assert(root.wire().subrange(32, 64) =~= root.digest@);
+    assert(root.wire().subrange(64, 72) =~= big_endian::bytes(root.length));
+    assert(root.wire().skip(73) =~= root.summary@);
+    assert(root.wire().skip(64).take(8) =~= big_endian::bytes(root.length));
+    big_endian::value_bytes(root.length);
+}
+
+/// The byte grammar identifies every projected field, including the
+/// allocation sequence at full width and the entire arbitrary summary.
+proof fn unique_reference(left: cow_page::Reference, right: cow_page::Reference)
+    requires left.wire() == right.wire(),
+    ensures
+        left.database@ == right.database@, left.sequence == right.sequence,
+        left.digest@ == right.digest@, left.height == right.height,
+        left.length == right.length, left.summary@ == right.summary@,
+{
+    projected(left);
+    projected(right);
+    big_endian::value_bytes(left.sequence);
+    big_endian::value_bytes(right.sequence);
+    big_endian::value_bytes(left.length);
+    big_endian::value_bytes(right.length);
+}
+
+fn reference_round_trip(root: cow_page::Reference) {
+    let bytes = root.encode();
+    assert(bytes@.take(8) =~= seq![82u8, 84u8, 68u8, 66u8, 67u8, 79u8, 87u8, 50u8]);
+    proof { projected(root); }
+    let opened = cow_page::decode(&bytes);
+    assert(opened is Ok <==> root.valid());
+    if let Ok(reopened) = opened {
+        proof { unique_reference(root, reopened); }
+        assert(root.database@ == reopened.database@ && root.sequence == reopened.sequence);
+        assert(root.digest@ == reopened.digest@ && root.length == reopened.length);
+        assert(root.height == reopened.height && root.summary@ == reopened.summary@);
+    }
+}
+
+/// Exactly one image for each accepted reference. A direct reference
+/// has an empty summary and fits a one-byte protobuf length and field tag.
+fn canonical_reference(bytes: &[u8]) {
+    if let Ok(root) = cow_page::decode(bytes) {
+        let recoded = root.encode();
+        assert(recoded@ == bytes@);
+        if root.summary.is_empty() {
+            assert(bytes@.len() < 128);
+            assert(bytes@.len() + 2 == 75);
+        }
+    }
+}
 
 /// Project the observations made by the two physical readers. Page
 /// authenticity and uniqueness of allocated object names stay external.

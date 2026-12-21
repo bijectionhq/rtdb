@@ -18,16 +18,16 @@ use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
-use uuid::{Uuid, Variant};
+use uuid::Uuid;
 
 use rtdb_value::object::PhysicalObjectName;
 
+mod reference;
+pub use reference::{MAX_PAGE_BYTES, ROOT_REF_FIXED_BYTES};
+use reference::{ALLOCATION_BYTES, Invalid, Reference};
+
 pub const MAX_LEAF_ROWS: usize = 2048;
 pub const MAX_FANOUT: usize = 64;
-const MAX_HEIGHT: u8 = 64;
-pub const MAX_PAGE_BYTES: u64 = 128 << 20;
-const ALLOCATED_ROOT_MAGIC: &[u8; 8] = b"RTDBCOW2";
-const ALLOCATION_BYTES: usize = 24;
 pub const COW_TREE_ERROR: &str = "rtdb.format/cow-tree";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -70,36 +70,29 @@ impl RootRef {
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(ALLOCATED_ROOT_MAGIC.len() + ALLOCATION_BYTES + 41 + self.summary.len());
-        bytes.extend_from_slice(ALLOCATED_ROOT_MAGIC);
-        bytes.extend_from_slice(&encode_allocation(self.address));
-        bytes.extend_from_slice(&self.digest.0);
-        bytes.extend_from_slice(&self.length.to_be_bytes());
-        bytes.push(self.height);
-        bytes.extend_from_slice(&self.summary);
-        bytes
+        Reference {
+            database: *self.address.database_id.as_bytes(),
+            sequence: self.address.sequence,
+            digest: self.digest.0,
+            length: self.length,
+            height: self.height,
+            summary: &self.summary,
+        }
+        .encode()
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let fields = bytes
-            .strip_prefix(ALLOCATED_ROOT_MAGIC)
-            .ok_or_else(|| invalid("Invalid root encoding"))?;
-        let (allocation, fields) = fields
-            .split_at_checked(ALLOCATION_BYTES)
-            .ok_or_else(|| invalid("Truncated page allocation address"))?;
-        let address = decode_allocation(allocation)?;
-        if fields.len() < 41 {
-            return Err(invalid("Truncated page reference"));
-        }
-        let root = Self {
-            address,
-            digest: PageDigest(fields[..32].try_into().expect("digest width")),
-            length: u64::from_be_bytes(fields[32..40].try_into().expect("length width")),
-            height: fields[40],
-            summary: fields[41..].to_vec(),
-        };
-        root.validate()?;
-        Ok(root)
+        let root = reference::decode(bytes).map_err(invalid_reference)?;
+        Ok(Self {
+            address: PhysicalObjectName {
+                database_id: Uuid::from_bytes(root.database),
+                sequence: root.sequence,
+            },
+            digest: PageDigest(root.digest),
+            length: root.length,
+            height: root.height,
+            summary: root.summary.to_vec(),
+        })
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -108,31 +101,31 @@ impl RootRef {
 }
 
 fn encode_allocation(name: PhysicalObjectName) -> [u8; ALLOCATION_BYTES] {
-    let mut bytes = [0; ALLOCATION_BYTES];
-    bytes[..16].copy_from_slice(name.database_id.as_bytes());
-    bytes[16..].copy_from_slice(&name.sequence.to_be_bytes());
-    bytes
+    reference::allocation(name.database_id.as_bytes(), name.sequence)
 }
 
 fn decode_allocation(bytes: &[u8]) -> Result<PhysicalObjectName> {
-    let bytes: &[u8; ALLOCATION_BYTES] = bytes
-        .try_into()
-        .map_err(|_| invalid("Invalid page allocation address width"))?;
-    let database_id = Uuid::from_bytes(bytes[..16].try_into().expect("database id width"));
-    if !database_id.is_nil()
-        && (database_id.get_variant() != Variant::RFC4122 || database_id.get_version_num() != 4)
-    {
-        return Err(invalid("Invalid page allocation database id"));
-    }
+    let (database, sequence) = reference::open_allocation(bytes).map_err(invalid_reference)?;
     Ok(PhysicalObjectName {
-        database_id,
-        sequence: u64::from_be_bytes(bytes[16..].try_into().expect("sequence width")),
+        database_id: Uuid::from_bytes(database),
+        sequence,
+    })
+}
+
+fn invalid_reference(error: Invalid) -> Anomaly {
+    invalid(match error {
+        Invalid::Magic => "Invalid root encoding",
+        Invalid::TruncatedAddress => "Truncated page allocation address",
+        Invalid::AddressWidth => "Invalid page allocation address width",
+        Invalid::Database => "Invalid page allocation database id",
+        Invalid::TruncatedDescriptor => "Truncated page reference",
+        Invalid::Limits => "Page reference exceeds the tree limits",
     })
 }
 
 fn validate_reference(height: u8, length: u64) -> Result<()> {
-    if height > MAX_HEIGHT || !(1..=MAX_PAGE_BYTES).contains(&length) {
-        return Err(invalid("Page reference exceeds the tree limits"));
+    if !reference::in_bounds(height, length) {
+        return Err(invalid_reference(Invalid::Limits));
     }
     Ok(())
 }
@@ -544,6 +537,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn allocated_reference_agrees_with_branch_address() {
+        let id = Uuid::from_u128(0x10203040_5060_4780_b090_a0b0c0d0e0f0);
+        for database_id in [Uuid::nil(), id] {
+            let root = RootRef {
+                address: PhysicalObjectName { database_id, sequence: u64::MAX },
+                digest: PageDigest([0xab; 32]),
+                length: MAX_PAGE_BYTES,
+                height: 64,
+                summary: vec![0, 255, 0],
+            };
+            let encoded = root.encode();
+            assert_eq!(encoded.len(), ROOT_REF_FIXED_BYTES + root.summary.len());
+            assert_eq!(&encoded[..8], b"RTDBCOW2");
+            assert_eq!(&encoded[8..32], &encode_allocation(root.address));
+            assert_eq!(decode_allocation(&encoded[8..32]).unwrap(), root.address);
+            assert_eq!(RootRef::decode(&encoded).unwrap(), root);
+        }
+    }
+
+    #[test]
     fn root_ref_refuses_legacy_digest_magic() {
         let mut bytes = b"RTDBCOW1".to_vec();
         bytes.extend_from_slice(&[1; 32]);
@@ -554,7 +567,7 @@ mod tests {
 
     #[test]
     fn allocated_reference_rejects_a_malformed_database_id() {
-        let mut bytes = ALLOCATED_ROOT_MAGIC.to_vec();
+        let mut bytes = reference::MAGIC.to_vec();
         bytes.extend_from_slice(&[1; ALLOCATION_BYTES]);
         bytes.extend_from_slice(&[1; 32]);
         bytes.extend_from_slice(&64u64.to_be_bytes());
