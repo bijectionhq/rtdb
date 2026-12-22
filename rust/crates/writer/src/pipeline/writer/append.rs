@@ -544,7 +544,7 @@ impl Authority {
                 Ok(gated) => gated,
                 Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), batch),
             };
-            match gate.check(&gated, |index, ancestor| batch.frames[index].write.family_mask_read.newest(ancestor.into_bytes()), Lsn(batch.cut.through)).await {
+            match gate.check(&gated, |index, ancestor| batch.frames[index].write.family_mask_read.newest(ancestor.into_bytes()), batch.cut.through).await {
                 Ok(GateCheck::Exempt) => None,
                 Ok(GateCheck::Admitted(ticket)) => Some(ticket),
                 Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), batch),
@@ -928,7 +928,7 @@ impl Writes<'_> {
         let reload = !fast && frames.iter().any(|frame| reload_writer_fold(&frame.write.entry.sections));
         let mut receipts = promoted.unwrap_or_default();
         // Each admission drops here, once its batch is in the live index.
-        for Frame { write: Append { at, entry, .. }, charge, digest: exact } in frames {
+        for Frame { write: Append { at, entry, .. }, charge, digest: exact, commit: _ } in frames {
             if !fast && at <= state.head { continue; }
             if !fast {
                 let applied = Box::pin(state.apply_log(&self.database.db_log, at, entry, charge)).await;

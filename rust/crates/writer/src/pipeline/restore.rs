@@ -874,14 +874,14 @@ impl Forks<'_> {
         let (epoch, at) = (*epoch, *at);
         let hold_gate = self.database.family_hold_gate(log.database(), scope.successor_epoch, parked.through)?;
         let recovered = attempt.recover(at, hold_gate.as_deref()).await?;
-        let (frame, accepted, restore_opening) = match &recovered {
+        let (masking, pending_frame, accepted, restore_opening) = match &recovered {
             Some((segment, _, page)) => {
                 let db_log = &self.database.db_log;
                 let accepted = db_log.open_frame(page, at, segment).await
                     .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
                 let opening = db_log.open_restore_opening(page, at, segment).await
                     .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
-                (page.records[0].1.clone(), accepted, opening)
+                (page.records[0].1.masking, None, accepted, opening)
             },
             None => {
                 let history = self.database.fork_history();
@@ -966,7 +966,7 @@ impl Forks<'_> {
                         "Could not claim a parked restore census at its version");
                 }
                 let restore_opening = frame.restore_opening.ok_or_else(invalid_restore)?;
-                (frame.record, frame.accepted, restore_opening)
+                (frame.record.masking, Some(frame.record), frame.accepted, restore_opening)
             }
         };
         let expected_previous = self.database.require_prefix()?.transactions.head().meta.last_restore_marker();
@@ -977,7 +977,7 @@ impl Forks<'_> {
         let rtdb_history::lineage::Restored { position, at: through, root, scope_change: Some(bound), kept: None, previous_marker, .. } = restored_section.decode()? else {
             return Err(invalid_restore());
         };
-        if !frame.masking || through != parked.root_publish.through || root != parked.root_publish.root
+        if !masking || through != parked.root_publish.through || root != parked.root_publish.root
             || previous_marker != expected_previous || !matches_restore(scope, to, position.0, &bound)
         {
             return Err(invalid_restore());
@@ -985,9 +985,10 @@ impl Forks<'_> {
         let stored = rtdb_fold_core::digest::stored_frame_digest(&accepted);
         self.fold_restore_record(at, (entry, charge), (stored, digest)).await?;
         let prepared = Prepared::Rewind(PreparedRewind { placed, admission, parked, accepted, restore_opening, digest });
-        Ok(match recovered {
-            Some((segment, chain, _)) => RestoreStep::Recorded { segment, chain, prepared },
-            None => RestoreStep::Append { at, record: frame, gate: hold_gate, prepared },
+        Ok(match (recovered, pending_frame) {
+            (Some((segment, chain, _)), _) => RestoreStep::Recorded { segment, chain, prepared },
+            (None, Some(frame)) => RestoreStep::Append { at, record: frame, gate: hold_gate, prepared },
+            (None, None) => return Err(invalid_restore()),
         })
     }
 
@@ -1121,11 +1122,11 @@ impl Forks<'_> {
         let sections = marker.entry(cover.clone())?;
         let gate = self.database.family_hold_gate(log.database(), scope.successor_epoch, through)?;
         let recovered = attempt.recover(at, gate.as_deref()).await?;
-        let (frame, accepted) = if let Some((segment, _, page)) = &recovered {
+        let (masking, pending_frame, accepted) = if let Some((segment, _, page)) = &recovered {
             let accepted = self.database.db_log.open_frame(page, at, segment).await
                 .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
             self.drop_parked_restore_segment(log, base).await?;
-            (page.records[0].1.clone(), accepted)
+            (page.records[0].1.masking, None, accepted)
         } else {
             let mut entry = Entry {
                 epoch: WriterEpoch(scope.successor_epoch), record: Record::Beacon, sections,
@@ -1157,18 +1158,19 @@ impl Forks<'_> {
             } else {
                 self.seal_restore_entry(&frame_log, at, &mut entry).await?
             };
-            (frame.record, frame.accepted)
+            (frame.record.masking, Some(frame.record), frame.accepted)
         };
         let DecodedEntry { entry, charge, digest, .. } = self.database.db_log.decode_charged(at, &accepted)?;
-        if frame.masking || entry.record != Record::Beacon || EdepHeadRestore::read(&entry.sections)? != Some((marker, cover)) {
+        if masking || entry.record != Record::Beacon || EdepHeadRestore::read(&entry.sections)? != Some((marker, cover)) {
             return Err(invalid_restore());
         }
         let stored = rtdb_fold_core::digest::stored_frame_digest(&accepted);
         self.fold_restore_record(at, (entry, charge), (stored, digest)).await?;
         let prepared = Prepared::Stamp(PreparedStamp { placed, admission, parked, cold, cut, time, accepted, digest });
-        Ok(match recovered {
-            Some((segment, chain, _)) => RestoreStep::Recorded { segment, chain, prepared },
-            None => RestoreStep::Append { at, record: frame, gate, prepared },
+        Ok(match (recovered, pending_frame) {
+            (Some((segment, chain, _)), _) => RestoreStep::Recorded { segment, chain, prepared },
+            (None, Some(frame)) => RestoreStep::Append { at, record: frame, gate, prepared },
+            (None, None) => return Err(invalid_restore()),
         })
     }
 

@@ -198,7 +198,7 @@ class WriterShellTests(ShellCase):
              ('self.sent_through.store(last.0, Ordering::Release);',)),
             # recovery re-sends outside the gate
             ('hold-lease-unknown-tail', 'U3 every send, a re-send included, is gate-checked afresh before it is handed to the keeper (\u00a72.10-H.19 U3)',
-             'match gate.check(&gated, |index, ancestor| batch.frames[index].write.family_mask_read.newest(ancestor.into_bytes()), Lsn(batch.cut.through)).await {',
+             'match gate.check(&gated, |index, ancestor| batch.frames[index].write.family_mask_read.newest(ancestor.into_bytes()), batch.cut.through).await {',
              ('match Ok::<GateCheck, Anomaly>(GateCheck::Exempt) {',)),
             ('hold-lease-unknown-tail', 'U3 a recovered not-landed batch is re-sent as a new gated send: it re-enters the send path, whose every batch is gate-checked (\u00a72.10-H.19 U3)',
              "unclaimed.push_front(batch);",
@@ -2518,7 +2518,7 @@ class WriterShellTests(ShellCase):
             ("multi-replay", "replay uses the applied-record comparison",
              "self.entry_sections.last() == Some(&entry.sections)", "true"),
             ("multi-replay", "unchanged head validation requires a matching digest",
-             "if self.replayed(db_log, self.head, &bytes)?.is_none()", "if false"),
+             "if self.replayed_anchor(db_log, self.head, &bytes)?.is_none()", "if false"),
             ("multi-replay", "unchanged head validation requires a matching digest",
              "resume(self.head.0, head.0, false)", "resume(self.head.0, self.head.0, false)"),
             ("multi-replay", "unchanged head validation requires a matching digest",
@@ -2538,7 +2538,7 @@ class WriterShellTests(ShellCase):
             ("multi-replay", "only a serving writer refreshing the latest head can reuse the checked tip",
              "Ok(false) => (),", "Ok(false) => return Ok(()),"),
             ("multi-replay", "branch reuse requires matching the observed position and digest",
-             "self.replayed(db_log, lsn, &bytes).map(|digest| digest.is_some())", "Ok(true)"),
+             "self.replayed_anchor(db_log, lsn, &bytes).map(|digest| digest.is_some())", "Ok(true)"),
             ("suspension", "the scan rejects pruned records and gaps and returns the first matching position",
              "let (at, bytes) = record.map_err(FindTxError::Scan)?;", "let Ok((at, bytes)) = record else { break };"),
         ):

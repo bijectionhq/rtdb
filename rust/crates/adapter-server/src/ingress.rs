@@ -121,7 +121,12 @@ impl RoutedIngress {
         let serving = http2::Builder::new(TokioExecutor::new()).max_concurrent_streams(MAX_STREAMS_PER_CLIENT)
             .max_header_list_size(8192).serve_connection(socket, service);
         // Dropping the connection drops every frame still queued on it.
-        ended.run_until_cancelled(serving).await.unwrap_or(Ok(()))
+        let result = tokio::select! {
+            biased;
+            () = ended.cancelled_owned() => Ok(()),
+            result = serving => result,
+        };
+        result
             .map_err(|error| Anomaly::from_code(rtdb_cell::edge::errors::INGRESS_IO, error.to_string()))
     }
 

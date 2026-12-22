@@ -546,7 +546,7 @@ async fn drive(
                 unclaimed.push_front((waiters, batch));
                 break;
             }
-            let through = Lsn(batch.cut.through);
+            let through = batch.cut.through;
             let encoded_group_bytes = batch.charge();
             if tracing::event_enabled!(target: "rtdb::writer::commit", tracing::Level::DEBUG) {
                 let in_flight_byte_budget = database.db_log.seat().and_then(|seat| seat.log.append_capacity())

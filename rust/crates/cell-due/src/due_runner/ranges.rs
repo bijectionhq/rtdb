@@ -279,7 +279,7 @@ impl DueRunner {
             match repaired {
                 Ok(page) => {
                     if let Err(error) = continuations.observe(page.through.as_ref().map(|next| &next.continuation), None) {
-                        tracing::warn!(code = %error.code.name, shard = shard.as_str(), "A due queue continuation repeated");
+                        tracing::warn!(code = %rtdb_value::error::Anomaly::from(error).code.name, shard = shard.as_str(), "A due queue continuation repeated");
                         cursor = None;
                         continuations = Default::default();
                         listed.clear();

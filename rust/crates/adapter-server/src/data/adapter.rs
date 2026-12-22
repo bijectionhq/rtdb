@@ -6,6 +6,7 @@
 //! (feed holds, erase status) and its erasures.
 
 
+use bytes::Bytes;
 use rtdb_adapter_api::evidence::edep;
 use rtdb_typed::filter::WitnessSelection;
 use rtdb_typed::interest::{IndexedSelection, WitnessInterest};

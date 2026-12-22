@@ -16,7 +16,7 @@ use rtdb_value::{admission::ClientAdmissionTag, id::TableRef, timestamp::Timesta
 use tonic::Status;
 
 use crate::protocol::{
-    Outcome, RefusalEffect, SubmitResult, Verb, WriterBinding, proto,
+    Outcome, RefusalEffect, SubmitResult, Verb, WriterBinding, database::to_wire, proto,
     decode::data as decode, fields::retry_identity,
     status::{RefusalVerbExt as _, effect_for},
 };

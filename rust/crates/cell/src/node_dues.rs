@@ -453,7 +453,7 @@ impl PoolDueWork for NodePoolDueWork {
             match frames { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },
             match images { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },
         ];
-        let Some((review, late)) = reviews.into_iter().flatten().reduce(|left, right| (left.0.min(right.0), left.1 || right.1)) else {
+        let Some((review_at, late)) = reviews.into_iter().flatten().reduce(|left, right| (left.0.min(right.0), left.1 || right.1)) else {
             return Ok(FireOutcome::Done);
         };
         if !late {
@@ -464,7 +464,7 @@ impl PoolDueWork for NodePoolDueWork {
                 tracing::warn!(%issuer, position, %member, code = %error.code.name,
                     "The root that holds a turn from before an erase was not replaced; the next review retries it");
             }
-            return Ok(FireOutcome::Later { at: rtdb_cell_due::due_queue::pacing_millis(review.0) });
+            return Ok(FireOutcome::Later { at: rtdb_cell_due::due_queue::pacing_millis(review_at.0) });
         }
         // Both surfaces leave by the same work: collection takes what is superseded, and a parked member resolves the
         // erase, covers its last segment and publishes a root past it.

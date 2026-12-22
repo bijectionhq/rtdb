@@ -926,7 +926,7 @@ impl Committed {
             replay_order::Resume::Verify | replay_order::Resume::Advance(_) => return Ok(false),
         }
         let Some(bytes) = db_log.unchanged_tail(self.head, self.log_floor).await? else { return Ok(false); };
-        if self.replayed(db_log, self.head, &bytes)?.is_none() {
+        if self.replayed_anchor(db_log, self.head, &bytes)?.is_none() {
             return Err(log_record_regressed(self.head));
         }
         Ok(true)
@@ -952,7 +952,7 @@ impl Committed {
         }
         let mut records = db_log.records_for_replay(self.head..=self.head);
         match records.next().await {
-            Some(Ok((lsn, bytes))) => self.replayed(db_log, lsn, &bytes).map(|digest| digest.is_some()),
+            Some(Ok((lsn, bytes))) => self.replayed_anchor(db_log, lsn, &bytes).map(|digest| digest.is_some()),
             None | Some(Err(ScanError::Trimmed { .. })) => Ok(false),
             Some(Err(error)) => Err(replay_scan_failure(error, None).into_anomaly()),
         }
@@ -1221,7 +1221,7 @@ impl Committed {
                     state.log_floor = floor;
                 }
                 if let Some(at) = verify.take() {
-                    match state.replayed(db_log, lsn, &bytes) {
+                    match state.replayed_anchor(db_log, lsn, &bytes) {
                         Ok(Some(digest)) => {
                             state.tail = Some(digest);
                             state.stand_on(records.consumed()).map_err(ReplayError::Regressed)?;
@@ -1596,7 +1596,7 @@ impl Committed {
     }
 
     /// Only a match at this exact head supplies a digest for later comparisons.
-    fn replayed(&self, db_log: &SegmentLog, lsn: Lsn, bytes: &[u8]) -> Result<Option<[u8; 32]>> {
+    fn replayed_anchor(&self, db_log: &SegmentLog, lsn: Lsn, bytes: &[u8]) -> Result<Option<[u8; 32]>> {
         anchor::readback(self.head.0, lsn.0, self.epoch.0, self.tail, Sha256::digest(bytes).into(), || {
             let entry = db_log.decode(lsn, bytes)?;
             Ok((

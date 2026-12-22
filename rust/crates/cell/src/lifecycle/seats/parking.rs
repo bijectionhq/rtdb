@@ -124,8 +124,8 @@ impl Seats {
                         return Err(error);
                     }
                     let seated = self.residency.get(db).and_then(|tenancy| tenancy.held()).ok_or_else(|| not_held(db))?;
-                    let serving = seated.seat;
                     let seated_epoch = seated.writer_epoch();
+                    let serving = seated.seat;
                     // The roll left the writer on a fresh segment, which is the one this park fences.
                     let rolled = match self.observe(db).await {
                         Ok(Some(observed)) => observed,

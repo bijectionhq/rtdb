@@ -73,7 +73,7 @@ impl HostedDatabase {
             floor,
             due_through,
             after,
-            head.owner_read_evidence().edep_at(cut.basis.version())?,
+            head.registers().owner_read_evidence().edep_at(cut.basis.version())?,
         ))
     }
 }

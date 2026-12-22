@@ -13,8 +13,10 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use logkeeper_contract::{Refusal, RootBasis, WriteError};
+use rtdb_domain::names::CellName;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, birth_object, put_birth_root};
 use rtdb_keys::family_head::recovery::image::{CertifiedImage, ImageBinding};
+use rtdb_store::register::Cell;
 use uuid::Uuid;
 use rtdb_log::{PoolLog, log_error, write_error};
 use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result};
