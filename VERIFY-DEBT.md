@@ -2559,3 +2559,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled, proved or run.
 - fix(maintenance): a rewrite applies an ancestor's erase only once its masking mark covers it, as reads do, and the writer refuses a job that applied more (`PublicationAdmission::Uncounted`).
   Nothing was compiled or run. Owes the tests of `rtdb-fold-core`, `rtdb-erase-ledger` (new: `an_ancestors_entry_past_its_mark_counts_for_no_rewrite`), `rtdb-maintenance` and the `rtdb-writer` erasure suite.
+- verify(spine): RTDB.Writer.Port.TenureKind merged into RTDB.Core.TenureKind; root_frame, restore_spans and page_reach name the attached laws they refine.
+  Nothing was proved. Owes the Lean build of RTDB.Writer.Policy and the importers of RTDB.Writer.Port.

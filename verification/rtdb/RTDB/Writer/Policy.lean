@@ -43,7 +43,7 @@ structure Observation where
   preferred : Option Bool
   active : Bool
   holding : Bool
-  tenure : Option TenureKind
+  tenure : Option Core.TenureKind
   released : Option Release
   retiring : Bool
   me : Nat

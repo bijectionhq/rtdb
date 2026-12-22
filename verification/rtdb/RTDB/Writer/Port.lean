@@ -1,10 +1,7 @@
 import Std
+import RTDB.Core.History
 
 namespace RTDB.Writer
-
-inductive TenureKind where
-  | writer | custody
-  deriving Repr, DecidableEq
 
 inductive Guard where
   | none | quiet (ms : Nat)
