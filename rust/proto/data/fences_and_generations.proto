@@ -276,7 +276,8 @@ message ReadGlobalGenerationsReply {
   repeated Entry entries = 3;
   ReadCutEvidence evidence = 4;
   // The pool signer's statement over the records asked and this whole reply, as AnswerEvidence.seal.
-  // Empty for a caller admitted without a capability.
+  // Empty for a caller admitted without a capability or while the pool has no
+  // signer.
   bytes seal = 5;
 }
 

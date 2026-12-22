@@ -1,5 +1,5 @@
 {
-  "summary": "Where an answer that is not a commit comes from: a cut is called committed only under a certified writer's signed commit at or past it, and a pool statement opens only the answer, question, scope and activation it signed.",
+  "summary": "Where an answer that is not a commit comes from: a cut is called committed only under a certified writer's signed commit at or past it, a pool statement opens only the answer, question, scope and activation it signed, and a feed page is accepted only where its reader stands and for what it registered.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -8,7 +8,8 @@
   "required_functions": {
     "proof::judge::reaches": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
     "proof::judge::same": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
-    "proof::judge::answers": "rust/crates/adapter-api/src/evidence/cut/judge.rs"
+    "proof::judge::answers": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+    "proof::judge::continues": "rust/crates/adapter-api/src/evidence/cut/judge.rs"
   },
   "controls": {
     "signed_batch_is_a_commit": {
@@ -143,6 +144,40 @@
         {
           "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
           "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skipped_page_accepted": {
+      "defect": "A page that starts past the reader leaves an unnoticed gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "find": "        Some(held) => same(&held, &from),\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "function": "continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "narrowed_page_accepted": {
+      "defect": "A page over fewer intervals than registered is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "find": "    joined && same(&registered, &covered)",
+          "replace": "    joined"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "function": "continues",
           "category": "postcondition not satisfied"
         }
       ]

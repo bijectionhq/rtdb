@@ -173,7 +173,8 @@ message AnswerEvidence {
   SignedCut signed_cut = 2;
   // The pool signer's COSE_Sign1 statement binding the kind of answer, the
   // cell, the pool, what was asked and the whole answer with this evidence.
-  // Empty for a caller admitted without a capability.
+  // Empty for a caller admitted without a capability or while the pool has no
+  // signer.
   bytes seal = 3;
 }
 

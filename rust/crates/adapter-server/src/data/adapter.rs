@@ -1733,14 +1733,14 @@ fn submit_grant(principal: &Principal) -> Option<rtdb_typed::submit::SubmitGrant
 
 
 /// Has the pool signer of the capability the call was admitted under state an answer. A call under a configured principal,
-/// whose deployment has no pool signer, is answered without a statement; a capability call whose pool signer is not open
+/// and one to a pool that has no signer, is answered without a statement; a capability call whose pool signer is not open
 /// here is refused Unavailable, to retry.
 fn pool_statement(
     principal: &Principal,
     state: impl FnOnce(rtdb_adapter_api::evidence::answer::Origin<'_>, &rtdb_trust::capability::PoolSigner) -> Result<(), Anomaly>,
 ) -> Outcome<()> {
     let Some(capability) = principal.capability() else { return Ok(()) };
-    let signer = capability.pool_signer().ok_or(Reason::Unavailable(proto::Empty {}))?;
+    let Some(signer) = capability.stating_signer().map_err(|error| refusal_of(&error))? else { return Ok(()) };
     let origin = rtdb_adapter_api::evidence::answer::Origin { cell: capability.cell().as_str(), pool: capability.pool().as_str() };
     state(origin, &signer).map_err(|error| refusal_of(&error))
 }

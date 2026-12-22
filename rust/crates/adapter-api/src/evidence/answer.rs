@@ -1,5 +1,7 @@
 //! The pool signer's statement over one answer that is not rows.
 //!
+//! A page of the pool feed is stated in the same form.
+//!
 //! One form serves every such answer: a COSE_Sign1 envelope by the pool signer of the database's pool, under one domain,
 //! naming the signer's activation and three digests: the kind of answer with its cell and pool, what was asked, and the
 //! whole answer with the evidence of its cut. The kind separates answers, so a statement about one never opens another.
@@ -17,7 +19,7 @@ use rtdb_value::error::Result;
 use sha2::{Digest as _, Sha256};
 
 use super::cut::judge::{AnswerClaim, answers};
-use crate::data::v1 as proto;
+use crate::{cell::v1 as cell, data::v1 as proto};
 
 /// The kinds of answer a pool signer states.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +27,7 @@ enum Kind {
     PendingErase,
     PinRegister,
     GlobalGenerations,
+    PoolWatch,
 }
 
 impl Kind {
@@ -33,6 +36,7 @@ impl Kind {
             Self::PendingErase => b"pending-erase",
             Self::PinRegister => b"pin-register",
             Self::GlobalGenerations => b"global-generations",
+            Self::PoolWatch => b"pool-watch",
         }
     }
 }
@@ -67,7 +71,7 @@ impl Signable for AnswerClaim {
 }
 
 /// The digest of `parts`, each length-prefixed.
-fn digest<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> [u8; 32] {
+pub(super) fn digest<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> [u8; 32] {
     let mut hash = Sha256::new();
     for part in parts {
         hash.update((part.len() as u64).to_be_bytes());
@@ -130,6 +134,35 @@ fn generations(database: &[u8], at: Option<u64>, records: &[proto::GlobalRef], r
         subject: digest([database, at.as_slice()].into_iter().chain(asked.iter().map(Vec::as_slice))),
         content: digest([answer.encode_to_vec().as_slice()]),
     }
+}
+
+/// The digest of the intervals a feed reader registered or a page covers.
+pub(super) fn selection(intervals: &[proto::FeedKeyInterval]) -> [u8; 32] {
+    let encoded = intervals.iter().map(Message::encode_to_vec).collect::<Vec<_>>();
+    digest(encoded.iter().map(Vec::as_slice))
+}
+
+fn pool_watch(page: &cell::PoolWatchPage, registered: &[proto::FeedKeyInterval], owner_counters: bool) -> Stated {
+    let answer = cell::PoolWatchPage { seal: Bytes::new(), ..page.clone() };
+    Stated {
+        kind: Kind::PoolWatch,
+        subject: digest([selection(registered).as_slice(), &[u8::from(owner_counters)]]),
+        content: digest([answer.encode_to_vec().as_slice()]),
+    }
+}
+
+/// Signs `page` as the changes of the `registered` intervals after its start and through its position.
+pub fn seal_pool_page(
+    page: &mut cell::PoolWatchPage, registered: &[proto::FeedKeyInterval], owner_counters: bool, origin: Origin<'_>, signer: &PoolSigner,
+) -> Result<()> {
+    page.seal = pool_watch(page, registered, owner_counters).sign(origin, signer)?;
+    Ok(())
+}
+
+pub(super) fn verify_pool_page(
+    page: &cell::PoolWatchPage, registered: &cell::PoolWatchRequest, origin: Origin<'_>, slot: &PoolSignerSlot,
+) -> Result<()> {
+    pool_watch(page, &registered.intervals, registered.owner_counters).verify(&page.seal, origin, slot)
 }
 
 /// Signs `answer`, the pending status of `erasure` in `database`, which already carries its cut's evidence.

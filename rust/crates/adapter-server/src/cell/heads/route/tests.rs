@@ -1121,6 +1121,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
         databases: vec![db_cursor.clone()], ..Default::default()
     };
     let repaired = backend.pool_watch(watch_req(Some(initial.clone())).try_into().unwrap()).await.unwrap().0;
+    assert_eq!(repaired.from_feed_position, initial.feed_position, "a repaired page still starts where the reader stood");
     let [change] = repaired.changes.as_slice() else { panic!("expected inline repaired advance") };
     assert_eq!(change.database_id, database_id);
     assert_eq!(change.committed.as_ref().unwrap().position, 4);
@@ -2780,9 +2781,10 @@ async fn pool_head_replay_repairs_only_through_the_sample_then_the_watch_resumes
 
     let resumed = backend.pool_watch(proto::PoolWatchRequest {
         owner_counters: false,
-        pool: "pool".into(), intervals: vec![interval.clone()], position: Some(position),
+        pool: "pool".into(), intervals: vec![interval.clone()], position: Some(position.clone()),
         databases: vec![replayed_cursor], ..Default::default()
     }.try_into().unwrap()).await.unwrap().0;
+    assert_eq!(resumed.from_feed_position, position.feed_position);
     assert_eq!(source.replays.lock().unwrap().len(), 1, "the repaired position needs no second repair");
     let [change] = resumed.changes.as_slice() else { panic!("expected the next live advance: {:?}", resumed.changes) };
     assert_eq!(change.committed.as_ref().unwrap().position, 5);

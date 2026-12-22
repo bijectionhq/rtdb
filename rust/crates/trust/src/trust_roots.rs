@@ -433,6 +433,13 @@ impl AdmittedCapability {
         self.roots.signer()
     }
 
+    /// The signer to state an answer with. `None` while the pool has no signer at all, so that nobody could check a statement.
+    /// Unavailable, to retry, while the pool has one that is not open here.
+    pub fn stating_signer(&self) -> Result<Option<Arc<PoolSigner>>> {
+        if self.roots.pool_signer_slot()?.is_none() { return Ok(None); }
+        self.pool_signer().map(Some).ok_or_else(unavailable)
+    }
+
     pub fn expires_at(&self) -> WallTime {
         WallTime::from_micros(self.leaf.expires_at.0)
     }

@@ -3084,6 +3084,9 @@ rule FeedSubscriptionReadsAgainOnAdvance {
     -- It reports that end when it lies past the client's starting cut, or the end of a database that already ended, before any later feed change.
     -- Only the last event of that read carries a resume cursor, so a client cannot resume past an unreported commit.
     -- A streaming pool feed without a starting position samples one before its first page, so each part of a split page names the position to resume from.
+    -- Every page of either form names the feed position it starts after, so a client accepts a page only where it stands and refuses a skipped one.
+    -- The pool signer states the registered intervals, the start, the position, the horizons and every change of the page together.
+    -- That the page left no change out stays the word of that node and of the keeper range owners it asked, and only the head reads of followed databases bound it.
     -- R83: a database subscription emits a resume cursor only within the Subscribe frame budget with the full credential and cut fields.
     -- The keeper answers a caught-up wait once a range's tail at the cursor's owner passes the cursor, or once the wait's bound elapses.
     -- Either answer makes the subscriber read again, so a later append is always delivered and never waits on a signal nothing fires.

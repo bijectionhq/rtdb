@@ -672,6 +672,12 @@ A database subscription retains the applied cursor for the next page and the kee
 A database subscription without a sampled position opens at the feed's tail and then reads the committed end in a fresh round.
 It reports that end when it lies past the client's exclusive starting cut, and reports a database that already ended as ended.
 A streaming pool feed without a starting position samples one first, so a split first page names a position the client can resume from.
+`PoolWatchPage.from_feed_position` names where a page starts: the position of the page before it, the request's, or the sampled tail.
+`PoolWatchPage.seal` is the pool signer's [answer statement](read.md#where-an-answer-comes-from) over the registered intervals and the whole page.
+`rtdb_adapter_api::evidence::cut::pool_page` accepts a page only where the reader stands and for every interval it registered, so accepted pages join without a gap.
+The statement costs one signature per delivered page.
+It does not prove that the page left nothing out: a keeper range's list of advances is its owner's word, and no quorum signs it.
+A pool that has no signer yet sends pages without a statement, and one whose signer is not open on the node ends the feed as unavailable, to resume from the last position.
 Database subscription cursors fit the encoded Subscribe frame even with maximum credentials and cut fields.
 A first watch or replay change may exceed the change page byte target and settle alone.
 A later change that cannot fit remains beyond the settled prefix.

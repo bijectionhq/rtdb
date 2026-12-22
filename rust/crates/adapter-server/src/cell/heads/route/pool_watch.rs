@@ -141,6 +141,8 @@ struct ReadPage {
 /// undelivered change, so a reader resuming from it loses nothing.
 struct AppliedPage {
     changes: PageChanges,
+    /// The position the read started after. Absent for a replay, whose request names it.
+    from: Option<FeedPosition>,
     position: FeedPosition,
     continuity: Continuity,
     end: FeedPageEnd,
@@ -348,13 +350,17 @@ impl PoolWatch {
                 sampled = read.feed.lookup(read.ranges).await.map_err(feed_poll_refusal)?;
                 if sampled.is_empty() {
                     return Ok(AppliedPage {
-                        changes: PageChanges::default(), position: sampled, continuity: Continuity::Continuous,
+                        changes: PageChanges::default(), from: Some(sampled.clone()), position: sampled, continuity: Continuity::Continuous,
                         end: FeedPageEnd::CaughtUp, horizons: FeedHorizons::new(),
                     });
                 }
                 FeedWindow::Live(Some(&sampled))
             }
             opened => opened,
+        };
+        let from = match &window {
+            FeedWindow::Live(start) => start.cloned(),
+            FeedWindow::Replay(_) => None,
         };
         let mut limit = PER_SOURCE;
         loop {
@@ -383,6 +389,7 @@ impl PoolWatch {
             let Some(index) = full_at else {
                 return Ok(AppliedPage {
                     changes,
+                    from,
                     horizons: page.horizons,
                     position: page.position,
                     continuity: page.continuity,
@@ -450,6 +457,7 @@ impl PoolWatch {
             } else {
                 Vec::new()
             };
+            let owner_counters_asked = owner_counters;
             let owner_counters = if owner_counters {
                 Some(owner_counters::watch_wakes(node, principal, &self.pool, changes.counter_scopes()).await)
             } else {
@@ -457,17 +465,34 @@ impl PoolWatch {
             };
             capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
             let wire_changes = std::mem::take(&mut changes.by_database).into_values().map(|change| change.value).collect();
-            let page = proto::PoolWatchPage {
+            let mut page = proto::PoolWatchPage {
                 changes: wire_changes,
                 position: Some(position),
                 pool_lifecycle: Vec::new(),
                 row_dues,
                 owner_counters,
                 shard_horizons: wire_horizons(&applied.horizons),
+                from_feed_position: position_bytes(applied.from.as_ref())?,
+                seal: Bytes::new(),
             };
+            // One database's part is read for a subscription, whose events carry their own evidence.
+            if database.is_none() {
+                self.state_page(node, &capability, &mut page, owner_counters_asked)?;
+            }
             changes.check_transport(prost::encoding::message::encoded_len(1, &page))?;
             Ok(ReadPage { page, full, position: applied.position, first: changes.first })
         })
+    }
+
+    /// Has the pool signer state `page` for the intervals its position names, which are the registered ones.
+    fn state_page(
+        &self, node: &NodeHeads, capability: &AdmittedCapability, page: &mut proto::PoolWatchPage, owner_counters: bool,
+    ) -> Reply<()> {
+        use rtdb_adapter_api::evidence::answer::{Origin, seal_pool_page};
+        let Some(signer) = capability.stating_signer().map_err(|error| refusal(&error))? else { return Ok(()) };
+        let registered = page.position.as_ref().map(|position| position.intervals.clone()).unwrap_or_default();
+        let origin = Origin { cell: node.access.cell(), pool: &self.pool };
+        seal_pool_page(page, &registered, owner_counters, origin, &signer).map_err(|error| refusal(&error))
     }
 
     /// Applies one head change to its database's cursor and to the page.
@@ -659,6 +684,11 @@ impl PoolWatch {
         }
         Ok(dues)
     }
+}
+
+/// A position as the wire carries it, empty for none.
+fn position_bytes(position: Option<&FeedPosition>) -> Reply<Bytes> {
+    position.map_or(Ok(Bytes::new()), |position| position.encode().map(Bytes::from).map_err(|error| refusal(&error)))
 }
 
 fn wire_change_kind(kind: &FeedChangeKind, forked: bool) -> proto::pool_watch_lifecycle::Kind {

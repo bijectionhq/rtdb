@@ -20,9 +20,9 @@ use rtdb_value::error::Result;
 use super::answer::{self, Origin};
 use super::certificate::{AppliedOpening, exact_frame_at, required};
 use super::reply::ReplyVerifier;
-use crate::data::v1 as proto;
+use crate::{cell::v1 as cell, data::v1 as proto};
 pub use judge::CutStanding;
-use judge::{SignedTip, reaches};
+use judge::{SignedTip, continues, reaches};
 
 /// What a writer's signature shows of an answer's cut.
 #[derive(Clone, Debug)]
@@ -140,7 +140,78 @@ impl ReplyVerifier<'_> {
     }
 }
 
+/// Verifies the next page of a pool feed and returns the position to hold for the page after it.
+///
+/// `registered` is the request the feed was opened with. `held` is the position this function returned last, or the one the
+/// request named, and is absent for a feed opened without one. The page starts exactly at `held` and covers exactly the
+/// registered intervals, and the pool signer of `origin` stated all of it. An accepted run of pages therefore has no gap
+/// between pages, and a page cannot drop an interval unsaid.
+///
+/// That a page holds every change between its two positions stays trusted: the keeper range owners say which databases of a
+/// range advanced, no quorum signs that list, and the signing node could shorten it. A database a page has named is also
+/// read at its own head once a period (`rtdb_pool_feed::HeadReads`), which bounds such an omission for it.
+pub fn pool_page<'p>(
+    page: &'p cell::PoolWatchPage, registered: &cell::PoolWatchRequest, held: Option<&cell::PoolWatchPosition>,
+    origin: Origin<'_>, slot: &PoolSignerSlot,
+) -> Result<&'p cell::PoolWatchPosition> {
+    let position = required(&page.position)?;
+    if registered.pool != origin.pool || position.pool != origin.pool || position.cell != origin.cell {
+        return Err(Invalid::Identity.anomaly());
+    }
+    let point = |position: &[u8]| answer::digest([position]);
+    if !continues(
+        held.map(|held| point(&held.feed_position)), point(&page.from_feed_position),
+        answer::selection(&registered.intervals), answer::selection(&position.intervals),
+    ) {
+        return Err(Invalid::Feed.anomaly());
+    }
+    answer::verify_pool_page(page, registered, origin, slot)?;
+    Ok(position)
+}
+
 /// Evidence the caller asked for. Its absence is an answer without it, not a malformed one.
 fn present<T>(field: &Option<T>) -> Result<&T> {
     field.as_ref().ok_or_else(|| Invalid::Downgrade.anomaly())
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+    use rtdb_trust::capability::PoolSigner;
+
+    use super::*;
+
+    #[test]
+    fn a_feed_page_is_accepted_only_where_the_reader_stands_and_for_what_it_registered() {
+        let (signer, origin) = (PoolSigner::new(1, &[7; 32]), Origin { cell: "cell", pool: "pool" });
+        let slot = signer.slot();
+        let interval = |start: &'static [u8]| proto::FeedKeyInterval { start: Bytes::from_static(start), end: None };
+        let registered = cell::PoolWatchRequest { pool: "pool".into(), intervals: vec![interval(b"a"), interval(b"b")], ..Default::default() };
+        let position = |at: &'static [u8], intervals: &[proto::FeedKeyInterval]| cell::PoolWatchPosition {
+            cell: "cell".into(), pool: "pool".into(), intervals: intervals.to_vec(), feed_position: Bytes::from_static(at), ..Default::default()
+        };
+        let page = |from: &'static [u8], to: &'static [u8], intervals: &[proto::FeedKeyInterval]| {
+            let mut page = cell::PoolWatchPage {
+                position: Some(position(to, intervals)), from_feed_position: Bytes::from_static(from), ..Default::default()
+            };
+            answer::seal_pool_page(&mut page, &registered.intervals, false, origin, &signer).unwrap();
+            page
+        };
+        let all = &registered.intervals;
+        let first = page(b"1", b"2", all);
+        let held = pool_page(&first, &registered, None, origin, &slot).unwrap();
+        assert!(pool_page(&page(b"2", b"3", all), &registered, Some(held), origin, &slot).is_ok());
+        assert!(pool_page(&page(b"3", b"4", all), &registered, Some(held), origin, &slot).is_err(), "a page was skipped");
+        assert!(pool_page(&page(b"2", b"3", &all[..1]), &registered, Some(held), origin, &slot).is_err(), "an interval was dropped");
+
+        let mut dropped = page(b"2", b"3", all);
+        dropped.shard_horizons.push(Default::default());
+        assert!(pool_page(&dropped, &registered, Some(held), origin, &slot).is_err(), "the statement binds the whole page");
+        let counters = cell::PoolWatchRequest { owner_counters: true, ..registered.clone() };
+        assert!(pool_page(&first, &counters, None, origin, &slot).is_err(), "the counters it registered were not answered");
+        assert!(pool_page(&first, &registered, None, Origin { cell: "elsewhere", ..origin }, &slot).is_err());
+        assert!(pool_page(&first, &registered, None, origin, &PoolSigner::new(2, &[7; 32]).slot()).is_err());
+        let unsigned = cell::PoolWatchPage { seal: Bytes::new(), ..first };
+        assert!(pool_page(&unsigned, &registered, None, origin, &slot).is_err());
+    }
 }

@@ -78,6 +78,21 @@ pub fn answers(signed: &AnswerClaim, held: &AnswerClaim) -> bool {
         && same(&signed.content, &held.content)
 }
 
+/// Whether a feed page is the next one of the reader's own feed: it starts exactly where the reader stands, and it is about
+/// the intervals the reader registered. All four are digests. `held` is absent for a reader that has no position yet.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    // What a reader relies on: no position lies between the pages it accepted, and none covers less than it asked for.
+    out == ((held is None || held == Some(from)) && registered == covered),
+))]
+pub fn continues(held: Option<[u8; 32]>, from: [u8; 32], registered: [u8; 32], covered: [u8; 32]) -> bool {
+    let joined = match held {
+        Some(held) => same(&held, &from),
+        None => true,
+    };
+    joined && same(&registered, &covered)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

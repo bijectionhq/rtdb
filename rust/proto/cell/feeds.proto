@@ -261,6 +261,20 @@ message PoolWatchPage {
   repeated rtdb.data.v1.RowDueEvent row_dues = 8;
   repeated PoolFeedShardHorizon shard_horizons = 9;
   OwnerCounterWakes owner_counters = 10;
+  // The feed position this page starts after: position.feed_position of the
+  // page before it on this feed, or of the request. A request without a
+  // position starts at a sampled tail, which the first page names here. A page
+  // that does not start where the reader stands leaves a gap.
+  bytes from_feed_position = 11;
+  // The pool signer's COSE_Sign1 statement over the registered selection and
+  // this whole page: these are all the changes of these intervals after
+  // from_feed_position through position. Empty while the pool has no signer.
+  // Check it with rtdb_adapter_api::evidence::cut::pool_page.
+  //
+  // It holds the serving node to its words and does not prove that nothing was
+  // left out: which advances lie in the range is the word of the keeper range
+  // owners that node asked, and no quorum signs it.
+  bytes seal = 13;
 }
 
 // A committed append creates work at the earliest deadline for its owner.

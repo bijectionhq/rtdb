@@ -1777,6 +1777,7 @@ A caller that names the segment it holds in `SignedCutRequest.held_segment` rece
 A read that does not ask pays nothing.
 A bounded follower read and a speculative read carry none, because no writer took part in the first and no writer committed the second.
 A pool statement costs one signature per answer, on verbs that are not on a hot path.
+It is empty for a caller admitted without a capability and in a pool that has no signer.
 
 ## Held global generations
 

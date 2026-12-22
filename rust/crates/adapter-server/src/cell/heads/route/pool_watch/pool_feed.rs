@@ -123,7 +123,7 @@ impl PoolWatch {
                                             pool: &pool, intervals: &intervals_wire, target_ranges: &target_ranges,
                                             memory: &memory, position_memory: &mut *position_memory, cursors: &mut *cursors, tx: &tx,
                                             shard_horizons: Vec::new(), owner_counters,
-                                        }, full, delivered.as_ref()).await;
+                                        }, full, delivered.as_ref(), delivered.as_ref()).await;
                                         if !sent {
                                             return false;
                                         }
@@ -140,7 +140,7 @@ impl PoolWatch {
                             pool: &pool, intervals: &intervals_wire, target_ranges: &target_ranges,
                             memory: &memory, position_memory, cursors, tx: &tx,
                             shard_horizons: wire_horizons(&feed_page.horizons), owner_counters,
-                        }, changes, Some(&feed_page.position)).await;
+                        }, changes, delivered.as_ref(), Some(&feed_page.position)).await;
                         if sent {
                             *delivered = Some(feed_page.position.clone());
                         }
@@ -241,7 +241,7 @@ impl HeadSweep {
             pool: &self.pool, intervals: &self.intervals, target_ranges: &self.target_ranges,
             memory: &self.memory, position_memory, cursors, tx: &self.tx,
             shard_horizons: Vec::new(), owner_counters: self.owner_counters,
-        }, changes, delivered.as_ref()).await
+        }, changes, delivered.as_ref(), delivered.as_ref()).await
     }
 }
 
@@ -284,14 +284,14 @@ struct Delivery<'a> {
     owner_counters: bool,
 }
 
-/// Sends `changes` as one wire page at `position`, holding each delivered database cursor for
-/// the next page. Returns whether the subscription goes on.
-async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedPosition>) -> bool {
+/// Sends `changes` as one wire page that starts at `from`, the position delivered last, and ends at `position`. It holds each
+/// delivered database cursor for the next page. Returns whether the subscription goes on.
+async fn deliver(to: Delivery<'_>, changes: PageChanges, from: Option<&FeedPosition>, position: Option<&FeedPosition>) -> bool {
     let Delivery { watch, node, principal, capability, pool, intervals, target_ranges, memory, position_memory, cursors, tx, shard_horizons, owner_counters } = to;
-    let encoded = match position.map_or(Ok(Vec::new()), FeedPosition::encode) {
-        Ok(bytes) => bytes,
-        Err(err) => {
-            let _ = tx.send(Err(refusal(&err))).await;
+    let (from, encoded) = match position_bytes(from).and_then(|from| Ok((from, position_bytes(position)?))) {
+        Ok(positions) => positions,
+        Err(reason) => {
+            let _ = tx.send(Err(reason)).await;
             return false;
         }
     };
@@ -300,9 +300,9 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedP
         pool: pool.to_owned(),
         intervals: intervals.to_vec(),
         root_set_version: watch.roots.versions().cell,
-        feed_position: encoded.into(),
+        feed_position: encoded,
     };
-    let pos_bytes = position.encoded_len() + shard_horizons.iter().map(Message::encoded_len).sum::<usize>();
+    let pos_bytes = from.len() + position.encoded_len() + shard_horizons.iter().map(Message::encoded_len).sum::<usize>();
     let Ok(pos_mem) = memory.try_reserve(4 * pos_bytes).ok_or_else(watch_bytes_refusal) else {
         let _ = tx.send(Err(watch_bytes_refusal())).await;
         return false;
@@ -315,6 +315,7 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedP
             return false;
         }
     };
+    let owner_counters_asked = owner_counters;
     let owner_counters = if owner_counters {
         Some(owner_counters::watch_wakes(node, principal, pool, changes.counter_scopes()).await)
     } else {
@@ -329,14 +330,20 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedP
     };
     let mut changes = changes;
     let wire_changes = std::mem::take(&mut changes.by_database).into_values().map(|c| c.value).collect();
-    let page = proto::PoolWatchPage {
+    let mut page = proto::PoolWatchPage {
         changes: wire_changes,
         position: Some(position),
         pool_lifecycle: Vec::new(),
         row_dues,
         shard_horizons,
         owner_counters,
+        from_feed_position: from,
+        seal: Bytes::new(),
     };
+    if let Err(reason) = watch.state_page(node, capability, &mut page, owner_counters_asked) {
+        let _ = tx.send(Err(reason)).await;
+        return false;
+    }
     // Include both message wrappers and the widest subscription id accepted by WatchSession.
     let reply_bytes = prost::encoding::message::encoded_len(1, &page);
     let frame_bytes = prost::encoding::uint64::encoded_len(1, &u64::MAX)
