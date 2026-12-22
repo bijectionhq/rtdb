@@ -1350,6 +1350,18 @@ The [allocator observation](RTDB/Reclaim/CatalogAllocation.lean) reveals neither
 This bound applies when the decoder receives only the code.
 Other fields of a physical root may already distinguish some counts.
 
+[Catalog inventory](RTDB/Reclaim/CatalogInventory.lean) asks what a partial listing tells us about that initial count.
+A cell contributes zero for no issued child or one past its largest issued ordinal.
+A cell may summarize one row or a whole partition.
+The source count supplies a floor.
+Assume a stable finite directory and independent contributions from zero through a certified ceiling per cell.
+`possible` derives the exact interval of compatible cursors by completing all unread cells with zero, their ceilings or those ceilings clipped at a common threshold.
+`stop` proves that a listing determines the least cursor precisely when the running maximum covers every unread ceiling.
+For endpoints `lo` and `hi`, define `r(k) = min(h, c - k)`.
+`interval_codes` and `CatalogInventory.exact_codes` derive the exact residual code count `r(lo) - r(hi) + 1` for the same unit-issue observations.
+A concurrent provider may violate the stable-directory premise.
+A failed listing still aborts an attempt and any collision at a write remains a refusal.
+
 The [catalog worklist](RTDB/Reclaim/CatalogWalk.lean) reads a stack of references.
 Its only correspondence premise is that a successful page expansion names exactly the direct dependencies of that page.
 `local_decoded` constructs such a reader for a graph with a partial decoder.

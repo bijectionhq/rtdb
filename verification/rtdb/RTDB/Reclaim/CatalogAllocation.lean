@@ -277,28 +277,62 @@ private def counts (n : Nat) : Ranking (fun i => i ≤ n) (n + 1) where
   packed _ h := ⟨Nat.lt_succ_of_le h, rfl⟩
   unpacked _ h := ⟨Nat.le_of_lt_succ h, rfl⟩
 
+/-- A partial observation of the allocator can restrict the cursor to
+an interval. For a finite query horizon, every count near exhaustion
+remains visible and all counts with at least that much room coincide. -/
+theorem interval_codes {X : Type} {legal : X → Prop} (used : X → Nat)
+    {lo hi limit : Nat} (ordered : lo ≤ hi) (valid : hi ≤ limit)
+    (interval : ∀ n, (∃ x, legal x ∧ used x = n) ↔ lo ≤ n ∧ n ≤ hi)
+    (horizon width : Nat) :
+    Fits legal (fun x => observe limit horizon (used x)) width ↔
+      remaining limit horizon lo - remaining limit horizon hi + 1 ≤ width := by
+  let room := remaining limit horizon
+  let rank := fun x => room (used x) - room hi
+  let read := fun n => answers horizon (room hi + n)
+  have range (x : X) (h : legal x) : lo ≤ used x ∧ used x ≤ hi :=
+    (interval _).mp ⟨x, h, rfl⟩
+  have monotone {a b : Nat} (h : a ≤ b) : room b ≤ room a :=
+    Nat.le_min.mpr ⟨Nat.min_le_left _ _, Nat.le_trans (Nat.min_le_right _ _) (Nat.sub_le_sub_left h _)⟩
+  have projected (x : X) (h : legal x) :
+      observe limit horizon (used x) = read (rank x) := by
+    have right := (range x h).2
+    rw [project _ _ _ (Nat.le_trans right valid)]
+    unfold read rank
+    rw [Nat.add_sub_of_le (monotone right)]
+  have reduced : Fits legal (fun x => observe limit horizon (used x)) width ↔
+      Fits legal (fun x => read (rank x)) width := by
+    constructor
+    · rintro ⟨store, decode, ok⟩
+      exact ⟨store, decode, fun x h => (ok x h).trans (projected x h)⟩
+    · rintro ⟨store, decode, ok⟩
+      exact ⟨store, decode, fun x h => (ok x h).trans (projected x h).symm⟩
+  rw [reduced]
+  refine (counts (room lo - room hi)).image_iff rank read ?_ ?_ ?_
+  · intro x h
+    exact Nat.sub_le_sub_right (monotone (range x h).1) _
+  · intro i bound
+    let n := min hi (limit - (room hi + i))
+    have extent : lo ≤ n ∧ n ≤ hi := by
+      simp only [n, room, remaining] at bound ⊢
+      constructor <;> omega
+    obtain ⟨x, h, exact'⟩ := (interval n).mpr extent
+    refine ⟨x, h, ?_⟩
+    unfold rank
+    rw [exact']
+    simp only [n, room, remaining] at bound ⊢
+    omega
+  · intro i j left right same
+    have small (k : Nat) (bound : k ≤ room lo - room hi) : room hi + k ≤ horizon := by
+      have orderedRoom := monotone ordered
+      have maxRoom : room lo ≤ horizon := Nat.min_le_left _ _
+      omega
+    exact Nat.add_left_cancel (separate (small i left) (small j right) same)
+
 theorem exact_codes (limit horizon width : Nat) :
     Fits (fun used => used ≤ limit) (observe limit horizon) width ↔
       min horizon limit + 1 ≤ width := by
-  let code := fun used => answers horizon (remaining limit horizon used)
-  have reduced : Fits (fun used => used ≤ limit) (observe limit horizon) width ↔
-      Fits (fun used => used ≤ limit) code width := by
-    constructor
-    · rintro ⟨store, read, ok⟩
-      exact ⟨store, read, fun u h => (ok u h).trans (project _ _ _ h)⟩
-    · rintro ⟨store, read, ok⟩
-      exact ⟨store, read, fun u h => (ok u h).trans (project _ _ _ h).symm⟩
-  rw [reduced]
-  refine (counts (min horizon limit)).image_iff (remaining limit horizon) (answers horizon)
-    (fun _ _ => Nat.le_min.mpr ⟨Nat.min_le_left _ _, Nat.le_trans (Nat.min_le_right _ _) (Nat.sub_le _ _)⟩) ?_ ?_
-  · intro i bound
-    have bounded := Nat.le_trans bound (Nat.min_le_right _ _)
-    have small := Nat.le_trans bound (Nat.min_le_left _ _)
-    refine ⟨limit - i, Nat.sub_le _ _, ?_⟩
-    unfold remaining
-    rw [Nat.sub_sub_self bounded, Nat.min_eq_right small]
-  · intro x y hx hy
-    exact separate (Nat.le_trans hx (Nat.min_le_left _ _)) (Nat.le_trans hy (Nat.min_le_left _ _))
+  simpa [remaining] using interval_codes (legal := fun used => used ≤ limit) id
+    (Nat.zero_le limit) (Nat.le_refl limit) (fun n => by simp) horizon width
 
 /-- There are 2^62 + 1 legal counters, including exhaustion. Even the
 unit-issue observations alone require a 63rd bit across this domain. -/
