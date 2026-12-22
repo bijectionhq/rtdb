@@ -214,7 +214,7 @@ impl CatalogDelta {
         }
         for table in tables {
             let Some(bytes) = delta_bytes(&pages, table)? else { continue };
-            let page = decode_table(bytes)?;
+            let page = decode_table(table, bytes)?;
             edges.insert(table.name, page.leaves.iter().map(|(_, leaf)| leaf.edge()).collect());
             for (_, leaf) in page.leaves {
                 let Some(page): Option<LeafPage> = delta_page(&pages, leaf)? else { continue };
@@ -322,6 +322,19 @@ impl From<ObjectRef> for PageRef {
 }
 
 impl PageRef {
+    /// Each directory is written after its same-space children.
+    fn require_directory<K: Ord>(self, rows: &[(K, Self)]) -> Result<()> {
+        if !rows.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+            return Err(corrupt("A catalog directory is not in canonical key order"));
+        }
+        if rows.iter().any(|(_, child)| !crate::catalog::readback::nested(
+            self.name.seq, child.name.space == self.name.space, child.name.seq,
+        )) {
+            return Err(corrupt("A catalog directory names an invalid or unissued child"));
+        }
+        Ok(())
+    }
+
     fn edge(self) -> ObjectRef {
         ObjectRef { name: self.name, digest: self.digest }
     }

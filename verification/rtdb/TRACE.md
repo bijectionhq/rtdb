@@ -1418,6 +1418,10 @@ The private-image discipline, version selection and propagation of exhaustion th
 `delta` characterizes fresh names by the difference in child eligibility between two images.
 `partition` derives additivity across an intermediate cut with no slot charged twice.
 The top encoder and decoder apply the direct-child predicate to all page roles.
+`directory` proves that after issuing a directory, the accepted same-space references are exactly the children eligible before that issue.
+`descendants` proves strict descent composes and transfers the top bound to each local child.
+The table and census readers apply the same directory predicate to table loads, traversal and delta edge extraction.
+An inherited child must still use a leaf name, but cross-space lineage is a separate premise.
 Their field extraction and namespace comparison remain caller obligations.
 `physical_checkpoint_readback` proves that acceptance at a written slot requires the same cut, the full object and reconstructed top digests, the fold digest, the recorded system time and a covered version.
 Together with admission and the signed coordinate check, the first unapplied position is the successor of that physical cut whenever a tail remains.

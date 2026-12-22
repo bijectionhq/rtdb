@@ -47,6 +47,17 @@ pub(super) fn child(seq: u64, local: bool, next: u64) -> bool {
     seq >= LEAF_PAGE_SEQ && seq < TOP_PAGE_SEQ && (!local || seq - LEAF_PAGE_SEQ < next)
 }
 
+/// A directory is issued after its same-space children. A reference
+/// inherited from a fork still needs a leaf name in its own space.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (0x8000_0000_0000_0000u64 <= parent < 0xc000_0000_0000_0000u64
+        && 0x8000_0000_0000_0000u64 <= seq < 0xc000_0000_0000_0000u64
+        && (!same || seq < parent)),
+))]
+pub(super) fn nested(parent: u64, same: bool, seq: u64) -> bool {
+    child(parent, false, 0) && child(seq, false, 0) && (!same || seq < parent)
+}
+
 /// Names written in the delta are the local ordinals in [base, next).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (local && seq < 0xc000_0000_0000_0000u64 &&

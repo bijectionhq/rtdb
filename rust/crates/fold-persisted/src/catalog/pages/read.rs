@@ -43,7 +43,7 @@ impl PageStore {
     pub(super) async fn load_table(&self, table: &rtdb_value::id::TableRef, slot: &TableSlot, cache: &PageCache) -> Result<Arc<TableBody>> {
         let bytes = self.fetch(slot.page).await?;
         let mut weight = bytes.len();
-        let page = decode_table(&bytes)?;
+        let page = decode_table(slot.page, &bytes)?;
         page.require_masks(&slot.masks)?;
         let mut partitions = OrdMap::new();
         let mut leaves = OrdMap::new();
@@ -116,14 +116,14 @@ fn walk_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cach
                 }
                 Task::Census => {
                     let body: CensusPage = decode(&store.fetch(page).await?)?;
-                    walk::descend(&mut pending, &body.children(), true);
+                    walk::descend(&mut pending, &body.children(page)?, true);
                 }
                 Task::Table => match cache.table(&store.cache_key(page)) {
                     Some(body) if body.masks.is_empty() => {
                         pending.extend(body.leaves.values().map(|leaf| (Task::Page, *leaf)));
                     }
                     _ => {
-                        let table = decode_table(&store.fetch(page).await?)?;
+                        let table = decode_table(page, &store.fetch(page).await?)?;
                         walk::descend(&mut pending, &table.leaves, false);
                     }
                 },

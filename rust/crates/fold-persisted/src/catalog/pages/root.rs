@@ -415,7 +415,7 @@ impl BoundedCatalog {
                         walk.leaf_walk = None;
                     }
                     if let Some((table, slot)) = walk.tables.pop() {
-                        let page = decode_table(&store.fetch(slot.page).await?)?;
+                        let page = decode_table(slot.page, &store.fetch(slot.page).await?)?;
                         page.require_masks(&slot.masks)?;
                         walk.leaf_walk = Some(TableFileWalk {
                             table, leaves: page.leaves.into_iter(), masks: slot.masks,

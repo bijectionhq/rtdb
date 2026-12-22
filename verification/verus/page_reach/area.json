@@ -62,7 +62,10 @@
     "proof::names::full": "verification/verus/page_reach/names.rs",
     "proof::names::staged": "verification/verus/page_reach/names.rs",
     "proof::names::allocation": "verification/verus/page_reach/names.rs",
-    "proof::readback::issue": "rust/crates/fold-persisted/src/catalog/readback.rs"
+    "proof::readback::issue": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::nested": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::names::descendants": "verification/verus/page_reach/names.rs",
+    "proof::names::directory": "verification/verus/page_reach/names.rs"
   },
   "controls": {
     "accounted": {
@@ -418,6 +421,40 @@
         {
           "file": "verification/verus/page_reach/names.rs",
           "function": "staged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "self_reference": {
+      "defect": "Admit a directory as its own same-space child.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "&& (!same || seq < parent)\n}",
+          "replace": "&& (!same || seq <= parent)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "nested",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_top": {
+      "defect": "Admit a top page from an inherited space as a child.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "&& child(seq, false, 0) && (!same",
+          "replace": "&& (!same || child(seq, false, 0)) && (!same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "nested",
           "category": "postcondition not satisfied"
         }
       ]

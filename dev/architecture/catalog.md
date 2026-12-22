@@ -124,6 +124,8 @@ The tag `11` is reserved for the top page at a publication cut.
 The top page's local counter counts allocated names, so a full namespace has a legal count of 2^62.
 Both writing and decoding the top check that every direct child has a leaf name, strictly below this counter if local.
 Pages retained from the parent of a fork keep their own space.
+Each table or census directory checks the leaf tag on every reference and a strictly smaller sequence in its own space.
+The strict order passes the local counter bound down a path of any depth.
 A delta writes only local page references in the half-open interval between the base and result counters.
 The allocator refuses a further reservation on the full image without moving the counter.
 A first publication allocates the table once, after its leaves, so a new registry plus one unmasked leaf and table consumes three ordinals.

@@ -41,11 +41,19 @@ pub(super) enum CensusPage {
 }
 
 impl CensusPage {
-    pub(super) fn children(self) -> Vec<(u8, PageRef)> {
-        match self {
+    fn checked(self, parent: PageRef) -> Result<Self> {
+        if let Self::Branch(rows) = &self {
+            if rows.is_empty() { return Err(corrupt("A census branch has no children")); }
+            parent.require_directory(rows)?;
+        }
+        Ok(self)
+    }
+
+    pub(super) fn children(self, parent: PageRef) -> Result<Vec<(u8, PageRef)>> {
+        Ok(match self.checked(parent)? {
             Self::Leaf(_) => Vec::new(),
             Self::Branch(children) => children,
-        }
+        })
     }
 }
 
@@ -100,7 +108,7 @@ impl CensusPages {
         let mut pending = vec![page];
         while let Some(page) = pending.pop() {
             let Some(node): Option<CensusPage> = delta_page(pages, page)? else { continue; };
-            let children = node.children();
+            let children = node.children(page)?;
             if edges.insert(page.name, children.iter().map(|&(_, page)| page.edge()).collect()).is_some() {
                 return Err(corrupt("The census continuation repeats a page"));
             }
@@ -167,7 +175,7 @@ impl Node {
             let bytes = store.fetch(page).await?;
             *weight = weight.saturating_add(bytes.len());
             let mut children = BTreeMap::new();
-            match decode(&bytes)? {
+            match decode::<CensusPage>(&bytes)?.checked(page)? {
                 CensusPage::Leaf(leaf) => {
                     if leaf.is_empty() || leaf.len() > LEAF_ROWS || !leaf.windows(2).all(|pair| pair[0].0 < pair[1].0) {
                         return Err(corrupt("A census leaf has invalid row bounds or order"));
@@ -181,8 +189,8 @@ impl Node {
                     }
                 }
                 CensusPage::Branch(branch) => {
-                    if path.len() == KEY_BYTES || branch.is_empty() || !branch.windows(2).all(|pair| pair[0].0 < pair[1].0) {
-                        return Err(corrupt("A census branch has invalid depth or order"));
+                    if path.len() == KEY_BYTES {
+                        return Err(corrupt("A census branch exceeds the row key width"));
                     }
                     for (key, child) in branch {
                         path.push(key);

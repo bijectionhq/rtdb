@@ -53,6 +53,7 @@
 -- The local page count may equal 2^62 when full but cannot exceed it.
 -- Every direct child of a top must use a leaf name and every local one must lie strictly below that count.
 -- Inherited pages from another space are independent of this count.
+-- Every table or census child has a leaf name and precedes its directory within the same space.
 -- Issuing a local child consumes one ordinal and refuses a full namespace before constructing a new name.
 -- A first publication issues one table page after the leaves it references, with no provisional empty table.
 -- Only a fully staged image replaces its predecessor.

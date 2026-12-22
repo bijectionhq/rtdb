@@ -95,6 +95,35 @@ fn delta(seq: u64, local: bool, base: u64, next: u64) {
     }
 }
 
+// A checked local path stays below the top's counter at every depth.
+// References crossing a space boundary need separate lineage evidence.
+fn descendants(parent: u64, mid: u64, leaf: u64, next: u64) {
+    let checked = readback::child(parent, true, next);
+    let first = readback::nested(parent, true, mid);
+    let second = readback::nested(mid, true, leaf);
+    let both = readback::nested(parent, true, leaf);
+    let inherited = readback::nested(parent, false, mid);
+    let local = readback::child(mid, true, next);
+    let foreign = readback::child(mid, false, next);
+    assert(first && second ==> both);
+    assert(checked && first ==> local);
+    assert(checked ==> inherited == foreign);
+    assert(checked && foreign ==> first == (mid < parent));
+}
+
+// The order check accepts exactly the same-space children available
+// before issuing the directory, even at the last available ordinal.
+fn directory(mut next: u64, seq: u64) {
+    let child = readback::child(seq, true, next);
+    if let Some(parent) = readback::issue(&mut next) {
+        let ok = readback::nested(parent, true, seq);
+        let same = readback::nested(parent, true, parent);
+        let future = readback::fresh(seq, true, next, 0x4000_0000_0000_0000u64);
+        assert(ok == child);
+        assert(!same && (future ==> !ok));
+    }
+}
+
 // Composing successive intervals charges each fresh name just once.
 fn partition(seq: u64, local: bool, base: u64, middle: u64, next: u64)
     requires base <= middle <= next,

@@ -175,15 +175,13 @@ pub(super) fn encode_table(page: &TablePage) -> Bytes {
     Bytes::from(bincode::serialize(page).expect("catalog pages are plain data and always encode"))
 }
 
-pub(super) fn decode_table(bytes: &[u8]) -> Result<TablePage> {
+pub(super) fn decode_table(parent: PageRef, bytes: &[u8]) -> Result<TablePage> {
     let mut rest = bytes;
     let page: TablePage = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
     if !rest.is_empty() {
         return Err(super::extension::retired_layout());
     }
-    if !page.leaves.windows(2).all(|pair| pair[0].0 < pair[1].0) {
-        return Err(corrupt("A table page's leaf prefixes are not in canonical order"));
-    }
+    parent.require_directory(&page.leaves)?;
     Ok(page)
 }
 

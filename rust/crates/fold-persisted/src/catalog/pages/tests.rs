@@ -1094,6 +1094,29 @@ async fn a_full_catalog_reopens_but_never_allocates_a_top_page_as_a_child() -> R
 }
 
 #[test]
+fn directories_accept_only_earlier_local_pages_and_well_formed_inherited_pages() -> Result<()> {
+    let reference = |space: SpaceId, seq| PageRef { name: ObjectName { space: space.into(), seq }, digest: [1; 32] };
+    let parent = reference(database_id(), LEAF_PAGE_SEQ + 1);
+    let inherited = SpaceId([7; 32]);
+    let table = |child| decode_table(parent, &encode_table(&TablePage { leaves: vec![(vec![0], child)] }));
+    let census = |child| census_pages::CensusPage::Branch(vec![(0, child)]).children(parent);
+    for child in [reference(database_id(), LEAF_PAGE_SEQ), reference(inherited, TOP_PAGE_SEQ - 1)] {
+        assert_eq!(table(child)?.leaves[0].1, child);
+        assert_eq!(census(child)?, [(0, child)]);
+    }
+    for child in [parent, reference(database_id(), LEAF_PAGE_SEQ + 2), reference(database_id(), 0),
+                  reference(inherited, LEAF_PAGE_SEQ - 1), reference(inherited, TOP_PAGE_SEQ)] {
+        assert_eq!(table(child).err().unwrap().code, crate::errors::CORRUPT_PAGE);
+        assert_eq!(census(child).err().unwrap().code, crate::errors::CORRUPT_PAGE);
+    }
+    let leaf = reference(database_id(), LEAF_PAGE_SEQ);
+    let repeated = census_pages::CensusPage::Branch(vec![(0, leaf), (0, leaf)]);
+    assert!(repeated.children(parent).is_err());
+    assert!(census_pages::CensusPage::Branch(Vec::new()).children(parent).is_err());
+    Ok(())
+}
+
+#[test]
 fn the_top_page_checks_its_own_cursor_and_the_subspace_of_every_child() -> Result<()> {
     let full = TOP_PAGE_SEQ - LEAF_PAGE_SEQ;
     let reference = |space: SpaceId, seq| PageRef { name: ObjectName { space: space.into(), seq }, digest: [1; 32] };
