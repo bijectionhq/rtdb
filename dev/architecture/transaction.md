@@ -839,3 +839,13 @@ It retains a sorted map of surviving puts, including a replacement at the larges
 The persisted fold applies masks to predecessor blocks before appending the survivors at the decision version.
 The memory store and staged selection use the same reduction.
 An unsettled submission still requires resolution through the original receipt.
+
+# Requirements of the serving process
+
+`rtdb-adapter-api::requirement` owns the names a client puts in `x-rtdb-require`.
+`rtdb-adapter-server::data::service` judges them first on every Data RPC, and a pool relay forwards them unchanged, so the relaying node and the serving node both judge them.
+An `admission.served-revision` set is compared with the commit compiled into the process.
+A process cannot change that commit, whereas a check made once per connection can be followed by a call to another process of the pool.
+Submit, Publish and PublishPages judge their requirements before reading the key's receipt.
+Their refusal is therefore `MAY_HAVE_APPLIED`: after a lost reply, a retry that reaches an unaccepted process says nothing about the first attempt.
+`rtdb-adapter-server::cell::service` refuses a served revision set, because Control or another node can apply a lifecycle action.

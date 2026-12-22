@@ -44,7 +44,7 @@ use crate::protocol::{
 };
 use rtdb_adapter_api::status::invalid_request_status;
 use crate::data::adapter::{AdapterIngress, FamilyMemberRouting, FamilyMemberTarget, WriterTarget};
-use super::{RelayAnswer, from_wire_witness, relay_witness, REQUIRE_FEATURES, authorize, handoff, pre, read_index_refusal, relay_read_deadline, relay_to_peer};
+use super::{RelayAnswer, from_wire_witness, relay_witness, REQUIRE_HEADER, authorize, handoff, pre, read_index_refusal, relay_read_deadline, relay_to_peer};
 
 mod cursor;
 mod descendant;
@@ -60,7 +60,7 @@ fn invalid_cursor() -> Status {
 }
 
 pub(super) fn require_hit_support(metadata: &MetadataMap) -> Result<(), Status> {
-    let supports_hits = metadata.get_all(REQUIRE_FEATURES).iter()
+    let supports_hits = metadata.get_all(REQUIRE_HEADER).iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|names| names.split(',').map(str::trim))
         .any(|feature| feature == FEATURE);
@@ -856,9 +856,9 @@ mod tests {
     fn family_subject_read_refuses_a_unit_only_client() {
         let mut metadata = MetadataMap::new();
         assert!(require_hit_support(&metadata).is_err());
-        metadata.append(REQUIRE_FEATURES, "typed.family-subject-scan".parse().unwrap());
+        metadata.append(REQUIRE_HEADER, "typed.family-subject-scan".parse().unwrap());
         assert!(require_hit_support(&metadata).is_err());
-        metadata.append(REQUIRE_FEATURES, "typed.describe, typed.family-subject-hits".parse().unwrap());
+        metadata.append(REQUIRE_HEADER, "typed.describe, typed.family-subject-hits".parse().unwrap());
         assert!(require_hit_support(&metadata).is_ok());
     }
 

@@ -174,6 +174,7 @@
 -- Remote typed read pages carry the same disclosure-safe PlanReceipt over rtdb.data.v1.QueryWork for every completed non-Describe query under capability typed.query-work-plan while omitting raw internal estimates, Describe plans, and refused completion fields identically across embedded and remote paths.
 -- Fused page accounting includes every component report slot and truncation flag even on empty pages.
 -- Data Capabilities states the RTDB commit and the Logkeeper commit compiled into the answering process, each empty when its build did not supply it, and neither describes the keepers that process talks to.
+-- That statement describes one process at one time; a caller that needs a particular RTDB commit for a call names it in the call's x-rtdb-require metadata.
 -- Data capability typed.vector-route requires an explicit execution route in every vector service report, including each vector slot of a fused answer.
 -- Missing or unrecognized route codes invalidate the result before delivery.
 -- Unknown is local to passive scoring and is refused on the wire.

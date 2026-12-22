@@ -110,6 +110,7 @@ pub mod operator {
 pub mod client;
 pub mod evidence;
 pub mod pool_relay;
+pub mod requirement;
 pub mod status;
 pub mod typed;
 

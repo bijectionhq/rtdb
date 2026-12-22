@@ -2,6 +2,16 @@
 
 == Unreleased
 
+=== Served revision requirement
+
+A Data call can name the RTDB commits it accepts: `x-rtdb-require: admission.served-revision=<commit>|<commit>`.
+The process that serves the call compares them with its own commit and refuses with `FAILED_PRECONDITION` when it is not listed.
+Require it only from a Store that advertises `admission.served-revision`, and not on Cell calls.
+
+A refused requirement on Submit, Publish or PublishPages now carries `MAY_HAVE_APPLIED` instead of `NOT_APPLIED`.
+The check runs before the receipt lookup, so a retry that meets an older process does not show that the first attempt failed.
+Treat the key as unresolved and retry it against a Store that meets the requirement.
+
 === Linked Logkeeper commit
 
 `Capabilities.logkeeper_revision` (field 7) and `rtdb --build-info` state the Logkeeper commit compiled into the process.

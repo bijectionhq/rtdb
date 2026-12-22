@@ -532,6 +532,21 @@ pub fn unsupported_status(
     )
 }
 
+/// A name in the request's `x-rtdb-require` metadata that this process does not satisfy.
+pub(crate) fn unmet_requirement_status(feature: &str, message: String) -> Status {
+    use rtdb_wire::error::v1::{Error, ErrorDiagnostics, ErrorKind, OutcomeEffect};
+
+    let refusal = Refusal::new(Reason::Unsupported(Unsupported { feature: feature.into() }), RefusalEffect::NotApplied);
+    let status = status_with_metadata(Code::FailedPrecondition, message.clone(), refusal, MetadataMap::new());
+    rtdb_wire::grpc::with_error_detail(status, Error {
+        kind: ErrorKind::Unsupported.into(),
+        message,
+        feature: Some(feature.into()),
+        diagnostics: Some(ErrorDiagnostics { effect: OutcomeEffect::NotApplied.into(), ..Default::default() }),
+        ..Default::default()
+    })
+}
+
 pub fn unauthorized_status(message: impl Into<String>) -> Status {
     status_from_refusal(
         Refusal::new(Reason::Unauthorized(Default::default()), RefusalEffect::NotApplied),

@@ -43,6 +43,7 @@ impl DataService {
     }
 
     pub(super) async fn publish(&self, request: Request<proto::PublishRequest>) -> Result<Response<proto::SubmitReply>, Status> {
+        self.require_keyed_write_features(request.metadata())?;
         let tag = decode_client_admission_tag(request.get_ref().client_admission_tag.as_ref())?;
         let request = self.unary_request(request, UnaryBudget::Message(32))?;
         let lease = decode_generation_lease(&request.body.generation_lease)?;
@@ -53,6 +54,7 @@ impl DataService {
     }
 
     pub(super) async fn publish_pages(&self, request: Request<proto::PublishRequest>) -> Result<Response<Replies<proto::PublicationReplyPage>>, Status> {
+        self.require_keyed_write_features(request.metadata())?;
         let UnaryRequest { admitted, metadata, body, controls, .. } =
             self.unary_request(request, UnaryBudget::Uncharged)?;
         let tag = decode_client_admission_tag(body.client_admission_tag.as_ref())?;

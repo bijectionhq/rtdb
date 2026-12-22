@@ -28,6 +28,7 @@ use family_subjects::FamilySubjects;
 
 use rtdb_adapter_api::evidence::edep;
 use crate::protocol::status::observe_wire_edep;
+use rtdb_adapter_api::requirement::{REQUIRE_HEADER, Requirement, SERVED_REVISION_FEATURE, ServedRevisions};
 use rtdb_adapter_api::status::invalid_request_status;
 use crate::protocol::database::to_wire;
 use std::{
@@ -55,7 +56,7 @@ use crate::protocol::{
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, forbidden_status, internal_status, read_status, status_from_anomaly,
-        RefusalVerbExt as _, status_from_external, status_from_refusal, unsettled_write_status, unavailable_status, unsupported_status,
+        RefusalVerbExt as _, status_from_external, status_from_refusal, unmet_requirement_status, unsettled_write_status, unavailable_status, unsupported_status,
     },
 };
 use rtdb_auth::chain::ChainAdmission;
@@ -87,7 +88,6 @@ use rtdb_adapter_api::typed::planning::{PlanSelector, plan_join_order_answer_to_
 
 /// The largest request or reply message the service decodes or encodes.
 pub const MAX_MESSAGE_BYTES: usize = crate::protocol::change_feed::MAX_GRPC_MESSAGE_BYTES;
-const REQUIRE_FEATURES: &str = "x-rtdb-require";
 const GRPC_TIMEOUT_HEADER: &str = "grpc-timeout";
 const READ_INDEX_HEADER: &str = "x-rtdb-read-index-bin";
 const READ_INDEX_COVERING_HEADER: &str = "x-rtdb-read-index-covering-bin";
@@ -518,33 +518,35 @@ fn advertised_capabilities(owner_feeds: bool, family_subjects: bool, owner_count
 }
 
 fn require_features(metadata: &MetadataMap, owner_feeds: bool, family_subjects: bool, owner_counters: bool) -> Result<(), Status> {
-    for value in metadata.get_all(REQUIRE_FEATURES).iter() {
+    for value in metadata.get_all(REQUIRE_HEADER).iter() {
         let names = value.to_str().map_err(|_| invalid_request_status("invalid x-rtdb-require metadata"))?;
         for name in names.split(',').map(str::trim).filter(|name| !name.is_empty()) {
+            let name = match Requirement::parse(name) {
+                Some(Requirement::Feature(name)) => name,
+                Some(Requirement::ServedRevision(accepted)) => {
+                    require_served_revision(&accepted, verbs::served_revision())?;
+                    continue;
+                }
+                None => return Err(invalid_request_status("invalid served revisions in x-rtdb-require metadata")),
+            };
             if !listener_supports_feature(name, owner_feeds, family_subjects, owner_counters)
                 || !verbs::data_features().iter().any(|feature| feature == name)
             {
-                let message = "A required Data feature is unavailable";
-                let refusal = proto::Refusal::new(
-                    Reason::Unsupported(proto::refusal::Unsupported { feature: name.into() }),
-                    RefusalEffect::NotApplied,
-                );
-                let status = crate::protocol::status::status_with_metadata(
-                    tonic::Code::FailedPrecondition, message, refusal, MetadataMap::new(),
-                );
-                use rtdb_wire::error::v1::{Error, ErrorDiagnostics, ErrorKind, OutcomeEffect};
-                let detail = Error {
-                    kind: ErrorKind::Unsupported.into(),
-                    message: message.into(),
-                    feature: Some(name.into()),
-                    diagnostics: Some(ErrorDiagnostics { effect: OutcomeEffect::NotApplied.into(), ..Default::default() }),
-                    ..Default::default()
-                };
-                return Err(rtdb_wire::grpc::with_error_detail(status, detail));
+                return Err(unmet_requirement_status(name, "A required Data feature is unavailable".into()));
             }
         }
     }
     Ok(())
+}
+
+/// `served` is the commit compiled into this process, so no reconnect or pool change can come between this check and
+/// the work the process then does.
+fn require_served_revision(accepted: &ServedRevisions, served: &str) -> Result<(), Status> {
+    if accepted.accepts(served) {
+        return Ok(());
+    }
+    let served = if served.is_empty() { "no stated revision" } else { served };
+    Err(unmet_requirement_status(SERVED_REVISION_FEATURE, format!("This process serves {served}, and the call requires {accepted}")))
 }
 
 /// Opens a data client over the peer relay to the writer's node.
@@ -596,8 +598,8 @@ fn relayed<T>(metadata: &MetadataMap, message: T) -> Request<T> {
             request.metadata_mut().insert(header, value.clone());
         }
     }
-    for value in metadata.get_all(REQUIRE_FEATURES).iter() {
-        request.metadata_mut().append(REQUIRE_FEATURES, value.clone());
+    for value in metadata.get_all(REQUIRE_HEADER).iter() {
+        request.metadata_mut().append(REQUIRE_HEADER, value.clone());
     }
     request
 }
@@ -827,6 +829,12 @@ impl DataService {
 
     fn require_features(&self, metadata: &MetadataMap) -> Result<(), Status> {
         require_features(metadata, self.supports_owner_feeds(), self.family_member_routing().is_some(), self.supports_owner_counters())
+    }
+
+    /// The requirements of a write under a retry key. They are judged before the key's receipt is read, so a refusal
+    /// leaves open whether an earlier attempt under the key was applied.
+    pub(super) fn require_keyed_write_features(&self, metadata: &MetadataMap) -> Result<(), Status> {
+        self.require_features(metadata).map_err(unsettled_write_status)
     }
 
     pub(super) fn admit_controls(&self, metadata: &MetadataMap, acquire_scan_permit: bool) -> Result<RequestControls, Status> {
@@ -2069,7 +2077,7 @@ impl DataService {
         if rtdb_effects::buggify!("adapter_server.data.yield_before_submit", 100_000) {
             rtdb_effects::yield_now().await;
         }
-        self.require_features(request.metadata())?;
+        self.require_keyed_write_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let controls = self.admit_controls(request.metadata(), false)?;
         let deadline = controls.deadline;
@@ -2625,10 +2633,10 @@ mod tests {
     #[test]
     fn required_feature_headers_are_forwarded_and_refuse_with_the_missing_name() {
         let mut metadata = MetadataMap::new();
-        metadata.append(REQUIRE_FEATURES, "typed.describe, typed.stage-lease, typed.speculative-read, typed.submit-epochs".parse().unwrap());
-        metadata.append(REQUIRE_FEATURES, OWNER_RELAY_FEATURE.parse().unwrap());
+        metadata.append(REQUIRE_HEADER, "typed.describe, typed.stage-lease, typed.speculative-read, typed.submit-epochs".parse().unwrap());
+        metadata.append(REQUIRE_HEADER, OWNER_RELAY_FEATURE.parse().unwrap());
         require_features(&metadata, true, false, false).unwrap();
-        metadata.append(REQUIRE_FEATURES, "typed.total-frame, typed.future".parse().unwrap());
+        metadata.append(REQUIRE_HEADER, "typed.total-frame, typed.future".parse().unwrap());
 
         let forwarded = relayed(&metadata, ());
         let error = require_features(forwarded.metadata(), true, false, false).unwrap_err();
@@ -2639,6 +2647,75 @@ mod tests {
         let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
         assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == "typed.future"));
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+    }
+
+    fn commits(digits: &[char]) -> ServedRevisions {
+        ServedRevisions::new(digits.iter().map(|digit| digit.to_string().repeat(40))).unwrap()
+    }
+
+    #[test]
+    fn a_served_revision_requirement_admits_each_listed_build_and_names_the_one_it_refuses() {
+        let (a, b, c) = ("a".repeat(40), "b".repeat(40), "c".repeat(40));
+        let upgrade = commits(&['a', 'b']);
+        require_served_revision(&upgrade, &a).unwrap();
+        require_served_revision(&upgrade, &b).unwrap();
+        assert!(require_served_revision(&commits(&['b']), &a).is_err());
+        for served in [c.as_str(), ""] {
+            let error = require_served_revision(&upgrade, served).unwrap_err();
+            assert_eq!(error.code(), tonic::Code::FailedPrecondition);
+            assert!(error.message().contains(if served.is_empty() { "no stated revision" } else { served }));
+            assert!(error.message().contains(&upgrade.to_string()));
+            let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
+            assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == SERVED_REVISION_FEATURE));
+            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+        }
+    }
+
+    #[test]
+    fn a_relayed_call_carries_every_served_revision_set_and_the_receiver_judges_each() {
+        assert!(advertised_capabilities(false, false, false).features.iter().any(|name| name == SERVED_REVISION_FEATURE));
+        let mut metadata = MetadataMap::new();
+        metadata.append(REQUIRE_HEADER, format!("typed.describe, {SERVED_REVISION_FEATURE}").parse().unwrap());
+        require_features(relayed(&metadata, ()).metadata(), false, false, false).unwrap();
+
+        // No build is both, so one of the two sets refuses in every process that runs this.
+        metadata.append(REQUIRE_HEADER, commits(&['a']).to_string().parse().unwrap());
+        metadata.append(REQUIRE_HEADER, commits(&['b']).to_string().parse().unwrap());
+        let forwarded = relayed(&metadata, ());
+        assert_eq!(forwarded.metadata().get_all(REQUIRE_HEADER).iter().count(), 3);
+        let error = require_features(forwarded.metadata(), false, false, false).unwrap_err();
+        assert_eq!(error.code(), tonic::Code::FailedPrecondition);
+
+        let mut malformed = MetadataMap::new();
+        malformed.append(REQUIRE_HEADER, format!("{SERVED_REVISION_FEATURE}=abc").parse().unwrap());
+        let error = require_features(&malformed, false, false, false).unwrap_err();
+        assert_eq!(error.code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
+    fn an_unmet_requirement_leaves_an_earlier_keyed_write_unsettled() {
+        for error in [
+            require_served_revision(&commits(&['a']), &"b".repeat(40)).unwrap_err(),
+            unmet_requirement_status("typed.future", "A required Data feature is unavailable".into()),
+        ] {
+            let expected = crate::protocol::status::decode_status_refusal(&error).unwrap().reason;
+            let code = error.code();
+            let feature = |error: &Status| {
+                let wire = error.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap();
+                rtdb_wire::error::v1::Error::decode(wire).unwrap().feature
+            };
+            let named = feature(&error);
+            let unsettled = unsettled_write_status(error);
+            let refusal = crate::protocol::status::decode_status_refusal(&unsettled).unwrap();
+            assert_eq!(unsettled.code(), code);
+            assert_eq!(refusal.reason, expected);
+            assert_eq!(refusal.effect(), proto::refusal::Effect::MayHaveApplied);
+            assert_eq!(feature(&unsettled), named);
+            assert_eq!(
+                rtdb_wire::grpc::decode_status_anomaly(&unsettled).unwrap().effect(),
+                rtdb_value::error::OutcomeEffect::MayHaveApplied,
+            );
+        }
     }
 
     #[test]
@@ -2773,7 +2850,7 @@ mod tests {
     #[test]
     fn owner_relay_is_negotiated_only_where_both_feed_handlers_are_available() {
         let mut metadata = MetadataMap::new();
-        metadata.append(REQUIRE_FEATURES, OWNER_RELAY_FEATURE.parse().unwrap());
+        metadata.append(REQUIRE_HEADER, OWNER_RELAY_FEATURE.parse().unwrap());
         for (path, route) in [
             (data_paths::CHANGES, Route::OwnerChanges),
             (data_paths::SEALED_CHANGES, Route::OwnerSealedChanges),
@@ -2800,7 +2877,7 @@ mod tests {
     #[test]
     fn family_relay_requires_the_target_member_listener() {
         let mut metadata = MetadataMap::new();
-        metadata.append(REQUIRE_FEATURES, FAMILY_RELAY_FEATURE.parse().unwrap());
+        metadata.append(REQUIRE_HEADER, FAMILY_RELAY_FEATURE.parse().unwrap());
         for path in [data_paths::FAMILY_MEMBER_PAGE, data_paths::DESCENDANT_BINDING_PROBE] {
             assert_eq!(DataService::route(path), Some(Route::FamilyMember));
             assert_eq!(rtdb_adapter_api::pool_relay::authorized_pool_feature(path), Some(FAMILY_RELAY_FEATURE));
@@ -2831,14 +2908,14 @@ mod tests {
             let reply = advertised_capabilities(owner, false, false);
             let decoded = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
             let mut metadata = MetadataMap::new();
-            metadata.append(REQUIRE_FEATURES, required.parse().unwrap());
+            metadata.append(REQUIRE_HEADER, required.parse().unwrap());
             if owner {
-                metadata.append(REQUIRE_FEATURES, OWNER_RELAY_FEATURE.parse().unwrap());
+                metadata.append(REQUIRE_HEADER, OWNER_RELAY_FEATURE.parse().unwrap());
             }
             let forwarded = relayed(&metadata, ());
             for name in required.split(',') {
                 assert_eq!(decoded.features.iter().filter(|feature| feature.as_str() == name).count(), 1);
-                assert!(forwarded.metadata().get_all(REQUIRE_FEATURES).iter()
+                assert!(forwarded.metadata().get_all(REQUIRE_HEADER).iter()
                     .any(|value| value.to_str().unwrap().split(',').any(|feature| feature == name)));
             }
             require_features(forwarded.metadata(), owner, false, false).unwrap();
@@ -4147,7 +4224,7 @@ mod tests {
         let mut wire_req = Request::new(
             plan_join_order_request_to_wire("orders".into(), to_wire(db_id), None, PlanSelector::Head, 0, &req).unwrap(),
         );
-        wire_req.metadata_mut().insert(REQUIRE_FEATURES, PLAN_JOIN_ORDER_FEATURE.parse().unwrap());
+        wire_req.metadata_mut().insert(REQUIRE_HEADER, PLAN_JOIN_ORDER_FEATURE.parse().unwrap());
         let reply = client.plan_join_order(wire_req).await.unwrap().into_inner();
         let Some(proto::plan_join_order_reply::Outcome::Plan(answer)) = reply.outcome else {
             panic!("expected plan answer");

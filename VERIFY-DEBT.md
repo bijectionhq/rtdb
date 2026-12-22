@@ -1626,3 +1626,11 @@ Written, not run (no cargo, no terraform under the owner rule):
   `append-witness` caller shell remain unexecuted after the stamp and entry move.
   Verus checks the writer epoch and physical stamp in the prepared append,
   using RTDB's local physical-position carrier for the Logkeeper number.
+- `feat(adapter): hold each Data call to the RTDB commits its caller accepts`.
+  Written and unrun: `cargo test --locked -p rtdb-adapter-api requirement`,
+  `cargo test --locked -p rtdb-adapter-server served_revision`,
+  `cargo test --locked -p rtdb-adapter-server an_unmet_requirement_leaves_an_earlier_keyed_write_unsettled`,
+  `cargo test --locked -p rtdb-adapter-server a_cell_call_keeps_ignoring_plain_data_features`
+  and `python3.14 -m unittest rust/release/test_build.py` for the capability list.
+  The shell rules that read `data/service.rs`, `data/service/publication.rs`, `cell/service.rs`, `protocol/status.rs`, `verbs.rs` or `capabilities.json` need a rerun, including `owner-feed-routed`, `suspension`, `staged-publication`, `speculative-submit-settlement` and `home-unit-prefix`.
+  No test sends a keyed write through a pool that changes process between its attempts, and no build with `RTDB_REVISION` set has judged a set.
