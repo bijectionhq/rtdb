@@ -241,13 +241,47 @@ resource "aws_s3_bucket_policy" "recovery_serving" {
         Resource  = ["${local.serving_recovery_arn}/*"]
         Condition = { Null = { "s3:if-match" = "true", "s3:if-none-match" = "true" } }
       },
+      # As on every storage bucket, a put without encryption headers takes the bucket's KMS default (`storage.tf`).
+      {
+        Sid       = "DenyServingRecoveryOtherEncryption"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:PutObject"]
+        Resource  = ["${local.serving_recovery_arn}/*"]
+        Condition = {
+          StringNotEqualsIfExists = { "s3:x-amz-server-side-encryption" = "aws:kms" }
+          Null                    = { "s3:x-amz-server-side-encryption" = "false" }
+        }
+      },
       {
         Sid       = "DenyServingRecoveryOtherKey"
         Effect    = "Deny"
         Principal = "*"
         Action    = ["s3:PutObject"]
         Resource  = ["${local.serving_recovery_arn}/*"]
-        Condition = { StringNotEqualsIfExists = { "s3:x-amz-server-side-encryption-aws-kms-key-id" = aws_kms_key.domain.arn } }
+        Condition = {
+          StringNotEqualsIfExists = { "s3:x-amz-server-side-encryption-aws-kms-key-id" = aws_kms_key.domain.arn }
+          Null                    = { "s3:x-amz-server-side-encryption-aws-kms-key-id" = "false" }
+        }
+      },
+      {
+        Sid       = "DenyServingRecoveryEncryptionWithoutDomainKey"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:PutObject"]
+        Resource  = ["${local.serving_recovery_arn}/*"]
+        Condition = {
+          StringEquals = { "s3:x-amz-server-side-encryption" = "aws:kms" }
+          Null         = { "s3:x-amz-server-side-encryption-aws-kms-key-id" = "true" }
+        }
+      },
+      {
+        Sid       = "DenyServingRecoveryCustomerKeys"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:PutObject"]
+        Resource  = ["${local.serving_recovery_arn}/*"]
+        Condition = { Null = { "s3:x-amz-server-side-encryption-customer-algorithm" = "false" } }
       },
       ], [
       for sid, boundary in local.member_node_boundaries : {

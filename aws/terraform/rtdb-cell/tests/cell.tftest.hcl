@@ -1677,6 +1677,29 @@ run "every_node_of_a_shipping_cell_seals_into_its_encrypted_serving_bucket" {
     error_message = "Every principal but the Cell's node roles is denied the serving recovery bucket."
   }
   assert {
+    condition = {
+      for statement in jsondecode(aws_s3_bucket_policy.recovery_serving[0].policy).Statement : statement.Sid => jsonencode(statement.Condition)
+      if statement.Effect == "Deny" && strcontains(jsonencode(try(statement.Condition, {})), "s3:x-amz-server-side-encryption")
+      } == {
+      DenyServingRecoveryOtherEncryption = jsonencode({
+        StringNotEqualsIfExists = { "s3:x-amz-server-side-encryption" = "aws:kms" }
+        Null                    = { "s3:x-amz-server-side-encryption" = "false" }
+      })
+      DenyServingRecoveryOtherKey = jsonencode({
+        StringNotEqualsIfExists = { "s3:x-amz-server-side-encryption-aws-kms-key-id" = aws_kms_key.domain.arn }
+        Null                    = { "s3:x-amz-server-side-encryption-aws-kms-key-id" = "false" }
+      })
+      DenyServingRecoveryEncryptionWithoutDomainKey = jsonencode({
+        StringEquals = { "s3:x-amz-server-side-encryption" = "aws:kms" }
+        Null         = { "s3:x-amz-server-side-encryption-aws-kms-key-id" = "true" }
+      })
+      DenyServingRecoveryCustomerKeys = jsonencode({
+        Null = { "s3:x-amz-server-side-encryption-customer-algorithm" = "false" }
+      })
+    }
+    error_message = "A serving recovery put without encryption headers takes the bucket's KMS default; one that names another encryption or key is denied."
+  }
+  assert {
     condition = (
       contains([for g in jsondecode(output.pool_contract.grants.node) : g.Sid], "ServingRecoveryObjects") &&
       contains([for g in jsondecode(output.pool_contract.grants.node) : g.Sid], "ServingRecoveryList") &&
