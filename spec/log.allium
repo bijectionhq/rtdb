@@ -388,6 +388,9 @@
 -- Seals, control-only writes and restore exposure carry the floor and both collection fields.
 -- Public control edits require the entire matched object to be public and every observed field to equal its decoding.
 -- The administrative reader selects the restore base for evidence. Neither the base nor the working view confers public write authority.
+-- Every compact restore marker follows its cap. Ascending words store the cap and marker without an instant.
+-- Descending words store the marker and cap followed by a signed instant at a positive cap.
+-- Equal endpoints and an explicit lower timestamp endpoint have no representation.
 -- The private wrapper's 73-byte header holds a 20-byte private tag, a phase, a 16-byte revision, a 32-byte retry and a four-byte base length.
 -- Only the stored base supplies the predecessor epoch for reopening, private seals and exposure.
 -- A phase-zero claim stores only that nonempty base. Both views select it.

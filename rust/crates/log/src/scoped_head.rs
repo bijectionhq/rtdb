@@ -2,6 +2,7 @@ mod annex_records;
 mod annex_step;
 mod cut;
 mod evidence;
+mod marks;
 mod restore;
 mod revision;
 use restore::PendingRestore;
@@ -1106,20 +1107,6 @@ impl ScopedHeadRegisters {
     }
 }
 
-fn take_option<T, const N: usize>(bytes: &mut &[u8], parse: impl FnOnce([u8; N]) -> T) -> Option<Option<T>> {
-    let (tag, rest) = bytes.split_first()?;
-    *bytes = rest;
-    match tag {
-        0 => Some(None),
-        1 => {
-            let (field, rest) = bytes.split_first_chunk::<N>()?;
-            *bytes = rest;
-            Some(Some(parse(*field)))
-        }
-        _ => None,
-    }
-}
-
 /// The Logkeeper head, writer installation epoch and cut evidence share a conditional put.
 pub(crate) fn decode(bytes: &[u8]) -> Option<(HeadRecord, u64, RecordedCut, &[u8], HeadVersion)> {
     let (_, epoch, bytes) = split_birth(bytes)?;
@@ -1213,10 +1200,6 @@ pub fn decode_private_restore_head(bytes: &[u8]) -> Option<HeadRecord> {
     decode_head_record(working)
 }
 
-fn put_option(out: &mut Vec<u8>, present: bool) {
-    out.push(u8::from(present));
-}
-
 impl BirthEvidence<'_> {
     fn after_seal(self, head: &Head, epoch: u64) -> Self {
         let epoch_predecessor = match head {
@@ -1245,19 +1228,12 @@ fn decode_restores(db: &DbRef, bytes: &[u8], facts: &dyn FrameFacts, replication
     let previous = last.previous_marker().map_or(0, |marker| marker.0);
     let mut prior = Vec::with_capacity(count.min(64));
     for _ in 0..count {
-        let (at, next) = rest.split_first_chunk::<8>().ok_or_else(corrupted)?;
-        let at = u64::from_be_bytes(*at);
-        let (pos, mut next) = next.split_first_chunk::<8>().ok_or_else(corrupted)?;
-        let position = u64::from_be_bytes(*pos);
-        let time = take_option(&mut next, i64::from_be_bytes).ok_or_else(corrupted)?;
-        rest = next;
-        if at <= position || (position == 0 && time.is_some())
-            || prior.last().is_some_and(|older: &RestoreMark| older.at > position)
-        {
+        let (mark, next) = marks::split(rest).ok_or_else(corrupted)?;
+        if prior.last().is_some_and(|older: &RestoreMark| older.at > mark.position) {
             return Err(corrupted());
         }
-        let cap = time.map_or(rtdb_value::timestamp::Timestamp::MIN, rtdb_value::timestamp::Timestamp);
-        prior.push(RestoreMark { position, cap, at });
+        prior.push(mark);
+        rest = next;
     }
     if !rest.is_empty() || !valid_restore_boundary(previous, last.cap_position().0, prior.last().map(|mark| mark.at)) {
         return Err(corrupted());
@@ -1313,12 +1289,8 @@ fn encode_restores(
     out.extend_from_slice(&sealed_len.to_be_bytes());
     out.extend_from_slice(&sealed_bytes);
     out.extend_from_slice(&count.to_be_bytes());
-    for mark in &prior {
-        out.extend_from_slice(&mark.at.to_be_bytes());
-        out.extend_from_slice(&mark.position.to_be_bytes());
-        let time = mark.cap_time_micros();
-        put_option(&mut out, time.is_some());
-        if let Some(time) = time { out.extend_from_slice(&time.to_be_bytes()); }
+    for mark in prior {
+        if !marks::append(&mut out, mark) { return Err(crate::log_error(Refusal::Corrupted)); }
     }
     decode_restores(db, &out, facts, replication)?;
     Ok(out)
@@ -2196,6 +2168,28 @@ mod tests {
         let installed = staged.clone();
         assert_eq!(revision::stamp(Some(&before), &mut staged), Err(revision::Failure::Exhausted));
         assert_eq!(staged, installed);
+    }
+
+    #[test]
+    fn compact_restore_times_follow_only_descending_endpoint_words() {
+        use rtdb_value::timestamp::Timestamp;
+        let first = RestoreMark { position: 0, at: 4, cap: Timestamp(i64::MIN) };
+        let second = RestoreMark { position: 5, at: 8, cap: Timestamp(-3) };
+        let mut bytes = Vec::new();
+        assert!(marks::append(&mut bytes, first));
+        assert!(marks::append(&mut bytes, second));
+        assert_eq!(bytes.len(), 40);
+        let (a, rest) = marks::split(&bytes).unwrap();
+        assert_eq!((a, rest.len()), (first, 24));
+        assert_eq!(&rest[..8], &8u64.to_be_bytes());
+        assert_eq!(marks::split(rest), Some((second, &[][..])));
+        for n in 0..24 { assert_eq!(marks::split(&rest[..n]), None); }
+        bytes[32..].copy_from_slice(&i64::MIN.to_be_bytes());
+        assert_eq!(marks::split(&bytes[16..]), None);
+        bytes[32..].copy_from_slice(&0i64.to_be_bytes());
+        bytes[24..32].copy_from_slice(&0u64.to_be_bytes());
+        assert_eq!(marks::split(&bytes[16..]), None);
+        assert_eq!(marks::split(&[0; 16]), None);
     }
 
     #[test]

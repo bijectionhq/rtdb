@@ -9,7 +9,7 @@ use crate::head_word as big_endian;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(super) const TAG: &[u8; revision::PREFIX - 1] = b"rtdb/head-current/v2";
+pub(super) const TAG: &[u8; revision::PREFIX - 1] = b"rtdb/head-current/v3";
 pub(super) const PLAIN: u8 = 0;
 pub(super) const CHAINED: u8 = 1;
 const EPOCH: usize = 37;

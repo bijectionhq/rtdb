@@ -12,6 +12,16 @@ mod timestamp;
 #[path = "../../../rust/crates/history/src/basis/interval.rs"]
 mod interval;
 
+pub mod lineage {
+    pub use super::interval::RestoreMark;
+}
+
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+mod head_word;
+
+#[path = "../../../rust/crates/log/src/scoped_head/marks.rs"]
+mod marks;
+
 pub mod basis {
     pub use super::interval::{RestoreLink, UndoneSpan};
 }
@@ -29,6 +39,28 @@ use timestamp::Timestamp;
 use vstd::prelude::*;
 
 verus! {
+
+/// A stored historical mark is followed by arbitrary further marks.
+/// Recover both the complete change-feed answer and the next byte.
+fn compact_field(mark: RestoreMark, suffix: &[u8]) -> (out: Option<(RestoreMark, usize)>)
+    ensures
+        out is Some <==> mark.position < mark.at && (mark.position != 0 || mark.cap.0 == i64::MIN),
+        out matches Some((read, count)) ==> read == mark
+            && count == if mark.cap.0 == i64::MIN { 16int } else { 24int },
+{
+    let mut bytes = Vec::new();
+    if !marks::append(&mut bytes, mark) { return None; }
+    assert(bytes@ =~= marks::frame(mark));
+    let count = bytes.len();
+    bytes.extend_from_slice(suffix);
+    proof {
+        assert(bytes@ =~= marks::frame(mark) + suffix@);
+        marks::recover(mark, suffix@);
+    }
+    let (read, rest) = marks::split(&bytes)?;
+    assert(rest@ == suffix@);
+    Some((read, count))
+}
 
 fn projected_time(mark: RestoreMark, commit: Option<Timestamp>) {
     let saved = mark.link(commit);

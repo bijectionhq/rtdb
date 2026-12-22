@@ -1,5 +1,5 @@
 {
-  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior.",
+  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. The scoped head stores one mark in two or three words. Strict endpoint order signals a following instant and decoding preserves an arbitrary suffix. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior.",
   "flags": [
     "--edition",
     "2024",
@@ -21,6 +21,14 @@
     "rust/crates/adapter-server/src/cell/heads/route/seal_history.rs"
   ],
   "required_functions": {
+    "proof::compact_field": "verification/verus/restore_spans/proof.rs",
+    "proof::marks::recover": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marks::append": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marks::split": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::head_word::encode": "rust/crates/value/src/big_endian.rs",
+    "proof::head_word::split": "rust/crates/value/src/big_endian.rs",
+    "proof::head_word::value_bytes": "rust/crates/value/src/big_endian.rs",
+    "proof::head_word::bytes_value": "rust/crates/value/src/big_endian.rs",
     "proof::projected_time": "verification/verus/restore_spans/proof.rs",
     "proof::exact_span": "verification/verus/restore_spans/proof.rs",
     "proof::adjacent_marker": "verification/verus/restore_spans/proof.rs",
@@ -125,6 +133,91 @@
         {
           "file": "rust/crates/history/src/basis/interval.rs",
           "function": "newest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mark_equal": {
+      "defect": "Treat equal endpoints as the untimed form.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "    if a < b {\n        let mark",
+          "replace": "    if a <= b {\n        let mark"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mark_genesis": {
+      "defect": "Admit a data time at version zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "if a == b || b == 0 { return None; }",
+          "replace": "if a == b { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mark_min": {
+      "defect": "Alias an explicit lower timestamp endpoint to an untimed mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "if time as i64 == i64::MIN { return None; }",
+          "replace": "if false { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "split",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "mark_order": {
+      "defect": "Keep a timestamp after ascending endpoints, which mark the end of an untimed record.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "bytes.extend_from_slice(&word::encode(mark.at));\n        bytes.extend_from_slice(&word::encode(mark.position));",
+          "replace": "bytes.extend_from_slice(&word::encode(mark.position));\n        bytes.extend_from_slice(&word::encode(mark.at));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "append",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "mark_suffix": {
+      "defect": "Consume the next marker along with this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "return Some((mark, tail));",
+          "replace": "return Some((mark, &tail[..0]));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "split",
           "category": "postcondition not satisfied"
         }
       ]

@@ -932,6 +932,8 @@ rust/crates/tx/src/transact/refusal_label.rs	receipt_visibility	verus	keep	r-w1-
 rust/crates/tx/src/transact/receipts/retained.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/value/src/retry_identity/slot.rs	receipt_visibility	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained complete retry-slot equality at the selected row	design	active
 rust/crates/typed/src/judge/judge_step.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
+rust/crates/log/src/scoped_head/marks.rs	restore_spans	verus	keep	r-w1-core	Ordered restore marker bytes preserve the exact cap, marker and optional cap instant [N-T, A9]	design	active
+rust/crates/value/src/big_endian.rs	restore_spans	verus	keep	r-w1-core	Ordered restore marker bytes preserve the exact cap, marker and optional cap instant [N-T, A9]	design	active
 rust/crates/history/src/basis/interval.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 rust/crates/fold-persisted/src/history/restore/chain.rs	restore_spans	verus	keep	r-w1-core	Checkpoint restore acceptance equals full-history admission [N-T, A9]	design	active
 rust/crates/value/src/varint.rs	staged_payload	verus	keep	r-w1-core	Measure optional publication messages with exactly the bytes the wire encoder appends [P7-05]	design	active
