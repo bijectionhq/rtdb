@@ -329,7 +329,7 @@ fn retained_probe<F: Fn() -> Option<canonical::CanonicalRequest>>(
 /// No equality of the proposal, footprint, staged receipt, pending owner,
 /// write or caller is assumed.
 fn staged_origin<F: Fn() -> Option<canonical::CanonicalRequest>>(
-    owner: &identity::TxKey, proposed: cut::TimedCut, footprint: Option<u64>,
+    owner: &identity::TxKey, last: cut::TimedCut, proposed: cut::TimedCut, footprint: Option<u64>,
     write: position::TransactionKey, tx: &Staged,
     metadata: cut::TimedCut, previous: Option<position::TransactionKey>, expected: Option<position::TransactionKey>,
     database: [u8; 16], caller: &Submitted<F>, at: u64, offset: i64,
@@ -338,12 +338,12 @@ fn staged_origin<F: Fn() -> Option<canonical::CanonicalRequest>>(
 {
     let receipt = tx.receipt.source.timed_cut();
     let time = tx.receipt.source.system_time;
-    let placed = order::candidate_position(proposed, line::Version(tx.version), footprint);
+    let placed = order::candidate_position(last, proposed, line::Version(tx.version), footprint);
     let owned = owner.matches_staged(proposed, write, tx.receipt.source, tx.receipt.namespace);
     let adopt = identity::matches_cut(proposed, receipt, write);
     assert(adopt.is_none() == (proposed == receipt && proposed.basis.version.0 > i64::MAX));
     assert((placed.is_some() && owned) == (
-        proposed == receipt && tx.receipt.source.basis.version.0 == tx.version && !tx.receipt.source.request_local()
+        proposed.after(last) && proposed == receipt && tx.receipt.source.basis.version.0 == tx.version && !tx.receipt.source.request_local()
         && (footprint.is_none() || footprint == Some(tx.version))
         && write.tx_id.0 as int == tx.version as int && write.system_time == time
         && owner.namespace == tx.receipt.namespace && owner.key.wire() == tx.receipt.source.key.wire()));

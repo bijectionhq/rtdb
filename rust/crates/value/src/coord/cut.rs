@@ -74,7 +74,33 @@ pub struct TimedCut {
     pub system_time: Timestamp,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl TimedCut {
+        /// Later in the same log, and at no earlier system time. The placeholder of a log without a decision has no time.
+        pub open spec fn after(self, previous: Self) -> bool {
+            &&& self.basis.database.0 == previous.basis.database.0
+            &&& previous.basis.version.0 < self.basis.version.0
+            &&& previous.basis.version.0 > 0 ==> previous.system_time.0 <= self.system_time.0
+        }
+    }
+}
+
 impl TimedCut {
+    /// Whether a decision at this cut may follow the one at `previous`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.after(previous)))]
+    pub fn follows(self, previous: Self) -> bool {
+        if previous.basis.position() >= self.basis.position()
+            || !self.basis.is_at(previous.basis.database_id(), self.basis.position())
+        {
+            return false;
+        }
+        match previous.predecessor_time() {
+            Some(last) => last.0 <= self.system_time.0,
+            None => true,
+        }
+    }
+
     /// A decision and any subsequent controls share one version line.
     /// The latest applied control may lag a speculative decision.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

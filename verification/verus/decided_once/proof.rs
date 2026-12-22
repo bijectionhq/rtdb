@@ -639,6 +639,90 @@ fn decides_at_its_own_head(
     out
 }
 
+/// The system time of each decision of a log. A control frame has none.
+pub type Times = spec_fn(nat) -> Option<Timestamp>;
+
+/// System time does not go back along the first `end` positions of a log.
+pub open spec fn rises(times: Times, end: nat) -> bool {
+    forall|p: nat, q: nat| 0 < p <= q <= end && (#[trigger] times(p)) is Some && (#[trigger] times(q)) is Some ==>
+        (times(p)->0).0 <= (times(q)->0).0
+}
+
+/// And `cut` is at or after every decision through it.
+pub open spec fn dated(times: Times, cut: TimedCut) -> bool {
+    &&& rises(times, cut.basis.version.0 as nat)
+    &&& forall|p: nat| 0 < p <= cut.basis.version.0 && (#[trigger] times(p)) is Some ==>
+        (times(p)->0).0 <= cut.system_time.0
+}
+
+/// The next decision after `previous` keeps the log in order.
+proof fn a_decision_does_not_go_back(times: Times, previous: TimedCut, cut: TimedCut)
+    requires
+        dated(times, previous),
+        cut.after(previous),
+        forall|p: nat| previous.basis.version.0 < p < cut.basis.version.0 ==> (#[trigger] times(p)) is None,
+        times(cut.basis.version.0 as nat) == Some(cut.system_time),
+    ensures dated(times, cut),
+{
+    let before = previous.basis.version.0 as nat;
+    let at = cut.basis.version.0 as nat;
+    assert forall|p: nat| 0 < p <= at && (#[trigger] times(p)) is Some implies (times(p)->0).0 <= cut.system_time.0 by {
+        if p <= before { assert((times(p)->0).0 <= previous.system_time.0); } else { assert(p == at); }
+    }
+    assert forall|p: nat, q: nat| 0 < p <= q <= at && (#[trigger] times(p)) is Some && (#[trigger] times(q)) is Some
+        implies (times(p)->0).0 <= (times(q)->0).0 by {
+        if q > before { assert(q == at); }
+    }
+}
+
+/// `Speculation::unpublished` asks this of every decision before it is sealed. `last` is the last decision in flight, or
+/// the head's cut when none is, so by induction the whole log of every writer is in order.
+fn appends_in_time(last: TimedCut, cut: TimedCut, times: Ghost<Times>) -> (out: bool)
+    requires
+        dated(times@, last),
+        forall|p: nat| last.basis.version.0 < p < cut.basis.version.0 ==> (#[trigger] (times@)(p)) is None,
+        (times@)(cut.basis.version.0 as nat) == Some(cut.system_time),
+    ensures out ==> dated(times@, cut),
+{
+    let out = cut.follows(last);
+    proof { if out { a_decision_does_not_go_back(times@, last, cut); } }
+    out
+}
+
+/// A replay takes the same step, so the head of a new or a recovered writer is at or after every decision of the log. An
+/// image that takes the place of a head has its cut (`Held::replaced`).
+fn applies_in_time(held: &Held<Image>, order: &RecordOrder, next: Image, times: Ghost<Times>) -> (out: Option<Held<Image>>)
+    requires
+        dated(times@, held.image().cut),
+        forall|p: nat| held.image().cut.basis.version.0 < p < next.cut.basis.version.0 ==>
+            (#[trigger] (times@)(p)) is None,
+        (times@)(next.cut.basis.version.0 as nat) == Some(next.cut.system_time),
+    ensures out matches Some(head) ==> head.image().cut == next.cut && dated(times@, head.image().cut),
+{
+    let cut = |image: &Image| -> (at: TimedCut) ensures at == image.cut { image.cut };
+    let keep = |next: Image, held: &Image| -> (out: Image)
+        ensures
+            out.cut == next.cut,
+            witness::covering(out.witness.0, held.witness.0),
+            witness::covering(out.witness.0, next.witness.0),
+    {
+        keeping(next, held)
+    };
+    let head = #[verus_spec(with Ghost(cut_of()))] held.appended(Records::of(order), next, cut, keep);
+    let Some(head) = head else { return None };
+    proof { a_decision_does_not_go_back(times@, held.image().cut, next.cut); }
+    Some(head)
+}
+
+/// Above the cut of a head lie only control frames (`folds_a_record`), so the order holds to the end of the log.
+proof fn a_recovered_log_rises(times: Times, cut: TimedCut, end: nat)
+    requires
+        dated(times, cut),
+        forall|p: nat| cut.basis.version.0 < p <= end ==> (#[trigger] times(p)) is None,
+    ensures rises(times, end),
+{
+}
+
 } // verus!
 
 fn main() {}

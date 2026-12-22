@@ -1,5 +1,5 @@
 {
-  "summary": "The production receipt lookup, compaction filter, head replacement, checkpoint and birth bounds are steps of RTDB.Core.DecidedOnce. A lookup answers absence exactly where its slot may be decided: at the head's own cut, with an empty row, above the retry floor. A birth reads its source's receipts through its cut, whole, so a key decided at or below the cut is never decided again. A transaction state changes its head only by the steps of `held`, so its head remembers exactly the decisions of the log it applied, and a lookup there is the check that `DecidedKeys.Judged` of Bijection asks for at each write.",
+  "summary": "The production receipt lookup, compaction filter, head replacement, checkpoint and birth bounds are steps of RTDB.Core.DecidedOnce. A lookup answers absence exactly where its slot may be decided: at the head's own cut, with an empty row, above the retry floor. A birth reads its source's receipts through its cut, whole, so a key decided at or below the cut is never decided again. A transaction state changes its head only by the steps of `held`, so its head remembers exactly the decisions of the log it applied, and a lookup there is the check that `DecidedKeys.Judged` of Bijection asks for at each write. System time does not go back along the log, whichever writer appends.",
   "caller_sources": [
     "rust/crates/tx/src/transact/receipts.rs",
     "rust/crates/tx/src/transact/state.rs",
@@ -65,9 +65,31 @@
     "proof::quiet::reaches_its_decision": "rust/crates/tx/src/replay/quiet.rs",
     "proof::folds_a_record": "verification/verus/decided_once/proof.rs",
     "proof::decides_at_its_own_head": "verification/verus/decided_once/proof.rs",
+    "proof::cut::TimedCut::follows": "rust/crates/value/src/coord/cut.rs",
+    "proof::a_decision_does_not_go_back": "verification/verus/decided_once/proof.rs",
+    "proof::appends_in_time": "verification/verus/decided_once/proof.rs",
+    "proof::applies_in_time": "verification/verus/decided_once/proof.rs",
+    "proof::a_recovered_log_rises": "verification/verus/decided_once/proof.rs",
     "proof::fork_cap::ForkCap::clip": "rust/crates/catalog/src/fork_cap.rs"
   },
   "controls": {
+    "a_decision_before_the_last_one": {
+      "defect": "A writer whose clock went back seals a decision at an earlier system time than the last one, and a later cut hides it from its readers.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "find": "Some(last) => last.0 <= self.system_time.0,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_image_that_lost_a_decision": {
       "defect": "A replay accepts an image that covers a decision's record but stops below it, so its key is decided again.",
       "mutate": [
@@ -192,8 +214,8 @@
       "mutate": [
         {
           "file": "rust/crates/catalog/src/fork_cap.rs",
-          "find": "(time.0 == self.system_time.0 && position <= self.position)\n    }\n\n    /// The cap that",
-          "replace": "(time.0 == self.system_time.0 && position < self.position)\n    }\n\n    /// The cap that"
+          "find": "(time.0 == self.system_time.0 && position <= self.position)\n    }\n\n    /// What the valid-time",
+          "replace": "(time.0 == self.system_time.0 && position < self.position)\n    }\n\n    /// What the valid-time"
         }
       ],
       "expect": [

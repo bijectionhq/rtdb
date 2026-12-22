@@ -38,6 +38,7 @@ verus! {
         closed spec fn ordered(&self) -> bool {
             &&& self.from.basis.database == self.through.basis.database
             &&& self.from.basis.version.0 < self.through.basis.version.0
+            &&& self.through.after(self.from)
         }
     }
 
@@ -111,7 +112,8 @@ impl<H> Held<H> {
         ensures
             out is Some <==> records.span() == (at(self.image()), at(next)),
             out matches Some(held) ==> keep.ensures((next, &self.image()), held.image())
-                && at(self.image()).basis.version.0 < at(next).basis.version.0,
+                && at(self.image()).basis.version.0 < at(next).basis.version.0
+                && at(next).after(at(self.image())),
     ))]
     pub(super) fn appended<Cut: Fn(&H) -> TimedCut, Keep: FnOnce(H, &H) -> H>(
         &self, records: Records, next: H, cut: Cut, keep: Keep,

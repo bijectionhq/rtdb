@@ -10,14 +10,18 @@ use std::collections::{BTreeSet, VecDeque};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::btree::*};
 
-/// Both fresh decisions and rebound decisions must use the issued position.
+/// Both fresh decisions and rebound decisions must use the issued position, and follow the last decision of the log:
+/// a replay refuses a record that goes back in position or in system time, so it must never be sealed.
 /// Rebinding can supply an already materialized conflict footprint.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if cut.basis.version == issued && (footprint.is_none() || footprint == Some(issued.0)) {
+    out == if cut.after(previous) && cut.basis.version == issued && (footprint.is_none() || footprint == Some(issued.0)) {
         Some(issued.0)
     } else { None },
 ))]
-pub(crate) fn candidate_position(cut: TimedCut, issued: Version, footprint: Option<u64>) -> Option<u64> {
+pub(crate) fn candidate_position(
+    previous: TimedCut, cut: TimedCut, issued: Version, footprint: Option<u64>,
+) -> Option<u64> {
+    if !cut.follows(previous) { return None; }
     let position = cut.basis.position();
     if position != issued.0 { return None; }
     if let Some(at) = footprint {
@@ -473,11 +477,18 @@ pub(super) fn withdraw_from<B, M>(
 
 #[test]
 fn materialized_footprints_must_move_with_the_issued_version() {
-    let cut = TimedCut { basis: rtdb_value::coord::Cut::new([9; 16], 5), system_time: rtdb_value::timestamp::Timestamp(1) };
-    assert_eq!(candidate_position(cut, Version(5), None), Some(5));
-    assert_eq!(candidate_position(cut, Version(5), Some(5)), Some(5));
-    assert_eq!(candidate_position(cut, Version(5), Some(4)), None);
-    assert_eq!(candidate_position(cut, Version(4), Some(4)), None);
+    let at = |database, version, time| TimedCut {
+        basis: rtdb_value::coord::Cut::new([database; 16], version), system_time: rtdb_value::timestamp::Timestamp(time),
+    };
+    let (previous, cut) = (at(9, 3, 1), at(9, 5, 1));
+    assert_eq!(candidate_position(previous, cut, Version(5), None), Some(5));
+    assert_eq!(candidate_position(previous, cut, Version(5), Some(5)), Some(5));
+    assert_eq!(candidate_position(previous, cut, Version(5), Some(4)), None);
+    assert_eq!(candidate_position(previous, cut, Version(4), Some(4)), None);
+    assert_eq!(candidate_position(at(9, 3, 2), cut, Version(5), None), None, "system time does not go back");
+    assert_eq!(candidate_position(at(9, 0, 2), cut, Version(5), None), Some(5), "a log without a decision has no time");
+    assert_eq!(candidate_position(at(9, 5, 1), cut, Version(5), None), None);
+    assert_eq!(candidate_position(at(8, 3, 1), cut, Version(5), None), None, "the last decision is of this log");
 }
 
 #[test]

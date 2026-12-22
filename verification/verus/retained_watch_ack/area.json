@@ -153,6 +153,7 @@
     "proof::cut::Cut::version": "rust/crates/value/src/coord/cut.rs",
     "proof::identity::matches_cut": "rust/crates/tx/src/model/identity.rs",
     "proof::identity::TxKey::matches_staged": "rust/crates/tx/src/model/identity.rs",
+    "proof::cut::TimedCut::follows": "rust/crates/value/src/coord/cut.rs",
     "proof::order::candidate_position": "rust/crates/writer/src/speculation/order.rs",
     "proof::staged_origin": "verification/verus/retained_watch_ack/proof.rs",
     "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs",
@@ -1563,6 +1564,23 @@
         "function": "matches_staged",
         "category": "postcondition not satisfied"
       }]
+    },
+    "candidate_goes_back": {
+      "defect": "A decision that does not follow the last one is sealed, and no replay can fold it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "if !cut.follows(previous) { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "function": "candidate_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "candidate_ignore_grant": {
       "mutate": [{

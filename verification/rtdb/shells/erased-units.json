@@ -150,7 +150,7 @@
         "rust/crates/tx/src/transaction_api/submission.rs"
       ],
       "require": {
-        "no transaction writes the xt schema, so only an erase by unit closes a unit": "matches!\\(schema,\\s*\\\"xt\\\"\\s*\\|"
+        "no transaction writes the xt schema, so only an erase by unit closes a unit": "matches!\\(schema,\\s*\\\"rtdb\\\"\\s*\\|\\s*\\\"store\\\"\\s*\\|\\s*\\\"xt\\\"\\s*\\|"
       }
     },
     {

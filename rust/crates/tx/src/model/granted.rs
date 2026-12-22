@@ -367,6 +367,7 @@ impl RecordOrder {
         out == self.pair(),
         out.0.basis.database == out.1.basis.database,
         out.0.basis.version.0 < out.1.basis.version.0,
+        out.1.after(out.0),
     ))]
     pub(crate) fn cuts(&self) -> (TimedCut, TimedCut) {
         #[cfg(verus_keep_ghost)]

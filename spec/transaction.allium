@@ -93,6 +93,9 @@
 -- Scoped evidence can be ordered only within its log.
 -- The staged decision and record replay both derive the row identity from the stored receipt namespace, key and anchor.
 -- Both paths stage the receipt row with its units and apply every row deadline carried by the frame.
+-- A decision is sealed only at a later position and at no earlier system time than the last decision of its log, in flight or applied.
+-- That row is the record's only row in the receipts table: staging refuses a record whose effects name the table.
+-- No client transaction writes, redefines or erases a table of the rtdb or store schema, so none removes or forges a receipt.
 -- ReceiptReplay.installed_row follows the first locally routed grant through the jointly installed suffix.
 -- Only a covering erase or restore removes its body in this fold, even if a duplicate appears in the input.
 -- Compact.retry_eq compares a supplied fingerprint at the selected slot after catch-up, bounded expiry, read availability, adapter lapse and withdrawal gates.

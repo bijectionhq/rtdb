@@ -107,6 +107,7 @@ import RTDB.Read.PageLaws
 import RTDB.Read.Removal
 import RTDB.Read.KeyLog
 import RTDB.Read.LiveFold
+import RTDB.Read.JournalFacts
 import RTDB.Read.IndexPostings
 import RTDB.Read.VisibleWindow
 import RTDB.Read.Sections

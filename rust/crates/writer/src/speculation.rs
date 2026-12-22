@@ -743,8 +743,8 @@ impl SpeculativeHead {
     ) -> Result<UnpublishedDecision> {
         if let Some(request) = request { request.decide_append(); }
         let cut = prepared.cut();
-        let position = order::candidate_position(cut, frame.position, footprint.as_ref().map(ReadFootprint::position))
-            .ok_or_else(|| order_error("The prepared cut and conflict footprint must match the candidate's decision version"))?;
+        let position = order::candidate_position(self.predecessor(), cut, frame.position, footprint.as_ref().map(ReadFootprint::position))
+            .ok_or_else(|| order_error("The prepared cut must follow the last decision and match the candidate's version and conflict footprint"))?;
         let footprint = match footprint {
             Some(existing) => existing,
             None => ReadFootprint::of(position, prepared.write())?,
