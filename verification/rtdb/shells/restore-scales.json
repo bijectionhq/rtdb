@@ -153,7 +153,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/frame_header.rs"
+        "rust/crates/history/src/frame_header/restored.rs"
       ],
       "require": {
         "restore caps and predecessor versions are ordered against the marker version": "pub\\s+fn\\s+link\\(\\&self\\)\\s+\\->\\s+crate::basis::RestoreLink\\s+\\{\\s+crate::basis::RestoreLink\\s+\\{\\s+cap:\\s+self\\.cap_position,\\s+cap_time:\\s+self\\.cap_time_micros\\.map\\(Timestamp\\),\\s+marker:\\s+self\\.marker_version,\\s+marker_commit:\\s+self\\.restore_time_micros\\.map\\(Timestamp\\),\\s+\\}\\s+\\}\\s+pub\\s+fn\\s+valid\\(\\&self\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.marker_position\\s+>\\s+Lsn\\(0\\)\\s+\\&\\&\\s+self\\.link\\(\\)\\.checked_time\\(self\\.previous_marker\\.map\\(\\|p\\|\\s+p\\.0\\)\\)\\.is_some\\(\\)\\s+\\}"
