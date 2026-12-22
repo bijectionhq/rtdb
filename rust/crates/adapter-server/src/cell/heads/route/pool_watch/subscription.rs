@@ -38,7 +38,7 @@ struct Subscriber {
     database: uuid::Uuid,
     database_id: Bytes,
     interval: FeedInterval,
-    from: u64,
+    reported: opening::Reported,
     resume: Resume,
     prior: Option<DecodedWatchPosition>,
     scope: Option<proto::ServingScope>,
@@ -163,7 +163,7 @@ impl PoolWatch {
         }
         let scope = resume.database.as_ref().and_then(|cursor| cursor.head.as_ref()).and_then(|head| head.scope.clone());
         let subscriber = Subscriber {
-            node, principal, database: id, database_id: request.database_id, interval, from, resume, prior, scope,
+            node, principal, database: id, database_id: request.database_id, interval, reported: opening::Reported::starting_at(from), resume, prior, scope,
             pending: VecDeque::new(), ended: false, memory, retained: None, catch_up: true,
             head_due: self.monotonic.now().saturating_add(HEAD_READ_PERIOD), heads: HeadReads::new(),
         };
@@ -336,7 +336,7 @@ impl Subscriber {
                 node, principal: &self.principal, capability: &capability, verifier: &verifier,
                 ranges: std::slice::from_ref(&self.interval),
             },
-            database: self.database, from: self.from, by_id: false,
+            database: self.database, from: self.reported.position(), by_id: false,
         };
         let settled = watch.settle_head(&read, change, &mut self.heads, &cursors, &mut changes).await;
         match settled {
@@ -396,9 +396,8 @@ impl Subscriber {
     fn opened(&mut self, end: CommittedEnd) -> Outcome<()> {
         match end {
             CommittedEnd::At(end) => {
-                let Some(position) = opening::unreported(self.from, end.0) else { return Ok(()) };
+                let Some(position) = self.reported.report(end.0) else { return Ok(()) };
                 let through = proto::Cut { database_id: self.database_id.clone(), position, time_micros: None };
-                self.from = position;
                 self.emit(Event::Changed(proto::SubscriptionChanged { through: Some(through), sealed: None }));
             }
             CommittedEnd::Ended { address, observed } => {
@@ -432,7 +431,7 @@ impl Subscriber {
                 return;
             }
             if let Some(scope) = head.scope
-                && head.cut.as_ref().is_some_and(|cut| cut.position >= self.from)
+                && head.cut.as_ref().is_some_and(|cut| cut.position >= self.reported.position())
             {
                 self.rescope(scope);
             }
@@ -440,8 +439,7 @@ impl Subscriber {
         if let Some(scope) = change.scope {
             self.rescope(scope);
         }
-        if let Some(through) = change.committed.filter(|cut| cut.position > self.from) {
-            self.from = through.position;
+        if let Some(through) = change.committed.filter(|cut| self.reported.report(cut.position).is_some()) {
             let sealed = change.cursor.and_then(|cursor| cursor.last).filter(|evidence| {
                 decode(evidence, None).is_ok_and(|(_, seal)| seal.is_some_and(|seal| {
                     seal.holds(Lsn(through.position)) && seal.commit.0 >= through.position
@@ -567,7 +565,7 @@ mod tests {
             node: NodeHeads::new(HeadAccess::new(registers, Arc::new(TestLogs(host.log.clone())), None, host.acts.cell().clone()), &rtdb_history::frame_facts::AlignedFacts, Default::default()),
             principal: crate::cell::heads::route::test_fixtures::reader(&["orders"]).await,
             database: db.0, database_id: database_id.clone(), interval: database_interval(database_id.to_vec()),
-            from: 0, resume: Resume::default(), prior: None, scope: Some(wire_scope.clone()), pending: VecDeque::new(), ended: false,
+            reported: opening::Reported::starting_at(0), resume: Resume::default(), prior: None, scope: Some(wire_scope.clone()), pending: VecDeque::new(), ended: false,
             memory: rtdb_budget::memory::MemoryBudget::new(1 << 20), retained: None, catch_up: true,
             head_due: rtdb_effects::system::monotonic().now(), heads: HeadReads::new(),
         };

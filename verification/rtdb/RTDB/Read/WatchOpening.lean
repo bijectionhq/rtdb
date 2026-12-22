@@ -6,7 +6,7 @@ The opening of a database subscription (`adapter-server/src/cell/heads/route/poo
 A subscriber holds everything through its starting cut. The feed serves it only entries after a sampled tail, so the
 subscriber also asks for the committed end in a round sent after that sample and reports it when it exceeds the cut
 (`subscription/opening.rs` `unreported`). From there it reports a feed entry only past what it already reported
-(`Subscriber::changed`).
+(`subscription/opening.rs` `Reported::report`).
 
 `Sampled` is the premise on the round: every commit is at or below the committed end, or a feed entry after the sample
 reaches it. The fresh round discharges the first case for a commit acknowledged before it was sent
