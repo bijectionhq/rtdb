@@ -11,7 +11,10 @@ impl ObjectKey {
     }
 
     pub fn join(&self, suffix: &ObjectKey) -> Result<Self> {
-        Self::new(format!("{}/{}", self.as_str(), suffix.as_str()))
+        self.joined(suffix).ok_or_else(|| Error::MessageTooLarge {
+            size: self.as_str().len().saturating_add(1).saturating_add(suffix.as_str().len()),
+            maximum: isize::MAX as usize,
+        })
     }
 
     /// Builds the physical directory prefix used by flat provider listings.
@@ -37,7 +40,7 @@ impl ObjectKey {
             Some(base) => raw.strip_prefix(base.as_str()).and_then(|rest| rest.strip_prefix('/')).ok_or_else(invalid)?,
             None => raw,
         };
-        if logical.split('/').next() == Some(KEY_HOME_PREFIX) {
+        if path::reserved(logical.as_bytes()) {
             return Ok(None);
         }
         Self::new(logical).map(Some).map_err(|_| invalid())
@@ -131,6 +134,27 @@ mod tests {
         for key in ["", "/absolute", "../outside", "a/../b", "a//b", "a/./b", "a\\b", ".tmp/a", "a/.stage/b", "a/.config", "a/b:stream", "a\0b"] {
             assert!(ObjectKey::new(key).is_err(), "{key:?}");
         }
+    }
+
+    #[test]
+    fn qualification_preserves_components_and_restores_only_public_roots() {
+        let mount = ObjectKey::new("realm/é").unwrap();
+        let prefix = ObjectKey::new("collection/object-admission").unwrap();
+        let page = ObjectKey::new("catalog/space/8000000000000000").unwrap();
+        let sibling = ObjectKey::new("catalog/spaces/8000000000000000").unwrap();
+        let directory = ObjectKey::new("catalog/space").unwrap();
+        let record = prefix.join(&page).unwrap();
+        let physical = mount.join(&record).unwrap();
+        assert!(physical.is_under(&mount.join(&prefix.join(&directory).unwrap()).unwrap()));
+        assert_eq!(physical.strip_prefix(&mount).unwrap().strip_prefix(&prefix).unwrap(), page);
+        assert!(directory.is_under(&directory));
+        assert!(directory.strip_prefix(&directory).is_none());
+        assert!(!sibling.is_under(&directory));
+        assert!(sibling.strip_prefix(&directory).is_none());
+        assert!(ObjectKey::new("keys").is_err());
+        assert!(ObjectKey::new("keys/private").is_err());
+        assert!(ObjectKey::new("realm/é/keys/private").unwrap().strip_prefix(&mount).is_none());
+        assert_eq!(ObjectKey::new("realm/é/keys2").unwrap().strip_prefix(&mount).unwrap().as_str(), "keys2");
     }
 
     #[test]

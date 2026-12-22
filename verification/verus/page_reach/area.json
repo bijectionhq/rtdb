@@ -10,7 +10,6 @@
   "caller_sources": [
     "rust/crates/erasure/src/passes/collection.rs",
     "rust/crates/blob/src/key.rs",
-    "rust/crates/blob/src/key/path.rs",
     "rust/crates/fold-persisted/src/catalog/pages/read.rs",
     "rust/crates/fold-persisted/src/catalog/pages.rs",
     "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
@@ -101,7 +100,26 @@
     "proof::names::separates": "verification/verus/page_reach/names.rs",
     "proof::names::locations": "verification/verus/page_reach/names.rs",
     "proof::address::observe": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
-    "proof::fixed::spelling": "rust/crates/value/src/ordered_hex/fixed.rs"
+    "proof::fixed::spelling": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::path::allowed": "rust/crates/blob/src/key/path.rs",
+    "proof::path::starts": "rust/crates/blob/src/key/path.rs",
+    "proof::path::reserved": "rust/crates/blob/src/key/path.rs",
+    "proof::path::combine": "rust/crates/blob/src/key/path.rs",
+    "proof::path::relative": "rust/crates/blob/src/key/path.rs",
+    "proof::path::after_separator": "rust/crates/blob/src/key/path.rs",
+    "proof::path::ObjectKey::validated": "rust/crates/blob/src/key/path.rs",
+    "proof::path::ObjectKey::valid_component": "rust/crates/blob/src/key/path.rs",
+    "proof::path::ObjectKey::as_str": "rust/crates/blob/src/key/path.rs",
+    "proof::path::ObjectKey::below": "rust/crates/blob/src/key/path.rs",
+    "proof::path::ObjectKey::is_under": "rust/crates/blob/src/key/path.rs",
+    "proof::path::ObjectKey::joined": "rust/crates/blob/src/key/path.rs",
+    "proof::path::ObjectKey::strip_prefix": "rust/crates/blob/src/key/path.rs",
+    "proof::mounted::under": "verification/verus/page_reach/mounted.rs",
+    "proof::mounted::disjoint": "verification/verus/page_reach/mounted.rs",
+    "proof::mounted::hex_chars": "verification/verus/page_reach/mounted.rs",
+    "proof::mounted::hex_component": "verification/verus/page_reach/mounted.rs",
+    "proof::mounted::spelling": "verification/verus/page_reach/mounted.rs",
+    "proof::mounted::mounted": "verification/verus/page_reach/mounted.rs"
   },
   "controls": {
     "forget_source": {
@@ -767,6 +785,125 @@
           "file": "verification/verus/page_reach/visits.rs",
           "function": "expand",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "private_root": {
+      "defect": "Permit a key whose first component belongs to the key home.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "if !allowed(raw, true) || reserved(raw) {",
+          "replace": "if !allowed(raw, true) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "validated",
+          "category": "constructed value may fail to meet its declared type invariant"
+        }
+      ]
+    },
+    "dot_component": {
+      "defect": "Permit a private provider component below the first slash.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "matches!(b, b'.' | b'/')",
+          "replace": "matches!(b, b'/')"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "allowed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "empty_component": {
+      "defect": "Accept an empty final path component.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": " || raw[raw.len() - 1] == b'/'",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prefix_only": {
+      "defect": "Treat a textual prefix as a complete parent directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": " && raw[base.len()] == b'/'",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "directory_itself": {
+      "defect": "Omit the directory itself from inclusive containment.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "same || self.below(directory)",
+          "replace": "self.below(directory)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "is_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_suffix": {
+      "defect": "Discard the original suffix when qualifying a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "path.push_str(other);",
+          "replace": "path.push_str(self.as_str());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "joined",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "strip_reserved": {
+      "defect": "Return a newly exposed private root as an object key.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "if reserved(rest.as_bytes()) { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "strip_prefix",
+          "category": "constructed value may fail to meet its declared type invariant"
         }
       ]
     }

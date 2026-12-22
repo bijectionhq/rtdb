@@ -1534,7 +1534,14 @@ The [address codec](../../rust/crates/fold-persisted/src/catalog/pages/address.r
 It excludes a top page or a census snapshot in any space, even with arbitrary caller-supplied name bytes.
 `canonical` proves that every accepted suffix re-encodes exactly, and rejects every noncanonical length or character, including a top key with its digest suffix.
 A coupled control changes both the codec and its specification to uppercase and fails the physical spelling check.
-Space selection, the opaque name function, UTF-8 conversion, object key validation, the pre-send register write, the destination choice and the asynchronous listing remain caller obligations.
+The [object path operations](../../rust/crates/blob/src/key/path.rs) validate canonical relative byte strings and their single components.
+`combine` derives canonicality of joined keys, and `after_separator` proves that stripping starts at a UTF-8 boundary.
+An exposed private first component still refuses.
+The [mounted address proof](../verus/page_reach/mounted.rs) derives path validity of every catalog child and its directory from the physical hexadecimal spelling.
+`under` and `disjoint` give the checked left inverse and injectivity at each directory.
+`mounted` runs the two qualifications for the admission directory and the provider mount, qualifies the listing prefix, strips both components, checks logical containment and feeds the actual bytes to `observe` before issuing a fresh number.
+The two prefixes must agree on write and listing, and their combined lengths plus 91 bytes must fit the addressable string budget.
+Space selection, the opaque name function, UTF-8 conversion, the pre-send register write, the destination choice and the asynchronous listing remain caller obligations.
 Racing attempts can still conflict at the immutable store.
 A page of listings and the set of observed continuation tokens are retained, independently of the allocation counter.
 `delta` characterizes fresh names by the difference in child eligibility between two images.

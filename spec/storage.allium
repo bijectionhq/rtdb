@@ -312,6 +312,13 @@
 use "./rtdb.allium" as rtdb
 use "./history.allium" as history
 
+-- Object names are nonempty relative paths over nonempty slash-separated components.
+-- No component begins with a dot or contains a backslash, colon or zero byte.
+-- The key home reserves the first component `keys`.
+-- Directory containment includes equality and strict descendants across a separator.
+-- Stripping a directory requires a strict descendant and excludes a newly exposed private root.
+-- Joining two validated names only needs space for their bytes and one separator.
+-- An extent beyond the addressable string limit refuses before the append.
 value ObjectKey {
     path: String
 }

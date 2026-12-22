@@ -112,6 +112,18 @@ The hosted family receipt includes every settled member job's physical work, aud
 It counts each log once, after all of that log's puncture obligations are accounted for.
 The family settlement time is the latest witnessed settlement when every member supplied one.
 
+## Object names and mounted spaces
+
+The [path owner](../../rust/crates/blob/src/key/path.rs) checks one byte grammar for both whole object names and single directory entries.
+The grammar admits nonempty components separated by a single slash.
+Leading dots, backslashes, colons, empty components and zero bytes are excluded.
+The first component `keys` belongs to the key home.
+A valid deeper component called `keys` must be checked again when removing a provider prefix would expose it as the first component.
+Joining valid names keeps the first component intact and checks the combined extent before appending.
+Stripping a directory starts after a whole slash code point, even when either side contains multibyte characters.
+At a fixed register mount and admission directory, qualification and stripping recover the same catalog page name and therefore the same issued number.
+The provider still has to list the entire requested range.
+
 ## Home and serving accounts
 
 The cell home account owns one domain's registers, data objects, key buckets and KMS keys.
