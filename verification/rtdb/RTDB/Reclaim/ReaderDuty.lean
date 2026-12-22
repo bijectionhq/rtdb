@@ -85,7 +85,8 @@ theorem retain_seat {s t : State} {caller presented : Option Epoch} {owner : Own
 
 /-- One writer succession on the graph. Production's root register installs a
 later writer's epoch in the same conditional write as that writer's first edit
-(`RootRegister::permits`, then `advance`). Here that write is `install`
+(`RootRegister::permits`, then `successor` on the ordinary writer path and
+`advance` on the other edits). Here that write is `install`
 followed by the retain. The successor's own retain is admitted, and the
 predecessor's identical request is refused from then on. -/
 theorem takeover {s t : State} {old next : Epoch} {owner : Owner} {id : RootId}
