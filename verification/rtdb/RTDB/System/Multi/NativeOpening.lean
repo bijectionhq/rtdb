@@ -1,3 +1,4 @@
+import RTDB.Recovery.CanonicalPages
 import RTDB.Recovery.CheckpointReadback
 import RTDB.System.Multi.RecoveredImage
 
@@ -36,7 +37,11 @@ from a newly installed checkpoint rests only on premises owned outside RTDB's ow
 Premises that remain, by owner:
 * unit store: `StoreRead` (the object and the pages `put_root` wrote are returned) and the
   content addressing behind `Completion.matched`;
-* codecs: `Decoded` (the header and pages decode);
+* codecs: `Decoded` is the theorem `Decoded.ofCodecs` once the store's validity is acceptance by
+  the canonical decoders (`Codecs.Reads`) and the read returned decoder outputs (`StoreRead.Bytes`).
+  Both decoders end with the verified `canonical::is_encoding` (`CanonicalPages.checked`); the
+  writer side (`Codecs.Reads.validHeader`, `validPages`) rests only on the library round trip
+  `CanonicalPages.RoundTrips`;
 * unit store: `UnitStoreRegister` (the abstract `Store.register` names the winner of the
   register whose bytes `read_root_register` returned). The decoding is RTDB's own and verified:
   `RootRegister::stored` (`collection/validation.rs`) admits the bytes only as the writer's
@@ -243,6 +248,65 @@ theorem refuses_other_pages [DecidableEq D] {read : StoreRead store ref}
   cases accepted : CheckpointReadback.accepts inst p with
   | false => rfl
   | true => exact absurd (checked_of_accepts obs accepted) other
+
+/-! ## The codecs' acceptance from the canonical decoders -/
+
+/-- The store's two codecs: the root object (`durable_roots::RootObject::{encode, decode}`, whose
+root bytes `ColdImage::of` re-encodes), read as its `Header`, and the catalog page set
+(`catalog/pages/codec.rs`). Both decoders end with the verified `canonical::is_encoding`, so each
+is `CanonicalPages.checked` of its library decode. -/
+structure Codecs (A D : Type) where
+  header : CanonicalPages.Codec (Header D)
+  pages : CanonicalPages.Codec (Pages A)
+
+/-- The store's validity is acceptance by the canonical decoders: a header or page set is valid
+exactly when some stored bytes decode to it. -/
+structure Codecs.Reads (c : Codecs A D) (store : Store A D) : Prop where
+  header : ∀ h, store.validHeader h ↔ ∃ b, CanonicalPages.checked c.header b = some h
+  pages : ∀ p, store.validPages p ↔ ∃ b, CanonicalPages.checked c.pages b = some p
+
+/-- The bytes a read returned, as the production decoders decoded them. -/
+structure StoreRead.Bytes (c : Codecs A D) (read : StoreRead store ref) where
+  header : List UInt8
+  headerDecoded : CanonicalPages.checked c.header header = some read.returned.fetched.bytes
+  pages : List UInt8
+  pagesDecoded : CanonicalPages.checked c.pages pages = some read.pages
+
+/-- **The codecs' acceptance is the decoders'.** A read whose header and pages the canonical
+decoders returned is `Decoded`; nothing about the library decode is assumed. -/
+theorem Decoded.ofCodecs {c : Codecs A D} {read : StoreRead store ref} (reads : c.Reads store)
+    (bytes : read.Bytes c) : Decoded store read :=
+  ⟨(reads.header _).mpr ⟨_, bytes.headerDecoded⟩, (reads.pages _).mpr ⟨_, bytes.pagesDecoded⟩⟩
+
+/-- The stored root object is exactly the encoding of the header it decoded to. -/
+theorem StoreRead.Bytes.header_encoded {c : Codecs A D} {read : StoreRead store ref}
+    (bytes : read.Bytes c) : c.header.enc read.returned.fetched.bytes = bytes.header :=
+  CanonicalPages.checked_some bytes.headerDecoded
+
+/-- The stored pages are exactly the encoding of the page set they decoded to. -/
+theorem StoreRead.Bytes.pages_encoded {c : Codecs A D} {read : StoreRead store ref}
+    (bytes : read.Bytes c) : c.pages.enc read.pages = bytes.pages :=
+  CanonicalPages.checked_some bytes.pagesDecoded
+
+/-- Writer side: every header the encoder writes is valid, given the library round trip
+(`RoundTrips`, the one trusted codec row). This discharges `Protected.canonical`. -/
+theorem Codecs.Reads.validHeader {c : Codecs A D} (reads : c.Reads store)
+    (rt : CanonicalPages.RoundTrips c.header) (h : Header D) : store.validHeader h :=
+  (reads.header h).mpr ⟨_, CanonicalPages.checked_enc c.header rt h⟩
+
+/-- Writer side: every page set the encoder writes is valid, given the library round trip. This
+discharges `Protected.encoded`. -/
+theorem Codecs.Reads.validPages {c : Codecs A D} (reads : c.Reads store)
+    (rt : CanonicalPages.RoundTrips c.pages) (p : Pages A) : store.validPages p :=
+  (reads.pages p).mpr ⟨_, CanonicalPages.checked_enc c.pages rt p⟩
+
+/-- Two stored root objects that decode to one header are the same bytes: the header has one
+stored form, so `Binding.header` is hash injectivity over encodings alone. -/
+theorem StoreRead.Bytes.header_unique {c : Codecs A D} {read read' : StoreRead store ref}
+    (bytes : read.Bytes c) (bytes' : read'.Bytes c)
+    (same : read.returned.fetched.bytes = read'.returned.fetched.bytes) :
+    bytes.header = bytes'.header := by
+  rw [← bytes.header_encoded, ← bytes'.header_encoded, same]
 
 /-- `Opened`, assembled from the store read, the root completion, the codecs and the native
 readback decision. -/

@@ -7,6 +7,8 @@ pub mod roots;
 pub use decision::{BoundedCatalogDecision, CatalogRefusal};
 pub use placed::{placed, selects_placed};
 pub(crate) use placed::RETIRED_RESTORE_CAUSE;
+/// The one canonical-encoding decision every stored-object decoder ends with (catalog pages and root objects).
+pub(crate) use pages::canonical::is_encoding;
 pub use pages::{
     AbsorbedSketches, BoundedCatalog, CatalogChanges, ComposedBirth, CatalogDelta, FoldImage, OutputSketches,
     CatalogFile, PublicationPages, TableTries, database_id, page_directory, page_key, root_key,

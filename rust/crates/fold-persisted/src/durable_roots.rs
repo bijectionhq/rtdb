@@ -421,7 +421,13 @@ impl RootObject {
         })?;
         let root = Bytes::copy_from_slice(root);
         let basis = RootBasis::decode(basis).ok_or_else(|| malformed("a root object's basis does not decode"))?;
-        Ok(Self { root, basis })
+        let object = Self { root, basis };
+        // The frame and basis codecs would otherwise read an object from bytes that are not its encoding. Accepting only
+        // the writer's encoding gives every object one stored form (the decision catalog pages end with).
+        if !crate::catalog::is_encoding(bytes, &object.encode()?) {
+            return Err(malformed("a root object is not its canonical encoding"));
+        }
+        Ok(object)
     }
 
     /// The root this object holds, decoded, with its basis.
@@ -432,7 +438,7 @@ impl RootObject {
     fn checked_root(&self) -> Result<(ColdImage, ColdRoot)> {
         let root = ColdRoot::decode(&self.root)?;
         let image = ColdImage::of(&root, self.basis.clone())?;
-        if image.root != self.root {
+        if !crate::catalog::is_encoding(&self.root, &image.root) {
             return Err(malformed("a stored root is not its canonical encoding"));
         }
         Ok((image, root))

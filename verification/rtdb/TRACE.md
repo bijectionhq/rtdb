@@ -2523,7 +2523,7 @@ No `assume(`, `admit(`, `external_body`, `external_fn_specification` or `assume_
 
 | Trusted | Where | What would discharge it |
 | --- | --- | --- |
-| Header and catalog-page codecs accept only canonical bytes (`Decoded`) | `verification/rtdb/RTDB/System/Multi/NativeOpening.lean:216` | Verified decoders with `from_bytes`/`to_bytes` inverse contracts, as `RootRegister::stored` has for the register. |
+| The codec library round trip: bincode decodes what it encoded for the catalog page types, and the root object frame and basis decoders decode what `RootObject::encode` wrote (`CanonicalPages.RoundTrips`). `Decoded` itself is now the theorem `NativeOpening.Decoded.ofCodecs`: both decoders end with the verified `canonical::is_encoding` (`catalog/pages/codec.rs`, `durable_roots.rs` `RootObject::decode` and `checked_root`), so the store accepts exactly encodings whatever the library does with other bytes | `verification/rtdb/RTDB/Recovery/CanonicalPages.lean:41`; `verification/rtdb/RTDB/System/Multi/NativeOpening.lean` (`Codecs.Reads.validHeader`, `validPages`) | Verified encode/decode inverse contracts for `RootObject` (frame split of join, `RootBasis::decode` of `put`); bincode stays accepted. |
 | Header hash and page digest are injective on valid inputs (`Binding`) | `verification/rtdb/RTDB/System/Multi/RecoveredImage.lean:1448` | Cryptographic; accepted (SHA-256). |
 | Chain injectivity over one run's inputs (`ChainInjective H`) | `verification/rtdb/RTDB/System/Multi/RecoveredImage.lean:1484` | Logkeeper X-1 (`#logkeeper-trusted-base`, cryptography). |
 

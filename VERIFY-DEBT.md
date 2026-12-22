@@ -2410,3 +2410,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `quarantine_bound` (baseline + 11 controls; new `dispute` module and 2 laws), `cargo test --locked -p rtdb-cell -p rtdb-host`, and the `standing`, `terminal-successor`, `drop-deadline`, `route-journal`, `seal-evidence`, `due-report` and `membership` shell gates with their mutants, and a regenerated `census.tsv`.
   No test drives a serving writer's equivocation through the residency tick, a live marked successor to its release, Clear over a Cold or an already continuing head, the Drop of a quarantined unnamed database, or `SealAbsent` over a quarantined head.
   The Lean link area covers neither `excludes` nor its laws.
+- verify(recovery): a root object decodes only from its own encoding, and NativeOpening `Decoded` is the theorem `Decoded.ofCodecs` over the canonical decoders.
+  `RootObject::decode` and `checked_root` end with the shared verified `catalog::is_encoding` (re-exported from `catalog/pages/canonical.rs`, no copy). Nothing was compiled or proved.
+  Owes `cargo test --locked -p rtdb-fold-persisted durable_roots` (every writer-encoded root object still decodes; risk: an encoder whose output is not a fixed point of decode-then-encode, e.g. a `RootBasis` field normalised on decode), `lake build RTDB.System.Multi.NativeOpening`, Verus `codec` and `root_frame`.
