@@ -121,9 +121,9 @@ theorem times_do_not_fall : ∀ (line : List (Nat × Int)) (low : Int) {a b : Na
   | batch :: later, low, a, b, rises, le => by
     by_cases reached : batch.1 ≤ a
     · have further : batch.1 ≤ b := Nat.le_trans reached le
-      simp only [timeAt, if_pos reached, if_pos further]
+      simp only [timeAt, ite_eq_left reached, ite_eq_left further]
       exact times_do_not_fall later batch.2 rises.2 le
-    · have start : timeAt (batch :: later) low a = low := by simp only [timeAt, if_neg reached]
+    · have start : timeAt (batch :: later) low a = low := by simp only [timeAt, ite_eq_right reached]
       rw [start]
       exact time_at_ge (batch :: later) low b rises
 
@@ -162,7 +162,7 @@ theorem an_expired_cursor_is_the_models {after floor first entryCount through se
     | false => simp [expired]
     | true =>
       have cross := crossing rfl
-      rw [if_pos rfl]
+      rw [ite_eq_left rfl]
       constructor
       · intro refused
         rcases refused with low | ⟨early, _⟩
@@ -175,8 +175,8 @@ theorem an_expired_cursor_is_the_models {after floor first entryCount through se
         · exact Or.inr ⟨cross.mpr (by omega), rfl⟩
   rw [same]
   by_cases low : after < max floor (if dropped = true then first else 0)
-  · simp only [admitWindow, if_pos low, low]
-  · simp only [admitWindow, if_neg low, low, false_iff]
+  · simp only [admitWindow, low, ite_true]
+  · simp only [admitWindow, low, ite_false, false_iff]
     split
     · simp
     · split <;> simp
@@ -257,11 +257,12 @@ theorem visible_groups (answers : ∀ p g, groupVisible basis p (classify basis 
       intro acc
       cases held : shows p g with
       | false =>
-        simp only [List.filterAuxM, answers, held, List.filter_cons, Bool.false_eq_true, ite_false, bind, Except.bind,
-          Bool.cond_false]
+        rw [List.filterAuxM, answers p g, held]
+        simp only [List.filter_cons, held, Bool.false_eq_true, ite_false, bind, Except.bind, Bool.cond_false]
         exact ih acc
       | true =>
-        simp only [List.filterAuxM, answers, held, List.filter_cons, ite_true, bind, Except.bind, Bool.cond_true]
+        rw [List.filterAuxM, answers p g, held]
+        simp only [List.filter_cons, held, ite_true, bind, Except.bind, Bool.cond_true]
         rw [ih (g :: acc)]
         simp
   rw [List.filterM, each []]
@@ -274,7 +275,8 @@ theorem project_slots (answers : ∀ p g, groupVisible basis p (classify basis g
   | n + 1, p => by
     have later := project_slots answers cs n (p + 1)
     simp only [projectBatches] at later ⊢
-    simp only [slots, List.zipIdx_cons, List.filterMapM_cons, later, visible_groups answers]
+    simp only [slots, List.zipIdx_cons, List.filterMapM_cons]
+    rw [visible_groups answers, later]
     cases own : ((atPosition cs (p + 1)).filter (shows (p + 1))).isEmpty <;>
       simp only [batches, own, bind, Except.bind, pure, Except.pure, Bool.false_eq_true, ite_false, ite_true]
 
@@ -337,8 +339,8 @@ theorem flat_batches {cs : List (Nat × G)} (sorted : cs.Pairwise fun a b => a.1
         ((cs.filter fun c => shows c.1 c.2).filter fun c => !decide (c.1 ≤ p) && decide (c.1 ≤ p + 1)) ++
           ((cs.filter fun c => shows c.1 c.2).filter fun c => !decide (c.1 ≤ p + 1) && decide (c.1 ≤ p + 1 + n)) =
         (cs.filter fun c => shows c.1 c.2).filter fun c => !decide (c.1 ≤ p) && decide (c.1 ≤ p + 1 + n) :=
-      between_joins (a := fun c => decide (c.1 ≤ p)) (b := fun c => decide (c.1 ≤ p + 1))
-        (c := fun c => decide (c.1 ≤ p + 1 + n)) (a_version_divides sorted shows (p + 1))
+      between_joins (a := fun (c : Nat × G) => decide (c.1 ≤ p)) (b := fun (c : Nat × G) => decide (c.1 ≤ p + 1))
+        (c := fun (c : Nat × G) => decide (c.1 ≤ p + 1 + n)) (a_version_divides sorted shows (p + 1))
         (fun _ _ held => decide_eq_true (Nat.le_succ_of_le (of_decide_eq_true held)))
         (fun _ _ held => decide_eq_true (Nat.le_trans (of_decide_eq_true held) (Nat.le_add_right _ _)))
     have reach : p + (n + 1) = p + 1 + n := by omega
