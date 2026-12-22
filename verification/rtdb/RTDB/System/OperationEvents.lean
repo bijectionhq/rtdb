@@ -38,7 +38,19 @@ The first column is Logkeeper's CONTRACT 9.5, read at the pinned revision.
   code compared.
 * For `annex`, `note`, `declare`, `create`, `key`, `endParked`, `movePool`, `ended`, `sweep` and `lose` the fields of the
   constructor are the clauses of `Act` themselves, at the instants when the code read them. There `Event.act` proves
-  only that they are enough. That the code checks them is read from the code.
+  only that they are enough. That the code checks them is read from the code, except for the parts that follow.
+* Two contracts of Logkeeper's Verus area `log_rules` give parts of the head writes. They were not run at the pinned
+  revision, and no theorem here takes them.
+  - `annex`: `HeadRecord::stage` (`contract/src/head_record.rs`). It accepts only the expected version. Then it writes
+    the next version and the requested annex, and keeps the database, the feed key, the nonce and the head. The end, the
+    root and the pool of a move are in what it keeps.
+  - `endParked` and `movePool`: `Replacement::over` (`src/log/heads/replacement.rs`). The new record has the next
+    version and the end and chain of the parked head (`resumes`). It says nothing about the new root, pool or annex.
+* Of these writes the following stays read from `src/log/heads/put.rs`. `Annexed::over` gives its own record, version and
+  annex to `prepare_annex`, and keeps the tag that it was given. `Write::of` takes the key and the bytes from that record.
+  `HeadAuthority::write` hands the key, the bytes and the condition on unchanged. `Heads::set_annex` passes the pair of
+  one read.
+* `Sys` has no annex. So no theorem here says which annex a head has after a seal.
 * That a call makes only events of its `kinds` is read from the code too. It is the premise `Called.hands`.
 
 ## The premises
