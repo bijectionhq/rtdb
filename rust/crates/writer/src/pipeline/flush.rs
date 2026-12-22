@@ -265,7 +265,7 @@ pub(super) struct RetentionPlan {
     log: rtdb_log::segment_log::SegmentLog,
     observed: Versioned<Head>,
     tip: CutTip,
-    consumed: Option<rtdb_log::segment_log::ConsumedTo>,
+    consumed: rtdb_log::segment_log::ImageEnd,
     objects: Option<RegisterStore>,
     memory: Arc<MemoryBudget>,
     clock: Arc<dyn logkeeper_contract::effects::Monotonic>,
@@ -1412,7 +1412,7 @@ impl FlushWriter<'_> {
         &mut self, epoch: AppendAuthority, image: PreparedRoot,
     ) -> Result<Option<RetentionPlan>> {
         let Some(tip) = image.basis.pending_tip(self.database.state()) else { return Ok(None) };
-        let consumed = self.database.state().cut.as_ref().and_then(|cut| cut.consumed);
+        let Some(consumed) = self.database.state().cut.as_ref().map(|cut| cut.consumed) else { return Ok(None) };
         let observed = self.database.flush_read().policy_head(epoch).await?.head;
         Ok(Some(RetentionPlan {
             pages: image, snapshot: self.database.fork_history().retention_snapshot(),
@@ -2334,7 +2334,7 @@ fn boundary_end(tip: CutTip) -> Option<Lsn> {
 /// Certifies `root` at its cut. The writer looks the checkpoint's keeper chain up by position. The root's image is a fold
 /// of records, so the chain must also be the one the cut's record names over them and the one the fold consumed.
 async fn certify_root(
-    seat: &rtdb_log::segment_log::SeatedLog, tip: Option<CutTip>, consumed: Option<rtdb_log::segment_log::ConsumedTo>,
+    seat: &rtdb_log::segment_log::SeatedLog, tip: Option<CutTip>, consumed: rtdb_log::segment_log::ImageEnd,
     root: &RootRef,
 ) -> Result<logkeeper_contract::Checkpoint> {
     let (through, last_masking) = (root.through, root.last_masking);
@@ -2358,7 +2358,7 @@ async fn certify_root(
         Some(CutTip::Own(seal)) => seal.last == checkpoint.through && seal.chain == checkpoint.chain,
         Some(CutTip::Boundary { .. }) | None => true,
     };
-    if !cut_names || consumed.is_some_and(|end| !end.admits(&checkpoint)) {
+    if !cut_names || !consumed.admits(&checkpoint) {
         return Err(Anomaly::from_code(crate::errors::FLUSH, "A root's checkpoint names another history than its image holds"));
     }
     Ok(checkpoint)
@@ -2645,7 +2645,7 @@ impl FlushRead<'_> {
         let through = Lsn(root_publish.through.0);
         let last_masking = self.last_masking().await?.min(through);
         let cut = self.database.state().cut.as_ref().filter(|cut| cut.through() == root_publish.frontier.0);
-        let (tip, consumed) = (cut.map(|cut| cut.tip), cut.and_then(|cut| cut.consumed));
+        let (tip, consumed) = cut.map_or_else(|| (None, self.database.state().consumed()), |cut| (Some(cut.tip), cut.consumed));
         let root = RootRef { history: self.root_checkpoint(through)?, root_publish, through, last_masking, depth, owed: Vec::new() };
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let checkpoint = certify_root(seat, tip, consumed, &root).await?;
@@ -3021,6 +3021,7 @@ pub(super) mod publication_tests {
         let pending = writer.state().cut.clone().unwrap();
         let CutTip::Own(seal) = pending.tip else { panic!("expected an own cut") };
         assert_eq!(seal.last, tip);
+        assert!(pending.consumed.packet().is_some_and(|end| end.sealed_by(&seal)), "the fold stands on its own acknowledged group");
         let mut stalled = Box::pin(first.upload());
         assert!(futures::poll!(&mut stalled).is_pending());
         drop(stalled);

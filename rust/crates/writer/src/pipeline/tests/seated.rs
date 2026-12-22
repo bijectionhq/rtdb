@@ -6419,7 +6419,7 @@ async fn a_failed_empty_boundary_root_leaves_its_cut_pending_and_the_claim_still
     let boundary = second.state().cut.clone().unwrap();
     assert!(boundary.hi.is_none());
     let rtdb_tx::replay::CutTip::Boundary { end } = boundary.tip else { panic!("expected a boundary cut") };
-    assert_eq!(boundary.consumed.map(|image| image.last()), Some(end), "the claim folded the sealed segment from the log");
+    assert_eq!(boundary.consumed.packet().map(|image| image.last()), Some(end), "the claim folded the sealed segment from the log");
     let error = second.flush_writer().begin_cut(stale, flush::Trigger::Policy).await.err().unwrap();
     assert_eq!(error.code, rtdb_log::no_writer().code);
     let resumed = second.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
@@ -6440,7 +6440,7 @@ async fn a_failed_empty_boundary_root_leaves_its_cut_pending_and_the_claim_still
     let _fresh = second.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
     assert_eq!(second.state().head.0, tip.0 + 1);
     let own = second.state().cut.as_ref().unwrap();
-    assert!(matches!(own.tip, rtdb_tx::replay::CutTip::Own(seal) if seal.last == tip));
+    assert!(matches!(own.tip, rtdb_tx::replay::CutTip::Own(seal) if seal.last == tip && own.consumed.packet().is_some_and(|end| end.sealed_by(&seal))));
     assert_eq!(own.hi, Some(completed));
     assert!(!log.holds_key(s1.id), "S1 retires once the boundary root registers");
     assert_eq!(super::visible_docs(&second).await, 2);

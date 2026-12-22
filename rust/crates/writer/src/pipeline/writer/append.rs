@@ -953,10 +953,20 @@ impl Writes<'_> {
             } else {
                 state.index_frame(at, exact)
             };
-            if let Err(error) = indexed {
+            // A cut inside this group names the packet before it, so the state moves packet by packet.
+            if let Err(error) = indexed.and_then(|()| state.stand_on_acknowledged(&packets)) {
                 if let Some(occupant) = occupant { occupant.withdraw(); }
                 return Err(error);
             }
+        }
+        // A prefix that a read brought past these frames also names the packets a quorum acknowledged for them.
+        let named = state.stand_on_acknowledged(&packets).and_then(|()| {
+            state.consumed().packet().map(drop)
+                .ok_or_else(|| order_error("The applied group ends at no packet its writer was acknowledged"))
+        });
+        if let Err(error) = named {
+            if let Some(occupant) = occupant { occupant.withdraw(); }
+            return Err(error);
         }
         let owned = match still_owned(self.database) {
             Ok(owned) => owned,
@@ -1556,7 +1566,9 @@ mod tests {
             let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
             let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
             let Ok(Appended { accepted, .. }) = authority.append(vec![write]).await else { panic!("append beacon") };
+            let packet = rtdb_log::segment_log::ConsumedTo::acknowledged(accepted.packets.last().unwrap()).unwrap();
             let (_, work) = writer.writes().publish_staged_with_evidence(epoch, accepted, true).await.unwrap();
+            assert_eq!(writer.state().consumed().packet(), Some(packet), "the fold stands where the quorum acknowledged");
             if work.is_some() {
                 deferred = work;
             }

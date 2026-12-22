@@ -12,8 +12,9 @@ as `correct`. `faithful` derives it here for one segment, from three facts:
 
 * `Names`: the checkpoint's digest is the segment's keeper chain through `through` (`Checkpoint::verify_evidence`).
 * `Consumed`: the fold that made the image took `seen`, and the packets that carried `seen` end on that same digest
-  (`log/src/segment_log/consumed.rs` `ConsumedTo::admits`, asked by `certify_root`, `writerless_boundary` and
-  `park_cold`). `Consumed.packet` is `ConsumedTo::extends`, one packet further.
+  (`log/src/segment_log/consumed.rs` `ImageEnd::admits`, asked by `certify_root`, `writerless_boundary` and
+  `park_cold`). `Consumed.packet` is `ConsumedTo::extends`, one packet further, and `Consumed.acknowledged` is a whole
+  group of the writer's own, packet by packet.
 * `Injective`: the chain step has no collision, which Logkeeper assumes as `ChainInjective`.
 
 `parent` is the state below the segment. For a segment that continues another it is the image at the sealed end, so the
@@ -22,9 +23,17 @@ over the child's own log. `CrashRecovery.crash_anywhere` then holds with that im
 
 `Control.position_is_not_enough` is a checkpoint chosen by position alone.
 
-Premise of a use: `ConsumedTo` is `None` for records the writer applies from its own acknowledged group, and then
-nothing compares. The records of such a group are bound to the packets it sent (`PacketSettlement::settled_end`).
-No link area ties these definitions to the Rust code.
+A packet comes from a verified page or from a quorum's acknowledgement to the writer that sent it. In the second case
+the fold takes the records the writer prepared and never reads them back. `Group` is what the seat checked before the
+writer applied them: `prepared::bind` (Verus `binds`) gives `whole`, that the packets carry exactly those records in
+order, and Logkeeper's `VerifiedPacket` gives `signed`, the chain step each packet was signed over. The writer asks
+`continues` itself (`Committed::stand_on_acknowledged`). An acknowledgement that is lost settles through a read of the
+keepers, so its records come from a page. A group that is held or cut at a segment's end has more packets, each with
+its own chain, and `acknowledged` takes them one at a time. `base` is the state's own segment, so the law applies on
+each side of the cut. A state that took a record which no packet names certifies nothing (`ImageEnd::Unnamed`).
+
+By reading: the entry a writer applies from memory is the one its record's bytes decode to, and the chain a segment
+opens on is the one its predecessor ended on. No link area ties these definitions to the Rust code.
 -/
 
 namespace RTDB.System.Compose.ImageChain
@@ -86,6 +95,46 @@ theorem Consumed.packet {H : C → E → C} {base : C} {step : S → E → S} {p
     rw [List.foldl_append, ← before.digest]
     rfl
 
+/-- A packet a quorum acknowledged: its records and the chain digests its seal carries before and after them. -/
+structure Packet (E C : Type) where
+  records : List E
+  previous : C
+  chain : C
+
+/-- The packets of one group of the writer's own that lie in one segment. -/
+inductive Group (H : C → E → C) : C → List (Packet E C) → C → Prop where
+  | done (at_ : C) : Group H at_ [] at_
+  | next {at_ last : C} {packet : Packet E C} {rest : List (Packet E C)} (continues : packet.previous = at_)
+      (signed : chain H packet.previous packet.records = packet.chain) (more : Group H packet.chain rest last) :
+      Group H at_ (packet :: rest) last
+
+/-- The writer applies the records it prepared, `prepared`, without reading them back. It stands on the digest the last
+acknowledgement names, and its state is the fold of exactly the records the keepers hold. -/
+theorem Consumed.acknowledged {H : C → E → C} {base : C} {step : S → E → S} {parent : S} {start : Nat}
+    {packets : List (Packet E C)} {last : C} :
+    ∀ {seen : List E} {state : S} {cp : Checkpoint C} {prepared : List E},
+      Consumed H base step parent start seen state cp → Group H cp.chain packets last →
+      (packets.map Packet.records).flatten = prepared →
+      Consumed H base step parent start (seen ++ prepared) (prepared.foldl step state)
+        ⟨cp.through + prepared.length, last⟩ := by
+  induction packets with
+  | nil =>
+    intro seen state cp prepared before group whole
+    cases group
+    have none : prepared = [] := by simpa using whole.symm
+    subst none
+    simpa using before
+  | cons packet rest ih =>
+    intro seen state cp prepared before group whole
+    cases group with
+    | next continues signed more =>
+      have one := before.packet packet.records
+      rw [← continues, signed] at one
+      have all := ih one more rfl
+      have split : prepared = packet.records ++ (rest.map Packet.records).flatten := by simpa using whole.symm
+      rw [split, List.foldl_append, List.length_append, ← List.append_assoc, ← Nat.add_assoc]
+      exact all
+
 /-- The fold took exactly the records the checkpoint names. -/
 theorem consumed_exactly {H : C → E → C} (inj : Injective H) {base : C} {step : S → E → S} {parent : S} {start : Nat}
     {log seen : List E} {state : S} {cp : Checkpoint C} (names : Names H base start log cp)
@@ -133,6 +182,15 @@ theorem position_is_not_enough :
   intro correct
   have same : [false] = [true] := correct.2
   exact absurd same (by decide)
+
+/-- An acknowledgement over another record 1. The writer applied its own record 2 at the right position, but the packet
+opens on a chain the writer does not stand on, so no group carries it. Without `continues` the writer would certify an
+image without the record the keepers hold. -/
+theorem another_chain_is_no_group (last : List Bool) :
+    ¬ Group keep [false] [(⟨[true], [true], [true, true]⟩ : Packet Bool (List Bool))] last := by
+  intro group
+  cases group with
+  | next continues _ _ => exact absurd continues (by decide)
 
 end Control
 

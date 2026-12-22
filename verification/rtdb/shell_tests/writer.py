@@ -2403,7 +2403,7 @@ class WriterShellTests(ShellCase):
             ("multi-replay", "resuming rechecks the applied record before extending the prefix",
              "if let Some(at) = verify.take() {", "if let None = verify.take() {"),
             ("multi-replay", "resuming rechecks the applied record before extending the prefix",
-             "Ok(Some(digest)) => state.tail = Some(digest)", "Ok(Some(_)) => state.tail = None"),
+             "state.tail = Some(digest);\n                            state.stand_on", "state.tail = None;\n                            state.stand_on"),
             ("multi-replay", "replay uses the applied-record comparison",
              "anchor::readback(self.head.0, lsn.0", "anchor::readback(self.head.0, self.head.0"),
             ("multi-replay", "replay uses the applied-record comparison",
@@ -2565,7 +2565,7 @@ class WriterShellTests(ShellCase):
         capture = "one captured transaction state retains the new evidence and the writer policy"
         for law, original, mutant in (
             (installation, "} else if !holds_rows {", "} else if false {"),
-            (publication, "if let Err(error) = indexed {", "if false {"),
+            (publication, "if let Err(error) = indexed.and_then(|()| state.stand_on_acknowledged(&packets)) {", "if false {"),
             (publication, "state.index_frame(at, exact)", "Ok(())"),
             (publication, "&mut state, &self.database.db_log, &mut frames,", "&mut state, &self.database.db_log, &mut [],"),
             (publication, "\n                            occupant.withdraw();", "drop(occupant);"),

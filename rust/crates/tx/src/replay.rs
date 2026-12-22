@@ -39,7 +39,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use rtdb_fold_persisted::catalog::roots::{Catalogs, ForkPin};
-use rtdb_log::segment_log::{ConsumedTo, Entry, ExtensionKind, Retained, RetainedEnd};
+use rtdb_log::segment_log::{ConsumedTo, Entry, ExtensionKind, ImageEnd, PacketSettlement, Retained, RetainedEnd};
 use rtdb_history::{admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory}, frame_header::{FrameCoordinates, FrameStream}};
 use crate::log_entry::{DecodedEntry, RecordLog};
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
@@ -203,8 +203,10 @@ pub struct Committed {
     pub witnessed: Option<logkeeper_contract::DurableTimeFact>,
     /// The digest of the log bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
-    /// The last signed packet whose records this state consumed from the log.
+    /// The last signed packet whose records this state consumed, read from the log or acknowledged to its writer.
     consumed: Option<ConsumedTo>,
+    /// The position this state opened at, before it took a record.
+    opened: Lsn,
     resident_frames: frame_index::Index,
     /// The chain of the frames read so far, from the opened root's own chain or the seed at the birth.
     /// A publication is applied only if it names this chain at its cut. `None` once a frame was applied and not read
@@ -606,8 +608,8 @@ pub struct PendingCut {
     pub tip: CutTip,
     /// The frame chain at [`Self::through`], which the cut's root must name.
     chain: Option<FrameChain>,
-    /// The keeper chain of exactly the records the image holds, when this state read the last of them from the log.
-    pub consumed: Option<ConsumedTo>,
+    /// Where the records the image holds end on the keeper chain.
+    pub consumed: ImageEnd,
 }
 
 /// What a pending cut's root covers.
@@ -1025,6 +1027,7 @@ impl Committed {
             witnessed: None,
             tail: None,
             consumed: None,
+            opened: predecessor,
             resident_frames: frame_index::empty(),
             chain,
         })
@@ -1209,7 +1212,10 @@ impl Committed {
                 }
                 if let Some(at) = verify.take() {
                     match state.replayed(db_log, lsn, &bytes) {
-                        Ok(Some(digest)) => state.tail = Some(digest),
+                        Ok(Some(digest)) => {
+                            state.tail = Some(digest);
+                            state.stand_on(records.consumed()).map_err(ReplayError::Regressed)?;
+                        }
                         Ok(None) => return Err(ReplayError::Regressed(log_record_regressed(at))),
                         Err(error) => return Err(ReplayError::failed(error, Some(state))),
                     }
@@ -1504,16 +1510,40 @@ impl Committed {
     /// than the records already applied is another history.
     fn stand_on(&mut self, end: Option<ConsumedTo>) -> Result<()> {
         let Some(end) = end else { return Ok(()) };
-        if end.last() != self.head || self.consumed.is_some_and(|prior| !end.extends(&prior)) {
+        if end.last() > self.head || self.consumed.is_some_and(|prior| !end.is(&prior) && !end.extends(&prior)) {
             return Err(log_record_regressed(self.head));
         }
         self.consumed = Some(end);
         Ok(())
     }
 
-    /// The keeper chain of exactly the applied records. `None` when this state did not read the last of them from the log.
-    pub fn consumed(&self) -> Option<ConsumedTo> {
-        self.consumed.filter(|end| end.last() == self.head)
+    /// Moves over every packet of the writer's own group whose records are applied. The packets are the ones a quorum
+    /// acknowledged for exactly the records the group prepared, and each must continue the chain this state stands on.
+    /// A read that settled a lost acknowledgement may already stand on some of them.
+    pub fn stand_on_acknowledged(&mut self, packets: &[PacketSettlement]) -> Result<()> {
+        for packet in packets {
+            if packet.end() > self.head { break; }
+            if self.consumed.is_some_and(|prior| packet.end() < prior.last()) { continue; }
+            let end = ConsumedTo::acknowledged(packet).ok_or_else(|| log_record_regressed(self.head))?;
+            self.stand_on(Some(end))?;
+        }
+        Ok(())
+    }
+
+    /// Moves over the record a restore committed and applied, once its seal is checked.
+    pub fn stand_on_restore(&mut self, segment: &logkeeper_contract::SegmentRef, seal: &logkeeper_contract::BatchSeal) -> Result<()> {
+        self.stand_on(Some(ConsumedTo::restored(segment, seal)))
+    }
+
+    /// Where the applied records end on the keeper chain.
+    pub fn consumed(&self) -> ImageEnd { self.consumed_at(self.head) }
+
+    fn consumed_at(&self, at: Lsn) -> ImageEnd {
+        match self.consumed {
+            Some(end) if end.last() == at => ImageEnd::Packet(end),
+            _ if self.opened == at => ImageEnd::Opened,
+            _ => ImageEnd::Unnamed,
+        }
     }
 
     /// Takeover may fill in an older segment after a prefix was prewarmed.
@@ -2141,7 +2171,7 @@ impl Committed {
                     self.opened_before_publish = matches!(action, CutReplay::Opening);
                     if matches!(action, CutReplay::Pending) {
                         // An own tip and a sealed boundary are both the record before the cut.
-                        let consumed = self.consumed.filter(|end| end.last().0.checked_add(1) == Some(physical.0));
+                        let consumed = self.consumed_at(Lsn(physical.0.saturating_sub(1)));
                         let (head, tip, hi) = match cut {
                             rtdb_fold_persisted::sections::FlushCut::Own { through_tx, seal } => {
                                 let (hi, seal) = segment.restore_own(
@@ -2153,7 +2183,7 @@ impl Committed {
                                     OwnError::Evidence(BoundaryError::Misplaced) =>
                                         invalid("A flush cut's seal does not commit the tip it follows"),
                                 })?;
-                                if consumed.is_some_and(|end| !end.sealed_by(&seal)) {
+                                if consumed.packet().is_some_and(|end| !end.sealed_by(&seal)) {
                                     return Err(invalid("A flush cut's seal names another chain than the records before it"));
                                 }
                                 (self.transactions.head().seal_live(), CutTip::Own(seal), Some(hi))

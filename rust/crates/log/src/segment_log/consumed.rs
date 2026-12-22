@@ -1,12 +1,17 @@
 //! The keeper chain over the records a fold consumed.
 //!
 //! A checkpoint names a keeper chain digest, and that digest lets keepers drop the records below it. The writer looks
-//! the digest up by position. The fold takes its records from verified pages, so the page also gives it the chain the
-//! records stand on, and certification compares the two. Lean `RTDB.System.Compose.ImageChain`.
+//! the digest up by position. The fold takes its records from verified pages, or from a group whose packets a quorum
+//! acknowledged to this writer. The page or the packet also gives it the chain the records stand on, and certification
+//! compares the two. Lean `RTDB.System.Compose.ImageChain`.
 
-use logkeeper_contract::{AcceptedPage, BatchSeal, Checkpoint, Digest32, Lsn, PlainBatch, SegmentId, Tail};
+use logkeeper_contract::{AcceptedPage, BatchSeal, Checkpoint, Digest32, Lsn, PlainBatch, Predecessor, SegmentId, SegmentRef, Tail};
 
-/// The end of a signed packet whose last record a scan delivered. Only a verified page makes one.
+use super::PacketSettlement;
+use crate::seat::Stand;
+
+/// The end of a signed packet whose records a fold took. A verified page, a verified
+/// acknowledgement or the checked seal of a restore record makes one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConsumedTo {
     segment: SegmentId,
@@ -36,7 +41,35 @@ impl ConsumedTo {
         Some(Self { segment: page.segment, last: at, chain: seal.chain, opening: Opening { last: seal.previous_last, chain } })
     }
 
+    /// The packet a quorum acknowledged to the seat that sent it. The seat bound the packet to the records it prepared
+    /// (`SeatedLog::settle_prepared`), so a writer that applies those records stands here without reading them back.
+    pub fn acknowledged(packet: &PacketSettlement) -> Option<Self> {
+        let claim = packet.receipt.expectation();
+        let (previous, chain) = claim.commitment().sealed_chain()?;
+        let segment = &packet.stand.segment;
+        let opening = if claim.at() == segment.genesis.base { below(&packet.stand) } else { Some((segment.id, previous)) };
+        Some(Self {
+            segment: segment.id, last: claim.last(), chain,
+            opening: Opening { last: Lsn(claim.at().0.checked_sub(1)?), chain: opening },
+        })
+    }
+
+    /// The packet of one record that a restore committed on `segment`. The restore holds the seal against the fence that
+    /// closed the segment before it stands here.
+    pub fn restored(segment: &SegmentRef, seal: &BatchSeal) -> Self {
+        let opens = seal.previous_last.0.checked_add(1) == Some(segment.genesis.base.0);
+        Self {
+            segment: segment.id, last: seal.last, chain: seal.chain,
+            opening: Opening { last: seal.previous_last, chain: (!opens).then_some((segment.id, seal.previous)) },
+        }
+    }
+
     pub fn last(&self) -> Lsn { self.last }
+
+    /// Whether `other` is the end of the same packet, read again.
+    pub fn is(&self, other: &Self) -> bool {
+        (self.segment, self.last, self.chain) == (other.segment, other.last, other.chain)
+    }
 
     /// Whether this packet stands on `prior`, the last end the same fold recorded. Packets the fold took without an end
     /// leave a gap, and an empty segment between the two holds a chain of its own. Neither compares anything.
@@ -61,9 +94,76 @@ impl ConsumedTo {
     }
 }
 
+/// Where the records below a seat's segment end. The empty segments the seat rolled through hold none.
+fn below(stand: &Stand) -> Option<(SegmentId, Digest32)> {
+    let mut segment = &stand.segment;
+    for _ in 0..=stand.tail.len() {
+        match &segment.genesis.predecessor {
+            Predecessor::Segment { id, base, end, chain, .. } => {
+                let empty = end.0.checked_add(1) == Some(base.0);
+                match stand.tail.iter().find(|before| empty && before.id == *id) {
+                    Some(before) => segment = before,
+                    None => return Some((*id, *chain)),
+                }
+            }
+            Predecessor::Checkpoint(checkpoint) => return Some((checkpoint.genesis().id(), checkpoint.chain)),
+            Predecessor::Empty | Predecessor::Root { .. } => return None,
+        }
+    }
+    None
+}
+
+/// Where a fold's records end on the keeper chain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageEnd {
+    /// The fold took no record. It is the state it opened, which another certificate covers.
+    Opened,
+    Packet(ConsumedTo),
+    /// The fold took a record that no packet end names.
+    Unnamed,
+}
+
+impl ImageEnd {
+    pub fn packet(&self) -> Option<ConsumedTo> {
+        match self {
+            Self::Packet(end) => Some(*end),
+            Self::Opened | Self::Unnamed => None,
+        }
+    }
+
+    /// Whether `checkpoint` can name this image ([`ConsumedTo::admits`]). An image that no packet names is refused.
+    pub fn admits(&self, checkpoint: &Checkpoint) -> bool {
+        match self {
+            Self::Opened => true,
+            Self::Packet(end) => end.admits(checkpoint),
+            Self::Unnamed => false,
+        }
+    }
+
+    /// [`Self::admits`] for the end a fence recovered. A segment that ends below its base took no record of this image,
+    /// and what it continues names the image.
+    pub fn admits_end(&self, segment: SegmentId, base: Lsn, through: Lsn, chain: &Digest32) -> bool {
+        match self {
+            Self::Opened => true,
+            Self::Packet(end) => end.admits_end(segment, base, through, chain),
+            Self::Unnamed => through < base,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_image_that_no_packet_names_certifies_nothing_but_an_empty_segment() {
+        let chain = [7; 32];
+        assert!(!ImageEnd::Unnamed.admits_end(A, Lsn(1), Lsn(3), &chain));
+        assert!(ImageEnd::Unnamed.admits_end(A, Lsn(4), Lsn(3), &chain));
+        assert!(ImageEnd::Opened.admits_end(A, Lsn(1), Lsn(3), &chain));
+        let packet = ImageEnd::Packet(end(A, (0, None), 3, 7));
+        assert!(packet.admits_end(A, Lsn(1), Lsn(3), &chain) && !packet.admits_end(A, Lsn(1), Lsn(3), &[8; 32]));
+    }
 
     const A: SegmentId = SegmentId(1);
     const B: SegmentId = SegmentId(2);

@@ -110,7 +110,7 @@ impl WriterCore {
             let digest = root_digest(&ColdRoot::Root(root.clone()).encode()?);
             let checkpoint = Checkpoint::boundary(hot, &sealed, digest, last_masking, log.verifier.as_ref())
                 .map_err(|refused| ambiguous(format!("The carried fence does not certify the boundary root: {refused}")))?;
-            if self.state().consumed().is_some_and(|image| !image.admits(&checkpoint)) {
+            if !self.state().consumed().admits(&checkpoint) {
                 return Err(ambiguous("The carried fence names another history than the reader consumed"));
             }
 

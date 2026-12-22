@@ -210,7 +210,7 @@ mod prepared;
 mod record_frame;
 pub mod replay_order;
 mod consumed;
-pub use consumed::ConsumedTo;
+pub use consumed::{ConsumedTo, ImageEnd};
 mod retained;
 pub use retained::{Retained, RetainedEnd};
 mod sealed;
@@ -3092,6 +3092,27 @@ mod tests {
         assert!(prefix.push(second).is_err());
         assert!(f.stand.unknown_seen());
         assert_eq!(f.witnessed.latest(), None);
+    }
+
+    #[test]
+    fn an_acknowledged_packet_extends_only_the_packet_its_signed_chain_continues() {
+        let f = VerifiedFixture::new();
+        let bounds = logkeeper_contract::ClockBounds::DEFAULT;
+        let end = |observation: VerifiedGroupObservation| ConsumedTo::acknowledged(&observation.observe().packet).unwrap();
+        let group = |n| end(f.verify_observation(Lsn(n), Lsn(n), &[10, 20], bounds, None).unwrap());
+        let (first, second, third) = (group(1), group(2), group(3));
+        assert_eq!((first.last(), second.last()), (Lsn(1), Lsn(2)));
+        assert!(second.extends(&first) && third.extends(&second));
+        assert!(first.is(&group(1)) && !first.is(&second), "a lost acknowledgement settles as the same packet");
+
+        let (records, mut reply) = f.build_appended(Lsn(2), Lsn(2), &[30, 40], bounds);
+        let logkeeper_contract::Appended::Committed { seal, .. } = &mut reply else { unreachable!() };
+        *seal = BatchSeal::sign_batch(&f.signer, f.segment.id, seal.last, seal.previous_last,
+            [99; 32], seal.chain, seal.plain_root, seal.commit);
+        let expected = AppendExpectation::for_records(f.segment.id, Lsn(2), &records, None).unwrap();
+        let verified = reply.verify(&f.segment, &expected, &*f.identities).unwrap();
+        let other = end(VerifiedGroupObservation::bind(f.origin(&records), Lsn(2), Lsn(2), verified).unwrap());
+        assert!(!other.extends(&first), "the packet was acknowledged over another record 1");
     }
 
     #[test]

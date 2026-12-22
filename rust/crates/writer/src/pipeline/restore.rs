@@ -612,6 +612,7 @@ impl Forks<'_> {
         if seal.previous_last != parked.through || seal.last != at || seal.chain != keeper_chain {
             return Err(invalid_restore());
         }
+        self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?.stand_on_restore(&segment, &seal)?;
         let marker = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
         let frame_opening = rtdb_log::segment_log::commitment::StoredFrame::opening(&accepted)?;
         let sealed_batch = rtdb_log::sealed_frame::SealedFrames::open(marker.clone(), vec![frame_opening.clone()], log.verifier.replication())
@@ -872,6 +873,7 @@ impl Forks<'_> {
         {
             return Err(invalid_restore());
         }
+        self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?.stand_on_restore(&segment, &seal)?;
 
         let epoch = AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?;
         let chain = basis
