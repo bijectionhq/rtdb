@@ -1718,7 +1718,8 @@ For canonical paths the former use sealed durable units that ship to recovery an
 The latter use durable registers without those gates.
 Only a lease has ephemeral custody, and the closure gate covers the units and root positions.
 `reproject` runs the selector on the written page, the register, the listing scope and the name recovered from that register.
-The physical mapping of family spaces, applying the guard on every raw write, the opaque name function, the pre-send register write, the destination choice and the asynchronous listing remain caller obligations.
+The [family mount](../../rust/crates/blob/src/key/space.rs) proves the exact public label of every space and qualification under an optional storage root.
+Selecting the same storage root and family on all calls, applying the guard on every raw write, the opaque name function, the pre-send register write, the destination choice and the asynchronous listing remain caller obligations.
 Racing attempts can still conflict at the immutable store.
 One page and the set of observed continuation tokens are retained independently of the allocation counter.
 The [token guard](../../rust/crates/blob/src/object/listing.rs) inserts exactly the previously unseen nonempty strings, assuming the standard comparison laws for owned strings.

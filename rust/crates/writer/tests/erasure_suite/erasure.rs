@@ -542,7 +542,7 @@ async fn a_lost_marker_places_no_database_in_a_lineage() {
     let bytes = bytes::Bytes::copy_from_slice(SIBLING.as_bytes());
     assert!(matches!(cell.store.put(&marker, bytes.clone()).await,
         Err(rtdb_blob::error::Error::UnsealedKeyFamily { .. })));
-    let stored = rtdb_blob::key::ObjectKey::new(rtdb_blob::REGISTER_SPACE_PREFIX).unwrap().join(&marker).unwrap();
+    let stored = rtdb_blob::key::ObjectKey::new(rtdb_blob::FamilySpace::Register.prefix()).unwrap().join(&marker).unwrap();
     assert!(matches!(cell.leaf.create(&stored, bytes).await.unwrap(), rtdb_blob::CreateOutcome::Created(_)));
     cell.at(2_000);
     writer.transact(erase(2, 1)).await.unwrap();

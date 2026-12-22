@@ -7,7 +7,7 @@ use bytes::Bytes;
 use crate::{
     error::{Error, Result},
     io_region::ReadContext,
-    key::{ObjectKey, StorageRoot},
+    key::{FamilySpace, ObjectKey, StorageRoot},
     namespace::NamespaceId,
     object::{
         AbortOutcome, BlobMeta, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome, EraseOutcome,
@@ -19,18 +19,12 @@ use crate::{
     store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT, list_all},
 };
 
-/// Top-level disjoint space prefix for sealed units (`UnitSpace`, moved into `UnitStore`).
-pub const UNIT_SPACE_PREFIX: &str = "units";
-/// Top-level disjoint space prefix for plain immutable objects (`ImmutableSpace`).
-pub const IMMUTABLE_SPACE_PREFIX: &str = "immutable";
-/// Top-level disjoint space prefix for tag-CAS registers (`RegisterSpace`).
-pub const REGISTER_SPACE_PREFIX: &str = "registers";
-/// Top-level disjoint space prefix for ephemeral custody (`LeaseSpace`, moved into `UnitStore`).
-pub const LEASE_SPACE_PREFIX: &str = "leases";
-
-fn space_prefix(root: &StorageRoot, space: &str) -> Result<ObjectKey> {
-    let segment = ObjectKey::new(space)?;
-    root.qualify(&segment)
+fn space_prefix(root: &StorageRoot, space: FamilySpace) -> Result<ObjectKey> {
+    space.mounted(root.prefix()).ok_or_else(|| Error::MessageTooLarge {
+        size: root.prefix().map_or(0, |base| base.as_str().len().saturating_add(1))
+            .saturating_add(space.prefix().len()),
+        maximum: isize::MAX as usize,
+    })
 }
 
 fn unqualify_meta(prefix: &ObjectKey, mut meta: BlobMeta) -> Option<BlobMeta> {
@@ -203,7 +197,7 @@ impl ForkTransfer {
 
 impl UnitSpace {
     pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
-        Ok(Self(MountedSpace { store, prefix: space_prefix(root, UNIT_SPACE_PREFIX)? }))
+        Ok(Self(MountedSpace { store, prefix: space_prefix(root, FamilySpace::Unit)? }))
     }
 
     pub fn namespace(&self) -> &NamespaceId {
@@ -461,7 +455,7 @@ impl ImmutableSpace {
     pub fn fork_uploads(&self) -> ForkSpace<'_> { ForkSpace(&self.0) }
 
     pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
-        Ok(Self(MountedSpace { store, prefix: space_prefix(root, IMMUTABLE_SPACE_PREFIX)? }))
+        Ok(Self(MountedSpace { store, prefix: space_prefix(root, FamilySpace::Immutable)? }))
     }
 
     pub fn namespace(&self) -> &NamespaceId {
@@ -565,7 +559,7 @@ pub struct LeaseSpace(MountedSpace);
 
 impl LeaseSpace {
     pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
-        Ok(Self(MountedSpace { store, prefix: space_prefix(root, LEASE_SPACE_PREFIX)? }))
+        Ok(Self(MountedSpace { store, prefix: space_prefix(root, FamilySpace::Lease)? }))
     }
 
     pub fn namespace(&self) -> &NamespaceId {
@@ -664,7 +658,7 @@ impl RegisterSpace {
 
     /// The provider prefix of the register mount under this storage root.
     pub fn physical_prefix(root: &StorageRoot) -> Result<ObjectKey> {
-        space_prefix(root, REGISTER_SPACE_PREFIX)
+        space_prefix(root, FamilySpace::Register)
     }
 
     pub fn namespace(&self) -> &NamespaceId {
@@ -765,10 +759,10 @@ impl RetirementHandle {
     pub fn new(retirement: Arc<dyn BlobRetirement>, root: &StorageRoot) -> Result<Self> {
         Ok(Self {
             retirement,
-            units_prefix: space_prefix(root, UNIT_SPACE_PREFIX)?,
-            immutable_prefix: space_prefix(root, IMMUTABLE_SPACE_PREFIX)?,
+            units_prefix: space_prefix(root, FamilySpace::Unit)?,
+            immutable_prefix: space_prefix(root, FamilySpace::Immutable)?,
             registers_prefix: RegisterSpace::physical_prefix(root)?,
-            leases_prefix: space_prefix(root, LEASE_SPACE_PREFIX)?,
+            leases_prefix: space_prefix(root, FamilySpace::Lease)?,
         })
     }
 
@@ -922,6 +916,26 @@ impl OpenedProvider {
 mod tests {
     use super::*;
     use crate::{memory::MemoryBlobStore, object::sha256};
+
+    #[test]
+    fn opening_and_retirement_choose_the_same_disjoint_directories() {
+        let store = MemoryBlobStore::new("shared");
+        for (root, parent) in [
+            (StorageRoot::root(), ""),
+            (StorageRoot::parse("realm/é").unwrap(), "realm/é/"),
+        ] {
+            let (opened, retirement) = store.open_with_retirement(&root).unwrap();
+            for (label, read, erase) in [
+                ("units", opened.units.prefix(), &retirement.units_prefix),
+                ("immutable", opened.immutable.prefix(), &retirement.immutable_prefix),
+                ("registers", opened.registers.prefix(), &retirement.registers_prefix),
+                ("leases", opened.leases.prefix(), &retirement.leases_prefix),
+            ] {
+                assert_eq!(read.as_str(), format!("{parent}{label}"));
+                assert_eq!(read, erase);
+            }
+        }
+    }
 
     #[tokio::test]
     async fn staged_operations_refuse_tokens_outside_the_mount() {

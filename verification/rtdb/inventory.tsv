@@ -1097,6 +1097,8 @@ verification/verus/page_reach/area.json	page_reach	verus	keep	r-w3-reclaim	Candi
 rust/crates/erasure/src/passes/collection/catalog_candidates.rs	page_reach	verus	keep	r-w3-reclaim	Quotient by ordered key equality, construction and protection under repeated visits	design	active
 rust/crates/erasure/src/passes/collection.rs	page_reach	verus	keep	r-w3-reclaim	Caller supplies observed claims and live page walks before regional, lineage, seal and lease checks	design	active
 rust/crates/blob/src/key.rs	page_reach	verus	keep	r-w3-reclaim	Ordering of catalog object keys supplied to candidate subtraction	design	active
+rust/crates/blob/src/key/space.rs	page_reach	verus	keep	r-w3-reclaim	Exact disjoint space spelling and qualified provider directory below each storage root	design	active
+rust/crates/blob/src/spaces.rs	page_reach	verus	keep	r-w3-reclaim	Select the family mount shared by opening, listing and retirement	design	active
 verification/verus/page_reach/pagination.rs	-	verus	keep	r-w3-reclaim	Accepted pages, row charges and first refusal	design	active
 verification/verus/page_reach/pagination.rs	page_reach	verus	keep	r-w3-reclaim	Prove exhaustion, first bad register, exact projection work, capped charges and qualified child separation over arbitrary pages	design	active
 verification/verus/page_reach/retry.rs	-	verus	keep	r-w3-reclaim	Repeated preparation after a terminal admission and exact retry count	design	active

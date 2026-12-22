@@ -5,6 +5,8 @@ Spec: [storage.allium](../../spec/storage.allium) · Lean namespace: `RTDB.Stora
 ## Scope and invariants
 
 `rtdb-blob` defines the provider-neutral `BlobStore`, `BlobRetirement`, `ProviderProfile`, and disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle` spaces.
+A single `rtdb_blob::FamilySpace` selects the physical component below the storage root for provider opens and retirement.
+The four components are `units`, `immutable`, `registers` and `leases`.
 A record's family decides its custody (`rtdb_unit_store::unit_name::Custody`): durable records (Settlement facts) are written through a barrier, and records in ephemeral custody (read witnesses, Lease holdings) only through `EphemeralCustody::hold` into `LeaseSpace`, without one.
 The filesystem leaf mounts `LeaseSpace` over a handle that syncs neither the staged file nor its directories; object-store leaves mount it over themselves.
 A recording read samples the durable witness generation before opening its masks.

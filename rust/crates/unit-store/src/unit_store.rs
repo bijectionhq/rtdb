@@ -30,10 +30,10 @@ use rtdb_store::{
     fork_upload::{ForkObligation, ForkUploadSettler, UploadReceipt, staging::WritingForkStaging},
 };
 use rtdb_blob::{
-    CreateOutcome, ReadContext, ReadContextSource, ReplaceOutcome, Tag, error::Error, error::Result, key::ObjectKey,
+    CreateOutcome, FamilySpace, ReadContext, ReadContextSource, ReplaceOutcome, Tag, error::Error, error::Result, key::ObjectKey,
     read_reservation::{ObjectReadAllocation, ReadReservation, RetainedBytes},
 };
-use crate::unit_name::{FamilySpace, KeyFamily, UnitName, is_unit};
+use crate::unit_name::{KeyFamily, UnitName, is_unit};
 use crate::page_view::{PageView, UnitSource};
 use crate::retirement::mutation_family;
 use crate::{
@@ -1692,13 +1692,8 @@ mod tests {
 
     impl Raw {
         fn at(key: &ObjectKey) -> ObjectKey {
-            let space = match KeyFamily::of(key).map(KeyFamily::space) {
-                Ok(FamilySpace::Immutable) => rtdb_blob::spaces::IMMUTABLE_SPACE_PREFIX,
-                Ok(FamilySpace::Register) => rtdb_blob::spaces::REGISTER_SPACE_PREFIX,
-                Ok(FamilySpace::Lease) => rtdb_blob::spaces::LEASE_SPACE_PREFIX,
-                Ok(FamilySpace::Unit) | Err(_) => rtdb_blob::spaces::UNIT_SPACE_PREFIX,
-            };
-            ObjectKey::new(space).unwrap().join(key).unwrap()
+            let space = KeyFamily::of(key).map_or(FamilySpace::Unit, KeyFamily::space);
+            ObjectKey::new(space.prefix()).unwrap().join(key).unwrap()
         }
 
         async fn read_object(&self, key: &ObjectKey, _: ObjectRead<'_>) -> Result<Bytes> {

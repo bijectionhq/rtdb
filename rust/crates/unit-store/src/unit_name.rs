@@ -1,9 +1,9 @@
-use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{FamilySpace, error::Error, key::ObjectKey, error::Result};
 
 use crate::page_view::PageView;
 
 mod family;
-pub use family::{Custody, FamilySpace, KeyFamily};
+pub use family::{Custody, KeyFamily};
 
 impl KeyFamily {
     pub fn of(key: &ObjectKey) -> Result<Self> {
@@ -30,18 +30,6 @@ impl KeyFamily {
             return Ok(Some(directory.join(&ObjectKey::new("manifest")?)?));
         }
         Ok(None)
-    }
-}
-
-impl FamilySpace {
-    /// The top-level prefix a provider leaf stores this space's objects under, below its [`rtdb_blob::StorageRoot`].
-    pub fn prefix(self) -> &'static str {
-        match self {
-            Self::Unit => rtdb_blob::UNIT_SPACE_PREFIX,
-            Self::Immutable => rtdb_blob::IMMUTABLE_SPACE_PREFIX,
-            Self::Register => rtdb_blob::REGISTER_SPACE_PREFIX,
-            Self::Lease => rtdb_blob::LEASE_SPACE_PREFIX,
-        }
     }
 }
 

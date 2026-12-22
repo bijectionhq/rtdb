@@ -536,7 +536,7 @@ mod tests {
             issuer, previous: None, record, generations: PurgedGenerations::default(),
             windows: WINDOWS, keeper_lower: Timestamp(100),
         };
-        let target = ObjectKey::new(rtdb_blob::UNIT_SPACE_PREFIX).unwrap().join(&key).unwrap();
+        let target = ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(&key).unwrap();
         let reader = memory.reader(|inner| Arc::new(RetireDuringRead {
             inner, store: Arc::clone(store), target, retirement: Mutex::new(Some(retirement)),
         }));

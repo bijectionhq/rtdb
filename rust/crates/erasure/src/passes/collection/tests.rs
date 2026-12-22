@@ -134,7 +134,7 @@ impl crate::ParkedFloorReader for NoopParkedFloor {
 struct Raw(Arc<MemoryBlobStore>);
 
 impl Raw {
-    fn at(key: &ObjectKey) -> ObjectKey { ObjectKey::new(rtdb_blob::UNIT_SPACE_PREFIX).unwrap().join(key).unwrap() }
+    fn at(key: &ObjectKey) -> ObjectKey { ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(key).unwrap() }
 
     async fn plant(&self, key: &ObjectKey, bytes: Bytes) {
         assert!(matches!(self.0.create(&Self::at(key), bytes).await.unwrap(), rtdb_blob::CreateOutcome::Created(_)));

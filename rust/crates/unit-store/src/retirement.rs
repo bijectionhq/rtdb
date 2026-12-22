@@ -15,10 +15,10 @@ use admission::{Admission, Change, Closing, RecoveryTarget};
 use crate::unit_store::UnitStore;
 use std::sync::Arc;
 
-use rtdb_blob::{EraseOutcome, RetirementHandle, key::ObjectKey};
+use rtdb_blob::{EraseOutcome, FamilySpace, RetirementHandle, key::ObjectKey};
 use rtdb_value::error::{Anomaly, Code, ConflictKind, Kind, Result, UnavailableKind};
 
-use crate::{ephemeral::EphemeralCustody, unit_name::{Custody, FamilySpace, KeyFamily}};
+use crate::{ephemeral::EphemeralCustody, unit_name::{Custody, KeyFamily}};
 
 /// A validated, closed or settled register permanently excludes this name.
 /// No other storage conflict licenses selection of a replacement name.

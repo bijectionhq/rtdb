@@ -13,7 +13,7 @@ use rtdb_catalog::CatalogEvent;
 use rtdb_catalog::TrieCatalog;
 use rtdb_catalog::TableCatalog;
 use rtdb_maintenance::{CompactionFailure, MergeConfig, SegmentCompactor, available_jobs};
-use rtdb_blob::{BlobStore, ReadContext, StorageRoot, UNIT_SPACE_PREFIX, error::Error as StorageError, key::ObjectKey, memory::MemoryBlobStore};
+use rtdb_blob::{BlobStore, FamilySpace, ReadContext, StorageRoot, error::Error as StorageError, key::ObjectKey, memory::MemoryBlobStore};
 use rtdb_unit_store::{StoredUnit, unit_name::UnitName, unit_store::{PlaintextTier, UnitStore}};
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_format::trie::TrieConfig;
@@ -105,7 +105,7 @@ struct DenyUpload { local: bool, armed: AtomicBool, uploads: Mutex<Vec<ObjectKey
 
 impl DenyUpload {
     fn upload(&self, stored: &ObjectKey) -> rtdb_blob::Result<()> {
-        let Some(key) = stored.as_str().strip_prefix(UNIT_SPACE_PREFIX).and_then(|key| key.strip_prefix('/')) else { return Ok(()) };
+        let Some(key) = stored.as_str().strip_prefix(FamilySpace::Unit.prefix()).and_then(|key| key.strip_prefix('/')) else { return Ok(()) };
         if !self.armed.load(Ordering::SeqCst) { return Ok(()) }
         let key = ObjectKey::new(key)?;
         let mut uploads = self.uploads.lock().unwrap();

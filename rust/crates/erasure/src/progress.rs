@@ -671,7 +671,7 @@ mod tests {
     struct Raw(Arc<rtdb_blob::memory::MemoryBlobStore>);
 
     impl Raw {
-        fn at(key: &ObjectKey) -> ObjectKey { ObjectKey::new(rtdb_blob::UNIT_SPACE_PREFIX).unwrap().join(key).unwrap() }
+        fn at(key: &ObjectKey) -> ObjectKey { ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(key).unwrap() }
 
         async fn read(&self, key: &ObjectKey) -> Bytes {
             use rtdb_blob::BlobStore as _;

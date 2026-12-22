@@ -24,7 +24,7 @@ pub use io_region::{
     HeldView, IoAdmission, IoRegion, ReadContext, ReadContextGuard, ReadContextSlot,
     ReadContextSource, RootReadAuthority,
 };
-pub use key::{KEY_HOME_PREFIX, ObjectKey, StorageRoot};
+pub use key::{FamilySpace, KEY_HOME_PREFIX, ObjectKey, StorageRoot};
 pub use namespace::NamespaceId;
 pub use logkeeper_proto::{ForkCancellation, Tag, TaggedObject};
 pub use object::{
@@ -45,8 +45,7 @@ pub use publish::{
 pub use read_lease::ReadLease;
 pub use read_reservation::{ObjectReadAllocation, ReadReservation, RetainedBytes, reserve_read};
 pub use spaces::{
-    IMMUTABLE_SPACE_PREFIX, ImmutableSpace, LEASE_SPACE_PREFIX, LeaseSpace, OpenedProvider, ProviderSpaces,
-    REGISTER_SPACE_PREFIX, RegisterSpace, RetirementHandle, UNIT_SPACE_PREFIX, UnitSpace,
+    ImmutableSpace, LeaseSpace, OpenedProvider, ProviderSpaces, RegisterSpace, RetirementHandle, UnitSpace,
 };
 pub use store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT, list_all};
 

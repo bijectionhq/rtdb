@@ -39,7 +39,7 @@ impl Provider {
 
     /// A unit's stored bytes, read past the count.
     async fn at_rest(&self, key: &ObjectKey) -> Bytes {
-        let at = ObjectKey::new(rtdb_blob::UNIT_SPACE_PREFIX).unwrap().join(key).unwrap();
+        let at = ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(key).unwrap();
         self.inner.read(&at, None, &ReadContext::foreground()).await.unwrap()
     }
 

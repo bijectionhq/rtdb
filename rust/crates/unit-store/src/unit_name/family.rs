@@ -1,6 +1,8 @@
 //! Physical object family selection.
 #![allow(unexpected_cfgs)]
 
+use rtdb_blob::FamilySpace;
+
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
@@ -103,16 +105,6 @@ pub enum KeyFamily {
 pub enum Custody {
     Durable,
     Ephemeral,
-}
-
-/// The disjoint provider space a [`KeyFamily`] is stored in.
-#[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub enum FamilySpace {
-    Unit,
-    Immutable,
-    Register,
-    Lease,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -222,21 +214,14 @@ impl KeyFamily {
 
     /// Whether a write carries a barrier.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures (out is Ephemeral) == (self is HeldAnswer),
-    ))]
-    pub fn custody(self) -> Custody { self.space().custody() }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl FamilySpace {
-    /// Only the lease space is ephemeral.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures (out is Ephemeral) == (self is Lease),
+        ensures
+            (out is Ephemeral) == (self is HeldAnswer),
+            (out is Ephemeral) == (self.storage() is Lease),
     ))]
     pub fn custody(self) -> Custody {
-        match self {
-            Self::Unit | Self::Immutable | Self::Register => Custody::Durable,
-            Self::Lease => Custody::Ephemeral,
+        match self.space() {
+            FamilySpace::Unit | FamilySpace::Immutable | FamilySpace::Register => Custody::Durable,
+            FamilySpace::Lease => Custody::Ephemeral,
         }
     }
 }

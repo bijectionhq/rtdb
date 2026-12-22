@@ -1340,7 +1340,7 @@ mod tests {
     struct Raw(Arc<rtdb_blob::memory::MemoryBlobStore>);
 
     impl Raw {
-        fn at(key: &ObjectKey) -> ObjectKey { ObjectKey::new(rtdb_blob::UNIT_SPACE_PREFIX).unwrap().join(key).unwrap() }
+        fn at(key: &ObjectKey) -> ObjectKey { ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(key).unwrap() }
 
         async fn read(&self, key: &ObjectKey) -> Bytes {
             use rtdb_blob::BlobStore as _;
@@ -1430,7 +1430,7 @@ mod tests {
             let reader = memory.reader(|leaf| probe.decorate(leaf));
             EraseLedger::new(Arc::new(reader.clone()), reader, "test".into(), issuer, None)
         };
-        let history = ObjectKey::new(format!("{}/lineage/{}/history", rtdb_blob::REGISTER_SPACE_PREFIX, issuer.simple())).unwrap();
+        let history = ObjectKey::new(format!("{}/lineage/{}/history", rtdb_blob::FamilySpace::Register.prefix(), issuer.simple())).unwrap();
         rtdb_lineage::lineage::hold_disposing_child(&store, issuer, child).await.unwrap();
         let scope = ledger().scope_to_seal(5).await.unwrap().unwrap();
         assert_eq!(scope, [issuer, child]);
@@ -1692,7 +1692,7 @@ mod tests {
         assert_eq!(reader.mark(), initial_mark);
         let new_key = Raw::at(&entry_key("test", parent, 4).unwrap());
         let new_page = Raw::at(&page_key("test", parent, 4, 0, 0).unwrap());
-        let parent_head = ObjectKey::new(format!("{}/lineage/{}/erase-retirement/test/head", rtdb_blob::REGISTER_SPACE_PREFIX, parent.simple())).unwrap();
+        let parent_head = ObjectKey::new(format!("{}/lineage/{}/erase-retirement/test/head", rtdb_blob::FamilySpace::Register.prefix(), parent.simple())).unwrap();
         let limit = 2 * initial.subjects() as u64 * SUBJECT_BYTES;
         assert!(reader.refresh(&chain, limit, AncestorMarks::Fresh).await.is_err());
         assert!(Arc::ptr_eq(&reader.current(), &initial));
@@ -1993,7 +1993,7 @@ mod tests {
             write(memory.writer(), "test", member, at, Timestamp(20), Timestamp(30), &[], &[], &[], resolves,
                 &[member], None, EraseInflight::default()).await.unwrap();
         }
-        let head = ObjectKey::new(format!("{}/lineage/{}/erase-retirement/test/head", rtdb_blob::REGISTER_SPACE_PREFIX, member.simple())).unwrap();
+        let head = ObjectKey::new(format!("{}/lineage/{}/erase-retirement/test/head", rtdb_blob::FamilySpace::Register.prefix(), member.simple())).unwrap();
         assert_eq!(resolution(&store, "test", member, issuer, 3).await.unwrap(), Some(4));
         assert_eq!(probe.reads_under(&head), 2);
         for at in [1, 4] {

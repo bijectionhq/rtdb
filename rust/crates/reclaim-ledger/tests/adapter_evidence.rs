@@ -19,7 +19,7 @@ async fn adapter_evidence_is_sealed_by_its_publication() {
     let retry = [7; 32];
     let key = ObjectKey::new(format!("{}/restores/{}", receipt_seals::prefix("d", database), "07".repeat(32))).unwrap();
     let evidence = Bytes::from_static(b"committed-frame-evidence");
-    let at_rest = ObjectKey::new(rtdb_blob::UNIT_SPACE_PREFIX).unwrap().join(&key).unwrap();
+    let at_rest = ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(&key).unwrap();
     let ctx = ReadContext::foreground();
 
     assert!(matches!(

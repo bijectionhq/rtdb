@@ -15,6 +15,10 @@ pub mod ordered_hex { pub use crate::fixed; }
 mod address;
 #[path = "../../../rust/crates/blob/src/key/path.rs"]
 mod path;
+pub use path::ObjectKey;
+#[path = "../../../rust/crates/blob/src/key/space.rs"]
+mod space;
+pub use space::FamilySpace;
 #[path = "../../../rust/crates/blob/src/object/listing.rs"]
 mod listing;
 #[path = "../../../rust/crates/unit-store/src/unit_name/family.rs"]
