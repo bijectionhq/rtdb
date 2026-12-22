@@ -280,7 +280,7 @@ impl HeadAuthority for Trace {
         self.birth(
             child,
             BirthPlan::Forked {
-                statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
+                terms: fork.terms,
                 parent,
                 cut_position: fork.cut.position,
                 filter: fork.filter,
@@ -758,7 +758,7 @@ async fn a_first_claim_is_born_only_where_nothing_used_the_id_and_a_retry_finish
     let control = founder_control().await;
     records.create_founder_authority(&acts.cell, db, &acts.pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &control).await.unwrap();
     let founder = records.open_founder_birth(&acts.cell, db, &acts.pool).await.unwrap();
-    acts.heads.birth(db, BirthPlan::Created { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), founder, custody_edep: None, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped() }, BirthAdmission::Fresh).await.unwrap();
+    acts.heads.birth(db, BirthPlan::Created { terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed), founder, custody_edep: None, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped() }, BirthAdmission::Fresh).await.unwrap();
 
     let refused = acts.act(create(IdClaim::First)).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell_records::errors::CLAIMED_ID_TAKEN);

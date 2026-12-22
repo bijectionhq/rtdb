@@ -25,7 +25,7 @@ use crate::protocol::decode::cell::{
     DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
     DecodedSuspend, LifecycleDecodeError,
 };
-use crate::cell::heads::route::{BoundHeads, NodeHeads};
+use crate::cell::heads::route::{BoundHeads, NodeHeads, OpenedScope};
 use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
 use crate::protocol::decode::data::{
     DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
@@ -1127,10 +1127,10 @@ pub async fn serving_scope(
     let DecodedDirectoryDatabase(database) = DecodedDirectoryDatabase::try_from(request)?;
     let database_id = Bytes::copy_from_slice(&database.0);
     let mut reply = match backend.opened_scope(database).await {
-        Ok((scope, class, birth)) => {
+        Ok(OpenedScope { scope, class, audience, birth }) => {
             fields::serving_scope_reply(Some(&scope), &database_id)?;
             proto::ServingScopeReply {
-                database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, class: Some(class.into()), birth,
+                database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, class: Some(class.into()), birth, audience,
             }
         }
         Err(reason) => directory::refused_scope(database_id, Verb::ServingScope, reason),
@@ -1214,7 +1214,7 @@ pub async fn confirm_scopes(
                 Ok((scope, class)) => {
                     fields::serving_scope_reply(Some(&scope), &database_id)?;
                     proto::ServingScopeReply {
-                        database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, class: Some(class.into()), birth: None,
+                        database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, class: Some(class.into()), birth: None, audience: None,
                     }
                 }
                 Err(reason) => directory::refused_scope(database_id, Verb::ConfirmScopes, reason),

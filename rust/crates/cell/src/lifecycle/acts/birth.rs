@@ -171,8 +171,9 @@ impl LifecycleActs {
     pub async fn create(&self, db: Db, name: &DatabaseName, created: Created) -> Result<LifecycleOutcome> {
         let Created { window, class, census, access, statement, claim, custody_edep } = created;
         let founder = self.records.open_founder_birth(&self.cell, db, &self.pool).await?;
+        let terms = statement.over(access.audience());
         let named = NamedRecord { class, birth_access: Some(access), ..NamedRecord::new(name.as_str(), statement) };
-        let born = self.execute_birth(db, BirthPlan::Created { founder, window, class, census, custody_edep, statement }, named, claim).await?;
+        let born = self.execute_birth(db, BirthPlan::Created { founder, window, class, census, custody_edep, terms }, named, claim).await?;
         Ok(LifecycleOutcome::Created {
             database: db,
             writer_epoch: born.writer_epoch,
@@ -197,18 +198,17 @@ impl LifecycleActs {
             admit_fork_filter(filter)?;
         }
         let source = self.records.require_rebuildable(&self.cell, parent).await?;
-        // The child takes its parent's whole audience, so it takes its statement.
-        let statement = self.records.birth_statement(&self.cell, parent).await?;
+        // The child takes its parent's whole audience, so its birth signs the same terms.
+        let terms = self.records.birth_terms(&self.cell, parent).await?;
         let named = NamedRecord {
             birth_access: Some(self.inherited_tenant_access(parent).await?),
             fork_source: Some(ForkSource {
                 parent,
                 cut: rtdb_value::coord::TerminalCut { position: cut_position, time_micros: None },
             }),
-            statement_inherited: true,
-            ..NamedRecord::new(name.as_str(), statement)
+            ..NamedRecord::new(name.as_str(), terms.statement)
         };
-        let plan = BirthPlan::Forked { parent: source, cut_position, filter, window, custody_edep, statement };
+        let plan = BirthPlan::Forked { parent: source, cut_position, filter, window, custody_edep, terms };
         let born = self.execute_birth(child, plan, named, IdClaim::Again).await?;
         Ok(LifecycleOutcome::Forked {
             child,
@@ -263,14 +263,14 @@ impl LifecycleActs {
         let parent = fork.parent;
         let cut = fork.cut;
         let expected_feed_key = rtdb_log::feed_key::at_birth(&fork.feed_key, child.0);
-        let (statement, statement_inherited) = (fork.statement, fork.statement_inherited);
+        let terms = fork.terms;
         let born = self.heads.prepare_fork(child, source, fork).await?;
         let named = NamedRecord {
             feed_key: expected_feed_key.clone(),
             fork_source: Some(ForkSource { parent, cut }),
             fork_reservation_pool: Some(self.pool.clone()),
-            statement_inherited,
-            ..NamedRecord::at_birth(None, Some(statement))
+            prepared_audience: Some(terms.audience),
+            ..NamedRecord::at_birth(None, Some(terms.statement))
         };
         match self.records.create_named(&self.cell, child, &named).await? {
             CasOutcome::Applied(_) => {}
@@ -279,7 +279,7 @@ impl LifecycleActs {
                 if bound.as_ref().is_none_or(|bound| {
                     bound.fork_source != named.fork_source || bound.feed_key != expected_feed_key
                         || bound.fork_reservation_pool != named.fork_reservation_pool
-                        || bound.statement != named.statement || bound.statement_inherited != named.statement_inherited
+                        || bound.statement != named.statement || bound.prepared_audience != named.prepared_audience
                 }) {
                     return Err(birth_conflict(child));
                 }

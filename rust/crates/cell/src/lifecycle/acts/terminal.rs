@@ -252,14 +252,14 @@ impl LifecycleActs {
         self.heads.admit_loss(db, version, successor, &evidence).await?;
         self.heads.await_quiet(db).await?;
         let ordering = self.records.named(&self.cell, db).await?.ok_or_else(|| birth_conflict(db))?.value.ordering;
-        let statement = self.records.birth_statement(&self.cell, db).await?;
+        let terms = self.records.birth_terms(&self.cell, db).await?;
         let named = NamedRecord {
             succeeds: Some(db),
             ordering,
             birth_access: Some(self.inherited_tenant_access(db).await?),
-            ..NamedRecord::new(successor_name.as_str(), statement)
+            ..NamedRecord::new(successor_name.as_str(), terms.statement)
         };
-        let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: source, window, custody_edep, statement }, named, IdClaim::Again).await?;
+        let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: source, window, custody_edep, terms }, named, IdClaim::Again).await?;
         // A declared loss introduces no predecessor dues. Its previous report remains
         // in force until End, so planning the seal needs no read from the lost segment.
         let plan = SealPlan::unbracketed(

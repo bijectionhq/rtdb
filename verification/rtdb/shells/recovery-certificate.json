@@ -105,7 +105,7 @@
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {
-        "reusing a birth checks the full ordered closure obligations": "(?s)pub fn matches_birth.*?self\\.owner == owner && self\\.lost\\.is_none\\(\\) && self\\.binding == \\*binding\\s*&& self\\.statement == image\\.birth\\(\\)\\.statement\\s*&& self\\.owed == image\\.birth_closures\\(\\)"
+        "reusing a birth checks the full ordered closure obligations": "(?s)pub fn matches_birth.*?self\\.owner == owner && self\\.lost\\.is_none\\(\\) && self\\.binding == \\*binding\\s*&& image\\.birth\\(\\)\\.replacement_terms\\(realm\\)\\.is_ok_and\\(\\|terms\\| self\\.terms == terms\\)\\s*&& self\\.owed == image\\.birth_closures\\(\\)"
       }
     },
     {

@@ -39,8 +39,10 @@ pub const FORK_DISPOSITION_MOVED: Code = Code::new("rtdb.multi/fork-disposition-
 pub const FORK_EVIDENCE: Code = Code::new("rtdb.multi/fork-evidence", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FORK_NEVER_ADMITTED: Code = Code::new("rtdb.multi/fork-never-admitted", Kind::Conflict(ConflictKind::ForkNeverAdmitted));
 pub const FORK_RETRY_TIME: Code = Code::new("rtdb.multi/fork-retry-time", Kind::Incorrect(IncorrectKind::Invalid));
-/// An Attach whose audience and birth statement do not go together: an unchanged audience under another statement than the
-/// source's, or a changed audience on a fork whose caller sent no statement.
+/// An Attach whose audience and explicit ceilings have another digest than the one the fork's birth signed.
+pub const FORK_AUDIENCE: Code = Code::new("rtdb.multi/fork-audience", Kind::Incorrect(IncorrectKind::Invalid));
+/// A fork whose audience and birth statement do not go together: its source's audience under another statement than the
+/// source's, or another audience without a statement.
 pub const FORK_STATEMENT: Code = Code::new("rtdb.multi/fork-statement", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FRAME_SIZE: Code = Code::new("rtdb.peer/frame-size", Kind::Incorrect(IncorrectKind::Invalid));
 pub const GENESIS_DATABASE_CONFLICT: Code = Code::new("rtdb.cell/genesis-database-conflict", Kind::Conflict(ConflictKind::Conflict));

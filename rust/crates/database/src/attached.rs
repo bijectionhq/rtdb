@@ -301,6 +301,16 @@ pub enum TenantAccess {
 }
 
 impl TenantAccess {
+    /// The audience a birth with this access signs.
+    pub fn audience(&self) -> rtdb_history::lineage::Audience<'_> {
+        use rtdb_history::lineage::Audience;
+        match self {
+            Self::Hidden => Audience::Closed,
+            Self::Open => Audience::Open,
+            Self::Restricted { identities, ceilings } => Audience::Restricted { identities, ceilings },
+        }
+    }
+
     pub fn restricted(identities: rtdb_domain::tenant::TenantSelectors, ceilings: rtdb_domain::tenant::ExplicitCeilings) -> Self {
         Self::Restricted { identities, ceilings }
     }

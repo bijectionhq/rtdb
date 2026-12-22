@@ -1545,7 +1545,6 @@ rule CreateRecordsClass {
 rule BirthStatesItsStatement {
     -- Every signed birth carries 32 bytes that are not all zero, which RTDB never interprets, and a birth without them does not decode.
     -- A create must supply them; an absent, short, long or all-zero statement is refused, and a replay with another one is a key conflict.
-    -- A fork that sends none is born with its parent's.
     -- A one-phase fork, a restore's kept fork, a declared loss's successor and a regional replacement keep their source's.
     -- Databases with different audiences may carry the same statement.
     when: DatabaseBorn(db, statement)
@@ -1554,14 +1553,47 @@ rule BirthStatesItsStatement {
         db.statement = statement
 }
 
-rule AttachJoinsAudienceAndStatement {
-    -- A fork's birth is signed before Attach picks its audience, so Attach refuses ForkStatement when the two do not go together.
-    -- An unchanged audience keeps the source's statement, and another audience needs a statement that the fork's caller sent.
-    when: ForkAttached(source, child, audience)
-    requires: if audience = source.audience: child.statement = source.statement else: child.statement_sent
+rule BirthSignsItsAudience {
+    -- Every signed birth carries a digest of the database's audience and explicit ceilings.
+    -- RTDB computes it from the access it stores; only a two-phase fork states it, because its birth is signed before Attach.
+    when: DatabaseBorn(db, statement)
+
+    ensures:
+        db.audience_digest = digest(db.audience, db.ceilings)
+}
+
+rule ForkStatesItsAudience {
+    -- A fork that sends no audience digest is for its parent's audience.
+    -- For that audience it keeps its parent's statement, sent or not; for another, its caller sends the statement.
+    -- PrepareFork refuses ForkStatement otherwise, before the fork is born.
+    when: ForkPrepared(source, child, sent_statement, sent_digest)
+    let digest = sent_digest ?? source.audience_digest
+    requires: if digest = source.audience_digest: sent_statement in {null, source.statement} else: sent_statement != null
+
+    ensures:
+        child.audience_digest = digest
+        child.statement = sent_statement ?? source.statement
+}
+
+rule AttachBindsTheSignedAudience {
+    -- Attach refuses ForkAudience for an audience whose digest is not the one the fork's birth signed.
+    when: ForkAttached(source, child, audience, ceilings)
+    requires: digest(audience, ceilings) = child.audience_digest
 
     ensures:
         child.audience = audience
+        child.ceilings = ceilings
+}
+
+rule OpeningShowsTheAudience {
+    -- ServingScope answers the stored audience and ceilings beside the signed birth, so every caller it answers sees every member.
+    -- The caller recomputes the digest and refuses an audience that the birth did not sign.
+    -- ConfirmScopes answers no audience.
+    when: ServingScopeAnswered(db, reply)
+
+    ensures:
+        reply.audience = db.audience
+        reply.ceilings = db.ceilings
 }
 
 rule AudienceIsFixedAtBirth {

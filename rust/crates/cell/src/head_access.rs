@@ -628,11 +628,16 @@ impl HeadAccess {
         self.registers.control_records().class(&self.cell, Db(database)).await
     }
 
-    /// The recorded class and the published signed birth, refusing a birth that signs another class, statement or database.
-    pub async fn signed_class(
+    /// The database's recorded class and audience, with its published signed birth.
+    /// A birth that signs another class, statement, audience or database is refused.
+    pub async fn signed_binding(
         &self, pool: &str, database: Uuid,
-    ) -> Result<(rtdb_history::lineage::DatabaseClass, Option<rtdb_log::sealed_frame::SealedBirth>)> {
-        let (class, statement) = self.registers.control_records().born_as(&self.cell, Db(database)).await?;
+    ) -> Result<(rtdb_cell_records::records::DatabaseBinding, Option<rtdb_log::sealed_frame::SealedBirth>)> {
+        let db = Db(database);
+        let binding = self.registers.control_records().binding(&self.cell, db).await?.ok_or_else(|| Anomaly::from_code(
+            rtdb_cell_records::errors::CLASS_UNRECORDED, format!("{db} has no birth record"),
+        ))?;
+        let terms = binding.terms(db)?;
         let log = self.logs.of(&Pool::new(pool)).await?.database(database);
         let birth = match &log.scoped_heads {
             Some(heads) => heads.birth(&log.db).await.map_err(keeper_refusal)?,
@@ -640,11 +645,12 @@ impl HeadAccess {
         };
         if let Some(signed) = &birth {
             let opened = signed.opened_birth(&rtdb_history::frame_facts::AlignedFacts)?;
-            if opened.class() != class || opened.statement() != statement || !signed.witness.genesis.verify_writer_binding(log.verifier.as_ref()) {
+            if opened.class() != binding.birth.class || opened.terms() != terms
+                || !signed.witness.genesis.verify_writer_binding(log.verifier.as_ref()) {
                 return Err(keeper_refusal(Refusal::Corrupted));
             }
         }
-        Ok((class, birth))
+        Ok((binding, birth))
     }
 
     pub fn pool_feed(&self, pool: &str) -> Option<&Arc<PoolFeed>> {

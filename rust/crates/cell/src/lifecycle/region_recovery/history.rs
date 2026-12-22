@@ -70,6 +70,12 @@ pub struct BornReplacement {
 }
 
 impl BornReplacement {
+    /// What the replacement's birth signs: the source's statement, and the digest of the source's audience as this Cell
+    /// names it.
+    pub(super) fn terms(&self) -> rtdb_history::lineage::BirthTerms {
+        self.statement.over(self.access.as_ref().map_or(rtdb_history::lineage::Audience::Closed, TenantAccess::audience))
+    }
+
     pub(super) fn named(&self, replacement: Uuid) -> NamedRecord {
         NamedRecord {
             feed_key: replacement.as_bytes().to_vec(),
@@ -177,7 +183,7 @@ impl ReplacementHistory for ImportedHistory {
         {
             return Err(another_birth());
         }
-        let opened = self.partner.open_writer(replacement, source, born.committed_birth_digest, born.statement).await?;
+        let opened = self.partner.open_writer(replacement, source, born.committed_birth_digest, born.terms()).await?;
         if opened.cell != self.cell || &opened.pool != born.enrollment.pool() || opened.r#ref.database_id != db
             || self.records.named(&self.cell, db).await?.ok_or_else(unsettled)?.value != named
         {

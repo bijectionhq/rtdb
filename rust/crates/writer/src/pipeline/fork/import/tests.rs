@@ -25,6 +25,8 @@ use crate::test_support::{Cell, DATABASE};
 
 const REPLACEMENT: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
 
+fn replacement_realm() -> CellName { CellName::try_from("replacement".to_owned()).unwrap() }
+
 fn docs() -> TableRef { TableRef::new("public", "docs") }
 
 fn put(key: u8, id: i64, text: &str) -> GuardedWrite {
@@ -158,7 +160,7 @@ async fn a_sealed_replacement_reads_equal_the_image_at_the_cut() {
     let (source_cell, image, _) = source().await;
     let cell = partner().await;
     let binding = image.binding([9; 32]);
-    let cold = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &binding, &replacement_realm()).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
 
     let source = source_cell.reader(DATABASE).await;
@@ -189,7 +191,7 @@ async fn a_sealed_replacement_reads_equal_the_image_at_the_cut() {
 async fn a_replacement_reopens_from_its_first_root_over_its_whole_log() {
     let (_source_cell, image, _) = source().await;
     let cell = partner().await;
-    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
     let mut replacement = cell.writer(REPLACEMENT, 1).await;
     assert!(!replacement.head().meta.admitted_schemas().is_empty());
@@ -218,7 +220,7 @@ async fn a_replacement_holds_a_table_its_source_never_flushed() {
     let image = certified(&source_cell, committed_cut(&source_cell).await).await;
 
     let cell = partner().await;
-    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
     let mut replacement = cell.writer(REPLACEMENT, 1).await;
     assert_eq!(rows_at(&replacement, docs(), replacement.head().cut()).await.len(), 1);
@@ -247,7 +249,7 @@ async fn a_replacement_of_a_restored_source_keeps_undone_rows_gone_and_undone_ke
         let image = certified(&source_cell, committed_cut(&source_cell).await).await;
 
         let cell = partner().await;
-        let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+        let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
         cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
         let source = source_cell.reader(DATABASE).await;
         let mut replacement = cell.writer(REPLACEMENT, 1).await;
@@ -308,7 +310,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
     let base = issuer.apply_transaction(&put(2, 1, "source")).await.unwrap();
     let image = certified(&source, committed_cut(&source).await).await;
     let cell = partner().await;
-    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
     let mut first = cell.writer(REPLACEMENT, 1).await;
     assert_eq!(first.state().head, Lsn(1));
@@ -438,7 +440,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
     Box::pin(async {
         use crate::pipeline::flush::Trigger;
         let other = partner().await;
-        let cold = other.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+        let cold = other.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
         other.logs.bear(REPLACEMENT, &cold).await.unwrap();
         let mut first = other.writer(REPLACEMENT, 1).await;
         let armed = Arc::new(Timers::default());
@@ -523,7 +525,7 @@ async fn the_suffix_fold_preserves_versions_and_times() {
     let (source_cell, image, receipts) = source().await;
     let cell = partner().await;
     let binding = image.binding([9; 32]);
-    let cold = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &binding, &replacement_realm()).await.unwrap();
     let ColdRoot::Imported(imported) = cold.decode().unwrap() else { panic!("an imported birth root") };
     let last = receipts.last().unwrap();
     assert_eq!(imported.birth_version(), last.basis.version());
@@ -553,11 +555,11 @@ async fn resuming_an_import_before_adoption_keeps_base_and_suffix_decisions_acro
     let (_source_cell, image, receipts) = source().await;
     let cell = partner().await;
     let binding = image.binding([9; 32]);
-    let staged = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
+    let staged = cell.storage.import_image(REPLACEMENT, &image, &binding, &replacement_realm()).await.unwrap();
     let rival = image.binding([8; 32]);
-    let refused = cell.storage.import_image(REPLACEMENT, &image, &rival).await.unwrap_err();
+    let refused = cell.storage.import_image(REPLACEMENT, &image, &rival, &replacement_realm()).await.unwrap_err();
     assert_eq!(refused.code, Kind::Conflict(rtdb_value::error::ConflictKind::Fenced).code());
-    let resumed = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
+    let resumed = cell.storage.import_image(REPLACEMENT, &image, &binding, &replacement_realm()).await.unwrap();
     assert_eq!(resumed, staged);
     cell.logs.bear(REPLACEMENT, &resumed).await.unwrap();
 
@@ -590,20 +592,20 @@ async fn an_exact_retry_of_a_birth_root_is_idempotent() {
     let (_source_cell, mut image, _) = source().await;
     let cell = partner().await;
     let binding = image.binding([9; 32]);
-    let cold = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &binding, &replacement_realm()).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
     rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), REPLACEMENT, &cold, None).await.unwrap();
-    let again = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
+    let again = cell.storage.import_image(REPLACEMENT, &image, &binding, &replacement_realm()).await.unwrap();
     assert_eq!(again, cold);
     let another = image.binding([8; 32]);
-    let refusal = cell.storage.import_image(REPLACEMENT, &image, &another).await.unwrap_err();
+    let refusal = cell.storage.import_image(REPLACEMENT, &image, &another, &replacement_realm()).await.unwrap_err();
     assert_eq!(refusal.code, Kind::Conflict(rtdb_value::error::ConflictKind::Fenced).code());
     let erase = FamilyEraseEffect {
         t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 3_600_000_000, units: [[0x0d; 32]].into(),
     };
     image.apply_closure(Uuid::from_u128(0x5eed), 7, &erase.encode().unwrap()).unwrap();
     assert_eq!(image.binding([9; 32]), binding);
-    let refusal = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap_err();
+    let refusal = cell.storage.import_image(REPLACEMENT, &image, &binding, &replacement_realm()).await.unwrap_err();
     assert_eq!(refusal.code, Kind::Conflict(rtdb_value::error::ConflictKind::Fenced).code());
     assert_eq!(rtdb_fold_persisted::durable_roots::birth_object(cell.store.as_ref(), REPLACEMENT).await.unwrap(), Some(cold));
 }
@@ -613,10 +615,10 @@ async fn a_base_digest_mismatch_is_refused() {
     let (_source_cell, image, _) = source().await;
     let cell = partner().await;
     let binding = ImageBinding { base_digest: [0xee; 32], ..image.binding([9; 32]) };
-    let refused = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap_err();
+    let refused = cell.storage.import_image(REPLACEMENT, &image, &binding, &replacement_realm()).await.unwrap_err();
     assert_eq!(refused.code, Kind::Incorrect(IncorrectKind::Invalid).code());
     let shifted = ImageBinding { cut: TimedCut { system_time: Timestamp(binding.cut.system_time.0 + 1), ..binding.cut }, ..image.binding([9; 32]) };
-    assert!(cell.storage.import_image(REPLACEMENT, &image, &shifted).await.is_err());
+    assert!(cell.storage.import_image(REPLACEMENT, &image, &shifted, &replacement_realm()).await.is_err());
     assert!(rtdb_fold_persisted::durable_roots::birth_object(cell.store.as_ref(), REPLACEMENT).await.unwrap().is_none());
 }
 
@@ -625,7 +627,7 @@ async fn erasure_of_the_replacement_reaches_every_imported_object() {
     let (_source_cell, image, _) = source().await;
     let cell = partner().await;
     let binding = image.binding([9; 32]);
-    let cold = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &binding, &replacement_realm()).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
     let ColdRoot::Imported(imported) = cold.decode().unwrap() else { panic!("an imported birth root") };
     // The newest durable root a member's erasure and collection walk is the imported catalog, named for the replacement.
@@ -652,7 +654,7 @@ async fn collection_never_collects_imported_objects_while_they_are_reachable() {
     let (_source_cell, image, _) = source().await;
     let cell = partner().await;
     let binding = image.binding([9; 32]);
-    let cold = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &binding, &replacement_realm()).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
     let reader = cell.reader(REPLACEMENT).await;
     let before = rows_at(&reader, docs(), reader.head().cut()).await;
@@ -692,7 +694,7 @@ async fn a_suffix_publishing_a_flush_whose_root_the_export_does_not_find_ships_i
     assert!(!image.suffix().is_empty());
 
     let cell = partner().await;
-    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
     let replacement = cell.reader(REPLACEMENT).await;
     assert_eq!(rows_at(&replacement, docs(), replacement.head().cut()).await, expected,
@@ -734,7 +736,7 @@ async fn an_image_ships_the_archive_and_its_replacement_holds_every_archived_ver
             assert!(image.base().units.iter().any(|unit| unit.name == *manifest), "rooted: {rooted}");
         }
         let cell = partner().await;
-        let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+        let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
         cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
         let replacement = cell.reader(REPLACEMENT).await;
         let head = replacement.head();
@@ -763,7 +765,7 @@ async fn a_replacement_imported_into_a_partner_domain_reads_equal_the_image_and_
     let store = partner.store.as_ref();
     assert!(!rtdb_lineage::lineage_secrets::has_birth(store, DATABASE).await.unwrap(), "the source was never born here");
     let binding = image.binding([9; 32]);
-    let cold = partner.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
+    let cold = partner.storage.import_image(REPLACEMENT, &image, &binding, &replacement_realm()).await.unwrap();
     partner.logs.bear(REPLACEMENT, &cold).await.unwrap();
     assert_eq!(rtdb_lineage::lineage_secrets::lineage_of(store, REPLACEMENT).await.unwrap(), DATABASE,
         "the replacement inherits the family founded in the lost Cell");
@@ -815,7 +817,7 @@ async fn a_filtered_fork_of_an_imported_parent_is_born_below_the_parents_last_er
     let image = certified(&source_cell, committed_cut(&source_cell).await).await;
 
     let cell = partner().await;
-    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
     let mut parent = cell.writer(REPLACEMENT, 1).await;
     let erase = RowEffect::Erase { table: docs(), ids: vec![EntityId::Binary(stored(1))], permit_digest: None };
@@ -829,7 +831,7 @@ async fn a_filtered_fork_of_an_imported_parent_is_born_below_the_parents_last_er
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let filter = ForkFilter::new(vec![ForkFilterEntry::new(docs(), Selector::Family(b"left".to_vec()), None).unwrap()]).unwrap();
     let birth = parked.forks()
-        .filtered_birth(CHILD, &origin, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).await.unwrap();
+        .filtered_birth(CHILD, &origin, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("a fork birth") };
     assert!(erased.0 > fork.at, "the erase at {} stands above the child's birth at {}", erased.0, fork.at);
     put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
@@ -949,7 +951,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     assert_eq!(recorded.units, BTreeSet::from([other, unit]).into_iter().collect::<Vec<_>>());
 
     let cell = partner().await;
-    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
     let ColdRoot::Imported(imported) = cold.decode().unwrap() else { panic!("an imported birth root") };
     assert_eq!(imported.owed, image.closures().to_vec(), "the birth root carries the erases the image applied");
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
@@ -1014,7 +1016,7 @@ async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
         }
 
         let cell = partner().await;
-        let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+        let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
         cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
         let replacement = cell.reader(REPLACEMENT).await;
         let head = replacement.head().with_lineage_erasures(LineageErasures::none());
@@ -1033,7 +1035,7 @@ async fn a_sealed_replacement_that_never_flushed_holds_its_birth_owed_erases() {
     let unit = [0x0d; 32];
     let erase = FamilyEraseEffect { t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 3_600_000_000, units: [unit].into() };
     image.apply_closure(Uuid::from_u128(0x5eed), 7, &erase.encode().unwrap()).unwrap();
-    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
     cell.end(REPLACEMENT).await;
 
@@ -1081,7 +1083,7 @@ async fn a_boundary_recovery_hands_an_unresolved_imported_erase_to_the_loss_succ
             let erase = FamilyEraseEffect { t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 3_600_000_000, units: [unit].into() };
             image.apply_closure(Uuid::from_u128(0x5eed), 7, &erase.encode().unwrap()).unwrap();
         }
-        let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+        let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
         let ColdRoot::Imported(imported) = cold.decode().unwrap() else { panic!("an imported birth root") };
         assert_eq!(imported.owed.len(), usize::from(owes));
         cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
@@ -1110,7 +1112,7 @@ async fn a_boundary_recovery_hands_an_unresolved_imported_erase_to_the_loss_succ
         restore_unwoken_fork(&cell, &root.owed, unit).await;
 
         let (born, _) = cell.storage.reader_state(REPLACEMENT).await.unwrap().forks()
-            .fork_lost(&log, &recovered, SUCCESSOR, Timestamp(1_000), None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).await.unwrap();
+            .fork_lost(&log, &recovered, SUCCESSOR, Timestamp(1_000), None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
         assert_eq!(born.decode().unwrap().owed(), imported.owed, "the successor is born owing what the lost database owed");
     }
 }
@@ -1127,7 +1129,7 @@ async fn restore_unwoken_fork(
 
     let owes = !owed.is_empty();
     let (image, basis) = cell.storage.reader_state(REPLACEMENT).await.unwrap()
-        .forks().fork_cold(CHILD, ForkFrom::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).await.unwrap();
+        .forks().fork_cold(CHILD, ForkFrom::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
     assert_eq!(image.decode().unwrap().owed(), owed);
     if owes {
         let ColdRoot::Fork(mut changed) = image.decode().unwrap() else { panic!("a fork root") };
@@ -1200,7 +1202,7 @@ async fn an_erase_of_a_lost_replacement_reaches_every_unflushed_successor_and_it
     for erased in [true, false] {
         let (_source_cell, image, _) = source().await;
         let cell = partner().await;
-        let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+        let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
         let ColdRoot::Imported(imported) = cold.decode().unwrap() else { panic!("an imported birth root") };
         let at = imported.birth_version().0;
         cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
@@ -1227,7 +1229,7 @@ async fn an_erase_of_a_lost_replacement_reaches_every_unflushed_successor_and_it
         let mut writer = cell.writer(second, 1).await;
         writer.apply_transaction(&put(5, 3, "own")).await.unwrap();
         let picked = writer.forks().fork_root(fork, ForkFrom::Head).await.unwrap();
-        let birth = writer.forks().shared_birth(fork, &picked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).await.unwrap();
+        let birth = writer.forks().shared_birth(fork, &picked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
         put_birth_root(cell.store.as_ref(), fork, &birth, None).await.unwrap();
         cell.logs.observer(fork).adopt_fork(birth.root.clone(), birth.basis.clone()).await.unwrap();
         let mut forked = cell.writer(fork, 1).await;
@@ -1243,7 +1245,7 @@ async fn an_erase_of_a_lost_replacement_reaches_every_unflushed_successor_and_it
 async fn a_replacement_restores_to_its_certified_cut_and_replays_it() {
     let (_source_cell, image, _) = source().await;
     let cell = partner().await;
-    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
     let mut replacement = cell.writer(REPLACEMENT, 1).await;
     let born = rows_at(&replacement, docs(), replacement.head().cut()).await;
@@ -1261,7 +1263,7 @@ async fn a_replacement_restores_to_its_certified_cut_and_replays_it() {
 async fn the_imported_restore_floor_needs_the_committed_birth_object() {
     let (_source_cell, image, _) = source().await;
     let cell = partner().await;
-    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
     let writer = cell.writer(REPLACEMENT, 1).await;
     let log = cell.logs.observer(REPLACEMENT);

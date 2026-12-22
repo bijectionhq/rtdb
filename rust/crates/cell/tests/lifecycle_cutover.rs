@@ -449,7 +449,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
 
     // Filtered prepare without an exact cut time is refused before dispatch.
     let bad_prepare = LifecycleRequest::PrepareFork {
-        statement: None,
+        statement: None, audience: None,
         custody_edep: None,
         parent: Some(DatabaseName::parse("orders").unwrap()),
         parent_db: parent,
@@ -466,7 +466,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
 
     // Valid filtered prepare succeeds, creates NamedRecord, and leaves pool name unbound.
     let prepare = LifecycleRequest::PrepareFork {
-        statement: None,
+        statement: None, audience: None,
         custody_edep: None,
         parent: Some(DatabaseName::parse("orders").unwrap()),
         parent_db: parent,
@@ -566,16 +566,21 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     }).await.unwrap();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
     let fork = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "fork".into() };
+    let alice = rtdb_database::attached::TenantAccess::for_local(
+        rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
+    ).unwrap();
     let request = LifecycleRequest::PrepareFork {
-        // The attached audience is narrower than the parent's, so the fork states its own birth.
+        // The attached audience is narrower than the parent's, so the fork states its digest and its own statement.
         statement: rtdb_history::lineage::BirthStatement::new([0x5b; 32]),
+        audience: Some(alice.audience().digest()),
         custody_edep: None,
         parent: Some(DatabaseName::parse("orders").unwrap()), parent_db: parent, child, pool: pool.clone(),
         cut: TerminalCut { position: 12, time_micros: Some(500) }, evidence: b"seal".to_vec(),
         filter: None, feed_key: b"opaque-birth-key".to_vec(), history_window: None,
     };
     desk.admit(&caller, &fork, 1_000, request).await.unwrap();
-    assert_eq!(records.birth_statement(&cell, child).await.unwrap().bytes(), [0x5b; 32]);
+    let prepared = records.named(&cell, child).await.unwrap().unwrap().value;
+    assert_eq!((prepared.statement.unwrap().bytes(), prepared.prepared_audience), ([0x5b; 32], Some(alice.audience().digest())));
     assert!(records.read_route(&cell, child).await.unwrap().is_none());
     assert!(records.binding(&cell, child).await.unwrap().unwrap().access.is_hidden());
 
@@ -622,10 +627,11 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
 }
 
 #[tokio::test]
-async fn attach_joins_an_unchanged_audience_to_its_parents_statement_and_a_changed_one_to_a_sent_statement() {
+async fn a_fork_signs_its_audience_at_preparation_and_attach_binds_no_other() {
+    use rtdb_cell_records::errors::{FORK_AUDIENCE, FORK_STATEMENT};
     use rtdb_database::attached::TenantAccess;
     use rtdb_domain::{names::CellName, tenant::{AccountIncarnation, TenantSelectors}};
-    use rtdb_history::lineage::BirthStatement;
+    use rtdb_history::lineage::{Audience, BirthStatement};
 
     let (records, heads, _, _, desk) = harness();
     let cell = Cell::new("c1");
@@ -634,40 +640,59 @@ async fn attach_joins_an_unchanged_audience_to_its_parents_statement_and_a_chang
     let realm = || CellName::try_from("c1".to_owned()).unwrap();
     let incarnation = AccountIncarnation::from_bytes([1; 16]);
     let stated = |byte| BirthStatement::new([byte; 32]).unwrap();
-    let whole = TenantAccess::for_local(realm(), "alice", incarnation).unwrap();
+    let alice = TenantAccess::for_local(realm(), "alice", incarnation).unwrap();
+    let digest = alice.audience().digest();
+    let other = Audience::Open.digest();
     let cases = [
-        (whole.clone(), None, true),
-        (whole.clone(), Some(stated(0x5a)), true),
-        (whole, Some(stated(0x5b)), false),
-        (TenantAccess::Open, None, false),
-        (TenantAccess::Open, Some(stated(0x5a)), true),
-        (TenantAccess::Open, Some(stated(0x5b)), true),
+        // The parent's own audience: its statement is kept, whether or not the digest is sent.
+        (alice.clone(), None, None, None),
+        (alice.clone(), Some(stated(0x5a)), Some(digest), None),
+        (alice.clone(), Some(stated(0x5b)), None, Some(FORK_STATEMENT)),
+        (alice.clone(), Some(stated(0x5b)), Some(digest), Some(FORK_STATEMENT)),
+        // A narrower audience: the caller sends both.
+        (TenantAccess::Open, Some(stated(0x5a)), Some(digest), None),
+        (TenantAccess::Open, Some(stated(0x5b)), Some(digest), None),
+        (TenantAccess::Open, None, Some(digest), Some(FORK_STATEMENT)),
+        // Attach is asked for another audience than the birth signed.
+        (TenantAccess::Open, None, None, Some(FORK_AUDIENCE)),
+        (alice, Some(stated(0x5b)), Some(other), Some(FORK_AUDIENCE)),
     ];
-    for (at, (parent_access, statement, admitted)) in cases.into_iter().enumerate() {
-        let at = at as u128;
-        let parent = Db(Uuid::from_u128(300 + at));
-        let child = Db(Uuid::from_u128(400 + at));
+    for (at, (parent_access, statement, audience, refused)) in cases.into_iter().enumerate() {
+        let parent = Db(Uuid::from_u128(300 + at as u128));
+        let child = Db(Uuid::from_u128(400 + at as u128));
+        let signed = audience.unwrap_or_else(|| parent_access.audience().digest());
         records.create_named(&cell, parent, &NamedRecord {
             birth_access: Some(parent_access), ..NamedRecord::new(format!("parent-{at}"), stated(0x5a))
         }).await.unwrap();
         heads.insert_live(parent, 3, 12, 1);
         let reservation = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: format!("fork-{at}") };
-        desk.admit(&caller, &reservation, 1_000, LifecycleRequest::PrepareFork {
-            statement, custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
+        let prepared = desk.admit(&caller, &reservation, 1_000, LifecycleRequest::PrepareFork {
+            statement, audience, custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
             cut: TerminalCut { position: 12, time_micros: Some(500) }, evidence: b"seal".to_vec(),
             filter: None, feed_key: Vec::new(), history_window: None,
-        }).await.unwrap();
-        assert_eq!(records.birth_statement(&cell, child).await.unwrap(), statement.unwrap_or(stated(0x5a)));
+        }).await;
+        if refused == Some(FORK_STATEMENT) {
+            assert_eq!(prepared.unwrap_err().code, FORK_STATEMENT, "case {at}");
+            assert!(records.named(&cell, child).await.unwrap().is_none(), "a refused fork is never born");
+            continue;
+        }
+        prepared.unwrap();
+        let born = records.named(&cell, child).await.unwrap().unwrap().value;
+        assert_eq!((born.statement, born.prepared_audience), (Some(statement.unwrap_or(stated(0x5a))), Some(signed)), "case {at}");
         let order = ReceiptKey { key: format!("attach-{at}"), ..reservation.clone() };
         let attached = desk.admit(&caller, &order, 1_010, LifecycleRequest::Attach {
             child, name: None, pool: pool.clone(), placement: pool.clone(), reservation_receipt: reservation,
             audience: TenantSelectors::for_local(realm(), "alice", incarnation, None).unwrap(), ceilings: Default::default(),
         }).await;
-        if admitted {
-            assert!(matches!(attached, Ok(LifecycleOutcome::Created { database, .. }) if database == child), "case {at}");
-        } else {
-            assert_eq!(attached.unwrap_err().code, rtdb_cell_records::errors::FORK_STATEMENT, "case {at}");
-            assert!(records.binding(&cell, child).await.unwrap().unwrap().access.is_hidden(), "a refused Attach publishes nothing");
+        match refused {
+            Some(code) => {
+                assert_eq!(attached.unwrap_err().code, code, "case {at}");
+                assert!(records.binding(&cell, child).await.unwrap().unwrap().access.is_hidden(), "a refused Attach publishes nothing");
+            }
+            None => {
+                assert!(matches!(attached, Ok(LifecycleOutcome::Created { database, .. }) if database == child), "case {at}");
+                assert_eq!(records.birth_terms(&cell, child).await.unwrap().audience, signed, "the stored audience is the signed one");
+            }
         }
     }
 }
@@ -683,7 +708,7 @@ async fn prepare_fork_refuses_ledger_and_discarded_child_and_attach_unbinds_if_c
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
     let key = ReceiptKey { issued_at_millis: 2_000, principal: "alice".into(), key: "led-fork".into() };
     let req = LifecycleRequest::PrepareFork {
-        statement: None,
+        statement: None, audience: None,
         custody_edep: None,
         parent: Some(DatabaseName::parse("led").unwrap()),
         parent_db: ledger,
@@ -1016,7 +1041,7 @@ async fn discard_fork_checks_parent_cut_filter_feed_key_and_handles_born_child()
         &prep_key,
         5_000,
         LifecycleRequest::PrepareFork {
-            statement: None,
+            statement: None, audience: None,
             custody_edep: None,
             parent: Some(DatabaseName::parse("orders").unwrap()),
             parent_db: parent,

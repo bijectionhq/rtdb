@@ -183,7 +183,7 @@ impl Fixture {
     }
 
     async fn create(&self, db: Uuid) {
-        let cold = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
+        let cold = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(self.store.as_ref(), db, &cold, None).await.unwrap();
         self.observer(db).create(cold.root).await.unwrap();
     }

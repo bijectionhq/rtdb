@@ -137,7 +137,7 @@ impl RegionImports {
         let route = self.records.read_route(&cell, db).await?.ok_or_else(unsettled)?.value;
         // A move changes placement while preserving the original incarnation.
         if born.source != claim.source || born.version != binding.covered_version || born.time != point.cut.system_time
-            || born.committed_birth_digest != binding.replacement_birth_digest || born.statement != birth.statement()
+            || born.committed_birth_digest != binding.replacement_birth_digest || born.terms() != birth.terms()
             || named != born.named(replacement)
             || born.enrollment.pool().as_str() != birth_pool || route.database != db
             || route.incarnation != born.enrollment.incarnation()

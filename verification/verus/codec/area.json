@@ -1,5 +1,5 @@
 {
-  "summary": "Prove writer receipt selection, stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model. A catalog page decoder accepts stored bytes only when they are exactly the encoding of the page they decode to. A log that names no root opens only from its stored birth root, and an absent one is refused. Cold manifests, unit sets, unit segment indexes and publication file descriptors end with the same decision. A sealed record leaves the writer only when its bytes decode to the frame it was sealed from. A birth statement is refused when it is all zero, a fork that sends none is born with its parent's, and Attach publishes an unchanged audience only under the parent's statement and a changed one only under a sent statement.",
+  "summary": "Prove writer receipt selection, stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model. A catalog page decoder accepts stored bytes only when they are exactly the encoding of the page they decode to. A log that names no root opens only from its stored birth root, and an absent one is refused. Cold manifests, unit sets, unit segment indexes and publication file descriptors end with the same decision. A sealed record leaves the writer only when its bytes decode to the frame it was sealed from. A birth statement is refused when it is all zero. A fork is born for the audience whose digest its caller sent, or for its parent's; for its parent's audience it keeps its parent's statement, and for another its caller sent one. Attach binds only an audience with the digest the birth signed.",
   "caller_sources": [
     "rust/crates/history/src/writer_evidence.rs",
     "rust/crates/history/src/certificate.rs",
@@ -26,66 +26,68 @@
   "flags": [
     "--no-external-by-default"
   ],
-  "required_functions": {
-    "proof::placement::open_receipt": "rust/crates/history/src/frame_header/placement.rs",
-    "proof::placement::position": "rust/crates/history/src/frame_header/placement.rs",
-    "proof::version_line::position": "rust/crates/history/src/frame_header/version_line.rs",
-    "proof::laws::writer_receipt": "verification/verus/codec/laws.rs",
-    "proof::imported::Imported::placed": "rust/crates/history/src/lineage/imported.rs",
-    "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs",
-    "proof::version_line::alignment": "rust/crates/history/src/frame_header/version_line.rs",
-    "proof::laws::imported_position": "verification/verus/codec/laws.rs",
-    "proof::imported::checked": "rust/crates/history/src/lineage/imported.rs",
-    "proof::imported::Imported::fields": "rust/crates/history/src/lineage/imported.rs",
-    "proof::imported::Imported::agrees": "rust/crates/history/src/lineage/imported.rs",
-    "proof::birth::check": "rust/crates/tx/src/replay/birth.rs",
-    "proof::laws::imported_identity": "verification/verus/codec/laws.rs",
-    "proof::laws::no_import_read": "verification/verus/codec/laws.rs",
-    "proof::charge::pair": "rust/crates/log/src/segment_log/charge.rs",
-    "proof::laws::framed_replay": "verification/verus/codec/laws.rs",
-    "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
-    "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
-    "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
-    "proof::big_endian::split": "rust/crates/value/src/big_endian.rs",
-    "proof::record_frame::number_word": "rust/crates/log/src/segment_log/record_frame.rs",
-    "proof::record_frame::word_number": "rust/crates/log/src/segment_log/record_frame.rs",
-    "proof::record_frame::length": "rust/crates/log/src/segment_log/record_frame.rs",
-    "proof::record_frame::split_length": "rust/crates/log/src/segment_log/record_frame.rs",
-    "proof::record_frame::keep_prefix": "rust/crates/log/src/segment_log/record_frame.rs",
-    "proof::record_frame::last_row": "rust/crates/log/src/segment_log/record_frame.rs",
-    "proof::record_frame::encode": "rust/crates/log/src/segment_log/record_frame.rs",
-    "proof::record_frame::field": "rust/crates/log/src/segment_log/record_frame.rs",
-    "proof::record_frame::split": "rust/crates/log/src/segment_log/record_frame.rs",
-    "proof::record_frame::unpack": "rust/crates/log/src/segment_log/record_frame.rs",
-    "proof::record_frame::decode": "rust/crates/log/src/segment_log/record_frame.rs",
-    "proof::laws::entry_round_trip": "verification/verus/codec/laws.rs",
-    "proof::codec::supported_codec": "verification/verus/codec/codec.rs",
-    "proof::laws::future_codec_refuses": "verification/verus/codec/laws.rs",
-    "proof::laws::window_includes_current_and_previous": "verification/verus/codec/laws.rs",
-    "proof::charge::retained_charge": "rust/crates/log/src/segment_log/charge.rs",
-    "proof::charge::prefix": "rust/crates/log/src/segment_log/charge.rs",
-    "proof::charge::opened": "rust/crates/log/src/segment_log/charge.rs",
-    "proof::laws::charged_roundtrip": "verification/verus/codec/laws.rs",
-    "proof::laws::charged_lengths": "verification/verus/codec/laws.rs",
-    "proof::charge::pack": "rust/crates/log/src/segment_log/charge.rs",
-    "proof::charge::split": "rust/crates/log/src/segment_log/charge.rs",
-    "proof::charge::stored": "rust/crates/log/src/segment_log/charge.rs",
-    "proof::charge::accepted": "rust/crates/log/src/segment_log/charge.rs",
-    "proof::laws::split_exact": "verification/verus/codec/laws.rs",
-    "proof::laws::envelope_pair": "verification/verus/codec/laws.rs",
-    "proof::charge::reopen": "rust/crates/log/src/segment_log/charge.rs",
-    "proof::record_frame::select_frame": "rust/crates/log/src/segment_log/record_frame.rs",
-    "proof::canonical::is_encoding": "rust/crates/value/src/canonical.rs",
-    "proof::birth::opening": "rust/crates/tx/src/replay/birth.rs",
-    "proof::birth::Opening::root": "rust/crates/tx/src/replay/birth.rs",
-    "proof::canonical::decodes_to": "rust/crates/value/src/canonical.rs",
-    "proof::laws::a_sealed_record_opens_as_its_frame": "verification/verus/codec/laws.rs",
-    "proof::statement::BirthStatement::new": "rust/crates/history/src/lineage/statement.rs",
-    "proof::statement::BirthStatement::bytes": "rust/crates/history/src/lineage/statement.rs",
-    "proof::statement::BirthStatement::child": "rust/crates/history/src/lineage/statement.rs",
-    "proof::statement::BirthStatement::publishes": "rust/crates/history/src/lineage/statement.rs",
-    "proof::laws::fork_statement": "verification/verus/codec/laws.rs"
-  },
+  "required_functions": [
+    "proof::placement::open_receipt",
+    "proof::placement::position",
+    "proof::version_line::position",
+    "proof::laws::writer_receipt",
+    "proof::imported::Imported::placed",
+    "proof::version_line::version",
+    "proof::version_line::alignment",
+    "proof::laws::imported_position",
+    "proof::imported::checked",
+    "proof::imported::Imported::fields",
+    "proof::imported::Imported::agrees",
+    "proof::birth::check",
+    "proof::laws::imported_identity",
+    "proof::laws::no_import_read",
+    "proof::charge::pair",
+    "proof::laws::framed_replay",
+    "proof::big_endian::value_bytes",
+    "proof::big_endian::bytes_value",
+    "proof::big_endian::encode",
+    "proof::big_endian::split",
+    "proof::record_frame::number_word",
+    "proof::record_frame::word_number",
+    "proof::record_frame::length",
+    "proof::record_frame::split_length",
+    "proof::record_frame::keep_prefix",
+    "proof::record_frame::last_row",
+    "proof::record_frame::encode",
+    "proof::record_frame::field",
+    "proof::record_frame::split",
+    "proof::record_frame::unpack",
+    "proof::record_frame::decode",
+    "proof::laws::entry_round_trip",
+    "proof::codec::supported_codec",
+    "proof::laws::future_codec_refuses",
+    "proof::laws::window_includes_current_and_previous",
+    "proof::charge::retained_charge",
+    "proof::charge::prefix",
+    "proof::charge::opened",
+    "proof::laws::charged_roundtrip",
+    "proof::laws::charged_lengths",
+    "proof::charge::pack",
+    "proof::charge::split",
+    "proof::charge::stored",
+    "proof::charge::accepted",
+    "proof::laws::split_exact",
+    "proof::laws::envelope_pair",
+    "proof::charge::reopen",
+    "proof::record_frame::select_frame",
+    "proof::canonical::is_encoding",
+    "proof::birth::opening",
+    "proof::birth::Opening::root",
+    "proof::canonical::decodes_to",
+    "proof::laws::a_sealed_record_opens_as_its_frame",
+    "proof::statement::BirthStatement::new",
+    "proof::statement::BirthStatement::bytes",
+    "proof::statement::AudienceDigest::new",
+    "proof::statement::AudienceDigest::bytes",
+    "proof::statement::AudienceDigest::admits",
+    "proof::statement::BirthTerms::fork",
+    "proof::laws::fork_terms"
+  ],
   "controls": {
     "receipt_foreign": {
       "defect": "A verified batch from a different segment is admitted.",
@@ -1294,35 +1296,35 @@
       ]
     },
     "statement_audience": {
-      "defect": "Attach publishes the parent's audience under a statement of the fork's own.",
+      "defect": "A fork for its parent's audience is born under another statement.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/statement.rs",
-          "find": "if same_audience { same } else { sent }",
-          "replace": "if same_audience { same || sent } else { sent }"
+          "find": "if inherited && !same { None }",
+          "replace": "if false { None }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/history/src/lineage/statement.rs",
-          "function": "publishes",
+          "function": "fork",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "statement_unsent": {
-      "defect": "Attach publishes another audience on a fork whose caller sent no statement.",
+      "defect": "A fork for another audience is born though its caller sent no statement.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/statement.rs",
-          "find": "if same_audience { same } else { sent }",
-          "replace": "if same_audience { same } else { same || sent }"
+          "find": "None => if inherited {",
+          "replace": "None => if true {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/history/src/lineage/statement.rs",
-          "function": "publishes",
+          "function": "fork",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1332,14 +1334,48 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/statement.rs",
-          "find": "            Some(own) => own,",
-          "replace": "            Some(_) => self,"
+          "find": "Some(Self { statement: own, audience })",
+          "replace": "Some(Self { statement: self.statement, audience })"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/history/src/lineage/statement.rs",
-          "function": "child",
+          "function": "fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "audience_unsigned": {
+      "defect": "A fork's birth signs its parent's audience though its caller sent the digest of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "            Some(own) => own,\n",
+          "replace": "            Some(_) => self.audience,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "function": "fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "audience_unchecked": {
+      "defect": "Attach binds an audience that the birth did not sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "let same = bound.0 == self.0;",
+          "replace": "let same = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "function": "admits",
           "category": "postcondition not satisfied"
         }
       ]

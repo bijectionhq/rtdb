@@ -498,7 +498,7 @@ mod tests {
         ));
         let log = PoolLog::over(rtdb_effects::system::monotonic(), handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
         let store = rtdb_unit_store::memory::writer();
-        let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
+        let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
         let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
         let (previous, writer) = wake_as(&log, created.version).await;
@@ -543,7 +543,7 @@ mod tests {
             Arc::clone(&faults), world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope,
         ).database(db);
         let store = rtdb_unit_store::memory::writer();
-        let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
+        let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
         let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
         let (previous, writer) = wake_as(&log, created.version).await;
@@ -587,7 +587,7 @@ mod tests {
             Arc::clone(&faults), keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope,
         ).database(db);
         let store = rtdb_unit_store::memory::writer();
-        let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
+        let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
         let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
         // Empty segments so `birth.through == Lsn(0)` covers every predecessor (`predecessor_end == Lsn(0)`).
@@ -681,7 +681,7 @@ mod tests {
         ).database(db);
 
         let store = rtdb_unit_store::memory::writer();
-        let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
+        let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
         let created = log_p.heads.birth(&log_p.db, logkeeper_contract::Birth::empty(log_p.db.db, birth.root.clone())).await.unwrap();
         // S1 in pool-p, then live move to S2 in pool-q, then S3 in pool-q.
@@ -766,7 +766,7 @@ mod tests {
         let other = PoolLog::over(rtdb_effects::system::monotonic(), rival, keys,
             verifier, CellLimits::TEST_DEFAULT, scope).database(db);
         let store = rtdb_unit_store::memory::writer();
-        let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
+        let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
         let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
         let (hot, writer) = wake_as(&log, created.version).await;
@@ -798,7 +798,7 @@ mod tests {
         let log_a = PoolLog::over(rtdb_effects::system::monotonic(), handle_a, world.lock().unwrap().segment_keys(), verifier.clone(), CellLimits::TEST_DEFAULT, scope.clone()).database(db);
         let log_b = PoolLog::over(rtdb_effects::system::monotonic(), handle_b, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
         let store = rtdb_unit_store::memory::writer();
-        let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
+        let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
         let created = log_a.heads.birth(&log_a.db, logkeeper_contract::Birth::empty(log_a.db.db, birth.root.clone())).await.unwrap();
         let (hot1, writer1) = wake_as(&log_a, created.version).await;

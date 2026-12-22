@@ -273,7 +273,7 @@ mod tests {
 
         let (log, verifier) = log();
         let db = parent();
-        let birth = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
+        let birth = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
         let cold = log.birth(&db, Birth::empty(db.db, birth.root)).await.unwrap();
         let wake = Next::Hot { checkpoint: None, last_allowed: None };
         let Sealed::Hot { head, writer } = log.seal(SealEnvelope::new(&db, cold.version, wake)).await.unwrap()

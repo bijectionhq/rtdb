@@ -18,6 +18,7 @@ use tonic::Status;
 use crate::{data::v1 as proto, status::invalid_request_status};
 
 pub mod append;
+pub mod audience;
 pub mod epochs;
 pub mod owner_counter;
 pub mod planning;

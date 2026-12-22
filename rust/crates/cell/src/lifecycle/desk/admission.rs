@@ -138,7 +138,7 @@ impl LifecycleDesk {
         let planned = request.plan_receipt(self.entropy())?;
         let pool_ref = &pool;
         if let LifecycleRequest::PrepareFork {
-            parent_db, child, cut, evidence, filter, feed_key, history_window, custody_edep, statement, ..
+            parent_db, child, cut, evidence, filter, feed_key, history_window, custody_edep, statement, audience, ..
         } = &request {
             if parent_db == child {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork requires a distinct child database"));
@@ -157,6 +157,9 @@ impl LifecycleDesk {
                     }) {
                         return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
                     }
+                    let terms = self.records.birth_terms(&self.cell, *parent_db).await?.fork(*statement, *audience)
+                        .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_STATEMENT,
+                            "A fork for its source's audience keeps its birth statement, and one for another audience sends its own"))?;
                     let expires_at = self.prepare_fork_expiry(pool_ref, receipt_key, fingerprint, budget).await?;
                     self.dispatch(pool_ref, LifecycleAct::PrepareFork {
                         custody_edep: *custody_edep,
@@ -168,7 +171,7 @@ impl LifecycleDesk {
                         feed_key: feed_key.clone(),
                         window,
                         expires_at,
-                        statement: *statement,
+                        terms,
                     }, budget).await
                 },
             ).await;

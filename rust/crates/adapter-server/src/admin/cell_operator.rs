@@ -192,7 +192,7 @@ fn resolve_fence_actor(
     realm: &rtdb_domain::names::CellName, body: proto::ResolveFenceActorRequest,
 ) -> Result<proto::ResolveFenceActorReply, Status> {
     let identity = body.identity.ok_or_else(|| invalid_request_status("A fence actor read names one identity"))?;
-    let selector = crate::protocol::decode::cell::identity_selector(identity).map_err(not_applied)?;
+    let selector = rtdb_adapter_api::typed::audience::identity_selector(identity).map_err(not_applied)?;
     let actor = rtdb_auth::fence_actor_digest(rtdb_auth::named_stable_actor(realm, &selector)).map_err(not_applied)?;
     Ok(proto::ResolveFenceActorReply {
         fence_actor: crate::protocol::fences::actor_to_wire(rtdb_typed::fence::FenceActor::new(actor)).to_vec(),

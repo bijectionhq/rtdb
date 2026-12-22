@@ -980,7 +980,7 @@ async fn a_stage_overtaken_by_an_ancestors_erase_uploads_no_payload() {
         let mut root = cell.writer(DATABASE, 1).await;
         root.apply_transaction(&put(1, 1, "history")).await.unwrap();
         let origin = root.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
-        let birth = root.forks().shared_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).await.unwrap();
+        let birth = root.forks().shared_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
         put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
         cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
         let mut member = cell.writer(CHILD, 1).await;

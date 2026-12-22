@@ -6,8 +6,8 @@ use bytes::Bytes;
 use prost::Message as _;
 use rtdb_cell::lifecycle::placement::PlacedCreate;
 use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::{ForkRetryKey, HoldDecision}};
-use rtdb_history::lineage::{BirthStatement, DatabaseClass};
-use rtdb_adapter_api::status::invalid_request_status;
+use rtdb_history::lineage::{AudienceDigest, BirthStatement, DatabaseClass};
+use rtdb_adapter_api::{status::invalid_request_status, typed::audience};
 use rtdb_cell_records::{
     records::{Cell, Db, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
     seal_history::HistoryStart,
@@ -511,7 +511,7 @@ fn tenant_disposition(
     use rtdb_value::{
         error::{Anomaly, Kind, UnsupportedKind},
     };
-    use rtdb_domain::tenant::{INVALID_TENANT_SELECTOR, TenantSelectors};
+    use rtdb_domain::tenant::INVALID_TENANT_SELECTOR;
 
     let Some(disposition) = disposition else { return Ok(None) };
     let restricted = match disposition.disposition {
@@ -521,9 +521,7 @@ fn tenant_disposition(
         ).with_context("feature", "tenant-open-publication".into())),
         None => return Err(Anomaly::from_code(INVALID_TENANT_SELECTOR, "A tenant grant requires an exact identity selector")),
     };
-    let identities = restricted.identities.into_iter().map(identity_selector)
-        .collect::<rtdb_value::error::Result<BTreeSet<_>>>()?;
-    TenantSelectors::try_from(identities).map(Some)
+    audience::identities(restricted.identities).map(Some)
 }
 
 /// The explicit Erase and Export extensions of a restricted disposition, structurally checked: each names a distinct
@@ -532,45 +530,12 @@ fn explicit_ceilings(
     disposition: Option<&proto::TenantDisposition>,
 ) -> rtdb_value::error::Result<rtdb_domain::tenant::ExplicitCeilings> {
     use proto::tenant_disposition::Disposition;
-    use rtdb_domain::tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights};
+    use rtdb_domain::tenant::ExplicitCeilings;
 
     let Some(Disposition::Restricted(restricted)) = disposition.and_then(|disposition| disposition.disposition.as_ref()) else {
         return Ok(ExplicitCeilings::NONE);
     };
-    let entries = restricted.explicit_ceilings.iter().map(|ceiling| Ok(ExplicitCeiling {
-        identity: identity_selector(ceiling.identity.clone().unwrap_or_default())?,
-        rights: ExtendedRights { erase: ceiling.erase, export: ceiling.export },
-    })).collect::<rtdb_value::error::Result<Vec<_>>>()?;
-    ExplicitCeilings::try_from(entries)
-}
-
-/// One exact identity selector, decoded as written. Whether it is a valid member of a realm is the caller's judgment.
-pub(crate) fn identity_selector(
-    selector: proto::IdentitySelector,
-) -> rtdb_value::error::Result<rtdb_domain::tenant::TenantSelector> {
-    use proto::identity_selector::Identity;
-    use rtdb_value::error::Anomaly;
-    use rtdb_domain::{
-        names::CellName,
-        tenant::{AccountIncarnation, INVALID_TENANT_SELECTOR, TenantSelector},
-    };
-
-    let invalid = || Anomaly::from_code(INVALID_TENANT_SELECTOR, "A tenant grant requires an exact identity selector");
-    Ok(match selector.identity.ok_or_else(invalid)? {
-        Identity::Local(local) => TenantSelector::Local {
-            realm: CellName::try_from(local.realm)?,
-            subject: local.subject,
-            incarnation: AccountIncarnation::from_bytes(local.incarnation[..].try_into().map_err(|_| invalid())?),
-        },
-        Identity::Oidc(oidc) => TenantSelector::Oidc { issuer: oidc.issuer, subject: oidc.subject },
-        Identity::CapabilityKey(key) => {
-            let key_digest: &[u8] = key.key_digest.as_ref();
-            TenantSelector::CapabilityKey {
-                cell: CellName::try_from(key.cell)?,
-                key_digest: key_digest.try_into().map_err(|_| invalid())?,
-            }
-        },
-    })
+    audience::ceilings(&restricted.explicit_ceilings)
 }
 
 const STATEMENT_REQUIRED: &str = "a birth statement is exactly 32 bytes, not all zero";
@@ -717,6 +682,8 @@ pub struct DecodedFork {
     pub evidence: Vec<u8>,
     /// `None` repeats the parent's.
     pub statement: Option<BirthStatement>,
+    /// `None` is for the parent's audience.
+    pub audience: Option<AudienceDigest>,
 }
 
 impl DecodedFork {
@@ -748,6 +715,10 @@ impl DecodedFork {
         let statement = request.statement.as_ref().map(|sent| {
             BirthStatement::from_slice(sent).ok_or_else(|| invalid_request_status(STATEMENT_REQUIRED))
         }).transpose()?;
+        let audience = request.audience.as_ref().map(|sent| {
+            <[u8; 32]>::try_from(sent.as_ref()).map(AudienceDigest::new)
+                .map_err(|_| invalid_request_status("an audience digest is exactly 32 bytes"))
+        }).transpose()?;
         Ok(Self {
             child,
             parent,
@@ -759,6 +730,7 @@ impl DecodedFork {
             retry_key,
             evidence,
             statement,
+            audience,
         })
     }
 }
@@ -1234,7 +1206,7 @@ mod tests {
             retry_key: Bytes::from_static(&[5; 32]),
             feed_key: Bytes::from_static(b"fork-feed"),
             mode: proto::LifecycleMode::ReplayOnly.into(),
-            statement: None,
+            statement: None, audience: None,
             filter: vec![proto::ForkFilterEntry {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
                 selector: Some(proto::Selector { kind: Some(proto::selector::Kind::Family(Bytes::from_static(b"p"))) }),
@@ -1248,7 +1220,12 @@ mod tests {
         assert_eq!(decoded.mode, Some(proto::LifecycleMode::ReplayOnly));
         assert_eq!(decoded.retry_key.wire_bytes().as_slice(), request.retry_key.as_ref());
         assert_eq!(decoded.feed_key, b"fork-feed");
-        assert_eq!(decoded.statement, None, "an absent statement repeats the parent's");
+        assert_eq!((decoded.statement, decoded.audience), (None, None), "absent terms repeat the parent's");
+        let bound = |sent: Bytes| DecodedFork::decode(&proto::ForkRequest { audience: Some(sent), ..request.clone() });
+        assert_eq!(bound(Bytes::from_static(&[0x5c; 32])).unwrap().audience, Some(AudienceDigest::new([0x5c; 32])));
+        for sent in [Bytes::new(), Bytes::from_static(&[1; 31]), Bytes::from_static(&[1; 33])] {
+            assert!(bound(sent).is_err_and(|error| error.code() == tonic::Code::InvalidArgument), "a malformed digest never reads as absent");
+        }
         let stated = |sent: Bytes| DecodedFork::decode(&proto::ForkRequest { statement: Some(sent), ..request.clone() });
         assert_eq!(stated(Bytes::from_static(&[0x5b; 32])).unwrap().statement.unwrap().bytes(), [0x5b; 32]);
         for sent in [Bytes::new(), Bytes::from_static(&[0; 32]), Bytes::from_static(&[0x5b; 31])] {

@@ -256,7 +256,7 @@ impl Seats {
     /// The replacement storage plane over this pool's storage domain and log, which a host wires as
     /// [`crate::lifecycle::region_recovery::history::ImportedHistory`]'s root (RG-833).
     pub fn replacement_root(&self) -> Arc<dyn crate::lifecycle::region_recovery::history::ReplacementRoot> {
-        Arc::new(crate::lifecycle::region_recovery::root::ImportedRoots::new(Arc::clone(&self.databases), self.own.clone()))
+        Arc::new(crate::lifecycle::region_recovery::root::ImportedRoots::new(self.cell.clone(), Arc::clone(&self.databases), self.own.clone()))
     }
 
     pub(super) async fn report_due(&self, db: Db, position: ReportPosition, set: &DueSet) -> Result<()> {

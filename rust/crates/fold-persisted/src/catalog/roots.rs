@@ -851,7 +851,7 @@ mod tests {
         let (root, _) = write_root(&image, head.catalog(), pin.root_lsn, &catalogs.store).await.unwrap();
         let projected = |position| ColdRoot::Fork(ForkRoot {
             parent: PARENT, at: pin.root_lsn.0, root: pin.root, cut: ForkCut::Exact { position, time, cap: Some(time), valid_time: None },
-            depth: 1, window: parent.readable_window(), birth_time, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
+            depth: 1, window: parent.readable_window(), birth_time, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed),
             filtered: None,
             shared: Some(CappedFork { owner: CHILD, digest: root.digest, time }),
             owed: Vec::new(), custody_edep: None, witnessed_floor: Some(Timestamp(1234)),

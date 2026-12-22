@@ -1,9 +1,11 @@
-//! The statement a database's creator has signed into its birth.
+//! What a database's birth says of its creator and its audience.
 //!
-//! It is 32 opaque bytes, never all zero. The creator chooses what they say, and a reader of a verified birth checks them
-//! without asking the Cell. RTDB never interprets them, and does not derive them from the audience: databases with
-//! different audiences may carry the same statement. It keeps one rule: a database that keeps its parent's audience
+//! The statement is 32 opaque bytes, never all zero. The creator chooses what they say, and a reader of a verified birth
+//! checks them without asking the Cell. RTDB never interprets them, and does not derive them from the audience: databases
+//! with different audiences may carry the same statement. It keeps one rule: a database that keeps its parent's audience
 //! keeps its parent's statement, and one with another audience was given its statement by its creator.
+//!
+//! The audience digest is [`super::Audience::digest`] over the database's audience and its explicit ceilings.
 
 #![allow(unexpected_cfgs)]
 
@@ -15,15 +17,33 @@ use vstd::prelude::*;
 #[cfg_attr(not(verus_keep_ghost), serde(try_from = "String", into = "String"))]
 pub struct BirthStatement([u8; 32]);
 
+/// The digest of whom a database admits and of its explicit ceilings.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize))]
+pub struct AudienceDigest([u8; 32]);
+
+/// What a birth signs besides its lineage: the creator's statement and the digest of the audience.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(not(verus_keep_ghost), serde(deny_unknown_fields))]
+pub struct BirthTerms {
+    pub statement: BirthStatement,
+    pub audience: AudienceDigest,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 impl BirthStatement {
     pub closed spec fn view(&self) -> Seq<u8> { self.0@ }
 }
 
-/// Lean `RTDB.Cell.FixedAudience.publishes`.
-pub open spec fn may_publish(same_statement: bool, same_audience: bool, sent: bool) -> bool {
-    if same_audience { same_statement } else { sent }
+impl AudienceDigest {
+    pub closed spec fn view(&self) -> Seq<u8> { self.0@ }
+}
+
+/// Lean `RTDB.Cell.FixedAudience.states`.
+pub open spec fn may_state(same_audience: bool, sent: bool, same_statement: bool) -> bool {
+    if same_audience { !sent || same_statement } else { sent }
 }
 }
 
@@ -46,33 +66,58 @@ impl BirthStatement {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]
     pub fn bytes(self) -> [u8; 32] { self.0 }
+}
 
-    /// The statement a fork of a database with this one is born with. A fork that sends none keeps its parent's.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        sent matches Some(own) ==> out.view() == own.view(),
-        sent is None ==> out.view() == self.view(),
-    ))]
-    pub fn child(self, sent: Option<Self>) -> Self {
-        match sent {
-            Some(own) => own,
-            None => self,
-        }
-    }
+impl AudienceDigest {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]
+    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }
 
-    /// Whether a fork born with `child` of a database with this statement may be given its audience.
-    ///
-    /// `same_audience` says the two audiences are equal, and `sent` that the fork's caller stated `child` itself.
-    /// The birth is signed before the audience is attached, so this is checked where the audience is bound.
-    /// An unchanged audience keeps the parent's statement. A narrowed or replaced one takes only a statement its caller
-    /// sent, which may equal the parent's.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == may_publish(child.view() == self.view(), same_audience, sent),
-    ))]
-    pub fn publishes(self, child: Self, same_audience: bool, sent: bool) -> bool {
-        let same = child.0 == self.0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]
+    pub fn bytes(self) -> [u8; 32] { self.0 }
+
+    /// Whether Attach may bind an audience with the digest `bound` to the database whose birth signed this one.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (bound.view() == self.view())))]
+    pub fn admits(self, bound: Self) -> bool {
+        let same = bound.0 == self.0;
         #[cfg(verus_keep_ghost)]
-        proof! { if same { assert(child.0@ =~= self.0@); } }
-        if same_audience { same } else { sent }
+        proof! { if same { assert(bound.0@ =~= self.0@); } }
+        same
+    }
+}
+
+impl BirthTerms {
+    /// The terms a fork of a database with these is born with, or `None` when its caller sent terms that no fork may state.
+    ///
+    /// A fork that sends no audience digest is for its parent's audience. For that audience it is born with its parent's
+    /// statement, and another sent statement is refused. For another audience its caller must send the statement, which
+    /// may equal the parent's.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        ({
+            let bound = match audience { Some(own) => own.view(), None => self.audience.view() };
+            let same = bound == self.audience.view();
+            &&& (out is Some) == may_state(
+                same, statement is Some, statement matches Some(own) && own.view() == self.statement.view())
+            &&& out matches Some(child) ==> {
+                &&& child.audience.view() == bound
+                &&& child.statement.view() == match statement { Some(own) => own.view(), None => self.statement.view() }
+            }
+        }),
+    ))]
+    pub fn fork(self, statement: Option<BirthStatement>, audience: Option<AudienceDigest>) -> Option<Self> {
+        let audience = match audience {
+            Some(own) => own,
+            None => self.audience,
+        };
+        let inherited = self.audience.admits(audience);
+        match statement {
+            None => if inherited { Some(Self { statement: self.statement, audience }) } else { None },
+            Some(own) => {
+                let same = own.0 == self.statement.0;
+                #[cfg(verus_keep_ghost)]
+                proof! { if same { assert(own.0@ =~= self.statement.0@); } }
+                if inherited && !same { None } else { Some(Self { statement: own, audience }) }
+            }
+        }
     }
 }
 
@@ -133,15 +178,18 @@ mod tests {
     }
 
     #[test]
-    fn an_unchanged_audience_keeps_the_parents_statement_and_a_changed_one_needs_a_sent_statement() {
-        let (parent, own) = (BirthStatement::new([1; 32]).unwrap(), BirthStatement::new([2; 32]).unwrap());
-        assert_eq!(parent.child(None), parent);
-        assert_eq!(parent.child(Some(own)), own);
-        assert!(parent.publishes(parent, true, false));
-        assert!(parent.publishes(parent, true, true));
-        assert!(!parent.publishes(own, true, true), "an unchanged audience under another statement");
-        assert!(!parent.publishes(parent, false, false), "a changed audience whose caller sent no statement");
-        assert!(parent.publishes(parent, false, true));
-        assert!(parent.publishes(own, false, true));
+    fn a_fork_keeps_its_parents_statement_with_its_audience_and_is_sent_one_for_another() {
+        let (stated, own) = (BirthStatement::new([1; 32]).unwrap(), BirthStatement::new([2; 32]).unwrap());
+        let (audience, other) = (AudienceDigest::new([3; 32]), AudienceDigest::new([4; 32]));
+        let parent = BirthTerms { statement: stated, audience };
+        for same in [None, Some(audience)] {
+            assert_eq!(parent.fork(None, same), Some(parent));
+            assert_eq!(parent.fork(Some(stated), same), Some(parent));
+            assert_eq!(parent.fork(Some(own), same), None, "an unchanged audience under another statement");
+        }
+        assert_eq!(parent.fork(None, Some(other)), None, "a changed audience whose caller sent no statement");
+        assert_eq!(parent.fork(Some(stated), Some(other)), Some(BirthTerms { statement: stated, audience: other }));
+        assert_eq!(parent.fork(Some(own), Some(other)), Some(BirthTerms { statement: own, audience: other }));
+        assert!(audience.admits(audience) && !audience.admits(other));
     }
 }

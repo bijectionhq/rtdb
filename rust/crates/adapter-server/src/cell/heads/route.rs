@@ -216,6 +216,17 @@ pub fn refused(reason: Reason) -> Kind {
     Kind::Refusal(proto::Refusal::new(reason, crate::protocol::RefusalEffect::NotApplied))
 }
 
+/// What a caller that opens a database is told of it.
+#[derive(Debug, PartialEq)]
+pub(crate) struct OpenedScope {
+    pub(crate) scope: proto::ServingScope,
+    pub(crate) class: proto::DatabaseClass,
+    /// Absent when the database admits no tenant.
+    pub(crate) audience: Option<proto::TenantDisposition>,
+    /// Absent until the birth is published.
+    pub(crate) birth: Option<proto::BirthEvidence>,
+}
+
 /// [`NodeHeads`] for one authenticated principal.
 pub struct BoundHeads {
     heads: Arc<NodeHeads>,
@@ -468,15 +479,16 @@ impl BoundHeads {
         Ok((scope, class_wire(class)))
     }
 
-    /// The scope, the recorded class and the signed birth that binds it.
-    /// A birth signing another class than the record refuses, and one not yet published is absent.
-    pub(crate) async fn opened_scope(
-        &self, database: DatabaseId,
-    ) -> Reply<(proto::ServingScope, proto::DatabaseClass, Option<proto::BirthEvidence>)> {
+    /// The scope with the database's recorded class and audience and the signed birth that binds both.
+    /// A birth signing another class or audience than the record refuses, and one not yet published is absent.
+    pub(crate) async fn opened_scope(&self, database: DatabaseId) -> Reply<OpenedScope> {
         let scope = self.serving_scope(database).await?;
-        let (class, birth) = self.heads.access.signed_class(&scope.pool, database.uuid()).await.map_err(|error| refusal(&error))?;
+        let (binding, birth) = self.heads.access.signed_binding(&scope.pool, database.uuid()).await.map_err(|error| refusal(&error))?;
         let birth = birth.as_ref().map(crate::protocol::seal_evidence::birth_evidence).transpose().map_err(|error| refusal(&error))?;
-        Ok((scope, class_wire(class), birth))
+        Ok(OpenedScope {
+            scope, birth, class: class_wire(binding.birth.class),
+            audience: rtdb_adapter_api::typed::audience::disposition(binding.access.audience()),
+        })
     }
 
     pub(crate) async fn serving_scope(&self, database: DatabaseId) -> Reply<proto::ServingScope> {

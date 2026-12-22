@@ -184,8 +184,10 @@ pub enum LifecycleRequest {
         filter: Option<ForkFilter>,
         feed_key: Vec<u8>,
         history_window: Option<Duration>,
-        /// What the child's birth states. `None` repeats the parent's, and then only the parent's audience can be attached.
+        /// What the child's birth states. `None` repeats the parent's.
         statement: Option<rtdb_history::lineage::BirthStatement>,
+        /// The digest of the audience and explicit ceilings Attach will bind. `None` is for the parent's.
+        audience: Option<rtdb_history::lineage::AudienceDigest>,
     },
     /// Second phase of a two-phase fork: binds `name` to a prepared `child` once its `reservation_receipt`
     /// admits attaching it, claiming `ForkDisposition::Attaching -> Attached`.
@@ -539,7 +541,7 @@ impl LifecycleRequest {
                     h.update(bytes);
                 }
             }
-            Self::PrepareFork { parent_db, child, cut, evidence, filter, feed_key, history_window, statement, .. } => {
+            Self::PrepareFork { parent_db, child, cut, evidence, filter, feed_key, history_window, statement, audience, .. } => {
                 h.update(parent_db.0.as_bytes());
                 h.update(child.0.as_bytes());
                 json(&mut h, cut)?;
@@ -551,6 +553,7 @@ impl LifecycleRequest {
                 h.update(feed_key);
                 window(&mut h, *history_window);
                 json(&mut h, statement)?;
+                json(&mut h, audience)?;
             }
             Self::Attach { child, reservation_receipt, audience, ceilings, .. } => {
                 h.update(child.0.as_bytes());
@@ -625,8 +628,7 @@ pub enum LifecycleAct {
         feed_key: Vec<u8>,
         window: Duration,
         expires_at: Millis,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        statement: Option<rtdb_history::lineage::BirthStatement>,
+        terms: rtdb_history::lineage::BirthTerms,
     },
     Attach { name: Option<DatabaseName>, db: Db },
     DiscardFork { child: Db, order: ForkDiscard, target: ForkDiscardTarget },

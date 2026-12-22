@@ -145,8 +145,8 @@ impl Seats {
         let selection = selection.as_ref();
         let staged = self
             .write_fork_staging(child, |staging| async move {
-                let cold = self.ordinary_fork_image(parent, child, from, fork.window, filter_arg, staging.clone(), fixed_parent, fork.statement).await?;
-                self.publish_staged_fork_birth(parent, child, cold.with_birth_custody_edep(fork.custody_edep)?, selection, staging, fork.statement).await
+                let cold = self.ordinary_fork_image(parent, child, from, fork.window, filter_arg, staging.clone(), fixed_parent, fork.terms).await?;
+                self.publish_staged_fork_birth(parent, child, cold.with_birth_custody_edep(fork.custody_edep)?, selection, staging, fork.terms).await
             })
             .await;
         let (root, basis) = match staged {
@@ -231,7 +231,7 @@ impl Seats {
     pub(super) async fn ordinary_fork_image(
         &self, parent: Db, child: Db, from: ForkFrom, window: Duration, selection: Option<(ForkFilter, TimedCut)>,
         staging: WritingForkStaging, fixed_parent: Option<&rtdb_log::scoped_head::HeadObservation>,
-        statement: rtdb_history::lineage::BirthStatement,
+        terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<RootImage> {
         if let Some(observed) = fixed_parent {
             let log = self.log(parent);
@@ -239,7 +239,7 @@ impl Seats {
             let witnessed = rtdb_log::KeeperTime::new(&log).witness().await?;
             return runtime.lifecycle.fork_image(ForkImageRequest::Cold {
                 child: child.0, from, window, selection, staging,
-                birth_time: witnessed.upper(), witnessed_floor: Some(witnessed.lower()), statement,
+                birth_time: witnessed.upper(), witnessed_floor: Some(witnessed.lower()), terms,
             }).await;
         }
         let opener = self.databases.opener();
@@ -247,7 +247,7 @@ impl Seats {
             Some(serving) => {
                 let runtime = serving.runtime().await?;
                 runtime.lifecycle.fork_image(ForkImageRequest::Ordinary {
-                    child: child.0, from, window: Some(window), window_cap: window, selection, staging: Some(staging), statement,
+                    child: child.0, from, window: Some(window), window_cap: window, selection, staging: Some(staging), terms,
                 }).await
             }
             None => {
@@ -257,7 +257,7 @@ impl Seats {
                 let runtime = opener.runtime(Arc::new(database)).await?;
                 runtime.lifecycle.fork_image(ForkImageRequest::Cold {
                     child: child.0, from, window, selection, staging,
-                    birth_time: witnessed.upper(), witnessed_floor: Some(witnessed.lower()), statement,
+                    birth_time: witnessed.upper(), witnessed_floor: Some(witnessed.lower()), terms,
                 }).await
             }
         }
@@ -291,7 +291,7 @@ impl Seats {
         if matches!(observed.head.value, Head::End { .. }) {
             return Err(decide::claim_refused(&child.to_string(), child, &observed.head.value));
         }
-        if occupied && !self.matches_existing_fork(fork.parent, child, fork.cut, selection, fork.statement, &observed.head.value).await? {
+        if occupied && !self.matches_existing_fork(fork.parent, child, fork.cut, selection, fork.terms, &observed.head.value).await? {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"));
         }
         Ok(observed)
@@ -303,7 +303,7 @@ impl Seats {
         &self, child: Db, fork: &PreparedFork, selection: Option<&(ForkFilter, u64, i64)>,
     ) -> Result<Option<(Bytes, RootBasis)>> {
         if let Some((filter, position, time_micros)) = selection {
-            return self.prepared_filtered_fork(fork.parent, child, filter, *position, *time_micros, fork.statement).await;
+            return self.prepared_filtered_fork(fork.parent, child, filter, *position, *time_micros, fork.terms).await;
         }
         let buffers = self.databases.opener().buffers();
         let Some(cold) = rtdb_fold_persisted::durable_roots::birth_object(buffers.object_store().as_ref(), child.0).await? else {
@@ -314,7 +314,7 @@ impl Seats {
             && image.parent == fork.parent.0
             && image.window == fork.window
             && image.custody_edep == fork.custody_edep
-            && image.statement == fork.statement
+            && image.terms == fork.terms
             && image.filtered.is_none()
             && match image.cut {
                 ForkCut::Head => image.at == fork.cut.position && fork.cut.time_micros.is_none(),
@@ -395,7 +395,7 @@ impl Seats {
         child: Db,
         cut: TerminalCut,
         selection: Option<&(ForkFilter, u64, i64)>,
-        statement: rtdb_history::lineage::BirthStatement,
+        terms: rtdb_history::lineage::BirthTerms,
         head: &Head,
     ) -> Result<bool> {
         let log = self.log(child);
@@ -405,7 +405,7 @@ impl Seats {
         };
         if let Some(published) = published {
             let forked = published.forked(log.facts())?;
-            let same_birth = forked.is_some_and(|birth| birth.statement() == statement)
+            let same_birth = forked.is_some_and(|birth| birth.terms() == terms)
                 && forked.and_then(rtdb_history::lineage::ForkedBirth::branch).is_some_and(|point| {
                 point.cut.basis.database.0 == parent.0.into_bytes()
                     && point.cut.basis.version.0 == cut.position
@@ -415,12 +415,12 @@ impl Seats {
             if same_birth
                 && let Some((filter, position, time_micros)) = selection
             {
-                return Ok(self.prepared_filtered_fork(parent, child, filter, *position, *time_micros, statement).await?.is_some());
+                return Ok(self.prepared_filtered_fork(parent, child, filter, *position, *time_micros, terms).await?.is_some());
             }
             return Ok(same_birth);
         }
         if let Some((filter, position, time_micros)) = selection {
-            return Ok(self.prepared_filtered_fork(parent, child, filter, *position, *time_micros, statement).await?.is_some());
+            return Ok(self.prepared_filtered_fork(parent, child, filter, *position, *time_micros, terms).await?.is_some());
         }
         if let Some(cold) = RootImage::of_cold_head(head)
             && let ColdRoot::Fork(fork) = cold.decode()?
@@ -428,7 +428,7 @@ impl Seats {
         {
             return Ok(
                 fork.parent == parent.0
-                    && fork.statement == statement
+                    && fork.terms == terms
                     && position == cut.position
                     && Some(time.0) == cut.time_micros
                     && fork.filtered.is_none(),
@@ -449,7 +449,7 @@ impl Seats {
         filter: &ForkFilter,
         position: u64,
         time_micros: i64,
-        statement: rtdb_history::lineage::BirthStatement,
+        terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<Option<(Bytes, RootBasis)>> {
         let storage = self.databases.opener();
         let buffers = storage.buffers();
@@ -458,7 +458,7 @@ impl Seats {
         };
         if let ColdRoot::Fork(fork) = cold.decode()?
             && fork.parent == parent.0
-            && fork.statement == statement
+            && fork.terms == terms
             && fork.filtered.as_ref().is_some_and(|image| {
                 image.owner == child.0 && image.position == position && image.time.0 == time_micros
             })
@@ -479,7 +479,7 @@ impl Seats {
         cold: RootImage,
         selection: Option<&(ForkFilter, u64, i64)>,
         staging: WritingForkStaging,
-        statement: rtdb_history::lineage::BirthStatement,
+        terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<(Bytes, RootBasis)> {
         let storage = self.databases.opener();
         let witnessed = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
@@ -490,7 +490,7 @@ impl Seats {
             Ok(()) => Ok((cold.root, cold.basis)),
             Err(error) => {
                 if let Some((filter, position, time_micros)) = selection
-                    && let Some(point) = self.prepared_filtered_fork(parent, child, filter, *position, *time_micros, statement).await?
+                    && let Some(point) = self.prepared_filtered_fork(parent, child, filter, *position, *time_micros, terms).await?
                 {
                     return Ok(point);
                 }
@@ -739,7 +739,7 @@ impl Seats {
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn fork_root(
         &self, parent: Db, child: Db, cut_position: u64, filter: Option<&ForkFilter>, window: Duration,
-        custody_edep: Option<u64>, statement: rtdb_history::lineage::BirthStatement,
+        custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<(Bytes, RootBasis)> {
         let observed = self.observe(parent).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         let moving = self.require_fork_parent(&self.log(parent), &observed, Version(cut_position)).await?;
@@ -761,7 +761,7 @@ impl Seats {
         };
         let from = ForkFrom::Position(cut_position);
         self.write_fork_staging(child, |staging| async move {
-            let cold = self.ordinary_fork_image(parent, child, from, window, selection, staging.clone(), move_parent, statement).await?;
+            let cold = self.ordinary_fork_image(parent, child, from, window, selection, staging.clone(), move_parent, terms).await?;
             self.publish_birth_root(parent, child, cold.with_birth_custody_edep(custody_edep)?, staging).await
         }).await
     }

@@ -15,6 +15,7 @@ use rtdb_value::{coord::DatabaseId, error::Result, hash::Digest, retry_identity:
 
 use super::certificate::{AppliedOpening, exact_frame_at, required};
 use crate::cell::v1 as cell;
+use crate::typed::audience::DatabaseAudience;
 use crate::data::v1 as proto;
 
 /// A decision whose frame a certified writer signed, and whether signatures show that frame committed.
@@ -113,6 +114,18 @@ impl<'a> ReplyVerifier<'a> {
         let birth = self.birth(required(&reply.birth)?)?;
         if birth.class() != expected || class_of(stated) != expected { return Err(Invalid::Identity.anomaly()); }
         Ok(birth)
+    }
+
+    /// Verifies whom an opened database admits, and the explicit ceilings of its keys.
+    /// `birth` is the one [`Self::database_class`] returned for this reply. The digest it signed must be that of the audience
+    /// the reply states, so a node cannot add, omit or change an identity. The audience never changes after the birth.
+    pub fn audience(&self, reply: &cell::ServingScopeReply, birth: &Birth) -> Result<DatabaseAudience> {
+        if reply.database_id.as_ref() != self.database || birth.database().0 != self.database {
+            return Err(Invalid::Identity.anomaly());
+        }
+        let stated = DatabaseAudience::decode(reply.audience.as_ref())?;
+        if !birth.audience().admits(stated.audience().digest()) { return Err(Invalid::Identity.anomaly()); }
+        Ok(stated)
     }
 
     /// Verifies the database's signed birth. Its pool can be an earlier one, because a move keeps the birth.

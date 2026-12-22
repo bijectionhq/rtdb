@@ -24,6 +24,7 @@ use rtdb_fold_persisted::{
     catalog::{PageCache, database_id, roots::{Catalogs, FollowedSuccessors}},
     durable_roots::{ColdImage, ColdRoot, ImportedRoot, birth_object},
 };
+use rtdb_domain::names::CellName;
 use rtdb_keys::family_head::recovery::image::{CertifiedImage, ImageBinding};
 use rtdb_log::segment_log::SegmentLog;
 use rtdb_tx::{log_entry::{DecodedEntry, RecordLog}, replay::Committed};
@@ -55,7 +56,8 @@ impl WriterCore {
     /// This database must already be a member of the image's fork family, so its units seal under the inherited lineage.
     /// The projection writes only new objects under this database's genesis upload tag. An exact retry after birth
     /// returns that birth, and collection retires any projected files the birth does not name.
-    pub(crate) async fn import_image(&self, image: &CertifiedImage, binding: &ImageBinding) -> Result<ColdImage> {
+    /// `realm` is the Cell this database is born in, under which the birth signs the source's renamed audience.
+    pub(crate) async fn import_image(&self, image: &CertifiedImage, binding: &ImageBinding, realm: &CellName) -> Result<ColdImage> {
         let replacement = self.options.database;
         let source = binding.source;
         if image.binding(binding.certificate_digest) != *binding || image.database() != source || replacement == source {
@@ -77,7 +79,7 @@ impl WriterCore {
 
         if let Some(birth) = birth_object(self.store.as_ref(), replacement).await? {
             return match birth.decode()? {
-                ColdRoot::Imported(imported) if imported.matches_birth(replacement, binding, image)
+                ColdRoot::Imported(imported) if imported.matches_birth(replacement, binding, image, realm)
                     && matches!(birth.basis, RootBasis::Empty) => Ok(birth),
                 _ => Err(Anomaly::from_code(Kind::Conflict(rtdb_value::error::ConflictKind::Fenced).code(),
                     "The replacement database already has another birth")),
@@ -160,7 +162,7 @@ impl WriterCore {
             writer_history_floor: source_publish.writer_history_floor,
         };
         let imported = ImportedRoot {
-            owner: replacement, statement: image.birth().statement, lost: None, binding: *binding, root_publish, owed, custody_edep: None,
+            owner: replacement, terms: image.birth().replacement_terms(realm)?, lost: None, binding: *binding, root_publish, owed, custody_edep: None,
             witnessed_floor: state.transactions.head().meta.witnessed_lo(),
         };
         ColdImage::of(&ColdRoot::Imported(imported), RootBasis::Empty)

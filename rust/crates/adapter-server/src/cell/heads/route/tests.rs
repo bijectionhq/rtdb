@@ -152,7 +152,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let mut pool = fixture.logs.of(&Pool::new("pool")).await.unwrap();
     pool.limits = rtdb_log::CellLimits::from_quiet_ms(Q.as_millis() as u64, 64 << 20, 1 << 20);
     let log = pool.database(parent);
-    let root = ColdImage::empty(DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
+    let root = ColdImage::empty(DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
     put_birth_root(storage.buffers().object_store().as_ref(), parent, &root, None).await.unwrap();
     let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, root.root.clone())).await.unwrap();
     let (head, writer) = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, created.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
@@ -200,7 +200,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
             Some(rtdb_history::fork_filter::ForkIdRange::new(b"/".to_vec(), None).unwrap()),
         ).unwrap(),
     ]).unwrap();
-    let root = parent_reader.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).await.unwrap();
+    let root = parent_reader.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
     put_birth_root(storage.buffers().object_store().as_ref(), child, &root, None).await.unwrap();
     let log = pool.database(child);
     let created = log.adopt_fork(root.root.clone(), root.basis.clone()).await.unwrap();
@@ -438,7 +438,7 @@ async fn private_restore_retry() {
     };
     let log: DatabaseLog = connect(1);
     let registers = log.scoped_heads.as_ref().unwrap();
-    let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
+    let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
     let cold = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
     let (hot, writer) = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let database = storage.writer_database(db).await.unwrap();
@@ -1174,7 +1174,7 @@ async fn the_directory_answers_the_recorded_class_across_writer_and_pool_moves()
     }).await.unwrap();
     records.claim_route(&cell, "journal", &source, ledger, true).await.unwrap();
     records.put_name(&source, "journal", None, &NameRecord::bound(ledger)).await.unwrap();
-    let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
+    let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
     fixture.log.birth(&address(ledger), logkeeper_contract::Birth::empty(address(ledger).db, image.root)).await.unwrap();
     let data = fixture.create("orders", 51).await;
     let destinations = fixture.add_destination(&dest);
@@ -1188,7 +1188,10 @@ async fn the_directory_answers_the_recorded_class_across_writer_and_pool_moves()
         let answer = || async {
             let bound = Arc::clone(&route).bind(Arc::clone(&principal), None);
             let (scope, class) = bound.classed_scope(id).await.unwrap();
-            assert_eq!(bound.opened_scope(id).await.unwrap(), (scope.clone(), class, None));
+            let opened = bound.opened_scope(id).await.unwrap();
+            assert_eq!((&opened.scope, opened.class, &opened.birth), (&scope, class, &None));
+            let stated = rtdb_adapter_api::typed::audience::DatabaseAudience::decode(opened.audience.as_ref()).unwrap();
+            assert_eq!(stated.audience().digest(), records.birth_terms(&cell, db).await.unwrap().audience);
             assert_eq!(class, expected, "{name}");
             scope
         };
@@ -1638,7 +1641,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
             cut: TimedCut { basis: Cut::new(parent.0.into_bytes(), 1), system_time: Timestamp(5) },
             filter: None,
         },
-    }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
+    }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
     writer.send(at, vec![evidence_record_with_birth(writer.segment().id, b"birth", Some(Birth::Forked(fork)))]).unwrap().await.unwrap();
     let birth = SealedBirth::from_batch(child_log.frame_batch(writer.segment(), at).await.unwrap()).unwrap();
     child_log.scoped_heads.as_ref().unwrap().publish_birth(&birth).await.unwrap();
@@ -1677,7 +1680,7 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
     let cold = log.head().await.unwrap();
     let (hot, writer) = log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let writer = writer.unwrap();
-    let created = Birth::Created { database: db.0.into(), writer_epoch: WriterEpoch(hot.version.0), class: rtdb_history::lineage::DatabaseClass::Data, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap() };
+    let created = Birth::Created { database: db.0.into(), writer_epoch: WriterEpoch(hot.version.0), class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed) };
     writer.send(Lsn(1), vec![evidence_record_with_birth(writer.segment().id, b"birth", Some(created))]).unwrap().await.unwrap();
     let birth = SealedBirth::from_batch(log.frame_batch(writer.segment(), Lsn(1)).await.unwrap()).unwrap();
     log.scoped_heads.as_ref().unwrap().publish_birth(&birth).await.unwrap();
@@ -1759,7 +1762,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
             cut: TimedCut { basis: Cut::new(lost.0.into_bytes(), 1), system_time: Timestamp(5) },
             filter: None,
         }),
-    }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
+    }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
     let (succ_hot, succ_writer) = Seat::seal_hot(&successor_log, &cold, Some(lost.0.into())).await.unwrap().unwrap().into_parts();
     let succ_writer = succ_writer.unwrap();
     let at = Lsn(succ_hot.value.recorded().0 + 1);
@@ -1914,7 +1917,7 @@ async fn footprint_counts_the_birth_root_and_preserves_a_quarantined_entry() {
     });
     let blank = fixture.bind("blank", 1).await;
     let blank_db = blank;
-    let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
+    let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
     put_birth_root(cell.storage().store().as_ref(), blank.0, &birth, None).await.unwrap();
     fixture.log.birth(&address(blank), logkeeper_contract::Birth::empty(address(blank).db, birth.root.clone())).await.unwrap();
     let quarantined = fixture.create("incident", 2).await;
@@ -2130,11 +2133,11 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     }).await.unwrap();
     fixture.registers.control_records().claim_route(&cell, "born-dest", &dest_pool, born_in_dest, true).await.unwrap();
     fixture.registers.control_records().put_name(&dest_pool, "born-dest", None, &NameRecord::bound(born_in_dest)).await.unwrap();
-    let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
+    let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
     dest_born.heads.birth(&dest_born.db, logkeeper_contract::Birth::empty(dest_born.db.db, image.root)).await.unwrap();
 
     for db in [moved, other] {
-        let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
+        let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
         fixture.log.birth(&address(db), logkeeper_contract::Birth::empty(address(db).db, image.root)).await.unwrap();
     }
     let source = fixture.logs.of(&source_pool).await.unwrap().database(moved.0);

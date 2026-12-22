@@ -32,7 +32,7 @@ use rtdb_value::{
     error::Result,
     timestamp::Timestamp,
 };
-use rtdb_history::lineage::BirthStatement;
+use rtdb_history::lineage::{Audience, BirthStatement, BirthTerms};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -103,6 +103,17 @@ impl ImageBirth {
             other => other.clone(),
         };
         Ok(Self { realm: to.clone(), class: self.class, access, statement: self.statement })
+    }
+
+    /// What the birth of a replacement in the Cell `to` signs: the source's statement, and the digest of the source's
+    /// audience as that Cell names it.
+    pub fn replacement_terms(&self, to: &CellName) -> Result<BirthTerms> {
+        let renamed = self.rebased(to)?;
+        Ok(renamed.statement.over(match &renamed.access {
+            ImageAccess::Closed | ImageAccess::Hidden => Audience::Closed,
+            ImageAccess::Open => Audience::Open,
+            ImageAccess::Restricted { identities, ceilings } => Audience::Restricted { identities, ceilings },
+        }))
     }
 
     fn check(&self) -> bool {

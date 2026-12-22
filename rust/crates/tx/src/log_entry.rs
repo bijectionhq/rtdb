@@ -66,8 +66,8 @@ pub fn hold_writes(effects: &[Effect]) -> HoldWrites {
 
 /// The sections a writer will append in its singleton genesis.
 pub enum GenesisAppend {
-    /// The class and the statement come from the database's registered birth root.
-    Created { class: rtdb_history::lineage::DatabaseClass, statement: rtdb_history::lineage::BirthStatement },
+    /// The class and the terms come from the database's registered birth root.
+    Created { class: rtdb_history::lineage::DatabaseClass, terms: rtdb_history::lineage::BirthTerms },
     EmptyLoss,
     Forked { catalog: ForkCatalog, opening: Option<ForkFilterOpening> },
     /// A regional replacement's genesis, succeeding its source's declared loss at the certified cut: its birth root is
@@ -146,8 +146,8 @@ impl RecordLog for SegmentLog {
         let coordinates = stream.require_aligned()?;
         let sections = genesis_qualifiers(&entry.sections, matches!(genesis, GenesisAppend::Forked { .. }))?;
         let (birth, fork, body, filter) = match genesis {
-            GenesisAppend::Created { class, statement } => (
-                Birth::Created { database: self.database.into(), writer_epoch: entry.epoch, class: *class, statement: *statement },
+            GenesisAppend::Created { class, terms } => (
+                Birth::Created { database: self.database.into(), writer_epoch: entry.epoch, class: *class, terms: *terms },
                 None, sections, None,
             ),
             GenesisAppend::EmptyLoss => {
@@ -859,7 +859,7 @@ mod tests {
         let database = uuid::Uuid::from_u128(1);
         let epoch = WriterEpoch(2);
         let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0),
-            birth: Birth::Created { database: database.into(), writer_epoch: epoch, class: rtdb_history::lineage::DatabaseClass::Data, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap() },
+            birth: Birth::Created { database: database.into(), writer_epoch: epoch, class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed) },
             coordinates: FrameCoordinates::default(),
             digest: [0; 32],
         };
@@ -886,7 +886,7 @@ mod tests {
                 cut: TimedCut { basis: Cut::new([2; 16], 4), system_time: Timestamp(10) },
                 filter: Some(FilterDigest(fork_filter_digest(&opening.salt, &opening.filter).unwrap())),
             },
-        }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
+        }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
         let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
         let (_, entry) = ForkGenesis::encode(filtered, catalog, Some(&opening)).unwrap();
         let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(filtered), coordinates: FrameCoordinates::default(), digest: [0; 32] };
@@ -903,7 +903,7 @@ mod tests {
         let database = uuid::Uuid::from_u128(1);
         let at_point = |filter: Option<FilterDigest>| ForkedBirth::new(database.into(), ForkOrigin::Branch {
             from: ForkPoint { cut: TimedCut { basis: Cut::new([2; 16], 4), system_time: Timestamp(10) }, filter },
-        }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
+        }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
         let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
         let mut log = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard);
         log.set_fork_birth(at_point(Some(FilterDigest([5; 32]))), None);
@@ -921,7 +921,7 @@ mod tests {
         let error = log.encode_genesis(Lsn(5), FrameCoordinates::aligned(7), &mut entry(), &forked()).await.unwrap_err();
         assert_ne!(error.code.name, "rtdb.log/plain-commitment", "a composed child's line above its cap");
         // So is a created one.
-        let error = log.encode_genesis(Lsn(1), FrameCoordinates::aligned(1), &mut entry(), &GenesisAppend::Created { class: rtdb_history::lineage::DatabaseClass::Data, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap() }).await.unwrap_err();
+        let error = log.encode_genesis(Lsn(1), FrameCoordinates::aligned(1), &mut entry(), &GenesisAppend::Created { class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed) }).await.unwrap_err();
         assert_eq!(error.code.name, "rtdb.log/plain-commitment");
         // A fork at offset 0, as every existing fork is made, passes the genesis checks and reaches sealing, which this
         // unprotected log then refuses for another reason.
@@ -937,7 +937,7 @@ mod tests {
         let database = uuid::Uuid::from_u128(1);
         let birth = ForkedBirth::new(database.into(), ForkOrigin::Branch {
             from: ForkPoint { cut: TimedCut { basis: Cut::new([2; 16], 4), system_time: Timestamp(10) }, filter: None },
-        }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())?;
+        }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed))?;
         let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
         let (expected, base) = ForkGenesis::encode(birth, catalog, None)?;
         let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
@@ -972,7 +972,7 @@ mod tests {
         let epoch = WriterEpoch(2);
         let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0),
             coordinates: FrameCoordinates::default(),
-            birth: Birth::Created { database: database.into(), writer_epoch: epoch, class: rtdb_history::lineage::DatabaseClass::Data, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap() }, digest: [0; 32],
+            birth: Birth::Created { database: database.into(), writer_epoch: epoch, class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed) }, digest: [0; 32],
         };
         let order = EdepHeadRestore { cut: Version(0), retry_digest: [7; 32] };
         let cover = 0;
@@ -995,7 +995,7 @@ mod tests {
         let database = uuid::Uuid::from_u128(1);
         let source = uuid::Uuid::from_bytes([2; 16]);
         let point = ForkPoint { cut: TimedCut { basis: Cut::new(*source.as_bytes(), 40), system_time: Timestamp(10) }, filter: None };
-        let birth = ForkedBirth::imported(database.into(), source.into(), point, [8; 32], rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())?;
+        let birth = ForkedBirth::imported(database.into(), source.into(), point, [8; 32], rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed))?;
         let aligned = FrameCoordinates::aligned_at(Lsn(0), Version(40))?;
         let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(birth), coordinates: aligned, digest: [0; 32] };
         let body = decode_body(&HistoryEntry::default().encode()?, &header, Lsn(1))?;
@@ -1008,7 +1008,7 @@ mod tests {
 
         let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
         assert!(ForkGenesis::encode(birth, catalog, None).is_err());
-        let ordinary = ForkedBirth::new(database.into(), birth.origin(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())?;
+        let ordinary = ForkedBirth::new(database.into(), birth.origin(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed))?;
         let (_, fork) = ForkGenesis::encode(ordinary, catalog, None)?;
         let ordinary_header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(ordinary), coordinates: aligned, digest: [0; 32] };
         assert!(matches!(decode_body(&fork.encode()?, &ordinary_header, Lsn(5))?, OpenedBody::Forked { .. }));
@@ -1036,7 +1036,7 @@ mod tests {
         }
         let unrelated = ForkedBirth::new(database.into(), ForkOrigin::SucceedsLoss {
             lost: uuid::Uuid::from_u128(3).into(), start: LossStart::At(point),
-        }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())?;
+        }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed))?;
         assert!(unrelated.open_import(1, aligned).is_none());
         // At position one above the cut the birth is valid, and sealing requires an active writer.
         let error = log.encode_genesis(Lsn(1), aligned, &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
@@ -1053,7 +1053,7 @@ mod tests {
 
         let database = uuid::Uuid::from_u128(1);
         let point = ForkPoint { cut: TimedCut { basis: Cut::new([2; 16], 4), system_time: Timestamp(10) }, filter: None };
-        let successor = ForkedBirth::new(database.into(), ForkOrigin::SucceedsLoss { lost: uuid::Uuid::from_bytes([2; 16]).into(), start: LossStart::At(point) }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
+        let successor = ForkedBirth::new(database.into(), ForkOrigin::SucceedsLoss { lost: uuid::Uuid::from_bytes([2; 16]).into(), start: LossStart::At(point) }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
         let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
         let mut log = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard);
         log.set_fork_birth(successor, None);

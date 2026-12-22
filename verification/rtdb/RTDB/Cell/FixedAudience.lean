@@ -3,8 +3,8 @@ import Std
 set_option linter.unusedVariables false
 
 /-!
-A database's audience and birth statement are fixed at its birth, and a retry therefore meets the receipt namespace its
-first attempt used.
+A database's audience and birth statement are fixed at its birth, and a published database admits exactly the audience
+whose digest its birth signed. A retry therefore meets the receipt namespace its first attempt used.
 
 Bijection reopens a Cell's databases across restarts and retries under the same delegated key. If an operation could
 change the audience of an existing database, or if a destroyed id could be born again, the retry could be admitted
@@ -14,7 +14,11 @@ Production correspondence:
 - `World.record`: the create-only `NamedRecord` with the write-once `ForkDisposition::Attached` binding.
   `cell/src/lifecycle/acts/birth.rs` writes the record, and `desk/operations.rs::claim_attach` writes the binding.
 - `World.ended`: `disposal_admitted`, a tombstone followed by the disposal completion, which nothing deletes.
-- `publishes`: `BirthStatement::publishes` in `history/src/lineage/statement.rs`, whose Verus contract is `may_publish`.
+- `states`: `BirthTerms::fork` in `history/src/lineage/statement.rs`, whose Verus contract is `may_state`. The desk
+  judges it before it writes the fork's birth.
+- `digest`: `Audience::digest` in `history/src/lineage/audience.rs`, over the audience and its explicit ceilings. RTDB
+  computes it from the access it stores, except for a prepared fork, whose caller states it.
+- `bound` in `Step.attach`: `AudienceDigest::admits`, which `claim_attach` asks before it writes the binding.
 - `Step.serve`: every operation that writes neither: a pool move, a wake, a checkpoint, a restore, a suspension, a
   recovery of the same id and the genesis replay.
 - `Step.replacement`: a regional recovery. Its keys are renamed to the new Cell, and it is refused under its source's id.
@@ -22,7 +26,8 @@ Production correspondence:
   `receipt_namespace::of`.
 
 The registers' create-only writes, the durability of the disposal completion and the verification of the delegation
-chain are inputs. The statement is opaque: nothing here says that it determines the audience.
+chain are inputs. So is collision resistance, as the hypothesis `free` of `told_audience`. The statement is opaque:
+nothing here says that it determines the audience.
 -/
 
 namespace RTDB.Cell.FixedAudience
@@ -37,21 +42,20 @@ structure Member where
 inductive Access where
   | hidden
   | unrestricted
-  | restricted (audience : List Member)
+  | restricted (audience : List Member) (ceilings : List (Member × Nat))
   deriving DecidableEq, Repr
 
 def Access.admits : Access → Option Member → Bool
   | .hidden, _ => false
   | .unrestricted, _ => true
-  | .restricted audience, some member => audience.contains member
-  | .restricted _, none => false
+  | .restricted audience _, some member => audience.contains member
+  | .restricted _ _, none => false
 
-/-- What a birth records. `inherited` says that a fork's caller sent no statement. -/
+/-- What a birth records, and the audience digest it signs. -/
 structure Born where
   access : Access
   statement : Nat
-  inherited : Bool
-  source : Option Nat
+  signed : Nat
   deriving DecidableEq, Repr
 
 structure World where
@@ -68,41 +72,45 @@ def World.dispose (w : World) (db : Nat) : World :=
   { record := fun other => if other = db then none else w.record other
     ended := fun other => if other = db then true else w.ended other }
 
-/-- The rule Attach checks. Verus `may_publish`. -/
-def publishes (sameStatement sameAudience sent : Bool) : Bool :=
-  if sameAudience then sameStatement else sent
+/-- The statement a fork may be born with. Verus `may_state`. -/
+def states (sameAudience sent sameStatement : Bool) : Bool :=
+  if sameAudience then !sent || sameStatement else sent
 
 def rename (rebase : Member → Member) : Access → Access
   | .hidden => .hidden
   | .unrestricted => .unrestricted
-  | .restricted audience => .restricted (audience.map rebase)
+  | .restricted audience ceilings =>
+    .restricted (audience.map rebase) (ceilings.map fun ceiling => (rebase ceiling.1, ceiling.2))
 
-inductive Step : World → World → Prop
+/-- One operation, for the function `digest` that every birth signs with. -/
+inductive Step (digest : Access → Nat) : World → World → Prop
   | create (w : World) (db statement : Nat) (access : Access) (fresh : w.vacant db) :
-      Step w (w.put db ⟨access, statement, false, none⟩)
-  | prepare (w : World) (parent child : Nat) (source : Born) (sent : Option Nat)
-      (known : w.record parent = some source) (fresh : w.vacant child) :
-      Step w (w.put child ⟨.hidden, sent.getD source.statement, sent.isNone, some parent⟩)
-  | attach (w : World) (parent child : Nat) (source prepared : Born) (audience : List Member)
-      (known : w.record parent = some source) (selected : w.record child = some prepared)
-      (unpublished : prepared.access = .hidden) (made : prepared.source = some parent)
-      (rule : publishes (prepared.statement == source.statement) (source.access == .restricted audience)
-        (!prepared.inherited) = true) :
-      Step w (w.put child { prepared with access := .restricted audience })
+      Step digest w (w.put db ⟨access, statement, digest access⟩)
+  | prepare (w : World) (parent child : Nat) (source : Born) (sent stated : Option Nat)
+      (known : w.record parent = some source) (fresh : w.vacant child)
+      (rule : states (stated.getD (digest source.access) == digest source.access) sent.isSome
+        (sent == some source.statement) = true) :
+      Step digest w (w.put child ⟨.hidden, sent.getD source.statement, stated.getD (digest source.access)⟩)
+  | attach (w : World) (child : Nat) (prepared : Born) (audience : List Member) (ceilings : List (Member × Nat))
+      (selected : w.record child = some prepared) (unpublished : prepared.access = .hidden)
+      (bound : digest (.restricted audience ceilings) = prepared.signed) :
+      Step digest w (w.put child { prepared with access := .restricted audience ceilings })
   /-- A one-phase fork, a restore's kept fork and a declared loss's successor. -/
   | copy (w : World) (parent child : Nat) (source : Born)
       (known : w.record parent = some source) (fresh : w.vacant child) :
-      Step w (w.put child ⟨source.access, source.statement, true, some parent⟩)
+      Step digest w (w.put child ⟨source.access, source.statement, digest source.access⟩)
   /-- `certified` is the source's birth as its own Cell certified it. -/
   | replacement (w : World) (source child : Nat) (certified : Born) (rebase : Member → Member)
       (other : child ≠ source) (fresh : w.vacant child) :
-      Step w (w.put child ⟨rename rebase certified.access, certified.statement, true, some source⟩)
-  | serve (w : World) : Step w w
-  | dispose (w : World) (db : Nat) : Step w (w.dispose db)
+      Step digest w (w.put child
+        ⟨rename rebase certified.access, certified.statement, digest (rename rebase certified.access)⟩)
+  | serve (w : World) : Step digest w w
+  | dispose (w : World) (db : Nat) : Step digest w (w.dispose db)
 
-inductive Steps : World → World → Prop
-  | refl (w : World) : Steps w w
-  | tail {first middle last : World} (before : Steps first middle) (step : Step middle last) : Steps first last
+inductive Steps (digest : Access → Nat) : World → World → Prop
+  | refl (w : World) : Steps digest w w
+  | tail {first middle last : World} (before : Steps digest first middle) (step : Step digest middle last) :
+      Steps digest first last
 
 /-- The id was destroyed: it has no record, and none can be written again. -/
 def World.spent (w : World) (db : Nat) : Prop := w.record db = none ∧ w.ended db = true
@@ -121,16 +129,16 @@ theorem put_fresh (w : World) (db other : Nat) (born kept : Born) (fresh : w.vac
   rw [put_other w db other born distinct, held]
 
 /-- One operation keeps a published birth whole, or destroys its database. -/
-theorem step_keeps {w next : World} (step : Step w next) {db : Nat} {born : Born}
+theorem step_keeps {digest : Access → Nat} {w next : World} (step : Step digest w next) {db : Nat} {born : Born}
     (held : w.record db = some born) (published : born.access ≠ .hidden) :
     next.record db = some born ∨ next.spent db := by
   cases step with
   | create child statement access fresh => exact Or.inl (put_fresh w child db _ born fresh held)
-  | prepare parent child source sent known fresh => exact Or.inl (put_fresh w child db _ born fresh held)
+  | prepare parent child source sent stated known fresh rule => exact Or.inl (put_fresh w child db _ born fresh held)
   | copy parent child source known fresh => exact Or.inl (put_fresh w child db _ born fresh held)
   | replacement source child certified rebase other fresh => exact Or.inl (put_fresh w child db _ born fresh held)
   | serve => exact Or.inl held
-  | attach parent child source prepared audience known selected unpublished made rule =>
+  | attach child prepared audience ceilings selected unpublished bound =>
     left
     have distinct : db ≠ child := by
       intro same
@@ -146,7 +154,8 @@ theorem step_keeps {w next : World} (step : Step w next) {db : Nat} {born : Born
       simp [World.dispose, same, held]
 
 /-- A destroyed database's id is never used again. -/
-theorem step_spent {w next : World} (step : Step w next) {db : Nat} (gone : w.spent db) : next.spent db := by
+theorem step_spent {digest : Access → Nat} {w next : World} (step : Step digest w next) {db : Nat}
+    (gone : w.spent db) : next.spent db := by
   have never : ∀ child, w.vacant child → db ≠ child := by
     intro child fresh same
     have lived := fresh.2
@@ -157,11 +166,11 @@ theorem step_spent {w next : World} (step : Step w next) {db : Nat} (gone : w.sp
     exact ⟨by rw [put_other w child db born distinct]; exact gone.1, gone.2⟩
   cases step with
   | create child statement access fresh => exact kept child _ (never child fresh)
-  | prepare parent child source sent known fresh => exact kept child _ (never child fresh)
+  | prepare parent child source sent stated known fresh rule => exact kept child _ (never child fresh)
   | copy parent child source known fresh => exact kept child _ (never child fresh)
   | replacement source child certified rebase other fresh => exact kept child _ (never child fresh)
   | serve => exact gone
-  | attach parent child source prepared audience known selected unpublished made rule =>
+  | attach child prepared audience ceilings selected unpublished bound =>
     apply kept child
     intro same
     rw [← same, gone.1] at selected
@@ -171,14 +180,15 @@ theorem step_spent {w next : World} (step : Step w next) {db : Nat} (gone : w.sp
     · simp [World.spent, World.dispose, same]
     · exact ⟨by simp [World.dispose, same, gone.1], by simp [World.dispose, same, gone.2]⟩
 
-theorem spent_forever {w later : World} (steps : Steps w later) {db : Nat} (gone : w.spent db) : later.spent db := by
+theorem spent_forever {digest : Access → Nat} {w later : World} (steps : Steps digest w later) {db : Nat}
+    (gone : w.spent db) : later.spent db := by
   induction steps with
   | refl => exact gone
   | tail _ step ih => exact step_spent step (ih gone)
 
 /-- **Fixed audience.** Whatever happens to a database after its first publication, a later record of its id is the
 birth it was published with: the same audience and the same statement. Otherwise the id is spent. -/
-theorem fixed {w later : World} (steps : Steps w later) {db : Nat} {born : Born}
+theorem fixed {digest : Access → Nat} {w later : World} (steps : Steps digest w later) {db : Nat} {born : Born}
     (held : w.record db = some born) (published : born.access ≠ .hidden) :
     later.record db = some born ∨ later.spent db := by
   induction steps with
@@ -189,7 +199,7 @@ theorem fixed {w later : World} (steps : Steps w later) {db : Nat} {born : Born}
     · exact Or.inr (step_spent step gone)
 
 /-- No later record of the id shows another audience or another statement. -/
-theorem never_changes {w later : World} (steps : Steps w later) {db : Nat} {born shown : Born}
+theorem never_changes {digest : Access → Nat} {w later : World} (steps : Steps digest w later) {db : Nat} {born shown : Born}
     (held : w.record db = some born) (published : born.access ≠ .hidden) (seen : later.record db = some shown) :
     shown.access = born.access ∧ shown.statement = born.statement := by
   rcases fixed steps held published with kept | gone
@@ -199,15 +209,72 @@ theorem never_changes {w later : World} (steps : Steps w later) {db : Nat} {born
   · rw [gone.1] at seen
     cases seen
 
-/-- An unchanged audience keeps the source's statement. -/
-theorem unchanged_audience {sameStatement sent : Bool} (rule : publishes sameStatement true sent = true) :
-    sameStatement = true := by
-  simpa [publishes] using rule
+/-! ## The signed digest -/
 
-/-- Another audience takes a statement that its caller sent. -/
-theorem changed_audience {sameStatement sent : Bool} (rule : publishes sameStatement false sent = true) :
-    sent = true := by
-  simpa [publishes] using rule
+/-- Every published database admits the audience whose digest its birth signed. -/
+def World.sound (digest : Access → Nat) (w : World) : Prop :=
+  ∀ db born, w.record db = some born → born.access ≠ .hidden → born.signed = digest born.access
+
+theorem put_sound {digest : Access → Nat} {w : World} (sound : w.sound digest) (db : Nat) (born : Born)
+    (own : born.access ≠ .hidden → born.signed = digest born.access) : (w.put db born).sound digest := by
+  intro other shown seen published
+  by_cases same : other = db
+  · simp [World.put, same] at seen
+    subst seen
+    exact own published
+  · rw [put_other w db other born same] at seen
+    exact sound other shown seen published
+
+theorem step_sound {digest : Access → Nat} {w next : World} (step : Step digest w next) (sound : w.sound digest) :
+    next.sound digest := by
+  cases step with
+  | create child statement access fresh => exact put_sound sound child _ fun _ => rfl
+  | prepare parent child source sent stated known fresh rule =>
+    exact put_sound sound child _ fun published => absurd rfl published
+  | attach child prepared audience ceilings selected unpublished bound =>
+    exact put_sound sound child _ fun _ => bound.symm
+  | copy parent child source known fresh => exact put_sound sound child _ fun _ => rfl
+  | replacement source child certified rebase other fresh => exact put_sound sound child _ fun _ => rfl
+  | serve => exact sound
+  | dispose gone =>
+    intro db born seen published
+    by_cases same : db = gone
+    · simp [World.dispose, same] at seen
+    · simp [World.dispose, same] at seen
+      exact sound db born seen published
+
+/-- A Cell before its first birth. -/
+def World.empty : World := ⟨fun _ => none, fun _ => false⟩
+
+theorem steps_sound {digest : Access → Nat} {w : World} (steps : Steps digest .empty w) : w.sound digest := by
+  generalize origin : World.empty = first at steps
+  induction steps with
+  | refl =>
+    subst origin
+    intro db born held
+    cases held
+  | tail _ step ih => exact step_sound step (ih origin)
+
+/-- **The birth signs the audience.** Whatever was done in a Cell, the audience stored for a published database has the
+digest that the database's birth signed. -/
+theorem signed_audience {digest : Access → Nat} {w : World} (steps : Steps digest .empty w) {db : Nat} {born : Born}
+    (held : w.record db = some born) (published : born.access ≠ .hidden) : born.signed = digest born.access :=
+  steps_sound steps db born held published
+
+/-- A reader who recomputes the signed digest over the audience a node told it knows the stored audience. The reader
+does not trust the node, only the signature on the birth and that the two audiences do not collide. -/
+theorem told_audience {digest : Access → Nat} {w : World} (steps : Steps digest .empty w) {db : Nat} {born : Born}
+    (held : w.record db = some born) (published : born.access ≠ .hidden) (told : Access)
+    (checked : digest told = born.signed) (free : digest told = digest born.access → told = born.access) :
+    told = born.access :=
+  free (checked.trans (signed_audience steps held published))
+
+/-- A fork for its parent's audience is born with its parent's statement, and one for another audience with a statement
+that its caller sent. -/
+theorem prepared_statement {sent : Option Nat} {source : Nat} {sameAudience : Bool}
+    (rule : states sameAudience sent.isSome (sent == some source) = true) :
+    (sameAudience = true → sent.getD source = source) ∧ (sameAudience = false → sent.isSome = true) := by
+  cases sameAudience <;> cases sent <;> simp_all [states]
 
 /-! ## Admission -/
 
@@ -231,9 +298,10 @@ def submit {Namespace : Type} (digest : Member → Namespace) (access : Access) 
 
 /-- A write whose first delegated key is outside the audience is refused before it is ordered. -/
 theorem outside_refused {Namespace : Type} (digest : Member → Namespace) (audience : List Member)
+    (ceilings : List (Member × Nat))
     (principal : Principal) (request : Request) (member : Member) (names : principal.member = some member)
     (outside : audience.contains member = false) :
-    submit digest (.restricted audience) principal request = none := by
+    submit digest (.restricted audience ceilings) principal request = none := by
   unfold submit
   rw [names]
   show (if audience.contains member = true then _ else none) = none
@@ -247,7 +315,8 @@ theorem namespace_ignores_request {Namespace : Type} (digest : Member → Namesp
 
 /-- **A retry meets its first attempt.** The same principal is admitted at the same id under the same namespace after
 any sequence of operations, as long as the database still exists. -/
-theorem retry_namespace {Namespace : Type} (digest : Member → Namespace) {w later : World} (steps : Steps w later)
+theorem retry_namespace {Namespace : Type} (digest : Member → Namespace) {audienceDigest : Access → Nat}
+    {w later : World} (steps : Steps audienceDigest w later)
     {db : Nat} {born shown : Born} (held : w.record db = some born) (published : born.access ≠ .hidden)
     (seen : later.record db = some shown) (principal : Principal) (first retry : Request) :
     submit digest shown.access principal retry = submit digest born.access principal first := by
@@ -256,21 +325,38 @@ theorem retry_namespace {Namespace : Type} (digest : Member → Namespace) {w la
 
 namespace Controls
 
-/-- Without the rule at Attach, a fork that sent no statement would publish another audience under its parent's. -/
-example : publishes true false false = false := by decide
+/-- Without the rule at the preparation, a fork that sent no statement would be born for another audience under its
+parent's. -/
+example : states false false false = false := by decide
 
-/-- A fork that sent its own statement may not publish its parent's audience under it. -/
-example : publishes false true true = false := by decide
+/-- A fork for its parent's audience may not be born under a statement of its own. -/
+example : states true true false = false := by decide
 
 /-- Two audiences may carry one statement: the statement does not determine the audience. -/
-example : publishes true false true = true := by decide
+example : states false true true = true := by decide
 
 private def alice : Member := ⟨1, 1⟩
 private def bob : Member := ⟨1, 2⟩
 
 /-- If an operation could add a key to an existing audience, a write refused before would be ordered after. -/
-example : submit id (.restricted [alice]) ⟨bob, some bob⟩ ⟨0, 0⟩ = none
-    ∧ submit id (.restricted [alice, bob]) ⟨bob, some bob⟩ ⟨0, 0⟩ = some bob := by decide
+example : submit id (.restricted [alice] []) ⟨bob, some bob⟩ ⟨0, 0⟩ = none
+    ∧ submit id (.restricted [alice, bob] []) ⟨bob, some bob⟩ ⟨0, 0⟩ = some bob := by decide
+
+/-- A digest of the members alone, which forgets their ceilings. -/
+private def withoutCeilings : Access → Nat
+  | .hidden => 0
+  | .unrestricted => 1
+  | .restricted audience _ => 2 + audience.length
+
+/-- Under it, a node could tell a reader other ceilings than the stored ones and pass the check. -/
+example : withoutCeilings (.restricted [alice] [(alice, 1)]) = withoutCeilings (.restricted [alice] [])
+    ∧ Access.restricted [alice] [(alice, 1)] ≠ .restricted [alice] [] := by decide
+
+/-- If Attach did not compare digests, a published fork could admit an audience that its birth did not sign. -/
+example : ¬ (World.empty.put 1 ⟨.restricted [bob] [], 0, 0⟩).sound (fun _ => 7) := by
+  intro sound
+  have signed := sound 1 ⟨.restricted [bob] [], 0, 0⟩ (by simp [World.put]) (by simp)
+  simp at signed
 
 end Controls
 

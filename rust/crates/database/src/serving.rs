@@ -186,6 +186,16 @@ impl AttachmentAccess {
         }
     }
 
+    /// The audience the database's birth signed: the same as [`crate::attached::TenantAccess::audience`] of its birth access.
+    pub fn audience(&self) -> rtdb_history::lineage::Audience<'_> {
+        use rtdb_history::lineage::Audience;
+        match self {
+            Self::Closed => Audience::Closed,
+            Self::Open => Audience::Open,
+            Self::Restricted { identities, ceilings, .. } => Audience::Restricted { identities, ceilings },
+        }
+    }
+
     pub fn is_hidden(&self) -> bool {
         matches!(self, Self::Closed)
     }

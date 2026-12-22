@@ -255,9 +255,12 @@ impl LifecycleApi {
                         Ok(LifecycleReadAnswer::ForkBirth(Some(bytes))) => {
                             let birth = SealedBirth::decode_with_replication(&bytes, self.replication).map_err(|e| refusal(&e))?;
                             let forked = birth.forked(self.frame_facts).map_err(|e| refusal(&e))?;
-                            if req.statement.is_some_and(|sent| forked.is_none_or(|born| born.statement() != sent)) {
+                            let terms = forked.map(|born| born.terms());
+                            if req.statement.is_some_and(|sent| terms.is_none_or(|signed| signed.statement != sent))
+                                || req.audience.is_some_and(|sent| terms.is_none_or(|signed| signed.audience != sent))
+                            {
                                 return Err(refusal(&Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN,
-                                    "The child id already belongs to a birth with another statement")));
+                                    "The child id already belongs to a birth with another statement or audience")));
                             }
                             let birth = crate::protocol::seal_evidence::fork_birth(&birth).map_err(|e| refusal(&e))?;
                             let scope = ServingScope {
@@ -286,6 +289,7 @@ impl LifecycleApi {
                     history_window: None,
                     custody_edep: req.custody_edep,
                     statement: req.statement,
+                    audience: req.audience,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
                     Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),

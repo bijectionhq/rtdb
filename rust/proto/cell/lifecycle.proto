@@ -262,9 +262,13 @@ message ForkRequest {
   reserved "edep_stamp";
   optional uint64 custody_edep = 16;
   // What the child's birth states: 32 bytes, not all zero. Absent repeats the parent's.
-  // Attach refuses an unchanged audience under another statement than the parent's, and a changed audience on a fork
-  // that sent none.
+  // A fork for the parent's audience is refused with another statement, and one for another audience without a statement.
   optional bytes statement = 17;
+  // The 32-byte digest of the audience and explicit ceilings that Attach will bind, which the child's birth signs.
+  // Absent is for the parent's own. Attach refuses an audience with another digest. An inheriting Attach keeps the
+  // parent's ceilings for the identities it names, and the digest covers those.
+  // rust/crates/history/src/lineage/audience.rs defines the digest.
+  optional bytes audience = 18;
 }
 
 // The rows of one table at the places a selector admits, with ids in an

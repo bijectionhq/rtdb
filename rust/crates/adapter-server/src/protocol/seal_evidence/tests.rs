@@ -282,7 +282,7 @@ pub fn created_birth_evidence(
     let opening = FrameOpening {
         header: FrameHeader::Genesis { segment: genesis.id(),
             coordinates: Default::default(), digest: [3; 32],
-            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(writer_epoch), class: rtdb_history::lineage::DatabaseClass::Data, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap() },
+            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(writer_epoch), class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed) },
         },
         record_leaf: [5; 32],
     };
@@ -313,7 +313,7 @@ pub fn birth_evidence(
                     cut: TimedCut { basis: Cut::new(parent, position), system_time: time_micros.map_or(Timestamp::MIN, Timestamp) },
                     filter: filter.as_ref().map(|filter| fork_filter_digest(&[4; 32], filter).unwrap().into()),
                 },
-            }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap()),
+            }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap()),
         },
         record_leaf: [5; 32],
     };
@@ -649,7 +649,7 @@ fn an_opened_database_is_refused_under_another_class_cell_or_writer_authority() 
     }
     let birth = proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created_birth_evidence([6; 16], 2, "p", "c"))) };
     let reply = |class: proto::DatabaseClass, birth| proto::ServingScopeReply {
-        database_id: Bytes::from_static(&[6; 16]), recovery_coverage: None, class: Some(class.into()), birth,
+        database_id: Bytes::from_static(&[6; 16]), recovery_coverage: None, class: Some(class.into()), birth, audience: None,
         outcome: Some(proto::serving_scope_reply::Outcome::Scope(proto::ServingScope::placed(
             proto::ScopeRef { database_id: Bytes::from_static(&[6; 16]), writer_epoch: 2 }, "p", "c",
         ))),
@@ -657,7 +657,15 @@ fn an_opened_database_is_refused_under_another_class_cell_or_writer_authority() 
     let trust = TestIdentities::new();
     let verifier = ReplyVerifier::new("c", [6; 16], &trust);
     let honest = reply(proto::DatabaseClass::Data, Some(birth.clone()));
-    assert_eq!(verifier.database_class(&honest, DatabaseClass::Data).unwrap().class(), DatabaseClass::Data);
+    let opened = verifier.database_class(&honest, DatabaseClass::Data).unwrap();
+    assert_eq!(opened.class(), DatabaseClass::Data);
+    assert_eq!(verifier.audience(&honest, &opened).unwrap(), rtdb_adapter_api::typed::audience::DatabaseAudience::Closed);
+    let widened = proto::ServingScopeReply { audience: Some(proto::TenantDisposition {
+        disposition: Some(proto::tenant_disposition::Disposition::Open(proto::tenant_disposition::Open {})),
+    }), ..honest.clone() };
+    assert!(verifier.audience(&widened, &opened).is_err(), "an audience the birth did not sign");
+    let elsewhere = proto::ServingScopeReply { database_id: Bytes::from_static(&[7; 16]), ..honest.clone() };
+    assert!(verifier.audience(&elsewhere, &opened).is_err());
     assert!(verifier.database_class(&honest, DatabaseClass::Ledger).is_err());
     assert!(verifier.database_class(&reply(proto::DatabaseClass::Ledger, Some(birth)), DatabaseClass::Ledger).is_err(), "the stated class is not the signed one");
     assert!(verifier.database_class(&reply(proto::DatabaseClass::Data, None), DatabaseClass::Data).is_err(), "a class without its birth");

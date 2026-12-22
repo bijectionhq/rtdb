@@ -15,6 +15,8 @@ message Created {
   optional DatabaseClass class = 3;
   // 32 bytes from the creator, never all zero. A birth without them does not decode.
   optional bytes statement = 4;
+  // The 32-byte digest of the database's audience and its explicit ceilings. A birth without it does not decode.
+  optional bytes audience = 5;
 }
 
 // The class a database is created with. A ledger is never forked or succeeded, so a forked birth is always DATA.
@@ -31,6 +33,8 @@ message Forked {
   }
   // The parent's statement when the fork inherits its audience, as for Created.
   optional bytes statement = 4;
+  // The digest of the audience the child is published with, as for Created.
+  optional bytes audience = 5;
 }
 
 message ForkPoint {

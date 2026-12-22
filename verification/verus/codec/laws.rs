@@ -449,23 +449,22 @@ fn writer_receipt(
 
 }
 
-use crate::statement::BirthStatement;
+use crate::statement::{AudienceDigest, BirthStatement, BirthTerms};
 
 verus! {
 
-/// Lean `RTDB.Cell.FixedAudience.{unchanged_audience, changed_audience}` over the two calls a fork meets: the preparation
-/// signs `child`, and Attach then judges it against the audience it picked.
-pub fn fork_statement(parent: BirthStatement, sent: Option<BirthStatement>, same_audience: bool) {
-    let child = parent.child(sent);
-    let stated = sent.is_some();
-    let published = parent.publishes(child, same_audience, stated);
-    if !stated {
-        assert(child.view() == parent.view());
-        assert(published == same_audience);
-    } else if same_audience {
-        assert(published == (sent.unwrap().view() == parent.view()));
-    } else {
-        assert(published);
+/// Lean `RTDB.Cell.FixedAudience.{prepared_statement, step_sound}` over the two calls a fork meets: the preparation signs
+/// `child`, and Attach then judges the digest of the audience it is asked to bind. A published fork therefore admits the
+/// audience its birth signed, with its parent's statement for its parent's audience and a sent one for another.
+pub fn fork_terms(
+    parent: BirthTerms, sent: Option<BirthStatement>, stated: Option<AudienceDigest>, bound: AudienceDigest,
+) {
+    if let Some(child) = parent.fork(sent, stated) {
+        if child.audience.admits(bound) {
+            assert(bound.view() == child.audience.view());
+            assert(bound.view() == parent.audience.view() ==> child.statement.view() == parent.statement.view());
+            assert(bound.view() != parent.audience.view() ==> sent is Some && child.statement.view() == sent->0.view());
+        }
     }
 }
 

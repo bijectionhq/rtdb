@@ -86,13 +86,19 @@ The first writer signs the same class in the database's birth header, which `Bir
 Every signed birth also carries a statement: 32 bytes, not all zero, that the creator chooses, RTDB never interprets, and `Birth::statement` returns.
 `CreateRequest`, `CreateInstallationRequest`, operator `create` and each genesis declaration must supply it, and a replay with another statement conflicts.
 The class and the statement are recorded in the same `NamedRecord`.
-A fork's birth is signed at `PrepareFork`, before Attach picks its audience, so the rule that joins them is checked at Attach.
-A fork that sends no statement is born with its parent's.
-Attach refuses `rtdb.multi/fork-statement` when the source's audience is kept under another statement, and when another audience is given to a fork whose caller sent none.
+Every signed birth carries a second value, the SHA-256 digest of the database's audience and explicit ceilings, which `Birth::audience` returns and `rtdb_history::lineage::Audience::digest` defines byte by byte.
+RTDB computes it from the access it stores, and a regional replacement computes it over the keys renamed to its Cell.
+A fork's birth is signed at `PrepareFork`, before Attach binds its audience, so its caller states the digest there; an absent one means the parent's audience.
+A fork for its parent's audience is born with its parent's statement, and one for another audience must send its statement.
+`PrepareFork` refuses other combinations `rtdb.multi/fork-statement` before the fork exists, and `NamedRecord.prepared_audience` keeps the digest it signed.
+Attach refuses `rtdb.multi/fork-audience` when the audience and ceilings it would bind have another digest.
 A one-phase fork, a restore's kept fork, a declared loss's successor and a regional replacement keep their source's statement, and the certified image carries it beside the birth access.
 No operation changes the audience or the statement of an existing database, and a destroyed database's id is never born again (`RTDB.Cell.FixedAudience`).
 RTDB does not check the statement against the audience: databases with different audiences may carry the same one.
-`ServingScope` answers the recorded class and that signed birth, and refuses when its class or its statement differs from the record.
+`ServingScope` answers the recorded class, that signed birth and the stored audience with its ceilings, and refuses when the birth's class, statement or audience digest differs from the record.
+Every caller admitted to the database therefore sees all its members.
+`ConfirmScopes` answers no audience.
+`rtdb_adapter_api::evidence::reply::ReplyVerifier::audience` recomputes the digest and returns the audience only when the birth signed it, so a caller can refuse a database that admits an identity it does not know.
 A database without a birth record has no known class: `ServingScope` and `ConfirmScopes` fail and never answer `Data`, and a fork, restore or declared loss of it is refused `rtdb.multi/class-unrecorded` by the act.
 Every birth writes the record, though a birth interrupted before it, and a region replacement until its admission, has a head and no record.
 Disposal deletes the record, so the desk reads the receipt of a repeated request before the act looks for it.

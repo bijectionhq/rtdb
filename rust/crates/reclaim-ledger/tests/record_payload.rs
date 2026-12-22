@@ -25,7 +25,7 @@ fn timed_opening(payload: &RecordPayload, time: i64, coordinates: FrameCoordinat
 
 fn fork_opening(payload: &RecordPayload, child: DatabaseId, cut: TimedCut, filter: &ForkFilter) -> FrameOpening {
     let point = ForkPoint { cut, filter: Some(payload.fork_filter_digest(filter).unwrap().into()) };
-    let birth = Birth::Forked(ForkedBirth::new(child, ForkOrigin::Branch { from: point }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap());
+    let birth = Birth::Forked(ForkedBirth::new(child, ForkOrigin::Branch { from: point }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap());
     FrameOpening {
         header: FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth, coordinates: FrameCoordinates::default(), digest: payload.digest() },
         record_leaf: payload.leaf(),

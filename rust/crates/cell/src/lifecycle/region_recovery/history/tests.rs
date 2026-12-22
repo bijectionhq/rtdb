@@ -141,10 +141,10 @@ struct StagedNode {
 
 #[async_trait]
 impl PartnerNode for StagedNode {
-    async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], statement: rtdb_history::lineage::BirthStatement) -> Result<rtdb_cell_records::records::ServingScope> {
+    async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: rtdb_history::lineage::BirthTerms) -> Result<rtdb_cell_records::records::ServingScope> {
         assert_eq!(source, TimedCut { basis: Cut::new(SOURCE.into_bytes(), 10), system_time: Timestamp(13) });
         assert_eq!(root, <[u8; 32]>::from(Sha256::digest(replacement.as_bytes())));
-        assert_eq!(statement, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
+        assert_eq!(terms.statement, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
         Ok(rtdb_cell_records::records::ServingScope {
             r#ref: rtdb_cell_records::records::ScopeRef { database_id: Db(replacement), writer_epoch: 1 },
             cell: Cell::new("partner"), pool: self.opened_pool.lock().clone(),

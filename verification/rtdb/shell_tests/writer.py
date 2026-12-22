@@ -766,7 +766,7 @@ class WriterShellTests(ShellCase):
             ("restore-scales", "exact fork cuts above the last batch use the registered publication",
              "BasisHead::Applied(publish.frontier), request,", "BasisHead::Applied(Version(publish.through.0)), request,"),
             ("restore-scales", "an as-of fork records the exact version in the zero-copy birth image",
-             "let fork = origin.fork(origin.cut(), window, statement);\n        ColdImage::of(&ColdRoot::Fork(fork), origin.basis())",
+             "let fork = origin.fork(origin.cut(), window, terms);\n        ColdImage::of(&ColdRoot::Fork(fork), origin.basis())",
              "let fork = origin.fork(ForkCut::Exact { position: fork.at, time: Timestamp::MIN, cap: None, valid_time: None }, window, statement);\n        ColdImage::of(&ColdRoot::Fork(fork), origin.basis())"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))

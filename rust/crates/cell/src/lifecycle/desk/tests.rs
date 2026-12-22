@@ -100,9 +100,11 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
         birth_access: Some(TenantAccess::Open),
         ..rtdb_cell_records::records::NamedRecord::new("parent", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
+    let admin = TenantAccess::for_local(desk.cell().as_str().to_owned().try_into().unwrap(), "admin", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])).unwrap();
     records.create_named(&cell, child, &rtdb_cell_records::records::NamedRecord {
         fork_source: Some(ForkSource { parent, cut: rtdb_value::coord::TerminalCut { position: 1, time_micros: None } }),
         fork_reservation_pool: Some(source.clone()),
+        prepared_audience: Some(admin.audience().digest()),
         ..rtdb_cell_records::records::NamedRecord::new("child", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     let request = LifecycleRequest::Attach {
@@ -1151,8 +1153,9 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
     assert_eq!(*dispatcher.restores.lock(), [selected, selected]);
 
     let child = Db(Uuid::from_u128(71));
+    records.create_named(&Cell::new("c1"), parent, &rtdb_cell_records::records::NamedRecord::new("parent", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     let fork = LifecycleRequest::PrepareFork {
-        custody_edep: None, statement: None, parent: None, parent_db: parent, child, pool: pool.clone(),
+        custody_edep: None, statement: None, audience: None, parent: None, parent_db: parent, child, pool: pool.clone(),
         cut: TerminalCut { position: 15, time_micros: None },
         evidence: vec![2], filter: None, feed_key: vec![3],
         history_window: None,

@@ -643,7 +643,7 @@ pub(crate) mod tests {
                 birth: Birth::Created {
                     database: super::DatabaseId(child.to_be_bytes()),
                     writer_epoch: super::WriterEpoch(1),
-                    class: rtdb_history::lineage::DatabaseClass::Data, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()
+                    class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)
                 },
                 coordinates: FrameCoordinates::default(),
                 digest: [3; 32],

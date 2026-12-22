@@ -46,11 +46,9 @@ impl LifecycleActs {
             LifecycleAct::Fork { child, db, parent, cut_position, filter, window, custody_edep } => {
                 self.fork(parent, db, &child, cut_position, filter, window, custody_edep).await
             }
-            LifecycleAct::PrepareFork { parent, child, cut, evidence, filter, feed_key, window, expires_at, custody_edep, statement: sent } => {
-                let statement_inherited = sent.is_none();
-                let statement = self.records.birth_statement(&self.cell, parent).await?.child(sent);
+            LifecycleAct::PrepareFork { parent, child, cut, evidence, filter, feed_key, window, expires_at, custody_edep, terms } => {
                 self.prepare_fork(child, PreparedFork {
-                    parent, cut, evidence, filter, feed_key, window, expires_at, custody_edep, statement, statement_inherited,
+                    parent, cut, evidence, filter, feed_key, window, expires_at, custody_edep, terms,
                 }).await
             }
             LifecycleAct::Attach { name, db } => self.attach(db, name.as_ref()).await,

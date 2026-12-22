@@ -63,18 +63,18 @@ impl Seats {
         };
         let prepared: Result<(Bytes, RootBasis)> = async {
             match plan {
-                BirthPlan::Created { window, census, class, custody_edep, statement, .. } => {
-                    let cold = RootImage::empty_birth(*window, census.clone(), *class, *statement)?.with_birth_custody_edep(*custody_edep)?;
+                BirthPlan::Created { window, census, class, custody_edep, terms, .. } => {
+                    let cold = RootImage::empty_birth(*window, census.clone(), *class, *terms)?.with_birth_custody_edep(*custody_edep)?;
                     // Before the head: a failover finds the birth window only in this object.
                     let buffers = self.databases.opener().buffers();
                     rtdb_fold_persisted::durable_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold, None).await?;
                     Ok((cold.root, RootBasis::Empty))
                 }
-                BirthPlan::Forked { parent, cut_position, filter, window, custody_edep, statement } => {
-                    self.fork_root(parent.db(), db, *cut_position, filter.as_ref(), *window, *custody_edep, *statement).await
+                BirthPlan::Forked { parent, cut_position, filter, window, custody_edep, terms } => {
+                    self.fork_root(parent.db(), db, *cut_position, filter.as_ref(), *window, *custody_edep, *terms).await
                 }
-                BirthPlan::LossSuccessor { lost, custody_edep, statement, .. } =>
-                    self.loss_successor_root(lost.db(), db, *custody_edep, *statement).await,
+                BirthPlan::LossSuccessor { lost, custody_edep, terms, .. } =>
+                    self.loss_successor_root(lost.db(), db, *custody_edep, *terms).await,
             }
         }.await;
         let (root, basis) = match prepared {

@@ -25,23 +25,29 @@ use crate::databases::WriterDatabases;
 
 /// Passive Object over this Cell's writer storage domain and its pool's log.
 pub struct ImportedRoots {
+    cell: Cell,
     databases: Arc<dyn WriterDatabases>,
     log: PoolLog,
 }
 
 impl ImportedRoots {
-    /// `databases` is the storage domain the replacement's writers open in, and `log` the pool log its head is created in.
-    pub fn new(databases: Arc<dyn WriterDatabases>, log: PoolLog) -> Self {
-        Self { databases, log }
+    /// The replacements are born in `cell`, `databases` is the storage domain the replacement's writers open in, and `log` the pool log its head is created in.
+    pub fn new(cell: Cell, databases: Arc<dyn WriterDatabases>, log: PoolLog) -> Self {
+        Self { cell, databases, log }
+    }
+
+    fn realm(&self) -> Result<CellName> {
+        CellName::try_from(self.cell.as_str().to_owned())
     }
 
     /// The replacement's published birth root, if any: the same import's on a retry, refused otherwise.
     async fn published(&self, replacement: Uuid, binding: &ImageBinding, image: &CertifiedImage) -> Result<Option<ColdImage>> {
         let storage = self.databases.opener();
         let Some(published) = birth_object(storage.store().as_ref(), replacement).await? else { return Ok(None) };
+        let realm = self.realm()?;
         match published.decode()? {
             ColdRoot::Imported(imported)
-                if imported.matches_birth(replacement, binding, image)
+                if imported.matches_birth(replacement, binding, image, &realm)
                     && matches!(published.basis, RootBasis::Empty) => Ok(Some(published)),
             _ => Err(another_birth()),
         }
@@ -71,7 +77,7 @@ impl ReplacementRoot for ImportedRoots {
                 if storage.disposal_admitted(*replacement).await? {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("{replacement} is disposed")));
                 }
-                let cold = storage.import_image(*replacement, image, binding).await?;
+                let cold = storage.import_image(*replacement, image, binding, &self.realm()?).await?;
                 match put_birth_root(storage.store().as_ref(), *replacement, &cold, None).await {
                     Ok(()) => cold,
                     // A concurrent attempt published first: its root is the birth.
@@ -211,7 +217,7 @@ mod tests {
         let lineage = LineageKey::new(SOURCE, rtdb_keys::keyrings::Key32::new([6; 32]));
         cell.storage().units().keys().lineages().adopt_recovered(&lineage).await.unwrap();
         rtdb_lineage::lineage_secrets::inherit_birth(cell.store().as_ref(), REPLACEMENT, SOURCE).await.unwrap();
-        let roots = ImportedRoots::new(Arc::new(Databases {
+        let roots = ImportedRoots::new(Cell::new("cell"), Arc::new(Databases {
             opener: cell.storage().clone(), collection: Arc::clone(cell.collection()), jobs: Arc::clone(cell.logs().jobs()),
         }), cell.logs().observer_pool());
         let binding = image.binding([9; 32]);
@@ -221,7 +227,7 @@ mod tests {
         };
 
         assert!(roots.reopen(REPLACEMENT, &binding, &image).await.is_err());
-        let cold = cell.storage().import_image(REPLACEMENT, &image, &binding).await.unwrap();
+        let cold = cell.storage().import_image(REPLACEMENT, &image, &binding, &CellName::try_from("cell".to_owned()).unwrap()).await.unwrap();
         put_birth_root(cell.store().as_ref(), REPLACEMENT, &cold, None).await.unwrap();
         let first = roots.bear(&birth(REPLACEMENT)).await.unwrap();
         assert_eq!(first, logkeeper_contract::root_digest(&cold.root));

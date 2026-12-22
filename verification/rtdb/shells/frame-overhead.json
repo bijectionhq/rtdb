@@ -5,7 +5,7 @@
         "rust/crates/history/src/lineage.rs"
       ],
       "require": {
-        "the genesis birth bound includes a loss successor with a fully encoded filtered point": "pub\\(crate\\) const MAX_CANONICAL_BYTES: usize = \\{\\s*let database = 2 \\+ 16;\\s*let point = database \\+ \\(1 \\+ 10\\) \\+ \\(1 \\+ 10\\) \\+ \\(2 \\+ 32\\);\\s*let loss = database \\+ 2 \\+ point;\\s*let statement = 2 \\+ 32;\\s*let fork = database \\+ 2 \\+ loss \\+ statement;\\s*1 \\+ 2 \\+ fork\\s*\\};"
+        "the genesis birth bound includes a loss successor with a fully encoded filtered point": "pub\\(crate\\) const MAX_CANONICAL_BYTES: usize = \\{\\s*let database = 2 \\+ 16;\\s*let point = database \\+ \\(1 \\+ 10\\) \\+ \\(1 \\+ 10\\) \\+ \\(2 \\+ 32\\);\\s*let loss = database \\+ 2 \\+ point;\\s*let terms = 2 \\* \\(2 \\+ 32\\);\\s*let fork = database \\+ 2 \\+ loss \\+ terms;\\s*1 \\+ 2 \\+ fork\\s*\\};"
       }
     },
     {

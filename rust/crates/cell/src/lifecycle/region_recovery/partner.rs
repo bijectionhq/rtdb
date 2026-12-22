@@ -15,7 +15,7 @@ use async_trait::async_trait;
 use rtdb_blob::ObjectKey;
 use rtdb_database::attached::TenantAccess;
 use rtdb_domain::names::CellName;
-use rtdb_history::lineage::{BirthStatement, ForkPoint};
+use rtdb_history::lineage::{BirthStatement, BirthTerms, ForkPoint};
 use rtdb_keys::family_head::recovery::{
     CertificateReadRefusal, CertificateReadReport, RecoveryActivation, RecoveryImage, RestoreRequest, admit_restore,
     cell::{
@@ -52,7 +52,7 @@ pub trait PartnerNode: Send + Sync {
     /// An exact retry returns the first birth's facts; the born replacement serves nothing until Control admits it.
     async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth>;
 
-    async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], statement: BirthStatement) -> Result<rtdb_cell_records::records::ServingScope>;
+    async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: BirthTerms) -> Result<rtdb_cell_records::records::ServingScope>;
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -136,7 +136,7 @@ impl From<FounderBound> for PartnerFounder {
 pub enum PartnerRequest {
     ReadCertificate(PartnerCertificateRequest),
     Bear(PartnerBirthRequest),
-    OpenWriter { replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], statement: BirthStatement },
+    OpenWriter { replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: BirthTerms },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -274,9 +274,9 @@ impl PartnerRecovery {
                 Err(CertificateReadRefusal::Integrity(refusal)) => PartnerAnswer::CertificateRefused { integrity: true, refusal },
             }),
             PartnerRequest::Bear(request) => self.bear(&request).await.map(PartnerAnswer::Born),
-            PartnerRequest::OpenWriter { replacement, source, root, statement } => {
+            PartnerRequest::OpenWriter { replacement, source, root, terms } => {
                 let expected = rtdb_history::lineage::ForkedBirth::imported(
-                    replacement.into(), source.basis.database, ForkPoint { cut: source, filter: None }, root, statement,
+                    replacement.into(), source.basis.database, ForkPoint { cut: source, filter: None }, root, terms,
                 )?;
                 let log = node.seats().pool_log().database(replacement);
                 let generation = log.cell_write_fence().filter(|fence| fence.enrolls_cell())

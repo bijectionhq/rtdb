@@ -8,7 +8,7 @@
 
 use crate::standing::ReceiptKey;
 use rtdb_database::attached::TenantAccess;
-use rtdb_history::lineage::{BirthStatement, DatabaseClass};
+use rtdb_history::lineage::{AudienceDigest, BirthStatement, BirthTerms, DatabaseClass};
 use rtdb_identity::issuer_records::PoolDomainRecord;
 use std::collections::{BTreeSet, VecDeque};
 use std::num::NonZeroUsize;
@@ -523,9 +523,9 @@ pub struct NamedRecord {
     /// What the database's signed birth states, fixed at birth. `None` only for an id discarded before any birth.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub statement: Option<BirthStatement>,
-    /// The fork's caller sent no statement, so `statement` is its parent's. Its audience can then only be its parent's.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub statement_inherited: bool,
+    /// The audience digest a reserved fork's birth signed. Attach binds only an audience with this digest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prepared_audience: Option<AudienceDigest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provisioned: Option<Provisioned>,
     /// Tenant access decided with an ordinary named birth.
@@ -553,7 +553,7 @@ impl NamedRecord {
             feed_key: Vec::new(),
             class: DatabaseClass::Data,
             statement,
-            statement_inherited: false,
+            prepared_audience: None,
             provisioned: None,
             birth_access: None,
             fork_source: None,
@@ -571,6 +571,14 @@ impl NamedRecord {
 pub struct DatabaseBinding {
     pub birth: NamedRecord,
     pub access: rtdb_database::serving::AttachmentAccess,
+}
+
+impl DatabaseBinding {
+    /// What the database's signed birth binds: its statement and the digest of the audience it is served to.
+    /// A reserved fork is served to no one until Attach, so before then this is not what its birth signed.
+    pub fn terms(&self, db: Db) -> Result<BirthTerms> {
+        Ok(self.birth.statement.ok_or_else(|| unrecorded_statement(db))?.over(self.access.audience()))
+    }
 }
 
 /// A caller-reserved database and the decision that owns its birth.
@@ -960,15 +968,9 @@ impl ControlRecords {
             .ok_or_else(|| unrecorded_class(db))
     }
 
-    /// The class and statement recorded with `db`'s birth, both of which its signed birth repeats.
-    pub async fn born_as(&self, cell: &Cell, db: Db) -> Result<(DatabaseClass, BirthStatement)> {
-        let named = self.named(cell, db).await?.ok_or_else(|| unrecorded_class(db))?.value;
-        Ok((named.class, named.statement.ok_or_else(|| unrecorded_statement(db))?))
-    }
-
-    /// What `db`'s signed birth states. A birth derived from `db` may repeat it.
-    pub async fn birth_statement(&self, cell: &Cell, db: Db) -> Result<BirthStatement> {
-        Ok(self.born_as(cell, db).await?.1)
+    /// What `db`'s signed birth binds ([`DatabaseBinding::terms`]). A birth derived from `db` may repeat it.
+    pub async fn birth_terms(&self, cell: &Cell, db: Db) -> Result<BirthTerms> {
+        self.binding(cell, db).await?.ok_or_else(|| unrecorded_class(db))?.terms(db)
     }
 
     /// Refuses [`crate::errors::LEDGER_CLASS`] an act that would re-create `db`'s state from an earlier cut when `db` is a ledger.

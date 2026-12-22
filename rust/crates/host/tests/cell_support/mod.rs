@@ -316,7 +316,7 @@ impl ForkDesk {
     pub async fn prepare(&self, parent_name: &str, child: Db, fork: PreparedFork) -> Result<(LifecycleOutcome, ReceiptKey)> {
         let order = self.order();
         let outcome = self.desk.admit(&self.caller, &order, order.issued_at_millis, LifecycleRequest::PrepareFork {
-            statement: None,
+            statement: None, audience: None,
             parent: Some(DatabaseName::parse(parent_name)?),
             parent_db: fork.parent,
             child,
