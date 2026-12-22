@@ -132,7 +132,10 @@ message SurfacePurge {
     // Every copy was deleted or rewritten without the erased versions.
     Empty deleted = 3;
     // Every remaining copy is unreadable: its key was punctured and no key
-    // copy survives.
+    // copy survives. For the log there is one exception: a replaced writer
+    // that is cut off and has not learned it can keep a segment's key in
+    // memory until that segment's lifetime ends, at most 24 hours after the
+    // segment was installed, plus 30 seconds on a host that slept.
     Empty punctured = 4;
   }
   // Files, pages, segments or objects deleted or rewritten, summed over every
