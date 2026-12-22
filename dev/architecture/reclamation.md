@@ -792,6 +792,8 @@ Coverage from an earlier selector cannot certify a mask until a new audit passes
 
 The family purge retires held answer dependency records for the issuer, its members and their owner databases before it records settlement.
 The purge retires recognized answers issued under the obsolete held-image attachment premise.
+The name of a held answer is an HMAC of the digest of its body under the object-name key of its lineage, under its database and its cut ([`AnswerHome::key`](../../rust/crates/unit-store/src/ephemeral.rs)), so a listing of the bucket confirms no guess of an answer.
+An answer and its name have no time limit. They go when an erase that reaches the answer purges it, when a restore or an explicit raise of the restore floor passes its cut and a collection has run, or with the database. The history window alone ends none.
 Recognized evidence that fails decoding or violates its declared current premise aborts the purge before settlement.
 
 ## Ordered reachability proof preparation

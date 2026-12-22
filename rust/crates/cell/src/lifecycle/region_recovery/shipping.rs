@@ -163,8 +163,8 @@ impl HeldImages {
         let SourceCapture { family, writer, image } = capture;
         check_cadence(self.period, authority.as_ref(), &image).await?;
         let shipment = prepare_image_shipment(
-            &self.active, &family, image, prefix, crate::fresh_uuid(self.ports.entropy.as_ref())?, writer.as_ref(), custody.as_ref(),
-            authority.as_ref(),
+            &self.active, &family, image, prefix, crate::fresh_uuid(self.ports.entropy.as_ref())?, self.ports.entropy.as_ref(),
+            writer.as_ref(), custody.as_ref(), authority.as_ref(),
         ).await?;
         shipment.publish(&self.active, authority.as_ref()).await
     }

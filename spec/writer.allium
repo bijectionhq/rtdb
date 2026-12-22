@@ -251,7 +251,7 @@
 -- No second reading of a control is stored beside its sections: a reader computes the control's kind from them.
 -- The signed header still states the frame's time and any restore commitment, and opening refuses a header that disagrees with its opened sections before replay sees the entry (RTDB.System.Multi.SecondDecode.admit, admit_ok).
 -- FlushCut, RootCovered and CatalogPublish sections are never stored apart from their frame, so in a log read a missing, trimmed, stale, swapped or torn one is a missing or refused frame.
--- A certified recovery image's suffix copies the retained sealed frames above its root byte for byte, sections included.
+-- A certified recovery image's suffix copies the opened records above its root byte for byte, sections included, under a random salt of its own.
 -- A RootPublish section is also encoded in the root object it publishes and in any head parked on that root, and a lookup by publication resolves it there without the frame.
 -- Applying coverage leaves the transaction image and its frontier unchanged.
 -- A frozen checkpoint selects the last publication through the cut and the greatest covered basis plus required bases visible there.

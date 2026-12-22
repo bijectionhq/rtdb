@@ -625,6 +625,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
                 Arc::clone(&self.tokens),
                 self.inner.placed().files().engine_files().object_store().ephemeral_custody(),
                 Arc::clone(self.inner.placed().files().engine_files().object_store().keys().entropy()),
+                rtdb_keys::memory::object_name_key(),
             )
         }
 

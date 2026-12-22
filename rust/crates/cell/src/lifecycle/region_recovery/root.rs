@@ -239,7 +239,7 @@ pub(in crate::lifecycle) mod tests {
             founder: FounderBound::Declared(0),
             replaced: Default::default(),
             destroyed: Vec::new(),
-        }.encode().unwrap();
+        }.encode(&rtdb_keys::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
         let entry = |locator: String, first: u64, last: u64, plain: &[u8]| Object {
             locator, sha256: Sha256::digest(plain).into(), size: NonZeroU64::new(plain.len() as u64).unwrap(), first, last,
         };
@@ -247,7 +247,7 @@ pub(in crate::lifecycle) mod tests {
         let mut objects = vec![base];
         let mut entries = Vec::new();
         for extent in &exported.suffix {
-            let bytes = extent.encode().unwrap();
+            let bytes = extent.encode(&rtdb_keys::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
             entries.push(entry(format!("recovery/suffix-{}", extent.first().unwrap()), extent.first().unwrap(), extent.last().unwrap(), bytes.as_slice()));
             objects.push(bytes);
         }

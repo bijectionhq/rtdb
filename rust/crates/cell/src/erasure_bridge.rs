@@ -356,7 +356,12 @@ impl DomainCollection {
     }
 
     pub(crate) async fn purge_simulated_answers(&self, database: Uuid) -> Result<()> {
-        let answers = rtdb_reclaim_ledger::held_answers::HeldAnswers::new(self.units.ephemeral_custody(), database);
+        use rtdb_keys::lineage::{LineageKeys, LineageSecrets as _};
+
+        let keys = LineageKeys::of(&*self.options.lineage_secrets.of(*database.as_bytes())).await?;
+        let answers = rtdb_reclaim_ledger::held_answers::HeldAnswers::new(
+            self.units.ephemeral_custody(), database, keys.object_names().clone(),
+        );
         answers.purge_matching(&self.units, &self.objects, |_, _| Ok(true)).await
     }
 }

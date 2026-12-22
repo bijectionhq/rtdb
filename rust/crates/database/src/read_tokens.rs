@@ -110,14 +110,15 @@ impl ReadTokens {
     }
 
     /// A database's read tokens over its witnesses' ephemeral custody and the store's entropy. A read holds no durable
-    /// write: the witnesses it seals are held without a barrier, and nothing here can name a barrier-synced write.
+    /// write: the witnesses it seals are held without a barrier, and nothing here can name a barrier-synced write. `names` is
+    /// the object-name key of the database's lineage.
     pub fn new(
         database_id: Uuid, keys: Arc<dyn TokenKeyRing>, answers: EphemeralCustody,
-        entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
+        entropy: Arc<dyn logkeeper_contract::effects::Entropy>, names: rtdb_keys::lineage::ObjectNameKey,
     ) -> Self {
         Self {
             database_id, keys, entropy,
-            answers: AnswerCustody { home: HeldAnswers::new(answers, database_id) },
+            answers: AnswerCustody { home: HeldAnswers::new(answers, database_id, names) },
         }
     }
 
@@ -350,7 +351,9 @@ mod tests {
 
     fn memory_tokens(id: Uuid) -> ReadTokens {
         let units = rtdb_unit_store::memory::units();
-        ReadTokens::new(id, Arc::new(Key), units.ephemeral_custody(), Arc::clone(units.keys().entropy()))
+        ReadTokens::new(
+            id, Arc::new(Key), units.ephemeral_custody(), Arc::clone(units.keys().entropy()), rtdb_keys::memory::object_name_key(),
+        )
     }
 
     #[async_trait::async_trait]

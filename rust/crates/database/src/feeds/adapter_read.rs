@@ -9072,6 +9072,7 @@ mod covering_scan_tests {
         );
         let tokens = crate::read_tokens::ReadTokens::new(
             db_uuid, ring, store_backend.ephemeral_custody(), Arc::clone(store_backend.keys().entropy()),
+            rtdb_keys::memory::object_name_key(),
         );
         assert!(store_backend.list(Some(&held_prefix)).await.unwrap().is_empty());
 

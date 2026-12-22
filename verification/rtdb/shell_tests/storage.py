@@ -435,5 +435,11 @@ class StorageShellTests(ShellCase):
              "manifests.extend(head.archived_manifests()", "drop(head.archived_manifests()"),
             ("an image ships every cold manifest its roots and suffix records name, with the objects of its runs",
              "if let Some(summary) = record.installed_manifest() {", "if let Some(summary) = None::<&rtdb_catalog::ColdManifestSummary> {"),
+            ("every shipped image object draws its own salt, and an object without one does not open",
+             "extent.encode(&ImageSalt::draw(entropy)?)?", "extent.encode(&salt)?"),
+            ("every shipped image object draws its own salt, and an object without one does not open",
+             "(input.str().ok()? == SUFFIX_DOMAIN).then_some(())?;\n        ImageSalt::skip(input)?;", "(input.str().ok()? == SUFFIX_DOMAIN).then_some(())?;\n        let _: [u8; 32] = fixed(input)?;"),
+            ("every shipped image object draws its own salt, and an object without one does not open",
+             "(salt != [0; 32]).then_some(Self(salt))", "Some(Self(salt))"),
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))

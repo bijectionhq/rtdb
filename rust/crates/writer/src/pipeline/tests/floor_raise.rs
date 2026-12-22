@@ -565,6 +565,33 @@ async fn a_retired_park_without_a_journal_tile_still_needs_the_history_writer() 
     assert_eq!(collector.history_writer_needed(&cell.passes, &log, &cold, &rtdb_log::unread::NoneDestroyed).await.unwrap(), rtdb_erasure::HistoryWriter::Prune);
 }
 
+/// Unrun. A due wakes the writer over a parked segment that lost every keeper only once the loss of their stores is recorded.
+/// Before that no writer could drop the segment, so the collection stays owed and wakes nobody.
+#[tokio::test]
+async fn a_parked_segment_without_keepers_needs_the_history_writer_once_their_stores_are_stated_lost() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    writer.raise_floor(receipts[2].basis.position()).await.unwrap();
+    drop(writer);
+    let mut successor = cell.writer(DATABASE, 2).await;
+    cell.logs.compact_all(DATABASE, &mut successor).await.unwrap();
+    let parked = successor.seat_lifecycle().park_cold().await.unwrap();
+    let cold = successor.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(successor);
+    let log = cell.logs.observer(DATABASE);
+    let lost = cold.value.checkpoint().unwrap().genesis().id();
+    cell.logs.keepers().replace_keepers(cell.logs.keepers().interval().1);
+
+    let collector = rtdb_erasure::ByReachability::without_retirement();
+    let silent = collector.history_writer_needed(&cell.passes, &log, &cold, &rtdb_log::unread::NoneDestroyed).await.unwrap();
+    assert_eq!(silent, rtdb_erasure::HistoryWriter::NotNeeded, "a silent keeper can come back");
+    let stated = collector.history_writer_needed(&cell.passes, &log, &cold, &super::seated::EveryStoreDestroyed).await.unwrap();
+    assert_eq!(stated, rtdb_erasure::HistoryWriter::Prune);
+    assert!(!log.segment_key_state(&log.db, lost).await.is_tombstoned(), "the question drops nothing");
+}
+
 #[tokio::test]
 async fn retained_floor_certifies_only_after_pruning_root_release_and_key_leases() {
     use rtdb_log::restorable_floor::RetainedHistory;

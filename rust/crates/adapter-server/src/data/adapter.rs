@@ -2538,7 +2538,9 @@ mod tests {
             assert!(matches!(port.admit_held_witness(
                 interests.admission(1).unwrap(), current_handle, Some(current_recipe), true, Arc::get_mut(&mut memory).unwrap(), &Default::default(),
             ).await, Err(Reason::InvalidReadWitness(_))));
-            rtdb_reclaim_ledger::held_answers::HeldAnswers::new(cell.store().ephemeral_custody(), DATABASE)
+            rtdb_reclaim_ledger::held_answers::HeldAnswers::new(
+                cell.store().ephemeral_custody(), DATABASE, cell.logs().storage().object_names(DATABASE).await.unwrap(),
+            )
                 .purge_matching(cell.store(), &cell.object_retirement(), |_, _| Ok(true)).await.unwrap();
             assert!(matches!(port.admit_held_witness(
                 interests.admission(1).unwrap(), &held_answer, Some(recipe), true, Arc::get_mut(&mut exhausted).unwrap(), &Default::default(),

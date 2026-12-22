@@ -92,6 +92,7 @@ impl PoolReads {
             state.token_keys(),
             self.opener.store().ephemeral_custody(),
             std::sync::Arc::clone(self.opener.store().keys().entropy()),
+            self.opener.object_names(root.uuid()).await?,
         );
         Ok((root, tokens))
     }

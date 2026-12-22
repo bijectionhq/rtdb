@@ -214,7 +214,7 @@ impl DatabaseHandle {
         let buffers = writes.buffers();
         let tokens = self::read_tokens::ReadTokens::new(
             Uuid::from_bytes(database_id), writes.token_keys(), buffers.object_store().ephemeral_custody(),
-            Arc::clone(buffers.object_store().keys().entropy()),
+            Arc::clone(buffers.object_store().keys().entropy()), lineage_keys.object_names().clone(),
         );
         let tokens = if matches!(source, Source::Seat) { tokens.with_writer(&writes) } else { tokens };
         let exact_mirror = writes.exact_mirror();

@@ -28,6 +28,7 @@
 //! [`UnitStore`]: crate::unit_store::UnitStore
 
 use std::{collections::{BTreeMap, BTreeSet}, fmt::Write as _, sync::{Arc, Weak}};
+use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use uuid::Uuid;
 
@@ -134,12 +135,29 @@ impl WitnessBatch {
     pub fn floor(&self) -> u64 { self.admission.fence.floor }
 }
 
-pub fn witness_key(database: Uuid, handle: AnswerHandle) -> Result<ObjectKey> {
-    let mut name = format!("held-answers/{}/{:016x}/", database.simple(), handle.position);
-    for byte in handle.digest {
-        write!(&mut name, "{byte:02x}").expect("writing to a String");
+/// Where the held answers of one database are kept, and the lineage key that names them.
+///
+/// The digest of an answer's body is no part of its object's name. A lister of the bucket could compare it with the digest
+/// of a guessed answer until the lease ends, without a read of the body.
+#[derive(Clone, Debug)]
+pub struct AnswerHome {
+    database: Uuid,
+    names: ObjectNameKey,
+}
+
+impl AnswerHome {
+    pub fn new(database: Uuid, names: ObjectNameKey) -> Self { Self { database, names } }
+
+    pub fn database(&self) -> Uuid { self.database }
+
+    /// The object that holds the answer of `handle`. Its cut stays readable, because a floor retires by cut.
+    pub fn key(&self, handle: AnswerHandle) -> Result<ObjectKey> {
+        let mut name = format!("held-answers/{}/{:016x}/", self.database.simple(), handle.position);
+        for byte in self.names.name(&handle.digest) {
+            write!(&mut name, "{byte:02x}").expect("writing to a String");
+        }
+        ObjectKey::new(name)
     }
-    ObjectKey::new(name)
 }
 
 impl EphemeralCustody {
@@ -184,8 +202,9 @@ impl EphemeralCustody {
     /// Announce every key before checking the generation, so even a purge on
     /// another mount must see or revoke every authorized conditional fill.
     pub async fn reserve(
-        &self, admission: WitnessAdmission, database: Uuid, handles: BTreeSet<AnswerHandle>,
+        &self, admission: WitnessAdmission, home: &AnswerHome, handles: BTreeSet<AnswerHandle>,
     ) -> rtdb_value::error::Result<WitnessBatch> {
+        let database = home.database;
         if admission.database != database || !admission.provider.ptr_eq(&Arc::downgrade(&self.inner))
             || handles.iter().any(|handle| handle.position < admission.fence.floor || handle.position >= i64::MAX as u64)
         {
@@ -195,7 +214,7 @@ impl EphemeralCustody {
         self.check_fence(&admission, minimum).await?;
         let mut slots = BTreeMap::new();
         for handle in handles {
-            let key = witness_key(admission.database, handle)?;
+            let key = home.key(handle)?;
             let mut nonce = [0; 32];
             nonce[..8].copy_from_slice(&admission.fence.generation.to_be_bytes());
             self.entropy.fill_bytes(&mut nonce[8..]).map_err(rtdb_effects::entropy_failed)?;
@@ -223,15 +242,16 @@ impl EphemeralCustody {
     }
 
     pub async fn hold(
-        &self, batch: &mut WitnessBatch, database: Uuid, handle: AnswerHandle, bytes: Bytes,
+        &self, batch: &mut WitnessBatch, home: &AnswerHome, handle: AnswerHandle, bytes: Bytes,
     ) -> rtdb_value::error::Result<()> {
+        let database = home.database;
         if batch.admission.database != database || !batch.admission.provider.ptr_eq(&Arc::downgrade(&self.inner))
             || rtdb_blob::spaces::LeaseSpace::is_pending(&bytes)
             || AnswerHandle::from_body(handle.position, &bytes) != handle
         {
             return Err(AnswerReadToken::invalid());
         }
-        let key = witness_key(database, handle)?;
+        let key = home.key(handle)?;
         let slot = batch.slots.get_mut(&handle).ok_or_else(AnswerReadToken::invalid)?;
         // Spend the tag before sending. Cancellation or an unknown outcome leaves
         // only exact readback, never a second conditional send from this slot.
@@ -294,28 +314,40 @@ mod tests {
         pub(super) static REGISTER_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     }
 
+    fn home(database: Uuid) -> AnswerHome { AnswerHome::new(database, rtdb_keys::memory::object_name_key()) }
+
+    #[test]
+    fn a_held_answer_is_not_named_by_the_digest_of_its_body() {
+        let handle = AnswerHandle::from_body(7, b"a guessed answer");
+        let digest = handle.digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        let under = |secret: [u8; 32]| AnswerHome::new(Uuid::nil(), ObjectNameKey::derive(&secret).unwrap()).key(handle).unwrap();
+        assert!(!under([1; 32]).as_str().contains(&digest));
+        assert_ne!(under([1; 32]), under([2; 32]), "only the lineage secret gives the name");
+        assert_eq!(under([1; 32]), under([1; 32]));
+    }
+
     #[tokio::test]
     async fn ephemeral_custody_holds_only_leases_and_the_durable_store_refuses_them() {
         let store = crate::memory::units();
         let custody = store.ephemeral_custody();
         let db = Uuid::nil();
         let lease = AnswerHandle::from_body(1, b"witness");
-        let key = witness_key(db, lease).unwrap();
+        let key = home(db).key(lease).unwrap();
         let admission = custody.admit(db).await.unwrap();
         let bytes = Bytes::from_static(b"witness");
         let before = REGISTER_READS.get();
         let other = AnswerHandle::from_body(2, b"witness");
-        let mut admission = custody.reserve(admission, db, BTreeSet::from([lease, other])).await.unwrap();
+        let mut admission = custody.reserve(admission, &home(db), BTreeSet::from([lease, other])).await.unwrap();
         assert_eq!(REGISTER_READS.get(), before + 2);
-        custody.hold(&mut admission, db, other, bytes.clone()).await.unwrap();
-        custody.hold(&mut admission, db, lease, bytes.clone()).await.unwrap();
-        custody.hold(&mut admission, db, lease, bytes.clone()).await.unwrap();
+        custody.hold(&mut admission, &home(db), other, bytes.clone()).await.unwrap();
+        custody.hold(&mut admission, &home(db), lease, bytes.clone()).await.unwrap();
+        custody.hold(&mut admission, &home(db), lease, bytes.clone()).await.unwrap();
         assert_eq!(REGISTER_READS.get(), before + 2);
         custody.confirm(&admission, db).await.unwrap();
         assert_eq!(REGISTER_READS.get(), before + 3);
         assert_eq!(custody.read_exact(&key, 7).await.unwrap(), bytes);
-        assert!(custody.hold(&mut admission, Uuid::from_u128(1), lease, bytes.clone()).await.is_err());
-        assert!(crate::memory::units().ephemeral_custody().hold(&mut admission, db, lease, bytes.clone()).await.is_err());
+        assert!(custody.hold(&mut admission, &home(Uuid::from_u128(1)), lease, bytes.clone()).await.is_err());
+        assert!(crate::memory::units().ephemeral_custody().hold(&mut admission, &home(db), lease, bytes.clone()).await.is_err());
         assert!(matches!(store.put(&key, bytes).await, Err(Error::InvalidKey(_))));
         assert!(matches!(custody.read_register(&key).await, Err(Error::InvalidKey(_))));
     }
@@ -335,23 +367,23 @@ mod tests {
         let handle = AnswerHandle::from_body(7, &bytes);
         let stale = custody.admit(db).await.unwrap();
         let old = custody.admit(db).await.unwrap();
-        let key = witness_key(db, handle).unwrap();
-        let mut old = custody.reserve(old, db, BTreeSet::from([handle])).await.unwrap();
+        let key = home(db).key(handle).unwrap();
+        let mut old = custody.reserve(old, &home(db), BTreeSet::from([handle])).await.unwrap();
         let WitnessSlot::Reserved(old_tag) = &old.slots[&handle] else { panic!() };
         let old_tag = old_tag.clone();
         store.change_witness_fence(db, WitnessChange::Raise(7)).await.unwrap();
         store.change_witness_fence(db, WitnessChange::Purge).await.unwrap();
-        assert!(custody.reserve(stale, db, BTreeSet::from([handle])).await.is_err());
+        assert!(custody.reserve(stale, &home(db), BTreeSet::from([handle])).await.is_err());
         retirement.retire_lease(&custody, &key).await.unwrap();
 
         let reopened = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings()).ephemeral_custody();
         let fresh = reopened.admit(db).await.unwrap();
-        let mut fresh = reopened.reserve(fresh, db, BTreeSet::from([handle])).await.unwrap();
+        let mut fresh = reopened.reserve(fresh, &home(db), BTreeSet::from([handle])).await.unwrap();
         let WitnessSlot::Reserved(new_tag) = &fresh.slots[&handle] else { panic!() };
         assert_ne!(new_tag, &old_tag);
         assert_eq!(custody.inner.leases.fill(&key, &old_tag, bytes.clone()).await.unwrap(), ReplaceOutcome::Conflict);
-        assert!(custody.hold(&mut old, db, handle, bytes.clone()).await.is_err());
-        reopened.hold(&mut fresh, db, handle, bytes.clone()).await.unwrap();
+        assert!(custody.hold(&mut old, &home(db), handle, bytes.clone()).await.is_err());
+        reopened.hold(&mut fresh, &home(db), handle, bytes.clone()).await.unwrap();
         assert_eq!(reopened.read_exact(&key, bytes.len()).await.unwrap(), bytes);
     }
 
@@ -364,18 +396,18 @@ mod tests {
         let old = store.ephemeral_custody();
         let bytes = Bytes::from_static(b"unaffected");
         let handle = AnswerHandle::from_body(7, &bytes);
-        let key = witness_key(db, handle).unwrap();
-        let batch = old.reserve(old.admit(db).await.unwrap(), db, [handle].into()).await.unwrap();
+        let key = home(db).key(handle).unwrap();
+        let batch = old.reserve(old.admit(db).await.unwrap(), &home(db), [handle].into()).await.unwrap();
         let WitnessSlot::Reserved(tag) = &batch.slots[&handle] else { panic!() };
         store.change_witness_fence(db, WitnessChange::Purge).await.unwrap();
 
         let current = mount().ephemeral_custody();
-        let mut fresh = current.reserve(current.admit(db).await.unwrap(), db, [handle].into()).await.unwrap();
+        let mut fresh = current.reserve(current.admit(db).await.unwrap(), &home(db), [handle].into()).await.unwrap();
         let WitnessSlot::Reserved(next) = &fresh.slots[&handle] else { panic!() };
         assert_ne!(tag, next);
         assert!(old.inner.leases.resume(&key, [0; 32], &old.read_ctx.current()).await.unwrap().is_none());
         assert_eq!(old.inner.leases.fill(&key, tag, bytes.clone()).await.unwrap(), ReplaceOutcome::Conflict);
-        current.hold(&mut fresh, db, handle, bytes).await.unwrap();
+        current.hold(&mut fresh, &home(db), handle, bytes).await.unwrap();
         current.confirm(&fresh, db).await.unwrap();
         assert!(old.confirm(&batch, db).await.is_err());
     }
@@ -394,8 +426,8 @@ mod tests {
         let bytes = Bytes::from_static(b"lost reply");
         let handle = AnswerHandle::from_body(7, &bytes);
         let admission = custody.admit(db).await.unwrap();
-        let key = witness_key(db, handle).unwrap();
-        let admission = custody.reserve(admission, db, BTreeSet::from([handle])).await.unwrap();
+        let key = home(db).key(handle).unwrap();
+        let admission = custody.reserve(admission, &home(db), BTreeSet::from([handle])).await.unwrap();
         let WitnessSlot::Reserved(tag) = &admission.slots[&handle] else { panic!() };
         store.change_witness_fence(db, WitnessChange::Raise(8)).await.unwrap();
         retirement.retire_lease(&custody, &key).await.unwrap();

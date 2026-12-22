@@ -2031,6 +2031,50 @@ async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
     assert_eq!(adapter_rows(&cell.reader(CHILD).await).await, expected);
 }
 
+/// Unrun. The birth root of a filtered fork keeps its staged filter for the life of the fork, under the key of the birth
+/// record. No keeper is left to read that record from, so the drop of its segment finds the key through the birth root.
+#[tokio::test]
+async fn the_drop_of_a_lost_birth_segment_takes_the_staged_filter_of_its_fork() {
+    use rtdb_fold_persisted::{durable_roots::{ColdRoot, put_birth_root}, meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom};
+    use rtdb_history::{fork_filter::ForkFilter, lineage::{Audience, BirthStatement}};
+    use rtdb_value::coord::TimedCut as Cut;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut parent, epoch) = writer_with_history(&cell).await;
+    let first = submission(&cell, &parent, 1, vec![], vec![put_value(b"a/1", b"selected"), put_value(b"b/1", b"left out")]);
+    let receipt = submit(&mut parent, epoch, first).await;
+    let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
+    parent.flush_writer().park().await.unwrap();
+
+    let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
+    let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
+    let filter = ForkFilter::new(vec![adapter_entry(places(&[ADAPTER_PLACE]), Some((b"a/", Some(b"a0"))))]).unwrap();
+    let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed);
+    let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, terms).await.unwrap();
+    let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
+    put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
+    let log = cell.logs.observer(CHILD);
+    log.adopt_fork(birth.root, birth.basis).await.unwrap();
+
+    let mut child = cell.writer(CHILD, 1).await;
+    let rows = adapter_rows(&child).await;
+    assert_eq!(rows, [(b"a/1".to_vec(), b"selected".to_vec())]);
+    let born = child.db_log.seat().unwrap().segment();
+    let cold = child.seat_lifecycle().park_cold().await.unwrap();
+    let cold = child.seat_lifecycle().seal_parked(cold).await.unwrap();
+    let keys = cell.storage.record_keys();
+    assert_eq!(keys.open_staged_fork_filter(CHILD, &fork).await.unwrap().unwrap().filter, filter);
+
+    cell.logs.keepers().replace_keepers(cell.logs.keepers().interval().1);
+    child.options.destroyed_stores = std::sync::Arc::new(super::seated::EveryStoreDestroyed);
+    child.write_view().drop_parked_history(&log, &born, cold.value.checkpoint().unwrap()).await.unwrap();
+
+    assert!(log.segment_key_state(&log.db, born.id).await.is_tombstoned());
+    assert!(keys.open_staged_fork_filter(CHILD, &fork).await.unwrap().is_none(), "no copy of the selection opens");
+    assert_eq!(adapter_rows(&child).await, rows, "the root holds every row");
+}
+
 #[tokio::test]
 async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_receipt() {
     let cell = Cell::new();

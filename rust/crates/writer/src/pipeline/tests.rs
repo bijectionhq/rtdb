@@ -4597,7 +4597,7 @@ async fn an_erase_settles_only_after_the_answers_of_a_released_lost_predecessor_
     assert!(!records.has_registered_root(DATABASE).await.unwrap(), "no root of the lost database is left to open");
     assert!(records.disposal_settled(DATABASE).await.unwrap().is_none(), "and its disposal still waits");
 
-    let held = HeldAnswers::new(cell.store.ephemeral_custody(), DATABASE);
+    let held = HeldAnswers::new(cell.store.ephemeral_custody(), DATABASE, cell.passes.object_names(DATABASE).await.unwrap());
     let body = b"an answer over the erased row".to_vec();
     let handle = AnswerHandle::from_body(at, &body);
     let mut batch = held.reserve(held.admit().await.unwrap(), [handle].into()).await.unwrap();

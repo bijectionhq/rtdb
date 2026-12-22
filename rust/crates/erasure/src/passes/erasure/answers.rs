@@ -52,7 +52,7 @@ impl Collector {
             let imaged = imaged.contains(&database);
             // A settled disposal listed this home empty, below a floor no later answer passes.
             if !imaged && CollectionRecords::new(store.as_ref()).disposal_settled(database).await?.is_some() { continue; }
-            HeldAnswers::new(self.storage.store().ephemeral_custody(), database)
+            HeldAnswers::new(self.storage.store().ephemeral_custody(), database, self.storage.object_names(database).await?)
                 .purge_matching(self.storage.store(), self.storage.object_retirement(), |address, body| {
                     // Retire unrecognised bytes, including orphan parts and manifests.
                     if !RecordedAnswer::is_recorded_body(body) { return Ok(true); }

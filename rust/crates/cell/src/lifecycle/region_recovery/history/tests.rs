@@ -83,11 +83,11 @@ async fn image_of(
         founder: CERTIFIED_BOUND,
         replaced,
         destroyed,
-    }.encode().unwrap();
+    }.encode(&rtdb_keys::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
     let suffix = ImageSuffix {
         database: SOURCE,
         records: vec![ImageRecord { position: 5, version: 10, system_time: Timestamp(13), batch: vec![1].into() }],
-    }.encode().unwrap();
+    }.encode(&rtdb_keys::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
     let entry = |locator: &str, first: u64, last: u64, plain: &[u8]| Object {
         locator: locator.into(), sha256: Sha256::digest(plain).into(), size: NonZeroU64::new(plain.len() as u64).unwrap(), first, last,
     };

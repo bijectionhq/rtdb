@@ -363,7 +363,7 @@ impl HostedCell {
     /// Run the same held-answer traversal with the domain collector's authority.
     pub async fn purge_held_answers(&self, db: Uuid, reaches: impl Fn(&[u8]) -> Result<bool>) -> Result<()> {
         let storage = self.collection.erasure(self.logs.storage());
-        rtdb_reclaim_ledger::held_answers::HeldAnswers::new(self.store().ephemeral_custody(), db)
+        rtdb_reclaim_ledger::held_answers::HeldAnswers::new(self.store().ephemeral_custody(), db, storage.object_names(db).await?)
             .purge_matching(self.store(), storage.object_retirement(), |_, body| reaches(body)).await
     }
 

@@ -11,9 +11,10 @@
 //! held without a barrier, while the floor that ends it is a durable Settlement fact
 //! ([`CollectionRecords::raise_held_answer_floor`]).
 
-use rtdb_unit_store::{ephemeral::{WitnessAdmission, WitnessBatch, witness_key}, unit_store::UnitStore};
+use rtdb_unit_store::{ephemeral::{AnswerHome, WitnessAdmission, WitnessBatch}, unit_store::UnitStore};
 
 use rtdb_blob::{error::Error, key::ObjectKey, spaces::LeaseSpace};
+use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use rtdb_value::{error::Result, lapse::{Lease, Verdict}};
 use uuid::Uuid;
@@ -48,12 +49,13 @@ fn witness_usable(position: u64, floor: u64, found: bool) -> bool {
 #[derive(Clone)]
 pub struct HeldAnswers {
     custody: EphemeralCustody,
-    database: Uuid,
+    home: AnswerHome,
 }
 
 impl HeldAnswers {
-    pub fn new(custody: EphemeralCustody, database: Uuid) -> Self {
-        Self { custody, database }
+    /// `names` is the object-name key of `database`'s lineage.
+    pub fn new(custody: EphemeralCustody, database: Uuid, names: ObjectNameKey) -> Self {
+        Self { custody, home: AnswerHome::new(database, names) }
     }
 
     pub fn prefix(database: Uuid) -> String {
@@ -61,36 +63,36 @@ impl HeldAnswers {
     }
 
     fn directory(&self) -> Result<ObjectKey> {
-        Ok(ObjectKey::new(Self::prefix(self.database))?)
+        Ok(ObjectKey::new(Self::prefix(self.home.database()))?)
     }
 
     fn key(&self, handle: AnswerHandle) -> Result<ObjectKey> {
-        Ok(witness_key(self.database, handle)?)
+        Ok(self.home.key(handle)?)
     }
 
     pub async fn admit(&self) -> Result<WitnessAdmission> {
-        Ok(self.custody.admit(self.database).await?)
+        Ok(self.custody.admit(self.home.database()).await?)
     }
 
     pub async fn reserve(
         &self, admission: WitnessAdmission, handles: std::collections::BTreeSet<AnswerHandle>,
     ) -> Result<WitnessBatch> {
-        self.custody.reserve(admission, self.database, handles).await
+        self.custody.reserve(admission, &self.home, handles).await
     }
 
     pub async fn hold(&self, admission: &mut WitnessBatch, handle: AnswerHandle, body: Vec<u8>) -> Result<()> {
         if body.len() > MAX_HELD_ANSWER_BYTES || !witness_usable(handle.position, admission.floor(), true) {
             return Err(AnswerReadToken::invalid());
         }
-        self.custody.hold(admission, self.database, handle, body.into()).await
+        self.custody.hold(admission, &self.home, handle, body.into()).await
     }
 
     pub async fn confirm(&self, batch: &WitnessBatch) -> Result<()> {
-        self.custody.confirm(batch, self.database).await
+        self.custody.confirm(batch, self.home.database()).await
     }
 
     pub async fn get(&self, handle: AnswerHandle) -> Result<bytes::Bytes> {
-        let before = self.custody.fence(self.database).await?;
+        let before = self.custody.fence(self.home.database()).await?;
         self.redeem_since(handle, before).await
     }
 
@@ -112,13 +114,13 @@ impl HeldAnswers {
             Ok(_) | Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => None,
             Err(error) => return Err(error.into()),
         };
-        let fence = self.custody.fence(self.database).await?;
+        let fence = self.custody.fence(self.home.database()).await?;
         let usable = before.generation == fence.generation && witness_usable(handle.position, fence.floor, body.is_some());
         body.filter(|_| usable).ok_or_else(AnswerReadToken::invalid)
     }
 
     async fn floor(&self) -> Result<u64> {
-        Ok(self.custody.fence(self.database).await?.floor)
+        Ok(self.custody.fence(self.home.database()).await?.floor)
     }
 
     pub async fn collect_retired(&self, retirement: &ObjectRetirement) -> Result<usize> {
@@ -136,7 +138,7 @@ impl HeldAnswers {
         if !self.custody.same_provider(&store.ephemeral_custody()) || !retirement.covers_custody(&self.custody) {
             return Err(AnswerReadToken::invalid());
         }
-        CollectionRecords::new(store).fence_purge(self.database).await?;
+        CollectionRecords::new(store).fence_purge(self.home.database()).await?;
         let floor = self.floor().await?;
         self.retire(retirement, floor, Some(matches)).await.map(drop)
     }
@@ -198,6 +200,10 @@ mod tests {
     use std::sync::Arc;
     use rtdb_unit_store::unit_store::UnitStore;
 
+    fn home_of(custody: EphemeralCustody, database: Uuid) -> HeldAnswers {
+        HeldAnswers::new(custody, database, rtdb_keys::memory::object_name_key())
+    }
+
     fn answer_store() -> (Arc<UnitStore>, ObjectRetirement) {
         use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
         use rtdb_unit_store::unit_store::PlaintextTier;
@@ -215,7 +221,7 @@ mod tests {
 
         let leaf = MemoryBlobStore::content_tagged("marker-body");
         let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
-        let home = HeldAnswers::new(store.ephemeral_custody(), Uuid::nil());
+        let home = home_of(store.ephemeral_custody(), Uuid::nil());
         let marker = [b"rtdb.pending-witness\0".as_slice(), &[0; 32]].concat();
         let handle = AnswerHandle::from_body(1, &marker);
         let key = stored_key(&home.key(handle).unwrap()).unwrap();
@@ -229,8 +235,8 @@ mod tests {
     #[tokio::test]
     async fn only_the_issuing_database_can_reserve_and_confirm_its_batch() {
         let (store, retirement) = answer_store();
-        let home = HeldAnswers::new(store.ephemeral_custody(), Uuid::nil());
-        let other = HeldAnswers::new(store.ephemeral_custody(), Uuid::from_u128(1));
+        let home = home_of(store.ephemeral_custody(), Uuid::nil());
+        let other = home_of(store.ephemeral_custody(), Uuid::from_u128(1));
         let admission = home.admit().await.unwrap();
         let first = AnswerHandle::from_body(1, b"one");
         let last = AnswerHandle::from_body(2, b"two");
@@ -260,7 +266,7 @@ mod tests {
         let leaf = MemoryBlobStore::new("batch-fence");
         let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
         let db = Uuid::nil();
-        let holds = HeldAnswers::new(store.ephemeral_custody(), db);
+        let holds = home_of(store.ephemeral_custody(), db);
         let handles = [1, 2].map(|cut| AnswerHandle::from_body(cut, b"body"));
         let mut batch = holds.reserve(holds.admit().await.unwrap(), handles.into()).await.unwrap();
         let key = stored_key(&WitnessFence::key(db).unwrap()).unwrap();
@@ -284,7 +290,7 @@ mod tests {
         let retirement = ObjectRetirement::new(Arc::new(deletion));
         let (_, wrong) = leaf.open_with_retirement(&StorageRoot::prefixed(ObjectKey::new("other").unwrap())).unwrap();
         let wrong = ObjectRetirement::new(Arc::new(wrong));
-        let holds = HeldAnswers::new(store.ephemeral_custody(), Uuid::nil());
+        let holds = home_of(store.ephemeral_custody(), Uuid::nil());
         assert!(holds.collect_retired(&wrong).await.is_err());
         assert!(holds.purge_matching(&store, &wrong, |_, _| Ok(true)).await.is_err());
         assert_eq!(holds.custody.fence(Uuid::nil()).await.unwrap().generation, 0);
@@ -308,7 +314,7 @@ mod tests {
         let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
         let (_, deletion) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
         let retirement = ObjectRetirement::new(Arc::new(deletion));
-        let holds = HeldAnswers::new(store.ephemeral_custody(), Uuid::nil());
+        let holds = home_of(store.ephemeral_custody(), Uuid::nil());
         let handle = AnswerHandle::from_body(7, b"clean");
         let key = holds.key(handle).unwrap();
         let alias = ObjectKey::new(key.as_str().replace("/0000000000000007/", "/7/")).unwrap();
@@ -327,7 +333,7 @@ mod tests {
     #[tokio::test]
     async fn an_old_read_cannot_repopulate_a_completed_purge() {
         let (objects, retirement) = answer_store();
-        let holds = HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(42));
+        let holds = home_of(objects.ephemeral_custody(), Uuid::from_u128(42));
         let old = holds.admit().await.unwrap();
         let address = AnswerHandle::from_body(1, b"matching");
         let mut batch = holds.reserve(old.clone(), [address].into()).await.unwrap();
@@ -337,7 +343,7 @@ mod tests {
         assert!(holds.reserve(old, [address].into()).await.is_err());
         assert!(holds.get(address).await.is_err());
         assert!(matches!(objects.head_fresh(&holds.key(address).unwrap()).await, Err(Error::MissingObject(_))));
-        let reopened = HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(42));
+        let reopened = home_of(objects.ephemeral_custody(), Uuid::from_u128(42));
         reopened.purge_matching(&objects, &retirement, |_, _| panic!("judged a reservation")).await.unwrap();
         assert!(matches!(objects.head_fresh(&holds.key(address).unwrap()).await, Err(Error::MissingObject(_))));
     }
@@ -346,7 +352,7 @@ mod tests {
     async fn identical_refill_at_the_floor_cannot_finish_a_pre_purge_redemption() {
         let (store, retirement) = answer_store();
         let db = Uuid::from_u128(14);
-        let answers = HeldAnswers::new(store.ephemeral_custody(), db);
+        let answers = home_of(store.ephemeral_custody(), db);
         let handle = AnswerHandle::from_body(7, b"unchanged");
         CollectionRecords::new(&store).raise_held_answer_floor(db, handle.position).await.unwrap();
         let mut old = answers.reserve(answers.admit().await.unwrap(), [handle].into()).await.unwrap();
@@ -355,7 +361,7 @@ mod tests {
         let before = answers.custody.fence(db).await.unwrap();
         answers.purge_matching(&store, &retirement, |_, _| Ok(true)).await.unwrap();
         assert_eq!(answers.get(handle).await.unwrap_err().code, AnswerReadToken::invalid().code);
-        let fresh = HeldAnswers::new(store.ephemeral_custody(), db);
+        let fresh = home_of(store.ephemeral_custody(), db);
         let mut new = fresh.reserve(fresh.admit().await.unwrap(), [handle].into()).await.unwrap();
         fresh.hold(&mut new, handle, b"unchanged".to_vec()).await.unwrap();
         fresh.confirm(&new).await.unwrap();
@@ -383,7 +389,7 @@ mod tests {
         let first = AnswerHandle::from_body(3, b"first");
         let late = AnswerHandle::from_body(4, b"late");
         let pending = AnswerHandle::from_body(5, b"pending");
-        let old = HeldAnswers::new(store.ephemeral_custody(), db);
+        let old = home_of(store.ephemeral_custody(), db);
         let mut batch = old.reserve(old.admit().await.unwrap(), [first, late, pending].into()).await.unwrap();
         old.hold(&mut batch, first, b"first".to_vec()).await.unwrap();
         CollectionRecords::new(&store).fence_purge(db).await.unwrap();
@@ -392,7 +398,7 @@ mod tests {
         assert!(old.confirm(&batch).await.is_err());
 
         let successor = mount();
-        let current = HeldAnswers::new(successor.ephemeral_custody(), db);
+        let current = home_of(successor.ephemeral_custody(), db);
         assert!(current.get(pending).await.is_err());
         assert_eq!(current.get(late).await.unwrap().as_ref(), b"late");
         current.purge_matching(&successor, &retirement, |_, body| Ok(body == b"late")).await.unwrap();
@@ -405,7 +411,7 @@ mod tests {
     async fn rotation_before_a_cancelled_walk_excludes_old_holds_and_preserves_a_late_clean_answer() {
         let (store, retirement) = answer_store();
         let db = Uuid::from_u128(17);
-        let holds = HeldAnswers::new(store.ephemeral_custody(), db);
+        let holds = home_of(store.ephemeral_custody(), db);
         let old = holds.admit().await.unwrap();
         let reached = AnswerHandle::from_body(7, b"reached");
         let mut batch = holds.reserve(old.clone(), [reached].into()).await.unwrap();
@@ -418,7 +424,7 @@ mod tests {
         let mut batch = holds.reserve(late.clone(), [clean].into()).await.unwrap();
         holds.hold(&mut batch, clean, b"clean".to_vec()).await.unwrap();
         holds.confirm(&batch).await.unwrap();
-        let retry = HeldAnswers::new(store.ephemeral_custody(), db);
+        let retry = home_of(store.ephemeral_custody(), db);
         retry.purge_matching(&store, &retirement, |_, body| Ok(body == b"reached")).await.unwrap();
         assert!(retry.get(reached).await.is_err());
         assert_eq!(retry.get(clean).await.unwrap().as_ref(), b"clean");
@@ -447,14 +453,14 @@ mod tests {
         let db = Uuid::from_u128(42);
         let before = AnswerHandle::from_body(1, b"range-a");
         let retained = AnswerHandle::from_body(2, b"range-b");
-        let holds = HeldAnswers::new(objects.ephemeral_custody(), db);
-        let other = HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(43));
+        let holds = home_of(objects.ephemeral_custody(), db);
+        let other = home_of(objects.ephemeral_custody(), Uuid::from_u128(43));
         let mut admitted = holds.reserve(holds.admit().await.unwrap(), [before, retained].into()).await.unwrap();
         holds.hold(&mut admitted, before, b"range-a".to_vec()).await.unwrap();
         holds.hold(&mut admitted, retained, b"range-b".to_vec()).await.unwrap();
         other.hold(&mut other.reserve(other.admit().await.unwrap(), [before].into()).await.unwrap(), before, b"range-a".to_vec()).await.unwrap();
 
-        let reopened = HeldAnswers::new(objects.ephemeral_custody(), db);
+        let reopened = home_of(objects.ephemeral_custody(), db);
         let before_key = reopened.key(before).unwrap();
         assert_eq!(reopened.get(before).await.unwrap().as_ref(), b"range-a");
         CollectionRecords::new(&objects).raise_held_answer_floor(db, 2).await.unwrap();
@@ -474,7 +480,7 @@ mod tests {
     async fn a_delayed_refill_cannot_confirm_after_the_floor_passes_its_first_slot() {
         let (store, _) = answer_store();
         let db = Uuid::nil();
-        let home = HeldAnswers::new(store.ephemeral_custody(), db);
+        let home = home_of(store.ephemeral_custody(), db);
         let [old, live] = [4, 5].map(|cut| AnswerHandle::from_body(cut, b"same rows"));
         let mut batch = home.reserve(home.admit().await.unwrap(), [old, live].into()).await.unwrap();
         home.hold(&mut batch, live, b"same rows".to_vec()).await.unwrap();
@@ -490,7 +496,7 @@ mod tests {
     async fn family_sweep_includes_the_expired_prefix_and_preserves_floor_equality() {
         let (store, retirement) = answer_store();
         let db = Uuid::nil();
-        let holds = HeldAnswers::new(store.ephemeral_custody(), db);
+        let holds = home_of(store.ephemeral_custody(), db);
         let mut before = holds.reserve(holds.admit().await.unwrap(), [4, 5].map(|p| AnswerHandle::from_body(p, b"unrelated")).into()).await.unwrap();
         for position in [4, 5] {
             holds.hold(&mut before, AnswerHandle::from_body(position, b"unrelated"), b"unrelated".to_vec()).await.unwrap();
@@ -506,8 +512,8 @@ mod tests {
     #[tokio::test]
     async fn purge_covers_later_pages_and_orphans_without_a_manifest() {
         let (objects, retirement) = answer_store();
-        let home = HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(1));
-        let owner = HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(2));
+        let home = home_of(objects.ephemeral_custody(), Uuid::from_u128(1));
+        let owner = home_of(objects.ephemeral_custody(), Uuid::from_u128(2));
         for holds in [&home, &owner] {
             for position in 0..130 {
                 let body = if position == 129 { b"keep".as_slice() } else { b"rtdb.held-set/part\x01orphan" };

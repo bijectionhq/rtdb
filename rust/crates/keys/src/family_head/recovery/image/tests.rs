@@ -92,27 +92,27 @@ fn certified_cut(position: u64, time: i64) -> DatabaseCut {
 #[test]
 fn the_image_objects_round_trip_exactly_and_refuse_trailing_or_foreign_bytes() {
     let base = base();
-    let encoded = base.encode().unwrap();
+    let encoded = base.encode(&ImageSalt::FIXTURE).unwrap();
     assert_eq!(ImageBase::decode(&encoded).unwrap(), base);
     let mut trailing = encoded.to_vec();
     trailing.push(0);
     assert!(ImageBase::decode(&trailing).is_err());
 
     let extent = suffix(vec![record(5, 10, 13), record(6, 11, 13)]);
-    let encoded = extent.encode().unwrap();
+    let encoded = extent.encode(&ImageSalt::FIXTURE).unwrap();
     assert_eq!(ImageSuffix::decode(&encoded).unwrap(), extent);
     assert!(ImageBase::decode(&encoded).is_err(), "a suffix never decodes as a base");
-    assert!(suffix(Vec::new()).encode().is_err());
+    assert!(suffix(Vec::new()).encode(&ImageSalt::FIXTURE).is_err());
 
     let mut unordered = base.clone();
     unordered.units.reverse();
-    assert!(unordered.encode().is_err());
+    assert!(unordered.encode(&ImageSalt::FIXTURE).is_err());
     let mut foreign = base.clone();
     foreign.cut.basis = Cut::new([8; 16], 9);
-    assert!(foreign.encode().is_err());
+    assert!(foreign.encode(&ImageSalt::FIXTURE).is_err());
     let mut unpublished = base;
     unpublished.root_publish.clear();
-    assert!(unpublished.encode().is_err());
+    assert!(unpublished.encode(&ImageSalt::FIXTURE).is_err());
 }
 
 #[test]
@@ -121,9 +121,9 @@ fn the_base_carries_the_source_birth_facts_exactly_and_refuses_a_ceiling_outside
         let mut plain = base();
         plain.birth.access = access;
         plain.birth.class = ImageClass::Ledger;
-        assert_eq!(ImageBase::decode(&plain.encode().unwrap()).unwrap().birth, plain.birth);
+        assert_eq!(ImageBase::decode(&plain.encode(&ImageSalt::FIXTURE).unwrap()).unwrap().birth, plain.birth);
     }
-    let decoded = ImageBase::decode(&base().encode().unwrap()).unwrap();
+    let decoded = ImageBase::decode(&base().encode(&ImageSalt::FIXTURE).unwrap()).unwrap();
     assert_eq!(decoded.birth, birth());
 
     let ImageAccess::Restricted { ceilings, .. } = birth().access else { unreachable!() };
@@ -131,17 +131,17 @@ fn the_base_carries_the_source_birth_facts_exactly_and_refuses_a_ceiling_outside
         TenantSelector::Local { realm: realm("source"), subject: "operator".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) },
     ])).unwrap();
     let slotless = ImageBase { deadlines: Zeroizing::new(Vec::new()), ..base() };
-    assert!(slotless.encode().is_err(), "an image without the source's deadline slots is refused");
+    assert!(slotless.encode(&ImageSalt::FIXTURE).is_err(), "an image without the source's deadline slots is refused");
     let mut outside = base();
     outside.birth.access = ImageAccess::Restricted { identities: narrower, ceilings };
-    assert!(outside.encode().is_err());
+    assert!(outside.encode(&ImageSalt::FIXTURE).is_err());
 }
 
 #[test]
 fn the_base_carries_the_founder_bound_exactly_and_refuses_a_bound_on_an_unregistered_founder() {
     for founder in [FounderBound::Unregistered, FounderBound::Undeclared, FounderBound::Declared(0), FounderBound::Declared(30)] {
         let carried = ImageBase { founder, ..base() };
-        assert_eq!(ImageBase::decode(&carried.encode().unwrap()).unwrap().founder, founder);
+        assert_eq!(ImageBase::decode(&carried.encode(&ImageSalt::FIXTURE).unwrap()).unwrap().founder, founder);
     }
     let mut out = Encoder::new(Vec::new());
     write_founder(&mut out, FounderBound::Declared(7)).unwrap();
@@ -153,7 +153,7 @@ fn the_base_carries_the_founder_bound_exactly_and_refuses_a_bound_on_an_unregist
 
 #[tokio::test]
 async fn a_replacement_keeps_the_source_explicit_ceilings_and_its_erase_grant() {
-    let base_bytes = base().encode().unwrap();
+    let base_bytes = base().encode(&ImageSalt::FIXTURE).unwrap();
     let base_entry = entry("recovery/cell/scope/base", 4, 4, &base_bytes);
     let image = CertifiedImageBuilder.build(&bucket(), &base_entry, &[], vec![base_bytes]).await.unwrap();
     let moved = image.birth().rebased(&realm("replacement")).unwrap();
@@ -168,9 +168,9 @@ async fn a_replacement_keeps_the_source_explicit_ceilings_and_its_erase_grant() 
 
 #[tokio::test]
 async fn the_builder_opens_the_exact_certified_cut_from_the_base_and_contiguous_suffix() {
-    let base_bytes = base().encode().unwrap();
+    let base_bytes = base().encode(&ImageSalt::FIXTURE).unwrap();
     let extent = suffix(vec![record(5, 10, 13), record(6, 11, 14)]);
-    let suffix_bytes = extent.encode().unwrap();
+    let suffix_bytes = extent.encode(&ImageSalt::FIXTURE).unwrap();
     let base_entry = entry("recovery/cell/scope/base", 4, 4, &base_bytes);
     let suffix_entry = entry("recovery/cell/scope/suffix-5", 5, 6, &suffix_bytes);
 
@@ -186,8 +186,8 @@ async fn the_builder_opens_the_exact_certified_cut_from_the_base_and_contiguous_
 
 #[tokio::test]
 async fn an_image_that_disagrees_with_its_certificate_is_refused() {
-    let base_bytes = base().encode().unwrap();
-    let suffix_bytes = suffix(vec![record(5, 10, 13), record(6, 11, 14)]).encode().unwrap();
+    let base_bytes = base().encode(&ImageSalt::FIXTURE).unwrap();
+    let suffix_bytes = suffix(vec![record(5, 10, 13), record(6, 11, 14)]).encode(&ImageSalt::FIXTURE).unwrap();
     let base_entry = entry("recovery/cell/scope/base", 4, 4, &base_bytes);
     let build = |base_entry: Object, suffix_entry: Object, objects: Vec<Zeroizing<Vec<u8>>>, bucket: Bucket| async move {
         CertifiedImageBuilder.build(&bucket, &base_entry, std::slice::from_ref(&suffix_entry), objects).await
@@ -205,11 +205,11 @@ async fn an_image_that_disagrees_with_its_certificate_is_refused() {
     other.database = Uuid::from_u128(99);
     assert!(build(base_entry.clone(), suffix_entry.clone(), objects(), other).await.is_err());
 
-    let gap = suffix(vec![record(6, 10, 13)]).encode().unwrap();
+    let gap = suffix(vec![record(6, 10, 13)]).encode(&ImageSalt::FIXTURE).unwrap();
     let gap_entry = entry("recovery/cell/scope/suffix-6", 6, 6, &gap);
     assert!(build(base_entry.clone(), gap_entry, vec![base_bytes.clone(), gap], bucket()).await.is_err());
 
-    let rewound = suffix(vec![record(5, 9, 13)]).encode().unwrap();
+    let rewound = suffix(vec![record(5, 9, 13)]).encode(&ImageSalt::FIXTURE).unwrap();
     let rewound_entry = entry("recovery/cell/scope/suffix-5", 5, 5, &rewound);
     assert!(build(base_entry.clone(), rewound_entry, vec![base_bytes.clone(), rewound], bucket()).await.is_err());
 
@@ -225,10 +225,28 @@ async fn an_image_that_disagrees_with_its_certificate_is_refused() {
     assert!(image.check_certified(&foreign).is_err(), "a different database");
 }
 
+/// Unrun. A replacement keeps these digests after the bucket has expired. The guess below is right in every byte but the salt.
+#[test]
+fn once_the_objects_are_gone_no_kept_digest_confirms_a_guessed_batch() {
+    let salt = |byte| ImageSalt::checked([byte; 32]).unwrap();
+    let digest = |plain: &[u8]| Object::describe("recovery/cell/scope/object".into(), 5, 5, plain).unwrap().sha256;
+    let batch = || suffix(vec![record(5, 10, 13)]);
+    let kept = [digest(&batch().encode(&salt(1)).unwrap()), digest(&base().encode(&salt(2)).unwrap())];
+    for left in [3, 0x5a, 0xff] {
+        assert!(!kept.contains(&digest(&batch().encode(&salt(left)).unwrap())));
+        assert!(!kept.contains(&digest(&base().encode(&salt(left)).unwrap())));
+    }
+    assert!(kept.contains(&digest(&batch().encode(&salt(1)).unwrap())), "with the salt of the object the guess is exact");
+
+    let missing = ImageSalt([0; 32]);
+    assert!(ImageBase::decode(&base().encode(&missing).unwrap()).is_err());
+    assert!(ImageSuffix::decode(&batch().encode(&missing).unwrap()).is_err());
+}
+
 #[tokio::test]
 async fn the_certified_image_binds_its_certificate_inventoried_base_and_cut() {
-    let base_bytes = base().encode().unwrap();
-    let suffix_bytes = suffix(vec![record(5, 10, 13), record(6, 11, 14)]).encode().unwrap();
+    let base_bytes = base().encode(&ImageSalt::FIXTURE).unwrap();
+    let suffix_bytes = suffix(vec![record(5, 10, 13), record(6, 11, 14)]).encode(&ImageSalt::FIXTURE).unwrap();
     let base_entry = entry("recovery/cell/scope/base", 4, 4, &base_bytes);
     let suffix_entry = entry("recovery/cell/scope/suffix-5", 5, 6, &suffix_bytes);
     let image = CertifiedImageBuilder
@@ -263,7 +281,7 @@ async fn the_certified_image_binds_its_certificate_inventoried_base_and_cut() {
 
 #[tokio::test]
 async fn closures_apply_from_each_issuers_first_and_only_in_advancing_order() {
-    let base_bytes = base().encode().unwrap();
+    let base_bytes = base().encode(&ImageSalt::FIXTURE).unwrap();
     let base_entry = entry("recovery/cell/scope/base", 4, 4, &base_bytes);
     let mut image = CertifiedImageBuilder.build(&bucket(), &base_entry, &[], vec![base_bytes]).await.unwrap();
     let issuer = Uuid::from_u128(5);
@@ -284,7 +302,7 @@ fn erase(unit: [u8; 32]) -> FamilyEraseEffect {
 
 #[tokio::test]
 async fn a_closure_whose_effect_is_no_family_erase_is_refused_and_leaves_the_image_unchanged() {
-    let base_bytes = base().encode().unwrap();
+    let base_bytes = base().encode(&ImageSalt::FIXTURE).unwrap();
     let base_entry = entry("recovery/cell/scope/base", 4, 4, &base_bytes);
     let mut image = CertifiedImageBuilder.build(&bucket(), &base_entry, &[], vec![base_bytes]).await.unwrap();
     let issuer = Uuid::from_u128(5);

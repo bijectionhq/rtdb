@@ -30,7 +30,9 @@ mod tests {
     #[tokio::test]
     async fn a_followed_reader_refuses_a_placed_held_manifest() {
         let database = Uuid::from_u128(1);
-        let home = HeldAnswers::new(rtdb_unit_store::memory::units().ephemeral_custody(), database);
+        let home = HeldAnswers::new(
+            rtdb_unit_store::memory::units().ephemeral_custody(), database, rtdb_keys::memory::object_name_key(),
+        );
         let body = b"rtdb.held-set/manifest\x02".to_vec();
         let handle = AnswerHandle::from_body(4, &body);
         home.hold(&mut home.reserve(home.admit().await.unwrap(), [handle].into()).await.unwrap(), handle, body).await.unwrap();

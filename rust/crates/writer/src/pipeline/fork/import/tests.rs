@@ -85,7 +85,7 @@ async fn image_objects(
         destroyed: Vec::new(),
         birth: ImageBirth { realm: CellName::try_from("source".to_owned()).unwrap(), class: ImageClass::Data, access: ImageAccess::Open,
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap() },
-    }.encode().unwrap();
+    }.encode(&rtdb_keys::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
     let entry = |locator: String, first: u64, last: u64, plain: &[u8]| Object {
         locator, sha256: Sha256::digest(plain).into(), size: NonZeroU64::new(plain.len() as u64).unwrap(), first, last,
     };
@@ -93,7 +93,7 @@ async fn image_objects(
     let mut objects = vec![base];
     let mut entries = Vec::new();
     for extent in &exported.suffix {
-        let bytes = extent.encode().unwrap();
+        let bytes = extent.encode(&rtdb_keys::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
         entries.push(entry(format!("recovery/suffix-{}", extent.first().unwrap()), extent.first().unwrap(), extent.last().unwrap(), bytes.as_slice()));
         objects.push(bytes);
     }

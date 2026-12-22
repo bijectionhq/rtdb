@@ -660,7 +660,7 @@ A FlushCut (Own or boundary), RootCovered or CatalogPublish section is never sto
 sealed frame: it lives at its frame's position, in its frame's bytes, for its frame's lifetime
 (CatalogPublish's effects reach the catalog closure a later root names, its section bytes do not).
 The whole sealed frame can have one more durable home: a certified recovery image's suffix copies the
-retained frame bytes above its root verbatim (`image_export`, `ImageRecord.batch`), so a boot from such
+opened record bytes above its root verbatim (`image_export`, `ImageRecord.batch`), so a boot from such
 an image reads the same physical rows from the image instead of the keeper.
 RootPublish has two more: the root object it publishes carries the same encoded section
 (`durable_roots::RootRef::encode`, `ImportedRoot::encode`), and a parked head carries those root bytes

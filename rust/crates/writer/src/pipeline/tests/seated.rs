@@ -7760,7 +7760,7 @@ async fn a_rewind_is_finished_from_its_receipt_when_its_segment_lost_every_keepe
 }
 
 /// An operator's statement about every keeper store that does not answer for itself.
-struct EveryStoreDestroyed;
+pub(super) struct EveryStoreDestroyed;
 
 impl rtdb_log::unread::DestroyedStores for EveryStoreDestroyed {
     fn statement<'a>(&'a self, _: &'a logkeeper_contract::Member)

@@ -1580,7 +1580,7 @@ impl Reclamation<'_> {
         self.storage.active_erases(log.database()).await?;
         if !matches!(head.value, Head::End { .. }) {
             collected.deleted += rtdb_reclaim_ledger::held_answers::HeldAnswers::new(
-                self.storage.store().ephemeral_custody(), log.database(),
+                self.storage.store().ephemeral_custody(), log.database(), self.storage.object_names(log.database()).await?,
             ).collect_retired(self.storage.object_retirement()).await?;
             let retired = self.retire_erases(log.database()).await?;
             collected.deleted += retired.deleted;

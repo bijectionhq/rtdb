@@ -369,6 +369,16 @@ rule RootDigestHidesItsPage {
         root.digest_confirms_no_guess = true
 }
 
+rule ImageDigestHidesItsObject {
+    -- A replacement keeps two digests of the recovery image it was born from for life: the digest of the certificate, which covers the digest of every image object, and the digest of the base. The objects end with the keys of their bucket.
+    -- A suffix object can hold one small batch. So each object holds 32 random bytes of its own, drawn when it is encoded, and an object without them is refused. They are stored nowhere else.
+    -- Once every copy of an object is destroyed, whoever holds the digests cannot test a guess of what it held.
+    -- While one copy opens, the object itself is there to read. The certificate also states each object's length, which stays.
+    when: ImageBucketDestroyed(image)
+    ensures:
+        image.digests_confirm_no_guess = true
+}
+
 ---- Family masking marks
 
 -- An erase's admission time t_e is a Logkeeper stamp (logkeeper_law::stamp, tx time_window::erase_stamp): the upper bound of the keeper witness its grant was taken under, carried as its ceiling.
@@ -1183,6 +1193,8 @@ rule PurgeWaitsForTurns {
 
 -- A restore or raised history floor advances the redemption floor for held answer addresses.
 -- Collection retires older held answers through its object retirement authority.
+-- The name of a held answer is keyed by the lineage secret over the digest of its body, so whoever only lists the bucket cannot test a guess of an answer against it. The cut in the name is plain, because a floor retires by cut.
+-- The name goes with the object: at the purge of an erase that reaches it, or at the first collection after a restore or an explicit raise passes its cut. The history window alone ends no held answer.
 -- Family purge uses the same authority to retire reached answer ranges and recognized records issued under the obsolete held-image attachment premise.
 -- Malformed recognized evidence aborts purge.
 -- The held body authenticates its source cut, and purge compares its exact version dependencies only within the prefix shared with the issuer.

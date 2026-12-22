@@ -473,7 +473,9 @@ impl WriterCore {
                 "The database continues a lost history and holds no part or receipt of this publication").with_prior_use_unknown());
         }
         let predecessor_position = self.require_prefix()?.stream.version(self.require_prefix()?.head)?.0;
-        let holds = rtdb_reclaim_ledger::held_answers::HeldAnswers::new(self.buffers.object_store().ephemeral_custody(), self.options.database);
+        let holds = rtdb_reclaim_ledger::held_answers::HeldAnswers::new(
+            self.buffers.object_store().ephemeral_custody(), self.options.database, self.options.lineage_keys.object_names().clone(),
+        );
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot(), predecessor_position).await?
             .with_custody_edep(custody_edep)?
             .with_client_admission_tag(client_admission_tag)

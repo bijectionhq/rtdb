@@ -47,11 +47,41 @@ use super::{
 use super::family_state::FamilyEraseEffect;
 use crate::family_head::FamilyHead;
 
-const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v9";
-const SUFFIX_DOMAIN: &str = "rtdb/recovery/image-suffix/v1";
+const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v10";
+const SUFFIX_DOMAIN: &str = "rtdb/recovery/image-suffix/v2";
 const BINDING_DOMAIN: &str = "rtdb/recovery/image-binding/v1";
 
 type Cbor = Encoder<Vec<u8>>;
+
+/// What makes the inventoried digest of an image object hide the object. The digest of the base and the digest of the
+/// certificate, which covers every object's digest, stay in the birth of a replacement after the bucket has expired and the
+/// objects are gone. A suffix object can hold one small batch, so an unsalted digest would confirm a guess of an erased row.
+/// Every object draws its own salt, and the object is its only stored copy, so the salt goes with the object.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub struct ImageSalt([u8; 32]);
+
+impl ImageSalt {
+    /// Lets a test encode an object that it never ships. Every shipped object still draws its own.
+    #[cfg(any(test, feature = "test-support"))]
+    pub const FIXTURE: Self = Self([0x5a; 32]);
+
+    pub fn draw(entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Self> {
+        let mut salt = [0; 32];
+        entropy.fill_bytes(&mut salt).map_err(rtdb_effects::entropy_failed)?;
+        Self::checked(salt).ok_or_else(|| fault("A recovery image object has no salt"))
+    }
+
+    fn checked(salt: [u8; 32]) -> Option<Self> { (salt != [0; 32]).then_some(Self(salt)) }
+
+    fn write(&self, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> { out.bytes(&self.0).map(|_| ()) }
+
+    /// Nothing reads a salt after the digest of the object was checked, so a reader only refuses an object without one.
+    fn skip(input: &mut Decoder<'_>) -> Option<()> { Self::checked(fixed(input)?).map(|_| ()) }
+}
+
+impl std::fmt::Debug for ImageSalt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("ImageSalt(..)") }
+}
 
 /// One plaintext catalog unit of the base closure, named as the source catalog names it.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -211,10 +241,10 @@ pub struct ImageSuffix {
 }
 
 impl ImageBase {
-    pub fn encode(&self) -> Result<Zeroizing<Vec<u8>>> {
+    pub fn encode(&self, salt: &ImageSalt) -> Result<Zeroizing<Vec<u8>>> {
         self.check()?;
         let mut out = Encoder::new(Vec::new());
-        self.write(&mut out).map_err(|_| fault("Recovery image base could not be encoded"))?;
+        self.write(salt, &mut out).map_err(|_| fault("Recovery image base could not be encoded"))?;
         Ok(Zeroizing::new(out.into_writer()))
     }
 
@@ -245,10 +275,10 @@ impl ImageBase {
         Ok(())
     }
 
-    fn write(&self, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
-        out.array(13)?
-            .str(BASE_DOMAIN)?
-            .bytes(self.database.as_bytes())?
+    fn write(&self, salt: &ImageSalt, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
+        out.array(14)?.str(BASE_DOMAIN)?;
+        salt.write(out)?;
+        out.bytes(self.database.as_bytes())?
             .u64(self.position)?;
         write_cut(out, self.cut)?;
         out.array(self.retired_effects.len() as u64)?;
@@ -268,8 +298,9 @@ impl ImageBase {
     }
 
     fn read(input: &mut Decoder<'_>) -> Option<Self> {
-        array(input, 13)?;
+        array(input, 14)?;
         (input.str().ok()? == BASE_DOMAIN).then_some(())?;
+        ImageSalt::skip(input)?;
         Some(Self {
             database: uuid(input)?,
             position: input.u64().ok()?,
@@ -400,12 +431,12 @@ impl ImageSuffix {
         self.records.last().map(|record| record.position)
     }
 
-    pub fn encode(&self) -> Result<Zeroizing<Vec<u8>>> {
+    pub fn encode(&self, salt: &ImageSalt) -> Result<Zeroizing<Vec<u8>>> {
         if self.database.is_nil() || self.records.is_empty() {
             return Err(fault("Recovery image suffix needs its database and at least one batch"));
         }
         let mut out = Encoder::new(Vec::new());
-        self.write(&mut out).map_err(|_| fault("Recovery image suffix could not be encoded"))?;
+        self.write(salt, &mut out).map_err(|_| fault("Recovery image suffix could not be encoded"))?;
         Ok(Zeroizing::new(out.into_writer()))
     }
 
@@ -416,10 +447,10 @@ impl ImageSuffix {
             .ok_or_else(|| fault("Recovery image suffix is not canonical"))
     }
 
-    fn write(&self, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
-        out.array(3)?
-            .str(SUFFIX_DOMAIN)?
-            .bytes(self.database.as_bytes())?
+    fn write(&self, salt: &ImageSalt, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
+        out.array(4)?.str(SUFFIX_DOMAIN)?;
+        salt.write(out)?;
+        out.bytes(self.database.as_bytes())?
             .array(self.records.len() as u64)?;
         for record in &self.records {
             out.array(4)?
@@ -432,8 +463,9 @@ impl ImageSuffix {
     }
 
     fn read(input: &mut Decoder<'_>) -> Option<Self> {
-        array(input, 3)?;
+        array(input, 4)?;
         (input.str().ok()? == SUFFIX_DOMAIN).then_some(())?;
+        ImageSalt::skip(input)?;
         Some(Self {
             database: uuid(input)?,
             records: list(input, |input| {
@@ -707,13 +739,14 @@ impl ImageCapture {
     }
 }
 
-/// Encode one capture and inventory its plaintext objects, then prepare its signed certificate through
-/// [`prepare_shipment`], which seals each object into each region under that region's own bucket generation.
+/// Encode one capture, each object under a salt of its own, and inventory its plaintext objects, then prepare its signed
+/// certificate through [`prepare_shipment`], which seals each object into each region under that region's own bucket generation.
 /// The returned shipment publishes the certificate only after every object reads back from both regions.
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare_image_shipment<'a>(
     active: &RecoveryActivation, family: &FamilyHead, capture: ImageCapture, prefix: &str, attempt: Uuid,
-    writer: &dyn Signer, custody: &'a dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
+    entropy: &dyn logkeeper_contract::effects::Entropy, writer: &dyn Signer, custody: &'a dyn RecoveryCustody,
+    authority: &dyn RecoveryAuthority,
 ) -> Result<CertifiedShipment<'a>> {
     let (through, through_time) = capture.through();
     let through_version = capture.through_version();
@@ -725,13 +758,13 @@ pub async fn prepare_image_shipment<'a>(
         objects.insert(locator, plain);
         Ok(object)
     };
-    let base_object = inventory(layout.base(), base.position, base.position, base.encode()?)?;
+    let base_object = inventory(layout.base(), base.position, base.position, base.encode(&ImageSalt::draw(entropy)?)?)?;
     let mut suffix_objects = Vec::with_capacity(suffix.len());
     for extent in &suffix {
         let (Some(first), Some(last)) = (extent.first(), extent.last()) else {
             return Err(fault("Recovery image suffix needs at least one batch"));
         };
-        suffix_objects.push(inventory(layout.suffix(first), first, last, extent.encode()?)?);
+        suffix_objects.push(inventory(layout.suffix(first), first, last, extent.encode(&ImageSalt::draw(entropy)?)?)?);
     }
     let body = CertificateBody {
         bucket,
