@@ -1815,3 +1815,16 @@ async fn stale_park_seat_and_roll_seat_leave_replacement_seat_untouched_across_s
     ).await.unwrap();
     assert_eq!(*trace.events.lock(), vec!["roll", "fence-for-move:e9"]);
 }
+
+#[test]
+fn a_fork_that_left_its_reservation_pool_settles_its_expiry_there() {
+    use rtdb_cell_records::records::Departure;
+    use super::terminal::left_this_pool;
+
+    let coded = |code| Anomaly::from_code(code, "refused");
+    assert!(left_this_pool(&coded(rtdb_log::errors::MOVING)));
+    assert!(left_this_pool(&coded(rtdb_cell_records::errors::MOVE_IN_FLIGHT)), "its route does not stand yet");
+    assert!(left_this_pool(&coded(rtdb_database::errors::DATABASE_NOT_HELD)), "its attach published no move");
+    assert!(left_this_pool(&Departure::Gone.refusal()));
+    assert!(!left_this_pool(&coded(UNAVAILABLE)), "an unreadable head proves nothing");
+}

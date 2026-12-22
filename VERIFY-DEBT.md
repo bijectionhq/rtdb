@@ -3322,3 +3322,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Open: the other direct `Register::cas` calls of `rtdb-cell-records` still take a tag from the caller. Nothing was compiled, proved or run.
 - fix(typed)!: a group of a typed read is a group of SQL (`OrderKey::same_group`): `GroupKey::from_values` keeps one form of each float, so both zeros are one group on every page. Nothing was compiled, proved or run.
   Owes the Lean build of `RTDB.Read.WholeAggregate` (`together_iff_form`, `group_is_together`, `a_finished_grouping`) and the tests of `rtdb-typed` (new: `a_group_of_pages_is_a_group_of_sql`) and `rtdb-database`.
+- fix(cell): the expiry of a prepared fork settles in the pool that the fork left. Nothing was compiled or run.
+  Owes the build and tests of `rtdb-cell`, first `a_fork_that_left_its_reservation_pool_settles_its_expiry_there`.

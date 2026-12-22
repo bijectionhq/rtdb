@@ -56,6 +56,13 @@ fn loss_outcome(database: Db, successor: Db, end_position: u64, born: super::Bor
     LifecycleOutcome::Lost { database, successor, end_position, birth_bytes: born.birth_bytes, cut, undone: None, cause: None }
 }
 
+/// Whether a read of a prepared fork's head says that the fork is on its way to its pool, there already, or ended there.
+/// A fork leaves by its attach, which publishes no move, so the pool that it left answers not-held once its route stands.
+pub(super) fn left_this_pool(error: &Anomaly) -> bool {
+    error.is_gone() || error.is_not_here() || error.moved_to().is_some()
+        || [rtdb_log::errors::MOVING, rtdb_cell_records::errors::MOVE_IN_FLIGHT].contains(&error.code)
+}
+
 impl LifecycleActs {
     /// Drop: seals `End{Dropped}`, bracketed by the standing ⊔ dropped cover and the dropped exact
     /// report, and records the drop evidence and `Dropped` name after the seal. A quarantined
@@ -398,8 +405,7 @@ impl LifecycleActs {
         let view = match self.heads.head_view(db).await {
             Ok(Some(view)) => view,
             Ok(None) => return Ok(false),
-            // The fork is on its way, or in its pool already.
-            Err(error) if error.is_gone() || error.code == rtdb_log::errors::MOVING => return Ok(false),
+            Err(error) if left_this_pool(&error) => return Ok(false),
             Err(error) => return Err(error),
         };
         if let Standing::Ended(decision) = &view.standing {
