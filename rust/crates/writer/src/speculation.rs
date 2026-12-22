@@ -264,10 +264,7 @@ type InFlight = order::Pending<StagedBatch, Arc<StagedWrite>, Arc<DbHead>>;
 
 impl InFlight {
     fn matches_identity(&self, receipt: &Receipt) -> bool {
-        self.key.matches_staged(
-            self.cut(), self.write.tx_key(), Cut { basis: receipt.basis, system_time: receipt.system_time },
-            &receipt.key, self.batch.transaction().receipt_namespace(), receipt.is_request_local(),
-        )
+        self.key.matches_staged(self.cut(), self.write.tx_key(), receipt, self.batch.transaction().receipt_namespace())
     }
 }
 

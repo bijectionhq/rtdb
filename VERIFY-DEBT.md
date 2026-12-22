@@ -1499,3 +1499,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   The checked cursor quotient observes receipt replies and misses. It excludes
   time, allocation and scheduling. The 64-bit lower bound uses the selector's
   full signed offset range and does not presume such a writer configuration.
+- refactor(tx): check staged ownership on the supplied receipt itself.
+  Native matches_staged regressions and window-pending caller controls
+  remain unexecuted. Projection from the staged batch to its namespace
+  and from the live-index write to the transaction key remains open.

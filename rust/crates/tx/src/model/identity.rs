@@ -3,6 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use super::receipt::Receipt;
 use rtdb_value::{
     coord::TimedCut,
     position::TransactionKey,
@@ -25,6 +26,17 @@ verus! {
         &&& cut.basis.version.0 as int == write.tx_id.0 as int
         &&& cut.system_time == write.system_time
     }
+
+    impl TxKey {
+        pub open spec fn owns(
+            &self, cut: TimedCut, write: TransactionKey, receipt: Receipt, namespace: Option<[u8; 32]>,
+        ) -> bool {
+            &&& !receipt.request_local()
+            &&& agrees(cut, TimedCut { basis: receipt.basis, system_time: receipt.system_time }, write)
+            &&& self.namespace == namespace
+            &&& self.key.wire() == receipt.key.wire()
+        }
+    }
 }
 
 /// Check the complete timed cut before converting the version. An unequal
@@ -46,16 +58,12 @@ pub(crate) fn matches_cut(cut: TimedCut, receipt: TimedCut, write: TransactionKe
 impl TxKey {
     /// The caller still owns its staged decision only at this exact cut,
     /// with the same transaction key, receipt slot and original evidence.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == (!request_only && agrees(cut, receipt, write)
-            && self.namespace == namespace && self.key.wire() == key.wire()),
-    ))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owns(cut, write, *receipt, namespace)))]
     pub fn matches_staged(
-        &self, cut: TimedCut, write: TransactionKey, receipt: TimedCut,
-        key: &RetryIdentity, namespace: Option<[u8; 32]>, request_only: bool,
+        &self, cut: TimedCut, write: TransactionKey, receipt: &Receipt, namespace: Option<[u8; 32]>,
     ) -> bool {
-        !request_only && matches_cut(cut, receipt, write) == Some(true)
-            && same_slot(self.key.as_bytes(), self.namespace, key.as_bytes(), namespace)
+        !receipt.is_request_local() && matches_cut(cut, receipt.timed_cut(), write) == Some(true)
+            && same_slot(self.key.as_bytes(), self.namespace, receipt.key.as_bytes(), namespace)
     }
 }
 
@@ -83,8 +91,14 @@ mod tests {
         let cut = TimedCut { basis: Cut::new([4; 16], 9), system_time: Timestamp(i64::MIN) };
         let write = cut.basis.version().transaction_key(cut.system_time).unwrap();
         let scoped = TxKey { namespace: Some([0; 32]), key: RetryIdentity::perpetual([7; 16]).unwrap() };
-        assert!(scoped.matches_staged(cut, write, cut, &scoped.key, scoped.namespace, false));
-        assert!(!scoped.matches_staged(cut, write, cut, &scoped.key, scoped.namespace, true));
-        assert!(!scoped.matches_staged(cut, write, cut, &scoped.key, None, false));
+        let fresh = Receipt {
+            key: scoped.key.clone(), basis: cut.basis, system_time: cut.system_time,
+            outcome: crate::transaction_api::settlement::Outcome::Then, replayed: false,
+            erasure: None, adapter: None, extension: None, reservation_guard: None,
+            admission: None, cancelled_deadlines: Vec::new(),
+        };
+        assert!(scoped.matches_staged(cut, write, &fresh, scoped.namespace));
+        assert!(!scoped.matches_staged(cut, write, &fresh, None));
+        assert!(!scoped.matches_staged(cut, write, &fresh.into_replay(), scoped.namespace));
     }
 }

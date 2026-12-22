@@ -1360,8 +1360,8 @@
     "staged_accept_replay": {
       "mutate": [{
         "file": "rust/crates/tx/src/model/identity.rs",
-        "find": "!request_only && matches_cut(cut, receipt, write)",
-        "replace": "matches_cut(cut, receipt, write)"
+        "find": "!receipt.is_request_local() && matches_cut(cut, receipt.timed_cut(), write)",
+        "replace": "matches_cut(cut, receipt.timed_cut(), write)"
       }],
       "expect": [{
         "file": "rust/crates/tx/src/model/identity.rs",
@@ -1372,8 +1372,8 @@
     "staged_accept_overflow": {
       "mutate": [{
         "file": "rust/crates/tx/src/model/identity.rs",
-        "find": "matches_cut(cut, receipt, write) == Some(true)",
-        "replace": "matches_cut(cut, receipt, write) != Some(false)"
+        "find": "matches_cut(cut, receipt.timed_cut(), write) == Some(true)",
+        "replace": "matches_cut(cut, receipt.timed_cut(), write) != Some(false)"
       }],
       "expect": [{
         "file": "rust/crates/tx/src/model/identity.rs",
@@ -1384,7 +1384,7 @@
     "staged_ignore_slot": {
       "mutate": [{
         "file": "rust/crates/tx/src/model/identity.rs",
-        "find": "same_slot(self.key.as_bytes(), self.namespace, key.as_bytes(), namespace)",
+        "find": "same_slot(self.key.as_bytes(), self.namespace, receipt.key.as_bytes(), namespace)",
         "replace": "true"
       }],
       "expect": [{
@@ -1434,18 +1434,6 @@
         "file": "verification/verus/retained_watch_ack/proof.rs",
         "find": "version_line::position(version, offset)",
         "replace": "version_line::position(version, 0)"
-      }],
-      "expect": [{
-        "file": "verification/verus/retained_watch_ack/proof.rs",
-        "function": "staged_origin",
-        "category": "assertion failed"
-      }]
-    },
-    "origin_ignore_replay": {
-      "mutate": [{
-        "file": "verification/verus/retained_watch_ack/proof.rs",
-        "find": "receipt, &tx.receipt.source.key, tx.receipt.namespace, tx.receipt.source.is_request_local());",
-        "replace": "receipt, &tx.receipt.source.key, tx.receipt.namespace, false);"
       }],
       "expect": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
@@ -2114,6 +2102,54 @@
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
         "function": "answer",
+        "category": "assertion failed"
+      }]
+    },
+    "staged_only_replay": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "find": "!receipt.is_request_local() && matches_cut(cut, receipt.timed_cut(), write)",
+        "replace": "!receipt.replayed && matches_cut(cut, receipt.timed_cut(), write)"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "function": "matches_staged",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "staged_loses_read_cut": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "find": "matches_cut(cut, receipt.timed_cut(), write)",
+        "replace": "matches_cut(cut, cut, write)"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "function": "matches_staged",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "origin_missing_ownership": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "find": "out == self.owns(cut, write, *receipt, namespace)",
+        "replace": "out ==> self.owns(cut, write, *receipt, namespace)"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "staged_origin",
+        "category": "assertion failed"
+      }]
+    },
+    "origin_ignore_namespace": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "owner.matches_staged(proposed, write, tx.receipt.source, tx.receipt.namespace)",
+        "replace": "owner.matches_staged(proposed, write, tx.receipt.source, owner.namespace)"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "staged_origin",
         "category": "assertion failed"
       }]
     }

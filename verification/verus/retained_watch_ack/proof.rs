@@ -251,7 +251,7 @@ fn staged_origin<F: Fn() -> Option<canonical::CanonicalRequest>>(
     let receipt = tx.receipt.source.timed_cut();
     let time = tx.receipt.source.system_time;
     let placed = order::candidate_position(proposed, line::Version(tx.version), footprint);
-    let owned = owner.matches_staged(proposed, write, receipt, &tx.receipt.source.key, tx.receipt.namespace, tx.receipt.source.is_request_local());
+    let owned = owner.matches_staged(proposed, write, tx.receipt.source, tx.receipt.namespace);
     let adopt = identity::matches_cut(proposed, receipt, write);
     assert(adopt.is_none() == (proposed == receipt && proposed.basis.version.0 > i64::MAX));
     assert((placed.is_some() && owned) == (
