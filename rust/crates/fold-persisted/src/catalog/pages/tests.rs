@@ -1206,6 +1206,16 @@ async fn a_full_catalog_reopens_but_never_allocates_a_top_page_as_a_child() -> R
     assert_eq!(reopened.root.next_page, full);
     assert_eq!(reopened.tables().count(), 0);
 
+    // A single remaining slot must still be checked against the
+    // destination. Once consumed, every projection remains full.
+    let reserved = empty.empty_projection(Arc::clone(&store)).await?;
+    assert_eq!(reserved.root.next_page, full);
+    let mut projected = reopened.empty_projection(Arc::clone(&store)).await?;
+    assert_eq!(projected.root.next_page, full);
+    assert_eq!(projected.step(Version(2), &publish).unwrap_err(), CatalogRefusal(BoundedCatalogDecision::PageSpaceExhausted));
+    projected.root.next_page = full + 1;
+    assert_eq!(projected.empty_projection(Arc::clone(&store)).await.unwrap_err().code, crate::errors::PAGE_NUMBERS);
+
     let mut invalid = reopened.root.clone();
     invalid.next_page = u64::MAX;
     assert!(invalid.next_name().is_err());

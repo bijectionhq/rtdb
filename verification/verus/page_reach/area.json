@@ -59,6 +59,7 @@
     "proof::visits::visit": "verification/verus/page_reach/visits.rs",
     "proof::visits::prefix": "verification/verus/page_reach/visits.rs",
     "proof::visits::projection": "verification/verus/page_reach/visits.rs",
+    "proof::readback::representable": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::readback::valid_count": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::readback::child": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::readback::fresh": "rust/crates/fold-persisted/src/catalog/readback.rs",
@@ -128,6 +129,23 @@
     "proof::mounted::sibling": "verification/verus/page_reach/mounted.rs"
   },
   "controls": {
+    "spent_directory": {
+      "defect": "Read every nonempty inventory even when the source has exhausted the namespace.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/names.rs",
+          "find": "if !readback::representable(base) {",
+          "replace": "if !readback::representable(base) && seen.len() == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/names.rs",
+          "function": "resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "private_root": {
       "defect": "Permit a key whose first component belongs to the key home.",
       "mutate": [
@@ -762,7 +780,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
-          "find": "if *next >= PAGE_CAPACITY { return None; }",
+          "find": "if !representable(*next) { return None; }",
           "replace": "if *next > PAGE_CAPACITY { return None; }"
         }
       ],

@@ -1550,6 +1550,9 @@ Reincarnation rejects the same catalog identity before zeroing the child counter
 The [unit store](../../rust/crates/unit-store/src/retirement.rs) keeps admission names even for unfinished sends and retired objects.
 The production `observe` callback accepts arbitrary raw names, including repetitions, malformed rows and foreign spaces.
 For every proposed bound, `resume` proves that the resulting count is at most that bound exactly when the bound covers the source and every local child in the raw listing.
+For a full source `resume` also proves that zero raw observations suffice, irrespective of the entire destination directory.
+Otherwise it counts every raw input, even when the cursor saturates partway through.
+The production projection uses the same `representable` test as allocation and refuses counts above capacity.
 `after_listing` proves that a successful issue from this or any later cursor emits a key distinct from every raw name in the listing.
 Only a complete stable inventory supports that conclusion about all prior sends.
 The [shared sequence codec](../../rust/crates/value/src/ordered_hex/fixed.rs) maps each 64-bit position to exactly sixteen lowercase ASCII hexadecimal digits.

@@ -128,7 +128,9 @@ Reincarnation resets the counter only on a distinct child identity.
 A projection rebuilding the catalog keeps the version line and starts from at least the source counter.
 Before an upload, the unit store registers the physical name in a permanent admission record.
 That name remains spent when a send stops early or a later retirement clears its bytes.
-The [projection](../../rust/crates/writer/src/pipeline/fork.rs) visits these records in the destination catalog directory on each attempt.
+The [projection](../../rust/crates/writer/src/pipeline/fork.rs) visits these records in the destination catalog directory whenever its source has a slot left.
+A full source count covers every possible destination reservation and needs no request.
+A count above capacity refuses before listing.
 The next count is the greater of the source count and one past the largest observed child ordinal.
 The [catalog address codec](../../rust/crates/fold-persisted/src/catalog/pages/address.rs) builds one directory for publication, collection, disposal and admission recovery.
 This directory occupies 72 bytes including the 64 lowercase digits of the space.
@@ -140,8 +142,11 @@ Every subsequent allocation in that space emits a name outside the listing, rega
 A stable, complete listing covers every previous attempt.
 A concurrent creator can still win after discovery, in which case conflicting bytes fail the immutable create.
 A failed inventory read aborts before the first projected file.
-For n admission names in p listing pages, recovery examines n names and requests p pages.
-It holds one listing page, the cursor and p continuation tokens for cycle detection.
+Once a listing starts, recovery examines all n admission names and requests all p pages, even if it observes the last ordinal early.
+This preserves failures from the entire listing.
+The [adaptive scan bound](../../verification/rtdb/RTDB/Reclaim/CatalogInventory.lean) explains why an unobserved cell can change the cursor whenever the current count is below that cell's ceiling.
+Independent cells with only the namespace limit as a bound force a full scan on every run with room left.
+A successful scan retains one page at a time, the cursor and up to p - 1 distinct continuation tokens for cycle detection.
 Ordinary replay and flush use the catalog counter without this inventory read.
 In particular, a writerless recovery cannot issue a child key still held by its source root.
 Each table or census directory checks the leaf tag on every reference and a strictly smaller sequence in its own space.

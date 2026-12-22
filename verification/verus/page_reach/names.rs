@@ -224,13 +224,25 @@ spec fn covers(directory: Seq<u8>, seen: Seq<Vec<u8>>, end: int, bound: u64) -> 
     forall|i: int| 0 <= i < end ==> address::covered(directory, (#[trigger] seen[i])@, bound)
 }
 
-fn resume(directory: &[u8], base: u64, seen: &[Vec<u8>], bound: u64) -> (out: u64)
+fn resume(directory: &[u8], base: u64, seen: &[Vec<u8>], bound: u64) -> (out: (u64, usize))
     requires directory.len() == 72, base <= 0x4000_0000_0000_0000u64,
     ensures
-        base <= out <= 0x4000_0000_0000_0000u64,
-        (out <= bound) == (base <= bound && covers(directory@, seen@, seen@.len() as int, bound)),
-        covers(directory@, seen@, seen@.len() as int, out),
+        base <= out.0 <= 0x4000_0000_0000_0000u64,
+        (out.0 <= bound) == (base <= bound && covers(directory@, seen@, seen@.len() as int, bound)),
+        covers(directory@, seen@, seen@.len() as int, out.0),
+        out.1 == if base == 0x4000_0000_0000_0000u64 { 0usize } else { seen.len() },
 {
+    if !readback::representable(base) {
+        proof {
+            assert forall|j: int| 0 <= j < seen.len() implies
+                address::covered(directory@, (#[trigger] seen@[j])@, base) by {}
+            if base <= bound {
+                assert forall|j: int| 0 <= j < seen.len() implies
+                    address::covered(directory@, (#[trigger] seen@[j])@, bound) by {}
+            }
+        }
+        return (base, 0);
+    }
     let mut next = base;
     let mut i = 0;
     while i < seen.len()
@@ -252,7 +264,7 @@ fn resume(directory: &[u8], base: u64, seen: &[Vec<u8>], bound: u64) -> (out: u6
         next = now;
         i += 1;
     }
-    next
+    (next, i)
 }
 
 // From that cursor or any later cursor, a successful issue writes bytes
@@ -261,7 +273,7 @@ fn after_listing(space: &[u8; 32], base: u64, seen: &[Vec<u8>], limit: u64, late
     requires base <= 0x4000_0000_0000_0000u64,
 {
     let directory = address::prefix(space);
-    let cursor = resume(&directory, base, seen, limit);
+    let (cursor, _) = resume(&directory, base, seen, limit);
     let mut next = if later > cursor { later } else { cursor };
     if let Some(issued) = readback::issue(&mut next) {
         let bytes = address::key(space, issued, None);

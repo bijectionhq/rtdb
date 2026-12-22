@@ -31,7 +31,7 @@ pub(super) fn valid_count(next: u64) -> bool {
         },
 ))]
 pub(super) fn issue(next: &mut u64) -> Option<u64> {
-    if *next >= PAGE_CAPACITY { return None; }
+    if !representable(*next) { return None; }
     let seq = LEAF_PAGE_SEQ + *next;
     *next += 1;
     Some(seq)
@@ -103,6 +103,7 @@ pub(super) fn sequence(through: u64) -> u64 {
     seq
 }
 
+/// A top cut and a child ordinal both have exactly 62 available bits.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (through < 0x4000_0000_0000_0000u64),
 ))]
