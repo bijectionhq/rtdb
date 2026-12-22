@@ -128,14 +128,14 @@ pub(super) enum WriterControl {
     CheckRestoreAtHead { log: DatabaseLog, to: TerminalCut, reply: Reply<bool> },
     RestoreColdCut {
         custody_edep: Option<u64>,
-        standing: Option<bytes::Bytes>,
+        standing: Option<crate::JudgedStanding>,
         log: DatabaseLog,
         to: TerminalCut,
         expected: HeadVersion,
         scope: RestoreScopeChange,
         reply: Reply<(Versioned<Head>, Option<RecordedRestore>)>,
     },
-    SettleStandingRestore { log: DatabaseLog, standing: Option<bytes::Bytes>, reply: Reply<Option<RecordedRestore>> },
+    SettleStandingRestore { log: DatabaseLog, standing: Option<crate::JudgedStanding>, reply: Reply<Option<RecordedRestore>> },
     GiveUpLostRestore { log: DatabaseLog, evidence: logkeeper_contract::LossEvidence, reply: Reply<bool> },
     RestoreCold { log: DatabaseLog, time: Timestamp, expected: HeadVersion, reply: Reply<(Versioned<Head>, Restored)> },
     RecordedCensusAt { time: Option<Timestamp>, reply: Reply<(Aggregate, Timestamp)> },
@@ -1377,7 +1377,7 @@ impl WriterHandle {
 
     pub async fn restore_cold_cut(
         &self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange, custody_edep: Option<u64>,
-        standing: Option<bytes::Bytes>,
+        standing: Option<crate::JudgedStanding>,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
         let log = log.clone();
         self.call_control(|reply| WriterControl::RestoreColdCut { log, to, expected, scope, custody_edep, standing, reply }).await
@@ -1385,7 +1385,7 @@ impl WriterHandle {
 
     /// Ends the restore that another caller left pending on the parked head of `log`'s database, and answers the rewind it
     /// finished. `None` leaves the head without a pending restore too.
-    pub async fn settle_standing_restore(&self, log: &DatabaseLog, standing: Option<bytes::Bytes>) -> Result<Option<RecordedRestore>> {
+    pub async fn settle_standing_restore(&self, log: &DatabaseLog, standing: Option<crate::JudgedStanding>) -> Result<Option<RecordedRestore>> {
         let log = log.clone();
         self.call_control(|reply| WriterControl::SettleStandingRestore { log, standing, reply }).await
     }

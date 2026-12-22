@@ -354,6 +354,8 @@ impl HeadAuthority for Trace {
     }
 
     async fn derive(&self, db: Db, disposition: Disposition) -> Result<DueSet> {
+        // A pending restore still changes the dues of a head that lives on.
+        if !matches!(disposition, Disposition::Ended(_)) { self.require_visible_head()?; }
         self.derived.lock().push((db, disposition));
         Ok(DueSet::empty())
     }
@@ -1865,10 +1867,10 @@ async fn a_wake_seats_at_the_standing_floor_and_reports_the_seat_before_hygiene(
     assert_eq!(*trace.derived.lock(), vec![(db, Disposition::Serving)]);
 }
 
-/// The caller that began the restore is gone. A read shows that the head is hidden and ends nothing; a wake, a restore and
-/// a drop each settle the restore before they read the head.
+/// The caller that began the restore is gone. A read shows that the head is hidden and ends nothing; a wake, a restore, a
+/// suspension, a resume and a drop each settle the restore before they read the head.
 #[tokio::test]
-async fn a_wake_a_restore_and_a_drop_settle_the_restore_another_caller_left() {
+async fn an_act_settles_the_restore_another_caller_left() {
     use crate::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer};
 
     let db = Db(Uuid::from_u128(100));
@@ -1889,6 +1891,22 @@ async fn a_wake_a_restore_and_a_drop_settle_the_restore_another_caller_left() {
 
     let (_, acts, _) = hidden();
     acts.restore(db, restore_to(db, 6, 1)).await.unwrap();
+
+    let identity = SuspensionId {
+        database_id: db.0, writer_epoch: 4, retry_key: b"freeze".to_vec(),
+        began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner"),
+    };
+    let (trace, acts, _) = hidden();
+    let suspended = acts.act(LifecycleAct::Suspend { db, identity: identity.clone() }).await.unwrap();
+    assert!(matches!(suspended, LifecycleOutcome::Suspended { identity: held, .. } if held == identity));
+    assert!(!*trace.pending_restore.lock(), "the dues are read from the head that the suspension seals over");
+
+    let (trace, acts, _) = hidden();
+    let unsuspended = acts.act(LifecycleAct::Resume {
+        db, suspension: lifts(4, b"freeze"), expected_cut: TerminalCut { position: 10, time_micros: None }, order: test_resume_order(1),
+    }).await.unwrap_err();
+    assert_eq!(unsuspended.code, STANDING_STATE, "a resume answers for the head that the restore left, and not that it is hidden");
+    assert!(!*trace.pending_restore.lock());
 
     let (trace, acts, _) = hidden();
     let read = acts.read(LifecycleRead::Suspension { db }).await.unwrap();

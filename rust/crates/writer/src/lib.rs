@@ -36,7 +36,7 @@ use pipeline::test_support;
 extern crate self as rtdb_writer;
 #[cfg(test)]
 use pipeline::test_support::cell_logs;
-pub use pipeline::restore::{BIRTH_EVIDENCE_MISSING, RecordedHeadRestore, RecordedRestore, Restored};
+pub use pipeline::restore::{BIRTH_EVIDENCE_MISSING, JudgedStanding, RecordedHeadRestore, RecordedRestore, Restored};
 
 pub mod record_protection;
 pub use record_protection::DomainRecordKeys;

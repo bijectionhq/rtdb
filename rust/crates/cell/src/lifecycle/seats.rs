@@ -43,7 +43,7 @@ use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, HEAD_MOVED, NOT_HELD, Result};
 use rtdb_value::timestamp::Timestamp;
-use rtdb_writer::{Role, Roll, SeatGrant, runtime::ReadPipeline};
+use rtdb_writer::{JudgedStanding, Role, Roll, SeatGrant, runtime::ReadPipeline};
 use sha2::{Digest, Sha256};
 
 use rtdb_format::census::CensusRegister;

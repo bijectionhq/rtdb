@@ -16,6 +16,7 @@
         "the saved restore receipt binds its marker digest to the authenticated frame": "\\|\\|\\s+sealed_restore\\.sealed\\s+!=\\s+seal\\s+\\|\\|\\s+sealed_restore\\.frame\\.opening\\.header\\.digest\\(\\)\\s+!=\\s+recorded\\.marker\\.frame_digest",
         "a restore that a declared loss gives up is recorded under its own key before its mark is released": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+stored\\s+\\{[\\s\\S]*?publication\\.keys\\.publish\\(\\)\\.await\\?;\\s+let\\s+segment\\s+=\\s+lost\\.segment\\.id;\\s+lost\\.release\\(\\)\\.await\\?;[\\s\\S]*?if\\s+self\\.database\\.fork_history\\(\\)\\.given_up\\(committed\\.retry\\)\\.await\\?\\s+\\{\\s+committed\\.finish_giving_up\\(\\)\\.await\\?;\\s+return\\s+Ok\\(None\\);",
         "only a restore whose record is committed is finished for another caller, by the order its own record carries": "let\\s+Some\\(committed\\)\\s+=\\s+log\\.end_unrecorded_restore\\(\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};\\s+let\\s+party\\s+=\\s+self\\.database\\.take_restore_hold_party\\(\\)\\.await\\?;[\\s\\S]*?self\\.finish_committed_restore\\(log,\\s+committed,\\s+standing\\)[\\s\\S]*?let\\s+rtdb_log::CommittedRestore\\s+\\{\\s+retry,\\s+predecessor_epoch,\\s+base,\\s+working,\\s+claim,\\s+\\.\\.\\s+\\}\\s+=\\s+committed;[\\s\\S]*?self\\.committed_order\\(\\&private,\\s+\\&base,\\s+\\&segment\\)\\.await\\?[\\s\\S]*?let\\s+held\\s+=\\s+HeldRestore\\s+\\{\\s+base,\\s+working,\\s+claim:\\s+Some\\(claim\\),\\s+saved,\\s+saved_head,\\s+standing\\s+\\};\\s+self\\.restore_held\\(log,\\s+held,\\s+to,\\s+scope,\\s+custody_edep\\)",
+        "a restore records nothing over a parked base whose standing another act changed after the order was judged": "Some\\(JudgedStanding \\{ found, next \\}\\) => \\{\\s+if log\\.control_annex\\(base\\)\\.await\\.map_err\\(log_anomaly\\)\\? != found \\{ return Err\\(head_moved\\(\\)\\); \\}\\s+next\\s+\\}[\\s\\S]*?let placed = Placed::over\\(base, scope, standing\\)\\?;",
         "an error after the record says that the restore may have been applied": "return\\s+self\\.expose_parked_restore\\(log,\\s+base,\\s+working,\\s+to,\\s+scope,\\s+saved,\\s+saved_head\\)\\.await\\s+\\.map_err\\(Anomaly::with_prior_use_unknown\\);[\\s\\S]*?self\\.expose_landed_restore\\(\\(ordinary_log,\\s+log\\),\\s+\\&base,\\s+landed,\\s+prepared,\\s+saved\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)"
       }
     },
@@ -131,11 +132,19 @@
     },
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
+      ],
+      "require": {
+        "a suspension and a resume end a pending restore before they read the dues of the head": "LifecycleAct::Suspend \\{ db, identity \\} => \\{(?:\\s*//[^\\n]*)*\\s+self\\.settle_hidden_restore\\(db\\)\\.await\\?;\\s+let parked = self\\.heads\\.derive\\([\\s\\S]*?LifecycleAct::Resume \\{ db, suspension, expected_cut, order \\} => \\{\\s+self\\.settle_hidden_restore\\(db\\)\\.await\\?;\\s+let serving = self\\.heads\\.derive\\("
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/seats/restore.rs"
       ],
       "require": {
-        "the commits are judged again on the parked head that the restore replaces, because the writer committed until its park": "let last_commit = self\\.restore_frontier\\(db, HeadVersion\\(version\\)\\)\\.await\\?\\.last_commit;\\s+if !admitted\\.covers\\(db\\.0\\.as_u128\\(\\), standing\\.is_some\\(\\), last_commit\\.0\\) \\{\\s+return Err\\(later_commit\\(db, last_commit\\)\\);\\s+\\}[\\s\\S]*?reader\\.restore_cold_cut\\(",
-        "the restored head ends the suspension that admitted it, and every finisher derives that from the parked base alone": "let\\s+standing\\s+=\\s+restored_standing\\(\\&log,\\s+\\&observed\\.head,\\s+observed\\.writer_epoch\\)\\.await\\?;\\s+if\\s+admitted\\.database\\(\\)\\s+!=\\s+db\\.0\\.as_u128\\(\\)\\s+\\|\\|\\s+admitted\\.ends_suspension\\(\\)\\s+!=\\s+standing\\.is_some\\(\\)\\s+\\{[\\s\\S]*?reader\\.restore_cold_cut\\(\\&log,\\s+to,\\s+HeadVersion\\(version\\),\\s+scope_change,\\s+custody_edep,\\s+standing\\)\\.await\\?;[\\s\\S]*?let\\s+standing\\s+=\\s+restored_standing\\(\\&log,\\s+\\&base\\.head,\\s+base\\.writer_epoch\\)\\.await\\?;[\\s\\S]*?reader\\.settle_standing_restore\\(\\&log,\\s+standing\\)\\.await\\?[\\s\\S]*?Standing::read_live\\(log,\\s+base\\)\\.await\\?\\.after_restore\\(writer_epoch\\)\\?"
+        "the commits are judged again on the parked head that the restore replaces, because the writer committed until its park": "let last_commit = self\\.restore_frontier\\(db, HeadVersion\\(version\\)\\)\\.await\\?\\.last_commit;\\s+if !admitted\\.covers\\(db\\.0\\.as_u128\\(\\), standing\\.next\\.is_some\\(\\), last_commit\\.0\\) \\{\\s+return Err\\(later_commit\\(db, last_commit\\)\\);\\s+\\}[\\s\\S]*?reader\\.restore_cold_cut\\(",
+        "the restored head ends the suspension that admitted it, and every finisher derives that from the parked base alone": "let\\s+standing\\s+=\\s+restored_standing\\(\\&log,\\s+\\&observed\\.head,\\s+observed\\.writer_epoch\\)\\.await\\?;\\s+if\\s+admitted\\.database\\(\\)\\s+!=\\s+db\\.0\\.as_u128\\(\\)\\s+\\|\\|\\s+admitted\\.ends_suspension\\(\\)\\s+!=\\s+standing\\.next\\.is_some\\(\\)\\s+\\{[\\s\\S]*?reader\\.restore_cold_cut\\(\\&log,\\s+to,\\s+HeadVersion\\(version\\),\\s+scope_change,\\s+custody_edep,\\s+Some\\(standing\\)\\)\\.await\\?;[\\s\\S]*?let\\s+standing\\s+=\\s+restored_standing\\(\\&log,\\s+\\&base\\.head,\\s+base\\.writer_epoch\\)\\.await\\?;[\\s\\S]*?reader\\.settle_standing_restore\\(\\&log,\\s+Some\\(standing\\)\\)\\.await\\?[\\s\\S]*?Standing::read_live\\(log,\\s+base\\)\\.await\\?\\.after_restore\\(writer_epoch\\)\\?"
       }
     },
     {

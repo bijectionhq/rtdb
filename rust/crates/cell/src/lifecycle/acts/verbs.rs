@@ -62,10 +62,13 @@ impl LifecycleActs {
                 self.restore(db, super::RestoreOrder { target, statement, sender, keep_as, window, retry_digest, custody_edep }).await
             }
             LifecycleAct::Suspend { db, identity } => {
+                // The dues are those of the head that the act seals over. A pending restore still changes them.
+                self.settle_hidden_restore(db).await?;
                 let parked = self.heads.derive(db, Disposition::Parked).await?;
                 self.suspend(db, identity, parked).await
             }
             LifecycleAct::Resume { db, suspension, expected_cut, order } => {
+                self.settle_hidden_restore(db).await?;
                 let serving = self.heads.derive(db, Disposition::Serving).await?;
                 self.resume(db, &suspension, expected_cut, order, serving).await
             }

@@ -37,6 +37,16 @@ use rtdb_tx::log_entry::{DecodedEntry, RecordLog};
 
 use rtdb_tx::replay::Committed;
 
+/// The standing of the head that a restore was judged over, and the one that its restored head carries. The cell owns the
+/// encoding.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JudgedStanding {
+    /// The parked base still carries exactly these bytes when the restore hides it, or nothing is restored.
+    pub found: bytes::Bytes,
+    /// Replaces `found` in the write that shows the restored head. `None` keeps it.
+    pub next: Option<bytes::Bytes>,
+}
+
 /// How long a pending restore may stand before its due finishes it. A live restore takes far less, and a due that another
 /// node fires earlier would end one that has not reserved its segment.
 const RESTORE_REVIEW_MICROS: i64 = 300_000_000;
@@ -371,8 +381,8 @@ struct HeldRestore<'a> {
     claim: Option<rtdb_log::scoped_head::RestoreClaim<'a>>,
     saved: Option<RecordedRestore>,
     saved_head: Option<RecordedHeadRestore>,
-    /// The standing of the restored head, where it is not the standing of the parked base.
-    standing: Option<bytes::Bytes>,
+    /// `None` where the caller judged no standing, which keeps the one of the parked base.
+    standing: Option<JudgedStanding>,
 }
 
 /// Where a restore record goes over its parked base.
@@ -380,6 +390,7 @@ struct Placed {
     scope: RestoreScopeChange,
     epoch: AppendAuthority,
     at: Lsn,
+    /// The standing of the restored head, where it is not the standing of the parked base.
     standing: Option<bytes::Bytes>,
 }
 
@@ -708,11 +719,12 @@ impl Forks<'_> {
 
     /// The private segment's only batch is the restore record. A retry fences the segment, then reads back any record
     /// the fence recovered. The cut proof and the Exact marker are durable before the successor becomes visible.
-    /// `standing` replaces the standing of the parked base in the write that shows the restored head. Whoever finishes the
-    /// restore later must name the same one, so it may follow from nothing but the parked base.
+    /// `standing` is what the caller judged, and what the write that shows the restored head puts in its place. A base that
+    /// another act suspended, resumed or marked since is not restored. Whoever finishes the restore later must name the same
+    /// standing, so it may follow from nothing but the parked base.
     pub async fn restore_cold_cut(
         &mut self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
-        custody_edep: Option<u64>, standing: Option<bytes::Bytes>,
+        custody_edep: Option<u64>, standing: Option<JudgedStanding>,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
         // §2.10-H.19 G10: a parked issuer's restore takes `HOLD(lineage)` as an awake one's does.
         let party = self.database.take_restore_hold_party().await?;
@@ -728,7 +740,7 @@ impl Forks<'_> {
     ///
     /// Answers the rewind this call finished. The timers of the restored head stand before that head is public. Its caller
     /// withdraws those that the restore undid, as the first caller did.
-    pub async fn settle_standing_restore(&mut self, log: &DatabaseLog, standing: Option<bytes::Bytes>) -> Result<Option<RecordedRestore>> {
+    pub async fn settle_standing_restore(&mut self, log: &DatabaseLog, standing: Option<JudgedStanding>) -> Result<Option<RecordedRestore>> {
         let Some(committed) = log.end_unrecorded_restore().await? else { return Ok(None) };
         let party = self.database.take_restore_hold_party().await?;
         let finished = Box::pin(self.finish_committed_restore(log, committed, standing)).await;
@@ -783,7 +795,7 @@ impl Forks<'_> {
     }
 
     async fn finish_committed_restore(
-        &mut self, log: &DatabaseLog, committed: rtdb_log::CommittedRestore<'_>, standing: Option<bytes::Bytes>,
+        &mut self, log: &DatabaseLog, committed: rtdb_log::CommittedRestore<'_>, standing: Option<JudgedStanding>,
     ) -> Result<Option<RecordedRestore>> {
         if self.database.seat.phase.writer().is_some() {
             return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE, "An awake writer restores with restore_to"));
@@ -841,7 +853,7 @@ impl Forks<'_> {
 
     async fn restore_private(
         &mut self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
-        custody_edep: Option<u64>, standing: Option<bytes::Bytes>,
+        custody_edep: Option<u64>, standing: Option<JudgedStanding>,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
         if self.database.seat.phase.writer().is_some() {
             return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE, "An awake writer restores with restore_to"));
@@ -1067,9 +1079,18 @@ impl Forks<'_> {
     /// base, which [`RestoreAttempt::finish`] does for every one of them.
     async fn prepare_restore(
         &mut self, log: &DatabaseLog, attempt: &mut RestoreAttempt<'_>, base: &Versioned<Head>, to: TerminalCut,
-        scope: RestoreScopeChange, custody_edep: Option<u64>, standing: Option<bytes::Bytes>,
+        scope: RestoreScopeChange, custody_edep: Option<u64>, standing: Option<JudgedStanding>,
     ) -> Unsent<Prepared> {
         let ended: Result<RestoreStep<Prepared>> = async {
+            // An annex write moves a parked head without a seal, and the claim admits such a base. Nobody writes the base once it
+            // is hidden, so an act that landed after the order was judged is seen here, before anything is recorded.
+            let standing = match standing {
+                Some(JudgedStanding { found, next }) => {
+                    if log.control_annex(base).await.map_err(log_anomaly)? != found { return Err(head_moved()); }
+                    next
+                }
+                None => None,
+            };
             let placed = Placed::over(base, scope, standing)?;
             let opened = self.open_restore_base(log, base).await?;
             // The register's own refusal would come once the record is committed and the head Cold, where every retry meets it.

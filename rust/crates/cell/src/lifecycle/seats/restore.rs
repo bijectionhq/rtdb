@@ -68,12 +68,12 @@ impl Seats {
         }
         let log = self.log(db);
         let standing = restored_standing(&log, &observed.head, observed.writer_epoch).await?;
-        if admitted.database() != db.0.as_u128() || admitted.ends_suspension() != standing.is_some() {
+        if admitted.database() != db.0.as_u128() || admitted.ends_suspension() != standing.next.is_some() {
             return Err(head_moved(db, "the standing that admitted the restore changed"));
         }
         // The writer committed until its park, so the commits are judged again on the head that the restore replaces.
         let last_commit = self.restore_frontier(db, HeadVersion(version)).await?.last_commit;
-        if !admitted.covers(db.0.as_u128(), standing.is_some(), last_commit.0) {
+        if !admitted.covers(db.0.as_u128(), standing.next.is_some(), last_commit.0) {
             return Err(later_commit(db, last_commit));
         }
         // The writer compares a named time with the recorded one before it writes the restore record.
@@ -96,7 +96,7 @@ impl Seats {
             kept_database: kept.map(|k| k.0.into_bytes()),
         };
         let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
-        let (head, restored) = reader.restore_cold_cut(&log, to, HeadVersion(version), scope_change, custody_edep, standing).await?;
+        let (head, restored) = reader.restore_cold_cut(&log, to, HeadVersion(version), scope_change, custody_edep, Some(standing)).await?;
         if restored.is_some() {
             self.reconcile_restored_row_deadlines(db).await?;
         }
@@ -116,7 +116,7 @@ impl Seats {
         }.map_err(log_error)?;
         let standing = restored_standing(&log, &base.head, base.writer_epoch).await?;
         let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
-        if reader.settle_standing_restore(&log, standing).await?.is_some() {
+        if reader.settle_standing_restore(&log, Some(standing)).await?.is_some() {
             self.reconcile_restored_row_deadlines(db).await?;
         }
         Ok(())
@@ -315,10 +315,11 @@ impl Seats {
     }
 }
 
-/// The standing bytes of a restored head that replaces the parked `base` of `writer_epoch`. `None` keeps the standing of the
-/// base. Every caller that shows this restore computes the same answer, since nothing else goes in.
-async fn restored_standing(log: &DatabaseLog, base: &Versioned<Head>, writer_epoch: u64) -> Result<Option<Bytes>> {
-    Standing::read_live(log, base).await?.after_restore(writer_epoch)?.map(|next| next.encode()).transpose()
+/// The standing of the parked `base` of `writer_epoch`, and the one of a restored head that replaces it. Every caller that
+/// shows this restore computes the same answer, since nothing else goes in.
+async fn restored_standing(log: &DatabaseLog, base: &Versioned<Head>, writer_epoch: u64) -> Result<JudgedStanding> {
+    let next = Standing::read_live(log, base).await?.after_restore(writer_epoch)?.map(|next| next.encode()).transpose()?;
+    Ok(JudgedStanding { found: log.control_annex(base).await.map_err(log_error)?, next })
 }
 
 #[cfg(test)]

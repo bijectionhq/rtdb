@@ -1422,8 +1422,17 @@ async fn stamped_head_restore_appends_one_beacon_and_replays_its_receipt() {
         assert!(attempt.finish(Unsent::<()>::of(Ok(RestoreStep::Unchanged))).await.unwrap().is_none());
         assert_eq!(handle.head().await.unwrap(), base);
     }
+    // A suspension of a parked head writes its annex alone, so it can land between the judgment of the order and its claim.
+    let judged = |found| Some(crate::JudgedStanding { found, next: None });
+    let another = judged(bytes::Bytes::from_static(b"the standing before another act"));
+    let moved = reader.forks().restore_cold_cut(&handle, to, base.version, scope.clone(), None, another).await.unwrap_err();
+    assert_eq!(moved.code, crate::errors::RESTORE_HEAD_MOVED);
+    let pending = handle.scoped_heads.as_ref().unwrap().restore_state(&handle.db, scope.retry_digest, epoch).await.unwrap();
+    assert!(pending.is_none(), "the refused order leaves the head visible");
+    assert_eq!(handle.head().await.unwrap(), base);
     let cover = 11;
-    let (head, rewind) = reader.forks().restore_cold_cut(&handle, to, base.version, scope.clone(), Some(cover.clone())).await.unwrap();
+    let found = judged(handle.control_annex(&base).await.unwrap());
+    let (head, rewind) = reader.forks().restore_cold_cut(&handle, to, base.version, scope.clone(), Some(cover), found).await.unwrap();
     assert!(rewind.is_none());
     assert_eq!(head.value.recorded(), at);
     assert_eq!(handle.observe_head().await.unwrap().writer_epoch, epoch);
