@@ -29,6 +29,7 @@ use crate::{
         equijoin::SIDE_LIMIT,
     },
     read::{AdapterOrigin, AdapterRow, Described},
+    request_limit::ranked_window,
 };
 
 pub use super::fused_top_k::{
@@ -726,16 +727,11 @@ impl RankedStateSpec {
                 if !(2..=MAX_FUSE_COMPONENTS).contains(&legs.len())
                     || *limit == 0
                     || *limit > RANKED_PAGE_LIMIT
-                    || *lookahead == 0
                 {
                     return Err(RefillReason::InvalidSeed);
                 }
-                if RANKED_PAGE_LIMIT
-                    .checked_add(*lookahead)
-                    .is_none_or(|cap| cap > MAX_MAINTAINED_TOP_K)
-                {
-                    return Err(RefillReason::MemoryBound);
-                }
+                // A fused leg may keep up to the whole ranked page.
+                validate_window(RANKED_PAGE_LIMIT, *lookahead)?;
                 validate_ranked_projection(projection)?;
                 if !crate::query::valid_weights(legs.iter().map(|leg| leg.weight)) {
                     return Err(RefillReason::InvalidSeed);
@@ -1281,16 +1277,22 @@ impl RankedSeedSession {
                 return INITIAL_DESCRIBE_PAGE_BYTES.min(cap);
             }
             SeedLegState::Spatial { limit, lookahead, items, .. } => {
-                let target = limit.saturating_add(*lookahead).saturating_add(1);
-                (target.saturating_sub(items.len()).max(1), items.len())
+                let Some((_, read)) = ranked_window(*limit, *lookahead) else {
+                    return INITIAL_SEED_PAGE_BYTES.min(cap);
+                };
+                (read.saturating_sub(items.len()).max(1), items.len())
             }
             SeedLegState::Vector { limit, lookahead, items, .. } => {
-                let target = limit.saturating_add(*lookahead).saturating_add(1);
-                (target.saturating_sub(items.len()).max(1), items.len())
+                let Some((_, read)) = ranked_window(*limit, *lookahead) else {
+                    return INITIAL_SEED_PAGE_BYTES.min(cap);
+                };
+                (read.saturating_sub(items.len()).max(1), items.len())
             }
             SeedLegState::Text { limit, lookahead, items, .. } => {
-                let target = limit.saturating_add(*lookahead).saturating_add(1);
-                (target.saturating_sub(items.len()).max(1), items.len())
+                let Some((_, read)) = ranked_window(*limit, *lookahead) else {
+                    return INITIAL_SEED_PAGE_BYTES.min(cap);
+                };
+                (read.saturating_sub(items.len()).max(1), items.len())
             }
             SeedLegState::PartnerRows { partner, by_row, .. } => {
                 let target = partner.max_total_partner_rows.max(1);
@@ -3151,7 +3153,7 @@ fn ingest_ranked_page_inner(
             }
             *pages_fetched += 1;
             check_or_bind_version(version, &meta.index_version)?;
-            let target = limit.checked_add(*lookahead).ok_or(RefillReason::MemoryBound)?;
+            let (target, _) = ranked_window(*limit, *lookahead).ok_or(RefillReason::MemoryBound)?;
             let mut prev_rk = items
                 .last()
                 .map(|(k, s, _)| RankedKey::new(TopKOrder::Ascending, *s, k.clone()));
@@ -3247,7 +3249,7 @@ fn ingest_ranked_page_inner(
                 Some(_) => {}
                 None => *served = Some(vec_served),
             }
-            let target = limit.checked_add(*lookahead).ok_or(RefillReason::MemoryBound)?;
+            let (target, _) = ranked_window(*limit, *lookahead).ok_or(RefillReason::MemoryBound)?;
             let mut prev_rk = items
                 .last()
                 .map(|(k, s, _)| RankedKey::new(TopKOrder::Ascending, *s, k.clone()));
@@ -3346,7 +3348,7 @@ fn ingest_ranked_page_inner(
                 }
             }
             let stats_ref = statistics.as_ref().expect("bound text statistics");
-            let target = limit.checked_add(*lookahead).ok_or(RefillReason::MemoryBound)?;
+            let (target, _) = ranked_window(*limit, *lookahead).ok_or(RefillReason::MemoryBound)?;
             let mut prev_rk = items.last().map(|(k, cand, _)| {
                 let s = score_text_candidate(stats_ref, terms, cand);
                 RankedKey::new(TopKOrder::Descending, s, k.clone())
@@ -3416,10 +3418,7 @@ fn validate_window(limit: usize, lookahead: usize) -> Result<(), RefillReason> {
     if limit == 0 || lookahead == 0 {
         return Err(RefillReason::InvalidSeed);
     }
-    if limit
-        .checked_add(lookahead)
-        .is_none_or(|cap| cap > MAX_MAINTAINED_TOP_K)
-    {
+    if ranked_window(limit, lookahead).is_none_or(|(kept, _)| kept > MAX_MAINTAINED_TOP_K) {
         return Err(RefillReason::MemoryBound);
     }
     Ok(())
@@ -3470,11 +3469,8 @@ impl TextLegSpec {
 }
 
 fn page_limit_for(limit: usize, lookahead: usize, max_page: usize) -> Result<u32, RefillReason> {
-    let need = limit
-        .checked_add(lookahead)
-        .and_then(|t| t.checked_add(1))
-        .ok_or(RefillReason::MemoryBound)?;
-    u32::try_from(need.min(max_page)).map_err(|_| RefillReason::MemoryBound)
+    let (_, read) = ranked_window(limit, lookahead).ok_or(RefillReason::MemoryBound)?;
+    u32::try_from(read.min(max_page)).map_err(|_| RefillReason::MemoryBound)
 }
 
 fn build_seed_legs(

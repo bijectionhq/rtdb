@@ -1,5 +1,5 @@
 {
-  "summary": "Every typed page (answer rows, ranked hits, change groups and change bytes) is sized by one rule: a zero request asks for the page bound, any other request is cut to it, so a page never exceeds its bound or a nonzero request and is never empty under a positive bound (RTDB Read.Changes requestLimit, limitedPage_progress); a protocol page request is admitted by the refusing form: zero takes the page default, past the bound is refused, otherwise exact (admittedLimit).",
+  "summary": "Every typed page (answer rows, ranked hits, change groups and change bytes) is sized by one rule: a zero request asks for the page bound, any other request is cut to it, so a page never exceeds its bound or a nonzero request and is never empty under a positive bound (RTDB Read.Changes requestLimit, limitedPage_progress); a protocol page request is admitted by the refusing form: zero takes the page default, past the bound is refused, otherwise exact (admittedLimit). A maintained ranked leg keeps limit + lookahead hits and reads one past them, refused when the read leaves usize (rankedKept, rankedRead_tells_more).",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -20,7 +20,11 @@
     "proof::laws::a_request_past_the_bound_is_refused": "verification/verus/request_limit/laws.rs",
     "proof::laws::a_zero_request_takes_the_fallback": "verification/verus/request_limit/laws.rs",
     "proof::laws::an_admitted_request_is_exact": "verification/verus/request_limit/laws.rs",
-    "proof::laws::an_admitted_page_never_exceeds_its_bound": "verification/verus/request_limit/laws.rs"
+    "proof::laws::an_admitted_page_never_exceeds_its_bound": "verification/verus/request_limit/laws.rs",
+    "proof::request_limit::ranked_window": "rust/crates/typed/src/request_limit.rs",
+    "proof::laws::a_window_reads_one_past_what_it_keeps": "verification/verus/request_limit/laws.rs",
+    "proof::laws::a_bounded_window_is_never_refused": "verification/verus/request_limit/laws.rs",
+    "proof::laws::an_overflowing_window_is_refused": "verification/verus/request_limit/laws.rs"
   },
   "controls": {
     "zero_reads_as_an_empty_page": {
@@ -156,6 +160,67 @@
         {
           "file": "verification/verus/request_limit/laws.rs",
           "function": "an_admitted_page_never_exceeds_its_bound",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "window_reads_only_what_it_keeps": {
+      "defect": "The window reads no hit past what it keeps, so a leg cannot tell an exhausted index from one with more hits.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/request_limit.rs",
+          "find": "        Some((kept, kept + 1))\n",
+          "replace": "        Some((kept, kept))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/request_limit.rs",
+          "function": "ranked_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_admits_an_overflowing_read": {
+      "defect": "The refusal admits the one window whose read count leaves usize.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/request_limit.rs",
+          "find": "    if lookahead < usize::MAX - limit {\n",
+          "replace": "    if lookahead <= usize::MAX - limit {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/request_limit.rs",
+          "function": "ranked_window",
+          "category": "possible arithmetic underflow/overflow"
+        }
+      ]
+    },
+    "window_contract_dropped": {
+      "defect": "The ranked window promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/request_limit.rs",
+          "find": "verus_spec(out => ensures out == ranked_window_of(limit, lookahead))",
+          "replace": "verus_spec(out => ensures true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/request_limit/laws.rs",
+          "function": "a_window_reads_one_past_what_it_keeps",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/request_limit/laws.rs",
+          "function": "a_bounded_window_is_never_refused",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/request_limit/laws.rs",
+          "function": "an_overflowing_window_is_refused",
           "category": "assertion failed"
         }
       ]

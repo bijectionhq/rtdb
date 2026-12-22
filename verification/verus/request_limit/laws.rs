@@ -1,7 +1,9 @@
 // The page request limit (Lean `RTDB.Read.Changes.requestLimit`): what the paging callers in `typed`
 // (`query::effective_limit`, ranked `at_position`, change `group_limit`, `event_limit` and `byte_limit`) rely on,
-// and its refusing form `admitted_limit` (Lean `admittedLimit`) that adapter-server's page decoders rely on.
-use crate::request_limit::{admitted_limit, request_limit};
+// and its refusing form `admitted_limit` (Lean `admittedLimit`) that adapter-server's page decoders rely on; the
+// ranked window `ranked_window` (Lean `rankedKept`, `rankedRead`) that the maintained ranked legs, their seed pages and
+// `top_k` rely on.
+use crate::request_limit::{admitted_limit, ranked_window, request_limit};
 use vstd::prelude::*;
 
 verus! {
@@ -72,6 +74,31 @@ pub fn an_admitted_page_never_exceeds_its_bound(requested: u32, fallback: usize,
     if let Some(limit) = admitted {
         assert(limit <= most);
     }
+}
+
+/// A window keeps exactly `limit + lookahead` hits and reads exactly one past them.
+pub fn a_window_reads_one_past_what_it_keeps(limit: usize, lookahead: usize) {
+    let window = ranked_window(limit, lookahead);
+    if let Some((kept, read)) = window {
+        assert(kept as int == limit as int + lookahead as int);
+        assert(read as int == kept as int + 1);
+    }
+}
+
+/// A window within the maintained bound is never refused, so validation alone decides it.
+pub fn a_bounded_window_is_never_refused(limit: usize, lookahead: usize)
+    requires limit as int + lookahead as int <= 5120,
+{
+    let window = ranked_window(limit, lookahead);
+    assert(window matches Some(_));
+}
+
+/// A window whose read would leave `usize` is refused, never saturated.
+pub fn an_overflowing_window_is_refused(limit: usize, lookahead: usize)
+    requires limit as int + lookahead as int + 1 > usize::MAX as int,
+{
+    let window = ranked_window(limit, lookahead);
+    assert(window matches None);
 }
 
 }

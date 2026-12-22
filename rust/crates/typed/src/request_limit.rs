@@ -8,6 +8,11 @@
 //! A protocol request that names its page size is admitted by the refusing form of the rule, `admitted_limit`
 //! (Lean `RTDB.Read.Changes.admittedLimit`): a zero request asks for the page's default, a request past the page's
 //! bound is refused rather than cut, and any other request is answered exactly.
+//!
+//! A maintained ranked leg sizes its seed reads by `ranked_window` (Lean `RTDB.Read.Changes.rankedKept` and
+//! `rankedRead`): it keeps `limit + lookahead` hits and reads one hit past them. That hit names the unseen cutoff, and
+//! its presence alone tells whether more hits remain (`rankedRead_tells_more`); a read of only the kept hits cannot
+//! tell (`keptRead_cannot_tell`). The sum is taken once, checked, and a window whose read leaves `usize` is refused.
 
 #![allow(unexpected_cfgs)]
 
@@ -37,6 +42,15 @@ verus! {
             Some(requested as usize)
         }
     }
+
+    /// Lean `RTDB.Read.Changes.rankedKept` and `rankedRead`, refused where the read leaves `usize`.
+    pub open spec fn ranked_window_of(limit: usize, lookahead: usize) -> Option<(usize, usize)> {
+        if limit as int + lookahead as int + 1 <= usize::MAX as int {
+            Some(((limit + lookahead) as usize, (limit + lookahead + 1) as usize))
+        } else {
+            None
+        }
+    }
 }
 
 /// The number of items a page answering `requested` holds at most, given the page's own bound `most`.
@@ -60,6 +74,18 @@ pub fn admitted_limit(requested: u32, fallback: usize, most: usize) -> Option<us
     }
 }
 
+/// A maintained ranked leg's window `(kept, read)`: it keeps `limit + lookahead` hits and reads one past them, the
+/// hit that names the unseen cutoff and tells whether more remain. `None` (a refusal) when `read` leaves `usize`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ranked_window_of(limit, lookahead)))]
+pub fn ranked_window(limit: usize, lookahead: usize) -> Option<(usize, usize)> {
+    if lookahead < usize::MAX - limit {
+        let kept = limit + lookahead;
+        Some((kept, kept + 1))
+    } else {
+        None
+    }
+}
+
 #[test]
 fn a_zero_request_asks_for_the_most_and_any_other_is_cut_to_it() {
     for (requested, most, expected) in [(0, 4096, 4096), (1, 4096, 1), (4096, 4096, 4096), (4097, 4096, 4096), (u32::MAX, 128, 128), (0, 0, 0)] {
@@ -74,4 +100,13 @@ fn an_admitted_request_takes_the_fallback_for_zero_and_refuses_past_the_bound() 
     {
         assert_eq!(admitted_limit(requested, fallback, most), expected);
     }
+}
+
+#[test]
+fn a_ranked_window_reads_one_past_what_it_keeps_and_refuses_an_overflowing_read() {
+    assert_eq!(ranked_window(10, 5), Some((15, 16)));
+    assert_eq!(ranked_window(0, 0), Some((0, 1)));
+    assert_eq!(ranked_window(usize::MAX - 2, 1), Some((usize::MAX - 1, usize::MAX)));
+    assert_eq!(ranked_window(usize::MAX - 1, 1), None);
+    assert_eq!(ranked_window(usize::MAX, 0), None);
 }

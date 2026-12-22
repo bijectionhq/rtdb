@@ -464,6 +464,43 @@ theorem requestLimit_never_refuses_past_bound :
     admittedLimit 2 1 1 = none ∧ requestLimit 2 1 = 1 := by
   decide
 
+/-! ### Ranked windows
+
+A maintained ranked leg (spatial, vector, text and fused seeds, and `top_k`) keeps `limit + lookahead` hits and
+reads one hit past them (`rtdb_typed::request_limit::ranked_window`, Verus area `request_limit`). The extra hit names
+the unseen cutoff, and its presence alone tells whether more hits remain past the window. No smaller read tells:
+a read of only the kept hits sees the same page whether the index holds exactly the window or more. The Rust takes
+the sum once and refuses a window whose read leaves `usize`. -/
+
+def rankedKept (limit lookahead : Nat) : Nat := limit + lookahead
+
+def rankedRead (limit lookahead : Nat) : Nat := rankedKept limit lookahead + 1
+
+/-- The read sees a hit past the window exactly when the ranked hits run past it. -/
+theorem rankedRead_tells_more (limit lookahead : Nat) (hits : List α) :
+    rankedKept limit lookahead < (hits.take (rankedRead limit lookahead)).length ↔
+      rankedKept limit lookahead < hits.length := by
+  simp only [rankedRead, List.length_take]
+  omega
+
+/-- The kept hits are the first hits the read sees, in rank order. -/
+theorem rankedRead_keeps_a_prefix (limit lookahead : Nat) (hits : List α) :
+    (hits.take (rankedRead limit lookahead)).take (rankedKept limit lookahead) =
+      hits.take (rankedKept limit lookahead) := by
+  simp only [rankedRead, List.take_take]
+  congr 1
+  omega
+
+/-- Lower bound (control): a read of only the kept hits cannot tell an index holding exactly the window from one
+holding one hit more. -/
+theorem keptRead_cannot_tell (kept : Nat) (hit : α) :
+    (List.replicate kept hit).take kept = (List.replicate (kept + 1) hit).take kept ∧
+      (List.replicate kept hit).length ≠ (List.replicate (kept + 1) hit).length := by
+  refine ⟨?_, by simp⟩
+  rw [List.take_replicate, List.take_replicate]
+  congr 1
+  omega
+
 /-! ### Answer egress
 
 An answer stream may carry several delivery cutoffs (the relay's, each release's window, each grant's transport

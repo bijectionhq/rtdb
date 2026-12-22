@@ -204,8 +204,9 @@ pub struct RankedPlanEligibility {
 ///   otherwise `WakeOnlyWitness { calibrated: false }`.
 pub fn classify_ranked_maintenance(plan: RankedPlanEligibility) -> RankedMaintenance {
     let bounded_eligible = || {
-        let total = plan.limit.saturating_add(plan.lookahead);
-        plan.row_local_eligible && plan.limit > 0 && plan.lookahead > 0 && total <= MAX_MAINTAINED_TOP_K
+        plan.row_local_eligible && plan.limit > 0 && plan.lookahead > 0
+            && crate::request_limit::ranked_window(plan.limit, plan.lookahead)
+                .is_some_and(|(kept, _)| kept <= MAX_MAINTAINED_TOP_K)
     };
     match plan.kind {
         RankedPlanKind::VectorApproximate => RankedMaintenance::RecomputeOnly {
@@ -338,6 +339,8 @@ pub struct MaintainedTopK<S, K, R> {
     order: TopKOrder,
     limit: usize,
     lookahead: usize,
+    /// The entries the window keeps, `limit + lookahead`, taken once by the verified `ranked_window`.
+    capacity: usize,
     max_bytes: u64,
     retained_bytes: u64,
     entries: BTreeMap<RankedKey<S, K>, R>,
@@ -371,7 +374,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
         if limit == 0 {
             return Err(RefillReason::InvalidSeed);
         }
-        let capacity = limit.checked_add(lookahead).ok_or(RefillReason::MemoryBound)?;
+        let (capacity, _) = crate::request_limit::ranked_window(limit, lookahead).ok_or(RefillReason::MemoryBound)?;
         if capacity > MAX_MAINTAINED_TOP_K {
             return Err(RefillReason::MemoryBound);
         }
@@ -448,6 +451,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
             order,
             limit,
             lookahead,
+            capacity,
             max_bytes,
             retained_bytes,
             entries,
@@ -697,7 +701,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
     where
         F: Fn(&K, &S, &R) -> u64,
     {
-        let capacity = self.limit.saturating_add(self.lookahead);
+        let capacity = self.capacity;
         let mut dropped_below_cutoff = false;
         let mut upserts: Vec<(RankedKey<S, K>, R)> = Vec::new();
 
