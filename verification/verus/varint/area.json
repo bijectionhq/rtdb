@@ -1,5 +1,5 @@
 {
-  "summary": "Prove canonical unsigned and signed integer encoding, exact width, unchanged tails and refusal of malformed fields.",
+  "summary": "Prove canonical unsigned and signed integer encoding, exact width, unchanged tails and refusal of malformed fields, at 64 and 128 bits with one code.",
   "caller_sources": [
     "rust/crates/catalog/src/unit_set.rs",
     "rust/crates/catalog/src/unit_segments.rs",
@@ -29,7 +29,14 @@
     "proof::varint::signed_reencode": "rust/crates/value/src/varint.rs",
     "proof::varint::zigzag": "rust/crates/value/src/varint.rs",
     "proof::varint::unzigzag": "rust/crates/value/src/varint.rs",
-    "proof::signed": "verification/verus/varint/proof.rs"
+    "proof::signed": "verification/verus/varint/proof.rs",
+    "proof::varint::widened": "rust/crates/value/src/varint.rs",
+    "proof::varint::prepend_u128": "rust/crates/value/src/varint.rs",
+    "proof::varint::canonical_u128": "rust/crates/value/src/varint.rs",
+    "proof::varint::append_u128": "rust/crates/value/src/varint.rs",
+    "proof::varint::take_u128": "rust/crates/value/src/varint.rs",
+    "proof::varint::split_u128": "rust/crates/value/src/varint.rs",
+    "proof::varint::consume_u128": "rust/crates/value/src/varint.rs"
   },
   "controls": {
     "empty": {
@@ -232,6 +239,40 @@
         {
           "file": "rust/crates/value/src/varint.rs",
           "function": "unzigzag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "padded_u128": {
+      "defect": "Accept a padded 128-bit number, as the time series reader once did.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "if upper == 0 { return Err(Issue::NonMinimal); }",
+          "replace": "if upper == 1 { return Err(Issue::NonMinimal); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "take_u128",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tail_u128": {
+      "defect": "Keep the terminal byte of a 128-bit number as part of the next field.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "return Ok((first as u128, &input[1..]));",
+          "replace": "return Ok((first as u128, input));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "take_u128",
           "category": "postcondition not satisfied"
         }
       ]

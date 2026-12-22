@@ -237,7 +237,7 @@ impl TimeSeriesColumn {
                 let mut prev = 0i128;
                 for &v in values {
                     let cur = i128::from(v);
-                    write_varint_u128(zigzag_encode_i128(cur - prev), out);
+                    rtdb_value::varint::append_u128(out, zigzag_encode_i128(cur - prev));
                     prev = cur;
                 }
             }
@@ -268,7 +268,7 @@ impl TimeSeriesColumn {
                 let mut values = Vec::with_capacity(row_count);
                 let mut prev = 0i128;
                 for _ in 0..row_count {
-                    let delta = zigzag_decode_i128(read_varint_u128(&mut input)?);
+                    let delta = zigzag_decode_i128(rtdb_value::varint::read_u128(&mut input, invalid)?);
                     let cur = prev.checked_add(delta).ok_or_else(|| invalid("Int64 column overflow"))?;
                     let v = i64::try_from(cur).map_err(|_| invalid("Int64 column value out of range"))?;
                     values.push(v);
@@ -2176,35 +2176,6 @@ const fn zigzag_encode_i128(v: i128) -> u128 {
 #[inline]
 const fn zigzag_decode_i128(u: u128) -> i128 {
     ((u >> 1) as i128) ^ -((u & 1) as i128)
-}
-
-#[inline]
-fn write_varint_u128(mut v: u128, out: &mut Vec<u8>) {
-    while v >= 0x80 {
-        out.push((v as u8 & 0x7F) | 0x80);
-        v >>= 7;
-    }
-    out.push(v as u8);
-}
-
-#[inline]
-fn read_varint_u128(input: &mut &[u8]) -> Result<u128> {
-    let mut result = 0u128;
-    let mut shift = 0u32;
-    loop {
-        let (&byte, rest) = input
-            .split_first()
-            .ok_or_else(|| invalid("Truncated varint in TimeSeriesBlock"))?;
-        *input = rest;
-        if shift >= 128 || (shift == 126 && byte > 3) {
-            return Err(invalid("Varint overflow in TimeSeriesBlock"));
-        }
-        result |= u128::from(byte & 0x7F) << shift;
-        if (byte & 0x80) == 0 {
-            return Ok(result);
-        }
-        shift += 7;
-    }
 }
 
 fn mask_trailing_bits(words: &mut [u64], len: usize) {

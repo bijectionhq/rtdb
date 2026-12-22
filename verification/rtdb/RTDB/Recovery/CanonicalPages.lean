@@ -215,7 +215,9 @@ Every count and length a catalog or format codec stores (cold manifests, unit se
 bitmaps, time series blocks) is written by `rtdb_value::varint::append` and read by `varint::read`, which is the
 verified `varint::consume` (Verus area `varint`: `bytes`, `parse`, `prepend`, `canonical`) with its refusal reason. A
 number is seven bits per byte, low bits first, with the high bit set on every byte but the last; a padded form is
-refused.
+refused. The rule is over `Nat`, so it is width-free: the time series delta words are 128 bits and are written and
+read by `varint::append_u128` / `read_u128` (Verus `bytes_u128`, `parse_u128`, `prepend_u128`, `canonical_u128`, and
+`widened`, which shows a 64-bit number has the same bytes at either width).
 
 * `readVarint_prefix`: the encoding followed by any bytes reads back as the number and exactly those bytes, so
   consecutive fields decode independently and a reader never consumes its neighbour's bytes;

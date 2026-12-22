@@ -1,5 +1,7 @@
 //! Canonical base-128 integers with signed ZigZag conversion. A number consumes at most
-//! ten bytes and leaves every later byte for the next field.
+//! ten bytes and leaves every later byte for the next field. The `_u128` functions are the same
+//! code at 128 bits (at most nineteen bytes): `widened` proves a 64-bit number is written the same
+//! either way, and their reader refuses a padded form exactly as the 64-bit one does.
 
 #![allow(unexpected_cfgs)]
 
@@ -127,6 +129,91 @@ verus! {
                     assert(n / 128 == high && n % 128 == b - 128);
                     assert(bytes(n as u64) =~= seq![b] + bytes(high));
                     assert(input =~= bytes(n as u64) + tail);
+                }
+            }
+        }
+    }
+
+    /// [`bytes`] at 128 bits: the same groups, low first.
+    pub open spec fn bytes_u128(n: u128) -> Seq<u8>
+        decreases n,
+    {
+        if n < 128 { seq![n as u8] }
+        else { seq![(128 + n % 128) as u8] + bytes_u128(n / 128) }
+    }
+
+    /// [`parse`] at 128 bits, case for case.
+    pub open spec fn parse_u128(input: Seq<u8>, limit: u128) -> Result<(u128, Seq<u8>), Issue>
+        decreases limit,
+    {
+        if input.len() == 0 { Err(Issue::Truncated) }
+        else if input[0] < 128 {
+            if input[0] > limit { Err(Issue::Overflow) }
+            else { Ok((input[0] as u128, input.skip(1))) }
+        } else if limit < 128 { Err(Issue::Overflow) }
+        else {
+            match parse_u128(input.skip(1), limit / 128) {
+                Err(why) => Err(why),
+                Ok((high, rest)) => {
+                    let n = 128 * high + (input[0] - 128);
+                    if high == 0 { Err(Issue::NonMinimal) }
+                    else if n > limit { Err(Issue::Overflow) }
+                    else { Ok((n as u128, rest)) }
+                },
+            }
+        }
+    }
+
+    /// One code at both widths: a 64-bit number is written the same at 128 bits.
+    pub proof fn widened(n: u64)
+        ensures bytes_u128(n as u128) == bytes(n),
+        decreases n,
+    {
+        if n >= 128 {
+            widened(n / 128);
+            assert((n as u128) / 128 == (n / 128) as u128);
+            assert((n as u128) % 128 == (n % 128) as u128);
+        }
+    }
+
+    /// [`prepend`] at 128 bits.
+    pub proof fn prepend_u128(n: u128, tail: Seq<u8>, limit: u128)
+        requires n <= limit,
+        ensures parse_u128(bytes_u128(n) + tail, limit) == Ok((n, tail)),
+        decreases n,
+    {
+        let input = bytes_u128(n) + tail;
+        if n < 128 {
+            assert(input[0] == n);
+            assert(input.skip(1) =~= tail);
+        } else {
+            assert(input[0] == 128 + n % 128);
+            assert(input.skip(1) =~= bytes_u128(n / 128) + tail);
+            prepend_u128(n / 128, tail, limit / 128);
+            assert(128 * (n / 128) + n % 128 == n);
+        }
+    }
+
+    /// [`canonical`] at 128 bits: only the canonical encoding is read.
+    pub proof fn canonical_u128(input: Seq<u8>, limit: u128)
+        ensures parse_u128(input, limit) matches Ok((n, tail)) ==>
+            n <= limit && input == bytes_u128(n) + tail,
+        decreases limit,
+    {
+        if input.len() == 0 { return; }
+        let b = input[0];
+        let rest = input.skip(1);
+        assert(input =~= seq![b] + rest);
+        if b < 128 {
+            assert(bytes_u128(b as u128) == seq![b]);
+        } else if limit >= 128 {
+            canonical_u128(rest, limit / 128);
+            if let Ok((high, tail)) = parse_u128(rest, limit / 128) {
+                let n = 128 * high + (b - 128);
+                if 0 < high && n <= limit {
+                    assert(n / 128 == high && n % 128 == b - 128);
+                    assert(bytes_u128(n as u128) =~= seq![b] + bytes_u128(high));
+                    assert(input =~= bytes_u128(n as u128) + tail);
                 }
             }
         }
@@ -267,13 +354,79 @@ pub fn consume(cursor: &mut &[u8]) -> Result<u64, Issue> {
     Ok(n)
 }
 
+/// [`append`] at 128 bits.
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + bytes_u128(n),))]
+pub fn append_u128(out: &mut Vec<u8>, n: u128) {
+    let mut wide = n;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant out@ + bytes_u128(wide) == old(out)@ + bytes_u128(n),
+        decreases wide,
+    ))]
+    while wide >= 128 {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(bytes_u128); }
+        out.push(128 + (wide % 128) as u8);
+        wide /= 128;
+    }
+    out.push(wide as u8);
+}
+
+/// [`take`] at 128 bits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Ok((n, rest)) ==> parse_u128(input@, limit) == Ok((n, rest@)) && n <= limit,
+        out matches Err(why) ==> parse_u128(input@, limit) == Err(why),
+    decreases limit,
+))]
+fn take_u128(input: &[u8], limit: u128) -> Result<(u128, &[u8]), Issue> {
+    if input.len() == 0 { return Err(Issue::Truncated); }
+    let first = input[0];
+    if first < 128 {
+        if first as u128 > limit { return Err(Issue::Overflow); }
+        return Ok((first as u128, &input[1..]));
+    }
+    if limit < 128 { return Err(Issue::Overflow); }
+    let (upper, rest) = take_u128(&input[1..], limit / 128)?;
+    if upper == 0 { return Err(Issue::NonMinimal); }
+    let n = 128 * upper + (first - 128) as u128;
+    if n > limit { return Err(Issue::Overflow); }
+    Ok((n, rest))
+}
+
+/// [`split`] at 128 bits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Ok((n, rest)) ==> parse_u128(input@, u128::MAX) == Ok((n, rest@)) &&
+            input@ == bytes_u128(n) + rest@,
+        out matches Err(why) ==> parse_u128(input@, u128::MAX) == Err(why),
+))]
+pub fn split_u128(input: &[u8]) -> Result<(u128, &[u8]), Issue> {
+    #[cfg(verus_keep_ghost)]
+    proof! { canonical_u128(input@, u128::MAX); }
+    take_u128(input, u128::MAX)
+}
+
+/// [`consume`] at 128 bits: advance the cursor only on success.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Ok(n) ==> parse_u128((*old(cursor))@, u128::MAX) == Ok((n, (*final(cursor))@)) &&
+            (*old(cursor))@ == bytes_u128(n) + (*final(cursor))@,
+        out matches Err(why) ==> parse_u128((*old(cursor))@, u128::MAX) == Err(why) &&
+            *final(cursor) == *old(cursor),
+))]
+pub fn consume_u128(cursor: &mut &[u8]) -> Result<u128, Issue> {
+    let (n, after) = split_u128(*cursor)?;
+    *cursor = after;
+    Ok(n)
+}
+
 /// Why bytes are not a canonical number, for a decoder's refusal.
 #[cfg(not(verus_keep_ghost))]
 impl Issue {
     pub const fn reason(self) -> &'static str {
         match self {
             Self::Truncated => "it ends inside a number",
-            Self::Overflow => "a number exceeds 64 bits",
+            Self::Overflow => "a number exceeds its width",
             Self::NonMinimal => "a number is not minimal",
         }
     }
@@ -284,6 +437,12 @@ impl Issue {
 #[cfg(not(verus_keep_ghost))]
 pub fn read<E>(cursor: &mut &[u8], refuse: impl FnOnce(&'static str) -> E) -> Result<u64, E> {
     consume(cursor).map_err(|why| refuse(why.reason()))
+}
+
+/// [`read`] at 128 bits.
+#[cfg(not(verus_keep_ghost))]
+pub fn read_u128<E>(cursor: &mut &[u8], refuse: impl FnOnce(&'static str) -> E) -> Result<u128, E> {
+    consume_u128(cursor).map_err(|why| refuse(why.reason()))
 }
 
 #[cfg(test)]
@@ -322,6 +481,32 @@ mod tests {
             let mut cursor = &wire[1..];
             assert_eq!(consume(&mut cursor), Ok(n));
             assert_eq!(cursor, &[241, 7]);
+        }
+    }
+
+    #[test]
+    fn wide_numbers_share_the_code_and_refuse_padding() {
+        for n in [0u128, 127, 128, u128::from(u64::MAX), u128::MAX] {
+            let mut wire = Vec::new();
+            append_u128(&mut wire, n);
+            if let Ok(narrow) = u64::try_from(n) {
+                let mut same = Vec::new();
+                append(&mut same, narrow);
+                assert_eq!(wire, same);
+            }
+            wire.push(9);
+            let mut cursor = &wire[..];
+            assert_eq!(consume_u128(&mut cursor), Ok(n));
+            assert_eq!(cursor, &[9]);
+        }
+        for (input, issue) in [
+            (&[128, 0][..], Issue::NonMinimal),
+            (&[], Issue::Truncated),
+            (&[255; 19], Issue::Overflow),
+        ] {
+            let mut cursor = input;
+            assert_eq!(consume_u128(&mut cursor), Err(issue));
+            assert_eq!(input, cursor);
         }
     }
 
