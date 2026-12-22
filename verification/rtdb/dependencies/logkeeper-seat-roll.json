@@ -86,7 +86,7 @@
         "src/writer/pipeline.rs"
       ],
       "require": {
-        "an append acknowledges only after a quorum has accepted its batch": "(?s)let\\s+policy\\s+=\\s+self\\.verifier\\.replication\\(\\);\\s+let\\s+candidate\\s+=\\s+if\\s+failed\\.is_none\\(\\)\\s+\\{\\s+queue::candidate\\(entries,\\s+self\\.segment\\.id,\\s+policy\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\};.*?let\\s+Some\\(candidate\\)\\s+=\\s+candidate\\s+else\\s+\\{.*?if\\s+let\\s+Ok\\(verified\\)\\s+=\\s+candidate\\.verify\\(&self\\.segment,\\s+&front\\.expected,\\s+self\\.verifier\\.as_ref\\(\\)\\)\\s+\\{.*?Ok\\(commit\\.acknowledge\\(verified\\)\\)"
+        "an append acknowledges only after a quorum has accepted its batch": "(?s)let\\s+policy\\s+=\\s+self\\.verifier\\.replication\\(\\);\\s+let\\s+candidate\\s+=\\s+if\\s+failed\\.is_none\\(\\)\\s+\\{\\s+queue::candidate\\(entries,\\s+self\\.segment\\.id,\\s+policy\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\};.*?match\\s+front::next\\(entries\\.front\\(\\),\\s+failed\\.is_some\\(\\),\\s+candidate\\)\\s+\\{.*?Next::Quorum\\(entry,\\s+sent,\\s+candidate\\)\\s+=>\\s+\\{\\s+if\\s+let\\s+Ok\\(verified\\)\\s+=\\s+candidate\\.verify\\(&self\\.segment,\\s+&entry\\.expected,\\s+self\\.verifier\\.as_ref\\(\\)\\)\\s+\\{.*?Ok\\(commit\\.acknowledge\\(verified\\)\\)"
       }
     },
     {

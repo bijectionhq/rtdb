@@ -394,6 +394,8 @@ class LogkeeperShellTests(ShellCase):
              ".filter(|key| key.segment() == self.segment)", ""),
             ("an append acknowledges only after a quorum has accepted its batch",
              "queue::candidate(entries, self.segment.id, policy)", "queue::candidate(entries, self.segment.id, other)"),
+            ("an append acknowledges only after a quorum has accepted its batch",
+             "front::next(entries.front(), failed.is_some(), candidate)", "front::next(entries.front(), false, candidate)"),
             ("a candidate acknowledgement takes its front batch, quorum stamps and covering links",
              "receipts::take(sent.acks.as_mut_slice(), policy)", "receipts::take(sent.acks.as_mut_slice(), other)"),
             ("an acknowledgement takes the policy quorum from signed slots",

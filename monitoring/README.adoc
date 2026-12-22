@@ -53,7 +53,7 @@ These two points are read from the source and the operator guide of Logkeeper. N
 `RtdbKeeperSilent` covers a lost host, whose `up` series ends instead of reading 0.
 No rule here covers a keeper whose instance stays retained after a refused termination, because Auto Scaling counts those in CloudWatch only.
 Set `keepers.retained_alarm_topic_arn` for that alarm, as link:../aws/terraform/rtdb-cell/README.adoc#_keepers[the cell module] says.
-The keeper rules are a copy of Logkeeper's `deploy/prometheus/logkeeper-alerts.yml` at 9ea3175c. Change them there and copy them again.
+The keeper rules are a copy of Logkeeper's `deploy/prometheus/logkeeper-alerts.yml` at ed2b15cd. Change them there and copy them again.
 
 == Metrics of a cloud pool
 
