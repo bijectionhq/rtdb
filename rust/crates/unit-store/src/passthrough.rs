@@ -28,6 +28,9 @@ impl Register {
 /// The name of a birth root under `db/<database>/roots`, below every root a writer can name.
 pub const BIRTH_ROOT_NAME: &str = "00000000000000000000/00000000000000000000";
 
+/// The last part of the name of a copy of a birth root ([`Passthrough::birth_copy`]).
+pub const BIRTH_COPY_NAME: &str = "birth";
+
 /// One write to a plaintext family.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Passthrough {
@@ -45,6 +48,12 @@ impl Passthrough {
 
     /// The one root object a database is born with, written before any writer of it exists.
     pub fn birth_root(database: Uuid) -> Result<Self> { Self::root_object(database, BIRTH_ROOT_NAME) }
+
+    /// The copy that the holder of the head's `version` stores of a birth root whose object does not open. A stored name is
+    /// never written over, so the copy takes a name of its own, below every root a writer can name.
+    pub fn birth_copy(database: Uuid, version: u64) -> Result<Self> {
+        Self::root_object(database, &format!("{:020}/{version:020}/{BIRTH_COPY_NAME}", 0))
+    }
 
     /// `<register>/<name>`: one register object, replaced only by tag-CAS, or an index entry written once.
     pub fn register_entry(register: Register, name: &str) -> Result<Self> {

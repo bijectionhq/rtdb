@@ -18,8 +18,9 @@ pub enum HistoryWriter {
     NotNeeded,
     /// Writer work for an explicit raise of the restore floor.
     Prune,
-    /// A new root in the place of this one, the newest published, whose object does not open.
-    ReplaceRoot(RegisteredRoot),
+    /// A new root in the place of this one, the newest published, whose object does not open. `None` is the birth root of
+    /// a database that has published none.
+    ReplaceRoot(Option<RegisteredRoot>),
 }
 
 impl ByReachability {
@@ -81,6 +82,24 @@ impl ByReachability {
             || !records.retired_key_leases(db).await?.pending_segments.is_empty()
             || records.key_sweep_cursor(db).await?.is_some();
         Ok(if owed { HistoryWriter::Prune } else { HistoryWriter::NotNeeded })
+    }
+}
+
+impl ByReachability {
+    /// The members of `db`'s fork family whose newest root does not open. A pass over one member reads the roots of the
+    /// others, so any of them can stop it with [`crate::errors::ROOT_DAMAGED`], and only its own collection ends that.
+    pub async fn damaged_members(&self, storage: &ErasureStorage, db: Uuid) -> Result<Vec<Uuid>> {
+        let store = storage.store().as_ref();
+        let founder = rtdb_lineage::lineage_secrets::lineage_of(store, db).await?;
+        let members: BTreeSet<Uuid> = lineage::descendants(store, founder).await?.into_iter().chain([founder, db]).collect();
+        let mut damaged = Vec::new();
+        for member in members {
+            if storage.disposed(member).await? || CollectionRecords::new(store).has_final_retirement(member).await? { continue; }
+            if let Covered::Damaged(..) = covered_root(store, member, &read_cut(store, member).await?).await? {
+                damaged.push(member);
+            }
+        }
+        Ok(damaged)
     }
 }
 

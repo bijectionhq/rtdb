@@ -51,8 +51,10 @@ impl StoredGenerations {
         let rooted = match durable_roots::newest_readable(store, database).await? {
             Some(Ok(ColdRoot::Root(root))) => Some(root.through.0),
             Some(Ok(ColdRoot::Fork(fork))) => Some(fork.at),
-            // Root objects that do not open are still stored, and they certify no generation.
-            Some(Ok(ColdRoot::Empty { .. } | ColdRoot::Imported(_)) | Err(_)) => Some(0),
+            Some(Ok(ColdRoot::Empty { .. } | ColdRoot::Imported(_))) => Some(0),
+            // Root objects that do not open are still stored, and they certify no generation. The positions up to the root
+            // that a fork was born on are no generations of its own, and its birth reference names that root too.
+            Some(Err(_)) => Some(rtdb_lineage::lineage::incoming_birth_catalog(store, database).await?.map_or(0, |(_, (at, _))| at)),
             None => None,
         };
         let (retired_through, packs) = Archive::new(store, domain, database, logkeeper_contract::Replication::Standard).certified_ranges().await?;

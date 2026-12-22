@@ -5,13 +5,22 @@ use sha2::{Digest, Sha256};
 use rtdb_value::place::{Selector, split_key};
 
 pub const MAX_CENSUS_ENTRIES: usize = 64;
+pub const MAX_CENSUS_NAME_BYTES: usize = 64;
 pub const COUNTER_FIELD: &str = "n";
+
+/// Whether `name` has the form of a fixed name: 1 to 64 bytes of lowercase ASCII letters, digits, `_` and `-`. That keeps out
+/// free text, addresses and long values. It does not tell a constant from an identifier of the same form.
+fn is_fixed_name(name: &str) -> bool {
+    (1..=MAX_CENSUS_NAME_BYTES).contains(&name.len())
+        && name.bytes().all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
+}
 
 /// The rows of one table at the places a selector admits.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct CensusGroup {
     /// A fixed name the caller chose. It must carry no row data: it stays in the history of every kept root, logs and alerts
-    /// print it, and no erase finds it. Nothing here can tell such a name from another.
+    /// print it, and no erase finds it. Only its form is checked: up to 64 lowercase ASCII letters, digits, `_` and `-`. An
+    /// identifier of a person can have that form, so the caller still answers for what it says.
     pub name: String,
     pub table: TableRef,
     pub selector: Selector,
@@ -70,9 +79,9 @@ impl CensusRegister {
         counters.sort_unstable_by(|a, b| a.name.cmp(&b.name));
         let mut names = std::collections::BTreeSet::new();
         if groups.iter().map(|group| &group.name).chain(counters.iter().map(|counter| &counter.name))
-            .any(|name| name.is_empty() || !names.insert(name))
+            .any(|name| !is_fixed_name(name) || !names.insert(name))
         {
-            return Err(invalid("Census entry names must be nonempty and unique"));
+            return Err(invalid("Census entry names must be unique, and 1 to 64 lowercase ASCII letters, digits, '_' or '-'"));
         }
         if counters.iter().any(|counter| {
             counter.field != COUNTER_FIELD || counter.table.schema.is_empty() || counter.table.table.is_empty()
@@ -166,6 +175,21 @@ mod tests {
         assert!(register.digest() != CensusRegister::new(1, vec![group("rows", family(b"x")), group("search", family(b"y"))]).unwrap().digest());
         let elsewhere = CensusGroup { table: TableRef::new("app", "other"), ..group("rows", places(&[b"x"])) };
         assert!(register.digest() != CensusRegister::new(1, vec![elsewhere, group("search", family(b"y"))]).unwrap().digest());
+    }
+
+    #[test]
+    fn a_census_name_has_the_form_of_a_fixed_name() {
+        let counter = |name: &str| CensusCounter { name: name.into(), table: table(), key: b"k".to_vec(), field: COUNTER_FIELD.into() };
+        let longest = "a".repeat(MAX_CENSUS_NAME_BYTES);
+        for name in ["files_live", "ward-1", longest.as_str()] {
+            assert!(CensusRegister::new(1, vec![group(name, family(b"x"))]).is_ok(), "{name}");
+            assert!(CensusRegister::with_counters(1, Vec::new(), vec![counter(name)]).is_ok(), "{name}");
+        }
+        let long = "a".repeat(MAX_CENSUS_NAME_BYTES + 1);
+        for name in ["", "Ada", "ada@example.com", "two words", "caf\u{e9}", "a\nb", "a/b", long.as_str()] {
+            assert!(CensusRegister::new(1, vec![group(name, family(b"x"))]).is_err(), "{name:?}");
+            assert!(CensusRegister::with_counters(1, Vec::new(), vec![counter(name)]).is_err(), "{name:?}");
+        }
     }
 
     #[test]

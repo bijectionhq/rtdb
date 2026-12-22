@@ -99,7 +99,7 @@ pub(super) enum WriterControl {
     HistoryFloor(Reply<Timestamp>),
     DueReport { disposition: Disposition, reply: Reply<(ReportPosition, DueSet)> },
     ReclaimKeys(Reply<()>),
-    ReplaceDamagedRoot { damaged: rtdb_reclaim_ledger::collection::RegisteredRoot, reply: Reply<()> },
+    ReplaceDamagedRoot { damaged: Option<rtdb_reclaim_ledger::collection::RegisteredRoot>, reply: Reply<()> },
     ReadSuspended { to: ReadTo, retry_from: Option<u64>, reply: Reply<Option<SegmentReading>> },
     ReleaseSegments { through: u64, reply: Reply<()> },
     SettledHead(Reply<Option<(u64, [u8; 32], Option<WriterSeal>)>>),
@@ -1170,7 +1170,7 @@ impl WriterHandle {
     }
 
     /// Asks for a new root in the place of `damaged`, whose object does not open.
-    pub async fn replace_damaged_root(&self, damaged: rtdb_reclaim_ledger::collection::RegisteredRoot) -> Result<()> {
+    pub async fn replace_damaged_root(&self, damaged: Option<rtdb_reclaim_ledger::collection::RegisteredRoot>) -> Result<()> {
         self.call_control(|reply| WriterControl::ReplaceDamagedRoot { damaged, reply }).await
     }
 

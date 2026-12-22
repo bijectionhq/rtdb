@@ -144,6 +144,7 @@ message CensusRegister {
 }
 
 message CensusCounter {
+  // A fixed name, as for a group.
   string name = 1;
   rtdb.data.v1.Table table = 2;
   bytes key = 3;
@@ -156,8 +157,9 @@ message CensusCounter {
 message CensusGroup {
   reserved 2;
   reserved "prefix";
-  // A fixed name. It must carry no row data: logs and alerts print it, and no
-  // erase removes it.
+  // A fixed name: 1 to 64 lowercase ASCII letters, digits, '_' or '-'. It must
+  // carry no row data: logs and alerts print it, and no erase removes it. Only
+  // the form is checked.
   string name = 1;
   rtdb.data.v1.Table table = 3;
   Selector selector = 4;

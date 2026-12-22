@@ -487,7 +487,7 @@ impl RootObject {
 
     /// Check the outer object (including the basis) before exposing its inner reference.
     pub fn stored(db: Uuid, key: &ObjectKey, bytes: &[u8]) -> Result<ColdImage> {
-        let birth = key == birth_object_path(db)?.key();
+        let birth = names_birth(db, key);
         let object = if birth { Self::decode_birth(db, bytes)? } else { Self::decode(bytes)? };
         let (image, root) = object.checked_root()?;
         if Some(root.object_position()) != root_key_position(db, key) {
@@ -1231,12 +1231,17 @@ pub async fn root_keys_listing(store: &UnitStore, db: Uuid) -> Result<rtdb_blob:
     Ok(listing.map(|objects| objects.into_iter().map(|object| object.key).collect()))
 }
 
-/// The root a publication's name records, as the register names it; `None` for a birth root and for a key that names
-/// no root object of `db`. It needs no read, so it also answers for an object that cannot be read or decoded.
+/// The root a publication's name records, as the register names it; `None` for a birth root or its copy and for a key
+/// that names no root object of `db`. It needs no read, so it also answers for an object that cannot be read or decoded.
 /// [`RootObject::stored`] admits an object only under the name its content gives, so an object that opens is this root.
 pub fn root_key_identity(db: Uuid, key: &ObjectKey) -> Option<rtdb_reclaim_ledger::collection::RegisteredRoot> {
     let (position, catalog) = named_root(db, key)?;
     Some((position.0, catalog?))
+}
+
+/// Whether `key` names the birth root of `db` or a copy of it.
+fn names_birth(db: Uuid, key: &ObjectKey) -> bool {
+    matches!(named_root(db, key), Some((_, None)))
 }
 
 fn named_root(db: Uuid, key: &ObjectKey) -> Option<(Lsn, Option<[u8; 32]>)> {
@@ -1246,7 +1251,8 @@ fn named_root(db: Uuid, key: &ObjectKey) -> Option<(Lsn, Option<[u8; 32]>)> {
     }
     let (position, suffix) = rest.split_once('/')?;
     let (publisher, name) = suffix.split_once('/')?;
-    let (catalog, digest) = name.split_once('-')?;
+    let copy = name == rtdb_unit_store::passthrough::BIRTH_COPY_NAME;
+    let (catalog, digest) = if copy { ("", "") } else { name.split_once('-')? };
     if position.len() != 20 || !position.bytes().all(|b| b.is_ascii_digit())
         || publisher.len() != 20 || !publisher.bytes().all(|b| b.is_ascii_digit())
     {
@@ -1254,6 +1260,7 @@ fn named_root(db: Uuid, key: &ObjectKey) -> Option<(Lsn, Option<[u8; 32]>)> {
     }
     // A twenty-digit overflow would sort ahead of every possible writer.
     publisher.parse::<u64>().ok()?;
+    if copy { return position.bytes().all(|b| b == b'0').then_some((Lsn(0), None)); }
     lower_hex_digest(digest)?;
     Some((Lsn(position.parse().ok()?), Some(lower_hex_digest(catalog)?)))
 }
@@ -1533,12 +1540,53 @@ pub async fn object_keys_at(store: &UnitStore, db: Uuid, through: Lsn) -> Result
     Ok(keys.into_iter().rev().collect())
 }
 
+/// The birth root of `db`, from its object or, where that one does not open, from a copy of it ([`restore_birth_object`]).
 pub async fn birth_object(store: &UnitStore, db: Uuid) -> Result<Option<ColdImage>> {
-    match store.read_object(birth_object_path(db)?.key(), ObjectRead::Whole).await {
-        Ok(bytes) => RootObject::stored(db, birth_object_path(db)?.key(), &bytes).map(Some),
-        Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(None),
-        Err(error) => Err(error.into()),
+    open_birth(store, db).await?.transpose()
+}
+
+/// [`birth_object`], with the damage of an object that is stored and does not open apart from a read that failed.
+pub async fn open_birth(store: &UnitStore, db: Uuid) -> Result<Option<Result<ColdImage>>> {
+    let path = birth_object_path(db)?;
+    let damaged = match store.read_object(path.key(), ObjectRead::Whole).await {
+        Ok(bytes) => match RootObject::stored(db, path.key(), &bytes) {
+            Ok(image) => return Ok(Some(Ok(image))),
+            Err(error) => error,
+        },
+        Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    warn_damaged(db, path.key(), &damaged);
+    let mut copies: Vec<_> = root_keys(store, db).await?.into_iter().filter(|key| names_birth(db, key) && key != path.key()).collect();
+    copies.sort();
+    for key in copies.iter().rev() {
+        match store.read_object(key, ObjectRead::Whole).await {
+            Ok(bytes) => match RootObject::stored(db, key, &bytes) {
+                Ok(image) => return Ok(Some(Ok(image))),
+                Err(error) => warn_damaged(db, key, &error),
+            },
+            Err(rtdb_blob::error::Error::MissingObject(_)) => {}
+            Err(error) => return Err(error.into()),
+        }
     }
+    Ok(Some(Err(damaged)))
+}
+
+/// Stores a copy of the birth root of `db` from `held`, the image of the head at `version`, where a birth object is stored
+/// and none opens. The head is signed, so nothing is taken from the damaged object. A head that holds a later root, or a
+/// birth object that opens or is absent, needs no copy. Every reader of a birth root finds the copy ([`birth_object`]),
+/// and the damaged object leaves as every birth root does, once a root of `db` replaces it.
+pub async fn restore_birth_object(store: &UnitStore, db: Uuid, version: u64, held: &ColdImage) -> Result<()> {
+    if matches!(held.decode()?, ColdRoot::Root(_)) { return Ok(()); }
+    if !matches!(open_birth(store, db).await?, Some(Err(_))) { return Ok(()); }
+    let bytes = held.stored_bytes(db)?;
+    let copy = Passthrough::birth_copy(db, version)?;
+    if RootObject::stored(db, copy.key(), &bytes)?.object() != held.object() {
+        return Err(malformed("a copy of a birth root does not read back as the head's image"));
+    }
+    copy.write(store, bytes).await?;
+    tracing::warn!(database = %db, object = %copy.key(), "Stored a copy of a birth root whose object does not open, from the head");
+    Ok(())
 }
 
 /// The birth object of `child` for a caller that reports `child` as born. An object can land after the birth was refused for
@@ -1757,7 +1805,8 @@ pub async fn put_birth_root(
         }
         return Err(error);
     }
-    object.write(store, bytes).await?;
+    // A settled birth can stand in a copy, beside a damaged object under this name.
+    if !settled { object.write(store, bytes).await?; }
     if parent.is_some() {
         withdrawn(store, child, rtdb_lineage::lineage::confirm_birth(store, child).await).await?;
     } else {
@@ -2183,6 +2232,26 @@ pub(crate) mod tests {
         assert_eq!(newest_object(store.as_ref(), db).await.unwrap_err().code, crate::errors::ROOT_FORMAT);
     }
 
+    #[tokio::test]
+    async fn a_damaged_birth_object_is_answered_by_the_copy_its_head_gives() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let db = Uuid::from_u128(1);
+        let image = ColdImage::empty(DAY, terms()).unwrap();
+        restore_birth_object(store.as_ref(), db, 3, &image).await.unwrap();
+        assert!(birth_object(store.as_ref(), db).await.unwrap().is_none(), "an absent object is no damaged one");
+
+        birth_object_path(db).unwrap().write(store.as_ref(), Bytes::from_static(b"damaged")).await.unwrap();
+        assert!(birth_object(store.as_ref(), db).await.is_err());
+        Passthrough::birth_copy(db, 4).unwrap().write(store.as_ref(), Bytes::from_static(b"damaged too")).await.unwrap();
+        restore_birth_object(store.as_ref(), db, 5, &image).await.unwrap();
+        assert_eq!(birth_object(store.as_ref(), db).await.unwrap().unwrap().object(), image.object());
+        assert_eq!(newest_replay_base(store.as_ref(), db, None).await.unwrap().unwrap().object(), image.object());
+        put_birth_root(store.as_ref(), db, &image, None).await.unwrap();
+
+        restore_birth_object(store.as_ref(), db, 6, &image).await.unwrap();
+        assert_eq!(root_keys(store.as_ref(), db).await.unwrap().len(), 3, "a birth that opens gets no other copy");
+    }
+
     /// A fork that owns its files or an import can have lost its birth object. Only the old names then say it has roots.
     #[tokio::test]
     async fn a_listed_root_of_an_unknown_name_is_refused_and_not_passed_over() {
@@ -2290,6 +2359,12 @@ pub(crate) mod tests {
             assert_eq!(root_key_position(db, &ObjectKey::new(malformed).unwrap()), None);
         }
         assert_eq!(root_key_position(db, birth_object_path(db).unwrap().key()), Some(Lsn(0)));
+        let copy = Passthrough::birth_copy(db, 12).unwrap();
+        assert_eq!(root_key_position(db, copy.key()), Some(Lsn(0)));
+        assert_eq!(root_key_identity(db, copy.key()), None);
+        assert!(birth_object_path(db).unwrap().key().as_str() < copy.key().as_str() && copy.key().as_str() < nine.as_str());
+        let elsewhere = ObjectKey::new(copy.key().as_str().replacen(&format!("{:020}", 0), &format!("{:020}", 1), 1)).unwrap();
+        assert_eq!(root_key_position(db, &elsewhere), None, "a birth root lies at position zero");
         assert_eq!(root_key_position(Uuid::from_u128(2), &ten), None, "another database's root names no position here");
         assert_eq!(root_key_position(db, &roots_prefix_key(db).unwrap()), None);
     }

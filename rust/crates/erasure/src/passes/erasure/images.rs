@@ -326,7 +326,10 @@ impl Collector {
             inherited.push(records.claims(ancestor).await?);
         }
         let disposed = self.storage.disposed(member).await?;
-        let retained = current_roots_unbounded(store.as_ref(), member, disposed).await?;
+        let retained = match current_roots_unbounded(store.as_ref(), member, disposed).await {
+            Err(error) if error.code == crate::errors::ROOT_DAMAGED => return Ok(Err(ImagesHeld::Root)),
+            retained => retained?,
+        };
         let cut = retained.cut;
         let roots = &cut.live;
         let ended = records.final_retirement(member).await?;

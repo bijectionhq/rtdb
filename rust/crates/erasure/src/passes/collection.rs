@@ -1326,20 +1326,31 @@ fn registered_image<'a>(
 pub(super) enum Covered {
     Image(Option<durable_roots::ColdRoot>),
     /// Every stored object of that root that was found is damaged. A later root replaces it, or the wake of a parked
-    /// database, whose head holds the root ([`durable_roots::publication::put_cold_if_missing`]).
-    Damaged(RegisteredRoot, Anomaly),
+    /// database, whose head holds the root ([`durable_roots::publication::put_cold_if_missing`]). No root is named where
+    /// it is the birth root, which the head of a parked database gives too ([`durable_roots::restore_birth_object`]).
+    Damaged(Option<RegisteredRoot>, Anomaly),
+}
+
+/// Whether no birth object of `member` is stored that does not open.
+async fn birth_opens(store: &UnitStore, member: Uuid) -> Result<bool> {
+    Ok(!matches!(durable_roots::open_birth(store, member).await?, Some(Err(_))))
 }
 
 pub(super) async fn covered_image(store: &UnitStore, member: Uuid, cut: &RootSet) -> Result<Option<durable_roots::ColdRoot>> {
     match covered_root(store, member, cut).await? {
         Covered::Image(image) => Ok(image),
-        Covered::Damaged(_, error) => Err(error),
+        Covered::Damaged(_, error) => Err(Anomaly::from_code(crate::errors::ROOT_DAMAGED,
+            format!("The newest root object of {member} does not open: {error}"))),
     }
 }
 
 pub(super) async fn covered_root(store: &UnitStore, member: Uuid, cut: &RootSet) -> Result<Covered> {
     let Some(&target) = cut.published.last() else {
-        return Ok(Covered::Image(durable_roots::birth_object(store, member).await?.map(|image| image.decode()).transpose()?));
+        return Ok(match durable_roots::open_birth(store, member).await? {
+            Some(Ok(image)) => Covered::Image(Some(image.decode()?)),
+            Some(Err(error)) => Covered::Damaged(None, error),
+            None => Covered::Image(None),
+        });
     };
     if let Some(register) = CollectionRecords::new(store).read_root_register(member).await?
         && register.epoch == cut.registered_epoch && register.root_published().max() == Some(target)
@@ -1348,7 +1359,7 @@ pub(super) async fn covered_root(store: &UnitStore, member: Uuid, cut: &RootSet)
         if let Some((_, root)) = inventory.selected() {
             return Ok(Covered::Image(Some(durable_roots::ColdRoot::Root(root.clone()))));
         }
-        if let Some((_, error)) = inventory.unopened(member, Some(target)) { return Ok(Covered::Damaged(target, error.clone())); }
+        if let Some((_, error)) = inventory.unopened(member, Some(target)) { return Ok(Covered::Damaged(Some(target), error.clone())); }
     }
     Err(StorageError::MissingObject(durable_roots::roots_prefix_key(member)?.to_string()).into())
 }
@@ -1574,6 +1585,12 @@ impl Reclamation<'_> {
                 Err(error) => Err(error.into_anomaly(log.database())),
             };
         }
+        if let Some(held) = durable_roots::ColdImage::of_cold_head(&head.value) {
+            // The head of a parked database gives its birth root again, without a wake. A wake is asked for where this fails.
+            if let Err(error) = durable_roots::restore_birth_object(self.storage.store().as_ref(), log.database(), head.version.0, &held).await {
+                tracing::warn!(database = %log.database(), code = %error.code.name, "A damaged birth root got no copy from its parked head");
+            }
+        }
         if matches!(head.value, Head::Hot { .. } | Head::Cold(_)) && !self.ship_recovery_checkpoint(log).await? {
             // The pass stays owed, and `history_writer_needed` asks the writer for the root that replaces the damaged one.
             return Ok(Collected { deleted: 0, pending: pending_keys + 1, revisit: None });
@@ -1599,13 +1616,14 @@ impl Reclamation<'_> {
     }
 
     /// Publishes a checked registered checkpoint after all the pages and files its catalog reaches. `false` when the object
-    /// of the newest published root is damaged: nothing may be collected against a root that does not open.
+    /// of the newest published root, or of the birth root of a database that published none, is damaged: nothing may be
+    /// collected against a root that does not open.
     async fn ship_recovery_checkpoint(&self, log: &DatabaseLog) -> Result<bool> {
         let store = self.storage.store();
         let db = log.database();
         let records = CollectionRecords::new(store);
-        let Some(register) = records.read_root_register(db).await? else { return Ok(true) };
-        let Some(newest) = register.root_published().max() else { return Ok(true) };
+        let Some(register) = records.read_root_register(db).await? else { return birth_opens(store, db).await };
+        let Some(newest) = register.root_published().max() else { return birth_opens(store, db).await };
         let inventory = RootInventory::read(store, db, &register).await?;
         if inventory.unopened(db, Some(newest)).is_some() { return Ok(false); }
         if !store.has_recovery_history() { return Ok(true) }

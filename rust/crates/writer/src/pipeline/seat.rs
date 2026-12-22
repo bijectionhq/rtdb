@@ -880,6 +880,10 @@ impl SeatLifecycle<'_> {
         // Changing the birth set afterwards would invalidate the merged masks.
         self.database.hold_birth_erases(&cold)?;
         let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
+        // What follows reads a birth root from the store, and so will a recovery of this tenure.
+        rtdb_fold_persisted::durable_roots::restore_birth_object(
+            self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root,
+        ).await?;
         let mut parked_checked: Option<Option<rtdb_log::SegmentRetirementProbe>> = None;
         let needs_cold_put = matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_));
         let observed = self.database.db_log.observe();

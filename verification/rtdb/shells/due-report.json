@@ -37,7 +37,8 @@
     {
       "paths": ["rust/crates/cell/src/node_dues.rs"],
       "require": {
-        "a keeper wake cannot settle outstanding collection": "(?s)let wake = self\\.log\\.wake_retirements\\(db\\.0\\);\\s*let collected = collection\\.collect_parked\\(opener, &self\\.log, db\\.0\\)\\.await\\?;\\s*wake\\?;.*?let collected = self\\.work\\.collect\\(db\\)\\.await\\?;\\s*let now = [^\\n]*\\n\\s*Ok\\(match collected\\.revisit\\.map\\([^\\n]*\\) \\{\\s*_ if collected\\.pending != 0 => FireOutcome::NotYet,\\s*None => FireOutcome::Done,"
+        "a pass that a damaged relative stops arms the collection of that relative": "let damaged = matches!\\(&done, Err\\(error\\) if error\\.code == rtdb_erasure::errors::ROOT_DAMAGED\\);\\s*if damaged && let Err\\(error\\) = self\\.arm_damaged\\(db\\)\\.await \\{[\\s\\S]*?async fn arm_damaged[\\s\\S]*?damaged_members\\(self\\.databases\\.opener\\(\\), db\\.0\\)\\.await\\?[\\s\\S]*?arm_member_drops\\(&self\\.registers, &pool, member, &\\[DueKind::Collect\\]\\)\\.await\\?;[\\s\\S]*?run_erasures\\([^\\n]*\\n\\s*self\\.arming_damaged\\(db, erased\\)\\.await[\\s\\S]*?let reviewed = review\\(\\)\\.await;\\s*let \\(frames, images, regions\\) = self\\.arming_damaged\\(member, reviewed\\)\\.await\\?;",
+        "a keeper wake cannot settle outstanding collection": "(?s)let wake = self\\.log\\.wake_retirements\\(db\\.0\\);\\s*let collected = collection\\.collect_parked\\(opener, &self\\.log, db\\.0\\)\\.await;\\s*let collected = self\\.arming_damaged\\(db, collected\\)\\.await\\?;\\s*wake\\?;.*?let collected = self\\.work\\.collect\\(db\\)\\.await\\?;\\s*let now = [^\\n]*\\n\\s*Ok\\(match collected\\.revisit\\.map\\([^\\n]*\\) \\{\\s*_ if collected\\.pending != 0 => FireOutcome::NotYet,\\s*None => FireOutcome::Done,"
       }
     },
     {

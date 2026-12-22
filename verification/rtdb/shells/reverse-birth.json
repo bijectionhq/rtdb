@@ -231,7 +231,7 @@
       ],
       "note": "spec/history.allium.",
       "require": {
-        "an attempt is born only once the register of its child says so after the put": "object\\.write\\(store,\\s+bytes\\)\\.await\\?;\\s+if\\s+parent\\.is_some\\(\\)\\s+\\{\\s+withdrawn\\(store,\\s+child,\\s+rtdb_lineage::lineage::confirm_birth\\(store,\\s+child\\)\\.await\\)\\.await\\?;",
+        "an attempt is born only once the register of its child says so after the put": "if\\s+!settled\\s+\\{\\s+object\\.write\\(store,\\s+bytes\\)\\.await\\?;\\s+\\}\\s+if\\s+parent\\.is_some\\(\\)\\s+\\{\\s+withdrawn\\(store,\\s+child,\\s+rtdb_lineage::lineage::confirm_birth\\(store,\\s+child\\)\\.await\\)\\.await\\?;",
         "a stored birth object is reported only after the register of its child confirms it": "pub\\s+async\\s+fn\\s+born_object\\(store:\\s+\\&UnitStore,\\s+child:\\s+Uuid\\)\\s+\\->\\s+Result<Option<ColdImage>>\\s+\\{\\s+let\\s+Some\\(birth\\)\\s+=\\s+birth_object\\(store,\\s+child\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};\\s+rtdb_lineage::lineage::confirm_birth\\(store,\\s+child\\)\\.await\\?;\\s+Ok\\(Some\\(birth\\)\\)"
       }
     }

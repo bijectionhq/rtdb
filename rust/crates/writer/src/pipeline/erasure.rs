@@ -254,9 +254,10 @@ impl ErasureWork<'_> {
 
     /// The reclaim pass that puts a new root in the place of `damaged`, whose object a collection could not open. The
     /// collection made that read, and this writer makes none. A request that comes late names a root that is no longer
-    /// the newest, and makes nothing due.
-    pub async fn replace_damaged_root(&mut self, damaged: rtdb_reclaim_ledger::collection::RegisteredRoot) -> Result<()> {
-        self.database.damaged_root = Some(damaged);
+    /// the newest, and makes nothing due. `None` is the birth root: a database that has published nothing and holds a
+    /// record always owes its first root.
+    pub async fn replace_damaged_root(&mut self, damaged: Option<rtdb_reclaim_ledger::collection::RegisteredRoot>) -> Result<()> {
+        self.database.damaged_root = damaged;
         self.reclaim_keys().await
     }
 

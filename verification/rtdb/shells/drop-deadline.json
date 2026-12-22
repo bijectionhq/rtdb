@@ -63,7 +63,7 @@
       ],
       "require": {
         "a disposal timer acts on the checked drop with no database wake": "match\\s+LogEnded::read\\(self\\.registers\\.directory\\(\\)\\.shared\\(\\),\\s+\\&self\\.cell,\\s+db\\.0,\\s+\\&head\\)\\.await\\s+\\{\\s*Ok\\(ended\\)\\s+=>\\s+match\\s+self\\.work\\.dispose\\(ended\\)\\.await\\?",
-        "the dispose request carries the checked witness to the agent pass": "async\\s+fn\\s+dispose\\(&self,\\s*ended:\\s*LogEnded\\)\\s*->\\s*Result<Option<Millis>>\\s*\\{\\s*self\\.disposal\\.dispose_until\\(ended\\)\\.await\\s*\\}"
+        "the dispose request carries the checked witness to the agent pass": "async\\s+fn\\s+dispose\\(&self,\\s*ended:\\s*LogEnded\\)\\s*->\\s*Result<Option<Millis>>\\s*\\{\\s*let db = Db\\(ended\\.db\\(\\)\\);\\s*let disposed = self\\.disposal\\.dispose_until\\(ended\\)\\.await;\\s*self\\.arming_damaged\\(db, disposed\\)\\.await\\s*\\}"
       }
     },
     {

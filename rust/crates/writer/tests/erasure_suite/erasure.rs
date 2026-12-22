@@ -3963,15 +3963,15 @@ async fn an_erase_over_an_awake_database_with_every_root_object_damaged_ends_wit
     let needed = || async {
         ByReachability::without_retirement().history_writer_needed(&cell.erasure(), &log, &head).await.unwrap()
     };
-    assert_eq!(needed().await, HistoryWriter::ReplaceRoot(damaged));
+    assert_eq!(needed().await, HistoryWriter::ReplaceRoot(Some(damaged)));
     writer.reclaim_keys().await.unwrap();
     assert_eq!(newest().await, damaged, "a visit that is told nothing reads no root object and cuts no root");
 
-    writer.replace_damaged_root(damaged).await.unwrap();
+    writer.replace_damaged_root(Some(damaged)).await.unwrap();
     let replaced = newest().await;
     assert!(replaced.0 > damaged.0, "the new root is a later one");
     assert_eq!(needed().await, HistoryWriter::NotNeeded);
-    writer.replace_damaged_root(damaged).await.unwrap();
+    writer.replace_damaged_root(Some(damaged)).await.unwrap();
     assert_eq!(newest().await, replaced, "a late request names a root that is no longer the newest");
 
     for _ in 0..3 {
@@ -3980,6 +3980,52 @@ async fn an_erase_over_an_awake_database_with_every_root_object_damaged_ends_wit
     }
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1);
+}
+
+/// The birth object of a fork that has published no root is damaged, and its parent erases a row that the fork inherits. The
+/// pass names the damage. While the fork is parked, its own collection stores a copy from its head and wakes nothing. While it
+/// is awake, its writer is asked for its first root.
+#[tokio::test]
+async fn an_erase_over_a_fork_with_a_damaged_birth_root_ends_parked_and_awake() {
+    use rtdb_erasure::{ByReachability, HistoryWriter};
+    use rtdb_fold_persisted::durable_roots;
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+    for awake in [false, true] {
+        let cell = Cell::new();
+        cell.at(1_000);
+        cell.create(DATABASE).await;
+        let parent = cell.writer(DATABASE, 1).await;
+        parent.transact(put_many(1, 1..=2)).await.unwrap();
+        let (at, root) = parent.retained_root(None).await.unwrap();
+        cell.child(DATABASE, at, root).await;
+        let child = if awake { Some(cell.writer(CHILD, 1).await) } else { None };
+        parent.transact(erase(3, 1)).await.unwrap();
+        parent.retained_root(None).await.unwrap();
+        let birth = durable_roots::birth_object_path(CHILD).unwrap().key().clone();
+        cell.plant(&birth, bytes::Bytes::from_static(b"damaged")).await;
+
+        let collector = || Collector::over(&cell.erasure(), cell.keeper_time(DATABASE));
+        assert_eq!(collector().run_erasures(DATABASE).await.unwrap_err().code, rtdb_erasure::errors::ROOT_DAMAGED);
+        let reach = ByReachability::without_retirement();
+        assert_eq!(reach.damaged_members(&cell.erasure(), DATABASE).await.unwrap(), vec![CHILD]);
+
+        let log = cell.logs.observer(CHILD);
+        let head = log.head().await.unwrap();
+        let collected = Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).collect_db(&log).await.unwrap();
+        if let Some(child) = &child {
+            assert!(collected.pending > 0, "the pass stays owed");
+            assert_eq!(reach.history_writer_needed(&cell.erasure(), &log, &head).await.unwrap(), HistoryWriter::ReplaceRoot(None));
+            child.replace_damaged_root(None).await.unwrap();
+            assert!(CollectionRecords::new(cell.store.as_ref()).has_published_root(CHILD).await.unwrap());
+        } else {
+            assert_eq!(log.head().await.unwrap().version, head.version, "nothing wakes the fork");
+            assert!(durable_roots::birth_object(cell.store.as_ref(), CHILD).await.unwrap().is_some());
+        }
+        assert!(reach.damaged_members(&cell.erasure(), DATABASE).await.unwrap().is_empty());
+        collector().run_erasures(DATABASE).await.unwrap();
+        assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1, "the live row stays");
+    }
 }
 
 /// Pass D law 5, end to end: a dropped database whose range through its checked end has a generation that is neither

@@ -3195,6 +3195,8 @@ class ControlPlaneShellTests(ShellCase):
              "timers.retime_fire(&claim.work, now, now.saturating_add(millis(BUCKET_REVIEW_EVERY)), Attempt::Wait).await?;", "timers.retime_fire(&claim.work, now, now.saturating_add(millis(BUCKET_REVIEW_EVERY)), Attempt::Retry { now }).await?;"),
             ("only a failed act counts toward escalation: a timed act re-fires when it asked, a deferred or not-yet one at the ceiling, and a re-routed one after a shard review",
              "Disposal::NotOwner => FireOutcome::Rerouted,", "Disposal::NotOwner => FireOutcome::Failed { error: String::new() },"),
+            ("a pass that a damaged relative stops arms the collection of that relative",
+             "if damaged && let Err(error) = self.arm_damaged(db).await {", "if false && let Err(error) = self.arm_damaged(db).await {"),
             ("a waiting attempt keeps the item's failure count and records no claim",
              "Self::Claim { .. } | Self::Wait | Self::Renew => prior,\n            Self::Succeeded => 0,", "Self::Claim { .. } | Self::Renew => prior,\n            Self::Succeeded => 0,"),
             ("a due that fails for an hour since its first failure counts as overdue where its kind tells an operator",

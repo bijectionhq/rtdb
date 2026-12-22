@@ -1249,8 +1249,8 @@ class ReclamationShellTests(ShellCase):
             ("coverage is CertifiedGenerations::project over the stored roots and sealed packs",
              "Some(Ok(ColdRoot::Root(root))) => Some(root.through.0),", "Some(Ok(ColdRoot::Root(_))) => Some(u64::MAX),"),
             ("coverage is CertifiedGenerations::project over the stored roots and sealed packs",
-             "Some(Ok(ColdRoot::Empty { .. } | ColdRoot::Imported(_)) | Err(_)) => Some(0),",
-             "Some(Ok(ColdRoot::Empty { .. } | ColdRoot::Imported(_))) => Some(0),\n            Some(Err(_)) => None,"),
+             "Some(Err(_)) => Some(rtdb_lineage::lineage::incoming_birth_catalog(store, database).await?.map_or(0, |(_, (at, _))| at)),",
+             "Some(Err(_)) => None,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         for law, original, replacement in (
@@ -1261,6 +1261,10 @@ class ReclamationShellTests(ShellCase):
              "(info.key.clone(), info.through.0, mark)", "(info.key.clone(), 0, mark)"),
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "reverse-birth", "an attempt is born only once the register of its child says so after the put",
+            "if !settled { object.write(store, bytes).await?; }", ("",),
+        )
         literal = "no production erasure code constructs Known coverage from a literal"
         for original, replacement in (
             ("            coverage,\n            has_root_objects: generations.newest_root().is_some(),",

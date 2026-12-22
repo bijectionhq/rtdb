@@ -262,6 +262,25 @@ impl NodePoolDueWork {
         }
     }
 
+    /// Passes `done` on. Where the newest root of a relative of `db` does not open, it first arms the collection of each such
+    /// relative, which replaces the root: nothing else visits a quiet one.
+    async fn arming_damaged<T>(&self, db: Db, done: Result<T>) -> Result<T> {
+        let damaged = matches!(&done, Err(error) if error.code == rtdb_erasure::errors::ROOT_DAMAGED);
+        if damaged && let Err(error) = self.arm_damaged(db).await {
+            tracing::warn!(%db, code = %error.code.name, "The collection of a database with a damaged root was not armed; the next pass retries it");
+        }
+        done
+    }
+
+    async fn arm_damaged(&self, db: Db) -> Result<()> {
+        for member in self.databases.collection().damaged_members(self.databases.opener(), db.0).await? {
+            let member = Db(member);
+            let pool = member_pool(&self.registers, &self.cell, &self.pool, member).await?.unwrap_or_else(|| self.pool.clone());
+            arm_member_drops(&self.registers, &pool, member, &[DueKind::Collect]).await?;
+        }
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         wall: Arc<dyn WallClock>,
@@ -354,7 +373,8 @@ impl PoolDueWork for NodePoolDueWork {
 
     async fn erase(&self, db: Db) -> Result<()> {
         let time = KeeperTime::new(&self.log.database(db.0));
-        self.databases.collection().run_erasures(&self.databases.opener().parked_floor(), &time, db.0).await.map(drop)
+        let erased = self.databases.collection().run_erasures(&self.databases.opener().parked_floor(), &time, db.0).await.map(drop);
+        self.arming_damaged(db, erased).await
     }
 
     async fn resume_archive(&self, issuer: Db, position: u64, turn: u64) -> Result<rtdb_erasure::ArchiveVisit> {
@@ -468,7 +488,8 @@ impl PoolDueWork for NodePoolDueWork {
             );
             collector.paging(issuer.0, position, frames.and_then(|frames| Ok((frames, images?, regions?)))).await
         };
-        let (frames, images, regions) = review().await?;
+        let reviewed = review().await;
+        let (frames, images, regions) = self.arming_damaged(member, reviewed).await?;
         let reviews = [
             match regions { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },
             match frames { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },
@@ -543,7 +564,8 @@ impl PoolDueWork for NodePoolDueWork {
         // A refused keeper wake must not suppress the independent regional
         // follow. Neither acceptance nor an empty drop journal pays a lease.
         let wake = self.log.wake_retirements(db.0);
-        let collected = collection.collect_parked(opener, &self.log, db.0).await?;
+        let collected = collection.collect_parked(opener, &self.log, db.0).await;
+        let collected = self.arming_damaged(db, collected).await?;
         wake?;
         if collected.pending > 0 && let Some(mover) = &self.family_peers {
             let log = self.log.database(db.0);
@@ -569,8 +591,8 @@ impl PoolDueWork for NodePoolDueWork {
             match (collection.history_writer_needed(opener, &log, &head).await?, &head.value) {
                 (HistoryWriter::NotNeeded, _) => {}
                 // The writer cannot know which root is damaged: only this pass read the object. It can sit on another node.
-                (HistoryWriter::ReplaceRoot((through, root)), Head::Hot { .. }) => {
-                    mover.maintain(db, &MaintenanceWork::ReplaceDamagedRoot { through, root }).await?;
+                (HistoryWriter::ReplaceRoot(root), Head::Hot { .. }) => {
+                    mover.maintain(db, &MaintenanceWork::ReplaceDamagedRoot { root }).await?;
                 }
                 (_, held) => mover.prune_history_here(db, matches!(held, Head::Cold(..))).await?,
             }
@@ -579,7 +601,9 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn dispose(&self, ended: LogEnded) -> Result<Option<Millis>> {
-        self.disposal.dispose_until(ended).await
+        let db = Db(ended.db());
+        let disposed = self.disposal.dispose_until(ended).await;
+        self.arming_damaged(db, disposed).await
     }
 
     async fn reclaim(&self, db: Db) -> Result<()> {
