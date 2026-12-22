@@ -313,7 +313,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         let reservation = self.budget.reserve(bytes)?;
         if !self.tables.contains_key(table) { self.tables.insert(table.clone(), PendingTable::default()); }
         let ordinal = self.next_event_ordinal;
-        let next = ordinal.checked_add(1).ok_or_else(|| invalid("Event ordinal exhausted"))?;
+        let next = crate::live::event_revision::claim(ordinal, 1).ok_or_else(|| invalid("Event ordinal exhausted"))?;
         event.position = Some(EventPosition { transaction: self.tx_key.tx_id, ordinal });
         let pending = self.tables.get_mut(table).ok_or_else(|| invalid("Transaction table write disappeared"))?;
         pending.events.push(event);
@@ -395,7 +395,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     fn next_ordinals(&self, rows: usize) -> Result<std::ops::Range<u64>> {
         let start = self.next_event_ordinal;
         let rows = u64::try_from(rows).map_err(|_| invalid("Event ordinal exhausted"))?;
-        let end = start.checked_add(rows).ok_or_else(|| invalid("Event ordinal exhausted"))?;
+        let end = crate::live::event_revision::claim(start, rows).ok_or_else(|| invalid("Event ordinal exhausted"))?;
         Ok(start..end)
     }
 

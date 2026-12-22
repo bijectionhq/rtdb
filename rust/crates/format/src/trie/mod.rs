@@ -1,5 +1,6 @@
 pub mod bloom;
 mod bucketer;
+mod leaf_find_step;
 mod leaf_load_step;
 mod leaf_merge_step;
 mod leaf_sort_step;
@@ -15,6 +16,7 @@ mod published;
 pub use crate::generated::rtdb::format::trie as proto;
 pub use bucketer::{Bucketer, Path};
 pub use partition_step::base4_bucket;
+pub use leaf_sort_step::KeyedRow;
 pub use memory::{Leaf, MemoryHashTrie, PersistedNode, PersistedTrie, TrieConfig, TrieNode};
 pub use event_row::EventRow;
 pub use bloom::Bloom;

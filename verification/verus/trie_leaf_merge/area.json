@@ -1,7 +1,10 @@
 {
-  "summary": "Production pending and bulk leaf sorting and merging return every input occurrence in IID order or a reader error.",
-  "flags": ["--no-external-by-default", "--verify-module", "leaf_merge_step", "--verify-module", "leaf_sort_step", "--verify-module", "laws", "--rlimit", "40"],
+  "summary": "Production pending and bulk leaf sorting and merging return every input occurrence in IID order or a reader error. The search for one IID returns exactly the leaf's rows that have it, newest first.",
+  "flags": ["--no-external-by-default", "--verify-module", "leaf_merge_step", "--verify-module", "leaf_sort_step", "--verify-module", "leaf_find_step", "--verify-module", "laws", "--rlimit", "40"],
   "required_functions": {
+    "proof::leaf_find_step::first_candidate": "rust/crates/format/src/trie/leaf_find_step.rs",
+    "proof::leaf_find_step::rows_of_iid": "rust/crates/format/src/trie/leaf_find_step.rs",
+    "proof::leaf_find_step::another_iid_ends_the_run": "rust/crates/format/src/trie/leaf_find_step.rs",
     "proof::leaf_merge_step::compare_row_keys": "rust/crates/format/src/trie/leaf_merge_step.rs",
     "proof::leaf_merge_step::merge_sorted_rows": "rust/crates/format/src/trie/leaf_merge_step.rs",
     "proof::leaf_sort_step::merge_pending_rows": "rust/crates/format/src/trie/leaf_sort_step.rs",
@@ -10,6 +13,8 @@
     "proof::laws::rank_is_unsigned_iid_then_descending_index": "verification/verus/trie_leaf_merge/laws.rs"
   },
   "controls": {
+    "the_log_is_not_searched": {"defect": "A read of one IID ignores the rows added since the leaf was last merged.", "mutate": [{"file": "rust/crates/format/src/trie/leaf_find_step.rs", "find": "        if ours { logged.push(row); }\n", "replace": ""}], "expect": [{"file": "rust/crates/format/src/trie/leaf_find_step.rs", "function": "rows_of_iid", "category": "assertion failed"}]},
+    "the_search_leaves_an_earlier_iid": {"defect": "The search turns the wrong way at an IID other than its own.", "mutate": [{"file": "rust/crates/format/src/trie/leaf_find_step.rs", "find": "iid, u32::MAX), Ordering::Less)", "replace": "iid, u32::MAX), Ordering::Greater)"}], "expect": [{"file": "rust/crates/format/src/trie/leaf_find_step.rs", "function": "first_candidate", "category": "assertion failed"}]},
     "take_larger_head": {
       "defect": "The merge selects the larger head before the smaller one.",
       "mutate": [{

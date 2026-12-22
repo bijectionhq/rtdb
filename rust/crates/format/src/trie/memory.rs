@@ -5,8 +5,9 @@ use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, IidReader}}, rtdb_budget::
 use serde::{Deserialize, Serialize};
 
 use super::bucketer::invalid_bucket_depth;
+use super::leaf_find_step::rows_of_iid;
 use super::leaf_load_step::validate_persisted_order;
-use super::leaf_sort_step::{merge_overflow_rows, merge_pending_rows};
+use super::leaf_sort_step::{merge_overflow_rows, merge_pending_rows, KeyedRow};
 use super::leaf_split_step::{split_subtree, SplitContents};
 use super::partition_step::group_base4_rows;
 use super::{Bucketer, Path};
@@ -51,6 +52,16 @@ impl Leaf {
         Ok(merged)
     }
 
+    /// The log's rows with their IIDs, read once for every IID [`Self::rows_of`] is asked for.
+    pub fn keyed_pending<R: IidReader + ?Sized>(&self, reader: &R) -> Result<Vec<KeyedRow>> {
+        self.log.iter().map(|&row| Ok(KeyedRow(reader.iid(row)?.0, row))).collect()
+    }
+
+    /// The rows of `iid`, newest first. `pending` is [`Self::keyed_pending`].
+    pub fn rows_of<R: IidReader + ?Sized>(&self, pending: &[KeyedRow], iid: Iid, reader: &R) -> Result<Vec<u32>> {
+        rows_of_iid(&self.data, pending, &iid.0, |row| reader.iid(row).map(|iid| iid.0))
+    }
+
     /// Copies and orders rows in the caller's budget without consulting or populating the shared leaf cache.
     pub fn sorted_rows_in<R: IidReader + ?Sized>(&self, reader: &R, memory: &Arc<MemoryBudget>) -> Result<(Vec<u32>, Arc<MemoryReservation>)> {
         let overflow = || Anomaly::from_code(crate::errors::TRIE_SORT_ALLOCATION, "Trie sorting allocation exceeds addressable memory");
@@ -58,7 +69,7 @@ impl Leaf {
             .ok_or_else(overflow)?;
         let retained = memory.reserve(bytes)?;
         if self.log.is_empty() { return Ok((self.data.to_vec(), retained)); }
-        let scratch = self.log.len().checked_mul(std::mem::size_of::<super::leaf_sort_step::KeyedRow>() + std::mem::size_of::<u32>())
+        let scratch = self.log.len().checked_mul(std::mem::size_of::<KeyedRow>() + std::mem::size_of::<u32>())
             .and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?;
         let _scratch = memory.reserve(scratch)?;
         Ok((self.merge_rows(reader)?, retained))

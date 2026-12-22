@@ -195,25 +195,10 @@ impl LiveTable {
 
     /// `located_rows_of` for ascending, distinct `iids`, funded by `memory` where there is one.
     pub(super) fn locate_iid_rows(&self, leaf: &rtdb_format::trie::Leaf, iids: impl IntoIterator<Item = Iid>, memory: Option<&Arc<MemoryBudget>>) -> Result<Arc<LocatedRows>> {
-        // A leaf orders its rows by IID, then newest row first; its sorted part already is, so only its short log needs reading in full.
-        let data = leaf.data();
-        let mut pending = leaf.pending().iter().map(|&row| Ok((self.iid(row)?, row))).collect::<Result<Vec<_>>>()?;
-        pending.sort_unstable();
+        let pending = leaf.keyed_pending(self)?;
         let mut rows = Vec::new();
         for iid in iids {
-            let (mut low, mut high) = (0, data.len());
-            while low < high {
-                let middle = low + (high - low) / 2;
-                if self.iid(data[middle])? < iid { low = middle + 1; } else { high = middle; }
-            }
-            let first = rows.len();
-            for &row in &data[low..] {
-                if self.iid(row)? != iid { break; }
-                rows.push(row);
-            }
-            let logged = pending.partition_point(|(logged, _)| *logged < iid);
-            rows.extend(pending[logged..].iter().take_while(|(logged, _)| *logged == iid).map(|(_, row)| *row));
-            rows[first..].sort_unstable_by(|left, right| right.cmp(left));
+            rows.extend(leaf.rows_of(&pending, iid, self)?);
         }
         let reservation = memory.map(|memory| memory.reserve(Self::located_row_bytes(rows.len())?)).transpose()?;
         self.copy_located_rows(&rows, reservation)
@@ -261,26 +246,10 @@ impl LiveTable {
     }
 
     fn locate_single_iid_rows(&self, leaf: &rtdb_format::trie::Leaf, iid: Iid, memory: Option<&Arc<MemoryBudget>>) -> Result<Option<Arc<LocatedRows>>> {
-        let data = leaf.data();
-        let (mut low, mut high) = (0, data.len());
-        while low < high {
-            let middle = low + (high - low) / 2;
-            if self.iid(data[middle])? < iid { low = middle + 1; } else { high = middle; }
-        }
-        let mut rows = Vec::new();
-        for &row in &data[low..] {
-            if self.iid(row)? != iid { break; }
-            rows.push(row);
-        }
-        for &row in leaf.pending() {
-            if self.iid(row)? == iid {
-                rows.push(row);
-            }
-        }
+        let rows = leaf.rows_of(&leaf.keyed_pending(self)?, iid, self)?;
         if rows.is_empty() {
             return Ok(None);
         }
-        rows.sort_unstable_by(|left, right| right.cmp(left));
         let reservation = memory.map(|memory| memory.reserve(Self::located_row_bytes(rows.len())?)).transpose()?;
         self.copy_located_rows(&rows, reservation).map(Some)
     }

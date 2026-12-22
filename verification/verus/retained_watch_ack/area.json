@@ -4430,8 +4430,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
-          "find": "            Some(b) => ceiling < b,",
-          "replace": "            Some(b) => ceiling <= b,"
+          "find": "let ends_before = match before {\n            Some(b) => ceiling < b,",
+          "replace": "let ends_before = match before {\n            Some(b) => ceiling <= b,"
         }
       ],
       "expect": [

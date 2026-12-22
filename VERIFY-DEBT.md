@@ -2883,3 +2883,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - proof(system): state that RTDB's calls are the events of the execution. Nothing was elaborated or run.
   Owes the Lean build of `RTDB.System.LogCalls`, `RTDB.System.WriterReplacement` and `RTDB.System.SuccessorCut` with their `#print axioms`, `cargo test --locked -p rtdb-log` for `keeper_release`, and the shell gate `disposal-tombstone` (3 new rules without mutants).
   Not shown: annex writes have no step in Logkeeper's model, so an execution that deletes a key which only an annex write passed is not covered, nor one that cancels a private restore after it replaced its head.
+- verify(format,fold-persisted): `leaf_find_step::rows_of_iid` replaces two hand-written searches of a leaf, `event_revision::claim` assigns event ordinals, and `RTDB.Read.LiveFold` is new. Nothing was compiled, proved or run.
+  Owes the build and tests of `rtdb-format`, `rtdb-fold-persisted` and `rtdb-query-scan`, Verus `trie_leaf_merge` and `system_time` with three new controls, and the Lean build of `RTDB`.
+  Five controls whose text no longer occurred exactly once were given a unique one: `weak_clock`, `witness_time_at_the_before_bound`, `checkpoint_substitutes_a_later_image`, `roots_rename_drops_older` and `roots_rename_keeps_current`. Owes `system_time`, `retained_watch_ack` and `fold`.

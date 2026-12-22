@@ -1,5 +1,5 @@
 use crate::production::{TimeRefusal, TimeReq, assign, after, step_past, earliest, predecessor};
-use crate::{coord::{Cut, TimedCut, Version}, cursor, sequencer::{self, Fault}, version_line};
+use crate::{coord::{Cut, TimedCut, Version}, cursor, event_revision, sequencer::{self, Fault}, version_line};
 use crate::time_window::{TimeWindow, WindowFit};
 use crate::timestamp::Timestamp;
 use crate::transact::{FrameOrder, GrantedTime, OrderFields, RecordOrder};
@@ -617,6 +617,19 @@ pub fn before_bound(last: u64, first: u64, previous: Option<Timestamp>, floor: T
     let assigned = grant.time.assigned();
     assert((assigned is Ok && grant.fit == WindowFit::Inside)
         == (assigned matches Ok(at) && at.0 < end.0));
+}
+
+// The events of a transaction take rising ordinals: a claim starts where the last one ended, so no ordinal is given
+// twice and a later write of a key is the newer version.
+pub fn later_events_take_later_ordinals(next: u64, first: u64, second: u64) -> (out: Option<(u64, u64)>)
+    ensures out matches Some((middle, end)) ==> {
+        &&& middle == next + first && end == middle + second
+        &&& forall|a: u64, b: u64| next <= a < middle && middle <= b < end ==> a < b
+    },
+{
+    let Some(middle) = event_revision::claim(next, first) else { return None };
+    let Some(end) = event_revision::claim(middle, second) else { return None };
+    Some((middle, end))
 }
 
 }

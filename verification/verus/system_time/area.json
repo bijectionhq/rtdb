@@ -30,6 +30,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::event_revision::claim": "rust/crates/fold-persisted/src/live/event_revision.rs",
+    "proof::laws::later_events_take_later_ordinals": "verification/verus/system_time/laws.rs",
     "proof::event_revision::matches_transaction": "rust/crates/fold-persisted/src/live/event_revision.rs",
     "proof::prepared_order::shift_metadata_position": "rust/crates/fold-persisted/src/live/prepared_order.rs",
     "proof::settlement::request_only": "rust/crates/tx/src/transaction_api/settlement.rs",
@@ -162,6 +164,7 @@
     "proof::transact::RecordOrder::cuts": "rust/crates/tx/src/model/granted.rs"
   },
   "controls": {
+    "two_events_share_an_ordinal": {"defect": "The next write starts at the last ordinal given.", "mutate": [{"file": "rust/crates/fold-persisted/src/live/event_revision.rs", "find": "    Some(next + rows)", "replace": "    Some(next + rows.saturating_sub(1))"}], "expect": [{"file": "rust/crates/fold-persisted/src/live/event_revision.rs", "function": "claim", "category": "postcondition not satisfied"}]},
     "standing_time": {
       "defect": "A writer blesses an entry at a different admission time.",
       "mutate": [
@@ -760,8 +763,8 @@
         },
         {
           "file": "rust/crates/fold-persisted/src/meta/clock.rs",
-          "find": "        bound(out) >= bound(restore),\n",
-          "replace": ""
+          "find": "        bound(out) >= bound(decision),\n        bound(out) >= bound(witness),\n        bound(out) >= bound(restore),\n",
+          "replace": "        bound(out) >= bound(decision),\n        bound(out) >= bound(witness),\n"
         }
       ],
       "expect": [

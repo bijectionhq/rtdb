@@ -2350,7 +2350,11 @@ The last is the law of the merges, and `merged_is_readable` gives it from `keeps
 `RTDB.Read.KeyLog` ties a key's versions to the journal.
 `sorted_versions_are_the_key_log` says that versions in order of precedence, when they are the journal's writes of the key, are its log.
 `key_log_of_writes` gives a client's own log of a key when each of its entries writes the key at most once.
-Its premise that the fold holds exactly the journal's writes is by reading: `fold` proves that records are taken in order without a gap, not what each leaves in the live index.
+`RTDB.Read.LiveFold` gives its premise that the fold holds exactly the journal's writes.
+A transaction's rows and runs are staged in the order they came (`a_row_is_last`, `a_run_is_last`), with rising ordinals (Verus `later_events_take_later_ordinals`).
+The trie leads a search for a key to each of its rows (`a_row_is_found_by_its_key`), and the leaf gives exactly those rows, newest first (Verus `rows_of_iid`).
+The live segments and the files below them are the log (`files_and_live`), since `fold` takes the records in order without a gap.
+Read off the code: `assemble_since`, `insert_rows`, `iid_rows` and `LiveIndex::apply` have the shape of these definitions, and `split_subtree` meets `Grows`, because it keeps every row in a leaf whose path the row's key follows.
 
 A page's cut need not be the end of the journal: an append that is not yet applied lies above it (`an_append_in_flight_leaves_the_cut_behind`).
 A read of position `p` needs only `p <= cut` (`covered_position`), and a fresh page's cut covers every position settled before the read (`fresh_page_covers`), which includes one a new writer recovered after its acknowledgment was lost (`HeadLease.Source.earlier`).

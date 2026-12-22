@@ -16,9 +16,8 @@ says that a sorted list with the versions of the journal is `keyLog`, so its ord
 
 The premises are what the fold and the writer do:
 
-* `same`: folding the journal through a cut holds each write of each record, and nothing else. The writer gives the
-  events of a record their position and rising ordinals (`TransactionBuffer::next_ordinals`), and the fold takes the
-  records in order without a gap (the Verus area `fold`).
+* `same`: folding the journal through a cut holds each write of each record, and nothing else. `RTDB.Read.LiveFold`
+  shows it of the live index, given that the fold takes the records in order without a gap (the Verus area `fold`).
 * `sorted`: precedence rises with the position, and in one record with the ordinal
   (`Repr.HistoryTime.batch_time_at_or_before_cut_iff`, `EventHeader::precedence`).
 

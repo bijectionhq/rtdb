@@ -2317,8 +2317,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "        Scan::Later(_, saved) => saved,\n    }\n}\n\n/// Visit",
-          "replace": "        Scan::Later(image, _) => Some(image.root),\n    }\n}\n\n/// Visit"
+          "find": "        Scan::Later(_, saved) => saved,\n    }\n}\n\n/// What one retained",
+          "replace": "        Scan::Later(image, _) => Some(image.root),\n    }\n}\n\n/// What one retained"
         }
       ],
       "expect": [
@@ -3106,8 +3106,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/roots.rs",
-          "find": "        Some((older, current)) => (if renames { older } else { Some(current) }, newest),",
-          "replace": "        Some((_older, current)) => (if renames { None } else { Some(current) }, newest),"
+          "find": "pub(crate) fn rotate<R>(held: Option<(Option<R>, R)>, newest: R, renames: bool) -> (Option<R>, R) {\n    match held {\n        None => (None, newest),\n        Some((older, current)) => (if renames { older } else { Some(current) }, newest),",
+          "replace": "pub(crate) fn rotate<R>(held: Option<(Option<R>, R)>, newest: R, renames: bool) -> (Option<R>, R) {\n    match held {\n        None => (None, newest),\n        Some((_older, current)) => (if renames { None } else { Some(current) }, newest),"
         }
       ],
       "expect": [
@@ -3123,8 +3123,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/roots.rs",
-          "find": "        Some((older, current)) => (if renames { older } else { Some(current) }, newest),",
-          "replace": "        Some((_older, current)) => (Some(current), newest),"
+          "find": "pub(crate) fn rotate<R>(held: Option<(Option<R>, R)>, newest: R, renames: bool) -> (Option<R>, R) {\n    match held {\n        None => (None, newest),\n        Some((older, current)) => (if renames { older } else { Some(current) }, newest),",
+          "replace": "pub(crate) fn rotate<R>(held: Option<(Option<R>, R)>, newest: R, renames: bool) -> (Option<R>, R) {\n    match held {\n        None => (None, newest),\n        Some((_older, current)) => (Some(current), newest),"
         }
       ],
       "expect": [
