@@ -306,6 +306,10 @@ pub trait DueExecutor: Send + Sync {
         &self, db: Db, enrollment: Uuid, generation: rtdb_value::coord::Version,
     ) -> Result<FireOutcome>;
 
+    /// Finishes or takes back the restore that hides the head of `db`. Without one, it only makes sure that the restore which
+    /// armed this due can hide the head no more.
+    async fn settle_restore(&self, db: Db) -> Result<FireOutcome>;
+
     /// Runs any generic pool-level or wake-based purpose (`Erase`, `Collect`, `App`, `Dispose`, ...).
     async fn run_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome>;
     /// Retires a disposed database's cell registers, named by the `register_disposal` invitation this node's claim
@@ -900,6 +904,13 @@ impl DueReporter for CellDueReporter {
     fn arm_erase_collection(&self, issuer: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
             self.registers.timers().arm(&DueMarker::of_db(self.pool.clone(), 0, DueKind::Collect, Db(issuer)), &self.armed_by).await
+        })
+    }
+
+    fn arm_restore(&self, database: Uuid, at_micros: i64) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        Box::pin(async move {
+            let marker = DueMarker::of_db(self.pool.clone(), crate::due_queue::pacing_millis(at_micros), DueKind::Restore, Db(database));
+            self.registers.timers().arm(&marker, &self.armed_by).await
         })
     }
 

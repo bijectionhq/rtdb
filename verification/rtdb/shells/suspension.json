@@ -214,7 +214,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "the cold restore refuses a head changed since admission": "self\\.log\\.seal\\(self\\.working\\.version,\\s+Next::Hot[\\s\\S]*?async\\s+fn\\s+restore_private\\([\\s\\S]*?registers\\.restore_state\\(\\&log\\.db,\\s+retry,\\s+scope\\.predecessor_epoch\\)[\\s\\S]*?registers\\.begin_restore\\(\\&log\\.db,\\s+expected,\\s+retry,\\s+scope\\.predecessor_epoch\\)\\.await\\.map_err\\(log_anomaly\\)\\?[\\s\\S]*?RestoreAttempt::new\\(log,\\s+claim\\.as_ref\\(\\),\\s+working\\);[\\s\\S]*?attempt\\.finish\\(unsent\\)\\.await\\?"
+        "the cold restore refuses a head changed since admission": "self\\.log\\.seal\\(self\\.working\\.version,\\s+Next::Hot[\\s\\S]*?async\\s+fn\\s+restore_private\\([\\s\\S]*?registers\\.restore_state\\(\\&log\\.db,\\s+retry,\\s+scope\\.predecessor_epoch\\)[\\s\\S]*?self\\.begin_restore\\(log,\\s+registers,\\s+expected,\\s+retry,\\s+scope\\.predecessor_epoch\\)\\.await\\?[\\s\\S]*?RestoreAttempt::new\\(log,\\s+claim\\.as_ref\\(\\),\\s+working\\);[\\s\\S]*?attempt\\.finish\\(unsent\\)\\.await\\?"
       }
     },
     {

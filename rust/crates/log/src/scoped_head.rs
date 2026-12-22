@@ -124,6 +124,41 @@ pub struct RestoreClaim<'a> {
     object: HeadObject,
 }
 
+/// The parked base a restore marks, the working head it writes privately, and the claim on both.
+pub type BegunRestore<'a> = (Versioned<Head>, Versioned<Head>, RestoreClaim<'a>);
+
+/// What a restore finds at the head that it is to hide.
+pub enum RestoreStart<'a> {
+    /// Its own mark stands.
+    Pending(BegunRestore<'a>),
+    Unmarked(UnmarkedBase<'a>),
+}
+
+/// A parked head that a restore may hide, bound to the exact register bytes it was read from. The restore arms its due after
+/// this read and marks the head afterwards. A due that then finds no mark writes the head again
+/// ([`ScopedHeadRegisters::withdraw_unmarked_restores`]), so the mark cannot land any more. Thus no mark lands whose due is
+/// already spent.
+pub struct UnmarkedBase<'a> {
+    registers: &'a ScopedHeadRegisters,
+    object: HeadObject,
+    base: HeadRecord,
+    retry: [u8; 32],
+}
+
+impl<'a> UnmarkedBase<'a> {
+    /// Hides the head. `None` when another write came first, and then the caller reads and arms again.
+    pub async fn mark(self) -> ReadResult<Option<BegunRestore<'a>>> {
+        let Self { registers, object, base, retry } = self;
+        let bytes = object.bytes();
+        let staged = PendingRestore { retry, base: bytes, working: bytes }.encode().map_err(read_error)?;
+        match registers.write_head(&object, staged).await {
+            Ok(object) => Ok(Some((base.clone().into(), base.into(), RestoreClaim { registers, object }))),
+            Err(RegisterError::Lost) => Ok(None),
+            Err(error) => Err(read_error(error)),
+        }
+    }
+}
+
 impl RestoreClaim<'_> {
     /// Bind the native seal input to the parked head captured by this
     /// claim. A recovered working edit still contains the original base.
@@ -1047,39 +1082,55 @@ impl ScopedHeadRegisters {
 
     /// Fix the current annex and version for a private rewind. A cold
     /// collector can raise the floor before this claim wins or after exposure.
-    pub async fn begin_restore(&self, db: &DbRef, expected: HeadVersion, retry: [u8; 32], predecessor_epoch: u64)
-        -> ReadResult<(Versioned<Head>, Versioned<Head>, RestoreClaim<'_>)>
+    pub async fn start_restore(&self, db: &DbRef, expected: HeadVersion, retry: [u8; 32], predecessor_epoch: u64)
+        -> ReadResult<RestoreStart<'_>>
     {
-        let key = head_key(db);
-        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
-            let object = self.head_object(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
-            let bytes = object.bytes();
-            if let Some(pending) = restore::decode(bytes) {
-                if !restore::resumes(&pending, &retry, predecessor_epoch) { return Err(Refusal::Busy); }
-                let (base, working) = pending.heads(db)?;
-                HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;
-                return Ok((base, working, RestoreClaim { registers: self, object }));
-            }
-            let (base, epoch, _, _, last_seal) = decode(bytes).ok_or(Refusal::Corrupted)?;
-            if base.db != *db { return Err(Refusal::Corrupted); }
-            if epoch != predecessor_epoch || !(last_seal..=base.version).contains(&expected) || !matches!(base.head, Head::Cold(..)) {
-                return Err(Refusal::HeadMoved { current: Box::new(base.into()) });
-            }
+        let object = self.head_object(&head_key(db)).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
+        let bytes = object.bytes();
+        if let Some(pending) = restore::decode(bytes) {
+            if !restore::resumes(&pending, &retry, predecessor_epoch) { return Err(Refusal::Busy); }
+            let (base, working) = pending.heads(db)?;
             HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;
-            // No mark or resolution passes a pending restore, so a claim over a mark would keep the head from its resolution.
-            let annex = self.require_unfenced_write(&base).await.map_err(read_error)?;
-            if self.marked(db, annex).await.map_err(read_error)? {
-                return Err(read_error(quarantine_register_refusal()));
-            }
-            if !restore::claim_room(bytes, base.version.0, base.head.recorded().0) { return Err(Refusal::Exhausted); }
-            let staged = PendingRestore { retry, base: bytes, working: bytes }.encode().map_err(read_error)?;
-            match self.write_head(&object, staged).await {
-                Ok(object) => return Ok((base.clone().into(), base.into(), RestoreClaim { registers: self, object })),
-                Err(RegisterError::Lost) => continue,
-                Err(error) => return Err(read_error(error)),
+            return Ok(RestoreStart::Pending((base, working, RestoreClaim { registers: self, object })));
+        }
+        let (base, epoch, _, _, last_seal) = decode(bytes).ok_or(Refusal::Corrupted)?;
+        if base.db != *db { return Err(Refusal::Corrupted); }
+        if epoch != predecessor_epoch || !(last_seal..=base.version).contains(&expected) || !matches!(base.head, Head::Cold(..)) {
+            return Err(Refusal::HeadMoved { current: Box::new(base.into()) });
+        }
+        HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;
+        // No mark or resolution passes a pending restore, so a claim over a mark would keep the head from its resolution.
+        let annex = self.require_unfenced_write(&base).await.map_err(read_error)?;
+        if self.marked(db, annex).await.map_err(read_error)? {
+            return Err(read_error(quarantine_register_refusal()));
+        }
+        if !restore::claim_room(bytes, base.version.0, base.head.recorded().0) { return Err(Refusal::Exhausted); }
+        Ok(RestoreStart::Unmarked(UnmarkedBase { registers: self, object, base, retry }))
+    }
+
+    /// [`Self::start_restore`] and its mark, for a test without dues.
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub async fn begin_restore(&self, db: &DbRef, expected: HeadVersion, retry: [u8; 32], predecessor_epoch: u64)
+        -> ReadResult<BegunRestore<'_>>
+    {
+        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
+            match self.start_restore(db, expected, retry, predecessor_epoch).await? {
+                RestoreStart::Pending(begun) => return Ok(begun),
+                RestoreStart::Unmarked(base) => if let Some(begun) = base.mark().await? { return Ok(begun); },
             }
         }
         Err(Refusal::Busy)
+    }
+
+    /// Writes the parked head of `db` again, unchanged but for its revision. A mark that a restore sent over an earlier read
+    /// is lost then, also one still on its way from a process that is gone. A mark that landed first answers Busy.
+    pub(crate) async fn withdraw_unmarked_restores(&self, db: &DbRef) -> ReadResult<()> {
+        let object = self.head_object(&head_key(db)).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
+        if restore::marked(object.bytes()) { return Err(Refusal::Busy); }
+        let (head, ..) = decode(object.bytes()).ok_or(Refusal::Corrupted)?;
+        if head.db != *db || !matches!(head.head, Head::Cold(..)) { return Ok(()); }
+        self.write_head(&object, object.stored.clone()).await.map_err(read_error)?;
+        Ok(())
     }
 
     /// The log's erasure fence needs both heads from one read. Keep
@@ -3345,6 +3396,31 @@ mod tests {
             };
             Box::pin(std::future::ready(written))
         }
+    }
+
+    /// A restore read the head, armed its due and sent its mark, and the due came first. The mark does not land, the head is
+    /// what it was, and the restore reads again. A mark that stands is left to whoever finishes the restore.
+    #[tokio::test]
+    async fn a_mark_never_lands_after_the_due_that_found_none() {
+        let registers = ScopedHeadRegisters::new(Arc::new(ContentTagged::default()));
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
+        let record = HeadRecord {
+            db: db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(db.db), version: HeadVersion(1), nonce: 0,
+            annex: HeadAnnex::default().encode().unwrap(),
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
+        };
+        let base = encode(1, RecordedCut::default(), &record.bytes());
+        registers.store.put_if(&head_key(&db), base, Condition::Absent).await.unwrap();
+
+        let RestoreStart::Unmarked(late) = registers.start_restore(&db, HeadVersion(1), [9; 32], 1).await.unwrap()
+            else { panic!("no restore is pending"); };
+        registers.withdraw_unmarked_restores(&db).await.unwrap();
+        assert!(late.mark().await.unwrap().is_none());
+        assert_eq!(registers.read(&db, None).await.unwrap().head, record.into());
+
+        registers.begin_restore(&db, HeadVersion(1), [9; 32], 1).await.unwrap();
+        assert_eq!(registers.withdraw_unmarked_restores(&db).await, Err(Refusal::Busy));
+        assert!(registers.pending_restore(&db).await.unwrap().is_some());
     }
 
     /// A cancelled private restore returns the register to its base version, and no write sent before the cancel can land

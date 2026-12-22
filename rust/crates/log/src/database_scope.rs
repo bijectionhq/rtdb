@@ -1690,6 +1690,15 @@ impl DatabaseLog {
         Ok(Some(CommittedRestore { retry, predecessor_epoch, base, working, claim, _decided: Decided }))
     }
 
+    /// Makes sure that no restore which read this parked head before now can still hide it. Busy when one hides it already.
+    /// A due that a restore armed calls this before it ends, so no restore outlives its due unseen.
+    pub async fn withdraw_unmarked_restores(&self) -> crate::ReadResult<()> {
+        match &self.scoped_heads {
+            Some(registers) => registers.withdraw_unmarked_restores(&self.db).await,
+            None => Ok(()),
+        }
+    }
+
     /// Judges the restore that hides this database's head under an operator's `evidence` of lost keepers. It releases
     /// nothing. The surviving members are fenced first, and Logkeeper's own rule for a lost segment then decides over one
     /// round of signed positions ([`LossCertificate::verify`]): every member that the evidence does not name must be fenced,

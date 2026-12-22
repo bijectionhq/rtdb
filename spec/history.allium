@@ -1183,6 +1183,9 @@ rule RecordInPlaceRestore {
     -- A writer that stops before its append, or that cannot carry out the decline, leaves the restore pending.
     -- The next writer with the same retry fences the segment the pending head names: it begins again or declines when that segment is empty, and finishes the record otherwise.
     -- A later wake, restore, drop, pool move, declared loss, terminal seal, fork or due of the database ends a pending restore too, whatever retry began it. Only the fence decides, no clock and no guess about the first caller.
+    -- A parked restore arms a due of its own (`restore`) after it read the parked head and before it marks it, so a pending restore ends without a later caller.
+    -- That due, when it finds no mark, writes the parked head again with a new revision and the same content. A mark sent over the earlier read is lost then, so no mark stands whose due is spent.
+    -- A due that cannot end the restore yet stays, and waits longer after each failure.
     -- It fences the segment the pending head names. An empty segment returns the head to its parked base, and a restore still running there is refused.
     -- The keepers refuse that fence while they heard the segment's writer within the quiet window, and the later act answers Busy.
     -- A pending restore that reserved no segment names no writer to ask. It is released by comparison with the exact bytes read, and its restore is refused at its next step.

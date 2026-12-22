@@ -5069,8 +5069,13 @@ async fn a_parked_restore_arms_its_first_row_expiry_before_its_head_is_public() 
     use rtdb_value::coord::TerminalCut;
 
     #[derive(Default)]
-    struct Expiries(std::sync::Mutex<Vec<i64>>);
+    struct Expiries(std::sync::Mutex<Vec<i64>>, std::sync::atomic::AtomicUsize);
     impl DueReporter for Expiries {
+        fn arm_restore(&self, _: Uuid, _: i64) -> futures::future::BoxFuture<'_, Result<()>> {
+            self.1.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Ok(()) })
+        }
+
         fn report<'a>(&'a self, _: Uuid, _: ReportPosition, set: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
             if let Some(DuePurpose::RowExpiry { at_micros }) = set.by_key().get(&DueKey::RowExpiry) {
                 self.0.lock().unwrap().push(*at_micros);
@@ -5113,6 +5118,7 @@ async fn a_parked_restore_arms_its_first_row_expiry_before_its_head_is_public() 
     drop(restorer);
     assert!(log.head().await.is_err(), "the restored head is still hidden");
     assert_eq!(*armed.0.lock().unwrap(), [2_000]);
+    assert_eq!(armed.1.load(Ordering::SeqCst), 1, "the mark has a due that finishes the restore without a caller");
 
     let mut later = cell.storage.reader_state(DATABASE).await.unwrap();
     assert!(later.forks().settle_standing_restore(&log, None).await.unwrap().is_some());

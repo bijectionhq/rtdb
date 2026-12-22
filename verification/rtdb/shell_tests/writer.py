@@ -193,6 +193,14 @@ class WriterShellTests(ShellCase):
              'self.settle_hidden_restore(parent).await?;\n            self.fork_kept_by(', ('self.fork_kept_by(',)),
             ('hold-private-rewind', 'a prepared fork ends a pending restore of its parent before it takes the turn of the child',
              'self.settle_hidden_restore(parent).await?;\n            let tenancy = self.residency.tenancy(child);', ('let tenancy = self.residency.tenancy(child);',)),
+            ('hold-private-rewind', 'a restore arms its due after it read the head and before it hides it',
+             'reporter.arm_restore(options.database, at_micros).await?;', ('', 'let _ = reporter.arm_restore(options.database, at_micros).await;')),
+            ('hold-private-rewind', 'a restore hides only the exact head that it read before it armed its due',
+             'registers.write_head(&object, staged).await', ('registers.write_head(&registers.head_object(object.key()).await?, staged).await',)),
+            ('hold-private-rewind', 'a due that finds no mark writes the head again before it ends',
+             'self.write_head(&object, object.stored.clone()).await.map_err(read_error)?;', ('',)),
+            ('hold-private-rewind', 'the due of a restore ends only after the head is shown and no mark can land',
+             'self.log.database(db.0).withdraw_unmarked_restores().await.map_err(log_error)?;', ('',)),
             ('hold-private-rewind', 'the commits are judged again on the parked head that the restore replaces, because the writer committed until its park',
              'if !admitted.covers(db.0.as_u128(), standing.is_some(), last_commit.0) {', ('if false {',)),
             ('hold-private-rewind', 'the restored head ends the suspension that admitted it, and every finisher derives that from the parked base alone',
@@ -3164,8 +3172,8 @@ class WriterShellTests(ShellCase):
             ("a non erasure increments the incident metric and names its position",
              'self.database.options.incidents.record(rtdb_observe::Incident::new(\n                    crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,\n                    crate::errors::SUSPENSION_NON_ERASE_RECORD.name,\n                    format!("The record at {} commits more than erasure under a suspension", lsn.0),\n                ).with_database(self.database.options.database.to_string()));', ""),
             ("the cold restore refuses a head changed since admission",
-             "registers.begin_restore(&log.db, expected, retry, scope.predecessor_epoch)",
-             "registers.begin_restore(&log.db, log.head().await?.version, retry, scope.predecessor_epoch)"),
+             "self.begin_restore(log, registers, expected, retry, scope.predecessor_epoch)",
+             "self.begin_restore(log, registers, log.head().await?.version, retry, scope.predecessor_epoch)"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         self.check_rejected_replacements(

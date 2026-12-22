@@ -37,6 +37,13 @@ use rtdb_tx::log_entry::{DecodedEntry, RecordLog};
 
 use rtdb_tx::replay::Committed;
 
+/// How long a pending restore may stand before its due finishes it. A live restore takes far less, and a due that another
+/// node fires earlier would end one that has not reserved its segment.
+const RESTORE_REVIEW_MICROS: i64 = 300_000_000;
+
+/// The marks one restore tries before it answers Busy.
+const MARK_ATTEMPTS: usize = 16;
+
 /// What [`Forks::restore_to`] did: the time the database now reads as of, the root published through `at`
 /// that the restore started from, whose top-page digest is `root`. A restore at the head's own time changes nothing and
 /// reports that time.
@@ -858,7 +865,7 @@ impl Forks<'_> {
                 None if saved.is_some() || saved_head.is_some() => return self.shown_restore(log, saved, saved_head).await,
                 None => {
                     self.settle_restore_base(log, &log.head().await.map_err(log_anomaly)?).await?;
-                    registers.begin_restore(&log.db, expected, retry, scope.predecessor_epoch).await.map_err(log_anomaly)?
+                    self.begin_restore(log, registers, expected, retry, scope.predecessor_epoch).await?
                 }
             };
             (base, working, Some(claim))
@@ -870,6 +877,31 @@ impl Forks<'_> {
             (head.clone(), head, None)
         };
         self.restore_held(log, HeldRestore { base, working, claim, saved, saved_head, standing }, to, scope, custody_edep).await
+    }
+
+    /// Hides the parked head for this restore. Its due is armed after the head was read and before the mark, and that order
+    /// makes every mark that lands have a due that still stands ([`rtdb_log::scoped_head::UnmarkedBase`]). So a restore whose
+    /// process stops is finished or taken back without anybody asking.
+    async fn begin_restore<'a>(
+        &self, log: &DatabaseLog, registers: &'a rtdb_log::scoped_head::ScopedHeadRegisters, expected: HeadVersion,
+        retry: [u8; 32], predecessor_epoch: u64,
+    ) -> Result<rtdb_log::scoped_head::BegunRestore<'a>> {
+        use rtdb_log::scoped_head::RestoreStart;
+
+        let options = &self.database.options;
+        for _ in 0..MARK_ATTEMPTS {
+            match registers.start_restore(&log.db, expected, retry, predecessor_epoch).await.map_err(log_anomaly)? {
+                RestoreStart::Pending(begun) => return Ok(begun),
+                RestoreStart::Unmarked(base) => {
+                    if let Some(reporter) = &options.due_reporter {
+                        let at_micros = options.wall.now().as_micros().saturating_add(RESTORE_REVIEW_MICROS);
+                        reporter.arm_restore(options.database, at_micros).await?;
+                    }
+                    if let Some(begun) = base.mark().await.map_err(log_anomaly)? { return Ok(begun); }
+                }
+            }
+        }
+        Err(log_anomaly(Refusal::Busy))
     }
 
     /// The answer to a restore whose receipt is stored and whose mark is gone: the head as it is now. A receipt that no head

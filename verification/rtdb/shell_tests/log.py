@@ -1593,7 +1593,7 @@ class LogShellTests(ShellCase):
              ("        self.port.call_member(member, request).await",)),
             ("a head object is written over in five places", "            let tag = self.commit_head(replaced, encoded, &on_record).await?.into_tag();",
              ("            self.commit_head(again, encoded.clone(), &on_record).await?;\n            let tag = self.commit_head(replaced, encoded, &on_record).await?.into_tag();",)),
-            ("evidence and a private restore write the head in seven places", "        self.write_head(&object, published).await.map_err(read_error).map_err(crate::log_error)?;",
+            ("evidence and a private restore write the head in eight places", "        self.write_head(&object, published).await.map_err(read_error).map_err(crate::log_error)?;",
              ("        self.write_head(&object, published.clone()).await.map_err(read_error).map_err(crate::log_error)?;\n"
               "        self.write_head(&object, published).await.map_err(read_error).map_err(crate::log_error)?;",)),
             ("beside those the store takes a directory, a cursor and an unborn fence",

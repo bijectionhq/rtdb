@@ -106,6 +106,8 @@ pub enum DueKind {
     /// `scope_job/<issuer>.<job>`: a hold close owed by the issuer, or a scoped-erase job owed by an anchor owner.
     /// The payload is in the body; reach the writer no sooner than the instant it was armed for.
     ScopeJob,
+    /// `restore/<db>`: armed before a restore hides the head. Finish the restore or take it back, whoever began it.
+    Restore,
 }
 
 const _: () = {
@@ -114,14 +116,14 @@ const _: () = {
         assert!(DueKind::ALL[index] as usize == index);
         index += 1;
     }
-    assert!(DueKind::ScopeJob as usize + 1 == DueKind::ALL.len());
+    assert!(DueKind::Restore as usize + 1 == DueKind::ALL.len());
 };
 
 impl DueKind {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::Dispose, Self::Erasure,
         Self::Collect, Self::Maintenance, Self::IndexExpiry, Self::Sweep, Self::PinExpiry, Self::RegisterDisposal,
-        Self::RowDeadline, Self::ReactionConversion, Self::RowExpiry, Self::AfterErase, Self::ScopeJob,
+        Self::RowDeadline, Self::ReactionConversion, Self::RowExpiry, Self::AfterErase, Self::ScopeJob, Self::Restore,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -144,6 +146,7 @@ impl DueKind {
             Self::RowExpiry => "row_expiry",
             Self::AfterErase => "after_erase",
             Self::ScopeJob => "scope_job",
+            Self::Restore => "restore",
         }
     }
 
@@ -156,7 +159,7 @@ impl DueKind {
             Self::Erasure | Self::Collect | Self::Maintenance | Self::Sweep | Self::PinExpiry
             | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,
             Self::Awake | Self::Unbound | Self::Fork | Self::ForkStaging
-            | Self::ForkEdge | Self::Dispose | Self::RegisterDisposal => false,
+            | Self::ForkEdge | Self::Dispose | Self::RegisterDisposal | Self::Restore => false,
         }
     }
 

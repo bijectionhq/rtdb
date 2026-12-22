@@ -5,7 +5,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "only the original claim can release an unstarted restore": "pub\\s+async\\s+fn\\s+cancel_unstarted\\(\\&self\\)\\s+\\->\\s+ReadResult<\\(\\)>\\s+\\{\\s+let\\s+base\\s+=\\s+restore::unstarted\\(self\\.object\\.bytes\\(\\)\\)\\.ok_or\\(Refusal::Busy\\)\\?;\\s+self\\.registers\\.write_head\\(\\&self\\.object,\\s+self\\.object\\.bytes\\(\\)\\.slice_ref\\(base\\)\\)\\s+\\.await\\.map_err\\(read_error\\)\\?;[\\s\\S]*?match\\s+self\\.write_head\\(\\&object,\\s+staged\\)\\.await\\s+\\{\\s+Ok\\(object\\)\\s+=>\\s+return\\s+Ok\\(\\(base\\.clone\\(\\)\\.into\\(\\),\\s+base\\.into\\(\\),\\s+RestoreClaim\\s+\\{\\s+registers:\\s+self,\\s+object\\s+\\}\\)\\),"
+        "only the original claim can release an unstarted restore": "match\\s+registers\\.write_head\\(\\&object,\\s+staged\\)\\.await\\s+\\{\\s+Ok\\(object\\)\\s+=>\\s+Ok\\(Some\\(\\(base\\.clone\\(\\)\\.into\\(\\),\\s+base\\.into\\(\\),\\s+RestoreClaim\\s+\\{\\s+registers,\\s+object\\s+\\}\\)\\)\\),[\\s\\S]*?pub\\s+async\\s+fn\\s+cancel_unstarted\\(\\&self\\)\\s+\\->\\s+ReadResult<\\(\\)>\\s+\\{\\s+let\\s+base\\s+=\\s+restore::unstarted\\(self\\.object\\.bytes\\(\\)\\)\\.ok_or\\(Refusal::Busy\\)\\?;\\s+self\\.registers\\.write_head\\(\\&self\\.object,\\s+self\\.object\\.bytes\\(\\)\\.slice_ref\\(base\\)\\)\\s+\\.await\\.map_err\\(read_error\\)\\?;"
       }
     },
     {

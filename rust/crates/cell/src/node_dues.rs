@@ -964,6 +964,18 @@ impl DueExecutor for NodeDueExecutor {
         Ok(())
     }
 
+    async fn settle_restore(&self, db: Db) -> Result<FireOutcome> {
+        match self.classify_head(db).await? {
+            // No mark stands. The restore that armed this due may be gone while its mark is still on its way.
+            HeadFireState::Cold | HeadFireState::Suspended => {
+                self.log.database(db.0).withdraw_unmarked_restores().await.map_err(log_error)?;
+                Ok(FireOutcome::Done)
+            }
+            // A mark needs the exact parked head its restore read, and that head is replaced.
+            HeadFireState::Hot | HeadFireState::EndMoved | HeadFireState::EndDropped | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
+        }
+    }
+
     async fn convert_reaction_firings(
         &self, db: Db, enrollment: Uuid, generation: rtdb_value::coord::Version,
     ) -> Result<FireOutcome> {

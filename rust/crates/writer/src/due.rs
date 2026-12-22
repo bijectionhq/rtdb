@@ -771,6 +771,13 @@ pub trait DueReporter: Send + Sync {
         })
     }
 
+    /// Arms the due that finishes or takes back a restore of `database` whose process stopped.
+    fn arm_restore(&self, _database: Uuid, _at_micros: i64) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        Box::pin(async {
+            Err(rtdb_value::error::Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "The pool has no sink for the due of a restore"))
+        })
+    }
+
     /// Arms the wake for the first automatic expiry that a parked head owes, before that head is public.
     fn arm_row_expiry(&self, database: Uuid, at_micros: i64) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         let set = DueSet::from_iter([DuePurpose::RowExpiry { at_micros }]);

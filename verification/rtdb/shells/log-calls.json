@@ -74,7 +74,7 @@
       },
       "forbid": {
         "a head object is written over in five places": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\.commit_head\\((?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){6}",
-        "evidence and a private restore write the head in seven places": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\.write_head\\((?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){8}",
+        "evidence and a private restore write the head in eight places": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\.write_head\\((?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){9}",
         "beside those the store takes a directory, a cursor and an unborn fence": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bstore\\s*\\.\\s*(?:put_if|put|delete)\\((?!&self\\.directory_key\\(domain\\)\\?, bytes, condition\\)|&key, bytes, condition\\)|key, bytes, condition\\))"
       }
     },

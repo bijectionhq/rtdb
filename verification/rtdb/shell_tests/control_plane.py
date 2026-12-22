@@ -3801,7 +3801,7 @@ class ControlPlaneShellTests(ShellCase):
              "                HeadAnnex::decode(&current.annex).ok_or_else(malformed)?;",
              "HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;"),
             ("cold restore validates the exact base annex before the register claim",
-             "HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;\n            // No mark or resolution",
+             "HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;\n        // No mark or resolution",
              "// No mark or resolution"),
             ("cold restore validates the exact base annex before the register claim",
              "if self.marked(db, annex).await.map_err(read_error)? {", "if false {"),

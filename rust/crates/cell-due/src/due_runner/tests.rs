@@ -88,6 +88,10 @@ impl DueExecutor for MockExecutor {
         self.row_fires.lock().push(row.event_id);
         Ok(())
     }
+    async fn settle_restore(&self, db: Db) -> Result<FireOutcome> {
+        self.purposes.lock().push(db);
+        Ok(self.outcome.lock().clone())
+    }
     async fn run_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome> {
         self.purposes.lock().push(db);
         self.fired.lock().push(purpose.clone());
@@ -622,6 +626,31 @@ async fn a_restores_row_expiry_wakes_its_database_no_earlier_than_the_expiry() {
         registers.timers().markers_of(&pool, &database.to_string()).await.unwrap(),
         vec![DueMarker::of_db(pool, 11, DueKind::RowExpiry, database)],
     );
+}
+
+/// The due of a restore stands until the restore is settled, and one that finds nothing to settle is spent at once.
+#[tokio::test]
+async fn a_restores_due_stands_until_the_restore_is_settled() {
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let (pool, database) = (Pool::new("p"), Db(Uuid::from_u128(92)));
+    let timers = registers.timers();
+    let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "node");
+    reporter.arm_restore(database.0, 0).await.unwrap();
+    let armed = DueMarker::of_db(pool.clone(), 0, DueKind::Restore, database);
+    assert_eq!(DueMarker::parse(&armed.key()).unwrap(), armed);
+
+    let work = timers.due(&pool, &armed.prefix(), 0, 1).await.unwrap().pop().unwrap();
+    *exec.outcome.lock() = FireOutcome::Failed { error: "the keepers do not answer".into() };
+    runner.fire_work(&work, false).await.unwrap();
+    let waiting = timers.markers_of(&pool, &database.to_string()).await.unwrap();
+    assert!(matches!(waiting.as_slice(), [due] if due.kind == DueKind::Restore && due.at > 0), "{waiting:?}");
+
+    let work = timers.due(&pool, &waiting[0].prefix(), i64::MAX, 1).await.unwrap().pop().unwrap();
+    *exec.outcome.lock() = FireOutcome::Done;
+    runner.fire_work(&work, false).await.unwrap();
+    assert!(timers.markers_of(&pool, &database.to_string()).await.unwrap().is_empty());
+    assert_eq!(*exec.purposes.lock(), [database, database]);
 }
 
 #[tokio::test]

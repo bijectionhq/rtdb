@@ -170,6 +170,31 @@
         "a fork ends a pending restore of its parent before the birth": "let\\s+forked\\s+=\\s+async\\s+\\{\\s+self\\.settle_hidden_restore\\(parent\\)\\.await\\?;\\s+self\\.fork_kept_by\\(parent,",
         "a prepared fork ends a pending restore of its parent before it takes the turn of the child": "self\\.settle_hidden_restore\\(parent\\)\\.await\\?;\\s+let\\s+tenancy\\s+=\\s+self\\.residency\\.tenancy\\(child\\);\\s+let\\s+_turn\\s+=\\s+tenancy\\.lock_turn\\(\\)\\.await;\\s+self\\.prepare_fork_under_turn\\("
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/restore.rs"
+      ],
+      "require": {
+        "a restore arms its due after it read the head and before it hides it": "match\\s+registers\\.start_restore\\(\\&log\\.db,\\s+expected,\\s+retry,\\s+predecessor_epoch\\)\\.await\\.map_err\\(log_anomaly\\)\\?\\s+\\{\\s+RestoreStart::Pending\\(begun\\)\\s+=>\\s+return\\s+Ok\\(begun\\),\\s+RestoreStart::Unmarked\\(base\\)\\s+=>\\s+\\{\\s+if\\s+let\\s+Some\\(reporter\\)\\s+=\\s+\\&options\\.due_reporter\\s+\\{[^{}]*reporter\\.arm_restore\\(options\\.database,\\s+at_micros\\)\\.await\\?;\\s+\\}\\s+if\\s+let\\s+Some\\(begun\\)\\s+=\\s+base\\.mark\\(\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "a restore hides only the exact head that it read before it armed its due": "let\\s+Self\\s+\\{\\s+registers,\\s+object,\\s+base,\\s+retry\\s+\\}\\s+=\\s+self;\\s+let\\s+bytes\\s+=\\s+object\\.bytes\\(\\);\\s+let\\s+staged\\s+=\\s+PendingRestore\\s+\\{\\s+retry,\\s+base:\\s+bytes,\\s+working:\\s+bytes\\s+\\}\\.encode\\(\\)\\.map_err\\(read_error\\)\\?;\\s+match\\s+registers\\.write_head\\(\\&object,\\s+staged\\)\\.await\\s+\\{[\\s\\S]{0,200}?Err\\(RegisterError::Lost\\)\\s+=>\\s+Ok\\(None\\),",
+        "a due that finds no mark writes the head again before it ends": "async\\s+fn\\s+withdraw_unmarked_restores\\([\\s\\S]{0,300}?if\\s+restore::marked\\(object\\.bytes\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Busy\\);\\s+\\}[\\s\\S]{0,300}?self\\.write_head\\(\\&object,\\s+object\\.stored\\.clone\\(\\)\\)\\.await\\.map_err\\(read_error\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/node_dues.rs"
+      ],
+      "require": {
+        "the due of a restore ends only after the head is shown and no mark can land": "async\\s+fn\\s+settle_restore\\([^{]*\\{\\s+match\\s+self\\.classify_head\\(db\\)\\.await\\?\\s+\\{\\s+(?://[^\\n]*\\s+)*HeadFireState::Cold\\s+\\|\\s+HeadFireState::Suspended\\s+=>\\s+\\{\\s+self\\.log\\.database\\(db\\.0\\)\\.withdraw_unmarked_restores\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+Ok\\(FireOutcome::Done\\)"
+      }
     }
   ]
 }

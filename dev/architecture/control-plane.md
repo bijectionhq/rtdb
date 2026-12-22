@@ -194,6 +194,13 @@ A declared loss and a pool move end a restore that another caller left pending b
 A terminal seal and a fork end it before they read the head, the fork for its parent. If the restore was committed, a cut that it undid is refused.
 A due that reads the head ends such a restore first, under the same turn (`NodeDueExecutor::classify_head`), so a restored deadline waits for no caller.
 A restore that cannot be ended yet fails the due, which waits longer each time.
+Every parked restore arms such a due for itself (`DueKind::Restore`), so a restore whose process stopped waits for no other timer.
+The restore reads the parked head, arms the due five minutes ahead, and then marks exactly the head it read (`UnmarkedBase::mark`).
+A due that finds no mark writes the parked head again with a new revision (`withdraw_unmarked_restores`), so a mark still on its way is lost and the restore reads and arms again.
+So no mark stands without its due, and no clock is part of that argument.
+The five minutes only keep another node's due from ending a live restore that has not reserved its segment.
+A finished restore leaves its due in place, because a clear could take the due of the next restore. It fires once, reads the head, writes it once if it is parked, and is gone.
+A pool move does not take this due along, because the move ends the restore first.
 If the restore's own segment lost its keepers, no act can end it, and an erase that needs the head stays owed and says so.
 A declared loss whose evidence names those keepers gives the restore up (`HeadAuthority::give_up_lost_restore`), answers `rtdb.multi/loss-refuted` because no database was lost, and leaves the database as it was before the restore.
 The operator finds those keepers in the refusal of a declaration that names others.

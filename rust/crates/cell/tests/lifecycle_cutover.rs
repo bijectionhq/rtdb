@@ -1592,9 +1592,13 @@ async fn a_due_finishes_the_restore_that_hides_its_head() {
     let refused = executor.head_state(waited).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell_records::errors::ACT_OUTCOME);
     assert!(heads.hidden_dbs.lock().contains_key(&waited), "nothing is guessed while the keepers are silent");
+    assert!(executor.settle_restore(waited).await.is_err());
     heads.hidden_dbs.lock().insert(waited, true);
-    assert_eq!(executor.head_state(waited).await.unwrap(), HeadFireState::Cold);
+    assert_eq!(executor.settle_restore(waited).await.unwrap(), FireOutcome::Done);
     assert!(heads.hidden_dbs.lock().is_empty());
+    assert_eq!(executor.head_state(waited).await.unwrap(), HeadFireState::Cold);
+    assert_eq!(executor.settle_restore(waited).await.unwrap(), FireOutcome::Done, "a leftover due does nothing");
+    assert!(heads.wakes.lock().is_empty());
 
     heads.hidden_dbs.lock().insert(left, true);
     let expiry = DuePurpose::RowExpiry { at_micros: 0 };
