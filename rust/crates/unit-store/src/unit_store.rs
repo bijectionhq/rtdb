@@ -1401,7 +1401,12 @@ impl ProviderBackend {
     async fn put_sealed_file(&self, key: &ObjectKey, source: &SealedSpool, staging: UploadStaging<'_>, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<()> {
         match staging {
             UploadStaging::Plain => {
-                let _ = self.units.publish_file(key, &source.path).await?;
+                // The receipt states the digest of the sealed bytes. The upload hashes what it read back from the local
+                // file, so another digest here is a file that changed on this disk, and no record may name the object.
+                let published = self.units.publish_file(key, &source.path).await?;
+                if published.digest != source.digest {
+                    return Err(Error::CorruptUnit { key: key.to_string(), reason: "The sealed file changed before its upload".into() });
+                }
                 Ok(())
             }
             UploadStaging::Fork(fork) => {
