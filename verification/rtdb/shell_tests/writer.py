@@ -116,8 +116,8 @@ class WriterShellTests(ShellCase):
              'let HoldParty::Create { eligibility, .. } = &mut head.party else { return false };',
              ('let HoldParty::Create { eligibility, .. } = &mut head.party else { self.hold_queue.remove(0); return true };',)),
             ('hold-undone-everywhere', 'G10 an awake restore at an issuer holds HOLD(lineage) from before its first read to after its last write (§2.10-H.19 G10, U13)',
-             '        let party = self.database.take_restore_hold_party().await?;\n        let restored = self.restore_under_party(time, keep_undone).await;',
-             ('        let restored = self.restore_under_party(time, keep_undone).await;',)),
+             "let party = self.database.take_restore_hold_party().await?;\n        let restored = self.restore_under_party(time).await;",
+             ("\n        let restored = self.restore_under_party(time).await;",)),
             ('hold-undone-everywhere', "G10 a parked issuer's restore takes HOLD(lineage) as an awake one's does (§2.10-H.19 G10)",
              '        let party = self.database.take_restore_hold_party().await?;\n        let restored = Box::pin(',
              ('        let restored = Box::pin(',)),
@@ -173,8 +173,8 @@ class WriterShellTests(ShellCase):
              'match gate.check(&gated, |index, ancestor| batch.frames[index].write.family_mask_read.newest(ancestor.into_bytes()), Lsn(batch.cut.through)).await {',
              ('match Ok::<GateCheck, Anomaly>(GateCheck::Exempt) {',)),
             ('hold-lease-unknown-tail', 'U3 a recovered not-landed batch is re-sent as a new gated send: it re-enters the send path, whose every batch is gate-checked (\u00a72.10-H.19 U3)',
-             '                        unclaimed.push_front(batch);\n',
-             ('                        let _ = batch;\n',)),
+             "unclaimed.push_front(batch);",
+             ("let _ =batch;",)),
             # recovery only after renew
             ('hold-lease-unknown-tail', "U8 an unknown append's recovery republishes the recovered end on its own, whatever a renewal saw (\u00a72.10-H.19 U8)",
              '            gate.settle_recovered(head).await?;\n',
@@ -270,7 +270,7 @@ class WriterShellTests(ShellCase):
             ("adoption binds staged transaction keys to the receipt cut",
              "meta.head() != cut || !db_writer::matches_staged_cut(cut, tx.receipt.timed_cut(), write.tx_key())?", "false"),
             ("staged adoption checks the ordered group before installing its writes",
-             "writes.push(frame.write.as_ref());", "writes.extend([frame.write.as_ref(); 2]);"),
+             "writes.push(frame.write);\n            receipts.push(tx.receipt.clone());", "writes.extend([frame.write);\n            receipts.push(tx.receipt.clone(); 2]);"),
         ):
             self.check_rejected_replacements("window-pending", law, original, (mutant,))
 
@@ -290,7 +290,7 @@ class WriterShellTests(ShellCase):
              "if !stored.compare(request.retry_fingerprint(&request.canonical_request()?)) {",
              "if false {"),
             ("joined retries consult the durable receipt at their own anchor",
-             "match view.retry_receipt(&retry.request, scope, None).await?", "match view.retry_receipt(&work.request, scope, None).await?"),
+             "view.retry_receipt(&retry.request, scope, None).await.map_err(Anomaly::with_prior_use_unknown)?", "view.retry_receipt(&work.request, scope, None).await.map_err(Anomaly::with_prior_use_unknown)?"),
         ):
             self.check_rejected_replacements("window-pending", law, original, (mutant,))
 
@@ -319,8 +319,8 @@ class WriterShellTests(ShellCase):
     def test_scoped_progress_mutants(self):
         for law, original, mutant in (
             ("Data refuses the raw read response before routing or opening",
-             "if admitted.principal().reader_scope(&request.get_ref().database) != ReaderScope::Unrestricted {",
-             "if false {"),
+             "        if admitted.principal().reader_scope(&request.get_ref().database) != ReaderScope::Unrestricted {\n            return Err(unsupported_status(rtdb_auth::ROW_VISIBILITY, \"Typed reads require unrestricted row visibility\"));",
+             "        if false {\n            return Err(unsupported_status(rtdb_auth::ROW_VISIBILITY, \"Typed reads require unrestricted row visibility\"));"),
             ("Native admits scoped rows before it opens any progress-bearing query",
              "if !disclose_progress && (request.track",
              "if disclose_progress && (request.track"),
@@ -476,8 +476,8 @@ class WriterShellTests(ShellCase):
              "            ok => ok,\n"
              "        }.map_err(anomaly)?;"),
             ("AD2 Submit propagates a failed probe without retrying the decision",
-             "&& let ProbeProgress::Retry = probes.after_refusal(receipt).await?",
-             "&& let ProbeProgress::Retry = probes.after_refusal(receipt).await.unwrap_or(ProbeProgress::Retry)"),
+             "&& let ProbeProgress::Retry = Box::pin(probes.after_refusal(receipt)).await?",
+             "&& let ProbeProgress::Retry = Box::pin(probes.after_refusal(receipt)).await.unwrap_or(ProbeProgress::Retry)"),
             ("AD2 Publish propagates a failed probe without retrying the decision",
              "match probes.after_refusal(&receipt).await? {",
              "match probes.after_refusal(&receipt).await.unwrap_or(ProbeProgress::Retry) {"),
@@ -725,9 +725,9 @@ class WriterShellTests(ShellCase):
              "sealed.home_version(facts)? == version",
              "sealed.position().is_ok_and(|at| at == Lsn(version.0))"),
             ("restore caps and predecessor versions are ordered against the marker version",
-             "cap: self.cap_position,", "cap: Version(self.marker_position.0),"),
+             "            cap: self.cap_position,\n            cap_time: Self::timestamp(self.cap_time_micros),", "            cap: Version(self.marker_position.0),\n            cap_time: Self::timestamp(self.cap_time_micros),"),
             ("restore caps and predecessor versions are ordered against the marker version",
-             "marker: self.marker_version,", "marker: Version(self.marker_position.0),"),
+             "            marker: self.marker_version,\n            marker_commit: Self::timestamp(self.restore_time_micros),", "            marker: Version(self.marker_position.0),\n            marker_commit: Self::timestamp(self.restore_time_micros),"),
             ("restore caps and predecessor versions are ordered against the marker version",
              "self.link().checked_time(self.predecessor()).is_some()", "self.link().checked_time(None).is_some()"),
             ("restore caps and predecessor versions are ordered against the marker version",
@@ -808,7 +808,7 @@ class WriterShellTests(ShellCase):
             ("registered-retained-roots", "replay rejects missing or substituted fork origins and catalogs",
              "if entry.fork.map(|fork| (fork.origin(), fork.catalog())) != self.pending_fork {", "if false {"),
             ("r60-birth", "a fork child's own line starts above its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)",
-             ".chain(inherited).max();", ".max();"),
+             ".chain(inherited).chain(markers).max();", ".chain(markers).max();"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -1199,14 +1199,14 @@ class WriterShellTests(ShellCase):
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
              "wall_ahead.is_some() || !resent && !stage.is_stopped()", "wall_ahead.is_some() || !stage.is_stopped()"),
             ("a write behind an unknown failure is answered unknown, never withdrawn",
-             "AppendFailed::Unknown(AttemptError::SegmentLog(error)) => interrupted(super::super::segment_log_error(error)),",
-             "AppendFailed::Unknown(AttemptError::SegmentLog(_)) => withdrawn(),"),
+             "AppendFailed::Unknown(AttemptError::SegmentLog(error) | AttemptError::MayHold(error)) => interrupted(super::super::segment_log_error(error)),",
+             "AppendFailed::Unknown(AttemptError::SegmentLog(error) | AttemptError::MayHold(_)) => withdrawn(),"),
             ("a write behind an unknown failure is answered unknown, never withdrawn",
              "AppendFailed::Unknown(AttemptError::Local(error) | AttemptError::BeforeAppend(error)) => interrupted(error),",
              "AppendFailed::Unknown(AttemptError::Local(_) | AttemptError::BeforeAppend(_)) => withdrawn(),"),
             ("unknown on any group, or a failure after a group committed, is unknown for the whole batch",
-             "self.stop(StoppedCause::DefiniteAfterPrefix, err);",
-             "            Err(error) => return Err(AppendFailure::of(error)),"),
+             "                    self.stop(StoppedCause::DefiniteAfterPrefix, err);\n                }",
+             "                                Err(error) => return Err(AppendFailure::of(error)),\n                }"),
             ("unknown on any group, or a failure after a group committed, is unknown for the whole batch",
              "let _ = prefix.observe_all();",
              "return Err(AppendFailure::of(error));\n                }"),
@@ -1316,7 +1316,7 @@ class WriterShellTests(ShellCase):
 
     def test_prepared_time_is_private_and_bound_to_the_live_stand(self):
         for law, original, replacement in (
-            ("one closed group shares a fresh witness only in its writer epoch",
+            ("one closed group shares a fresh witness only in its writer epoch and opening, and never a consumed stamp",
              "(witnessed, None)", "(witnessed, Some(witnessed))"),
             ("one closed group shares a fresh witness only in its writer epoch",
              "reads.mark.generation == writer.pipeline.generation()", "true"),
@@ -1421,8 +1421,8 @@ class WriterShellTests(ShellCase):
             ("a write's caller prefetches its reads at the writer's last published snapshot before queueing it",
              "Ok(reads) => work.prefetched = reads,", "Ok(_) => {},"),
             ("a write's caller prefetches its reads at the writer's last published snapshot before queueing it",
-             "let Some(snapshot) = self.snapshot.borrow().clone() else { return Ok(None) };",
-             "let Some(snapshot) = None else { return Ok(None) };"),
+             "let Some(snapshot) = self.snapshot.borrow().clone() else { return Ok(work) };",
+             "let Some(snapshot) = None else { return Ok(work) };"),
             ("the writer reads again only the snapshot keys a later decision touched and the first-round keys the snapshot lacks, at its own head",
              "let touched = reads.touched(mark.position, &written);", "let touched = BTreeSet::new();"),
             ("the writer reads again only the snapshot keys a later decision touched and the first-round keys the snapshot lacks, at its own head",
@@ -1453,7 +1453,7 @@ class WriterShellTests(ShellCase):
              "if staged.iter().any(|write| !write.index_changes().is_empty() || write.renews_tables()) {",
              "if staged.iter().any(|write| write.renews_tables()) {"),
             ("bringing forward adds only a staged event of an entity the key holds, and gives back every key it cannot bring forward",
-             "for event in written.iter().filter(|event| event.iid == *iid) {", "for event in written.iter() {"),
+             "for event in &rows { charge.event(event)?; }\n                                history.append(&mut rows);\n                            }\n                        }\n                        ForwardEvents::Shared(all) => {\n                            for event in all.iter().filter(|event| event.iid == *iid) {", "for event in &rows { charge.event(event)?; }\n                                history.append(&mut rows);\n                            }\n                        }\n                        ForwardEvents::Shared(all) => {\n                            for event in all.iter() {"),
             ("a snapshot's reads are brought forward only while the head is the snapshot plus every decision staged on it",
              "if mark.generation != self.generation {", "if false {"),
             ("a snapshot's reads are brought forward only while the head is the snapshot plus every decision staged on it",
@@ -1510,7 +1510,7 @@ class WriterShellTests(ShellCase):
 
     def test_flush_table_preparation_and_ordered_validation(self):
         naming = "a remasked flush binds its table witnesses before naming every keyring and encoding entries"
-        commit = "only the matching cut catalog and erase mark admit a prepared table group"
+        commit = "only the matching cut, catalog, erase mark and an unexpired upload lease admit a prepared table group"
         for law, original, replacement in (
             (naming, "absorbs_erase: Some(erase), ..record.into_parts().0", "absorbs_erase: None, ..record.into_parts().0"),
             (naming, "for keys in uploaded.keys {", "for keys in uploaded.keys.into_iter().skip(1) {"),
@@ -2459,8 +2459,8 @@ class WriterShellTests(ShellCase):
             )
         self.check_rejected_replacements(
             shell, "catalog comparison recomputes both digests from the same top page",
-            "same_image(&top, &fold, &publish.root, &publish.fold)",
-            ("same_image(&top, &fold, &top, &publish.fold)", "same_image(&top, &fold, &publish.root, &fold)"),
+            "        Ok(crate::catalog::readback::same_image(&top, &fold, &publish.root, &publish.fold)",
+            ("        Ok(crate::catalog::readback::same_image(&top, &fold, &top, &publish.fold)", "        Ok(crate::catalog::readback::same_image(&top, &fold, &publish.root, &fold)"),
         )
 
     def test_multi_replay_resume_checks_digest_epoch_and_payload(self):
@@ -2563,10 +2563,10 @@ class WriterShellTests(ShellCase):
             ("self.handle.watch_applied().position() < parked_cut", "false"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
-        settled = "writer.acknowledged == state.head && writer.pipeline.in_flight() == 0"
+        settled = "writer.acknowledged == state.head\n            && writer.pipeline.in_flight() == 0"
         self.check_rejected_replacements(
             shell, "a root cut waits for the acknowledged fold with no queued work", settled,
-            ("writer.acknowledged == state.head", "writer.pipeline.in_flight() == 0"),
+            ("writer.acknowledged == state.head\n            ", " writer.pipeline.in_flight() == 0"),
         )
 
     def test_writer_activation_requires_catch_up_ledger_refresh_and_epoch_validation(self):
@@ -3175,8 +3175,8 @@ class WriterShellTests(ShellCase):
             ("checkpointed live redemptions restore their full charge and elapsed turns spend no stock",
              "&& turn.lapse > now.0).map(move |(_, turn)| LiveCharge", ").map(move |(_, turn)| LiveCharge"),
             ("the local order compares the candidate before taking the grant and discards a deferred candidate",
-             "order_local_candidate(&candidate, check, &reads, &head, buffers).await?;",
-             "let _ = order_local_candidate(&candidate, check, &reads, &head, buffers).await;"),
+             "order_local_candidate(&candidate, check, &reads, &head, buffers)).await?;",
+             "let _ = order_local_candidate(&candidate, check, &reads, &head, buffers)).await;"),
             ("the local order compares the candidate before taking the grant and discards a deferred candidate",
              "\n                admission.hold_staged(candidate.write().retained_batch_bytes())?;", ""),
             ("the reservation lapse is exclusive at the candidate's ordered time",
@@ -3373,7 +3373,7 @@ class WriterShellTests(ShellCase):
             ('edep-mask-hit', 'R103 owner archive evidence includes the admission mask as well as the versioned register',
              'head.owner_read_evidence().edep_at(Version(version))', ('Ok(head.state().meta.index().edep_at(Version(version)))',)),
             ('edep-pinned-cover', 'CO-EDEP refusal exposes both the joined cover and each registry contribution',
-             'ReadRefusal { reason, cover, placed, registry_covers }', ('ReadRefusal { reason, cover: None, registry_covers: Default::default() }',)),
+             "ReadRefusal { reason, cover, placed, registry_covers, work }", ("ReadRefusal { reason, cover: None, registry_covers: Default::default(), work }",)),
             ('registry-discovery-edep', 'R103 a registry observation updates the individual dependency and the refusal maximum',
              'evidence.cover = joined;', ('',)),
             ('registry-discovery-edep', 'R103 a registry observation updates the individual dependency and the refusal maximum',
@@ -3387,7 +3387,7 @@ class WriterShellTests(ShellCase):
             ('read-reply-edep', 'R103 the typed refusal declares its dependency with presence',
              'repeated RegistryOwnerEvidence registry_owners = 135;', ('',)),
             ('read-reply-edep', 'R103 every typed page and its witnesses carry the observed maximum',
-             'edep_evidence,\n        audit,\n    })', ('edep_evidence: None,\n        audit,\n    })',)),
+             "edep_evidence,\n        audit,\n        epochs: None,\n        clock_bounds: None,\n        witnessed_lo_micros: read.witnessed_lo.map(|lower| lower.0),\n        witnessed_hi_micros: None,\n    })", ("edep_evidence: None,\n        audit,\n        epochs: None,\n        clock_bounds: None,\n        witnessed_lo_micros: read.witnessed_lo.map(|lower| lower.0),\n        witnessed_hi_micros: None,\n    })",)),
             ('read-reply-edep', 'R103 every typed page and its witnesses carry the observed maximum',
              'set_witness_edep(&mut wire, edep_evidence.as_ref());', ('',)),
             ('read-reply-edep', 'R103 status refusals preserve the serving peer and local maxima',

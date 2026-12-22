@@ -32,7 +32,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_inherited_floor_cannot_hide_a_lost_predecessor(self):
         self.check_rejected_replacements(
             "inherited-restore", "a hot inherited floor follows predecessor evidence and propagates loss",
-            ".into_segment_or_loss()?", (".into_segment_or_loss().ok().flatten()",),
+            "                .into_segment_or_loss()?", ("                .into_segment_or_loss().ok().flatten()",),
         )
 
     def test_scoped_text_corpus_mutants(self):
@@ -99,8 +99,8 @@ class ControlPlaneShellTests(ShellCase):
         shell = "authz-receipt-birth"
         for law, original, mutant in (
             ("a name-only Native Transact binds its key to the named birth before the writer admits it",
-             "settle_origin(origin, births.as_ref(), &call.caller.principal, &key).await",
-             "Ok(None)"),
+             "            let origin = births.bind(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await\n                .map_err(rtdb_wire::grpc::anomaly)?;\n            if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &key).await\n                .map_err(rtdb_wire::grpc::anomaly)?\n            {",
+             "            let origin = births.bind(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await\n                .map_err(rtdb_wire::grpc::anomaly)?;\n            if let Some(receipt) = Ok(None)\n                .map_err(rtdb_wire::grpc::anomaly)?\n            {"),
             ("a name-only TxStatus resolves its key's original birth before reading a receipt",
              "let origin = births.resolve(&call.caller.principal, &request.key, database.database_id()).await",
              "let origin = Ok::<_, rtdb_value::error::Anomaly>(rtdb_session::key_births::KeyOrigin::Unbound)"),
@@ -420,8 +420,8 @@ class ControlPlaneShellTests(ShellCase):
              'CheckedRequestCodec::default(), limit, limit', ('CheckedRequestCodec::default(), None, None',)),
             (
                 "conditional creation and exact conflict readback return the winning terminal row",
-                "CasOutcome::Conflict => read_revocation(&register, cell, &key).await,",
-                ("CasOutcome::Conflict => Ok(proposed),",),
+                "::Applied(_) => Ok(proposed),\n            SendOutcome::NotApplied => read_revocation(&register, cell, &key).await,",
+                ("::Applied(_) => Ok(proposed),\n            SendOutcome::NotApplied => Ok(proposed), ",),
             ),
             (
                 "both full scans must agree before reading the immutable rows",
@@ -1598,8 +1598,8 @@ class ControlPlaneShellTests(ShellCase):
             ("worker:\n          peer: '0.0.0.0:${local.peer_port}'",),
         )
         self.check_rejected_replacements(
-            shell, "every IPv6 TCP socket binds IPv6-only", "socket.set_only_v6(true)?;",
-            ("socket.set_only_v6(false)?;", ""),
+            shell, "every IPv6 TCP socket binds IPv6-only", "    socket.set_only_v6(true)?;",
+            ("    socket.set_only_v6(false)?;", "    "),
         )
 
     def test_ipv4_is_refused_at_member_address_admission(self):
@@ -2343,8 +2343,8 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements(shell, proof, original, (replacement,))
         self.check_rejected_replacements(
             shell, "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim",
-            "let body = MarkerBody { failures, claim, ..entry.body.clone() };",
-            ("let body = MarkerBody { failures, ..entry.body.clone() };",),
+            "let failures = attempt.failures(entry.body.failures);\n            let claim = attempt.claim(&work.shard, entry.body.claim.clone());\n            let mut body = MarkerBody { failures, claim, ..entry.body.clone() };",
+            ("let failures = attempt.failures(entry.body.failures);\n            let claim = attempt.claim(&work.shard, entry.body.claim.clone());\n            let mut body = MarkerBody { failures, ..entry.body.clone() };",),
         )
         self.check_rejected_replacements(
             shell, "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim",
@@ -2480,8 +2480,8 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "filtered fork births use the shared fork upload binding",
-            "let (units, tag) = self.birth_uploads(child, birth_version, staging);",
-            ("let (units, tag) = self.birth_uploads(child, birth_version, None);",),
+            "let (units, tag) = self.birth_uploads(child, staging);",
+            ("let (units, tag) = self.birth_uploads(child, None);",),
         )
         admission = "self.registers.timers().arm_named(&due, self.node.as_str(), Some(&token)).await?;\n        let writing = stages.start(preparing).await?;"
         self.check_rejected_replacements(
@@ -2712,7 +2712,7 @@ class ControlPlaneShellTests(ShellCase):
             ("an arm finds its item under any generation's key and never indexes it twice",
              "(untokened && entry.body.deadline == body.deadline)))", "untokened))"),
             ("an arm finds its item under any generation's key and never indexes it twice",
-             "matches!(marker.kind, DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion) && armed.id == marker.id", "matches!(marker.kind, DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion)"),
+             "matches!(marker.kind, DueKind::ForkStaging | DueKind::ForkEdge | DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion) && armed.id == marker.id", "matches!(marker.kind, DueKind::ForkStaging | DueKind::ForkEdge | DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion) "),
             ("an arm finds its item under any generation's key and never indexes it twice",
              "if index.contains_key(item) {", "if false {"),
             ("an arm that meets a claim marks it re-armed in the subject index's CAS, and a settle re-times a re-armed claim instead of retiring it",
@@ -2764,8 +2764,8 @@ class ControlPlaneShellTests(ShellCase):
             ("one standby keeps the existing fire and drains on rank loss",
              "let _charge = held;", "drop(held);"),
             ("saturation defers only unstarted maintenance",
-             "self.monotonic.sleep(self.config.escalation_ceiling) => return Ok(FireOutcome::NotYet)",
-             "self.monotonic.sleep(self.config.escalation_ceiling) => return Ok(FireOutcome::Done)"),
+             "                    permit = self.wake_permits.acquire() => permit.expect(\"semaphore open\"),\n                    () = self.monotonic.sleep(self.config.escalation_ceiling) => return Ok(FireOutcome::NotYet),",
+             "                    permit = self.wake_permits.acquire() => permit.expect(\"semaphore open\"),\n                    () = self.monotonic.sleep(self.config.escalation_ceiling) => return Ok(FireOutcome::Done),"),
             ("ordinary node startup revisits lease pages without a writer",
              "self.restore_collections(cancellation.clone()),", ""),
             ("lease discovery pages the register family",
@@ -2967,7 +2967,7 @@ class ControlPlaneShellTests(ShellCase):
             ("late dispatch callers may replace an expired probe under their own deadline",
              "for _ in 0..2 {\n            if budget.expired() { break; }", "for _ in 0..1 {\n            if budget.expired() { break; }"),
             ("a retry sleeps only within its remaining caller budget",
-             "tokio::time::sleep_until(now + delay.min(self.deadline - now)).await;", "tokio::time::sleep(delay).await;"),
+             ": Duration) -> bool {\n        let now = self.clock.now();\n        if now >= self.deadline { return false; }\n        self.clock.sleep_until(now + delay.min(self.deadline - now)).await;", ": Duration) -> bool {\n        let now = self.clock.now();\n        if now >= self.deadline { return false; }\n        self.clock.sleep( delay).await;"),
             ("retirement rechecks its operator permit after verifying the grant and before dispatch",
              'let now = self.admit_pool_retirement(&target_pool, &chain, proved_key).await?;', 'unchecked'),
             ("retirement rechecks its operator permit after verifying the grant and before dispatch",
@@ -4219,8 +4219,8 @@ class ControlPlaneShellTests(ShellCase):
         for original, mutant in (
             ("observed.writer_epoch != writer_epoch", "false"),
             (".lineage_stamps.insert(namespace)", ".lineage_stamps.contains(&namespace)"),
-            ("update_annex(&observed.head, annex)",
-             "update_annex(&a_previous_head, annex)"),
+            ("(&observed.head).await?;\n            if !annex.lineage_stamps.insert(namespace) {\n                return Ok(());\n            }\n            if let Some(kept) = self.resend_annex(sends, &observed.head, annex)",
+             "(&observed.head).await?;\n            if !annex.lineage_stamps.insert(namespace) {\n                return Ok(());\n            }\n            if let Some(kept) = self.resend_annex(sends, &a_previous_head, annex)"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
@@ -4422,7 +4422,7 @@ class ControlPlaneShellTests(ShellCase):
             ('FS1 serves hits only to clients that require the hit reply',
              'require_hit_support(&metadata)?;', ('',)),
             ('MR checks the returned hits and echoed member before selecting a peer page',
-             'let delivery = self.member_delivery(&session, response.metadata())?;', ('let delivery = unchecked();',)),
+             "let delivery = self.member_delivery(&session, response.metadata(), &anchor)?;", ("let delivery = unchecked();",)),
             ('MR checks the returned hits and echoed member before selecting a peer page',
              'let reply = response.into_inner();\n                selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;',
              ('let reply = response.into_inner();',)),
@@ -4525,8 +4525,8 @@ class ControlPlaneShellTests(ShellCase):
              "let version = AlignedFacts.home_version(&opened)?;",
              "let Ok(version) = AlignedFacts.home_version(&opened) else { return Ok(None); };"),
             ("owner-archive-passive", "S3-R9 both the configured and requested pool logs clone the same domain keeper verifier",
-             "PoolLog::new(log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool })",
-             "PoolLog::new(log, pool.verifier(), self.limits, Scope { cell: self.cell_id.clone(), pool })"),
+             "PoolLog::for_node(\n            log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool }, Arc::clone(&self.revocations)",
+             "PoolLog::for_node(\n            log, pool.verifier(), self.limits, Scope { cell: self.cell_id.clone(), pool }, Arc::clone(&self.revocations)"),
             ("owner-page-time-three-valued", "R79 the Home evidence floor comes from the logical collection receipt",
              "Ok((Version(retained.collected_before), end))", "Ok((Version(end.0), end))"),
             ("owner-page-time-three-valued", "R79 the aligned Exact search starts at the logical collection floor",

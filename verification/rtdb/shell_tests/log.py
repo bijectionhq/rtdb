@@ -89,7 +89,7 @@ class LogShellTests(ShellCase):
     def test_packet_adjacency_uses_the_owned_path_from_the_sending_stand(self):
         law = "settlement spends the entire outstanding path until the next segment"
         for original, replacement in (
-            ("|packet| packet.links.as_slice()", "|_| &[]"),
+            ("            |packet| packet.links.as_slice()", "            |_| &[]"),
             ("next.adjacent(before).then_some", "true.then_some"),
             ("before.stand.segment.id == next.stand.segment.id, next.receipt",
              "before.stand.segment.id == next.stand.segment.id, before.receipt"),
@@ -132,8 +132,8 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "group-commit", "a deferred suffix holds the pipeline and refills after the oldest outcome before draining for a roll",
-            "if holds && let Some((first, last, outcome)) = inflight.next().await {",
-            ("while let Some((first, last, outcome)) = inflight.next().await {",),
+            "if holds && let Some(outcome) = inflight.next().await {",
+            ("while let Some(outcome) = inflight.next().await {",),
         )
         self.check_rejected_replacements(
             "group-commit", "a busy bound group delivers the oldest pending group before waiting for a capability",
@@ -313,7 +313,7 @@ class LogShellTests(ShellCase):
         producer = "a restore's predecessor is the Restored opening the retained restore index resolves, and nothing else is (A9)"
         floors = "a restore's predecessor marker lies strictly below the marker that names it (A9)"
         for shell, law, original, replacement in (
-            ("restore-scales", producer, ".ok_or(HistoryError::Unsealable)", ".ok_or(HistoryError::Discontinuous)"),
+            ("restore-scales", producer, "            .ok_or(HistoryError::Unsealable)", "            .ok_or(HistoryError::Discontinuous)"),
             ("restore-scales", floors, "if previous >= entry.marker_position() { return Err(HistoryError::Discontinuous); }",
              "if previous > entry.marker_position() { return Err(HistoryError::Discontinuous); }"),
         ):
@@ -415,8 +415,8 @@ class LogShellTests(ShellCase):
         self.check_rejected_replacements("terminal-disposal", law, record, (
             "", record.replace(".await?;", ";"), record.replace(".iter()", ".iter().take(1)"),
         ))
-        self.check_rejected_replacements("terminal-disposal", law, "erase(*ring, generation, &swap.edits)", (
-            "erase(*ring, generation.saturating_add(1), &swap.edits)",
+        self.check_rejected_replacements("terminal-disposal", law, "            match self.storage.units().erase(*ring, generation, &swap.edits)", (
+            "            match self.storage.units().erase(*ring, generation.saturating_add(1), &swap.edits)",
         ))
 
     def test_loss_witness_refuses_every_head_but_a_checked_loss_as_a_caller_error(self):
@@ -517,7 +517,7 @@ class LogShellTests(ShellCase):
              "let pending_keys = CollectionRecords::new(self.storage.store().as_ref()).reconcile_segment_drops(log).await?;",
              ""),
             ("a fresh lost head waits on the release marker",
-             "if pending_keys != 0 {", "if false {"),
+             "if pending_keys != 0 && !self.loss_released(&records, lost.db()).await? {", "if false && !self.loss_released(&records, lost.db()).await? {"),
             ("a fresh lost head waits on the release marker",
              "} else if lost {\n            return Ok(Collected::default());\n        }",
              "}"),
@@ -535,8 +535,8 @@ class LogShellTests(ShellCase):
              "let Some(ended) = pool.lost_end(lost).await? else { return Ok(collected) };",
              "let Some(ended) = pool.lost_end(db).await? else { return Ok(collected) };"),
             ("the retirement snapshot settles ordinary records before final retirement",
-             "self.settle_records(&mut family, db, records, keep_upload_tags).await?",
-             "self.settle_records(&mut family, db, collection.retirements(db).await?, keep_upload_tags).await?"),
+             "self.settle_records(&mut family, db, records).await?",
+             "self.settle_records(&mut family, db, collection.retirements(db).await?).await?"),
             ("a checked drop releases only the predecessor that names it",
              "lost.successor() != dropped.db() || ", ""),
         ):
@@ -844,8 +844,8 @@ class LogShellTests(ShellCase):
             ("archive retirement uses only the confirmed annex",
              "let archive_floor = archive_floor_bound(&archive, head, self.storage.frame_facts()).await?.unwrap_or(Lsn(0));",
              "let archive_floor = head.map_or(Lsn(0), |head| head.value.recorded());"),
-            ("the writer passes the same log and head into reclamation", "self.reclaim.collect(self, log, head).await",
-             "self.reclaim.collect(self, log, &log.head().await.map_err(rtdb_log::log_error)?).await"),
+            ("the writer passes the same log and head into reclamation", "self.reclaim.collect(&self.parked_floor(), log, head).await",
+             "self.reclaim.collect(&self.parked_floor(), log, &log. head().await.map_err(rtdb_log::log_error)?).await"),
             ("the cell collection bridge forwards the same log and head", "self.reach.collect(&self.erasure(opener), log, head).await",
              "self.reach.collect(&self.erasure(opener), log, &log.head().await.map_err(rtdb_log::log_error)?).await"),
             ("the collection seam forwards the same log and head",
@@ -861,10 +861,10 @@ class LogShellTests(ShellCase):
              "self.collect_after_head(log.database(), lost, Some(head), Some(log)).await",
              "self.collect_after_head(Uuid::nil(), lost, Some(head), Some(log)).await"),
             ("a retry reads the original receipt position",
-             "if receipt.extension.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {",
-             "if !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {"),
-            ("a retry reads the original receipt position", "self.cut_lsn(receipt.basis.version())?",
-             "self.cut_lsn(receipt.basis.position() + 1)?"),
+             "    pub async fn adapter_exact_seal(&self, receipt: &Receipt) -> Result<Option<SealedFrame>> {\n        if receipt.extension.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {\n            return Ok(None);",
+             "    pub async fn adapter_exact_seal(&self, receipt: &Receipt) -> Result<Option<SealedFrame>> {\n        if !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {\n            return Ok(None);"),
+            ("a retry reads the original receipt position", "self.cut_lsn(receipt.basis.version()).map_err(Anomaly::with_prior_use_unknown)?",
+             "self.cut_lsn(receipt.basis.position() + 1).map_err(Anomaly::with_prior_use_unknown)?"),
             ("the readback takes the head and annex from the requested database key",
              "let reads_base = matches!(view, HeadView::RestoreBasis(_)) && restore::marked(&bytes);",
              "let reads_base = false;"),
@@ -876,8 +876,8 @@ class LogShellTests(ShellCase):
             ("a private restore exposes the original basis or a working head for its own turn",
              "private.as_ref(), turn.map(|t| t.input.as_ref())", "None, None"),
             ("the readback takes the head and annex from the requested database key",
-             "stored: bytes, tag",
-             "stored: bytes.slice_ref(raw), tag"),
+             "        let register = Some(ObservedRegister { key, raw: bytes.slice_ref(raw), reads_base, stored: bytes, tag",
+             "        let register = Some(ObservedRegister { key, raw: bytes.slice_ref(raw), reads_base, stored: bytes.slice_ref(raw), tag"),
             ("the private restore can expose only a strictly later version of the same open database",
              "matches!(&head.head, Head::End { .. }), next.db == head.db,",
              "false, true,"),
@@ -1191,7 +1191,7 @@ class LogShellTests(ShellCase):
     def test_writer_tick_reseals_only_when_needed_and_rechecks_afterward(self):
         self.check_rejected_replacements(
             "seat-roll", "the seat version comes from a fresh head naming its segment",
-            "if !seat.matches_observed(&observed) {", ("if false {",),
+            "    if !seat.matches_observed(&observed) {\n        return Err(rtdb_log::no_writer());", ("    if false {\n        return Err(rtdb_log::no_writer());",),
         )
         self.check_rejected_replacements(
             "seat-roll", "the agent hands a reseal to the cell lifecycle",

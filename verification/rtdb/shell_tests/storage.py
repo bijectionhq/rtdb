@@ -100,8 +100,8 @@ class StorageShellTests(ShellCase):
              'fence.publish_hold(self.store.as_ref(), |phase| phase.is_hold(), position).await?;',
              ('let _ = position;',)),
             ('root-publication-exclusive', "H.19 G4 a successor settles the stopped writer's hold before its owed entry publishes (§2.10-H.19 G4)",
-             'self.settle_previous_family_hold(writer_epoch).await?;\n            self.erasure_work().finish_owed_erasure().await\n        }.await;',
-             ('self.erasure_work().finish_owed_erasure().await?;\n            self.settle_previous_family_hold(writer_epoch).await\n        }.await;',)),
+             "self.settle_previous_family_hold(writer_epoch).await?;\n            self.erasure_work().finish_owed_erasure().await?;\n            if cut_boundary {\n                self.flush_writer().complete_empty_boundary(writer_epoch).await;\n            }\n            Ok(())\n        }.await;",
+             ("\n            self.erasure_work().finish_owed_erasure().await?;\n            self.settle_previous_family_hold(writer_epoch).await?;\n            if cut_boundary {\n                self.flush_writer().complete_empty_boundary(writer_epoch).await;\n            }\n            Ok(())\n        }.await;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         for shell, law, original, mutants in (
@@ -115,7 +115,7 @@ class StorageShellTests(ShellCase):
         for law, original, mutants in (
             ("surviving evidence checks the exact settled loss and reopens its Cell witness after checking the image",
              "require_same_loss_view(&first, &view)?;", ("",)),
-            ("a fenced database cut opens the latest exact manifest and checks the settled generation and reader expiry",
+            ("a fenced database cut opens the latest exact manifest and checks the settled generation, judging no time",
              "cut.digest() != manifest_digest", ("false",)),
             ("surviving image opening requires a checked loss cut in its exact partner region",
              "self.region() != selected.fence().loss.partner_region", ("false",)),
@@ -376,8 +376,8 @@ class StorageShellTests(ShellCase):
              "live.check_cut(bucket, through)?;\n    let sealed = seal_object(",
              "live.check(bucket)?;\n    let sealed = seal_object("),
             ("certificate publication checks eligibility again after the exact partner readback",
-             "ship_regional(active, custody, authority, bucket, partner, through, &self.locator, &signed).await?;\n        authority.eligible_bucket(bucket).await?.check_cut(bucket, through)?;",
-             "ship_regional(active, custody, authority, bucket, partner, through, &self.locator, &signed).await?;"),
+             "ship_regional(active, custody, authority, destination, through, &signed).await?;\n        authority.eligible_bucket(bucket).await?.check_cut(bucket, through)?;",
+             "ship_regional(active, custody, authority, destination, through, &signed).await?;\n        "),
             ("the first region's authenticated certificate bytes decide the partner copy and coverage digest",
              "certificate_digest: Sha256::digest(&signed).into()",
              "certificate_digest: Sha256::digest(&stored).into()"),

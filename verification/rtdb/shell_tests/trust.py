@@ -1255,7 +1255,7 @@ class TrustShellTests(ShellCase):
             ("the place census and placed read use their own authenticated connection",
              "peer.read_relay(self.ingress().ok_or_else(relay_read_deadline)?.pool())", "peer.read_relay(other_pool)"),
             ("the place census and placed read use their own authenticated connection",
-             ".and_then(|cutoff| cutoff.bounded_by(&authority))", ""),
+             "                .and_then(|cutoff| cutoff.bounded_by(&authority))", "                "),
             ("a routed Changes batch carries the origin's fresh keeper witness of its own cutoff on every frame",
              "origin_witness(database.serving(), frames.cutoff())", "origin_witness(database.serving(), &window)"),
             ("a routed Changes batch carries the origin's fresh keeper witness of its own cutoff on every frame",

@@ -196,7 +196,7 @@ class HistoryShellTests(ShellCase):
             ("decoding forbids bytes on a redacted event",
              "admission.is_empty() || view.header(row)?.op == EventOp::Redacted", "admission.is_empty()"),
             ("internal event projection carries the admission column",
-             "| EVENT_POSITION_FIELD | WRITE_ADMISSION_FIELD =>", "| EVENT_POSITION_FIELD =>"),
+             "| EVENT_POSITION_FIELD | RETRY_HORIZON_FIELD | WRITE_ADMISSION_FIELD =>", "| EVENT_POSITION_FIELD | RETRY_HORIZON_FIELD  =>"),
             ("the event returned for an erased assertion contains no admission bytes",
              "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event })",
              "EventMask::Delete => Some(StoredEvent { operation: StoredOperation::DELETE, ..event })"),
@@ -261,7 +261,7 @@ class HistoryShellTests(ShellCase):
             ("retirement needs both elapsed windows against the witnessed lower bound",
              "enabled.windows(), now.lower(), previous", "enabled.windows(), now.upper(), previous"),
             ("retirement needs both elapsed windows against the witnessed lower bound",
-             "let lower = now.lower();", "let lower = now.upper();"),
+             "let mask = settled_mask(issuer, position, entry, subjects, archive?)?;\n    ordinary_retirement(issuer, position, entry, mask, enabled.windows(), now.lower(), previous)\n}\n\nfn settled_mask(\n    issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, archive: &ArchivedPurge,\n) -> Option<[u8;", "let mask = settled_mask(issuer, position, entry, subjects, archive?)?;\n    ordinary_retirement(issuer, position, entry, mask, enabled.windows(), now.upper(), previous)\n}\n\nfn settled_mask(\n    issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, archive: &ArchivedPurge,\n) -> Option<[u8;"),
             ("time-only retirement checks resolved ancestors before advancing the frontier",
              "if retirement::at(store, domain, Uuid::from_bytes(ancestor), erase).await?.is_none() {", "if false {"),
             ("the collector reads an archived receipt and publishes the retirement before deleting its entry",
@@ -312,7 +312,7 @@ class HistoryShellTests(ShellCase):
             ("archived retries resume closure and review without another rebuild",
              "missing.into_iter().take(2)", "missing.into_iter().take(1)"),
             ("archived retries resume closure and review without another rebuild",
-             "futures::future::join_all(arms).await", "futures::future::try_join_all(arms).await?"),
+             "::effects::join_all(arms).await", "::effects::try_join_all(arms).await?"),
             ("archived retries resume closure and review without another rebuild",
              "current.frames_destroyed(*member) && ", ""),
             ("archived retries resume closure and review without another rebuild",
@@ -381,8 +381,8 @@ class HistoryShellTests(ShellCase):
              'EventMask::Redact => Some(EventOp::Redacted)',
              ('EventMask::Redact => Some(EventOp::Put)',)),
             ('a committed closure examines the same attachment column used by storage evidence (X20)',
-             'if masks.has_closed_units() {',
-             ('if false {',)),
+             "if is_receipts_table(table) || masks.has_closed_units() {",
+             ("if is_receipts_table(table) || false {",)),
             ('the closed-unit predicate runs in every merge under a mask that closes a unit (X20)',
              'if let Some(mask) = &job.mask {',
              ('if let None = &job.mask {',)),
@@ -505,8 +505,8 @@ class HistoryShellTests(ShellCase):
             ('a redaction origin uses the authenticated input digest and the original page',
              'data_digest: input.data_digest()', ('data_digest: metadata_object.sha256',)),
             ('compaction opens sealed inputs or authenticated page views as recorded by the catalog',
-             'PrimaryData::stored(&self.store, &data_key, data_object.as_ref(), spill,',
-             ('PrimaryData::stored(&self.store, &data_key, Some(&ExpectedObject { sha256: input.data_digest(), length: Some(data_size) }), spill,',)),
+             "PrimaryData::cached(&self.store, &data_key, data_object.as_ref(), spill,",
+             ("PrimaryData::cached(&self.store, &data_key, Some(&ExpectedObject { sha256: input.data_digest(), length: Some(data_size) }), spill,",)),
             ('compaction opens sealed inputs or authenticated page views as recorded by the catalog',
              'PrimaryData::cached(&self.store, &data_key, data_object.as_ref(), spill,',
              ('PrimaryData::cached(&self.store, &data_key, Some(&ExpectedObject { sha256: input.data_digest(), length: Some(data_size) }), spill,',)),
@@ -680,8 +680,8 @@ class HistoryShellTests(ShellCase):
         shell = "captured-erasure"
         for law, original, mutants in (
             ("a signed read carries the attachment mask into the returned sections",
-             "let mask = section_mask(snapshot, storage, &key.table, &sections, cut, repair.memory, &mut memory).await?;",
-             ("let mask = EraseMask::for_sections(&sections, |version| hidden(erased, &key.table, version));",)),
+             "let mask = section_mask(snapshot, storage, &key.table, &files, &sections, cut, repair.memory, &mut memory).await?;",
+             ("let mask = EraseMask::for_sections(&sections, |version| hidden(erased, &key.table, &files, version));",)),
             ("both signs nominate their exact version and both are hidden by one unit match",
              "entry.at <= cut && !mask.hides(&entry.version) && versions.insert(entry.version)",
              ("entry.sign == Sign::Plus && entry.at <= cut && versions.insert(entry.version)",)),
@@ -826,7 +826,7 @@ class HistoryShellTests(ShellCase):
             ("fold-meta", "pins hold strictly before their expiry"),
             ("fold-subfolds", "a pin holds strictly before the witnessed lower bound reaches expiry"),
         ):
-            self.check_rejected_replacements(shell, law, "lo < self.expires", ("lo <= self.expires",))
+            self.check_rejected_replacements(shell, law, "<Timestamp>) -> bool {\n        !rtdb_value::lapse::lapsed(self.expires", ("<=Timestamp>) -> bool {\n        !rtdb_value::lapse::lapsed(self.expires",))
 
     def test_history_erasure_bound_cannot_be_extended(self):
         self.check_rejected_replacements(
@@ -1617,8 +1617,8 @@ class HistoryShellTests(ShellCase):
         )
         for law, original, mutant in (
             ("a range repair uses the positioned erase boundary for row and declaration reads",
-             "let t_e = erase_time(&mut erase_times, time_at, at).await?;\n            let position = Some(at);",
-             "let t_e = erase_time(&mut erase_times, time_at, at).await?;\n            let position = None;"),
+             "let t_e = erase_time(&mut erase_times, &mut scratch, time_at, at).await?;\n            let position = Some(at);",
+             "let t_e = erase_time(&mut erase_times, &mut scratch, time_at, at).await?;\n            let position = None;"),
             ("a range repair uses the positioned erase boundary for row and declaration reads",
              "events.iter().find(|event| event_at_or_before(event, t_e, position))",
              "events.iter().find(|event| event.system_from <= t_e)"),
@@ -1940,7 +1940,7 @@ class HistoryShellTests(ShellCase):
             ("CUT-T restore judges the folded head's cut and passes the restore cap through",
              "let (cap, position, at) = (restore.cap, restore.position, restore.at);", "let (cap, position, at) = (restore.cap, restore.at, restore.at);"),
             ("CUT-T in-place restore keeps the content cut's time and version in lineage",
-             "self.caps.push(ForkCap { at, position, system_time: cap, valid_time: None });", "self.caps.push(ForkCap { at, position: at, system_time: cap, valid_time: None });"),
+             "self.record_restore(restore);\n        self.add_restore_cap(ForkCap { at, position, system_time: cap, valid_time: None });", "self.record_restore(restore);\n        self.add_restore_cap(ForkCap { at, position: at, system_time: cap, valid_time: None });"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -2904,8 +2904,8 @@ class HistoryShellTests(ShellCase):
         shell = "fold-subfolds"
         self.check_rejected_replacements(
             shell, "the root publication records the aggregate and compaction rechecks the local horizon",
-            ".reader_lease_floor(&meta, lane).await?",
-            (".reader_lease_floor(&meta, None).await?",),
+            ".reader_lease_floor(meta, lane).await?",
+            (".reader_lease_floor(meta, None).await?",),
         )
         self.check_rejected_replacements(
             shell, "applying per-family schema admission invokes AdmittedSchemas apply",
@@ -3093,7 +3093,7 @@ class HistoryShellTests(ShellCase):
             ("postings.range((Bound::Unbounded, Bound::Included(through)))",))
         self.check_rejected_replacements(shell, ordered, "if self.delivered != Some(position) {", ("if true {",))
         self.check_rejected_replacements(shell, projection,
-            "stored.select(rows, valid, scope, &erased, time)", ("Some(stored.change.clone())",))
+            "stored.select(rows, valid, scope, &erased, time, def)", ("Some(stored.change.clone(, def))",))
         self.check_rejected_replacements(shell, "an active declared key covers Changes only since its enrollment (R74)",
             "entry.enrolled_at.0.saturating_sub(1) <= predecessor.0", ("true",))
         self.check_rejected_replacements(shell,
@@ -3309,8 +3309,8 @@ class HistoryShellTests(ShellCase):
             ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
              "event.version.system_from < time.0 && event.valid.contains(time.0)", "event.valid.contains(time.0)"),
             ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
-             "table.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))",
-             "table.unit_keys.range(unit.0.to_vec()..).take_while(move |_| true)"),
+             "                table.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))\n                    .filter_map(|key| rtdb_typed::seek::unit_row(key))",
+             "                table.unit_keys.range(unit.0.to_vec()..).take_while(move |_| true)\n                    .filter_map(|key| rtdb_typed::seek::unit_row(key))"),
             ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
              "event.erased(units) && !event.erased(previous)", "event.erased(units)"),
             ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
@@ -3320,8 +3320,8 @@ class HistoryShellTests(ShellCase):
             ("embedded member purge reflects every retained cut before it removes any source payload",
              "self.reflect_history(&family)?;\n        for key in pending", "for key in pending"),
             ("embedded read capture takes the mask and grouped residue from the same family view",
-             "(family.closed_units(id), family.reflect(id, state)?)\n        };\n        let definitions: BTreeMap<_, _>",
-             "(family.closed_units(id), Cow::Borrowed(&state.carries))\n        };\n        let definitions: BTreeMap<_, _>"),
+             "(family.closed_units(id), family.reflect(id, state)?)\n        };\n        let definitions = state.definitions.as_ref();\n        let mut source = source::MemorySections::new(self,",
+             "(family.closed_units(id), Cow::Borrowed(&state.carries))\n        };\n        let definitions = state.definitions.as_ref();\n        let mut source = source::MemorySections::new(self,"),
             ("embedded settlement is shared by live erase, expiry and reflection and executes once per exact event and projection",
              "if self.settled.contains_key(&event) { return Ok(false); }", ""),
             ("embedded settlement is shared by live erase, expiry and reflection and executes once per exact event and projection",
@@ -3582,9 +3582,9 @@ class HistoryShellTests(ShellCase):
              "MarkRequest { through: through.0, principal: None }",
              "MarkRequest { through: through.0, principal: Some(vec![0; 32]) }"),
             ("The idle requester uses the authenticated Home route and Mark-only request",
-             "dialer.open_idle_owner(&member, database, budget).await", "dialer.open_idle_owner(&member, DatabaseId::from_log_number(1), budget).await"),
+             "dialer.open_idle_owner(&member, database, &budget).await", "dialer.open_idle_owner(&member, DatabaseId::from_log_number(1), &budget).await"),
             ("The idle requester uses the authenticated Home route and Mark-only request",
-             "route.peer_of(database, budget).await", "route.peer_of(database, DispatchBudget::standard()).await"),
+             "route.peer_of(database, &budget).await", "route.peer_of(database, &DispatchBudget::standard()).await"),
             ("The same owner-time call retries PeerIo at most five times and preserves in-band errors",
              "const HOME_ATTEMPTS: usize = 5;", "const HOME_ATTEMPTS: usize = 6;"),
             ("The same owner-time call retries PeerIo at most five times and preserves in-band errors",
