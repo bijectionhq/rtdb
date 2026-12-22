@@ -733,7 +733,7 @@ impl HeadAccess {
         }
         // No writer has signed the birth yet, or its copy is not in the head yet.
         let root = match &observed.head.value {
-            Head::Hot { genesis, .. } => return first_frame_line(&log, genesis).await,
+            Head::Hot { genesis, .. } => return log.first_frame_line(genesis).await,
             Head::Cold(image) => &image.root,
             Head::End { root, .. } => root,
         };
@@ -842,18 +842,6 @@ impl SealHistoryRead {
     ) -> std::result::Result<Vec<SealedFrames>, HistoryError> {
         history.page(&self.0, start, through, limit).await
     }
-}
-
-/// The version line that the first frame of `genesis`'s segment states, `None` when the segment holds none that reads.
-async fn first_frame_line(log: &DatabaseLog, genesis: &logkeeper_contract::SegmentGenesis) -> Result<Option<FrameCoordinates>> {
-    let segment = logkeeper_contract::SegmentRef::new(genesis.clone());
-    let page = match log.segments.read(&segment, genesis.base, 1).await {
-        Ok(page) if page.from == genesis.base && !page.records.is_empty() => page,
-        Ok(_) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => return Ok(None),
-        Err(error) => return Err(keeper_refusal(error)),
-    };
-    let frame = rtdb_log::segment_log::commitment::verify_opening(&segment, &page, genesis.base, log.verifier.replication())?;
-    FrameCoordinates::aligned_at(genesis.base, log.facts().home_version(&frame)?).map(Some)
 }
 
 pub fn keeper_refusal(error: Refusal) -> Anomaly { rtdb_log::log_error(error) }

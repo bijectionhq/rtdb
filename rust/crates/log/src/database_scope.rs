@@ -1028,6 +1028,19 @@ impl DatabaseLog {
         }
     }
 
+    /// The version line that the first frame of `genesis`'s segment states, `None` when the segment holds none that reads.
+    pub async fn first_frame_line(&self, genesis: &SegmentGenesis) -> Result<Option<rtdb_history::frame_header::FrameCoordinates>> {
+        let segment = SegmentRef::new(genesis.clone());
+        let page = match self.segments.read(&segment, genesis.base, 1).await {
+            Ok(page) if page.from == genesis.base && !page.records.is_empty() => page,
+            Ok(_) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => return Ok(None),
+            Err(error) => return Err(crate::log_error(error)),
+        };
+        let frame = crate::segment_log::commitment::verify_opening(&segment, &page, genesis.base, self.verifier.replication())?;
+        let version = self.facts().home_version(&frame)?;
+        rtdb_history::frame_header::FrameCoordinates::aligned_at(genesis.base, version).map(Some)
+    }
+
     pub fn facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
         self.scoped_heads.as_ref().map_or(&rtdb_history::frame_facts::AlignedFacts, |registers| registers.facts)
     }
