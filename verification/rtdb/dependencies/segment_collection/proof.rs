@@ -109,6 +109,9 @@ mod boundary;
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/validation.rs"]
 mod validation;
 
+#[path = "../../../../rust/crates/reclaim-ledger/src/collection/codec.rs"]
+mod codec;
+
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/winners.rs"]
 mod winners;
 
@@ -316,6 +319,30 @@ fn independent_writers(
         if let Some(root) = newest { first.same_winner(&second, root.0); }
     }
     (first, second, reply, answer)
+}
+
+/// Reading the stored bytes returns the register and the write that
+/// produced them.
+fn stored_register(book: &register::RootRegister, write: [u8; 16]) -> (out: (register::RootRegister, [u8; 16]))
+    ensures book.same(out.0), out.1 == write,
+{
+    let bytes = book.to_bytes(&write);
+    let read = register::RootRegister::from_bytes(&bytes);
+    assert(book.encoded(write) == bytes@);
+    let (held, stamp) = read.unwrap();
+    proof { book.injective(&held, write, stamp); }
+    (held, stamp)
+}
+
+/// No second byte string reads as the same register and write.
+fn canonical_register(bytes: &[u8]) -> (out: Option<Vec<u8>>)
+    ensures
+        out matches Some(again) ==> again@ == bytes@,
+        out is None ==> forall|book: register::RootRegister, write: [u8; 16]|
+            #[trigger] book.encoded(write) != bytes@,
+{
+    let (book, write) = register::RootRegister::from_bytes(bytes)?;
+    Some(book.to_bytes(&write))
 }
 
 /// A lost writer reply followed by reopening the checkpoint and applying

@@ -3177,8 +3177,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
   `writer_equivalence` proves that histories agreeing on all probes preserve every ordered field and the reply on retry, even if the historical visibility times differ.
   `independent_writers` runs the production edit twice from one register over two such histories, with neither writer seeing the other's result.
   The epoch, replies, scan hold, ordered winners and ordered pending holds are equal. Prior winners keep their stored order and replayed winners follow in position order.
-  Both writers receive the same epoch, uploads and required positions. Deriving those inputs from each writer's own state, and equality of the serialized bytes, remain open.
+  Both writers receive the same epoch, uploads and required positions. Deriving those inputs from each writer's own state remains open.
   Native object selection, I/O, publication ordering and retirement calls still require refinement.
+- [Register codec](rust/crates/reclaim-ledger/src/collection/codec.rs) writes format 5, the write identity and the register fields in one fixed binary layout.
+  `RootRegister::injective` shows that two stored forms are equal exactly when their write identities, epochs, ordered winners, ordered holds and scan are equal.
+  `from_bytes` accepts exactly the outputs of `to_bytes`. `stored_register` decodes what was encoded and `canonical_register` encodes again to the same bytes.
+  Each edit draws its own write identity, so two writers proposing equal fields store different bytes.
+  The nil write identity and an invalid register are refused after the bytes are read. Conversion between `Uuid` and its sixteen bytes is external.
 - [Writer selection](rust/crates/reclaim-ledger/src/collection/winners.rs) consumes requested positions once.
   A delayed same-epoch register wins each tie. On takeover only its sealed observations precede replay.
   Selecting from the projected hot history is equivalent to using the entire history for this request.

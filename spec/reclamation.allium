@@ -420,6 +420,8 @@ entity SegmentRetirement {
 --   reclamation: a segment drop rests on a published root (SegmentRetirement.DropRestsOnAPublishedRoot); a segment key's leases hold its plaintext until the witnessed deadline stored on settlement.
 -- The root register is one durable register command (Rust CollectionRecords::edit_roots, Lean RTDB.System.Multi.DurableRegister).
 -- Every logical edit schedules fresh stored bytes carrying a fresh write identity under the observed tag and write identity, so equal registers written by distinct edits never share bytes or a content-derived tag while the register exists.
+-- The stored bytes are the format, the write identity and the register fields in fixed order, each at a fixed width or behind its count (Rust collection::codec).
+-- They determine the write identity and register, a node reads no other bytes as that pair, and anything else is a malformed register or an unknown format.
 -- Scheduled, persisted and observed bytes are distinct: a crash before the send leaves the observed bytes persisted, a refused send persisted nothing, and a lost reply is settled by one read-back of the same key under Logkeeper settle_tagged_mutation.
 -- Only the edit's own write identity on read-back credits its answer; an equal register under another identity never does, and an absent or replaced predecessor proves an in-flight replace can no longer land.
 -- An in-flight create observed absent may still land, but every recomputed send from absence is again a create, so at most one of them lands.

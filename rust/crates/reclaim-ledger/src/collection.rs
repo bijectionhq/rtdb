@@ -51,6 +51,7 @@ pub const COLLECTION_FORMAT: u8 = 1;
 
 
 mod boundary;
+mod codec;
 mod register;
 mod validation;
 mod winners;
@@ -325,21 +326,8 @@ impl RetiredObject {
 
 use crate::root_history::RootHistory;
 
-const ROOT_FORMAT: u8 = 4;
-
 /// The root register is replaced under its observed tag and deleted after a terminal decision.
 const ROOT_DISCIPLINE: WriteDiscipline = WriteDiscipline::CasThenDelete;
-
-/// The stored bytes of one root-register write. `write` is drawn fresh for every logical edit, so the bytes of two
-/// distinct edits never coincide even when their registers do (`A -> B -> A`), and a content-derived provider tag
-/// never recurs while the register exists.
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RootRegisterEnvelope<R> {
-    format: u8,
-    write: WriteId,
-    register: R,
-}
 
 /// One successful read of the root register: the decoded value, the provider tag a replace expects and the write
 /// identity stored in the observed bytes. Retrieval, decoding and identity all come from this one read.
@@ -360,6 +348,10 @@ enum RootSend {
 }
 
 /// One scheduled root-register edit: its exact bytes, fixed write identity and precondition.
+///
+/// The write identity is drawn fresh for every logical edit and stored in the bytes, so the bytes of two distinct
+/// edits never coincide even when their registers do (`A -> B -> A`), and a content-derived provider tag never
+/// recurs while the register exists.
 ///
 /// Scheduled bytes are not persisted bytes: a send can land with its reply lost, and a later read observes either
 /// these bytes (by `write`) or another identity. Settlement keys on the write identity through
@@ -420,33 +412,23 @@ impl RootRegister {
 
     fn encode(&self, write: WriteId) -> Result<Bytes> {
         self.validate()?;
-        let bytes = serde_json::to_vec(&RootRegisterEnvelope {
-            format: ROOT_FORMAT,
-            write,
-            register: self,
-        })
-        .map_err(|_| Anomaly::from_code(crate::errors::ROOT_REGISTRY, "Failed to encode root register"))?;
-        Ok(Bytes::from(bytes))
+        Ok(Bytes::from(self.to_bytes(write.as_uuid().as_bytes())))
     }
 
-    /// The register and the write identity its stored bytes carry.
+    /// The register and the write identity its stored bytes carry. No other bytes read as the same pair.
     fn decode(bytes: &[u8]) -> Result<(Self, WriteId)> {
-        #[derive(Deserialize)]
-        struct Header {
-            format: u8,
-        }
-        let header: Header = serde_json::from_slice(bytes)
-            .map_err(|_| Anomaly::from_code(crate::errors::ROOT_REGISTRY, "A root register is malformed"))?;
-        if header.format != ROOT_FORMAT {
+        let malformed = || Anomaly::from_code(crate::errors::ROOT_REGISTRY, "A root register is malformed");
+        let format = *bytes.first().ok_or_else(malformed)?;
+        if format != codec::FORMAT {
             return Err(Anomaly::from_code(
                 crate::errors::ROOT_REGISTRY_FORMAT,
-                format!("Root register format {} is not known to this node", header.format),
+                format!("Root register format {format} is not known to this node"),
             ));
         }
-        let envelope: RootRegisterEnvelope<Self> = serde_json::from_slice(bytes)
-            .map_err(|_| Anomaly::from_code(crate::errors::ROOT_REGISTRY, "A root register is malformed"))?;
-        envelope.register.validate()?;
-        Ok((envelope.register, envelope.write))
+        let (register, write) = Self::from_bytes(bytes).ok_or_else(malformed)?;
+        let write = WriteId::from_uuid(Uuid::from_bytes(write)).ok_or_else(malformed)?;
+        register.validate()?;
+        Ok((register, write))
     }
 }
 
@@ -3587,11 +3569,23 @@ mod tests {
         assert!(entry(u64::MAX - 1, seal).encode(write).is_ok());
         assert!(entry(u64::MAX, seal).encode(write).is_err());
         assert!(entry(2, ImageConstraint::Seal { object: logkeeper_contract::NO_ROOT }).encode(write).is_err());
-        let mut value: serde_json::Value = serde_json::from_slice(&last).unwrap();
-        let _ = value["register"]["covered"][0].as_object_mut().unwrap().remove("evidence");
-        assert_eq!(RootRegister::decode(&serde_json::to_vec(&value).unwrap()).unwrap_err().code, crate::errors::ROOT_REGISTRY);
-        value["format"] = serde_json::Value::from(3);
-        assert_eq!(RootRegister::decode(&serde_json::to_vec(&value).unwrap()).unwrap_err().code, crate::errors::ROOT_REGISTRY_FORMAT);
+        let refusal = |bytes: &[u8]| RootRegister::decode(bytes).unwrap_err().code;
+        // The evidence tag follows the format, write, epoch, count and root.
+        let mut unknown = last.to_vec();
+        assert_eq!(std::mem::replace(&mut unknown[73], 2), 0);
+        assert_eq!(refusal(&unknown), crate::errors::ROOT_REGISTRY);
+        let mut longer = last.to_vec();
+        longer.push(0);
+        assert_eq!(refusal(&longer), crate::errors::ROOT_REGISTRY);
+        for end in 1..last.len() {
+            assert_eq!(refusal(&last[..end]), crate::errors::ROOT_REGISTRY);
+        }
+        let mut nil = last.to_vec();
+        nil[1..17].fill(0);
+        assert_eq!(refusal(&nil), crate::errors::ROOT_REGISTRY);
+        let mut older = last.to_vec();
+        older[0] = codec::FORMAT - 1;
+        assert_eq!(refusal(&older), crate::errors::ROOT_REGISTRY_FORMAT);
     }
 
     #[test]
@@ -3772,9 +3766,10 @@ mod tests {
             let store = rtdb_unit_store::memory::units();
             let records = CollectionRecords::new(&store);
             let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
-            let bytes = Bytes::from(serde_json::to_vec(&RootRegisterEnvelope {
-                format: ROOT_FORMAT, write: WriteId::fresh(), register: RootRegister { epoch: 3, covered: live.into_iter().map(|root| test_seal(root).recorded()).collect(), pending, first_split_scan: None },
-            }).unwrap());
+            let register = RootRegister {
+                epoch: 3, covered: live.into_iter().map(|root| test_seal(root).recorded()).collect(), pending, first_split_scan: None,
+            };
+            let bytes = Bytes::from(register.to_bytes(WriteId::fresh().as_uuid().as_bytes()));
             let CreateOutcome::Created(tag) = store.create(&key, bytes.clone()).await.unwrap() else { panic!("fresh store") };
             assert_eq!(records.read_root_register(db).await.unwrap_err().code, crate::errors::ROOT_REGISTRY);
             assert_eq!(records.observe_boundary(db, 3, test_seal(b), true).await.unwrap_err().code, crate::errors::ROOT_REGISTRY);
@@ -3797,9 +3792,9 @@ mod tests {
         }
         let write = WriteId::fresh();
         let encoded = register.encode(write).unwrap();
-        let owned = RootRegisterEnvelope { format: ROOT_FORMAT, write, register: register.clone() };
-        assert_eq!(encoded.as_ref(), serde_json::to_vec(&owned).unwrap().as_slice());
+        assert_eq!(encoded.len(), 1 + 16 + 8 + (8 + 73) + (8 + 33 * 40) + 1);
         assert_eq!(RootRegister::decode(&encoded).unwrap(), (register.clone(), write));
+        assert_eq!(register.encode(write).unwrap(), encoded);
         register.pending.push(root);
         assert!(register.encode(write).is_err());
         let first = register.pending[0];
@@ -3866,7 +3861,7 @@ mod tests {
         assert_eq!((fenced.category(), fenced.code.name), (AnomalyCategory::Conflict, crate::errors::WRITER_FENCED.name));
 
         let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
-        let bad = br#"{"format":99,"register":{"epoch":1,"live":[],"pending":[]}}"#;
+        let bad = &[99];
         let (_, tag) = store.get_tagged(&key).await.unwrap().unwrap();
         assert!(matches!(store.replace(&key, &tag, Bytes::from_static(bad)).await.unwrap(), ReplaceOutcome::Replaced(_)));
         let refused = records.read_root_register(db).await.unwrap_err();

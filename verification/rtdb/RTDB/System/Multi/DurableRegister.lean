@@ -13,7 +13,7 @@ single register key. Parameterized on Logkeeper's tagged-mutation contract
 
 | Model | Rust |
 | --- | --- |
-| `Stored` | `RootRegisterEnvelope { format, write, register }` |
+| `Stored` | `RootRegister::to_bytes` over `(write, register)` |
 | `Pre` | `WritePrecondition` |
 | `Command` | `RootWrite` (scheduled bytes, fixed `WriteId`) |
 | `Command.send` | `RootWrite::send` over `UnitStore::{create, replace}` |

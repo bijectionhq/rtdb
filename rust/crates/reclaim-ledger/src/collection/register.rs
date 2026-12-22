@@ -37,10 +37,9 @@ impl<E: Copy> Clone for CoveredRoot<E> {
     fn clone(&self) -> Self { *self }
 }
 
-/// A missing seal field must never decode as unrestricted publication.
+/// A missing seal must never decode as unrestricted publication.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, Serialize, Deserialize))]
-#[cfg_attr(not(verus_keep_ghost), serde(deny_unknown_fields))]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) enum ImageConstraint {
     Catalog,
     Seal { object: [u8; 32] },
@@ -143,8 +142,7 @@ impl RegisteredEntry {
 
 /// A compact projection of the retained history. Staging and first-split
 /// leases protect bytes but cannot supply a publication to a reader.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize))]
-#[cfg_attr(not(verus_keep_ghost), serde(deny_unknown_fields))]
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq))]
 pub struct RootRegister {
     pub epoch: u64,
     pub(super) covered: Vec<RegisteredEntry>,
