@@ -41,6 +41,13 @@ def sameImage [DecidableEq D] (observedTop observedFold top fold : D) : Bool :=
 def coveredHead (applied frontier : Nat) (recorded published : Int) : Bool :=
   decide (applied ≤ frontier ∧ recorded = published)
 
+/-- `readback::admits_masking`, decided by `durable_roots::ColdImage` for every owned root on
+the writer's encoding and on recovery's decoding: the checkpoint names a masking position at
+least the root's own and at most its cut, and raises it only on non-committed (sealed)
+evidence. -/
+def admitsMasking (own named through : Nat) (committed : Bool) : Bool :=
+  decide (own ≤ named ∧ named ≤ through ∧ (named = own ∨ committed = false))
+
 /-- `anchor::digest_match`: a held digest settles the warm comparison of the reread bytes. -/
 def digestMatch [DecidableEq H] (held : Option H) (observed : H) : Option Bool :=
   held.map fun previous => decide (previous = observed)

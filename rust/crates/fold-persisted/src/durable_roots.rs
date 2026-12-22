@@ -548,13 +548,15 @@ impl ColdImage {
 
     fn check_reference(&self, root: &ColdRoot) -> Result<()> {
         if let ColdRoot::Root(own) = root {
-            if own.through != self.through || self.last_masking < own.last_masking || self.last_masking > self.through {
+            let committed = self.basis.checkpoint()
+                .is_some_and(|cp| matches!(cp.evidence, logkeeper_contract::CheckpointEvidence::Committed { .. }));
+            if own.through != self.through
+                || !crate::catalog::readback::admits_masking(own.last_masking.0, self.last_masking.0, self.through.0, committed)
+            {
                 return Err(malformed("the head disagrees with its root's cut or masking position"));
             }
             if let Some(cp) = self.basis.checkpoint()
-                && (!cp.names(&self.root) || cp.through != self.through || cp.last_masking != self.last_masking
-                    || (cp.last_masking != own.last_masking
-                        && matches!(cp.evidence, logkeeper_contract::CheckpointEvidence::Committed { .. })))
+                && (!cp.names(&self.root) || cp.through != self.through || cp.last_masking != self.last_masking)
             {
                 return Err(malformed("the checkpoint disagrees with its root bytes, cut or masking position"));
             }

@@ -1493,16 +1493,18 @@ theorem Published.history (pub : Published line src store i n s ref) (inj : Chai
   exact ⟨pub.through, rfl, chain, cover⟩
 
 /-- These checks use the returned header and available pages. No equation
-    about a decoded image, or access to a covered page of the log, is required. -/
+    about a decoded image, or access to a covered page of the log, is required.
+    The reference is authenticated by the returned object alone (`matched`: its
+    decoded basis is the reference and its content digest the reference's root), as
+    own-database recovery does it from a committed `RootPublish`. No Logkeeper root
+    completion (`RootWitness.Completed`) is required; a caller holding one supplies
+    `Completed.matched`. -/
 structure Opened (store : Store A D) (ref : RootRef Nat D) where
   fetched : RootFetch Nat D (Header D)
-  evidence : _root_.Logkeeper.Ideal.Evidence D
-  maskingBase : Nat
   stored : RootWitness Nat D
   loss : Option (List Nat)
   found : store.lookup ref = some ⟨fetched, stored, loss⟩
-  checkedBasis : RootWitness.Completed store.policy store.hash store.noRoot
-    ⟨ref, evidence, maskingBase⟩ stored loss fetched
+  matched : ref.Matches store.hash store.noRoot fetched
   raised : fetched.bytes.mask ≤ ref.lastMasking
   sealedRaise : fetched.bytes.mask < ref.lastMasking → ∃ seg, stored.evidence = .sealed seg
   pages : Pages A
@@ -1512,7 +1514,7 @@ structure Opened (store : Store A D) (ref : RootRef Nat D) where
   decoded : store.validPages pages
 
 theorem Opened.exactRef (read : Opened store ref) :
-    ref.Matches store.hash store.noRoot read.fetched := read.checkedBasis.matched
+    ref.Matches store.hash store.noRoot read.fetched := read.matched
 
 theorem Opened.no_rewrap (read : Opened store ref) (other : Returned D)
     (changed : other.loss ≠ read.loss ∨ other.stored.evidence ≠ read.stored.evidence ∨
@@ -4041,15 +4043,10 @@ private def publishedA (registration : RegistrationA V) (codec : Multi.Record.Co
 
 private def openedA (registration : Register (Token V)) (xs : Chunk V A) : Opened (storeA row registration xs) (referenceA row) where
   fetched := ⟨1, 3, (HistoryA.batch3 row).chain, issuedA (initialA xs), some (referenceA row)⟩
-  evidence := (HistoryA.root row).evidence
-  maskingBase := 0
   stored := ⟨referenceA row, .committed 1 (HistoryA.batch3 row), 0⟩
   loss := none
   found := rfl
-  checkedBasis :=
-    ⟨⟨Nat.zero_le _, Nat.zero_le _, rfl, HistoryA.installed3 row⟩, (by intro h; cases h), rfl,
-     ⟨Nat.zero_le _, Nat.zero_le _, rfl, HistoryA.installed3 row⟩,
-     True.intro, rfl, rfl, rfl, rfl, rfl⟩
+  matched := ⟨(by intro h; cases h), _, rfl, rfl, rfl, rfl, rfl, rfl⟩
   raised := Nat.le_refl _
   sealedRaise := fun h => False.elim (Nat.lt_irrefl 0 h)
   pages := writePages (initialA xs)

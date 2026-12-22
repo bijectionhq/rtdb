@@ -69,6 +69,11 @@ theorem link_covered_head (applied frontier : Nat) (recorded published : Int) :
       CheckpointReadback.coveredHead applied frontier recorded published = true := by
   simp [covered_head, CheckpointReadback.coveredHead]
 
+theorem link_admits_masking (own named through : Nat) (committed : Bool) :
+    admits_masking own named through committed ↔
+      CheckpointReadback.admitsMasking own named through committed = true := by
+  cases committed <;> simp [admits_masking, CheckpointReadback.admitsMasking]
+
 theorem link_digest_match (held : Option (Vector UInt8 32)) (observed : Vector UInt8 32) :
     digest_match held observed =
       CheckpointReadback.digestMatch (held.map Vector.toList) observed.toList := by
@@ -100,6 +105,7 @@ theorem link_opening {D K : Type} [Nonempty (Cover.Edges D K)] (s : Scan (Cover.
 #print axioms link_names_publication
 #print axioms link_same_image
 #print axioms link_covered_head
+#print axioms link_admits_masking
 #print axioms link_digest_match
 #print axioms link_opening
 #print axioms CheckpointReadback.opening_image

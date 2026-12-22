@@ -17,22 +17,28 @@ from a newly installed checkpoint rests only on premises owned outside RTDB's ow
   `RootRegister::membership`). Over positioned covered entries (`consistent()` in
   `collection/boundary.rs`) that answer is exactly the occupant of the position
   (`publication_occupant`), which is the register's `winner`.
-* `assemble`: `Opened` from the unit-store read (`StoreRead`), Logkeeper's completion of
-  the reference against the returned object (`Completion`, `Checkpoint::verify` over the
-  `FetchedRoot`), the codecs' acceptance (`Decoded`) and the native readback decision
-  `CheckpointReadback.accepts` (linked to `readback::{names_publication, same_image,
-  covered_head}` in the `checkpoint_readback` link area). The catalog digest check
-  `Opened.checked` is the linked `same_image` decision; no field is supplied directly.
+* `assemble`: `Opened` from the unit-store read (`StoreRead`), the object's own
+  authentication and masking admission (`Completion`), the codecs' acceptance (`Decoded`)
+  and the native readback decision `CheckpointReadback.accepts` (linked to
+  `readback::{names_publication, same_image, covered_head}` in the `checkpoint_readback`
+  link area). The catalog digest check `Opened.checked` is the linked `same_image`
+  decision; no field is supplied directly.
+* `Completion` is what own-database recovery checks (`tx` replay, then
+  `catalog::roots::open`): the object a committed `RootPublish` names, authenticated by
+  its decoded basis and content digest (`matched`), and the masking admission
+  `readback::admits_masking` that `durable_roots::ColdImage` decides for every owned root
+  on the writer's encoding and on recovery's decoding (linked to
+  `CheckpointReadback.admitsMasking`). `Opened.raised` and `Opened.sealedRaise` are
+  derived from that decision (`Completion.raised`, `Completion.sealedRaise`). No Logkeeper
+  root completion runs on this path and none is assumed.
 * `placed`: a recovery `Placement` built from those decisions alone.
 
 Premises that remain, by owner:
-* unit store: `StoreRead` (the object and the pages `put_root` wrote are returned);
-* Logkeeper: `Completion.completed` (root completion), the evidence of a sealed raise;
+* unit store: `StoreRead` (the object and the pages `put_root` wrote are returned) and the
+  content addressing behind `Completion.matched`;
 * codecs: `Decoded` (the header and pages decode);
-* RTDB, still a premise: `Completion.raised` (the header's masking marker is at most the
-  reference's; enforced by the writer's header encoding, not yet linked) and
-  `Projected.winner` (the store's register *is* the decoded `RootRegister`: a modelling
-  identity of the abstract `Store.register`).
+* RTDB, still a premise: `Projected.winner` (the store's register *is* the decoded
+  `RootRegister`: a modelling identity of the abstract `Store.register`).
 -/
 
 namespace RTDB.System.Multi.NativeOpening
@@ -141,15 +147,49 @@ structure StoreRead (store : Store A D) (ref : RootRef Nat D) where
   pages : Pages A
   available : store.pages returned.fetched.bytes.catalog = some pages
 
-/-- Logkeeper's completion of the request against the returned object, and the header's
-masking marker against the reference. -/
-structure Completion (store : Store A D) (ref : RootRef Nat D) (r : Returned D) where
-  evidence : _root_.Logkeeper.Ideal.Evidence D
-  maskingBase : Nat
-  completed : RootWitness.Completed store.policy store.hash store.noRoot
-    ⟨ref, evidence, maskingBase⟩ r.stored r.loss r.fetched
-  raised : r.fetched.bytes.mask ≤ ref.lastMasking
-  sealedRaise : r.fetched.bytes.mask < ref.lastMasking → ∃ seg, r.stored.evidence = .sealed seg
+/-- Whether checkpoint evidence is a committed batch seal (`CheckpointEvidence::Committed`),
+the flag `durable_roots::ColdImage` passes to `readback::admits_masking`. -/
+def committedEvidence : _root_.Logkeeper.Ideal.Evidence D → Bool
+  | .committed _ _ => true
+  | .sealed _ => false
+
+/-- What own-database recovery checks of the object a committed `RootPublish` names: the
+object authenticates the reference by its decoded basis and content digest, and its own
+masking position passes `readback::admits_masking` against the reference. -/
+structure Completion (store : Store A D) (ref : RootRef Nat D) (r : Returned D) : Prop where
+  matched : ref.Matches store.hash store.noRoot r.fetched
+  masking : CheckpointReadback.admitsMasking r.fetched.bytes.mask ref.lastMasking ref.through
+    (committedEvidence r.stored.evidence) = true
+
+/-- The header's masking marker never passes the reference's: the admission decision. -/
+theorem Completion.raised {store : Store A D} {ref : RootRef Nat D} {r : Returned D} (done : Completion store ref r) :
+    r.fetched.bytes.mask ≤ ref.lastMasking := by
+  have h := done.masking
+  simp only [CheckpointReadback.admitsMasking, decide_eq_true_eq] at h
+  exact h.1
+
+/-- A raised marker stands only on sealed evidence: the admission refuses it on a committed
+batch seal. -/
+theorem Completion.sealedRaise {store : Store A D} {ref : RootRef Nat D} {r : Returned D} (done : Completion store ref r)
+    (lt : r.fetched.bytes.mask < ref.lastMasking) : ∃ seg, r.stored.evidence = .sealed seg := by
+  have h := done.masking
+  simp only [CheckpointReadback.admitsMasking, decide_eq_true_eq] at h
+  rcases h.2.2 with same | sealed
+  · exfalso
+    omega
+  · cases e : r.stored.evidence with
+    | committed S batch =>
+      simp [e, committedEvidence] at sealed
+    | sealed S => exact ⟨S, rfl⟩
+
+/-- Fault control: a raised marker on a committed batch seal is refused. -/
+theorem Completion.committed_raise_refused {store : Store A D} {ref : RootRef Nat D} {r : Returned D}
+    {S : Nat} {batch} (committed : r.stored.evidence = .committed S batch)
+    (lt : r.fetched.bytes.mask < ref.lastMasking) : ¬ Completion store ref r := by
+  intro done
+  obtain ⟨seg, sealed⟩ := done.sealedRaise lt
+  rw [committed] at sealed
+  cases sealed
 
 /-- The header and page codecs accepted the bytes returned. -/
 structure Decoded (store : Store A D) {ref : RootRef Nat D} (read : StoreRead store ref) : Prop where
@@ -190,12 +230,10 @@ def assemble [DecidableEq D] (read : StoreRead store ref) (done : Completion sto
     (p : CheckpointReadback.Published D) (obs : Observes store read inst p)
     (accepted : CheckpointReadback.accepts inst p = true) : Opened store ref where
   fetched := read.returned.fetched
-  evidence := done.evidence
-  maskingBase := done.maskingBase
   stored := read.returned.stored
   loss := read.returned.loss
   found := read.found
-  checkedBasis := done.completed
+  matched := done.matched
   raised := done.raised
   sealedRaise := done.sealedRaise
   pages := read.pages

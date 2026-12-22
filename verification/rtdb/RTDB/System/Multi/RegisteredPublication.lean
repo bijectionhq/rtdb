@@ -353,8 +353,8 @@ theorem binding {s : Store A D} (db digest : Nat) (im : Image A) (b : Binding s)
 
 def opened {s : Store A D} {r : RootRef Nat D} (db digest : Nat) (im : Image A)
     (read : Opened s r) : Opened (media s db digest im) r :=
-  ⟨read.fetched, read.evidence, read.maskingBase, read.stored, read.loss, read.found,
-    read.checkedBasis, read.raised, read.sealedRaise, read.pages, read.available,
+  ⟨read.fetched, read.stored, read.loss, read.found,
+    read.matched, read.raised, read.sealedRaise, read.pages, read.available,
     read.checked, read.canonical, read.decoded⟩
 
 theorem installed (s : Store A D) (db digest : Nat) (im : Image A) :

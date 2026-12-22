@@ -493,12 +493,10 @@ noncomputable def Publication.openedFromRead {Value W B D X V A : Type}
   have mask : got.bytes.mask = candidate.ref.lastMasking := congrArg Header.mask same
   exact ⟨{
     fetched := got
-    evidence := candidate.evidence
-    maskingBase := candidate.maskingBase
     stored := stored
     loss := loss
     found := found
-    checkedBasis := completed
+    matched := completed.matched
     raised := Nat.le_of_eq mask
     sealedRaise := fun lt => False.elim ((Nat.ne_of_lt lt) mask)
     pages := writePages image

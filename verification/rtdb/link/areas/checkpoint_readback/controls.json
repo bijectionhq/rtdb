@@ -103,5 +103,19 @@
     "find": "interrupted: extent is Interrupted,",
     "replace": "interrupted: false,",
     "theorem": "link_opening"
+  },
+  {
+    "name": "masking_raise_committed",
+    "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "find": "    ensures out == (own <= named && named <= through && (named == own || !committed)),",
+    "replace": "    ensures out == (own <= named && named <= through),",
+    "theorem": "link_admits_masking"
+  },
+  {
+    "name": "masking_lower",
+    "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "find": "    ensures out == (own <= named && named <= through && (named == own || !committed)),",
+    "replace": "    ensures out == (named <= through && (named == own || !committed)),",
+    "theorem": "link_admits_masking"
   }
 ]

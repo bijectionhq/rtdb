@@ -257,3 +257,16 @@ pub(super) fn same_image(
 pub(super) fn covered_head(applied: u64, frontier: u64, recorded: i64, published: i64) -> bool {
     applied <= frontier && recorded == published
 }
+
+/// Whether a root whose own bytes record masking position `own` may stand at a checkpoint naming masking position
+/// `named` through `through`. The checkpoint never names less than the root records, nor a position past its cut, and it
+/// names more (a raise) only on sealed evidence, never on a committed batch seal. `durable_roots::ColdImage` decides
+/// every owned root with it, on the writer's encoding and on recovery's decoding alike; the `checkpoint_readback` link
+/// area proves it equal to Lean `RTDB.Recovery.CheckpointReadback.admitsMasking`, from which
+/// `RTDB.System.Multi.NativeOpening.Completion` derives `Opened.raised` and `Opened.sealedRaise`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (own <= named && named <= through && (named == own || !committed)),
+))]
+pub(crate) fn admits_masking(own: u64, named: u64, through: u64, committed: bool) -> bool {
+    own <= named && named <= through && (named == own || !committed)
+}

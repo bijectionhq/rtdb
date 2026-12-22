@@ -285,7 +285,8 @@
     "rust/crates/fold-persisted/src/catalog/readback.rs": {
       "names_publication": "RTDB.Recovery.CheckpointReadback.namesPublication",
       "same_image": "RTDB.Recovery.CheckpointReadback.sameImage",
-      "covered_head": "RTDB.Recovery.CheckpointReadback.coveredHead"
+      "covered_head": "RTDB.Recovery.CheckpointReadback.coveredHead",
+      "admits_masking": "RTDB.Recovery.CheckpointReadback.admitsMasking"
     },
     "rust/crates/tx/src/replay/anchor.rs": {
       "digest_match": "RTDB.Recovery.CheckpointReadback.digestMatch"

@@ -148,7 +148,8 @@
     "proof::readback::top": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::checkpoint::opening": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::journal_checkpoint::installed_opening": "verification/verus/fold/journal_checkpoint.rs",
-    "proof::journal_checkpoint::newest_below_target": "verification/verus/fold/journal_checkpoint.rs"
+    "proof::journal_checkpoint::newest_below_target": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::readback::admits_masking": "rust/crates/fold-persisted/src/catalog/readback.rs"
   },
   "controls": {
     "cursor_unreserved": {
@@ -2692,6 +2693,23 @@
           "file": "verification/verus/fold/journal_checkpoint.rs",
           "function": "installed_opening",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "masking_raise_committed": {
+      "defect": "Admit a raised masking position on a committed batch seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "    own <= named && named <= through && (named == own || !committed)\n}",
+          "replace": "    own <= named && named <= through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "admits_masking",
+          "category": "postcondition not satisfied"
         }
       ]
     }

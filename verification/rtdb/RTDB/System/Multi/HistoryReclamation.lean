@@ -72,8 +72,8 @@ def reopen (read : Opened store ref) (visited : D → Prop)
     by simpa [surviving, keep] using read.found
   let live : needed store db cut read.fetched.bytes.catalog :=
     .inr ⟨ref, _, found, rfl⟩
-  ⟨read.fetched, read.evidence, read.maskingBase, read.stored, read.loss, found,
-    read.checkedBasis, read.raised, read.sealedRaise, read.pages,
+  ⟨read.fetched, read.stored, read.loss, found,
+    read.matched, read.raised, read.sealedRaise, read.pages,
     (retained (pages := store.pages) (visited := visited) live).trans read.available,
     read.checked, read.canonical, read.decoded⟩
 
