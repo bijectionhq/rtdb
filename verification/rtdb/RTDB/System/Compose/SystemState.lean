@@ -1,5 +1,5 @@
 import Logkeeper.PhysicalRetirement
-import RTDB.Reclaim.Log
+import RTDB.Reclaim.ReleaseBeforeDeletion
 import RTDB.System.Compose.AppliedAdvance
 import RTDB.System.Compose.Reacquisition
 
@@ -204,6 +204,7 @@ structure AppliedTrim (s : State backend) (db : DatabaseId) (id : SessionId)
   floor : native.replicaFloor = before.image.floor
   monotone : before.image.floor ≤ cut
   commit : native.commit cas = .ok { native with revision := cas.replacement, replicaFloor := cut }
+  applied : cut ≤ before.image.head
   safe : Reclaim.TrimSafe before.image cut
   result : t = place s (before.atFloor cut)
 
@@ -231,7 +232,7 @@ theorem AppliedTrim.raise {s : State backend} {db : DatabaseId} {id : SessionId}
     ⟨0, before.version, before.version + 1, some epoch, before.image.head, .trimReplica cut⟩,
     { stored, writer := ⟨epoch, rfl, acts⟩, expected := rfl, consecutive := rfl, edit := rfl,
       revision := rfl, installed := installed.symm, frontier := rfl, floor := rfl,
-      monotone := grows, commit := ?_, safe, result := rfl }⟩
+      monotone := grows, commit := ?_, applied, safe, result := rfl }⟩
   simp [Reclaim.Native.Ledger.commit, Reclaim.Native.guard, grows, applied, Bind.bind,
     Except.bind, Pure.pure, Except.pure]
 
@@ -242,33 +243,9 @@ namespace SystemState
 open _root_.Logkeeper.Ideal (Steps Genesis SealRec Agree history upd)
 open _root_.Logkeeper.Composition.Published (eraseSegment)
 open Reacquisition (Served)
+open _root_.RTDB.Reclaim.ReleaseBeforeDeletion (Move Closed)
 
 /-! ## The reader graph's projection -/
-
-/-- No operation of the graph moves its trim floor. -/
-theorem apply_floor {before after : Reclaim.State} {epoch : Option Nat} {op : Reclaim.Op}
-    (applied : Reclaim.apply before epoch op = .ok after) : after.floor = before.floor := by
-  have drafted := (Reclaim.apply_sound applied).2.2
-  cases op <;> simp only [Reclaim.draft] at drafted
-  all_goals repeat' first | contradiction | split at drafted
-  all_goals cases drafted <;> rfl
-
-/-- A retain that is accepted starts above the installed floor. -/
-theorem retain_above {before after : Reclaim.State} {epoch : Option Nat} {owner : Reclaim.Owner}
-    {id : Reclaim.RootId} {target : Reclaim.Target} {first : Nat}
-    (applied : Reclaim.apply before epoch (.retain owner id target) = .ok after)
-    (suffix : target.suffix = some first) : before.floor < first := by
-  have drafted := (Reclaim.apply_sound applied).2.2
-  simp only [Reclaim.draft] at drafted
-  split at drafted
-  · contradiction
-  · split at drafted
-    · contradiction
-    · split at drafted
-      · contradiction
-      · rename_i accepted
-        have valid : target.valid before := Classical.byContradiction accepted
-        exact valid.1 first suffix
 
 /-- A retain that is accepted leaves its root live, at the same head. -/
 theorem retain_live {before after : Reclaim.State} {epoch : Option Nat} {owner : Reclaim.Owner}
@@ -290,26 +267,6 @@ theorem retain_live {before after : Reclaim.State} {epoch : Option Nat} {owner :
         · cases drafted
           exact ⟨⟨Reclaim.put_here _ _ _, active,
             Classical.byContradiction fun used => unused (Or.inr used)⟩, rfl⟩
-
-/-- What one system step may do to the reader graph. -/
-inductive Reads (before : Reclaim.State) : Reclaim.State → Prop
-  | same : Reads before before
-  | op {epoch : Option Nat} {op : Reclaim.Op} {after : Reclaim.State} :
-      Reclaim.apply before epoch op = .ok after → Reads before after
-  | head {cut : Nat} : before.head ≤ cut → ({ before with head := cut } : Reclaim.State).inv →
-      Reads before { before with head := cut }
-  | floor {cut : Nat} : before.floor ≤ cut → Reclaim.TrimSafe before cut →
-      Reads before { before with floor := cut }
-
-theorem Reads.keeps {before after : Reclaim.State} (reads : Reads before after)
-    (valid : before.inv) : after.inv ∧ before.floor ≤ after.floor := by
-  cases reads with
-  | same => exact ⟨valid, Nat.le_refl _⟩
-  | op applied =>
-    exact ⟨(Reclaim.apply_sound applied).1, Nat.le_of_eq (apply_floor applied).symm⟩
-  | head _ valid' => exact ⟨valid', Nat.le_refl _⟩
-  | floor grows safe =>
-    exact ⟨⟨valid.1, fun p pos within => safe p pos within, valid.2.2⟩, grows⟩
 
 /-! ## The state and its steps -/
 
@@ -413,28 +370,31 @@ theorem Step.keeper (step : Step s t) : Steps H d0 s.log.keeper t.log.keeper := 
   · rw [same]
     exact Steps.refl
 
-/-- The reader projection: every `RTDB.Reclaim` result about `apply` applies
-to the stored graph, whose head and floor move only by the writer's commits. -/
+/-- The reader projection: a step leaves the stored graph alone or is one of
+its moves (`ReleaseBeforeDeletion.History`). Its head and floor move only by
+the writer's commits. -/
 theorem Step.readers (step : Step s t) (stored : s.store.ledgers db = some l) :
-    ∃ l', t.store.ledgers db = some l' ∧ Reads l.image l'.image := by
+    ∃ l', t.store.ledgers db = some l' ∧
+      (l'.image = l.image ∨ Move l.image l'.image) := by
   cases step with
   | deploy next _ =>
     rcases next.ledger_step db with same | ⟨_, act, _, turn⟩
-    · exact ⟨l, same.trans stored, .same⟩
+    · exact ⟨l, same.trans stored, .inl rfl⟩
     · rw [stored] at turn
       generalize t.store.ledgers db = out at turn ⊢
       cases turn with
-      | update applied => exact ⟨_, rfl, .op applied⟩
-      | lostCAS _ => exact ⟨l, rfl, .same⟩
-      | refused _ => exact ⟨l, rfl, .same⟩
+      | update applied => exact ⟨_, rfl, .inr (.op applied)⟩
+      | lostCAS _ => exact ⟨l, rfl, .inl rfl⟩
+      | refused _ => exact ⟨l, rfl, .inl rfl⟩
   | @head _ _ _ before _ cas applied =>
     have same : before = l := Option.some.inj (applied.stored.symm.trans stored)
     subst same
-    exact ⟨_, applied.persisted, Reads.head (cut := cas.head) applied.monotone applied.valid⟩
+    exact ⟨_, applied.persisted, .inr (.head cas.head applied.monotone applied.valid)⟩
   | @floor _ _ _ before _ _ cut applied =>
     have same : before = l := Option.some.inj (applied.stored.symm.trans stored)
     subst same
-    exact ⟨_, applied.persisted, Reads.floor (cut := cut) applied.monotone applied.safe⟩
+    exact ⟨_, applied.persisted,
+      .inr (.floor cut applied.monotone applied.applied applied.safe)⟩
 
 theorem Step.forgets (step : Step s t) {p : Nat} (gone : Forgotten t.log p) :
     Forgotten s.log p ∨ ∃ l, s.store.ledgers db = some l ∧ p ≤ l.image.floor := by
@@ -450,10 +410,15 @@ theorem Step.forgets (step : Step s t) {p : Nat} (gone : Forgotten t.log p) :
     exact .inl gone
 
 theorem Step.lawful (step : Step s t) (law : Lawful s l) :
-    ∃ l', Lawful t l' ∧ Reads l.image l'.image := by
+    ∃ l', Lawful t l' ∧ l.image.floor ≤ l'.image.floor := by
   obtain ⟨l', stored, reads⟩ := step.readers law.stored
-  obtain ⟨valid, grows⟩ := reads.keeps law.valid
-  refine ⟨l', ⟨stored, valid, fun p gone => ?_⟩, reads⟩
+  have kept : l'.image.inv ∧ l.image.floor ≤ l'.image.floor := by
+    rcases reads with same | move
+    · rw [same]
+      exact ⟨law.valid, Nat.le_refl _⟩
+    · exact ⟨move.legal law.valid, move.forward⟩
+  obtain ⟨valid, grows⟩ := kept
+  refine ⟨l', ⟨stored, valid, fun p gone => ?_⟩, grows⟩
   rcases step.forgets gone with old | ⟨k, found, within⟩
   · exact Nat.le_trans (law.covered p old) grows
   · have same : k = l := Option.some.inj (found.symm.trans law.stored)
@@ -471,15 +436,20 @@ theorem Runs.lawful (run : Runs s t) (law : Lawful s l) :
   | refl => exact ⟨l, law, Nat.le_refl _⟩
   | tail _ step ih =>
     obtain ⟨m, held, low⟩ := ih
-    obtain ⟨l', next, reads⟩ := step.lawful held
-    exact ⟨l', next, Nat.le_trans low (reads.keeps held.valid).2⟩
+    obtain ⟨l', next, grows⟩ := step.lawful held
+    exact ⟨l', next, Nat.le_trans low grows⟩
 
 /-! ## Readers and forgotten rows -/
+
+/-- A forgotten row lies under the reader graph's own licence. -/
+theorem Lawful.closed (law : Lawful s l) {p : Nat} (gone : Forgotten s.log p) :
+    Closed l.image p :=
+  ⟨law.valid, law.covered p gone⟩
 
 /-- No live root needs a forgotten row. -/
 theorem Lawful.unread (law : Lawful s l) {p : Nat} (gone : Forgotten s.log p) (pos : 0 < p) :
     ¬ l.image.reach (.pos p) :=
-  law.valid.2.1 p pos (law.covered p gone)
+  (law.closed gone).safe p pos (Nat.le_refl p)
 
 /-- None can come to need it. A retain accepted at any later state starts
 above every row forgotten now, whoever asks and however late the request. -/
@@ -491,13 +461,12 @@ theorem Lawful.late (law : Lawful s l) (run : Runs s t) {l' : Ledger} (later : L
   obtain ⟨m, held, low⟩ := run.lawful law
   have same : m = l' := Option.some.inj (held.stored.symm.trans later.stored)
   rw [same] at low
-  exact Nat.lt_of_le_of_lt (Nat.le_trans (law.covered p gone) low) (retain_above applied suffix)
+  exact (((law.closed gone).carried later.valid low).late applied).1 first suffix
 
 /-- No step forgets a row above the installed floor. -/
 theorem Lawful.refuses (law : Lawful s l) {p : Nat} (above : l.image.floor < p)
     (gone : Forgotten t.log p) : ¬ Step s t := by
   intro step
-  obtain ⟨l', next, reads⟩ := step.lawful law
   rcases step.forgets gone with old | ⟨k, found, within⟩
   · exact Nat.not_le_of_lt above (law.covered p old)
   · have same : k = l := Option.some.inj (found.symm.trans law.stored)
@@ -604,10 +573,11 @@ theorem Lawful.separation (law : Lawful s l) {node boot S first : Nat} {o : Recl
   have gone : Forgotten (erased t S).log first := Or.inr ⟨S, g, gen, base, Or.inl ⟨by
     show upd s.log.keeper.erased S true S = true
     simp [upd], sr, seal, inside⟩⟩
+  have floor : Closed l.image l.image.floor := ⟨law.valid, Nat.le_refl _⟩
   have positive : 0 < first :=
-    Nat.lt_of_le_of_lt (Nat.zero_le _) (retain_above accepted suffix)
+    Nat.lt_of_le_of_lt (Nat.zero_le _) ((floor.late accepted).1 first suffix)
   refine ⟨enter, held, erase_next steps, needed, gone, fun step => ?_⟩
-  obtain ⟨m, lawful, reads⟩ := step.lawful held
+  obtain ⟨m, lawful, _⟩ := step.lawful held
   have kept : m = ⟨l.version + 1, after⟩ := Option.some.inj (lawful.stored.symm.trans held.stored)
   rw [kept] at lawful
   exact lawful.unread gone positive needed
