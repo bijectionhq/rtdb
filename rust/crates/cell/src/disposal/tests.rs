@@ -141,7 +141,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let quarantine = QuarantineRecord { genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending };
 
     cell_fixture.create(db.0).await;
-    lineage::open_edge(storage.store().as_ref(), db.0, child, 0, None).await.unwrap();
+    lineage::open_birth_edge(storage.store().as_ref(), db.0, child, 0, Uuid::from_u128(1), i64::MAX, None).await.unwrap();
     registers.control_records().claim_route(&cell, name, &pool, db, true).await.unwrap();
     let named_key = registers.control_records().named_key(&cell, db).unwrap().into_string();
     registers.control_records().create_named(&cell, db, &NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();

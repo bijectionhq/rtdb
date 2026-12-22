@@ -289,7 +289,7 @@
 -- Every birth arms a keeper-timed unbound due item before creating its head so an abandoned unborn birth is durably fenced RetiredUnborn and swept through storage and register disposal without ever releasing a bound, attached, or accepted-loss child.
 -- For an unprojected exact fork each successive loss root keeps the original version, recorded time, system-time cap and valid-time limit alongside the immediate loss predecessor.
 -- The registered predecessor determines the inherited selection before publication, and reopening needs no predecessor birth object.
--- The format 7 lineage manifest wraps its payload with a fresh per-write identity and explicit edge ownership (BirthAttempt with attempt token and keeper-witnessed expiry, or LogPin) and records the keeper-witnessed upper time bound at publication of a fork or declared-loss birth.
+-- The format 7 lineage manifest wraps its payload with a fresh per-write identity and an edge owner (BirthAttempt with attempt token and keeper-witnessed expiry) and records the keeper-witnessed upper time bound at publication of a fork or declared-loss birth.
 -- Birth publication retains the first bound across retries and after the parent's fork edge closes.
 -- A parent record without a bound cannot serve as timed birth evidence.
 -- If the recorded birth has no archived copy, restore can use the original signed batch while the log retains it.

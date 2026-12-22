@@ -1372,14 +1372,7 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         lineage::settle_child_edit(store, owner).await?;
         lineage::forget_ended_children(store, owner).await?;
-        let has_birth_attempt = lineage::lineage(store, owner)
-            .await?
-            .edges
-            .values()
-            .any(|edge| matches!(edge.owner, lineage::EdgeOwner::BirthAttempt { .. }));
-        if !has_birth_attempt {
-            return Ok(());
-        }
+        if lineage::lineage(store, owner).await?.edges.is_empty() { return Ok(()); }
         if let Some(lower) = self.witnessed_lower(owner).await {
             lineage::prune_expired_edges(store, owner, lower).await?;
         }

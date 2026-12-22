@@ -6,7 +6,7 @@ use rtdb_fold_persisted::HeadState;
 use rtdb_catalog::Decision;
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_writer::due::{Disposition, DueSet, ReportPosition};
-use rtdb_value::{coord::DatabaseId, error::Result, timestamp::Timestamp};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 use rtdb_writer::{Drained, Narrowing, Restored};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -39,10 +39,6 @@ impl DatabaseMaintenance<'_> {
 
     pub async fn history_floor(&self) -> Result<Timestamp> {
         self.0.writes.history_floor().await
-    }
-
-    pub async fn fork_at(&self, child: DatabaseId, at: u64) -> Result<(u64, [u8; 32])> {
-        self.0.writes.fork_at(child, at).await
     }
 
     pub async fn park_cold(&self) -> Result<Versioned<Head>> {

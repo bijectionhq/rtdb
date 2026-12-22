@@ -3250,9 +3250,7 @@ pub(super) mod publication_tests {
         assert!(pinned.files().iter().any(|file| winner.publication.publication().inputs.contains(&file.meta.object.name)));
         drop(pin);
         let published = writer.flush_read().job_root().unwrap();
-        let pinned = writer.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), published.through).await.unwrap();
-        assert_eq!(pinned, (published.through, published.digest));
-        cell.child(DATABASE, pinned.0, pinned.1).await;
+        cell.child(DATABASE, published.through, published.digest).await;
         let child = cell.reader(CHILD).await;
         assert_eq!(child.head().cold_archive(&table()), reopened.head().cold_archive(&table()));
         let tries = load_cold_tries(child.head().snapshot(), &child.buffers(), &memory, &table(), window, None, None)

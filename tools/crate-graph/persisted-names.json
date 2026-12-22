@@ -1858,8 +1858,6 @@
    "rtdb/foreign-keyring",
    "rtdb/fork-basis",
    "rtdb/fork-catalog",
-   "rtdb/fork-child-disposed",
-   "rtdb/fork-conflict",
    "rtdb/fork-depth",
    "rtdb/fork-depth-mismatch",
    "rtdb/fork-edge-missing",
@@ -17389,6 +17387,13 @@
     "error.code rtdb.query/boolean-setter"
    ],
    "reason": "EVERY and ANY refuse a non-boolean input as rtdb.lang/function-type-mismatch at bind and at execution; the reference setter emulation is gone; zero users"
+  },
+  {
+   "names": [
+    "error.code rtdb/fork-child-disposed",
+    "error.code rtdb/fork-conflict"
+   ],
+   "reason": "the log-pinned fork (WriterHandle::fork_at) is deleted: only tests called it; a fork holds its root by its birth edge, and the lineage owner rtdb EdgeOwner::LogPin goes with it; zero users"
   }
  ]
 }

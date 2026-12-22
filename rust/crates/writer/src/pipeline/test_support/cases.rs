@@ -47,7 +47,7 @@ macro_rules! writer_case_helpers {
             reads.count(&key).expect("the count was prefetched")
         }
 
-        /// A fork of `parent` at system time `time`, pinned and opened as `CHILD`'s writer.
+        /// A fork of `parent` at system time `time`, born and opened as `CHILD`'s writer.
         pub(super) async fn capped_fork(cell: &Cell, parent: &mut WriterCore, time: Timestamp) -> WriterCore {
             capped_fork_as(cell, parent, time, CHILD).await
         }
@@ -58,8 +58,6 @@ macro_rules! writer_case_helpers {
             let origin = parent.forks().fork_root(child, ForkFrom::AsOf(time)).await.unwrap();
             assert_eq!(origin.point.cap, Some(time), "a time below the head caps the fork");
             let birth = parent.forks().shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
-            assert_eq!(parent.forks().fork(rtdb_value::coord::DatabaseId::from(child), origin.point.at).await.unwrap(),
-                (origin.point.at, origin.point.root));
             put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
             cell.logs.observer(child).adopt_fork(birth.root, birth.basis).await.unwrap();
             cell.writer(child, 1).await
@@ -233,7 +231,6 @@ macro_rules! erased_family_fixture {
             parent.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
             parent.apply_transaction(&put(2, 2, "kept")).await.unwrap();
             let (at, root) = parent.forks().retained_root(None).await.unwrap();
-            parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
             cell.child(DATABASE, at, root).await;
             let mut child = cell.writer(CHILD, 1).await;
             cell.at(2_000);

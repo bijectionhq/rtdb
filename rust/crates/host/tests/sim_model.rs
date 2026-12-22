@@ -2096,7 +2096,6 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask, swarm: SwarmProf
         // Dedicated probes run after collection so they cannot affect docs/acct judgements.
         if swarm.fork(seed) {
             use rtdb_fold_persisted::{durable_roots::ForkCut, meta::DEFAULT_HISTORY_WINDOW};
-            use rtdb_value::coord::DatabaseId;
             let exec_on = |db_name: &str, sql: String| {
                 let world = Arc::clone(&world);
                 let db_name = db_name.to_owned();
@@ -2139,7 +2138,6 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask, swarm: SwarmProf
             world.sync_keeper_clock();
             let (at, root) = parent_seat.maintenance().retained_root(None).await.unwrap();
             let child_id = uuid::Uuid::from_u128(0xF02B_5100_0000_0000 + u128::from(seed));
-            parent_seat.maintenance().fork_at(DatabaseId::from(child_id), at).await.unwrap();
             world
                 .placed
                 .cell
@@ -3310,7 +3308,6 @@ fn boundary_cut_empty_wake_failover_and_park_wake_stress() {
 #[test]
 fn bitemporal_fork_branch_isolation_erasure_and_reclaim_dst() {
     use rtdb_fold_persisted::{durable_roots::ForkCut, meta::DEFAULT_HISTORY_WINDOW};
-    use rtdb_value::coord::DatabaseId;
     use uuid::Uuid;
 
     for seed in 1..=6u64 {
@@ -3389,7 +3386,6 @@ fn bitemporal_fork_branch_isolation_erasure_and_reclaim_dst() {
 
             // 1. Head fork child.
             let head_child_id = Uuid::from_u128(0xF000_0000 + u128::from(seed) * 10 + 1);
-            parent_seat.maintenance().fork_at(DatabaseId::from(head_child_id), at).await.unwrap();
             world
                 .placed
                 .cell
@@ -3401,7 +3397,6 @@ fn bitemporal_fork_branch_isolation_erasure_and_reclaim_dst() {
 
             // 2. Exact historical bitemporal fork at (v1, t1) — must see _id=2 as 'p-2' (n=20), NOT 'p-2-v2' (n=21)!
             let exact_child_id = Uuid::from_u128(0xF000_0000 + u128::from(seed) * 10 + 2);
-            parent_seat.maintenance().fork_at(DatabaseId::from(exact_child_id), at).await.unwrap();
             world
                 .placed
                 .cell

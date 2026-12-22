@@ -48,7 +48,6 @@
         "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
-        "a starting writer closes the fork edges its log never pinned before it registers a root": "async\\s+fn\\s+start_writer\\([\\s\\S]*?self\\.forks\\(\\)\\.settle_unrecorded_forks\\(\\)\\.await\\?;[\\s\\S]*?self\\.flush_read\\(\\)\\.register_roots\\(writer_epoch,\\s+None\\)\\.await\\?;",
         "a starting writer settles the last restore before it registers a root": "async\\s+fn\\s+start_writer\\([\\s\\S]*?self\\.settle_last_restore\\(writer_epoch\\)\\.await\\?;\\s+self\\.flush_read\\(\\)\\.register_roots\\(writer_epoch,\\s+None\\)\\.await\\?;"
       }
     },

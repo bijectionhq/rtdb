@@ -454,15 +454,10 @@ async fn a_raise_is_clamped_by_a_fork_childs_birth_cut() {
     let mut parent = cell.writer(DATABASE, 1).await;
     let receipts = four_rooted_writes(&cell, &mut parent).await;
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
-    parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.at(5_000_000);
     parent.apply_transaction(&put(5, 5, "after the fork")).await.unwrap();
     parent.flush_writer().flush().await.unwrap();
 
-    let pending = parent.raise_floor(parent.head().cut().basis.position()).await.unwrap();
-    assert_eq!(pending.clamp, Some(FloorClamp { holder: FloorHolder::ForkBirth, at }), "a pending fork's pin clamps the raise");
-
-    rtdb_lineage::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, None).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let linked = parent.raise_floor(parent.head().cut().basis.position()).await.unwrap();
     assert_eq!(linked.clamp, Some(FloorClamp { holder: FloorHolder::ForkBirth, at }), "a linked child's birth clamps it");

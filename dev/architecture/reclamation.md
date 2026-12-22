@@ -526,7 +526,6 @@ An admitted genesis identifies the first local log position even when a fork's p
 `WriteView::birth_segment` finds the birth by that position, because a creator that stopped before its first append leaves an empty segment below it.
 `Archive::keep` adopts the pack an interrupted attempt stored for the same range when only its batch seals were signed at another commit.
 A parked restore adopts its kept receipt by the same rule (`RecordedRestore::witnesses_record_of`).
-At its start a writer closes each `LogPin` fork edge that its log never pinned and whose child was not born (`Forks::settle_unrecorded_forks`).
 The bound also requires complete-table pruning, retired-object settlement and durable disposal evidence through the floor.
 
 A failover or re-seating takes the same database over, so one head covers every writer seat.

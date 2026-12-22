@@ -1265,7 +1265,6 @@ async fn a_fork_childs_read_from_before_its_parents_erase_reads_the_row_absent()
     let shared = parent.write().transact(note(1, 1, "pii").into(), &cancellation).await.unwrap().basis;
     parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
     let (at, root) = seat.maintenance().retained_root(None).await.unwrap();
-    seat.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
     fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
     let child = Attachment::new(HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(child_id, 1).await)), Arc::clone(&cell.memory)));
     clock.advance_to(20);
@@ -1298,7 +1297,6 @@ async fn a_fork_childs_change_page_shows_no_image_of_a_row_its_parent_erased_aft
     let cancellation = CancellationToken::new();
     parent.write().transact(note(1, 2, "kept").into(), &cancellation).await.unwrap();
     let (at, root) = seat.maintenance().retained_root(None).await.unwrap();
-    seat.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
     fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
     let child = Attachment::new(HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(child_id, 1).await)), Arc::clone(&cell.memory)));
     clock.advance_to(20);
@@ -1320,7 +1318,6 @@ async fn a_fork_childs_mirror_reads_a_row_its_parent_erased_after_the_fork_as_ab
     let cancellation = CancellationToken::new();
     parent.write().transact(note(1, 2, "kept").into(), &cancellation).await.unwrap();
     let (at, root) = seat.maintenance().retained_root(None).await.unwrap();
-    seat.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
     fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
     let child = Attachment::new(HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(child_id, 1).await)), Arc::clone(&cell.memory)));
     clock.advance_to(20);
@@ -1354,7 +1351,6 @@ async fn a_child_whose_key_leases_end_before_its_mark_lease()
     parent.write().transact(note(1, 1, "pii").into(), &cancellation).await.unwrap();
     parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
     let (at, root) = parent_seat.maintenance().retained_root(None).await.unwrap();
-    parent_seat.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
     fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
     let child_seat = Seat::new(cell.writer(child_id, 1).await);
     let child = Attachment::new(HostedDatabase::new(Arc::clone(child_seat.handle()), Arc::clone(&cell.memory)));
@@ -4437,7 +4433,6 @@ async fn a_family_resolution_folds_only_the_expired_child_event() {
     assert!(matches!(submit_typed!(&parent, parent_epoch, 1, vec![definition]).adapter, Some(Evidence::Applied { .. })));
     let parent = Seat::new(parent);
     let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
-    parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
     fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
 
     let child = cell.writer(child_id, 1).await;
@@ -4496,7 +4491,6 @@ async fn adapter_changes_order_an_exact_family_erase_at_the_child_resolution() {
     assert!(matches!(submit_typed!(&parent, parent_epoch, 1, vec![notes_definition()]).adapter, Some(Evidence::Applied { .. })));
     let parent = Seat::new(parent);
     let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
-    parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
     fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
 
     let child = cell.writer(child_id, 1).await;

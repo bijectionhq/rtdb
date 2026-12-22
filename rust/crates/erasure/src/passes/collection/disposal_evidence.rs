@@ -514,7 +514,7 @@ mod tests {
         let (parent, fork) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let unborn = async |relatives: &BTreeSet<Uuid>| unborn_fork(&store, &records, parent, relatives).await.unwrap();
         assert!(!unborn(&BTreeSet::new()).await);
-        lineage::open_edge(&store, parent, fork, 0, None).await.unwrap();
+        lineage::open_birth_edge(&store, parent, fork, 0, Uuid::from_u128(1), i64::MAX, None).await.unwrap();
         assert!(unborn(&BTreeSet::new()).await);
         assert!(!unborn(&BTreeSet::from([fork])).await, "a registered fork is flagged by its name");
         records.write_tombstone(fork, Some(parent), DisposalEnd::Unborn).await.unwrap();

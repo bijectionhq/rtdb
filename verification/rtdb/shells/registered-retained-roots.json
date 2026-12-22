@@ -221,12 +221,6 @@
       }
     },
     {
-      "paths": ["rust/crates/writer/src/pipeline/fork.rs"],
-      "require": {
-        "the recorded fork pin rechecks the checkpoint read before the tentative edge": "(?s)let\\s+\\(selected,\\s+image\\)\\s+=\\s+registered\\.image\\(self\\.database\\.store\\.as_ref\\(\\)\\)\\.await\\?;\\s+let\\s+registered\\s+=\\s+registered\\.at_checkpoint\\(selected\\.basis\\.checkpoint\\(\\)\\.ok_or_else\\(unrooted\\)\\?\\)\\?;.*?let\\s+\\(owner,\\s+_\\)\\s+=\\s+registered\\.pin_fork\\(self\\.database\\.store\\.as_ref\\(\\),\\s+child\\.uuid\\(\\),\\s+self\\.database\\.options\\.wall\\.now\\(\\)\\.as_micros\\(\\)\\)\\.await\\?;"
-      }
-    },
-    {
       "paths": ["rust/crates/reclaim-ledger/src/root_history.rs"],
       "require": {
         "the publication fold resumes and trims at the requested cuts": "(?s)impl\\s+RootCheckpoint.*?self\\.open\\(through\\)\\.ok_or_else\\(malformed\\).*?publication::record\\(&mut\\s+self\\.publications,\\s+\\(at,\\s+root\\)\\)\\.then_some\\(\\(\\)\\)\\.ok_or_else\\(malformed\\).*?coverage::cover\\(&mut\\s+self\\.covered,\\s+&self\\.publications,\\s+at,\\s+publication,\\s+root\\)\\s+\\.then_some\\(\\(\\)\\)\\.ok_or_else\\(malformed\\).*?publication::trim\\(&mut\\s+self\\.publications,\\s+floor\\);\\s+coverage::trim\\(&mut\\s+self\\.covered,\\s+floor\\);"

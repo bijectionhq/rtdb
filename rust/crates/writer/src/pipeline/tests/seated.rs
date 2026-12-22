@@ -2818,7 +2818,6 @@ async fn awake_fork_and_restore_refuse_a_publication_missing_from_the_root_inven
 
     let retired = rtdb_fold_persisted::errors::BASIS_RETIRED.name;
     assert_eq!(writer.forks().retained_root(Some(at)).await.unwrap_err().code.name, retired);
-    assert_eq!(writer.forks().fork(CHILD.into(), at).await.unwrap_err().code.name, retired);
     assert_eq!(writer.forks().fork_root(CHILD, ForkFrom::AsOf(first.system_time)).await.unwrap_err().code.name, retired);
     assert_eq!(writer.forks().fork_point(first.system_time).await.unwrap_err().code.name, retired);
     assert_eq!(writer.forks().restore_to(first.system_time).await.unwrap_err().code.name, retired);
@@ -3050,8 +3049,6 @@ async fn a_paused_fork_cannot_borrow_a_replacement_pin_or_publish_below_a_new_fe
     writer.forks().shared_birth(CHILD, &replacement, window, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
     lineage::fence_forks(store, DATABASE, u64::MAX).await.unwrap();
     let retired = Kind::Conflict(rtdb_value::error::ConflictKind::EraseRetired);
-    let pin = writer.forks().fork(COPY.into(), picked.point.at).await.unwrap_err();
-    assert_eq!(pin.code.kind, retired);
     let lost = writer.forks().fork_lost(&parent, &picked.parent, COPY, picked.birth_time, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await;
     assert!(matches!(lost, Err(error) if error.code.kind == retired));
     let refused = rtdb_fold_persisted::durable_roots::put_birth_root(store, CHILD, &image, None).await.unwrap_err();
@@ -3362,7 +3359,7 @@ async fn a_collection_pass_racing_a_fork_with_its_edge_but_no_root_yet_deletes_n
     let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, last_masking, .. }, root, basis }) = sealed.value.clone() else { panic!("parked") };
     let ColdRoot::Root(parked) = ColdImage::of_head(root, basis, through, last_masking).decode().unwrap() else { panic!("a parked root") };
     let newest = Some((parked.root_publish.through.0, parked.root_publish.root));
-    rtdb_lineage::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, newest).await.unwrap();
+    rtdb_lineage::lineage::open_birth_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Uuid::from_u128(1), i64::MAX, newest).await.unwrap();
     let pending = &rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap()[&rtdb_lineage::lineage::edge_key(CHILD)];
     assert!(pending.roots.is_empty(), "the edge is pending");
     assert_eq!(pending.newest, newest, "and pins the parent's newest root by name");
@@ -7411,31 +7408,6 @@ async fn a_birth_on_the_segment_after_an_empty_first_one_is_kept_before_its_reco
     let retried = woken.apply_transaction(&put(1, 1, "after birth")).await.unwrap();
     assert!(retried.replayed);
     assert_eq!(retried.basis, written.basis);
-}
-
-#[tokio::test]
-async fn a_new_writer_closes_the_fork_edge_of_a_fork_its_predecessor_never_recorded() {
-    use rtdb_lineage::lineage;
-
-    let cell = Cell::new();
-    let log = Mem::new();
-    let (handle, cold) = born(&cell, &log).await;
-    let mut parent = wake(&cell, &handle, cold).await;
-    parent.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
-    parent.flush_writer().flush().await.unwrap();
-    let (at, root) = parent.forks().retained_root(None).await.unwrap();
-    parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
-    // A second fork opened its edge, and its writer stopped before appending `ForkPinned`.
-    lineage::open_edge(cell.store.as_ref(), DATABASE, COPY, 0, Some((at, root))).await.unwrap();
-    drop(parent);
-
-    let mut successor = n1_idle_floor_failover(&cell, &handle).await;
-    let edges = lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap();
-    assert!(edges.contains_key(&lineage::edge_key(CHILD)), "a recorded fork keeps its edge");
-    assert!(!edges.contains_key(&lineage::edge_key(COPY)), "nothing would ever release the other one");
-    successor.forks().fork(rtdb_value::coord::DatabaseId::from(COPY), at).await.unwrap();
-    assert!(lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&lineage::edge_key(COPY)),
-        "a retry of the fork starts again");
 }
 
 /// Where the first writer of a restore stopped, before its append.

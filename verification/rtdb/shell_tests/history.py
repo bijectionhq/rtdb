@@ -1160,8 +1160,6 @@ class HistoryShellTests(ShellCase):
             ("retained rechecks preserve the intersection before using a checkpoint",
              "Selection::Object(digest) => RootNamed::Object(*digest),",
              "Selection::Object(_) => RootNamed::Catalog(self.digest),"),
-            ("the recorded fork pin rechecks the checkpoint read before the tentative edge",
-             "let registered = registered.at_checkpoint(selected.basis.checkpoint().ok_or_else(unrooted)?)?;", ""),
         ):
             self.check_rejected_replacements("registered-retained-roots", law, original, (mutant,))
 

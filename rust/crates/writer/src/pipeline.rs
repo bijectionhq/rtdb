@@ -780,7 +780,6 @@ impl WriterCore {
                     self.arm_recovered_reaction_conversions(&seat.log).await?;
                 }
             }
-            self.forks().settle_unrecorded_forks().await?;
             // No root of this writer may cover, and so let go, a restore the head does not name yet.
             self.settle_last_restore(writer_epoch).await?;
             self.flush_read().register_roots(writer_epoch, None).await?;

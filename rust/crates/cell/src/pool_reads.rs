@@ -300,7 +300,6 @@ mod tests {
         let writer = cell.writer(parent, 1).await;
         writer.transact(put(1, "inherited")).await.unwrap();
         let (at, root) = writer.retained_root(None).await.unwrap();
-        assert_eq!(writer.fork_at(fork, at).await.unwrap(), (at, root));
         cell.logs().bear_fork(child, parent, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
 
         let reads = pool_reads(&cell);

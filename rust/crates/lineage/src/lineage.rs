@@ -47,8 +47,6 @@ const DEFAULT_BIRTH_EDGE_MICROS: i64 = 300_000_000;
 pub enum EdgeOwner {
     /// A birth preparation attempt: owned until explicit settlement or keeper-witnessed lapse of `expires_at` (micros).
     BirthAttempt { attempt: Uuid, expires_at: i64 },
-    /// A log-pinned fork (`ForkPinned`): owned by `parent`'s log until `ForkReleased` or disposal.
-    LogPin,
 }
 
 /// One fork edge: when the fork opened it, the parent's newest root then, the roots the fork has read since, each
@@ -305,27 +303,8 @@ pub async fn mark_placed_ever(store: &UnitStore, member: Uuid) -> Result<()> {
 /// under.
 pub fn edge_key(child: Uuid) -> String { child.simple().to_string() }
 
-/// Opens a log-pinned edge from `parent` to `child`, pinning `newest`, the parent's newest root; a repeat keeps the
-/// first opening and its roots and upgrades any timed birth edge to [`EdgeOwner::LogPin`].
-pub async fn open_edge(
-    store: &UnitStore, parent: Uuid, child: Uuid, now: i64, newest: Option<(u64, [u8; 32])>,
-) -> Result<()> {
-    let child = edge_key(child);
-    edit(store, parent, |lineage| {
-        if lineage.unlinked { return Err(unlinked()); }
-        if let Some(existing) = lineage.edges.get_mut(&child) {
-            if existing.owner == EdgeOwner::LogPin { return Ok(false); }
-            existing.owner = EdgeOwner::LogPin;
-            if existing.newest.is_none() { existing.newest = newest; }
-            return Ok(true);
-        }
-        lineage.edges.insert(child.clone(), ForkEdge { opened: now, newest, roots: Vec::new(), owner: EdgeOwner::LogPin });
-        Ok(true)
-    }).await
-}
-
 /// Opens (or transfers to a newer retry attempt) a birth-attempt edge from `parent` to `child` owned by `attempt`
-/// until keeper-witnessed lower bound passes `expires_at` (microseconds). A log-pinned edge is preserved unchanged.
+/// until keeper-witnessed lower bound passes `expires_at` (microseconds).
 pub async fn open_birth_edge(
     store: &UnitStore, parent: Uuid, child: Uuid, now: i64, attempt: Uuid, expires_at: i64,
     newest: Option<(u64, [u8; 32])>,
@@ -335,16 +314,12 @@ pub async fn open_birth_edge(
     edit(store, parent, |lineage| {
         if lineage.unlinked { return Err(unlinked()); }
         if let Some(existing) = lineage.edges.get_mut(&child) {
-            match existing.owner {
-                EdgeOwner::LogPin => return Ok(false),
-                EdgeOwner::BirthAttempt { attempt: current, .. } if current == attempt => return Ok(false),
-                EdgeOwner::BirthAttempt { .. } => {
-                    existing.opened = now;
-                    existing.owner = owner;
-                    if newest.is_some() { existing.newest = newest; }
-                    return Ok(true);
-                }
-            }
+            let EdgeOwner::BirthAttempt { attempt: current, .. } = existing.owner;
+            if current == attempt { return Ok(false); }
+            existing.opened = now;
+            existing.owner = owner;
+            if newest.is_some() { existing.newest = newest; }
+            return Ok(true);
         }
         lineage.edges.insert(child.clone(), ForkEdge { opened: now, newest, roots: Vec::new(), owner });
         Ok(true)
@@ -352,7 +327,7 @@ pub async fn open_birth_edge(
 }
 
 /// Closes the edge from `parent` to `child` only when `attempt` is its current [`EdgeOwner::BirthAttempt`] owner.
-/// Returns whether an edge was removed. Never closes another attempt's live edge or a [`EdgeOwner::LogPin`] edge.
+/// Returns whether an edge was removed. Never closes another attempt's live edge.
 pub async fn close_birth_edge(store: &UnitStore, parent: Uuid, child: Uuid, attempt: Uuid) -> Result<bool> {
     let child = edge_key(child);
     let mut removed = false;
@@ -369,7 +344,7 @@ pub async fn close_birth_edge(store: &UnitStore, parent: Uuid, child: Uuid, atte
 }
 
 /// Closes every [`EdgeOwner::BirthAttempt`] edge on `parent` whose keeper-witnessed deadline has lapsed under
-/// `witnessed_lower`. Never touches [`EdgeOwner::LogPin`] edges or unexpired attempts.
+/// `witnessed_lower`. Never touches an unexpired attempt.
 pub async fn prune_expired_edges(store: &UnitStore, parent: Uuid, witnessed_lower: Timestamp) -> Result<usize> {
     let mut removed = 0usize;
     edit(store, parent, |lineage| {
@@ -470,7 +445,7 @@ pub async fn begin_fork_root_pin(
     Ok(ForkRootPin { manifest, observed, lineage, child, root })
 }
 
-/// Closes the edge from `parent` to `child`, once the child's own pin or its abort has settled the fork. A child that
+/// Closes the edge from `parent` to `child`, once the child's birth or its abort has settled the fork. A child that
 /// was born stays one of `parent`'s children.
 pub async fn close_edge(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
     let child = edge_key(child);
@@ -1352,7 +1327,7 @@ mod tests {
         let [founder, child] = [1, 2].map(Uuid::from_u128);
         super::super::lineage_secrets::write_birth(&store, founder, founder).await.unwrap();
         assert!(!exists(&store, founder).await.unwrap());
-        open_edge(&store, founder, child, 9_000, None).await.unwrap();
+        open_birth_edge(&store, founder, child, 9_000, Uuid::from_u128(1), i64::MAX, None).await.unwrap();
         close_edge(&store, founder, child).await.unwrap();
         let register = manifest(founder);
         let first = register.read(&store).await.unwrap();
@@ -1364,7 +1339,7 @@ mod tests {
 
         // A second open/close cycle returns to the same logical Lineage but writes a fresh
         // manifest write identity so S3 ETag / byte comparison never aliases A->B->A.
-        open_edge(&store, founder, child, 9_500, None).await.unwrap();
+        open_birth_edge(&store, founder, child, 9_500, Uuid::from_u128(1), i64::MAX, None).await.unwrap();
         close_edge(&store, founder, child).await.unwrap();
         let second = register.read(&store).await.unwrap();
         assert_ne!(first.bytes, second.bytes);
@@ -1409,7 +1384,7 @@ mod tests {
     async fn a_birth_witness_survives_edge_closure_and_republication() {
         let store = rtdb_unit_store::memory::units();
         let [parent, child, successor] = [1, 2, 3].map(Uuid::from_u128);
-        open_edge(&store, parent, child, 9_000, None).await.unwrap();
+        open_birth_edge(&store, parent, child, 9_000, Uuid::from_u128(1), i64::MAX, None).await.unwrap();
         record_child(&store, parent, child, FORK, Some(Timestamp(200))).await.unwrap();
         close_edge(&store, parent, child).await.unwrap();
         record_child(&store, parent, child, FORK, Some(Timestamp(400))).await.unwrap();
@@ -1474,7 +1449,7 @@ mod tests {
                 record_child(&store, parent, spent, FORK, None).await,
                 record_loss(&store, parent, spent, 7, None).await,
                 record_child(&store, spent, other, FORK, None).await,
-                open_edge(&store, spent, other, 1, None).await,
+                open_birth_edge(&store, spent, other, 1, Uuid::from_u128(1), i64::MAX, None).await,
                 open_birth_edge(&store, spent, other, 1, Uuid::from_u128(9), 2, None).await,
             ] {
                 assert_eq!(late.unwrap_err().code, crate::errors::LINEAGE_UNLINKED);
@@ -1512,7 +1487,7 @@ mod tests {
     }
 
     /// P7-07 (unrun): an attempt-owned birth edge is closed only by its own attempt token or after keeper expiry,
-    /// while a newer retry's edge and LogPin edges remain protected.
+    /// while a newer retry's edge and an unexpired one remain.
     #[tokio::test]
     async fn a_birth_attempt_edge_is_closed_only_by_its_own_attempt_or_after_keeper_expiry() {
         let store = rtdb_unit_store::memory::units();
@@ -1522,12 +1497,12 @@ mod tests {
         assert!(!close_birth_edge(&store, parent, child, attempt_1).await.unwrap(), "stale closer must not remove attempt 2");
         assert!(edges(&store, parent).await.unwrap().contains_key(&edge_key(child)));
 
-        open_edge(&store, parent, sibling, 2_000, None).await.unwrap();
+        open_birth_edge(&store, parent, sibling, 2_000, attempt_1, 10_001, None).await.unwrap();
         assert_eq!(prune_expired_edges(&store, parent, Timestamp(9_999)).await.unwrap(), 0);
         assert_eq!(prune_expired_edges(&store, parent, Timestamp(10_000)).await.unwrap(), 1);
         let remaining = edges(&store, parent).await.unwrap();
         assert!(!remaining.contains_key(&edge_key(child)), "expired birth attempt edge is pruned");
-        assert!(remaining.contains_key(&edge_key(sibling)), "LogPin edge is never pruned by birth expiry");
+        assert!(remaining.contains_key(&edge_key(sibling)), "an unexpired birth attempt edge is kept");
 
         open_birth_edge(&store, parent, child, 11_000, attempt_3, 20_000, None).await.unwrap();
         assert!(close_birth_edge(&store, parent, child, attempt_3).await.unwrap());
@@ -1752,7 +1727,7 @@ mod tests {
             // A crash here leaves the id spent, so the late link and the late edge are refused before the keys go.
             let late = Uuid::from_u128(child.as_u128() + 8);
             assert_eq!(record_child(&store, child, late, FORK, None).await.unwrap_err().code, crate::errors::LINEAGE_UNLINKED);
-            assert_eq!(open_edge(&store, child, late, 1, None).await.unwrap_err().code, crate::errors::LINEAGE_UNLINKED);
+            assert_eq!(open_birth_edge(&store, child, late, 1, Uuid::from_u128(1), i64::MAX, None).await.unwrap_err().code, crate::errors::LINEAGE_UNLINKED);
             assert!(spend(&store, child).await.unwrap());
             remove(&store, child).await.unwrap();
         }
@@ -1946,9 +1921,9 @@ mod tests {
         assert!(!read_beside_loss(&store, fork).await.unwrap());
         forget_child(&store, lost, fork).await.unwrap();
         assert!(!read_beside_loss(&store, last).await.unwrap());
-        open_edge(&store, lost, again, 0, None).await.unwrap();
+        open_birth_edge(&store, lost, again, 0, Uuid::from_u128(1), i64::MAX, None).await.unwrap();
         assert!(!read_beside_loss(&store, last).await.unwrap(), "the successor's own edge");
-        open_edge(&store, lost, fork, 0, None).await.unwrap();
+        open_birth_edge(&store, lost, fork, 0, Uuid::from_u128(1), i64::MAX, None).await.unwrap();
         assert!(read_beside_loss(&store, last).await.unwrap(), "a fork whose birth is not settled");
     }
 

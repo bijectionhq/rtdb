@@ -74,7 +74,6 @@ impl Family {
 
     async fn fork(&self, child: Uuid) {
         let (at, root) = self.parent_writer.retained_root(None).await.unwrap();
-        self.parent_writer.fork_at(DatabaseId::from(child), at).await.unwrap();
         write_birth(self.cell.store(), child, self.parent).await.unwrap();
         self.cell.logs().bear_fork(
             child, self.parent, at, root, rtdb_fold_persisted::durable_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,

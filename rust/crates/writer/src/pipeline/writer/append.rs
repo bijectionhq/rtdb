@@ -452,8 +452,7 @@ impl Authority {
             let sections = &frames[0].write.entry.sections;
             if rtdb_fold_persisted::sections::releases_log(sections) {
                 LogAppend::Flush
-            } else if sections.section(<rtdb_history::lineage::ForkReleased as rtdb_value::schema::Schema>::NAME).is_some()
-                || sections.section(<rtdb_fold_persisted::sections::HistoryPinReleased as rtdb_value::schema::Schema>::NAME).is_some()
+            } else if sections.section(<rtdb_fold_persisted::sections::HistoryPinReleased as rtdb_value::schema::Schema>::NAME).is_some()
                 || sections.section(<rtdb_fold_persisted::history::lineage_mask::LineageMask as rtdb_value::schema::Schema>::NAME).is_some()
             {
                 LogAppend::Settlement

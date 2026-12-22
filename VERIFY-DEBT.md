@@ -1864,10 +1864,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   `RTDB.System.Multi.RegisteredDrop` has not been elaborated. Owes: its Lean build and the inventory and trace checks over its rows.
 
 - fix(writer): settle a birth, a fork edge and re-signed evidence that a stopped writer left behind.
-  `birth_segment`, `can_hold_birth`, `Archive::keep`, `seal_pack::same_batches`, `RecordedRestore::witnesses_record_of` and `Forks::settle_unrecorded_forks` are unbuilt.
+  `birth_segment`, `can_hold_birth`, `Archive::keep`, `seal_pack::same_batches` and `RecordedRestore::witnesses_record_of` are unbuilt.
   Owes `cargo test --locked -p rtdb-log -p rtdb-reclaim-ledger -p rtdb-writer`, including
   `a_replacement_publishes_the_birth_its_creator_only_appended`, `a_birth_on_the_segment_after_an_empty_first_one_is_kept_before_its_records_go`,
-  `a_new_writer_closes_the_fork_edge_of_a_fork_its_predecessor_never_recorded`, `an_interrupted_parked_restore_resumes_after_its_receipt_or_its_evidence_is_kept`,
+  `an_interrupted_parked_restore_resumes_after_its_receipt_or_its_evidence_is_kept`,
   `evidence_of_a_batch_signed_again_resolves_to_the_evidence_kept_first` and `a_new_writer_ends_the_held_answers_of_a_raise_its_predecessor_did_not_finish`,
   and the shell gate with the `reverse-birth`, `restore-chain` and `inherited-restore` laws and mutants.
 
@@ -1966,7 +1966,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(cell): refuse a quarantine held seal that ends before the withdrawn writer's sent batch, and state RTDB's side of Logkeeper's successor-cut contract.
   `Seats::quarantined` now decodes `evidence.sent` and refuses (QUARANTINE_OUTSIDE_BOUND) unless `reaches_acknowledged(held.last, sent.previous_last)`; unbuilt. Owes `cargo test --locked -p rtdb-cell` (a quarantine fixture with a valid sent seal), Lean `RTDB.System.SuccessorCut` against Logkeeper 2edb7c2, and a Verus carving of `reaches_acknowledged` with a link to `reachesAcknowledged`.
 
-- refactor(writer): only a child's own disposal removes its last tombstone; `release_forks` no longer deletes it too.
+- refactor(writer): only a child's own disposal removes its last tombstone.
   Owes `cargo test --locked -p rtdb-writer -p rtdb-erasure`, including `a_child_disposal_can_resume_after_removing_its_lineage_and_birth`.
 
 - proof(writer): state the succession tokens and the receipt check in Lean.
@@ -3285,3 +3285,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   and the tests of `rtdb-lineage`, `rtdb-maintenance`, `rtdb-erasure` and `rtdb-writer` (new: `a_chain_with_a_lost_register_is_refused_and_one_with_a_lost_listing_is_whole` and those of `lineage/chain.rs`).
 - verify(typed): one verified ranked window (`request_limit::ranked_window`: keeps `limit + lookahead`, reads one past, refused when the read leaves `usize`); ranked_state validation, seed page sizes, page loops, suggested page bytes and `top_k` take it, replacing three saturating and five checked copies. Nothing was compiled, proved or run.
   Owes Verus `request_limit` (3 new laws, 3 new controls), Lean `RTDB.Read.Changes` (`rankedRead_tells_more`, `rankedRead_keeps_a_prefix`, `keptRead_cannot_tell`) and `cargo test -p rtdb-typed request_limit maintained`.
+- refactor(writer,lineage)!: the log-pinned fork is deleted (`WriterHandle::fork_at`, `Forks::fork`, `EdgeOwner::LogPin`, `lineage::open_edge`, and the settling and release of such edges). Only tests called it. Nothing was compiled or run.
+  Owes the builds and tests of `rtdb-lineage`, `rtdb-erasure`, `rtdb-writer`, `rtdb-cell` and `rtdb-host`, the shells `restore-chain` and `registered-retained-roots` with their mutants, and `persisted-names.json`.
+  Risk: about 90 tests lost a `ForkPinned` record of the parent and now rest on the birth reference, or on a birth edge that they open, so a test that counts records or collection passes can need another count.
+  Left: `ForkPinned`, `ForkReleased` and `ForkPins` still decode and fold, and `floor_clamp` still reads them, but nothing writes them. Their removal changes the frozen descriptors of `rtdb.history`, which must be regenerated.

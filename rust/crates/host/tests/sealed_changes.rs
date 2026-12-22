@@ -624,7 +624,6 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     };
     parent.adapter_submit(parent_epoch, [4; 32], parent_submit(1, vec![define()]), None, DecisionVisibility::unrestricted()).await.unwrap();
     let (fork_at, fork_root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(child_db.0), fork_at).await.unwrap();
     cell.logs().bear_fork(child_db.0, parent_db.0, fork_at, fork_root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
 
     let child = cell.writer(child_db.0, 2).await;
@@ -753,7 +752,6 @@ async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_chil
     root.adapter_submit(root_epoch, [4; 32], submit(parent, 1, vec![define()]),
         None, DecisionVisibility::unrestricted()).await.unwrap();
     let (fork_at, fork_root) = root.retained_root(None).await.unwrap();
-    root.fork_at(DatabaseId::from(child.0), fork_at).await.unwrap();
     cell.logs().bear_fork(child.0, parent.0, fork_at, fork_root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
     let member = Arc::new(cell.writer(child.0, 2).await);
     let member_epoch = member.adapter_writer().await.unwrap().epoch;
@@ -1182,7 +1180,6 @@ async fn bitemporal_place_census_keeps_ended_and_boundary_puts_but_excludes_futu
     assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })), "{:?}", receipt.adapter);
     assert!(receipt.system_time > Timestamp(200));
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(DatabaseId::from(child_id), at).await.unwrap();
     let cut = ForkCut::Exact {
         position: receipt.basis.position(), time: receipt.system_time, cap: None, valid_time: Some(Timestamp(200)),
     };
@@ -1239,7 +1236,6 @@ async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_hist
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 2, vec![delete(b"inherited")]),
         None, DecisionVisibility::unrestricted()).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(DatabaseId::from(child_id), at).await.unwrap();
     cell.logs().bear_fork(child_id, parent_id, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
     clock.store(120, Ordering::SeqCst);
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 3, vec![at_place(b"later", b"parent-later", b"unit-later")]),
@@ -1434,7 +1430,6 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
         adapter::Mutation::DefineGoverned { def: binding::definition(), visibility: Visibility { column: "_place".into() } },
     ]), None, DecisionVisibility::unrestricted()).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(DatabaseId::from(child_id), at).await.unwrap();
     cell.logs().bear_fork(child_id, parent_id, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
 
     let child = Arc::new(cell.writer(child_id, 2).await);

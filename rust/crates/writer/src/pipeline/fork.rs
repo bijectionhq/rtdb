@@ -1,9 +1,9 @@
 //! Retained roots and sharing forks (SPEC §5.7, §5.9).
 //!
 //! A child pins its basis by content: its birth root names the parent root, and the child's first record, `Forked`,
-//! repeats it, so the child never needs the parent's log to have kept `Fork`.
-//! The parent folds each `Fork` into a pin and registers the pinned root with the domain's collector, until a
-//! `ForkReleased` drops it once the child has a registered root of its own or has been disposed.
+//! repeats it, so the child never needs anything of the parent's log.
+//! The birth attempt's edge on the parent's lineage manifest holds that root until the birth settles. The birth
+//! reference holds it from the birth until the child has a registered root of its own or has been disposed.
 //! A child's head is adopted on Logkeeper's `RootBasis::Fork { parent, cap }` (IDEAL §0.2), where `parent` is the
 //! checkpoint of the parent root object the child inherits and `cap` its `through` ([`ChildBasis`]).
 //! The child's log starts a fresh chain there, seeded by `fork_chain(parent, cap)`, and reads nothing of the parent's
@@ -21,12 +21,12 @@ use rtdb_fold_persisted::persisted::{BasisRequest, first_surviving_version_at_or
 use rtdb_lineage::lineage::EdgeOwner;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_history::{fork_filter::ForkFilter, lineage::BirthTerms};
-use rtdb_value::coord::{DatabaseId, Lsn as RootLsn, Version};
+use rtdb_value::coord::{Lsn as RootLsn, Version};
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_catalog::publish::RootPublish};
 use uuid::Uuid;
 
-use super::{Lsn, WriterCore, AppendAuthority, flush::Trigger};
+use super::{Lsn, WriterCore, flush::Trigger};
 use rtdb_fold_persisted::history::{inherited_bound, settlement::Settlement};
 use rtdb_fold_persisted::durable_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot};
 use rtdb_keys::family_head::recovery::image::AppliedClosure;
@@ -371,95 +371,6 @@ impl Forks<'_> {
                 }
             }
         }).await
-    }
-
-    /// Pins the root at `at` for `child` and appends `Fork`; a repeat for the same child returns its first pin.
-    pub async fn fork(&mut self, child: DatabaseId, at: u64) -> Result<(u64, [u8; 32])> {
-        Box::pin(async move {
-            self.database.refresh().await?;
-            let writer_epoch = self.database.authority()?;
-            let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
-            if records.disposal_admitted(child.uuid()).await? {
-                return Err(Anomaly::from_code(crate::errors::FORK_CHILD_DISPOSED, "The fork child has been disposed"));
-            }
-            if let Some(pin) = self.database.require_prefix()?.transactions.head().meta.fork_pin(&child.0) {
-                if pin.at != RootLsn(at) {
-                    return Err(fork_conflict());
-                }
-                let (at, root) = self.registered_root(pin.at, pin.root).await?.identity();
-                return Ok((at.0, root));
-            }
-            let (through, root) = match self.database.require_prefix()?.root_history.newest_covered(Some(at)) {
-                Some((through, root)) if through == at => (through, root),
-                _ => return Err(basis_retired()),
-            };
-            let registered = self.registered_root(rtdb_value::coord::Lsn(through), root).await?;
-            let (selected, image) = registered.image(self.database.store.as_ref()).await?;
-            let registered = registered.at_checkpoint(selected.basis.checkpoint().ok_or_else(unrooted)?)?;
-            rtdb_lineage::lineage::require_fork_cut(
-                self.database.store.as_ref(), registered.database(), image.root_publish.frontier.0,
-            ).await?;
-            let (root_lsn, digest) = registered.identity();
-            let pinned = rtdb_history::lineage::ForkPinned::new(child, root_lsn, digest);
-            let section = rtdb_value::schema::Framed::encode(&pinned)?;
-            let meta = &self.database.require_prefix()?.transactions.head().meta;
-            meta.fold_control(&section, meta.head().basis.position())?;
-            rtdb_lineage::lineage::open_edge(
-                self.database.store.as_ref(), registered.database(), child.uuid(), self.database.options.wall.now().as_micros(), Some((through, root)),
-            ).await?;
-            // An old register read cannot turn a provisional edge into a
-            // published source after collection has removed that catalog.
-            let (owner, _) = registered.pin_fork(self.database.store.as_ref(), child.uuid(), self.database.options.wall.now().as_micros()).await?;
-            if owner != EdgeOwner::LogPin { return Err(basis_retired()); }
-            self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
-            self.database.flush_read().register_roots(writer_epoch, None).await?;
-            Ok((through, root))
-        }).await
-    }
-
-    /// Closes each log-pinned edge whose child this log never pinned. Its writer stopped between opening the edge and
-    /// appending `ForkPinned`, so no later record would release it, and it would keep the parent's root for ever. A child
-    /// that was born keeps its edge.
-    pub(super) async fn settle_unrecorded_forks(&self) -> Result<()> {
-        let (store, database) = (self.database.store.as_ref(), self.database.options.database);
-        let edges = rtdb_lineage::lineage::edges(store, database).await?;
-        for (child, edge) in &edges {
-            if edge.owner != EdgeOwner::LogPin { continue; }
-            let Ok(child) = Uuid::parse_str(child) else { continue };
-            if self.database.require_prefix()?.transactions.head().meta.fork_pin(child.as_bytes()).is_some()
-                || rtdb_lineage::lineage::exists(store, child).await?
-                || rtdb_lineage::lineage_secrets::has_birth(store, child).await?
-            {
-                continue;
-            }
-            rtdb_lineage::lineage::close_edge(store, database, child).await?;
-        }
-        Ok(())
-    }
-
-    /// Appends `ForkReleased` for every pinned child that has a registered root of its own or has been disposed: the
-    /// child's own roots then reach what it inherited, or nothing needs it, so the pin need not keep the parent root.
-    /// A disposed child's tombstone is its disposal's to remove: that repeats until the tombstone is gone.
-    pub(super) async fn release_forks(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
-        let children: Vec<Uuid> = self.database.require_prefix()?.transactions.head().meta.fork_pins().map(|(child, _)| Uuid::from_bytes(child)).collect();
-        let mut released = false;
-        for child in children {
-            let store = self.database.store.as_ref();
-            let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
-            if records.disposal_admitted(child).await? || records.has_published_root(child).await? {
-                rtdb_lineage::lineage::close_edge(store, self.database.options.database, child).await?;
-                let section = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkReleased {
-                    child: child.into(),
-                })?;
-                self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
-                released = true;
-            }
-        }
-        if released {
-            self.database.flush_read().register_roots(writer_epoch, None).await?;
-            self.database.flush_read().collect_or_warn().await;
-        }
-        Ok(())
     }
 }
 
@@ -828,10 +739,6 @@ pub const FORK_UNCHECKPOINTED: &str = "rtdb/fork-unchecked";
 
 fn unrooted() -> Anomaly {
     Anomaly::from_code(crate::errors::FORK_UNROOTED, "A database forks once it has a root of its own")
-}
-
-fn fork_conflict() -> Anomaly {
-    Anomaly::from_code(crate::errors::FORK_CONFLICT, "The child was already forked at another position")
 }
 
 #[cfg(test)]

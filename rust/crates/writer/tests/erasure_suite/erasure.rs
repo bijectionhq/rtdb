@@ -24,7 +24,6 @@ async fn a_childs_erase_of_a_row_only_an_inherited_file_holds_is_rewritten_in_th
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(put_many(1, 1..=2)).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
@@ -63,7 +62,6 @@ async fn a_childs_erase_of_a_row_only_an_inherited_file_holds_is_rewritten_in_th
 #[tokio::test]
 async fn physical_erasure_prunes_a_sibling_without_a_sharing_edge() {
     use rtdb_lineage::lineage;
-    use rtdb_value::coord::DatabaseId;
 
     let cell = Cell::new();
     cell.at(1_000);
@@ -71,7 +69,6 @@ async fn physical_erasure_prunes_a_sibling_without_a_sharing_edge() {
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(put(1, 1, "shared with parent")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
 
     lineage::record_child(cell.store.as_ref(), DATABASE, SIBLING, lineage::Birth::Fork { at, as_of: None }, None).await.unwrap();
@@ -138,7 +135,6 @@ async fn a_parked_fork_restores_after_an_inherited_erase_and_counts_no_erased_ro
     parent.transact(put(1, 1, "inherited, then erased")).await.unwrap();
     parent.transact(put(2, 2, "kept")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
@@ -296,7 +292,6 @@ async fn parked_forks_share_one_physical_rewrite_of_the_ancestors_segment() {
     parent.transact(put(2, 2, "kept")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
     for fork in [CHILD, SIBLING] {
-        parent.fork_at(rtdb_value::coord::DatabaseId::from(fork), at).await.unwrap();
         cell.child_for(fork, DATABASE, at, root).await;
     }
     cell.at(2_000);
@@ -387,8 +382,6 @@ async fn a_lost_databases_successor_and_the_forks_taken_before_the_loss_are_cove
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(SIBLING), at).await.unwrap();
     cell.loss_successor(DATABASE, at, root).await;
     cell.child_for(SIBLING, DATABASE, at, root).await;
     drop(parent);
@@ -432,7 +425,6 @@ async fn a_descendants_unflushed_version_is_hidden_at_once_and_never_reaches_an_
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(put(1, 2, "kept")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
@@ -539,8 +531,6 @@ async fn a_fork_taken_before_a_loss_reads_the_successors_its_lost_parents_succes
     parent.transact(put(1, 1, "erased")).await.unwrap();
     parent.transact(put(2, 2, "kept")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(SIBLING), at).await.unwrap();
     cell.loss_successor(DATABASE, at, root).await;
     cell.child_for(SIBLING, DATABASE, at, root).await;
     drop(parent);
@@ -569,7 +559,6 @@ async fn a_fork_child_derives_the_same_iids_as_its_parent() {
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(put_subject(1, 0)).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let child = cell.writer(CHILD, 1).await;
     let subject = EntityId::String(SUBJECT.into());
@@ -616,7 +605,6 @@ async fn an_erase_hides_and_covers_a_descendants_history_of_a_table_it_has_since
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(put(1, 2, "kept")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
@@ -857,7 +845,6 @@ async fn a_parked_descendants_sketch_page_is_punctured_and_its_first_root_after_
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(put(1, 1, "inherited")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
@@ -915,7 +902,6 @@ async fn an_erase_punctures_what_an_ended_ancestor_holds_that_only_its_subtree_r
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(put(1, 1, "inherited")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     drop(parent);
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
@@ -1489,17 +1475,15 @@ async fn fork_in_the_middle_of_a_pass(
     parent.transact(put(2, 2, "kept")).await.unwrap();
     let old = parent.retained_root(None).await.unwrap();
     // A member besides the issuer makes the pass record its claim before it walks.
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(SIBLING), old.0).await.unwrap();
     cell.child_for(SIBLING, DATABASE, old.0, old.1).await;
-    if before_the_erase {
-        parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), old.0).await.unwrap();
-    }
+    let forked = async |root: (u64, [u8; 32])| {
+        rtdb_lineage::lineage::open_birth_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Uuid::from_u128(1), i64::MAX, Some(root)).await.unwrap();
+    };
+    if before_the_erase { forked(old).await; }
     cell.at(2_000);
     parent.transact(erase(3, 1)).await.unwrap();
     let new = parent.retained_root(None).await.unwrap();
-    if !before_the_erase {
-        parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), new.0).await.unwrap();
-    }
+    if !before_the_erase { forked(new).await; }
     let (at, root) = if before_the_erase { old } else { new };
 
     let storage = cell.erasure();
@@ -2029,7 +2013,6 @@ async fn a_member_that_wrote_before_it_resolved_a_unit_erase_keeps_its_log_line_
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(put(1, 1, "kept")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
 
     // The child's clock leads: its first segment ends at a root past the erase's time and its second one is open.
@@ -2111,8 +2094,8 @@ async fn an_erase_reports_its_stored_images_retired_only_after_the_older_census_
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put_many(1, 1..=2)).await.unwrap();
-    let (at, _) = writer.retained_root(None).await.unwrap();
-    writer.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
+    let (at, root) = writer.retained_root(None).await.unwrap();
+    rtdb_lineage::lineage::open_birth_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Uuid::from_u128(1), i64::MAX, Some((at, root))).await.unwrap();
     let prefix = rtdb_blob::key::ObjectKey::new("catalog").unwrap();
     let older = cell.store.list(Some(&prefix)).await.unwrap();
     writer.transact(erase(3, 1)).await.unwrap();
@@ -2233,7 +2216,6 @@ async fn a_sleeping_child_on_an_older_root_owes_its_own_image_evidence() {
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(put_many(1, 1..=2)).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     parent.transact(erase(3, 1)).await.unwrap();
     parent.retained_root(None).await.unwrap();
@@ -2258,7 +2240,6 @@ async fn an_ancestors_stopped_erase_job_holds_a_childs_image_evidence() {
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(put_many(1, 1..=2)).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
@@ -2301,7 +2282,6 @@ async fn collecting_a_parents_leftover_erase_claims_keeps_the_patches_a_fork_rea
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(put_many(1, 1..=2)).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     child.transact(put_many(3, 1..=2)).await.unwrap();
@@ -2361,8 +2341,6 @@ async fn a_dropped_loss_successor_keeps_the_patches_an_older_fork_reads() {
     parent.transact(put(1, 1, "erased")).await.unwrap();
     parent.transact(put(2, 2, "kept")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(SIBLING), at).await.unwrap();
     cell.loss_successor(DATABASE, at, root).await;
     cell.child_for(SIBLING, DATABASE, at, root).await;
     drop(parent);
@@ -2719,7 +2697,6 @@ async fn two_issuers_racing_on_one_leaf_leave_the_page_their_descendant_reads_ho
     parent.transact(put_many(1, 1..=2)).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
     let [data]: [Stored; 1] = published_data(&parent).await.try_into().ok().expect("both rows share one source file");
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
@@ -3049,7 +3026,7 @@ async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
     let pinned = pinned.remove(0);
     let catalog = parent.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_catalog::NoSuccessors));
     let descriptor = source_file(&catalog, &pinned).await;
-    rtdb_lineage::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Some((at, root))).await.unwrap();
+    rtdb_lineage::lineage::open_birth_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Uuid::from_u128(1), i64::MAX, Some((at, root))).await.unwrap();
     drain(&cell, DATABASE, &mut parent, 10).await;
     assert!(published_data(&parent).await.iter().all(|data| data.key != pinned.key), "compaction left the edge's root the only one naming it");
 
@@ -3077,7 +3054,6 @@ async fn a_disposed_issuer_with_a_fork_child() -> (Cell, u64, [u8; 32]) {
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(put(1, 1, "erased")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     cell.at(2_000);
     parent.transact(erase(2, 1)).await.unwrap();
@@ -3170,7 +3146,6 @@ async fn dropped_with_an_owed_erase(quarantined: bool) -> (Cell, rtdb_log::Datab
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(put(1, 1, "erased")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
     cell.marks.failing.store(true, Ordering::SeqCst);
@@ -3416,7 +3391,6 @@ async fn a_childs_history_built_before_an_erase(barrier: Option<Arc<super::cell_
     parent.transact(put(1, 1, "inherited")).await.unwrap();
     parent.transact(put(2, 2, "kept")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let child = cell.logs.with_append_barrier(barrier).writer(CHILD, 1).await.unwrap();
     cell.at(2_000);
@@ -3549,7 +3523,6 @@ async fn a_descendant_reads_a_put_ordered_after_an_ancestors_ledger_erase_at_its
     assert!(ordinals[&iids.of(&EntityId::Integer(1))] < ordinals[&iids.of(&EntityId::Integer(2))],
         "the entry records each erase's ordinal in its transaction: {ordinals:?}");
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
 
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1,
@@ -3820,8 +3793,6 @@ async fn a_dropped_loss_successor_retires_its_log_segments_early_and_blocks_read
     parent.transact(put(1, 1, "erased")).await.unwrap();
     parent.transact(put(2, 2, "kept")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(SIBLING), at).await.unwrap();
     cell.loss_successor(DATABASE, at, root).await;
     cell.child_for(SIBLING, DATABASE, at, root).await;
     drop(parent);
@@ -3893,7 +3864,6 @@ async fn a_lapsed_erase_job_claim_keeps_a_landed_patch_and_reclaims_an_unlanded_
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(put_many(1, 1..=2)).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     child.transact(put_many(3, 1..=2)).await.unwrap();
@@ -4042,7 +4012,6 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(put(1, 1, "erased")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.loss_successor(DATABASE, at, root).await;
     drop(parent);
 
@@ -4081,7 +4050,7 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
 }
 
 /// P7-07 (unrun): collection prunes expired BirthAttempt edges and disjoint-owner loser birth references
-/// while never pruning an unexpired BirthAttempt edge, a LogPin edge, or a born child's winning reference.
+/// while never pruning an unexpired BirthAttempt edge, or a born child's winning reference.
 #[tokio::test]
 async fn collection_prunes_expired_birth_edges_and_disjoint_loser_references_without_releasing_a_born_child() {
     use rtdb_lineage::{lineage, lineage_secrets};
@@ -4096,12 +4065,12 @@ async fn collection_prunes_expired_birth_edges_and_disjoint_loser_references_wit
     let store = cell.store.as_ref();
 
     // 1. BirthAttempt edge survives before keeper expiry and is pruned once keeper time passes expiry,
-    // while a LogPin edge survives.
+    // while an attempt of another child, not expired, survives.
     let expired_attempt = Uuid::from_u128(0x701);
     let live_attempt = Uuid::from_u128(0x702);
     lineage::open_birth_edge(store, DATABASE, CHILD, 1_000, expired_attempt, 5_000, None).await.unwrap();
     lineage::open_birth_edge(store, DATABASE, SIBLING, 1_000, live_attempt, 50_000, None).await.unwrap();
-    lineage::open_edge(store, DATABASE, OTHER, 1_000, None).await.unwrap();
+    lineage::open_birth_edge(store, DATABASE, OTHER, 1_000, Uuid::from_u128(1), i64::MAX, None).await.unwrap();
 
     // 2. A losing reference on DATABASE for a child admitted under OTHER is released, while a legitimate
     // child admitted under DATABASE keeps its reference.
@@ -4125,7 +4094,7 @@ async fn collection_prunes_expired_birth_edges_and_disjoint_loser_references_wit
     let edges = lineage::edges(store, DATABASE).await.unwrap();
     assert!(!edges.contains_key(&lineage::edge_key(CHILD)), "expired BirthAttempt edge is pruned by parent collection");
     assert!(edges.contains_key(&lineage::edge_key(SIBLING)), "unexpired BirthAttempt edge is kept");
-    assert!(edges.contains_key(&lineage::edge_key(OTHER)), "LogPin edge is never pruned by birth expiry");
+    assert!(edges.contains_key(&lineage::edge_key(OTHER)), "another unexpired edge is kept");
     assert_eq!(lineage::birth_root_reference(store, DATABASE, won_elsewhere).await.unwrap(), None);
     assert_eq!(lineage::birth_root_reference(store, OTHER, won_elsewhere).await.unwrap(), Some((at, root)));
     assert!(lineage_secrets::has_birth(store, won_elsewhere).await.unwrap());

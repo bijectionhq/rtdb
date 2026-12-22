@@ -20,7 +20,7 @@ use crate::due::{Disposition, DueSet, ReportPosition};
 use {
     rtdb_history::fork_filter::ForkFilter,
     rtdb_typed::submit::{AdapterHandoff, AdapterWriter},
-    rtdb_value::{coord::{TimedCut as Cut, DatabaseId, Version, WriterEpoch}, timestamp::Timestamp},
+    rtdb_value::{coord::{TimedCut as Cut, Version, WriterEpoch}, timestamp::Timestamp},
 };
 
 use super::*;
@@ -195,7 +195,6 @@ pub(super) enum AfterCutControl {
     ForkRoot { child: Uuid, from: ForkFrom, reply: Reply<ChildBasis> },
     PinForkRoot { time: Timestamp, reply: Reply<PinnedRoot> },
     RetainedRoot { at: Option<u64>, reply: Reply<(u64, [u8; 32])> },
-    ForkAt { child: DatabaseId, at: u64, reply: Reply<(u64, [u8; 32])> },
     RestoreTo { time: Timestamp, reply: Reply<Restored> },
     ForkScan(Reply<Option<ForkScan>>),
     MaterializeFork(Box<MaterializedFork>, Reply<()>),
@@ -677,10 +676,6 @@ impl AfterCutControl {
                 let result = db.forks().retained_root(at).await;
                 finish(db, status, reply, result);
             }
-            Self::ForkAt { child, at, reply } => {
-                let result = db.forks().fork(child, at).await;
-                finish(db, status, reply, result);
-            }
             Self::RestoreTo { time, reply } => {
                 let result = db.forks().restore_to(time).await;
                 finish(db, status, reply, result);
@@ -1148,10 +1143,6 @@ impl WriterHandle {
 
     pub async fn retained_root(&self, at: Option<u64>) -> Result<(u64, [u8; 32])> {
         self.call_after_cut(|reply| AfterCutControl::RetainedRoot { at, reply }).await
-    }
-
-    pub async fn fork_at(&self, child: DatabaseId, at: u64) -> Result<(u64, [u8; 32])> {
-        self.call_after_cut(|reply| AfterCutControl::ForkAt { child, at, reply }).await
     }
 
     pub async fn pin_time(&self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HistoryPinState> {
