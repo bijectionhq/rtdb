@@ -326,11 +326,27 @@ async fn keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_th
     log.create(Bytes::from_static(b"root")).await.unwrap();
     let cold = log.observe_head().await.unwrap();
     let pending = Bytes::from_static(b"verified resume");
+    let mut edited = log.observe_head().await.unwrap();
+    for field in 0..5 {
+        match field {
+            0 => edited.writer_epoch += 1,
+            1 => edited.last_seal.0 += 1,
+            2 => edited.cut = crate::scoped_head::RecordedCut::parked(Some(1), [1; 32]),
+            3 => edited.head.annex = Bytes::from_static(b"edited"),
+            _ => edited.head.version.0 += 1,
+        }
+        assert_eq!(log.begin_resume(&edited, pending.clone()).await, Err(WriteError::Definite(Refusal::InvalidBasis)));
+        edited = log.observe_head().await.unwrap();
+        assert_eq!(edited, cold);
+    }
     log.begin_resume(&cold, pending.clone()).await.unwrap();
     let selected = log.observe_head().await.unwrap();
     assert_eq!(selected.head.version.0, cold.head.version.0 + 1);
     assert_eq!(selected.head.value, cold.head.value);
     assert_eq!(log.control_annex(&selected.head).await.unwrap(), pending);
+    let attempted_move = log.fence_parked_for_move(&selected, uuid::Uuid::from_u128(77), Bytes::from_static(b"move")).await;
+    assert!(matches!(attempted_move,
+        Err(WriteError::Definite(Refusal::JudgeRefused { code, .. })) if code == crate::errors::RESUMING.name));
     let wake = Next::Hot { checkpoint: None, last_allowed: None };
     assert!(matches!(log.seal(selected.head.version, wake.clone()).await,
         Err(WriteError::Definite(Refusal::JudgeRefused { code, .. })) if code == crate::errors::RESUMING.name));
@@ -378,6 +394,12 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
     assert_eq!(private.heads.set_annex(&log.db, cold.version, cold.annex.clone()).await,
         Err(WriteError::Definite(Refusal::InvalidBasis)));
     registers.begin_restore(&log.db, cold.version, turn.retry, turn.predecessor_epoch).await.unwrap();
+    let captured = private.observe_head().await.unwrap();
+    assert_eq!(log.begin_resume(&captured, Bytes::from_static(b"resume")).await,
+        Err(WriteError::Definite(Refusal::Busy)));
+    assert_eq!(log.fence_parked_for_move(&captured, uuid::Uuid::from_u128(78), Bytes::from_static(b"move")).await,
+        Err(WriteError::Definite(Refusal::Busy)));
+    assert_eq!(log.head().await, Err(Refusal::Busy));
     let wrong = RestoreTurn { retry: [8; 32], ..turn };
     let wake = Next::Hot { checkpoint: None, last_allowed: None };
     let implicit = SealEnvelope::new(&log.db, cold.version, wake.clone());

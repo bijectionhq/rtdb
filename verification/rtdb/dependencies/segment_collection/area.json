@@ -104,7 +104,10 @@
     "proof::deliveries::no_effect": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
     "proof::deliveries::same_proposals": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
     "proof::deliveries::same_replay": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::stopped": "verification/rtdb/dependencies/segment_collection/deliveries.rs"
+    "proof::deliveries::stopped": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+    "proof::annex_step::selects": "rust/crates/log/src/scoped_head/annex_step.rs",
+    "proof::annex_step::observes": "rust/crates/log/src/scoped_head/annex_step.rs",
+    "proof::control_basis": "verification/rtdb/dependencies/segment_collection/proof.rs"
   },
   "controls": {
     "strict": {
@@ -879,6 +882,113 @@
         {
           "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
           "function": "same_replay",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "resume_move": {
+      "defect": "Treat an active resume as permission to begin a move.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "(ControlBasis::Unfenced, ControlBasis::Unfenced) => cold,",
+          "replace": "(ControlBasis::Unfenced | ControlBasis::Resuming, ControlBasis::Unfenced) => cold,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "function": "selects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "move_identity": {
+      "defect": "Permit a move to discharge another move.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "=> cold && held == id,",
+          "replace": "=> cold,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "function": "selects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hot_move": {
+      "defect": "Allow an unfenced hot head to start a move.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "ControlBasis::Unfenced) => cold,",
+          "replace": "ControlBasis::Unfenced) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "function": "selects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "public_epoch": {
+      "defect": "Accept an edited writer epoch against the old tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "        && stored.1 == observed.1\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "function": "observes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "public_cut": {
+      "defect": "Accept a cut absent from the matched object.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "        && same_annex\n        && same_cut",
+          "replace": "        && same_annex"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "function": "observes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "control_seal": {
+      "defect": "Remove the observed last seal from both implementation and equality contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "        && stored.2 == observed.2\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "stored == observed && same_pool",
+          "replace": "stored.0 == observed.0 && stored.1 == observed.1 && same_pool"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "control_basis",
           "category": "assertion failed"
         }
       ]

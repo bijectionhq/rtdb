@@ -3524,7 +3524,7 @@ class ControlPlaneShellTests(ShellCase):
              "Place::Ended { moved: Some(pool_of(&current.pool)) }",
              ("Place::Ended { moved: None }",)),
             ("move evidence comes from the exact parked source register",
-             "if record.db != *source || Versioned::from(record) != self.head {",
+             "if record.db != *source {",
              ("if !record.db.same_database(source) {",)),
             ("the terminal successor must match the position and optional time floor",
              "Version(at) == expected && as_of.is_none_or(|as_of| time_micros.is_none_or(|time| as_of >= time))",

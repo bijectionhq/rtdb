@@ -63,6 +63,48 @@ use vstd::prelude::*;
 
 verus! {
 
+/// After the public object opens and the register and database match,
+/// the sole control path compares its exposed fields before advancing.
+/// A pending resume on a parked head blocks a move. Its own conclusion
+/// can follow installation on the hot successor. Either edit must carry
+/// the earlier collection claim and floor exactly.
+fn control_basis(
+    shape: head::HeadShape, current: annex_step::ControlBasis, expected: annex_step::ControlBasis,
+    stored: (u64, u64, u64), observed: (u64, u64, u64),
+    same_pool: bool, same_head: bool, same_annex: bool, same_cut: bool,
+    old: History, new: History,
+) -> (result: Option<u64>)
+    ensures
+        result is Some <==> (
+            stored == observed && same_pool && same_head && same_annex && same_cut
+            && current == expected && !(shape is End) && (shape is Cold || current is Resuming)
+            && stored.0 < u64::MAX && old == new
+        ),
+        result matches Some(v) ==> v == observed.0 + 1,
+{
+    let observed_here = annex_step::observes(stored, observed, same_pool, same_head, same_annex, same_cut);
+    if !observed_here {
+        return None;
+    }
+    let keep = head::transition(shape, head::NextShape::SetAnnex, head::Recovered::NotRun);
+    let authorized = annex_step::selects(
+        current, expected, matches!(shape, head::HeadShape::Cold { .. }), matches!(shape, head::HeadShape::End { .. }),
+    );
+    proof {
+        assert(observed == stored);
+        assert(authorized == (current == expected && keep == Ok(head::Transition::KeepHead)
+            && (shape is Cold || current is Resuming)));
+    }
+    if !authorized {
+        return None;
+    }
+    let next = stored.0.checked_add(1)?;
+    if !annex_step::sealed(Some(old), new) {
+        return None;
+    }
+    Some(next)
+}
+
 /// A delayed direct write names the exact next version of the
 /// snapshot it was prepared from. At the receiver this is admissible
 /// only over that snapshot's version and nonce on the same open head.

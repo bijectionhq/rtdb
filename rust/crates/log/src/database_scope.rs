@@ -12,7 +12,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::Version;
 use uuid::Uuid;
 
-use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{HeadObservation, RecordedCut, RestoreTurn, ScopedHeadRegisters, ScopedHeads, check_seal_predecessor}};
+use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{ControlBasis, HeadObservation, RecordedCut, RestoreTurn, ScopedHeadRegisters, ScopedHeads, check_seal_predecessor}};
 use crate::head_annex::{ControlDigest, ControlKind, HeadAnnex};
 use crate::log_address;
 use crate::append_capacity::AppendCapacity;
@@ -1660,7 +1660,7 @@ impl DatabaseLog {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         let next = registers.prepare_control(&self.db, ControlKind::Resume, standing)
             .await.map_err(crate::scoped_head::read_error)?;
-        registers.compare_resume_control(&self.db, observed, false, next).await
+        registers.commit_exact_control(&self.db, observed, ControlBasis::Unfenced, next).await
     }
 
     pub async fn complete_resume(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
@@ -1668,7 +1668,7 @@ impl DatabaseLog {
         if !matches!(&observed.head.value, Head::Hot { .. }) { return Err(Refusal::InvalidBasis.into()); }
         let next = registers.prepare_control(&self.db, ControlKind::Standing, standing)
             .await.map_err(crate::scoped_head::read_error)?;
-        registers.compare_resume_control(&self.db, observed, true, next).await
+        registers.commit_exact_control(&self.db, observed, ControlBasis::Resuming, next).await
     }
 
     /// Records a verified incident against the pending Resume without granting a writer.
@@ -1676,7 +1676,7 @@ impl DatabaseLog {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         let kind = if matches!(&observed.head.value, Head::Cold(_)) { ControlKind::Standing } else { ControlKind::Resume };
         let next = registers.prepare_control(&self.db, kind, standing).await.map_err(crate::scoped_head::read_error)?;
-        registers.compare_resume_control(&self.db, observed, true, next).await
+        registers.commit_exact_control(&self.db, observed, ControlBasis::Resuming, next).await
     }
 
     pub async fn resume_seat_at(&self, observed: &HeadObservation) -> WriteResult<ResumeSeat> {
@@ -1738,7 +1738,7 @@ impl DatabaseLog {
     ) -> WriteResult<Versioned<Head>> {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         let control = registers.prepare_move_control(&self.db, id, body).await?;
-        registers.compare_move_control(&self.db, observed, None, control).await
+        registers.commit_exact_control(&self.db, observed, ControlBasis::Unfenced, control).await
     }
 
     pub async fn finish_move(
@@ -1747,7 +1747,7 @@ impl DatabaseLog {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         let control = registers.prepare_control(&self.db, crate::head_annex::ControlKind::Standing, standing)
             .await.map_err(crate::scoped_head::read_error)?;
-        registers.compare_move_control(&self.db, observed, Some(id), control).await
+        registers.commit_exact_control(&self.db, observed, ControlBasis::Moving(id.as_u128()), control).await
     }
 
     pub async fn revise_move(
@@ -1755,7 +1755,7 @@ impl DatabaseLog {
     ) -> WriteResult<Versioned<Head>> {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         let control = registers.prepare_move_control(&self.db, id, body).await?;
-        registers.compare_move_control(&self.db, observed, Some(id), control).await
+        registers.commit_exact_control(&self.db, observed, ControlBasis::Moving(id.as_u128()), control).await
     }
 
     pub async fn adopt_move_at(&self, observed: &HeadObservation, id: Uuid) -> WriteResult<Sealed> {

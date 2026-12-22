@@ -199,6 +199,15 @@ The [annex check](../../rust/crates/log/src/scoped_head/annex_step.rs) accepts o
 A skipped version, a reused version or an attempted advance at the version limit fails.
 The scoped wrapper retains the writer epoch, cut, birth evidence and last seal and applies the original tag comparison.
 A selected move or resume still fences the write, and a private restore keeps it busy.
+
+A move or resume can begin only on an unfenced parked head.
+A control edit against an existing move needs its exact identity and a parked head.
+A pending resume can be addressed before or after its writer installation.
+The [control comparison](../../rust/crates/log/src/scoped_head.rs) retains the full object matched by the storage tag.
+A private working head therefore cannot authorize a public edit.
+The observed pool, head, annex, version, writer epoch, cut and last seal must still match the decoded object.
+The edit takes the prior control, birth and restore evidence from those same bytes.
+
 An explicit seal always follows seal admission.
 A birth starts with an empty collection section at floor zero.
 After a row deadline or control edit the register checks the final encoded annex.

@@ -99,3 +99,49 @@ pub(super) fn direct(old: History, new: History) -> bool {
     };
     old.floor == new.floor && new.collected == released
 }
+
+/// A reader can edit its public observation. Compare every exposed
+/// field against the original stored version, epoch and seal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (stored == observed && same_pool && same_head && same_annex && same_cut),
+))]
+pub(super) fn observes(
+    stored: (u64, u64, u64),
+    observed: (u64, u64, u64),
+    same_pool: bool,
+    same_head: bool,
+    same_annex: bool,
+    same_cut: bool,
+) -> bool {
+    stored.0 == observed.0
+        && stored.1 == observed.1
+        && stored.2 == observed.2
+        && same_pool
+        && same_head
+        && same_annex
+        && same_cut
+}
+
+/// A move and a resume both reserve a parked head. Once selected,
+/// either must be addressed explicitly by the next control edit.
+#[derive(Clone, Copy)]
+pub(crate) enum ControlBasis {
+    Unfenced,
+    Moving(u128),
+    Resuming,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!ended && actual == expected && (cold || actual is Resuming)),
+))]
+pub(super) fn selects(actual: ControlBasis, expected: ControlBasis, cold: bool, ended: bool) -> bool {
+    if ended {
+        return false;
+    }
+    match (actual, expected) {
+        (ControlBasis::Unfenced, ControlBasis::Unfenced) => cold,
+        (ControlBasis::Moving(held), ControlBasis::Moving(id)) => cold && held == id,
+        (ControlBasis::Resuming, ControlBasis::Resuming) => true,
+        _ => false,
+    }
+}
