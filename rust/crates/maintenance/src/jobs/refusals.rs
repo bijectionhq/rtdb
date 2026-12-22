@@ -16,6 +16,9 @@
 //! refused trial explains the first, the table is apart for [`RETRY`]: no job merges files that can be rewritten alone. Two
 //! refusals at one root are of different files of one catalog, and each is tried. A new process has no memory and tries every
 //! file at once.
+//!
+//! A job that is no compaction names no file to leave out. When no worker gives a usable reply to it, the job itself waits
+//! [`RETRY`] and is reported as a file is, for as long as a plan still wants it.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Mutex, time::Duration};
 
@@ -23,7 +26,7 @@ use logkeeper_contract::effects::Tick;
 use rtdb_value::{id::TableRef, object::ObjectName};
 use uuid::Uuid;
 
-use crate::{failure::{Refused, RefusedFile, RefusedTable}, job::HeldFiles};
+use crate::{failure::{Refused, RefusedFile, RefusedJob, RefusedTable}, job::HeldFiles, jobs::JobKind};
 
 /// How long a file refused on trial is left out before it is tried again, how long a table stays apart, and how long a
 /// refused whole rewrite is remembered.
@@ -52,11 +55,19 @@ struct Unexplained {
     until: Tick,
 }
 
+/// A job, no compaction, to which no worker gave a usable reply.
+struct Unanswered {
+    refused: RefusedJob,
+    retry_at: Tick,
+    report_at: Tick,
+}
+
 #[derive(Default)]
 struct Standings {
     files: BTreeMap<(Uuid, ObjectName), Standing>,
     unexplained: BTreeMap<(Uuid, TableRef), Unexplained>,
     apart: BTreeMap<(Uuid, TableRef), Apart>,
+    jobs: Vec<Unanswered>,
 }
 
 /// Active: the refusals that stand, by database.
@@ -107,6 +118,34 @@ impl Refusals {
             held.insert((database, name), Standing { refused: refused.clone(), retry_at, report_at });
             Refused::File(refused)
         }).collect()
+    }
+
+    /// Remembers that `job` of `database` got no usable reply, and gives what to report.
+    pub(super) fn note_job(&self, database: Uuid, job: &JobKind, now: Tick) -> Refused {
+        let refused = RefusedJob { database, job: job.clone() };
+        let mut standings = self.standings();
+        standings.jobs.retain(|standing| now < standing.retry_at && standing.refused != refused);
+        standings.jobs.push(Unanswered {
+            refused: refused.clone(), retry_at: now.saturating_add(RETRY), report_at: now.saturating_add(REPEAT),
+        });
+        Refused::Job(refused)
+    }
+
+    /// Whether `job` of `database`, which a plan wants at `now`, still waits, with its report when one is due.
+    pub(super) fn waits(&self, database: Uuid, job: &JobKind, now: Tick) -> (bool, Option<Refused>) {
+        let mut standings = self.standings();
+        standings.jobs.retain(|standing| now < standing.retry_at);
+        let found = standings.jobs.iter_mut().find(|standing| standing.refused.database == database && standing.refused.job == *job);
+        let Some(standing) = found else { return (false, None) };
+        if now < standing.report_at { return (true, None); }
+        standing.report_at = now.saturating_add(REPEAT);
+        (true, Some(Refused::Job(standing.refused.clone())))
+    }
+
+    /// The store keys of the refused files of `database` that `owes` selects.
+    pub(super) fn owing(&self, database: Uuid, owes: impl Fn(&ObjectName) -> bool) -> Vec<String> {
+        self.standings().files.iter().filter(|((owner, name), _)| *owner == database && owes(name))
+            .map(|(_, standing)| standing.refused.file.file.clone()).collect()
     }
 
     /// The tables of `database` with a refused file, and those apart.
@@ -259,6 +298,40 @@ mod tests {
         refusals.note(DATABASE, 2, whole([1]), now);
         refusals.note(DATABASE, 2, whole([5]), now);
         assert_eq!(refusals.review(DATABASE, &live([1, 5]), now).held, held([1, 5], []));
+    }
+
+    /// Unrun.
+    #[test]
+    fn a_job_without_a_usable_reply_waits_as_a_refused_file_does() {
+        let refusals = Refusals::default();
+        let now = rtdb_effects::system::monotonic().now();
+        let job = JobKind::ColdErasure { table: table(), manifest: "first".into() };
+        assert_eq!(refusals.waits(DATABASE, &job, now), (false, None));
+        let reported = refusals.note_job(DATABASE, &job, now);
+        assert_eq!(reported, Refused::Job(RefusedJob { database: DATABASE, job: job.clone() }));
+        assert!(reported.to_string().contains("The erasure is not complete"), "{reported}");
+
+        assert_eq!(refusals.waits(DATABASE, &job, now), (true, None));
+        let next = JobKind::ColdErasure { table: table(), manifest: "second".into() };
+        assert_eq!(refusals.waits(DATABASE, &next, now), (false, None), "the job of another manifest is another job");
+        assert_eq!(refusals.waits(DATABASE, &JobKind::ColdOffload { table: table() }, now), (false, None));
+        assert_eq!(refusals.waits(Uuid::from_u128(2), &job, now), (false, None));
+
+        let later = now.saturating_add(REPEAT);
+        assert_eq!(refusals.waits(DATABASE, &job, later), (true, Some(reported)));
+        assert_eq!(refusals.waits(DATABASE, &job, later), (true, None), "one report in each interval");
+        assert_eq!(refusals.waits(DATABASE, &job, now.saturating_add(RETRY)), (false, None), "it is asked for again");
+    }
+
+    /// Unrun.
+    #[test]
+    fn a_late_removal_names_the_refused_files_that_it_waits_for() {
+        let refusals = Refusals::default();
+        let now = rtdb_effects::system::monotonic().now();
+        refusals.note(DATABASE, 1, vec![refused(1, 1, Some(4))], now);
+        refusals.note(DATABASE, 1, vec![refused(2, 1, Some(4))], now);
+        assert_eq!(refusals.owing(DATABASE, |file| *file == name(2)), ["2"]);
+        assert!(refusals.owing(Uuid::from_u128(2), |_| true).is_empty());
     }
 
     #[test]

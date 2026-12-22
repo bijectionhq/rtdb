@@ -142,6 +142,9 @@ rule PlanAvailableJob {
     -- A worker's record that publishes a tail of the log is refused, because only the writer froze those rows.
     -- A worker's reply that does not decode or does not answer its request is refused with rtdb.jobs/unusable-reply, and the next worker is asked.
     -- When no worker gives a usable reply to a compaction, that is a refusal of the whole rewrite, so it is not built again at every pass.
+    -- When no worker gives a usable reply to any other job, the job itself waits an hour, and a new process asks for it at once.
+    -- The node raises rtdb_job_unusable_reply_total with the job when it is refused, and at most once a minute while a plan still wants the job.
+    -- When a removal falls behind its deadlines, its alert and its throttle name the refused files that it waits for.
     -- A refused rewrite of an inherited file does not stop the rewrites of the others that an erase waits for.
     -- An offload moves files and reads no row, so its record carries no count.
     -- The refusal names each input at fault with the rows it records and the rows read, or every input when only the outputs disagree.

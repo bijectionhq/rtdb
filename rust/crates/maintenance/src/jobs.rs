@@ -167,7 +167,7 @@ pub enum JobKind {
 }
 
 impl JobKind {
-    fn table(&self) -> &TableRef {
+    pub(crate) fn table(&self) -> &TableRef {
         match self {
             Self::Compaction { table, .. }
             | Self::Artefact { table, .. }

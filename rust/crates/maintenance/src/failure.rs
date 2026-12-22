@@ -134,8 +134,9 @@ impl std::fmt::Display for RefusedFile {
                 rewritten with, and is released when that trial passes. When its files pass and a rewrite \
                 of several is refused again, an incident of the table says what follows. ", count(*recorded))?,
         }
-        write!(formatter, "The file stays live and is left out of ordinary merges, and the other files of the table go on. An erasure or a \
-            pruning that needs the file rewritten waits. A level-0 file (l00) keeps one of the table's level-0 places, and when \
+        write!(formatter, "The file stays live and is left out of ordinary merges, and the other files of the table go on. A \
+            pruning that needs the file rewritten waits. An erasure that needs it waits too, and once its deadline is near, all \
+            writes of the database are refused. A level-0 file (l00) keeps one of the table's level-0 places, and when \
             refused files take them all, the table's writes and erasures are refused. Before that, deploy a build that reads the \
             file whole. A restart tries the file at once, and a running node tries it each hour")
     }
@@ -165,22 +166,49 @@ impl std::fmt::Display for RefusedTable {
     }
 }
 
-/// What a rewrite could not account for, as it is reported.
+/// A job of a database, no compaction, to which no worker gave a reply that can be used.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefusedJob {
+    pub database: uuid::Uuid,
+    pub job: crate::jobs::JobKind,
+}
+
+/// What an operator reads: the job, what waits, for how long and what to do.
+impl std::fmt::Display for RefusedJob {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::jobs::JobKind;
+
+        let (what, waits) = match &self.job {
+            JobKind::Compaction { .. } => ("A compaction", "Its files stay live"),
+            JobKind::Artefact { .. } => ("The build of a derived file", "Reads go on without it"),
+            JobKind::Sections { .. } => ("The build of an index section", "The index is not complete until it is built"),
+            JobKind::ColdOffload { .. } => ("The offload of cold files", "The files stay in the hot catalog"),
+            JobKind::ColdSections { .. } => ("The build of an index section of cold files", "The index is not complete until it is built"),
+            JobKind::ColdErasure { .. } => ("The settlement of an erasure in cold files", "The erasure is not complete until it is settled"),
+        };
+        write!(formatter, "{what} of table {} got no usable reply from any worker: {:?}. {waits}. The job is asked for again \
+            after an hour, or at once after a restart. Deploy workers of the same build as the node that plans the database",
+            self.job.table().schema_and_table(), self.job)
+    }
+}
+
+/// What a rewrite could not account for, or a job that got no usable reply, as it is reported.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
     File(RefusedFile),
     Table(RefusedTable),
+    Job(RefusedJob),
 }
 
 impl Refused {
     pub fn database(&self) -> uuid::Uuid {
-        match self { Self::File(file) => file.database, Self::Table(table) => table.database }
+        match self { Self::File(file) => file.database, Self::Table(table) => table.database, Self::Job(job) => job.database }
     }
 }
 
 impl std::fmt::Display for Refused {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self { Self::File(file) => file.fmt(formatter), Self::Table(table) => table.fmt(formatter) }
+        match self { Self::File(file) => file.fmt(formatter), Self::Table(table) => table.fmt(formatter), Self::Job(job) => job.fmt(formatter) }
     }
 }
 
@@ -191,7 +219,8 @@ pub trait CompactionObserver: Send + Sync {
     fn failed(&self, failure: &CompactionFailure);
 
     /// Called when a rewrite refuses a file, and again at an interval for as long as the catalog holds it. Called for a
-    /// table when its files are refused together, and again at an interval for as long as they are not merged for it.
+    /// table when its files are refused together, and again at an interval for as long as they are not merged for it. Called
+    /// for any other job when no worker gave a usable reply, and again at an interval while a plan still wants the job.
     fn refused(&self, refused: &Refused);
 }
 
@@ -217,6 +246,7 @@ impl CompactionObserver for LoggingCompactionObserver {
                 "{file}"),
             Refused::Table(table) => tracing::error!(database = %table.database, table = %table.table.schema_and_table(),
                 files = ?table.files, code = crate::errors::UNACCOUNTED.name, "{table}"),
+            Refused::Job(job) => tracing::error!(database = %job.database, job = ?job.job, code = crate::errors::UNUSABLE_REPLY.name, "{job}"),
         }
     }
 }

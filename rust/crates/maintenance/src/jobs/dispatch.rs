@@ -158,7 +158,7 @@ impl JobDispatcher {
     async fn publish_requests(
         &self, db_writer: &dyn JobWriter, requests: Vec<JobRequest>, cancellation: &CancellationToken,
     ) -> Result<Vec<Decision>> {
-        run_requests(requests, cancellation, move |request, token| async move {
+        run_requests(self.jobs.askable(requests), cancellation, move |request, token| async move {
             self.publish_request(db_writer, &request, &token).await
         }).await
     }
@@ -208,7 +208,7 @@ impl DomainJobs {
         &self, requests: Vec<JobRequest>, cancellation: &CancellationToken, writer: impl JobWriter,
     ) -> Result<Vec<Decision>> {
         let writer = &writer;
-        run_requests(requests, cancellation, move |request, token| async move {
+        run_requests(self.askable(requests), cancellation, move |request, token| async move {
             let reply = self.build_reply(&request, &token).await.inspect_err(|error| self.note_refusal(&request, error))?;
             if token.is_cancelled() { return Ok(None); }
             let reply = reply.answering(&request).inspect_err(|error| self.note_refusal(&request, error))?;

@@ -291,14 +291,30 @@ impl DomainJobs {
 
     pub(super) fn observer(&self) -> &dyn crate::CompactionObserver { self.observer.as_ref() }
 
-    /// Reports the files `error` refuses of `request`'s table and plans the table around them. Any other error does
-    /// nothing. Every caller that asks for a compaction to be built hands its error here.
+    /// Reports the files `error` refuses of `request`'s table and plans the table around them. A job that is no compaction
+    /// and got no usable reply waits itself. Any other error does nothing. Every caller that asks for a job to be built
+    /// hands its error here.
     pub fn note_refusal(&self, request: &JobRequest, error: &Anomaly) {
         let database = Uuid::from_bytes(request.database_id);
+        if !matches!(request.job, JobKind::Compaction { .. }) && error.code == crate::errors::UNUSABLE_REPLY {
+            self.observer.refused(&self.refusals.note_job(database, &request.job, self.monotonic.now()));
+            return;
+        }
         let files = request.refused(error).into_iter().filter_map(|file| {
             Some((file.name().ok()?, crate::RefusedFile { database, table: request.job.table().clone(), file }))
         }).collect();
         for refused in self.refusals.note(database, request.root.through, files, self.monotonic.now()) { self.observer.refused(&refused); }
+    }
+
+    /// `requests` without the jobs that wait since no worker gave a usable reply to them. Reports again those that are due.
+    pub(super) fn askable(&self, mut requests: Vec<JobRequest>) -> Vec<JobRequest> {
+        let now = self.monotonic.now();
+        requests.retain(|request| {
+            let (waits, report) = self.refusals.waits(Uuid::from_bytes(request.database_id), &request.job, now);
+            if let Some(refused) = report { self.observer.refused(&refused); }
+            !waits
+        });
+        requests
     }
 
     /// Whether a refused file or table of `db_id` waits for its next attempt or report, so that an idle database is planned again.
@@ -460,11 +476,15 @@ impl DomainJobs {
         let witnessed = time.witnessed_lower(database).await;
         let hits = self.removal.purge.scan(catalog, erased, &self.store, &self.memory, witnessed).await?;
         if evaluate && let Some(step) = judge_standing(&behind, &hits, witnessed, self.removal.purge.policy()) {
+            // No order of the rewrites helps a file that no build of this node can rewrite, so the operator is told its name.
+            let refused = self.refusals.owing(database, |file| hits.get(file).is_some());
             match step {
-                ErasureStep::Alerted => tracing::error!(metric = "rtdb_erasure_behind_total", database = %database, files = hits.len(),
-                    "erasure-behind: the physical removal is projected past a deadline; its rewrites now run first, earliest deadline first"),
-                ErasureStep::Throttled => tracing::error!(metric = "rtdb_erasure_throttle_total", database = %database, files = hits.len(),
-                    "erasure-behind: reprioritizing did not bring the removal inside its deadlines; the database's writes are refused"),
+                ErasureStep::Alerted => tracing::error!(metric = "rtdb_erasure_behind_total", database = %database, files = hits.len(), ?refused,
+                    "erasure-behind: the physical removal is projected past a deadline; its rewrites now run first, earliest deadline first. \
+                    A file under `refused` needs a build that can rewrite it"),
+                ErasureStep::Throttled => tracing::error!(metric = "rtdb_erasure_throttle_total", database = %database, files = hits.len(), ?refused,
+                    "erasure-behind: reprioritizing did not bring the removal inside its deadlines; the database's writes are refused. \
+                    A file under `refused` needs a build that can rewrite it"),
                 ErasureStep::Recovered => tracing::info!(database = %database, "The physical removal is inside its deadlines again"),
                 ErasureStep::Held(_) => {}
             }

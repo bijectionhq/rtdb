@@ -652,6 +652,10 @@ A rewrite or clear claim is positioned in the issuer's log, while disposal and a
 The receipt also binds the issuer positions whose punctured keyrings settled in both regions.
 An attributed staging claim with no discharge makes hosted EraseStatus refuse `erase_staging_held`, so the caller retries status for the same erase.
 The physical-removal throttle refuses new writes as `erasure_behind`, so the caller can back off before retrying.
+A file that no build of the node can rewrite holds the removal, and at the deadline the throttle, for as long as it is live.
+The operator sees the file from its first refusal in `rtdb_rewrite_unaccounted_total`, once a minute, and `rtdb_erasure_behind_total` and `rtdb_erasure_throttle_total` name it under `refused`.
+The remedy is a build that reads the file whole: a restart tries the file at once, and a running node tries it each hour.
+No operator command gives up the rows of such a file.
 Their ErrorKinds are `ERROR_KIND_BUSY_ERASE_STAGING_HELD` and `ERROR_KIND_BUSY_ERASURE_BEHIND`, with pgwire SQLSTATEs `55000` and `53000` respectively.
 A claim also names the databases whose staging still holds one of the erase's units (a staged part carrying one, or a protected payload no staging root of its key group holds whose `collection/staged-payload/…` key custody is not yet retired in both regions); it discharges none of them, and the pass fails retryably until a later pass finds them discarded and retired.
 When a rewrite claim finds no matching content and no lost pages, the pass records zero work under the claim.

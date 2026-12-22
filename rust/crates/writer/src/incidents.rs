@@ -18,19 +18,24 @@ pub const BOUNDARY_ROOT_PENDING_TOTAL: &str = "rtdb_boundary_root_pending_total"
 /// and its database is planned here. The alert clears when the count stops rising.
 pub const REWRITE_UNACCOUNTED_TOTAL: &str = "rtdb_rewrite_unaccounted_total";
 
+/// Reports of a job, no compaction, to which no worker gave a usable reply: one when it is refused, then one a minute while a
+/// plan wants the job. The alert clears when the count stops rising.
+pub const JOB_UNUSABLE_REPLY_TOTAL: &str = "rtdb_job_unusable_reply_total";
+
 /// Replies to an erase, first or retried, that came too late to certify its in-flight bound. The erase stands.
 pub const ERASE_ACKNOWLEDGED_LATE_TOTAL: &str = "rtdb_erase_acknowledged_late_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 5] = [
+pub const METRICS: [(&str, Code); 6] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
     (BOUNDARY_ROOT_PENDING_TOTAL, crate::errors::BOUNDARY_ROOT_PENDING),
     (REWRITE_UNACCOUNTED_TOTAL, rtdb_maintenance::errors::UNACCOUNTED),
+    (JOB_UNUSABLE_REPLY_TOTAL, rtdb_maintenance::errors::UNUSABLE_REPLY),
     (ERASE_ACKNOWLEDGED_LATE_TOTAL, rtdb_fold_core::errors::ERASE_ACKNOWLEDGED_LATE),
 ];
 
-/// Passive: raises an incident for each file a rewrite refuses, and logs failed jobs.
+/// Passive: raises an incident for each file a rewrite refuses and each job without a usable reply, and logs failed jobs.
 pub struct CompactionIncidents(Arc<dyn IncidentSink>);
 
 impl CompactionIncidents {
@@ -41,7 +46,11 @@ impl CompactionObserver for CompactionIncidents {
     fn failed(&self, failure: &CompactionFailure) { LoggingCompactionObserver.failed(failure); }
 
     fn refused(&self, refused: &Refused) {
-        self.0.record(Incident::new(REWRITE_UNACCOUNTED_TOTAL, rtdb_maintenance::errors::UNACCOUNTED.name, refused.to_string())
+        let (metric, code) = match refused {
+            Refused::File(_) | Refused::Table(_) => (REWRITE_UNACCOUNTED_TOTAL, rtdb_maintenance::errors::UNACCOUNTED),
+            Refused::Job(_) => (JOB_UNUSABLE_REPLY_TOTAL, rtdb_maintenance::errors::UNUSABLE_REPLY),
+        };
+        self.0.record(Incident::new(metric, code.name, refused.to_string())
             .with_database(refused.database().to_string()));
     }
 }
