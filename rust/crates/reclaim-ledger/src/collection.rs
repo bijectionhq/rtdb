@@ -1102,8 +1102,10 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, epoch: u64, live: impl IntoIterator<Item = RegisteredRoot>,
         pending: impl IntoIterator<Item = RegisteredRoot>,
     ) -> Result<()> {
-        let covered: Vec<_> = live.into_iter().map(|root| test_seal(root).recorded()).collect();
-        let pending: Vec<_> = pending.into_iter().filter(|root| !covered.iter().any(|entry| entry.root == *root)).collect();
+        let mut covered: Vec<_> = live.into_iter().map(|root| test_seal(root).recorded()).collect();
+        let mut pending: Vec<_> = pending.into_iter().filter(|root| !covered.iter().any(|entry| entry.root == *root)).collect();
+        covered.sort_by_key(|entry| entry.root);
+        pending.sort();
         self.edit_roots(database, epoch, |current| {
             *current = RootRegister::successor(current, epoch, covered.clone(), pending.clone());
             Ok(())
@@ -3412,7 +3414,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn repeated_writer_requests_preserve_the_pending_order_and_write_tag() {
+    async fn repeated_writer_requests_store_one_pending_order_and_keep_the_write_tag() {
         let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(1);
@@ -3428,6 +3430,8 @@ mod tests {
         assert_eq!(RootRegister::decode(&bytes).unwrap().0.pending(), &[newest, staged]);
         assert_eq!(project().await, None);
         assert_eq!(store.get_tagged(&key).await.unwrap(), Some((bytes, tag)));
+        let swapped = RootRegister::default().for_writer(2, &history, Some(staged), Some(newest), &required).0;
+        assert_eq!(swapped.pending(), &[newest, staged], "the order of the uploads is not stored");
 
         assert_eq!(records.stage_boundary(db, 2, rival).await.unwrap(), Some(rival));
         assert_eq!(records.observe_boundary(db, 2, test_seal(staged), true).await.unwrap(), Some(staged));
@@ -3587,7 +3591,7 @@ mod tests {
     }
 
     #[test]
-    fn writer_reopens_unsorted_winners_and_consumes_each_request_once() {
+    fn writer_merges_register_and_replay_and_consumes_each_request_once() {
         let (newest, staged, floor, tip) = ((3, [1; 32]), (7, [2; 32]), (12, [3; 32]), (16, [4; 32]));
         let mut history = RootHistory::default();
         for root in [newest, staged, floor, tip] {
@@ -3600,8 +3604,8 @@ mod tests {
         let highest = test_seal((21, [8; 32]));
         let prior = RootRegister {
             epoch: 2,
-            covered: vec![highest.recorded(), earlier.recorded(), installed.recorded()],
-            pending: vec![(3, [9; 32]), newest],
+            covered: vec![installed.recorded(), earlier.recorded(), highest.recorded()],
+            pending: vec![newest, (3, [9; 32])],
             first_split_scan: Some((20, [10; 32])),
         };
         prior.validate().unwrap();
@@ -3611,11 +3615,11 @@ mod tests {
             assert_eq!(reply, Some(installed.root));
             let published = book.root_published().collect::<Vec<_>>();
             if epoch == 2 {
-                assert_eq!(published, [highest.root, earlier.root, installed.root, floor]);
+                assert_eq!(published, [installed.root, earlier.root, floor, highest.root]);
                 assert_eq!(book.pending(), &[newest, staged]);
                 assert_eq!(book.first_split_scan, prior.first_split_scan);
             } else {
-                assert_eq!(published, [highest.root, installed.root, staged, floor]);
+                assert_eq!(published, [installed.root, staged, floor, highest.root]);
                 assert_eq!(book.pending(), &[newest]);
                 assert_eq!(book.first_split_scan, None);
             }
@@ -3639,10 +3643,10 @@ mod tests {
         let first = RootRegister {
             epoch: 5,
             covered: vec![
-                seal,
-                CoveredRoot { root: (4, [6; 32]), evidence: Coverage::Log { publication: 8, covered: 9 } }.recorded(),
-                older,
                 CoveredRoot { root: (0, [7; 32]), evidence: Coverage::ImportedBirth }.recorded(),
+                older,
+                CoveredRoot { root: (4, [6; 32]), evidence: Coverage::Log { publication: 8, covered: 9 } }.recorded(),
+                seal,
             ],
             pending: vec![rival],
             first_split_scan: Some((12, [8; 32])),
@@ -3713,9 +3717,7 @@ mod tests {
         assert_eq!(register.boundary(5, test_seal(a), true), None);
         assert_eq!(register, advanced);
         register.covered.reverse();
-        let reversed = register.clone();
-        assert_eq!(register.boundary(5, test_seal(b), true), None);
-        assert_eq!(register, reversed);
+        assert_eq!(register.validate().unwrap_err().code, crate::errors::ROOT_REGISTRY);
     }
 
     #[tokio::test]
@@ -3783,7 +3785,7 @@ mod tests {
             pending: vec![(0, root.1)],
             ..RootRegister::default()
         };
-        for i in 0..32 {
+        for i in (0..32).rev() {
             let mut other = root;
             other.1[i] = 1;
             register.pending.push(other);

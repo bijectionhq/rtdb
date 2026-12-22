@@ -3176,17 +3176,16 @@ Model reseal as replacement by an injective generation unit and prove that closi
   `writer_probe` applies the actual fresh writer edit and image lookup. `writer_residual` identifies the exact observations these probes distinguish.
   `writer_equivalence` proves that histories agreeing on all probes preserve every ordered field and the reply on retry, even if the historical visibility times differ.
   `independent_writers` runs the production edit twice from one register over two such histories, with neither writer seeing the other's result.
-  The epoch, replies, scan hold, ordered winners and ordered pending holds are equal. Prior winners keep their stored order and replayed winners follow in position order.
+  The epoch, replies, scan hold, winners and pending holds are equal. A register stores winners by position and holds by position, then catalog, so equal sets are equal lists.
   Both writers receive the same epoch, uploads and required positions. Within one tenure `edit_roots` borrows these inputs once and reuses them on every retry.
   Two successors never share an epoch, because each holds the head version its own seal installed. `rival_takeovers` therefore gives them different epochs, uploads and required positions.
-  Both resume the installed seals of the shared register. The later epoch then stores the same winner at every position, the same ordered holds and scan, and returns the same reply, whether or not the earlier one landed first. If the later one landed first, the earlier one is fenced.
-  The storage order of the winners can still depend on whether the earlier one landed, since a takeover consumes sealed winners of the register before replay.
+  Both resume the installed seals of the shared register. The later epoch then stores the same register and returns the same reply, whether or not the earlier one landed first. If the later one landed first, the earlier one is fenced.
   The theorem takes equal image observations and an epoch above the shared register. Deriving both from the head, the recovered log prefix and the installed checkpoint remains open.
   The newest upload comes from the applied log prefix. The staged upload is local and absent on every path except `register_pending`.
   Required positions come from the retained log floor and the segment chain of the seat, so writers that observe different trims can ask for different positions.
   Native object selection, I/O, publication ordering and retirement calls still require refinement.
-- [Register codec](rust/crates/reclaim-ledger/src/collection/codec.rs) writes format 5, the write identity and the register fields in one fixed binary layout.
-  `RootRegister::injective` shows that two stored forms are equal exactly when their write identities, epochs, ordered winners, ordered holds and scan are equal.
+- [Register codec](rust/crates/reclaim-ledger/src/collection/codec.rs) writes format 6, the write identity and the register fields in one fixed binary layout.
+  `RootRegister::injective` shows that two stored forms are equal exactly when their write identities, epochs, winners, holds and scan are equal.
   `from_bytes` accepts exactly the outputs of `to_bytes`. `stored_register` decodes what was encoded and `canonical_register` encodes again to the same bytes.
   Each edit draws its own write identity, so two writers proposing equal fields store different bytes.
   The nil write identity and an invalid register are refused after the bytes are read. Conversion between `Uuid` and its sixteen bytes is external.
@@ -3196,13 +3195,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   `losing_writer` repeats the edit over the stored register of the winner. Equal image observations and equal inputs leave every field unchanged and return the reply of the winner, so no second write is sent.
   Two assumptions are named in the harness. `conditional_write` states that the object store changes the key only over the exact predecessor and installs exactly the bytes sent. `other_write` states that no other edit reuses this write identity.
   The async loop, the provider tag comparison and later delivery of a send still in flight remain external.
-- [Writer selection](rust/crates/reclaim-ledger/src/collection/winners.rs) consumes requested positions once.
+- [Writer selection](rust/crates/reclaim-ledger/src/collection/winners.rs) merges the stored register and the replay by position in one pass.
   A delayed same-epoch register wins each tie. On takeover only its sealed observations precede replay.
-  Selecting from the projected hot history is equivalent to using the entire history for this request.
   Among explicit position lists that preserve requested presence and the greatest cut, the result has minimum length.
-  [Writer holds](rust/crates/reclaim-ledger/src/collection/boundary.rs) retain exact pending rivals in order and discard stale epoch holds.
+  [Writer holds](rust/crates/reclaim-ledger/src/collection/boundary.rs) retain exact pending rivals and discard stale epoch holds.
   The `writer_retry` composition validates both inputs, writes a register, reopens the checkpoint with those seals and proves the repeated edit leaves the reply and all ordered register fields unchanged.
-  A newest upload outside the floor set and a staged one inside it used to trade places on retry, causing a second tagged write.
+  The sorted storage order, its merge and its validation are not yet run through Verus.
   The source of requested positions, decoding and tagged persistence still require refinement.
 - files: `rust/crates/fold-persisted/src/durable_roots/publication.rs` (`PublishedCheckpoint::{of, newest_in, carried}`, `put_root`), `rust/crates/fold-persisted/src/durable_roots.rs` (`RootNamed::Publication`, `select_image`, `carried_checkpoint`), `rust/crates/writer/src/pipeline/flush.rs` (`SegmentScan::prepare`, `drop_prepared_segments`, `complete_cut`, `publish_catalog`), `rust/crates/writer/src/pipeline/fork.rs` (`local_retained_root_covering`), `rust/crates/writer/src/pipeline/seat.rs` (`SeatLifecycle::roll`), `rust/crates/writer/src/pipeline/writer/recovery.rs` (`RollSegment`), `rust/crates/writer/src/recovery.rs` (`Withdrawn::reseal`), `rust/crates/reclaim-ledger/src/collection.rs` (`RootRegister::root_published`, `root_register_at`).
 - A root is `(db, through, chain, publication, rootBytes)`.

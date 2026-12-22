@@ -1,5 +1,5 @@
 {
-  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A candidate exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external. The collection section uses zero, eight or twenty-four bytes in both head layouts. A restart recovers its exact fields with any bounded suffix. A clean pass at a signed point separates any two held claims if all such probes are permitted. A direct conditional update must preserve the open head, placement, feed and seal nonce and offer the exact successor version. The pinned head transition and settlement laws decide admission and ambiguous readback on those projections. Scope, head decoding, authentic identity comparisons and the object comparison remain external. Over arbitrary deliveries to one head, recover both clean comparisons for every positive collection answer. A stronger pass releases the old claim and can simultaneously arm the next one. Seals and direct floor raises must preserve the collection section. A private restore may expose several versions at once. Direct changes to the pair have exactly the shape of a release for some callback answers. Their authenticity remains a caller obligation. The collection observer needs no initial nonce or log position. Arbitrary prefixes with identical projected inputs agree on versions, terminal status, protected history and change decisions. A delayed empty fence cancels only the same private segment. Any representation answering that cancellation must distinguish different segments at one base. A checked 128-bit revision advances under the complete object tag. Delayed writes cannot cross cancellation even on a content-tagged store. Exact-byte readback identifies one intervening installation, though equivalent senders remain indistinguishable. An unstarted claim retains the observed or submitted bytes and tag. Its release cannot displace a later claim with identical retry and epoch. Reloading a new tag admits such a displacement even with strictly increasing revisions. The same parked revision, retry and epoch determine a private reader and seal input across all working edits. A later reservation has a different base revision, so neither the public gap nor any new claim can admit the old input. A private dependency stamp and a masking rewind are mutually exclusive. Prove the exact exposed epoch against the decoded Logkeeper batch, including endpoint, genesis position and parked chain. The last masking position changes this decision even when all other projections match. Authentication, matching frame and cut construction and delivery of the final comparison remain external. Private seals require an untouched cold base or a hot writer at exactly the first new position. Every admitted hot writer can park either outcome. A replacement needs room for its own later park. A parked private image cannot be sealed again. Compose the admitted cold wake, empty replacement and parked singleton with Logkeeper transition. Its last position is reserved. Installing a private replacement requires the actual recovered end to be exactly one below the working base. A birth and a rewind use one singleton batch predicate. Given the genesis and frame projections, a valid attached birth can only publish a stamp at the old serving epoch. Authentication, preparation storage and the projected headers remain external. The production cut codec consumes one descriptor plus exactly the selected eight-byte words. It separates a head or birth suffix uniquely. Eight descriptor values are necessary when the raw field payloads are fixed and every suffix is allowed. Park normalizes the empty log and accepts an attachment only with a private frame digest. Count installed comparisons over any delivery interval. Construct capacity witnesses for every header, then append claim, any positive number of writer installs, Park and exposure with the production guards and stamp. Exact capacity concerns the counters and arbitrary supplied payloads. It does not imply progress or authenticate a draft. For repeated untouched claims and cancellations, construct all public images until the four-write reserve closes admission. The delivery of a previously legal comparison separates every pair. Exactly 2^127 - 1 public states occur starting at revision zero. The public rank on this path is the revision divided by two. A private claim stores the public base once, with a different tag octet for an edit. Both tags require a nonempty base of exactly the declared length. An edit also needs a nonempty, different working head. Any prefix from the complete private tag through the end of the base refuses both views and cancellation unless it is the entire claim. A single pass through the root register admits exactly the matching covered publication and its optional sealed image. The lookup charges through the first match, even on image rejection. An absent catalog costs the full covered prefix. Absence, an unconstrained publication and each sealed digest have pairwise distinguishable image answers. Register I/O, content naming, enumeration and native drop and erasure callers remain external. Taking a retained publication preserves the same catalog identity and its installed seal. Combining it with a checkpoint or further pin observations admits exactly their intersection, including across arbitrarily many rechecks. Logkeeper reference comparison includes placement, chain and masking position. The native retry loop, asynchronous source reads, image lookup and register validity remain external. The publication list keeps the unique shortest ordered representation of all last-publication answers from the first retained opening onward. Trimming an advanced writer, checking an earlier cut and restarting it preserves the exact publication part of the coverage guard. The search uses at most the halving recurrence, attained by the empty opening. Opening requires ordered, unique and visible frozen winners. Journal retries keep the first evidence and reject conflicting log roots. An installed seal takes precedence at precisely its physical cut, even across a competing control replayed before and after the install. Trimming retains every basis at or above the opening and the newest basis if all are older. The chosen frozen set, authority for installation, journal ordering and asynchronous execution remain external. Starting with arbitrary decoded entries, check the exact consistency criterion, stage and promote a sealed boundary then replay the promotion and query the physical object. An incumbent keeps its own constraint and a losing catalog stays pending. Any newer position prevents the edit, regardless of iteration order. Only an accepted takeover drops an earlier scan hold. The input and both successful edits pass the production validation criterion. A valid register uses eight payload bytes per covered position and forty per pending identity in the validator sets, excluding tree overhead. Authentication of the offered seal and persistence or delivery of the edited register remain external. Installed checkpoint admission compares the physical position, database id, masking frontier and actual object using pinned Logkeeper Checkpoint methods. Parking, waking and staged retry compose that decision with register validation and lookup. FeedKey and NodeId remain opaque header fields. For recovery alone, the empty checkpoint exposes every distinction observable on arbitrary checkpoint openings. Valid registers are classified by their installed object map, and every malformed register rejects. Repeated restoration leaves both ordered sequences unchanged. Freezing the newest visible basis and requested earlier winners gives a unique shortest ordered list for those observations. Sparse ordered requests and a dense scan implement the same projection. Reopening and narrowing the requests yields exactly the checkpoint computed directly. Two accepted publication and coverage sequences yield identical small checkpoints but require different recovered evidence if a previously omitted position is requested. The actual writer consumes position requests once, resolving ties against its epoch and the examined register. Its winner list is minimal in entry count for requested presence and the latest cut. Opening the checkpoint, writing, recovering the installed seals and repeating the write gives exactly the original reply and ordered register fields. A fresh writer demanding one cut distinguishes exactly each catalog and optional complete image digest in ordered replay. The register keeps this quotient, validates precisely which entries have a structurally valid witness and resumes only actual seals. Histories that agree on those experiments preserve all fields on a repeated writer request even when their journal times differ. Two takeovers that start from the same register over such histories, without seeing each other, propose the same reply and the same fields in the same order. The stored register is a fixed binary form of the write identity and ordered fields. Equal bytes mean equal identity and fields, the reader accepts exactly the outputs of the writer, and reading then writing reproduces the bytes. A readback credits a lost write exactly when the key holds the proposed register under its own write identity. A losing writer with equal observations and inputs then changes nothing over the winner. Conditional writes of the object store and fresh write identities are assumptions. Two successors with different epochs, uploads and positions leave the later one with the same winners by position, holds, scan and reply in either order.",
+  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A candidate exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external. The collection section uses zero, eight or twenty-four bytes in both head layouts. A restart recovers its exact fields with any bounded suffix. A clean pass at a signed point separates any two held claims if all such probes are permitted. A direct conditional update must preserve the open head, placement, feed and seal nonce and offer the exact successor version. The pinned head transition and settlement laws decide admission and ambiguous readback on those projections. Scope, head decoding, authentic identity comparisons and the object comparison remain external. Over arbitrary deliveries to one head, recover both clean comparisons for every positive collection answer. A stronger pass releases the old claim and can simultaneously arm the next one. Seals and direct floor raises must preserve the collection section. A private restore may expose several versions at once. Direct changes to the pair have exactly the shape of a release for some callback answers. Their authenticity remains a caller obligation. The collection observer needs no initial nonce or log position. Arbitrary prefixes with identical projected inputs agree on versions, terminal status, protected history and change decisions. A delayed empty fence cancels only the same private segment. Any representation answering that cancellation must distinguish different segments at one base. A checked 128-bit revision advances under the complete object tag. Delayed writes cannot cross cancellation even on a content-tagged store. Exact-byte readback identifies one intervening installation, though equivalent senders remain indistinguishable. An unstarted claim retains the observed or submitted bytes and tag. Its release cannot displace a later claim with identical retry and epoch. Reloading a new tag admits such a displacement even with strictly increasing revisions. The same parked revision, retry and epoch determine a private reader and seal input across all working edits. A later reservation has a different base revision, so neither the public gap nor any new claim can admit the old input. A private dependency stamp and a masking rewind are mutually exclusive. Prove the exact exposed epoch against the decoded Logkeeper batch, including endpoint, genesis position and parked chain. The last masking position changes this decision even when all other projections match. Authentication, matching frame and cut construction and delivery of the final comparison remain external. Private seals require an untouched cold base or a hot writer at exactly the first new position. Every admitted hot writer can park either outcome. A replacement needs room for its own later park. A parked private image cannot be sealed again. Compose the admitted cold wake, empty replacement and parked singleton with Logkeeper transition. Its last position is reserved. Installing a private replacement requires the actual recovered end to be exactly one below the working base. A birth and a rewind use one singleton batch predicate. Given the genesis and frame projections, a valid attached birth can only publish a stamp at the old serving epoch. Authentication, preparation storage and the projected headers remain external. The production cut codec consumes one descriptor plus exactly the selected eight-byte words. It separates a head or birth suffix uniquely. Eight descriptor values are necessary when the raw field payloads are fixed and every suffix is allowed. Park normalizes the empty log and accepts an attachment only with a private frame digest. Count installed comparisons over any delivery interval. Construct capacity witnesses for every header, then append claim, any positive number of writer installs, Park and exposure with the production guards and stamp. Exact capacity concerns the counters and arbitrary supplied payloads. It does not imply progress or authenticate a draft. For repeated untouched claims and cancellations, construct all public images until the four-write reserve closes admission. The delivery of a previously legal comparison separates every pair. Exactly 2^127 - 1 public states occur starting at revision zero. The public rank on this path is the revision divided by two. A private claim stores the public base once, with a different tag octet for an edit. Both tags require a nonempty base of exactly the declared length. An edit also needs a nonempty, different working head. Any prefix from the complete private tag through the end of the base refuses both views and cancellation unless it is the entire claim. A single pass through the root register admits exactly the matching covered publication and its optional sealed image. The lookup charges through the first match, even on image rejection. An absent catalog costs the full covered prefix. Absence, an unconstrained publication and each sealed digest have pairwise distinguishable image answers. Register I/O, content naming, enumeration and native drop and erasure callers remain external. Taking a retained publication preserves the same catalog identity and its installed seal. Combining it with a checkpoint or further pin observations admits exactly their intersection, including across arbitrarily many rechecks. Logkeeper reference comparison includes placement, chain and masking position. The native retry loop, asynchronous source reads, image lookup and register validity remain external. The publication list keeps the unique shortest ordered representation of all last-publication answers from the first retained opening onward. Trimming an advanced writer, checking an earlier cut and restarting it preserves the exact publication part of the coverage guard. The search uses at most the halving recurrence, attained by the empty opening. Opening requires ordered, unique and visible frozen winners. Journal retries keep the first evidence and reject conflicting log roots. An installed seal takes precedence at precisely its physical cut, even across a competing control replayed before and after the install. Trimming retains every basis at or above the opening and the newest basis if all are older. The chosen frozen set, authority for installation, journal ordering and asynchronous execution remain external. Starting with arbitrary decoded entries, check the exact consistency criterion, stage and promote a sealed boundary then replay the promotion and query the physical object. An incumbent keeps its own constraint and a losing catalog stays pending. Any newer position prevents the edit, regardless of iteration order. Only an accepted takeover drops an earlier scan hold. The input and both successful edits pass the production validation criterion. A register has one storage order: winners ascend by position and holds by position, then catalog. Validation compares neighbours, so equal winner and hold sets give equal stored lists. Authentication of the offered seal and persistence or delivery of the edited register remain external. Installed checkpoint admission compares the physical position, database id, masking frontier and actual object using pinned Logkeeper Checkpoint methods. Parking, waking and staged retry compose that decision with register validation and lookup. FeedKey and NodeId remain opaque header fields. For recovery alone, the empty checkpoint exposes every distinction observable on arbitrary checkpoint openings. Valid registers are classified by their installed object map, and every malformed register rejects. Repeated restoration leaves both ordered sequences unchanged. Freezing the newest visible basis and requested earlier winners gives a unique shortest ordered list for those observations. Sparse ordered requests and a dense scan implement the same projection. Reopening and narrowing the requests yields exactly the checkpoint computed directly. Two accepted publication and coverage sequences yield identical small checkpoints but require different recovered evidence if a previously omitted position is requested. The actual writer consumes position requests once, resolving ties against its epoch and the examined register. Its winner list is minimal in entry count for requested presence and the latest cut. Opening the checkpoint, writing, recovering the installed seals and repeating the write gives exactly the original reply and ordered register fields. A fresh writer demanding one cut distinguishes exactly each catalog and optional complete image digest in ordered replay. The register keeps this quotient, validates precisely which entries have a structurally valid witness and resumes only actual seals. Histories that agree on those experiments preserve all fields on a repeated writer request even when their journal times differ. Two takeovers that start from the same register over such histories, without seeing each other, propose the same reply and the same register. The stored register is a fixed binary form of the write identity and ordered fields. Equal bytes mean equal identity and fields, the reader accepts exactly the outputs of the writer, and reading then writing reproduces the bytes. A readback credits a lost write exactly when the key holds the proposed register under its own write identity. A losing writer with equal observations and inputs then changes nothing over the winner. Conditional writes of the object store and fresh write identities are assumptions. Two successors with different epochs, uploads and positions leave the later one with the same register and reply in either order.",
   "flags": [
     "--edition",
     "2024",
@@ -338,7 +338,6 @@
     "proof::register::RootRegister::advance": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::winner": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::pending_slot": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-    "proof::register::RootRegister::keep": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::protect": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::stage": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::boundary": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
@@ -347,9 +346,7 @@
     "proof::boundary_retry": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::validation::reconstruct": "rust/crates/reclaim-ledger/src/collection/validation.rs",
     "proof::validation::identity": "rust/crates/reclaim-ledger/src/collection/validation.rs",
-    "proof::validation::comparison": "rust/crates/reclaim-ledger/src/collection/validation.rs",
     "proof::validation::words": "rust/crates/reclaim-ledger/src/collection/validation.rs",
-    "proof::validation::pending": "rust/crates/reclaim-ledger/src/collection/validation.rs",
     "proof::register::RootRegister::valid_entries": "rust/crates/reclaim-ledger/src/collection/validation.rs",
     "proof::register::CoveredRoot::from_checkpoint": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::installed_checkpoint": "verification/rtdb/dependencies/segment_collection/proof.rs",
@@ -392,27 +389,15 @@
     "proof::register::RootRegister::writer_roots": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::carry_pending": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::winner_at": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-    "proof::register::RootRegister::filter_step": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::same_winner": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-    "proof::register::RootRegister::protected_holds": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::writer_retry": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::winners::keep_all": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-    "proof::winners::consume_step": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-    "proof::winners::unchanged": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-    "proof::winners::projected": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-    "proof::winners::last_record": "rust/crates/reclaim-ledger/src/collection/winners.rs",
     "proof::winners::available": "rust/crates/reclaim-ledger/src/collection/winners.rs",
     "proof::winners::retain": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-    "proof::winners::peak": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-    "proof::winners::combined": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-    "proof::winners::full_history": "rust/crates/reclaim-ledger/src/collection/winners.rs",
     "proof::winners::request": "rust/crates/reclaim-ledger/src/collection/winners.rs",
     "proof::winners::repeat": "rust/crates/reclaim-ledger/src/collection/winners.rs",
     "proof::winners::last_peak": "rust/crates/reclaim-ledger/src/collection/winners.rs",
     "proof::winners::extend": "rust/crates/reclaim-ledger/src/collection/winners.rs",
     "proof::winners::found": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-    "proof::winners::consume": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-    "proof::winners::visible": "rust/crates/reclaim-ledger/src/collection/winners.rs",
     "proof::winners::least_positions": "rust/crates/reclaim-ledger/src/collection/winners.rs",
     "proof::register::RootRegister::for_writer": "rust/crates/reclaim-ledger/src/collection/winners.rs",
     "proof::register::RootRegister::winner_record": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
@@ -422,18 +407,10 @@
     "proof::register::CoveredRoot::recorded": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::register::RegisteredEntry::realizable": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::register::observation_iff": "rust/crates/reclaim-ledger/src/collection/register.rs",
-    "proof::winners::joined": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-    "proof::winners::observed_at": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-    "proof::winners::retained": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-    "proof::winners::observed_positions": "rust/crates/reclaim-ledger/src/collection/winners.rs",
     "proof::register::RootRegister::read_position": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::writer_residual": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::writer_probe": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::writer_equivalence": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::winners::materialize": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-    "proof::winners::latest_in": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-    "proof::winners::observed_inclusion": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-    "proof::winners::projected_observations": "rust/crates/reclaim-ledger/src/collection/winners.rs",
     "proof::winners::independent": "rust/crates/reclaim-ledger/src/collection/winners.rs",
     "proof::independent_writers": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::codec::heads": "rust/crates/reclaim-ledger/src/collection/codec.rs",
@@ -470,15 +447,24 @@
     "proof::rival_takeovers": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::winners::superseded": "rust/crates/reclaim-ledger/src/collection/winners.rs",
     "proof::register::RootRegister::seal_at": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-    "proof::register::RootRegister::takeover_holds": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::losing_writer": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::stored_register": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::canonical_register": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::winners::arrange": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-    "proof::winners::stable": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-    "proof::winners::same_peak": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-    "proof::winners::chosen": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-    "proof::winners::answered": "rust/crates/reclaim-ledger/src/collection/winners.rs"
+    "proof::winners::answered": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+    "proof::winners::canonical": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+    "proof::winners::included": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+    "proof::winners::same_greatest": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+    "proof::winners::advance": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+    "proof::winners::decide": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+    "proof::winners::finish": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+    "proof::register::RootRegister::hold": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+    "proof::register::RootRegister::same_pending": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+    "proof::validation::compared": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+    "proof::validation::chained": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+    "proof::validation::same_members": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+    "proof::validation::placed": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+    "proof::validation::before": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+    "proof::coverage::RootHistory::winners": "rust/crates/reclaim-ledger/src/root_history/coverage.rs"
   },
   "controls": {
     "strict": {
@@ -4413,18 +4399,18 @@
       ]
     },
     "boundary_lose_rival": {
-      "defect": "A racing pending catalog loses protection when an incumbent is present.",
+      "defect": "A racing pending catalog loses protection when any winner is present.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "find": "if winner != Some(root) && self.pending_slot(root).is_none() {",
-          "replace": "if winner.is_none() && self.pending_slot(root).is_none() {"
+          "find": "if self.publication(root, #[cfg(verus_keep_ghost)] &mut inspected).is_some() { return; }",
+          "replace": "if self.publication(root, #[cfg(verus_keep_ghost)] &mut inspected).is_some() || !self.covered.is_empty() { return; }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "function": "keep",
+          "function": "hold",
           "category": "postcondition not satisfied"
         }
       ]
@@ -4434,15 +4420,15 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "find": "if winner != Some(root) && self.pending_slot(root).is_none() {",
-          "replace": "if winner != Some(root) {"
+          "find": "if i < self.pending.len() && !before(root, self.pending[i]) {",
+          "replace": "if false {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "function": "keep",
-          "category": "postcondition not satisfied"
+          "function": "hold",
+          "category": "assertion failed"
         }
       ]
     },
@@ -4634,19 +4620,19 @@
       ]
     },
     "root_repeated_pending": {
-      "defect": "Reject only adjacent duplicate pending keys.",
+      "defect": "Let one pending catalog occur twice.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
-          "find": "if !added { return None; }",
-          "replace": "if !added && i > 0 && entries[i - 1] == root { return None; }"
+          "find": "!before(self.pending[j - 1], root)",
+          "replace": "before(root, self.pending[j - 1])"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
-          "function": "pending",
-          "category": "invariant not satisfied at end of loop body"
+          "function": "valid_entries",
+          "category": "assertion failed"
         }
       ]
     },
@@ -4655,8 +4641,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
-          "find": "if !added { return false; }",
-          "replace": "if !added && i > 0 && self.covered[i - 1].root == record.root { return false; }"
+          "find": "self.covered[i - 1].root.0 >= record.root.0",
+          "replace": "self.covered[i - 1].root.0 > record.root.0"
         }
       ],
       "expect": [
@@ -4672,7 +4658,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
-          "find": "if !record.valid_entry() { return false; }",
+          "find": "!record.valid_entry() || ",
           "replace": ""
         }
       ],
@@ -4689,7 +4675,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
-          "find": "if duplicate { return false; }",
+          "find": "\n                || self.publication(root, #[cfg(verus_keep_ghost)] &mut inspected).is_some()",
           "replace": ""
         }
       ],
@@ -4698,40 +4684,6 @@
           "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
           "function": "valid_entries",
           "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
-    "root_hold_singleton": {
-      "defect": "Skip the cross-check when exactly one catalog remains pending.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
-          "find": "if !self.pending.is_empty() {",
-          "replace": "if self.pending.len() > 1 {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
-          "function": "valid_entries",
-          "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
-    "root_double_charge": {
-      "defect": "Charge a second full identity per covered entry.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
-          "find": "*payload = Ghost(8 * positions.deep_view().len() + 40 * held.deep_view().len());",
-          "replace": "*payload = Ghost(48 * positions.deep_view().len() + 40 * held.deep_view().len());"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
-          "function": "valid_entries",
-          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -4932,8 +4884,8 @@
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "let record = CoveredRoot::from_checkpoint(database, root, checkpoint)?;\n    let mut payload = Ghost(0nat);",
-          "replace": "let record = CoveredRoot::from_checkpoint(database, (checkpoint.through.0, root.1), checkpoint)?;\n    let mut payload = Ghost(0nat);"
+          "find": "let record = CoveredRoot::from_checkpoint(database, root, checkpoint)?;\n    if !register.valid_entries()",
+          "replace": "let record = CoveredRoot::from_checkpoint(database, (checkpoint.through.0, root.1), checkpoint)?;\n    if !register.valid_entries()"
         }
       ],
       "expect": [
@@ -5153,8 +5105,8 @@
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "if !register.valid_entries(&mut payload) { return None; }\n    let ghost opened = history;",
-          "replace": "let _ = register.valid_entries(&mut payload);\n    let ghost opened = history;"
+          "find": "if !register.valid_entries() { return None; }\n    let ghost opened = history;",
+          "replace": "let _ = register.valid_entries();\n    let ghost opened = history;"
         }
       ],
       "expect": [
@@ -5515,59 +5467,20 @@
         }
       ]
     },
-    "pending_position": {
-      "defect": "Suppression tests the position alone, losing the pending rival of a published root.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "find": "if wanted && next.publication(root, #[cfg(verus_keep_ghost)] &mut inspected).is_none() {",
-          "replace": "if wanted && next.winner(root.0, false).unwrap().is_none() {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "function": "carry_pending",
-          "category": "precondition not satisfied"
-        },
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "function": "carry_pending",
-          "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
     "pending_unneeded": {
       "defect": "A retired position survives into the new publication.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "find": "if wanted && next.publication(root,",
-          "replace": "if next.publication(root,"
+          "find": "if needed || newest == Some(root) || staging == Some(root) { next.hold(root); }",
+          "replace": "next.hold(root);"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
           "function": "carry_pending",
-          "category": "precondition not satisfied"
-        }
-      ]
-    },
-    "pending_published": {
-      "defect": "The winner itself remains pending and invalidates the register.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "find": "if wanted && next.publication(root, #[cfg(verus_keep_ghost)] &mut inspected).is_none() {",
-          "replace": "if wanted {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "function": "carry_pending",
-          "category": "precondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -5637,7 +5550,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "find": "if let Some(root) = staging { let _ = next.protect(root); }",
+          "find": "if let Some(root) = staging { next.hold(root); }",
           "replace": ""
         }
       ],
@@ -5667,24 +5580,19 @@
       ]
     },
     "pending_rotate": {
-      "defect": "A repeated projection moves a requested upload behind the other upload.",
+      "defect": "A repeated projection forgets a hold that only an upload still names.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "find": "let wanted = needed || newest == Some(root) || staging == Some(root);",
-          "replace": "let wanted = needed;"
+          "find": "if needed || newest == Some(root) || staging == Some(root) { next.hold(root); }",
+          "replace": "if needed { next.hold(root); }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
           "function": "carry_pending",
-          "category": "precondition not satisfied"
-        },
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "function": "carry_pending",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },
@@ -5723,19 +5631,19 @@
       ]
     },
     "winner_repeat": {
-      "defect": "The first winner leaves its position available for a rival.",
+      "defect": "A stored winner leaves its position available for a replayed rival.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-          "find": "let claimed = wanted.remove(&record.root.0);",
-          "replace": "let claimed = wanted.contains(&record.root.0);"
+          "find": "if replayed { j += 1; }",
+          "replace": "if replayed && !stored { j += 1; }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-          "function": "consume",
-          "category": "precondition not satisfied"
+          "function": "retain",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },
@@ -5744,49 +5652,32 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-          "find": "if claimed { out.push(record); }",
-          "replace": ""
+          "find": "                out.push(record);\n                aside = None;",
+          "replace": "                aside = None;"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-          "function": "consume",
+          "function": "retain",
           "category": "precondition not satisfied"
         }
       ]
     },
     "winner_later": {
-      "defect": "The smallest prior position wins the newest-basis decision.",
+      "defect": "The smallest unrequested position wins the newest-basis decision.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-          "find": "Some(top) => record.root.0 > top",
-          "replace": "Some(top) => record.root.0 < top"
+          "find": "aside = Some(record);",
+          "replace": "if aside.is_none() { aside = Some(record); }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-          "function": "peak",
-          "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
-    "winner_hot_latest": {
-      "defect": "The hot maximum is omitted when it is above the register.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-          "find": "Some(record) => Some(record.root.0),",
-          "replace": "Some(record) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-          "function": "peak",
-          "category": "assertion failed"
+          "function": "retain",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -5795,7 +5686,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-          "find": "if let Some(at) = latest { request(&mut wanted, at); }",
+          "find": "if let Some(record) = aside { out.push(record); }",
           "replace": ""
         }
       ],
@@ -5812,15 +5703,15 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-          "find": "prior, all, &mut wanted, &mut out, retained,",
-          "replace": "prior, true, &mut wanted, &mut out, retained,"
+          "find": "if stored && available(prior[i], all) {",
+          "replace": "if stored {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
           "function": "retain",
-          "category": "precondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -5829,15 +5720,15 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-          "find": "replay, true, &mut wanted, &mut out, CoveredRoot::recorded,",
-          "replace": "replay, all, &mut wanted, &mut out, CoveredRoot::recorded,"
+          "find": "else if replayed {",
+          "replace": "else if replayed && all {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
           "function": "retain",
-          "category": "precondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -5893,12 +5784,12 @@
       ]
     },
     "winner_only_floors": {
-      "defect": "The hot projection omits positions requested by uploads.",
+      "defect": "The merge omits positions requested by uploads.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-          "find": "history.projection(u64::MAX, &bases)",
-          "replace": "history.projection(u64::MAX, required)"
+          "find": "history.winners(), &bases)",
+          "replace": "history.winners(), required)"
         }
       ],
       "expect": [
@@ -5923,23 +5814,6 @@
           "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
           "function": "for_writer",
           "category": "assertion failed"
-        }
-      ]
-    },
-    "winner_stale_cut": {
-      "defect": "Only the birth projection enters the writer register.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-          "find": "history.projection(u64::MAX, &bases)",
-          "replace": "history.projection(0, &bases)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-          "function": "for_writer",
-          "category": "precondition not satisfied"
         }
       ]
     },
@@ -6204,46 +6078,36 @@
       ]
     },
     "order_covered_contract": {
-      "defect": "The writer promises its winner set but leaves the stored winner order open.",
+      "defect": "A register may store its winners in any order.",
       "mutate": [
         {
-          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-          "find": "            arranged(self.covered@, self.epoch == epoch, history.covered@,\n                demands(required@, newest, staging), out.0.covered@),\n",
-          "replace": ""
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "#[trigger] entries[i].root.0 < #[trigger] entries[j].root.0",
+          "replace": "#[trigger] entries[i].root.0 != #[trigger] entries[j].root.0"
         }
       ],
       "expect": [
         {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "independent_writers",
-          "category": "precondition not satisfied"
-        },
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "losing_writer",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "function": "included",
           "category": "precondition not satisfied"
         }
       ]
     },
     "order_pending_contract": {
-      "defect": "The writer promises its hold set but leaves the stored hold order open.",
+      "defect": "A register may store its holds in any order.",
       "mutate": [
         {
-          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-          "find": "            out.0.pending@ == self.holds_in_order(epoch, out.0.covered@, required@, newest, staging),\n",
-          "replace": ""
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "find": "==> precedes(#[trigger] s[i], #[trigger] s[j])",
+          "replace": "==> #[trigger] s[i] != #[trigger] s[j]"
         }
       ],
       "expect": [
         {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "independent_writers",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "rival_takeovers",
-          "category": "postcondition not satisfied"
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "function": "same_members",
+          "category": "assertion failed"
         }
       ]
     },
@@ -6517,55 +6381,6 @@
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "rival_takeovers",
           "category": "precondition not satisfied"
-        }
-      ]
-    },
-    "order_staging_first": {
-      "defect": "The staging upload is held ahead of the newest upload.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "find": "        let winner = match newest { Some(root) => next.protect(root), None => None };",
-          "replace": "        if let Some(root) = staging { let _ = next.protect(root); }\n        let winner = match newest { Some(root) => next.protect(root), None => None };"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "function": "writer_roots",
-          "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "function": "writer_roots",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "function": "writer_roots",
-          "category": "precondition not satisfied"
-        }
-      ]
-    },
-    "order_open_peak": {
-      "defect": "The arrangement leaves the newest retained position to each writer.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-          "find": "    exists|latest: Option<u64>| #[trigger] within(prior, all, replay, latest) &&\n        out == merged",
-          "replace": "    exists|latest: Option<u64>| (#[trigger] within(prior, all, replay, latest) || true) &&\n        out == merged"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-          "function": "independent",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
-          "function": "independent",
-          "category": "assertion failed"
         }
       ]
     }

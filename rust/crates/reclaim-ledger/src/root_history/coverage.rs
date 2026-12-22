@@ -460,6 +460,9 @@ fn apply(entries: &mut Vec<CoveredRoot>, entry: CoveredRoot) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RootHistory {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.covered@))]
+    pub(crate) fn winners(&self) -> &[CoveredRoot] { &self.covered }
+
     /// Only an installed predecessor can replace replayed evidence.
     /// Keep the catalog and its object together through the update.
     #[cfg_attr(verus_keep_ghost, verus_spec(

@@ -1,17 +1,18 @@
-//! Validate an unordered register with one position per covered root
-//! and one exact identity per pending root. Position uniqueness already
-//! excludes duplicate covered identities.
+//! The one storage order of a register. Covered roots ascend by position
+//! and pending roots by position, then catalog. Neither order carries
+//! information, so a register's fields determine its stored vectors.
 
 #![allow(unexpected_cfgs)]
 
 use super::register::{RegisteredRoot, RootRegister};
-use std::collections::BTreeSet;
 #[cfg(not(verus_keep_ghost))]
 use rtdb_value::big_endian as word;
 #[cfg(verus_keep_ghost)]
+use super::boundary::positioned;
+#[cfg(verus_keep_ghost)]
 use crate::head_word as word;
 #[cfg(verus_keep_ghost)]
-use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_deep_eq}, prelude::*, std_specs::btree::*, view::DeepView};
+use vstd::prelude::*;
 
 // Position and all four words of the catalog, without a second digest.
 type Identity = (u64, u64, u64, u64, u64);
@@ -47,24 +48,108 @@ proof fn identity(a: RegisteredRoot, b: RegisteredRoot)
     }
 }
 
-proof fn comparison()
+pub(super) closed spec fn precedes(a: RegisteredRoot, b: RegisteredRoot) -> bool {
+    let x = key(a);
+    let y = key(b);
+    x.0 < y.0 || (x.0 == y.0 && (x.1 < y.1 || (x.1 == y.1 && (x.2 < y.2 || (x.2 == y.2
+        && (x.3 < y.3 || (x.3 == y.3 && x.4 < y.4)))))))
+}
+
+pub(super) open spec fn ascending(s: Seq<RegisteredRoot>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < s.len() ==> precedes(#[trigger] s[i], #[trigger] s[j])
+}
+
+pub(super) proof fn compared(a: RegisteredRoot, b: RegisteredRoot)
     ensures
-        obeys_cmp::<Identity>(), obeys_cmp_deep_eq::<Identity>(),
-        obeys_cmp::<u64>(), obeys_cmp_deep_eq::<u64>(),
+        !(precedes(a, b) && precedes(b, a)),
+        precedes(a, b) ==> a != b,
+        !precedes(a, b) && !precedes(b, a) ==> a == b,
 {
-    reveal(obeys_cmp);
-    reveal(vstd::laws_cmp::obeys_cmp_partial_ord);
-    reveal(vstd::laws_cmp::obeys_cmp_ord);
-    reveal(obeys_cmp_deep_eq);
+    identity(a, b);
 }
 
-spec fn distinct(entries: Seq<RegisteredRoot>, n: int) -> bool {
-    forall|i: int, j: int| 0 <= i < j < n ==> entries[i] != entries[j]
+pub(super) proof fn chained(a: RegisteredRoot, b: RegisteredRoot, c: RegisteredRoot)
+    requires precedes(a, b), precedes(b, c),
+    ensures precedes(a, c),
+{}
+
+// Two ascending lists of the same roots are the same list.
+pub(super) proof fn same_members(a: Seq<RegisteredRoot>, b: Seq<RegisteredRoot>)
+    requires
+        ascending(a), ascending(b),
+        forall|r: RegisteredRoot| #[trigger] a.contains(r) == #[trigger] b.contains(r),
+    ensures a == b,
+    decreases a.len(),
+{
+    if a.len() == 0 {
+        if b.len() > 0 { assert(b.contains(b[0])); assert(a.contains(b[0])); }
+        assert(a =~= b);
+    } else {
+        let n = a.len() - 1;
+        assert(a.contains(a[n]));
+        assert(b.contains(a[n]));
+        let m = b.len() - 1;
+        assert(b.contains(b[m]));
+        assert(a.contains(b[m]));
+        let i = choose|i: int| 0 <= i < a.len() && a[i] == b[m];
+        let j = choose|j: int| 0 <= j < b.len() && b[j] == a[n];
+        compared(a[n], b[m]);
+        if i < n && j < m {
+            assert(precedes(a[i], a[n]));
+            assert(precedes(b[j], b[m]));
+        }
+        assert(a[n] == b[m]);
+        let x = a.drop_last();
+        let y = b.drop_last();
+        assert forall|r: RegisteredRoot| #[trigger] x.contains(r) == #[trigger] y.contains(r) by {
+            if x.contains(r) {
+                let k = choose|k: int| 0 <= k < x.len() && x[k] == r;
+                assert(a[k] == r);
+                assert(a.contains(r) && b.contains(r));
+                compared(a[k], a[n]);
+                let l = choose|l: int| 0 <= l < b.len() && b[l] == r;
+                assert(l < m && y[l] == r);
+            }
+            if y.contains(r) {
+                let k = choose|k: int| 0 <= k < y.len() && y[k] == r;
+                assert(b[k] == r);
+                assert(b.contains(r) && a.contains(r));
+                compared(b[k], b[m]);
+                let l = choose|l: int| 0 <= l < a.len() && a[l] == r;
+                assert(l < n && x[l] == r);
+            }
+        }
+        same_members(x, y);
+        assert(a =~= x.push(a[n]));
+        assert(b =~= y.push(b[m]));
+    }
 }
 
-spec fn indexes(seen: Set<Identity>, entries: Seq<RegisteredRoot>, n: int) -> bool {
-    forall|r: RegisteredRoot| #[trigger] seen.contains(key(r)) ==
-        (exists|i: int| 0 <= i < n && entries[i] == r)
+pub(super) proof fn placed(s: Seq<RegisteredRoot>, i: int, root: RegisteredRoot)
+    requires
+        ascending(s), 0 <= i <= s.len(),
+        forall|k: int| 0 <= k < i ==> precedes(#[trigger] s[k], root),
+        forall|k: int| i <= k < s.len() ==> precedes(root, #[trigger] s[k]),
+    ensures
+        ascending(s.insert(i, root)),
+        forall|r: RegisteredRoot| #[trigger] s.insert(i, root).contains(r) == (s.contains(r) || r == root),
+{
+    let t = s.insert(i, root);
+    assert forall|j: int, k: int| 0 <= j < k < t.len() implies precedes(#[trigger] t[j], #[trigger] t[k]) by {
+        if j != i { assert(t[j] == s[if j < i { j } else { j - 1 }]); }
+        if k != i { assert(t[k] == s[if k < i { k } else { k - 1 }]); }
+    }
+    assert forall|r: RegisteredRoot| #[trigger] t.contains(r) == (s.contains(r) || r == root) by {
+        if s.contains(r) {
+            let k = choose|k: int| 0 <= k < s.len() && s[k] == r;
+            assert(t[if k < i { k } else { k + 1 }] == r);
+        }
+        if r == root { assert(t[i] == r); }
+        if t.contains(r) && r != root {
+            let k = choose|k: int| 0 <= k < t.len() && t[k] == r;
+            assert(s[if k < i { k } else { k - 1 }] == r);
+        }
+    }
 }
 }
 
@@ -82,137 +167,78 @@ fn words(root: RegisteredRoot) -> Identity {
     (root.0, a, b, c, d)
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out.is_some() == distinct(entries@, entries@.len() as int),
-        out matches Some(seen) ==> btree_set_inv(&seen)
-            && indexes(seen.deep_view(), entries@, entries@.len() as int)
-            && seen.deep_view().len() == entries@.len(),
-))]
-fn pending(entries: &[RegisteredRoot]) -> Option<BTreeSet<Identity>> {
-    let mut seen: BTreeSet<Identity> = BTreeSet::new();
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        comparison();
-        assert(seen.deep_view() =~= Set::<Identity>::empty());
-    }
-    let mut i = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            i <= entries@.len(),
-            distinct(entries@, i as int),
-            btree_set_inv(&seen), obeys_cmp::<Identity>(), obeys_cmp_deep_eq::<Identity>(),
-            indexes(seen.deep_view(), entries@, i as int),
-            seen.deep_view().len() == i,
-        decreases entries@.len() - i,
-    ))]
-    while i < entries.len() {
-        let root = entries[i];
-        let packed = words(root);
-        #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost before = seen; }
-        let added = seen.insert(packed);
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            lemma_btree_set_insert_ensures_if_obeys_cmp_deep_eq(&before, &seen, packed, added);
-            assert(packed.deep_view() == key(root));
-            assert(before.deep_view().contains(key(root)) ==
-                (exists|j: int| 0 <= j < i && entries@[j] == root));
-        }
-        if !added { return None; }
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert forall|r: RegisteredRoot| #[trigger] seen.deep_view().contains(key(r)) ==
-                (exists|j: int| 0 <= j <= i && entries@[j] == r) by {
-                identity(root, r);
-                assert(before.deep_view().contains(key(r)) ==
-                    (exists|j: int| 0 <= j < i && entries@[j] == r));
-                if r == root { assert(entries@[i as int] == r); }
-            }
-        }
-        i += 1;
-    }
-    Some(seen)
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == precedes(a, b)))]
+pub(super) fn before(a: RegisteredRoot, b: RegisteredRoot) -> bool {
+    let x = words(a);
+    let y = words(b);
+    x.0 < y.0 || (x.0 == y.0 && (x.1 < y.1 || (x.1 == y.1 && (x.2 < y.2 || (x.2 == y.2
+        && (x.3 < y.3 || (x.3 == y.3 && x.4 < y.4)))))))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RootRegister {
-    /// A valid covered position can occur only once. Exact catalog
-    /// comparisons are necessary only against the pending set.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == self.consistent(),
-        out ==> final(payload)@ == 8 * self.covered@.len() + 40 * self.pending@.len(),
-    ))]
-    pub(super) fn valid_entries(
-        &self,
-        #[cfg(verus_keep_ghost)] payload: &mut Ghost<nat>,
-    ) -> bool {
-        let Some(held) = pending(&self.pending) else { return false; };
-        let mut positions = BTreeSet::new();
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            comparison();
-            assert(positions.deep_view() =~= Set::<u64>::empty());
-        }
+    /// Each stored root must follow its neighbour, so a repeated or
+    /// competing entry refuses the register. No pending root is covered.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.consistent()))]
+    pub(super) fn valid_entries(&self) -> bool {
         let mut i = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 i <= self.covered@.len(),
-                distinct(self.pending@, self.pending@.len() as int),
-                indexes(held.deep_view(), self.pending@, self.pending@.len() as int),
-                held.deep_view().len() == self.pending@.len(),
-                btree_set_inv(&held), obeys_cmp::<Identity>(), obeys_cmp_deep_eq::<Identity>(),
-                btree_set_inv(&positions), obeys_cmp::<u64>(), obeys_cmp_deep_eq::<u64>(),
-                positions.deep_view().len() == i,
-                forall|at: u64| #[trigger] positions.deep_view().contains(at) ==
-                    (exists|j: int| 0 <= j < i && self.covered@[j].root.0 == at),
                 forall|j: int| 0 <= j < i ==> #[trigger] self.covered@[j].admissible(),
                 forall|j: int, k: int| 0 <= j < k < i ==>
-                    #[trigger] self.covered@[j].root.0 != #[trigger] self.covered@[k].root.0,
-                forall|j: int, k: int| 0 <= j < self.pending@.len() && 0 <= k < i ==>
-                    self.pending@[j] != self.covered@[k].root,
+                    #[trigger] self.covered@[j].root.0 < #[trigger] self.covered@[k].root.0,
             decreases self.covered@.len() - i,
         ))]
         while i < self.covered.len() {
             let record = self.covered[i];
-            if !record.valid_entry() { return false; }
-            #[cfg(verus_keep_ghost)]
-            proof_decl! { let ghost before = positions; }
-            let at = record.root.0;
-            let added = positions.insert(at);
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                lemma_btree_set_insert_ensures_if_obeys_cmp_deep_eq(&before, &positions, at, added);
-                assert(before.deep_view().contains(at) ==
-                    (exists|j: int| 0 <= j < i && self.covered@[j].root.0 == at));
-            }
-            if !added { return false; }
-            if !self.pending.is_empty() {
-                let packed = words(record.root);
-                let duplicate = held.contains(&packed);
+            if !record.valid_entry() || (i > 0 && self.covered[i - 1].root.0 >= record.root.0) {
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    lemma_btree_set_contains_ensures_if_obeys_cmp_deep_eq(&held, &packed, duplicate);
-                    assert(packed.deep_view() == key(record.root));
-                    assert(held.deep_view().contains(key(record.root)) ==
-                        (exists|j: int| 0 <= j < self.pending@.len() && self.pending@[j] == record.root));
+                    if positioned(self.covered@) {
+                        assert(self.covered@[i as int].admissible());
+                        if i > 0 { assert(self.covered@[i - 1].root.0 < self.covered@[i as int].root.0); }
+                    }
                 }
-                if duplicate { return false; }
-            }
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert forall|k: u64| #[trigger] positions.deep_view().contains(k) ==
-                    (exists|j: int| 0 <= j <= i && self.covered@[j].root.0 == k) by {
-                    assert(before.deep_view().contains(k) ==
-                        (exists|j: int| 0 <= j < i && self.covered@[j].root.0 == k));
-                    if k == at { assert(self.covered@[i as int].root.0 == k); }
-                }
+                return false;
             }
             i += 1;
         }
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            *payload = Ghost(8 * positions.deep_view().len() + 40 * held.deep_view().len());
+        let mut j = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                j <= self.pending@.len(), positioned(self.covered@),
+                forall|x: int, y: int| 0 <= x < y < j ==>
+                    precedes(#[trigger] self.pending@[x], #[trigger] self.pending@[y]),
+                forall|x: int, y: int| 0 <= x < j && 0 <= y < self.covered@.len() ==>
+                    self.pending@[x] != self.covered@[y].root,
+            decreases self.pending@.len() - j,
+        ))]
+        while j < self.pending.len() {
+            let root = self.pending[j];
+            #[cfg(verus_keep_ghost)]
+            let mut inspected = verus_exec_expr! { Ghost(0nat) };
+            #[cfg(verus_keep_ghost)]
+            proof! { self.occurrence(root); }
+            if (j > 0 && !before(self.pending[j - 1], root))
+                || self.publication(root, #[cfg(verus_keep_ghost)] &mut inspected).is_some()
+            {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    if ascending(self.pending@) && j > 0 {
+                        assert(precedes(self.pending@[j - 1], self.pending@[j as int]));
+                    }
+                }
+                return false;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|x: int, y: int| 0 <= x < y < j + 1 implies
+                    precedes(#[trigger] self.pending@[x], #[trigger] self.pending@[y]) by {
+                    if y == j && x < j - 1 { chained(self.pending@[x], self.pending@[j - 1], root); }
+                }
+            }
+            j += 1;
         }
         true
     }

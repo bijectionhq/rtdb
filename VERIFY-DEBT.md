@@ -1577,7 +1577,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   The caller still owes the selection of required segment boundaries, clock and physical cut. The size result counts ordered entries, excluding encoding costs.
 
 - `fix(recovery): preserve writer holds in place on identical retries`.
-  Unexecuted native scenarios include `cargo test --locked -p rtdb-reclaim-ledger repeated_writer_requests_preserve_the_pending_order_and_write_tag`
+  Unexecuted native scenarios include `cargo test --locked -p rtdb-reclaim-ledger repeated_writer_requests_store_one_pending_order_and_keep_the_write_tag`
   and `cargo test --locked -p rtdb-reclaim-ledger hot_replacement_reselects_the_boundary_winner_and_pending_files_after_a_tag_conflict`.
   Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
   Verus checks the writer holds against a validated sequence of winners. The exact tagged persistence decision and the construction of that sequence remain external.
@@ -1603,7 +1603,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   caller-supplied write and metadata, witness handling and live-index installation remain open.
 
 - `refactor(recovery): consume register winners once and prove writer restart`.
-  Unexecuted native scenarios include `cargo test --locked -p rtdb-reclaim-ledger writer_reopens_unsorted_winners_and_consumes_each_request_once`
+  Unexecuted native scenarios include `cargo test --locked -p rtdb-reclaim-ledger writer_merges_register_and_replay_and_consumes_each_request_once`
   and `cargo test --locked -p rtdb-reclaim-ledger sparse_and_full_cuts_agree_across_late_coverage_and_replacement`.
   Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots first-split-live-scan` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
   Verus now covers the winner choice, epoch transition, seal replay and repeated register edit directly.
@@ -1769,3 +1769,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Run the `expiry-folded-total` shell rule and its mutation test; the resolution law now binds the whole cut.
   A passing test does not cover a row inherited from the issuer's history: its mask hides the row and the member's bound stays charged for it.
   Replay checks a resolution's request and its one `FamilyErase` effect, and does not recompute the ledger rows it carries.
+
+- refactor(reclaim): store root register winners and holds in one order.
+  `winners::retain` is one ordered merge, `RootRegister::hold` inserts at the one place of a root and `valid_entries` compares neighbours.
+  Unbuilt and unverified: `cargo test --locked -p rtdb-reclaim-ledger collection::tests`, the Verus `segment_collection` baseline and its controls.
+  16 controls were rewritten and 8 deleted with the machinery they mutated; the categories they expect are read from source, not observed.

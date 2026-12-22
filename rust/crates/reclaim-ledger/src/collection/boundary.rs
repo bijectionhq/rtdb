@@ -1,5 +1,5 @@
 //! Decide a boundary edit on the exact register observed for this write.
-//! Covered roots have unique positions but their storage order is arbitrary.
+//! Both stored lists ascend, so their order carries no information.
 //! A losing upload remains pending until a later projection retires its hold.
 
 #![allow(unexpected_cfgs)]
@@ -7,10 +7,11 @@
 use std::collections::BTreeSet;
 
 use super::register::{CoveredRoot, RegisteredEntry, RegisteredRoot, RootRegister};
+use super::validation::before;
 #[cfg(not(verus_keep_ghost))]
 use crate::root_history::RootHistory;
 #[cfg(verus_keep_ghost)]
-use super::coverage::{self, RootHistory};
+use super::{coverage::{self, RootHistory}, validation::{self, ascending, precedes}};
 #[cfg(verus_keep_ghost)]
 use super::register::Coverage;
 #[cfg(verus_keep_ghost)]
@@ -21,7 +22,7 @@ verus! {
 pub(super) open spec fn positioned(entries: Seq<RegisteredEntry>) -> bool {
     &&& forall|i: int| 0 <= i < entries.len() ==> #[trigger] entries[i].admissible()
     &&& forall|i: int, j: int| 0 <= i < j < entries.len() ==>
-        #[trigger] entries[i].root.0 != #[trigger] entries[j].root.0
+        #[trigger] entries[i].root.0 < #[trigger] entries[j].root.0
 }
 
 impl RootRegister {
@@ -75,20 +76,17 @@ impl RootRegister {
         next.epoch == epoch && next.first_split_scan == self.carried(epoch)
     }
 
-    closed spec fn protected_pending(self, root: RegisteredRoot) -> Seq<RegisteredRoot> {
-        if self.occupant(root.0) == Some(root) || self.withheld(root) {
-            self.pending@
-        } else { self.pending@.push(root) }
-    }
-
     pub(super) closed spec fn staged(self, next: Self, epoch: u64, root: RegisteredRoot) -> bool {
         &&& self.advanced(next, epoch)
         &&& next.covered@ == self.covered@
-        &&& next.pending@ == self.protected_pending(root)
+        &&& ascending(next.pending@)
+        &&& forall|r: RegisteredRoot| #[trigger] next.withheld(r) ==
+            (self.withheld(r) || (r == root && self.occupant(root.0) != Some(root)))
     }
 
     pub(super) closed spec fn promoted(self, next: Self, epoch: u64, record: CoveredRoot) -> bool {
         &&& self.advanced(next, epoch)
+        &&& !self.newer(record.root.0)
         &&& if self.occupant(record.root.0).is_some() {
             next.covered@ == self.covered@ && next.pending@ == self.pending@
         } else {
@@ -114,12 +112,11 @@ impl RootRegister {
         assert(i == j);
     }
 
-    // These are the three independent uniqueness tests in the register
-    // envelope, together with the structural rule for each observation.
+    // Each list has one storage order, no catalog is both pending and
+    // covered, and each observation satisfies its structural rule.
     pub(super) open spec fn consistent(self) -> bool {
         &&& positioned(self.covered@)
-        &&& forall|i: int, j: int| 0 <= i < j < self.pending@.len() ==>
-            self.pending@[i] != self.pending@[j]
+        &&& ascending(self.pending@)
         &&& forall|i: int, j: int| 0 <= i < self.pending@.len() && 0 <= j < self.covered@.len() ==>
             self.pending@[i] != self.covered@[j].root
     }
@@ -193,80 +190,26 @@ impl RootRegister {
         }
     }
 
-    proof fn protected_holds(&self, next: &Self, root: RegisteredRoot)
-        requires self.consistent(), self.staged(*next, self.epoch, root),
-        ensures
-            next.consistent(), next.epoch == self.epoch, next.first_split_scan == self.first_split_scan,
-            next.pending@ == Self::append_hold(self.covered@, self.pending@, Some(root)),
-            self.withheld(root) || self.lookup(root).is_some() ==> next.pending@ == self.pending@,
-            next.covered@ == self.covered@,
-            forall|r: RegisteredRoot| #[trigger] next.withheld(r) ==
-                (self.withheld(r) || (r == root && self.lookup(root).is_none())),
+    // The hold set and the storage order determine the stored list.
+    pub(super) proof fn same_pending(&self, other: &Self)
+        requires
+            self.consistent(), other.consistent(),
+            forall|r: RegisteredRoot| #[trigger] self.withheld(r) == #[trigger] other.withheld(r),
+        ensures self.pending@ == other.pending@,
     {
-        self.stage_consistent(next, self.epoch, root);
-        self.read_position(root);
-        self.winner_at(root);
-        assert forall|r: RegisteredRoot| #[trigger] next.withheld(r) ==
-            (self.withheld(r) || (r == root && self.lookup(root).is_none())) by {
-            if next.pending@ != self.pending@ {
-                assert(next.pending@ == self.pending@.push(root));
-                vstd::seq_lib::lemma_seq_contains_after_push(self.pending@, root, r);
-            }
+        assert forall|r: RegisteredRoot| #[trigger] self.pending@.contains(r) ==
+            #[trigger] other.pending@.contains(r) by {
+            assert(self.withheld(r) == other.withheld(r));
         }
+        validation::same_members(self.pending@, other.pending@);
     }
 
     // A retry can carry an exact upload even if no floor currently
-    // names its position. Otherwise it could rotate to the end of the
-    // pending list and cause an unnecessary tagged write.
+    // names its position.
     spec fn requested(
-        required: Set<u64>, newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
-    ) -> ISet<RegisteredRoot> {
-        ISet::new(|r: RegisteredRoot| required.contains(r.0) || newest == Some(r) || staging == Some(r))
-    }
-
-    // The order is part of the stored value. Carry old protections in
-    // order, then append each missing request once, newest before staging.
-    spec fn pending_filter(
-        covered: Seq<RegisteredEntry>, wanted: ISet<RegisteredRoot>,
-    ) -> spec_fn(RegisteredRoot) -> bool {
-        |r: RegisteredRoot| wanted.contains(r) &&
-            super::register::reading(coverage::lookup(covered, r.0), r).is_none()
-    }
-
-    spec fn append_hold(
-        covered: Seq<RegisteredEntry>, held: Seq<RegisteredRoot>, candidate: Option<RegisteredRoot>,
-    ) -> Seq<RegisteredRoot> {
-        match candidate {
-            Some(r) => if super::register::reading(coverage::lookup(covered, r.0), r).is_some() ||
-                held.contains(r) { held } else { held.push(r) },
-            None => held,
-        }
-    }
-
-    pub(super) closed spec fn holds_in_order(
-        self, epoch: u64, covered: Seq<RegisteredEntry>, required: Set<u64>,
-        newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
-    ) -> Seq<RegisteredRoot> {
-        let before = if self.epoch == epoch {
-            self.pending@.filter(Self::pending_filter(covered, Self::requested(required, newest, staging)))
-        } else { Seq::empty() };
-        Self::append_hold(covered, Self::append_hold(covered, before, newest), staging)
-    }
-
-    // A takeover starts without holds, so only its own uploads and the
-    // winners at their positions decide what it withholds.
-    pub(super) proof fn takeover_holds(
-        &self, other: &Self, epoch: u64, a: Seq<RegisteredEntry>, b: Seq<RegisteredEntry>, required: Set<u64>,
-        newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
-    )
-        requires
-            self.epoch != epoch, other.epoch != epoch,
-            forall|p: u64| #[trigger] coverage::lookup(a, p) == #[trigger] coverage::lookup(b, p),
-        ensures self.holds_in_order(epoch, a, required, newest, staging)
-            == other.holds_in_order(epoch, b, required, newest, staging),
-    {
-        if let Some(root) = newest { assert(coverage::lookup(a, root.0) == coverage::lookup(b, root.0)); }
-        if let Some(root) = staging { assert(coverage::lookup(a, root.0) == coverage::lookup(b, root.0)); }
+        required: Set<u64>, newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>, r: RegisteredRoot,
+    ) -> bool {
+        required.contains(r.0) || newest == Some(r) || staging == Some(r)
     }
 
     pub(super) closed spec fn settled_holds(
@@ -291,47 +234,6 @@ impl RootRegister {
             self.same_publications(other, r);
             assert(self.withheld(r) == (((self.withheld(r) && required.contains(r.0)) || newest == Some(r)
                 || staging == Some(r)) && self.lookup(r).is_none()));
-        }
-    }
-
-    spec fn filtered(self, next: Self, wanted: ISet<RegisteredRoot>, n: int) -> bool {
-        &&& next.pending@ == self.pending@.take(n).filter(Self::pending_filter(next.covered@, wanted))
-        &&& forall|r: RegisteredRoot| #[trigger] next.withheld(r) ==
-            (wanted.contains(r) && self.pending@.take(n).contains(r) && next.lookup(r).is_none())
-    }
-
-    proof fn filter_step(&self, before: &Self, next: &Self, wanted: ISet<RegisteredRoot>, i: int)
-        requires
-            self.consistent(), before.consistent(), 0 <= i < self.pending@.len(),
-            self.filtered(*before, wanted, i),
-            before.covered@ == next.covered@, before.epoch == next.epoch,
-            before.first_split_scan == next.first_split_scan,
-            next.pending@ == if wanted.contains(self.pending@[i]) && before.lookup(self.pending@[i]).is_none() {
-                before.pending@.push(self.pending@[i])
-            } else { before.pending@ },
-        ensures next.consistent(), self.filtered(*next, wanted, i + 1),
-    {
-        let root = self.pending@[i];
-        let seen = self.pending@.take(i);
-        before.read_position(root);
-        seen.lemma_filter_push(root, Self::pending_filter(before.covered@, wanted));
-        assert(self.pending@.take(i + 1) =~= seen.push(root));
-        if seen.contains(root) {
-            let j = choose|j: int| 0 <= j < seen.len() && seen[j] == root;
-            assert(self.pending@[j] == root);
-            assert(self.pending@[j] != self.pending@[i]);
-        }
-        if wanted.contains(root) {
-            before.winner_at(root);
-            assert(!before.withheld(root));
-            before.protected_holds(next, root);
-        }
-        assert forall|r: RegisteredRoot| #[trigger] next.withheld(r) ==
-            (wanted.contains(r) && self.pending@.take(i + 1).contains(r) && next.lookup(r).is_none()) by {
-            before.same_publications(next, r);
-            vstd::seq_lib::lemma_seq_contains_after_push(seen, root, r);
-            assert(before.withheld(r) ==
-                (wanted.contains(r) && seen.contains(r) && before.lookup(r).is_none()));
         }
     }
 
@@ -448,27 +350,31 @@ impl RootRegister {
             !self.unstage(root).contains(root),
             forall|r: RegisteredRoot| #[trigger] self.unstage(root).contains(r) ==>
                 self.pending@.contains(r),
-            forall|j: int, k: int| 0 <= j < k < self.unstage(root).len() ==>
-                self.unstage(root)[j] != self.unstage(root)[k],
+            ascending(self.unstage(root)),
     {
         let t = self.unstage(root);
         if self.withheld(root) {
             let i = choose|i: int| 0 <= i < self.pending@.len() && self.pending@[i] == root;
-            assert forall|j: int| 0 <= j < i implies self.pending@[j] != root by {}
+            assert forall|j: int| 0 <= j < i implies self.pending@[j] != root by {
+                validation::compared(self.pending@[j], self.pending@[i]);
+            }
             self.removable(root, i);
             assert forall|j: int| 0 <= j < t.len() implies t[j] != root by {
                 if j < i { assert(t[j] == self.pending@[j]); }
-                else { assert(t[j] == self.pending@[j + 1]); }
+                else {
+                    assert(t[j] == self.pending@[j + 1]);
+                    validation::compared(self.pending@[i], self.pending@[j + 1]);
+                }
             }
             assert forall|r: RegisteredRoot| #[trigger] t.contains(r) implies self.pending@.contains(r) by {
                 let j = choose|j: int| 0 <= j < t.len() && t[j] == r;
                 assert(t[j] == self.pending@[if j < i { j } else { j + 1 }]);
             }
-            assert forall|j: int, k: int| 0 <= j < k < t.len() implies t[j] != t[k] by {
+            assert forall|j: int, k: int| 0 <= j < k < t.len() implies
+                precedes(#[trigger] t[j], #[trigger] t[k]) by {
                 let x = if j < i { j } else { j + 1 };
                 let y = if k < i { k } else { k + 1 };
                 assert(t[j] == self.pending@[x] && t[k] == self.pending@[y]);
-                assert(self.pending@[x] != self.pending@[y]);
             }
         } else {
             assert forall|j: int| !self.pending_at(root, j) by {}
@@ -498,19 +404,15 @@ impl RootRegister {
                 if next.first_at(root.0, i) { self.position_of(i); }
             }
         }
-        if next.pending@ != self.pending@ {
-            assert(next.pending@ == self.pending@.push(root));
-            assert forall|i: int, j: int| 0 <= i < j < next.pending@.len() implies
-                next.pending@[i] != next.pending@[j] by {
-                assert(next.pending@[i] == self.pending@[i]);
-                if j < self.pending@.len() { assert(next.pending@[j] == self.pending@[j]); }
+        assert forall|i: int, j: int| 0 <= i < next.pending@.len() && 0 <= j < next.covered@.len() implies
+            next.pending@[i] != next.covered@[j].root by {
+            let r = next.pending@[i];
+            assert(next.withheld(r));
+            self.position_of(j);
+            if self.withheld(r) {
+                let k = choose|k: int| 0 <= k < self.pending@.len() && self.pending@[k] == r;
+                assert(self.pending@[k] != self.covered@[j].root);
             }
-            assert forall|i: int, j: int| 0 <= i < next.pending@.len() && 0 <= j < next.covered@.len() implies
-                next.pending@[i] != next.covered@[j].root by {
-                if i < self.pending@.len() { assert(next.pending@[i] == self.pending@[i]); }
-                else { self.position_of(j); }
-            }
-            assert(next.pending@[self.pending@.len() as int] == root);
         }
     }
 
@@ -550,8 +452,9 @@ impl RootRegister {
                 if i < n { assert(next.covered@[i] == self.covered@[i]); }
             }
             assert forall|i: int, j: int| 0 <= i < j < next.covered@.len() implies
-                #[trigger] next.covered@[i].root.0 != #[trigger] next.covered@[j].root.0 by {
+                #[trigger] next.covered@[i].root.0 < #[trigger] next.covered@[j].root.0 by {
                 assert(next.covered@[i] == self.covered@[i]);
+                assert(self.covered@[i].root.0 <= root.0);
                 if j < n { assert(next.covered@[j] == self.covered@[j]); }
             }
             assert forall|i: int, j: int| 0 <= i < next.pending@.len() && 0 <= j < next.covered@.len() implies
@@ -687,8 +590,6 @@ impl RootRegister {
         self.epoch = epoch;
     }
 
-    // The old register already proved its pending identities distinct.
-    // Copy each requested survivor once, suppressing only an exact winner.
     #[cfg_attr(verus_keep_ghost, verus_spec(
         requires self.consistent(), old(next).consistent(), old(next).pending@.len() == 0,
             btree_set_inv(required),
@@ -696,12 +597,8 @@ impl RootRegister {
             final(next).consistent(), final(next).covered@ == old(next).covered@,
             final(next).epoch == old(next).epoch,
             final(next).first_split_scan == old(next).first_split_scan,
-            final(next).pending@ == self.pending@.filter(Self::pending_filter(final(next).covered@,
-                Self::requested(required@, newest, staging))),
-            self.covered@ == final(next).covered@ && self.settled_holds(required@, newest, staging)
-                ==> final(next).pending@ == self.pending@,
             forall|r: RegisteredRoot| #[trigger] final(next).withheld(r) ==
-                (Self::requested(required@, newest, staging).contains(r) &&
+                (Self::requested(required@, newest, staging, r) &&
                     self.withheld(r) && final(next).lookup(r).is_none()),
     ))]
     fn carry_pending(
@@ -709,12 +606,7 @@ impl RootRegister {
         newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
     ) {
         #[cfg(verus_keep_ghost)]
-        proof! {
-            super::projection::key_order();
-            assert(self.pending@.take(0).filter(Self::pending_filter(next.covered@,
-                Self::requested(required@, newest, staging))) =~= Seq::<RegisteredRoot>::empty());
-            assert(next.pending@ =~= Seq::<RegisteredRoot>::empty());
-        }
+        proof! { super::projection::key_order(); }
         let mut i = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
@@ -722,9 +614,9 @@ impl RootRegister {
                 next.covered@ == old(next).covered@, next.epoch == old(next).epoch,
                 next.first_split_scan == old(next).first_split_scan,
                 btree_set_inv(required), obeys_cmp::<u64>(), obeys_cmp_concrete_eq::<u64>(),
-                self.filtered(*next, Self::requested(required@, newest, staging), i as int),
-                self.covered@ == next.covered@ && self.settled_holds(required@, newest, staging)
-                    ==> next.pending@ == self.pending@.take(i as int),
+                forall|r: RegisteredRoot| #[trigger] next.withheld(r) ==
+                    (Self::requested(required@, newest, staging, r) &&
+                        self.pending@.take(i as int).contains(r) && next.lookup(r).is_none()),
             decreases self.pending@.len() - i,
         ))]
         while i < self.pending.len() {
@@ -734,19 +626,17 @@ impl RootRegister {
             let needed = required.contains(&root.0);
             #[cfg(verus_keep_ghost)]
             proof! { lemma_btree_set_contains_ensures_if_obeys_cmp_concrete_eq(required, &root.0, needed); }
-            let wanted = needed || newest == Some(root) || staging == Some(root);
-            #[cfg(verus_keep_ghost)]
-            let mut inspected = verus_exec_expr! { Ghost(0nat) };
-            if wanted && next.publication(root, #[cfg(verus_keep_ghost)] &mut inspected).is_none() {
-                next.pending.push(root);
-            }
+            if needed || newest == Some(root) || staging == Some(root) { next.hold(root); }
             #[cfg(verus_keep_ghost)]
             proof! {
-                self.filter_step(&before@, next, Self::requested(required@, newest, staging), i as int);
-                if self.covered@ == next.covered@ && self.settled_holds(required@, newest, staging) {
-                    self.same_publications(&before@, root);
-                    assert(self.withheld(root));
-                    assert(self.pending@.take(i + 1) =~= self.pending@.take(i as int).push(root));
+                assert(self.pending@.take(i + 1) =~= self.pending@.take(i as int).push(root));
+                assert forall|r: RegisteredRoot| #[trigger] next.withheld(r) ==
+                    (Self::requested(required@, newest, staging, r) &&
+                        self.pending@.take(i + 1).contains(r) && next.lookup(r).is_none()) by {
+                    before@.same_publications(next, r);
+                    vstd::seq_lib::lemma_seq_contains_after_push(self.pending@.take(i as int), root, r);
+                    assert(before@.withheld(r) == (Self::requested(required@, newest, staging, r) &&
+                        self.pending@.take(i as int).contains(r) && before@.lookup(r).is_none()));
                 }
             }
             i += 1;
@@ -761,7 +651,6 @@ impl RootRegister {
         ensures
             self.advanced(out.0, epoch), out.0.consistent(), out.0.covered@ == covered@,
             out.0.settled_holds(required@, newest, staging),
-            out.0.pending@ == self.holds_in_order(epoch, covered@, required@, newest, staging),
             self.epoch == epoch && self.covered@ == covered@ && self.settled_holds(required@, newest, staging)
                 ==> out.0.pending@ == self.pending@,
             out.1 == match newest { Some(root) => out.0.occupant(root.0), None => None },
@@ -780,24 +669,10 @@ impl RootRegister {
         let winner = match newest { Some(root) => next.protect(root), None => None };
         #[cfg(verus_keep_ghost)]
         let selected = verus_exec_expr! { Ghost(next) };
-        if let Some(root) = staging { let _ = next.protect(root); }
+        if let Some(root) = staging { next.hold(root); }
         #[cfg(verus_keep_ghost)]
         proof! {
-            if self.epoch != epoch { assert(carried@.pending@ =~= Seq::<RegisteredRoot>::empty()); }
-            if let Some(root) = newest { carried@.protected_holds(&selected@, root); }
-            if let Some(root) = staging { selected@.protected_holds(&next, root); }
             if let Some(root) = newest { carried@.same_winner(&next, root.0); }
-            if self.epoch == epoch && self.covered@ == covered@ && self.settled_holds(required@, newest, staging) {
-                if let Some(root) = newest {
-                    self.same_publications(&carried@, root);
-                    assert(self.withheld(root) || self.lookup(root).is_some());
-                }
-                if let Some(root) = staging {
-                    self.same_publications(&selected@, root);
-                    assert(self.withheld(root) || self.lookup(root).is_some());
-                }
-                assert(next.pending@ == self.pending@);
-            }
             assert forall|r: RegisteredRoot| #[trigger] next.withheld(r) ==
                 (((self.epoch == epoch && self.withheld(r) && required@.contains(r.0))
                     || newest == Some(r) || staging == Some(r)) && next.lookup(r).is_none()) by {
@@ -805,6 +680,12 @@ impl RootRegister {
                 selected@.same_publications(&next, r);
                 assert(selected@.withheld(r) == (carried@.withheld(r) ||
                     (newest == Some(r) && carried@.lookup(r).is_none())));
+            }
+            if self.epoch == epoch && self.covered@ == covered@ && self.settled_holds(required@, newest, staging) {
+                assert forall|r: RegisteredRoot| #[trigger] self.withheld(r) == #[trigger] next.withheld(r) by {
+                    self.same_publications(&next, r);
+                }
+                self.same_pending(&next);
             }
         }
         (next, winner)
@@ -903,33 +784,80 @@ impl RootRegister {
         None
     }
 
+    /// Withhold a root's files unless it is already published. The hold
+    /// goes to its one place in the stored list, and a repeat changes nothing.
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        requires winner == old(self).occupant(root.0),
+        requires old(self).consistent(),
         ensures
+            final(self).consistent(),
+            old(self).staged(*final(self), old(self).epoch, root),
             final(self).covered@ == old(self).covered@,
-            final(self).pending@ == old(self).protected_pending(root),
             final(self).epoch == old(self).epoch,
             final(self).first_split_scan == old(self).first_split_scan,
+            forall|r: RegisteredRoot| #[trigger] final(self).withheld(r) ==
+                (old(self).withheld(r) || (r == root && old(self).lookup(root).is_none())),
     ))]
-    fn keep(&mut self, root: RegisteredRoot, winner: Option<RegisteredRoot>) {
-        if winner != Some(root) && self.pending_slot(root).is_none() {
-            self.pending.push(root);
+    fn hold(&mut self, root: RegisteredRoot) {
+        #[cfg(verus_keep_ghost)]
+        let mut inspected = verus_exec_expr! { Ghost(0nat) };
+        #[cfg(verus_keep_ghost)]
+        proof! { self.winner_at(root); }
+        if self.publication(root, #[cfg(verus_keep_ghost)] &mut inspected).is_some() { return; }
+        let mut i = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                i <= self.pending@.len(), *self == *old(self),
+                forall|k: int| 0 <= k < i ==> precedes(#[trigger] self.pending@[k], root),
+            decreases self.pending@.len() - i,
+        ))]
+        while i < self.pending.len() && before(self.pending[i], root) { i += 1; }
+        if i < self.pending.len() && !before(root, self.pending[i]) {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                validation::compared(self.pending@[i as int], root);
+                assert(self.pending@[i as int] == root);
+                assert(self.withheld(root));
+            }
+            return;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|k: int| i <= k < self.pending@.len() implies
+                precedes(root, #[trigger] self.pending@[k]) by {
+                if k > i { validation::chained(root, self.pending@[i as int], self.pending@[k]); }
+            }
+            validation::placed(self.pending@, i as int, root);
+        }
+        self.pending.insert(i, root);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|r: RegisteredRoot| #[trigger] self.withheld(r) ==
+                (old(self).withheld(r) || r == root) by {
+                assert(self.pending@.contains(r) == (old(self).pending@.contains(r) || r == root));
+            }
+            old(self).stage_consistent(self, old(self).epoch, root);
         }
     }
 
     /// Every staging decision retains a rival's files without publishing it.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == old(self).occupant(root.0),
-        old(self).staged(*final(self), old(self).epoch, root),
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).consistent(),
+        ensures
+            final(self).consistent(), out == old(self).occupant(root.0),
+            final(self).covered@ == old(self).covered@,
+            final(self).epoch == old(self).epoch,
+            final(self).first_split_scan == old(self).first_split_scan,
+            forall|r: RegisteredRoot| #[trigger] final(self).withheld(r) ==
+                (old(self).withheld(r) || (r == root && old(self).lookup(root).is_none())),
     ))]
-    pub(super) fn protect(&mut self, root: RegisteredRoot) -> Option<RegisteredRoot> {
+    fn protect(&mut self, root: RegisteredRoot) -> Option<RegisteredRoot> {
         let winner = self.winner(root.0, false).unwrap();
-        self.keep(root, winner);
+        self.hold(root);
         winner
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires old(self).epoch <= epoch,
+        requires old(self).epoch <= epoch, old(self).consistent(),
         ensures
             out.is_none() == old(self).newer(root.0),
             out.is_none() ==> *final(self) == *old(self),
@@ -938,8 +866,14 @@ impl RootRegister {
     ))]
     pub(super) fn stage(&mut self, epoch: u64, root: RegisteredRoot) -> Option<RegisteredRoot> {
         let Ok(winner) = self.winner(root.0, true) else { return None; };
-        self.keep(root, winner);
+        self.hold(root);
+        #[cfg(verus_keep_ghost)]
+        let held = verus_exec_expr! { Ghost(*self) };
         self.advance(epoch);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|r: RegisteredRoot| #[trigger] self.withheld(r) == held@.withheld(r) by {}
+        }
         Some(winner.unwrap_or(root))
     }
 

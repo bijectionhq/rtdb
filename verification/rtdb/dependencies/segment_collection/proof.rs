@@ -321,6 +321,10 @@ fn independent_writers(
         winners::independent(prior.covered@, prior.epoch == epoch,
             winners::demands(required@, newest, staging), left.covered@, right.covered@,
             first.covered@, second.covered@);
+        assert forall|r: RegisteredRoot| #[trigger] first.withheld(r) == #[trigger] second.withheld(r) by {
+            first.same_publications(&second, r);
+        }
+        first.same_pending(&second);
         if let Some(root) = newest { first.same_winner(&second, root.0); }
     }
     (first, second, reply, answer)
@@ -443,6 +447,10 @@ fn losing_writer(
         writer_residual(left.covered@, right.covered@);
         winners::independent(prior.covered@, prior.epoch == epoch, wanted,
             left.covered@, right.covered@, first.covered@, second.covered@);
+        assert forall|r: RegisteredRoot| #[trigger] first.withheld(r) == #[trigger] second.withheld(r) by {
+            first.same_publications(&second, r);
+        }
+        first.same_pending(&second);
         first.same_holds(&held, required@, newest, staging);
     }
     let (next, answer) = held.for_writer(epoch, right, newest, staging, required);
@@ -462,7 +470,7 @@ fn losing_writer(
 /// brings its own uploads and required positions. Both resume the
 /// installed seals first. If the later one lands first, the earlier one
 /// is fenced. If the earlier one lands first, the later one overwrites
-/// it with the winners, holds, scan and reply it would have stored alone.
+/// it with the same register and reply it would have stored alone.
 fn rival_takeovers(
     prior: &register::RootRegister, left: &mut coverage::RootHistory, right: &mut coverage::RootHistory,
     lower: u64, epoch: u64,
@@ -475,10 +483,7 @@ fn rival_takeovers(
         coverage::ordered(old(left).covered@), coverage::ordered(old(right).covered@),
         catalog_queries(old(left).covered@, old(right).covered@),
     ensures
-        out.0.epoch == epoch, out.1.epoch == epoch, out.1.epoch > lower,
-        out.0.first_split_scan == out.1.first_split_scan, out.0.pending@ == out.1.pending@,
-        forall|at: u64| #[trigger] coverage::lookup(out.0.covered@, at) == #[trigger] coverage::lookup(out.1.covered@, at),
-        out.2 == out.3,
+        out.0.epoch == epoch, epoch > lower, out.0.same(out.1), out.2 == out.3,
 {
     let ghost (opened_left, opened_right) = (*left, *right);
     proof { prior.resume_input(left); prior.resume_input(right); }
@@ -505,7 +510,10 @@ fn rival_takeovers(
         winners::superseded(prior.covered@, left.covered@, right.covered@,
             winners::demands(before@, early.0, early.1), winners::demands(required@, newest, staging),
             first.covered@, second.covered@, direct.covered@);
-        first.takeover_holds(prior, epoch, second.covered@, direct.covered@, required@, newest, staging);
+        assert forall|r: RegisteredRoot| #[trigger] second.withheld(r) == #[trigger] direct.withheld(r) by {
+            second.same_publications(&direct, r);
+        }
+        second.same_pending(&direct);
         if let Some(root) = newest {
             second.winner_record(root.0);
             direct.winner_record(root.0);
@@ -541,8 +549,7 @@ fn writer_retry(
                     || newest == Some(r) || staging == Some(r)) && book.lookup(r).is_none())
         },
 {
-    let mut payload = Ghost(0nat);
-    if !prior.valid_entries(&mut payload) || !prior.permits(epoch) { return None; }
+    if !prior.valid_entries() || !prior.permits(epoch) { return None; }
     let history = checkpoint.open(through)?;
     let (book, reply) = prior.for_writer(epoch, &history, newest, staging, required);
     let recovered = registered_recovery(&book, checkpoint, through).unwrap();
@@ -604,13 +611,12 @@ fn boundary_retry(
             None => candidate == checkpoint.root,
         },
 {
-    let mut payload = Ghost(0nat);
-    if !register.valid_entries(&mut payload) { return None; }
+    if !register.valid_entries() { return None; }
     if !register.permits(epoch) { return None; }
     let staged = register.stage(epoch, root)?;
     let ghost protected = *register;
     proof { old(register).stage_consistent(&protected, epoch, root); }
-    let staged_valid = register.valid_entries(&mut payload);
+    let staged_valid = register.valid_entries();
     assert(staged_valid);
     let record = CoveredRoot::from_checkpoint(database, root, checkpoint)?;
     let installed = register.boundary(epoch, record, true).unwrap();
@@ -620,7 +626,7 @@ fn boundary_retry(
         protected.may_retry(&landed, epoch, record);
         assert(installed == staged);
     }
-    let installed_valid = register.valid_entries(&mut payload);
+    let installed_valid = register.valid_entries();
     assert(installed_valid);
     let reply = register.boundary(epoch, record, true).unwrap();
     proof {
@@ -663,8 +669,7 @@ fn installed_checkpoint(
         },
 {
     let record = CoveredRoot::from_checkpoint(database, root, checkpoint)?;
-    let mut payload = Ghost(0nat);
-    if !register.valid_entries(&mut payload) || !register.permits(epoch) { return None; }
+    if !register.valid_entries() || !register.permits(epoch) { return None; }
     let winner = if park {
         register.park(epoch, record);
         root
@@ -673,7 +678,7 @@ fn installed_checkpoint(
         proof { old(register).promotion_consistent(register, epoch, record); }
         held
     };
-    let valid = register.valid_entries(&mut payload);
+    let valid = register.valid_entries();
     assert(valid);
     let mut inspected = Ghost(0nat);
     let admitted = register.published_image(winner, &candidate, &mut inspected).is_some();
@@ -825,7 +830,7 @@ fn widening_witness(left: [u8; 32], right: [u8; 32])
 
 /// An opening and its observed register may arrive from independent
 /// persistence. Check both before using either. A retry sees precisely
-/// the same ordered evidence, even when the register was unsorted.
+/// the same ordered evidence.
 fn registered_recovery(
     register: &register::RootRegister, checkpoint: &coverage::RootCheckpoint, through: u64,
 ) -> (out: Option<coverage::RootHistory>)
@@ -842,8 +847,7 @@ fn registered_recovery(
         },
 {
     let mut history = checkpoint.open(through)?;
-    let mut payload = Ghost(0nat);
-    if !register.valid_entries(&mut payload) { return None; }
+    if !register.valid_entries() { return None; }
     let ghost opened = history;
     proof { register.resume_input(&history); }
     register.resume_seals(&mut history);

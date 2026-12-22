@@ -21,7 +21,7 @@ use crate::head_word as word;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(super) const FORMAT: u8 = 5;
+pub(super) const FORMAT: u8 = 6;
 
 #[cfg(verus_keep_ghost)]
 verus! {
