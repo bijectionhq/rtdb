@@ -31,13 +31,6 @@ struct MarkRegister {
     closed: bool,
 }
 
-/// What a raise to `to` leaves in a register that holds `erase`: `None` where the mark is closed below it. The mark is
-/// closed by one conditional write after the database's checked End, so an erase it does not cover can never land.
-fn raised(erase: Option<u64>, closed: bool, to: Option<u64>) -> Option<Option<u64>> {
-    if to <= erase { return Some(erase); }
-    if closed { None } else { Some(to) }
-}
-
 /// Passive single-writer register codec for `masking-mark/<domain>/<db>`.
 pub struct MaskingMarkRegisters<'a> {
     store: &'a RegisterStore,
@@ -119,7 +112,7 @@ impl<'a> MaskingMarkRegisters<'a> {
         for _ in 0..16 {
             let observed = read::<MarkRegister>(self.store, &key).await?;
             let (erase, is_closed) = observed.as_ref().map_or((None, false), |observed| (observed.value.erase, observed.value.closed));
-            let raised = raised(erase, is_closed, to.erase).ok_or_else(|| closed(db))?;
+            let raised = crate::mark_step::raised(erase, is_closed, to.erase).ok_or_else(|| closed(db))?;
             if observed.is_some() && raised == erase { return Ok(()) }
             let register = MarkRegister { erase: raised, closed: is_closed };
             if cas(self.store, &key, observed.as_ref().map(|observed| &observed.tag), &register).await?.applied().is_some() { return Ok(()) }

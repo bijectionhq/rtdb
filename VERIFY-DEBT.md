@@ -3147,3 +3147,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the Lean build of `RTDB.Read.WholeAnswer` and `RTDB`, and the census.
 - fix(query): one group has one hash, and a direct key comparison answers as SQL equality. Nothing was compiled, elaborated, proved or run.
   Owes the tests of `rtdb-query-operators`, Lean `RTDB.Query.KeyHash`, Verus `scalar_order` with its new control, and shell `page-exclusion` with its new mutant.
+- fix(erasure)!: an erase waits for a census counter that names its row, and raises `rtdb_erasure_census_key_erased_total` with the counter's name. Nothing was compiled, proved or run, except the text scan of the shell rules.
+  Owes `cargo test --locked -p rtdb-erasure -p rtdb-reclaim -p rtdb-fold-persisted`, and a mutant for the new rule of `deadline-copies`. No hosted test edits a register between an erase and its purge.
+  A replaced declaration leaves the history only at a later register edit (`with_edited_census`), so the operator needs two edits, the second after the history window. A floor raise that dropped it would need only one.
+  Not covered: the places a census group names, and a counter whose row an erase by unit emptied version by version.
+- verify(erase): the step of a masking mark and the head fence of the deadline sweep are leaf modules with Verus contracts (`mark_step.rs`, `head_fence.rs`, area `erase_fences`). Nothing was proved, elaborated, compiled or run.
+  Owes Verus `erase_fences` with its four controls, and `cargo test --locked -p rtdb-erase-ledger mark_step`. `Lifetime.lean` changed only in its header comment.
+  Of `Lifetime.Step` only `mark` is linked. `acknowledge` (`EraseInflight::require_acknowledged`) and `open_` (`read_masks`) are not.

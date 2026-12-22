@@ -86,9 +86,7 @@ class HistoryShellTests(ShellCase):
     def test_exact_unit_closure(self):
         for shell, law, original, mutant in (
             ('ledger-partition-follows-place', 'the Home mask register rejects unknown fields and joins the observed mark monotonically',
-             'if to <= erase { return Some(erase); }', ''),
-            ('ledger-partition-follows-place', 'the Home mask register rejects unknown fields and joins the observed mark monotonically',
-             'if closed { None } else { Some(to) }', 'Some(to)'),
+             'crate::mark_step::raised(erase, is_closed, to.erase).ok_or_else(|| closed(db))?', 'to.erase'),
             ('ledger-partition-follows-place', 'the Home mask register rejects unknown fields and joins the observed mark monotonically',
              'Some(mark) if mark.value.closed => return Err(closed(db)),', ''),
             ('lazy-mask-per-unit', 'fresh closure checks exact digests in the committed prefix',

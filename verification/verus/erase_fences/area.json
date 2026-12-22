@@ -1,0 +1,82 @@
+{
+  "summary": "The two durable steps an erase relies on after its commit: a masking mark never falls, covers what it is raised to and never moves once closed, and a head fences a staged deadline publication only by moving.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "caller_sources": [
+    "rust/crates/erase-ledger/src/masking_mark.rs",
+    "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
+  ],
+  "required_functions": {
+    "proof::mark::raised": "rust/crates/erase-ledger/src/mark_step.rs",
+    "proof::head::fences_publication": "rust/crates/row-deadlines/src/head_fence.rs",
+    "proof::an_acknowledged_erase_stays_marked": "verification/verus/erase_fences/proof.rs",
+    "proof::a_fenced_publication_never_lands": "verification/verus/erase_fences/proof.rs"
+  },
+  "controls": {
+    "lower_a_mark": {
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/mark_step.rs",
+          "find": "(Some(erase), Some(to)) => to <= erase,",
+          "replace": "(Some(erase), Some(to)) => to == erase,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/mark_step.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "raise_a_closed_mark": {
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/mark_step.rs",
+          "find": "if closed { None } else { Some(to) }",
+          "replace": "Some(to)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/mark_step.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_an_unraised_mark": {
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/mark_step.rs",
+          "find": "(None, Some(_)) => false,",
+          "replace": "(None, Some(_)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/mark_step.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_an_unmoved_head": {
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/head_fence.rs",
+          "find": "-> bool { before < after }",
+          "replace": "-> bool { before <= after }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/head_fence.rs",
+          "function": "fences_publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

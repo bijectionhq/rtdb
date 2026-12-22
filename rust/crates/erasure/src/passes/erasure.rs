@@ -588,6 +588,9 @@ pub enum ErasureIncident {
     /// Within [`DEADLINE_MARGIN`] of `erase_by`, `database` still stores a catalog image, a census page or an upload that
     /// the erase at `position` of `issuer` covers. `held` and `code` are as for [`Self::FramesHeldLate`].
     ImagesHeldLate { issuer: Uuid, position: u64, database: Uuid, erase_by: Timestamp, held: images::ImagesHeld, code: Option<String> },
+    /// The census declaration of `database` names, in the counter `counter`, the key of a row the erase at `position` of
+    /// `issuer` erased. The erase stays pending until an operator replaces the declaration.
+    CensusKeyErased { issuer: Uuid, position: u64, database: Uuid, counter: String },
 }
 
 /// The family window one pass claims before its first rewrite (SHARD-v2 R53,
@@ -685,6 +688,11 @@ impl ErasureIncident {
                 tracing::error!(metric = IncidentKind::ImagesHeldLate.metric(), %issuer, position, %database, erase_by = erase_by.0,
                     ?held, ?code, "Stored state an erase covers is not destroyed within the margin of its deadline");
                 (IncidentKind::ImagesHeldLate, Some(*database))
+            }
+            Self::CensusKeyErased { issuer, position, database, counter } => {
+                tracing::error!(metric = IncidentKind::CensusKeyErased.metric(), %issuer, position, %database, %counter,
+                    "A census counter names an erased row, so the erase waits. Replace the census register without it, and edit the register once more after the history window");
+                (IncidentKind::CensusKeyErased, Some(*database))
             }
         };
         erasure_incidents::record(incidents, kind, database, format!("{self:?}"));

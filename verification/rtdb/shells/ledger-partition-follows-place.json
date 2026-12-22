@@ -5,7 +5,7 @@
         "rust/crates/erase-ledger/src/masking_mark.rs"
       ],
       "require": {
-        "the Home mask register rejects unknown fields and joins the observed mark monotonically": "\\#\\[serde\\(deny_unknown_fields\\)\\]\\s+struct\\s+MarkRegister\\s+\\{[\\s\\S]*?if to <= erase \\{ return Some\\(erase\\); \\}\\s+if closed \\{ None \\} else \\{ Some\\(to\\) \\}[\\s\\S]*?pub async fn open_masking_mark[\\s\\S]*?Some\\(mark\\) if mark\\.value\\.closed => return Err\\(closed\\(db\\)\\),[\\s\\S]*?pub async fn advance_masking_mark[\\s\\S]*?let\\s+observed\\s+=\\s+read::<MarkRegister>\\(self\\.store,\\s+\\&key\\)\\.await\\?;[\\s\\S]*?let\\s+raised\\s+=\\s+raised\\(erase,\\s+is_closed,\\s+to\\.erase\\)\\.ok_or_else[\\s\\S]*?if\\s+cas\\(self\\.store,\\s+\\&key,\\s+observed\\.as_ref\\(\\)\\.map\\(\\|observed\\|\\s+\\&observed\\.tag\\),\\s+\\&register\\)\\.await\\?\\.applied\\(\\)\\.is_some\\(\\)"
+        "the Home mask register rejects unknown fields and joins the observed mark monotonically": "\\#\\[serde\\(deny_unknown_fields\\)\\]\\s+struct\\s+MarkRegister\\s+\\{[\\s\\S]*?pub async fn open_masking_mark[\\s\\S]*?Some\\(mark\\) if mark\\.value\\.closed => return Err\\(closed\\(db\\)\\),[\\s\\S]*?pub async fn advance_masking_mark[\\s\\S]*?let\\s+observed\\s+=\\s+read::<MarkRegister>\\(self\\.store,\\s+\\&key\\)\\.await\\?;[\\s\\S]*?let\\s+raised\\s+=\\s+crate::mark_step::raised\\(erase,\\s+is_closed,\\s+to\\.erase\\)\\.ok_or_else[\\s\\S]*?if\\s+cas\\(self\\.store,\\s+\\&key,\\s+observed\\.as_ref\\(\\)\\.map\\(\\|observed\\|\\s+\\&observed\\.tag\\),\\s+\\&register\\)\\.await\\?\\.applied\\(\\)\\.is_some\\(\\)"
       }
     }
   ]

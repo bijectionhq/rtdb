@@ -362,6 +362,12 @@ impl DbHead {
             .unwrap_or_else(|| self.census_register())
     }
 
+    /// Every census declaration this head stores: its history and the one its filtered birth was counted under.
+    pub fn census_declarations(&self) -> impl Iterator<Item = &rtdb_format::census::CensusRegister> {
+        self.census().history.iter().map(|entry| &entry.register)
+            .chain(self.filtered_birth_census().map(|birth| birth.aggregate.register()))
+    }
+
     pub fn census_aggregate(&self) -> &crate::census::Aggregate { self.census_fold().aggregate() }
 
     pub fn census_fold(&self) -> &crate::census::CensusFold { self.index.live.census() }

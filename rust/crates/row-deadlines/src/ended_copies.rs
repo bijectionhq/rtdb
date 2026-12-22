@@ -30,9 +30,6 @@ use super::{
 /// The stored objects of one database's index, listed before its head was moved.
 pub struct StoredIndex(Vec<String>);
 
-/// Whether a head that moved from `before` to `after` closes every publication staged at or below `before`.
-pub fn fences_publication(before: u64, after: u64) -> bool { before < after }
-
 impl RowDeadlineIndex<'_> {
     /// Lists every page and root, before the caller moves the head.
     pub async fn list_stored(&self) -> Result<StoredIndex> {
@@ -255,11 +252,5 @@ mod tests {
         let stored = index.list_stored().await.unwrap();
         index.delete_unreached(stored, trimmed, None).await.unwrap();
         assert!(!stores(&objects, b"erased-place").await);
-    }
-
-    #[test]
-    fn only_a_moved_head_fences_a_publication() {
-        assert!(fences_publication(4, 5));
-        assert!(!fences_publication(5, 5));
     }
 }

@@ -957,6 +957,16 @@ rule PurgeWaitsForDeadlineCopies {
         (for copy in member.row_deadline_copies: not copy.names_row_erased_by(erase))
 }
 
+rule PurgeWaitsForCensusKeys {
+    -- A census counter names the key of the row it counts, and a declaration stays in the history of every kept root.
+    -- A declaration is the operator's configuration, so no pass edits it. An erase that names the row whole keeps its review owed (ImagesHeld::CensusKey) and raises rtdb_erasure_census_key_erased_total with the counter's name, never its key.
+    -- The operator replaces the register without the counter. The replaced declaration leaves the history at a later register edit, once the read floor passed it.
+    -- A row written again under the key does not lift the hold.
+    when: MemberImagesRetired(member, erase)
+    ensures:
+        (for counter in member.kept_census_counters: not erase.names_whole(counter.row))
+}
+
 -- A restore or raised history floor advances the redemption floor for held answer addresses.
 -- Collection retires older held answers through its object retirement authority.
 -- Family purge uses the same authority to retire reached answer ranges and recognized records issued under the obsolete held-image attachment premise.

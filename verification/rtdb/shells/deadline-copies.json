@@ -25,7 +25,8 @@
         "rust/crates/erasure/src/passes/erasure/images.rs"
       ],
       "require": {
-        "a member retires its images only once its ended deadline copies are gone": "if\\s+!self\\.storage\\.clear_ended_deadlines\\(member,\\s+log,\\s+kept\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::Deadlines,\\s+entry\\.erase_by,\\s+now\\)\\);\\s+(?://[^\\n]*\\s+)*\\}"
+        "a member retires its images only once its ended deadline copies are gone": "if\\s+!self\\.storage\\.clear_ended_deadlines\\(member,\\s+log,\\s+kept\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::Deadlines,\\s+entry\\.erase_by,\\s+now\\)\\);\\s+(?://[^\\n]*\\s+)*\\}",
+        "a member retires its images only once no kept census declaration names an erased row": "if\\s+kept\\.is_some\\(\\)\\s+\\&\\&\\s+self\\.census_names_erased\\(member,\\s+issuer,\\s+position\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::CensusKey,\\s+entry\\.erase_by,\\s+now\\)\\);\\s+\\}"
       }
     },
     {
