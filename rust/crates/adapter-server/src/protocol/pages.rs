@@ -476,15 +476,19 @@ pub fn feed_pin_replaced(database: DatabaseId, from: u64) -> Reason {
     cursor_expired(proto::Cut { database_id: to_wire(database), position: from, time_micros: None }, None)
 }
 
+pub(crate) fn restore_marker(restore: rtdb_database::feeds::ExpiredRestore) -> proto::ChangesRestored {
+    proto::ChangesRestored {
+        cap: Some(restore.cap),
+        at: Some(restore.at),
+        cap_time_micros: restore.cap_time.map(|time| time.0),
+    }
+}
+
 /// The refusal of a cursor below the floor, with the newest restore it missed, or the confirmation that it missed none.
 pub fn cursor_expired(floor: proto::Cut, last_restore: Option<rtdb_database::feeds::ExpiredRestore>) -> Reason {
     use proto::refusal::cursor_expired::Restores;
     let restores = match last_restore {
-        Some(restore) => Restores::LastRestore(proto::ChangesRestored {
-            cap: Some(restore.cap),
-            at: Some(restore.at),
-            cap_time_micros: restore.cap_time.map(|time| time.0),
-        }),
+        Some(restore) => Restores::LastRestore(restore_marker(restore)),
         None => Restores::NoRestore(proto::Empty {}),
     };
     Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(floor), restores: Some(restores) })

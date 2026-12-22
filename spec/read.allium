@@ -2265,6 +2265,8 @@ surface ReadSurface {
 -- D5 evidence carries the maximum admitted custody-sequencer version, including observed zero.
 -- No examined input gives no observation.
 -- The critical placed dependency arm refuses typed before any client floor changes.
+-- An owner counter page and an expired owner counter cursor project the same captured restore.
+-- Both omit the cap instant at position zero and at an untimed positive position.
 -- Clients refuse an unsupported critical placed dependency before exposing a witness invalidation, place census, family member page, owner counter page or refusal to the caller.
 -- This includes refusal details carried by gRPC status and each examined registry owner within a refusal.
 -- Refusals include each examined registry owner and the observation accumulated before refusal.

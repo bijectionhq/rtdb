@@ -998,6 +998,9 @@ rust/crates/typed/src/changes.rs	restore_spans	verus	keep	r-w1-core	Restore memb
 rust/crates/typed-memory/src/memory/deadlines.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 rust/crates/cell/src/lifecycle/seats/fork.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 rust/crates/cell/src/head_access/row_deadlines.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+rust/crates/database/src/serving/owner_counters.rs	restore_spans	verus	keep	r-w1-core	Restore cap projection for owner counter pages and cursor expiry [N-T, A9]	design	active
+rust/crates/adapter-server/src/data/service/owner_counters.rs	restore_spans	verus	keep	r-w1-core	Restore cap projection for owner counter pages and cursor expiry [N-T, A9]	design	active
+rust/crates/adapter-server/src/protocol/pages.rs	restore_spans	verus	keep	r-w1-core	Restore cap projection for owner counter pages and cursor expiry [N-T, A9]	design	active
 rust/crates/adapter-server/src/cell/heads/route/seal_history.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 rust/crates/value/src/coord/line.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 rust/crates/value/src/timestamp.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active

@@ -8,6 +8,22 @@
     },
     {
       "paths": [
+        "rust/crates/adapter-server/src/data/service/owner_counters.rs"
+      ],
+      "require": {
+        "owner counter pages and expired cursors share the captured cap instant": "fn\\s+counter_restore\\(mark:\\s+rtdb_history::lineage::RestoreMark\\)\\s+\\->\\s+rtdb_database::feeds::ExpiredRestore\\s+\\{\\s+rtdb_database::feeds::ExpiredRestore\\s+\\{\\s+cap:\\s+mark\\.position,\\s+at:\\s+mark\\.at,\\s+cap_time:\\s+mark\\.cap_time_micros\\(\\)\\.map\\(rtdb_value::timestamp::Timestamp\\),\\s+\\}\\s+\\}[\\s\\S]*?let\\s+last_restore\\s+=\\s+held\\.last_restore\\.map\\(counter_restore\\);[\\s\\S]*?return\\s+Err\\(refused\\(crate::protocol::pages::cursor_expired\\(\\s+proto::Cut\\s+\\{\\s+database_id:\\s+body\\.database_id,\\s+position:\\s+held\\.cut\\.basis\\.position\\(\\),\\s+time_micros:\\s+None,\\s+\\},\\s+last_restore,\\s+\\)\\)\\);[\\s\\S]*?last_restore:\\s+last_restore\\.map\\(crate::protocol::pages::restore_marker\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/pages.rs"
+      ],
+      "require": {
+        "the ordinary page and the cursor refusal render one marker": "pub\\(crate\\)\\s+fn\\s+restore_marker\\(restore:\\s+rtdb_database::feeds::ExpiredRestore\\)\\s+\\->\\s+proto::ChangesRestored\\s+\\{\\s+proto::ChangesRestored\\s+\\{\\s+cap:\\s+Some\\(restore\\.cap\\),\\s+at:\\s+Some\\(restore\\.at\\),\\s+cap_time_micros:\\s+restore\\.cap_time\\.map\\(\\|time\\|\\s+time\\.0\\),\\s+\\}\\s+\\}[\\s\\S]*?Some\\(restore\\)\\s+=>\\s+Restores::LastRestore\\(restore_marker\\(restore\\)\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/log/src/sealed_frame.rs"
       ],
       "require": {

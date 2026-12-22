@@ -7,6 +7,14 @@ use rtdb_value::labels::ReaderScope;
 
 use super::*;
 
+fn counter_restore(mark: rtdb_history::lineage::RestoreMark) -> rtdb_database::feeds::ExpiredRestore {
+    rtdb_database::feeds::ExpiredRestore {
+        cap: mark.position,
+        at: mark.at,
+        cap_time: mark.cap_time_micros().map(rtdb_value::timestamp::Timestamp),
+    }
+}
+
 impl DataService {
     pub(super) async fn owner_counter_page(
         &self,
@@ -78,6 +86,7 @@ impl DataService {
                 )
                 .await?
                 .map_err(pre)?;
+                let last_restore = held.last_restore.map(counter_restore);
                 let incarnation = held.incarnation.bytes();
                 if cursor.is_some_and(|cursor| {
                     cursor.incarnation.as_ref() != incarnation
@@ -92,12 +101,7 @@ impl DataService {
                             position: held.cut.basis.position(),
                             time_micros: None,
                         },
-                        held.last_restore
-                            .map(|restore| rtdb_database::feeds::ExpiredRestore {
-                                cap: restore.position,
-                                at: restore.at,
-                                cap_time: (restore.position != 0).then_some(restore.cap),
-                            }),
+                        last_restore,
                     )));
                 }
                 let continuation = match held.page.next.as_ref() {
@@ -131,11 +135,7 @@ impl DataService {
                         time_micros: Some(held.cut.system_time.0),
                     }),
                     owner_epoch: held.tenure.epoch,
-                    last_restore: held.last_restore.map(|restore| proto::ChangesRestored {
-                        cap: Some(restore.position),
-                        at: Some(restore.at),
-                        cap_time_micros: (restore.position != 0).then_some(restore.cap.0),
-                    }),
+                    last_restore: last_restore.map(crate::protocol::pages::restore_marker),
                     edep_evidence: edep::encode(held.erasure_dependency, edep::Opening::SingleLog)
                         .map_err(pre)?,
                     counters: held
@@ -156,5 +156,22 @@ impl DataService {
             },
             |mut client, request| async move { client.owner_counter_page(request).await },
         ).await
+    }
+}
+
+#[test]
+fn the_counter_page_and_an_expired_cursor_report_the_same_optional_cap_time() {
+    use crate::protocol::pages::{cursor_expired, restore_marker};
+    use proto::refusal::{Reason, cursor_expired::Restores};
+    use rtdb_history::lineage::RestoreMark;
+    use rtdb_value::timestamp::Timestamp;
+
+    for (position, cap, expected) in [(0, 5, None), (3, i64::MIN, None), (3, 5, Some(5))] {
+        let captured = counter_restore(RestoreMark { position, cap: Timestamp(cap), at: 7 });
+        let page = restore_marker(captured);
+        assert_eq!(page, proto::ChangesRestored { cap: Some(position), at: Some(7), cap_time_micros: expected });
+        let refusal = cursor_expired(proto::Cut::default(), Some(captured));
+        let Reason::CursorExpired(expired) = refusal else { panic!("expected an expired cursor") };
+        assert_eq!(expired.restores, Some(Restores::LastRestore(page)));
     }
 }
