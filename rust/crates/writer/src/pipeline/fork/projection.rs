@@ -40,8 +40,7 @@ pub(super) struct Projection<'a> {
 /// Every table of a whole state, written again into files of a new catalog, with the evidence that the files hold
 /// everything the state had live through the cut. [`Projection::rebuild`] alone forms one, and [`Rebuilt::write`] is the
 /// one way its root is written, so a projection that missed a table or a batch time has no root. The objects its catalog
-/// names are exactly those put for it here, in every table. The cold manifests that a kept `cold_index` names are not
-/// among them: they were stored before, by the head this state came from.
+/// names are exactly those put for it here, in every table, and its head names no archived run of the state it came from.
 pub(super) struct Rebuilt<'a> {
     empty: BoundedCatalog,
     catalog: BoundedCatalog,
@@ -54,9 +53,9 @@ impl Rebuilt<'_> {
     /// The version the root may claim.
     pub(super) fn frontier(&self) -> Version { Version(self.covered.through()) }
 
-    /// Writes the catalog pages under `meta` and returns the root they name.
+    /// Writes the catalog pages under `meta`, less the archive the files were rebuilt from, and returns the root they name.
     pub(super) async fn write(self, catalogs: &Catalogs, meta: &DbHead, through: Lsn) -> Result<(ObjectRef, BoundedCatalog)> {
-        let catalog = catalogs.checkpoint(&self.catalog, meta)?;
+        let catalog = catalogs.checkpoint(&self.catalog, &meta.rebuilt())?;
         let (keys, output) = self.units.publication(self.tag.clone());
         let written = write_root(&catalog, &self.empty, through, &output).await?;
         keys.publish().await?;
@@ -73,7 +72,7 @@ impl<'a> Projection<'a> {
     /// refused while one live row or batch time is in no file written here. A filtered one starts from a head with nothing
     /// live, which the flush's own decision checks, since a live row that the filter leaves out cannot be told from one
     /// that was lost. A whole image stays on `head`'s version line, so
-    /// each table keeps its latest erase, which its cold runs may still wait to settle. A filtered birth starts the child's
+    /// each table keeps its latest erase. A filtered birth starts the child's
     /// own line at a log position, where a version of the parent's line orders nothing, so it takes no erase over.
     pub(super) async fn rebuild(
         &self, head: &HeadState, mut selection: Selection<'_>, birth_version: Version, cut: Cut,
@@ -137,7 +136,7 @@ impl<'a> Projection<'a> {
             crate::errors::ROOT_COVERS_UNFLUSHED, "A rebuilt root would leave out a live row or batch time below its cut",
         ))?;
         let catalog = match filter {
-            None => catalog.with_erases_of(head.catalog(), head.meta.cold_index())?,
+            None => catalog.with_erases_of(head.catalog())?,
             Some(_) => catalog,
         };
         let mut named = BTreeSet::new();

@@ -32,6 +32,7 @@ mod missing_key;
 mod pins;
 mod principal_revocations;
 mod reaction_retirement;
+mod rebuilt;
 pub use reaction_retirement::{KeyedRetirement, ReactionRetirements, RecordedRevision, RetirementObservation};
 pub use principal_revocations::{PrincipalRevocationCheckpoint, TrustRevocations};
 mod reservation;

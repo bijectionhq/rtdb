@@ -272,7 +272,8 @@
 -- The same decision refuses that root while one live row or batch time that no erase hides is in no file of its own, so neither a table no flush ever wrote nor a row the walk did not return can be left out.
 -- Its catalog names exactly the objects stored for it, in every table and for the batch times.
 -- A filtered fork's birth starts from a head with no live row and no live batch time through its cut, and is refused otherwise.
--- A replacement's birth and a writerless boundary keep each table's latest erase, with or without a file of the table, so a cold manifest that erase has not settled still waits for its settlement and plans no index section (erasure.allium SettleColdErasure).
+-- A replacement's birth and a writerless boundary keep each table's latest erase, with or without a file of the table.
+-- A rebuilt root's files hold every selected version the state could read, archived ones included, under the caps, masks and filter in force, so its head names no archived run: a kept archive would bring back what those hid.
 -- A filtered fork's birth takes over none: it starts its own version line at a log position, below versions that an imported parent already used.
 -- A replay that meets a published root over such a kept batch time opens over it, and releases no log segment for that root.
 -- A root is appended only from a value formed after its object was put, and only while the claim on that object outlives the commit margin.

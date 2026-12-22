@@ -2296,6 +2296,8 @@ class WriterShellTests(ShellCase):
             ("predecessor, imported.birth_version().0, imported.root_publish.t_through.0,",
              "imported.predecessor().into_bytes(), imported.birth_version().0, point.cut.system_time.0,"),
         )
+        self.check_rejected_replacements(
+            "inherited-restore", "a rebuilt root names no archived run", "&meta.rebuilt()", ("meta",))
 
     def test_retained_segment_uses_the_same_stand_and_successor(self):
         for original, mutant in (

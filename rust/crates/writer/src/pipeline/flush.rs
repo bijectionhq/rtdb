@@ -3235,6 +3235,89 @@ mod publication_tests {
         }
     }
 
+    async fn compact_all(cell: &Cell, writer: &mut WriterCore) {
+        let token = tokio_util::sync::CancellationToken::new();
+        for _ in 0..8 {
+            let root = writer.flush_read().job_root().unwrap();
+            let requests = cell.jobs.compaction_requests(DATABASE, root).await.unwrap();
+            if requests.is_empty() { return; }
+            for request in requests {
+                let reply = cell.jobs.build_reply(&request, &token).await.unwrap();
+                writer.flush_writer().accept_job(&request, reply).await.unwrap();
+            }
+        }
+        panic!("compaction did not run out");
+    }
+
+    /// Compacts everything due, then offloads the aged runs of the test table to its cold archive.
+    async fn archive_aged_runs(cell: &Cell, writer: &mut WriterCore) {
+        compact_all(cell, writer).await;
+        let root = writer.flush_read().job_root().unwrap();
+        let request = cell.jobs.cold_offload_requests(DATABASE, root).await.unwrap().into_iter()
+            .find(|request| matches!(&request.job, JobKind::ColdOffload { table: offered } if *offered == table())).unwrap();
+        let reply = cell.jobs.build_reply(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap();
+        assert_eq!(writer.flush_writer().accept_job(&request, reply).await.unwrap(), Some(Decision::Applied));
+    }
+
+    /// The parent archived the first version of two rows, and the child selects one. Its root names no archived run, and its
+    /// own files hold the selected row's first version, which only the archive held.
+    #[tokio::test]
+    async fn a_filtered_fork_holds_the_archived_versions_it_selects_and_no_other() {
+        use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::{filtered_fork_rows, history::ForkFrom, whole_rows_at_cut}};
+        use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry};
+        use rtdb_tx::transact::RowEffect;
+        use rtdb_value::{id::EntityId, place::{Selector, row_key}};
+        use crate::test_support::CHILD;
+
+        const DAY: i64 = 86_400_000_000;
+        let at_place = |key: u8, place: &[u8], text: &str| {
+            let mut write = put(key, 1, text);
+            let RowEffect::Put { rows, .. } = &mut write.then.rows[0] else { unreachable!() };
+            rows[0].id = EntityId::Binary(row_key(place, &[1]));
+            write
+        };
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut parent = cell.writer(DATABASE, 1).await;
+        parent.set_history_window(Duration::from_secs(90 * 86_400)).await.unwrap();
+        cell.at(10 * DAY);
+        parent.apply_transaction(&at_place(1, b"left", "first")).await.unwrap();
+        parent.apply_transaction(&at_place(2, b"right", "first")).await.unwrap();
+        cell.at(11 * DAY);
+        parent.apply_transaction(&at_place(3, b"left", "second")).await.unwrap();
+        parent.apply_transaction(&at_place(4, b"right", "second")).await.unwrap();
+        parent.flush_writer().flush().await.unwrap().unwrap();
+        cell.at(40 * DAY);
+        parent.apply_transaction(&at_place(5, b"right", "fresh")).await.unwrap();
+        cell.at(40 * DAY + 120_000_000);
+        parent.flush_writer().flush().await.unwrap().unwrap();
+        archive_aged_runs(&cell, &mut parent).await;
+        let cut = parent.head().cut();
+        parent.flush_writer().park().await.unwrap();
+
+        let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
+        assert!(parked.head().cold_archive(&table()).is_some());
+        let filter = ForkFilter::new(vec![ForkFilterEntry::new(table(), Selector::Family(b"left".to_vec()), None).unwrap()]).unwrap();
+        let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
+        let (position, time) = (cut.basis.position(), cut.system_time);
+        let selected = filtered_fork_rows(&parked.head(), &parked.buffers(), &memory, &table(), &filter, position, time).await.unwrap();
+        let bare = parked.head().clone().with_meta(Arc::new(parked.head().meta.rebuilt()));
+        let without = filtered_fork_rows(&bare, &parked.buffers(), &memory, &table(), &filter, position, time).await.unwrap();
+        assert!(without.row_count() < selected.row_count(), "the archive alone holds the first version");
+
+        let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(position)).await.unwrap();
+        let birth = parked.forks()
+            .filtered_birth(CHILD, &origin, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, &filter, cut, None).await.unwrap();
+        put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
+        cell.logs.observer(CHILD).adopt_fork(birth.root.clone(), birth.basis.clone()).await.unwrap();
+
+        let child = cell.reader(CHILD).await;
+        let head = child.head();
+        assert!(head.meta.cold_index().is_empty(), "an archived run holds the other row too");
+        let held = whole_rows_at_cut(&head, &child.buffers(), &memory, &table(), head.cut().basis.position(), head.cut().system_time).await.unwrap();
+        assert_eq!(held.row_count(), selected.row_count(), "every selected version once, and no other row's");
+    }
+
     /// A restore below an offloaded run rewrites no archive, so the archive still needs the restore's cap after every hot
     /// file was rewritten. The run holds the end of row 1's first version, which the restore undid.
     #[tokio::test]
@@ -3258,30 +3341,12 @@ mod publication_tests {
         cell.at(40 * DAY + 120_000_000);
         writer.flush_writer().flush().await.unwrap().unwrap();
 
-        let token = tokio_util::sync::CancellationToken::new();
-        let compact = async |writer: &mut WriterCore| {
-            for _ in 0..8 {
-                let root = writer.flush_read().job_root().unwrap();
-                let requests = cell.jobs.compaction_requests(DATABASE, root).await.unwrap();
-                if requests.is_empty() { return; }
-                for request in requests {
-                    let reply = cell.jobs.build_reply(&request, &token).await.unwrap();
-                    writer.flush_writer().accept_job(&request, reply).await.unwrap();
-                }
-            }
-            panic!("compaction did not run out");
-        };
-        compact(&mut writer).await;
-        let root = writer.flush_read().job_root().unwrap();
-        let request = cell.jobs.cold_offload_requests(DATABASE, root).await.unwrap().into_iter()
-            .find(|request| matches!(&request.job, JobKind::ColdOffload { table: offered } if *offered == table())).unwrap();
-        let reply = cell.jobs.build_reply(&request, &token).await.unwrap();
-        assert_eq!(writer.flush_writer().accept_job(&request, reply).await.unwrap(), Some(Decision::Applied));
+        archive_aged_runs(&cell, &mut writer).await;
         let archive = writer.head().cold_archive(&table()).cloned().expect("the ended version is archived");
 
         writer.forks().restore_to(kept.system_time).await.unwrap();
         let marker = writer.head().meta.last_restore_marker().unwrap();
-        compact(&mut writer).await;
+        compact_all(&cell, &mut writer).await;
         let hot = writer.head().catalog().tries(&table()).await.unwrap();
         assert!(hot.files().iter().all(|file| file.capped_at > marker), "no hot file needs the cap");
         assert_eq!(writer.head().cold_archive(&table()), Some(&archive));
