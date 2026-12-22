@@ -10,7 +10,7 @@
     {
       "paths": ["rust/crates/writer/src/pipeline.rs"],
       "require": {
-        "writer publishes the applied LSN from the installed state": "applied: tokio::sync::watch::Sender<Lsn>,[\\s\\S]*?let head = state\\.head;\\s*self\\.write_state\\.unpublished\\.set_live\\(state\\.transactions\\.head\\(\\)\\.live\\(\\)\\.live_batch_bytes\\(\\)\\);\\s*self\\.seat\\.phase\\.install\\(state\\);\\s*self\\.publish_exact_mirror\\(\\);\\s*let advanced = self\\.applied\\.send_if_modified\\(\\|applied\\| std::mem::replace\\(applied, head\\) != head\\);"
+        "writer publishes the applied LSN from the installed state": "let\\s*head\\s*=\\s*state\\.head;\\s*observed\\.serve\\(head\\)\\.await\\?;\\s*self\\.write_state\\.unpublished\\.set_live\\(state\\.transactions\\.head\\(\\)\\.live\\(\\)\\.live_batch_bytes\\(\\)\\);\\s*self\\.seat\\.phase\\.install\\(state\\);\\s*self\\.publish_exact_mirror\\(\\);\\s*let\\s*advanced\\s*=\\s*self\\.applied\\.send_if_modified\\(\\|applied\\|\\s*std::mem::replace\\(applied,\\s*head\\)\\s*!=\\s*head\\);"
       }
     },
     {

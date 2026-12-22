@@ -22,7 +22,7 @@
       ],
       "require": {
         "R105 a strict scan supports its sealed section cursor": "fn supports_section_cursor\\(shape: &Shape\\) -> bool \\{\\s*matches!\\(shape, Shape::Rows \\{ \\.\\. \\} \\| Shape::StrictScan \\{ \\.\\. \\}",
-        "R105 a strict scan continuation routes to the sealed cut": "\\(None, Some\\(after\\)\\) if matches!\\(query\\.shape, Some\\(Shape::Rows\\(_\\) \\| Shape::StrictScan\\(_\\)[^\\n]*\\)\\) =>\\s*CursorCut::Section\\(SealedSectionCursor::from_wire\\(after\\)\\?\\.cut\\(\\)\\),"
+        "R105 a strict scan continuation routes to the sealed cut": "\\(None,\\s*None, Some\\(after\\)\\) if matches!\\(query\\.shape, Some\\(Shape::Rows\\(_\\) \\| Shape::StrictScan\\(_\\)[^\\n]*\\)\\) =>\\s*CursorCut::Section\\(SealedSectionCursor::from_wire\\(after\\)\\?\\.cut\\(\\)\\),"
       }
     }
   ]

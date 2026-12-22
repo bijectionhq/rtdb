@@ -102,7 +102,7 @@
         "rust/crates/cell-membership/src/membership/control.rs"
       ],
       "require": {
-        "control queries project one current validated roster using post-read lease time": "let Some\\(roster\\) = records\\.read_control_roster\\(\\)\\.await\\? else \\{ return Ok\\(Vec::new\\(\\)\\); \\};\\s*let now = rtdb_cell_records::timing::wall_millis\\(wall\\);\\s*let live: Vec<_> = roster\\.value\\.live\\(now\\)\\s*\\.map\\(\\|member\\| ControlMember \\{ member, roster_revision: roster\\.tag\\.clone\\(\\) \\}\\)"
+        "control queries project one current validated roster using post-read lease time": "let Some\\(roster\\) = records\\.read_control_roster\\(\\)\\.await\\? else \\{ return Ok\\(Vec::new\\(\\)\\); \\};\\s*let now = rtdb_cell_records::timing::wall_millis\\(wall\\);\\s*(?://[^\\n]*\\n\\s*)*if\\s*matches!\\(query,\\s*ControlQuery::Ranked\\(ControlRank::Reclamation\\(_\\)\\)\\)\\s*&&\\s*records\\.read_control_roster\\(\\)\\.await\\?\\.is_none_or\\(\\|current\\|\\s*current\\.tag\\s*!=\\s*roster\\.tag\\)\\s*\\{\\s*return\\s*Ok\\(Vec::new\\(\\)\\);\\s*\\}\\s*let live: Vec<_> = roster\\.value\\.live\\(now\\)\\s*\\.map\\(\\|member\\| ControlMember \\{ member, roster_revision: roster\\.tag\\.clone\\(\\) \\}\\)"
       }
     },
     {
@@ -207,7 +207,7 @@
         "rust/crates/cell/src/agent/mover.rs"
       ],
       "require": {
-        "planned moves send only to the selected authenticated writer": "async fn hand_over\\([\\s\\S]*?let Some\\(fenced\\) = self\\.residency\\.acts\\(\\)\\.move_writer\\(Db\\(db_id\\.uuid\\(\\)\\), budget\\)\\.await\\?[\\s\\S]*?let request = Request::SealHandoff \\{ db_id, handed: fenced\\.version, last_writer: fenced\\.last_writer \\};\\s*match self\\.dialer\\.request_writer_peer\\(candidate, &request, budget\\)\\.await\\?",
+        "planned moves send only to the selected authenticated writer": "async fn hand_over\\([\\s\\S]*?let Some\\(fenced\\) = self\\.residency\\.acts\\(\\)\\.move_writer_for\\(Db\\(db_id\\.uuid\\(\\)\\),\\s*target, budget\\)\\.await\\?[\\s\\S]*?let request = Request::SealHandoff \\{ db_id, handed: fenced\\.version, last_writer: fenced\\.last_writer \\};\\s*match self\\.dialer\\.request_writer_peer\\(candidate, &request, budget\\)\\.await\\?",
         "maintenance forwarding binds the current Home writer and redirect node before sending": "async fn remote_peer\\([\\s\\S]*?budget\\.run\\(self\\.residency\\.remote_writer\\(db\\)\\)[\\s\\S]*?self\\.presence\\.writer_peer\\(self\\.residency\\.seats\\(\\)\\.cell\\(\\), writer, budget\\)\\.await[\\s\\S]*?let Some\\(candidate\\) = self\\.remote_peer\\(db, budget\\)\\.await\\?\\s*\\.filter\\(\\|candidate\\| candidate\\.node\\(\\)\\.as_str\\(\\) == node\\.as_str\\(\\)\\)[\\s\\S]*?let request = Request::Maintain \\{ db, work: work\\.clone\\(\\) \\};\\s*match self\\.dialer\\.request_writer_peer\\(&candidate, &request, budget\\)\\.await\\?"
       },
       "forbid": {
@@ -219,7 +219,7 @@
         "rust/crates/cell/src/agent/mover.rs"
       ],
       "require": {
-        "both follower relay paths use membership evidence for the actual read key": "async fn dial_read_follower\\([\\s\\S]*?let scope = self\\.followers\\.identity\\(\\)\\.scope\\(\\);\\s*let key = Db\\(db_id\\.uuid\\(\\)\\)\\.to_string\\(\\);[\\s\\S]*?for follower in self\\.presence\\.membership\\(\\)\\.resolve_followers\\(&scope, &key, now, width, ticket\\) \\{\\s*match self\\.followers\\.open_follower_adapter\\(&follower, proof, remote\\)\\.await"
+        "both follower relay paths use membership evidence for the actual read key": "async fn dial_read_follower\\([\\s\\S]*?let scope = self\\.followers\\.identity\\(\\)\\.scope\\(\\);\\s*let key = Db\\(db_id\\.uuid\\(\\)\\)\\.to_string\\(\\);[\\s\\S]*?let\\s*peers\\s*= self\\.presence\\.membership\\(\\)\\.resolve_followers\\(&scope, &key, now, prefix,\\s*rotation\\);\\s*tracing::debug!\\(width,\\s*eligible_prefix\\s*=\\s*peers\\.len\\(\\),\\s*\"Resolved\\s*read\\s*follower\\s*candidates\"\\);\\s*for\\s*follower\\s*in\\s*peers\\.into_iter\\(\\)\\.take\\(FOLLOWER_TRIES\\) \\{\\s*match self\\.followers\\.open_follower_adapter\\(&follower, proof, remote\\)\\.await"
       }
     },
     {
@@ -313,7 +313,7 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "the keeper handoff seal compares the pinned revision without rebasing over annex edits": "pub async fn seal_hot_at\\(&self, expected: HeadVersion\\)[\\s\\S]*?check_seal_predecessor\\(&observed\\.head, expected\\)\\?;[\\s\\S]*?self\\.heads\\.seal\\(self\\.seal_envelope\\(expected, next\\)\\)\\.await"
+        "the keeper handoff seal compares the pinned revision without rebasing over annex edits": "pub async fn seal_hot_at\\(&self, expected: HeadVersion\\)[\\s\\S]*?check_seal_predecessor\\(&observed\\.head, expected\\)\\?;[\\s\\S]*?self\\.heads\\.seal\\(envelope\\)\\.await"
       }
     },
     {

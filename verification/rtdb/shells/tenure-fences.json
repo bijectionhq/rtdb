@@ -166,7 +166,7 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "marking a ledger stamp compares the current writer epoch and the observed head version (R84 G3)": "pub async fn mark_lineage_stamp[\\s\\S]*?observed\\.writer_epoch != writer_epoch[\\s\\S]*?\\.lineage_stamps\\.insert\\(namespace\\)[\\s\\S]*?update_annex\\(&observed\\.head, annex\\)"
+        "marking a ledger stamp compares the current writer epoch and the observed head version (R84 G3)": "pub async fn mark_lineage_stamp[\\s\\S]*?observed\\.writer_epoch != writer_epoch[\\s\\S]*?\\.lineage_stamps\\.insert\\(namespace\\)[\\s\\S]*?if\\s*let\\s*Some\\(kept\\)\\s*=\\s*self\\.resend_annex\\(sends,\\s*&observed\\.head, annex\\)"
       }
     },
     {
@@ -346,7 +346,7 @@
         "rust/crates/cell-records/src/fences.rs"
       ],
       "require": {
-        "an ordinary enrollment rechecks the rebuild admission after writing its directory entries": "self\\.index\\(namespace, enrollment\\)\\.await\\?;\\s*let key = self\\.enrollment_key\\(namespace, enrollment\\)\\?;\\s*let value = HeldEnrollment::Entry \\{ write_id: Uuid::new_v4\\(\\), rebuild \\};\\s*self\\.store\\.create\\(&key, &value\\)\\.await\\.map_err\\(register_error\\)\\?;\\s*if rebuild\\.is_none\\(\\) \\{\\s*self\\.require_unfrozen\\(namespace\\)\\.await\\?;\\s*\\}",
+        "an ordinary enrollment rechecks the rebuild admission after writing its directory entries": "self\\.index\\(namespace, enrollment\\)\\.await\\?;\\s*let key = self\\.enrollment_key\\(namespace, enrollment\\)\\?;\\s*let value = HeldEnrollment::Entry \\{ write_id: Uuid::from_bytes\\(rtdb_effects::entropy::random_uuid_bytes\\(\\)\\), rebuild \\};\\s*self\\.store\\.create\\(&key, &value\\)\\.await\\.map_err\\(register_error\\)\\?;\\s*if rebuild\\.is_none\\(\\) \\{\\s*self\\.require_unfrozen\\(namespace\\)\\.await\\?;\\s*\\}",
         "a draining lineage refuses ordinary enrollment": "Some\\(Tagged \\{ value: rebuild::RebuildStatus::Draining \\{ \\.\\. \\}, \\.\\. \\}\\) => Err\\(registers_unavailable\\(\\)\\),",
         "the indexed census keeps every enrollment attempt of the lineage": "pub async fn indexed_enrollments\\([\\s\\S]*?self\\.complete_disposal_index\\(\\)\\.await\\?;[\\s\\S]*?if entry_namespace != wanted \\{ continue; \\}"
       }

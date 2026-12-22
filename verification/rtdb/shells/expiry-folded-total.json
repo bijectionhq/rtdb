@@ -70,7 +70,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/erasure.rs"
       ],
       "require": {
-        "a family resolution transfers only its current expired event into the same lowered effects": "(?s)let ended = events\\.iter\\(\\)\\s*\\.find\\(.*?\\.filter\\(\\|event\\| versions\\.contains\\(.*?if defined\\.def\\.expires && let Some\\(ended\\) = ended && let Some\\(event\\) = expired_put\\(&key, ended, at\\)\\? \\{\\s*for projection in rtdb_typed::index_projection::expiry_fold_projections\\(defined, at\\.0\\).*?let group = expiry_group\\(defined, projection, at, ended, &event\\)\\?;.*?for \\(projection, event\\) in expired.*?ops\\.extend\\(folded\\.into_iter\\(\\)\\.map\\(\\|\\(\\(table, place, projection\\), events\\)\\| LoweredOp::FoldExpired"
+        "a family resolution transfers only its current expired event into the same lowered effects": "(?s)let ended = rtdb_fold_persisted::persisted::selected_event\\(.*?\\.filter\\(\\|event\\| versions\\.contains\\(.*?if defined\\.def\\.expires && let Some\\(ended\\) = ended && let Some\\(event\\) = expired_put\\(&key, ended, at\\)\\? \\{\\s*for projection in rtdb_typed::index_projection::expiry_fold_projections\\(defined, at\\.0\\).*?let group = expiry_group\\(defined, projection, at, ended, &event\\)\\?;.*?for \\(projection, event\\) in expired.*?ops\\.extend\\(folded\\.into_iter\\(\\)\\.map\\(\\|\\(\\(table, place, projection\\), events\\)\\| LoweredOp::FoldExpired"
       }
     },
     {
@@ -79,7 +79,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "a logged folded count exactly matches its submit frame": "(?s)let folded = writes\\.iter\\(\\).*?adapter::Write::FoldExpired.*?let applied_folds = tx\\.effects\\.iter\\(\\).*?Effect::FoldExpired.*?\\|\\| !effects_match \\|\\| folded != applied_folds"
+        "a logged folded count exactly matches its submit frame": "(?s)let folded = writes\\.iter\\(\\).*?adapter::Write::FoldExpired.*?let applied_folds = tx\\.effects\\.iter\\(\\).*?Effect::FoldExpired.*?if !effects_match \\|\\| folded != applied_folds"
       }
     },
     {

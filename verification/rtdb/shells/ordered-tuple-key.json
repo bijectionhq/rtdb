@@ -6,7 +6,7 @@
       ],
       "require": {
         "an ordered tuple encodes the place and indexed values (R87 §5)": "fn ordered_tuple_key[^\n]*\\{\\s*let mut key = ordered_place\\(place\\);\\s*for value in values \\{\\s*if !ordered_field\\(&value\\.field\\(\\), &mut key\\) \\{ return None; \\}\\s*\\}\\s*Some\\(key\\)",
-        "equality seeks and row postings use the same tuple before the row identity (R87 §5)": "(?s)pub fn ordered_prefix[^\n]*\\{\\s*let lo = ordered_tuple_key\\(place, prefix\\)\\?;.*?fn ordered_row_key[^\n]*\\{[^}]*let mut key = ordered_tuple_key\\(&row\\.place, values\\)\\?;\\s*ordered_bytes\\(&row\\.id, &mut key\\);"
+        "equality seeks and row postings use the same tuple before the row identity (R87 §5)": "(?s)pub fn ordered_prefix[^\n]*\\{\\s*let lo = ordered_tuple_key\\(place, prefix\\)\\?;.*?fn ordered_row_key[^\n]*\\{[^}]*let mut key = ordered_tuple_key\\(&row\\.place, values\\)\\?;\\s*key\\.reserve\\(row\\.id\\.len\\(\\)\\.saturating_add\\(2\\)\\);\\s*ordered_bytes\\(&row\\.id, &mut key\\);"
       }
     },
     {

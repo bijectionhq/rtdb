@@ -5,7 +5,7 @@
         "rust/crates/typed/src/interest.rs"
       ],
       "require": {
-        "indexed Changes captures registry dependencies and the distinct row selection separately": "(?s)pub async fn capture<S: SectionSource>.*?predicate\\.check_read\\(&defined\\.def\\).*?read::resolve_place_set\\(source, definitions, &predicate, cut, scope, budget, None\\)\\.await\\?;\\s*let footprint = dependencies\\.into_iter\\(\\)\\.fold\\(DerivedFootprint::place_selection\\(\\), DerivedFootprint::with_membership\\);.*?let rows = \\(positioned && !places\\.is_empty\\(\\)\\)\\.then\\(\\|\\| Selection \\{.*?places, families: BTreeSet::new\\(\\), filter: predicate\\.row_filter\\(\\)\\.cloned\\(\\), ids_only: self\\.ids_only,.*?Ok\\(WitnessInterest \\{ evidence, rows \\}\\)"
+        "indexed Changes captures registry dependencies and the distinct row selection separately": "(?s)pub async fn capture<S: SectionSource>.*?predicate\\.check_read\\(&defined\\.def\\).*?read::resolve_place_set\\(source, definitions, &predicate, cut, scope, budget, None\\)\\.await\\?;\\s*let footprint = dependencies\\.into_iter\\(\\)\\.fold\\(DerivedFootprint::place_selection\\(\\), DerivedFootprint::with_membership\\);.*?let rows = \\(positioned && !places\\.is_empty\\(\\)\\)\\.then\\(\\|\\| Selection \\{.*?places, families: BTreeSet::new\\(\\), filter: predicate\\.row_filter\\(\\)\\.cloned\\(\\), projection:\\s*self\\.projection\\.clone\\(\\),.*?Ok\\(WitnessInterest \\{ evidence, rows \\}\\)"
       }
     },
     {
@@ -119,7 +119,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a replica read answers at its own bound, never at the replica's head": "(?s)pub async fn adapter_read_replica<'a>\\(.*?let at = match read\\.cut\\(\\) \\{\\s*ReplicaCut::AtLeast\\(_\\) => TypedCut::AtLeast\\(min_cut\\),\\s*ReplicaCut::Exact\\(_\\) => TypedCut::ExactApplied\\(min_cut\\),\\s*ReplicaCut::Certified\\(basis\\) => \\{\\s*self\\.handle\\.require_follows\\(\\)\\?;\\s*if basis\\.database_id\\(\\) != self\\.database_id\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::FOREIGN_BASIS,[^\\n]+\\)\\);\\s*\\}\\s*TypedCut::ExactApplied\\(min_cut\\)\\s*\\}\\s*\\};"
+        "a replica read answers at its own bound, never at the replica's head": "(?s)pub async fn adapter_read_replica<'a>\\(.*?let at = match read\\.cut\\(\\) \\{\\s*ReplicaCut::AtLeast\\(_\\) => TypedCut::AtLeast\\(min_cut\\),\\s*ReplicaCut::Exact\\(_\\) => TypedCut::ExactApplied\\(min_cut\\),\\s*ReplicaCut::Certified\\(basis\\) => \\{\\s*if basis\\.database_id\\(\\) != self\\.database_id\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::FOREIGN_BASIS,[^\\n]+\\)\\);\\s*\\}\\s*self\\.handle\\.push_certified\\(basis\\.position\\(\\)\\)\\?;"
       }
     },
     {
@@ -147,7 +147,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "a replica-bound call answers only the bounded read it was bound to": "(?s)let \\(\\(read, view\\), speculative\\) = match \\(&self\\.database, at\\) \\{\\s*\\(Reading::Replica \\{ \\.\\. \\}, typed_wire::ReadAt::Speculative\\) => return Err\\(Reason::NotSeat\\(proto::Empty \\{\\}\\)\\),.*?\\(Reading::Replica \\{ attachment, read, \\.\\. \\}, _\\) => \\{\\s*\\(attachment\\.adapter_read_replica\\(queries, \\*read, until, read_evidence, authority, &self\\.cancellation, request\\.work\\.clone\\(\\)\\)\\.await\\s*\\.map_err\\(retained_refusal\\)\\?, None\\)\\s*\\}"
+        "a replica-bound call answers only the bounded read it was bound to": "(?s)let\\s*\\(read,\\s*view,\\s*observed_epochs, speculative\\) = match \\(&self\\.database, at\\) \\{\\s*\\(Reading::Replica \\{ \\.\\. \\}, typed_wire::ReadAt::Speculative\\) => return Err\\(Reason::NotSeat\\(proto::Empty \\{\\}\\)\\.into\\(\\)\\),.*?\\(Reading::Replica \\{ attachment, read, \\.\\. \\}, _\\) => \\{\\s*match\\s*attachment\\.adapter_read_replica_bounded\\(\\s*queries, \\*read, until, read_evidence, authority, &self\\.cancellation,\\s*request\\.work\\.clone\\(\\),\\s*request\\.max_page_bytes,\\s*expect_epochs\\.as_ref\\(\\),\\s*record_answers,\\s*\\)\\.await\\s*\\.map_err\\(retained_refusal\\)\\?\\s*\\{\\s*CommittedReadOutcome::Read\\(read\\)\\s*=>\\s*\\(read\\.rows,\\s*read\\.delivery,\\s*read\\.observed_epochs,\\s*None\\),\\s*CommittedReadOutcome::EpochMismatch\\s*\\{\\s*cut,\\s*mismatch,\\s*history_truncated,\\s*delivery\\s*\\}"
       }
     },
     {
@@ -197,7 +197,7 @@
         "rust/crates/typed/src/read.rs"
       ],
       "require": {
-        "query work counts distinct admitted place set roots before matching data": "(?s)async fn indexed_members.*?let mut places = BTreeSet::new\\(\\);.*?let visible = read\\.with_admitted_versions\\(admitted\\.as_ref\\(\\)\\);.*?for place in dependency\\.members_at\\(&visible, cut\\.system_time\\).*?places\\.insert\\(place\\);.*?Ok\\(\\(places, dependency\\)\\).*?async fn resolve_place_set.*?let mut members = BTreeSet::new\\(\\);.*?members\\.insert\\(place\\.clone\\(\\)\\);.*?indexed_members\\(source, defined, membership, family, scope, cut, budget, observed\\.as_mut\\(\\)\\)\\.await\\?;.*?members\\.extend\\(places\\);\\s*dependencies\\.push\\(dependency\\);.*?let mut work = clock\\.map_or_else\\(Vec::new, \\|_\\| vec!\\[QueryWork::empty\\(\\); queries\\.len\\(\\)\\]\\);.*?let selection = if query\\.predicate\\.has_membership\\(\\) \\{\\s*let \\(members, dependencies\\) = resolve_place_set\\(captured, definitions, &query\\.predicate, cut, scope, admission, None\\)\\.await\\?;.*?if let Some\\(report\\) = work\\.get_mut\\(number\\).*?!= RowAccess::Hidden\\s*\\{\\s*report\\.member_roots = members\\.len\\(\\) as u64;\\s*\\}.*?Some\\(\\(members, dependencies\\)\\)"
+        "query work counts distinct admitted place set roots before matching data": "(?s)async fn indexed_members.*?let mut places = BTreeSet::new\\(\\);.*?let visible = read\\.with_admitted_versions\\(admitted\\.as_ref\\(\\)\\);.*?for place in dependency\\.members_at\\(&visible, cut\\.system_time\\).*?places\\.insert\\(place\\);.*?Ok\\(\\(places, dependency\\)\\).*?async fn resolve_place_set.*?let mut members = BTreeSet::new\\(\\);.*?members\\.insert\\(place\\.clone\\(\\)\\);.*?indexed_members\\(source, defined, membership, family, scope, cut, budget, observed\\.as_mut\\(\\)\\)\\.await\\?;.*?members\\.extend\\(places\\);\\s*dependencies\\.push\\(dependency\\);.*?let mut work = clock\\.map_or_else\\(Vec::new, \\|_\\| vec!\\[QueryWork::empty\\(\\); queries\\.len\\(\\)\\]\\);.*?let selection = if query\\.predicate\\.has_membership\\(\\) \\{\\s*let \\(members, dependencies\\) = resolve_place_set\\(captured_ref, definitions, &query\\.predicate, cut, scope, admission, None\\)\\.await\\?;.*?if let Some\\(report\\) = work\\.get_mut\\(number\\).*?!= RowAccess::Hidden\\s*\\{\\s*report\\.member_roots = members\\.len\\(\\) as u64;\\s*\\}.*?Some\\(\\(members, dependencies\\)\\)"
       }
     },
     {
@@ -237,7 +237,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a speculative read admits its position and family closure and passes the generation to delivery": "(?s)pub async fn adapter_read_speculative\\(.*?let \\(head, generation, position\\) = self\\.handle\\.writes\\.speculative_head\\(epoch, pool\\)\\.await\\?;\\s*let admission = self\\.handle\\.admit_speculative_read\\(generation, position, epoch, pool\\)\\.await\\?;\\s*let release = SpeculativeReadRelease \\{.*?generation, position, epoch, pool: pool\\.map\\(str::to_owned\\),.*?mask: admission\\.family_closure\\(\\)\\.read_fingerprint\\(\\),\\s*\\};.*?protected_answer\\(Arc::clone\\(&self\\.memory\\), &admission, capture, Some\\(release\\).*?read_typed_at\\(&head, &storage, &queries, cut, register, scope, false, None, work\\)\\.await"
+        "a speculative read admits its position and family closure and passes the generation to delivery": "(?s)pub async fn adapter_read_speculative\\(.*?let \\(head, generation, position\\) = self\\.handle\\.writes\\.speculative_head\\(epoch, pool\\)\\.await\\?;\\s*let admission = self\\.handle\\.admit_speculative_read\\(generation, position, epoch, pool\\)\\.await\\?;\\s*let release = SpeculativeReadRelease \\{.*?generation, position, epoch, pool: pool\\.map\\(str::to_owned\\),.*?mask: admission\\.family_closure\\(\\)\\.read_fingerprint\\(\\),\\s*\\};.*?protected_answer\\(Arc::clone\\(&self\\.memory\\), &admission, capture, Some\\(release\\).*?read_typed_at\\(&head, &storage, &queries, cut, register, scope, options, None, work\\)\\.await"
       }
     },
     {

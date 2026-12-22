@@ -15,7 +15,7 @@
         "rust/crates/typed-memory/src/memory/reads.rs"
       ],
       "require": {
-        "embedded read capture takes the mask and grouped residue from the same family view": "(?s)async fn read_at.*?let \\(erased, carries\\) = \\{\\s*let family = self\\.erasures\\.lock\\(\\).*?\\(family\\.closed_units\\(id\\), family\\.reflect\\(id, state\\)\\?\\)\\s*\\};\\s*let definitions: BTreeMap<_, _> = [^;]*;\\s*let mut source = source::MemorySections::new\\(self, cut, scope, state, &carries, &erased\\);"
+        "embedded read capture takes the mask and grouped residue from the same family view": "(?s)async fn read_at.*?let \\(erased, carries\\) = \\{\\s*let family = self\\.erasures\\.lock\\(\\).*?\\(family\\.closed_units\\(id\\), family\\.reflect\\(id, state\\)\\?\\)\\s*\\};\\s*let [^;]*;\\s*let mut source = source::MemorySections::new\\(self, cut, scope, state, &carries, &erased\\);"
       }
     },
     {
@@ -116,7 +116,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "require": {
-        "a placed database's grouped residue in an answer guard is every owner's partial at the pinned predecessor, never the deciding head's alone (SHARD-v2 R44, R57 §3.1)": "Some\\(owners\\) => owners\\.grouped\\(section, &place, &prefix, view\\.cut, valid_until, width\\)\\?,"
+        "a placed database's grouped residue in an answer guard is every owner's partial at the pinned predecessor, never the deciding head's alone (SHARD-v2 R44, R57 §3.1)": "let\\s*places\\s*=\\s*if\\s*let\\s*Some\\(places\\)\\s*=\\s*&members\\s*\\{\\s*places\\.clone\\(\\)\\s*\\}\\s*else\\s*\\{\\s*let\\s*selection\\s*=\\s*PlaceSeeks::of\\(&query\\.predicate\\);\\s*selection\\.with_members\\(family_members\\(view,\\s*table,\\s*&selection\\)\\?\\)\\s*\\};\\s*places\\.into_iter\\(\\)\\.filter\\(\\|place\\|\\s*admits_carry\\(place\\)\\)\\.try_fold\\(\\s*rtdb_index::section::WideSummary::zero\\(width\\),\\s*\\|total,\\s*place\\|\\s*\\{\\s*let\\s*\\(prefix,\\s*_\\)\\s*=\\s*rtdb_typed::index_projection::total_group_range\\(&place,\\s*group\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*let\\s*carry\\s*=\\s*view\\.meta\\(\\)\\.grouped_carries_at\\(section,\\s*&prefix,\\s*view\\.cut,\\s*valid_until,\\s*width\\)\\?\\.0;\\s*total\\.add_expiry\\(&carry\\)\\s*\\},\\s*\\)"
       }
     },
     {

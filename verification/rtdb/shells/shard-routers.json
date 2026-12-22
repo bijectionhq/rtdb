@@ -22,7 +22,7 @@
         "rust/crates/erasure/src/settlement.rs"
       ],
       "require": {
-        "purge status checks the original issuer for router retirements": "Ok\\(evidence\\.retired_routers\\(\\*self\\.issuer\\.as_bytes\\(\\),\\s+Version\\(position\\),\\s+models\\.into_keys\\(\\)\\)\\)"
+        "purge status checks the original issuer for router retirements": "let\\s*Some\\(routers\\)\\s*=\\s*evidence\\.retired_routers\\(\\*self\\.issuer\\.as_bytes\\(\\),\\s+Version\\(position\\),\\s+models\\.into_keys\\(\\)\\)\\s*else\\s*\\{\\s*return\\s*Ok\\(Settlement::Pending\\)"
       }
     },
     {

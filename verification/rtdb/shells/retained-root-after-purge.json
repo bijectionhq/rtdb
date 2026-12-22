@@ -15,7 +15,7 @@
         "rust/crates/lineage/src/lineage.rs"
       ],
       "require": {
-        "admission promotes only the exact root held by the same edge revision": "if edge\\.newest != Some\\(self\\.root\\) \\{[^}]*return Err[\\s\\S]*?edge\\.roots\\.push\\(self\\.root\\);\\s*edge\\.newest = edge\\.roots\\.first\\(\\)\\.copied\\(\\);\\s*self\\.manifest\\.swap\\(store, &self\\.observed, encode\\(store\\.keys\\(\\)\\.entropy\\(\\)\\.as_ref\\(\\), &self\\.lineage\\)\\?\\)\\.await"
+        "admission promotes only the exact root held by the same edge revision": "if edge\\.newest != Some\\(self\\.root\\) \\{[^}]*return Err[\\s\\S]*?edge\\.roots\\.push\\(self\\.root\\);\\s*edge\\.newest = edge\\.roots\\.first\\(\\)\\.copied\\(\\);\\s*Ok\\(self\\.manifest\\.swap\\(store, &self\\.observed, encode\\(store\\.keys\\(\\)\\.entropy\\(\\)\\.as_ref\\(\\), &self\\.lineage\\)\\?\\)\\.await"
       }
     }
   ]

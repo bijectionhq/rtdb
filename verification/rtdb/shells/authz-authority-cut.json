@@ -131,7 +131,7 @@
         "rust/crates/host/src/control.rs"
       ],
       "require": {
-        "Control records the configured policy after the assignment-root genesis": "(?s)let genesis = plane\\.genesis\\(root\\)\\.await\\?;.*?if active \\{\\s*let realm = [^;]*;\\s*plane\\.record_configured_policy\\(configured_access\\.policy_digest\\(&realm\\)\\?\\)\\.await\\?;"
+        "Control records the configured policy after the assignment-root genesis": "(?s)let genesis = plane\\.genesis\\(root\\)\\.await\\?;.*?plane\\.acquire_clock_policy\\(\\)\\.await\\?;\\s*let realm = [^;]*;\\s*plane\\.record_configured_policy\\(configured_access\\.policy_digest\\(&realm\\)\\?\\)\\.await\\?;"
       }
     },
     {

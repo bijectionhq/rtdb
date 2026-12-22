@@ -60,7 +60,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "hosted erase status uses the configured marks": "let entry = match self\\.marks \\{\\s*Some\\(marks\\) => marks\\.committed_entry\\(self\\.store, self\\.issuer, position\\)\\.await,[\\s\\S]*?\\}\\?;\\s*Ok\\(entry\\.map\\(CommittedErase\\)\\)",
+        "hosted erase status uses the configured marks": "let entry = match self\\.marks \\{\\s*Some\\(marks\\) => marks\\.committed_entry\\(self\\.store, self\\.issuer, position\\)\\.await,[\\s\\S]*?\\}\\?;\\s*Ok\\(entry\\.map\\(\\|entry\\|\\s*CommittedErase\\s*\\{\\s*basis:\\s*Basis::new\\(self\\.issuer\\.into_bytes\\(\\)",
         "hosted erase status reads its erase site's masking marks": "ErasureRecords::new\\(&site\\.store, &site\\.domain, site\\.database, site\\.masking_marks\\(\\)\\)",
         "the erase site receives the domain masking marks": "masking_marks: self\\.database\\.options\\.masking_marks\\.clone\\(\\),"
       }

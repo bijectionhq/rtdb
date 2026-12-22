@@ -65,7 +65,7 @@
         "rust/crates/reclaim-ledger/src/collection.rs"
       ],
       "require": {
-        "only the observed immutable tombstone version is deleted": "let\\s+key\\s*=\\s*CollectionKey::Tombstone\\s*\\{\\s*database,\\s*version:\\s*Uuid::new_v4\\(\\)\\s*\\}\\.encode\\(\\)\\?;\\s*match\\s+self\\.store\\.create\\(\\&key,\\s*bytes\\)\\.await\\?\\s*\\{\\s*CreateOutcome::Created\\(_\\)\\s*=>\\s*Ok\\(\\(\\)\\),\\s*CreateOutcome::Occupied\\s*=>\\s*Err\\(StorageError::ConflictingObject\\(key\\.to_string\\(\\)\\)\\.into\\(\\)\\),\\s*\\}[\\s\\S]*?pub\\s+async\\s+fn\\s+delete_tombstone\\(\\&self,\\s*tombstone:\\s*Tombstone\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*delete_missing_ok\\(self\\.store,\\s*&tombstone\\.key\\)\\.await\\s*\\}",
+        "only the observed immutable tombstone version is deleted": "let\\s+key\\s*=\\s*CollectionKey::Tombstone\\s*\\{\\s*database,\\s*version:\\s*Uuid::from_bytes\\(rtdb_effects::entropy::random_uuid_bytes\\(\\)\\),\\s*\\}\\.encode\\(\\)\\?;\\s*match\\s+self\\.store\\.create\\(\\&key,\\s*bytes\\)\\.await\\?\\s*\\{\\s*CreateOutcome::Created\\(_\\)\\s*=>\\s*Ok\\(\\(\\)\\),\\s*CreateOutcome::Occupied\\s*=>\\s*Err\\(StorageError::ConflictingObject\\(key\\.to_string\\(\\)\\)\\.into\\(\\)\\),\\s*\\}[\\s\\S]*?pub\\s+async\\s+fn\\s+delete_tombstone\\(\\&self,\\s*tombstone:\\s*Tombstone\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*delete_missing_ok\\(self\\.store,\\s*&tombstone\\.key\\)\\.await\\s*\\}",
         "a child tombstone stays while the parent names the child": "let\\s*observed\\s*=\\s*self\\.tombstones\\(child\\)\\.await\\?;\\s*if\\s*observed\\.is_empty\\(\\)\\s*\\|\\|\\s*lineage::has_child\\(self\\.store,\\s*parent,\\s*child\\)\\.await\\?\\s*\\|\\|\\s*lineage::exists\\(self\\.store,\\s*child\\)\\.await\\?\\s*\\|\\|\\s*lineage_secrets::has_birth\\(self\\.store,\\s*child\\)\\.await\\?\\s*\\|\\| self\\.read_disposal_completion\\(CollectionKey::DisposalReady \\{ database: child \\}\\)\\.await\\?\\.is_none\\(\\)\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*let\\s*observed\\s*=\\s*observed\\.into_iter\\(\\)\\.filter\\(\\|tombstone\\|\\s*tombstone\\.parent\\(\\)\\s*==\\s*Some\\(parent\\)\\)\\.collect\\(\\);\\s*self\\.forget_tombstones\\(observed\\)\\.await"
       }
     },
@@ -82,7 +82,7 @@
         "rust/crates/cell/src/lifecycle/seats/birth.rs"
       ],
       "require": {
-        "birth refuses disposed media and decides head occupation by create-only publication": "pub async fn require_unused_media\\([^}]+?self\\.databases\\.opener\\(\\);\\s*if storage\\.disposed\\(db\\.0\\)\\.await\\?[\\s\\S]*?let created = match basis \\{\\s*RootBasis::Empty => log\\.create\\(root\\)\\.await,[\\s\\S]*?Err\\(WriteError::Definite\\(Refusal::Exists\\)\\) => \\{\\s*let existing = self\\.observe\\(db\\)\\.await\\?\\.ok_or_else\\(\\|\\| log_error\\(Refusal::Corrupted\\)\\)\\?;\\s*if admission == BirthAdmission::Fresh \\|\\| matches!\\(existing\\.head\\.value, Head::End \\{ \\.\\. \\}\\) \\{\\s*return Err\\(decide::claim_refused\\("
+        "birth refuses disposed media and decides head occupation by create-only publication": "pub async fn require_unused_media\\([^}]+?self\\.databases\\.opener\\(\\);\\s*if storage\\.disposed\\(db\\.0\\)\\.await\\?[\\s\\S]*?let\\s*created\\s*=\\s*async\\s*\\{\\s* match basis \\{\\s*RootBasis::Empty => Ok\\(log\\.create\\(root\\)\\.await\\),[\\s\\S]*?Err\\(WriteError::Definite\\(Refusal::Exists\\)\\) => \\{\\s*let existing = self\\.observe\\(db\\)\\.await\\?\\.ok_or_else\\(\\|\\| log_error\\(Refusal::Corrupted\\)\\)\\?;\\s*if admission == BirthAdmission::Fresh \\|\\| matches!\\(existing\\.head\\.value, Head::End \\{ \\.\\. \\}\\) \\{\\s*if\\s*let\\s*Some\\("
       }
     },
     {
@@ -106,7 +106,7 @@
         "rust/crates/lineage/src/lineage.rs"
       ],
       "require": {
-        "the reverse reference excludes a child whose birth has been forgotten": "for child in indexed_with_limit\\(store, parent, BIRTH_ROOTS, REACH_ENTRIES\\)\\.await\\? \\{\\s*if let Some\\(root\\) = birth_root_reference\\(store, parent, child\\)\\.await\\?\\s*&& super::lineage_secrets::has_birth\\(store, child\\)\\.await\\?\\s*\\{\\s*live\\.push\\(\\(child, root\\)\\);\\s*\\}\\s*\\}"
+        "the reverse reference excludes a child whose birth has been forgotten": "for child in indexed_with_limit\\(store, parent, BIRTH_ROOTS, REACH_ENTRIES\\)\\.await\\? \\{\\s*if let Some\\(root\\) = birth_root_reference\\(store, parent, child\\)\\.await\\?\\s*&& super::lineage_secrets::has_birth\\(store, child\\)\\.await\\?\\s*\\{\\s*let\\s*recorded\\s*=\\s*lineage\\(store,\\s*child\\)\\.await\\?;\\s*if\\s*recorded\\.birth_refused\\(\\)\\s*\\{\\s*continue;\\s*\\}"
       }
     },
     {

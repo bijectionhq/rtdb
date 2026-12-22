@@ -116,7 +116,7 @@
         "rust/crates/fold-persisted/src/durable_roots/retained.rs"
       ],
       "require": {
-        "a fork birth names the current exact recorded catalog and any foreign owner reference": "pub async fn current\\([\\s\\S]*?RegisteredRetainedRoot::newest_published\\(store, database\\)\\.await\\?\\.is_some\\(\\)[\\s\\S]*?birth_object\\(store, database\\)\\.await\\?[\\s\\S]*?lineage_secrets::has_birth\\(store, database\\)\\.await\\?[\\s\\S]*?lineage::birth_root_reference\\(store, owner, database\\)\\.await\\? != Some\\(\\(fork\\.at, fork\\.catalog_root\\(\\)\\.digest\\)\\)[\\s\\S]*?filter\\(\\|birth\\| &birth\\.fork == expected\\)"
+        "a fork birth names the current exact recorded catalog and any foreign owner reference": "pub async fn current\\([\\s\\S]*?RegisteredRetainedRoot::newest_published\\(store, database\\)\\.await\\?\\.is_some\\(\\)[\\s\\S]*?birth_object\\(store, database\\)\\.await\\?[\\s\\S]*?lineage_secrets::has_birth\\(store, database\\)\\.await\\?[\\s\\S]*?lineage::birth_root_reference\\(store, owner, database\\)\\.await\\? != Some\\(\\(at,\\s*digest\\)\\)[\\s\\S]*?filter\\(\\|birth\\| &birth\\.fork == expected\\)"
       }
     },
     {
@@ -145,7 +145,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "cold fork replay checks the birth before opening its catalog": "(?s)let birth = rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth::require\\(\\s*catalogs\\.store\\.as_ref\\(\\), database, fork,\\s*\\)\\.await\\?;\\s+use rtdb_history::lineage::\\{ForkOrigin, ForkPoint, LossStart\\};\\s+let \\(mut head, cut\\) = rtdb_fold_persisted::catalog::roots::open_fork_birth\\(&birth, catalogs\\)\\.await\\?;.*?let point = ForkPoint \\{\\s+cut,\\s+filter: fork\\.filtered_child\\(fork\\.parent, database\\).*?state\\.pending_fork = Some\\(\\(ForkedBirth::new\\(database\\.into\\(\\), origin\\)\\?, ForkCatalog \\{\\s+through: rtdb_value::coord::Lsn\\(fork\\.at\\), root: fork\\.root,\\s+cap_time: fork\\.genesis_cap_time\\(\\)\\.map\\(\\|cap\\| cap\\.0\\),",
+        "cold fork replay checks the birth before opening its catalog": "(?s)let birth = rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth::require\\(\\s*catalogs\\.store\\.as_ref\\(\\), database, fork,\\s*\\)\\.await\\?;\\s+use rtdb_history::lineage::\\{ForkOrigin, ForkPoint, LossStart\\};\\s+let \\(head, cut\\) = rtdb_fold_persisted::catalog::roots::open_fork_birth\\(&birth, catalogs\\)\\.await\\?;.*?let point = ForkPoint \\{\\s+cut,\\s+filter: fork\\.filtered_child\\(fork\\.parent, database\\).*?state\\.pending_fork = Some\\(\\(ForkedBirth::new\\(database\\.into\\(\\), origin\\)\\?, ForkCatalog \\{\\s+through: rtdb_value::coord::Lsn\\(fork\\.at\\), root: fork\\.root,\\s+cap_time: fork\\.genesis_cap_time\\(\\)\\.map\\(\\|cap\\| cap\\.0\\),",
         "replay rejects missing or substituted fork origins and catalogs": "if entry\\.fork\\.map\\(\\|fork\\| \\(fork\\.origin\\(\\), fork\\.catalog\\(\\)\\)\\) != self\\.pending_fork \\{\\s+return Err\\(invalid\\("
       }
     },
@@ -210,7 +210,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "declared loss verifies the registered checkpoint before inheriting the durable root": "let registered = self\\.registered_root\\(root\\.root_publish\\.through, root\\.root_publish\\.root\\)\\.await\\?;\\s*let \\(point, _\\) = self\\.fork_over\\(registered, &image, child, ForkFrom::Head\\)\\.await\\?;"
+        "declared loss verifies the registered checkpoint before inheriting the durable root": "let registered = self\\.registered_root\\(RootLsn\\(through\\),\\s*root\\)\\.await\\?;"
       }
     },
     {

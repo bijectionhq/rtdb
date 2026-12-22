@@ -78,7 +78,7 @@
       ],
       "require": {
         "materialization uses the resolver's attachment files and budget": "let\\s+storage\\s+=\\s+&self\\.resolve\\.context\\.storage;\\s+let\\s+memory\\s+=\\s+&self\\.resolve\\.context\\.memory;[\\s\\S]*?let\\s+mut\\s+admission\\s+=\\s+Admission::read\\(memory\\)\\?;\\s+let\\s+found\\s+=\\s+rtdb_fold_persisted::persisted::entities_ever\\(base\\.head\\(\\),\\s+storage,",
-        "materialization binds the read footprint to the original batch cut": "let\\s+base\\s+=\\s+self\\.base\\(\\)\\.clone\\(\\);\\s+let\\s+reads\\s+=\\s+Arc::clone\\(self\\.claim_reads\\(\\)\\);[\\s\\S]*?let\\s+evidence\\s+=\\s+ClaimEvidence\\s+\\{\\s+basis:\\s+base\\.cut\\(\\)\\.basis,\\s+footprint:\\s+reads\\.footprint\\(\\),\\s+binding:\\s+ClaimBinding::Unbound,\\s+\\};\\s*Ok\\(ResolvedWrite::new\\(catalog_effects,\\s+row_effects,\\s+evidence\\)\\)",
+        "materialization binds the read footprint to the original batch cut": "let\\s+base\\s+=\\s+self\\.base;[\\s\\S]*?let\\s+evidence\\s+=\\s+ClaimEvidence\\s+\\{\\s+basis:\\s+base\\.cut\\(\\)\\.basis,\\s+footprint:\\s+reads\\.footprint\\(\\),\\s+binding:\\s+ClaimBinding::Unbound,\\s+\\};\\s*Ok\\(ResolvedWrite::new\\(catalog_effects,\\s+row_effects,\\s+evidence\\)\\)",
         "materialization looks an entity and its locality up in the same base capture": "(?s)let found = rtdb_fold_persisted::persisted::entities_ever\\(base\\.head\\(\\), storage, &table, &iids, &mut admission\\)\\.await\\?;.*?let entities = rtdb_fold_persisted::persisted::located_entities_ever\\(\\s*base\\.head\\(\\), storage, &table, Some\\(column\\.as_str\\(\\)\\), &iids, &mut admission,\\s*\\)\\.await\\?;"
       }
     },
@@ -141,7 +141,7 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "a read over a suffix takes the suffix's metadata and a read at the root's cut the root's": "(?s)if suffix\\.is_some\\(\\) && cut != root\\.cut\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SUFFIX_CUT,[^;]*;\\s*\\}\\s*read_prefix\\(root, suffix, selected\\).*?match suffix \\{\\s*None => \\{\\s*let snapshot = match RowPrefix::at\\(root, cut\\) \\{\\s*RowPrefix::Whole => snapshot,.*?\\(snapshot, Arc::clone\\(&root\\.meta\\)\\)\\s*\\},\\s*Some\\(suffix\\) => \\(snapshot\\.with_staged\\(suffix\\.writes\\)\\?, Arc::clone\\(suffix\\.meta\\)\\),\\s*\\};.*?Ok\\(Read \\{ head: HeadState::new\\(snapshot, Arc::clone\\(root\\.catalog\\(\\)\\), meta\\), cut \\}\\)"
+        "a read over a suffix takes the suffix's metadata and a read at the root's cut the root's": "(?s)if suffix\\.is_some\\(\\) && cut != root\\.cut\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SUFFIX_CUT,[^;]*;\\s*\\}\\s*read_prefix\\(root, suffix, selected\\).*?match suffix \\{\\s*None => \\{\\s*let snapshot = match RowPrefix::at\\(root, cut\\) \\{\\s*RowPrefix::Whole => snapshot,.*?\\(snapshot, Arc::clone\\(&root\\.meta\\)\\)\\s*\\},\\s*Some\\(suffix\\) => \\{\\s*partition_share::require_extension\\(&root\\.meta,\\s*suffix\\)\\?;\\s*\\(snapshot\\.with_staged\\(suffix\\.writes\\)\\?, Arc::clone\\(suffix\\.meta\\)\\)\\s*\\}\\s*\\};.*?Ok\\(Read \\{ head: HeadState::new\\(snapshot, Arc::clone\\(root\\.catalog\\(\\)\\), meta\\), cut \\}\\)"
       }
     },
     {

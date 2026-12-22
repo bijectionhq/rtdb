@@ -150,7 +150,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "An anchor-addressed recovery checks its receipt and fingerprint in the durable lookup": "let AnchoredReceipt \\{ key, namespace, anchor, wanted \\} = query;[\\s\\S]*?\\.durable_lookup\\(first, \\|state, set\\| state\\.anchored_tx_status\\(set, key, namespace, anchor, wanted\\)\\)"
+        "An anchor-addressed recovery checks its receipt and fingerprint in the durable lookup": "let AnchoredReceipt \\{ key, namespace, anchor, wanted \\} = query;[\\s\\S]*?\\.durable_lookup\\(BTreeSet::new\\(\\), \\|state, set\\| state\\.anchored_tx_status\\(set, key, namespace, anchor, wanted\\)\\)"
       }
     },
     {

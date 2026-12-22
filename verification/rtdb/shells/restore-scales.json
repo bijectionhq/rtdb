@@ -90,7 +90,7 @@
       ],
       "require": {
         "a fork restore's proof agrees with the exact inherited version in the fold": "RestoreCutProof::ForkBirth\\(_\\) => meta\\.succeeds_loss\\(\\)\\.is_none\\(\\)\\s+&& meta\\.inherited_birth_version\\(\\) == Some\\(version\\),",
-        "a declared-loss restore proof is restricted to its successor and birth basis": "RestoreCutProof::DeclaredLoss => meta\\.succeeds_loss\\(\\)\\.is_some\\(\\)\\s+&& version == meta\\.inherited_birth_version\\(\\)\\.unwrap_or_default\\(\\),\\s+_ => true,"
+        "a declared-loss restore proof is restricted to its successor and birth basis": "RestoreCutProof::DeclaredLoss => meta\\.succeeds_loss\\(\\)\\.is_some\\(\\)\\s+&& version == meta\\.inherited_birth_version\\(\\)\\.unwrap_or\\(line_start\\),\\s+_ => true,"
       }
     },
     {
@@ -99,7 +99,7 @@
       ],
       "require": {
         "a single-stream fork bounds the inherited cut by the authenticated image's version": "let cut = Cut \\{ basis: selected\\.cut\\(\\), system_time: recorded \\};[\\s\\S]*?let root = BirthRoot \\{ version: publication\\.frontier, time: publication\\.t_through \\};\\s*let mut meta = DbHead::fork_child_at_root_with_valid_time\\(parent_meta,[\\s\\S]*?pin\\.root_lsn, root, Some\\(cut\\)",
-        "exact fork cuts above the last batch use the registered publication": "let \\(_, root_ref\\) = registered\\.image\\(catalogs\\.store\\.as_ref\\(\\)\\)\\.await\\?;\\s*let publish = root_ref\\.root_publish;[\\s\\S]*?let selected = open_basis\\(\\s*&head, &storage, BasisHead::Applied\\(publish\\.frontier\\), request,\\s*Version\\(publish\\.writer_history_floor\\)"
+        "exact fork cuts above the last batch use the registered publication": "let \\(_, root_ref\\) = registered\\.image\\(catalogs\\.store\\.as_ref\\(\\)\\)\\.await\\?;\\s*open_published_basis\\(registered\\.database\\(\\),\\s*root_ref\\.root_publish,\\s*request,\\s*ceiling,\\s*catalogs\\)\\.await\\s*\\}\\s*async\\s*fn\\s*open_published_basis\\(\\s*parent:\\s*Uuid,\\s*publish:\\s*RootPublish,\\s*request:\\s*BasisRequest,\\s*ceiling:\\s*Option<Version>,\\s*catalogs:\\s*&Catalogs,\\s*\\)\\s*->\\s*Result<\\(HeadState,\\s*RootPublish,\\s*rtdb_history::basis::OpenedBasis<\\(\\)>\\)>\\s*\\{\\s*if\\s*ceiling\\.is_some_and\\(\\|version\\|\\s*!publish\\.covers_version\\(version\\)\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(\\s*crate::errors::FORK_PAST_ROOT,\\s*\"The\\s*registered\\s*fork\\s*image\\s*does\\s*not\\s*cover\\s*the\\s*observed\\s*head\",\\s*\\)\\);[\\s\\S]*?let selected = open_basis\\(\\s*&head, &storage, BasisHead::Applied\\(publish\\.frontier\\), request,\\s*Version\\(publish\\.writer_history_floor\\)"
       }
     },
     {
@@ -107,7 +107,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "an as-of fork records the exact version in the zero-copy birth image": "pub async fn shared_birth\\([\\s\\S]*?origin\\.registered\\(self\\.database\\.store\\.as_ref\\(\\)\\)\\.await\\?;[\\s\\S]*?let fork = origin\\.fork\\(origin\\.cut\\(\\), window\\);\\s*ColdImage::of\\(&ColdRoot::Fork\\(fork\\), origin\\.basis\\(\\)\\)"
+        "an as-of fork records the exact version in the zero-copy birth image": "pub async fn shared_birth\\([\\s\\S]*?origin\\.registered\\(self\\.database\\.store\\.as_ref\\(\\),\\s*child\\)\\.await\\?;[\\s\\S]*?let fork = origin\\.fork\\(origin\\.cut\\(\\), window\\);\\s*ColdImage::of\\(&ColdRoot::Fork\\(fork\\), origin\\.basis\\(\\)\\)"
       }
     },
     {
@@ -124,7 +124,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "the writer's exact child basis crosses the root opener as a version": "pub\\s+struct\\s+ChildBasis\\s*\\{\\s*pub\\s+point:\\s*PinnedRoot,\\s*pub\\s+parent:\\s*Checkpoint,\\s*exact:\\s*Option<ExactFork>,[\\s\\S]*?struct ExactFork \\{\\s*version: Version,\\s*time: Timestamp,\\s*valid_time: Option<Timestamp>,\\s*\\}[\\s\\S]*?self\\.exact\\.map\\(\\|cut\\| \\(cut\\.version, cut\\.time\\)\\)[\\s\\S]*?open_fork\\(child, registered, fork\\.as_of\\(\\), origin\\.exact\\(\\), fork\\.valid_time\\(\\), fork\\.birth_time, &self\\.database\\.catalogs\\)\\.await\\?;"
+        "the writer's exact child basis crosses the root opener as a version": "owner:\\s*EdgeOwner,\\s*pub\\s+point:\\s*PinnedRoot,\\s*pub\\s+parent:\\s*Checkpoint,\\s*exact:\\s*Option<ExactFork>,[\\s\\S]*?struct ExactFork \\{\\s*version: Version,\\s*time: Timestamp,\\s*valid_time: Option<Timestamp>,\\s*\\}[\\s\\S]*?self\\.exact\\.map\\(\\|cut\\| \\(cut\\.version, cut\\.time\\)\\)[\\s\\S]*?open_fork\\(child, registered, fork\\.as_of\\(\\), origin\\.exact\\(\\), fork\\.valid_time\\(\\), fork\\.birth_time, &self\\.database\\.catalogs\\)\\.await\\?;"
       }
     },
     {
@@ -212,7 +212,7 @@
         "rust/crates/cell/src/lifecycle/acts/restoration.rs"
       ],
       "require": {
-        "an unchanged restore and its optional kept fork use the recorded frontier version": "self\\.fork\\(db,\\s+kept,\\s+\\&name,\\s+frontier\\.0,\\s+None,\\s+window,\\s+None\\)\\.await\\?;\\s+Some\\(kept\\)\\s+\\}\\s+None\\s+=>\\s+None,\\s+\\};\\s+if\\s+target_position\\s+==\\s+frontier\\s+\\&\\&\\s+custody_edep\\.is_none\\(\\)\\s+\\{\\s+let\\s+epoch\\s+=\\s+writer_epoch\\.0;"
+        "an unchanged restore and its optional kept fork use the recorded frontier version": "self\\.fork\\(db,\\s+kept,\\s+\\&name,\\s+frontier\\.0,\\s+None,\\s+window,\\s+None\\)\\.await\\?;\\s+Some\\(kept\\)\\s+\\}\\s+None\\s+=>\\s+None,\\s+\\};\\s+if\\s+target_position\\s+==\\s+frontier\\s+\\&\\&\\s+custody_edep\\.is_none\\(\\)\\s+\\{\\s*if\\s*kept\\.is_some\\(\\)\\s*\\{\\s*let\\s*\\(now_version,\\s*now_lsn,\\s*now_standing\\)\\s*=\\s*self\\.heads\\.read_standing\\(db\\)\\.await\\?;"
       }
     },
     {

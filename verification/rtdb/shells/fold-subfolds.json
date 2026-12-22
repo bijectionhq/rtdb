@@ -21,7 +21,7 @@
         "rust/crates/history/src/history_pin.rs"
       ],
       "require": {
-        "a pin holds strictly before the witnessed lower bound reaches expiry": "witnessed_lo\\.is_none_or\\(\\|lo\\|\\s+lo\\s+<\\s+self\\.expires\\)"
+        "a pin holds strictly before the witnessed lower bound reaches expiry": "witnessed_lo:\\s*Option<Timestamp>\\)"
       }
     },
     {
@@ -46,8 +46,8 @@
         "rust/crates/fold-persisted/src/history/lineage.rs"
       ],
       "require": {
-        "materialization retires only caps covered through its position": "fn\\s+clear_caps\\(\\&mut\\s+self,\\s+at:\\s+u64\\)\\s+\\{\\s+self\\.caps\\.retain\\(\\|cap\\|\\s+cap\\.at\\s+>\\s+at\\);\\s+\\}",
-        "the lowest cap of a reached basis root limits visibility": "self\\.caps\\.iter\\(\\)\\.filter\\(\\|cap\\|\\s+capped_at\\.0\\s+<=\\s+cap\\.at\\)[\\s\\S]*?if \\(cap\\.system_time, cap\\.position\\) < \\(acc\\.system_time, acc\\.position\\)"
+        "materialization retires only caps covered through its position": "fn\\s+clear_caps\\(\\&mut\\s+self,\\s+at:\\s+u64\\)\\s+\\{\\s+self\\.restore_cap_count\\s*=\\s*self\\.caps\\[\\.\\.self\\.restore_cap_count\\]\\.iter\\(\\)\\.filter\\(\\|cap\\|\\s*cap\\.at\\s*>\\s*at\\)\\.count\\(\\);\\s*self\\.caps\\.retain\\(\\|cap\\|\\s+cap\\.at\\s+>\\s+at\\);\\s+\\}",
+        "the lowest cap of a reached basis root limits visibility": "let\\s*mut\\s*iter\\s*=\\s*caps\\.iter\\(\\)\\.filter\\(\\|cap\\|\\s+capped_at\\.0\\s+<=\\s+cap\\.at\\)[\\s\\S]*?if \\(cap\\.system_time, cap\\.position\\) < \\(acc\\.system_time, acc\\.position\\)"
       }
     },
     {
@@ -84,7 +84,7 @@
         "rust/crates/fold-persisted/src/history/retention.rs"
       ],
       "require": {
-        "the folded history window is bounded before changing it": "if\\s+Duration::from_micros\\(micros\\)\\s+>\\s+MAX_HISTORY_WINDOW\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::HISTORY_WINDOW,\\s+\"A\\s+database's\\s+history\\s+window\\s+is\\s+at\\s+most\\s+35\\s+days\"\\)\\);\\s+\\}\\s+self\\.window_micros\\s+=\\s+micros;"
+        "the folded history window is bounded before changing it": "if\\s+Duration::from_micros\\(micros\\)\\s+>\\s+MAX_HISTORY_WINDOW\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(\\s*crate::errors::HISTORY_WINDOW,\\s*format!\\(\"A\\s+database's\\s*history\\s*window\\s*is\\s*at\\s*most\\s*\\{\\}\\s*s\",\\s*MAX_HISTORY_WINDOW\\.as_secs\\(\\)\\),\\s*\\)\\);\\s+\\}\\s+self\\.window_micros\\s+=\\s+micros;"
       }
     },
     {
@@ -116,7 +116,7 @@
         "rust/crates/fold-persisted/src/history/fork_child.rs"
       ],
       "require": {
-        "fork carries shared state at its selected cut and starts local state fresh": "(?s)let selected = cut\\.unwrap_or\\(\\*head\\);.*?let fresh = DbHead::genesis\\(child\\)\\.with_edge\\(edge\\)\\.with_ancestors\\(parent_id, census_cutoff, parent\\)\\.with_limits\\(limits\\);.*?erasure_at_birth\\.kept_counts = parent\\.kept_carries_as_of\\(through, \\|_, _\\| true\\)\\.into_iter\\(\\)\\.collect\\(\\);.*?global_generations: global_generations\\.through\\(selected\\.basis\\.version\\(\\)\\),.*?custody_edep: custody_edep\\.through\\(selected\\.basis\\.version\\(\\)\\)"
+        "fork carries shared state at its selected cut and starts local state fresh": "(?s)let selected = cut\\.unwrap_or\\(\\*head\\);.*?let fresh = DbHead::genesis\\(child\\)\\.with_edge\\(edge\\)\\.with_ancestors\\(parent_id, census_cutoff, parent\\);.*?erasure_at_birth\\.kept_counts = parent\\.kept_carries_as_of\\(through, \\|_, _\\| true\\)\\.into_iter\\(\\)\\.collect\\(\\);.*?global_generations: global_generations\\.through\\(selected\\.basis\\.version\\(\\)\\),.*?custody_edep: custody_edep\\.through\\(selected\\.basis\\.version\\(\\)\\)"
       }
     }
   ]

@@ -49,7 +49,7 @@
         "rust/crates/typed-memory/src/memory.rs"
       ],
       "require": {
-        "the memory store reads the version of an event as the commit it was written at (SHARD-v2 R60)": "if\\s+def\\.def\\.reads_written\\(\\)\\s+&&\\s+let\\s+Ok\\(written\\)\\s+=\\s+i64::try_from\\(self\\.at\\)\\s+\\{\\s+row\\.columns\\.insert\\(rtdb_typed::model::WRITTEN_COLUMN\\.to_owned\\(\\),\\s+Value::Int64\\(written\\)\\);",
+        "the memory store reads the version of an event as the commit it was written at (SHARD-v2 R60)": "if\\s+def\\.def\\.reads_written\\(\\)\\s+&&\\s+let\\s+Ok\\(written\\)\\s+=\\s+i64::try_from\\(self\\.at\\)\\s+\\{\\s+row\\.to_mut\\(\\)\\.columns\\.insert\\(rtdb_typed::model::WRITTEN_COLUMN\\.to_owned\\(\\),\\s+Value::Int64\\(written\\)\\);",
         "memory index images include the commit version during apply (SHARD-v2 R60)": "(?s)fn image\\(&self, def: &Defined\\).*?let mut row = self\\.stored_row\\(def\\)\\?;\\s*if let Ok\\(written\\) = i64::try_from\\(self\\.at\\) \\{\\s*row\\.columns\\.insert\\(rtdb_typed::model::WRITTEN_COLUMN\\.to_owned\\(\\), Value::Int64\\(written\\)\\);.*?let targets = index_targets\\(&self\\.def, self\\.generation, stamp\\.1\\)\\.collect::<Vec<_>>\\(\\);\\s*let image = event\\.image\\(&self\\.def\\);\\s*derive_event\\(&mut held, span\\(event\\.valid\\), image, Some\\(stamp\\), &targets, delta\\);"
       }
     },

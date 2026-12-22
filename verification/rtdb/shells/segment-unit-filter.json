@@ -13,7 +13,7 @@
         "rust/crates/writer/src/flush_cut.rs"
       ],
       "require": {
-        "every flushed data page supplies its attached units": "units\\.observe_page\\(page, memory\\)\\?;\\s*write_file_page\\(",
+        "every flushed data page supplies its attached units": "units\\.observe_page\\(page, memory\\)\\?;\\s*if\\s*is_receipts\\s*\\{\\s*observe_receipt_horizons\\(",
         "a flushed descriptor carries the segment unit filter": "unit_filter: Some\\(evidence\\.filter\\),"
       }
     },
@@ -30,7 +30,7 @@
         "rust/crates/maintenance/src/key_tables.rs"
       ],
       "require": {
-        "a compaction descriptor carries its own output's filter": "let Normalized \\{[^}]*unit_filter, unit_set \\} = output\\.normalize\\([\\s\\S]*?unit_filter: Some\\(unit_filter\\),"
+        "a compaction descriptor carries its own output's filter": "let Normalized \\{[^}]*unit_filter,\\s*unit_set,\\s*\\}\\s*=\\s*output\\.normalize_with_target\\([\\s\\S]*?unit_filter: Some\\(unit_filter\\),"
       }
     },
     {
@@ -49,7 +49,7 @@
       ],
       "require": {
         "retained forks reuse exact matches only for the same table and physical data view": "let Some\\(key\\) = data_key\\(file\\)\\? else \\{ return Ok\\(None\\) \\};\\s*let identity = \\(self\\.source, table\\.clone\\(\\), key\\);\\s*if let Some\\(pages\\) = segments\\.located\\.lock\\(\\)\\.unwrap_or_else\\(std::sync::PoisonError::into_inner\\)\\.get\\(&identity\\)\\.cloned\\(\\) \\{\\s*return Ok\\(Some\\(pages\\)\\);[\\s\\S]*?content\\.locate\\(erased\\)\\.await\\?[\\s\\S]*?\\.insert\\(identity, pages\\.clone\\(\\)\\);",
-        "the catalog source line selects the authenticated common prefix": "fn bind\\(&self, line: SpaceId\\) -> Result<SourceCut> \\{\\s*let through = \\*self\\.through\\.get\\(&line\\)\\.ok_or_else\\(\\|\\| \\{\\s*super::corrupt\\(\"[^\"]+\"\\)\\s*\\}\\)\\?;\\s*Ok\\(SourceCut \\{ line, through \\}\\)\\s*\\}",
+        "the catalog source line selects the authenticated common prefix": "fn bind\\(&self, line: SpaceId\\) -> Result<SourceCut> \\{\\s*let through = \\*self\\.through\\.get\\(&line\\)\\.ok_or_else\\(\\|\\| \\{\\s*super::corrupt\\(\"[^\"]+\"\\)\\s*\\}\\)\\?;\\s*Ok\\(SourceCut \\{ line, through,\\s*below:\\s*self\\.below\\.get\\(&line\\)\\.copied\\(\\)\\.unwrap_or\\(u64::MAX\\)\\s*\\}",
         "only attachment searches can exclude a file by its unit filter": "pub\\(super\\) fn may_hold_attachment_versions\\([\\s\\S]*?file\\.require_held_unit_evidence\\(table\\)\\?;\\s*file\\.may_contain_units\\(closed_units\\.iter\\(\\)\\.copied\\(\\)\\.map\\(UnitDigest\\)\\)"
       },
       "forbid": {
@@ -61,7 +61,7 @@
         "rust/crates/erasure/src/passes/erasure/swap.rs"
       ],
       "require": {
-        "one exact data view search is shared by the attempt's retained roots": "let pages = SegmentPages::new\\(&self\\.storage, erased\\.closed_units\\);[\\s\\S]*?for member in due \\{[\\s\\S]*?for catalog in &plan\\.retained_catalogs\\(member\\)\\.await\\? \\{[\\s\\S]*?let index = pages\\.at\\(catalog, source\\);",
+        "one exact data view search is shared by the attempt's retained roots": "let pages = SegmentPages::new\\(&self\\.storage, erased\\.subjects,\\s*erased\\.closed_units\\);[\\s\\S]*?for member in due \\{[\\s\\S]*?for catalog in &plan\\.retained_catalogs\\(member\\)\\.await\\? \\{[\\s\\S]*?let index = pages\\.at\\(catalog, source\\);",
         "a clean data view does not skip independent section evidence": "if let Some\\(previous\\) = seen_metadata\\.get\\(&metadata\\) \\{\\s*if \\*previous != source \\{ return Err\\(super::corrupt\\(\"[^\"]+\"\\)\\); \\}\\s*continue;\\s*\\}[\\s\\S]*?if data\\.is_none\\(\\) && !routed && erased\\.held\\(descriptor, &reached\\)\\?\\.is_empty\\(\\)\\s*&& content\\.index_sections\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), table, descriptor, source, file_subjects\\)\\.await\\? == Read::Clean\\s*\\{\\s*continue;\\s*\\}",
         "the rewrite uses the retained file source before locating and patching exact matches": "for file in tries\\.files\\(\\) \\{\\s*let descriptor = &file\\.descriptor;[\\s\\S]*?let source = sources\\.bind\\(file\\.source_catalog\\)\\?;\\s*let index = pages\\.at\\(catalog, source\\);\\s*let subjects = source\\.subjects\\(subjects\\);[\\s\\S]*?footprint\\(&Site::File \\{ table, file: descriptor \\}, file_subjects, &index\\)\\.await\\?;[\\s\\S]*?patcher\\.patch_file\\(\\s*&site, file_subjects, source, &routers"
       }

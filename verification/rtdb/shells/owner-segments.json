@@ -15,7 +15,7 @@
         "rust/crates/log/src/seat.rs"
       ],
       "require": {
-        "a roll in place registers its fresh segment after the head CAS and before the seat appends there, and a refused registration withdraws the seat (R79 \u00a73.2, S2)": "match\\s+writer\\.reseal\\(checkpoint\\)\\.await\\s+\\{[\\s\\S]*?Ok\\(fresh\\)\\s+=>\\s+self\\.install_rolled[\\s\\S]*?async\\s+fn\\s+install_rolled\\([\\s\\S]*?let segment = fresh\\.segment\\(\\)\\.clone\\(\\);[\\s\\S]*?registrar\\.register\\(SegmentOpening::from\\(&segment\\)\\)\\.await\\.is_err\\(\\)\\s+\\{\\s+stand\\.mark_fenced\\(\\);\\s+return\\s+Err\\(Refusal::Fenced\\.into\\(\\)\\);\\s+\\}\\s*lock\\(registration\\)\\.acknowledged = Some\\(\\(segment\\.id, registrar\\.binding\\(\\)\\)\\);[\\s\\S]*?\\*held\\s+=\\s+Some\\(fresh\\);"
+        "a roll in place registers its fresh segment after the head CAS and before the seat appends there, and a refused registration withdraws the seat (R79 \u00a73.2, S2)": "match\\s+writer\\.reseal\\(checkpoint\\)\\.await\\s+\\{[\\s\\S]*?None\\s*=>\\s+self\\.install_rolled[\\s\\S]*?async\\s+fn\\s+install_rolled\\([\\s\\S]*?let segment = fresh\\.segment\\(\\)\\.clone\\(\\);[\\s\\S]*?registrar\\.register\\(SegmentOpening::from\\(&segment\\)\\)\\.await\\.is_err\\(\\)\\s+\\{\\s+stand\\.mark_fenced\\(\\);\\s*self\\.withdrawn\\.store\\(true,\\s*Ordering::Release\\);\\s*return\\s+Err\\(Refusal::Fenced\\.into\\(\\)\\);\\s+\\}\\s*if\\s*let\\s*Some\\(\\(log,\\s*epoch,\\s*_\\)\\)\\s*=\\s*origin\\s*\\{\\s*self\\.require_live_authority\\(log,\\s*stand,\\s*&segment,\\s*epoch\\)\\.await\\?;\\s*\\}\\s*lock\\(registration\\)\\.acknowledged = Some\\(\\(segment\\.id, registrar\\.binding\\(\\)\\)\\);[\\s\\S]*?\\*held\\s+=\\s+Some\\(fresh\\);"
       }
     },
     {

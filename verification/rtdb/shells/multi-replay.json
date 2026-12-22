@@ -190,7 +190,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "a root cut waits for the acknowledged fold with no queued work": "Ok\\(writer\\.acknowledged\\s+==\\s+state\\.head\\s+\\&\\&\\s+writer\\.pipeline\\.in_flight\\(\\)\\s+==\\s+0\\)"
+        "a root cut waits for the acknowledged fold with no queued work": "\\(writer\\.acknowledged\\s+==\\s+state\\.head\\s+\\&\\&\\s+writer\\.pipeline\\.in_flight\\(\\)\\s+==\\s*0\\s*&&\\s*writer\\.next\\s*==\\s*next\\(state\\.head\\)"
       }
     },
     {
@@ -328,7 +328,7 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "writer activation follows replay and an epoch check": "(?s)pub async fn open_writer\\(.*?self\\.database\\.hold_birth_erases\\(&cold\\)\\?;.*?let \\(through, ledgers_preloaded, has_ancestors\\) = if clean_cold \\{.*?let ledger_fut = async \\{.*?let _ = erasure_reader\\.refresh\\(.*?\\)\\.await\\?;.*?self\\.database\\.recover_archive_prefix\\(opened\\)\\.await\\?;\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*if !clean_cold \\|\\| through != opened \\{\\s*self\\.database\\.catch_up\\(through\\)\\.await\\?;\\s*\\}\\s*if clean_cold && ledgers_preloaded && !has_ancestors && through == opened \\{\\s*self\\.database\\.publish_exact_mirror\\(\\);\\s*\\} else \\{\\s*self\\.database\\.erasure_work\\(\\)\\.refresh_ledgers\\(\\)\\.await\\?;\\s*\\}\\s*self\\.database\\.seat\\.witnessed\\.resume\\(self\\.database\\.state\\(\\)\\.witnessed\\.clone\\(\\)\\);\\s*if self\\.database\\.state\\(\\)\\.epoch > writer_epoch\\.epoch \\{\\s*return Err\\(rtdb_log::no_writer\\(\\)\\);\\s*\\}.*?self\\.database\\.start_writer\\(writer_epoch, first, birth_at\\)\\.await\\?;"
+        "writer activation follows replay and an epoch check": "(?s)pub async fn open_writer\\(.*?self\\.database\\.hold_birth_erases\\(&cold\\)\\?;.*?let \\(state,\\s*through,\\s*ledgers_preloaded\\) = if clean_cold \\{.*?let ledger_fut = async \\{.*?let _ = erasure_reader\\.refresh\\(.*?\\)\\.await\\?;.*?self\\.database\\.recover_archive_prefix\\(opened\\)\\.await\\?;\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*if !clean_cold \\|\\| through != opened \\{\\s*self\\.database\\.catch_up\\(through\\)\\.await\\?;\\s*\\}\\s*if masks_current \\{\\s*self\\.database\\.publish_exact_mirror\\(\\);\\s*\\} else \\{\\s*self\\.database\\.erasure_work\\(\\)\\.refresh_ledgers\\(\\)\\.await\\?;\\s*\\}\\s*self\\.database\\.seat\\.witnessed\\.resume\\(self\\.database\\.state\\(\\)\\.witnessed\\);\\s*if self\\.database\\.state\\(\\)\\.epoch > writer_epoch\\.epoch \\{\\s*return Err\\(rtdb_log::no_writer\\(\\)\\);\\s*\\}.*?self\\.database\\.start_writer\\(writer_epoch, first, birth_at\\)\\.await\\?;"
       }
     }
   ]

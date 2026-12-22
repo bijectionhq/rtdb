@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/history/retention.rs"
       ],
       "require": {
-        "the exact version floor keeps equality and refuses an earlier tied version (history.allium RaisedFloor)": "self\\.raised_floor\\(\\)\\.filter\\(\\|floor\\| version\\.0 < floor\\.position\\) \\{\\s+return Err\\(Anomaly::from_code\\(crate::errors::CUT_RETIRED,"
+        "the exact version floor keeps equality and refuses an earlier tied version (history.allium RaisedFloor)": "self\\.raised_floor\\(\\)\\.filter\\(\\|floor\\| rtdb_value::cut_selection::cut_retired\\(floor\\.position,\\s*version\\.0\\)\\) \\{\\s+return Err\\(Anomaly::from_code\\(crate::errors::CUT_RETIRED,"
       }
     },
     {

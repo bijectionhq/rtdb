@@ -5,7 +5,7 @@
         "rust/crates/tx/src/typed/derive.rs"
       ],
       "require": {
-        "each owner publishes the label epochs of the places it holds in its own head on apply, placed or not (SHARD-v2 ix-stats, R36)": "let epoch_eligible = !defined\\.def\\.valid_time;",
+        "each owner publishes the label epochs of the places it holds in its own head on apply, placed or not (SHARD-v2 ix-stats, R36)": "let epoch_eligible = !defined\\.def\\.valid_time\\(\\);",
         "a placed owner republishes an erased place's epochs only where it holds the place (SHARD-v2 ix-stats, R36)": "if meta\\.placed\\(\\) && rows\\.is_empty\\(\\) && !held\\.contains\\(&\\(table, place\\.clone\\(\\)\\)\\) \\{ continue; \\}"
       },
       "forbid": {

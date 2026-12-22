@@ -269,8 +269,8 @@
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "Drop selects its evidence at the exact keeper predecessor": "encode_terminal\\(&PreparedTerminal::Drop \\{\\s*predecessor: version, database: db, cut: through\\.0, evidence,\\s*\\}\\)\\?;\\s*let ended = self\\.seal\\(db, committed\\.head\\.version, rtdb_log::terminal::drop_seal\\(through\\), envelope\\)\\.await\\?;",
-        "Drop opens evidence from the selected version and database": "database != db \\|\\| predecessor\\.checked_add\\(1\\) != Some\\(head\\.version\\.0\\) \\|\\| cut != end\\.0"
+        "Drop selects its evidence at the exact keeper predecessor": "encode_terminal\\(&PreparedTerminal::Successor\\s*\\{\\s*predecessor,\\s*evidence\\s*\\}\\)\\?\\s*\\}\\s*TerminalDecision::Dropped\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*TerminalDecision::Lost\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\s*return\\s*Err\\(log_error\\(Refusal::InvalidBasis\\)\\);\\s*\\}\\s*\\};\\s*let ended = self\\.seal\\(db, committed\\.head\\.version, next,\\s*envelope,\\s*None\\)\\.await\\?;",
+        "Drop opens evidence from the selected version and database": "database != db \\|\\| predecessor\\.checked_add\\(1\\) != Some\\(head\\.version\\.0\\)\\s*\\|\\|\\s*predecessor\\s*!=\\s*cut\\.head_version\\s*\\|\\|\\s*order\\.successor\\.0"
       }
     },
     {

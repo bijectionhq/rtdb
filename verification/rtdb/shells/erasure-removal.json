@@ -51,7 +51,7 @@
         "rust/crates/writer/src/flush_cut.rs"
       ],
       "require": {
-        "a flushed file writes its exact unit set beside it (K11)": "rtdb_catalog::put_unit_set\\(store,\\ names\\.next\\(\\),\\ \\&evidence\\.set\\)\\.await\\?;",
+        "a flushed file writes its exact unit set beside it (K11)": "rtdb_catalog::put_unit_set\\(store,\\ reserved\\.unit_set,\\ \\&evidence\\.set\\)\\.await\\?;",
         "a flushed descriptor names its unit set (K11)": "unit_count:\\s*unit_set\\.as_ref\\(\\)\\.map\\(\\|\\_\\|\\s*evidence\\.set\\.len\\(\\)\\s*as\\s*u64\\),\\s*unit_set,"
       }
     },
@@ -60,7 +60,7 @@
         "rust/crates/maintenance/src/key_tables.rs"
       ],
       "require": {
-        "a compaction output writes its exact unit set beside it (K11)": "rtdb_catalog::put_unit_set\\(\\&self\\.store,\\ names\\.next\\(\\),\\ \\&unit_set\\)\\.await\\?;",
+        "a compaction output writes its exact unit set beside it (K11)": "rtdb_catalog::put_unit_set\\(\\&self\\.store,\\ reserved\\.unit_set,\\ \\&unit_set\\)\\.await\\?;",
         "a compaction descriptor names its unit set (K11)": "unit_set,\\s*unit_count,"
       }
     },
@@ -70,7 +70,7 @@
       ],
       "require": {
         "a closed attachment loses its payload even without an exact report (X20)": "if header\\.op == EventOp::Put && !columns\\.is_empty\\(\\) && attached_unit_closed\\(columns\\)\\? \\{\\s*EventMask::Redact[\\s\\S]*?units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes\\(&unit\\.0\\)\\)[\\s\\S]*?EventMask::Redact => Some\\(EventOp::Redacted\\)",
-        "a committed closure examines the same attachment column used by storage evidence (X20)": "if masks\\.has_closed_units\\(\\) \\{\\s*unit_columns\\(table\\)\\s*\\} else \\{\\s*&\\[\\]"
+        "a committed closure examines the same attachment column used by storage evidence (X20)": "if\\s*is_receipts_table\\(table\\)\\s*\\|\\| masks\\.has_closed_units\\(\\) \\{\\s*unit_columns\\(table\\)\\s*\\} else \\{\\s*&\\[\\]"
       }
     },
     {
@@ -175,7 +175,7 @@
       ],
       "require": {
         "the throttle is judged by the earliest-deadline-first projection of the rewrites owed (K11)": "witnessed\\.map\\(\\|now\\| behind\\.evaluate\\(hits\\.finish_within\\(now, policy\\)\\)\\)",
-        "only a reprioritized removal withholds the database's other jobs (K11)": "Ok\\(\\(hits, behind\\.reprioritized\\(\\)\\)\\)[\\s\\S]*?let \\(hits, exclusive\\) = self\\.removal_standing\\(db_id, &catalog, &erased, evaluate\\)\\.await\\?;\\s*Ok\\(available_jobs_purging\\(&catalog, self\\.head_codec, Some\\(erased\\), root\\.compaction_horizon\\(\\), &hits, exclusive\\)\\.await\\?",
+        "only a reprioritized removal withholds the database's other jobs (K11)": "Ok\\(\\(hits, behind\\.reprioritized\\(\\)\\)\\)[\\s\\S]*?let \\(hits, exclusive\\) = self\\.removal_standing\\(db_id, &catalog, &erased, evaluate\\)\\.await\\?;\\s*let\\s*cold\\s*=\\s*self\\.merge_config\\.cold_tier\\.map\\(\\|policy\\|\\s*\\(policy,\\s*self\\.merge_config\\.cold_promotion_now\\)\\);\\s*Ok\\(crate::job::plan_catalog_tables\\(\\s*&catalog, self\\.head_codec, Some\\(erased\\), root\\.compaction_horizon\\(\\), &hits, exclusive,\\s*cold,\\s*root\\.turn,\\s*catalog\\.tables\\(\\),\\s*\\)\\.await\\?",
         "a planning round evaluates the removal once, and a pruning round never does (K11)": "self\\.plan_compactions\\(db_id,\\ root,\\ \\|job\\|\\ job\\.certifies_pruning,\\ false\\)\\.await"
       }
     },

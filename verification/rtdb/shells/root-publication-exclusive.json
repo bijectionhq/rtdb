@@ -48,7 +48,7 @@
         "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
-        "H.19 G4 a successor settles the stopped writer's hold before its owed entry publishes (\u00a72.10-H.19 G4)": "self\\.settle_previous_family_hold\\(writer_epoch\\)\\.await\\?;\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\s*\\}\\.await;"
+        "H.19 G4 a successor settles the stopped writer's hold before its owed entry publishes (\u00a72.10-H.19 G4)": "self\\.settle_previous_family_hold\\(writer_epoch\\)\\.await\\?;\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\?;"
       }
     }
   ]

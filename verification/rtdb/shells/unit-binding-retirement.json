@@ -38,7 +38,7 @@
         "rust/crates/typed-memory/src/memory/submissions.rs"
       ],
       "require": {
-        "AD1 embedded decisions carry the witnessed lower bound and ordered proposal horizon": "let binding_time = rtdb_typed::erase::binding::BindingTime::new\\(\\s*self\\.retention\\.witnessed_lower\\(\\),\\s*self\\.binding_proposal_window\\.map\\(\\|\\(window, skew\\)\\| \\(time, window, skew\\)\\),\\s*\\);[\\s\\S]*?let mut view = PredecessorView::new\\([^\\n]*binding_time, principal\\)\\?;"
+        "AD1 embedded decisions carry the witnessed lower bound and ordered proposal horizon": "let binding_time = rtdb_typed::erase::binding::BindingTime::new\\(\\s*self\\.retention\\.witnessed_lower\\(\\),\\s*self\\.binding_proposal_window\\.map\\(\\|\\(window, skew\\)\\| \\(time, window, skew\\)\\),\\s*\\);[\\s\\S]*?let mut view = PredecessorView::new\\([^\\n]*binding_time, principal,\\s*time\\)\\?;"
       }
     },
     {
@@ -87,7 +87,7 @@
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {
-        "AD1 the lineage manifest stores the upper keeper witness for fork and loss births": "let t_birth_hi = witnessed\\.map\\(\\|witness\\| witness\\.upper\\(\\)\\);[\\s\\S]*?record_loss\\(store, lost, child, version\\.0, t_birth_hi\\)\\.await\\?;[\\s\\S]*?record_child\\(store, fork\\.parent, child, birth, t_birth_hi\\)\\.await\\?;"
+        "AD1 the lineage manifest stores the upper keeper witness for fork and loss births": "let t_birth_hi = witnessed\\.map\\(\\|witness\\| witness\\.upper\\(\\)\\);[\\s\\S]*?record_loss\\(store, lost, child, version\\.0, t_birth_hi\\)\\.await\\s*\\}\\s*\\(Some\\(version\\),\\s*None,\\s*ColdRoot::Fork\\(fork\\)\\)\\s*=>\\s*\\{\\s*let\\s*birth\\s*=\\s*fork\\.manifest_birth\\(version\\);[\\s\\S]*?record_child\\(store, fork\\.parent, child, birth, t_birth_hi\\)\\.await\\s*\\}\\s*_\\s*=>\\s*Ok\\(\\(\\)\\),\\s*\\};"
       }
     },
     {
@@ -137,7 +137,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "AD2 Submit propagates a failed probe without retrying the decision": "if let Ok\\(\\(receipt, _\\)\\) = &result\\s*&& let ProbeProgress::Retry = probes\\.after_refusal\\(receipt\\)\\.await\\?\\s*\\{\\s*reordering\\.probe_round\\(\\)\\?;\\s*continue;\\s*\\}"
+        "AD2 Submit propagates a failed probe without retrying the decision": "if let Ok\\(\\(receipt, _\\)\\) = &result\\s*&& let ProbeProgress::Retry = Box::pin\\(probes\\.after_refusal\\(receipt\\)\\)\\.await\\?\\s*\\{\\s*reordering\\.probe_round\\(\\)\\?;\\s*continue;\\s*\\}"
       }
     },
     {

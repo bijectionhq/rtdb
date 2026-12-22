@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/log/src/scoped_head.rs"],
       "require": {
-        "scoped settlement supplies active key custody before clearing the append": "annex\\.row_deadlines = decided_row_deadline_roots\\(\\s+active, Some\\(active\\.segment_keys\\(\\)\\.as_ref\\(\\)\\), \\&current\\.db, \\&current\\.head, Some\\(through\\), \\&annex, self\\.replication,\\s+\\)\\.await\\.map_err\\(unreadable\\)\\?;\\s+annex\\.row_deadline_append = None;\\s+next\\.annex = self\\.encode_annex\\(\\&next\\.db, \\&mut annex\\)\\.await\\?;"
+        "scoped settlement supplies active key custody before clearing the append": "annex\\.row_deadlines = decided_row_deadline_roots\\(\\s+active, \\&current\\.db, \\&current\\.head, Some\\(through\\), \\&annex, self\\.replication,\\s+\\)\\.await\\.map_err\\(unreadable\\)\\?;\\s+annex\\.row_deadline_append = None;\\s+next\\.annex = self\\.encode_annex\\(\\&next\\.db, \\&mut annex\\)\\.await\\?;"
       }
     },
     {
@@ -11,7 +11,7 @@
         "rust/crates/typed/src/duty.rs"
       ],
       "require": {
-        "a custody duty's rows use its placed key and have no lifetime (R63)": "valid_time: false,\\s*expires: false,\\s*place_by: Some\\(PlaceBy::place\\(\\)\\),[\\s\\S]*?id, place: self\\.place\\.clone\\(\\), units, valid: ValidTime::ALWAYS, expires: None, columns,",
+        "a custody duty's rows use its placed key and have no lifetime (R63)": "valid_mode:\\s*false\\.into\\(\\),\\s*expires: false,\\s*place_by: Some\\(PlaceBy::place\\(\\)\\),[\\s\\S]*?id, place: self\\.place\\.clone\\(\\), units, valid: ValidTime::ALWAYS, expires: None, columns,",
         "only the duty wake owns the deadline and only the payload carries units and bytes (R63)": "bytes: row_key\\(&self\\.place, &wake\\)\\.into\\(\\)[\\s\\S]*?row\\(wake, BTreeSet::new\\(\\), BTreeMap::new\\(\\)\\),\\s*row\\(body, units, BTreeMap::from\\(\\[\\(PAYLOAD\\.into\\(\\), Value::Binary\\(payload\\)\\)\\]\\)\\),",
         "a duty completion guards the observed wake at its read cut (R63)": "wake\\.place == self\\.place && wake\\.id == id && wake\\.units\\.is_empty\\(\\)[\\s\\S]*?Guard::Unchanged \\{ predicate: self\\.predicate\\(\\[id\\]\\), since \\}"
       }
@@ -131,7 +131,7 @@
       ],
       "require": {
         "the seal clears active slots, freezes pending slots and removes the append reservation": "annex\\.retained_deadline_slots = roots\\.slots;\\s+annex\\.row_deadlines = RowDeadlineRoots \\{ slots: None, fired: roots\\.fired \\};\\s+annex\\.row_deadline_append = None;",
-        "the frozen row deadline root is written by the terminal head CAS": "(?s)async fn seal_terminal_at\\(.*?Ending::Terminal \\{ expected_end, \\.\\. \\} \\| Ending::Split \\{ expected_end, \\.\\. \\} = ending.*?decided_row_deadline_roots\\(\\s*self\\.segments\\.as_ref\\(\\), Some\\(self\\.segment_keys\\.as_ref\\(\\)\\), &self\\.db, &observed\\.head\\.value, Some\\(\\*expected_end\\), &annex, self\\.verifier\\.replication\\(\\),\\s*\\)\\.await\\?;\\s*annex\\.retained_deadline_slots = roots\\.slots;.*?let prepared = self\\.prepare_seal_annex\\(annex, Some\\(control\\)\\)\\.await\\?;\\s*self\\.heads\\.seal\\(self\\.seal_envelope\\(version, next\\)\\.with_annex\\(prepared\\)\\)\\.await"
+        "the frozen row deadline root is written by the terminal head CAS": "(?s)async fn seal_terminal_at\\(.*?Ending::Terminal \\{ expected_end, \\.\\. \\} \\| Ending::Split \\{ expected_end, \\.\\. \\} = ending.*?decided_row_deadline_roots\\(\\s*self\\.segments\\.as_ref\\(\\), &self\\.db, &observed\\.head\\.value, Some\\(\\*expected_end\\), &annex, self\\.verifier\\.replication\\(\\),\\s*\\)\\.await\\?;\\s*annex\\.retained_deadline_slots = roots\\.slots;.*?let prepared = self\\.prepare_seal_annex\\(annex, Some\\(control\\)\\)\\.await\\?;\\s*Ok\\(self\\.seal_envelope\\(version, next\\)\\.with_annex\\(prepared\\)\\)\\s*\\}\\s*async\\s*fn\\s*prepare_seal_annex\\(&self,\\s*mut\\s*annex:\\s*HeadAnnex,\\s*control:\\s*Option<ControlDigest>\\)\\s*->\\s*ReadResult<Bytes>\\s*\\{\\s*if\\s*let\\s*Some\\(control\\)\\s*=\\s*control\\s*\\{\\s*annex\\.control\\s*=\\s*Bytes::new\\(\\);\\s*annex\\.control_digest\\s*=\\s*Some\\(control\\);\\s*\\}\\s*match\\s*&self\\.scoped_heads\\s*\\{\\s*Some\\(registers\\)\\s*=>\\s*registers\\.encode_annex\\(&self\\.db,\\s*&mut\\s*annex\\)\\.await"
       }
     }
   ]

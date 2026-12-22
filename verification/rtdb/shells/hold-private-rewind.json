@@ -58,7 +58,7 @@
         "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
       "require": {
-        "G11 a pending private rewind is captured from its base's registered retained root, never waiting on exposure or the restorer (§2.10-H.19 G11 step 3)": "(?s)SettledStream::PrivateRewind \\{ base \\} => self\\.read_restore_base\\(log\\.database\\(\\), &base\\)\\.await,.*?async fn read_restore_base\\(.*?RegisteredRetainedRoot::require\\(.*?\\)\\.await\\?;.*?Committed::from_cold\\(member,"
+        "G11 a pending private rewind is captured from its base's registered retained root, never waiting on exposure or the restorer (§2.10-H.19 G11 step 3)": "(?s)SettledStream::PrivateRewind \\{ base \\} => self\\.read_restore_base\\(log\\.database\\(\\), &base\\)\\.await,.*?async fn read_restore_base\\(.*?RegisteredRetainedRoot::parked\\(.*?\\)\\.await\\?;.*?Committed::from_cold\\(member,"
       }
     }
   ]
