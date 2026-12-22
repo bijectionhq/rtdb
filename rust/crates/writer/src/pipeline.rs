@@ -137,7 +137,7 @@ pub struct WriterOptions {
     /// The successors the domain's erase jobs recorded, which the database's heads read its files through.
     pub successors: Arc<dyn rtdb_maintenance::jobs::SuccessorSource>,
     /// Where the writer advances the database's masking mark, which its descendants read in place of its ledgers;
-    /// `None` leaves them listing the ledgers on every read.
+    /// with `None` no erase commits, and a chain that ever erased is not read.
     pub masking_marks: Option<rtdb_erase_ledger::erase_ledger::MaskingMarks>,
     /// The database's census read fence, which the writer honours when attached.
     pub census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,

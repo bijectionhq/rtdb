@@ -2260,7 +2260,7 @@ mod erase_retirement {
         let naming = async |member| crate::Collector::over(&cell.erasure, cell.keeper_time(DATABASE))
             .naming_entries(member, DATABASE, 8, &entry).await.unwrap();
         let resolve = async |member: Uuid, position| {
-            EraseLedger::new(Arc::clone(&cell.store), store.clone(), DOMAIN.into(), member, None).write(&writer, OwedEntry {
+            EraseLedger::new(Arc::clone(&cell.store), store.clone(), DOMAIN.into(), member, cell.erasure.masking_marks().cloned()).write(&writer, OwedEntry {
                 erase_ordinals: Default::default(), position, t_e: ERASED, erase_by: ERASE_BY, erased: &[], versions: &[],
                 places: &BTreeSet::new(), units: &[], after: None, resolves: &[(DATABASE.into_bytes(), 8)], scope: vec![member],
                 inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),

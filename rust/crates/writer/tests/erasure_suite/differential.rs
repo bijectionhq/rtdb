@@ -97,6 +97,9 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         &units,
         rtdb_log::terminal_register::Registers::new(spaces.registers),
     ));
+    let masking_marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
+        rtdb_log::terminal_register::Registers::in_memory(), domain.as_str().to_owned(), Arc::clone(units.keys().clock()),
+    );
     let storage = DatabaseOpener::new(OpenerParts {
         replication: logkeeper_contract::Replication::Standard,
         interpreters: rtdb_writer::OpenerInterpreters::aligned(),
@@ -107,7 +110,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
         incidents: Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
         reclaim: collection.clone(),
-        ports: PoolPorts::isolated(),
+        ports: PoolPorts { masking_marks: Some(masking_marks), ..PoolPorts::isolated() },
     }).expect("fresh root cache");
     let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
         domain, units, Arc::clone(storage.page_cache()), Arc::clone(&settings.lineage_secrets), collection,

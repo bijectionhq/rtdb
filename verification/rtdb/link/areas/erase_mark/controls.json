@@ -33,5 +33,12 @@
     "find": "passes(mark, after) && (mark is Some || (others == 0 && !retired))",
     "replace": "passes(mark, after)",
     "theorem": "link_enters"
+  },
+  {
+    "name": "numbers_a_short_ledger",
+    "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "find": "    gone + listed == entries\n",
+    "replace": "    gone + listed <= entries\n",
+    "theorem": "link_numbers"
   }
 ]

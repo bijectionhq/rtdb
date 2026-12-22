@@ -1,5 +1,5 @@
 {
-  "summary": "What a masking mark says of its database's erase ledger. A mark moves over an erase only when it had reached the erase before it, a reader takes the entries through the mark and refuses a listing without the one at the mark, an erase is reported only once the mark reached it, and a root is published only when the mark reached the newest erase that its state folded. The entry that a mark is raised over closes exactly the units of the record. An entry is written only once the mark reached the erase before it, so a mark at no position over two entries was lost. A lost mark goes back only where the log and the ledger account for it. RTDB.System.Compose.EraseMark: an erase that is reported is read by every descendant, so is every erase at or below a root, its entry closes every unit of its record, and an entry that is read is an erase of the log.",
+  "summary": "What a masking mark says of its database's erase ledger. A mark moves over an erase only when it had reached the erase before it, a reader takes the entries through the mark and refuses a listing that lacks any of them (RTDB.Erase.LedgerCount), an erase is reported only once the mark reached it, and a root is published only when the mark reached the newest erase that its state folded. The entry that a mark is raised over closes exactly the units of the record. An entry is written only once the mark reached the erase before it, so a mark at no position over two entries was lost. A lost mark goes back only where the log and the ledger account for it. RTDB.System.Compose.EraseMark: an erase that is reported is read by every descendant, so is every erase at or below a root, its entry closes every unit of its record, and an entry that is read is an erase of the log.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -114,8 +114,25 @@
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
-          "find": "    if is_at(newest, through) || is_at(retired, through) { return Counted::First(n); }\n",
-          "replace": "    let _ = newest;\n    if through > 0 { return Counted::First(n); }\n"
+          "find": "    if all && (is_at(newest, through) || is_at(retired, through)) { return Counted::First(n); }\n",
+          "replace": "    let _ = newest;\n    if all { return Counted::First(n); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ledger_without_an_older_entry_is_read": {
+      "defect": "The entry at the mark is listed, and a missing older one goes unnoticed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "    if all && (is_at(newest, through)",
+          "replace": "    let _ = all;\n    if (is_at(newest, through)"
         }
       ],
       "expect": [

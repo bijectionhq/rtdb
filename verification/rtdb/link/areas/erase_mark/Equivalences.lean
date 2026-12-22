@@ -1,9 +1,10 @@
 import RTDB.Link.Generated
 import RTDB.System.Compose.EraseMark
+import RTDB.Erase.LedgerCount
 
 /-! When a masking mark may move, when an erase may be reported, when an entry may be written, and which mark was lost.
 `erase-ledger/src/masking_mark/decision.rs` states `may_pass`, `may_tell`, `may_enter` and `is_whole` over these functions,
-which are the ones of Lean `EraseMark`. -/
+which are the ones of Lean `EraseMark`. `counted` states over `numbers` that a listing holds every entry of the mark. -/
 
 namespace RTDB.Link.erase_mark
 
@@ -32,10 +33,15 @@ theorem link_enters (mark after : Option Nat) (others : Nat) (retired : Bool) :
   cases mark <;> cases after <;> cases retired <;>
     simp [enters, passes, reaches, EraseMark.mayEnter, EraseMark.mayPass, EraseMark.reachesTo]
 
+theorem link_numbers (entries gone listed : Nat) :
+    numbers entries gone listed ↔ RTDB.Erase.LedgerCount.accounts entries gone listed = true := by
+  simp [numbers, RTDB.Erase.LedgerCount.accounts]
+
 #print axioms link_reaches
 #print axioms link_passes
 #print axioms link_tells
 #print axioms link_honest
 #print axioms link_enters
+#print axioms link_numbers
 
 end RTDB.Link.erase_mark

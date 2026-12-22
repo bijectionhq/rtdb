@@ -5,7 +5,7 @@
         "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {
-        "the ordered suffix is between the represented prefix and the exact committed endpoint": "pub async fn open_inherited_masks[\\s\\S]*?marks\\.fresh\\(database\\)\\.await\\?\\.erase < Some\\(through\\)[\\s\\S]*?if retired > after[\\s\\S]*?committed_prefix\\(positions, database, through, retired\\)\\?[\\s\\S]*?partition_point\\(\\|position\\| Some\\(\\*position\\) <= after\\)[\\s\\S]*?for &position in &prefix\\[start\\.\\.\\]"
+        "the ordered suffix is between the represented prefix and the exact committed endpoint": "pub async fn open_inherited_masks[\\s\\S]*?let mark = marks\\.fresh\\(database\\)\\.await\\?;\\s*if mark\\.erase < Some\\(through\\)[\\s\\S]*?if retirement::through\\(retired\\) > after[\\s\\S]*?committed_prefix\\(positions, database, mark, retired\\)\\?;\\s*let end = prefix\\.binary_search\\(&through\\)[\\s\\S]*?prefix\\[\\.\\.end\\]\\.partition_point\\(\\|position\\| Some\\(\\*position\\) <= after\\)[\\s\\S]*?for &position in &prefix\\[start\\.\\.end\\]"
       }
     },
     {

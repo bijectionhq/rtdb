@@ -1039,9 +1039,14 @@ class WriterShellTests(ShellCase):
             ("keys.push(page_key(domain, issuer, position, table, page)?);",
              "keys.push(page_key(domain, issuer, position, table, 0)?);"),
             ("let mut keys = vec![entry_key(domain, issuer, position)?];", ""),
-            ("units.publish_erase_closure(keys).await.map_err(Into::into)", "Ok(())"),
+            ("units.publish_erase_closure(keys).await?;", ""),
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "placed-erase-receipt", "a new or recovered ledger entry publishes keys before raising and reading its mark",
+            "let marks = self.marks.as_ref().ok_or_else(|| unconfigured(Db(self.database)))?;\n        let back",
+            ("let Some(marks) = &self.marks else { return Ok(position) };\n        let back",),
+        )
 
     def test_erase_status_requires_publication_of_the_issuer_and_member_entries(self):
         shell = "placed-erase-receipt"

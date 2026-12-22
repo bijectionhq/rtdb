@@ -3177,7 +3177,7 @@ mod stream_index_tests {
 
     #[tokio::test]
     async fn a_lineage_mask_refuses_a_snapshot_from_the_previous_predecessor_at_equal_time() -> Result<()> {
-        use rtdb_erase_ledger::erase_ledger::{EraseLedger, OwedEntry};
+        use rtdb_erase_ledger::erase_ledger::{EraseLedger, ErasureReader, Issued, MaskingMarks, OwedEntry};
         use rtdb_fold_persisted::{
             catalog::{roots, write_census_snapshot},
             census::RowSize,
@@ -3188,7 +3188,11 @@ mod stream_index_tests {
 
         let database = Uuid::from_u128(42);
         let issuer = Uuid::from_u128(41);
-        let catalogs = crate::follower::tests::test_catalogs();
+        let marks = MaskingMarks::new(
+            rtdb_log::terminal_register::Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()),
+        );
+        let mut catalogs = crate::follower::tests::test_catalogs();
+        catalogs.erase_reader = Arc::new(ErasureReader::new(Arc::clone(&catalogs.store), "test".into(), Uuid::nil(), Some(marks.clone())));
         let head = roots::empty(database, &catalogs);
         let unit = rtdb_value::unit_digest::UnitDigest::of(b"unit/closed");
         let sample = |at, attachment: &[u8]| rtdb_typed::instant::Sample {
@@ -3210,13 +3214,15 @@ mod stream_index_tests {
         let moment = Timestamp(31);
         let lsn = Lsn(8);
         let coordinates = FrameCoordinates::aligned_at(lsn, Version(48))?;
-        let ledger = EraseLedger::new(Arc::clone(&catalogs.store), catalogs.store.as_ref().clone(), "test".into(), issuer, None);
+        let ledger = EraseLedger::new(Arc::clone(&catalogs.store), catalogs.store.as_ref().clone(), "test".into(), issuer, Some(marks));
         ledger.write(&catalogs.store, OwedEntry {
             after: None, erase_ordinals: Default::default(),
             position: 2, t_e: Timestamp(25), erase_by: Timestamp(100),
             erased: &[], versions: &[], places: &Default::default(), units: &[unit.0], resolves: &[],
             scope: vec![issuer, database], inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         }).await?;
+        let issued = Issued { time: Timestamp(25), ordinals: &Default::default(), units: &[unit.0], resolves: &[] };
+        ledger.publish_and_mark(2, None, issued).await?;
         let mask = LineageMask {
             erases: vec![(issuer.into(), Version(2))], rows: Vec::new(), subjects: Default::default(),
         };

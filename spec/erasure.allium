@@ -373,7 +373,6 @@ rule LedgerEntryCreateOnly {
 -- That answer always says that the write may have applied.
     -- A status wakes no writer, so the answer can stand for as long as none is seated. A repeat of the write under the same key needs a writer and ends the wait.
     -- Without a writer only the recovery of a declared loss and the disposal of an ended database raise the mark. A sealed segment and an End do not by themselves.
--- Without masking marks a descendant takes every entry it lists, so the status waits for the entry instead.
 -- A refusal that names the receipt of another request under the key tells of that write, so it waits for the mark as a status does.
 -- A new root also waits: every checkpoint, flush cut and catalog root finishes an owed entry and mark before it chooses its sketch drops, and no root is formed unless the mark reached the newest erase that its state folded. The birth root of a regional import is the one exception (ReplacedRegionIsOutstanding).
 -- A database opened from a root holds no notice of the erases at or below it, so a root over an unmarked erase would let the next writer report an erase that no descendant receives.
@@ -382,7 +381,7 @@ rule LedgerEntryCreateOnly {
 -- No step of RTDB deletes a mark, so a loss comes from outside. The seated writer whose epoch the log head names repairs it, and stores the incident (lineage/<database>/lost-mark) first.
 -- It puts the mark back only at the newest erase it folded, once that has its entry, because the lost mark may have reached that erase too (RTDB.System.Compose.EraseMark.put_back).
 -- Until then the database and every descendant refuse the reads that need the mark. Without a writer nobody puts it back.
--- Where an entry that was told is gone too, or an entry stands that the log does not explain, no mark goes back: the incident stays undecided until a person decides, and RTDB offers no way out yet.
+-- Where an entry is gone too, or an entry stands that the log does not explain, no mark goes back: the incident stays undecided until a person decides, and RTDB offers no way out yet.
     -- Such a loss is noticed only while the head still names the erase. It drops the names of old ones.
     -- One case is ambiguous: an older writer opened its mark, wrote its first entry and stopped before the raise. The state after a loss with one entry looks the same.
 -- A fork starts from such a root, so it takes no cut at or above an erase whose mark is owed. It finishes that mark first, or it is refused.
@@ -390,7 +389,10 @@ rule LedgerEntryCreateOnly {
 -- The mark is raised over a standing entry only when it says what the erase's record says: its time, its operations, its units and the family erases it resolves, whoever sealed it.
     -- The pages of whole subjects, exact versions and places are not compared: they are derived from the state that the record was folded on.
 -- The mark moves to an erase only once it reached the erase before it in the log, so every erase through the mark has its entry.
--- A reader takes the entries through the mark and no other, and refuses a ledger that does not list the entry at the mark.
+-- A reader takes the entries through the mark and no other, and refuses a ledger that lacks any of them.
+-- The mark counts the entries that the ledger ever had through it, and the retirement head those that it retired. The rest has to be listed, so a reader opens no entry to find one missing (RTDB.Erase.LedgerCount.an_admitted_listing_is_whole).
+-- Retired entries and the resolutions of a member are counted like any other, so neither makes a read refuse (RTDB.Erase.LedgerCount.a_whole_ledger_is_read).
+-- Each entry carries its number in the ledger. The mark and the retirement take only the next one, so neither passes over a gap.
 -- A database reads the ledgers of itself, of its ancestors and of every database that a declared loss joins to one of these, in either direction and over any number of losses.
 -- The register of a successor joins it to the lost database, also where the listing does not show it. The register is written first.
 -- A register that must be there and is not, or a listed successor whose register does not record the loss, refuses the read. A shorter chain would serve erased rows.
@@ -402,7 +404,7 @@ rule LedgerEntryCreateOnly {
 -- The closure reaches every current and future fork and restored incarnation, including a rewind past the marker.
 -- The family follows lineage across pools within the storage domain.
 -- Each member consults its own, ancestor and loss-predecessor ledgers.
--- In deployments without masking registers, the sealed entry supplies the commit boundary.
+-- A process without masking registers commits no erase, and it refuses every ledger that holds an entry or retired one (rtdb.erasure/masking-mark-missing).
 -- Every attempted recovery transfer of an erase closure binds the physical name to its original bucket before sending.
 -- Losing the reply cannot authorize publication through a different or absent recovery mount.
 -- The issuer publishes its sealed entry and pages to recovery history and settles their names in both key homes before advancing its one monotone mask mark.
@@ -431,8 +433,8 @@ rule LedgerEntryCreateOnly {
 -- Read-only confirmation requires the complete captured issuer chain, current frontiers and fresh evidence that no issuer has advanced.
 -- The returned family masks and ledger mark come from the same immutable ledger capture.
 -- A stale capture leaves the writer’s refresh state untouched.
--- An entry beyond the mark is prepared, and a missing marked entry refuses admission.
--- Rewrites use the same evidence as reads: a job plans under each ancestor's ledger through its masking mark, and under the database's own ledger whole, since its own log holds those erases.
+-- An entry beyond the mark is prepared, and any missing marked entry refuses admission.
+-- Rewrites use the same evidence as reads: a job plans under each ancestor's ledger through its masking mark, and under the database's own ledger whole, since its own log holds those erases. The database's own mark has to account for its ledger too.
 -- An ancestor's prepared entry removes no row, whether or not its database still has a writer.
 -- The issuer's writer finishes a prepared entry when it opens again.
 -- After a declared loss nobody finishes it: it is among the writes above the surviving root that the loss reports as lost, and its caller must ask the successor again.

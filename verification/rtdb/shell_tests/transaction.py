@@ -1728,7 +1728,7 @@ class TransactionShellTests(ShellCase):
             ("a record putting a unit's marker records an erase, so its entry has a legal deadline (R5b)",
              "                if *table == crate::erased_units::marker_table() {\n                    meta = meta.record_erase(erase_by()?)?;\n                }\n", ""),
             ("the owed ledger entry carries the units the erase closed (R5b)",
-             "units: owed.units(),", "units: &[],"),
+             "places: owed.places(), units: owed.units(),", "places: owed.places(), units: &[],"),
             ("a family member reads every other chain ledger's masking mark afresh before it decides a write (R5b)",
              "        self.refresh_ledgers_now().await?;\n        self.resolve_family_erasures().await\n    }",
              "        self.refresh_ledgers().await?;\n        self.resolve_family_erasures().await\n    }"),

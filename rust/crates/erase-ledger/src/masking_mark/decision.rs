@@ -47,7 +47,7 @@ pub enum Counted {
     First(usize),
     /// The ledger retired entries past the mark that was read.
     Retired,
-    /// The entry at the mark is not listed.
+    /// An entry through the mark is not listed.
     Missing,
 }
 
@@ -121,6 +121,11 @@ pub open spec fn covers(positions: Seq<u64>, n: int, through: u64, owed: Option<
 pub open spec fn taken(positions: Seq<u64>, n: int, through: u64, retired: Option<u64>, mark: Option<u64>) -> bool {
     mark matches Some(mark) ==> names(natural(retired), mark as nat)
         || (mark <= through && exists|i: int| 0 <= i < n && #[trigger] positions[i] == mark)
+}
+
+/// A ledger that had `entries` through the mark and retired `gone` of them still lists the others.
+pub open spec fn numbers(entries: nat, gone: nat, listed: nat) -> bool {
+    gone + listed == entries
 }
 
 /// The first `n` positions are the ones through the mark, up to the first that is above it.
@@ -386,19 +391,22 @@ fn is_at(at: Option<u64>, through: u64) -> bool {
     match at { Some(at) => at == through, None => false }
 }
 
-/// Which of the listed `positions`, ascending, count for a reader that holds the mark `through`. The entry at the mark is
-/// among them, unless it is the last one retired: a listing without it is refused and not taken for a short ledger.
+/// Which of the listed `positions`, ascending, count for a reader that holds the mark `through`. The mark counts the
+/// `entries` that the ledger ever had through it, and the retirement the ones that are `gone`, so a listing without any
+/// one of the others is refused and not taken for a short ledger (`RTDB.Erase.LedgerCount`). The entry at the mark is
+/// among them, unless it is the last one retired.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     exists|n: int| #[trigger] cuts(positions@, through, n) && match out {
-        Counted::First(first) => first == n
+        Counted::First(first) => first == n && numbers(entries as nat, gone as nat, n as nat)
             && (names(last(positions@, n), through as nat) || names(natural(retired), through as nat)),
         Counted::Retired => retired matches Some(retired) && through < retired,
-        Counted::Missing => !names(last(positions@, n), through as nat) && !names(natural(retired), through as nat),
+        Counted::Missing => !numbers(entries as nat, gone as nat, n as nat)
+            || (!names(last(positions@, n), through as nat) && !names(natural(retired), through as nat)),
     },
     ascending(positions@) ==> (out matches Counted::First(first) ==>
         forall|i: int| 0 <= i < positions@.len() ==> ((#[trigger] positions@[i]) <= through <==> i < first)),
 ))]
-pub fn counted(positions: &[u64], through: u64, retired: Option<u64>) -> Counted {
+pub fn counted(positions: &[u64], through: u64, entries: u64, retired: Option<u64>, gone: u64) -> Counted {
     let n = through_mark(positions, through);
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -406,7 +414,8 @@ pub fn counted(positions: &[u64], through: u64, retired: Option<u64>) -> Counted
         if ascending(positions@) { cut_is_exact(positions@, through, n as int); }
     }
     let newest = if n == 0 { None } else { Some(positions[n - 1]) };
-    if is_at(newest, through) || is_at(retired, through) { return Counted::First(n); }
+    let all = gone <= entries && entries - gone == n as u64;
+    if all && (is_at(newest, through) || is_at(retired, through)) { return Counted::First(n); }
     let past = match retired { Some(retired) => through < retired, None => false };
     if past { Counted::Retired } else { Counted::Missing }
 }
@@ -492,11 +501,22 @@ mod tests {
     }
 
     #[test]
-    fn the_entries_through_the_mark_count_and_the_one_at_the_mark_is_listed() {
-        assert_eq!(counted(&[3, 5, 7], 5, None), Counted::First(2));
-        assert_eq!(counted(&[3, 7], 5, None), Counted::Missing);
-        assert_eq!(counted(&[7], 5, Some(5)), Counted::First(0));
-        assert_eq!(counted(&[7], 5, Some(6)), Counted::Retired);
-        assert_eq!(counted(&[7], 5, Some(4)), Counted::Missing);
+    fn the_entries_through_the_mark_count_and_each_of_them_is_listed() {
+        assert_eq!(counted(&[3, 5, 7], 5, 2, None, 0), Counted::First(2));
+        assert_eq!(counted(&[3, 7], 5, 2, None, 0), Counted::Missing);
+        assert_eq!(counted(&[7], 5, 2, Some(5), 2), Counted::First(0));
+        assert_eq!(counted(&[7], 5, 2, Some(6), 3), Counted::Retired);
+        assert_eq!(counted(&[7], 5, 2, Some(4), 1), Counted::Missing);
+    }
+
+    /// The entry at the mark is listed in each case. The rule that asked for no more took the ledger without its older entry.
+    #[test]
+    fn an_older_entry_that_is_missing_is_not_taken_for_a_retired_one() {
+        assert_eq!(counted(&[5, 7], 7, 3, None, 0), Counted::Missing);
+        assert_eq!(counted(&[5, 7], 7, 3, Some(3), 1), Counted::First(2));
+        assert_eq!(counted(&[7], 7, 3, Some(3), 1), Counted::Missing);
+        assert_eq!(counted(&[7], 7, 3, Some(5), 2), Counted::First(1));
+        assert_eq!(counted(&[7], 7, 3, Some(5), 1), Counted::Missing, "the retirement passed an entry that it never saw");
+        assert_eq!(counted(&[5, 7], 7, 1, None, 0), Counted::Missing, "more entries than were ever marked");
     }
 }

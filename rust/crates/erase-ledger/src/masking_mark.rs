@@ -9,6 +9,8 @@ use rtdb_unit_store::unit_store::UnitStore;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::retirement::{self, Retirement};
+
 pub mod decision;
 
 use decision::{ProvedMark, ToldThrough, is_whole, may_pass, proved_mark};
@@ -20,12 +22,38 @@ use decision::{ProvedMark, ToldThrough, is_whole, may_pass, proved_mark};
 /// that. A ledger with entries therefore always has a mark, at some position where it has two, and a reader refuses one
 /// that has not ([`is_whole`]).
 ///
-/// Wire shape: `{"erase": <position> | null}`, position as the ledger names its entries, with `"closed": true` once the
-/// database has ended. A closed mark stays for good: without it a publisher that comes back late could open a new one.
+/// It also counts the entries that the ledger ever had through that position. A reader compares the count with the listing,
+/// so it refuses a ledger that lost any one of them, and not only the newest.
+///
+/// Wire shape: `{"erase": <position> | null, "entries": <count>}`, position as the ledger names its entries, with
+/// `"closed": true` once the database has ended. A closed mark stays for good: without it a publisher that comes back late could open a new one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct MaskingMark {
     /// The newest entry of the database's erase ledger.
     pub erase: Option<u64>,
+    /// How many entries the ledger has had through `erase`, the retired ones included.
+    pub entries: u64,
+}
+
+impl MaskingMark {
+    /// Which entry of the ledger the one at `position` is, from 1, where it is the newest one or the next. `None` where the
+    /// mark is past it.
+    pub(crate) fn number_of(self, position: u64) -> Option<u64> {
+        match self.erase {
+            Some(erase) if erase > position => None,
+            Some(erase) if erase == position => Some(self.entries),
+            _ => self.entries.checked_add(1),
+        }
+    }
+
+    /// The mark as it stands over a ledger that `retired` a prefix. Only marked entries are retired, so an older mark is
+    /// taken at the frontier.
+    pub(crate) fn over(self, retired: Option<Retirement>) -> Self {
+        match retired {
+            Some(retired) if Some(retired.through) > self.erase => Self { erase: Some(retired.through), entries: retired.entries },
+            _ => self,
+        }
+    }
 }
 
 /// The register's value. A closed mark never moves again.
@@ -33,8 +61,13 @@ pub struct MaskingMark {
 #[serde(deny_unknown_fields)]
 struct MarkRegister {
     erase: Option<u64>,
+    entries: u64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     closed: bool,
+}
+
+impl MarkRegister {
+    fn mark(&self) -> MaskingMark { MaskingMark { erase: self.erase, entries: self.entries } }
 }
 
 /// Passive single-writer register codec for `masking-mark/<domain>/<db>`.
@@ -54,7 +87,7 @@ impl<'a> MaskingMarkRegisters<'a> {
 
     pub async fn masking_mark(&self, domain: &str, db: Db) -> Result<Option<Tagged<MaskingMark>>> {
         Ok(read::<MarkRegister>(self.store, &Self::masking_mark_key(domain, db)?).await?
-            .map(|mark| Tagged { value: MaskingMark { erase: mark.value.erase }, tag: mark.tag }))
+            .map(|mark| Tagged { value: mark.value.mark(), tag: mark.tag }))
     }
 
     /// Closes the masking mark of the database that `ended`, by CAS from the mark as read, and answers the last erase it
@@ -70,7 +103,7 @@ impl<'a> MaskingMarkRegisters<'a> {
             if mark.value.closed {
                 MarkStanding::Closed(ClosedMark { database: db.0, erase: mark.value.erase })
             } else {
-                MarkStanding::Open(MaskingMark { erase: mark.value.erase })
+                MarkStanding::Open(mark.value.mark())
             }
         }))
     }
@@ -82,7 +115,7 @@ impl<'a> MaskingMarkRegisters<'a> {
             let erase = observed.as_ref().and_then(|observed| observed.value.erase);
             let mark = ClosedMark { database: db.0, erase };
             if observed.as_ref().is_some_and(|observed| observed.value.closed) { return Ok(mark) }
-            let register = MarkRegister { erase, closed: true };
+            let register = MarkRegister { erase, entries: observed.as_ref().map_or(0, |observed| observed.value.entries), closed: true };
             if cas(self.store, &key, observed.as_ref().map(|observed| &observed.tag), &register).await?.applied().is_some() {
                 return Ok(mark);
             }
@@ -106,7 +139,7 @@ impl<'a> MaskingMarkRegisters<'a> {
                 Some(_) => return Ok(()),
                 None => {}
             }
-            if cas(self.store, &key, None, &MarkRegister { erase: None, closed: false }).await?.applied().is_some() { return Ok(()) }
+            if cas(self.store, &key, None, &MarkRegister { erase: None, entries: 0, closed: false }).await?.applied().is_some() { return Ok(()) }
         }
         Err(contended(&key))
     }
@@ -114,30 +147,33 @@ impl<'a> MaskingMarkRegisters<'a> {
     /// Advances `db`'s masking mark to at least `to`, by CAS from the mark as read; a mark already there is left as it
     /// is, so a mark never moves back. Refused past a closed mark, and where the mark has not reached `after`, the erase
     /// before `to`: its entry may be missing, and a mark over it would hide that from every descendant ([`may_pass`]).
+    /// `number` is the one that the entry at `to` carries, and the mark counts it only as the next one.
     /// Refused too where there is no register: the entry at `to` followed one, so it was lost.
-    pub async fn advance_masking_mark(&self, domain: &str, db: Db, to: u64, after: Option<u64>) -> Result<()> {
+    pub async fn advance_masking_mark(&self, domain: &str, db: Db, to: u64, after: Option<u64>, number: u64) -> Result<()> {
         let key = Self::masking_mark_key(domain, db)?;
         for _ in 0..16 {
             let observed = read::<MarkRegister>(self.store, &key).await?;
             let (erase, is_closed) = observed.as_ref().map_or((None, false), |observed| (observed.value.erase, observed.value.closed));
+            let entries = observed.as_ref().map_or(0, |observed| observed.value.entries);
             let raised = crate::mark_step::raised(erase, is_closed, Some(to)).ok_or_else(|| closed(db))?;
             if observed.is_none() { return Err(missing(db)); }
             if raised == erase { return Ok(()) }
             if !may_pass(erase, after) { return Err(skipped(db, to, after)); }
-            let register = MarkRegister { erase: raised, closed: is_closed };
+            if entries.checked_add(1) != Some(number) { return Err(skipped(db, to, after)); }
+            let register = MarkRegister { erase: raised, entries: number, closed: is_closed };
             if cas(self.store, &key, observed.as_ref().map(|observed| &observed.tag), &register).await?.applied().is_some() { return Ok(()) }
         }
         Err(contended(&key))
     }
 
     /// The register of `db` where it does not say what its ledger shows, unless it is closed.
-    pub(crate) async fn lost(&self, domain: &str, db: Db, positions: Vec<u64>, retired: Option<u64>) -> Result<Option<LostMark>> {
+    pub(crate) async fn lost(&self, domain: &str, db: Db, positions: Vec<u64>, retired: Option<Retirement>) -> Result<Option<LostMark>> {
         let observed = read::<MarkRegister>(self.store, &Self::masking_mark_key(domain, db)?).await?;
         let register = observed.as_ref().map(|mark| mark.value.erase);
         if observed.as_ref().is_some_and(|mark| mark.value.closed) || is_whole(register, positions.len(), retired.is_some()) {
             return Ok(None);
         }
-        Ok(Some(LostMark { database: db.0, observed: observed.map(|mark| mark.tag), positions, retired }))
+        Ok(Some(LostMark { database: db.0, observed: observed.map(|mark| mark.tag), positions, retired, numbered: false }))
     }
 
     /// Puts the `proved` mark where the register is still as `lost` found it. Whether it did: a register that changed since
@@ -145,7 +181,8 @@ impl<'a> MaskingMarkRegisters<'a> {
     pub(crate) async fn restore(&self, domain: &str, lost: &LostMark, proved: ProvedMark) -> Result<bool> {
         let db = Db(Uuid::from_bytes(proved.database().0));
         if lost.database != db.0 || proved.owes().is_some() { return Err(missing(db)); }
-        let register = MarkRegister { erase: proved.erase(), closed: false };
+        let entries = proved.erase().map_or(0, |at| lost.number_of(at));
+        let register = MarkRegister { erase: proved.erase(), entries, closed: false };
         Ok(cas(self.store, &Self::masking_mark_key(domain, db)?, lost.observed.as_ref(), &register).await?.applied().is_some())
     }
 }
@@ -158,22 +195,47 @@ pub struct LostMark {
     database: Uuid,
     observed: Option<Tag>,
     positions: Vec<u64>,
-    retired: Option<u64>,
+    retired: Option<Retirement>,
+    /// The listed entries follow the retired ones and each other without a gap.
+    numbered: bool,
 }
 
 impl LostMark {
     pub fn newest_entry(&self) -> Option<u64> { self.positions.last().copied() }
 
-    pub fn retired(&self) -> Option<u64> { self.retired }
+    pub fn retired(&self) -> Option<u64> { retirement::through(self.retired) }
 
-    /// Where the mark had come, as far as the log and this ledger show it ([`proved_mark`]).
+    pub(crate) fn positions(&self) -> &[u64] { &self.positions }
+
+    /// This mark with the `numbers` that its listed entries carry, in their order.
+    pub(crate) fn numbered(self, numbers: &[u64]) -> Self {
+        let first = retirement::entries(self.retired).saturating_add(1);
+        let numbered = numbers.len() == self.positions.len() && (first..).zip(numbers).all(|(expected, number)| expected == *number);
+        Self { numbered, ..self }
+    }
+
+    /// Which entry of its ledger the one at `position` is, listed or the next.
+    pub(crate) fn number_of(&self, position: u64) -> u64 {
+        let gone = retirement::entries(self.retired);
+        if Some(position) <= retirement::through(self.retired) { return gone; }
+        gone + self.positions.iter().filter(|&&at| at < position).count() as u64 + 1
+    }
+
+    /// Where the mark had come, as far as the log and this ledger show it ([`proved_mark`]). `None` also where the ledger
+    /// lost an entry with it: the mark would count the ledger as whole.
     pub fn proved(&self, told: ToldThrough, owed: Option<u64>, remembered: &[u64]) -> Option<ProvedMark> {
-        proved_mark(told, &self.positions, self.retired, owed, remembered)
+        if !self.numbered { return None; }
+        proved_mark(told, &self.positions, self.retired(), owed, remembered)
     }
 }
 
 pub(crate) fn missing(db: Db) -> Anomaly {
     Anomaly::from_code(crate::errors::MASKING_MARK_MISSING, format!("The erase ledger of {db} has entries that its masking mark does not account for"))
+}
+
+/// A process without the domain's masking marks can neither publish an erase nor tell whether a ledger is whole.
+pub(crate) fn unconfigured(db: Db) -> Anomaly {
+    Anomaly::from_code(crate::errors::MASKING_MARK_MISSING, format!("The erase ledger of {db} needs masking marks, and this process has none"))
 }
 
 fn closed(db: Db) -> Anomaly {
@@ -233,7 +295,7 @@ mod tests {
         let old = serde_json::json!({"erase": 7, "publisher_marks": {"inherited": null, "through": {"1": 7}}});
         assert!(cas(registers.objects(), &key, None, &old).await.unwrap().applied().is_some());
         assert!(marks.masking_mark("blue", db).await.is_err());
-        assert!(marks.advance_masking_mark("blue", db, 8, None).await.is_err());
+        assert!(marks.advance_masking_mark("blue", db, 8, None, 1).await.is_err());
         assert_eq!(read::<serde_json::Value>(registers.objects(), &key).await.unwrap().unwrap().value, old);
     }
 
@@ -245,14 +307,14 @@ mod tests {
         let marks = MaskingMarkRegisters::new(registers.objects());
         let db = Db(Uuid::from_u128(3));
         marks.open_masking_mark("blue", db).await.unwrap();
-        marks.advance_masking_mark("blue", db, 7, None).await.unwrap();
+        marks.advance_masking_mark("blue", db, 7, None, 1).await.unwrap();
         assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), Some(7));
-        assert_eq!(marks.advance_masking_mark("blue", db, 8, None).await.unwrap_err().code,
+        assert_eq!(marks.advance_masking_mark("blue", db, 8, None, 2).await.unwrap_err().code,
             crate::errors::MASKING_MARK_CLOSED);
         assert_eq!(marks.open_masking_mark("blue", db).await.unwrap_err().code, crate::errors::MASKING_MARK_CLOSED);
-        marks.advance_masking_mark("blue", db, 7, None).await.unwrap();
+        marks.advance_masking_mark("blue", db, 7, None, 1).await.unwrap();
         assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), Some(7));
-        assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(7) });
+        assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(7), entries: 1 });
     }
 
     #[tokio::test]
@@ -262,7 +324,7 @@ mod tests {
         let db = Db(Uuid::from_u128(4));
         assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), None);
         assert_eq!(marks.open_masking_mark("blue", db).await.unwrap_err().code, crate::errors::MASKING_MARK_CLOSED);
-        assert_eq!(marks.advance_masking_mark("blue", db, 1, None).await.unwrap_err().code,
+        assert_eq!(marks.advance_masking_mark("blue", db, 1, None, 1).await.unwrap_err().code,
             crate::errors::MASKING_MARK_CLOSED);
     }
 
@@ -273,11 +335,11 @@ mod tests {
         let db = Db(uuid::Uuid::from_u128(1));
         assert_eq!(marks.masking_mark("blue", db).await.unwrap(), None);
         marks.open_masking_mark("blue", db).await.unwrap();
-        marks.advance_masking_mark("blue", db, 7, None).await.unwrap();
-        marks.advance_masking_mark("blue", db, 3, None).await.unwrap();
+        marks.advance_masking_mark("blue", db, 7, None, 1).await.unwrap();
+        marks.advance_masking_mark("blue", db, 3, None, 1).await.unwrap();
         let observed = marks.masking_mark("blue", db).await.unwrap().unwrap().value;
-        assert_eq!(observed, MaskingMark { erase: Some(7) });
-        assert_eq!(serde_json::to_value(observed).unwrap(), serde_json::json!({"erase": 7}));
+        assert_eq!(observed, MaskingMark { erase: Some(7), entries: 1 });
+        assert_eq!(serde_json::to_value(observed).unwrap(), serde_json::json!({"erase": 7, "entries": 1}));
     }
 
     /// The history a raise without the predecessor gets wrong: the erase at 5 has no entry yet, the one at 7 is published,
@@ -288,11 +350,27 @@ mod tests {
         let marks = MaskingMarkRegisters::new(registers.objects());
         let db = Db(Uuid::from_u128(5));
         marks.open_masking_mark("blue", db).await.unwrap();
-        marks.advance_masking_mark("blue", db, 3, None).await.unwrap();
-        assert_eq!(marks.advance_masking_mark("blue", db, 7, Some(5)).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
-        assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(3) });
-        marks.advance_masking_mark("blue", db, 5, Some(3)).await.unwrap();
-        marks.advance_masking_mark("blue", db, 7, Some(5)).await.unwrap();
-        assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(7) });
+        marks.advance_masking_mark("blue", db, 3, None, 1).await.unwrap();
+        assert_eq!(marks.advance_masking_mark("blue", db, 7, Some(5), 2).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
+        assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(3), entries: 1 });
+        marks.advance_masking_mark("blue", db, 5, Some(3), 2).await.unwrap();
+        marks.advance_masking_mark("blue", db, 7, Some(5), 3).await.unwrap();
+        assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(7), entries: 3 });
+    }
+
+    /// A state opened from a root knows no erase before the newest one, so only the number shows that the mark skips one.
+    #[tokio::test]
+    async fn a_mark_counts_an_entry_only_as_the_next_one() {
+        let registers = Registers::in_memory();
+        let marks = MaskingMarkRegisters::new(registers.objects());
+        let db = Db(Uuid::from_u128(6));
+        marks.open_masking_mark("blue", db).await.unwrap();
+        marks.advance_masking_mark("blue", db, 3, None, 1).await.unwrap();
+        for number in [0, 1, 3] {
+            assert_eq!(marks.advance_masking_mark("blue", db, 7, None, number).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
+        }
+        marks.advance_masking_mark("blue", db, 7, None, 2).await.unwrap();
+        assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), Some(7));
+        assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(7), entries: 2 });
     }
 }

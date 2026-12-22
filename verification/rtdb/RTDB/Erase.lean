@@ -15,6 +15,7 @@ import RTDB.Erase.KeyringLease
 import RTDB.Erase.KeyringProvenance
 import RTDB.Erase.Keys
 import RTDB.Erase.Ledger
+import RTDB.Erase.LedgerCount
 import RTDB.Erase.Live
 import RTDB.Erase.LostRoots
 import RTDB.Erase.NamingEntries

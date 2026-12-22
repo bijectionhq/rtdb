@@ -29,7 +29,15 @@ pub struct Retirement {
     /// Exclusive ledger boundary reported on retired purge receipts.
     pub floor: u64,
     pub digest: [u8; 32],
+    /// How many entries of the ledger were retired. A reader adds the ones it lists, and compares with the masking mark.
+    pub entries: u64,
 }
+
+/// The last retired position.
+pub(super) fn through(retired: Option<Retirement>) -> Option<u64> { retired.map(|record| record.through) }
+
+/// How many entries were retired.
+pub(super) fn entries(retired: Option<Retirement>) -> u64 { retired.map_or(0, |record| record.entries) }
 
 /// A checked next journal entry, bound to its own issuer and previous retirement commitment.
 pub struct EligibleRetirement {
@@ -289,9 +297,12 @@ fn eligible(
     if previous.is_some_and(|record| position <= record.through) || !windows.elapsed(entry, lower) {
         return None;
     }
+    // An entry that is missing before this one keeps the count short, so every reader goes on refusing the ledger.
+    let entries = entries(previous).checked_add(1)?;
+    if entry.number != entries { return None; }
     let floor = position.checked_add(1)?;
     Some(EligibleRetirement {
-        issuer, previous, record: Retirement { through: position, floor, digest },
+        issuer, previous, record: Retirement { through: position, floor, digest, entries },
         generations: entry.purged_generations.clone(),
         windows: RetirementWindows::from_config(windows), keeper_lower: lower,
     })
@@ -339,7 +350,7 @@ pub async fn publish(store: &UnitStore, domain: &str, eligible: EligibleRetireme
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use rtdb_typed::purge::{DurableSettlement, MemberDischarge, PurgeEvidence, SurfaceLine, SurfaceState, destroyed_log_line};
     use rtdb_value::coord::{Cut, DatabaseId, TimedCut};
@@ -348,10 +359,18 @@ mod tests {
         w_floor: Duration::from_secs(12), skew_ceil: Duration::from_secs(2),
     };
 
+    /// Moves the frontier of `issuer` to `record` without the evidence that a collection needs.
+    pub(crate) async fn plant(store: &UnitStore, domain: &str, issuer: Uuid, previous: Option<Retirement>, record: Retirement) {
+        let eligible = EligibleRetirement {
+            issuer, previous, record, generations: PurgedGenerations::default(), windows: WINDOWS, keeper_lower: Timestamp(100),
+        };
+        assert_eq!(publish(store, domain, eligible).await.unwrap(), record);
+    }
+
     fn archived(issuer: Uuid, position: u64) -> (Entry, ArchivedPurge) {
         let database = DatabaseId::from_uuid(issuer);
         let entry = Entry {
-            erase_ordinals: [2, 7].into(), tables: vec![], t_e: Timestamp(10), erase_by: Timestamp(60), scope: vec![database.0], recovery_bucket: None,
+            number: 1, erase_ordinals: [2, 7].into(), tables: vec![], t_e: Timestamp(10), erase_by: Timestamp(60), scope: vec![database.0], recovery_bucket: None,
             inflight_micros: 3_600_000_000, units: vec![[8; 32]], resolves: vec![],
             purged_generations: Default::default(), kept_totals: BTreeSet::new(),
             custody_edep: None,
@@ -427,6 +446,23 @@ mod tests {
     }
 
     #[test]
+    fn retirement_passes_no_entry_that_is_missing_before_the_next_one() {
+        let issuer = Uuid::from_u128(1);
+        let (mut entry, _) = archived(issuer, 8);
+        let windows = Windows { witness: Duration::ZERO, decision: Duration::ZERO, skew: Duration::ZERO };
+        let late = Timestamp(entry.t_e.0 + entry.inflight_micros as i64 + 1);
+        let retire = |entry: &Entry, position, previous| {
+            ordinary_retirement(issuer, position, entry, [6; 32], windows, late, previous).map(|eligible| eligible.record)
+        };
+        let first = retire(&entry, 8, None).unwrap();
+        assert_eq!((first.through, first.entries), (8, 1));
+        entry.number = 3;
+        assert_eq!(retire(&entry, 12, Some(first)), None, "the second entry is not listed");
+        entry.number = 2;
+        assert_eq!(retire(&entry, 12, Some(first)).map(|record| record.entries), Some(2));
+    }
+
+    #[test]
     fn retirement_requires_each_time_boundary_independently() {
         let (entry, _) = archived(Uuid::from_u128(1), 8);
         let window = Duration::from_micros(entry.inflight_micros);
@@ -449,7 +485,7 @@ mod tests {
     #[test]
     fn legacy_retirement_heads_have_no_time_floor_and_unknown_fields_are_refused() {
         let prior = serde_json::json!({
-            "retirement": { "through": 5, "floor": 10, "digest": vec![0; 32] },
+            "retirement": { "through": 5, "floor": 10, "digest": vec![0; 32], "entries": 1 },
             "generations": PurgedGenerations::default(),
         });
         let head: Head = serde_json::from_value(prior.clone()).unwrap();
@@ -469,7 +505,7 @@ mod tests {
     async fn a_retired_entry_is_distinct_from_an_erase_that_never_existed() {
         let store = rtdb_unit_store::memory::units();
         let issuer = Uuid::from_u128(1);
-        let record = Retirement { through: 8, floor: 9, digest: [1; 32] };
+        let record = Retirement { through: 8, floor: 9, digest: [1; 32], entries: 1 };
         let eligible = EligibleRetirement { issuer, previous: None, record, generations: PurgedGenerations::default(), windows: WINDOWS, keeper_lower: Timestamp(100) };
         assert_eq!(publish(&store, "domain", eligible).await.unwrap(), record);
         assert_eq!(frontier(&store, "domain", issuer).await.unwrap(), Some(record));
@@ -532,7 +568,7 @@ mod tests {
         erase_ledger::put_unit(store, key.clone(), Bytes::from(bytes)).await.unwrap();
         assert!(erase_ledger::written_entry(store, "domain", issuer, 8).await.unwrap().is_some());
 
-        let record = Retirement { through: 8, floor: 9, digest: [1; 32] };
+        let record = Retirement { through: 8, floor: 9, digest: [1; 32], entries: 1 };
         let retirement = EligibleRetirement {
             issuer, previous: None, record, generations: PurgedGenerations::default(),
             windows: WINDOWS, keeper_lower: Timestamp(100),
@@ -554,7 +590,7 @@ mod tests {
 
         let store = rtdb_unit_store::memory::units();
         let issuer = Uuid::from_u128(1);
-        let record = Retirement { through: 8, floor: 9, digest: [1; 32] };
+        let record = Retirement { through: 8, floor: 9, digest: [1; 32], entries: 1 };
         let protection = [6; 32];
         let first = EligibleRetirement {
             issuer, previous: None, record,
@@ -563,7 +599,7 @@ mod tests {
         };
         publish(&store, "domain", first).await.unwrap();
         let next = EligibleRetirement {
-            issuer, previous: Some(record), record: Retirement { through: 9, floor: 10, digest: [2; 32] },
+            issuer, previous: Some(record), record: Retirement { through: 9, floor: 10, digest: [2; 32], entries: 2 },
             generations: PurgedGenerations::default(),
             windows: WINDOWS, keeper_lower: Timestamp(100),
         };
@@ -579,7 +615,7 @@ mod tests {
         for (through, witness, skew, lower, floor, ceil, retired_through) in [
             (7, 12, 2, 100, 12, 2, 100), (8, 24, 1, 90, 12, 2, 100), (9, 6, 3, 110, 6, 3, 110),
         ] {
-            let record = Retirement { through, floor: through + 1, digest: [through as u8; 32] };
+            let record = Retirement { through, floor: through + 1, digest: [through as u8; 32], entries: through - 6 };
             publish(&store, "domain", EligibleRetirement {
                 issuer, previous, record, generations: PurgedGenerations::default(),
                 windows: RetirementWindows { w_floor: Duration::from_secs(witness), skew_ceil: Duration::from_secs(skew) },

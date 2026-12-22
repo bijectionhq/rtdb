@@ -88,8 +88,8 @@ impl DatabaseSettings {
 pub struct PoolPorts {
     /// The writer's sole upward call to report its whole `DueSet` and arm row deadlines (Pass C T16, Amendment 7).
     pub due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
-    /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers;
-    /// without it they list the ledgers on every read.
+    /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers.
+    /// Without it no erase commits, and a chain that ever erased is not read.
     pub masking_marks: Option<MaskingMarks>,
     /// The census read fence the writers honour.
     pub census_fence_reader: Option<Arc<dyn CensusFenceReader>>,

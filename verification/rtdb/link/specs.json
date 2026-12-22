@@ -557,7 +557,8 @@
       "passes": "RTDB.System.Compose.EraseMark.mayPass",
       "tells": "RTDB.System.Compose.EraseMark.mayTell",
       "honest": "RTDB.System.Compose.EraseMark.honestMark",
-      "enters": "RTDB.System.Compose.EraseMark.mayEnter"
+      "enters": "RTDB.System.Compose.EraseMark.mayEnter",
+      "numbers": "RTDB.Erase.LedgerCount.accounts"
     }
   },
   "root_cover": {

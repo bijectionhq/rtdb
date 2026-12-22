@@ -629,22 +629,19 @@ impl ErasureView<'_> {
         })
     }
 
-    /// How far descendants are told of this database's erases, asked for the erase at `owed`. Without masking marks a
-    /// descendant takes every entry it lists, so that erase is told once its entry is stored.
-    async fn told_mark(&self, owed: u64) -> Result<Option<u64>> {
-        use rtdb_erase_ledger::{erase_ledger::written_entry, retirement};
-
+    /// The domain's masking marks. A process without them can publish no erase, so it commits none.
+    fn marks(&self) -> Result<&rtdb_erase_ledger::erase_ledger::MaskingMarks> {
         let options = &self.database.options;
-        if let Some(marks) = options.masking_marks.as_ref() {
-            // A mark only rises, so one that was read at or above the erase still answers for it.
-            let read = self.database.erasure_reader.read_mark().and_then(|mark| mark.newest(*options.database.as_bytes()));
-            if read >= Some(owed) { return Ok(read); }
-            return Ok(marks.read(options.database).await?.erase);
-        }
-        let (store, domain) = (self.database.store.as_ref(), options.domain.as_str());
-        let retired = retirement::frontier(store, domain, options.database).await?.is_some_and(|record| owed <= record.through);
-        let stored = retired || written_entry(store, domain, options.database, owed).await?.is_some();
-        Ok(stored.then_some(owed))
+        options.masking_marks.as_ref().ok_or_else(|| rtdb_erase_ledger::erase_ledger::unmarked_domain(options.database))
+    }
+
+    /// How far descendants are told of this database's erases, asked for the erase at `owed`.
+    async fn told_mark(&self, owed: u64) -> Result<Option<u64>> {
+        let database = self.database.options.database;
+        // A mark only rises, so one that was read at or above the erase still answers for it.
+        let read = self.database.erasure_reader.read_mark().and_then(|mark| mark.newest(*database.as_bytes()));
+        if read >= Some(owed) { return Ok(read); }
+        Ok(self.marks()?.read(database).await?.erase)
     }
 
     /// The evidence a new root at `through` takes. The state must be applied through there. Refuses while the newest erase
@@ -659,8 +656,10 @@ impl ErasureView<'_> {
     }
 
     /// Refuses to commit an erase while the newest one that the state folded owes its mark. So every erase finishes the one
-    /// before it, and the notice of an erase proves that the one before it was told ([`decision::told_before`]).
+    /// before it, and the notice of an erase proves that the one before it was told ([`decision::told_before`]). Refuses the
+    /// first one too where the process has no masking marks.
     pub(super) async fn require_predecessor_told(&self) -> Result<()> {
+        self.marks()?;
         let Some(owed) = self.database.require_prefix()?.transactions.owed_notice().map(|owed| owed.at().0) else { return Ok(()) };
         if decision::may_pass(self.told_mark(owed).await?, Some(owed)) { return Ok(()); }
         Err(Anomaly::from_code(crate::errors::TRANSACTION_PENDING,

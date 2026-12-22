@@ -548,7 +548,7 @@ A descendant cannot repair its ancestor's mark. It refuses until the ancestor's 
 
 ### When the writer cannot decide
 
-The incident has the outcome `undecided` where the entry of a told erase is gone too, or where the ledger holds an entry that the log does not explain.
+The incident has the outcome `undecided` where an entry of the ledger is gone too, or where the ledger holds an entry that the log does not explain.
 No mark goes back then, and RTDB has no command that ends this state. An operator sees:
 
 - `rtdb_masking_mark_lost_total` rises, each time a writer meets the loss, and the alert `RtdbMaskingMarkLost` fires. The log line names the database.
@@ -810,9 +810,8 @@ Neither the ordinary recovery-medium line nor local Logkeeper cleanup authorizes
 ## Failure during physical erasure
 
 The hosted pass samples the masking mark before listing entry keys between equal retirement frontiers.
-A missing marked endpoint refuses the pass.
-An interior omission is indistinguishable from a gap between erases without complete storage listings.
-The local unmarked store uses its retained listing directly.
+A ledger that lacks any entry through the mark refuses the pass, because the mark counts them.
+A process without masking marks has nothing to purge, and it refuses a ledger that is not empty.
 The pass initializes one ordered slot per position before opening the issuer.
 An interrupted load leaves the deadline unread and a later error preserves the loaded deadline.
 Audit, recovery, staging and disposal holds survive the final publish and share a single page per position.

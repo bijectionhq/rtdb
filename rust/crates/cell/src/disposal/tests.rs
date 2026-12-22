@@ -149,7 +149,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
         successor: Db(child), surviving: SurvivingCut { position: 0, time_micros: None }, stage: LossStage::Decided,
     }).await.unwrap();
     MaskingMarkRegisters::new(shared.objects()).open_masking_mark(&domain, db).await.unwrap();
-    MaskingMarkRegisters::new(shared.objects()).advance_masking_mark(&domain, db, 1, None).await.unwrap();
+    MaskingMarkRegisters::new(shared.objects()).advance_masking_mark(&domain, db, 1, None, 1).await.unwrap();
     let parked_seal_key = registers.control_records().parked_seal_key(&cell, db).unwrap().into_string();
     registers.control_records().keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] }).await.unwrap();
     registers.control_records().record_quarantine(&cell, db, &quarantine).await.unwrap();

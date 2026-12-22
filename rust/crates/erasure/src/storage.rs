@@ -183,7 +183,7 @@ impl ErasureStorage {
         if let Some(marks) = &self.masking_marks {
             return marks.purge_positions(self.store.as_ref(), issuer).await;
         }
-        Ok((erase_ledger::listed(self.store.as_ref(), self.domain_name(), issuer).await?, false))
+        Ok((erase_ledger::unmarked_positions(self.store.as_ref(), self.domain_name(), issuer).await?, false))
     }
 
     pub fn object_retirement(&self) -> &ObjectRetirement {
