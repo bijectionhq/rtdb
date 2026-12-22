@@ -31,7 +31,7 @@ private theorem opened_member {α β : Type} (f : α → Option β)
 /-- Completeness in the other direction from JournalPrefix.mapped.
     Every physical slot, including controls and empty projections, had
     an authenticated opening in its own observation. -/
-theorem JournalPrefix.opened_at {W B D X V A : Type} {H : D → B → D}
+theorem JournalPrefix.opened_at {W B D X V A : Type} {H : ChainHash D B}
     {d0 : D} {key : W → Nat} {states : Nat → Sys Nat W B X}
     {line : Log.Logkeeper.Timeline H d0 key states} {basis : StreamBasis}
     {openFrame : Nat → B → Option (FrameCoordinates × Core.Framed V)}
@@ -86,6 +86,7 @@ def shortPage : Log.Logkeeper.VerifiedPage hash [] (states row 13) where
     have zero : i = 0 := by omega
     subst i
     exact (page3 row).proofAt 0 (show 0 < 3 by decide)
+  kept := (page3 row).kept
 
 /-- A's report survives the dropped reply. The same checkpoint admits a
 short page omitting A and a full page containing it. A later callback
@@ -433,7 +434,7 @@ theorem transfer_coordinates {a : Transfer} {image root owner signed stream}
 /-- The first committed slot of the old Hot survives an arbitrary interval
 ending at a different Hot. Its bytes supply the same birth on replay.
 This supplies no opening for a missing object and no authority for the old seat. -/
-theorem transfer_successors {W B D X : Type} {H : D → B → D} {d0 : D}
+theorem transfer_successors {W B D X : Type} {H : ChainHash D B} {d0 : D}
     {key : W → Nat} {states : Nat → Sys Nat W B X}
     (line : Log.Logkeeper.Timeline H d0 key states) (inj : ChainInjective H)
     {i j old next : Nat} (later : i ≤ j) (before : (states i).head = .hot old)

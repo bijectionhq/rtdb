@@ -15,7 +15,7 @@ open RTDB.Core.Resolve
 
 noncomputable section
 
-variable {W B D X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
+variable {W B D X V A : Type} {H : ChainHash D B} {d0 : D} {key : W → Nat}
   {states : Nat → Sys Nat W B X} {line : Log.Logkeeper.Timeline H d0 key states}
   {src : Source B V A} {packets : List (BatchSeal D)} {start n other target t segment : Nat}
   {linked : Nat → List (Core.Framed V) → Bool}
@@ -276,7 +276,7 @@ theorem replacement_journal {R : Type} (row : Nat → R) (boundary b : R) (suffi
       exact Nat.le_min.mpr ⟨by decide, read⟩
     have sealedAt : s.sealed 1 = some ⟨6, HistoryA.votes, 39⟩ := rfl
     have verified : cp.Verified NativeHistory.link NativeHistory.seed s :=
-      ⟨rfl, _, sealedAt, rfl, rfl⟩
+      ⟨rfl, ⟨_, sealedAt, rfl, rfl⟩, NativeHistory.compared _ _ _ _⟩
     exact (InterruptedPublication.boundary_retirement a digest a digest issued s seg
       HistoryA.genesis 2 cp (min free readThrough) lease manifest rfl (by decide : 2 ≠ 1)
       ⟨liveGen, 39, rfl, rfl, rfl⟩ ⟨_, sealedAt, rfl⟩ rfl rfl rfl verified floor

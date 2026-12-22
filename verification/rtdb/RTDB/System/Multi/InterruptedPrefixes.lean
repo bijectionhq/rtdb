@@ -16,7 +16,7 @@ noncomputable section
 set_option maxRecDepth 8192
 set_option maxHeartbeats 500000
 
-variable {W R X D : Type} {H : D → R → D} {d0 : D}
+variable {W R X D : Type} {H : ChainHash D R} {d0 : D}
   {s t : Sys Nat W R X} {S E q T : Nat}
 
 /-- Logical evidence surviving an interruption. This says nothing about

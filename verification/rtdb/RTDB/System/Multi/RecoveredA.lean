@@ -55,6 +55,7 @@ def retained : Log.Logkeeper.VerifiedPage HistoryA.hash [] (fenced row) where
   records := (birthPage row).records
   available := (birthPage row).available
   proofAt := (birthPage row).proofAt
+  kept := fun _ _ => trivial
 
 private theorem readAt (page : Log.Logkeeper.VerifiedPage HistoryA.hash [] (fenced row))
     (birth : page.after = 0) (i : Nat) (inside : i < page.records.length) :

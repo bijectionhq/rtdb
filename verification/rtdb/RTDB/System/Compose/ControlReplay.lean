@@ -177,7 +177,7 @@ state becomes checkpoint evidence for the journal served from any keeper
 state that agrees with it on `1 .. cut`, at any later head. The records above
 the cut are whatever that keeper holds there, so the successor's boundary and
 claim are replayed rather than assumed. -/
-theorem checkpoint {A W' D X' : Type} {H : D → Slot V → D} {d0 : D} {key : W' → Nat}
+theorem checkpoint {A W' D X' : Type} {H : _root_.Logkeeper.Ideal.ChainHash D (Slot V)} {d0 : D} {key : W' → Nat}
     {states : Nat → _root_.Logkeeper.Ideal.Sys Nat W' (Slot V) X'}
     {line : Log.Logkeeper.Timeline H d0 key states}
     {src : Source (Slot V) V A} {store : Multi.RecoveredImage.Store A D}

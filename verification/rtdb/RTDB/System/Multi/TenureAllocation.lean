@@ -59,7 +59,7 @@ theorem afterE (x : PublishedSuccessor.Input R) (capacity owner : Nat) :
 
 /-- A delayed snapshot already binds both a round and a genesis.
 Neither can coincide with the reserved names, regardless of voter identity. -/
-theorem excludesDelayedReply {D : Type} {H : D → R → D} {d0 : D}
+theorem excludesDelayedReply {D : Type} {H : _root_.Logkeeper.Ideal.ChainHash D R} {d0 : D}
     (held : Free k q T key) (inj : ChainInjective H) (reach : Reachable H d0 k)
     {r voter : Nat} {sn : Snap} (reply : k.resp r voter = some sn) :
     r ≠ q ∧ sn.seg ≠ T := by
@@ -103,7 +103,7 @@ theorem fixedFloor (x : PublishedSuccessor.Input R)
 
 /-- Issue on this follower and consume the resulting singleton at the
 keeper opening. The private delivery is still an external input. -/
-theorem grant {D V : Type} {H : D → R → D} {d0 : D}
+theorem grant {D V : Type} {H : _root_.Logkeeper.Ideal.ChainHash D R} {d0 : D}
     {backend : Backend V} {s : State backend} {id : SessionId} {db : DatabaseId}
     {apps : DatabaseId → Database.Replica} {S E a : Nat}
     (owner capacity : Nat) (turn : SuccessorClaim.Turn) (delivery : SuccessorClaim.Delivery)
@@ -189,7 +189,7 @@ theorem fixedRenewal (x : PublishedSuccessor.Input R)
 Compose action in a run through that state can emit another claim.
 The ideal report schedule uses that grant's target, with an independent
 last-version obstruction even if proposal tickets remain. -/
-theorem grantPair {D V : Type} {H : D → R → D} {d0 : D}
+theorem grantPair {D V : Type} {H : _root_.Logkeeper.Ideal.ChainHash D R} {d0 : D}
     {backend : Backend V} {s : State backend} {id : SessionId} {db : DatabaseId}
     {apps : DatabaseId → Database.Replica} {S E a : Nat}
     (owner : Nat) (turn : SuccessorClaim.Turn) (delivery : SuccessorClaim.Delivery)

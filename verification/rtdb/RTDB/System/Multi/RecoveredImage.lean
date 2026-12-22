@@ -207,7 +207,7 @@ theorem change_publication {db table v : Nat} {m : Material} {p : Repr.Catalog.P
       ((Repr.Catalog.publish_fn_sound _ _ _).trans applied)
   simp only [change, ran, ↓reduceIte]
 
-variable {W B D X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
+variable {W B D X V A : Type} {H : ChainHash D B} {d0 : D} {key : W → Nat}
   {states : Nat → Sys Nat W B X}
 
 /-- The selected cut determines the occurrences independently of the response. -/
@@ -217,7 +217,7 @@ def historySlots (s : Sys Nat W B X) (after target : Nat) : List (B × Nat) :=
 /-- Physical deliveries before decoding. Each page has its own chain walk.
 The final checkpoint may extend beyond the requested end. An empty
 response can finish a read but cannot advance a continuation. -/
-inductive ReadPages (H : D → B → D) (d0 : D) (states : Nat → Sys Nat W B X) :
+inductive ReadPages (H : ChainHash D B) (d0 : D) (states : Nat → Sys Nat W B X) :
     Nat → Nat → Nat → List B → Nat → Prop where
   | last {j : Nat} (page : Log.Logkeeper.VerifiedPage H d0 (states j)) :
       ReadPages H d0 states j j page.after page.records page.checkpoint.through
@@ -322,7 +322,8 @@ theorem resumedA (row : Nat → B) {u : Nat} (later : 15 ≤ u) :
                   intro i hi
                   change i < 1 at hi
                   obtain rfl : i = 0 := by omega
-                  exact page.proofAt 0 (by change 0 < 3; decide) }
+                  exact page.proofAt 0 (by change 0 < 3; decide)
+                kept := fun _ _ => trivial }
   let rest : Log.Logkeeper.VerifiedPage HistoryA.hash [] (HistoryA.states row u) :=
     { checkpoint := page.checkpoint
       verified := by rw [HistoryA.stable row later]; exact page.verified
@@ -335,7 +336,8 @@ theorem resumedA (row : Nat → B) {u : Nat} (later : 15 ≤ u) :
         have choices : i = 0 ∨ i = 1 := by omega
         rcases choices with rfl | rfl
         · exact page.proofAt 1 (by change 1 < 3; decide)
-        · exact page.proofAt 2 (by change 2 < 3; decide) }
+        · exact page.proofAt 2 (by change 2 < 3; decide)
+      kept := fun _ _ => trivial }
   exact .more (j := u) (rest := [row 5, row 6]) first later (Nat.zero_lt_succ _) (.last rest)
 
 /-- The other reader also has a genuine split delivery. Its middle

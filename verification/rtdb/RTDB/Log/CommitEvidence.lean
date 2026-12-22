@@ -34,7 +34,7 @@ def Claims.shown (claims : Claims) (position : Nat) : Prop :=
   (∃ c, c ∈ claims.commits ∧ position ≤ c) ∨
     ∃ T base commit, claims.next = some (T, base, commit) ∧ position < base ∧ base ≤ commit
 
-variable {W R D X : Type} {H : D → R → D} {d0 : D} {a : Sys Nat W R X}
+variable {W R D X : Type} {H : ChainHash D R} {d0 : D} {a : Sys Nat W R X}
 
 /-- What certified writers owe the statements they sign. -/
 structure Faithful (a : Sys Nat W R X) (S : Nat) (claims : Claims) : Prop where

@@ -45,7 +45,8 @@ theorem readablePage {s : Keeper R} {cp : Checkpoint (List R) R}
     exact matchesLog (floor+1+i) (by omega) (by omega)
       (read _ (by omega) (by omega))
   refine ⟨Log.Logkeeper.VerifiedPage.ofHistory HistoryA.inj reach verified
-    (after := floor) (records := slots.map (history s)) ?_ ?_, rfl, rfl, same.symm, rfl⟩
+    (after := floor) (records := slots.map (history s)) ?_ ?_ (fun _ _ => trivial),
+    rfl, rfl, same.symm, rfl⟩
   · simp only [slots, List.length_map, List.length_range']
     omega
   · intro i _
@@ -69,7 +70,8 @@ theorem sealedPage {s : Keeper R} {segment floor : Nat} {sr : SealRec Nat}
   refine ⟨And.left, fun read => ⟨read, ?_⟩⟩
   let cp : Checkpoint (List R) R :=
     ⟨sr.E, chainTo HistoryA.hash [] (s.log segment) sr.E, s.log segment, .sealed segment⟩
-  have verified : cp.Verified HistoryA.hash [] s := ⟨rfl, sr, installed, rfl, rfl⟩
+  have verified : cp.Verified HistoryA.hash [] s :=
+    ⟨rfl, ⟨sr, installed, rfl, rfl⟩, HistoryA.compared _ _ _ _⟩
   have agree := ((reachable_inv HistoryA.inj reach).history_agree installed).1
   obtain ⟨page, anchor, after, bytes⟩ := readablePage reach verified (Nat.le_refl sr.E)
     bounds read (fun p lo hi _ => (agree p (by omega) hi).symm)
@@ -229,7 +231,8 @@ theorem repairedPage {s t : Keeper R} {n floor : Nat} {batch : BatchSeal (List R
   have tip : a.checkpoint.through = n := congrArg Checkpoint.through named
   have valid : a.checkpoint.Verified HistoryA.hash [] (interrupted t) := named.symm ▸ bad
   let b : Log.Logkeeper.VerifiedPage HistoryA.hash [] (interrupted t) :=
-    ⟨a.checkpoint, valid, a.after, a.records, a.available, a.proofAt⟩
+    ⟨a.checkpoint, valid, a.after, a.records, a.available, a.proofAt,
+      fun _ _ => trivial⟩
   exact ⟨⟨read, a, tip, offset, bytes, faithful⟩,
     fun direct => fork.missing n fork.nonempty (direct.1 n hi (Nat.le_refl _)),
     a, b, rfl, tip, offset, offset, rfl, faithful⟩

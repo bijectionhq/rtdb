@@ -79,7 +79,7 @@ structure Service (W V X : Type) where
 
 /-- A read-back observed from the keeper: a verified page returned position `through` holding a
 frame with this digest. -/
-def ReadBack (H : D → Database.Slot V → D) (d0 : D) (s : Sys Nat W (Database.Slot V) X)
+def ReadBack (H : ChainHash D (Database.Slot V)) (d0 : D) (s : Sys Nat W (Database.Slot V) X)
     (through : Nat) (digest : Core.Digest) : Prop :=
   ∃ (page : VerifiedPage H d0 s) (frame : Core.Framed V),
     (some frame, through) ∈ page.records.zipIdx (page.after + 1) ∧ frame.stored.digest = digest
@@ -145,7 +145,7 @@ def invoked (s : Sys Nat W (Database.Slot V) X) (round : Nat) : Sys Nat W (Datab
   { s with inv := upd s.inv round (some s.now), now := s.now + 1 }
 
 /-- The keeper step that consumes `request`. -/
-inductive Serves (H : D → Database.Slot V → D) (d0 : D) :
+inductive Serves (H : ChainHash D (Database.Slot V)) (d0 : D) :
     Request → Sys Nat W (Database.Slot V) X → Sys Nat W (Database.Slot V) X → Prop
   /-- A claim is the head CAS installing a fresh hot segment; its epoch is the register version
   the CAS wrote. -/
@@ -168,7 +168,7 @@ inductive Serves (H : D → Database.Slot V → D) (d0 : D) :
       (s : Sys Nat W (Database.Slot V) X) (round : Nat) (fresh : s.inv round = none) :
       Serves H d0 ⟨db, issuer, .head seen applied invocation⟩ s (invoked s round)
 
-theorem Serves.step {H : D → Database.Slot V → D} {d0 : D} {request : Request}
+theorem Serves.step {H : ChainHash D (Database.Slot V)} {d0 : D} {request : Request}
     {s t : Sys Nat W (Database.Slot V) X} (served : Serves H d0 request s t) : Step H d0 s t := by
   cases served with
   | claim _ _ _ _ _ _ _ _ step => exact step
@@ -206,7 +206,7 @@ def Act.request : Act → Option Request
   | _ => none
 
 /-- The transitions of the log service. -/
-inductive Moves (H : D → Database.Slot V → D) (d0 : D) (home : DatabaseId) :
+inductive Moves (H : ChainHash D (Database.Slot V)) (d0 : D) (home : DatabaseId) :
     Service W V X → Act → Service W V X → Prop
   | idle (s : Service W V X) : Moves H d0 home s .idle s
   | keep (s : Service W V X) (keeper : Sys Nat W (Database.Slot V) X)
@@ -222,7 +222,7 @@ inductive Moves (H : D → Database.Slot V → D) (d0 : D) (home : DatabaseId) :
 
 /-- A read round is never un-invoked: if a step leaves `round` uninvoked, it was uninvoked
 before. -/
-theorem inv_none_back {H : D → Database.Slot V → D} {d0 : D}
+theorem inv_none_back {H : ChainHash D (Database.Slot V)} {d0 : D}
     {s t : Sys Nat W (Database.Slot V) X} (step : Step H d0 s t) {round : Nat}
     (fresh : t.inv round = none) : s.inv round = none := by
   cases step with
@@ -235,7 +235,7 @@ theorem inv_none_back {H : D → Database.Slot V → D} {d0 : D}
 
 section Moves
 
-variable {H : D → Database.Slot V → D} {d0 : D} {home : DatabaseId} {s t : Service W V X} {a : Act}
+variable {H : ChainHash D (Database.Slot V)} {d0 : D} {home : DatabaseId} {s t : Service W V X} {a : Act}
 
 theorem Moves.keeper (move : Moves H d0 home s a t) :
     t.keeper = s.keeper ∨ Step H d0 s.keeper t.keeper := by
@@ -297,7 +297,7 @@ noncomputable def HeadReply (s : Sys Nat W (Database.Slot V) X) (round epoch pos
 /-- The database journal of the log service. A read-back is served only above RTDB's released
 floor; a claim or head reply carries the keeper's own coordinates; a head reply answers the
 inquiry its round was invoked for; only claim call identity is the caller's `others`. -/
-noncomputable def journalOf (H : D → Database.Slot V → D) (d0 : D)
+noncomputable def journalOf (H : ChainHash D (Database.Slot V)) (d0 : D)
     (others : Sys Nat W (Database.Slot V) X → SessionId → Database.Observation → Prop)
     (s : Service W V X) : Database.Journal V where
   view := retained s
@@ -317,13 +317,13 @@ def emptyJournal : Database.Journal V where
 
 /-- The journal of database `target`: the log service's journal for the served database `home`,
 the empty journal for every other. -/
-noncomputable def journalFor (H : D → Database.Slot V → D) (d0 : D) (home : DatabaseId)
+noncomputable def journalFor (H : ChainHash D (Database.Slot V)) (d0 : D) (home : DatabaseId)
     (others : Sys Nat W (Database.Slot V) X → SessionId → Database.Observation → Prop)
     (s : Service W V X) (target : DatabaseId) : Database.Journal V :=
   if target = home then journalOf H d0 others s else emptyJournal
 
 /-- The Logkeeper-backed backend of database `home`. -/
-noncomputable def backend (H : D → Database.Slot V → D) (d0 : D) (home : DatabaseId)
+noncomputable def backend (H : ChainHash D (Database.Slot V)) (d0 : D) (home : DatabaseId)
     (others : Sys Nat W (Database.Slot V) X → SessionId → Database.Observation → Prop) :
     Backend V where
   State := Service W V X
@@ -337,7 +337,7 @@ noncomputable def backend (H : D → Database.Slot V → D) (d0 : D) (home : Dat
   requires _ action _ := action.request.toList
   journal s target := journalFor H d0 home others s target
 
-variable {H : D → Database.Slot V → D} {d0 : D} {home : DatabaseId}
+variable {H : ChainHash D (Database.Slot V)} {d0 : D} {home : DatabaseId}
   {others : Sys Nat W (Database.Slot V) X → SessionId → Database.Observation → Prop}
 
 theorem journalFor_home {s : Service W V X} {target : DatabaseId} (same : target = home) :

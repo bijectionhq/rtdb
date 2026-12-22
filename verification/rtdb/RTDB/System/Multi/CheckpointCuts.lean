@@ -11,7 +11,7 @@ open RTDB.Core.Resolve
 
 noncomputable section
 
-variable {W B D X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
+variable {W B D X V A : Type} {H : ChainHash D B} {d0 : D} {key : W → Nat}
   {states : Nat → Sys Nat W B X} {line : Log.Logkeeper.Timeline H d0 key states}
   {src : Source B V A} {packets : List (BatchSeal D)} {start n target t : Nat}
 

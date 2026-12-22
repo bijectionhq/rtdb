@@ -28,10 +28,19 @@ def openFrame {V : Type} (_ : Nat) (bytes : Option (Core.Framed V)) :
 
 variable {R : Type}
 
-def hash (d : List R) (r : R) := r :: d
+/-- A symbolic digest. It keeps every record, so a run may hash any input. -/
+def hash : ChainHash (List R) R := .all fun d r => r :: d
 
 theorem inj : ChainInjective (hash (R := R)) :=
-  fun _ _ _ _ h => (List.cons.inj h).symm
+  .of_all fun _ _ _ _ h => (List.cons.inj h).symm
+
+/-- Every comparison of two chains is available over the symbolic digest. -/
+theorem compared (d0 : List R) (f g : Nat → R) (n : Nat) : Compared hash d0 f g n :=
+  .inr ⟨fun _ _ => trivial, fun _ _ => trivial⟩
+
+theorem sameChain {d0 : List R} {f g : Nat → R} {n : Nat}
+    (same : chainTo hash d0 f n = chainTo hash d0 g n) : SameChain hash d0 f g n :=
+  ⟨same, compared d0 f g n⟩
 
 def genesis : Genesis Nat Nat where
   writer := 1
@@ -128,7 +137,7 @@ private def member (x : Path a) (k : Nat) (hg : x.b.s.gen 1 = some genesis)
 private def wake (row : Nat → R) : Path (initial row) :=
   let y := member (birth row) 1 rfl (by decide) rfl rfl
   let x := member y 2 rfl (by decide) rfl rfl
-  push x (.newEpochWake inj x.b.run.syncTrace.reachable 1 0 1 (fun _ => row 0) genesis rfl rfl rfl rfl rfl
+  push x (.newEpochWake inj x.b.run.syncTrace.reachable 1 0 1 (fun _ => row 0) genesis rfl rfl rfl rfl (sameChain rfl)
     ⟨⟨1, rfl⟩, fun _ h => (Option.some.inj h).symm⟩ (fun _ _ h => by cases h))
 
 private def write (x : Path a) (r : R) (hg : x.b.s.gen 1 = some genesis)
@@ -323,10 +332,10 @@ private theorem verified3 (s : State R) (hg : s.gen 1 = some genesis)
     (chain : chainTo hash [] (s.log 1) 3 = (batch3 row).chain)
     (fact : fact3 ∈ s.facts) (kept : s.lost 1 = none) :
     (root row).Verified hash [] s :=
-  ⟨rfl, rfl, Nat.le_refl _, rfl,
+  ⟨rfl, ⟨rfl, Nat.le_refl _, rfl,
     ⟨⟨genesis, hg, show 1 ≤ 3 by decide⟩, chain.symm,
       .inr ⟨fact3, fact, rfl, rfl, Nat.le_refl _⟩⟩,
-    fun _ h => by rw [kept] at h; cases h⟩
+    fun _ h => by rw [kept] at h; cases h⟩, compared _ _ _ _⟩
 
 private def trim (x : Path a) (k : Nat) (hg : x.b.s.gen 1 = some genesis)
     (hk : k ∈ genesis.members) (hp : x.b.s.Present k 1)
@@ -527,6 +536,11 @@ private theorem counted (b : BatchSeal (List R)) : acceptingSet (reports b) = vo
   funext k
   simp [acceptingSet, reports, stamp, votes]
 
+private theorem batchHashed {C : Type} (log : Nat → R)
+    (stored : List (_root_.Logkeeper.Plain.Stored R C)) (b : BatchSeal (List R))
+    (votes : List (SignedAcceptance (List R))) : BatchHashed hash [] log stored b [] votes :=
+  ⟨fun _ _ => trivial, fun _ h => by cases h, fun _ _ _ _ => trivial⟩
+
 private def checkedBatch (auth : Nat → Nat → BatchSeal (List R) → Prop)
     {gen : Nat → Option (Genesis Nat Nat)} (named : gen 1 = some genesis)
     (b : BatchSeal (List R)) (xs : List (Input R R)) (issued : auth 1 1 b)
@@ -640,7 +654,7 @@ private theorem priorOpening {cut left right : Nat} {b : BatchSeal (List R)}
     · exact ⟨left, tickets.1⟩
     · exact ⟨right, tickets.2⟩
   obtain ⟨_, _, ⟨ev⟩⟩ := VerifiedBatch.commit (s := native row cut) (clock := Int.ofNat)
-    v inj ((nativeLine row).prefixAt cut).tenure ((nativeLine row).prefixAt cut).rooted.syncTrace
+    v inj (batchHashed _ _ _ _) ((nativeLine row).prefixAt cut).tenure ((nativeLine row).prefixAt cut).rooted.syncTrace
     (fun _ _ h => Int.ofNat_le.mpr h) ordered released
   exact ⟨ev.prevChainMatches, ev.logMatchesEncrypted⟩
 
@@ -776,7 +790,7 @@ theorem reported3 (encode : Nat → SignedAcceptance (List R) → List UInt8) :
     exact ⟨tip, ticket⟩
   obtain ⟨_, _, ev, quorum, _, synced⟩ :=
     VerifiedBatch.reported_member (s := cut.s) (clock := Int.ofNat) (checked3 row)
-      inj cut.wf cut.run.syncTrace (fun _ _ h => Int.ofNat_le.mpr h) (show 1 ≤ 3 by decide)
+      inj (batchHashed _ _ _ _) cut.wf cut.run.syncTrace (fun _ _ h => Int.ofNat_le.mpr h) (show 1 ≤ 3 by decide)
       (fun _ k => k) (fun a => a.keeper) (fun k => (k, k)) encode
       (Receipt.pairFlight left right encode) (fun _ => true) sent
       (fun a ha _ _ _ _ => released a ha) 0 (show 0 < 2 by decide)
@@ -1228,7 +1242,7 @@ theorem late_writer {t : Nat} (late : 15 ≤ t) :
 /-- On the option-frame alphabet used by the caller, a decoded borrowed
 suffix gives each indexed physical digest. No lookup by digest is used. -/
 theorem sentSlots {V W M C D X : Type}
-    {H : D → Option (Core.Framed V) → D} {d0 : D} {key : W → Nat}
+    {H : ChainHash D (Option (Core.Framed V))} {d0 : D} {key : W → Nat}
     {a : Sys Nat W (Option (Core.Framed V)) X}
     (origin : Log.Logkeeper.Prefix H d0 key a)
     {plainHash : _root_.Logkeeper.Plain.HashInput C D → D}
@@ -1288,31 +1302,33 @@ def «prefix» : Log.Logkeeper.VerifiedPage hash [] (states row 0) where
   after := 0
   records := [row 1, row 2, row 3]
   available := Nat.le_refl _
+  kept := fun _ _ => trivial
   proofAt := by
     intro i hi
     change i < 3 at hi
     have choices : i = 0 ∨ i = 1 ∨ i = 2 := by omega
     rcases choices with rfl | rfl | rfl
-    · exact ⟨[], row, rfl⟩
-    · exact ⟨[row 1], row, rfl⟩
-    · exact ⟨[row 2, row 1], row, rfl⟩
+    · exact ⟨[], row, ⟨trivial, fun _ _ => trivial⟩, rfl⟩
+    · exact ⟨[row 1], row, ⟨trivial, fun _ _ => trivial⟩, rfl⟩
+    · exact ⟨[row 2, row 1], row, ⟨trivial, fun _ _ => trivial⟩, rfl⟩
 
 def suffix : Log.Logkeeper.VerifiedPage hash [] (states row 15) where
   checkpoint := ⟨6, (batch6 row).chain, row, .committed 1 (batch6 row)⟩
-  verified := ⟨rfl, rfl, Nat.le_refl _, rfl,
+  verified := ⟨rfl, ⟨rfl, Nat.le_refl _, rfl,
     ⟨⟨genesis, rfl, show 1 ≤ 6 by decide⟩, rfl, .inr ⟨fact6, ack6 row, rfl, rfl, Nat.le_refl _⟩⟩,
-    fun _ h => by cases h⟩
+    fun _ h => by cases h⟩, compared _ _ _ _⟩
   after := 3
   records := [row 4, row 5, row 6]
   available := Nat.le_refl _
+  kept := fun _ _ => trivial
   proofAt := by
     intro i hi
     change i < 3 at hi
     have choices : i = 0 ∨ i = 1 ∨ i = 2 := by omega
     rcases choices with rfl | rfl | rfl
-    · exact ⟨(batch3 row).chain, row, rfl⟩
-    · exact ⟨row 4 :: (batch3 row).chain, row, rfl⟩
-    · exact ⟨row 5 :: row 4 :: (batch3 row).chain, row, rfl⟩
+    · exact ⟨(batch3 row).chain, row, ⟨trivial, fun _ _ => trivial⟩, rfl⟩
+    · exact ⟨row 4 :: (batch3 row).chain, row, ⟨trivial, fun _ _ => trivial⟩, rfl⟩
+    · exact ⟨row 5 :: row 4 :: (batch3 row).chain, row, ⟨trivial, fun _ _ => trivial⟩, rfl⟩
 
 theorem trimmed {p : Nat} (hi : p ≤ 3) : ¬ SegmentOpenable (states row 15) 1 p := by
   rintro ⟨_, _, g, hg, k, hk, _, _, floor, _⟩
@@ -1362,24 +1378,25 @@ def untrimmedLine : Log.Logkeeper.Timeline hash [] id (untrimmed row) where
 
 def birthPage : Log.Logkeeper.VerifiedPage hash [] (untrimmed row 15) where
   checkpoint := ⟨6, (batch6 row).chain, row, .committed 1 (batch6 row)⟩
-  verified := ⟨rfl, rfl, Nat.le_refl _, rfl,
+  verified := ⟨rfl, ⟨rfl, Nat.le_refl _, rfl,
     ⟨⟨genesis, rfl, show 1 ≤ 6 by decide⟩, rfl,
       .inr ⟨⟨1, 6, votes, 29, .writer⟩, List.mem_cons_self, rfl, rfl, Nat.le_refl _⟩⟩,
-    fun _ h => by cases h⟩
+    fun _ h => by cases h⟩, compared _ _ _ _⟩
   after := 0
   records := [row 1, row 2, row 3, row 4, row 5, row 6]
   available := Nat.le_refl _
+  kept := fun _ _ => trivial
   proofAt := by
     intro i hi
     change i < 6 at hi
     have choices : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 := by omega
     rcases choices with rfl | rfl | rfl | rfl | rfl | rfl
-    · exact ⟨[], row, rfl⟩
-    · exact ⟨[row 1], row, rfl⟩
-    · exact ⟨[row 2, row 1], row, rfl⟩
-    · exact ⟨(batch3 row).chain, row, rfl⟩
-    · exact ⟨row 4 :: (batch3 row).chain, row, rfl⟩
-    · exact ⟨row 5 :: row 4 :: (batch3 row).chain, row, rfl⟩
+    · exact ⟨[], row, ⟨trivial, fun _ _ => trivial⟩, rfl⟩
+    · exact ⟨[row 1], row, ⟨trivial, fun _ _ => trivial⟩, rfl⟩
+    · exact ⟨[row 2, row 1], row, ⟨trivial, fun _ _ => trivial⟩, rfl⟩
+    · exact ⟨(batch3 row).chain, row, ⟨trivial, fun _ _ => trivial⟩, rfl⟩
+    · exact ⟨row 4 :: (batch3 row).chain, row, ⟨trivial, fun _ _ => trivial⟩, rfl⟩
+    · exact ⟨row 5 :: row 4 :: (batch3 row).chain, row, ⟨trivial, fun _ _ => trivial⟩, rfl⟩
 
 theorem birth_records :
     (birthPage row).records = («prefix» row).records ++ (suffix row).records := rfl
@@ -1723,7 +1740,7 @@ private theorem produce (cut : Point R) (b : BatchSeal (List R)) (xs : List (Inp
     · exact ⟨right, held.2⟩
   have sent := Receipt.pair_reports (stamp b 1) (stamp b 2) encode rfl rfl
   obtain ⟨_, _, ev, quorum, committed, synced⟩ :=
-    VerifiedBatch.reported_endpoint (s := cut.s) (clock := Int.ofNat) v inj cut.wf
+    VerifiedBatch.reported_endpoint (s := cut.s) (clock := Int.ofNat) v inj (batchHashed _ _ _ _) cut.wf
       cut.run.syncTrace (fun _ _ h => Int.ofNat_le.mpr h) ordered
       (fun _ k => k) (fun a => a.keeper) (fun k => (k, k)) encode
       (Receipt.pairFlight (stamp b 1) (stamp b 2) encode) (fun _ => true) sent
@@ -1787,52 +1804,55 @@ def evidence3 : VerifiedAppendEvidence hash [] plain (fun _ r => r) (signed row)
 
 def page1 : Log.Logkeeper.VerifiedPage hash [] (states row 3) where
   checkpoint := ⟨1, (batch1 row).chain, row, .committed 1 (batch1 row)⟩
-  verified := ⟨rfl, rfl, Nat.le_refl _, rfl,
+  verified := ⟨rfl, ⟨rfl, Nat.le_refl _, rfl,
     ⟨⟨genesis, rfl, Nat.le_refl 1⟩, rfl, .inr ⟨fact1, ack1 row, rfl, rfl, Nat.le_refl _⟩⟩,
-    fun _ h => by cases h⟩
+    fun _ h => by cases h⟩, compared _ _ _ _⟩
   after := 0
   records := [row 1]
   available := Nat.le_refl _
+  kept := fun _ _ => trivial
   proofAt := by
     intro i hi
     change i < 1 at hi
     obtain rfl : i = 0 := by omega
-    exact ⟨[], row, rfl⟩
+    exact ⟨[], row, ⟨trivial, fun _ _ => trivial⟩, rfl⟩
 
 def page2 : Log.Logkeeper.VerifiedPage hash [] (states row 9) where
   checkpoint := ⟨2, (batch2 row).chain, row, .committed 1 (batch2 row)⟩
-  verified := ⟨rfl, rfl, Nat.le_refl _, rfl,
+  verified := ⟨rfl, ⟨rfl, Nat.le_refl _, rfl,
     ⟨⟨genesis, rfl, Nat.le_succ 1⟩, (evidence2 row).seal_chain_eq_chainTo,
       .inr ⟨fact2, ack2 row, rfl, rfl, Nat.le_refl _⟩⟩,
-    fun _ h => by cases h⟩
+    fun _ h => by cases h⟩, compared _ _ _ _⟩
   after := 0
   records := [row 1, row 2]
   available := Nat.le_refl _
+  kept := fun _ _ => trivial
   proofAt := by
     intro i hi
     change i < 2 at hi
     have choices : i = 0 ∨ i = 1 := by omega
     rcases choices with rfl | rfl
-    · exact ⟨[], row, rfl⟩
-    · exact ⟨[row 1], row, rfl⟩
+    · exact ⟨[], row, ⟨trivial, fun _ _ => trivial⟩, rfl⟩
+    · exact ⟨[row 1], row, ⟨trivial, fun _ _ => trivial⟩, rfl⟩
 
 def page3 : Log.Logkeeper.VerifiedPage hash [] (states row 13) where
   checkpoint := ⟨3, (batch3 row).chain, row, .committed 1 (batch3 row)⟩
-  verified := ⟨rfl, rfl, Nat.le_refl _, rfl,
+  verified := ⟨rfl, ⟨rfl, Nat.le_refl _, rfl,
     ⟨⟨genesis, rfl, show 1 ≤ 3 by decide⟩, (evidence3 row).seal_chain_eq_chainTo,
       .inr ⟨fact3, ack3 row, rfl, rfl, Nat.le_refl _⟩⟩,
-    fun _ h => by cases h⟩
+    fun _ h => by cases h⟩, compared _ _ _ _⟩
   after := 0
   records := [row 1, row 2, row 3]
   available := Nat.le_refl _
+  kept := fun _ _ => trivial
   proofAt := by
     intro i hi
     change i < 3 at hi
     have choices : i = 0 ∨ i = 1 ∨ i = 2 := by omega
     rcases choices with rfl | rfl | rfl
-    · exact ⟨[], row, rfl⟩
-    · exact ⟨[row 1], row, rfl⟩
-    · exact ⟨[row 2, row 1], row, rfl⟩
+    · exact ⟨[], row, ⟨trivial, fun _ _ => trivial⟩, rfl⟩
+    · exact ⟨[row 1], row, ⟨trivial, fun _ _ => trivial⟩, rfl⟩
+    · exact ⟨[row 2, row 1], row, ⟨trivial, fun _ _ => trivial⟩, rfl⟩
 
 theorem ordered :
     (states row 9).wlen 1 = 2 ∧ fact2.time < fact3.time ∧

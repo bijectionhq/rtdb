@@ -298,7 +298,8 @@ theorem repair28 (h : ThirdTenure.Input s 22) (claim data a b pub cover : R) :
     dsimp only [t, reported24]
     rw [h25, h26, h27, h28]
   exact ⟨fork, yes, still, read, missing,
-    ⟨page.checkpoint, checked, page.after, page.records, page.available, page.proofAt⟩,
+    ⟨page.checkpoint, checked, page.after, page.records, page.available, page.proofAt,
+      fun _ _ => trivial⟩,
     (congrArg Checkpoint.through named).trans pos, offset, rows.trans hRecs,
     named.symm ▸ left, page.verified⟩
 

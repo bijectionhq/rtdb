@@ -7,11 +7,11 @@ namespace RTDB.Log.Logkeeper
 
 open _root_.Logkeeper.Ideal
 
-private def chain (prior : List Nat) (record : Nat) : List Nat := record :: prior
+/-- A symbolic digest, which every run may hash. -/
+private abbrev chain : ChainHash (List Nat) Nat := .all fun prior record => record :: prior
 
-private theorem chain_injective : ChainInjective chain := by
-  intro left right first second same
-  exact (List.cons.inj same).symm
+private theorem chain_injective : ChainInjective chain :=
+  .of_all fun _ _ _ _ same => (List.cons.inj same).symm
 
 private def genesis : Genesis Nat Unit where
   writer := ()
@@ -72,7 +72,7 @@ theorem matching_end_record_cannot_hide_a_changed_interior :
       chainTo chain [] sent 3 ≠ chainTo chain [] changed 3 := by
   refine ⟨rfl, rfl, ?_⟩
   intro same
-  have interior := agree_of_chainTo chain_injective [] same 2 (by decide) (by decide)
+  have interior := agree_of_chainTo chain_injective [] (fun _ _ => trivial) (fun _ _ => trivial) same 2 (by decide) (by decide)
   exact (show (2 : Nat) ≠ 9 by decide) interior
 
 private def syncedAtCutoff (k : Nat) : Option Int :=
@@ -128,7 +128,7 @@ theorem committed_position_survives_port_projection :
   have created := keyed.step (Step.genesis _ 1 genesis (fun _ => 0) rfl (by decide))
   have member0 := created.step (Step.createMember _ 0 1 genesis rfl (by decide) rfl rfl)
   have member1 := member0.step (Step.createMember _ 1 1 genesis rfl (by decide) rfl rfl)
-  have installed := member1.step (Step.wake _ 1 0 (fun _ => 0) genesis rfl rfl rfl rfl rfl
+  have installed := member1.step (Step.wake _ 1 0 (fun _ => 0) genesis rfl rfl rfl rfl (.of_all rfl)
     ⟨⟨0, rfl⟩, fun _ expected => (Option.some.inj expected).symm⟩)
   have written := installed.step (Step.write _ 1 7 genesis 4 rfl rfl (by decide))
   have first := written.step (Step.accept _ 0 1 () 1 7 genesis rfl (by decide) rfl ⟨rfl, rfl⟩
@@ -165,14 +165,15 @@ theorem committed_position_survives_port_projection :
   have writerFactPresent : writerFact ∈ state.facts := List.Mem.tail _ List.mem_cons_self
   let batchSeal : BatchSeal (List Nat) := ⟨1, 0, [], [7], [7], 1⟩
   refine ⟨state, reached, ?_, rfl, rfl, ?_, ?_, ?_, ?_⟩
-  · refine ⟨⟨1, [7], fun _ => 7, .committed 1 batchSeal⟩, ?_, 0, [7], by decide, ?_⟩
-    · exact ⟨rfl, rfl, by decide, rfl,
+  · refine ⟨⟨1, [7], fun _ => 7, .committed 1 batchSeal⟩, ?_, 0, [7], by decide, ?_,
+      fun _ _ => trivial⟩
+    · exact ⟨rfl, ⟨rfl, by decide, rfl,
         ⟨⟨genesis, rfl, by decide⟩, rfl, .inr ⟨writerFact, writerFactPresent, rfl, rfl, by decide⟩⟩,
-        fun _ lost => by cases lost⟩
+        fun _ lost => by cases lost⟩, .inr ⟨fun _ _ => trivial, fun _ _ => trivial⟩⟩
     · intro i inRange
       have zero : i = 0 := by simpa using inRange
       subst i
-      exact ⟨[], fun _ => 0, rfl⟩
+      exact ⟨[], fun _ => 0, ⟨trivial, fun _ _ => trivial⟩, rfl⟩
   · rfl
   · exact ⟨1, 8, ⟨writerFact, writerFactPresent, rfl, rfl, rfl, rfl⟩, by decide⟩
   · change (1 : Nat) ≤ 1

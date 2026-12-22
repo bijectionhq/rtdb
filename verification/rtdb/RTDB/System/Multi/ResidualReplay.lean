@@ -247,7 +247,7 @@ section Publication
 open Compose.Database
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Composition
 
-variable {W D X : Type} {H : D → Slot V → D} {d0 : D} {key : W → Nat}
+variable {W D X : Type} {H : ChainHash D (Slot V)} {d0 : D} {key : W → Nat}
   {states : Nat → Sys Nat W (Slot V) X} {journal : Journal V}
   {line : Log.Logkeeper.Timeline H d0 key states} {source : Source (Slot V) V A}
   {store : Store A D} {i through : Nat} {xs : List (Chunk V A)} {m : Material}

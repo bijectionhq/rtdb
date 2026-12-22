@@ -276,10 +276,18 @@ inductive Digest (R : Type) where
 variable {R : Type}
 
 def seed : Digest R := .initial
-def link (previous : Digest R) (r : R) : Digest R := .chain previous r
+def link : ChainHash (Digest R) R := .all fun previous r => .chain previous r
 
 theorem injective : ChainInjective (link (R := R)) :=
-  fun _ _ _ _ h => Digest.chain.inj h
+  .of_all fun _ _ _ _ h => Digest.chain.inj h
+
+/-- This symbolic digest hashes every input, so every comparison is covered. -/
+theorem compared (d0 : Digest R) (f g : Nat → R) (n : Nat) : Compared link d0 f g n :=
+  .inr ⟨fun _ _ => trivial, fun _ _ => trivial⟩
+
+theorem sameChain {d0 : Digest R} {f g : Nat → R} {n : Nat}
+    (same : chainTo link d0 f n = chainTo link d0 g n) : SameChain link d0 f g n :=
+  ⟨same, compared d0 f g n⟩
 
 def hash : HashInput R (Digest R) → Digest R
   | .empty => .empty
@@ -365,7 +373,7 @@ private def born : Run (initial row) :=
   let g := push k (.genesis _ 1 oldGen (fun _ => row 0) rfl (by decide))
   let a := push g (.createMember _ 1 1 oldGen rfl (by decide) rfl rfl)
   let b := push a (.createMember _ 2 1 oldGen rfl (by decide) rfl rfl)
-  let w := push b (.wake _ 1 0 (fun _ => row 0) oldGen rfl rfl rfl rfl rfl
+  let w := push b (.wake _ 1 0 (fun _ => row 0) oldGen rfl rfl rfl rfl (sameChain rfl)
     ⟨⟨1, rfl⟩, fun _ h => (Option.some.inj h).symm⟩)
   let birth := write w 1 oldGen 4 (row 1) rfl rfl (show 1 ≤ 7 by decide)
   let ack := accept birth 1 oldGen 1 rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl rfl rfl (Nat.le_refl 1)
@@ -402,7 +410,7 @@ private def roll : Run (initial row) :=
     · exact ⟨⟨1,3,1,true⟩, rfl, rfl, Nat.le_refl 3⟩
     · exact ⟨⟨1,3,1,true⟩, rfl, rfl, Nat.le_refl 3⟩
   push n (.sealTo _ 1 HistoryA.votes 3 (.hot 2) 0 rfl cert replicated
-    ⟨liveGen, rfl, rfl, rfl, rfl⟩ ⟨⟨2,rfl⟩, fun _ h => (Option.some.inj h).symm⟩)
+    ⟨liveGen, rfl, rfl, rfl, sameChain rfl⟩ ⟨⟨2,rfl⟩, fun _ h => (Option.some.inj h).symm⟩)
 
 private def tables : Run (initial row) :=
   let cut := write (roll row) 2 liveGen installedAt (row 4) rfl rfl (show 4 ≤ 15 by decide)
@@ -473,10 +481,10 @@ theorem root_independent (other : Nat → R) (padding : row 0 = other 0)
   rw [chainTo_congr link seed same, noSuffix]
 
 theorem verified_ready : (root row).Verified link seed (ready row) :=
-  ⟨rfl, «seal», rfl, rfl, rfl⟩
+  ⟨rfl, ⟨«seal», rfl, rfl, rfl⟩, compared _ _ _ _⟩
 
 theorem verified : (root row).Verified link seed (published row) :=
-  ⟨rfl, «seal», rfl, rfl, rfl⟩
+  ⟨rfl, ⟨«seal», rfl, rfl, rfl⟩, compared _ _ _ _⟩
 
 /-- Only the keeper guard here. The RTDB gate additionally needs the
 promoted register, reader bounds and pack before authorizing this path. -/
@@ -545,7 +553,7 @@ theorem coverage_committed : Committed (coverageState row) 2 12 :=
   counted rfl (Nat.le_refl 12) (Nat.le_refl 12)
 
 theorem coverage_verified : (root row).Verified link seed (coverageState row) :=
-  ⟨rfl, «seal», rfl, rfl, rfl⟩
+  ⟨rfl, ⟨«seal», rfl, rfl, rfl⟩, compared _ _ _ _⟩
 
 private def releaseKey : Run (coverageState row) :=
   push (start (coverageState row))
@@ -615,7 +623,8 @@ theorem old_run : PacketRun link seed ((restart row).log 1) 0 3 (oldPackets row)
 private theorem successor_run (log : Nat → R)
     (same : chainTo link seed log 13 = chainTo link seed row 13) :
     PacketRun link seed log 3 13 (livePackets row) := by
-  have agree := agree_of_chainTo injective seed same
+  have agree := agree_of_chainTo injective seed
+    (fun _ _ => trivial) (fun _ _ => trivial) same
   have eq (p : Nat) (hp : p ≤ 13) : chainTo link seed row p = chainTo link seed log p :=
     chainTo_congr link seed (fun i lo hi => (agree i lo (Nat.le_trans hi hp)).symm)
   exact .append (batch13 row)
@@ -727,7 +736,7 @@ private def firstRoll : Run (initial row) :=
     · exact ⟨⟨1,2,1,true⟩, rfl, rfl, Nat.le_refl 2⟩
     · exact ⟨⟨1,2,1,true⟩, rfl, rfl, Nat.le_refl 2⟩
   push n (.sealTo _ 1 HistoryA.votes 2 (.hot 2) 0 rfl cert copies
-    ⟨middleGen, rfl, rfl, rfl, rfl⟩ ⟨⟨2,rfl⟩, fun _ h => (Option.some.inj h).symm⟩)
+    ⟨middleGen, rfl, rfl, rfl, sameChain rfl⟩ ⟨⟨2,rfl⟩, fun _ h => (Option.some.inj h).symm⟩)
 
 private def upload : Run (initial row) :=
   let cut := write (firstRoll row) 2 middleGen 22 (row 3) rfl rfl (show 3 ≤ 14 by decide)
@@ -783,7 +792,7 @@ private def recover : Run (published row) :=
     · exact ⟨⟨2,11,10,true⟩, rfl, rfl, Nat.le_refl 11⟩
     · exact ⟨⟨2,11,10,true⟩, rfl, rfl, Nat.le_refl 11⟩
   push n (.sealTo _ 2 HistoryA.votes 11 (.hot 3) 0 rfl cert copies
-    ⟨liveGen, rfl, rfl, rfl, rfl⟩ ⟨⟨3,rfl⟩, fun _ h => (Option.some.inj h).symm⟩)
+    ⟨liveGen, rfl, rfl, rfl, sameChain rfl⟩ ⟨⟨3,rfl⟩, fun _ h => (Option.some.inj h).symm⟩)
 
 def takeover := (recover row).now
 
@@ -807,16 +816,16 @@ private def promote : Run (prepared row) :=
 def applied := (promote row).now
 
 theorem verified_ready : (firstRoot row).Verified link seed (ready row) :=
-  ⟨rfl, firstSeal, rfl, rfl, rfl⟩
+  ⟨rfl, ⟨firstSeal, rfl, rfl, rfl⟩, compared _ _ _ _⟩
 
 theorem verified_published : (firstRoot row).Verified link seed (published row) :=
-  ⟨rfl, firstSeal, rfl, rfl, rfl⟩
+  ⟨rfl, ⟨firstSeal, rfl, rfl, rfl⟩, compared _ _ _ _⟩
 
 theorem verified_prepared : (root row).Verified link seed (prepared row) :=
-  ⟨rfl, middleSeal, rfl, rfl, rfl⟩
+  ⟨rfl, ⟨middleSeal, rfl, rfl, rfl⟩, compared _ _ _ _⟩
 
 theorem verified_applied : (root row).Verified link seed (applied row) :=
-  ⟨rfl, middleSeal, rfl, rfl, rfl⟩
+  ⟨rfl, ⟨middleSeal, rfl, rfl, rfl⟩, compared _ _ _ _⟩
 
 /-- The extra RTDB registration, evidence and retention gates are external
 to Step.drop. This branch takes them only after the second publication. -/
@@ -824,9 +833,9 @@ private def release : Run (applied row) :=
   let a := push (start (applied row))
     (.dropKey _ 1 (root row) firstSeal rfl (verified_applied row) (show 2 ≤ 11 by decide))
   let b := push a (.drop _ 1 (root row) firstSeal rfl
-    ⟨rfl,middleSeal,rfl,rfl,rfl⟩ (show 2 ≤ 11 by decide) rfl)
-  let c := push b (.dropKey _ 2 (root row) middleSeal rfl ⟨rfl,middleSeal,rfl,rfl,rfl⟩ (Nat.le_refl 11))
-  push c (.drop _ 2 (root row) middleSeal rfl ⟨rfl,middleSeal,rfl,rfl,rfl⟩ (Nat.le_refl 11) rfl)
+    ⟨rfl, ⟨middleSeal, rfl, rfl, rfl⟩, compared _ _ _ _⟩ (show 2 ≤ 11 by decide) rfl)
+  let c := push b (.dropKey _ 2 (root row) middleSeal rfl ⟨rfl, ⟨middleSeal, rfl, rfl, rfl⟩, compared _ _ _ _⟩ (Nat.le_refl 11))
+  push c (.drop _ 2 (root row) middleSeal rfl ⟨rfl, ⟨middleSeal, rfl, rfl, rfl⟩, compared _ _ _ _⟩ (Nat.le_refl 11) rfl)
 
 def retired := (release row).now
 
@@ -846,12 +855,13 @@ private def park : Run (retired row) :=
     apply voters
     · exact ⟨⟨3,15,14,true⟩, rfl, rfl, Nat.le_refl 15⟩
     · exact ⟨⟨3,15,14,true⟩, rfl, rfl, Nat.le_refl 15⟩
-  push v (.sealTo _ 3 HistoryA.votes 15 (.cold (coldRoot row).root) 0 rfl cert copies rfl trivial)
+  push v (.sealTo _ 3 HistoryA.votes 15 (.cold (coldRoot row).root) 0 rfl cert copies
+    (sameChain rfl) trivial)
 
 def cold := (park row).now
 
 theorem verified_cold : (coldRoot row).Verified link seed (cold row) :=
-  ⟨rfl, coldSeal, rfl, rfl, rfl⟩
+  ⟨rfl, ⟨coldSeal, rfl, rfl, rfl⟩, compared _ _ _ _⟩
 
 /-- Two distinct claims. Both packets arrive while the writer still
 advertises 15. Only the oldest completion can advance the prefix. -/
@@ -978,7 +988,8 @@ theorem middle_run : PacketRun link seed ((restart row).log 2) 2 11 (middlePacke
 private theorem toRestart (log : Nat → R)
     (same : chainTo link seed log 17 = chainTo link seed row 17) :
     PacketRun link seed log 11 17 (livePackets row) := by
-  have agree := agree_of_chainTo injective seed same
+  have agree := agree_of_chainTo injective seed
+    (fun _ _ => trivial) (fun _ _ => trivial) same
   have eq (p : Nat) (hp : p ≤ 17) : chainTo link seed row p = chainTo link seed log p :=
     chainTo_congr link seed (fun i lo hi => (agree i lo (Nat.le_trans hi hp)).symm)
   exact .append (batch17 row)
@@ -1768,7 +1779,7 @@ structure Handover (row : Nat → R) (D : Type) where
 def handover (row : Nat → R) (prior : D) : Handover row D :=
   ⟨prior, Alt.ready_reachable row, rfl, rfl, Alt.verified_ready row, Alt.append_steps row,
     rfl, rfl, Alt.takeover_steps row, rfl, rfl, 3, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    ⟨rfl, Alt.firstSeal, rfl, rfl, rfl⟩⟩
+    ⟨rfl, ⟨Alt.firstSeal, rfl, rfl, rfl⟩, compared _ _ _ _⟩⟩
 
 def Handover.point {row : Nat → R} (h : Handover row D) : Point D :=
   ((Alt.firstRoot row).through, h.digest)

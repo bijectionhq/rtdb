@@ -10,7 +10,7 @@ open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.Composition.Published (trimMember)
 open Compose
 
-variable {W R X D : Type} {H : D → R → D} {d0 : D}
+variable {W R X D : Type} {H : ChainHash D R} {d0 : D}
   {s t : Sys Nat W R X} {g : Genesis Nat W} {S k q : Nat}
 
 /-- Each future keeper path, including trim, drop and a successor opening,

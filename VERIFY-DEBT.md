@@ -2160,7 +2160,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Unbuilt. Owes `cargo test --locked -p rtdb-log -p rtdb-reclaim-ledger -p rtdb-writer`, first `a_root_the_head_cannot_name_makes_one_new_root_due` and `a_parked_probe_propagates_failed_sealed_reads`,
   and the `restorable-floor`, `shard-disposal`, `frame-commitment`, `image-frontier`, `retained-trust-predecessor` and `suspension` shell gates with their mutants (matched by text only).
   No test drives `TrimRefusal::Unnamed` from a keeper that lost an intermediate genesis. The test sets `unnamed_root` directly.
-  Rust pins Logkeeper 6f8d451c0 and Lean 2edb7c2. Logkeeper ebea220a changed the type of every chain hash premise, so moving Lean needs a port of about 27 RTDB files under a prover.
 - feat(evidence): type a decision as committed only under a signed commit that reaches it.
   Owes `cargo test --locked -p rtdb-history -p rtdb-log -p rtdb-adapter-api -p rtdb-writer -p rtdb-adapter-server` and the `seal-evidence` shell gate. Nothing was compiled or run.
   No test yet reads a frame back through `WriteView::commit_shown` from keepers, a sealed predecessor or the archive.
@@ -2299,3 +2298,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-typed -p rtdb-tx -p rtdb-writer -p rtdb-conformance` and the `bound-judge` and `generation-floor` shell gates with their mutants.
   A passing run does not show that a page's key list is complete: replay trusts the writer's scan, and no law states that the ledger equals S over the rows up to the seed.
   Nothing was compiled or run. Owes a workspace build with warnings denied, the `keyed-merge-carriage` and `merge-readmission` shell gates and their mutants.
+- verify(lean)!: pin Logkeeper 3743879ee3e703bb2449d53e9f3bda307f625283 in Rust and Lean, and state every chain premise over the inputs one run hashed (Logkeeper `ChainHash`).
+  Nothing was compiled or proved. Both lock files and the lake manifest changed by hand in their revision strings only; no Logkeeper manifest changed since 6f8d451c0.
+  Owes `lake build RTDB` with the axiom audit. Most likely to need repair: `Log.Logkeeper.installedRecord` (`PacketCompared.records`), `preparedInputs` (`Folded.tail`), `VerifiedPage.ofHistory`,
+  the `rfl` steps through `HistoryA.hash`, `NativeHistory.link` and `LogkeeperWitness.hash`, which are now `ChainHash.all` values (heartbeats, `<;> rfl` in the page proofs), `Verified` literals in NativeHistory,
+  `SecondDecode` and `FourthDecode` (`RecoveredInterval.sound` with `Folded` and `Hashed`), and coercion of a `ChainHash` to a function in `foldl`.
+  Owes the Logkeeper source laws (`dependencies/logkeeper-frame-commitment.json` follows the renamed split release) and `cargo test --locked` for the crates that depend on Logkeeper.

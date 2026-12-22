@@ -83,7 +83,7 @@ are eligible. The writer's two section decoders authenticate the table
 group and the positioned root pair. The table reader additionally gives
 the catalog operation itself. No transaction, pin or erase step can be
 silently incorporated. The stored page is still opened independently. -/
-structure Incorporated {V A W D X : Type} {H : D → Slot V → D} {d0 : D} {key : W → Nat}
+structure Incorporated {V A W D X : Type} {H : _root_.Logkeeper.Ideal.ChainHash D (Slot V)} {d0 : D} {key : W → Nat}
     {states : Nat → _root_.Logkeeper.Ideal.Sys Nat W (Slot V) X}
     (journal : Journal V) (line : Log.Logkeeper.Timeline H d0 key states)
     (src : Source (Slot V) V A) (store : Multi.RecoveredImage.Store A D)
@@ -144,7 +144,7 @@ open Multi.RecoveredImage in
 The history equality is a correspondence obligation, never a request to
 fetch trimmed slots. The serving path retains the particular decoded image. -/
 inductive Checkpoint {V : Type} (journal : Journal V) (through : Nat) : Prop where
-  | opened {A W D X : Type} {H : D → Slot V → D} {d0 : D} {key : W → Nat}
+  | opened {A W D X : Type} {H : _root_.Logkeeper.Ideal.ChainHash D (Slot V)} {d0 : D} {key : W → Nat}
       {states : Nat → _root_.Logkeeper.Ideal.Sys Nat W (Slot V) X}
       {line : Log.Logkeeper.Timeline H d0 key states}
       {src : Source (Slot V) V A} {store : Multi.RecoveredImage.Store A D}
@@ -158,7 +158,7 @@ inductive Checkpoint {V : Type} (journal : Journal V) (through : Nat) : Prop whe
       (binding : Binding store) (read : Opened store ref)
       (same : journal.view.history.take through =
         (historySlots (states i) 0 through).map Prod.fst) : Checkpoint journal through
-  | incorporated {A W D X : Type} {H : D → Slot V → D} {d0 : D} {key : W → Nat}
+  | incorporated {A W D X : Type} {H : _root_.Logkeeper.Ideal.ChainHash D (Slot V)} {d0 : D} {key : W → Nat}
       {states : Nat → _root_.Logkeeper.Ideal.Sys Nat W (Slot V) X}
       {line : Log.Logkeeper.Timeline H d0 key states}
       {src : Source (Slot V) V A} {store : Multi.RecoveredImage.Store A D}

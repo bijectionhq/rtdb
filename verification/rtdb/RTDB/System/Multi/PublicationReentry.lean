@@ -78,7 +78,7 @@ private def suffixPage (floor target : Nat) (afterData : 8 ≤ floor) (le : floo
   have verified : cp.Verified HistoryA.hash [] s := verified_cut HistoryA.inj reached installed
   let slots := List.range' (floor+1) (target-floor)
   refine Log.Logkeeper.VerifiedPage.ofHistory HistoryA.inj reached verified
-    (after := floor) (records := slots.map suffix) ?_ ?_
+    (after := floor) (records := slots.map suffix) ?_ ?_ (fun _ _ => trivial)
   · simp only [slots, List.length_map, List.length_range', cp]
     omega
   · intro i hi

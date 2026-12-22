@@ -35,7 +35,7 @@ theorem wrongNonce
 
 /-- Issue on this deployment. The register history supplies the observation,
 while the private route independently names the allocator's current proposal. -/
-theorem routedGrant {hash : D → R → D} {d0 : D} {prior : Sys Nat W R X}
+theorem routedGrant {hash : ChainHash D R} {d0 : D} {prior : Sys Nat W R X}
     {cursor : Cursor} (capacity : Nat) (writer : W) (secret : X)
     (inj : ChainInjective hash) (h : RepeatedFence.Input hash d0 prior S q cover)
     (fresh : prior.gen T = none) (absent : prior.keys T = .absent) (draw : secret ∉ prior.drawn)

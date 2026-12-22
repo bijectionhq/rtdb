@@ -104,7 +104,7 @@ theorem unlost_of_fault_window [DecidableEq env.Zone]
     (assumptions : Assumptions params env)
     {window : FaultWindow env.Keeper env.Zone} (governing : window ∈ env.faultWindows)
     (admitted : AdmittedEnsemble window.role window.members window.zoneOf)
-    {K W R D X : Type} [DecidableEq K] {H : D → R → D} {d0 : D}
+    {K W R D X : Type} [DecidableEq K] {H : _root_.Logkeeper.Ideal.ChainHash D R} {d0 : D}
     {later : _root_.Logkeeper.Ideal.Sys K W R X} {segment : Nat}
     (reached : _root_.Logkeeper.Ideal.Reachable H d0 later)
     (keeper : env.Keeper → K)
@@ -156,7 +156,7 @@ theorem acknowledged_range_survives_within_budget [DecidableEq env.Zone]
     (assumptions : Assumptions params env)
     {window : FaultWindow env.Keeper env.Zone} (governing : window ∈ env.faultWindows)
     (admitted : AdmittedEnsemble window.role window.members window.zoneOf)
-    {W R D X : Type} {H : D → R → D} {d0 : D}
+    {W R D X : Type} {H : _root_.Logkeeper.Ideal.ChainHash D R} {d0 : D}
     (injective : _root_.Logkeeper.Ideal.ChainInjective H)
     {before later : _root_.Logkeeper.Ideal.Sys Nat W R X}
     {tenure : _root_.Logkeeper.Ideal.Export.WriterFaithfulTenure before}
@@ -165,6 +165,7 @@ theorem acknowledged_range_survives_within_budget [DecidableEq env.Zone]
     {fact : _root_.Logkeeper.Ideal.Fact Nat}
     (ack : _root_.Logkeeper.Composition.OperationAckBinding H d0 before tenure op syncTime stepTime fact)
     {sent : Nat → R} (digest : _root_.Logkeeper.Ideal.chainTo H d0 sent op.pos = op.chainDigest)
+    (seen : _root_.Logkeeper.Ideal.Compared H d0 sent (before.log op.seg) op.pos)
     (run : _root_.Logkeeper.Ideal.Steps H d0 before later)
     (keeper : env.Keeper → Nat) (roster : ack.gen.members = window.members.map keeper)
     (wiped : ∀ k ∈ window.members, later.gone (keeper k) op.seg = true → window.unavailable k = true)
@@ -176,7 +177,7 @@ theorem acknowledged_range_survives_within_budget [DecidableEq env.Zone]
     have same : g = ack.gen := Option.some.inj (hg.symm.trans (run.keeps_genesis ack.hasGen))
     rw [same]
     exact roster
-  exact RTDB.Log.Logkeeper.acknowledged_range_survives injective ack digest run unlost localSlot covered
+  exact RTDB.Log.Logkeeper.acknowledged_range_survives injective ack digest seen run unlost localSlot covered
 
 theorem a_partition_can_lose_then_recover_a_majority :
     let members : List Nat := [0, 1, 2]

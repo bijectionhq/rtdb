@@ -46,7 +46,7 @@ theorem reuse_root {Bytes Root Cut Result : Type} [DecidableEq Bytes]
           simp [checked, encoded, opened]
         · simp [checked, encoded, same]
 
-variable {W B D X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
+variable {W B D X V A : Type} {H : _root_.Logkeeper.Ideal.ChainHash D B} {d0 : D} {key : W → Nat}
   {states : Nat → Sys Nat W B X} {line : Log.Logkeeper.Timeline H d0 key states}
   {src : Source B V A} {store : Store A D} {ref : RootRef Nat D}
   {i n : Nat} {image : Image A} {linked : Nat → List (Core.Framed V) → Bool}

@@ -49,7 +49,7 @@ open _root_.Logkeeper.Ideal.WalRestart (Scan PrefixDecoder PowerLoss seen reopen
 /-- Local byte offsets and global record positions are distinct.
 The opened chain retains every position at the requested cut, including
 an undecodable row. Declaration of loss still blocks ideal_restart. -/
-theorem open_positions {K Wk R D X : Type} [DecidableEq K] {H : D → R → D} {d0 : D}
+theorem open_positions {K Wk R D X : Type} [DecidableEq K] {H : _root_.Logkeeper.Ideal.ChainHash D R} {d0 : D}
     (s : _root_.Logkeeper.Ideal.Sys K Wk R X) (k : K) (S checkpoint cut : Nat)
     {old disk : Nat → UInt8} {through signed base floor : Nat}
     {synced : List Nat} {decode : (Nat → UInt8) → Option Scan} {scan : Scan}
@@ -85,7 +85,7 @@ decode to the actual emitted frames. The writer may already have restarted.
 The opening is the acknowledged prefix and the recovered end is the cut.
 The decoder is checked against the recorder from that opening, independently
 of the state reached by submitting the entries. -/
-theorem ideal_restart {K Wk R D X : Type} [DecidableEq K] {H : D → R → D} {d0 : D}
+theorem ideal_restart {K Wk R D X : Type} [DecidableEq K] {H : _root_.Logkeeper.Ideal.ChainHash D R} {d0 : D}
     (hinj : _root_.Logkeeper.Ideal.ChainInjective H) {s t : _root_.Logkeeper.Ideal.Sys K Wk R X}
     (reach : _root_.Logkeeper.Ideal.Reachable H d0 s) {S time : Nat} (hot : s.head = .hot S)
     (installed : s.installed S = some time) (v : _root_.Logkeeper.Catalog.CutView.View)
@@ -1977,7 +1977,7 @@ open _root_.Logkeeper.Ideal (Sys ChainInjective LostRec)
 
 /-- The verified page determines the entire local interval, including
 control records. No caller-supplied list of authenticated rows is needed. -/
-theorem page_suffix {Wk R D X : Type} {H : D → R → D} {d0 : D}
+theorem page_suffix {Wk R D X : Type} {H : _root_.Logkeeper.Ideal.ChainHash D R} {d0 : D}
     {s : Sys Nat Wk R X} (inj : ChainInjective H)
     (reached : _root_.Logkeeper.Ideal.Reachable H d0 s)
     (page : Log.Logkeeper.VerifiedPage H d0 s) :
@@ -1994,7 +1994,7 @@ lost or every covering suffix ending there drives the same checked
 submission from the opening. The successful branch derives reachability,
 the exact writer log, frame projection and replica replay. No successful
 read, codec, opening or reply is manufactured after process loss. -/
-theorem ideal_run_drives {Wk R D X : Type} {H : D → R → D} {d0 : D}
+theorem ideal_run_drives {Wk R D X : Type} {H : _root_.Logkeeper.Ideal.ChainHash D R} {d0 : D}
     {key : Wk → Nat} {states : Nat → Sys Nat Wk R X}
     (line : Log.Logkeeper.Timeline H d0 key states)
     (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
@@ -2051,7 +2051,7 @@ open RTDB.Core.Resolve
 open RTDB.Repr.Catalog
 open RTDB.Writer.Outcome (Unsettled OrderCut afterSend unanswered_prefix)
 
-variable {W B D X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
+variable {W B D X V A : Type} {H : ChainHash D B} {d0 : D} {key : W → Nat}
   {states : Nat → Sys Nat W B X}
   {line : Log.Logkeeper.Timeline H d0 key states} {src : Source B V A}
   {store : Store A D} {ref : RootRef Nat D} {m : Material}

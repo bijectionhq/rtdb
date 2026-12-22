@@ -131,7 +131,7 @@ structure Grant where
   owner : Nat
   epoch : Nat
 
-variable {W R X D : Type} {H : D → R → D} {d0 : D}
+variable {W R X D : Type} {H : ChainHash D R} {d0 : D}
   {s t : Sys Nat W R X} {ws : WriterFaithfulTenure s} {wt : WriterFaithfulTenure t}
   {old next : Grant} {S T p : Nat}
 

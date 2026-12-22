@@ -39,20 +39,24 @@ def logkeeperChainStep (crypto : CryptoPrimitives) {Record : Type}
     (encode : crypto.Digest × Record → crypto.TaggedInput) (previous : crypto.Digest) (record : Record) :
     crypto.Digest := crypto.hash (encode (previous, record))
 
-/-- A run that hashed every chain input makes the chain step injective (LK-1). `everyStep` is where a symbolic hash and
-a shipped one part: with `encoding`, it holds of no digest of fixed width over unbounded records. X-1 supplies only
-`Logkeeper.Ideal.ChainInjectiveOn` over the steps the run took. -/
+/-- The chain step together with the steps this run hashed: those whose encoding is one of the environment's hash
+inputs. No digest of fixed width is injective over every record, so the premise never speaks of another step. -/
+def logkeeperChainHash (crypto : CryptoPrimitives) {Record : Type}
+    (encode : crypto.Digest × Record → crypto.TaggedInput) : ChainHash crypto.Digest Record :=
+  ⟨logkeeperChainStep crypto encode, fun previous record => crypto.hashed (encode (previous, record))⟩
+
+/-- X-1 over the inputs one run hashed makes the chain step injective over the steps of that run (LK-1). -/
 theorem logkeeper_chain_injective {params : Params} {env : Environment}
     (shared : Assumptions params env) {Record : Type}
     {encode : env.crypto.Digest × Record → env.crypto.TaggedInput}
-    (encoding : Function.Injective encode) (everyStep : ∀ step, env.crypto.hashed (encode step)) :
-    ChainInjective (logkeeperChainStep env.crypto encode) := by
-  intro previous next record other same
-  exact Prod.mk.inj (encoding (shared.aCrypto.hashInjective (everyStep _) (everyStep _) same))
+    (encoding : Function.Injective encode) :
+    ChainInjective (logkeeperChainHash env.crypto encode) := by
+  intro previous next record other left right same
+  exact Prod.mk.inj (encoding (shared.aCrypto.hashInjective left right same))
 
 /-- Numbering a verified page from its first physical slot recovers the exact authenticated history on that interval. -/
 theorem logkeeper_replay_page_matches_history {Keeper Writer Digest Record Key : Type} [DecidableEq Keeper]
-    {H : Digest → Record → Digest} (inj : ChainInjective H)
+    {H : ChainHash Digest Record} (inj : ChainInjective H)
     {initial : Digest} {state : Sys Keeper Writer Record Key} (execution : Reachable H initial state)
     (response : Log.Logkeeper.VerifiedPage H initial state) (position : Nat) (record : Record) :
     (record, position) ∈ response.records.zipIdx (response.after + 1) ↔
@@ -101,7 +105,7 @@ The separate suspension-register path starts vacant and clears at the fence
 it verified, with no later traffic. The parked fence and observed version at
 clear are external inputs, never inferred from the opening read.
 This concerns bound writer calls, not the erasure exception or service readiness. -/
-theorem grant_cut {K W D R X : Type} [DecidableEq K] {H : D → R → D} {d0 : D}
+theorem grant_cut {K W D R X : Type} [DecidableEq K] {H : ChainHash D R} {d0 : D}
     {t : Sys K W R X} {S T E epoch : Nat} {writer : W}
     (opened : Opened H d0 t S T E epoch writer)
     (suspendKey resumeKey fence observedVersion : Nat) (visible : epoch ≤ observedVersion) :
@@ -142,7 +146,7 @@ end ObservedSeat
 /-- Losing a seat invalidates its old callbacks even if the same node later
 wins it back. The new opener can itself have rolled before this observation. -/
 theorem reopening_fences_acknowledged_writer {W D R X : Type}
-    {H : D → R → D} {d0 : D} (injective : ChainInjective H)
+    {H : ChainHash D R} {d0 : D} (injective : ChainInjective H)
     {before later : Sys Nat W R X} (reached : Reachable H d0 before)
     (run : Steps H d0 before later) (current : _root_.Logkeeper.Ideal.Export.WriterFaithfulTenure later)
     {op : _root_.Logkeeper.Composition.AppendOp D}
@@ -214,7 +218,7 @@ section Journal
 open _root_.Logkeeper.Composition
 open Core.Resolve
 variable {W M C B D X V A : Type}
-  {H : D → B → D} {d0 : D} {key : W → Nat}
+  {H : ChainHash D B} {d0 : D} {key : W → Nat}
   {states : Nat → Sys Nat W B X}
   {plainHash : _root_.Logkeeper.Plain.HashInput C D → D}
   {sealPayload : Nat → M → B} {authentic : W → Nat → BatchSeal D → Prop}
@@ -772,7 +776,7 @@ theorem substituted_commitment (hashes : Hashes)
     element, the commitment is the certified vector element and digest
     verification and payload opening run before the owner sees a frame. -/
 theorem certified_journal_page
-    {chain : D → SealedFrame Cipher → D}
+    {chain : ChainHash D (SealedFrame Cipher)}
     {timeline : Nat → Sys Nat W (SealedFrame Cipher) X}
     (line : Log.Logkeeper.Timeline chain d0 key timeline)
     (inj : ChainInjective chain) {i j : Nat} (le : i ≤ j)

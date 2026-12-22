@@ -213,7 +213,7 @@ private theorem spans_of_ordinals (start : Nat) (rows : Chunk V A)
 
 /-- Historical installation requires no separate span certificate.
 The same pages determine every intermediate version and the final bound. -/
-theorem install_run {W D X : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
+theorem install_run {W D X : Type} {H : _root_.Logkeeper.Ideal.ChainHash D B} {d0 : D} {key : W → Nat}
     {states : Nat → _root_.Logkeeper.Ideal.Sys Nat W B X}
     {line : Log.Logkeeper.Timeline H d0 key states} {i n : Nat}
     {chunks : List (Chunk V A)} {next : Material}

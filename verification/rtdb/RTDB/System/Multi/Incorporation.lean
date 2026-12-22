@@ -229,7 +229,7 @@ theorem floor_separates (v : Nat) (t : Core.Time) :
 
 section Checkpoint
 
-variable {W D X : Type} {H : D → Slot V → D} {d0 : D} {key : W → Nat}
+variable {W D X : Type} {H : _root_.Logkeeper.Ideal.ChainHash D (Slot V)} {d0 : D} {key : W → Nat}
   {states : Nat → _root_.Logkeeper.Ideal.Sys Nat W (Slot V) X}
   {journal : Journal V} {line : Log.Logkeeper.Timeline H d0 key states}
   {source : Source (Slot V) V A} {store : RecoveredImage.Store A D}

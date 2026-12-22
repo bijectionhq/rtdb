@@ -668,7 +668,7 @@ def sealLine : Log.Logkeeper.Timeline HistoryA.hash [] id (sealStates row bounda
 
 /- Transfer every page along agreeing observations. This keeps the page's
    decoded records independent of the later states of either timeline. -/
-private theorem transferPage {W B D X : Type} {H : D → B → D} {d0 : D}
+private theorem transferPage {W B D X : Type} {H : ChainHash D B} {d0 : D}
     {s t : _root_.Logkeeper.Ideal.Sys Nat W B X} (same : s = t)
     (page : Log.Logkeeper.VerifiedPage H d0 s) :
     ∃ moved : Log.Logkeeper.VerifiedPage H d0 t,
@@ -677,7 +677,7 @@ private theorem transferPage {W B D X : Type} {H : D → B → D} {d0 : D}
   exact ⟨page, rfl, rfl⟩
 
 open RecoveredImage in
-private theorem transferRun {W B D X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
+private theorem transferRun {W B D X V A : Type} {H : ChainHash D B} {d0 : D} {key : W → Nat}
     {states other : Nat → _root_.Logkeeper.Ideal.Sys Nat W B X}
     {line : Log.Logkeeper.Timeline H d0 key states} {src : Source B V A}
     {i n : Nat} {xs : List (Chunk V A)} (run : Run line src i n xs)
@@ -810,6 +810,7 @@ theorem control_durability (n : Nat) (lo : 8 ≤ n) (hi : n ≤ 14) :
     exact ack
   intro candidate digest
   have same := binding.content_unique HistoryA.inj (r := candidate) digest
+    (HistoryA.compared _ _ _ _)
   obtain ⟨_,_,_,_,_,_,slot,_⟩ := control_step row boundary b suffix n lo hi
   exact (same (n+1) (Nat.succ_pos _) (Nat.le_refl _)).trans slot
 
@@ -863,7 +864,7 @@ theorem survives {t : Sys Nat Nat R Nat}
     history t 8 = b ∧
       ((SegmentOpenable t 2 8 ∧ OpenableReadable t 2 8) ∨ CheckpointCovers HistoryA.hash [] t 8) :=
   Log.Logkeeper.acknowledged_range_readable HistoryA.inj (dataAck row boundary b suffix)
-    (sent := history (throughB row boundary b)) rfl
+    (sent := history (throughB row boundary b)) rfl (HistoryA.compared _ _ _ _)
     (((steps11 row boundary b suffix).trans (steps15 row boundary b suffix)).trans later)
     kept few (Nat.le_succ 7) (Nat.le_refl 8)
 
@@ -879,11 +880,12 @@ def page11 : Log.Logkeeper.VerifiedPage HistoryA.hash [] (through11 row boundary
   after := 6
   records := [boundary,b,suffix 9,suffix 10,suffix 11]
   available := Nat.le_refl 11
+  kept := fun _ _ => trivial
   proofAt := by
     intro i hi
     change i < 5 at hi
     let log := history (through11 row boundary b suffix)
-    refine ⟨chainTo HistoryA.hash [] log (6+i), log, ?_⟩
+    refine ⟨chainTo HistoryA.hash [] log (6+i), log, ⟨trivial, fun _ _ => trivial⟩, ?_⟩
     have slots : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 := by omega
     rcases slots with rfl | rfl | rfl | rfl | rfl <;> rfl
 
@@ -906,11 +908,12 @@ def page15 : Log.Logkeeper.VerifiedPage HistoryA.hash [] (through15 row boundary
   after := 11
   records := [suffix 12,suffix 13,suffix 14,suffix 15]
   available := Nat.le_refl 15
+  kept := fun _ _ => trivial
   proofAt := by
     intro i hi
     change i < 4 at hi
     let log := history (through15 row boundary b suffix)
-    refine ⟨chainTo HistoryA.hash [] log (11+i), log, ?_⟩
+    refine ⟨chainTo HistoryA.hash [] log (11+i), log, ⟨trivial, fun _ _ => trivial⟩, ?_⟩
     have slots : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
     rcases slots with rfl | rfl | rfl | rfl <;> rfl
 

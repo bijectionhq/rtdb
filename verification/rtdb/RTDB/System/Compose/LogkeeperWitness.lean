@@ -46,10 +46,15 @@ abbrev Keeper (V : Type) := Sys Nat Nat (Database.Slot V) Nat
 abbrev Svc (V : Type) := Service Nat V Nat
 
 /-- The chain digest: the list of records, newest first. -/
-def hash (d : List (Database.Slot V)) (r : Database.Slot V) : List (Database.Slot V) := r :: d
+def hash : ChainHash (List (Database.Slot V)) (Database.Slot V) := .all fun d r => r :: d
 
 theorem inj : ChainInjective (hash (V := V)) :=
-  fun _ _ _ _ h => (List.cons.inj h).symm
+  .of_all fun _ _ _ _ h => (List.cons.inj h).symm
+
+/-- This list digest hashes every input, so every comparison is covered. -/
+theorem compared (d0 : List (Database.Slot V)) (f g : Nat → Database.Slot V) (n : Nat) :
+    Compared hash d0 f g n :=
+  .inr ⟨fun _ _ => trivial, fun _ _ => trivial⟩
 
 /-- The writer's segment: keepers 1, 2, 3, base 1. -/
 def genesis1 : Genesis Nat Nat where
@@ -246,7 +251,7 @@ theorem step4 : Step hash [] (k4 (V := V)) k5 :=
 
 theorem served5 : Serves hash [] (claimRequest c) (k5 (V := V)) k6 :=
   Serves.claim c.home c.writer 1 Writer.Guard.none 0 _ _ 1
-    (Step.wake _ 1 0 (fun _ => none) genesis1 rfl rfl rfl rfl rfl
+    (Step.wake _ 1 0 (fun _ => none) genesis1 rfl rfl rfl rfl ⟨rfl, compared _ _ _ _⟩
       (by
         show (∃ k, _) ∧ _
         exact ⟨⟨0, rfl⟩, fun _ h => by cases h⟩))
@@ -335,7 +340,7 @@ theorem served22 : Serves hash [] (successorClaim c) (k22 c) (k23 c) :=
     (Step.sealTo _ 1 votes 2 (.hot 2) 0 rfl (certified c) (replicated c)
       (by
         show ∃ g', _
-        exact ⟨genesis2, rfl, rfl, rfl, rfl⟩)
+        exact ⟨genesis2, rfl, rfl, rfl, rfl, compared _ _ _ _⟩)
       (by
         show (∃ k, _) ∧ _
         exact ⟨⟨1, rfl⟩, fun _ h => by cases h⟩))
@@ -344,11 +349,11 @@ theorem served22 : Serves hash [] (successorClaim c) (k22 c) (k23 c) :=
 /-- The sealed checkpoint verifies at the seal's state. -/
 theorem checkpoint_verified : (checkpoint c).Verified hash [] (k23 c) := by
   show _ ∧ _
-  exact ⟨rfl, ⟨_, rfl, rfl, rfl⟩⟩
+  exact ⟨rfl, ⟨_, rfl, rfl, rfl⟩, compared _ _ _ _⟩
 
 theorem checkpoint_verified24 : (checkpoint c).Verified hash [] (k24 c) := by
   show _ ∧ _
-  exact ⟨rfl, ⟨_, rfl, rfl, rfl⟩⟩
+  exact ⟨rfl, ⟨_, rfl, rfl, rfl⟩, compared _ _ _ _⟩
 
 theorem step23 : Step hash [] (k23 c) (k24 c) :=
   Step.trim _ 1 1 (checkpoint c) 2 genesis1 rfl (by decide) ⟨rfl, rfl⟩ (checkpoint_verified c)

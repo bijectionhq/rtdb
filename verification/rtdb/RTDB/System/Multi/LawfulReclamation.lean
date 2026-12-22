@@ -360,7 +360,7 @@ private theorem grantAt (x : PublishedSuccessor.Input R) (graph : Reclaim.State)
   intro s cp
   have sealedAt : s.sealed 1 = some ⟨6, HistoryA.votes, 39⟩ := rfl
   have verified : cp.Verified NativeHistory.link NativeHistory.seed s :=
-    ⟨rfl, _, sealedAt, rfl, rfl⟩
+    ⟨rfl, ⟨_, sealedAt, rfl, rfl⟩, NativeHistory.compared _ _ _ _⟩
   refine ⟨rfl, by decide, ⟨liveGen, 39, rfl, rfl, rfl⟩, ⟨_, sealedAt, rfl⟩,
     rfl, rfl, verified, ?_, Nat.le_min.mpr ⟨permitted.2.2.2.2.2, read⟩,
     rfl, ⟨1, rfl⟩, packs⟩

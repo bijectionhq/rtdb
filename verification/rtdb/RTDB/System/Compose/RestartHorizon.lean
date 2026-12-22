@@ -101,7 +101,7 @@ theorem capped (unit : ∀ s a t, (b.requires s a t).length ≤ 1)
 open Reacquisition
 open ControlReplay (HeadCall)
 
-variable {W X D : Type} [DecidableEq W] {H : D → Database.Slot V → D} {d0 : D}
+variable {W X D : Type} [DecidableEq W] {H : _root_.Logkeeper.Ideal.ChainHash D (Database.Slot V)} {d0 : D}
   {db : DatabaseId} {recovery : Nat}
 
 section ServedKeeper

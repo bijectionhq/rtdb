@@ -65,7 +65,7 @@ structure Packet {W R X : Type} (state : Sys Nat W R X) (segment position : Nat)
   D : Type
   M : Type
   C : Type
-  hash : D → R → D
+  hash : ChainHash D R
   seed : D
   key : W → Nat
   plain : Logkeeper.Plain.HashInput C D → D
@@ -80,6 +80,8 @@ structure Packet {W R X : Type} (state : Sys Nat W R X) (segment position : Nat)
   links : List (BatchSeal D)
   votes : List (SignedAcceptance D)
   verified : VerifiedBatch hash plain encrypt auth prior.gen expected inputs batch links votes
+  hashed : BatchHashed hash seed (prior.log expected.segment)
+    (Logkeeper.Plain.encrypt encrypt expected.atPos inputs) batch links votes
   same : expected.segment = segment
   first : expected.atPos = group.basis + 1
   last : expected.lastPos = group.last
@@ -112,7 +114,7 @@ theorem Packet.recorded {W R X : Type} {s : Sys Nat W R X} {segment position : N
     (p : Packet s segment position group decode request)
     (lo : group.basis < position) (hi : position ≤ group.last) :
     Committed s segment group.last ∧ decode (s.log segment position) = some request := by
-  obtain ⟨_, _, ⟨ev⟩⟩ := p.verified.commit_from_service p.inj p.origin.tenure
+  obtain ⟨_, _, ⟨ev⟩⟩ := p.verified.commit_from_service p.inj p.hashed p.origin.tenure
     p.origin.rooted.syncTrace p.mono p.ordered p.queues p.index p.encode p.scheduled
     p.delivered p.transport (by
       intro a ha start cut g receipt origin barriers k lower upper body

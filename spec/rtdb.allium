@@ -669,7 +669,8 @@ invariant EncoderIdentity {
 -- In a run that contains a declared loss, the export still needs that run to be an Ideal.Sys run, so LK-10's correspondence enters only there; no export conclusion is about the lost segment's end.
 -- RTDB checks none of Cert, Rep or NextOk on its seal path; it consumes Logkeeper Log::seal. RTDB re-verifies a certificate only where it imports one (control-plane.allium AwakeQuorumRecovery).
 --
--- LK-1 ChainInjective (Digested.CollisionResistant): the export theorem's only hypothesis (p1_proof_walk_sound included). Its Rust image is Logkeeper chain_step, whose collision resistance is assumed.
+-- LK-1 ChainInjective (Digested.CollisionResistant): no two different inputs of the chain hash that one run hashed share a digest. H carries that set of inputs (ChainHash.hashed), because no digest of fixed width is injective over every record.
+--   A theorem about bytes that a run received (a page, a checkpoint suffix, a parked root) also takes that the run hashed them (Hashed, Folded, Compared, BatchHashed). Its Rust image is Logkeeper chain_step, whose collision resistance is assumed.
 --   Dropped: two writer logs agree on the chain digest at E but differ below it, NextOk admits a forked successor, and an acknowledged record is not history after the seal (PrefixDurable fails).
 -- LK-3 Fence permanence and frozen admission (Step.accept hf, Step.repair, t1c_no_count_after_fence; Rust keeper append admission, law::fenced_after, law::may_store).
 --   Dropped: with members a, b, c, keeper a fenced at 5 later admits 6 from the old writer, b also admits 6, and the writer counts 6 committed; the seal's certificate {a, c} carries a's signed fenced reply at 5, so E = 5 and acknowledged 6 is dropped.

@@ -106,7 +106,7 @@ theorem handoff {before : Ledger} {b c : State backend} {node : NodeId}
       rw [current] at competing ⊢
       exact staleInstall (before := advance before epoch) (Nat.succ_ne_self _) competing
 
-variable {W X D : Type} {H : D → Option (Core.Framed V) → D} {d0 : D}
+variable {W X D : Type} {H : _root_.Logkeeper.Ideal.ChainHash D (Option (Core.Framed V))} {d0 : D}
   {u : Sys Nat W (Option (Core.Framed V)) X}
   {S T key time : Nat} {writer : W} {turn : SuccessorClaim.Turn}
   {delivery : SuccessorClaim.Delivery} {calls : List Request}
@@ -321,7 +321,7 @@ private theorem inherited {R : Type} {prior : Sys Nat W R X} {q capacity : Nat}
 /-- A single target for the deployment Grant and the first packet.
 Neither a winner nor synchronized successor voters are inputs.
 The historical equality below is logical, including positions below a trim. -/
-theorem grant [DecidableEq W] {R : Type} {hash : D → R → D} {prior : Sys Nat W R X}
+theorem grant [DecidableEq W] {R : Type} {hash : ChainHash D R} {prior : Sys Nat W R X}
     {q : Nat} {action : Action backend} {guard : Writer.Guard}
     (capacity : Nat) (owner : W) (secret : X)
     (inj : ChainInjective hash) (h : RepeatedFence.Input hash d0 prior S q cover)
@@ -352,7 +352,7 @@ theorem grant [DecidableEq W] {R : Type} {hash : D → R → D} {prior : Sys Nat
 
 /-- The old scope fails while the committed record survives, even if its
 writer never counted it. Any existing report survives independently. -/
-theorem displaced [DecidableEq W] {R : Type} {hash : D → R → D}
+theorem displaced [DecidableEq W] {R : Type} {hash : ChainHash D R}
     {prior later : Sys Nat W R X} {q p : Nat}
     (capacity : Nat) (owner : W) (secret : X)
     (inj : ChainInjective hash) (h : RepeatedFence.Input hash d0 prior S q cover)

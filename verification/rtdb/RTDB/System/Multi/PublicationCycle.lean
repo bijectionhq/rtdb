@@ -14,7 +14,7 @@ open RecoveredImage
 open HistoryReclamation (Post trimmed)
 open RootPublication (Plan Reservation Publication)
 
-variable {D W B X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
+variable {D W B X V A : Type} {H : _root_.Logkeeper.Ideal.ChainHash D B} {d0 : D} {key : W → Nat}
   {states : Nat → Sys Nat W B X} {line : Log.Logkeeper.Timeline H d0 key states}
   {src : Source B V A} {store : Store A D} {ref : RootRef Nat D}
   {i n j k : Nat} {xs ys : List (Chunk V A)} {m : Material}

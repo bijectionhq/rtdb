@@ -168,7 +168,7 @@ inductive Move where
   /-- Sample the head or open a seat for exactly this pending call. -/
   | answer (request : Request)
 
-inductive Moves (H : D → Database.Slot V → D) (d0 : D) (db : DatabaseId) :
+inductive Moves (H : _root_.Logkeeper.Ideal.ChainHash D (Database.Slot V)) (d0 : D) (db : DatabaseId) :
     Served V W X → Move → Served V W X → Prop where
   | keeper {s t : Served V W X} :
       Steps H d0 s.keeper t.keeper → s.floor ≤ t.floor → s.head ≤ t.head →
@@ -201,7 +201,7 @@ abbrev answered (s : Served V W X) (u : ControlReplay.Keeper V W X) (turn : Succ
   ⟨u, s.floor, s.head, s.le, SuccessorClaim.routedCall delivery turn.nonce key [request] writer,
     turn.seat T writer (SuccessorClaim.recipient delivery turn.nonce key [request] T), none⟩
 
-def backend (W X : Type) [DecidableEq W] (H : D → Database.Slot V → D) (d0 : D)
+def backend (W X : Type) [DecidableEq W] (H : _root_.Logkeeper.Ideal.ChainHash D (Database.Slot V)) (d0 : D)
     (db : DatabaseId) (recovery : Nat) : Backend V where
   State := Served V W X
   Action := Move
@@ -214,7 +214,7 @@ def backend (W X : Type) [DecidableEq W] (H : D → Database.Slot V → D) (d0 :
     | Move.answer request => [request]
   journal := fun s => journal s db recovery
 
-variable {H : D → Database.Slot V → D} {d0 : D} {db : DatabaseId} {recovery : Nat}
+variable {H : _root_.Logkeeper.Ideal.ChainHash D (Database.Slot V)} {d0 : D} {db : DatabaseId} {recovery : Nat}
 
 theorem observed_backend (s : Served V W X) :
     ((backend W X H d0 db recovery).journal s db).observed = observed s db :=

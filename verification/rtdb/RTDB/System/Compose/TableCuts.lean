@@ -94,7 +94,7 @@ private theorem aligned {frames : List (Core.Framed V)} {xs ys : Chunk V A}
             subst ys
             rw [List.map_cons, List.map_cons, faithful f x y l r, ih ls rs]
 
-variable {H : D → B → D} {d0 : D} {key : W → Nat}
+variable {H : _root_.Logkeeper.Ideal.ChainHash D B} {d0 : D} {key : W → Nat}
   {states : Nat → Sys Nat W B X} {line : Log.Logkeeper.Timeline H d0 key states}
   {a b : Source B V A} {i j target t : Nat} {xs ys : List (Chunk V A)}
 
@@ -243,7 +243,7 @@ from authenticating the object. No second application of its file is needed. -/
 theorem selected {journal : Database.Journal V} {through : Nat}
     {src : Source (Database.Slot V) V A} {store : RecoveredImage.Store A D}
     {m : Material} {ref : RootRef Nat D}
-    {hash : D → Database.Slot V → D}
+    {hash : _root_.Logkeeper.Ideal.ChainHash D (Database.Slot V)}
     {sys : Nat → Sys Nat W (Database.Slot V) X}
     {timeline : Log.Logkeeper.Timeline hash d0 key sys}
     (flush : Database.Incorporated journal timeline src store i through xs m ref)

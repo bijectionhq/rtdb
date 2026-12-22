@@ -270,11 +270,11 @@ theorem retain_live {before after : Reclaim.State} {epoch : Option Nat} {owner :
 
 /-! ## The state and its steps -/
 
-variable {W X D : Type} [DecidableEq W] {H : D → Database.Slot V → D} {d0 : D}
+variable {W X D : Type} [DecidableEq W] {H : _root_.Logkeeper.Ideal.ChainHash D (Database.Slot V)} {d0 : D}
   {db : DatabaseId} {recovery : Nat}
 
 /-- The deployment on its own served keeper. No field is added. -/
-abbrev State (W X : Type) [DecidableEq W] (H : D → Database.Slot V → D) (d0 : D)
+abbrev State (W X : Type) [DecidableEq W] (H : _root_.Logkeeper.Ideal.ChainHash D (Database.Slot V)) (d0 : D)
     (db : DatabaseId) (recovery : Nat) :=
   RTDB.System.Compose.State (Reacquisition.backend W X H d0 db recovery)
 

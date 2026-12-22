@@ -196,7 +196,7 @@ theorem bare (a : Anchor) (s : Settlement V) (cut : a.cut = 16) (nothing : s.tab
 
 section Physical
 
-open _root_.Logkeeper.Ideal (BatchSeal ChainInjective chainTo Sys)
+open _root_.Logkeeper.Ideal (BatchSeal ChainInjective Folded Hashed chainTo Sys)
 open _root_.Logkeeper.RecoveredInterval (select memberPages)
 
 variable {D : Type}
@@ -209,29 +209,33 @@ def Settlement.Written (a : Anchor) (s : Settlement V) (log₄ : Nat → Stored)
 /-- The boot after retirement decodes what the keeper selects from the segment's survivors above the
 image's cut under its authentic newest seal. No section function, page map or logical row is an
 argument. -/
-theorem fromSelection [DecidableEq D] {H : D → Stored → D} {d0 : D} (inj : ChainInjective H)
+theorem fromSelection [DecidableEq D] {H : _root_.Logkeeper.Ideal.ChainHash D Stored} {d0 : D} (inj : ChainInjective H)
     (a : Anchor) (s : Settlement V) (fits : s.Fits a) {log₄ : Nat → Stored}
     (written : s.Written a log₄) {anchor : D} {seals : List (BatchSeal D)}
     {pages : Nat → Option Stored} {rows : List Stored} {b : BatchSeal D}
     (chosen : select H a.cut anchor (s.coveredAt a) seals pages = some rows)
+    (read : Folded H anchor rows) (kept : Hashed H d0 log₄ (s.coveredAt a))
     (top : b ∈ seals) (ends : b.last = s.coveredAt a)
     (authentic : b.chain = chainTo H d0 log₄ (s.coveredAt a)) :
     decode a rows = .ok (s.decoded a) := by
-  obtain ⟨_, _, same⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen top ends authentic
+  obtain ⟨_, _, same⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen read kept
+    top ends authentic
   rw [same.trans written]
   exact actual a s fits
 
 /-- Section custody, derived: every page a selection accepted is the record the writer stored at its
 position, sections included. -/
-theorem custody [DecidableEq D] {H : D → Stored → D} {d0 : D} (inj : ChainInjective H)
+theorem custody [DecidableEq D] {H : _root_.Logkeeper.Ideal.ChainHash D Stored} {d0 : D} (inj : ChainInjective H)
     (a : Anchor) (s : Settlement V) {log₄ : Nat → Stored}
     (written : s.Written a log₄) {anchor : D} {seals : List (BatchSeal D)}
     {pages : Nat → Option Stored} {rows : List Stored} {b : BatchSeal D}
     (chosen : select H a.cut anchor (s.coveredAt a) seals pages = some rows)
+    (read : Folded H anchor rows) (kept : Hashed H d0 log₄ (s.coveredAt a))
     (top : b ∈ seals) (ends : b.last = s.coveredAt a)
     (authentic : b.chain = chainTo H d0 log₄ (s.coveredAt a)) :
     ∀ i, i < s.coveredAt a - a.cut → pages (a.cut + i + 1) = (s.stored a)[i]? := by
-  obtain ⟨_, held, _⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen top ends authentic
+  obtain ⟨_, held, _⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen read kept
+    top ends authentic
   intro i lt
   have at_ : (List.range (s.coveredAt a - a.cut))[i]? = some i := by simp [lt]
   have shape : (List.range (s.coveredAt a - a.cut)).map (fun i => log₄ (a.cut + i + 1)) =
@@ -242,7 +246,7 @@ theorem custody [DecidableEq D] {H : D → Stored → D} {d0 : D} (inj : ChainIn
 /-- The positive construction on the retired keeper: one member of the next segment that holds the rows
 above the image, with its writer's packets over them, yields the selection, which decodes to the effects.
 No member of the image's segment is read; the image stands in for it. -/
-theorem fromMember {K W X : Type} [DecidableEq D] {H : D → Stored → D} {d0 : D}
+theorem fromMember {K W X : Type} [DecidableEq D] {H : _root_.Logkeeper.Ideal.ChainHash D Stored} {d0 : D}
     (a : Anchor) (s : Settlement V) (fits : s.Fits a)
     (st : Sys K W Stored X) (k : K) (S : Nat) {packets : List (BatchSeal D)}
     (written : s.Written a (st.log S))
@@ -257,7 +261,7 @@ theorem fromMember {K W X : Type} [DecidableEq D] {H : D → Stored → D} {d0 :
 
 /-- In the keeper read a section that did not survive is a page that did not survive: the read above the
 image is refused whatever the neighbouring pages say. -/
-theorem missingSection {H : D → Stored → D} [DecidableEq D] {anchor : D}
+theorem missingSection {H : _root_.Logkeeper.Ideal.ChainHash D Stored} [DecidableEq D] {anchor : D}
     {seals : List (BatchSeal D)} {pages : Nat → Option Stored} {lower tip p : Nat}
     (lo : lower < p) (hi : p ≤ tip) (absent : pages p = none) :
     select H lower anchor tip seals pages = none :=

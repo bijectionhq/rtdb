@@ -17,12 +17,12 @@ open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.Ideal.Export (WriterFaithfulTenure)
 open _root_.Logkeeper.Composition (AppendOp OperationAckBinding)
 
-variable {K W R D X : Type} {H : D → R → D} {d0 : D} {s : Sys K W R X}
+variable {K W R D X : Type} {H : ChainHash D R} {d0 : D} {s : Sys K W R X}
 
 open _root_.Logkeeper.Composition (HistoryRunSteps HistoryStep HistoryRun)
 
 /-- One observation carries both indices of the same installed history. -/
-structure Prefix (H : D → R → D) (d0 : D) (key : W → Nat) (a : Sys Nat W R X) where
+structure Prefix (H : ChainHash D R) (d0 : D) (key : W → Nat) (a : Sys Nat W R X) where
   tenure : WriterFaithfulTenure a
   sync : AppendOp D → Nat → Option Nat
   rooted : HistoryRun H d0 key a tenure sync
@@ -34,7 +34,7 @@ def Prefix.Extends {a b : Sys Nat W R X} (x : Prefix H d0 key a) (y : Prefix H d
 
 /-- Only adjacent observations are inputs. Longer intervals concatenate
 these exact continuations, including stuttering replica steps. -/
-structure Timeline (H : D → R → D) (d0 : D) (key : W → Nat)
+structure Timeline (H : ChainHash D R) (d0 : D) (key : W → Nat)
     (states : Nat → Sys Nat W R X) where
   prefixAt : ∀ t, Prefix H d0 key (states t)
   adjacent : ∀ t, (prefixAt t).Extends (prefixAt (t+1))
@@ -130,7 +130,7 @@ theorem Prefix.hot_cover {a b : Sys Nat W R X} (x : Prefix H d0 key b)
     (after : b.head = .hot T) (opens : x.tenure.opener c.epoch = some T)
     (won : (x.terminal inj route guardAt).claimed c) :
     ∃ sr, b.sealed S = some sr ∧ Cert a S sr.F c.cover ∧ Replicated a S c.cover ∧
-      chainTo H d0 (b.log T) c.cover = chainTo H d0 (a.log S) c.cover := by
+      SameChain H d0 (b.log T) (a.log S) c.cover := by
   obtain ⟨⟨_, installed⟩, _⟩ := x.tenure.opener_installed _ _ opens
   obtain ⟨sr, g, sealed, gen, cert, rep, base, _, digest⟩ :=
     _root_.Logkeeper.Ideal.Export.hot_install_evidence step before fresh after installed
@@ -264,8 +264,11 @@ def linearizableHead [DecidableEq K] (injective : ChainInjective H) (reachable :
     rw [view_head]
     exact t2i_fresh_read_covers_acks injective reachable answered started acked before
 
-/-- A page response carries a proof walk for every returned position up to its checkpoint. -/
-structure VerifiedPage (H : D → R → D) (d0 : D) (s : Sys K W R X) where
+/-- A page response carries a proof walk for every returned position up to its checkpoint.
+The bytes come from outside the run, so each proof says that the reader hashed its own walk.
+`kept` says that the run hashed the chain of the history below the checkpoint. `H-inj` compares
+no other inputs. -/
+structure VerifiedPage (H : ChainHash D R) (d0 : D) (s : Sys K W R X) where
   checkpoint : Checkpoint D R
   verified : checkpoint.Verified H d0 s
   after : Nat
@@ -273,8 +276,11 @@ structure VerifiedPage (H : D → R → D) (d0 : D) (s : Sys K W R X) where
   available : after + records.length ≤ checkpoint.through
   proofAt : ∀ (i : Nat) (inRange : i < records.length),
     ∃ (previous : D) (extension : Nat → R),
+      (H.hashed previous records[i] ∧ Walked H (H previous records[i]) extension (after + i + 1)
+        (checkpoint.through - (after + i + 1))) ∧
       extend H (H previous records[i]) extension (after + i + 1)
         (checkpoint.through - (after + i + 1)) = checkpoint.chain
+  kept : Hashed H d0 (history s) checkpoint.through
 
 def VerifiedPage.view (response : VerifiedPage H d0 s) (floor : Nat)
     (retained : floor ≤ response.after) : View R :=
@@ -295,20 +301,20 @@ theorem page_record_committed [DecidableEq K]
     history s (response.after + i + 1) = response.records[i] ∧
       (response.after + i + 1 ≤ s.frontier ∨
         ∃ segment, s.head = .hot segment ∧ Committed s segment (response.after + i + 1)) := by
-  obtain ⟨previous, extension, walk⟩ := response.proofAt i inRange
+  obtain ⟨previous, extension, walked, walk⟩ := response.proofAt i inRange
   have available := response.available
   exact p1_proof_walk_sound injective reachable response.verified (by omega) (by omega)
-    previous response.records[i] extension walk
+    previous response.records[i] extension walk walked response.kept
 
 /-- Reconstruct the individual proof walks from a certified interval.
 This is a logical witness. Fetching the interval still needs a source
-that retains and serves its bytes. -/
+that retains and serves its bytes. `kept` says that the run hashed this history. -/
 def VerifiedPage.ofHistory [DecidableEq K]
     (inj : ChainInjective H) (reach : Reachable H d0 s)
     {cp : Checkpoint D R} (verified : cp.Verified H d0 s)
     {after : Nat} {records : List R} (available : after + records.length ≤ cp.through)
-    (matchesLog : ∀ i (hi : i < records.length), history s (after + i + 1) = records[i]) :
-    VerifiedPage H d0 s where
+    (matchesLog : ∀ i (hi : i < records.length), history s (after + i + 1) = records[i])
+    (kept : Hashed H d0 (history s) cp.through) : VerifiedPage H d0 s where
   checkpoint := cp
   verified := verified
   after := after
@@ -316,26 +322,30 @@ def VerifiedPage.ofHistory [DecidableEq K]
   available := available
   proofAt := by
     intro i hi
-    refine ⟨chainTo H d0 (history s) (after + i), history s, ?_⟩
+    refine ⟨chainTo H d0 (history s) (after + i), history s, ?_, ?_⟩
+    · rw [← matchesLog i hi]
+      exact ⟨kept (after + i) (by omega), kept.after (after + i + 1)⟩
     rw [← matchesLog i hi]
     have walk := chainTo_eq_extend H d0 (history s) (after + i + 1)
       (cp.through - (after + i + 1))
     rw [Nat.add_sub_of_le (by omega : after + i + 1 ≤ cp.through)] at walk
     exact walk.symm.trans ((reachable_inv inj reach).verified_history verified).1
+  kept := kept
 
 /-- A fixed checkpoint admits a page exactly for an in-range slice
-of the committed history. This includes empty and short pages. -/
+of the committed history whose chain the run hashed. This includes empty and short pages. -/
 theorem VerifiedPage.exists_iff [DecidableEq K]
     (inj : ChainInjective H) (reach : Reachable H d0 s)
     (cp : Checkpoint D R) (after : Nat) (records : List R) :
     (∃ p : VerifiedPage H d0 s, p.checkpoint = cp ∧ p.after = after ∧ p.records = records) ↔
       cp.Verified H d0 s ∧ after + records.length ≤ cp.through ∧
-        ∀ i (hi : i < records.length), history s (after + i + 1) = records[i] := by
+        (∀ i (hi : i < records.length), history s (after + i + 1) = records[i]) ∧
+        Hashed H d0 (history s) cp.through := by
   constructor
   · rintro ⟨p, rfl, rfl, rfl⟩
-    exact ⟨p.verified, p.available, fun i hi => (page_record_committed inj reach p i hi).1⟩
-  · rintro ⟨verified, available, matchesLog⟩
-    exact ⟨.ofHistory inj reach verified available matchesLog, rfl, rfl, rfl⟩
+    exact ⟨p.verified, p.available, fun i hi => (page_record_committed inj reach p i hi).1, p.kept⟩
+  · rintro ⟨verified, available, matchesLog, kept⟩
+    exact ⟨.ofHistory inj reach verified available matchesLog kept, rfl, rfl, rfl⟩
 
 /-- The checkpoint and two offsets determine the entire authenticated
 page, including which bytes are returned, on a fixed reachable history. -/
@@ -763,13 +773,16 @@ theorem Timeline.journal_page (line : Timeline H d0 key states)
 
 /-- A single writer fact at the end of a group covers interior records of
 that segment. Each member that accepted the end accepted those positions
-too. The lower bound excludes positions belonging to an earlier segment. -/
+too. The lower bound excludes positions belonging to an earlier segment.
+`seen` is what the comparison of `sent` with the log rests on: they are the same
+records, or the run hashed both chains. -/
 theorem acknowledged_range_survives
     (injective : ChainInjective H) {before later : Sys Nat W R X}
     {tenure : WriterFaithfulTenure before} {op : AppendOp D}
     {syncTime : AppendOp D → Nat → Option Nat} {stepTime : Nat → Int} {fact : Fact Nat}
     (ack : OperationAckBinding H d0 before tenure op syncTime stepTime fact)
     {sent : Nat → R} (digest : chainTo H d0 sent op.pos = op.chainDigest)
+    (seen : Compared H d0 sent (before.log op.seg) op.pos)
     (run : Steps H d0 before later) (unlost : later.lost op.seg = none)
     {p : Nat} (localSlot : ack.gen.base ≤ p) (covered : p ≤ op.pos) :
     history later p = sent p := by
@@ -778,7 +791,7 @@ theorem acknowledged_range_survives
   have positive : 0 < p := Nat.le_trans
     (_root_.Logkeeper.Ideal.Export.gen_base_pos ack.trace.reachable ack.hasGen) localSlot
   have kept := effective_is_history injective ack.trace.reachable installed committed positive run unlost
-  exact kept.trans (ack.content_unique injective digest p positive covered).symm
+  exact kept.trans (ack.content_unique injective digest seen p positive covered).symm
 
 /-- Locate the evidence for an interior record without assuming a page was
 returned. A live segment needs a surviving untrimmed member and its key.
@@ -791,6 +804,7 @@ theorem acknowledged_range_readable
     {syncTime : AppendOp D → Nat → Option Nat} {stepTime : Nat → Int} {fact : Fact Nat}
     (ack : OperationAckBinding H d0 before tenure op syncTime stepTime fact)
     {sent : Nat → R} (digest : chainTo H d0 sent op.pos = op.chainDigest)
+    (seen : Compared H d0 sent (before.log op.seg) op.pos)
     (run : Steps H d0 before later) (unlost : later.lost op.seg = none)
     (few : later.erased op.seg = false → ¬ Quorum ack.gen.members (fun k => later.gone k op.seg))
     {p : Nat} (localSlot : ack.gen.base ≤ p) (covered : p ≤ op.pos) :
@@ -798,7 +812,7 @@ theorem acknowledged_range_readable
       ((SegmentOpenable later op.seg p ∧
         _root_.Logkeeper.Ideal.Export.OpenableReadable later op.seg p) ∨
         CheckpointCovers H d0 later p) := by
-  refine ⟨acknowledged_range_survives injective ack digest run unlost localSlot covered, ?_⟩
+  refine ⟨acknowledged_range_survives injective ack digest seen run unlost localSlot covered, ?_⟩
   have reached := run.reachable ack.trace.reachable
   have inv := reachable_inv injective reached
   have committed := run.keeps_commit injective ack.trace.reachable
@@ -839,6 +853,7 @@ theorem acknowledged_range_on_successor_page
     {syncTime : AppendOp D → Nat → Option Nat} {stepTime : Nat → Int} {fact : Fact Nat}
     (ack : OperationAckBinding H d0 before tenure op syncTime stepTime fact)
     {sent : Nat → R} (digest : chainTo H d0 sent op.pos = op.chainDigest)
+    (seen : Compared H d0 sent (before.log op.seg) op.pos)
     (run : Steps H d0 before later) (unlost : later.lost op.seg = none)
     (response : VerifiedPage H d0 later) {floor : Nat} (retained : floor ≤ response.after)
     (i : Nat) (inside : i < response.records.length)
@@ -846,7 +861,7 @@ theorem acknowledged_range_on_successor_page
     (covered : response.after + i + 1 ≤ op.pos) :
     (response.page retained).records[i]? = some (sent (response.after + i + 1)) := by
   have reached := run.reachable ack.trace.reachable
-  have kept := acknowledged_range_survives injective ack digest run unlost localSlot covered
+  have kept := acknowledged_range_survives injective ack digest seen run unlost localSlot covered
   have returned := (page_record_committed injective reached response i inside).1
   rw [page_records injective reached response retained, List.getElem?_eq_getElem inside]
   exact congrArg some (returned.symm.trans kept)
@@ -861,11 +876,12 @@ theorem acknowledged_record_on_successor_page
     {syncTime : AppendOp D → Nat → Option Nat} {stepTime : Nat → Int} {fact : Fact Nat}
     (ack : OperationAckBinding H d0 before tenure op syncTime stepTime fact)
     {sent : Nat → R} (digest : chainTo H d0 sent op.pos = op.chainDigest)
+    (seen : Compared H d0 sent (before.log op.seg) op.pos)
     (run : Steps H d0 before later) (unlost : later.lost op.seg = none)
     (response : VerifiedPage H d0 later) {floor : Nat} (retained : floor ≤ response.after)
     (i : Nat) (inside : i < response.records.length) (slot : response.after + i + 1 = op.pos) :
     (response.page retained).records[i]? = some (sent op.pos) := by
-  have readback := acknowledged_range_on_successor_page injective ack digest run unlost
+  have readback := acknowledged_range_on_successor_page injective ack digest seen run unlost
     response retained i inside (by rw [slot]; exact ack.inRange) (Nat.le_of_eq slot)
   rw [slot] at readback
   exact readback
@@ -882,6 +898,7 @@ theorem acknowledged_range_before_cutoff
     {syncTime : AppendOp D → Nat → Option Nat} {stepTime : Nat → Int} {fact : Fact Nat}
     (ack : OperationAckBinding H d0 before tenure op syncTime stepTime fact)
     {sent : Nat → R} (digest : chainTo H d0 sent op.pos = op.chainDigest)
+    (seen : Compared H d0 sent (before.log op.seg) op.pos)
     {zones : List Nat} {zoneOf : Nat → Nat} {answers : List Answer} {nonce f elapsed rate : Nat}
     {signedAt : Answer → Int} {bad : Nat → Bool} {policy : ClockBounds}
     {origin finished cutoff : Int} {bounds : OnlineBounds}
@@ -894,7 +911,8 @@ theorem acknowledged_range_before_cutoff
         (ack.gen.members.length / 2 + 1) w) ∧
     (∀ later, Steps H d0 before later → later.lost op.seg = none →
       ∀ p, ack.gen.base ≤ p → p ≤ op.pos → history later p = sent p) ∧
-    (∀ other, chainTo H d0 other op.pos = op.chainDigest → Agree other sent op.pos) ∧
+    (∀ other, Compared H d0 other (before.log op.seg) op.pos →
+      chainTo H d0 other op.pos = op.chainDigest → Agree other sent op.pos) ∧
     (∀ p, ack.gen.base ≤ p → p ≤ op.pos →
       (export_ideal_faithful injective ack.trace.reachable tenure segOf).effective
         (tenure.writerKey ack.gen.writer) ack.tenure p) ∧
@@ -902,12 +920,12 @@ theorem acknowledged_range_before_cutoff
     (∀ a ∈ answers, bounds.bounds.Covers a.bounds) := by
   obtain ⟨distinct, ⟨w, lt, durable⟩, _, unique, _, floorEq, covers, signed⟩ :=
     effective_append_durable_round injective ack (round.toFreshPostSyncRound ack.stepTimeMono) early segOf
-  have same := unique sent digest
+  have same := unique sent seen digest
   obtain ⟨ti, installed⟩ := ack.installed injective
   refine ⟨distinct, ⟨w, lt, ?_⟩,
     fun _ run unlost _ lower upper =>
-      acknowledged_range_survives injective ack digest run unlost lower upper,
-    fun other eq => (unique other eq).trans same.symm,
+      acknowledged_range_survives injective ack digest seen run unlost lower upper,
+    fun other own eq => (unique other own eq).trans same.symm,
     fun _ lower upper =>
       ⟨op.seg, ti, ack.gen, installed,
         tenure.ownerMatchesGenesis op.seg ti ack.gen installed ack.hasGen,
@@ -1084,9 +1102,12 @@ variable {M C : Type} {plainHash : _root_.Logkeeper.Plain.HashInput C D → D}
   {batch : BatchSeal D} {sr : SealRec Nat} {g : Genesis Nat W}
 
 /-- The local fold is over the input to keeper encryption (masking bit
-and bytes). The signed plain root supplies the separate commitments. -/
-private theorem preparedInputs {F : D → M → D} (binding : ChainInjective F)
+and bytes). The signed plain root supplies the separate commitments.
+The writer hashed both folds. -/
+private theorem preparedInputs {F : ChainHash D M} (binding : ChainInjective F)
     (left right : List (_root_.Logkeeper.Plain.Input M C)) (a b : D)
+    (ownLeft : Folded F a (left.map _root_.Logkeeper.Plain.Input.message))
+    (ownRight : Folded F b (right.map _root_.Logkeeper.Plain.Input.message))
     (claims : left.map _root_.Logkeeper.Plain.Input.commitment =
       right.map _root_.Logkeeper.Plain.Input.commitment)
     (same : left.foldl (fun d x => F d x.message) a =
@@ -1101,8 +1122,10 @@ private theorem preparedInputs {F : D → M → D} (binding : ChainInjective F)
     | nil => cases claims
     | cons y ys =>
       obtain ⟨head, tail⟩ := List.cons.inj claims
-      obtain ⟨step, rest⟩ := ih ys (F a x.message) (F b y.message) tail same
-      obtain ⟨seed, message⟩ := binding _ _ _ _ step
+      obtain ⟨step, rest⟩ := ih ys (F a x.message) (F b y.message)
+        ownLeft.tail ownRight.tail tail same
+      obtain ⟨seed, message⟩ := binding a b x.message y.message
+        (ownLeft 0 (by simp)) (ownRight 0 (by simp)) step
       have eq : x = y := by
         rcases x with ⟨m, c⟩
         rcases y with ⟨n, d⟩
@@ -1146,29 +1169,6 @@ private theorem encryptedAt (f : Nat → M → R) :
       (Nat.lt_of_succ_lt_succ stored) (Nat.lt_of_succ_lt_succ h)
     rw [show first + 1 + n = first + (n + 1) by omega] at tail
     exact tail
-
-/-- The signed chain step fixes the predecessor and each stored byte string. -/
-private theorem chainedBytes (inj : ChainInjective H) (log : Nat → R) :
-    ∀ (xs : List (_root_.Logkeeper.Plain.Stored R C)) (previous : D) (start : Nat),
-      xs.foldl (fun digest record => H digest record.bytes) previous =
-        chainTo H d0 log (start + xs.length) →
-      previous = chainTo H d0 log start ∧
-        ∀ n (h : n < xs.length), log (start + 1 + n) = (xs[n]'h).bytes
-  | [], _, _, tip => ⟨tip, fun _ h => absurd h (Nat.not_lt_zero _)⟩
-  | x :: xs, previous, start, tip => by
-    rw [show start + (x :: xs).length = start + 1 + xs.length by
-      simp only [List.length_cons]; omega] at tip
-    obtain ⟨head, rest⟩ := chainedBytes inj log xs (H previous x.bytes) (start + 1) tip
-    change H previous x.bytes = H (chainTo H d0 log start) (log (start + 1)) at head
-    obtain ⟨same, bytes⟩ := inj _ _ _ _ head
-    refine ⟨same, ?_⟩
-    intro n h
-    cases n with
-    | zero => exact bytes.symm
-    | succ n =>
-      have next := rest n (Nat.lt_of_succ_lt_succ h)
-      rw [show start + 1 + 1 + n = start + 1 + (n + 1) by omega] at next
-      exact next
 
 /-- The record half of a verified packet comes from the ciphertext chain.
 The plaintext tree is not consulted, so no premise about its digest is needed. -/
@@ -1236,7 +1236,10 @@ theorem installedRecord (inj : ChainInjective H) {a : Sys Nat W R X}
   rw [show batch.last = batch.previousLast +
     (_root_.Logkeeper.Plain.encrypt sealPayload expected.atPos inputs).length by
       rw [length]; omega] at whole
-  have bytes := (chainedBytes inj (a.log expected.segment) _ _ _ whole).2 _ stored
+  have bytes := packet.compared.records inj (by
+    unfold batchChainAt
+    rw [List.take_length]
+    exact whole) _ stored
   have sealed := encryptedAt sealPayload expected.atPos inputs (p - expected.atPos) stored h
   rw [first, Nat.add_sub_of_le lo] at bytes
   rw [Nat.add_sub_of_le lo] at sealed
@@ -1449,6 +1452,8 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
     {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
     {clock : Nat → Int}
     (v : VerifiedBatch H plainHash sealPayload authentic a.gen expected inputs batch links acks)
+    (hashed : BatchHashed H d0 (a.log expected.segment)
+      (_root_.Logkeeper.Plain.encrypt sealPayload expected.atPos inputs) batch links acks)
     (mono : ∀ i j, i ≤ j → clock i ≤ clock j)
     (ordered : a.wcommit expected.segment ≤ expected.lastPos)
     (queues : Nat → Queue) (flight : Nat → Flight) (index : Nat → Nat)
@@ -1485,8 +1490,10 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
             InstalledPacket H d0 plainHash sealPayload authentic b
               { expected with sealedChain := some (batch.previous, batch.chain) }
               inputs batch cut v.gen) ∧
-      (∀ (prepared : List (_root_.Logkeeper.Plain.Input M C)) (F : D → M → D) (seed : D),
-        ChainInjective F → expected.atPos + prepared.length - 1 = batch.last →
+      (∀ (prepared : List (_root_.Logkeeper.Plain.Input M C)) (F : ChainHash D M) (seed : D),
+        ChainInjective F → Folded F seed (prepared.map _root_.Logkeeper.Plain.Input.message) →
+        Folded F seed (inputs.map _root_.Logkeeper.Plain.Input.message) →
+        expected.atPos + prepared.length - 1 = batch.last →
         (∀ x y,
           TreeInput plainHash expected.atPos (prepared.map _root_.Logkeeper.Plain.Input.commitment) x ∨
             TreeInput plainHash expected.atPos (inputs.map _root_.Logkeeper.Plain.Input.commitment) x →
@@ -1511,7 +1518,7 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
             ∀ loss, b.lost expected.segment = some loss → p ≤ loss.through) ∨
           ∃ loss, b.lost expected.segment = some loss ∧ loss.through < p ∧
             b.head = .done ∧ b.frontier = loss.through := by
-  obtain ⟨wf, step, ⟨ev⟩⟩ := VerifiedBatch.commit (s := a) v inj prior.tenure
+  obtain ⟨wf, step, ⟨ev⟩⟩ := VerifiedBatch.commit (s := a) v inj hashed prior.tenure
     prior.rooted.syncTrace mono ordered (by
       intro x hx
       obtain ⟨active, moved⟩ := detached x hx
@@ -1534,12 +1541,12 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
     have genesis : ev.gen = v.gen := Option.some.inj (ev.hasGen.symm.trans v.hasGen)
     rw [genesis] at packet
     exact ⟨same.trans epoch, cut, frontier, packet⟩
-  · intro prepared F seed binding endAt free root folded
+  · intro prepared F seed binding ownPrepared ownInputs endAt free root folded
     have started := ev.receipt_bound.first
     have ended := ev.sealLast
     have claims := commitments_bind free (by rw [List.length_map, List.length_map]; omega)
       (root.trans (v.sealPlainRoot.trans v.expectedPlainRoot))
-    exact (preparedInputs binding prepared inputs seed seed claims folded).2
+    exact (preparedInputs binding prepared inputs seed seed ownPrepared ownInputs claims folded).2
   intro p lo hi
   have committed : Committed (recordBatch a expected acks) expected.segment p :=
     (ev.toOperationAckBinding p lo hi).committed inj
@@ -1665,6 +1672,8 @@ theorem Timeline.serviced_packet (line : Timeline H d0 key states)
     (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
     {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)} {clock : Nat → Int}
     (v : VerifiedBatch H plainHash sealPayload authentic (states i).gen expected inputs batch links acks)
+    (hashed : BatchHashed H d0 ((states i).log expected.segment)
+      (_root_.Logkeeper.Plain.encrypt sealPayload expected.atPos inputs) batch links acks)
     (mono : ∀ a b, a ≤ b → clock a ≤ clock b)
     (ordered : (states i).wcommit expected.segment ≤ expected.lastPos)
     (queues : Nat → Queue) (index : Nat → Nat)
@@ -1697,7 +1706,7 @@ theorem Timeline.serviced_packet (line : Timeline H d0 key states)
           ∃ loss, (states j).lost expected.segment = some loss ∧ loss.through < p) := by
   let prior := line.prefixAt i
   obtain ⟨wf, step, ⟨ev⟩⟩ := VerifiedBatch.commit_from_service (s := states i)
-    v inj prior.tenure prior.rooted.syncTrace mono ordered queues index encode scheduled
+    v inj hashed prior.tenure prior.rooted.syncTrace mono ordered queues index encode scheduled
     delivered transport (by
       intro x hx start cut g receipt origin barriers k lo hi body
       obtain ⟨bound, chain⟩ := physical x hx start cut g receipt origin barriers k lo hi body
@@ -1769,7 +1778,7 @@ theorem Prefix.storage {a b : Sys Nat W R X} (origin : Prefix H d0 key a)
   refine ⟨h, ((ack.liftContinuation inj run).acknowledged inj).durable, ?_, ?_⟩
   · intro kept few
     exact (acknowledged_range_readable inj ack (sent := a.log expected.segment)
-      digest.symm run.steps kept few (p := p) ack.inRange (Nat.le_refl p)).2
+      digest.symm (.inl (.refl _ _)) run.steps kept few (p := p) ack.inRange (Nat.le_refl p)).2
   obtain ⟨_, installed⟩ := ack.installed inj
   rcases replacement_outcome inj ev.trace.reachable installed committed ack.pos_pos run.steps with
     ⟨same, bound⟩ | lost

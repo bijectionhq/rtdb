@@ -34,7 +34,7 @@ namespace RTDB.System.Compose.KeeperRun
 open _root_.Logkeeper.Ideal
 open LogkeeperJournal
 
-variable {V W D X : Type} {H : D → Database.Slot V → D} {d0 : D}
+variable {V W D X : Type} {H : ChainHash D (Database.Slot V)} {d0 : D}
 
 /-- A record written to the head's segment carries a frame. -/
 def Framed (s t : Sys Nat W (Database.Slot V) X) : Prop :=
@@ -173,7 +173,7 @@ theorem unframed_write_not_quiet {s : Sys Nat W (Database.Slot V) X} {S : Nat}
   omega
 
 /-- The facts that make an execution a log trace: the keepers' states and RTDB's released floors. -/
-structure Execution (H : D → Database.Slot V → D) (d0 : D) (W X : Type) where
+structure Execution (H : ChainHash D (Database.Slot V)) (d0 : D) (W X : Type) where
   keeper : Nat → Sys Nat W (Database.Slot V) X
   floor : Nat → Nat
   born : ∃ root log0, keeper 0 = Sys.init root log0

@@ -10,7 +10,7 @@ open _root_.Logkeeper
 open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.Ideal.Export (WriterFaithfulTenure export_ideal_faithful)
 
-variable {W R X D : Type} {H : D → R → D} {d0 : D}
+variable {W R X D : Type} {H : ChainHash D R} {d0 : D}
   {t : Sys Nat W R X} {S T E epoch p : Nat} {writer : W}
   {db : DatabaseId} {id : SessionId} {guard : Writer.Guard}
 

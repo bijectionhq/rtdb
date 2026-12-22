@@ -24,7 +24,7 @@ open _root_.Logkeeper.Ideal
 open RTDB.Core.Resolve
 open RTDB.Log.Logkeeper (journal journal_slot)
 
-variable {W B D X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
+variable {W B D X V A : Type} {H : ChainHash D B} {d0 : D} {key : W → Nat}
   {states : Nat → Sys Nat W B X}
 
 /-- Every record of a tail reply over the keeper journal of `s` is the keeper's installed
@@ -63,24 +63,27 @@ theorem tail_record {s : Sys Nat W B X} (p : Recovery.Tail.Reply (journal s).his
   exact Option.some.inj (found.symm.trans (List.getElem?_eq_getElem inside))
 
 /-- A tail reply over the keeper journal of `s`, as the verified page of a checkpoint verified at
-`s` that reaches the reply's end: same start, same records. -/
+`s` that reaches the reply's end: same start, same records. `kept` says that the run hashed the chain
+of this history through the checkpoint. -/
 def replyPage (inj : ChainInjective H) {s : Sys Nat W B X} (reach : Reachable H d0 s)
     {cp : Checkpoint D B} (verified : cp.Verified H d0 s)
-    (p : Recovery.Tail.Reply (journal s).history) (within : p.page.through ≤ cp.through) :
+    (p : Recovery.Tail.Reply (journal s).history) (within : p.page.through ≤ cp.through)
+    (kept : Hashed H d0 (history s) cp.through) :
     Log.Logkeeper.VerifiedPage H d0 s :=
   .ofHistory inj reach verified (after := p.page.after) (records := p.page.records)
     (by
       rw [Log.page_length]
       have ordered := p.page.ordered
       omega)
-    (fun k inside => tail_record p k inside)
+    (fun k inside => tail_record p k inside) kept
 
 /-- A decoded, legal tail reply over the keeper journal at `states j` is a page of the recovered
 image's run at exactly the reply's interval. -/
 theorem Page.ofReply {line : Log.Logkeeper.Timeline H d0 key states} {src : Source B V A}
     {xs : List (Chunk V A)} {i j : Nat} (inj : ChainInjective H) {cp : Checkpoint D B}
     (verified : cp.Verified H d0 (states j)) (p : Recovery.Tail.Reply (journal (states j)).history)
-    (within : p.page.through ≤ cp.through) (later : i ≤ j)
+    (within : p.page.through ≤ cp.through)
+    (kept : Hashed H d0 (history (states j)) cp.through) (later : i ≤ j)
     {frames : List (Core.Framed V)} {items : Chunk V A}
     (read : pageFrames src.basis src.openFrame p.page.after p.page.records = some frames)
     (decoded : frames.mapM (src.codec.read src.basis) = some items)
@@ -91,7 +94,7 @@ theorem Page.ofReply {line : Log.Logkeeper.Timeline H d0 key states} {src : Sour
     have ordered := p.page.ordered
     omega
   have built : Page line src xs i p.page.after j (p.page.after + p.page.records.length) items :=
-    Page.checked (replyPage inj (line.prefixAt j).rooted.syncTrace.reachable verified p within)
+    Page.checked (replyPage inj (line.prefixAt j).rooted.syncTrace.reachable verified p within kept)
       later read decoded legal
   rw [ends] at built
   exact built
@@ -102,13 +105,14 @@ theorem Run.ofReply {line : Log.Logkeeper.Timeline H d0 key states} {src : Sourc
     {xs : List (Chunk V A)} {i n j : Nat} (inj : ChainInjective H) {cp : Checkpoint D B}
     (prior : Run line src i n xs) (verified : cp.Verified H d0 (states j))
     (p : Recovery.Tail.Reply (RTDB.Log.Logkeeper.journal (states j)).history) (start : p.page.after = n)
-    (within : p.page.through ≤ cp.through) (later : i ≤ j)
+    (within : p.page.through ≤ cp.through)
+    (kept : Hashed H d0 (history (states j)) cp.through) (later : i ≤ j)
     {frames : List (Core.Framed V)} {items : Chunk V A}
     (read : pageFrames src.basis src.openFrame p.page.after p.page.records = some frames)
     (decoded : frames.mapM (src.codec.read src.basis) = some items)
     (legal : Multi.Record.Valid src.producer (Retained.project (events xs)) items) :
     Run line src j p.page.through (xs ++ [items]) := by
-  have page := Page.ofReply (line := line) inj verified p within later read decoded legal
+  have page := Page.ofReply (line := line) inj verified p within kept later read decoded legal
   rw [start] at page
   exact .next prior page
 

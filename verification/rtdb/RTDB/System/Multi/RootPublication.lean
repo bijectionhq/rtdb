@@ -268,7 +268,7 @@ theorem Reservation.next {epoch ack : Nat} (r : Reservation epoch ack) :
 open _root_.Logkeeper.Ideal (Sys Evidence Checkpoint Committed history)
 open _root_.Logkeeper.Composition (RootRef)
 
-variable {W B X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
+variable {W B X V A : Type} {H : _root_.Logkeeper.Ideal.ChainHash D B} {d0 : D} {key : W → Nat}
   {states : Nat → Sys Nat W B X}
 
 /-- The table group and the two reserved positions come from the writer.

@@ -2465,7 +2465,6 @@ no-check ruling (source inspection only).
 | Lean 4 kernel `v4.35.0` | `verification/rtdb/lean-toolchain:1` | Accepted. Axiom audit (`verification/rtdb/audit_axioms.py`) owed for every flagship module; a source scan of 22 Dec finds no `axiom`, `sorry` or `native_decide` under `verification/rtdb/RTDB`. |
 | Verus `0.2026.11.20.9da409b`, Z3 `4.16.0`, rustc `1.100.0` | `verification/rtdb/tools.env:7` | Accepted. Verus erases ghost code under `cfg(verus_keep_ghost)`, so the shipped and checked text are the same. |
 | vstd specifications of `std` (`Vec`, slices, `Option`, `Set`, `Seq`, integer operations) | every area | Accepted per use. |
-| The Logkeeper pins differ: Rust `6f8d451c0` (`Cargo.toml:92`), Lean `2edb7c2` (`verification/rtdb/lakefile.lean:7`) | both | One pin. Logkeeper `ebea220a` changed every chain hash premise's type, so moving Lean ports about 27 RTDB files (VERIFY-DEBT). |
 
 ### Verus trust sites
 

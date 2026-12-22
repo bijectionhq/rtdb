@@ -215,7 +215,7 @@ section Reacquisition
 
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Composition
 
-variable {W B D X : Type} {H : D → B → D} {d0 : D} {writerKey : W → Nat}
+variable {W B D X : Type} {H : ChainHash D B} {d0 : D} {writerKey : W → Nat}
   {states : Nat → Sys Nat W B X} {line : Log.Logkeeper.Timeline H d0 writerKey states}
   {source : Source B V A} {store : Store A D} {i cut : Nat} {image : Image A}
   {ref : RootRef Nat D}
@@ -377,7 +377,7 @@ theorem Publication.retained_catalog {Value W B D X V A : Type} [DecidableEq D]
     {backend : Compose.Backend Value} (run : Compose.Run (Compose.machine backend))
     (key : Compose.ObjectKey) (stream : Compose.DatabaseId → Nat)
     (project : Compose.DatabaseId → backend.State → Sys Nat W B X)
-    {H : D → B → D} {d0 : D} {writerKey : W → Nat}
+    {H : _root_.Logkeeper.Ideal.ChainHash D B} {d0 : D} {writerKey : W → Nat}
     {line : Log.Logkeeper.Timeline H d0 writerKey
       (fun t => project key.incarnation (run.state t).log)}
     {source : Source B V A} {store : Store A D} {i : Nat} {p : Plan}
@@ -462,7 +462,7 @@ noncomputable def Publication.openedFromRead {Value W B D X V A : Type}
     {backend : Compose.Backend Value} (run : Compose.Run (Compose.machine backend))
     (key : Compose.ObjectKey) (stream : Compose.DatabaseId → Nat)
     (project : Compose.DatabaseId → backend.State → Sys Nat W B X)
-    {H : D → B → D} {d0 : D} {writerKey : W → Nat}
+    {H : _root_.Logkeeper.Ideal.ChainHash D B} {d0 : D} {writerKey : W → Nat}
     {line : Log.Logkeeper.Timeline H d0 writerKey
       (fun t => project key.incarnation (run.state t).log)}
     {source : Source B V A} {store : Store A D} {i : Nat} {p : Plan}

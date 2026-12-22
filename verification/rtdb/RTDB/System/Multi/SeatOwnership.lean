@@ -75,7 +75,7 @@ theorem installed_is_eligible {current : ServingAuthority.Current} {db : Compose
 
 /-! ## Two owners -/
 
-variable {W R X D : Type} {H : D → R → D} {d0 : D}
+variable {W R X D : Type} {H : ChainHash D R} {d0 : D}
 
 /-- A seat a residency installed or reseated at the observation `s`. -/
 structure Installed {s : Sys Nat W R X} (wf : WriterFaithfulTenure s) (grant : Grant) where

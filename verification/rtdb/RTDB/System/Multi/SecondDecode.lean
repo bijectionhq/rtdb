@@ -672,14 +672,15 @@ So the reader below is Logkeeper's survivor reader (`RecoveredInterval.select`) 
 and the custody of the sections this boot reads is keeper custody of those rows, derived from the seal
 chain (`fromSelection`, `custody`), not a separate premise.
 A root-object read of the publication without its frame is a different, unmodelled path, not this boot.
-The remaining premises are the keeper's own: `ChainInjective` (collision resistance) and an
-authentic newest seal per segment (X-1).
+The remaining premises are the keeper's own: `ChainInjective` (collision resistance over the inputs one
+run hashed), that the run hashed the segment's chain (`Hashed`) and the rows it read (`Folded`, or
+`Offered` for pages it may refuse), and an authentic newest seal per segment (X-1).
 -/
 
 section Physical
 
-open _root_.Logkeeper.Ideal (ChainInjective chainTo Sys)
-open _root_.Logkeeper.RecoveredInterval (select memberPages)
+open _root_.Logkeeper.Ideal (ChainInjective Folded Hashed chainTo Sys)
+open _root_.Logkeeper.RecoveredInterval (Offered select memberPages)
 
 variable {D : Type}
 
@@ -700,40 +701,48 @@ theorem Suffix.Written.next {a : Anchor} {s : Suffix V} {log₃ log₄ : Nat →
 /-- The boot decodes what the keeper selects from each segment's survivors: the image's segment above its
 cut, and the next segment's boundary, each under its own authentic newest seal.
 No section function, page map or logical row is an argument; the rows are the selection's output. -/
-theorem fromSelection [DecidableEq D] {H : D → Stored → D} {d0 : D} (inj : ChainInjective H)
+theorem fromSelection [DecidableEq D] {H : _root_.Logkeeper.Ideal.ChainHash D Stored} {d0 : D} (inj : ChainInjective H)
     (a : Anchor) (s : Suffix V) (fits : s.Fits a) {log₃ log₄ : Nat → Stored}
     (written : s.Written a log₃ log₄)
     {anchor₃ anchor₄ : D} {seals₃ seals₄ : List (BatchSeal D)} {pages₃ pages₄ : Nat → Option Stored}
     {rows₃ rows₄ : List Stored} {b₃ b₄ : BatchSeal D}
     (chosen₃ : select H a.cut anchor₃ (s.sealedAt a) seals₃ pages₃ = some rows₃)
+    (read₃ : Folded H anchor₃ rows₃) (kept₃ : Hashed H d0 log₃ (s.sealedAt a))
     (top₃ : b₃ ∈ seals₃) (ends₃ : b₃.last = s.sealedAt a)
     (authentic₃ : b₃.chain = chainTo H d0 log₃ (s.sealedAt a))
     (chosen₄ : select H (s.sealedAt a) anchor₄ (s.sealedAt a + 1) seals₄ pages₄ = some rows₄)
+    (read₄ : Folded H anchor₄ rows₄) (kept₄ : Hashed H d0 log₄ (s.sealedAt a + 1))
     (top₄ : b₄ ∈ seals₄) (ends₄ : b₄.last = s.sealedAt a + 1)
     (authentic₄ : b₄.chain = chainTo H d0 log₄ (s.sealedAt a + 1)) :
     decode a (rows₃ ++ rows₄) = .ok (s.decoded a) := by
-  obtain ⟨_, _, same₃⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen₃ top₃ ends₃ authentic₃
-  obtain ⟨_, _, same₄⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen₄ top₄ ends₄ authentic₄
+  obtain ⟨_, _, same₃⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen₃ read₃ kept₃
+    top₃ ends₃ authentic₃
+  obtain ⟨_, _, same₄⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen₄ read₄ kept₄
+    top₄ ends₄ authentic₄
   rw [same₃, same₄, written.flushed, written.next]
   exact actual a s fits
 
 /-- Section custody, derived: every page a selection accepted is the record the writer stored at its
 position, sections included. -/
-theorem custody [DecidableEq D] {H : D → Stored → D} {d0 : D} (inj : ChainInjective H)
+theorem custody [DecidableEq D] {H : _root_.Logkeeper.Ideal.ChainHash D Stored} {d0 : D} (inj : ChainInjective H)
     (a : Anchor) (s : Suffix V) {log₃ log₄ : Nat → Stored}
     (written : s.Written a log₃ log₄)
     {anchor₃ anchor₄ : D} {seals₃ seals₄ : List (BatchSeal D)} {pages₃ pages₄ : Nat → Option Stored}
     {rows₃ rows₄ : List Stored} {b₃ b₄ : BatchSeal D}
     (chosen₃ : select H a.cut anchor₃ (s.sealedAt a) seals₃ pages₃ = some rows₃)
+    (read₃ : Folded H anchor₃ rows₃) (kept₃ : Hashed H d0 log₃ (s.sealedAt a))
     (top₃ : b₃ ∈ seals₃) (ends₃ : b₃.last = s.sealedAt a)
     (authentic₃ : b₃.chain = chainTo H d0 log₃ (s.sealedAt a))
     (chosen₄ : select H (s.sealedAt a) anchor₄ (s.sealedAt a + 1) seals₄ pages₄ = some rows₄)
+    (read₄ : Folded H anchor₄ rows₄) (kept₄ : Hashed H d0 log₄ (s.sealedAt a + 1))
     (top₄ : b₄ ∈ seals₄) (ends₄ : b₄.last = s.sealedAt a + 1)
     (authentic₄ : b₄.chain = chainTo H d0 log₄ (s.sealedAt a + 1)) :
     (∀ i, i < s.sealedAt a - a.cut → pages₃ (a.cut + i + 1) = (s.flushed a)[i]?) ∧
       pages₄ (s.sealedAt a + 1) = some (s.boundaryRow a) := by
-  obtain ⟨_, held₃, _⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen₃ top₃ ends₃ authentic₃
-  obtain ⟨_, held₄, _⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen₄ top₄ ends₄ authentic₄
+  obtain ⟨_, held₃, _⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen₃ read₃ kept₃
+    top₃ ends₃ authentic₃
+  obtain ⟨_, held₄, _⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen₄ read₄ kept₄
+    top₄ ends₄ authentic₄
   refine ⟨fun i lt => ?_, (held₄ (s.sealedAt a + 1) (Nat.lt_succ_self _) (Nat.le_refl _)).trans
     (congrArg some written.boundary)⟩
   have at_ : (List.range (s.sealedAt a - a.cut))[i]? = some i := by simp [lt]
@@ -745,7 +754,7 @@ the interval, with the writers' packets over it, yields selections that decode t
 It needs a member of the image's segment trimmed no further than the image's cut and accepted through the
 cover, so it serves the partial-trim branch only; after that segment is retired no member qualifies, and
 that boot reads a later image instead (`FourthDecode`). -/
-theorem fromMembers {K W X : Type} [DecidableEq D] {H : D → Stored → D} {d0 : D}
+theorem fromMembers {K W X : Type} [DecidableEq D] {H : _root_.Logkeeper.Ideal.ChainHash D Stored} {d0 : D}
     (a : Anchor) (s : Suffix V) (fits : s.Fits a)
     (st : Sys K W Stored X) (k₃ k₄ : K) (S₃ S₄ : Nat) {packets₃ packets₄ : List (BatchSeal D)}
     (written : s.Written a (st.log S₃) (st.log S₄))
@@ -782,30 +791,32 @@ theorem trimmedSections {K W X : Type} {st : Sys K W Stored X} {k : K} {S p : Na
 /-- Any accepted page other than the writer's record, such as a table forged consistently in frame
 and section (`forgedTable`) or a torn section, refuses the read: the seal chain supplies the content
 identity the decoder does not check. -/
-theorem tampered [DecidableEq D] {H : D → Stored → D} {d0 : D} (inj : ChainInjective H)
+theorem tampered [DecidableEq D] {H : _root_.Logkeeper.Ideal.ChainHash D Stored} {d0 : D} (inj : ChainInjective H)
     {log : Nat → Stored} {anchor : D} {seals : List (BatchSeal D)}
     {pages : Nat → Option Stored} {b : BatchSeal D} {lower tip p : Nat} {r : Stored}
+    (offered : Offered H lower anchor tip pages) (kept : Hashed H d0 log tip)
     (top : b ∈ seals) (ends : b.last = tip) (authentic : b.chain = chainTo H d0 log tip)
     (lo : lower < p) (hi : p ≤ tip) (read : pages p = some r) (other : r ≠ log p) :
     select H lower anchor tip seals pages = none :=
-  _root_.Logkeeper.RecoveredInterval.corrupt inj top ends authentic lo hi read other
+  _root_.Logkeeper.RecoveredInterval.corrupt inj offered kept top ends authentic lo hi read other
 
 /-- The obstruction's pair, physically: other sections stored under the writer's own frame, such as the
 cover's under the publication's. The two may have the same Core frame (`frames_lose`), yet the authentic
 seal over the writer's records refuses the selection. -/
-theorem swappedSection [DecidableEq D] {H : D → Stored → D} {d0 : D} (inj : ChainInjective H)
+theorem swappedSection [DecidableEq D] {H : _root_.Logkeeper.Ideal.ChainHash D Stored} {d0 : D} (inj : ChainInjective H)
     {log : Nat → Stored} {anchor : D} {seals : List (BatchSeal D)}
     {pages : Nat → Option Stored} {b : BatchSeal D} {lower tip p : Nat} {other : List Section}
+    (offered : Offered H lower anchor tip pages) (kept : Hashed H d0 log tip)
     (top : b ∈ seals) (ends : b.last = tip) (authentic : b.chain = chainTo H d0 log tip)
     (lo : lower < p) (hi : p ≤ tip) (read : pages p = some { log p with sections := other })
     (differs : other ≠ (log p).sections) :
     select H lower anchor tip seals pages = none :=
-  tampered inj top ends authentic lo hi read fun same => differs (congrArg Stored.sections same)
+  tampered inj offered kept top ends authentic lo hi read fun same => differs (congrArg Stored.sections same)
 
 /-- In the keeper read, a section that did not survive is a page that did not survive: the whole read is
 refused, whatever the frames of the neighbouring pages say. The publication's root-object copy is a
 separate path this read does not consult. -/
-theorem missingSection [DecidableEq D] {H : D → Stored → D} {anchor : D}
+theorem missingSection [DecidableEq D] {H : _root_.Logkeeper.Ideal.ChainHash D Stored} {anchor : D}
     {seals : List (BatchSeal D)} {pages : Nat → Option Stored} {lower tip p : Nat}
     (lo : lower < p) (hi : p ≤ tip) (absent : pages p = none) :
     select H lower anchor tip seals pages = none :=

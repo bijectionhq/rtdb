@@ -50,7 +50,7 @@ open _root_.Logkeeper.Ideal _root_.Logkeeper.Composition
 open RecoveredImage
 open RTDB.Recovery
 
-variable {W B D X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
+variable {W B D X V A : Type} {H : ChainHash D B} {d0 : D} {key : W → Nat}
   {states : Nat → Sys Nat W B X}
 
 /-! ## The register winner from the verified register read -/
