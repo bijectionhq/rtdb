@@ -1020,9 +1020,9 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
     Ok(())
 }
 
-/// The row expires at 11. A statement judged it at the claim's cut, 10, or at its transaction's time.
-#[tokio::test]
-async fn a_sql_claim_fails_once_a_row_it_judged_alive_has_expired() -> Result<()> {
+/// Holds one row at cut 10 and asserts [`decide::claim_unchanged`] for every footprint naming it. Each case is the
+/// instant the statements judged the row at (`None` for the claim's cut), the commit time, and whether the claim holds.
+async fn assert_claims_over_one_row(expires: Option<i64>, valid: Interval, cases: &[(Option<i64>, i64, bool)]) -> Result<()> {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_value::claim::{ClaimFootprint, ClaimRegion};
@@ -1037,10 +1037,11 @@ async fn a_sql_claim_fails_once_a_row_it_judged_alive_has_expired() -> Result<()
     let table = TableRef::new("public", "docs");
     let at = Cut { basis: Basis::new([1; 16], 1), system_time: Timestamp(10) };
     let mut tx = TransactionBuffer::new(head.snapshot().clone(), db_writer::tx_key(at)?, Arc::clone(&budget))?;
-    tx.put(table.clone(), StructFields::from([
-        ("_id".into(), Value::I64(1)),
-        ("_expires".into(), Value::Timestamp { value: 11, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
-    ]), Interval::ALL)?;
+    let mut row = StructFields::from([("_id".into(), Value::I64(1))]);
+    if let Some(value) = expires {
+        row.insert("_expires".into(), Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+    }
+    tx.put(table.clone(), row, valid)?;
     let live = head.live().apply(&tx.stage()?)?;
     let head = HeadState::from_parts((**head.catalog()).clone(), Arc::new(head.meta.advance(at)?), live, head.snapshot().lineage_keys().clone())?;
     let iid = head.snapshot().lineage_keys().table(&table).of(&EntityId::Integer(1));
@@ -1058,9 +1059,7 @@ async fn a_sql_claim_fails_once_a_row_it_judged_alive_has_expired() -> Result<()
         ClaimFootprint::from_regions([ClaimRegion::Table(table.clone())]),
         ClaimFootprint::default(),
     ] {
-        for (judged_at, now, holds) in [
-            (None, 10, true), (None, 11, false), (Some(10), 11, false), (Some(11), 12, true), (Some(11), 10, false),
-        ] {
+        for &(judged_at, now, holds) in cases {
             let claim = ClaimEvidence {
                 basis: at.basis, footprint: footprint.clone(), binding: Default::default(), judged_at: judged_at.map(Timestamp),
             };
@@ -1069,6 +1068,24 @@ async fn a_sql_claim_fails_once_a_row_it_judged_alive_has_expired() -> Result<()
         }
     }
     Ok(())
+}
+
+/// The row expires at 11.
+#[tokio::test]
+async fn a_sql_claim_fails_once_a_row_it_judged_alive_has_expired() -> Result<()> {
+    assert_claims_over_one_row(Some(11), Interval::ALL, &[
+        (None, 10, true), (None, 11, false), (Some(10), 11, false), (Some(11), 12, true), (Some(11), 10, false),
+    ]).await
+}
+
+/// The row is valid in [11, 13). On a quiet database the cut stays at 10 while each retry judges at a later time, so a
+/// boundary the statement already read must not fail its claim.
+#[tokio::test]
+async fn a_sql_claim_holds_past_a_valid_time_boundary_its_statement_already_read() -> Result<()> {
+    assert_claims_over_one_row(None, Interval::new(Timestamp(11), Timestamp(13))?, &[
+        (None, 10, true), (None, 11, false), (Some(10), 11, false), (Some(11), 12, true), (Some(12), 13, false),
+        (Some(13), 14, true), (Some(11), 10, false),
+    ]).await
 }
 
 /// An erase under a hold copies each erased version into `sys.held`, and every typed erase writes its rows' change
