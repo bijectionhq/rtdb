@@ -14,7 +14,7 @@
         "src/log/heads/seal.rs"
       ],
       "require": {
-        "the hot seal prepares its fresh segment and key before the register CAS": "(?s)let \\(current, tag\\) = self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;\\s*let basis = self\\.heads\\.scope\\(\\)\\.predecessor\\(&current, envelope\\)\\?;\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, basis, envelope, sent\\)\\.await\\?.*?async fn seal_attempt\\b.*?Planned::Install \\{ base, last_allowed, predecessor, masking \\} => \\{(?:(?!\\.(?:put_head|cas_head)).)*?self\\s*\\.prepare\\(&target, &current\\.feed_key, current\\.version, base, last_allowed, \\*predecessor, masking\\)\\s*\\.await\\?;(?:(?!\\.(?:put_head|cas_head)).)*?keyed = Some\\(stored\\);(?:(?!\\.(?:put_head|cas_head)).)*?let replacement = Replacement::over\\(current, tag, record, standing, closed, keyed, &given, replication\\.quorum\\(\\)\\)(?:(?!\\.(?:put_head|cas_head)).)*?let departed = replacement\\.leave\\(\\);\\s*let reply = self\\.heads\\.put_head\\(HeadPut::Seal\\(&departed\\), Some\\(envelope\\)\\)\\.await",
+        "the hot seal prepares its fresh segment and key before the register CAS": "(?s)let \\(current, tag\\) = self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;\\s*let basis = self\\.heads\\.scope\\(\\)\\.predecessor\\(&current, envelope\\)\\?;\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, basis, envelope, sent\\)\\.await\\?.*?async fn seal_attempt\\b.*?Planned::Install \\{ base, last_allowed, predecessor, masking \\} => \\{(?:(?!\\.(?:put_head|cas_head)).)*?self\\s*\\.prepare\\(&target, &current\\.feed_key, current\\.version, base, last_allowed, \\*predecessor, masking\\)\\s*\\.await\\?;(?:(?!\\.(?:put_head|cas_head)).)*?keyed = Some\\(stored\\);(?:(?!\\.(?:put_head|cas_head)).)*?let replacement = Replacement::over\\(\\s*standing\\(current\\), tag, record, \\|next: &Proposed\\| standing\\(next\\), closed, keyed, &given, replication\\.quorum\\(\\),\\s*\\)(?:(?!\\.(?:put_head|cas_head)).)*?let departed = replacement\\.leave\\(\\);\\s*let reply = self\\.heads\\.put_head\\(HeadPut::Seal\\(&departed\\), Some\\(envelope\\)\\)\\.await",
         "a successful writer install follows the won CAS": "(?s)let Some\\(elected\\) = settled\\.elected else \\{ return Ok\\(None\\) \\};.*?if let Some\\(\\(opened, key, data_key\\)\\) = prepared \\{.*?let started = self\\.install\\(opened, key, data_key, predecessors, elected\\);.*?let Some\\(\\(writer, head\\)\\) = started else \\{\\s*return Err\\(WriteError::unknown\\(UnknownCause::Register\\)\\);\\s*\\};",
         "the losing CAS keeps the prepared key and returns head moved": "(?s)let basis = self\\.heads\\.scope\\(\\)\\.predecessor\\(&current, envelope\\)\\?;\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, basis, envelope, sent\\)\\.await\\? \\{\\s*return Ok\\(sealed\\);\\s*\\}.*?match self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await \\{\\s*Ok\\(Some\\(\\(now, _\\)\\)\\) => Err\\(lost_to\\(envelope\\.expected\\(\\), envelope\\.next\\(\\), now\\)\\.into\\(\\)\\),\\s*Ok\\(None\\) \\| Err\\(Refusal::Unreachable\\) => Err\\(WriteError::unknown\\(UnknownCause::Register\\)\\),.*?let settled = settle\\(reply, departed, WriteError::unknown\\(UnknownCause::Register\\)\\);\\s*if let Some\\(\\(opened, key, _\\)\\) = &prepared\\s*&& settled\\.fence_unused\\s*\\{\\s*self\\.fence_unused\\(opened\\.segment\\(\\), key\\)\\.await;\\s*\\}.*?if let Some\\(error\\) = settled\\.error \\{\\s*return Err\\(error\\);\\s*\\}\\s*let Some\\(elected\\) = settled\\.elected else \\{ return Ok\\(None\\) \\};",
         "seal checks scope before reading and validates the recorded pool again on retry": "(?s)let db = envelope\\.db\\(\\);.*?self\\.heads\\.scope\\(\\)\\.before_read\\(envelope\\)\\?;\\s*let view = self\\.heads\\.view_of\\(db\\);\\s*if !law::seal_register_input_admits\\(view\\.is_some\\(\\), envelope\\.register_input\\(\\) == view\\) \\{\\s*return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*let \\(current, tag\\) = self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;\\s*let basis = self\\.heads\\.scope\\(\\)\\.predecessor\\(&current, envelope\\)\\?;"
@@ -42,7 +42,7 @@
         "src/log/genesis.rs"
       ],
       "require": {
-        "prepare waits for the segment key before it can return ready": "(?s)let replication = self\\.verifier\\(\\)\\.replication\\(\\);.*?let key_fut = async \\{.*?let proven = Moment::read\\(clock\\.as_ref\\(\\)\\);\\s*let drawn = data_key;\\s*let stored = tokio::select! \\{\\s*biased;\\s*stored = self\\.segments\\.segment_keys\\.create\\(db, segment\\.id, expected, &drawn\\) => stored,\\s*\\(\\) = proven\\.lapse\\(clock\\.as_ref\\(\\), L_KEY\\) =>.*?let \\(key_res, replies\\) = logkeeper_contract::effects::join2\\(key_fut, keepers_fut\\)\\.await;.*?match\\s+settle_round\\(\\s+segment\\.id,\\s+expected,\\s+key_res\\.is_ok\\(\\),\\s+\\&created,\\s+attempt\\s+\\+\\s+1\\s+==\\s+GENESIS_ATTEMPTS,\\s+replication\\.quorum\\(\\),\\s+\\)\\s+\\{\\s*KeyedRound::Ready\\(keyed\\) => \\{\\s*return Ok\\(\\(segment, writer_key, key_res\\?, keyed\\)\\);"
+        "prepare waits for the segment key before it can return ready": "(?s)let replication = self\\.verifier\\(\\)\\.replication\\(\\);.*?let\\s+\\(key_res,\\s+round\\)\\s+=\\s+logkeeper_contract::effects::join2\\(\\s+PreparedKey::store\\(\\s+self\\.segments\\.segment_keys\\.as_ref\\(\\),\\s+\\&self\\.segments\\.io\\.monotonic,\\s+db,\\s+segment\\.id,\\s+expected,\\s+data_key,\\s+\\),\\s+GenesisRound::ask\\(self,\\s+\\&segment\\),\\s+\\)\\.await;\\s+let\\s+settled\\s+=\\s+round\\.settle\\(\\&key_res,\\s+attempt\\s+\\+\\s+1\\s+==\\s+GENESIS_ATTEMPTS,\\s+replication\\.quorum\\(\\)\\);.*?match settled \\{\\s*KeyedRound::Ready\\(keyed\\) => \\{\\s*return Ok\\(\\(segment, writer_key, key_res\\?, keyed\\)\\);"
       }
     },
     {
@@ -233,6 +233,22 @@
       ],
       "require": {
         "a writer sends only when its election names its segment": "(?s)if writer_epoch\\(&elected\\.record\\(\\)\\.head\\) != Some\\(id\\) \\|\\| key\\.segment\\(\\) != id \\{\\s*return None;\\s*\\}.*?self\\.segments\\.local\\.lock\\(\\)\\.install\\(id, \\|\\| WriterCore::start\\(\\s*opened,"
+      }
+    },
+    {
+      "paths": [
+        "src/key_lease.rs"
+      ],
+      "require": {
+        "a segment key is held only once its create was answered inside the lease": "let\\s+proven\\s+=\\s+Moment::read\\(clock\\.as_ref\\(\\)\\);\\s+let\\s+stored\\s+=\\s+tokio::select!\\s+\\{\\s+biased;\\s+stored\\s+=\\s+keys\\.create\\(db,\\s+segment,\\s+expected,\\s+\\&drawn\\)\\s+=>\\s+stored,\\s+\\(\\)\\s+=\\s+proven\\.lapse\\(clock\\.as_ref\\(\\),\\s+L_KEY\\)\\s+=>[\\s\\S]*?\\};\\s+stored\\?;\\s+Ok\\(Self::hold\\(KeyLease\\s+\\{\\s+key:\\s+drawn,\\s+proven,\\s+lasts:\\s+L_KEY\\s+\\},\\s+clock\\.clone\\(\\),\\s+segment,\\s+expected\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "src/log/genesis_round.rs"
+      ],
+      "require": {
+        "a genesis round counts the stored key of its own segment and the members that created it": "let\\s+stored\\s+=\\s+key\\.as_ref\\(\\)\\.ok\\(\\)\\.filter\\(\\|key\\|\\s+key\\.segment\\(\\)\\s+==\\s+self\\.segment\\);\\s+let\\s+created:\\s+Vec<_>\\s+=\\s+self\\.replies\\.iter\\(\\)\\.map\\(\\|reply\\|\\s+matches!\\(reply,\\s+Ok\\(SegReply::Created\\)\\)\\)\\.collect\\(\\);\\s+settle_round\\(\\s+self\\.segment,\\s+stored\\.map_or\\(HeadVersion\\(0\\),\\s+PreparedKey::expected\\),\\s+stored\\.is_some\\(\\),\\s+\\&created,\\s+last_attempt,\\s+quorum,\\s+\\)"
       }
     }
   ]

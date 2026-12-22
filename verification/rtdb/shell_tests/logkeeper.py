@@ -155,10 +155,21 @@ class LogkeeperShellTests(ShellCase):
         if self.logkeeper is None:
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
         for law, original, changed in (
+            ("an annex is prepared over the record read in its own pool and put over the tag of that read",
+             "record.prepare_annex(expected, annex)", "record.prepare_annex(record.version, annex)"),
+            ("an annex is prepared over the record read in its own pool and put over the tag of that read",
+             "Condition::Matches(annexed.tag.clone())", "Condition::Any"),
+            ("a head put under an envelope reaches the register with that envelope",
+             "self.register.0.put_for_seal(&key, bytes.into(), condition, envelope).await",
+             "self.register.0.put_if(&key, bytes.into(), condition).await"),
+            ("a roll is allowed only from the segment this node wrote, on the proof of the writer it stopped",
+             "proof.verifies(segment.id, &segment.genesis.segment_key)", "true"),
+            ("a proposed head has a fresh nonce, names only the segment that was opened for it and passes its basis check",
+             "|| rolled.from != envelope.roll()", ""),
+            ("a proposed head has a fresh nonce, names only the segment that was opened for it and passes its basis check",
+             "check_planned(&record.db, &record.head, verifier)?;\n", ""),
             ("the annex CAS returns the written version or a matching readback",
-             "current.prepare_annex(expected, annex)", "current.prepare_annex(current.version, annex)"),
-            ("the annex CAS returns the written version or a matching readback",
-             "let verdict = current.settle_annex(&now);", "let verdict = now.settle_annex(&now);"),
+             "let verdict = annexed.record().settle_annex(&now);", "let verdict = now.settle_annex(&now);"),
             ("the native record stages and settles the same annex before projection",
              "self.stage(expected, requested, Head::shape, Bytes::len)",
              "self.stage(expected, requested, Head::shape, |_| 0)"),
@@ -204,15 +215,16 @@ class LogkeeperShellTests(ShellCase):
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
         for law, original, replacement in (
             ("birth publishes the initial head by a create-only write",
-             "match self.put_head(HeadPut::Birth(&record), None).await? {",
-             "match self.put_head(HeadPut::Seal(&record), None).await? {"),
+             "match self.put_head(HeadPut::Birth(&born), None).await? {",
+             "match self.put_head(HeadPut::Seal(&born), None).await? {"),
             ("a birth is put over nothing and a seal over the tag that it read",
-             "HeadPut::Birth(record) => (record, Condition::Absent),", "HeadPut::Birth(record) => (record, Condition::Any),"),
-            ("a birth is put over nothing and a seal over the tag that it read",
-             "Condition::Matches(seal.condition().clone())", "Condition::Any"),
-            ("unborn retirement occupies the same head key by a create-only write",
-             ".put_if(&head_key(db), receipt.bytes().into(), Condition::Absent)",
-             ".put_if(&format!(\"{}/retired\", head_key(db)), receipt.bytes().into(), Condition::Absent)"),
+             "(born.record(), Write::birth(born))", "(born.record(), Write::other(born))"),
+            ("a birth takes an empty slot and a seal the tag of the head that it leaves",
+             "Self::of(&born.0, Condition::Absent)", "Self::of(&born.0, Condition::Any)"),
+            ("a birth takes an empty slot and a seal the tag of the head that it leaves",
+             "Condition::Matches(departed.condition().clone())", "Condition::Any"),
+            ("a retirement receipt takes an empty slot at the head key of a database of this pool",
+             "key: head_key(&receipt.child),", "key: format!(\"{}/retired\", head_key(&receipt.child)),"),
             ("unborn retirement occupies the same head key by a create-only write",
              "HeadSlot::RetiredUnborn(prior) if prior == receipt => CasOutcome::Won(prior),",
              "HeadSlot::RetiredUnborn(prior) => CasOutcome::Won(prior),"),
@@ -313,7 +325,7 @@ class LogkeeperShellTests(ShellCase):
     def test_logkeeper_competing_seals_must_use_the_expected_tag(self):
         if self.logkeeper is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
-        over = "Replacement::over(current, tag, record, standing, closed, keyed, &given, replication.quorum())"
+        over = "standing(current), tag, record, |next: &Proposed| standing(next), closed, keyed, &given, replication.quorum(),"
         self.check_rejected_replacements(
             "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
             over, (over.replace("tag", "other"),),
@@ -370,7 +382,11 @@ class LogkeeperShellTests(ShellCase):
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
         for law, original, changed in (
             ("prepare waits for the segment key before it can return ready",
-             "replication.quorum(),", "1,"),
+             "attempt + 1 == GENESIS_ATTEMPTS, replication.quorum());", "attempt + 1 == GENESIS_ATTEMPTS, 1);"),
+            ("a segment key is held only once its create was answered inside the lease",
+             "        stored?;\n", ""),
+            ("a genesis round counts the stored key of its own segment and the members that created it",
+             ".filter(|key| key.segment() == self.segment)", ""),
             ("an append acknowledges only after a quorum has accepted its batch",
              "queue::candidate(entries, self.segment.id, policy)", "queue::candidate(entries, self.segment.id, other)"),
             ("a candidate acknowledgement takes its front batch, quorum stamps and covering links",

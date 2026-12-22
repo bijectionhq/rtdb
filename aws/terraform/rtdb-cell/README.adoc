@@ -243,6 +243,10 @@ Set `keepers.packages_prebaked` when the AMI already includes the host packages 
 Keepers create the empty directory head and the empty zone root using conditional writes before reading either.
 The keeper role lists only RTDB pool bindings.
 Keepers hold no keys and store ciphertext only.
+A keeper that starts copies its last log to a new file before it replays it, because a log that reads back after a failed sync may be missing from the device.
+The copy takes up to 68 MiB of memory and of free disk, and up to 136 MiB in the buffered mode this fleet runs.
+The file `reserve` in the keeper's data directory holds that disk space.
+Do not delete it: without it a keeper on a full disk does not start until space is freed.
 The keeper groups require private IPv6-enabled subnets in `serving_network.vpc_id`, in the home VPC at bootstrap or the shared member VPC after transit is configured.
 Each keeper listens on IPv6 TCP port 5448 and publishes its IPv6 endpoint in its `hints.advertise` list.
 The fleet consumes the Cell's trusted IPv6 prefix list and owns the rule on the keeper security group.
