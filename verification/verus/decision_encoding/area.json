@@ -49,7 +49,8 @@
     "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
     "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
     "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
-    "proof::big_endian::split": "rust/crates/value/src/big_endian.rs"
+    "proof::big_endian::split": "rust/crates/value/src/big_endian.rs",
+    "proof::layout::fence_key_binds": "rust/crates/typed/src/submit/decision/layout.rs"
   },
   "controls": {
     "parts_swapped": {
@@ -74,8 +75,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/submit/decision/layout.rs",
-          "find": "    to.fixed(&binding.salt);\n    to.fixed(&binding.request);",
-          "replace": "    to.fixed(&binding.request);\n    to.fixed(&binding.salt);"
+          "find": "    to.fixed(salt);\n    to.fixed(request);",
+          "replace": "    to.fixed(request);\n    to.fixed(salt);"
         }
       ],
       "expect": [
@@ -184,6 +185,23 @@
         {
           "file": "rust/crates/typed/src/submit/decision/framing.rs",
           "function": "tag",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "fence_slot_dropped": {
+      "defect": "A fence is committed without its slot, so two fences of one lineage share a commitment.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "find": "        to.half(*slot);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "function": "put_fences",
           "category": "assertion failed"
         }
       ]

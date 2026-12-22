@@ -18,11 +18,18 @@ mod row_deadline {
 }
 mod fence {
     pub struct FenceNamespace(pub crate::hash::Digest);
-    pub struct FenceId { pub namespace: FenceNamespace, pub key: crate::leaf::FenceKey }
+    pub struct FenceLineage { pub ledger: crate::coord::DatabaseId, pub marker: u64, pub epoch: u32 }
+    pub struct FenceKey { pub lineage: FenceLineage, pub slot: u32 }
+    pub struct FenceId { pub namespace: FenceNamespace, pub key: FenceKey }
     pub enum FenceValue { At(crate::leaf::Raised), Sealed }
-    pub struct Version(pub u64);
-    pub struct FenceState { pub fence: FenceId, pub value: FenceValue, pub raised_at: Version }
+    pub struct FenceState { pub fence: FenceId, pub value: FenceValue, pub raised_at: crate::coord::Version }
 }
+mod coord {
+    pub struct DatabaseId(pub [u8; 16]);
+    pub struct Version(pub u64);
+}
+mod id { pub struct TableRef { pub schema: crate::leaf::Text, pub table: crate::leaf::Text } }
+mod model { pub struct TableName { pub schema: crate::leaf::Text, pub name: crate::leaf::Text } }
 mod submit {
     use crate::leaf::{Double, Fields, RowKey, Single, Text};
     use crate::row_deadline::Armed;
@@ -32,7 +39,7 @@ mod submit {
     pub struct Refusal(());
     pub enum Branch { Primary, Alternative }
     pub struct AddResult { pub mutation_ordinal: u32, pub effective_delta: i64 }
-    pub struct TableRef { pub schema: Text, pub table: Text }
+    use crate::{id::TableRef, model::TableName};
     pub struct Key { pub table: TableRef, pub bytes: RowKey }
     pub struct RowDeadlineAddress { pub key: Key, pub role: Text }
     pub enum DeadlineMinimumArm { Absolute, CommitRelative }
@@ -43,7 +50,6 @@ mod submit {
         pub minimum_arm: Option<DeadlineMinimumArm>,
     }
     pub struct RowDeadlineCancelled { pub mutation_ordinal: u32, pub address: RowDeadlineAddress, pub armed: Armed }
-    pub struct TableName { pub schema: Text, pub name: Text }
     pub struct BoundGroup { pub table: TableName, pub index: Text, pub scope: Vec<TypedValue> }
     pub enum TypedValue {
         Null,

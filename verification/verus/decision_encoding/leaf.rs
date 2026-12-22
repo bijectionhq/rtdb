@@ -11,7 +11,6 @@ pub struct RowKey(pub Vec<u8>);
 pub struct Double(pub u64);
 pub struct Single(pub u32);
 pub struct Event(pub [u8; 16]);
-pub struct FenceKey(pub [u8; 32]);
 pub struct Raised(pub u64);
 
 /// A record's fields in the order of their names.
@@ -26,8 +25,6 @@ pub open spec fn double_bits(value: Double) -> u64 { value.0 }
 pub open spec fn single_bits(value: Single) -> u32 { value.0 }
 
 pub open spec fn event_bytes(id: Event) -> Seq<u8> { id.0@ }
-
-pub open spec fn fence_key_bytes(key: FenceKey) -> Seq<u8> { key.0@ }
 
 pub open spec fn raised_value(value: Raised) -> u64 { value.0 }
 
@@ -65,12 +62,6 @@ pub fn event(id: &Event) -> (out: &[u8; 16])
     ensures out@ == event_bytes(*id),
 {
     &id.0
-}
-
-pub fn fence_key(key: &FenceKey) -> (out: [u8; 32])
-    ensures out@ == fence_key_bytes(*key),
-{
-    key.0
 }
 
 pub fn raised(value: &Raised) -> (out: u64)

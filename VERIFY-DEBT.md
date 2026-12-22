@@ -2623,7 +2623,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(lineage): a finished disposal leaves the database's lineage manifest as a permanent tombstone, and a birth asks whether a disposal was ever admitted, not whether its temporary tombstone is still there.
   Unrun: `an_id_whose_disposal_finished_is_never_born_again`, the `placed-ever` shell and its mutants in `shell_tests/storage.py`.
 - verify(evidence): a decision commitment binds every field it is given. `encoding` has a contract stating its whole byte layout, linked to the Lean grammar `RTDB.Transaction.DecisionEncoding`.
-  Owes `lake build RTDB.Transaction.DecisionEncoding`, the new Verus area `decision_encoding` (8 controls), the new link area of the same name (`python3 verification/rtdb/link/run.py --area decision_encoding`, 5 controls), the areas `header_commitment` and `retained_watch_ack`, and `cargo test --locked -p rtdb-typed decision`. The bytes hashed are meant to be unchanged.
+  Owes `lake build RTDB.Transaction.DecisionEncoding`, the new Verus area `decision_encoding` (9 controls), the new link area of the same name (`python3 verification/rtdb/link/run.py --area decision_encoding`, 5 controls), the areas `header_commitment` and `retained_watch_ack`, and `cargo test --locked -p rtdb-typed decision`. The bytes hashed are meant to be unchanged.
   Nothing was compiled, proved or run. Risks: termination of `payload` and `put_value` through a list and a record, the sequence equality at the end of `encoding`, and the mutual recursion of `Value.sep`.
 
 - verify(read): a held head lease covers every acknowledged commit (`RTDB.Read.HeadLease`), and `confirm_leased` answers through verified `leased`.

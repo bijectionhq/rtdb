@@ -3,18 +3,22 @@
 //! Every function here states the exact bytes it appends. The `*_layout` functions are those of Lean
 //! `RTDB.Transaction.DecisionEncoding`, which proves that no two decisions share a string, and the link area
 //! `decision_encoding` compares the two. The Verus area is `decision_encoding`.
+//!
+//! Every part is taken apart by a pattern that names all its fields, never with `..`, so a field added to one does not
+//! compile until it is written here and in the grammar.
 
 #![allow(unexpected_cfgs)]
 
-use crate::fence::{FenceState, FenceValue};
+use crate::fence::{FenceId, FenceKey, FenceLineage, FenceNamespace, FenceState, FenceValue};
+use crate::model::TableName;
 use crate::submit::{
-    AddResult, BoundGroup, Branch, DeadlineMinimumArm, Evidence, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdited, TypedValue,
+    AddResult, BoundGroup, Branch, DeadlineMinimumArm, Evidence, Key, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdited, TypedValue,
 };
 use rtdb_history::row_deadline::Armed;
-use rtdb_value::hash::Digest;
+use rtdb_value::{coord::{DatabaseId, Version}, hash::Digest, id::TableRef};
 use super::{framing::Framing, leaf};
 #[cfg(verus_keep_ghost)]
-use super::framing::{count_layout, framed_layout, half, word};
+use super::framing::{count_layout, framed_layout, half, half_binds, word};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -205,8 +209,13 @@ pub open spec fn fence_value(value: FenceValue) -> u64 {
     match value { FenceValue::At(at) => leaf::raised_value(at), FenceValue::Sealed => 0u64 }
 }
 
+/// A fence key's 32 bytes, those of `FenceKey::bytes`. Their number is fixed, so no length goes before them.
+pub open spec fn fence_key_bytes(key: FenceKey) -> Seq<u8> {
+    key.lineage.ledger.0@ + word(key.lineage.marker) + half(key.lineage.epoch) + half(key.slot)
+}
+
 pub open spec fn fence_bytes() -> spec_fn(FenceState) -> Seq<u8> {
-    |state: FenceState| state.fence.namespace.0@ + leaf::fence_key_bytes(state.fence.key) + word(fence_value(state.value))
+    |state: FenceState| state.fence.namespace.0@ + fence_key_bytes(state.fence.key) + word(fence_value(state.value))
         + word(state.raised_at.0)
 }
 
@@ -344,6 +353,26 @@ pub proof fn each_push<T>(items: Seq<T>, one: spec_fn(T) -> Seq<u8>, n: nat)
     joined_push(each(items, one, n), one(items[n as int]));
 }
 
+/// Two fence keys of one encoding are one key, whatever follows them.
+pub proof fn fence_key_binds(a: FenceKey, b: FenceKey, x: Seq<u8>, y: Seq<u8>)
+    requires fence_key_bytes(a) + x == fence_key_bytes(b) + y,
+    ensures
+        a.lineage.ledger.0@ == b.lineage.ledger.0@, a.lineage.marker == b.lineage.marker,
+        a.lineage.epoch == b.lineage.epoch, a.slot == b.slot, x == y, fence_key_bytes(a).len() == 32,
+{
+    let left = fence_key_bytes(a) + x;
+    let right = fence_key_bytes(b) + y;
+    assert(left.take(16) =~= a.lineage.ledger.0@ && right.take(16) =~= b.lineage.ledger.0@);
+    assert(left.subrange(16, 24) =~= word(a.lineage.marker) && right.subrange(16, 24) =~= word(b.lineage.marker));
+    rtdb_value::big_endian::value_bytes(a.lineage.marker);
+    rtdb_value::big_endian::value_bytes(b.lineage.marker);
+    assert(left.subrange(24, 28) =~= half(a.lineage.epoch) && right.subrange(24, 28) =~= half(b.lineage.epoch));
+    half_binds(a.lineage.epoch, b.lineage.epoch);
+    assert(left.subrange(28, 32) =~= half(a.slot) && right.subrange(28, 32) =~= half(b.slot));
+    half_binds(a.slot, b.slot);
+    assert(left.skip(32) =~= x && right.skip(32) =~= y);
+}
+
 proof fn items_len(items: Vec<TypedValue>, n: nat)
     requires n <= items@.len(),
     ensures items_bytes(items, n).len() == n,
@@ -388,9 +417,9 @@ fn put_adds(to: &mut Framing, items: &[AddResult]) {
         decreases items@.len() - i,
     ))]
     while i < items.len() {
-        let add = &items[i];
-        to.half(add.mutation_ordinal);
-        to.word(add.effective_delta as u64);
+        let AddResult { mutation_ordinal, effective_delta } = &items[i];
+        to.half(*mutation_ordinal);
+        to.word(*effective_delta as u64);
         #[cfg(verus_keep_ghost)]
         proof! {
             each_push(items@, add_bytes(), i as nat);
@@ -404,34 +433,37 @@ fn put_adds(to: &mut Framing, items: &[AddResult]) {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + address_bytes(*address)))]
 fn put_address(to: &mut Framing, address: &RowDeadlineAddress) {
-    to.bytes(leaf::text(&address.key.table.schema));
-    to.bytes(leaf::text(&address.key.table.table));
-    to.bytes(leaf::row_key(&address.key.bytes));
-    to.bytes(leaf::text(&address.role));
+    let RowDeadlineAddress { key: Key { table: TableRef { schema, table }, bytes }, role } = address;
+    to.bytes(leaf::text(schema));
+    to.bytes(leaf::text(table));
+    to.bytes(leaf::row_key(bytes));
+    to.bytes(leaf::text(role));
     #[cfg(verus_keep_ghost)]
     proof! { assert(to@ =~= old(to)@ + address_bytes(*address)); }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + armed_bytes(*armed)))]
 fn put_armed(to: &mut Framing, armed: &Armed) {
-    to.word(armed.at_micros as u64);
-    to.fixed(leaf::event(&armed.event_id));
+    let Armed { at_micros, event_id } = armed;
+    to.word(*at_micros as u64);
+    to.fixed(leaf::event(event_id));
     #[cfg(verus_keep_ghost)]
     proof! { assert(to@ =~= old(to)@ + armed_bytes(*armed)); }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + edited_bytes()(*edited)))]
 fn put_edited(to: &mut Framing, edited: &RowDeadlineEdited) {
-    to.half(edited.mutation_ordinal);
-    put_address(to, &edited.address);
-    match &edited.armed {
+    let RowDeadlineEdited { mutation_ordinal, address, armed, minimum_arm } = edited;
+    to.half(*mutation_ordinal);
+    put_address(to, address);
+    match armed {
         None => to.tag(0),
         Some(armed) => {
             to.tag(1);
             put_armed(to, armed);
         }
     }
-    to.tag(match &edited.minimum_arm {
+    to.tag(match minimum_arm {
         None => 0,
         Some(DeadlineMinimumArm::Absolute) => 1,
         Some(DeadlineMinimumArm::CommitRelative) => 2,
@@ -478,10 +510,10 @@ fn put_cancelled(to: &mut Framing, items: &[RowDeadlineCancelled]) {
         decreases items@.len() - i,
     ))]
     while i < items.len() {
-        let ended = &items[i];
-        to.half(ended.mutation_ordinal);
-        put_address(to, &ended.address);
-        put_armed(to, &ended.armed);
+        let RowDeadlineCancelled { mutation_ordinal, address, armed } = &items[i];
+        to.half(*mutation_ordinal);
+        put_address(to, address);
+        put_armed(to, armed);
         #[cfg(verus_keep_ghost)]
         proof! {
             each_push(items@, cancelled_bytes(), i as nat);
@@ -531,11 +563,11 @@ fn put_groups(to: &mut Framing, items: &[BoundGroup]) {
         decreases items@.len() - i,
     ))]
     while i < items.len() {
-        let group = &items[i];
-        to.bytes(leaf::text(&group.table.schema));
-        to.bytes(leaf::text(&group.table.name));
-        to.bytes(leaf::text(&group.index));
-        put_values(to, &group.scope);
+        let BoundGroup { table: TableName { schema, name }, index, scope } = &items[i];
+        to.bytes(leaf::text(schema));
+        to.bytes(leaf::text(name));
+        to.bytes(leaf::text(index));
+        put_values(to, scope);
         #[cfg(verus_keep_ghost)]
         proof! {
             each_push(items@, group_bytes(), i as nat);
@@ -560,11 +592,16 @@ fn put_fences(to: &mut Framing, items: &[FenceState]) {
         decreases items@.len() - i,
     ))]
     while i < items.len() {
-        let state = &items[i];
-        to.fixed(&state.fence.namespace.0);
-        to.fixed(&leaf::fence_key(&state.fence.key));
-        to.word(match &state.value { FenceValue::At(at) => leaf::raised(at), FenceValue::Sealed => 0 });
-        to.word(state.raised_at.0);
+        let FenceState { fence, value, raised_at: Version(raised_at) } = &items[i];
+        let FenceId { namespace: FenceNamespace(namespace), key: FenceKey { lineage, slot } } = fence;
+        let FenceLineage { ledger: DatabaseId(ledger), marker, epoch } = lineage;
+        to.fixed(namespace);
+        to.fixed(ledger);
+        to.word(*marker);
+        to.half(*epoch);
+        to.half(*slot);
+        to.word(match value { FenceValue::At(at) => leaf::raised(at), FenceValue::Sealed => 0 });
+        to.word(*raised_at);
         #[cfg(verus_keep_ghost)]
         proof! {
             each_push(items@, fence_bytes(), i as nat);
@@ -749,8 +786,9 @@ fn put_value(to: &mut Framing, value: &TypedValue) {
 ))]
 pub(super) fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>) -> Option<Vec<u8>> {
     let mut to = Framing::new(domain);
-    to.fixed(&binding.salt);
-    to.fixed(&binding.request);
+    let Binding { salt, request } = binding;
+    to.fixed(salt);
+    to.fixed(request);
     to.bytes(key);
     match outcome {
         Outcome::Applied { evidence, admission } => match *evidence {
