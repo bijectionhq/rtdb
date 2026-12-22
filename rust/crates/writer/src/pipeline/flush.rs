@@ -28,7 +28,7 @@ use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot, RetirementOwner};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::write_root;
 use rtdb_blob::key::ObjectKey;
-use rtdb_reclaim_ledger::collection::{CollectionRecords, RegisteredRoot, Retirement, RetirementWrite, WriterRoots};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, RegisteredRoot, Retirement, RetirementWrite, TrimBasis, TrimEvidence, WriterRoots};
 use rtdb_unit_store::publication::UploadTag;
 use rtdb_unit_store::publication::WriterEpoch;
 use rtdb_unit_store::unit_store::LineageStore;
@@ -40,7 +40,7 @@ use {
 };
 
 use crate::due::{Disposition, DueSet};
-use super::{AppendAuthority, WriterCore, cut_evidence::{TrimBasis, TrimEvidence}};
+use super::{AppendAuthority, WriterCore};
 use rtdb_tx::replay::{BoundaryError, Committed, CutTip, PendingCut, SegmentOpening, SegmentStart};
 use rtdb_fold_persisted::durable_roots::{RootRef, publication::PublishedCheckpoint};
 use rtdb_log::segment_log::next;
@@ -438,7 +438,7 @@ impl SegmentScan {
         let resumed = if self.continuing_sweep {
             Ok(())
         } else {
-            records.resume_segment_drops(&self.log, None, |dropped| settled.extend_from_slice(dropped)).await
+            records.settle_segment_drops(&self.log, |dropped| settled.extend_from_slice(dropped)).await
         };
         Ok(SegmentEvidence { segment: self.segment, published: self.published, coverage, settled, resumed })
     }
@@ -1949,7 +1949,7 @@ impl FlushWriter<'_> {
             self.database.require_settled_restore(&observed)?;
         }
         let trimmed = match carried.as_ref() {
-            Some(published) => TrimEvidence::Published(published),
+            Some(published) => published.trim_evidence(),
             None => TrimEvidence::Parked(coverage),
         };
         let basis = &self.database.write_view().trim_basis(trimmed).await?;
@@ -2140,8 +2140,13 @@ impl FlushWriter<'_> {
                     let id = logkeeper_contract::SegmentId(segment_uuid.as_u128());
                     let end = Lsn(record.extent.end);
                     let parked = parked_fallback_checkpoint.filter(|cp| cp.genesis().id() == id && cp.through == end);
-                    let sealed_under = parked.map_or(checkpoint, |cp| cp.as_ref());
-                    let header = sealed_under.genesis();
+                    let header = parked.map_or(checkpoint, |cp| cp.as_ref()).genesis();
+                    // The register may have moved past the park's own seal. The segment then goes under the current root.
+                    let seal = match parked.filter(|cp| root_register.as_ref().is_some_and(|register| register.selects_seal(cp))) {
+                        Some(cp) => Some(database.write_view().trim_basis(TrimEvidence::Parked(cp)).await?),
+                        None => None,
+                    };
+                    let basis = seal.as_ref().unwrap_or(basis);
                     use rtdb_log::SegmentKeyState;
                     let (opened, key) = match opened_below.remove(&id) {
                         Some((opened, key)) => (Some(opened), key),
@@ -2172,13 +2177,13 @@ impl FlushWriter<'_> {
                                 && described.genesis.base.0 == record.extent.base =>
                         {
                             records.drop_journalled_segment(
-                                log, &described, end, (sealed_under, roots),
+                                log, &described, end, basis, roots,
                                 || async {
                                     let writes = database.write_view();
                                     if parked.is_none() {
                                         writes.keep_segment_evidence(writer_epoch, log, head, &described, end).await?;
                                     }
-                                    writes.puncture_segment_records(log, &described, end, sealed_under, basis).await
+                                    writes.puncture_segment_records(log, &described, end, basis).await
                                 },
                             ).await
                         }
@@ -2204,10 +2209,10 @@ impl FlushWriter<'_> {
                 Ok(()) if blocked_tail => Ok(()),
                 Ok(()) => match (through, head.as_ref()) {
                     (Some(through), Some(head)) => database.db_log.drop_covered(coverage, through.min(database.drop_limit()), |segment, end| async move {
-                        ledger.drop_journalled_segment(log, &segment, end, (checkpoint, roots), || async {
+                        ledger.drop_journalled_segment(log, &segment, end, basis, roots, || async {
                             let writes = database.write_view();
                             writes.keep_segment_evidence(writer_epoch, log, head, &segment, end).await?;
-                            writes.puncture_segment_records(log, &segment, end, checkpoint, basis).await
+                            writes.puncture_segment_records(log, &segment, end, basis).await
                         }).await
                     }).await,
                     _ => Ok(()),

@@ -274,8 +274,9 @@ entity SegmentRetirement {
     -- An admitted genesis can certify where the database's own log begins, including a fork or a declared-loss successor.
     -- A missing segment description supplies no coverage or settlement.
     -- The Logkeeper drop must admit the exact segment in the call that starts its live key deletion.
-    -- A covered retry reopens the exact local segment and verifies its covering checkpoint before sending the same Logkeeper operation.
-    -- When the checkpoint names the journalled segment, its genesis members let the retry reopen that segment even after wake broke the predecessor chain.
+    -- A retry sends the same Logkeeper operation for the exact segment under a trim basis decided again for that attempt.
+    -- The row names no checkpoint, so a retry goes out under the root registered now and never waits for the one it was first sent under.
+    -- Following a deletion that already happened needs no basis and starts none.
     -- A single tagged row records the fenced extent, sender authority, withdrawal and settlement.
     -- The ledger derives the extent from the supplied segment and end, checks predecessor and keeper admission, then awaits the preparation callback.
     -- Only fresh admission with completed preparation installs First, starting at generation zero.
@@ -477,7 +478,7 @@ rule EraseFrameDestruction {
     -- The sealed predecessor loses its key before its bytes in the keeper model.
     -- A second voter may retain seven through eleven and both voters retain twelve through fifteen before loss.
     -- Neither this projection nor a local WAL unlink establishes the live drop gate or regional settlement.
-    -- Every live segment drop (`drop_journalled_segment`, `drop_parked_history`, `resume_segment_drop`) verifies predecessor-prefix tiling (`predecessor_drop_admitted`) before tombstoning a newer segment, so legal RTDB crash, park, move, restore, and failover paths cannot drop a successor ahead of an unjournalled or unsettled predecessor.
+    -- Every live segment drop (`drop_journalled_segment`, `drop_parked_history`), a resumed one included, verifies predecessor-prefix tiling (`predecessor_drop_admitted`) before tombstoning a newer segment, so legal RTDB crash, park, move, restore, and failover paths cannot drop a successor ahead of an unjournalled or unsettled predecessor.
     -- Every `Tombstoned` predecessor observation persists its authentic extent (`begins_log` preserved or monotonically upgraded from an authenticated genesis, never fabricated from absence) before keepers can purge that segment.
     -- `segment_collection_frontier` never manufactures `begins_log` at position 1, blocks on unsettled empty segments and overlapping copies, and advances only across expired `Settled` extents (`now.lower >= deadline`).
     -- The first unproved position is the greatest cut bounded by the linked end plus one and every unsettled copy reaching the local beginning.

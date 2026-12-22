@@ -2209,18 +2209,18 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",
-            "|| !basis.covers(through)",
+            "|| !basis.covers(&log.db, through)",
             ("",),
         )
         self.check_rejected_replacements(
             "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",
-            "register.is_some_and(|register| register.selects_seal(sealed))",
-            ("register.is_some()",),
+            "if logkeeper_contract::root_digest(&image.root) != checkpoint.root { return Err(invalid_evidence()); }",
+            ("",),
         )
         self.check_rejected_replacements(
             "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",
-            "Lsn(root.root_publish.through.0.min(checkpoint.through.0))",
-            ("Lsn(u64::MAX)",),
+            "Ok(Lsn(root.root_publish.through.0))",
+            ("Ok(Lsn(u64::MAX))",),
         )
         self.check_rejected_replacements(
             "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",

@@ -1844,3 +1844,10 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - verify(lean): a Logkeeper-backed deployment backend that proves Bijection's journal clauses.
   Owes: Lean `RTDB.Log.Logkeeper` (`journal_init_empty`, `journal_getElem?_some`, `journal_slot`; `List.getElem?_ofFn` form unchecked) and `RTDB.System.Compose.LogkeeperJournal` (`reachable`, `emptyAtStart`, `frameAtPosition`, `readBackAtPosition`); RTDB default Lean target (new import in `RTDB.System.Compose`); `check_inventory.py`.
+
+- refactor(reclaim): let every segment drop, a resumed one included, take only a decided trim basis.
+  `reclaim-ledger/src/collection/trim.rs`, `drop_journalled_segment`, `settle_segment_drops` and their writer callers are unbuilt.
+  Owes `cargo test --locked -p rtdb-reclaim-ledger -p rtdb-fold-persisted -p rtdb-writer`, including
+  `a_journalled_drop_resumes_under_the_root_registered_since` and `a_resumed_segment_drop_asks_the_keepers_to_drop_the_bytes_under_its_basis`,
+  and the shell gate with the rebound `restorable-floor`, `shard-disposal`, `suspension`, `frame-commitment`, `reverse-birth` and
+  `retained-trust-predecessor` laws and mutants.

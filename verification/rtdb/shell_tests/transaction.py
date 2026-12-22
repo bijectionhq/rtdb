@@ -75,7 +75,7 @@ class TransactionShellTests(ShellCase):
             ("active trim keeps a published basis at the successor floor predecessor",
              ".filter(|end| protected_bases.contains(end))", ""),
             ("active trim keeps a published basis at the successor floor predecessor",
-             "resume_segment_drops(&self.log, None,", "resume_segment_drops(&self.log, coverage,"),
+             "settle_segment_drops(&self.log,", "reconcile_segment_drops(&self.log,"),
             ("active trim keeps a published basis at the successor floor predecessor",
              "if seat.segment().id != segment ||", "if"),
             ("active trim keeps a published basis at the successor floor predecessor",

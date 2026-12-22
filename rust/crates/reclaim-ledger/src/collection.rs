@@ -26,7 +26,7 @@ use rtdb_unit_store::{retirement::RetirementProbe, unit_store::UnitStore};
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
-use logkeeper_contract::{Checkpoint, Lsn, Refusal, RootFetch, SegmentId, SegmentRef, WriteError};
+use logkeeper_contract::{Lsn, Refusal, RootFetch, SegmentId, SegmentRef, WriteError};
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_log::{AppendAuthority, DatabaseLog, database_scope::{RegionalSegmentDrop, TerminalSegments}, segment_log::{DropCoveredError, DropDisposition}};
 use rtdb_keys::names::{KeyringId, LineageId, UnitSeal};
@@ -55,11 +55,13 @@ mod codec;
 mod opening;
 mod readback;
 mod register;
+mod trim;
 mod validation;
 mod winners;
 pub use opening::WriterRoots;
 pub use register::{PublishedRoot, RegisteredRoot, RootRegister};
 pub(crate) use register::{Coverage, CoveredRoot};
+pub use trim::{TrimBasis, TrimEvidence};
 
 /// Lowercase hex encoding helper used for fixed-width storage key segments.
 pub fn hex(bytes: &[u8]) -> String {
@@ -812,8 +814,6 @@ impl SegmentExtent {
 /// A single segment journal row with the keeper's witnessed lease deadline.
 pub type SegmentRetirement = retirement::Row<rtdb_log::WitnessedDeadline>;
 
-pub type DropCoverage<'a> = (&'a Checkpoint, &'a dyn RootFetch);
-
 impl SegmentRetirement {
     fn decode(bytes: &[u8]) -> Result<Self> {
         let record: Self = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
@@ -1336,11 +1336,12 @@ impl<'a> CollectionRecords<'a> {
             .map(drop).ok_or_else(malformed_retirement)
     }
 
-    /// Recheck a prepared send or admit and prepare fresh work. The
-    /// preparation callback runs only after predecessor and keeper
-    /// admission and must complete before sender authority is installed.
+    /// Recheck a prepared send or admit and prepare fresh work, always below `basis`, which the caller decided for this
+    /// attempt. A prepared send names no checkpoint of its own, so it goes out again under the root registered now.
+    /// The preparation callback runs only after predecessor and keeper admission and must complete before sender
+    /// authority is installed.
     pub async fn drop_journalled_segment<Prepare>(
-        &self, log: &DatabaseLog, segment: &SegmentRef, end: Lsn, (coverage, roots): DropCoverage<'_>,
+        &self, log: &DatabaseLog, segment: &SegmentRef, end: Lsn, basis: &TrimBasis, roots: &dyn RootFetch,
         prepare: impl FnOnce() -> Prepare + Send,
     ) -> std::result::Result<DropDisposition, DropCoveredError>
     where
@@ -1348,23 +1349,28 @@ impl<'a> CollectionRecords<'a> {
     {
         let segment_id = Uuid::from_u128(segment.id.0);
         let extent = SegmentExtent::fenced(&segment.genesis, end);
-        match self.segment_drop(log.database(), segment_id, extent).await.map_err(DropCoveredError::Evidence)? {
+        let prepared = match self.segment_drop(log.database(), segment_id, extent).await.map_err(DropCoveredError::Evidence)? {
             Some(SegmentRetirementState::Settled(_)) => return Ok(DropDisposition::Dropped),
             Some(SegmentRetirementState::Withdrawn(u128::MAX)) => return Ok(DropDisposition::StillNeeded),
-            Some(state) if state.prepared() => {
-                return self.resume_segment_drop(log, segment.id, extent, Some((coverage, roots))).await;
-            }
             Some(SegmentRetirementState::Terminal) => {
                 return self.reconcile_segment_drop_if_tombstoned(log, segment.id, extent).await.map_err(DropCoveredError::Evidence);
             }
-            _ => {}
-        }
+            state => state.is_some_and(|state| state.prepared()),
+        };
         let retirements = self.segment_retirements(log.database()).await.map_err(DropCoveredError::Evidence)?;
-        if !predecessor_drop_admitted(&retirements, segment, &log.db, extent) {
-            return Ok(DropDisposition::StillNeeded);
+        if !basis.covers(&log.db, end) || !predecessor_drop_admitted(&retirements, segment, &log.db, extent) {
+            // An earlier send may still have reached the key homes.
+            return if prepared {
+                self.reconcile_segment_drop(log, segment.id, extent).await.map_err(DropCoveredError::Evidence)
+            } else {
+                Ok(DropDisposition::StillNeeded)
+            };
+        }
+        if prepared {
+            return self.send_segment_drop(log, segment, extent, basis, LiveDrop::Retry).await;
         }
         let admission = logkeeper_contract::admit_drop(
-            log.head_reads.as_ref(), log.segments.as_ref(), segment, coverage, log.verifier.as_ref(), roots,
+            log.head_reads.as_ref(), log.segments.as_ref(), segment, basis.checkpoint(), log.verifier.as_ref(), roots,
         ).await;
         match admission {
             Ok(()) => {}
@@ -1372,7 +1378,7 @@ impl<'a> CollectionRecords<'a> {
             Err(error) => return Err(DropCoveredError::Log(rtdb_log::segment_log::log_error(error))),
         }
         prepare().await.map_err(DropCoveredError::Evidence)?;
-        self.send_segment_drop(log, segment, extent, coverage, LiveDrop::Prepared).await
+        self.send_segment_drop(log, segment, extent, basis, LiveDrop::Prepared).await
     }
 
     /// The permanent lease seal precedes reclamation of the segment
@@ -1391,7 +1397,7 @@ impl<'a> CollectionRecords<'a> {
     }
 
     async fn send_segment_drop(
-        &self, log: &DatabaseLog, segment: &SegmentRef, extent: SegmentExtent, coverage: &Checkpoint, request: LiveDrop,
+        &self, log: &DatabaseLog, segment: &SegmentRef, extent: SegmentExtent, basis: &TrimBasis, request: LiveDrop,
     ) -> std::result::Result<DropDisposition, DropCoveredError> {
         let id = Uuid::from_u128(segment.id.0);
         let Some(row) = self.edit_segment_drop(log.database(), id, DropEdit::Send(extent, request))
@@ -1407,7 +1413,7 @@ impl<'a> CollectionRecords<'a> {
             return Ok(DropDisposition::StillNeeded);
         }
 
-        let refusal = match log.drop_covered_segment(segment, coverage).await {
+        let refusal = match log.drop_covered_segment(segment, basis.checkpoint()).await {
             Ok(acknowledgement) => {
                 self.acknowledge_segment_drop(log, extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;
                 return Ok(DropDisposition::Dropped);
@@ -1437,19 +1443,17 @@ impl<'a> CollectionRecords<'a> {
     /// Follows existing tombstones and counts rows whose key retirement is still unproven.
     pub async fn reconcile_segment_drops(&self, log: &DatabaseLog) -> Result<usize> {
         self.recover_segment_leases(log).await?;
-        self.finish_segment_drops(log, None, |_| {}).await
+        self.finish_segment_drops(log, |_| {}).await
     }
 
-    /// Retries covered drops through Logkeeper and reports settled identities to the seat.
-    pub async fn resume_segment_drops(
-        &self, log: &DatabaseLog, coverage: Option<DropCoverage<'_>>,
-        forget: impl FnOnce(&[SegmentId]) + Send,
-    ) -> Result<()> {
-        self.finish_segment_drops(log, coverage, forget).await.map(drop)
+    /// Settles journalled drops whose keys are already gone and reports them to the seat. It deletes nothing, so it needs
+    /// no [`TrimBasis`]; only [`Self::drop_journalled_segment`] sends a drop again.
+    pub async fn settle_segment_drops(&self, log: &DatabaseLog, forget: impl FnOnce(&[SegmentId]) + Send) -> Result<()> {
+        self.finish_segment_drops(log, forget).await.map(drop)
     }
 
     async fn finish_segment_drops(
-        &self, log: &DatabaseLog, coverage: Option<DropCoverage<'_>>, forget: impl FnOnce(&[SegmentId]) + Send,
+        &self, log: &DatabaseLog, forget: impl FnOnce(&[SegmentId]) + Send,
     ) -> Result<usize> {
         let prefix = ObjectKey::new(segment_retirement_prefix(log.database()))?;
         let mut dropped = Vec::new();
@@ -1461,9 +1465,7 @@ impl<'a> CollectionRecords<'a> {
             .transpose()?;
         // Rank the suffix before the wrapped prefix, independent of object listing order.
         let mut window = BTreeMap::new();
-        let mut omitted: Option<Position> = None;
         let mut overflow_pending = 0_usize;
-        let mut earliest_withdrawn: Option<(u64, u64)> = None;
         let mut failure = None;
         let mut continuation = None;
         loop {
@@ -1482,19 +1484,12 @@ impl<'a> CollectionRecords<'a> {
                         SegmentRetirementState::Settled(_) => {
                             dropped.push(SegmentId(segment.as_u128()));
                         }
-                        SegmentRetirementState::Withdrawn(_) => {
-                            let span = (retirement.extent.base, retirement.extent.end);
-                            earliest_withdrawn = Some(match earliest_withdrawn {
-                                Some(current) => current.min(span),
-                                None => span,
-                            });
-                        }
+                        SegmentRetirementState::Withdrawn(_) => {}
                         _ => {
                             let position = (retirement.extent.base, retirement.extent.end, segment);
                             window.insert((Some(position) <= after, position), retirement);
                             if window.len() > MAX_SEGMENT_DROP_RETRIES_PER_PASS {
-                                let ((_, skipped), _) = window.pop_last().expect("overfull window");
-                                omitted = Some(omitted.map_or(skipped, |old| old.min(skipped)));
+                                window.pop_last();
                                 overflow_pending += 1;
                             }
                         }
@@ -1507,41 +1502,17 @@ impl<'a> CollectionRecords<'a> {
                 None => break,
             }
         }
-        // Process oldest-first by extent so live drop retries never tombstone a newer segment ahead
-        // of an older unsettled or withdrawn one (monotone-drop order).
         let mut pending = overflow_pending;
-        let mut blocked_live_retry = failure.is_some();
         let last = window.last_key_value().map(|((_, position), _)| *position);
         let mut selected: Vec<_> = window.into_iter().map(|((_, position), row)| (position, row)).collect();
         selected.sort_unstable_by_key(|(position, _)| *position);
-        for ((base, end, segment), retirement) in selected {
-            if omitted.is_some_and(|older| older < (base, end, segment))
-                || earliest_withdrawn.is_some_and(|withdrawn| withdrawn <= (base, end))
-            {
-                blocked_live_retry = true;
-            }
+        for ((_, _, segment), retirement) in selected {
             let id = SegmentId(segment.as_u128());
-            let effective_coverage = (!blocked_live_retry).then_some(coverage).flatten();
-            let disposition = self
-                .resume_segment_drop(log, id, retirement.extent, effective_coverage)
-                .await
-                .map_err(|error| match error {
-                    DropCoveredError::Evidence(error) => error,
-                    DropCoveredError::Log(error) => rtdb_log::segment_log::segment_log_error(error),
-                });
-            match disposition {
+            match self.reconcile_segment_drop(log, id, retirement.extent).await {
                 Ok(DropDisposition::Dropped) => dropped.push(id),
-                Ok(DropDisposition::Pending) => {
-                    pending += 1;
-                    blocked_live_retry = true;
-                }
-                Ok(DropDisposition::StillNeeded) => {
-                    blocked_live_retry = true;
-                }
-                Err(error) => {
-                    blocked_live_retry = true;
-                    failure.get_or_insert(error);
-                }
+                Ok(DropDisposition::Pending) => pending += 1,
+                Ok(DropDisposition::StillNeeded) => {}
+                Err(error) => { failure.get_or_insert(error); }
             }
         }
         forget(&dropped);
@@ -1555,41 +1526,6 @@ impl<'a> CollectionRecords<'a> {
             }
         }
         failure.map_or(Ok(pending), Err)
-    }
-
-    /// Retries the full drop only with the re-opened exact extent, a checked covering checkpoint,
-    /// a tiled predecessor prefix (so a resumed live drop never tombstones ahead of an untiled
-    /// predecessor), and a previously registered drop sender (so unprepared rows never skip `prepare()`).
-    pub async fn resume_segment_drop(
-        &self, log: &DatabaseLog, segment: SegmentId, extent: SegmentExtent, coverage: Option<DropCoverage<'_>>,
-    ) -> std::result::Result<DropDisposition, DropCoveredError> {
-        if let Some((coverage, roots)) = coverage
-            && extent.end <= coverage.through.0
-            && coverage.db.same_database(&log.db)
-            && coverage.verify(log.verifier.as_ref(), roots).await.is_ok()
-            && self.segment_drop(log.database(), Uuid::from_u128(segment.0), extent)
-                .await.map_err(DropCoveredError::Evidence)?.is_some_and(|state| state.prepared())
-        {
-            // After wake the head no longer reaches the parked segment through segment links.
-            let header = coverage.genesis();
-            let described = if header.id() == segment {
-                log.segments.genesis(&log.db, segment, &header.members).await.map(Some)
-            } else {
-                log.segment_at_base(segment, Lsn(extent.base)).await
-            };
-            if let Ok(Some(described)) = described
-                && described.id == segment
-                && described.db().same_database(&log.db)
-                && extent_matches(extent, SegmentExtent::fenced(&described.genesis, Lsn(extent.end)))
-            {
-                let effective = SegmentExtent::fenced(&described.genesis, Lsn(extent.end));
-                let retirements = self.segment_retirements(log.database()).await.map_err(DropCoveredError::Evidence)?;
-                if predecessor_drop_admitted(&retirements, &described, &log.db, effective) {
-                    return self.send_segment_drop(log, &described, effective, coverage, LiveDrop::Retry).await;
-                }
-            }
-        }
-        self.reconcile_segment_drop(log, segment, extent).await.map_err(DropCoveredError::Evidence)
     }
 
     /// Follows an already-present key tombstone to both key-home regions and settles the journal row.

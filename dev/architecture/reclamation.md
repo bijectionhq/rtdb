@@ -366,7 +366,8 @@ The node restores the invitation from the lease directory as described in [contr
 Maintenance flushes under current tenure even without a new transaction.
 With no rolled tail, pending identities still lead to a seated pass that can use a verified parked predecessor whose exact sealed object the root register selects.
 An incompatible sweep scope loses its saved offset.
-One decision, `WriteView::trim_basis`, admits every writer puncture, segment drop and residual key sweep, parks included.
+One decision, `CollectionRecords::trim_basis`, admits every writer puncture, segment drop and residual key sweep, parks and resumed drops included.
+Its result is the only value those steps accept.
 It requires the root register to select the checkpoint, by published catalog or by a park's exact seal, and its object to open as this database's root.
 Nothing above that root's cut goes, so a replacement writer always finds what it recovers from.
 Absent a covering checkpoint, eligible listing, purged barrier, fresh ownership or collection reporter, the live key remains held.
@@ -381,8 +382,8 @@ Listing keys is database-wide within the storage domain, and reading a listed ke
 Coverage follows a recorded move to a checkpoint of the same database and domain, and an unreadable successor prevents collection.
 Orphan collection retains the parked predecessor's key, and a Hot split retains the parent while any successor still needs it.
 Logkeeper's drop call admits the fenced segment under verified coverage and sends its live key deletion.
-A covered retry verifies coverage and reopens the exact segment before asking Logkeeper to drop it again.
-Without that coverage or after a definite refusal, RTDB can only reconcile an existing key tombstone.
+A retry asks Logkeeper to drop the exact segment again under a trim basis decided for that attempt, so it never waits for the root it was first sent under.
+Without a basis that covers the segment or after a definite refusal, RTDB can only reconcile an existing key tombstone.
 The host uses `KeyHome::follow_retirement` on the original `db/<db>/seg/<segment>` object.
 Only the authoritative terminal envelope can drive a conditional secondary copy.
 A new split refusal leaves the earlier regional settlement intact.

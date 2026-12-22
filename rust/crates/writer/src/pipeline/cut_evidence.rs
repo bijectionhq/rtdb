@@ -1,6 +1,6 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{BatchSeal, Head, Lsn, Refusal, SegmentRef, Versioned};
-use rtdb_reclaim_ledger::{seal_archive::Archive, seal_archive::SegmentRange};
+use rtdb_reclaim_ledger::{collection::{TrimBasis, TrimEvidence}, seal_archive::Archive, seal_archive::SegmentRange};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor, segment_log::{commitment::StoredFrame, next}};
 use rtdb_log::sealed_frame::SealedFrame;
@@ -36,28 +36,6 @@ pub(super) enum HomeFrameLookup<'a> {
 fn below_archive_floor(head: &Versioned<Head>, end: Lsn) -> Result<bool> {
     let floor = RestorableFloor::recorded_lsn(head).map_err(log_error)?;
     Ok(floor.is_some_and(|floor| end < floor))
-}
-
-/// How the root register protects the checkpoint a trim rests on.
-pub(super) enum TrimEvidence<'a> {
-    /// A root this log published. The register names its catalog, and its object too once one was sealed.
-    Published(&'a rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint),
-    /// A park's seal, which has no publication of its own. Only its exact sealed object counts.
-    Parked(&'a logkeeper_contract::Checkpoint),
-}
-
-/// The durable checkpoint that log records are let go below. Only [`WriteView::trim_basis`] makes one, and every puncture,
-/// segment drop and residual key sweep takes one, so none can outrun recovery.
-#[derive(Clone)]
-pub(super) struct TrimBasis {
-    checkpoint: logkeeper_contract::Checkpoint,
-    through: Lsn,
-}
-
-impl TrimBasis {
-    pub(super) fn checkpoint(&self) -> &logkeeper_contract::Checkpoint { &self.checkpoint }
-
-    fn covers(&self, through: Lsn) -> bool { through <= self.through }
 }
 
 impl WriteView<'_> {
@@ -391,29 +369,23 @@ impl WriteView<'_> {
             .feed(options.database, WriterEpoch(epoch.epoch.0))
     }
 
-    /// Decides whether log records may go below a checkpoint. A publication or a park's seal names a root, but only the
-    /// register protects its files past the writer epoch that uploaded them, so the register must select it now.
-    /// The object must also open as this database's root, since a replacement writer has nothing else to recover from.
+    /// The ledger's trim decision for a checkpoint whose object opens as this database's root, since a replacement writer
+    /// has nothing else to recover from. A checkpoint the register does not select keeps the records.
     pub(super) async fn trim_basis(&self, evidence: TrimEvidence<'_>) -> Result<TrimBasis> {
         use rtdb_fold_persisted::durable_roots::{ColdRoot, RootNamed, object_at};
 
         let database = self.database.options.database;
         let store = self.database.store.as_ref();
-        let register = rtdb_reclaim_ledger::collection::CollectionRecords::new(store).read_root_register(database).await?;
-        let (checkpoint, registered) = match evidence {
-            TrimEvidence::Published(published) =>
-                (published.checkpoint(), register.is_some_and(|register| published.published_reference(&register).is_some())),
-            TrimEvidence::Parked(sealed) => (sealed, register.is_some_and(|register| register.selects_seal(sealed))),
+        let checkpoint = evidence.checkpoint();
+        let opened = async {
+            let image = object_at(store, database, checkpoint.through, RootNamed::Checkpoint(&checkpoint.reference())).await?;
+            if logkeeper_contract::root_digest(&image.root) != checkpoint.root { return Err(invalid_evidence()); }
+            let ColdRoot::Root(root) = image.decode()? else { return Err(invalid_evidence()); };
+            Ok(Lsn(root.root_publish.through.0))
         };
-        if !registered {
-            return Err(Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,
-                "The root register does not select the checkpoint that replaces these records"));
-        }
-        let image = object_at(store, database, checkpoint.through, RootNamed::Checkpoint(&checkpoint.reference())).await?;
-        if logkeeper_contract::root_digest(&image.root) != checkpoint.root { return Err(invalid_evidence()); }
-        let ColdRoot::Root(root) = image.decode()? else { return Err(invalid_evidence()); };
-        let through = Lsn(root.root_publish.through.0.min(checkpoint.through.0));
-        Ok(TrimBasis { checkpoint: checkpoint.clone(), through })
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(store).trim_basis(database, evidence, opened).await?
+            .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,
+                "The root register does not select the checkpoint that replaces these records"))
     }
 
     pub async fn drop_parked_history(
@@ -430,8 +402,8 @@ impl WriteView<'_> {
             return Ok(());
         }
         let basis = &self.trim_basis(TrimEvidence::Parked(coverage)).await?;
-        let drop = records.drop_journalled_segment(log, segment, coverage.through, (coverage, roots.as_ref()),
-            || self.puncture_segment_records(log, segment, coverage.through, coverage, basis)).await;
+        let drop = records.drop_journalled_segment(log, segment, coverage.through, basis, roots.as_ref(),
+            || self.puncture_segment_records(log, segment, coverage.through, basis)).await;
         match drop {
             Ok(DropDisposition::Dropped) => Ok(()),
             Ok(DropDisposition::StillNeeded) => {
@@ -444,14 +416,15 @@ impl WriteView<'_> {
         }
     }
 
-    /// Punctures `segment` through `through`, all below `basis`. `coverage` is the seal the keepers read the segment under,
-    /// which for a parked segment is older than `basis` once a later root is registered.
+    /// Punctures `segment` through `through`, all below `basis`. A parked segment reads under `basis` when that is its own
+    /// seal.
     pub(super) async fn puncture_segment_records(
-        &self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, coverage: &logkeeper_contract::Checkpoint, basis: &TrimBasis,
+        &self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, basis: &TrimBasis,
     ) -> Result<()> {
         if segment.genesis.base > through { return Ok(()); }
         self.require_durable_birth(log, segment).await?;
-        if log.database() != self.database.options.database || !basis.covers(through) { return Err(invalid_evidence()); }
+        if log.database() != self.database.options.database || !basis.covers(&log.db, through) { return Err(invalid_evidence()); }
+        let coverage = basis.checkpoint();
         let sealed = if coverage.genesis().id() == segment.id {
             Some(log.sealed_read_basis(segment, coverage).await.map_err(log_error)?)
         } else {

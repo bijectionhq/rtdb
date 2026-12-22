@@ -12,7 +12,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{Checkpoint, Lsn, RootBasis, SegmentId, root_digest};
 use rtdb_catalog::publish::RootPublish;
-use rtdb_reclaim_ledger::collection::{CollectionRecords, PublishedRoot, RootRegister};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, PublishedRoot, RootRegister, TrimEvidence};
 use super::{ColdImage, ColdRoot, RootNamed, RootRef, carried_checkpoint, malformed, object_at, object_keys_at, root_object, select_image};
 use rtdb_value::error::Result;
 use uuid::Uuid;
@@ -73,6 +73,11 @@ impl PublishedCheckpoint {
     pub fn checkpoint(&self) -> &Checkpoint { &self.checkpoint }
 
     pub fn into_checkpoint(self) -> Checkpoint { self.checkpoint }
+
+    /// What the ledger's trim decision checks against the register.
+    pub fn trim_evidence(&self) -> TrimEvidence<'_> {
+        TrimEvidence::Published { catalog: self.catalog, checkpoint: &self.checkpoint }
+    }
 
     /// Recheck this database's current registration before retirement.
     /// The register names the catalog, while the checkpoint hashes the

@@ -507,7 +507,7 @@ class ReclamationShellTests(ShellCase):
             ("the rolled segment archives evidence before its per-record punctures",
              "writes.keep_segment_evidence(writer_epoch, log, head, &segment, end).await?;", ""),
             ("the rolled segment archives evidence before its per-record punctures",
-             "writes.puncture_segment_records(log, &segment, end, checkpoint, basis).await",
+             "writes.puncture_segment_records(log, &segment, end, basis).await",
              ""),
             ("archive retirement applies to birth packs", retired,
              f"{retired}.filter(|pack| !pack.birth)"),

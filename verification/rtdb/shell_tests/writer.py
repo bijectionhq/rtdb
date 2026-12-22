@@ -1590,7 +1590,7 @@ class WriterShellTests(ShellCase):
             ("", "self.acknowledge_segment_drop(log, other_extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;"))
         self.check_rejected_replacements(
             shell, "home's drop takes the same journalled path as every shard database's (SHARD-v2 R1)",
-            "ledger.drop_journalled_segment(log, &segment, end, (checkpoint, roots), || async {",
+            "ledger.drop_journalled_segment(log, &segment, end, basis, roots, || async {",
             ("log.maintenance.drop_segment(segment, coverage).await.map_err(|error| DropCoveredError::Log(rtdb_log::segment_log::write_error(error)))",))
         self.check_rejected_replacements(
             shell, "the cell disposes of an ended shard database as of any ended database, and reports Gone only for a gone one (SHARD-v2 R1)",
@@ -2819,7 +2819,7 @@ class WriterShellTests(ShellCase):
              "drop_covered(coverage, through.min(database.drop_limit()),",
              "drop_covered(&coverage, Lsn(u64::MAX),"),
             ("dropping covered segments honours suspension retention",
-             "ledger.drop_journalled_segment(log, &segment, end, (checkpoint, roots), || async {",
+             "ledger.drop_journalled_segment(log, &segment, end, basis, roots, || async {",
              "let _ = &segment;"),
             ("a suspended scan starts at or above the fence",
              "retry_from.unwrap_or_else(|| self.database.drop_limit().0).max(fence.position)",
