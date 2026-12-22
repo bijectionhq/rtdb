@@ -21,7 +21,7 @@
         "rust/crates/index/src/section.rs"
       ],
       "require": {
-        "bitemporal entries net both signs within the half-open system window": "(?s)pub fn entries_bitemporal.*?entries_by\\(range, direction, valid_key.*?if first < system_to && entry\\.time <= first.*?net \\+= amount \\* i128::from\\(entry\\.sign\\.factor\\(\\)\\);.*?if net > 0"
+        "bitemporal entries net both signs within the half-open system window": "Self::Bitemporal\\s*\\{\\s*window,\\s*now,\\s*system\\s*\\}\\s*=>\\s*\\{\\s*let\\s*first\\s*=\\s*entry\\.version\\.system_from\\.max\\(system\\.from\\);\\s*if\\s*first\\s*<\\s*system\\.to\\s*&&\\s*entry\\.time\\s*<=\\s*first\\s*\\{\\s*valid_weight\\(entry,\\s*window,\\s*now\\)\\s*\\}\\s*else\\s*\\{\\s*0\\s*\\}[\\s\\S]*?let\\s*system\\s*=\\s*ValidSlice\\s*\\{\\s*from:\\s*bounds\\.system_time\\.lower\\(\\)\\.0,\\s*to:\\s*bounds\\.system_time\\.upper\\(\\)\\.0\\s*\\};\\s*self\\.entries_by\\(range,\\s*direction,\\s*valid_key,\\s*Selection::Bitemporal\\s*\\{\\s*window:\\s*valid,\\s*now,\\s*system\\s*\\}\\)[\\s\\S]*?let\\s*amount\\s*=\\s*selection\\.weight\\(entry\\);\\s*net\\s*\\+=\\s*amount\\s*\\*\\s*i128::from\\(entry\\.sign\\.factor\\(\\)\\);[\\s\\S]*?if\\s*net\\s*>\\s*0\\s*&&\\s*let\\s*Some\\(entry\\)\\s*=\\s*assertion\\s*\\{"
       }
     },
     {
@@ -45,7 +45,7 @@
         "rust/crates/maintenance/src/key_tables.rs"
       ],
       "require": {
-        "compaction opens each selected run or discards the partial input before repair": "(?s)match file_section\\(input\\.trie\\(\\), &key\\) \\{\\s*FileSection::Predates => continue,\\s*FileSection::Advertised\\(objects\\) => \\{\\s*let mut intact = true;\\s*for object in objects \\{\\s*let Some\\(section\\) = read_section\\(&self\\.store, object, &key, input\\.cap\\(\\), input\\.trie\\(\\)\\.owned\\.as_deref\\(\\), &self\\.memory\\)\\.await\\? else \\{\\s*intact = false;\\s*break;\\s*\\};\\s*sections\\.push\\(section\\);\\s*\\}\\s*if intact \\{ continue; \\}\\s*sections\\.truncate\\(before\\);\\s*\\}\\s*FileSection::Missing => \\{\\}\\s*\\}.*?derive_section_runs\\(snapshot, storage, repair, input\\.trie\\(\\), &key, cancellation\\)"
+        "compaction opens each selected run or discards the partial input before repair": "'keys:\\s*for\\s*key\\s*in\\s*keys\\s*\\{\\s*let\\s*mut\\s*sections\\s*=\\s*Vec::with_capacity\\(job\\.inputs\\.len\\(\\)\\);\\s*for\\s*input\\s*in\\s*&job\\.inputs\\s*\\{\\s*if\\s*cancellation\\.is_cancelled\\(\\)\\s*\\{\\s*return\\s*Err\\(crate::closed\\(\\)\\);\\s*\\}\\s*match\\s*file_section\\(input\\.trie\\(\\),\\s*&key\\)\\s*\\{\\s*FileSection::Predates\\s*=>\\s*continue,\\s*FileSection::Missing\\s*=>\\s*continue\\s*'keys,\\s*FileSection::Advertised\\(objects\\)\\s*=>\\s*for\\s*object\\s*in\\s*objects\\s*\\{\\s*let\\s*Some\\(section\\)\\s*=\\s*read_section\\(&self\\.store,\\s*object,\\s*&key,\\s*input\\.cap\\(\\),\\s*input\\.trie\\(\\)\\.owned\\.as_deref\\(\\),\\s*&self\\.memory\\)\\.await\\?\\s*else\\s*\\{\\s*continue\\s*'keys\\s*\\};\\s*sections\\.push\\(section\\);\\s*\\},\\s*\\}\\s*\\}\\s*let\\s*merged\\s*=\\s*Section::merge\\(sections,\\s*i64::MIN\\)\\?;"
       }
     },
     {

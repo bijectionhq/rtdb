@@ -13,7 +13,7 @@
         "rust/crates/tx/src/transact/decide.rs"
       ],
       "require": {
-        "a decision that records an erasure takes its stamp at the frame's witnessed ceiling": "if effects\\.iter\\(\\)\\.any\\(Effect::records_erasure\\) \\{\\s*crate::time_window::erase_stamp\\(cut\\.system_time, witnessed_upper\\)\\?;\\s*\\}"
+        "a decision that records an erasure takes its stamp at the frame's witnessed ceiling": "erasure:\\s*effects\\.iter\\(\\)\\.any\\(Effect::records_erasure\\)\\s*\\.then\\(\\|\\|[\\s\\S]*?if\\s*receipt\\.erasure\\.is_some\\(\\)\\s*\\{\\s*crate::time_window::erase_stamp\\(cut\\.system_time,\\s*witnessed_upper\\)\\?;\\s*\\}[\\s\\S]*?Ok\\(Decision::Append\\s*\\{"
       }
     },
     {

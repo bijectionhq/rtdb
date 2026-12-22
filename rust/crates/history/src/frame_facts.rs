@@ -56,6 +56,8 @@ pub trait FrameFacts: Send + Sync {
     fn fence_time(&self, frame: &VerifiedOpening) -> Result<FenceTime>;
     /// The lineage identity from an authenticated birth frame.
     fn birth(&self, frame: &VerifiedOpening) -> Result<Option<crate::lineage::Birth>>;
+    /// The regional import an authenticated birth frame opens at its own position, `None` for any other frame.
+    fn imported(&self, frame: &VerifiedOpening) -> Result<Option<crate::lineage::Imported>>;
 }
 
 pub struct AlignedFacts;
@@ -94,6 +96,11 @@ impl FrameFacts for AlignedFacts {
         let header = &frame.opening().header;
         require_aligned(header)?;
         Ok(header.birth())
+    }
+
+    fn imported(&self, frame: &VerifiedOpening) -> Result<Option<crate::lineage::Imported>> {
+        let Some(birth) = self.birth(frame)?.and_then(crate::lineage::Birth::forked) else { return Ok(None) };
+        Ok(birth.open_import(frame.at().0, frame.opening().header.coordinates()?))
     }
 }
 

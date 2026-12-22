@@ -5,7 +5,8 @@
         "rust/crates/history/src/frame_facts.rs"
       ],
       "require": {
-        "a verified opening has private fields and is built after seal authentication": "pub struct VerifiedOpening \\{\\s+at: Lsn,\\s+opening: FrameOpening,\\s+\\}\\s+impl VerifiedOpening \\{\\s+pub fn verify\\([\\s\\S]*?authenticate_frame\\(genesis, seal, &opening, path, at, replication\\)\\?;\\s+Ok\\(Self \\{ at, opening \\}\\)"
+        "a verified opening has private fields and is built after seal authentication": "pub struct VerifiedOpening \\{\\s+at: Lsn,\\s+opening: FrameOpening,\\s+\\}\\s+impl VerifiedOpening \\{\\s+pub fn verify\\([\\s\\S]*?authenticate_frame\\(genesis, seal, &opening, path, at, replication\\)\\?;\\s+Ok\\(Self \\{ at, opening \\}\\)",
+        "an imported root is opened only from an aligned birth at the frame's own position": "fn\\s+birth\\(\\&self,\\s+frame:\\s+\\&VerifiedOpening\\)\\s+\\->\\s+Result<Option<crate::lineage::Birth>>\\s+\\{\\s+let\\s+header\\s+=\\s+\\&frame\\.opening\\(\\)\\.header;\\s+require_aligned\\(header\\)\\?;\\s+Ok\\(header\\.birth\\(\\)\\)[\\s\\S]*?let\\s+Some\\(birth\\)\\s+=\\s+self\\.birth\\(frame\\)\\?\\.and_then\\(crate::lineage::Birth::forked\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};\\s+Ok\\(birth\\.open_import\\(frame\\.at\\(\\)\\.0,\\s+frame\\.opening\\(\\)\\.header\\.coordinates\\(\\)\\?\\)\\)"
       }
     },
     {
@@ -21,7 +22,7 @@
         "rust/crates/history/src/frame_facts.rs"
       ],
       "require": {
-        "each fact takes exactly one verified opening": "pub trait FrameFacts: Send \\+ Sync \\{\\s+fn home_version\\(&self, frame: &VerifiedOpening\\) -> Result<Version>;\\s+fn clock\\(&self, frame: &VerifiedOpening\\) -> Result<FrameClock>;\\s+fn restore_commitment\\(&self, frame: &VerifiedOpening\\) -> Result<Option<RestoreCommitment>>;\\s+fn fence_time\\(&self, frame: &VerifiedOpening\\) -> Result<FenceTime>;\\s+///[^\\n]*\\s+fn birth\\(&self, frame: &VerifiedOpening\\) -> Result<Option<crate::lineage::Birth>>;\\s+\\}"
+        "each fact takes exactly one verified opening": "pub trait FrameFacts: Send \\+ Sync \\{\\s+fn home_version\\(&self, frame: &VerifiedOpening\\) -> Result<Version>;\\s+fn clock\\(&self, frame: &VerifiedOpening\\) -> Result<FrameClock>;\\s+fn restore_commitment\\(&self, frame: &VerifiedOpening\\) -> Result<Option<RestoreCommitment>>;\\s+fn fence_time\\(&self, frame: &VerifiedOpening\\) -> Result<FenceTime>;\\s+///[^\\n]*\\s+fn birth\\(&self, frame: &VerifiedOpening\\) -> Result<Option<crate::lineage::Birth>>;\\s+///[^\\n]*\\s+fn imported\\(&self, frame: &VerifiedOpening\\) -> Result<Option<crate::lineage::Imported>>;\\s+\\}"
       }
     },
     {
@@ -74,6 +75,14 @@
       ],
       "require": {
         "only deterministic validation codes are definite cut judgments": "const CUT_JUDGE_CODES: \\[Code; 7\\] = \\[\\s*FRAME_EXTENSION_UNSUPPORTED,\\s*RECORD_OPENING,\\s*FRAME_HEADER,\\s*VERSION_UNMAPPED,\\s*FENCE_CERTIFICATE,\\s*LOG_CORRUPTED,\\s*REFUSED_FAULT,\\s*\\];"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
+      ],
+      "require": {
+        "a birth that names an import cut is refused unless the interpreter opens it": "if\\s+birth\\.import_cut\\(\\)\\.is_some\\(\\)\\s+\\&\\&\\s+facts\\.imported\\(\\&header\\)\\.map_err\\(\\|error\\|\\s+frame_fact_error\\(error,\\s+SealRefused::Malformed\\)\\)\\?\\.is_none\\(\\)"
       }
     }
   ]

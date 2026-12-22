@@ -2159,8 +2159,8 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "drop-deadline", "Drop selects its evidence at the exact keeper predecessor",
-            "predecessor: version, database: db, cut: through.0, evidence,",
-            ("predecessor: version + 1, database: db, cut: through.0, evidence,",),
+            "predecessor: version, database: db, cut: through.0, evidence },",
+            ("predecessor: version + 1, database: db, cut: through.0, evidence },",),
         )
         self.check_rejected_replacements(
             "drop-deadline", "the drop plan records drop evidence and seals via SealPlan::for_drop",
@@ -3911,8 +3911,8 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "inherited-restore", law,
-            "        index.owner_counters.rewind(rtdb_value::coord::Version(position));",
-            ("        index.owner_counters.rewind(rtdb_value::coord::Version(at));",),
+            ".restore(restore)?;\n        definitions.restore(position, changed);\n        global_generations.rewind(rtdb_value::coord::Version(position));\n        owner_counters.rewind(rtdb_value::coord::Version(position));",
+            (".restore(restore)?;\n        definitions.restore(position, changed);\n        global_generations.rewind(rtdb_value::coord::Version(position));\n        owner_counters.rewind(rtdb_value::coord::Version(at));",),
         )
 
     def test_r79_restore_proves_the_surviving_cut_and_committed_incarnation(self):
@@ -4374,8 +4374,8 @@ class ControlPlaneShellTests(ShellCase):
     def test_planned_handoff_uses_the_caller_cutoff_at_the_turn(self):
         self.check_rejected_replacements(
             "membership", "a source waiting for its database turn spends the caller deadline before fencing",
-            "let _turn = budget.run(tenancy.lock_turn()).await.ok_or_else(dispatch_unavailable)?;",
-            ("let _turn = tenancy.lock_turn().await;",),
+            "        let _turn = budget.run(tenancy.lock_turn()).await.ok_or_else(dispatch_unavailable)?;\n        self.heads.fence_for_move(db, target).await",
+            ("        let _turn = tenancy.lock_turn().await;\n        self.heads.fence_for_move(db, target).await",),
         )
 
     def test_declared_loss_waits_before_taking_either_turn_and_reuses_the_deadline(self):

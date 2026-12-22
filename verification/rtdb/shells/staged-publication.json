@@ -277,7 +277,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "hosted Publish forwards the admitted terminal part unchanged through the serving attachment": "self\\.handle\\.publish_publication\\(admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader\\)"
+        "hosted Publish forwards the admitted terminal part unchanged through the serving attachment": "self\\.serve_keyed\\(cancellation,\\s*self\\.handle\\.publish_publication\\(\\s*admission,\\s*id,\\s*manifest,\\s*terminal,\\s*within,\\s*visibility,\\s*seal,\\s*turn,\\s*require_turn_support,\\s*custody_edep,\\s*write_admission,\\s*generation_lease,\\s*descendant_reader,\\s*\\)\\)\\.await"
       }
     },
     {

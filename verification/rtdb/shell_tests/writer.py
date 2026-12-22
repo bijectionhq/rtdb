@@ -1959,8 +1959,8 @@ class WriterShellTests(ShellCase):
         shell = "funded-clock-range"
         for law, original, replacement in (
             ("each session attempt guards its resolved operations with its claim",
-             "guarded(key.clone(), submitting.not_after(), resolved.claim,",
-             "guarded(Vec::new(), submitting.not_after(), resolved.claim,"),
+             "guarded(key.clone(), resolved.claim,",
+             "guarded(Vec::new(), resolved.claim,"),
             ("each session attempt guards its resolved operations with its claim",
              "submitting.not_after(), resolved.claim, fingerprint, memory)?",
              "Timestamp::MAX, resolved.claim, fingerprint, memory)?"),

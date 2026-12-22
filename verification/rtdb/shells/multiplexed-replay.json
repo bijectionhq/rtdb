@@ -5,7 +5,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "the Tx arm applies the record at the frame's own version unless the opened root holds it": "if\\s*!self\\.rooted\\(frame_version\\)\\s*\\{\\s*receipt\\s*=\\s*self\\.transactions\\.apply_prefetched\\(&self\\.buffers, frame_version\\.0,\\s*record\\)\\.await\\?;\\s*\\}"
+        "the Tx arm applies the record at the frame's own version unless the opened root holds it": "if\\s*self\\.rooted\\(frame_version\\)\\s*\\{\\s*let\\s*database\\s*=\\s*self\\.transactions\\.cut\\(\\)\\.basis\\.database_id\\(\\);\\s*if\\s*!tx\\.receipt\\(\\)\\.original_at\\(database,\\s*frame_version\\.0\\)\\s*\\{\\s*return\\s*Err\\(invalid\\(\"A\\s*covered\\s*transaction\\s*names\\s*another\\s*database\\s*or\\s*decision\\s*position\"\\)\\);\\s*\\}\\s*\\}\\s*else\\s*\\{\\s*let\\s*record\\s*=\\s*TransactionRecord::Tx\\(tx\\);\\s*receipt\\s*=\\s*self\\.transactions\\.apply_prefetched\\(&self\\.buffers,\\s*frame_version\\.0,\\s*record\\)\\.await\\?;"
       }
     }
   ]

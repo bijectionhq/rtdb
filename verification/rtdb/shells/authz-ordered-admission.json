@@ -7,7 +7,7 @@
       "require": {
         "the ordered decision takes admission only from trusted authority and actual application effects": "(?s)let mut decision = super::decide::decide_request\\(view, input, adapter_receipt_retention\\)\\?;\\s*record_admission\\(&mut decision, input\\.request\\)\\?;.*?pub\\(crate\\) fn record_admission\\(decision: &mut super::decide::Decision, request: &GuardedWrite\\) -> Result<\\(\\)> \\{\\s*let super::decide::Decision::Append \\{ tx, \\.\\. \\} = decision else \\{ return Ok\\(\\(\\)\\) \\};\\s*if tx\\.carries_application_events\\(\\) \\{\\s*tx\\.write_admission = request\\.write_admission\\.clone\\(\\);",
         "fresh resolution verifies recorded tag custody before staging a new application event": "tx\\.write_admission = request\\.write_admission\\.clone\\(\\);\\s*tx\\.receipt\\.admission = request\\.write_admission\\.clone\\(\\);\\s*\\}\\s*tx\\.check_owner_sections\\(\\)\\s*\\}",
-        "the ordered stage and replay stage each use the record admission": "(?s)fn publish\\(.*?write_admission: tx\\.write_admission\\.as_ref\\(\\),.*?fn prepare\\(.*?write_admission: tx\\.write_admission\\.as_ref\\(\\),"
+        "the ordered stage and replay stage each use the record admission": "fn\\s*install_record\\(&mut\\s*self,\\s*tx:\\s*&ResolvedTransact\\)[\\s\\S]*?write_admission:\\s*tx\\.write_admission\\.as_ref\\(\\),[\\s\\S]*?pub\\(crate\\)\\s*fn\\s*prepare\\([\\s\\S]*?write_admission:\\s*tx\\.write_admission\\.as_ref\\(\\),"
       }
     },
     {
@@ -37,7 +37,15 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "a write admission section cannot be replayed as a standalone operation": "if entry\\.section\\(EventAdmission::NAME\\)\\.is_some\\(\\) && entry\\.section\\(TxBatch::NAME\\)\\.is_none\\(\\) \\{\\s*return Err\\(invalid\\(\"Write admission requires its ordered transaction batch\"\\)\\);"
+        "a write admission section cannot be replayed as a standalone operation": "if\\s*entry\\.section\\(TxBatch::NAME\\)\\.is_some\\(\\)\\s*\\|\\|\\s*entry\\.section\\(GenerationFloorSection::NAME\\)\\.is_some\\(\\)\\s*\\|\\|\\s*entry\\.section\\(InstantSeriesDelta::NAME\\)\\.is_some\\(\\)\\s*\\|\\|\\s*entry\\.section\\(FenceEdits::NAME\\)\\.is_some\\(\\)\\s*\\|\\|\\s*entry\\.section\\(SetGlobals::NAME\\)\\.is_some\\(\\)\\s*\\|\\|\\s*entry\\.section\\(OwnerCounterEdit::NAME\\)\\.is_some\\(\\)\\s*\\|\\|\\s*entry\\.section\\(EventAdmission::NAME\\)\\.is_some\\(\\)\\s*\\|\\|\\s*entry\\.section\\(ReactionRetirements::NAME\\)\\.is_some\\(\\)\\s*\\{\\s*return\\s*Err\\(invalid\\(\"Transaction\\s*edits\\s*require\\s*typed\\s*replay"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "replay refuses a transaction owner section, a write admission among them, without its batch": "\\|\\s+<rtdb_format::event::EventAdmission\\s+as\\s+rtdb_value::schema::Schema>::NAME\\s+\\|\\s+<rtdb_fold_persisted::history::ReactionRetirements\\s+as\\s+rtdb_value::schema::Schema>::NAME\\s+\\|\\s+<rtdb_fold_persisted::sections::TextWriteUpdates\\s+as\\s+rtdb_value::schema::Schema>::NAME\\s+\\|\\s+<rtdb_fold_persisted::sections::RowAddresses\\s+as\\s+rtdb_value::schema::Schema>::NAME\\s+=>\\s+\\{\\s+if\\s+entry\\.sections\\.section\\(<rtdb_fold_persisted::sections::TxBatch\\s+as\\s+rtdb_value::schema::Schema>::NAME\\)\\.is_none\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\"A\\s+transaction\\s+owner\\s+section\\s+requires\\s+its\\s+batch\"\\)\\);"
       }
     }
   ]

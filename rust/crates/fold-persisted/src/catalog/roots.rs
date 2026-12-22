@@ -119,6 +119,7 @@ pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<rtdb_history::lineage::Restored>().expect("unique schema family");
     inventory.add::<crate::sections::HistoryPin>().expect("unique schema family");
     inventory.add::<crate::sections::HistoryPinReleased>().expect("unique schema family");
+    inventory.add::<crate::sections::HistoryPinRequestRefused>().expect("unique schema family");
     inventory.add::<crate::sections::HistoryWindow>().expect("unique schema family");
     inventory.add::<crate::sections::HistoryFloorRaised>().expect("unique schema family");
     inventory.add::<crate::sections::Punctured>().expect("unique schema family");
@@ -531,6 +532,11 @@ mod tests {
         assert!(inventory.reads(rtdb_history::admission::SchemaAdmitted::NAME, rtdb_history::admission::SchemaAdmitted::ID));
         assert!(inventory.reads(rtdb_history::lineage::Birth::NAME, rtdb_history::lineage::Birth::ID));
         assert!(!inventory.reads(crate::catalog::RETIRED_RESTORE_CAUSE, rtdb_value::schema::SchemaId([0x83; 32])));
+        let registered: std::collections::BTreeSet<_> =
+            inventory.write_schemas().chain(inventory.lazy_write_schemas()).map(|(family, _)| family).collect();
+        for family in crate::history::IndexHead::families() {
+            assert!(registered.contains(family), "{family} is folded from the log but never admitted");
+        }
     }
 
     #[test]

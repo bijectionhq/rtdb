@@ -1562,8 +1562,8 @@ class HistoryShellTests(ShellCase):
             ("fold-subfolds", "fork definitions are selected at the cap and rebased to the child",
              "defined.basis.position() <= cap.position", "defined.set_by(cap.system_time)"),
             ("terminal-successor", "the manifest records the birth cut before publishing the birth root",
-             "Birth::fork(\n                version.0,",
-             "Birth::fork(\n                fork.at,"),
+             "Birth::fork(version.0,",
+             "Birth::fork(fork.at,"),
             ("terminal-successor", "the child’s manifest precedes its entry in the parent’s child index",
              "change_child(store, accepted.database, child, ChildChange::Link(accepted)).await", "Ok(())"),
             ("terminal-successor", "the successor lookup distinguishes a fork a different birth and a missing manifest",
@@ -2687,8 +2687,8 @@ class HistoryShellTests(ShellCase):
              "match file_section(trie, key) {\n        FileSection::Predates => return Ok(runs),",
              ("match file_section(trie, &other_key) {\n        FileSection::Predates => return Ok(runs),",)),
             ("the pinned owner file supplies the requested SectionKey's object and its fork cap",
-             "read_section(storage.object_store(), object, key, trie.fork_cap, trie.owned.as_deref(), repair.memory).await?",
-             ("read_section(storage.object_store(), object, key, None, trie.owned.as_deref(), repair.memory).await?",)),
+             "(\n                    storage, object, key, trie.fork_cap, trie.owned.as_deref(), repair.memory, Some(range),\n                ).await?",
+             ("(\n                    storage, object, key, None, trie.owned.as_deref(), repair.memory, Some(range),\n                ).await?",)),
             ("each file run matches the requested projection identity and table generation",
              "let key = (key.identity, key.generation);",
              ("let key = (key.identity, 0);", "let key = ([0; 32], key.generation);")),
@@ -2932,8 +2932,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "restore adds its cap and rewinds versioned subfolds",
-            "        index.definitions.restore(position, head.basis);\n",
-            ("        index.definitions.restore(position, head.basis);\n        index.erasure = Default::default();\n",),
+            ".restore(restore)?;\n        definitions.restore(position, changed);",
+            (".restore(restore)?;\n        definitions.restore(position, changed);\n        index.erasure = Default::default();",),
         )
         self.check_rejected_replacements(
             shell, "restore adds its cap and rewinds versioned subfolds",

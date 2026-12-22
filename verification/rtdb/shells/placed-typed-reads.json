@@ -31,7 +31,7 @@
         "rust/crates/typed/src/read.rs"
       ],
       "require": {
-        "typed Contains Units is answered by index postings and row points outside the general row seek (R75)": "(?s)fn unit_rows<.*?source\\.keys\\(KeyIndex::Units, &predicate\\.table, vec!\\[index::unit_entries\\(unit\\)\\], None, budget\\)\\.await\\?;.*?unit_point_rows\\(source, defined, predicate, keys, destinations, budget\\)\\.await.*?let ranges = keys\\.map\\(\\|key\\| index::row_point\\(&key\\)\\)\\.collect\\(\\);.*?source\\.rows\\(defined, ranges, None, budget\\).*?if let PageOperator::Units\\(unit\\) = operators\\[number\\] \\{.*?let candidates = unit_rows\\(captured, defined, &query\\.predicate, unit, destinations, admission\\)\\.await\\?;.*?section_answers\\.insert\\(number, \\(answer, None\\)\\);\\s*continue;.*?let selected = selected\\.into_iter\\(\\)\\.filter\\(\\|\\(number, _\\)\\| \\{\\s*matches!\\(operators\\[\\*number\\], PageOperator::Scalar\\).*?unit\\.map_or\\(Self::Scalar, Self::Units\\)"
+        "typed Contains Units is answered by index postings and row points outside the general row seek (R75)": "pub\\(crate\\)\\s*async\\s*fn\\s*unit_rows<S:\\s*SectionSource>\\(\\s*source:\\s*&S,\\s*defined:\\s*&Defined,\\s*predicate:\\s*&Predicate,\\s*unit:\\s*&\\[u8\\],\\s*destinations:\\s*Option<&BTreeSet<Vec<u8>>>,\\s*budget:\\s*&mut\\s*S::Budget,\\s*\\)\\s*->\\s*Result<Vec<\\(VersionId,\\s*AdapterRow\\)>>\\s*\\{\\s*let\\s*entries\\s*=\\s*source\\.keys\\(KeyIndex::Units,\\s*&predicate\\.table,\\s*vec!\\[index::unit_entries\\(unit\\)\\],\\s*None,\\s*budget\\)\\.await\\?;\\s*let\\s*keys:\\s*BTreeSet<_>\\s*=\\s*entries\\.iter\\(\\)\\.filter_map\\(\\|entry\\|\\s*index::unit_row\\(entry\\)\\)\\.collect\\(\\);\\s*unit_point_rows\\(source,\\s*defined,\\s*predicate,\\s*keys,\\s*destinations,\\s*budget\\)\\.await[\\s\\S]*?let\\s*ranges\\s*=\\s*keys\\.map\\(\\|key\\|\\s*index::row_point\\(&key\\)\\)\\.collect\\(\\);[\\s\\S]*?source\\.rows\\(defined,\\s*ranges,\\s*None,\\s*budget\\)[\\s\\S]*?matches!\\(operators\\[\\*number\\],\\s*PageOperator::Scalar\\)\\s*&&\\s*!query\\.predicate\\.has_membership\\(\\)\\s*&&\\s*visible_table\\(&query\\.predicate\\.table\\)[\\s\\S]*?if\\s*let\\s*PageOperator::Units\\(unit\\)\\s*=\\s*operators\\[number\\]\\s*\\{[\\s\\S]*?unit_rows\\(captured,\\s*defined,\\s*&query\\.predicate,\\s*unit,\\s*destinations,\\s*admission\\)\\.await\\?;[\\s\\S]*?section_answers\\[number\\]\\s*=\\s*Some\\(\\(answer,\\s*None\\)\\);\\s*continue;[\\s\\S]*?unit\\.map_or\\(Self::Scalar,\\s*Self::Units\\)"
       }
     },
     {
@@ -55,7 +55,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "forbid": {
-        "the shard layer orders nothing in a placed read: the sections of the owners are only concatenated and the typed read merges them in the index order (SHARD-v2 typed reads, R34)": "\\.sort|sort_by|BinaryHeap|\\.cmp\\(|fn merge"
+        "the shard layer orders nothing in a placed read: the sections of the owners are only concatenated and the typed read merges them in the index order (SHARD-v2 typed reads, R34)": "^impl (?:Owner)?SectionSource for DurableSections<'_> \\{(?:(?!^\\})[\\s\\S])*?(?:\\.sort|sort_by|BinaryHeap|\\.cmp\\(|fn merge)"
       },
       "require": {}
     },

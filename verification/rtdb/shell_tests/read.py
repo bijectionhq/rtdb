@@ -359,7 +359,7 @@ class ReadShellTests(ShellCase):
         shell = "view-cache"
         read = "an anchored receipt read decodes its anchor, then is admitted, then reads through the admitted session"
         for law, original, replacement in (
-            (read, "let receipt = admitted.tx_status(request.key, anchor).await", "let receipt = database.tx_status(request.key, anchor).await"),
+            (read, "let receipt = admitted.tx_status(key, anchor).await", "let receipt = database.tx_status(key, anchor).await"),
             (read, "let anchor = transact::status_anchor(&mut request, call.memory())?;\n        let database",
              "let anchor = transact::status_anchor(&mut request, call.memory())?;\n        let _place = self.host.node().catalog().database(&call.database).map_err(rtdb_wire::grpc::anomaly)?;\n        let database"),
             ("decoding a receipt anchor reads no database",

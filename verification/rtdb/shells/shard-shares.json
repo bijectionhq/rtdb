@@ -55,9 +55,17 @@
         "rust/crates/query-scan/src/partition.rs"
       ],
       "require": {
-        "a confined scan admits only pages meeting its range": "if\\s+self\\.read\\.confined\\.is_some_and\\(\\|\\(first,\\s*last\\)\\|\\s*upper\\s*<\\s*first\\s*\\|\\|\\s*last\\s*<\\s*lower\\)\\s*\\{\\s*return\\s+false;\\s*\\}",
-        "a confined scan clamps its task's rows to its range": "let\\s+\\(range_lower,\\s*range_upper\\)\\s*=\\s*match\\s+self\\.read\\.confined\\s*\\{\\s*Some\\(\\(first,\\s*last\\)\\)\\s*=>\\s*\\(task\\.range\\.lower\\.max\\(first\\),\\s*task\\.range\\.upper\\.min\\(last\\)\\),\\s*None\\s*=>\\s*\\(task\\.range\\.lower,\\s*task\\.range\\.upper\\),\\s*\\};",
+        "a confined scan admits only pages meeting its range": "let\\s*PageRange\\s*\\{\\s*lower,\\s*upper\\s*\\}\\s*=\\s*PageRange\\s*\\{\\s*lower,\\s*upper\\s*\\}\\.confined\\(self\\.read\\.confined\\);\\s*if\\s*lower\\s*>\\s*upper\\s*\\{\\s*return\\s*false;\\s*\\}",
+        "a confined scan clamps its task's rows to its range": "let\\s*PageRange\\s*\\{\\s*lower:\\s*range_lower,\\s*upper:\\s*range_upper\\s*\\}\\s*=\\s*task\\.range\\.confined\\(self\\.read\\.confined\\);",
         "a task's rows start at the range's lower iid and stop above its upper": "let\\s+low\\s*=\\s*rows\\.seek\\(0,\\s*\\|header\\|\\s*header\\.iid\\s*<\\s*range_lower\\)\\?;[\\s\\S]{0,200}?if\\s+header\\.iid\\s*<=\\s*range_upper\\s*\\{\\s*heads\\.push"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query-scan/src/scan_tasks.rs"
+      ],
+      "require": {
+        "a confined range is the intersection with its scope": "pub\\(crate\\)\\s+fn\\s+confined\\(self,\\s+scope:\\s+Option<\\(Iid,\\s+Iid\\)>\\)\\s+\\->\\s+Self\\s+\\{\\s+let\\s+Some\\(\\(first,\\s+last\\)\\)\\s+=\\s+scope\\s+else\\s+\\{\\s+return\\s+self\\s+\\};\\s+let\\s+lower\\s+=\\s+self\\.lower\\.max\\(first\\);\\s+let\\s+upper\\s+=\\s+self\\.upper\\.min\\(last\\);\\s+Self\\s+\\{\\s+lower,\\s+upper\\s+\\}"
       }
     }
   ]

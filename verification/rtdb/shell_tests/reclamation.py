@@ -126,11 +126,11 @@ class ReclamationShellTests(ShellCase):
             ("an exact physical source only matches within the common version prefix",
              "marks.retain(|mark| mark.version <= through);", ("marks.retain(|_| true);", "marks.retain(|mark| mark.version < through);")),
             ("the data and section audits cache content under the authenticated source cut",
-             "let name = source.audit_name(&key);\n        let name = if held",
-             ("let name = audited_name(&key);\n        let name = if held",)),
+             "let name = source.audit_name(table, &key);\n        let name = if held",
+             ("let name = audited_name(table, &key);\n        let name = if held",)),
             ("the data and section audits cache content under the authenticated source cut",
-             "let name = source.audit_name(&key);\n            let found",
-             ("let name = audited_name(&key);\n            let found",)),
+             "let name = source.audit_name(table, &key);\n        let",
+             ("let name = audited_name(table, &key);\n        let",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

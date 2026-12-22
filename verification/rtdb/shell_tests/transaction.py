@@ -192,8 +192,8 @@ class TransactionShellTests(ShellCase):
         for law, original, mutants in (
             (
                 "UB5 a binding create copy checks its own predecessor before staging",
-                "super::adapter_resolve::check_binding_copy(&view, &effects, receipt.system_time)?;",
-                ("let _ = (&view, &effects);",),
+                "super::adapter_resolve::check_binding_copy(&view, effects, receipt.system_time)?;",
+                ("let _ =(&view, effects);",),
             ),
         ):
             self.check_rejected_replacements("binding-copy-vacancy", law, original, mutants)
@@ -377,8 +377,8 @@ class TransactionShellTests(ShellCase):
             ("fresh and reopened admissions select nonrefused instant edits or application rows",
              "if !self.carries_application_events() {", "if false {"),
             ("the ordered stage and replay stage each use the record admission",
-             "metadata: &tx.metadata, effects: &effects, typed_puts: None, text_erase: tx.text_erase(),\n            write_admission: tx.write_admission.as_ref(),",
-             "metadata: &tx.metadata, effects: &effects, typed_puts: None, text_erase: tx.text_erase(),\n            write_admission: None,"),
+             "metadata: &tx.metadata, effects, typed_puts: None, text_erase: tx.text_erase(),\n            write_admission: tx.write_admission.as_ref(),",
+             "metadata: &tx.metadata, effects, typed_puts: None, text_erase: tx.text_erase(),\n            write_admission: None,"),
             ("the ordered stage and replay stage each use the record admission",
              "typed_puts: Some(&typed_puts), text_erase: None,\n                write_admission: tx.write_admission.as_ref(),",
              "typed_puts: Some(&typed_puts), text_erase: None,\n                write_admission: None,"),
@@ -969,8 +969,8 @@ class TransactionShellTests(ShellCase):
             ("first_recheck(witness, Use::Live, commits)", "first_recheck(witness, Use::Unchanged, BTreeMap::new())"),
         )
         self.check_rejected_replacements(
-            shell, law, "let WitnessPart { commits, router, epoch, conflict, .. } = merge_witness_parts(parts, through);",
-            ("let WitnessPart { commits, router, epoch, conflict, .. } = merge_witness_parts(parts, Version(u64::MAX));",),
+            shell, law, "let WitnessPart { commits, first_change, conflict, .. } = merge_witness_parts(parts, through);",
+            ("let WitnessPart { commits, first_change, conflict, .. } = merge_witness_parts(parts, Version(u64::MAX));",),
         )
 
     def test_an_owners_part_reads_only_its_places_and_a_sharded_part_is_judged_by_the_cut(self):
@@ -1840,8 +1840,8 @@ class TransactionShellTests(ShellCase):
              "read.entries_bitemporal(range, ScanDirection::Forward, bounds, now)",
              ("read.entries_bitemporal(&(Vec::new(), Vec::new()), ScanDirection::Forward, bounds, now)",)),
             ("bitemporal entries net both signs within the half-open system window",
-             "if first < system_to && entry.time <= first",
-             ("if first <= system_to && entry.time <= first",)),
+             "if first < system.to && entry.time <= first",
+             ("if first <= system.to && entry.time <= first",)),
             ("bitemporal entries net both signs within the half-open system window",
              "net += amount * i128::from(entry.sign.factor());",
              ("net += amount;",)),
@@ -2649,8 +2649,8 @@ class TransactionShellTests(ShellCase):
              "self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader)",
              "self.writes.publish_publication_with_edep(admission, id, manifest, None, within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader)"),
             ("hosted Publish forwards the admitted terminal part unchanged through the serving attachment",
-             "self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader)",
-             "self.handle.publish_publication(admission, id, manifest, None, within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader)"),
+             "self.handle.publish_publication(\n            admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader,\n        )",
+             "self.handle.publish_publication(\n            admission, id, manifest, None, within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader,\n        )"),
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
              "digest.update([u8::from(tail.is_some())]);", "digest.update([0]);"),
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
@@ -3305,8 +3305,8 @@ class TransactionShellTests(ShellCase):
     def test_embedded_apply_and_backfill_index_the_original_commit_version(self):
         for law, original, mutants in (
             ("memory index images include the commit version during apply (SHARD-v2 R60)",
-             "let mut row = self.stored_row(def)?;\n        if let Ok(written) = i64::try_from(self.at) {",
-             ("let mut row = self.stored_row(def)?;\n        if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {",)),
+             "let mut row = self.backfilled_row(def)?.into_owned();\n        if let Ok(written) = i64::try_from(self.at) {",
+             ("let mut row = self.backfilled_row(def)?.into_owned();\n        if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {",)),
             ("memory index images include the commit version during apply (SHARD-v2 R60)",
              "let image = event.image(&self.def);", ("let image = event.stored_row(&self.def).map(|row| Image { row, version: event.version });",)),
             ("memory staged backfill derives index entries from commit-version images (SHARD-v2 R60)",
@@ -3353,9 +3353,8 @@ class TransactionShellTests(ShellCase):
         law = "a typed submit places the admitted principal scope on the writer decision"
         self.check_rejected_replacements(
             "decisions-refuse", law,
-            "if visibility.bound_authority() != rtdb_value::labels::BoundAuthority::Write\n"
-            "            && !rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())\n        {",
-            ("if false {",),
+            "if visibility.bound_authority() != rtdb_value::labels::BoundAuthority::Write\n                && !rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())\n            {",
+            ("if false\n            {",),
         )
         self.check_rejected_replacements(
             "decisions-refuse", law, "let principal = self.receipt_principal();",
