@@ -8,10 +8,10 @@
 //! A service is reachable on the listener only as an [`AdmittedService`], which only [`AdmissionLayer::admit`] builds,
 //! so no gRPC service is served un-admitted. Flight SQL keeps its own session admission and is not wrapped.
 
-use std::{collections::BTreeMap, convert::Infallible, pin::Pin, sync::{Arc, Mutex}, task::{Context, Poll}};
+use std::{convert::Infallible, pin::Pin, sync::Arc, task::{Context, Poll}};
 
 use rtdb_auth::{Authenticator, Principal, TrustRootLookup};
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, shares::{Share, Shares}};
 use logkeeper_contract::effects::WallClock;
 use rtdb_value::error::{Anomaly, Overload};
 use rtdb_wire::grpc::anomaly;
@@ -146,44 +146,10 @@ impl PublicCall {
     }
 }
 
-/// The calls each actor has in flight, by its receipt namespace: one actor has at most three quarters of the listener's
-/// places, so its load leaves some for every other.
-pub struct ActorShares {
-    calls: Mutex<BTreeMap<[u8; 32], usize>>,
-    each: usize,
-}
-
-impl ActorShares {
-    pub fn of(total: usize) -> Arc<Self> {
-        Arc::new(Self { calls: Mutex::default(), each: total - total / 4 })
-    }
-
-    /// One more place for the principal's actor, returned when the result drops; none when its share is in use.
-    pub fn take(self: &Arc<Self>, principal: &Principal) -> Option<ActorShare> {
-        let actor = principal.receipt_namespace().into_bytes();
-        let mut calls = self.calls.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let held = calls.get(&actor).copied().unwrap_or(0);
-        if held >= self.each { return None; }
-        calls.insert(actor, held + 1);
-        Some(ActorShare { shares: Arc::clone(self), actor })
-    }
-}
-
+/// The calls each actor has in flight, by its receipt namespace.
+pub type ActorShares = Shares<[u8; 32]>;
 /// One call's place in its actor's share.
-pub struct ActorShare {
-    shares: Arc<ActorShares>,
-    actor: [u8; 32],
-}
-
-impl Drop for ActorShare {
-    fn drop(&mut self) {
-        let mut calls = self.shares.calls.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(held) = calls.get_mut(&self.actor) {
-            *held -= 1;
-            if *held == 0 { calls.remove(&self.actor); }
-        }
-    }
-}
+pub type ActorShare = Share<[u8; 32]>;
 
 /// What admission inserts for one call: a logged-in caller, or a public call with none.
 enum Entered {
@@ -325,7 +291,7 @@ impl AdmissionLayer {
             .ok_or_else(|| Status::unavailable("The listener is stopping"))??;
         let share = match route {
             Route::Watch => None,
-            _ => Some(Arc::new(inner.shares.take(&principal).ok_or_else(|| {
+            _ => Some(Arc::new(inner.shares.take(principal.receipt_namespace().into_bytes()).ok_or_else(|| {
                 anomaly(Anomaly::overloaded(Overload::Connections, "The caller's share of the concurrent calls is in use"))
             })?)),
         };
@@ -375,11 +341,11 @@ where
                 Ok(Entered::Caller(admitted)) => {
                     let memory = RequestMemory::admitted(admitted.memory());
                     request.extensions_mut().insert(admitted);
-                    inner.call(memory.meter(request)).await
+                    inner.call(memory.meter(request, route == Route::Watch)).await
                 }
                 Ok(Entered::Public(call)) => {
                     request.extensions_mut().insert(call);
-                    inner.call(layer.0.unadmitted.meter(request)).await
+                    inner.call(layer.0.unadmitted.meter(request, false)).await
                 }
                 Err(status) => Ok(S::refusal(request.uri().path(), status).into_http()),
             }
@@ -647,7 +613,7 @@ mod tests {
         held.pop();
         assert!(layer.admission(call.headers(), Some(&origin), Route::Ordinary).await.is_ok());
         drop(held);
-        assert!(layer.0.shares.calls.lock().unwrap().is_empty());
+        assert_eq!(layer.0.shares.holders(), 0);
     }
 
     #[tokio::test]

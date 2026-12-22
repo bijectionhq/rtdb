@@ -374,7 +374,7 @@ impl Service {
             let lease = AcquiredSession { service: self.clone(), session: Arc::clone(&session) };
             (session, true, Some(lease))
         };
-        let share = self.0.shares.take(&session.caller.principal)
+        let share = self.0.shares.take(session.caller.principal.receipt_namespace().into_bytes())
             .ok_or_else(|| Status::resource_exhausted("The caller's share of the concurrent Flight calls is in use"))?;
         let (database, attachment) = if route.session_close {
             session.resolve_close_route(requested_database, &self.0.node)?

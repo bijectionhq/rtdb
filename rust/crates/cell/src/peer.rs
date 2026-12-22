@@ -15,6 +15,7 @@ use std::time::Duration;
 #[cfg(test)]
 use rtdb_identity::KEEPERS_POOL;
 use rtdb_cell_records::pool_name::data_pool;
+use rtdb_budget::shares::Shares;
 use rtdb_identity::network_caps::{CellAdmission, CellChannel, GOSSIP_ALPN, GossipListener, MemberRoute};
 use logkeeper_contract::effects::WallClock;
 #[cfg(test)]
@@ -524,10 +525,13 @@ pub async fn serve(
         };
         Ok(config.clone())
     };
+    let config = AcceptConfig { handshake_timeout: REQUEST_WITHIN, ..Default::default() };
+    // One peer that opens connections and keeps them leaves some for every other node of the cell.
+    let peers = Shares::of(config.max_connections);
     let listening = Listening::new(
         listener,
         ListenerMode::Tls { acceptance: Acceptance::ByHello(Arc::new(choose)), alpn_protocols: Vec::new() },
-        AcceptConfig { handshake_timeout: REQUEST_WITHIN, ..Default::default() },
+        config,
         Arc::new(AcceptMetrics::default()),
         monotonic.clone(),
         cancellation,
@@ -537,8 +541,24 @@ pub async fn serve(
     listening.run(move |stream| {
         let (identity, admission, wall, handler) = (identity.clone(), admission.clone(), wall.clone(), handler.clone());
         let (pool, gossip_slots, monotonic, gossip) = (pool.clone(), gossip_slots.clone(), monotonic.clone(), gossip.clone());
+        let peers = Arc::clone(&peers);
         let member = MemberRoute::negotiated(&members, &stream).cloned();
         async move {
+            // A gossip stream presents no certificate and takes one of the gossip places below.
+            let stream = match stream.peer_chain().map(|chain| identity.trust().named(chain)) {
+                None => stream,
+                Some(Ok(Certified { scope, node, .. })) => match peers.take((scope, node)) {
+                    Some(share) => stream.with_guard(share),
+                    None => {
+                        tracing::warn!(%node, "Peer connection refused: the peer's share of the connections is in use");
+                        return;
+                    }
+                },
+                Some(Err(error)) => {
+                    tracing::debug!(code = %error.code, "Peer connection refused");
+                    return;
+                }
+            };
             if let Some(member) = member {
                 member.serve(stream).await;
                 return;
@@ -1156,6 +1176,40 @@ mod tests {
             Answer::FenceRecovery(crate::fence_recovery_wire::FenceRecoveryAnswer::Resumed)));
         assert_eq!(received.framed.load(Ordering::SeqCst), 1);
 
+        cancel.cancel();
+        serving.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn one_peer_leaves_connections_for_another() {
+        let wall = rtdb_effects::system::wall();
+        let authority = rtdb_identity::local::LocalAuthority::new(
+            wall.clone(), Duration::from_secs(600), rtdb_identity::UrnSubjectCodec::logkeeper(),
+        ).unwrap();
+        let pool = PoolAddress::new("cell-a", "pool-a").unwrap();
+        let now = wall.now().to_system_time().unwrap();
+        let obtain = async |number| {
+            let subject = rtdb_identity::NodeSubject::member(NodeId::new(uuid::Uuid::from_u128(number)).unwrap(), pool.clone());
+            NodeIdentity::obtain(&authority.caller(subject), authority.trust(), now).await.unwrap()
+        };
+        let (server, greedy, other) = (obtain(1).await, obtain(2).await, obtain(3).await);
+        let clock = rtdb_effects::system::monotonic();
+        let net = Arc::new(rtdb_net::MemoryNetwork::new(clock.clone()));
+        let listener = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
+        let addr = listener.local_addr().to_string();
+        let cancel = CancellationToken::new();
+        let serving = tokio::spawn(serve(listener, clock, server, wall.clone(), Arc::new(GossipOnly::default()), cancel.clone()));
+        let greedy = Dialer::new(net.clone(), greedy, REQUEST_WITHIN, wall.clone()).unwrap();
+        let total = AcceptConfig::default().max_connections;
+        // One more than the share: one of them is closed at once, where the others wait for their requests.
+        let mut held = Vec::new();
+        for _ in 0..=total - total / 4 { held.push(greedy.dial(&addr).await.unwrap()); }
+        let first_closed = futures::future::select_all(held.iter_mut().map(|channel| Box::pin(read_frame::<Answer>(channel))));
+        assert!(timeout(greedy.monotonic().as_ref(), REQUEST_WITHIN / 2, first_closed).await.unwrap().0.is_err());
+        let other = Dialer::new(net, other, REQUEST_WITHIN, wall).unwrap();
+        let mut admitted = other.dial(&addr).await.unwrap();
+        assert!(timeout(other.monotonic().as_ref(), REQUEST_WITHIN / 8, read_frame::<Answer>(&mut admitted)).await.is_none());
+        drop(held);
         cancel.cancel();
         serving.await.unwrap().unwrap();
     }

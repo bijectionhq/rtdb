@@ -61,6 +61,11 @@ impl Trust {
         Ok(peer)
     }
 
+    /// Whom a chain names that the TLS handshake already verified; it proves nothing about any other chain.
+    pub fn named(&self, chain: &[CertificateDer<'_>]) -> Result<Certified> {
+        certified(chain.first().ok_or_else(|| invalid("An empty certificate chain"))?, self.codec.as_ref())
+    }
+
     pub(crate) fn validate(&self, chain: &[CertificateDer<'_>], now: SystemTime, usage: Usage) -> Result<SystemTime> {
         let since = now.duration_since(UNIX_EPOCH).map_err(|_| invalid("The clock precedes 1970"))?;
         let now = UnixTime::since_unix_epoch(since);
