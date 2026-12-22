@@ -4631,6 +4631,16 @@ async fn a_boundary_root_is_recovered_from_the_sealed_predecessor_with_no_writer
     *base = Lsn(0);
     let valid = newest_object(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
     assert!(crate::recovery::check_boundary_image(&handle, &malformed, &valid).is_err());
+    crate::recovery::check_boundary_image(&handle, &hot.genesis, &valid).unwrap();
+    let mut unsigned = hot.genesis.clone();
+    let Predecessor::Segment { seal: Some(packet), .. } = &mut unsigned.predecessor else { unreachable!() };
+    packet.signature.0[0] ^= 1;
+    assert!(unsigned.well_formed_with_replication(handle.verifier.replication()));
+    assert!(crate::recovery::check_boundary_image(&handle, &unsigned, &valid).is_err());
+    let mut changed = hot.genesis.clone();
+    let Predecessor::Segment { members, .. } = &mut changed.predecessor else { unreachable!() };
+    members[0].zone = logkeeper_contract::Zone::new("another-zone").unwrap();
+    assert!(crate::recovery::check_boundary_image(&handle, &changed, &valid).is_err());
     let after = handle.observe_head().await.unwrap();
     assert_eq!(after.head, observed.head, "recovery moves no head and appends to no segment");
 

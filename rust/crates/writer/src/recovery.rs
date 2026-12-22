@@ -10,6 +10,7 @@ use rtdb_log::{
     segment_continuity::SegmentContinuation,
 };
 use rtdb_reclaim_ledger::collection::{CollectionRecords, SegmentExtent};
+use rtdb_history::writer_evidence::{BatchEnd, VerifiedSeal};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -120,18 +121,34 @@ pub(crate) fn check_replay_base(log: &DatabaseLog, image: &ColdImage) -> Result<
 pub(crate) fn check_boundary_image(
     log: &DatabaseLog, genesis: &logkeeper_contract::SegmentGenesis, image: &ColdImage,
 ) -> Result<()> {
-    let Predecessor::Segment { id, base, end, chain, members, fence, .. } = &genesis.predecessor else {
+    let Predecessor::Segment { id, base, end, chain, members, fence, seal, .. } = &genesis.predecessor else {
         return Ok(());
     };
     if *end != image.through { return Ok(()); }
     let verifier = log.verifier.as_ref();
-    let same_segment = image.basis.checkpoint().is_some_and(|cp| cp.genesis().id() == *id);
-    if !genesis.well_formed_with_replication(verifier.replication())
+    let invalid = || Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH,
+        "The root image disagrees with the fenced predecessor");
+    let fenced = BatchEnd { segment: *id, last: *end, chain: *chain };
+    let root = image.basis.checkpoint().map(|cp| {
+        (BatchEnd { segment: cp.genesis().id(), last: cp.through, chain: cp.chain }, cp)
+    });
+    if !genesis.db.same_database(&log.db) || !genesis.well_formed_with_replication(verifier.replication())
+        || !genesis.verify_writer_binding(verifier)
+        || !fenced.covers_image(*base, root.map(|(cut, _)| cut))
         || fence.admits_for(*id, Lsn(base.0 - 1), members, *end, chain, logkeeper_contract::Admit::Fenced, verifier).is_err()
-        || (same_segment && *chain != image.chain()) || (!same_segment && base <= end)
     {
-        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH,
-            "The root image disagrees with the fenced predecessor"));
+        return Err(invalid());
+    }
+    // At a nonempty end the checkpoint supplies an independent segment
+    // header even after the original genesis has been reclaimed.
+    if let Some((cut, cp)) = root && cut.segment == *id {
+        let prior = cp.genesis();
+        if prior.base != *base || &prior.members != members
+            || !prior.db.same_database(&genesis.db) || prior.feed_key != genesis.feed_key
+            || seal.as_ref().is_some_and(|s| !VerifiedSeal::for_checkpoint(s, cp, *end))
+        {
+            return Err(invalid());
+        }
     }
     Ok(())
 }

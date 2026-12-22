@@ -508,7 +508,7 @@
     {
       "paths": ["rust/crates/log/src/writer_seal.rs"],
       "require": {
-        "a kept checkpoint seal binds the same header and signed cut": "(?s)pub fn opens_checkpoint\\(.*?if &self\\.genesis\\.header\\(\\) != checkpoint\\.genesis\\(\\) \\{ return false; \\}.*?CheckpointEvidence::Committed \\{ batch_seal, \\.\\. \\} => Some\\(batch_seal\\),\\s+CheckpointEvidence::Sealed \\{ \\.\\. \\} => None,.*?VerifiedSeal::verify\\(&self\\.genesis, seal\\)\\.is_ok_and\\(\\|verified\\| \\{\\s+verified\\.opens_checkpoint\\(at, checkpoint\\.through, &checkpoint\\.chain, committed\\)"
+        "a kept checkpoint seal binds the same header and signed cut": "(?s)pub fn opens_checkpoint\\(.*?if &self\\.genesis\\.header\\(\\) != checkpoint\\.genesis\\(\\) \\{ return false; \\}\\s+VerifiedSeal::for_checkpoint\\(seal, checkpoint, at\\)"
       }
     },
     {
@@ -576,6 +576,18 @@
       "paths": ["rust/crates/unit-store/src/unit_store.rs"],
       "require": {
         "the archive length comes from the same unit header as its reads": "(?s)impl UnitReader<'_> \\{.*?pub fn plaintext_length\\(&self\\) -> u64 \\{ self\\.header\\.plaintext_length\\(\\) \\}.*?pub async fn read\\(&self, range: Range<u64>\\).*?let frames = self\\.header\\.covering\\(self\\.key, &range\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/history/src/writer_evidence/path.rs"],
+      "require": {
+        "covered and parked cuts authenticate the same checked checkpoint packet": "(?s)pub fn for_checkpoint\\(seal: &BatchSeal, checkpoint: &Checkpoint, at: Lsn\\).*?let header = checkpoint\\.genesis\\(\\);\\s+let committed = match &checkpoint\\.evidence \\{\\s+CheckpointEvidence::Committed \\{ batch_seal, \\.\\. \\} => Some\\(batch_seal\\),\\s+CheckpointEvidence::Sealed \\{ \\.\\. \\} => None,\\s+\\};\\s+Self::checked_for_checkpoint\\(\\s+header\\.id\\(\\), header\\.base, header\\.last_allowed, &header\\.segment_key, seal,\\s+at, checkpoint\\.through, &checkpoint\\.chain, committed, chain_base, verify_signature,\\s+\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/recovery.rs"],
+      "require": {
+        "recovery with a covering image authenticates the successor and its predecessor": "(?s)fn check_boundary_image\\(.*?if \\*end != image\\.through \\{ return Ok\\(\\(\\)\\); \\}.*?let fenced = BatchEnd \\{ segment: \\*id, last: \\*end, chain: \\*chain \\};\\s+let root = image\\.basis\\.checkpoint\\(\\)\\.map\\(\\|cp\\| \\{\\s+\\(BatchEnd \\{ segment: cp\\.genesis\\(\\)\\.id\\(\\), last: cp\\.through, chain: cp\\.chain \\}, cp\\)\\s+\\}\\);\\s+if !genesis\\.db\\.same_database\\(&log\\.db\\) \\|\\| !genesis\\.well_formed_with_replication\\(verifier\\.replication\\(\\)\\)\\s+\\|\\| !genesis\\.verify_writer_binding\\(verifier\\)\\s+\\|\\| !fenced\\.covers_image\\(\\*base, root\\.map\\(\\|\\(cut, _\\)\\| cut\\)\\)\\s+\\|\\| fence\\.admits_for\\(\\*id, Lsn\\(base\\.0 - 1\\), members, \\*end, chain, logkeeper_contract::Admit::Fenced, verifier\\)\\.is_err\\(\\)\\s+\\{\\s+return Err\\(invalid\\(\\)\\);\\s+\\}.*?if let Some\\(\\(cut, cp\\)\\) = root && cut\\.segment == \\*id \\{\\s+let prior = cp\\.genesis\\(\\);\\s+if prior\\.base != \\*base \\|\\| &prior\\.members != members\\s+\\|\\| !prior\\.db\\.same_database\\(&genesis\\.db\\) \\|\\| prior\\.feed_key != genesis\\.feed_key\\s+\\|\\| seal\\.as_ref\\(\\)\\.is_some_and\\(\\|s\\| !VerifiedSeal::for_checkpoint\\(s, cp, \\*end\\)\\)\\s+\\{\\s+return Err\\(invalid\\(\\)\\);"
       }
     }
   ]

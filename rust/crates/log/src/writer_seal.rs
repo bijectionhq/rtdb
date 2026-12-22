@@ -1,6 +1,6 @@
 //! A writer seal with the genesis of its segment, the form a reply's seal evidence and a kept seal take.
 
-use logkeeper_contract::{BatchSeal, Checkpoint, CheckpointEvidence, Lsn, SegmentGenesis};
+use logkeeper_contract::{BatchSeal, Checkpoint, Lsn, SegmentGenesis};
 use rtdb_history::writer_evidence::VerifiedSeal;
 
 mod codec;
@@ -19,13 +19,7 @@ impl WriterSeal {
     pub fn opens_checkpoint(&self, checkpoint: &Checkpoint, at: Lsn) -> bool {
         let Some(seal) = &self.seal else { return false };
         if &self.genesis.header() != checkpoint.genesis() { return false; }
-        let committed = match &checkpoint.evidence {
-            CheckpointEvidence::Committed { batch_seal, .. } => Some(batch_seal),
-            CheckpointEvidence::Sealed { .. } => None,
-        };
-        VerifiedSeal::verify(&self.genesis, seal).is_ok_and(|verified| {
-            verified.opens_checkpoint(at, checkpoint.through, &checkpoint.chain, committed)
-        })
+        VerifiedSeal::for_checkpoint(seal, checkpoint, at)
     }
 
     pub fn authenticates_exact(sealed: &[u8], database: [u8; 16], position: u64) -> bool {

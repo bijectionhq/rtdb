@@ -4,7 +4,7 @@
 
 use logkeeper_contract::{BatchSeal, Digest32, Lsn, SegmentId, SignKind};
 #[cfg(not(verus_keep_ghost))]
-use logkeeper_contract::{SegmentGenesis, chain_base, verify_signature};
+use logkeeper_contract::{Checkpoint, CheckpointEvidence, SegmentGenesis, chain_base, verify_signature};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -89,6 +89,45 @@ pub open spec fn same_batch(a: VerifiedSeal, b: VerifiedSeal) -> bool {
     &&& a.value().previous_last == b.value().previous_last
     &&& a.value().previous == b.value().previous
     &&& a.value().plain_root == b.value().plain_root
+}
+
+// A roll without a packet preserves a position and starts a fresh
+// chain. A nonempty predecessor owns its end, including the chain.
+pub open spec fn covers_image(end: BatchEnd, base: Lsn, root: Option<BatchEnd>) -> bool {
+    &&& 0 < base.0 <= end.last.0 + 1
+    &&& if base.0 <= end.last.0 { root == Some(end) }
+        else {
+            match root {
+                None => true,
+                Some(r) => r.last == end.last && (r.segment == end.segment ==> r == end),
+            }
+        }
+}
+
+// When either roll has a packet, possession of that checkpoint or
+// absence of an owned checkpoint suffices to distinguish unequal cuts.
+// Empty rolls may instead defer to an earlier segment at this position.
+pub proof fn boundary_residual(a: BatchEnd, b: BatchEnd, start: Lsn, other: Lsn)
+    requires
+        0 < start.0 <= a.last.0 + 1,
+        0 < other.0 <= b.last.0 + 1,
+        start.0 <= a.last.0 || other.0 <= b.last.0,
+    ensures
+        (forall|root: Option<BatchEnd>| #[trigger] covers_image(a, start, root)
+            == covers_image(b, other, root)) ==
+        (a == b && start.0 <= a.last.0 && other.0 <= b.last.0),
+{
+    if forall|root: Option<BatchEnd>| #[trigger] covers_image(a, start, root)
+        == covers_image(b, other, root) {
+        assert(covers_image(a, start, None) == covers_image(b, other, None));
+        assert(covers_image(a, start, Some(a)));
+        assert(covers_image(b, other, Some(a)));
+    } else {
+        if a == b && start.0 <= a.last.0 && other.0 <= b.last.0 {
+            assert forall|root: Option<BatchEnd>| #[trigger] covers_image(a, start, root)
+                == covers_image(b, other, root) by {}
+        }
+    }
 }
 
 // A fence names a cut, whereas a committed checkpoint also names the
@@ -253,7 +292,7 @@ impl VerifiedSeal {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == at_checkpoint(*self, at, through, *chain, committed)
     ))]
-    pub fn opens_checkpoint(
+    fn opens_checkpoint(
         &self, at: Lsn, through: Lsn, chain: &Digest32, committed: Option<&BatchSeal>,
     ) -> bool {
         let exact = self.seal.last.0 == through.0 && self.seal.chain == *chain;
@@ -263,6 +302,43 @@ impl VerifiedSeal {
             None => true,
             Some(c) => c.commit.0 >= through.0 && self.seal.reseals(c),
         }
+    }
+
+    /// Authenticate a retained packet under the checkpoint header and
+    /// compare its complete batch identity when the cut is committed.
+    /// Callers separately authenticate the checkpoint itself.
+    #[cfg(not(verus_keep_ghost))]
+    pub fn for_checkpoint(seal: &BatchSeal, checkpoint: &Checkpoint, at: Lsn) -> bool {
+        let header = checkpoint.genesis();
+        let committed = match &checkpoint.evidence {
+            CheckpointEvidence::Committed { batch_seal, .. } => Some(batch_seal),
+            CheckpointEvidence::Sealed { .. } => None,
+        };
+        Self::checked_for_checkpoint(
+            header.id(), header.base, header.last_allowed, &header.segment_key, seal,
+            at, checkpoint.through, &checkpoint.chain, committed, chain_base, verify_signature,
+        )
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires initial.requires((segment,)), seal.can_verify(segment, key, verify),
+        ensures
+            out ==> seal.fits(base, limit) && seal.anchored(base, segment, initial)
+                && seal.verification(segment, key, verify, true)
+                && at_checkpoint(VerifiedSeal { segment, seal: *seal }, at, through, *chain, committed),
+            forall|seed: Digest32, signed: bool| #[trigger] seeded(initial, segment, seed)
+                && #[trigger] verdict(seal, segment, key, verify, signed) ==>
+                out == (signed && seal.fits(base, limit)
+                    && (seal.previous_last.0 + 1 == base.0 ==> seal.previous == seed)
+                    && at_checkpoint(VerifiedSeal { segment, seal: *seal }, at, through, *chain, committed)),
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn checked_for_checkpoint<C: Fn(SegmentId) -> Digest32, F: Fn(&Digest32, SignKind, &[u8], &[u8; 64]) -> bool>(
+        segment: SegmentId, base: Lsn, limit: Lsn, key: &Digest32, seal: &BatchSeal, at: Lsn,
+        through: Lsn, chain: &Digest32, committed: Option<&BatchSeal>, initial: C, verify: F,
+    ) -> bool {
+        let Ok(verified) = Self::checked(segment, base, limit, key, seal, initial, verify) else { return false; };
+        verified.opens_checkpoint(at, through, chain, committed)
     }
 
     /// Conflicting seals under the same segment include inconsistent re-signatures and overlapping batches.
@@ -290,6 +366,22 @@ impl VerifiedSeal {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl BatchEnd {
+    /// Decide whether a checked checkpoint can replace this fenced end.
+    /// The caller checks the carried fence and any final packet.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == covers_image(*self, base, root),
+    ))]
+    pub fn covers_image(&self, base: Lsn, root: Option<BatchEnd>) -> bool {
+        if base.0 == 0 || self.last.0 < base.0 - 1 { return false; }
+        let Some(r) = root else { return self.last.0 < base.0; };
+        if r.last.0 != self.last.0 { return false; }
+        if r.segment.0 != self.segment.0 { return self.last.0 < base.0; }
+        let same = r.chain == self.chain;
+        #[cfg(verus_keep_ghost)]
+        proof! { if same { assert(r.chain =~= self.chain); } }
+        same
+    }
+
     /// The first seal must advance. Each later seal extends the previous batch or
     /// re-signs exactly its span, previous chain, end chain and plaintext root.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
