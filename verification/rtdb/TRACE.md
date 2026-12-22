@@ -2236,6 +2236,40 @@ The caller must offer the versions newest first, and the choice of versions in `
 The recorded recency of a run must bound that of each of its versions (`temporal`, `recency_step`).
 The harness and its controls have not been executed.
 
+## A served page is the fold at its cut
+
+`RTDB.Read.ServedPage.served_page_is_the_fold` states what a served row page says: at each key of its range and each instant asked for, exactly the row the log's fold shows at the page's cut.
+It is the statement a client's assumption about RTDB's reads should name.
+Bijection's `A-rtdb` stands for the running program realizing the modelled run, and its `RTDBSystemContract` has no field about the rows of a page, so its Store observations are inputs today.
+
+| Step of a served read | Decision | Law | What is still taken by reading |
+| --- | --- | --- | --- |
+| The head | `confirm`, `Inner::join`, `LeaseClock::holds` | Verus `fresh_cut`, Logkeeper `t2i_fresh_read_covers_acks` | The lease implies `CoversAcks`. |
+| The cut at the server | `peer_read_index`, `ReplicaRead::from_read_index`, `cut_view` selection | Verus `cut_view`, `RTDB.Read.CutView` | The relayed certificate is the writer's, from an authenticated peer. |
+| Which files and live rows | `inventory_whole`, `may_stand` | Verus `root_cover`, `visible_slices` | A merge keeps every version it does not elide. `TrieKey::may_hold_at` skips a dated file only below the floor. |
+| Which keys | `key_walk`, `key_bound`, `primary_order` | Verus `primary_walk` | The shell does what each step says. A zone map and a membership block skip only pages without a wanted key. |
+| Which versions of a key | `window_closure`, `HistoryWindow`, `read_starts` | Verus `visible_slices`, Lean `closure_sound_at` | The closure in Rust is the one in Lean. |
+| Which row an instant shows | `Timeline::take` | Verus `visible_slices` | The versions arrive newest first. |
+| A receipt by key | `selection::select`, `selected_receipt`, `recorded` | Verus `receipt_visibility` | The receipt's stored key names its row. The history is the key's whole one, since a receipt holds over all valid time. |
+| An index page | `ordered_merge`, `page` | Verus `ordered_selection` | The index holds an entry for each visible slice. Hydration is one function of the cut and the candidate. |
+| Bytes to rows | the page and row decoders | none for a page | A page decodes to what was written. |
+
+`pages_cover_the_range` composes pages at one cut, given ranges that cover the read's.
+Verus `some_page_delivers_each_slice` and `no_two_pages_deliver_a_slice` give the cover for a primary page, and `every_chain_of_pages_is_one_read` for an ordered one.
+The fields of `Served` are premises. No mechanized link derives them from the Verus laws.
+
+## The keeper range owner's word
+
+A follower of the pool feed learns of an advance from the owner of a key range, `OwnerStream::read_page` in Logkeeper's `keeper/src/advances/owner.rs`.
+An owner that omits one never hides a commit for good: a head read finds it, and the next one delivers it or says that the history is incomplete (Verus `feed_freshness`).
+So the owner's word is relied on for promptness and for replay, and it has no contract today.
+What `KeeperAdvanceSource::read` needs of a page read after `cursor` over `interval`, with a limit above zero:
+
+- the entries are the owner's journal entries in `interval` after `cursor`, in order and without a gap, up to `next`;
+- a page below its limit reaches the journal's head, and otherwise `next` is its last entry;
+- a cursor below the interval's retained floor is refused as expired, never answered with the rest;
+- the journal holds each source's advances without a gap (`ingest`), and `complete_through` is no later than any source's watermark.
+
 ## Ordered page selection
 
 The `ordered_selection` harness mounts the shared [byte order](../../rust/crates/value/src/lex.rs) and `rtdb-typed`'s [selection step](../../rust/crates/typed/src/ordered_merge/selection.rs).

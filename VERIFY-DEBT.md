@@ -2561,3 +2561,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled or run. Owes the tests of `rtdb-fold-core`, `rtdb-erase-ledger` (new: `an_ancestors_entry_past_its_mark_counts_for_no_rewrite`), `rtdb-maintenance` and the `rtdb-writer` erasure suite.
 - verify(spine): RTDB.Writer.Port.TenureKind merged into RTDB.Core.TenureKind; root_frame, restore_spans and page_reach name the attached laws they refine.
   Nothing was proved. Owes the Lean build of RTDB.Writer.Policy and the importers of RTDB.Writer.Port.
+- verify(read): state what a served page says, `RTDB.Read.ServedPage`, and list each step of a read with what is still taken by reading.
+  Owes the Lean target `RTDB.Read.ServedPage` (risk: the `simp only [primaryAt, ...]` rewrite under `Option.getD`, and `decide` in the two controls). Nothing was proved.
