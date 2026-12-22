@@ -63,6 +63,11 @@ last_commit from restore_points before you look at the holds. If anything was co
 rtdb/head-moved: ask again and look again, or suspend a database that is written all the time. A suspended\n\
 database takes only {\"none_stands\":{\"writer_epoch\":E,\"retry_key\":[bytes],\"fence\":{\"position\":P,\"time_micros\":T}}}\n\
 with the values of its suspension receipt: no hold stood while that suspension stood, and the restore ends it.\n\
+Never send restore for a database of a hosted installation. The command restores a running database by its name. It checks no\n\
+suspension there, does not look at the legal holds and does not tell the installation. Commits and holds would be undone, and the\n\
+installation would stop without a receipt for it. Such a database is restored only by the service that runs the installation. Its\n\
+name is installation-domain- and 32 hexadecimal digits, and the ledger of its holds is ledger- and an id. A branch can have\n\
+another name, so another name proves nothing. If you do not know who created the database, ask before you restore it.\n\
 When a restore gave no answer, do not send it again before you know what became of it. Each restore command is a new order,\n\
 and one with a new last_commit undoes everything that was committed since. Ask restore_points first. If its last_commit is\n\
 still N, nothing was undone, and the same request with the same N can be sent. If it is another, the restore landed or somebody\n\
