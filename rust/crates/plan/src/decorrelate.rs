@@ -1127,7 +1127,7 @@ fn unnest_rows(input: Arc<Relation>, expr: Expr, element: &Field, ordinality: Op
 
 /// Whether every value of `data_type` is in one group with itself (`OrderKey::same_group`).
 /// A list or struct that holds a null equals nothing, which would split a single numbered input row into multiple
-/// groups if carried directly in `GROUP BY`.
+/// groups if carried directly in `GROUP BY` (Lean `RTDB.Query.Decorrelate`, module doc; `Operators.keyEq_refl`).
 fn reflexive_key(data_type: &LogicalType) -> bool {
     match data_type {
         LogicalType::Null | LogicalType::Nothing => true,
@@ -1139,7 +1139,11 @@ fn reflexive_key(data_type: &LogicalType) -> bool {
 }
 
 /// Whether the aggregate over a group whose rows its filter rejects gives what it gives over an empty input.
-/// The reference's rule 9 excludes the collecting aggregates for the same reason.
+/// The reference's rule 9 excludes the collecting aggregates for the same reason. For such an aggregate, Lean
+/// `RTDB.Query.Decorrelate` proves the rewrite: filtered by the match marker, the aggregate over an input row's left join
+/// group is the apply's aggregate over the rows its correlated predicate selects (`rule9`), and an unmatched row
+/// aggregates as the empty input (`filtered_rejected`, `unmatched_aggregates_empty`). Without the marker `COUNT(*)`
+/// would count the null extension (`Controls.unfiltered_count_star_counts_the_extension`).
 fn empty_group_safe(aggregate: &AggregateExpr) -> bool {
     use AggregateFunction as A;
     aggregate.order_by.is_empty() && matches!(aggregate.function, A::Count | A::CountStar | A::Sum | A::Average | A::Min | A::Max | A::Every | A::Any

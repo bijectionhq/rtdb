@@ -3089,3 +3089,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   By reading only: both resolutions pass `settle_erased` every visible slice of the versions they erase and no other. A row of another member, masked and never ended here, stays charged by design.
 - fix(adapter-api, fold-persisted, typed)!: a zero that lets a reader conclude something is stated. Nothing was compiled, generated or run.
   Owes the builds of `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-conformance`, `rtdb-fold-persisted` and `rtdb-typed`, the manifest test in `persisted/timeseries_store.rs` that forgets each zone map field, and the reaction debt test in `host/tests/sealed_changes.rs`.
+- verify(plan): new Lean `RTDB.Query.Decorrelate` (rule 9: `matched_of_left_join`, `filtered_rejected`, `rule9`, `unmatched_aggregates_empty`, `present_absent`, `count_absent`, `sum_absent`, `Controls.unfiltered_count_star_counts_the_extension`), cited by `decorrelate::empty_group_safe`/`reflexive_key`. Nothing was elaborated.
+  Owes the Lean build of `RTDB.Query.Decorrelate` and `RTDB.Query.All`.
