@@ -60,13 +60,14 @@ pub enum EndRoute {
     Parked,
     /// Over the fenced segment of a quarantined `Hot` head.
     Disputed,
-    /// Over the fenced segment of a `Hot` head that has room for its End alone.
+    /// Over the fenced segment of a `Hot` head that no writer can park.
     LastHot,
     /// Not from this head: it already ended, or its writer must park first.
     Refused,
 }
 
-/// `last` says that the log admits no seal but the End over the head.
+/// `last` says that no writer can park the head: the log admits no seal but the End over it, or an erase ledger that every
+/// writer of the database reads lost an entry.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match stage {
         Stage::Cold => EndRoute::Parked,

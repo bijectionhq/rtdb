@@ -12,14 +12,18 @@ holds back).
 
 * `a_retired_member_names_nothing_from_before`: from then on no kept root, and no later one, holds a turn that names what
   was read before the erase.
-* `a_root_past_the_lapses_holds_no_old_turn`: a root cut once the old turns lapsed holds none of them, because a writer
-  records every lapse before it cuts. So the wait ends.
+* `a_root_past_the_lapses_holds_no_old_turn`: a root cut after a step recorded every turn that had lapsed at one reading of the
+  clock holds no old turn, if the old turns had lapsed at that reading. So the wait ends.
 * `an_older_root_still_holds_the_turn`, `an_unwidened_turn_names_the_erased_key`, `a_lapsed_turn_stays_without_its_record`:
   one separating case for each guard.
 
-`retire` is `review_images` with `turns_before`, `redeem` is `redeem_local_conflict` and `cut` is a flush after
-`record_lapsed_turns`. Premises, by reading: the writer orders one group of records at a time, so no erase lies between the
-head that issued a turn and the turn's record; a stored turn changes only by leaving; a newer root is cut from the head; the
+`retire` is `review_images` with `turns_before`, `redeem` is `redeem_local_conflict` and `cut` is any root of the head. Only
+a fresh cut of a live writer (`begin_cut` with `FlushStart::Fresh`) and `open_for_checkpoint` record the lapses first, at one
+reading of the clock at the start of that step. A cut that is taken up again was recorded at its earlier reading. A boundary
+root and the root of a parked restore record none. Such a root can hold a lapsed turn, and the review then waits for a later
+root. Premises, by reading: `redeem_local_conflict` gives a turn the position after the head
+that it read, so that head reflects every erase below the turn; the holder, the lapse and the footprint of a stored turn never
+change; a newer root is cut from the head; the
 newest root is always kept.
 -/
 
@@ -53,7 +57,8 @@ def Turn.Clean (turn : Turn) (erase : Nat) : Prop := turn.whole = true ∨ erase
 def widens (erased : List Nat) (decided : Nat) : Bool := erased.any fun e => decide (decided < e)
 
 inductive Step : State → State → Prop
-  | tick (s : State) (later : Int) (forward : s.clock ≤ later) : Step s { s with clock := later }
+  /-- `reservation_now`. Another host can read an earlier time, and then a lapse is only recorded later. -/
+  | tick (s : State) (now : Int) : Step s { s with clock := now }
   | write (s : State) : Step s { s with head := s.head + 1 }
   | erase (s : State) : Step s { s with head := s.head + 1, erased := (s.head + 1) :: s.erased }
   /-- The grant and the lapses that it records share one group. -/
@@ -63,8 +68,7 @@ inductive Step : State → State → Prop
         turns := ⟨s.head + 1, decided, lapse, widens s.erased decided⟩ :: s.turns }
   /-- Turns end: settled, lapsed, or fenced by a restore. -/
   | leave (s : State) (keep : Turn → Bool) : Step s { s with head := s.head + 1, turns := s.turns.filter keep }
-  | cut (s : State) (recorded : ∀ t ∈ s.turns, s.clock < t.lapse) :
-      Step s { s with roots := ⟨s.head, s.turns⟩ :: s.roots }
+  | cut (s : State) : Step s { s with roots := ⟨s.head, s.turns⟩ :: s.roots }
   | collect (s : State) (newest : Root) (rest : List Root) (kept : s.roots = newest :: rest) (keep : Root → Bool) :
       Step s { s with roots := newest :: rest.filter keep }
   | retire (s : State) (erase : Nat) (reflected : erase ∈ s.erased) (newest : Root) (rest : List Root)
@@ -112,7 +116,7 @@ theorem widens_false {erased : List Nat} {decided : Nat} (none : widens erased d
 
 theorem step_inv {s t : State} (inv : Inv s) (step : Step s t) : Inv t := by
   cases step with
-  | tick later forward =>
+  | tick now =>
     exact ⟨inv.issued, inv.below, inv.reflects, inv.named, inv.rootNamed, inv.carried, inv.known, inv.gone⟩
   | write =>
     exact ⟨fun t h => Nat.le_succ_of_le (inv.issued t h),
@@ -171,7 +175,7 @@ theorem step_inv {s t : State} (inv : Inv s) (step : Step s t) : Inv t := by
       fun e h => Nat.le_succ_of_le (inv.reflects e h), fun t h => inv.named t (List.mem_filter.mp h).1, inv.rootNamed,
       fun newest rest roots t h => inv.carried newest rest roots t (List.mem_filter.mp h).1, inv.known,
       fun e h => ⟨fun t g => (inv.gone e h).1 t (List.mem_filter.mp g).1, (inv.gone e h).2⟩⟩
-  | cut recorded =>
+  | cut =>
     refine ⟨inv.issued, ?_, inv.reflects, inv.named, ?_, ?_, inv.known, ?_⟩
     · intro r h
       rcases List.mem_cons.mp h with rfl | old
@@ -243,10 +247,11 @@ theorem a_retired_member_names_nothing_from_before {s t : State} {erase : Nat} (
   · exact Or.inr (now.rootNamed root kept turn held keyed erase (now.known erase retired)
       ((now.gone erase retired).2 root kept turn held))
 
-/-- **A root cut once the old turns lapsed holds none of them.** -/
-theorem a_root_past_the_lapses_holds_no_old_turn {s : State} {erase : Nat}
-    (recorded : ∀ t ∈ s.turns, s.clock < t.lapse)
-    (lapsed : ∀ t ∈ s.turns, t.sequence ≤ erase → t.lapse ≤ s.clock) : ∀ t ∈ s.turns, erase < t.sequence := by
+/-- **A root cut after a step recorded every turn that had lapsed at `read` holds no old turn, once the old turns had lapsed at
+that reading.** -/
+theorem a_root_past_the_lapses_holds_no_old_turn {s : State} {erase : Nat} {read : Int}
+    (recorded : ∀ t ∈ s.turns, read < t.lapse)
+    (lapsed : ∀ t ∈ s.turns, t.sequence ≤ erase → t.lapse ≤ read) : ∀ t ∈ s.turns, erase < t.sequence := by
   intro t held
   rcases Nat.lt_or_ge erase t.sequence with above | within
   · exact above

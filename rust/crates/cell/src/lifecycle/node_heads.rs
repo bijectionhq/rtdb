@@ -3,7 +3,7 @@
 //!
 //! Each [`SealOp`] goes to the half that owns it. A seal that ends or restores a head this node holds `Hot`
 //! parks it first through [`Seats`], then seals from the parked version. A Drop fences the head directly instead when it is
-//! quarantined, or when it cannot park, no Hot install fits and any writer on another node is proved gone. A restore
+//! quarantined, or when it cannot park, no writer can ever park it and any writer on another node is proved gone. A restore
 //! seals a `Cold` head; a `Standing` the seal carries is then committed by the annex CAS on the head it left.
 
 use std::sync::Arc;
@@ -20,8 +20,10 @@ use super::acts::{BirthPlan, Born, Handed, HeadAuthority, PreparedFork, RestoreF
 use super::desk::{HeadView, LostErases};
 use rtdb_cell_records::restore_points::RestorePoints;
 use rtdb_value::coord::{TerminalCut, Version};
+use super::ledger_loss::LedgerReads;
 use super::pool_heads::{PoolHeads, RetireOutcome};
 use super::seats::{Reopening, Rolled, Seats};
+use super::tenure::Permit;
 use crate::PoolLogs;
 use crate::decide::Place;
 use rtdb_cell_due::due::{Disposition, DueSet, EndDisposition, ReportPosition};
@@ -143,10 +145,11 @@ impl HeadAuthority for NodeHeads {
                 })
             }
             SealOp::Drop { expected_version, standing, evidence } => {
+                let ledgers = LedgerReads::of(self.seats.opener());
                 let (expected_version, standing) = if standing.is_quarantined() {
                     (expected_version, standing)
                 } else {
-                    self.heads.rely_for_drop(db, expected_version, &evidence).await?
+                    self.heads.rely_for_drop(db, expected_version, &evidence, ledgers).await?
                 };
                 // A quarantined database has no writer that could drain its instances. Its disposal removes them, once the
                 // End is checked and the masking mark is closed.
@@ -167,19 +170,29 @@ impl HeadAuthority for NodeHeads {
                     match parked {
                         Ok(version) => version,
                         Err(error) => {
-                            // A writer still held can park on a retry, unless it needs a roll and none fits.
-                            let retries = self.seats.held(db).is_some() && error.code != rtdb_log::errors::LOG_EXHAUSTED;
-                            if retries || !self.heads.only_ends(db, expected_version).await.unwrap_or(false) {
+                            // A writer still held can park on a retry, unless it needs a roll and none fits, or its park reads a
+                            // ledger that lost an entry.
+                            let retries = self.seats.held(db).is_some()
+                                && ![rtdb_log::errors::LOG_EXHAUSTED, rtdb_erase_ledger::errors::ERASE_LEDGER].contains(&error.code);
+                            if retries || !self.heads.ends_from_hot(db, expected_version, ledgers).await.unwrap_or(false) {
                                 return Err(error);
                             }
                             // Another node's writer can park until its own advertisement proves it gone: the Drop goes to that node.
-                            if let Some(Place::Writer(writer)) = place
-                                && !self.seats.writer_gone(db, expected_version, writer, self.wall.as_ref()).await?
-                            {
-                                return Err(written_elsewhere(db));
-                            }
+                            let permit = match place {
+                                Some(Place::Writer(writer)) => {
+                                    self.seats.writer_gone(db, expected_version, writer, self.wall.as_ref()).await?
+                                        .ok_or_else(|| written_elsewhere(db))?
+                                }
+                                _ => Permit::Own,
+                            };
                             // No roll, wake or takeover can give this head a segment to park from.
                             self.seats.release(db).await;
+                            // The next order is issued over an epoch that committed nothing. A crash after this seal loses only
+                            // the answer: a retry finds the epoch empty, seals nothing and is told the same epoch.
+                            if self.heads.needs_empty_epoch(db, expected_version, &evidence, ledgers).await? {
+                                let epoch = self.seats.seal_unopened(db, expected_version, permit, &standing).await?;
+                                return Err(self.heads.order_precedes_commits(db, epoch));
+                            }
                             expected_version
                         }
                     }
@@ -187,7 +200,7 @@ impl HeadAuthority for NodeHeads {
                 let due = self.seats.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
                 let successor = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
                 self.seats.report_due(db, ReportPosition::cover(successor), &due).await?;
-                self.heads.drop_selected(db, version, evidence).await
+                self.heads.drop_selected(db, version, evidence, ledgers).await
             }
             SealOp::End { expected_version, decision } => {
                 self.seats.require_hold_drained(db).await?;
@@ -225,6 +238,12 @@ impl HeadAuthority for NodeHeads {
     }
 
     async fn resume_cut(&self, db: Db, expected_version: u64, fence: rtdb_cell_records::standing::SuspensionCut, fence_sealed: Option<&[u8]>) -> Result<super::acts::ResumeCut> {
+        // Only its seat finishes a Resume that has begun, so it does not begin over a ledger that no writer opens on.
+        if let Some(committed) = self.heads.read(db).await?
+            && let Ok(Some(lost)) = LedgerReads::of(self.seats.opener()).lost_entry(db, &committed.head.value).await
+        {
+            return Err(lost);
+        }
         self.seats.resume_cut(db, expected_version, fence, fence_sealed).await
     }
 

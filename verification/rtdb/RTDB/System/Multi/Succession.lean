@@ -38,6 +38,7 @@ inductive EndRoute where
   | parked | disputed | lastHot | refused
   deriving DecidableEq
 
+/-- `last` says that no writer can park the head: only an End fits over it, or no writer of the database can open. -/
 def endRoute (stage : Stage) (quarantined last : Bool) : EndRoute :=
   match stage with
   | .cold => .parked

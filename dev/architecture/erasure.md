@@ -633,12 +633,32 @@ For the customer, a lost entry without a copy means:
 - The files that erase jobs claimed above the frontier stay. They can hold rows that an erase named.
 - No purge of this database is reported complete, the lost one and every later one included, so their deadlines can pass. Tell the customer that these erases are not proven complete, and keep the log and the files: they show what the lost entry covered.
 
-Dropping the database and all its descendants ends the state, but not every database can still be dropped.
-A drop needs a parked head and takes the last root as it stands, so it does not read the ledger:
+Dropping the database and all its descendants ends the state. Drop the descendants first. The drop does not read what the entry said:
 
-- A parked database can be dropped. A read or a timer can wake it at any time, so suspend it first.
-- A serving database can be suspended, and then dropped, while its writer still holds the lost entry in memory. Do not restart that writer, and send no other erase first.
-- A database whose head is hot and that no writer can open cannot be parked, and its drop is refused. A failed wake can leave a parked database like that. RTDB has no way out of that state today, unless a copy of the entry is found.
+- A parked database is suspended and then dropped, as always. No wake makes it hot: a wake checks the ledgers first and refuses with `rtdb.multi/erase-ledger` before it changes the head.
+- A serving database can be suspended and then dropped while its writer still holds the lost entry in memory. Do not restart that writer, and send no other erase first.
+- A database whose head is hot and that no writer can open cannot be suspended. This happens when its writer stops after the loss. Order the drop with the writer epoch of the head and a hold decision without a fence. It can be refused with `writer-epoch-stale`, which tells another epoch: read the holds again and order the drop with that one. The drop waits until the writer is proven gone. [How it ends the head](control-plane.md#drop-at-the-last-head-versions).
+
+These cases still have no way out, unless a copy of the entry is found:
+
+- A restore of the database was committed and is not finished. Every act finishes it first, and that needs a writer.
+- A resume had begun when the entry was lost. Only its own seat finishes it.
+- The keepers of the last segment have no quorum. Then only a declared loss ends the database.
+- The drop decided on `NoInstallation`, and frames that no root covers are unread. Its disposal waits.
+
+The rebuild of a lost fence register suspends an installation before it drops it, so it cannot drop such a database. Order that drop directly.
+
+The drop settles no erase. The outstanding erases stay pending until the disposal has destroyed the keys and files of the database.
+
+### An erase that passes its deadline
+
+A lost entry can hold an erase past its deadline. This is what is told and recorded, here and for every other cause:
+
+- The operator of the cell is told, from seven days before the deadline on. An erase whose own entry is lost pages at once, because its deadline cannot be read. `RtdbErasureNearDeadline` names the issuer and the position. A drop whose disposal is late has `RtdbErasureDropUnreadableLate`.
+- RTDB tells the customer nothing by itself. Their erase status stays `Pending` with its original `erase_by`. Whoever operates the cell has to tell them.
+- A drop, a retry or a repaired entry moves no deadline.
+- If the erase is purged later, the signed receipt carries `erase_by` and `observed`, and `observed` is the later one. No other field says that the deadline was missed, so compare the two.
+- The status of an erase whose own entry is lost is refused with `rtdb.multi/erase-ledger`. It is neither `Purged` nor unknown.
 
 Drop the descendants first: a living one keeps the ledger and its files, and the alert goes on.
 The disposal then waits for a retention hold on the drop, as for every other database. Once it is admitted and nothing is linked to the database, the lost entry holds nothing any more, and the sweep takes the files.

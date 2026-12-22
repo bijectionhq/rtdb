@@ -82,6 +82,26 @@ groups:
         expr: increase(rtdb_erasure_reached_after_purge_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: A row of an erase is still stored although its purge receipt was published, so somebody was told that it is gone
+      - alert: RtdbErasureFramesHeldLate
+        expr: increase(rtdb_erasure_frames_held_late_total{job="rtdb"}[15m]) > 0
+        annotations:
+          summary: A database still has log frames that an erase covers, and the deadline of the erase is near or has passed
+      - alert: RtdbErasureSuspendedSegmentUnread
+        expr: increase(rtdb_erasure_suspended_segment_unread_total{job="rtdb"}[15m]) > 0
+        annotations:
+          summary: A suspended database keeps log frames that an erase covers, and the deadline of the erase is near or has passed
+      - alert: RtdbErasureDropUnreadableLate
+        expr: increase(rtdb_erasure_drop_unreadable_late_total{job="rtdb"}[15m]) > 0
+        annotations:
+          summary: A dropped database is not disposed, and its legal deadline is near, has passed or cannot be read
+      - alert: RtdbErasurePunctureLate
+        expr: increase(rtdb_erasure_puncture_late_total{job="rtdb"}[15m]) > 0
+        annotations:
+          summary: The keys of an erase were destroyed too late for its legal deadline
+      - alert: RtdbErasureReachedPastDeadline
+        expr: increase(rtdb_erasure_reached_past_deadline_total{job="rtdb"}[15m]) > 0
+        annotations:
+          summary: A database still reads a file that an erase condemned, and the deadline of the erase has passed
       - alert: RtdbErasureLedgerShort
         expr: increase(rtdb_erasure_ledger_short_total{job="rtdb"}[1h]) > 0
         annotations:

@@ -1602,7 +1602,7 @@ class ReclamationShellTests(ShellCase):
             ("a drop is refused by the verified step unless its hold decision carries the fence of the suspension",
              "!drop_fence_step(told.fence, told.read, fence, barred)", "false"),
             ("a drop is refused by the verified step unless it names the writer that the suspension froze",
-             "let barred = committed.standing.is_quarantined() || only_ends(&committed.head);", "let barred = true;"),
+             "Some(Unparkable::LostEntry) => suspended.is_none(),", "Some(Unparkable::LostEntry) => true,"),
             ("an ordered drop without a writer epoch is refused before its receipt", "            record.require_writer()?;\n", ""),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))

@@ -32,6 +32,7 @@ use rtdb_value::error::{Anomaly, HEAD_MOVED, Result};
 
 use super::acts::{DropEvidence, SealOutcome};
 use super::incident::excludes_dispute;
+use super::ledger_loss::LedgerReads;
 use super::desk::DropScope;
 use super::move_fence::MoveFence;
 use super::succession::{EndRoute, MoveStep, end_route};
@@ -53,6 +54,8 @@ pub struct Committed {
     pub writer_epoch: u64,
     pub time_micros: Option<i64>,
     pub standing: Standing,
+    /// The head version that the last seal installed. A takeover gives it to its writer epoch, and a roll moves past it.
+    pub sealed_at: u64,
 }
 
 impl Committed {
@@ -149,7 +152,7 @@ pub(super) enum PreparedTerminal {
     Successor { predecessor: u64, evidence: rtdb_cell_records::records::TerminalSealEvidenceRecord },
     Drop { predecessor: u64, database: Db, cut: u64, evidence: super::acts::DropEvidence },
     HeldDrop { predecessor: u64, held: Vec<u8>, sent: Vec<u8>, evidence: DropEvidence },
-    /// A Drop sealed straight from `Hot` at the end a keeper fence recovered: an undisputed one ([`only_ends`]), or one
+    /// A Drop sealed straight from `Hot` at the end a keeper fence recovered: one that no writer can park ([`Unparkable`]), or one
     /// of a quarantined database whose `incident` selects no corroborated held batch of the last segment. `held` is the
     /// last segment's final batch, or `None` if nothing was appended to it. It never says which history of an incident
     /// was honest. The incident can name an earlier segment than the last one.
@@ -277,6 +280,35 @@ pub(super) fn only_ends(head: &Versioned<Head>) -> bool {
             head.seal_over(head.version, &Next::Hot { checkpoint: None, last_allowed: None }),
             Err(Refusal::Exhausted)
         )
+}
+
+/// Why no writer can park a `Hot` head, so that a Drop has to end it directly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Unparkable {
+    /// [`only_ends`].
+    LastVersions,
+    /// An erase ledger that every writer of the database reads lost an entry ([`LedgerReads::lost_entry`]).
+    LostEntry,
+}
+
+/// Refuses where the ledgers cannot be judged: an outage does not end a head that a writer could still park.
+async fn unparkable(db: Db, committed: &Committed, ledgers: LedgerReads<'_>) -> Result<Option<Unparkable>> {
+    if !matches!(&committed.head.value, Head::Hot { .. }) || committed.standing.is_quarantined() { return Ok(None); }
+    if only_ends(&committed.head) { return Ok(Some(Unparkable::LastVersions)); }
+    Ok(ledgers.lost_entry(db, &committed.head.value).await?.map(|_| Unparkable::LostEntry))
+}
+
+/// Whether the order in `evidence` can have been issued before a commit of the writer epoch it names. Without a suspension
+/// nothing else orders the holds it was issued over after the last commit. `tail` is the batch that ends the fenced segment,
+/// and a roll keeps the epoch over the segments before this one.
+fn order_may_precede_commits(
+    committed: &Committed, unparkable: Option<Unparkable>, evidence: &DropEvidence, tail: Option<&BatchSeal>,
+) -> bool {
+    let DropEvidence::Named { record, .. } = evidence else { return false };
+    let read_holds = record.origin.scope_epoch.is_some() || record.holds.fence_told().is_some();
+    unparkable == Some(Unparkable::LostEntry) && read_holds
+        && matches!(committed.standing.writer_admission(), WriterAdmission::Serving { .. })
+        && (tail.is_some() || committed.sealed_at != committed.writer_epoch)
 }
 
 /// The batch `held` encodes, if a keeper quorum corroborates it as a bound of `genesis`'s segment.
@@ -468,7 +500,10 @@ impl PoolHeads {
         } else {
             Standing::read_live(&log, &observed.head).await?
         };
-        Ok(Some(Committed { head: observed.head, writer_epoch: observed.writer_epoch, time_micros: observed.cut.time_micros, standing }))
+        Ok(Some(Committed {
+            head: observed.head, writer_epoch: observed.writer_epoch, time_micros: observed.cut.time_micros, standing,
+            sealed_at: observed.last_seal.0,
+        }))
     }
 
     async fn open_drop(&self, db: Db, head: &Versioned<Head>) -> Result<super::acts::DropEvidence> {
@@ -511,9 +546,10 @@ impl PoolHeads {
         self.open_drop(db, &committed.head).await
     }
 
-    /// Whether a Drop of `db` at `version` must end its `Hot` head directly ([`only_ends`]).
-    pub(super) async fn only_ends(&self, db: Db, version: u64) -> Result<bool> {
-        Ok(self.read(db).await?.is_some_and(|committed| committed.version() == version && only_ends(&committed.head)))
+    /// Whether a Drop of `db` at `version` must end its `Hot` head directly, because no writer can park it.
+    pub(super) async fn ends_from_hot(&self, db: Db, version: u64, ledgers: LedgerReads<'_>) -> Result<bool> {
+        let Some(committed) = self.read(db).await?.filter(|committed| committed.version() == version) else { return Ok(false) };
+        Ok(unparkable(db, &committed, ledgers).await?.is_some())
     }
 
     /// Judges a Drop of `db` over the head at `version`, and marks the suspension it was judged over as relied on. From then
@@ -524,9 +560,10 @@ impl PoolHeads {
     /// freeze. The mark is made after every refusal that is final, so a Drop that left one is refused later only if an
     /// operator ended the suspension, and the mark with it. A quarantined head takes no Resume, and one that [`only_ends`] has
     /// no version left for a mark.
-    pub(super) async fn rely_for_drop(&self, db: Db, version: u64, evidence: &DropEvidence) -> Result<(u64, Standing)> {
+    pub(super) async fn rely_for_drop(&self, db: Db, version: u64, evidence: &DropEvidence, ledgers: LedgerReads<'_>) -> Result<(u64, Standing)> {
         let committed = self.expect(db, version).await?;
-        self.judge_drop(db, version, &committed, evidence)?;
+        let unparkable = unparkable(db, &committed, ledgers).await?;
+        self.judge_drop(db, version, &committed, unparkable, evidence)?;
         if committed.standing.is_quarantined() || only_ends(&committed.head) { return Ok((version, committed.standing)); }
         let next_version = version.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
         let Some(next) = committed.standing.relied_on_by(rtdb_cell_records::records::SuspensionOrder::Drop, next_version)? else {
@@ -538,15 +575,29 @@ impl PoolHeads {
         }
     }
 
-    /// Refuses a Drop whose order was not made over the suspension that stands on `committed`.
-    fn judge_drop(&self, db: Db, version: u64, committed: &Committed, evidence: &DropEvidence) -> Result<()> {
+    /// Refuses a Drop whose order was not made over the suspension that stands on `committed`. A head that no writer can open
+    /// over a lost erase entry takes no suspension, so without one its order names the epoch of the head and no fence.
+    fn judge_drop(
+        &self, db: Db, version: u64, committed: &Committed, unparkable: Option<Unparkable>, evidence: &DropEvidence,
+    ) -> Result<()> {
         let DropEvidence::Named { record, scope, .. } = evidence else { return Ok(()) };
         if *scope != DropScope::observed(version, &committed.standing) { return Err(rtdb_cell_records::standing::quarantined(db)); }
         let (suspended, fence) = match committed.standing.writer_admission() {
             WriterAdmission::Suspended { scope, fence, .. } => (Some(scope.writer_epoch), fence.map(|cut| cut.position)),
             WriterAdmission::Serving { .. } => (None, None),
         };
-        let barred = committed.standing.is_quarantined() || only_ends(&committed.head);
+        // A suspension that stands over a lost entry keeps its own epoch and fence, and an order names those.
+        let barred = committed.standing.is_quarantined() || match unparkable {
+            Some(Unparkable::LastVersions) => true,
+            Some(Unparkable::LostEntry) => suspended.is_none(),
+            None => false,
+        };
+        if unparkable == Some(Unparkable::LostEntry) && suspended.is_none()
+            && (record.origin.scope_epoch.is_some_and(|named| named != committed.writer_epoch)
+                || record.holds.fence_told().is_some_and(|told| told.fence.is_some()))
+        {
+            return Err(self.order_precedes_commits(db, committed.writer_epoch));
+        }
         if record.origin.scope_epoch.is_some_and(|named| !drop_writer_step(named, committed.writer_epoch, suspended, barred)) {
             return Err(rtdb_writer::errors::writer_epoch_stale(
                 &self.log(db).db, suspended.unwrap_or(committed.writer_epoch),
@@ -564,17 +615,42 @@ impl PoolHeads {
         Ok(())
     }
 
-    /// Seals `db`'s Drop over its parked head. A quarantined head, and one that [`only_ends`], ends straight from `Hot`:
+    /// The refusal of an order that [`order_may_precede_commits`]. Nothing was committed under `epoch`, unless an order that
+    /// names it is refused again.
+    pub(super) fn order_precedes_commits(&self, db: Db, epoch: u64) -> Anomaly {
+        rtdb_writer::errors::writer_epoch_stale(&self.log(db).db, epoch, format!(
+            "{db} cannot be opened and so cannot be suspended, and it may have committed after this drop was ordered. Look at its \
+                legal holds again, carry no fence in the decision and order the drop with the writer epoch told here"
+        ))
+    }
+
+    /// Whether [`Self::drop_selected`] would refuse the order in `evidence` because its writer epoch may hold later commits.
+    /// It fences the segment, so its caller has proved the writer gone.
+    pub(super) async fn needs_empty_epoch(&self, db: Db, version: u64, evidence: &DropEvidence, ledgers: LedgerReads<'_>) -> Result<bool> {
+        let committed = self.expect(db, version).await?;
+        let Head::Hot { genesis, .. } = &committed.head.value else { return Ok(false) };
+        let unparkable = unparkable(db, &committed, ledgers).await?;
+        if unparkable != Some(Unparkable::LostEntry) { return Ok(false); }
+        let (_, tail) = fenced_tail(&self.log(db), db, &SegmentRef::new(genesis.clone())).await?;
+        Ok(order_may_precede_commits(&committed, unparkable, evidence, tail.as_ref()))
+    }
+
+    /// Seals `db`'s Drop over its parked head. A quarantined head, and one that no writer can park, ends straight from `Hot`:
     /// at the incident's held batch if a keeper quorum corroborates it on the current segment, else at the end the
     /// keepers' fence recovers. So a quarantined database can always be dropped once its keepers answer, also when a
     /// successor replaced the disputed segment, no quorum holds the held batch, or no operator can name the database.
-    pub(super) async fn drop_selected(&self, db: Db, version: u64, evidence: super::acts::DropEvidence) -> Result<SealOutcome> {
+    ///
+    /// `ledgers` are judged here, on the head that the End compares.
+    pub(super) async fn drop_selected(
+        &self, db: Db, version: u64, evidence: super::acts::DropEvidence, ledgers: LedgerReads<'_>,
+    ) -> Result<SealOutcome> {
         let committed = self.expect(db, version).await?;
-        self.judge_drop(db, version, &committed, &evidence)?;
+        let unparkable = unparkable(db, &committed, ledgers).await?;
+        self.judge_drop(db, version, &committed, unparkable, &evidence)?;
         let selected = DropScope::observed(version, &committed.standing);
         let log = self.log(db);
         let route = end_route(
-            crate::decide::stage(&committed.head.value), matches!(&selected, DropScope::Quarantined { .. }), only_ends(&committed.head),
+            crate::decide::stage(&committed.head.value), matches!(&selected, DropScope::Quarantined { .. }), unparkable.is_some(),
         );
         let (through, prepared, bound) = match (route, &committed.head.value, selected) {
             (EndRoute::Parked, _, _) => {
@@ -599,6 +675,9 @@ impl PoolHeads {
             }
             (EndRoute::LastHot, Head::Hot { genesis, .. }, _) => {
                 let (through, batch) = fenced_tail(&log, db, &SegmentRef::new(genesis.clone())).await?;
+                if order_may_precede_commits(&committed, unparkable, &evidence, batch.as_ref()) {
+                    return Err(self.order_precedes_commits(db, committed.writer_epoch));
+                }
                 let held = batch.map(seal_bytes);
                 (through, PreparedTerminal::HotDrop { predecessor: version, database: db, cut: through.0, held, incident: None, evidence }, batch)
             }
@@ -935,7 +1014,7 @@ impl PoolHeads {
         // published route ends the move, and no End passes a selected Move, so refusing here would keep the mark for good.
         Ok(Some(Committed {
             head: observed.head, writer_epoch: observed.writer_epoch, time_micros: observed.cut.time_micros,
-            standing: fence.standing,
+            standing: fence.standing, sealed_at: observed.last_seal.0,
         }))
     }
 
@@ -1283,7 +1362,7 @@ mod tests {
             name: rtdb_cell_records::name::DatabaseName::parse("fork").unwrap(), record: Disputed::drop_record(77),
             scope: DropScope::Quarantined { version, evidence_digest: mark.evidence_digest },
         };
-        heads.drop_selected(db, version, evidence.clone()).await.unwrap();
+        heads.drop_selected(db, version, evidence.clone(), unmarked()).await.unwrap();
         assert_eq!(heads.selected_drop(db, version + 1).await.unwrap(), evidence);
     }
 
@@ -1478,7 +1557,7 @@ mod tests {
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
         let fault = if lose_after_apply { &store.lose_after_apply } else { &store.armed };
         *fault.lock().unwrap() = Some(logkeeper::head_key(&log.db));
-        heads.drop_selected(db, version, evidence.clone()).await.unwrap();
+        heads.drop_selected(db, version, evidence.clone(), unmarked()).await.unwrap();
         assert!(fault.lock().unwrap().is_none());
         assert!(store.held.lock().unwrap().is_none());
         let head = log.head().await.unwrap();
@@ -1537,6 +1616,132 @@ mod tests {
         assert_eq!(heads.selected_drop(db, head.version.0).await.unwrap(), evidence);
     }
 
+    /// The ledgers of a node that keeps no masking marks, which judges none of them.
+    fn unmarked() -> LedgerReads<'static> {
+        static STORE: std::sync::LazyLock<rtdb_unit_store::unit_store::UnitStore> = std::sync::LazyLock::new(rtdb_unit_store::memory::units);
+        LedgerReads { store: &STORE, domain: "test", marks: None }
+    }
+
+    fn marks(registers: &rtdb_log::terminal_register::Registers) -> rtdb_erase_ledger::erase_ledger::MaskingMarks {
+        rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
+            registers.clone(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()),
+        )
+    }
+
+    /// A lost entry leaves a Hot head that nobody can suspend. The End needs an order that was issued after the last commit:
+    /// over a segment that was written or rolled, no order of its epoch is known to be one.
+    #[tokio::test(start_paused = true)]
+    async fn a_drop_ends_a_hot_head_directly_once_no_writer_can_open_over_a_lost_erase_entry() {
+        use rtdb_cell_records::records::{DropHolds, HoldDecision, HoldStatement};
+
+        for (appended, resealed) in [(false, false), (false, true), (true, false), (true, true)] {
+            let (store, db, log, cold, _) = delayed_end().await;
+            *store.armed.lock().unwrap() = None;
+            let Sealed::Hot { writer, .. } = log.seal_hot_at(cold).await.unwrap() else { panic!() };
+            if appended { commit_two_frames(writer.as_ref()).await; }
+            drop(writer);
+            let heads = PoolHeads::new(Cell::new("cell"), Pool::new("pool"), log.pool(), Arc::new(Local(log.pool())),
+                rtdb_cell_records::registers::Registers::in_memory().control_records());
+            let hot = heads.read(db).await.unwrap().unwrap();
+            assert_eq!(hot.sealed_at, hot.writer_epoch, "a takeover starts its epoch");
+            let order = |epoch, fence| {
+                let mut record = Disputed::drop_record(77);
+                record.origin.scope_epoch = Some(epoch);
+                record.holds = DropHolds::ordered(HoldStatement {
+                    dropped: db, decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_u128(9)), position: 7, fence },
+                }, db).unwrap();
+                DropEvidence::Named {
+                    name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record, scope: DropScope::Ordinary,
+                }
+            };
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+
+            let registers = rtdb_log::terminal_register::Registers::in_memory();
+            let (units, marks) = (rtdb_unit_store::memory::units(), marks(&registers));
+            let ledgers = LedgerReads { store: &units, domain: "test", marks: Some(&marks) };
+            assert!(!heads.ends_from_hot(db, hot.version(), ledgers).await.unwrap());
+            let parkable = heads.drop_selected(db, hot.version(), order(hot.writer_epoch, None), ledgers).await.unwrap_err();
+            assert_eq!(parkable.code, rtdb_writer::errors::WRITER_EPOCH_STALE, "a whole ledger leaves the head to a suspension");
+            assert!(heads.rely_for_drop(db, hot.version(), &order(hot.writer_epoch, None), ledgers).await.is_err());
+
+            crate::test_support::hosted_cell::lose_erase_entry(&registers, "test", db.0, 5).await;
+            assert!(heads.ends_from_hot(db, hot.version(), ledgers).await.unwrap());
+            for (epoch, fence) in [(hot.writer_epoch + 1, None), (hot.writer_epoch, Some(0))] {
+                let stale = heads.drop_selected(db, hot.version(), order(epoch, fence), ledgers).await.unwrap_err();
+                assert_eq!(stale.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
+                assert_eq!(stale.context["writer-epoch"], hot.writer_epoch);
+            }
+            let evidence = order(hot.writer_epoch, None);
+            assert_eq!(heads.rely_for_drop(db, hot.version(), &evidence, ledgers).await.unwrap(), (hot.version(), hot.standing.clone()),
+                "no suspension stands that the Drop could rely on");
+            assert_eq!(heads.needs_empty_epoch(db, hot.version(), &evidence, ledgers).await.unwrap(), appended);
+            if appended {
+                let refused = heads.drop_selected(db, hot.version(), evidence.clone(), ledgers).await.unwrap_err();
+                assert_eq!(refused.code, rtdb_writer::errors::WRITER_EPOCH_STALE, "the epoch holds a commit the order may precede");
+                assert_eq!(log.head().await.unwrap().version.0, hot.version());
+            }
+            if !resealed {
+                // Only a drop that nobody ordered read no holds.
+                let selected = if appended { DropEvidence::Unbound { record: Disputed::drop_record(77) } } else { evidence };
+                heads.drop_selected(db, hot.version(), selected.clone(), ledgers).await.unwrap();
+                assert_eq!(heads.selected_drop(db, hot.version() + 1).await.unwrap(), selected);
+                continue;
+            }
+            // The node sealed an empty segment and stopped before it answered, or a wake that read the ledger before the loss
+            // sealed one and could not open.
+            let Sealed::Hot { writer, .. } = log.seal_hot_decided(&hot.head).await.unwrap() else { panic!() };
+            drop(writer);
+            let moved = heads.drop_selected(db, hot.version(), evidence.clone(), ledgers).await.unwrap_err();
+            assert_eq!(moved.code, rtdb_log::errors::HEAD_MOVED, "the End compares the head that was judged");
+            let fresh = heads.read(db).await.unwrap().unwrap();
+            assert_eq!((fresh.sealed_at, fresh.writer_epoch), (fresh.version(), fresh.version()));
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            assert!(!heads.needs_empty_epoch(db, fresh.version(), &evidence, ledgers).await.unwrap(), "a retry seals nothing more");
+            let told = heads.drop_selected(db, fresh.version(), evidence, ledgers).await.unwrap_err();
+            assert_eq!(told.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
+            assert_eq!(told.context["writer-epoch"], fresh.writer_epoch);
+            heads.drop_selected(db, fresh.version(), order(fresh.writer_epoch, None), ledgers).await.unwrap();
+        }
+    }
+
+    /// An erase wake seats a writer under a suspension, and the ledger can lose an entry then. The suspension admitted no other
+    /// commit, so the epoch and the fence that it froze stay the ones an order names.
+    #[tokio::test(start_paused = true)]
+    async fn a_lost_erase_entry_leaves_the_order_to_the_suspension_that_stands() {
+        let (store, db, log, cold, _) = delayed_end().await;
+        *store.armed.lock().unwrap() = None;
+        let cut = SuspensionCut { head_position: 0, head_version: cold.0, time_micros: None, frame_digest: None };
+        let suspended = Standing::default()
+            .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") }, cut, None).unwrap();
+        log.compare_control_annex(log.head().await.unwrap(), suspended.encode().unwrap()).await.unwrap();
+        let parked = log.head().await.unwrap();
+        let Sealed::Hot { writer, .. } = log.seal_hot_decided(&parked).await.unwrap() else { panic!() };
+        drop(writer);
+        let heads = PoolHeads::new(Cell::new("cell"), Pool::new("pool"), log.pool(), Arc::new(Local(log.pool())),
+            rtdb_cell_records::registers::Registers::in_memory().control_records());
+        let hot = heads.read(db).await.unwrap().unwrap();
+        assert_ne!(hot.writer_epoch, 0);
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        let registers = rtdb_log::terminal_register::Registers::in_memory();
+        let (units, marks) = (rtdb_unit_store::memory::units(), marks(&registers));
+        let ledgers = LedgerReads { store: &units, domain: "test", marks: Some(&marks) };
+        crate::test_support::hosted_cell::lose_erase_entry(&registers, "test", db.0, 5).await;
+        let order = |epoch| {
+            let mut record = Disputed::drop_record(77);
+            record.origin.scope_epoch = Some(epoch);
+            DropEvidence::Named {
+                name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record, scope: DropScope::Ordinary,
+            }
+        };
+        let unfrozen = heads.drop_selected(db, hot.version(), order(hot.writer_epoch), ledgers).await.unwrap_err();
+        assert_eq!(unfrozen.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
+        assert_eq!(unfrozen.context["writer-epoch"], 0);
+        let (marked, _) = heads.rely_for_drop(db, hot.version(), &order(0), ledgers).await.unwrap();
+        assert_eq!(marked, hot.version() + 1);
+        assert!(!heads.needs_empty_epoch(db, marked, &order(0), ledgers).await.unwrap());
+        heads.drop_selected(db, marked, order(0), ledgers).await.unwrap();
+    }
+
     /// Rewrites `log`'s stored head at `version`, as if that many head writes had preceded it.
     async fn advance_head(store: &DelayedPut, log: &DatabaseLog, version: HeadVersion) {
         let key = logkeeper::head_key(&log.db);
@@ -1571,16 +1776,16 @@ mod tests {
 
             let rollable = HeadVersion(u64::MAX - 3);
             advance_head(&store, &log, rollable).await;
-            assert!(!heads.only_ends(db, rollable.0).await.unwrap());
-            let refused = heads.drop_selected(db, rollable.0, evidence.clone()).await.unwrap_err();
+            assert!(!heads.ends_from_hot(db, rollable.0, unmarked()).await.unwrap());
+            let refused = heads.drop_selected(db, rollable.0, evidence.clone(), unmarked()).await.unwrap_err();
             assert_eq!(refused.code, rtdb_database::errors::DATABASE_NOT_HELD);
 
             let last = HeadVersion(u64::MAX - 2);
             advance_head(&store, &log, last).await;
-            assert!(heads.only_ends(db, last.0).await.unwrap());
+            assert!(heads.ends_from_hot(db, last.0, unmarked()).await.unwrap());
             let roll = log.seal(last, Next::Hot { checkpoint: None, last_allowed: None }).await;
             assert!(matches!(roll, Err(WriteError::Definite(Refusal::Exhausted))));
-            heads.drop_selected(db, last.0, evidence.clone()).await.unwrap();
+            heads.drop_selected(db, last.0, evidence.clone(), unmarked()).await.unwrap();
 
             let head = log.head().await.unwrap();
             assert_eq!(head.version, HeadVersion(u64::MAX - 1));
@@ -1702,7 +1907,7 @@ mod tests {
                 _ => *disputed.world.store.armed.lock().unwrap() = key,
             }
             let heads = disputed.heads(1);
-            heads.drop_selected(db, disputed.version, evidence.clone()).await.unwrap();
+            heads.drop_selected(db, disputed.version, evidence.clone(), unmarked()).await.unwrap();
             assert!(disputed.world.store.held.lock().unwrap().is_none(), "the reply {reply}");
 
             let (head, bytes, batch) = disputed.selected().await;
@@ -1743,7 +1948,7 @@ mod tests {
         drop(writer);
         let disputed = Disputed::record(world, db, log, segment, vec![3]).await;
         Disputed::silence().await;
-        disputed.heads(1).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77))).await.unwrap();
+        disputed.heads(1).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77)), unmarked()).await.unwrap();
         let (head, _, batch) = disputed.selected().await;
         assert_eq!((head.value.recorded(), batch), (disputed.segment.genesis.predecessor_end(), None));
     }
@@ -1758,7 +1963,7 @@ mod tests {
         let disputed = Disputed::record(world, db, log, segment, seals[0].clone()).await;
         Disputed::silence().await;
         let evidence = DropEvidence::Unbound { record: Disputed::drop_record(77) };
-        disputed.heads(2).drop_selected(db, disputed.version, evidence.clone()).await.unwrap();
+        disputed.heads(2).drop_selected(db, disputed.version, evidence.clone(), unmarked()).await.unwrap();
         let (head, _, batch) = disputed.selected().await;
         assert_eq!(batch.unwrap().last, Lsn(2));
         assert_eq!(disputed.heads(1).selected_drop(db, head.version.0).await.unwrap(), evidence);
@@ -1775,7 +1980,7 @@ mod tests {
         disputed.log.maintenance.fence(&disputed.segment).await.unwrap();
         assert_eq!(disputed.head_version().await, disputed.version, "a fence alone ends nothing");
 
-        disputed.heads(2).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77))).await.unwrap();
+        disputed.heads(2).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77)), unmarked()).await.unwrap();
         assert_eq!(disputed.selected().await.2.unwrap().last, Lsn(2));
     }
 
@@ -1790,8 +1995,8 @@ mod tests {
         let (first, second) = (disputed.heads(1), disputed.heads(2));
         let orders = [77, 78].map(|micros| disputed.evidence(Disputed::drop_record(micros)));
         let (one, two) = tokio::join!(
-            first.drop_selected(db, disputed.version, orders[0].clone()),
-            second.drop_selected(db, disputed.version, orders[1].clone()),
+            first.drop_selected(db, disputed.version, orders[0].clone(), unmarked()),
+            second.drop_selected(db, disputed.version, orders[1].clone(), unmarked()),
         );
         let (winner, refused) = match (one, two) {
             (Ok(_), Err(refused)) => (&orders[0], refused),
@@ -1812,7 +2017,7 @@ mod tests {
         let heads = disputed.heads(2);
         let evidence = disputed.evidence(Disputed::drop_record(77));
 
-        let live = heads.drop_selected(db, disputed.version, evidence.clone()).await.unwrap_err();
+        let live = heads.drop_selected(db, disputed.version, evidence.clone(), unmarked()).await.unwrap_err();
         assert_eq!(live.code, rtdb_cell_records::errors::WRITER_NOT_SILENT);
         assert_eq!(disputed.head_version().await, disputed.version);
         drop(writer);
@@ -1821,19 +2026,19 @@ mod tests {
         let mut other = evidence.clone();
         let DropEvidence::Named { scope: DropScope::Quarantined { evidence_digest, .. }, .. } = &mut other else { panic!() };
         *evidence_digest = [9; 32];
-        let refused = heads.drop_selected(db, disputed.version, other).await.unwrap_err();
+        let refused = heads.drop_selected(db, disputed.version, other, unmarked()).await.unwrap_err();
         assert_eq!(refused.code.name, rtdb_value::error::WRITER_QUARANTINED);
 
-        let stale = heads.drop_selected(db, disputed.version - 1, evidence.clone()).await.unwrap_err();
+        let stale = heads.drop_selected(db, disputed.version - 1, evidence.clone(), unmarked()).await.unwrap_err();
         assert_eq!(stale.code, rtdb_log::errors::HEAD_MOVED);
 
         let mut retired = Disputed::drop_record(77);
         retired.origin.scope_epoch = Some(heads.read(db).await.unwrap().unwrap().writer_epoch + 1);
-        let retired = heads.drop_selected(db, disputed.version, disputed.evidence(retired)).await.unwrap_err();
+        let retired = heads.drop_selected(db, disputed.version, disputed.evidence(retired), unmarked()).await.unwrap_err();
         assert_eq!(retired.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
         assert_eq!(disputed.head_version().await, disputed.version);
 
-        heads.drop_selected(db, disputed.version, evidence).await.unwrap();
+        heads.drop_selected(db, disputed.version, evidence, unmarked()).await.unwrap();
     }
 
     /// A suspension parks the head, which moves its epoch. The drop names the epoch that was frozen.
@@ -1851,7 +2056,7 @@ mod tests {
         record.origin.scope_epoch = Some(parked.writer_epoch);
         let refused = heads.drop_selected(db, parked.version(), DropEvidence::Named {
             name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record, scope: DropScope::Ordinary,
-        }).await.unwrap_err();
+        }, unmarked()).await.unwrap_err();
         assert_eq!(refused.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
         assert_eq!(refused.context["writer-epoch"], parked.writer_epoch, "the refusal names the epoch to suspend");
     }
@@ -1877,11 +2082,11 @@ mod tests {
                 name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record, scope: DropScope::Ordinary,
             }
         };
-        let moved = heads.drop_selected(db, parked.version(), order(parked.writer_epoch + 1)).await.unwrap_err();
+        let moved = heads.drop_selected(db, parked.version(), order(parked.writer_epoch + 1), unmarked()).await.unwrap_err();
         assert_eq!(moved.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
         assert_eq!(moved.context["writer-epoch"], 0, "the refusal names the suspended scope");
         assert_eq!((&moved.context["pool"], &moved.context["cell"]), (&log.db.pool.name.as_str().into(), &log.db.cell.as_str().into()));
-        let unfrozen = heads.drop_selected(db, parked.version(), order(parked.writer_epoch)).await.unwrap_err();
+        let unfrozen = heads.drop_selected(db, parked.version(), order(parked.writer_epoch), unmarked()).await.unwrap_err();
         assert_eq!(unfrozen.code, rtdb_writer::errors::WRITER_EPOCH_STALE, "the suspension froze another epoch than the head's");
         // The decision was taken over an earlier suspension, or over none, and its order names the epoch that is frozen now.
         let decided = |fence| {
@@ -1893,9 +2098,9 @@ mod tests {
             DropEvidence::Named { name, record, scope }
         };
         for fence in [None, Some(1)] {
-            let stale = heads.drop_selected(db, parked.version(), decided(fence)).await.unwrap_err();
+            let stale = heads.drop_selected(db, parked.version(), decided(fence), unmarked()).await.unwrap_err();
             assert_eq!(stale.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
-            assert!(heads.rely_for_drop(db, parked.version(), &decided(fence)).await.is_err());
+            assert!(heads.rely_for_drop(db, parked.version(), &decided(fence), unmarked()).await.is_err());
         }
         // A refused Drop leaves the suspension to the caller that began it. One that was judged keeps it, before the end is
         // sealed, so a Resume cannot come between.
@@ -1909,12 +2114,12 @@ mod tests {
         let refused = heads.read(db).await.unwrap().unwrap();
         assert_eq!(refused.version(), parked.version(), "a refused Drop writes nothing");
         assert!(resumable(&refused.standing));
-        let (version, standing) = heads.rely_for_drop(db, parked.version(), &decided(Some(0))).await.unwrap();
+        let (version, standing) = heads.rely_for_drop(db, parked.version(), &decided(Some(0)), unmarked()).await.unwrap();
         assert_eq!(version, parked.version() + 1);
         assert!(!resumable(&standing));
         assert_eq!(heads.read(db).await.unwrap().unwrap().standing, standing);
-        assert_eq!(heads.rely_for_drop(db, version, &decided(Some(0))).await.unwrap(), (version, standing), "a repeat writes nothing");
-        heads.drop_selected(db, version, decided(Some(0))).await.unwrap();
+        assert_eq!(heads.rely_for_drop(db, version, &decided(Some(0)), unmarked()).await.unwrap(), (version, standing), "a repeat writes nothing");
+        heads.drop_selected(db, version, decided(Some(0)), unmarked()).await.unwrap();
         assert_eq!(heads.selected_drop(db, version + 1).await.unwrap(), decided(Some(0)));
     }
 
@@ -1977,7 +2182,7 @@ mod tests {
         } if retired_through == version + 2));
 
         Disputed::silence().await;
-        disputed.heads(1).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77))).await.unwrap();
+        disputed.heads(1).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77)), unmarked()).await.unwrap();
         assert!(matches!(disputed.log.head().await.unwrap().value, Head::End { .. }));
     }
 
@@ -1995,7 +2200,7 @@ mod tests {
         assert_eq!(disputed.log.head().await.unwrap(), marked);
 
         Disputed::silence().await;
-        disputed.heads(2).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77))).await.unwrap();
+        disputed.heads(2).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77)), unmarked()).await.unwrap();
         assert!(matches!(disputed.log.head().await.unwrap().value, Head::End { .. }));
     }
 
@@ -2058,7 +2263,7 @@ mod tests {
         assert!(heads.read(db).await.unwrap().unwrap().standing.is_quarantined());
         let evidence = disputed.evidence(Disputed::drop_record(77));
         Disputed::silence().await;
-        heads.drop_selected(db, disputed.version, evidence.clone()).await.unwrap();
+        heads.drop_selected(db, disputed.version, evidence.clone(), unmarked()).await.unwrap();
         let (head, _, batch) = disputed.selected().await;
         assert_eq!((head.value.recorded(), batch), (Lsn(2), None));
         assert_eq!(heads.selected_drop(db, head.version.0).await.unwrap(), evidence);
@@ -2074,7 +2279,7 @@ mod tests {
         let disputed = Disputed::record(world, db, log, segment, seals[1].clone()).await;
         assert_eq!(disputed.version, version.0 + 2);
         Disputed::silence().await;
-        disputed.heads(1).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77))).await.unwrap();
+        disputed.heads(1).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77)), unmarked()).await.unwrap();
         assert_eq!(disputed.selected().await.0.value.recorded(), Lsn(2));
     }
 
@@ -2089,7 +2294,7 @@ mod tests {
         rival.chain = [9; 32];
         let disputed = Disputed::report(world, db, log, segment, Some(seal_bytes(rival)), seals[1].clone()).await;
         Disputed::silence().await;
-        disputed.heads(1).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77))).await.unwrap();
+        disputed.heads(1).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77)), unmarked()).await.unwrap();
         assert!(disputed.selected().await.2.unwrap().reseals(&BatchSeal::decode(&seals[1]).unwrap()));
     }
 
@@ -2111,13 +2316,13 @@ mod tests {
         let evidence = disputed.evidence(Disputed::drop_record(77));
 
         disputed.world.keepers.stop(KeeperId(3));
-        let split = heads.drop_selected(db, disputed.version, evidence.clone()).await.unwrap_err();
+        let split = heads.drop_selected(db, disputed.version, evidence.clone(), unmarked()).await.unwrap_err();
         assert_eq!(split.code, rtdb_log::errors::REFUSED_UNAVAILABLE);
         assert_eq!(disputed.head_version().await, disputed.version);
 
         disputed.world.keepers.restart(KeeperId(3));
         Disputed::silence().await;
-        heads.drop_selected(db, disputed.version, evidence).await.unwrap();
+        heads.drop_selected(db, disputed.version, evidence, unmarked()).await.unwrap();
         assert!(disputed.selected().await.2.unwrap().reseals(&honest));
     }
 
@@ -2185,7 +2390,7 @@ mod tests {
         let disputed = Disputed::record(world, db, log, segment, seal_bytes(sent)).await;
         disputed.world.keepers.stop(KeeperId(3));
         Disputed::silence().await;
-        disputed.heads(1).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77))).await.unwrap();
+        disputed.heads(1).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77)), unmarked()).await.unwrap();
         let batch = disputed.selected().await.2.unwrap();
         assert_eq!((batch.previous_last, batch.last), (Lsn(1), Lsn(2)));
         assert!(!batch.reseals(&sent));

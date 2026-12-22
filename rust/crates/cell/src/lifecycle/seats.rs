@@ -469,24 +469,39 @@ impl Seats {
         serving.writer().matches_observed_head(observed, writer_epoch)
     }
 
-    /// Whether the `Hot` head of `db` at `version` names `writer` and one exact read of that writer's own advertisement
-    /// proves it gone. A live, unreadable or unverifiable writer is not gone.
+    /// The permit to seal over the `Hot` head of `db` at `version` that names `writer`, if one exact read of that writer's own
+    /// advertisement proves it gone. A live, unreadable or unverifiable writer is not gone.
     pub(super) async fn writer_gone(
         &self, db: Db, version: u64, writer: KeyDigest, wall: &dyn logkeeper_contract::effects::WallClock,
-    ) -> Result<bool> {
-        let Some(observed) = self.observe(db).await? else { return Ok(false) };
-        let Some(subject) = HotWriter::bound(&self.log(db), &observed.head) else { return Ok(false) };
+    ) -> Result<Option<Permit>> {
+        let Some(observed) = self.observe(db).await? else { return Ok(None) };
+        let Some(subject) = HotWriter::bound(&self.log(db), &observed.head) else { return Ok(None) };
         let deadline = DispatchBudget::standard(self.own.monotonic());
         let NamedWriter::Absent(absence) =
             Membership::exact_writer_standing(&self.records, &self.cell, self.pool(), subject, wall, &deadline).await
         else {
-            return Ok(false);
+            return Ok(None);
         };
-        let gone = absence.names(version, writer);
-        if gone {
-            absence.trace_nomination();
+        if !absence.names(version, writer) { return Ok(None); }
+        absence.trace_nomination();
+        Ok(Some(Permit::from(&absence)))
+    }
+
+    /// Installs an empty segment over the `Hot` head of `db` at `version`, which no writer can open, and answers its epoch.
+    /// The capability is dropped, so nothing is ever committed under that epoch. The seal compares the head judged here.
+    pub(super) async fn seal_unopened(&self, db: Db, version: u64, permit: Permit, standing: &Standing) -> Result<u64> {
+        let observed = self.observe(db).await?.ok_or_else(no_head)?;
+        let log = self.log(db);
+        log.require_not_moving(&observed.head).await.map_err(log_error)?;
+        let found = Standing::read_live(&log, &observed.head).await?;
+        found.require_unquarantined(db)?;
+        found.require_not_resuming()?;
+        if observed.head.version.0 != version || found != *standing {
+            return Err(head_moved(db, "the head its Drop was judged at changed"));
         }
-        Ok(gone)
+        let over = self.seal_over(db, &observed.head, permit)?;
+        let sealed = self.seal_hot(db, over, &observed.head, None).await?.map_err(|refusal| seat_refused(db, refusal))?;
+        Ok(sealed.into_head().version.0)
     }
 
     /// Releases any writer this node still holds for `db` once the head left its tenure or was quarantined, under the

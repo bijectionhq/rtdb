@@ -14,6 +14,7 @@ pub mod desk;
 pub mod dispute;
 pub mod equivocation;
 mod incident;
+mod ledger_loss;
 pub(crate) mod move_fence;
 pub mod node_heads;
 pub mod placement;

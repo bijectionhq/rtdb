@@ -34,6 +34,15 @@ pub struct HostedCell {
     collection: Arc<crate::erasure_bridge::DomainCollection>,
     /// The clock the cell's keyrings and masking marks are leased on.
     lease: Arc<ManualLeaseClock>,
+    /// Where the domain keeps its masking marks.
+    marks: rtdb_log::terminal_register::Registers,
+}
+
+/// Marks an erase of `db` at `at` that its ledger in `domain` does not hold, as if the entry had been lost.
+pub async fn lose_erase_entry(registers: &rtdb_log::terminal_register::Registers, domain: &str, db: Uuid, at: u64) {
+    let marks = rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::new(registers.objects());
+    marks.open_masking_mark(domain, rtdb_store::register::Db(db)).await.unwrap();
+    marks.advance_masking_mark(domain, rtdb_store::register::Db(db), at, None, 1).await.unwrap();
 }
 
 impl HostedCell {
@@ -100,8 +109,9 @@ impl HostedCell {
                 objects: ObjectRetirement::new(Arc::new(retirement)),
             },
         ));
+        let marks = rtdb_log::terminal_register::Registers::in_memory();
         let masking_marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
-            rtdb_log::terminal_register::Registers::in_memory(), domain.as_str().to_owned(),
+            marks.clone(), domain.as_str().to_owned(),
             Arc::clone(units.keys().clock()),
         );
         let opener = DatabaseOpener::new(OpenerParts {
@@ -125,7 +135,7 @@ impl HostedCell {
         let store = Arc::clone(opener.store());
         let logs = CellLogs::new(opener, jobs, store).with_limits(LIMITS);
         logs.set_keeper_interval(0, 1);
-        Self { memory, buffers: logs.storage().buffers(), logs, collection, lease }
+        Self { memory, buffers: logs.storage().buffers(), logs, collection, lease, marks }
     }
 
     /// The same cell, whose writers opened from here on run under the cell bound `erase_inflight`.
@@ -133,13 +143,18 @@ impl HostedCell {
         let logs = self.logs.with_storage(self.logs.storage().clone().with_erase_inflight(erase_inflight));
         Self {
             memory: Arc::clone(&self.memory), buffers: Arc::clone(&self.buffers), logs, collection: Arc::clone(&self.collection),
-            lease: Arc::clone(&self.lease),
+            lease: Arc::clone(&self.lease), marks: self.marks.clone(),
         }
     }
 
     /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
     pub fn past_lease(&self) {
         self.lease.advance(L_KEY);
+    }
+
+    /// Makes the erase ledger of `db_id` lack an entry that its mark counts ([`lose_erase_entry`]).
+    pub async fn lose_erase_entry(&self, db_id: Uuid, at: u64) {
+        lose_erase_entry(&self.marks, self.storage().domain_name(), db_id, at).await;
     }
 
     /// Moves the lease clock on by `by`.

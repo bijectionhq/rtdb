@@ -254,7 +254,7 @@ class HistoryShellTests(ShellCase):
             ("masking reads reject both a prepared suffix and a missing marked entry",
              "positions.truncate(count);", ""),
             ("masking reads reject both a prepared suffix and a missing marked entry",
-             "Counted::Missing => {\n            Err(corrupt(", "Counted::Missing => {\n            Ok(Vec::from("),
+             "Counted::Missing => Err(short_of(issuer, through)),", "Counted::Missing => Ok(positions),"),
             ("both fresh capture and remasking use the marked ledger prefix",
              "(Some(marks), Some(read)) => marks.committed(store, *db, read, before, positions).await?,",
              "(Some(_), Some(_)) => positions,"),

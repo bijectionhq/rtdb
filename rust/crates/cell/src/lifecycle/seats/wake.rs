@@ -1,6 +1,7 @@
 //! Seats a writer or rolls its segment.
 
 use super::*;
+use super::super::ledger_loss::LedgerReads;
 
 impl Seats {
     /// Seals `db`'s head at `expected_version` to `Hot{me}` and opens its writer under the grant `next_standing`
@@ -37,7 +38,12 @@ impl Seats {
             self.release(db).await;
         }
         let current = self.observe(db).await?.ok_or_else(no_head)?;
-        self.log(db).require_not_moving(&current.head).await.map_err(log_error)?;
+        let log = self.log(db);
+        let ledgers = LedgerReads::of(self.databases.opener());
+        let (moving, lost_entry) = logkeeper_contract::effects::join2(
+            log.require_not_moving(&current.head), ledgers.lost_entry(db, &current.head.value),
+        ).await;
+        moving.map_err(log_error)?;
         // The grant was judged from this standing. Another one, such as a quarantine its old writer recorded, is a fact
         // nobody judged for this seat.
         if Standing::read_live(&self.log(db), &current.head).await? != *next_standing {
@@ -50,8 +56,10 @@ impl Seats {
         if let Place::Ended { .. } = decide::place(&current.head, self.me, &self.pool) {
             return Err(ended(db));
         }
+        // No writer opens over a lost entry, so a seal here would leave a parked head Hot with no writer to park it again.
+        // Nothing else is decided by this read. The open judges every other state, and puts a lost mark back.
+        if let Ok(Some(lost)) = lost_entry { return Err(lost); }
         let over = self.seal_over(db, &current.head, permit)?;
-        let log = self.log(db);
         // The log checks a `Cold` head's checkpoint against the root bytes it names before it seals `Hot` over
         // it, and the parking node, which alone cached them, may be gone.
         if let Head::Cold(..) = &current.head.value {
@@ -342,5 +350,63 @@ impl Seats {
             Standing::read_live(&self.log(db), &observed.head).await?.require_unquarantined(db)?;
         }
         Ok((observed.head.version, found))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_cell_due::due_store::DueStore;
+    use uuid::Uuid;
+    use crate::{residency::Residency, test_support::hosted_cell::HostedCell};
+    use super::super::movement::tests::TestDatabases;
+
+    /// No writer opens over a lost entry. A parked head stays parked, where a Suspend and a Drop need no writer, and a Hot head
+    /// keeps its epoch. A Drop of the Hot head installs one empty segment and no writer.
+    #[tokio::test]
+    async fn a_wake_over_a_lost_erase_entry_is_refused_before_it_moves_the_head() {
+        for hot in [false, true] {
+            let cell = HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(10))).with_scoped_heads();
+            let db = Db(Uuid::from_u128(0x70a));
+            cell.create(db.0).await;
+            if hot { drop(cell.writer(db.0, 1).await); }
+            cell.lose_erase_entry(db.0, 5).await;
+            let log = cell.logs().observer(db.0);
+            let before = log.observe_head().await.unwrap();
+            let standing = Standing::read_live(&log, &before.head).await.unwrap();
+            let seats = Seats::new(SeatsParts {
+                cell: Cell::new("cell"),
+                pool: Pool::new("pool"),
+                node: NodeId::new("node-2"),
+                me: [2; 32],
+                own: cell.logs().observer_pool(),
+                databases: Arc::new(TestDatabases::of(&cell)),
+                registers: DueStore::in_memory(),
+                residency: Arc::new(Residency::new(8, 4)),
+            });
+            let permit = match &before.head.value {
+                Head::Hot { writer, .. } => Permit::Absent { version: before.head.version.0, writer: *writer },
+                _ => Permit::Own,
+            };
+            let refused = seats.seat(db, before.head.version.0, permit, 0, &standing).await.err().expect("no writer opens");
+            assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASE_LEDGER);
+            assert_eq!(log.observe_head().await.unwrap().head, before.head, "the head is untouched");
+            assert!(seats.held(db).is_none());
+            if !hot { continue; }
+
+            let stale = seats.seal_unopened(db, before.head.version.0 - 1, permit, &standing).await.err().expect("another head");
+            assert_eq!(stale.code, rtdb_log::errors::HEAD_MOVED);
+            let epoch = tokio::time::timeout(Duration::from_secs(30), async {
+                loop {
+                    if let Ok(epoch) = seats.seal_unopened(db, before.head.version.0, permit, &standing).await { return epoch; }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            }).await.expect("the seal lands once the absent writer is silent");
+            let after = log.observe_head().await.unwrap();
+            assert_eq!((after.writer_epoch, after.last_seal.0, after.head.version.0), (epoch, epoch, epoch));
+            assert!(epoch > before.writer_epoch);
+            assert_eq!(Standing::read_live(&log, &after.head).await.unwrap(), standing);
+            assert!(seats.held(db).is_none(), "nothing can append to the empty segment");
+        }
     }
 }

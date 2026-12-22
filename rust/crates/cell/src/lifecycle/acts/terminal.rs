@@ -83,7 +83,13 @@ impl LifecycleActs {
     pub async fn drop_database(&self, db: Db, name: &DatabaseName, record: DropRecord, scope: DropScope) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        self.heads.settle_standing_restore(db).await?;
+        self.heads.settle_standing_restore(db).await.map_err(|error| {
+            if error.code != rtdb_erase_ledger::errors::ERASE_LEDGER { return error; }
+            Anomaly::from_code(error.code, format!(
+                "{db} has a committed restore that is not finished, and no writer can finish it because an erase ledger it reads lost an \
+                    entry. The drop cannot end the head that this restore hides"
+            ))
+        })?;
         let (version, lsn, current) = self.heads.read_standing(db).await?;
         let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
         if let Standing::Ended(TerminalDecision::Dropped { end_position }) = current {

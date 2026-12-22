@@ -283,12 +283,16 @@ impl MaskingMarks {
         Ok(MaskingMarkRegisters::new(self.registers.objects()).masking_mark(&self.domain, Db(db)).await?.map(|mark| mark.value).unwrap_or_default())
     }
 
-    /// Reads an erase status from the committed prefix, using the live mark before opening the entry.
+    /// Reads an erase status from the committed prefix, using the live mark before opening the entry. `None` says that no erase
+    /// was committed at `position`. A ledger that lost an entry cannot say so, and refuses.
     pub async fn committed_entry(&self, store: &UnitStore, issuer: Uuid, position: u64) -> Result<Option<Entry>> {
         retirement::require_entry(store, &self.domain, issuer, position).await?;
         match self.read(issuer).await?.erase {
             Some(through) if through == position => entry(store, &self.domain, issuer, position).await.map(Some),
-            Some(through) if through > position => written_entry(store, &self.domain, issuer, position).await,
+            Some(through) if through > position => match written_entry(store, &self.domain, issuer, position).await? {
+                Some(entry) => Ok(Some(entry)),
+                None => lost_entry(store, &self.domain, self, issuer).await?.map_or(Ok(None), Err),
+            },
             _ => Ok(None),
         }
     }
@@ -715,10 +719,29 @@ fn committed_prefix(mut positions: Vec<u64>, issuer: Uuid, mark: MaskingMark, re
             Ok(positions)
         }
         Counted::Retired => Err(retirement::erase_retired()),
-        Counted::Missing => {
-            Err(corrupt(format!("The erase ledger of {issuer} is missing an entry at or below its masking mark {through}")))
-        }
+        Counted::Missing => Err(short_of(issuer, through)),
     }
+}
+
+fn short_of(issuer: Uuid, through: u64) -> Anomaly {
+    corrupt(format!("The erase ledger of {issuer} is missing an entry at or below its masking mark {through}"))
+}
+
+/// The refusal of every reader of `issuer`'s ledger where it lacks an entry that its mark counts, so that no writer whose
+/// chain reaches it can open. `None` says nothing about a mark that was lost: the writer that opens may put it back. No other
+/// error of these reads is answered as a lost entry. A database that never erased costs one read. The mark is read before the
+/// listing, so the listing holds each entry that the mark counts.
+pub async fn lost_entry(store: &UnitStore, domain: &str, marks: &MaskingMarks, issuer: Uuid) -> Result<Option<Anomaly>> {
+    let mark = marks.read(issuer).await?;
+    if mark.erase.is_none() { return Ok(None); }
+    let (retired, positions) = retained_positions(store, domain, issuer).await?;
+    let mark = mark.over(retired);
+    let Some(through) = mark.erase else { return Ok(None) };
+    let (frontier, finished) = (retirement::through(retired), retirement::entries(retired));
+    Ok(match counted(&positions, through, mark.entries, frontier, finished) {
+        Counted::Missing => Some(short_of(issuer, through)),
+        Counted::First(_) | Counted::Retired => None,
+    })
 }
 
 /// What a reader without masking marks takes of a ledger: nothing of an empty one. It cannot tell which entries of any other
@@ -2598,6 +2621,7 @@ mod tests {
         assert_eq!(naming_table(&store, "test", root, &docs, 0, 7).await.unwrap(), Some(vec![]), "these erases name no table");
         assert_eq!(naming_table(&store, "test", root, &docs, 0, 9).await.unwrap(), None, "no entry stands at 9 yet");
         assert!(active_erases(&store, "test", Some(&marks), root).await.unwrap().short.is_none());
+        assert!(lost_entry(&store, "test", &marks, root).await.unwrap().is_none());
         assert!(reader(fork).refresh(&[fork, root], limit, AncestorMarks::Fresh).await.unwrap().closes(&[5; 32]));
 
         raw.remove(&entry_key("test", root, 5).unwrap()).await;
@@ -2619,6 +2643,14 @@ mod tests {
         let active = active_erases(&store, "test", Some(&marks), root).await.unwrap();
         assert_eq!(active.listed.to_vec(), [3, 7]);
         refused(active.short.expect("the erase at 5 may be owed"));
+        refused(lost_entry(&store, "test", &marks, root).await.unwrap().expect("no writer of this chain opens"));
+        for unknown in [5, 6] {
+            refused(marks.committed_entry(&store, root, unknown).await.unwrap_err());
+        }
+        assert!(marks.committed_entry(&store, root, 3).await.unwrap().is_some());
+        assert!(lost_entry(&store, "test", &marks, fork).await.unwrap().is_none(), "the fork's own ledger is whole");
+        let unmarked = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        assert!(lost_entry(&store, "test", &unmarked, root).await.unwrap().is_none(), "a lost mark is the opening writer's to put back");
     }
 
     /// Retired entries are no longer listed, and a member's resolution is an entry like any other. Neither makes a read
@@ -2647,6 +2679,7 @@ mod tests {
         assert!(read().await.unwrap().closes(&[5; 32]), "its object may still be stored");
         raw.remove(&entry_key("test", member, 3).unwrap()).await;
         assert!(read().await.unwrap().closes(&[7; 32]), "and it may be gone");
+        assert!(lost_entry(&store, "test", &marks, member).await.unwrap().is_none(), "a retired entry is not lost");
         raw.remove(&entry_key("test", member, 5).unwrap()).await;
         assert_eq!(read().await.unwrap_err().code, crate::errors::ERASE_LEDGER);
         retirement::tests::plant(&store, "test", member, Some(retired(3, 1)), retired(5, 2)).await;

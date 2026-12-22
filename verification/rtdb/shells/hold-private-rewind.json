@@ -92,7 +92,7 @@
         "rust/crates/cell/src/lifecycle/acts/terminal.rs"
       ],
       "require": {
-        "a drop settles a pending restore under its turn before it reads the head": "let\\s+_turn\\s+=\\s+tenancy\\.lock_turn\\(\\)\\.await;\\s+self\\.heads\\.settle_standing_restore\\(db\\)\\.await\\?;\\s+let\\s+\\(version,\\s+lsn,\\s+current\\)\\s+=\\s+self\\.heads\\.read_standing\\(db\\)\\.await\\?;",
+        "a drop settles a pending restore under its turn before it reads the head": "let\\s+_turn\\s+=\\s+tenancy\\.lock_turn\\(\\)\\.await;\\s+self\\.heads\\.settle_standing_restore\\(db\\)\\.await\\.map_err\\(\\|error\\|\\s+\\{[^;]*?return\\s+error;\\s+\\}\\s+Anomaly::from_code\\(error\\.code,[^;]*?\\}\\)\\?;\\s+let\\s+\\(version,\\s+lsn,\\s+current\\)\\s+=\\s+self\\.heads\\.read_standing\\(db\\)\\.await\\?;",
         "a declared loss settles a pending restore under the turn before it judges the head": "let\\s+\\(version,\\s+lsn,\\s+current\\)\\s+=\\s+self\\.loss_standing\\(db,\\s+name,\\s+\\&evidence\\)\\.await\\?;[\\s\\S]*?Err\\(error\\)\\s+if\\s+error\\.code\\s+==\\s+rtdb_log::errors::REFUSED_BUSY\\s+=>\\s+\\{[\\s\\S]*?let\\s+_turn\\s+=\\s+tenancy\\.lock_turn\\(\\)\\.await;\\s+if\\s+let\\s+Err\\(unsettled\\)\\s+=\\s+self\\.heads\\.settle_standing_restore\\(db\\)\\.await\\s+\\{\\s+return\\s+Err\\(match\\s+self\\.heads\\.give_up_lost_restore\\(db,\\s+evidence\\)\\.await\\?\\s+\\{\\s+true\\s+=>\\s+crate::decide::restore_given_up\\(name\\.as_str\\(\\),\\s+db\\),\\s+false\\s+=>\\s+unsettled,\\s+\\}\\);\\s+\\}\\s+self\\.heads\\.read_standing\\(db\\)\\.await"
       }
     },

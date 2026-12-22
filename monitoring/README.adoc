@@ -269,6 +269,26 @@ The error log names the database, what holds it and who keeps the root. In `dama
 |A pass or a review of an erase failed, or lost against other writes, although the deadline is less than seven days away, has passed or cannot be read. The error log names the database as `issuer`, the deadline and the code of the last error. Remove what the code names: a reader or a fork that still holds erased data, a recovery copy that is behind, or a keeper or key home that does not answer.
 |`RtdbErasureNearDeadline`
 
+|`rtdb_erasure_frames_held_late_total`
+|From one margin before the deadline of an erase on, a database still has log frames at or before it. The error log names the database and what holds them.
+|`RtdbErasureFramesHeldLate`
+
+|`rtdb_erasure_suspended_segment_unread_total`
+|A suspended database has not dropped a log segment that holds an erase open within the margin of its deadline.
+|`RtdbErasureSuspendedSegmentUnread`
+
+|`rtdb_erasure_drop_unreadable_late_total`
+|The disposal of a dropped database is unfinished within seven days of its legal deadline, after it, or while that deadline cannot be read.
+|`RtdbErasureDropUnreadableLate`
+
+|`rtdb_erasure_puncture_late_total`
+|The key punctures of an erase landed too late for every key lease to end by its deadline. The error log names the erase, its deadline and the time.
+|`RtdbErasurePunctureLate`
+
+|`rtdb_erasure_reached_past_deadline_total`
+|An object that an erase condemned is still read by a live database after the deadline. The error log names both.
+|`RtdbErasureReachedPastDeadline`
+
 |`rtdb_erasure_ledger_short_total`
 |A collection pass met an erase ledger that lacks an entry, or its masking mark, although no disposal sweeps it. An erase can be owed that nothing names.
 Every pass counts it again, and the files that the erase jobs of that database claimed are kept until it ends.

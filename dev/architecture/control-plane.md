@@ -1679,3 +1679,12 @@ A Park that still fails, or that fails between its fence and its root, releases 
 A segment without a fence quorum still needs a declared loss.
 Disposal certifies only the last segment from the selected batch.
 Earlier generations that no root or archive covers keep the disposal open and paged, until they can be [given up](erasure.md#a-dropped-database-with-an-unread-range).
+
+An [erase ledger that lost an entry](erasure.md#an-erase-ledger-that-lost-an-entry) leaves a Hot head without a Park in the same way, because no writer opens.
+`LedgerReads::lost_entry` compares the count in the masking mark with the listed entries, so it opens no entry and replays no log.
+`PoolHeads::drop_selected` runs it on the head that the End compares, and any error of that read refuses the Drop.
+Such a head cannot be suspended, so its order names the head's own epoch, with no fence in the hold decision.
+The Drop takes that order only if nothing was committed under the epoch.
+Otherwise `Seats::seal_unopened` installs an empty segment and drops its writer, and the Drop is refused with the new epoch (`writer-epoch-stale`).
+Read the holds again and order the drop with that epoch.
+A suspension that already stands keeps its own rules: the order names the suspended epoch and its fence.
