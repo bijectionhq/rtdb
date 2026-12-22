@@ -7,7 +7,8 @@
     "rust/crates/value/src/order.rs",
     "rust/crates/lang/src/value_ops.rs",
     "rust/crates/lang/src/functions/comparison.rs",
-    "rust/crates/query-operators/src/keys/batch.rs"
+    "rust/crates/query-operators/src/keys/batch.rs",
+    "rust/crates/typed/src/filter.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -26,9 +27,23 @@
     "proof::production::compared_words": "rust/crates/value/src/truth.rs",
     "proof::production::constant_words": "rust/crates/value/src/truth.rs",
     "proof::production::within_words": "rust/crates/value/src/truth.rs",
-    "proof::production::absent_equality": "rust/crates/value/src/truth.rs"
+    "proof::production::absent_equality": "rust/crates/value/src/truth.rs",
+    "proof::production::holds_partial": "rust/crates/value/src/truth.rs"
   },
   "controls": {
+    "unordered_operands_are_equal": {
+      "defect": "A NaN operand satisfies every comparison, so x = NaN holds.",
+      "mutate": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "find": "        None => matches!(relation, Relation::NotEq),",
+        "replace": "        None => true,"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "holds_partial",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "join_null_matches_null": {
       "defect": "Join keys put NULL with NULL, so an inner join pairs absent keys.",
       "mutate": [{

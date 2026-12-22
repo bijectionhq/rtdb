@@ -3138,6 +3138,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Open: a declared lineage loss that no stamp can repair keeps its drain (`dev/architecture/control-plane.md`, "Open operator decision").
 - fix(writer): every upload of a writer that can hold a row has a claim that ends. Without keeper time an upload is refused, where it used to be claimed for as long as the writer lived. Nothing was compiled or run.
   Owes the tests of `rtdb-writer` (new: `every_claim_on_an_upload_that_can_hold_a_row_has_an_end`; changed callers of `publication_pages` and `retirement_owners_leased`), its restore, park and boundary suites, and the simulations of `rtdb-host`. A job root is now an error, not an unleased root, while the keepers answer no time.
+- verify(typed,value): typed `Compare::holds_partial` is the verified `rtdb_value::truth::holds_partial` (spec `admits_partial`, linked to Lean `Relational.Comparison.holdsPartial` by `link_holds_partial`). Nothing was compiled, proved or run.
+  Owes Verus `three_valued` (+1 control), link `--area three_valued` (+1 control), the rtdb-typed unit tests (predicate floats).
 - verify(query): `ROW_NUMBER` is verified `window_target::row_number` (spec `numbers`: `lower + number == index + 1`), linked to Lean `Aggregates.rowNumber` by `link_numbers`; `window.rs` calls it. Nothing was compiled, proved or run.
   Owes Verus `window_target` (+1 control), link `--area window_target` (+1 control), the rtdb-query-operators unit tests and SQL window tests.
 - fix(erasure): a root that names an archived run is never certified as collected. Nothing was compiled or run.

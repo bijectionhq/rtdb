@@ -516,6 +516,8 @@
       "holds": null,
       "comparison": null,
       "compared": "RTDB.Query.Relational.decided",
+      "admits_partial": null,
+      "holds_partial": "RTDB.Query.Relational.Comparison.holdsPartial",
       "membership": "RTDB.Query.Relational.membership",
       "absent_rule": null,
       "absent_equality": "RTDB.Query.Operators.absentEquality",
