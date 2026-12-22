@@ -76,6 +76,14 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "an entry whose census moment cannot be read is refused": "if let Some\\(EntryBatch::Application\\(tx\\)\\) = EntryBatch::read\\(sections, facts\\)\\? \\{\\s*return Ok\\(Some\\(tx\\.census_moment\\(\\)\\)\\);\\s*\\}[\\s\\S]*?share_transaction\\(transaction\\.as_ref\\(\\), facts\\)\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/writer/append.rs"
       ],
       "require": {

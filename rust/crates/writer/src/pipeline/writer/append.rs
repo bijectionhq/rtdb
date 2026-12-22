@@ -1405,6 +1405,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_entry_without_a_readable_census_moment_is_refused_under_a_fence() {
+        struct Issued;
+        #[async_trait::async_trait]
+        impl crate::CensusFenceReader for Issued {
+            async fn read(&self, _: &rtdb_store::register::Cell, _: rtdb_store::register::Db) -> Result<Option<i64>> {
+                Ok(Some(i64::MAX))
+            }
+        }
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let first = authority.next;
+        authority.census_fence_reader = Some(Arc::new(Issued));
+        // A dependency qualifier belongs to a transaction batch, and this entry has none.
+        let mut write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        write.entry.sections = rtdb_history::Entry::new(vec![rtdb_value::schema::Framed::encode(
+            &rtdb_fold_persisted::history::custody_edep::CustodyEdep(1),
+        ).unwrap()]).unwrap();
+        assert!(matches!(authority.prepare(vec![write]).await,
+            Err(AttemptError::BeforeAppend(error)) if error.code == rtdb_tx::errors::ENTRY_METADATA));
+        assert_eq!(authority.next, first);
+    }
+
+    #[tokio::test]
     async fn each_send_takes_the_bound_the_cell_allows_at_that_send() {
         use std::sync::atomic::{AtomicI64, Ordering};
         use logkeeper_contract::{BoxFuture, CellId, ReadResult};

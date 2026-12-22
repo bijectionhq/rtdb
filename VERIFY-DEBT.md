@@ -3256,3 +3256,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Risk: the lost range rests on replaced in-process keepers that refuse or disown the old segment. A keeper that answered for it would make the disposal wait instead.
 - verify(format): an insertion into the row trie loses, repeats and misplaces no row. Nothing was compiled or run.
   Owes Verus `trie_insert` (new) and `iid_partition` (the split now also says that its tree is sound; control `swap_child_positions` expects one more failure), and the tests of `rtdb-format`, among them `trie_contracts`, and of `rtdb-fold-persisted`.
+- fix(cell, writer): a restore fails while the timers of its restored head cannot be read, and an entry whose census moment cannot be read is refused. Nothing was compiled, proved or run.
+  Owes the tests of `rtdb-cell` and `rtdb-writer` (new: `a_restore_does_not_answer_over_timers_whose_head_it_cannot_read`, `an_entry_without_a_readable_census_moment_is_refused_under_a_fence`) and the shells `inherited-restore` and `group-commit` with their new mutants.

@@ -1440,6 +1440,11 @@ class WriterShellTests(ShellCase):
             "self.erasure_reader.current().has_unresolved(), self.settled_prefix().is_ok(),",
             ("false, self.settled_prefix().is_ok(),", "self.erasure_reader.current().has_unresolved(), true,"))
         self.check_rejected_replacements(
+            "group-commit", "an entry whose census moment cannot be read is refused",
+            "if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts)? {",
+            ("if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts).ok().flatten() {",),
+        )
+        self.check_rejected_replacements(
             "group-commit", "a burst that drained resolves the family erase it met",
             "pending.is_none() && Box::pin(database.erasure_work().resolve_after_burst()).await", ("pending.is_none()",))
         self.check_rejected_replacements(

@@ -3301,6 +3301,7 @@ invariant NoDeadlineOutlivesItsRow {
     -- An append that was not written takes back the timers it armed, and a fire that found its event ended takes back its fired entry.
     -- Every deadline that the live head names has a timer, in every order of events and after any crash.
     -- A publication arms the timer before the head names the deadline, a parked restore included.
+    -- A parked restore is answered only after the pool's timers and fired entries were reconciled with the restored head; if that head cannot be read, the restore fails and its retry reconciles them.
     -- Every arm writes the timer's register, also where the timer already stands.
     -- A timer is cleared only at the write it was listed at, for a head that was read after the listing and does not name the deadline.
     -- That head was moved before the clear, or its read showed that no publication was pending.

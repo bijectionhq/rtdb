@@ -107,7 +107,14 @@ impl Seats {
             return Ok(None);
         };
         let local = self.log(db);
-        if local.head().await.is_ok_and(|head| head.pool == local.db.pool && !matches!(head.value, Head::End { .. })) {
+        // An earlier attempt can have stopped between the restored head and its timers. A head that cannot be read now says
+        // nothing of them, so the retry fails and asks again. Only an ended, removed or moved database owes no timer here.
+        let serves = match local.head().await {
+            Ok(head) => head.pool == local.db.pool && !matches!(head.value, Head::End { .. }),
+            Err(Refusal::NotFound) => false,
+            Err(error) => return Err(log_error(error)),
+        };
+        if serves {
             self.reconcile_restored_row_deadlines(db).await?;
             self.arm_restored_row_expiry(db).await?;
         }
@@ -146,14 +153,15 @@ impl Seats {
         Ok(Some((kept, receipt)))
     }
 
+    /// Brings the pool's timers and fired entries in step with the restored head. The restore is answered only after it.
     async fn reconcile_restored_row_deadlines(&self, db: Db) -> Result<()> {
         use rtdb_cell_due::due_runner::row_deadlines::{StoredCopies, reconcile_restored};
         use rtdb_log::deadline::RowDeadlineHead;
 
         let log = self.log(db);
         let stored = StoredCopies::list(&self.registers, &self.pool, db).await?;
-        let Ok(head) = log.head().await else { return Ok(()) };
-        if let Ok(RowDeadlineHead::Open(roots)) = log.read_row_deadline_head(&head).await {
+        let head = log.head().await.map_err(log_error)?;
+        if let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&head).await.map_err(log_error)? {
             // A writer that opened the database since arms a timer before the head names it.
             let stored = if RowDeadlineHead::from_head(&head).is_ok() { stored } else { StoredCopies::default() };
             reconcile_restored(
@@ -251,5 +259,34 @@ impl Seats {
             readable_floor: ReadableFloor { system_time_micros: floor.0, history_window_secs: window.as_secs() },
             restorable: RestorableRange { from_micros: range.from.0, through_micros: range.through.0 },
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_cell_due::due_store::DueStore;
+    use uuid::Uuid;
+    use crate::{residency::Residency, test_support::hosted_cell::HostedCell};
+    use super::super::movement::tests::TestDatabases;
+
+    #[tokio::test]
+    async fn a_restore_does_not_answer_over_timers_whose_head_it_cannot_read() {
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10))).with_scoped_heads();
+        let db = Db(Uuid::from_u128(0x70a));
+        cell.create(db.0).await;
+        let seats = Seats::new(SeatsParts {
+            cell: Cell::new("cell"),
+            pool: Pool::new("pool"),
+            node: NodeId::new("node-2"),
+            me: [2; 32],
+            own: cell.logs().observer_pool(),
+            databases: Arc::new(TestDatabases::of(&cell)),
+            registers: DueStore::in_memory(),
+            residency: Arc::new(Residency::new(8, 4)),
+        });
+        seats.reconcile_restored_row_deadlines(db).await.expect("a readable head reconciles its timers");
+        let unread = seats.reconcile_restored_row_deadlines(Db(Uuid::from_u128(0x70b))).await;
+        assert!(unread.is_err(), "no head was read, so nothing is known of its timers");
     }
 }

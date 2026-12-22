@@ -1513,17 +1513,22 @@ pub(super) use recovery::{Serving, claim_head, opened_from};
 pub(super) use append::{AppendFailed, Appended, Authority, Prepared, Sending, Sent};
 pub(crate) use submitted::Append;
 
+/// The earliest census moment `record` and `sections` commit at, which the append holds to the census fence it read. A
+/// transaction that cannot be read has no known moment, so it refuses.
 pub fn record_min_census_moment(
     record: &Record, sections: &rtdb_history::Entry, facts: &dyn rtdb_format::log_record::RecordFacts,
 ) -> Result<Option<Timestamp>> {
     let projection = rtdb_format::log_record::record_projection(record, facts)?;
-    if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts).ok().flatten() {
+    if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts)? {
         return Ok(Some(tx.census_moment()));
     }
-    Ok(projection.transactions().iter().filter_map(|transaction| {
-        let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(transaction.as_ref(), facts).ok()?;
-        Some(tx.census_moment())
-    }).min())
+    let mut earliest = None;
+    for transaction in projection.transactions() {
+        let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(transaction.as_ref(), facts)?;
+        let moment = tx.census_moment();
+        earliest = Some(earliest.map_or(moment, |held: Timestamp| held.min(moment)));
+    }
+    Ok(earliest)
 }
 
 /// The append attempt failure that the deadline port shares with its caller.

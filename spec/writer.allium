@@ -1621,6 +1621,7 @@ entity CensusFencedAppend {
     earliest_commit_time: Integer
     appended: Boolean
 
+    -- A batch whose earliest commit time cannot be read is refused: it is not known to lie at or above the fence.
     invariant NoDecisionBelowTheCheckedCensusFence {
         appended implies earliest_commit_time >= checked_fence_time
     }

@@ -94,6 +94,7 @@
         "rust/crates/cell/src/lifecycle/seats/restore.rs"
       ],
       "require": {
+        "a restore answers only after the restored head's timers were reconciled": "let serves = match local\\.head\\(\\)\\.await \\{[\\s\\S]*?Err\\(Refusal::NotFound\\) => false,\\s*Err\\(error\\) => return Err\\(log_error\\(error\\)\\),\\s*\\};\\s*if serves \\{\\s*self\\.reconcile_restored_row_deadlines\\(db\\)\\.await\\?;[\\s\\S]*?async fn reconcile_restored_row_deadlines\\(&self, db: Db\\) -> Result<\\(\\)> \\{[\\s\\S]*?let head = log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*if let RowDeadlineHead::Open\\(roots\\) = log\\.read_row_deadline_head\\(&head\\)\\.await\\.map_err\\(log_error\\)\\? \\{",
         "public restore retry returns the retained proof and marker": "let\\s+Some\\(recorded\\)\\s*=\\s*reader\\.recorded_restore\\(retry_digest\\)\\.await\\?\\s*else\\s*\\{[\\s\\S]*?let\\s+proof\\s*=\\s*scope\\s*\\.proof\\s*\\.ok_or_else\\(\\|\\|\\s*Anomaly::from_code\\(rtdb_cell_records::errors::RESTORE_SCOPE,\\s*\"The\\s+recorded\\s+restore\\s+has\\s+no\\s+cut\\s+evidence\"\\)\\)\\?;[\\s\\S]*?proof,\\s*marker:\\s*recorded\\.marker,"
       }
     },
