@@ -565,7 +565,7 @@ class ProtocolsShellTests(ShellCase):
         law = "parking keeps the exact fenced segment before exposing the park"
         keep = ("self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, "
                 "&seat.segment(), end).await?;")
-        fence = ("let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),\n"
+        fence = ("let fenced = RecoveredEnd::of(seat.log.verifier.as_ref(), &seat.segment(),\n"
                  "                seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;")
         mark = "seat.stand().mark_fenced();"
         self.check_rejected_replacements(
@@ -578,8 +578,8 @@ class ProtocolsShellTests(ShellCase):
              keep.replace("end).await?;", "Lsn(0)).await?;")),
         )
         self.check_rejected_replacements(
-            "seal-evidence", law, "if fenced != end {\n                return Err(tail_moving());\n            }",
-            ("", "if fenced < end {\n                return Err(tail_moving());\n            }"),
+            "seal-evidence", law, "if fenced.end() != end {\n                return Err(tail_moving());\n            }",
+            ("", "if fenced.end() < end {\n                return Err(tail_moving());\n            }"),
         )
 
     def test_terminal_recovery_checks_exact_kept_evidence(self):

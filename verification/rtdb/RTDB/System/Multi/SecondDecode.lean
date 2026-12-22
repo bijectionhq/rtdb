@@ -664,7 +664,7 @@ retained frame bytes above its root verbatim (`image_export`, `ImageRecord.batch
 an image reads the same physical rows from the image instead of the keeper.
 RootPublish has two more: the root object it publishes carries the same encoded section
 (`durable_roots::RootRef::encode`, `ImportedRoot::encode`), and a parked head carries those root bytes
-(`RootRef::park`, `Next::Park`); `RootNamed::Publication` resolves a publication from the root object
+(`CutRoot::park`, `Next::Park`); `RootNamed::Publication` resolves a publication from the root object
 without the frame.
 This decoder reads the frame's copy and checks its root identity against the anchor, which the opened
 image (that root object) supplies; the publication's frontier is checked against nothing else.

@@ -8,11 +8,11 @@
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
         "rust/crates/*/src/**/test_support/**/*.rs",
-        "rust/crates/fold-persisted/src/durable_roots.rs",
+        "rust/crates/log/src/parked_root.rs",
         "rust/crates/log/src/scoped_head/annex_records.rs"
       ],
       "forbid": {
-        "only RootRef::park builds the seal that parks a head": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bNext::Park \\{(?![^{}]*\\.\\.)"
+        "only a parked root builds the seal that parks a head": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bNext::Park \\{(?![^{}]*\\.\\.)"
       }
     },
     {
@@ -23,12 +23,11 @@
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
         "rust/crates/*/src/**/test_support/**/*.rs",
-        "rust/crates/fold-persisted/src/durable_roots.rs",
-        "rust/crates/writer/src/pipeline/park.rs",
-        "rust/crates/writer/src/pipeline/restore.rs"
+        "rust/crates/log/src/parked_root.rs",
+        "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "forbid": {
-        "only a park and the two restores park on a root": "\\broot\\s*\\.\\s*park\\("
+        "only the writer's cut root makes a parked root": "\\bParkedRoot::cut\\("
       }
     },
     {
@@ -100,13 +99,18 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/durable_roots.rs"
+        "rust/crates/log/src/parked_root.rs"
       ],
       "require": {
-        "a park names the bytes, the end and the floor of one cut root": "pub\\s+fn\\s+park\\(\\&self,\\s+chain:\\s+Digest32\\)\\s+\\->\\s+Result<Next>\\s+\\{\\s+let\\s+root\\s+=\\s+ColdRoot::Root\\(self\\.clone\\(\\)\\)\\.encode\\(\\)\\?;\\s+Ok\\(Next::Park\\s+\\{\\s+root,\\s+through:\\s+self\\.through,\\s+chain,\\s+last_masking:\\s+self\\.last_masking\\s+\\}\\)\\s+\\}"
+        "a recovered end is what a checked fence certificate gives": "let \\(end, chain\\) = fenced_end\\(verifier, segment, certificate\\)\\?;\\s+Ok\\(Self \\{ segment: segment\\.id, base: segment\\.genesis\\.base, end, chain \\}\\)",
+        "a fence gives a compared end only where the image admits it": "pub fn compared\\(self, image: &ImageEnd\\) -> Option<ComparedEnd> \\{\\s+image\\.admits_end\\(self\\.segment, self\\.base, self\\.end, &self\\.chain\\)\\s+\\.then_some\\(ComparedEnd \\{ through: self\\.end, chain: self\\.chain \\}\\)\\s+\\}",
+        "a restore gives a compared end only where the seal that holds its record names it": "let seal = self\\.segments\\.seal_holding\\(segment, at\\)\\.await\\?;\\s+if seal\\.previous_last != previous \\|\\| seal\\.last != at \\|\\| seal\\.chain != chain \\{ return Ok\\(None\\); \\}\\s+Ok\\(Some\\(\\(ComparedEnd \\{ through: at, chain \\}, seal\\)\\)\\)",
+        "a parked root ends at its compared end": "pub fn cut\\(root: Bytes, through: Lsn, last_masking: Lsn, end: ComparedEnd\\) -> Option<Self> \\{\\s+\\(through == end\\.through\\)\\.then_some\\(Self \\{ root, last_masking, end \\}\\)\\s+\\}",
+        "the seal of a park names the bytes, the end and the floor of its parked root": "Next::Park \\{ root: self\\.root, through: self\\.end\\.through, chain: self\\.end\\.chain, last_masking: self\\.last_masking \\}"
       },
       "forbid": {
-        "no second place there builds a park": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bNext::Park \\{(?! root, through: self\\.through, chain, last_masking: self\\.last_masking \\})(?![^{}]*\\.\\.)"
+        "two comparisons make a compared end": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:(?<!struct )(?<!impl )\\bComparedEnd \\{(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){3}",
+        "only a test names an end that was not compared": "(?<!#\\[cfg\\(any\\(test, feature = \"test-fixtures\"\\)\\)\\]\\n)    pub fn assumed\\("
       }
     },
     {
@@ -150,7 +154,12 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "a park's root is cut from a folded head whose rows are all in files, once its pages are written": "pub\\(super\\)\\s+async\\s+fn\\s+cut_root\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+state\\s+=\\s+self\\.database\\.require_prefix\\(\\)\\?;\\s+let\\s+through\\s+=\\s+state\\.stream\\.version\\(end\\)\\?;\\s+let\\s+head\\s+=\\s+state\\.transactions\\.head\\(\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+Cover::Complete\\(covered\\)\\s+=\\s+head\\.coverage\\(through\\)\\?\\.root\\s+else\\s+\\{\\s+return\\s+Err\\(unflushed\\(\\)\\)\\s+\\};\\s+if\\s+!head\\.live\\(\\)\\.last_writes\\(\\)\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(unflushed\\(\\)\\);\\s+\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+image\\s+=\\s+RootImage::write\\(\\&catalog,\\s+\\&since,\\s+end,\\s+\\&publication\\)\\.await\\?;\\s+let\\s+root_publish\\s+=\\s+image\\.publish\\(covered,\\s+told,\\s+end,\\s+\\&meta,\\s+\\&chain,\\s+reader_lease_floor,\\s+writer_history_floor\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.database\\.flush_read\\(\\)\\.register_pending\\(writer_epoch,\\s+\\&root_publish,\\s+prepared\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(RootRef\\s+\\{\\s+history:\\s+self\\.database\\.flush_read\\(\\)\\.root_checkpoint\\(end\\)\\?,\\s+root_publish,\\s+through:\\s+end,\\s+last_masking,"
+        "a park's root is cut from a folded head whose rows are all in files, once its pages are written": "pub\\(super\\)\\s+async\\s+fn\\s+cut_root\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+state\\s+=\\s+self\\.database\\.require_prefix\\(\\)\\?;\\s+let\\s+through\\s+=\\s+state\\.stream\\.version\\(end\\)\\?;\\s+let\\s+head\\s+=\\s+state\\.transactions\\.head\\(\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+Cover::Complete\\(covered\\)\\s+=\\s+head\\.coverage\\(through\\)\\?\\.root\\s+else\\s+\\{\\s+return\\s+Err\\(unflushed\\(\\)\\)\\s+\\};\\s+if\\s+!head\\.live\\(\\)\\.last_writes\\(\\)\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(unflushed\\(\\)\\);\\s+\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+image\\s+=\\s+RootImage::write\\(\\&catalog,\\s+\\&since,\\s+end,\\s+\\&publication\\)\\.await\\?;\\s+let\\s+root_publish\\s+=\\s+image\\.publish\\(covered,\\s+told,\\s+end,\\s+\\&meta,\\s+\\&chain,\\s+reader_lease_floor,\\s+writer_history_floor\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.database\\.flush_read\\(\\)\\.register_pending\\(writer_epoch,\\s+\\&root_publish,\\s+prepared\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(CutRoot\\(RootRef\\s+\\{\\s+history:\\s+self\\.database\\.flush_read\\(\\)\\.root_checkpoint\\(end\\)\\?,\\s+root_publish,\\s+through:\\s+end,\\s+last_masking,",
+        "a cut root parks on its own bytes, end and floor": "pub\\(super\\) fn park\\(&self, end: rtdb_log::ComparedEnd\\) -> Result<rtdb_log::ParkedRoot> \\{\\s+let root = rtdb_fold_persisted::durable_roots::ColdRoot::Root\\(self\\.0\\.clone\\(\\)\\)\\.encode\\(\\)\\?;\\s+rtdb_log::ParkedRoot::cut\\(root, self\\.through, self\\.last_masking, end\\)"
+      },
+      "forbid": {
+        "one place makes a cut root": "(?:(?<!struct )\\bCutRoot\\((?!RootRef\\);)[\\s\\S]*){2}",
+        "a parked root is made in one place there": "(?:\\bParkedRoot::cut\\([\\s\\S]*){2}"
       }
     },
     {
@@ -158,11 +167,7 @@
         "rust/crates/writer/src/pipeline/park.rs"
       ],
       "require": {
-        "a park cuts its root, fences, and compares the recovered end and chain with its own fold before it can seal": "let\\s+end\\s+=\\s+self\\.database\\.require_prefix\\(\\)\\?\\.head;(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:root|end)\\b(?!\\s*=\\s*self\\.database\\.(?:require_prefix\\(\\)\\?\\.head;|flush_writer\\(\\)\\.cut_root)))[\\s\\S])*?let\\s+root\\s+=\\s+self\\.database\\.flush_writer\\(\\)\\.cut_root\\(writer_epoch,\\s+end,\\s+chain,\\s+last_masking,\\s+history_floor,\\s+lane,\\s+Vec::new\\(\\)\\)\\.await\\?;(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:root|end)\\b(?!\\s*=\\s*self\\.database\\.(?:require_prefix\\(\\)\\?\\.head;|flush_writer\\(\\)\\.cut_root)))[\\s\\S])*?let\\s+\\(fenced,\\s+recovered\\)\\s+=\\s+fenced_end\\(seat\\.log\\.verifier\\.as_ref\\(\\),\\s+\\&seat\\.segment\\(\\),\\s+seat\\.log\\.maintenance\\.fence\\(\\&seat\\.segment\\(\\)\\)\\.await\\.map_err\\(write_anomaly\\)\\?\\)\\?;(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:root|end)\\b(?!\\s*=\\s*self\\.database\\.(?:require_prefix\\(\\)\\?\\.head;|flush_writer\\(\\)\\.cut_root)))[\\s\\S])*?if\\s+fenced\\s+!=\\s+end\\s+\\{\\s+return\\s+Err\\(tail_moving\\(\\)\\);\\s+\\}(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:root|end)\\b(?!\\s*=\\s*self\\.database\\.(?:require_prefix\\(\\)\\?\\.head;|flush_writer\\(\\)\\.cut_root)))[\\s\\S])*?if\\s+!self\\.database\\.require_prefix\\(\\)\\?\\.consumed\\(\\)\\.admits_end\\(segment\\.id,\\s+segment\\.genesis\\.base,\\s+end,\\s+\\&recovered\\)\\s+\\{\\s+return\\s+Err\\((?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:root|end)\\b(?!\\s*=\\s*self\\.database\\.(?:require_prefix\\(\\)\\?\\.head;|flush_writer\\(\\)\\.cut_root)))[\\s\\S])*?Ok\\(ColdParked\\s+\\{\\s+due,\\s+root,\\s+chain:\\s+recovered,\\s+owes_maintenance,\\s+recorded,\\s+admission\\s+\\}\\)",
-        "the seal parks on the root and the chain that the park compared": "pub\\(super\\)\\s+async\\s+fn\\s+seal_parked_under\\((?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?next\\b(?!\\s*=\\s*parked))[\\s\\S])*?let\\s+next\\s+=\\s+parked\\.root\\.park\\(parked\\.chain\\)\\?;(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?next\\b(?!\\s*=\\s*parked))[\\s\\S])*?None\\s+=>\\s+seat\\.log\\.seal_parked\\(version,\\s+next,\\s+parked\\.recorded\\)\\.await,"
-      },
-      "forbid": {
-        "a park has one place that makes its result": "(?:\\bOk\\(ColdParked \\{[\\s\\S]*){2}"
+        "a park compares its fence with the fold that its root was cut from": "let root = self\\.database\\.flush_writer\\(\\)\\.cut_root\\(writer_epoch, end, chain, last_masking, history_floor, lane, Vec::new\\(\\)\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let Some\\(end\\) = fenced\\.compared\\(&self\\.database\\.require_prefix\\(\\)\\?\\.consumed\\(\\)\\) else \\{\\s+return Err\\((?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(ColdParked \\{ due, root, end, owes_maintenance, recorded, admission \\}\\)"
       }
     },
     {
@@ -170,11 +175,8 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "a restore compares the seal that holds its record before it cuts and parks its root": "let\\s+\\(hot,\\s+segment,\\s+keeper_chain\\)\\s+=\\s+landed;(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:keeper_chain|at)\\b)[\\s\\S])*?let\\s+seal\\s+=\\s+log\\.segments\\.seal_holding\\(\\&segment,\\s+at\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s+if\\s+seal\\.previous_last\\s+!=\\s+parked\\.through\\s+\\|\\|\\s+seal\\.last\\s+!=\\s+at\\s+\\|\\|\\s+seal\\.chain\\s+!=\\s+keeper_chain\\s+\\{\\s+return\\s+Err\\(invalid_restore\\(\\)\\);\\s+\\}\\s+self\\.database\\.seat\\.phase\\.ready_mut\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?\\.stand_on_restore\\(\\&segment,\\s+\\&seal\\)\\?;(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:keeper_chain|at)\\b)[\\s\\S])*?let\\s+root\\s+=\\s+self\\.database\\.flush_writer\\(\\)\\.cut_root\\(epoch,\\s+at,\\s+chain,\\s+at,\\s+history_floor,\\s+lane,\\s+parked\\.owed\\.clone\\(\\)\\)\\.await\\?;(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:keeper_chain|at)\\b)[\\s\\S])*?log\\.seal_parked_rewind\\(hot\\.version,\\s+root\\.park\\(keeper_chain\\)\\?,\\s+cut,\\s+restored_deadlines,\\s+standing\\)",
-        "an appended stamp compares the seal that holds its record before it cuts and parks its root": "let\\s+seal\\s+=\\s+log\\.segments\\.seal_holding\\(\\&segment,\\s+at\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s+if\\s+seal\\.previous_last\\s+!=\\s+through\\s+\\|\\|\\s+seal\\.last\\s+!=\\s+at\\s+\\|\\|\\s+seal\\.chain\\s+!=\\s+keeper_chain\\s+\\|\\|\\s+VerifiedSeal::verify\\(\\&segment\\.genesis,\\s+\\&seal\\)\\.is_err\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid_restore\\(\\)\\);\\s+\\}\\s+self\\.database\\.seat\\.phase\\.ready_mut\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?\\.stand_on_restore\\(\\&segment,\\s+\\&seal\\)\\?;(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:keeper_chain|at)\\b)[\\s\\S])*?let\\s+root\\s+=\\s+self\\.database\\.flush_writer\\(\\)\\.cut_root\\(\\s+epoch,\\s+at,\\s+chain,(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:keeper_chain|at)\\b)[\\s\\S])*?let\\s+park\\s+=\\s+root\\.park\\(keeper_chain\\)\\?;"
-      },
-      "forbid": {
-        "a restore parks in two places": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\broot\\.park\\([\\s\\S]*?){3}"
+        "a restore folds its record only once its packet is the one the fence closed": "let \\(hot, segment, keeper_chain\\) = landed;(?:(?!\\n    \\}\\n)[\\s\\S])*?let Some\\(\\(end, seal\\)\\) = log\\.restored_end\\(&segment, parked\\.through, at, keeper_chain\\)\\.await\\.map_err\\(log_anomaly\\)\\? else \\{\\s+return Err\\(invalid_restore\\(\\)\\);\\s+\\};\\s+self\\.database\\.seat\\.phase\\.ready_mut\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?\\.stand_on_restore\\(&segment, &seal\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?\\.cut_root\\(epoch, at,",
+        "an appended stamp folds its record only once its packet is the one the fence closed": "let Some\\(\\(end, seal\\)\\) = log\\.restored_end\\(&segment, through, at, keeper_chain\\)\\.await\\.map_err\\(log_anomaly\\)\\? else \\{\\s+return Err\\(invalid_restore\\(\\)\\);\\s+\\};\\s+if VerifiedSeal::verify\\(&segment\\.genesis, &seal\\)\\.is_err\\(\\) \\{ return Err\\(invalid_restore\\(\\)\\); \\}\\s+self\\.database\\.seat\\.phase\\.ready_mut\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?\\.stand_on_restore\\(&segment, &seal\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?\\.cut_root\\(\\s+epoch, at,"
       }
     },
     {
@@ -182,7 +184,18 @@
         "rust/crates/cell/src/lifecycle/seats/loss.rs"
       ],
       "require": {
-        "a declared loss names the durable point that its successor was born from": "let\\s+durable\\s+=\\s+self\\.loss_durable\\(db,\\s+\\&current\\)\\.await\\?(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?durable\\b(?!\\s*=\\s*self\\.loss_durable))[\\s\\S])*?if\\s+!matches!\\(\\&born\\.head\\.value,\\s+Head::Cold\\(image\\)\\s+if\\s+rtdb_log::seat::matches_loss_basis\\(DatabaseId::from\\(db\\.0\\),\\s+\\&durable\\.0,\\s+\\&image\\.basis\\)\\)\\s+\\{\\s+return\\s+Err\\((?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?durable\\b(?!\\s*=\\s*self\\.loss_durable))[\\s\\S])*?durable:\\s+match\\s+\\&durable\\.0\\s+\\{\\s+DurablePoint::Checkpoint\\(checkpoint\\)\\s+=>\\s+Some\\(\\(\\*\\*checkpoint\\)\\.clone\\(\\)\\),\\s+DurablePoint::Empty\\s+\\|\\s+DurablePoint::Fork\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+None,\\s+\\},(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?durable\\b(?!\\s*=\\s*self\\.loss_durable))[\\s\\S])*?let\\s+next\\s+=\\s+decide::lost\\(\\&order\\.evidence,\\s+Some\\(continued\\)\\);"
+        "a declared loss takes the durable point of the store and the birth of its successor": "let durable = self\\.loss_durable\\(db, &current\\)\\.await\\?(?:(?!\\n    \\}\\n)[\\s\\S])*?let born = self\\.observe\\(successor\\)\\.await\\?\\.ok_or_else\\(no_head\\)\\?;\\s+let continued = match &born\\.head\\.value \\{\\s+Head::Cold\\(image\\) => \\{\\s+let named = log_address::successor_ref\\(self\\.own\\.scope\\.pool\\.clone\\(\\), successor\\.0\\);\\s+Continued::of\\(db, named, &durable\\.0, &image\\.basis\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/decide.rs"
+      ],
+      "require": {
+        "what continues a loss is the durable point that its successor was born from": "pub fn of\\(lost: Db, successor: \\(PoolId, DbId\\), durable: &DurablePoint, basis: &RootBasis\\) -> Option<Self> \\{\\s+if !rtdb_log::seat::matches_loss_basis\\(DatabaseId::from\\(lost\\.0\\), durable, basis\\) \\{ return None; \\}\\s+let durable = match durable \\{\\s+DurablePoint::Checkpoint\\(checkpoint\\) => Some\\(\\(\\*\\*checkpoint\\)\\.clone\\(\\)\\),\\s+DurablePoint::Empty \\| DurablePoint::Fork \\{ \\.\\. \\} => None,\\s+\\};\\s+Some\\(Self \\{ successor, durable \\}\\)"
+      },
+      "forbid": {
+        "one comparison makes what continues a loss": "(?:\\bSelf \\{ successor, durable \\}[\\s\\S]*){2}|(?<!struct )(?<!impl )(?<!Some\\()\\bContinued \\{"
       }
     }
   ]

@@ -309,7 +309,7 @@ async fn a_parked_database_wakes_from_its_root_with_every_write() {
         panic!("a park records the checkpoint it sealed at")
     };
     assert_eq!((*through, *last_masking), (parked.root.through, parked.root.last_masking));
-    assert_eq!(parked.chain, *chain, "the park seals on the chain the fence recovered");
+    assert_eq!(parked.end.chain(), *chain, "the park seals on the chain the fence recovered");
     assert!(parked.due.by_key().contains_key(&crate::due::DueKey::Collect), "the root moved past the empty one it opened from");
     assert_eq!(rtdb_fold_persisted::durable_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().map(|root| root.through), Some(parked.root.through));
 
@@ -1113,7 +1113,7 @@ async fn park_stopped_before_registration(cell: &Cell, writer: &mut WriterCore) 
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let seat = writer.db_log.seat().cloned().unwrap();
     let version = seat.log.head().await.unwrap().version;
-    let next = parked.root.park(parked.chain).unwrap();
+    let next = parked.root.park(parked.end).unwrap();
     let sealed = seat.log.seal_parked(version, next, parked.recorded).await.unwrap();
     let image = ColdImage::of_cold_head(&sealed.value).unwrap();
     rtdb_fold_persisted::durable_roots::publication::put_cold(cell.store.as_ref(), DATABASE, seat.epoch.0, &image).await.unwrap();
@@ -1344,7 +1344,8 @@ async fn a_park_sealed_on_a_chain_other_than_the_recovered_one_is_refused() {
     let mut writer = wake(&cell, &handle, cold).await;
     writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-    assert_eq!(writer.seat_lifecycle().seal_parked(ColdParked { chain: [9; 32], ..parked }).await.unwrap_err().code.name, "rtdb/chain-mismatch");
+    let end = rtdb_log::ComparedEnd::assumed(parked.end.through(), [9; 32]);
+    assert_eq!(writer.seat_lifecycle().seal_parked(ColdParked { end, ..parked }).await.unwrap_err().code.name, "rtdb/chain-mismatch");
     assert!(matches!(handle.head().await.unwrap().value, Head::Hot { .. }), "nothing was sealed");
 }
 
@@ -1666,7 +1667,7 @@ async fn a_fork_of_a_parked_database_is_adopted_on_a_fork_root_basis_naming_the_
     let parked_cold = ColdImage::of_cold_head(&sealed.value).unwrap();
     let (parent, cap) = fork_parent(&born.value);
     assert_eq!(parent.db, parent_ref(DATABASE));
-    assert_eq!((parent.root, parent.through, parent.chain), (root_digest(&parked_cold.root), parked.root.through, parked.chain),
+    assert_eq!((parent.root, parent.through, parent.chain), (root_digest(&parked_cold.root), parked.root.through, parked.end.chain()),
         "the basis names the checkpoint of the parent's parked root");
     assert_eq!(cap, parent.through);
     let ColdRoot::Fork(fork) = forked.decode().unwrap() else { panic!("a fork child is born on its ForkRoot") };

@@ -46,7 +46,7 @@ use rtdb_history::lineage::{AudienceDigest, BirthStatement, BirthTerms, Database
 use rtdb_unit_store::passthrough::Passthrough;
 use rtdb_blob::key::ObjectKey;
 use logkeeper_contract::{
-    Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, Next, RootBasis, root_digest,
+    Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, RootBasis, root_digest,
 };
 use rtdb_log::{Witnessed, fork_child};
 use rtdb_reclaim_ledger::collection::RootRegister;
@@ -1143,13 +1143,6 @@ fn take_uuid(bytes: &mut &[u8]) -> Uuid {
 }
 
 impl RootRef {
-    /// The seal that parks the `Hot` head on this root at `chain`, the chain digest its fence recovered at `through`;
-    /// the log gives the root its basis.
-    pub fn park(&self, chain: Digest32) -> Result<Next> {
-        let root = ColdRoot::Root(self.clone()).encode()?;
-        Ok(Next::Park { root, through: self.through, chain, last_masking: self.last_masking })
-    }
-
     fn encode(&self) -> Result<Vec<u8>> {
         let root_publish = crate::sections::RootPublish(self.root_publish.clone()).encode()?;
         let mut bytes = Vec::with_capacity(53 + root_publish.len());
@@ -2214,12 +2207,6 @@ pub(crate) mod tests {
         assert_eq!(ColdImage::empty(Duration::ZERO, terms()).unwrap_err().code.name, "rtdb.multi/history-window");
         assert_eq!(ColdImage::empty(MAX_HISTORY_WINDOW + Duration::from_micros(1), terms()).unwrap_err().code.name, "rtdb.multi/history-window");
         assert_eq!(ColdImage::empty(DAY, terms()).unwrap().birth_window().unwrap(), Some(DAY));
-    }
-
-    #[test]
-    fn a_head_parks_on_its_committed_chain() {
-        let root = RootRef { history: Default::default(), root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0, owed: Vec::new() };
-        assert!(matches!(root.park([6; 32]).unwrap(), Next::Park { chain: [6, ..], through: Lsn(10), last_masking: Lsn(8), .. }));
     }
 
     #[test]

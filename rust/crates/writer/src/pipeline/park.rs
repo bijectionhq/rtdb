@@ -3,14 +3,14 @@
 
 use crate::due::{Disposition, DueSet};
 use rtdb_fold_persisted::durable_roots::{ColdImage, RootRef, publication::put_cold};
-use rtdb_log::{fenced_end, no_writer, scoped_head::RecordedCut};
+use rtdb_log::{ComparedEnd, RecoveredEnd, fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
-use logkeeper_contract::{Digest32, Head, HeadVersion, KeyDigest, Lsn, Refusal, TenureEvidence, TenureSigner, Versioned, WriteError};
+use logkeeper_contract::{Head, HeadVersion, KeyDigest, Lsn, Refusal, TenureEvidence, TenureSigner, Versioned, WriteError};
 use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 
 use super::{
     AppendAuthority, WriterCore,
-    flush::Trigger,
+    flush::{CutRoot, Trigger},
     seat::{FenceSent, SeatLifecycle, fence_follows, move_keeps_writer},
 };
 
@@ -19,13 +19,13 @@ fn tail_moving() -> Anomaly {
         "The fence recovered an end past the parked root, which a fenced writer cannot fold; fail the database over")
 }
 
-/// What `seal(Cold { root, through, chain })` installs, with `through` the recovered end of the writer's segment and
-/// `chain` the log's chain digest there, which the fence certificate binds, and what the parked database owes.
+/// What `seal(Cold { root, through, chain })` installs, and what the parked database owes. The end is the recovered end
+/// of the writer's segment, with the log's chain digest there, which the fence certificate binds.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ColdParked {
     /// The root the head parks on; its object is written once the seal gives it a basis.
-    pub root: RootRef,
-    pub chain: Digest32,
+    pub root: CutRoot,
+    pub end: ComparedEnd,
     pub due: DueSet,
     pub owes_maintenance: bool,
     pub(super) recorded: RecordedCut,
@@ -201,17 +201,16 @@ impl SeatLifecycle<'_> {
             }
             self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &seat.segment(), end).await?;
             seat.stand().mark_fenced();
-            let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
+            let fenced = RecoveredEnd::of(seat.log.verifier.as_ref(), &seat.segment(),
                 seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
             self.database.writes().withdraw_writer();
-            if fenced != end {
+            if fenced.end() != end {
                 return Err(tail_moving());
             }
-            let segment = seat.segment();
-            if !self.database.require_prefix()?.consumed().admits_end(segment.id, segment.genesis.base, end, &recovered) {
+            let Some(end) = fenced.compared(&self.database.require_prefix()?.consumed()) else {
                 return Err(Anomaly::from_code(crate::errors::PARK_HEAD, "The park's fence names another history than its image holds"));
-            }
-            Ok(ColdParked { due, root, chain: recovered, owes_maintenance, recorded, admission })
+            };
+            Ok(ColdParked { due, root, end, owes_maintenance, recorded, admission })
         }.await;
         self.end_parking(parked.is_ok());
         match parked {
@@ -286,7 +285,7 @@ impl SeatLifecycle<'_> {
         // Another writer's cut: its admission says nothing for this one, and its root lies below this one's segment.
         if !admission.belongs_to(own.epoch.0) { return Err(no_writer()); }
         let version = super::seat::seat_version(&seat).await?;
-        let next = parked.root.park(parked.chain)?;
+        let next = parked.root.park(parked.end)?;
         let sealed = match prepared {
             Some(ParkControl::Suspension { expected, standing }) => {
                 seat.log.seal_parked_with_standing(expected, next, parked.recorded, standing).await

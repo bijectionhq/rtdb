@@ -22,7 +22,7 @@
         "rust/crates/writer/src/pipeline/park.rs"
       ],
       "require": {
-        "a park first checks the head holds the newest restore": "self\\.database\\.require_settled_restore\\(\\&observed\\)\\?;[\\s\\S]*?seat\\.stand\\(\\)\\.mark_fenced\\(\\);\\s+let\\s+\\(fenced,\\s+recovered\\)\\s+=\\s+fenced_end\\("
+        "a park first checks the head holds the newest restore": "self\\.database\\.require_settled_restore\\(\\&observed\\)\\?;[\\s\\S]*?seat\\.stand\\(\\)\\.mark_fenced\\(\\);\\s+let\\s+fenced\\s+=\\s+RecoveredEnd::of\\("
       }
     },
     {

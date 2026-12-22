@@ -12,7 +12,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::Version;
 use uuid::Uuid;
 
-use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{ControlBasis, HeadObservation, RecordedCut, RestoreClaim, RestoreTurn, ScopedHeadRegisters, ScopedHeads, check_seal_predecessor}};
+use crate::{CellLimits, deadline::RowDeadlineRoots, parked_root::ParkedRoot, restorable_floor::RestorableFloor, scoped_head::{ControlBasis, HeadObservation, RecordedCut, RestoreClaim, RestoreTurn, ScopedHeadRegisters, ScopedHeads, check_seal_predecessor}};
 use crate::head_annex::{ControlDigest, ControlKind, HeadAnnex};
 use crate::log_address;
 use crate::append_capacity::AppendCapacity;
@@ -1784,13 +1784,13 @@ impl DatabaseLog {
         Ok(HeadObservation::from_parts(head, version.0, version, RecordedCut::default()))
     }
 
-    pub async fn seal_parked(&self, version: HeadVersion, next: Next, cut: RecordedCut) -> WriteResult<Versioned<Head>> {
+    pub async fn seal_parked(&self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut) -> WriteResult<Versioned<Head>> {
         self.seal_park(version, next, cut, None, None, None).await
     }
 
     /// Parks at an exact predecessor and publishes the prepared standing in that same keeper CAS.
     pub async fn seal_parked_with_standing(
-        &self, version: HeadVersion, next: Next, cut: RecordedCut, standing: Bytes,
+        &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, standing: Bytes,
     ) -> WriteResult<Versioned<Head>> {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         let control = registers.prepare_control(&self.db, ControlKind::Standing, standing)
@@ -1800,7 +1800,7 @@ impl DatabaseLog {
 
     /// Ends the source writer and selects the Move envelope in the same keeper CAS.
     pub async fn seal_parked_for_move(
-        &self, version: HeadVersion, next: Next, cut: RecordedCut, id: Uuid, body: Bytes,
+        &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, id: Uuid, body: Bytes,
     ) -> WriteResult<Versioned<Head>> {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         let control = registers.prepare_move_control(&self.db, id, body).await?;
@@ -1810,7 +1810,7 @@ impl DatabaseLog {
     /// Parks a rewind with the row deadlines it returns. `standing` replaces the standing of the parked base, in the write
     /// that parks the rewind, so the head that shows the restored state never shows the old standing.
     pub async fn seal_parked_rewind(
-        &self, version: HeadVersion, next: Next, cut: RecordedCut, row_deadlines: Option<RowDeadlineRoots>, standing: Option<Bytes>,
+        &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, row_deadlines: Option<RowDeadlineRoots>, standing: Option<Bytes>,
     ) -> WriteResult<Versioned<Head>> {
         let control = match standing {
             None => None,
@@ -1826,17 +1826,17 @@ impl DatabaseLog {
     /// A stamp can be the first frame in the database. Its birth
     /// evidence must become recoverable with the parked image.
     pub async fn seal_parked_with_birth(
-        &self, version: HeadVersion, next: Next, cut: RecordedCut, birth: &crate::sealed_frame::SealedBirth,
+        &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, birth: &crate::sealed_frame::SealedBirth,
     ) -> WriteResult<Versioned<Head>> {
         self.restore_owner()?;
         self.seal_park(version, next, cut, None, None, Some(birth)).await
     }
 
     async fn seal_park(
-        &self, version: HeadVersion, next: Next, cut: RecordedCut, control: Option<ControlDigest>,
+        &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, control: Option<ControlDigest>,
         row_deadlines: Option<RowDeadlineRoots>, birth: Option<&crate::sealed_frame::SealedBirth>,
     ) -> WriteResult<Versioned<Head>> {
-        let Next::Park { through, .. } = &next else { return Err(Refusal::InvalidBasis.into()); };
+        let (through, next) = (next.through(), next.into_next());
         if control.is_some_and(|control| self.restore.is_some() && control.kind != ControlKind::Standing) {
             return Err(Refusal::InvalidBasis.into());
         }
@@ -1860,7 +1860,7 @@ impl DatabaseLog {
                     annex.row_deadline_append = None;
                 } else if annex.row_deadline_append.is_some() {
                     annex.row_deadlines = crate::deadline::decided_row_deadline_roots(
-                        self.segments.as_ref(), &self.db, &observed.head.value, Some(*through), &annex, self.verifier.replication(),
+                        self.segments.as_ref(), &self.db, &observed.head.value, Some(through), &annex, self.verifier.replication(),
                     ).await?;
                     annex.row_deadline_append = None;
                 }

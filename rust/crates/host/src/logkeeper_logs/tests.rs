@@ -400,7 +400,7 @@ async fn fork_adoption_reads_the_parent_head_on_a_single_thread_runtime() {
         },
         through: end, last_masking: Lsn(0), depth: 0, owed: Vec::new(),
     }).encode().unwrap();
-    let parked = parent.seal_parked(woken.version, Next::Park { root, through: end, chain, last_masking: Lsn(0) }, Default::default())
+    let parked = parent.seal_parked(woken.version, rtdb_log::ParkedRoot::assumed(root, end, chain, Lsn(0)), Default::default())
         .await.unwrap();
     let checkpoint = parked.value.checkpoint().cloned().expect("a park from Hot carries a checkpoint");
     let basis = RootBasis::Fork { parent: Box::new(checkpoint.clone()), cap: checkpoint.through };

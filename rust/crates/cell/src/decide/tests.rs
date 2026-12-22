@@ -340,7 +340,7 @@ fn a_window_is_within_the_history_policy_cap() {
 fn a_loss_end_carries_its_evidence_and_continuation() {
     let Next::End(Ending::Lost { successor, evidence: _, durable: None }) = lost(&evidence(), None) else { panic!("a whole loss") };
     assert_eq!(successor, None);
-    let continued = Continued { successor: (pool_b(), db_id(db(2))), root: root(), durable: None };
+    let continued = Continued::of(db(1), (pool_b(), db_id(db(2))), &DurablePoint::Empty, &RootBasis::Empty).unwrap();
     let Next::End(Ending::Lost { successor: Some(_), .. }) = lost(&evidence(), Some(continued)) else { panic!("a continued loss") };
 }
 

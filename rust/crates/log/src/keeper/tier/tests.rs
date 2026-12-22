@@ -243,7 +243,7 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
     assert_eq!(installed.len(), 2, "each installed segment is on record, the rolled one included");
     assert!(installed.contains(&crate::database_scope::SegmentKeepers::from(&segment)));
     let move_id = uuid::Uuid::from_u128(88);
-    let next = Next::Park { root: Bytes::from_static(b"source checkpoint"), through: end, chain, last_masking: Lsn(0) };
+    let next = crate::ParkedRoot::assumed(Bytes::from_static(b"source checkpoint"), end, chain, Lsn(0));
     let parked = source.seal_parked_for_move(head.version, next, cut, move_id, Bytes::from_static(b"order")).await.unwrap();
     assert_eq!(parked.value.recorded(), Lsn(2));
     assert_eq!(source.observe_head().await.unwrap().cut, cut);
@@ -597,10 +597,9 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
     assert_eq!(log.head().await, Err(Refusal::Busy));
     assert_eq!(reopened.segments.seal_holding(&second, at).await.unwrap().last, at);
 
-    let park = Next::Park {
-        root: Bytes::from_static(b"private checkpoint"), through: at, chain: recorded.recovered().1,
-        last_masking: logkeeper_contract::Lsn(0),
-    };
+    let park = crate::ParkedRoot::assumed(
+        Bytes::from_static(b"private checkpoint"), at, recorded.recovered().1, logkeeper_contract::Lsn(0),
+    );
     let cut = crate::scoped_head::RecordedCut::parked(None, [3; 32]);
     let parked = reopened.seal_parked(head.version, park.clone(), cut).await.unwrap();
     let input = next.turn(&registers, &log.db).unwrap().register_input();
@@ -608,7 +607,7 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
 
     // A readback settles the older park. A request over the new
     // version cannot reopen it, even with a still valid turn.
-    let old = logkeeper_contract::SealEnvelope::new(&log.db, head.version, park)
+    let old = logkeeper_contract::SealEnvelope::new(&log.db, head.version, park.into_next())
         .with_annex(parked.annex.clone()).with_register_input(input.clone());
     let (raw, _) = logkeeper::HeadRegister::get_for_seal(registers.as_ref(), &key, &old).await.unwrap().unwrap();
     let held = logkeeper_contract::HeadRecord::decode(&raw).unwrap();
@@ -746,7 +745,7 @@ async fn many_park_resume_cycles_retain_only_the_current_seal_preparation() {
         let fence = log.maintenance.fence(&segment).await.unwrap();
         let (through, chain) = crate::fenced_end(log.verifier.as_ref(), &segment, fence).unwrap();
         let root = Bytes::from(format!("root {cycle}"));
-        let park = Next::Park { root, through, chain, last_masking: Lsn(0) };
+        let park = crate::ParkedRoot::assumed(root, through, chain, Lsn(0));
         let parked = log.seal_parked(hot.version, park, RecordedCut::default()).await.unwrap();
         let logkeeper_contract::Head::Cold(image) = &parked.value else { panic!("expected a parked root"); };
         roots.publish(FetchedRoot { bytes: image.root.clone(), db: log.db.clone(), through, chain, basis: image.basis.clone() });
@@ -1727,7 +1726,7 @@ async fn a_controlled_park_selects_the_standing_at_the_epoch_ending_seal() {
     let segment = head.value.segment().unwrap();
     let fenced = log.maintenance.fence(&segment).await.unwrap();
     let (end, chain) = crate::fenced_end(log.verifier.as_ref(), &segment, fenced).unwrap();
-    let park = Next::Park { root: Bytes::from_static(b"parked"), through: end, chain, last_masking: Lsn(0) };
+    let park = crate::ParkedRoot::assumed(Bytes::from_static(b"parked"), end, chain, Lsn(0));
     let mut newer = HeadAnnex::default();
     newer.control = Bytes::from([crate::head_annex::STANDING_TAG, br#"{"Live":{"service":"s","quarantine":null}}"#].concat());
     let newer = log.heads.set_annex(&log.db, head.version, newer.encode().unwrap()).await.unwrap();

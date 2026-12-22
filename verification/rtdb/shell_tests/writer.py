@@ -3489,13 +3489,13 @@ class WriterShellTests(ShellCase):
             ("seat-roll", "only a quorum-acknowledged nonempty append publishes its send time",
              "capacity.acknowledge(&round, database, submits)", "capacity.acknowledge(&round, 0, submits)"),
             ("scoped-delivery", "a park invalidates the segment lease before sending its voluntary fence",
-             "seat.stand().mark_fenced();\n            let (fenced, recovered)",
-             "let (fenced, recovered)"),
+             "seat.stand().mark_fenced();\n            let fenced = ",
+             "let fenced = "),
             ("scoped-delivery", "a park invalidates the segment lease before sending its voluntary fence",
              "seat.stand().mark_fenced();\n"
-             "            let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),\n"
+             "            let fenced = RecoveredEnd::of(seat.log.verifier.as_ref(), &seat.segment(),\n"
              "                seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;",
-             "let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),\n"
+             "let fenced = RecoveredEnd::of(seat.log.verifier.as_ref(), &seat.segment(),\n"
              "                seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;\n"
              "            seat.stand().mark_fenced();"),
             ("scoped-delivery", "a move invalidates the segment lease before sending its voluntary fence",

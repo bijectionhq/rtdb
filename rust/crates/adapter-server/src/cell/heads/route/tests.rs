@@ -1841,7 +1841,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     let root = Bytes::from_static(b"root at 1");
     let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
     let digest = rtdb_log::segment_log::commitment::frame_digest(&evidence_record(writer.segment().id, &bytes).bytes).unwrap();
-    let parked = log.seal_parked(hot.version, Next::Park { root: root.clone(), through: Lsn(1), chain: end.chain(), last_masking: Lsn(0) },
+    let parked = log.seal_parked(hot.version, rtdb_log::ParkedRoot::assumed(root.clone(), Lsn(1), end.chain(), Lsn(0)),
         RecordedCut::parked(Some(9), digest)).await.unwrap();
     let checkpoint = parked.value.checkpoint().unwrap();
     let basis = RootBasis::Checkpoint(Box::new(checkpoint.clone()));
@@ -1914,9 +1914,9 @@ async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
     let segment = continuation.value.segment().unwrap();
     let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
     let cut = log.observe_head().await.unwrap().cut;
-    let parked = log.seal_parked(continuation.version, Next::Park {
-        root: Bytes::from_static(b"empty checkpoint"), through: at, chain: chain_base(segment.id), last_masking: Lsn(0),
-    }, cut).await.unwrap();
+    let parked = log.seal_parked(continuation.version, rtdb_log::ParkedRoot::assumed(
+        Bytes::from_static(b"empty checkpoint"), at, chain_base(segment.id), Lsn(0),
+    ), cut).await.unwrap();
     fixture.take();
 
     let heads = fixture.read(reader(&["parked"]).await, &[query(db)]).await;
@@ -2013,7 +2013,7 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
     let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
     let frame = evidence_record(segment.id, &bytes);
     let digest = rtdb_log::segment_log::commitment::frame_digest(&frame.bytes).unwrap();
-    let parked = log.seal_parked(hot.version, Next::Park { root, through: end.end(), chain: end.chain(), last_masking: Lsn(0) },
+    let parked = log.seal_parked(hot.version, rtdb_log::ParkedRoot::assumed(root, end.end(), end.chain(), Lsn(0)),
         RecordedCut::parked(Some(9), digest)).await.unwrap();
     let image = ColdImage::of_cold_head(&parked.value).unwrap();
     let stored = image.stored_bytes(db.0).unwrap();

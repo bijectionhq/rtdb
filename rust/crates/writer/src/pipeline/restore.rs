@@ -984,10 +984,9 @@ impl Forks<'_> {
         let (hot, segment, keeper_chain) = landed;
         let PreparedRewind { placed: Placed { scope, epoch, at, standing }, admission, parked, accepted, restore_opening, digest } = rewind;
         let retry = scope.retry_digest;
-        let seal = log.segments.seal_holding(&segment, at).await.map_err(log_anomaly)?;
-        if seal.previous_last != parked.through || seal.last != at || seal.chain != keeper_chain {
+        let Some((end, seal)) = log.restored_end(&segment, parked.through, at, keeper_chain).await.map_err(log_anomaly)? else {
             return Err(invalid_restore());
-        }
+        };
         self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?.stand_on_restore(&segment, &seal)?;
         let marker = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
         let frame_opening = rtdb_log::segment_log::commitment::StoredFrame::opening(&accepted)?;
@@ -1050,7 +1049,7 @@ impl Forks<'_> {
             log, base, recorded.restore.position, recorded.restore.cap, recorded.restore.at,
         ).await?;
         let cut = parked_restore_cut(at, &sealed_restore.opening, recorded.marker.frame_digest)?;
-        let sealed = log.seal_parked_rewind(hot.version, root.park(keeper_chain)?, cut, restored_deadlines, standing)
+        let sealed = log.seal_parked_rewind(hot.version, root.park(end)?, cut, restored_deadlines, standing)
             .await.map_err(write_anomaly)?;
         self.expose_restore(log, epoch, &sealed, &recorded, admission).await?;
         // Without scoped heads no pool holds this database's deadlines, so nothing waits for these roots.
@@ -1412,12 +1411,10 @@ impl Forks<'_> {
             (None, Some(imported)) => rtdb_tx::replay::published_chain(&imported.root_publish),
             (None, None) => rtdb_tx::replay::seeded_chain(log.database(), through),
         };
-        let seal = log.segments.seal_holding(&segment, at).await.map_err(log_anomaly)?;
-        if seal.previous_last != through || seal.last != at || seal.chain != keeper_chain
-            || VerifiedSeal::verify(&segment.genesis, &seal).is_err()
-        {
+        let Some((end, seal)) = log.restored_end(&segment, through, at, keeper_chain).await.map_err(log_anomaly)? else {
             return Err(invalid_restore());
-        }
+        };
+        if VerifiedSeal::verify(&segment.genesis, &seal).is_err() { return Err(invalid_restore()); }
         self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?.stand_on_restore(&segment, &seal)?;
 
         let chain = basis
@@ -1455,7 +1452,7 @@ impl Forks<'_> {
         } else {
             None
         };
-        let park = root.park(keeper_chain)?;
+        let park = root.park(end)?;
         let sealed = match birth {
             Some(proof) => log.seal_parked_with_birth(hot.version, park, recorded.cut(), &proof).await,
             None => log.seal_parked(hot.version, park, recorded.cut()).await,

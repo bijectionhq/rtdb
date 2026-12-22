@@ -11,7 +11,7 @@ use bytes::Bytes;
 use rtdb_lineage::lineage::ChildBirth;
 use rtdb_store::register::{Db, Pool};
 use rtdb_cell_records::records::HistoryPolicy;
-use rtdb_value::coord::Version;
+use rtdb_value::coord::{DatabaseId, Version};
 use logkeeper_contract::{
     Checkpoint, DbId, DurablePoint, EndCause, Ending, Head, HeadVersion, IdentityVerifier, KeyDigest, Lsn, Next, PoolId,
     Predecessor, Replication, RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
@@ -417,13 +417,24 @@ pub fn loss(name: &str, db: Db, head: Head, successor: Db, evidence: &LossEviden
     }
 }
 
-/// What continues a declared loss: `successor`, from `root`, the root of the lost database's newest durable point,
-/// whose checkpoint is `durable` (`None` for its birth basis).
+/// What continues a declared loss: `successor`, from the lost database's newest durable point, whose checkpoint is
+/// `durable` (`None` for its birth basis). [`Self::of`] alone makes one, once the successor's birth is compared with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Continued {
-    pub successor: (PoolId, DbId),
-    pub root: Bytes,
-    pub durable: Option<Checkpoint>,
+    successor: (PoolId, DbId),
+    durable: Option<Checkpoint>,
+}
+
+impl Continued {
+    /// `None` when `successor`, born on `basis`, does not continue exactly `durable`, the durable point of `lost`.
+    pub fn of(lost: Db, successor: (PoolId, DbId), durable: &DurablePoint, basis: &RootBasis) -> Option<Self> {
+        if !rtdb_log::seat::matches_loss_basis(DatabaseId::from(lost.0), durable, basis) { return None; }
+        let durable = match durable {
+            DurablePoint::Checkpoint(checkpoint) => Some((**checkpoint).clone()),
+            DurablePoint::Empty | DurablePoint::Fork { .. } => None,
+        };
+        Some(Self { successor, durable })
+    }
 }
 
 /// The `End` a declared loss seals: the CAS without a quorum fence, carrying `evidence`, at the durable point
@@ -432,7 +443,7 @@ pub struct Continued {
 pub fn lost(evidence: &LossEvidence, continued: Option<Continued>) -> Next {
     let evidence = log_evidence(evidence);
     match continued {
-        Some(Continued { successor, durable, .. }) => Next::End(Ending::Lost { evidence, durable, successor: Some(successor) }),
+        Some(Continued { successor, durable }) => Next::End(Ending::Lost { evidence, durable, successor: Some(successor) }),
         None => Next::End(Ending::Lost { evidence, durable: None, successor: None }),
     }
 }

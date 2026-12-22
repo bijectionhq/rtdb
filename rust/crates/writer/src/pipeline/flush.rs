@@ -2332,6 +2332,26 @@ pub(super) fn immediate_covered_predecessor(
     }
 }
 
+/// A root that this writer cut exact at the head, with every row at or below its end in files that it names. Only
+/// [`FlushWriter::cut_root`] makes one, and a park seals nothing else.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CutRoot(RootRef);
+
+impl std::ops::Deref for CutRoot {
+    type Target = RootRef;
+
+    fn deref(&self) -> &RootRef { &self.0 }
+}
+
+impl CutRoot {
+    /// The seal that parks the head on this root at `end`, which was compared with the image that the root is cut from.
+    pub(super) fn park(&self, end: rtdb_log::ComparedEnd) -> Result<rtdb_log::ParkedRoot> {
+        let root = rtdb_fold_persisted::durable_roots::ColdRoot::Root(self.0.clone()).encode()?;
+        rtdb_log::ParkedRoot::cut(root, self.through, self.last_masking, end)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "The parked root ends at another position than the log's compared end"))
+    }
+}
+
 impl FlushWriter<'_> {
 
     /// Cuts a root of the head exact at `end`, with nothing appended, and returns it; its object is written once the
@@ -2346,7 +2366,7 @@ impl FlushWriter<'_> {
         &mut self, writer_epoch: AppendAuthority, end: Lsn, chain: FrameChain, last_masking: Lsn,
         writer_history_floor: u64, lane: Option<rtdb_value::coord::Version>,
         owed: Vec<rtdb_keys::family_head::recovery::image::AppliedClosure>,
-    ) -> Result<RootRef> {
+    ) -> Result<CutRoot> {
         // No `SketchesDropped` can precede a root cut with nothing appended, so the root clears the sketches the head
         // cannot encode itself. Nothing replays to this root and compares: a reader opens from it.
         let cleared = self.database.require_prefix()?.transactions.head().without_pending_sketches()?;
@@ -2382,7 +2402,7 @@ impl FlushWriter<'_> {
         if !self.database.flush_read().has_upload_lease_margin(upload_expires).await? {
             return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The claim of a parked root's pages ended while they were written"));
         }
-        Ok(RootRef { history: self.database.flush_read().root_checkpoint(end)?, root_publish, through: end, last_masking, depth: meta.fork_depth(), owed })
+        Ok(CutRoot(RootRef { history: self.database.flush_read().root_checkpoint(end)?, root_publish, through: end, last_masking, depth: meta.fork_depth(), owed }))
     }
 }
 

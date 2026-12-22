@@ -303,7 +303,7 @@ mod tests {
             let probe = FreshProbe::new(log.clone());
             assert!(matches!(probe.cut().await.unwrap(), FreshCut::Hot { .. }));
             let chain = chain_base(writer.segment().id);
-            let park = Next::Park { root: Bytes::from_static(b"root"), through: Lsn(0), chain, last_masking: Lsn(0) };
+            let park = crate::ParkedRoot::assumed(Bytes::from_static(b"root"), Lsn(0), chain, Lsn(0));
             log.seal_parked(version, park, crate::scoped_head::RecordedCut::default()).await.unwrap();
             assert_eq!(probe.cut().await.unwrap(), FreshCut::Cold { through: Lsn(0), last_masking: Lsn(0) });
         });
