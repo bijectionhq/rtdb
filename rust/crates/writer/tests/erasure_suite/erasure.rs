@@ -3233,6 +3233,57 @@ async fn an_erase_pass_keeps_a_put_ordered_after_the_erase_at_its_time_and_patch
     }
 }
 
+/// The same gap in a database without relatives. An unknown order counts as a legal hold and keeps it. An order with a hold
+/// decision destroys it, and the incident that names the lost range outlives it.
+#[tokio::test]
+async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_leaves_its_incident() {
+    use rtdb_erasure::{DropOrder, OrderedHolds};
+    use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
+    use rtdb_lineage::lineage::unread::DisposedUnread;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    rtdb_lineage::lineage_secrets::write_birth(cell.store.as_ref(), DATABASE, DATABASE).await.unwrap();
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put(1, 1, "kept")).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    writer.transact(put(2, 2, "kept too")).await.unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked).await.unwrap();
+    let ended = cell.end(DATABASE).await;
+    let end = ended.end().0;
+    let storage = cell.erasure();
+    let store = cell.store.as_ref();
+    for (key, root) in durable_roots::root_objects(store, DATABASE).await.unwrap() {
+        if matches!(root, ColdRoot::Root(root) if root.through.0 == end) { cell.lose(&key).await; }
+    }
+    let manifest = rtdb_blob::key::ObjectKey::new(format!(
+        "{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix(storage.domain_name(), DATABASE),
+    )).unwrap();
+    let mut empty = b"RTDB-SEAL-INDEX\x02".to_vec();
+    empty.extend_from_slice(&0_u64.to_be_bytes());
+    cell.plant(&manifest, bytes::Bytes::from(empty)).await;
+
+    let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
+    let log = cell.logs.observer(DATABASE);
+    let kept = collector.dispose_ordered(&log, ended, DropOrder::unknown()).await.unwrap_err();
+    assert_eq!(kept.code.name, "rtdb.reclaim/uncertified-coverage");
+    assert!(kept.message.as_deref().is_some_and(|message| message.contains("legal holds")), "the wait names its cause: {kept:?}");
+    assert_eq!(DisposedUnread::of(store, DATABASE).await.unwrap(), None);
+    assert!(!cell.storage.disposed(DATABASE).await.unwrap());
+
+    let order = DropOrder { holds: OrderedHolds::Clear { decision: "none stands".into() }, ..DropOrder::unknown() };
+    collector.dispose_ordered(&log, ended, order).await.unwrap();
+    let incident = DisposedUnread::of(store, DATABASE).await.unwrap().expect("the lost range is on record");
+    assert_eq!((incident.end, incident.holds.as_str()), (end, "none stands"));
+    assert_eq!(incident.uncovered.last().map(|range| range.1), Some(end));
+    assert!(incident.relatives.is_empty() && incident.unreadable.is_empty(), "nobody else can miss an erase");
+    assert!(
+        cell.storage.disposed(DATABASE).await.unwrap() || durable_roots::newest_cold(store, DATABASE).await.unwrap().is_none(),
+        "the drop is tombstoned, or already swept whole",
+    );
+}
+
 /// Pass D law 5, end to end: a dropped database whose range through its checked end has a generation that is neither
 /// folded into a stored root nor sealed in its archive is kept whole, with no final retirement, tombstone or deletion,
 /// until that generation is certified.

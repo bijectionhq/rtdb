@@ -271,7 +271,16 @@ impl ByReachability {
     /// The standing of every database's physical removal, shared with the domain's removal job (SHARD-v2 §5.1 K11).
     pub fn behind(&self) -> &Arc<rtdb_catalog::ErasureBehindRegistry> { &self.behind }
 
+    /// [`Self::dispose_ordered`] by a caller that has no order at hand. An unknown order counts as a hold, so a drop whose
+    /// generations are not all certified is kept.
     pub async fn dispose(&self, storage: &ErasureStorage, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded) -> Result<DisposalStep> {
+        self.dispose_ordered(storage, pool, ended, crate::DropOrder::unknown()).await
+    }
+
+    /// Advances the disposal of the database whose log `ended`, on what `order` decided about legal holds.
+    pub async fn dispose_ordered(
+        &self, storage: &ErasureStorage, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded, order: crate::DropOrder<'_>,
+    ) -> Result<DisposalStep> {
         let log = pool.database(ended.db());
         let time = KeeperTime::new(&log);
         let reclamation = Reclamation::over(storage, time.clone()).with_retirement_opt(self.retirement.as_ref());
@@ -286,7 +295,7 @@ impl ByReachability {
             {
                 reclamation.release_lost_to_dropped(lost, ended).await?;
             }
-            collector.drive_disposal(&log, ended, self.retirement.as_ref()).await
+            collector.drive_disposal(&log, ended, order, self.retirement.as_ref()).await
         }.await;
         match disposed {
             Ok(progress) => Ok(match progress {
@@ -600,7 +609,7 @@ impl<'a> Reachability<'a> {
     }
 
     /// Reads `db`'s protections again: whether it is disposed, its current roots, its birth references and its
-    /// generation coverage ([`coverage::StoredGenerations::stored`]). Every other member is read again on demand.
+    /// generation coverage ([`coverage::disposing`]). Every other member is read again on demand.
     /// If `db`'s immediate birth fan-out exceeds [`REACH_ENTRIES`], switches this pass to paginated streaming closure
     /// ([`Self::stream_reach`]) rather than failing or truncating.
     async fn refresh(&mut self, db: Uuid) -> Result<()> {
@@ -609,7 +618,7 @@ impl<'a> Reachability<'a> {
         self.disposed = CollectionRecords::new(store).is_disposed(db).await?;
         let roots = current_roots_unbounded(store, db, self.disposed).await?;
         self.root_set = roots.cut.clone();
-        self.coverage = coverage::StoredGenerations::read(store, storage.domain_name(), db).await?.stored();
+        self.coverage = coverage::disposing(store, storage.domain_name(), db).await?;
         self.reset_graph();
         match self.project_member(db, self.disposed, roots).await {
             Ok(()) => Ok(()),
@@ -2568,7 +2577,7 @@ impl Reclamation<'_> {
         let incoming = lineage::incoming_birth_catalog(store, db_id).await?;
         let Some((owner, (at, digest))) = incoming else { return Ok(false) };
         let certified_disposal = collection.is_disposed(db_id).await?
-            && coverage::StoredGenerations::read(store, self.storage.domain_name(), db_id).await?.stored() == Coverage::Known;
+            && coverage::disposing(store, self.storage.domain_name(), db_id).await? == Coverage::Known;
         let mut check = rtdb_reclaim::BirthReleaseCheck {
             certified_disposal,
             has_lineage_holds: self.has_lineage_holds(db_id).await?,
@@ -2621,7 +2630,7 @@ impl Reclamation<'_> {
             && lineage::incoming_birth_catalog(store, db_id).await? == incoming
             && !self.has_lineage_holds(db_id).await?
             && self.disposal_pending(db_id).await?.is_none()
-            && coverage::StoredGenerations::read(store, self.storage.domain_name(), db_id).await?.stored() == Coverage::Known)
+            && coverage::disposing(store, self.storage.domain_name(), db_id).await? == Coverage::Known)
     }
 
     /// Writes `db_id`'s create-only [`FinalRetirement`] before its tombstone: everything its own current roots reach

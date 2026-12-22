@@ -1431,4 +1431,4 @@ It stops at once when the head left the writer's tenure or the refusal is final.
 A Park that still fails, or that fails between its fence and its root, releases its writer and leaves no writer that could be seated again, so the same Drop then ends the head directly.
 A segment without a fence quorum still needs a declared loss.
 Disposal certifies only the last segment from the selected batch.
-Earlier generations that no root or archive covers keep the disposal open and paged.
+Earlier generations that no root or archive covers keep the disposal open and paged, until they can be [given up](erasure.md#a-dropped-database-with-an-unread-range).

@@ -786,7 +786,8 @@ impl NodeDueExecutor {
 
 
     /// §2.10-H.2.5: the issuer's Home runs its `HoldFenceClose` firing, woken for it under a transient erase-only seat where it is
-    /// parked. An unreachable Home is visited again after a delay. An ended issuer holds no work (H.19 U7).
+    /// parked. An unreachable Home is visited again after a delay. The disposal of an ended issuer
+    /// settles what it left (H.19 U7).
     async fn fire_hold_fence_close(&self, issuer: Db, due: HoldFenceClose) -> Result<FireOutcome> {
         if issuer != Db(due.0) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The hold close issuer differs from its due database"));

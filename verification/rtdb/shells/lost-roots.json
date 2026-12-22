@@ -51,7 +51,7 @@
         "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
       ],
       "require": {
-        "the unrooted successor refusal comes strictly from reclaim disposal_verdict": "let\\s*reader\\s*=\\s*Reader\\s*\\{\\s*reclamation,\\s*ending\\s*\\};[\\s\\S]*?Ok\\(disposal_verdict\\(\\&DisposalEvidence::read\\(database,\\s*\\&reader\\)\\.await\\?\\)\\)[\\s\\S]*?CheckedEnding::lost\\(database,\\s*lost\\.end\\(\\),\\s*Some\\(lost\\.successor\\(\\)\\)\\)[\\s\\S]*?successor_ended\\.is_some_and\\(\\|ended\\|\\s*ended\\.db\\(\\)\\s*==\\s*lost\\.successor\\(\\)\\)\\s*\\|\\|\\s*records\\.has_published_root\\(lost\\.successor\\(\\)\\)\\.await\\?\\s*\\|\\|\\s*records\\.disposal_admitted\\(lost\\.successor\\(\\)\\)\\.await\\?"
+        "the unrooted successor refusal comes strictly from reclaim disposal_verdict": "let\\s*reader\\s*=\\s*Reader\\s*\\{\\s*reclamation,\\s*ending,\\s*inquiry:\\s*None,\\s*finding:\\s*Mutex::new\\(None\\)\\s*\\};[\\s\\S]*?Ok\\(disposal_verdict\\(\\&DisposalEvidence::read\\(database,\\s*\\&reader\\)\\.await\\?\\)\\)[\\s\\S]*?CheckedEnding::lost\\(database,\\s*lost\\.end\\(\\),\\s*Some\\(lost\\.successor\\(\\)\\)\\)[\\s\\S]*?successor_ended\\.is_some_and\\(\\|ended\\|\\s*ended\\.db\\(\\)\\s*==\\s*lost\\.successor\\(\\)\\)\\s*\\|\\|\\s*records\\.has_published_root\\(lost\\.successor\\(\\)\\)\\.await\\?\\s*\\|\\|\\s*records\\.disposal_admitted\\(lost\\.successor\\(\\)\\)\\.await\\?"
       },
       "forbid": {
         "legacy string code LOSS_SUCCESSOR_UNROOTED": "\\bLOSS_SUCCESSOR_UNROOTED\\b|loss-successor-unrooted"

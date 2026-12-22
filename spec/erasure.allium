@@ -329,6 +329,8 @@ rule LedgerEntryCreateOnly {
 -- Losing the reply cannot authorize publication through a different or absent recovery mount.
 -- The issuer publishes its sealed entry and pages to recovery history and settles their names in both key homes before advancing its one monotone mask mark.
 -- It verifies the advanced mark before acknowledgement.
+-- Disposal closes the mark of an ended database by one conditional write. A closed mark refuses every later raise and every open (rtdb.directory/masking-mark-closed), so an erase above it is never acknowledged.
+-- A closed mark is never deleted. A ledger with entries whose mark was lost gets no closed one, so its readers keep refusing it.
 -- It acknowledges only when a keeper round started after the entry, mark and ledger refresh places that instant strictly before the recorded in-flight deadline less EraseInflight::DELIVERY_MARGIN (fold-core EraseInflight::require_acknowledged, writer ErasureView::require_acknowledgeable).
 -- Otherwise the erase stands and its acknowledgement, and every retry's, refuses rtdb/erase-acknowledged-late (an erasure incident): no receipt states an in-flight bound the check did not meet.
 -- Any native Erase or ErasePlaced or typed Erase in either arm excludes burst admission before branch selection.

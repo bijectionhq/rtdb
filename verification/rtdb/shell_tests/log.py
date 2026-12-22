@@ -1137,7 +1137,7 @@ class LogShellTests(ShellCase):
         )
 
     def test_a_sealed_terminal_head_alone_cannot_witness_disposal(self):
-        empty = "EndWitness::Drop(Head::End { end, cause: EndCause::Terminal { memo, .. }, .. }) if memo.is_empty() => {"
+        empty = "EndWitness::Drop(Head::End { end, cause: EndCause::Terminal { memo, .. }, last_masking, .. }) if memo.is_empty() => {"
         self.check_rejected_replacements(
             "terminal-disposal", "disposal checks a terminal end and requires the recorded drop for a nonempty memo",
             empty, (empty.replace(" if memo.is_empty()", ""),),

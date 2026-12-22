@@ -302,8 +302,10 @@ impl MaskingMarks {
         Ok((positions, prepared))
     }
 
-    /// Gives `db` a mark at no position, unless it has one. A ledger's first entry follows it.
-    pub async fn open(&self, db: Uuid) -> Result<()> { self.advance(db, MaskingMark::default()).await }
+    /// Gives `db` a mark at no position, unless it has one. A ledger's first entry follows it. Refused once `db` has ended.
+    pub async fn open(&self, db: Uuid) -> Result<()> {
+        MaskingMarkRegisters::new(self.registers.objects()).open_masking_mark(&self.domain, Db(db)).await
+    }
 
     /// Refuses `db`'s ledger, which the caller saw hold entries or a retirement, when `db` has no mark. A `mark` that names
     /// no position may be older than the ledger's first entry, so the register is read once more: the entry follows it.
@@ -314,6 +316,14 @@ impl MaskingMarks {
             return Ok(());
         }
         Err(Anomaly::from_code(crate::errors::MASKING_MARK_MISSING, format!("The erase ledger of {db} has entries and no masking mark")))
+    }
+
+    /// Closes the mark of the database that `ended`: none of its erases can be published after this. A ledger with entries
+    /// and no mark lost its mark, and closing it at no position would hide that, so it refuses as every reader does.
+    pub async fn close(&self, store: &UnitStore, ended: rtdb_log::ended::LogEnded) -> Result<super::masking_mark::ClosedMark> {
+        let (retired, positions) = retained_positions(store, &self.domain, ended.db()).await?;
+        if retired.is_some() || !positions.is_empty() { self.require_opened(ended.db(), MaskingMark::default()).await?; }
+        MaskingMarkRegisters::new(self.registers.objects()).close(&self.domain, ended).await
     }
 
     async fn advance(&self, db: Uuid, to: MaskingMark) -> Result<()> {
@@ -2079,7 +2089,7 @@ mod tests {
 
         marks.advance(root, MaskingMark { erase: Some(6) }).await.unwrap();
         assert!(own.refresh(&[root], limit, AncestorMarks::Fresh).await.unwrap().closes(&gone));
-        MaskingMarkRegisters::new(marks.registers.objects()).forget("test", Db(root)).await.unwrap();
+        MaskingMarkRegisters::new(marks.registers.objects()).lose("test", Db(root)).await.unwrap();
         assert_eq!(own.refresh(&[root], limit, AncestorMarks::Fresh).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
         assert_eq!(own.confirmed_masks(&[root]).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
     }

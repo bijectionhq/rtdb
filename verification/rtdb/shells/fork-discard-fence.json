@@ -38,7 +38,7 @@
         "rust/crates/log/src/ended.rs"
       ],
       "require": {
-        "an unborn end requires the expected retirement receipt": "let\\s+db\\s*=\\s*crate::log_address::database\\(\\&request\\.child\\);\\s*if\\s*\\*receipt\\s*!=\\s*request\\.receipt\\(\\)\\s*\\{\\s*return\\s+Err\\(not_ended\\(db\\)\\);\\s*\\}\\s*Ok\\(Self\\s*\\{\\s*db,\\s*end:\\s*Lsn\\(0\\),\\s*kind:\\s*EndKind::Unborn,\\s*certified_from:\\s*None,\\s*retain_until:\\s*None\\s*\\}\\)"
+        "an unborn end requires the expected retirement receipt": "let\\s+db\\s*=\\s*crate::log_address::database\\(\\&request\\.child\\);\\s*if\\s*\\*receipt\\s*!=\\s*request\\.receipt\\(\\)\\s*\\{\\s*return\\s+Err\\(not_ended\\(db\\)\\);\\s*\\}\\s*Ok\\(Self\\s*\\{\\s*db,\\s*end:\\s*Lsn\\(0\\),\\s*last_masking:\\s*Lsn\\(0\\),\\s*kind:\\s*EndKind::Unborn,\\s*certified_from:\\s*None,\\s*retain_until:\\s*None\\s*\\}\\)"
       }
     },
     {

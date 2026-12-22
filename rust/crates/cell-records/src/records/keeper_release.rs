@@ -13,7 +13,8 @@ pub struct PoolSegmentHold {
 }
 
 /// An operator's statement that one keeper's store no longer exists (`ControlFamily::DestroyedKeeperStore`). It stands in
-/// for the keeper's own answer, for that exact store and no later one of the same keeper.
+/// for the keeper's own answer, for that exact store and no later one of the same keeper. A disposal that rests on it copies
+/// the statement into its incident.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DestroyedKeeperStore {
@@ -87,9 +88,14 @@ impl ControlRecords {
 
     /// Whether an operator recorded that the exact store of `member` is destroyed.
     pub async fn keeper_store_destroyed(&self, cell: &Cell, member: &KeeperMember) -> Result<bool> {
+        Ok(self.destroyed_keeper_store(cell, member).await?.is_some())
+    }
+
+    /// The operator's record that the exact store of `member` is destroyed.
+    pub async fn destroyed_keeper_store(&self, cell: &Cell, member: &KeeperMember) -> Result<Option<DestroyedKeeperStore>> {
         let (keeper, store) = (Uuid::from_u128(member.keeper.0), Uuid::from_u128(member.store.0));
         let record = self.destroyed_keeper_stores().read(&self.destroyed_keeper_store_key(cell, keeper, store)?).await?;
-        Ok(record.is_some_and(|record| record.value.keeper == keeper && record.value.store == store))
+        Ok(record.map(|record| record.value).filter(|record| record.keeper == keeper && record.store == store))
     }
 }
 

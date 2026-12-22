@@ -76,8 +76,9 @@ append a node began under an older one, even a node that was paused. Every node 
 due-signing-key provisions or rotates the pool's wrapped due-ticket signing key at the pool signer's next version.\n\
 Run it with the operator's register and due-signing key-home grants.\n\
 destroyed-keeper-store records for good that the store STORE of keeper KEEPER is destroyed, with a statement of how that\n\
-is known. The cell then stops waiting for that store to confirm that it dropped its segments. It never covers a store\n\
-the keeper opens later. Run it with the operator's register grants.\n\
+is known. The cell then stops waiting for that store to confirm that it dropped its segments, and a dropped database may\n\
+be destroyed although only that store could still have served part of its log. It never covers a store the keeper opens\n\
+later, and a store that answers is never taken for destroyed. Run it with the operator's register grants.\n\
 bind-pool-domain creates the pool's permanent storage-domain binding from the deployment in FILE.\n\
 On AWS, run it under the home control role before deploying the pool.\n\
 pool-domains reads each requested pool's binding and prints the cell's node_pools Terraform input as JSON.\n\

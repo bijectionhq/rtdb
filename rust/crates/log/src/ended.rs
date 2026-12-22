@@ -35,6 +35,8 @@ pub struct LogEnded {
     retain_until: Option<Timestamp>,
     /// First generation opened in this pass, through the immutable terminal cut.
     certified_from: Option<Lsn>,
+    /// The checked End's masking frontier: no later record masks an older cut.
+    last_masking: Lsn,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,12 +52,12 @@ impl LogEnded {
     /// whose database was not dropped stays readable.
     pub fn checked(db: Uuid, witness: EndWitness<'_>) -> Result<Self> {
         match witness {
-            EndWitness::Drop(Head::End { end, cause: EndCause::Terminal { memo, .. }, .. }) if memo.is_empty() => {
-                Ok(Self { db, end: *end, kind: EndKind::Dropped, certified_from: None, retain_until: None })
+            EndWitness::Drop(Head::End { end, cause: EndCause::Terminal { memo, .. }, last_masking, .. }) if memo.is_empty() => {
+                Ok(Self { db, end: *end, last_masking: *last_masking, kind: EndKind::Dropped, certified_from: None, retain_until: None })
             }
-            EndWitness::Terminal { head: head @ Head::End { end, .. }, dropped }
+            EndWitness::Terminal { head: head @ Head::End { end, last_masking, .. }, dropped }
                 if dropped.decision().matches_head(head) => {
-                    Ok(Self { db, end: *end, kind: EndKind::Dropped, certified_from: None, retain_until: dropped.retain_until() })
+                    Ok(Self { db, end: *end, last_masking: *last_masking, kind: EndKind::Dropped, certified_from: None, retain_until: dropped.retain_until() })
                 }
             _ => Err(not_ended(db)),
         }
@@ -78,7 +80,7 @@ impl LogEnded {
     pub fn retired_unborn(request: &RetireUnborn, receipt: &UnbornFenceReceipt) -> Result<Self> {
         let db = crate::log_address::database(&request.child);
         if *receipt != request.receipt() { return Err(not_ended(db)); }
-        Ok(Self { db, end: Lsn(0), kind: EndKind::Unborn, certified_from: None, retain_until: None })
+        Ok(Self { db, end: Lsn(0), last_masking: Lsn(0), kind: EndKind::Unborn, certified_from: None, retain_until: None })
     }
 
     /// Constructs an unborn disposal witness from an authenticated head-slot [`UnbornFenceReceipt`]
@@ -86,7 +88,7 @@ impl LogEnded {
     pub fn from_unborn_receipt(db: &logkeeper_contract::DbRef, receipt: &UnbornFenceReceipt) -> Result<Self> {
         let id = crate::log_address::database(db);
         if !receipt.child.same_database(db) { return Err(not_ended(id)); }
-        Ok(Self { db: id, end: Lsn(0), kind: EndKind::Unborn, certified_from: None, retain_until: None })
+        Ok(Self { db: id, end: Lsn(0), last_masking: Lsn(0), kind: EndKind::Unborn, certified_from: None, retain_until: None })
     }
 
     pub fn unsealed_fork(db: Uuid, head: &Head, inherited: Lsn) -> Result<Self> {
@@ -141,6 +143,8 @@ impl LogEnded {
     pub fn end(self) -> Lsn { self.end }
 
     pub fn retain_until(self) -> Option<Timestamp> { self.retain_until }
+
+    pub fn last_masking(self) -> Lsn { self.last_masking }
 }
 
 /// Either witness that a database's log ended for good, on which the erase resolutions it owes are recorded.

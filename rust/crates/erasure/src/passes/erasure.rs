@@ -566,6 +566,11 @@ pub enum ErasureIncident {
     /// The disposal of the dropped `database` is still unfinished within [`DEADLINE_MARGIN`] of `unreadable_by`, its
     /// drop's legal deadline, or with that deadline unread (`None`).
     DropUnreadableLate { database: Uuid, unreadable_by: Option<Timestamp> },
+    /// A dropped database is destroyed although part of its log was never certified. The stored `incident` names the range,
+    /// and each living relative that may miss an erase carries a copy.
+    DisposedUnread { incident: rtdb_lineage::lineage::unread::DisposedUnread },
+    /// A dropped database is kept because part of its log is not certified. `wait` says why and what ends the wait.
+    DisposalWaits { database: Uuid, wait: super::collection::disposal_evidence::UnreadWait },
     /// A suspended `database` has still not read its segment ending at `end`, so has not dropped it, within
     /// [`DEADLINE_MARGIN`] of `erase_by`, the earliest deadline of the erases it holds open.
     SuspendedSegmentUnread { database: Uuid, end: u64, erase_by: Timestamp },
@@ -638,6 +643,17 @@ impl ErasureIncident {
                 tracing::error!(metric = IncidentKind::DropUnreadableLate.metric(), %database, unreadable_by = ?unreadable_by.map(|at| at.0),
                     "A dropped database's disposal is unfinished within the margin of the drop's legal deadline");
                 (IncidentKind::DropUnreadableLate, Some(*database))
+            }
+            Self::DisposedUnread { incident } => {
+                tracing::error!(metric = IncidentKind::DisposedUnread.metric(), database = %incident.database, end = incident.end,
+                    uncovered = ?incident.uncovered, unreadable = ?incident.unreadable, relatives = ?incident.relatives,
+                    "A dropped database is destroyed although part of its log was never certified");
+                (IncidentKind::DisposedUnread, Some(incident.database))
+            }
+            Self::DisposalWaits { database, wait } => {
+                tracing::error!(metric = IncidentKind::DisposalWaits.metric(), %database, %wait,
+                    "A dropped database is kept because part of its log is not certified");
+                (IncidentKind::DisposalWaits, Some(*database))
             }
             Self::SuspendedSegmentUnread { database, end, erase_by } => {
                 tracing::error!(metric = IncidentKind::SuspendedSegmentUnread.metric(), %database, end, erase_by = erase_by.0,

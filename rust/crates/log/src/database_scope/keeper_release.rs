@@ -24,6 +24,9 @@ pub const RELEASE_CALL_TIMEOUT: Duration = MAX_CALL_TIMEOUT;
 /// Requests one member can be sent in one release pass, one after the other: the drop, a fence and the drop again.
 pub const RELEASE_CALLS_PER_MEMBER: u32 = 3;
 
+/// The nonce of the question whether a member stores anything of a segment. No signature is read from the answer.
+const EMPTY_NONCE: [u8; 32] = [0; 32];
+
 /// A segment and the keepers that its genesis chose, which is all that asking them to drop it takes. A checked successor
 /// names both, so a segment whose genesis no keeper describes any more can still be asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +50,14 @@ pub struct MemberReleased {
 
 impl MemberReleased {
     pub fn member(&self) -> &Member { &self.member }
+}
+
+/// A member that did not say itself that it stores nothing of a segment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Owing {
+    pub(crate) member: Member,
+    /// It gave another answer, so its store exists and may hold the segment.
+    pub(crate) answered: bool,
 }
 
 /// One segment of a walk down from the head.
@@ -105,6 +116,25 @@ impl PoolLog {
 }
 
 impl DatabaseLog {
+    /// The members that did not say themselves that they store nothing of `segment`, whose genesis named `members`. Silence,
+    /// a timeout and every other answer leave a member in the list. `NotInScope` when the segment belongs to another pool.
+    pub(crate) async fn members_not_empty(
+        &self, db: &DbRef, segment: SegmentId, members: &[Member],
+    ) -> ReadResult<Vec<Owing>> {
+        let Some(keepers) = self.own_keepers.as_ref().filter(|_| db.same_database(&self.db) && db.pool == self.db.pool) else {
+            return Err(Refusal::NotInScope);
+        };
+        let monotonic = self.monotonic.as_ref();
+        let answers = join_all(members.iter().map(|member| async move {
+            let request = SegRequest::Stamp { segment, nonce: EMPTY_NONCE };
+            match keepers.call(monotonic, member, request).await {
+                Some(SegReply::Refused(SegRefusal::NotFound)) => None,
+                reply => Some(Owing { member: member.clone(), answered: reply.is_some() }),
+            }
+        })).await;
+        Ok(answers.into_iter().flatten().collect())
+    }
+
     /// Whether this node's pool is the one that must ask the keepers of `kept`.
     pub fn owns_keepers_of(&self, kept: &SegmentKeepers) -> bool {
         self.own_keepers.is_some() && kept.db.same_database(&self.db) && kept.db.pool == self.db.pool

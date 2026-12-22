@@ -651,6 +651,24 @@ impl HoldFence {
         }).await?;
         Ok(())
     }
+
+    /// Whether the family's slot holds an instance `issuer` issued.
+    pub async fn stands(store: &UnitStore, family: Uuid, issuer: Uuid) -> Result<bool> {
+        Ok(SlotRecord::current(store, family).await?.instances.iter().any(|instance| instance.identity.issuer == issuer))
+    }
+
+    /// Removes every instance and queue entry of `issuer`, whose log has ended and whose masking mark is closed. The
+    /// erase ledger's `ClosedMark` is the one caller: the End alone proves nothing, because a delayed publisher can still
+    /// raise an open mark. Another issuer's entries are never touched.
+    pub async fn release_ended(store: &UnitStore, family: Uuid, issuer: Uuid) -> Result<()> {
+        SlotRecord::update(store, family, SlotDuty::Settlement, |slot| {
+            let before = (slot.instances.len(), slot.hold_queue.len());
+            slot.instances.retain(|instance| instance.identity.issuer != issuer);
+            slot.hold_queue.retain(|waiter| waiter.issuer != issuer);
+            Ok(if (slot.instances.len(), slot.hold_queue.len()) == before { SlotEdit::Keep(()) } else { SlotEdit::Write(()) })
+        }).await?;
+        Ok(())
+    }
 }
 
 pub fn fenced() -> Anomaly {

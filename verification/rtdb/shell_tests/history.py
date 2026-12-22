@@ -86,7 +86,11 @@ class HistoryShellTests(ShellCase):
     def test_exact_unit_closure(self):
         for shell, law, original, mutant in (
             ('ledger-partition-follows-place', 'the Home mask register rejects unknown fields and joins the observed mark monotonically',
-             'let joined = observed.as_ref().map_or(to, |observed| observed.value.joined(to));', 'let joined = to;'),
+             'if to <= erase { return Some(erase); }', ''),
+            ('ledger-partition-follows-place', 'the Home mask register rejects unknown fields and joins the observed mark monotonically',
+             'if closed { None } else { Some(to) }', 'Some(to)'),
+            ('ledger-partition-follows-place', 'the Home mask register rejects unknown fields and joins the observed mark monotonically',
+             'Some(mark) if mark.value.closed => return Err(closed(db)),', ''),
             ('lazy-mask-per-unit', 'fresh closure checks exact digests in the committed prefix',
              'if entry.units.iter().any(|unit| units.contains(unit)) {', 'if false {'),
             ('lazy-mask-per-unit', 'a moved ancestor mask fences every written unit',

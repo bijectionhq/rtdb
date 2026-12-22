@@ -127,7 +127,11 @@ impl HeadAuthority for NodeHeads {
                 })
             }
             SealOp::Drop { expected_version, standing, evidence } => {
-                self.seats.require_hold_drained(db).await?;
+                // A quarantined database has no writer that could drain its instances. Its disposal removes them, once the
+                // End is checked and the masking mark is closed.
+                if !standing.is_quarantined() {
+                    self.seats.require_hold_drained(db).await?;
+                }
                 let place = self.seats.locate(db).await?.map(|(_, place)| place);
                 let version = if standing.is_quarantined() {
                     // Park would replay the disputed history and replace the selected revision.

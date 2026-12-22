@@ -1,12 +1,26 @@
+use rtdb_erase_ledger::masking_mark::ClosedMark;
 use rtdb_keys::KeyRetirement;
 use rtdb_log::{DatabaseLog, KeeperTime};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::DisposalEnd};
-use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, Witness, retention_hold_active};
-use rtdb_log::ended::{EndKind, LogEnded};
+use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, OrderedHolds, Witness, retention_hold_active};
+use rtdb_lineage::lineage_secrets;
+use rtdb_log::{ended::{EndKind, LogEnded}, unread::{DestroyedStores, NoneDestroyed}};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
-use super::collection::{DisposalProgress, Reclamation, disposal_evidence::{self, Ending}};
+use super::collection::{DisposalProgress, Reclamation, disposal_evidence::{self, Finding, UnreadInquiry, UnreadWait}};
+
+/// What the order of a drop lets its disposal conclude when part of the log is not certified.
+pub struct DropOrder<'a> {
+    pub holds: OrderedHolds,
+    /// The operator's records of keeper stores that no longer exist.
+    pub destroyed: &'a dyn DestroyedStores,
+}
+
+impl DropOrder<'_> {
+    /// No order was read, which counts as a legal hold.
+    pub fn unknown() -> Self { Self { holds: OrderedHolds::Unknown, destroyed: &NoneDestroyed } }
+}
 
 /// Passive: coordinates the domain's erase and disposal passes over its storage.
 /// Each pass recomputes from what the store holds, so it keeps nothing between calls but the domain it runs over.
@@ -65,18 +79,25 @@ impl Collector {
     /// roots, keeps every page of it the child can name: a pin whose child is neither disposed nor registered stays
     /// registered, and the disposal pass deregisters it once the child is either. What a pass cannot delete yet, the
     /// `dispose` item's later passes do ([`Reclamation::collect_disposed`]).
+    /// It knows no order, so a drop whose generations are not all certified is kept.
     pub async fn dispose(&self, log: &DatabaseLog, ended: LogEnded) -> Result<()> {
+        self.dispose_ordered(log, ended, DropOrder::unknown()).await
+    }
+
+    /// [`Self::dispose`] on what `order` decided about legal holds.
+    pub async fn dispose_ordered(&self, log: &DatabaseLog, ended: LogEnded, order: DropOrder<'_>) -> Result<()> {
         if self.retained_disposal_until(ended).await.is_some() {
             return Err(Anomaly::from_code(crate::errors::DISPOSAL_RETAINED,
                 "The database's terminal retention hold has not expired"));
         }
-        self.drive_disposal(log, ended, None).await.map(drop)
+        self.drive_disposal(log, ended, order, None).await.map(drop)
     }
 
     pub(super) async fn drive_disposal(
         &self,
         log: &DatabaseLog,
         ended: LogEnded,
+        order: DropOrder<'_>,
         retirement: Option<&KeyRetirement>,
     ) -> Result<DisposalProgress> {
         let database = ended.db();
@@ -90,7 +111,20 @@ impl Collector {
         if records.finish_disposal(database).await?.is_some() {
             return reclamation.disposal_progress(database).await;
         }
-        match disposal_evidence::verdict(&reclamation, database, Ending::Terminal(ended)).await? {
+        // The mark closes before anything is judged. Read open, it could still rise for an erase under way at the End.
+        let mark = self.settle_issuer(ended).await?;
+        let inquiry = UnreadInquiry { log, ended, holds: order.holds, mark, destroyed: order.destroyed };
+        let (mut verdict, mut finding) = disposal_evidence::ordered_verdict(&reclamation, &inquiry).await?;
+        if let DisposalVerdict::RecordUnread(admission) = verdict {
+            let Some(Finding::Incident(incident)) = finding.filter(|_| admission.database() == database) else {
+                return Err(Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE, "The admitted unread range has no incident"));
+            };
+            incident.record(self.storage.store().as_ref()).await?;
+            super::erasure::ErasureIncident::DisposedUnread { incident }.raise(self.storage.incidents());
+            // Destroying anything takes a second look at everything, with the incident read back from the store.
+            (verdict, finding) = disposal_evidence::ordered_verdict(&reclamation, &inquiry).await?;
+        }
+        match verdict {
             DisposalVerdict::Gone(_) => reclamation.collect_disposed(log).await,
             DisposalVerdict::Await(AwaitReason::RetentionHeld { .. }) => {
                 Err(Anomaly::from_code(
@@ -99,9 +133,19 @@ impl Collector {
                 ))
             }
             DisposalVerdict::Await(AwaitReason::UncertifiedCoverage) | DisposalVerdict::RecordUnread(_) => {
-                tracing::warn!(%database, "A dropped database's generations are not all certified; it is kept");
+                // Only an unfinished staging keeps a range that was accounted for.
+                let wait = match finding {
+                    Some(Finding::Waits(wait)) => Some(wait),
+                    Some(Finding::Incident(_)) if matches!(verdict, DisposalVerdict::Await(_)) => Some(UnreadWait::ForkStaging),
+                    _ => None,
+                };
+                let reason = wait.as_ref().map_or_else(String::new, |wait| format!(". {wait}"));
+                tracing::warn!(%database, %reason, "A dropped database's generations are not all certified; it is kept");
+                if let Some(wait) = wait {
+                    super::erasure::ErasureIncident::DisposalWaits { database, wait }.raise(self.storage.incidents());
+                }
                 Err(Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
-                    "The database's generation range is not certified for disposal"))
+                    format!("The database's generation range is not certified for disposal{reason}")))
             }
             DisposalVerdict::Await(
                 AwaitReason::ForkStagingActive | AwaitReason::LineageHoldsRemain | AwaitReason::HoldInstanceStands
@@ -123,6 +167,22 @@ impl Collector {
             }
             DisposalVerdict::Sweep => reclamation.collect_disposed(log).await,
         }
+    }
+
+    /// Closes the masking mark of the ended database and removes the fence instances it issued, which nobody else will.
+    /// `None` without masking marks, where the ledger shows that the mark was lost, or for an ending that never wrote: then
+    /// an instance, if any, keeps the database, and so does an uncertified range.
+    async fn settle_issuer(&self, ended: LogEnded) -> Result<Option<ClosedMark>> {
+        let Some(marks) = self.storage.masking_marks().filter(|_| ended.kind() != EndKind::Unborn) else { return Ok(None) };
+        let store = self.storage.store().as_ref();
+        let mark = match marks.close(store, ended).await {
+            Err(error) if error.code == rtdb_erase_ledger::errors::MASKING_MARK_MISSING => return Ok(None),
+            closed => closed?,
+        };
+        if lineage_secrets::has_birth(store, ended.db()).await? {
+            mark.settle_instances(store, lineage_secrets::lineage_of(store, ended.db()).await?).await?;
+        }
+        Ok(Some(mark))
     }
 
     /// Raises [`ErasureIncident::DropUnreadableLate`](super::erasure::ErasureIncident::DropUnreadableLate) for the

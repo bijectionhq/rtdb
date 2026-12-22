@@ -36,7 +36,7 @@
         "rust/crates/log/src/ended.rs"
       ],
       "require": {
-        "disposal checks a terminal end and requires the recorded drop for a nonempty memo": "pub fn checked\\(db: Uuid, witness: EndWitness<'_>\\) -> Result<Self> \\{\\s*match witness \\{\\s*EndWitness::Drop\\(Head::End \\{ end, cause: EndCause::Terminal \\{ memo, \\.\\. \\}, \\.\\. \\}\\) if memo\\.is_empty\\(\\) => \\{\\s*Ok\\(Self \\{ db, end: \\*end, kind: EndKind::Dropped, certified_from: None, retain_until: None \\}\\)\\s*\\}\\s*EndWitness::Terminal \\{ head: head @ Head::End \\{ end, \\.\\. \\}, dropped \\}\\s*if dropped\\.decision\\(\\)\\.matches_head\\(head\\) => \\{\\s*Ok\\(Self \\{ db, end: \\*end, kind: EndKind::Dropped, certified_from: None, retain_until: dropped\\.retain_until\\(\\) \\}\\)\\s*\\}\\s*_ => Err\\(not_ended\\(db\\)\\),\\s*\\}\\s*\\}",
+        "disposal checks a terminal end and requires the recorded drop for a nonempty memo": "pub fn checked\\(db: Uuid, witness: EndWitness<'_>\\) -> Result<Self> \\{\\s*match witness \\{\\s*EndWitness::Drop\\(Head::End \\{ end, cause: EndCause::Terminal \\{ memo, \\.\\. \\}, last_masking, \\.\\. \\}\\) if memo\\.is_empty\\(\\) => \\{\\s*Ok\\(Self \\{ db, end: \\*end, last_masking: \\*last_masking, kind: EndKind::Dropped, certified_from: None, retain_until: None \\}\\)\\s*\\}\\s*EndWitness::Terminal \\{ head: head @ Head::End \\{ end, last_masking, \\.\\. \\}, dropped \\}\\s*if dropped\\.decision\\(\\)\\.matches_head\\(head\\) => \\{\\s*Ok\\(Self \\{ db, end: \\*end, last_masking: \\*last_masking, kind: EndKind::Dropped, certified_from: None, retain_until: dropped\\.retain_until\\(\\) \\}\\)\\s*\\}\\s*_ => Err\\(not_ended\\(db\\)\\),\\s*\\}\\s*\\}",
         "the witness comes from the same database's dropped register": "let dropped = registers\\.terminals\\(\\)\\.terminal_dropped\\(cell, Db\\(db\\)\\)\\.await\\?\\.ok_or_else\\(\\|\\| not_ended\\(db\\)\\)\\?;\\s*Self::checked\\(db, EndWitness::Terminal \\{ head, dropped: &dropped \\}\\)"
       }
     },
@@ -53,7 +53,7 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "direct disposal checks retention before authorization": "pub\\s*async\\s*fn\\s*dispose\\(\\&self,\\s*log:\\s*\\&DatabaseLog,\\s*ended:\\s*LogEnded\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{[\\s\\S]*?if\\s*self\\.retained_disposal_until\\(ended\\)\\.await\\.is_some\\(\\)\\s*\\{[\\s\\S]*?return\\s*Err\\(Anomaly::from_code\\(crate::errors::DISPOSAL_RETAINED,[\\s\\S]*?self\\.drive_disposal\\(log,\\s*ended,\\s*None\\)\\.await"
+        "direct disposal checks retention before authorization": "pub\\s*async\\s*fn\\s*dispose\\(\\&self,\\s*log:\\s*\\&DatabaseLog,\\s*ended:\\s*LogEnded\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.dispose_ordered\\(log,\\s*ended,\\s*DropOrder::unknown\\(\\)\\)\\.await\\s*\\}[\\s\\S]*?pub\\s*async\\s*fn\\s*dispose_ordered\\(\\&self,\\s*log:\\s*\\&DatabaseLog,\\s*ended:\\s*LogEnded,\\s*order:\\s*DropOrder<\\'_>\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{[\\s\\S]*?if\\s*self\\.retained_disposal_until\\(ended\\)\\.await\\.is_some\\(\\)\\s*\\{[\\s\\S]*?return\\s*Err\\(Anomaly::from_code\\(crate::errors::DISPOSAL_RETAINED,[\\s\\S]*?self\\.drive_disposal\\(log,\\s*ended,\\s*order,\\s*None\\)\\.await"
       }
     },
     {
@@ -119,7 +119,7 @@
         "rust/crates/log/src/ended.rs"
       ],
       "require": {
-        "unborn disposal carries no hold": "pub fn retired_unborn\\([^\\n]*\\n\\s*let db = crate::log_address::database\\(&request\\.child\\);\\s*if \\*receipt != request\\.receipt\\(\\) \\{ return Err\\(not_ended\\(db\\)\\); \\}\\s*Ok\\(Self \\{ db, end: Lsn\\(0\\), kind: EndKind::Unborn, certified_from: None, retain_until: None \\}\\)",
+        "unborn disposal carries no hold": "pub fn retired_unborn\\([^\\n]*\\n\\s*let db = crate::log_address::database\\(&request\\.child\\);\\s*if \\*receipt != request\\.receipt\\(\\) \\{ return Err\\(not_ended\\(db\\)\\); \\}\\s*Ok\\(Self \\{ db, end: Lsn\\(0\\), last_masking: Lsn\\(0\\), kind: EndKind::Unborn, certified_from: None, retain_until: None \\}\\)",
         "an unsealed fork can only inherit a plain drop without a hold": "pub fn unsealed_fork\\([^\\n]*\\n\\s*let ended = Self::checked\\(db, EndWitness::Drop\\(head\\)\\)\\?;\\s*if ended\\.end != inherited \\{ return Err\\(not_ended\\(db\\)\\); \\}\\s*Ok\\(Self \\{ kind: EndKind::UnsealedFork, \\.\\.ended \\}\\)"
       }
     },
@@ -137,7 +137,7 @@
       ],
       "require": {
         "only a committed disposal or whole-database destroy releases the hold before the time check": "let\\s*tombstone_present\\s*=\\s*matches!\\(self\\.storage\\.disposed\\(ended\\.db\\(\\)\\)\\.await,\\s*Ok\\(true\\)\\);[\\s\\S]*?let\\s*\\(lineage_destroyed,\\s*witness\\)\\s*=\\s*self\\.hold_evidence\\(ended,\\s*tombstone_present\\)\\.await;[\\s\\S]*?retention_hold_active\\(\\&ending,\\s*tombstone_present,\\s*lineage_destroyed,\\s*witness\\)[\\s\\S]*?let\\s*lineage_destroyed\\s*=\\s*matches!\\(self\\.storage\\.families\\(\\)\\.database_destroyed\\(ended\\.db\\(\\)\\)\\.await,\\s*Ok\\(true\\)\\);[\\s\\S]*?let\\s*witness\\s*=\\s*if\\s*tombstone_present\\s*\\|\\|\\s*lineage_destroyed\\s*\\{\\s*None\\s*\\}\\s*else\\s*\\{[\\s\\S]*?self\\.time\\.witness_scope\\(\\)\\.await\\.ok\\(\\)\\.map\\(\\|now\\|\\s*Witness\\s*\\{\\s*lower:\\s*now\\.lower\\(\\),\\s*upper:\\s*now\\.upper\\(\\)\\s*\\}\\)",
-        "the retention gate precedes disposal authorization and the retirement effects": "if\\s*self\\.retained_disposal_until\\(ended\\)\\.await\\.is_some\\(\\)\\s*\\{[\\s\\S]*?self\\.drive_disposal\\(log,\\s*ended,\\s*None\\)\\.await[\\s\\S]*?match\\s*disposal_evidence::verdict\\(\\&reclamation,\\s*database,\\s*Ending::Terminal\\(ended\\)\\)\\.await\\?\\s*\\{[\\s\\S]*?reclamation\\.record_disposal\\(plan\\.database,\\s*log_end,\\s*plan\\.include_root_objects\\)\\.await\\?;"
+        "the retention gate precedes disposal authorization and the retirement effects": "if\\s*self\\.retained_disposal_until\\(ended\\)\\.await\\.is_some\\(\\)\\s*\\{[\\s\\S]*?self\\.drive_disposal\\(log,\\s*ended,\\s*order,\\s*None\\)\\.await[\\s\\S]*?let\\s*mark\\s*=\\s*self\\.settle_issuer\\(ended\\)\\.await\\?;\\s*let\\s*inquiry\\s*=\\s*UnreadInquiry\\s*\\{\\s*log,\\s*ended,\\s*holds:\\s*order\\.holds,\\s*mark,\\s*destroyed:\\s*order\\.destroyed\\s*\\};\\s*let\\s*\\(mut\\s*verdict,\\s*mut\\s*finding\\)\\s*=\\s*disposal_evidence::ordered_verdict\\(\\&reclamation,\\s*\\&inquiry\\)\\.await\\?;[\\s\\S]*?incident\\.record\\([^;]*\\)\\.await\\?;[\\s\\S]*?\\(verdict,\\s*finding\\)\\s*=\\s*disposal_evidence::ordered_verdict\\(\\&reclamation,\\s*\\&inquiry\\)\\.await\\?;\\s*\\}\\s*match\\s*verdict\\s*\\{[\\s\\S]*?reclamation\\.record_disposal\\(plan\\.database,\\s*log_end,\\s*plan\\.include_root_objects\\)\\.await\\?;"
       }
     },
     {

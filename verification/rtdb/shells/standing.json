@@ -27,7 +27,7 @@
     {
       "paths": ["rust/crates/cell/src/disposal.rs"],
       "require": {
-        "fresh held admission requires positive Drop publication before opening the tail": "(?s)fn published_held_tail.*?records.dropped[(]pool, Db[(]ended.db[(][)].*?!= Some[(]selected[)].*?return Ok[(]None[)].*?ended.certify_held_tail.*?decode_drop_envelope.*?if let Some[(]batch[)] = held.*?!ledger.has_final_retirement.*?!ledger.disposal_admitted.*?let Some[(]checked[)] = published_held_tail.*?return Ok[(]Some.*?ended = checked"
+        "fresh held admission requires positive Drop publication before opening the tail": "(?s)fn published_held_tail.*?records.dropped[(]pool, Db[(]ended.db[(][)].*?!= Some[(]selected[)].*?return Ok[(]None[)].*?ended.certify_held_tail.*?decode_drop_envelope.*?if let Some[(]batch[)] = held.*?!ledger.has_final_retirement.*?!ledger.disposal_admitted.*?match published_held_tail.*?Ok[(]Some[(]checked[)][)] => ended = checked.*?Ok[(]None[)] =>.*?return Ok[(]Some"
       }
     },
     {

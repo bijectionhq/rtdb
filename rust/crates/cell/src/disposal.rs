@@ -3,9 +3,10 @@ use std::sync::Arc;
 use logkeeper_contract::{EndCause, Head, Versioned};
 use rtdb_log::{DeadlineVerdict, KeeperTime, PoolLog, WitnessedDeadline, log_error};
 use rtdb_log::ended::LogEnded;
-use rtdb_store::register::{Cell, Db, Domain, Millis, NodeId, Pool};
+use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool};
 use {logkeeper_contract::effects::WallClock, rtdb_value::{error::{IncorrectKind, Kind, Result}, timestamp::Timestamp}};
-use rtdb_erasure::DisposalStep;
+use rtdb_cell_records::records::{ControlRecords, DropHolds, DropRecord, HoldDecision};
+use rtdb_erasure::{DisposalStep, DropOrder, OrderedHolds};
 
 use crate::databases::WriterDatabases;
 use rtdb_cell_due::{due_queue::{DueKind, DueMarker, Invitation}, due_runner::PoolShardOwners, due_store::DueStore};
@@ -17,6 +18,49 @@ pub(crate) struct DisposalRunner {
     registers: DueStore,
     log: PoolLog,
     databases: Arc<dyn WriterDatabases>,
+}
+
+/// The operator's records of destroyed keeper stores, as the disposal of one cell reads them.
+struct RecordedStores {
+    records: ControlRecords,
+    cell: Cell,
+}
+
+impl rtdb_log::unread::DestroyedStores for RecordedStores {
+    fn statement<'a>(&'a self, member: &'a logkeeper_contract::Member) -> logkeeper_contract::BoxFuture<'a, Result<Option<String>>> {
+        Box::pin(async move {
+            Ok(self.records.destroyed_keeper_store(&self.cell, member).await?.map(|record| record.statement))
+        })
+    }
+}
+
+/// The order that the End itself selected.
+enum SelectedOrder {
+    /// A terminal decision's End names its drop in the terminal register, not in an envelope.
+    Unnamed,
+    Record(DropRecord),
+    /// Nobody ordered the end of a discarded fork.
+    Discard,
+}
+
+/// What a drop's order says about legal holds: its decision, but only from the stored record, and only where the End
+/// selected no other record. Everything else is unknown, which counts as a hold. So does `NoInstallation`: it refers to
+/// no list of holds, so nothing says that such a list was complete.
+fn ordered_holds(stored: Option<&DropRecord>, selected: &SelectedOrder) -> OrderedHolds {
+    let Some(stored) = stored.filter(|stored| match selected {
+        SelectedOrder::Unnamed => true,
+        SelectedOrder::Record(record) => record == *stored,
+        SelectedOrder::Discard => false,
+    }) else {
+        return OrderedHolds::Unknown;
+    };
+    match &stored.holds {
+        DropHolds::Ordered(HoldDecision::NoInstallation) | DropHolds::Unbound => OrderedHolds::Unknown,
+        DropHolds::Ordered(decision @ (HoldDecision::NoneStands { .. } | HoldDecision::Released { .. })) => match serde_json::to_string(decision) {
+            Ok(decision) => OrderedHolds::Clear { decision },
+            Err(_) => OrderedHolds::Unknown,
+        },
+    }
 }
 
 /// Only the winning publication admits a fresh walk. A timer may race
@@ -47,6 +91,7 @@ impl DisposalRunner {
     /// `Some(at)` asks the timer to fire again at `at` (milliseconds).
     pub(crate) async fn dispose_until(&self, mut ended: LogEnded) -> Result<Option<Millis>> {
         let db = Db(ended.db());
+        let mut order = SelectedOrder::Unnamed;
         if ended.kind() != rtdb_log::ended::EndKind::Unborn {
             let log = self.log.database(db.0);
             let head = log.head().await.map_err(log_error)?;
@@ -67,24 +112,29 @@ impl DisposalRunner {
                 if let DropEvidence::Named { scope: DropScope::Quarantined { evidence_digest, .. }, .. } = &selected {
                     selected_incident = Some(*evidence_digest);
                 }
+                let record = match &selected {
+                    DropEvidence::Named { record, .. } | DropEvidence::Unbound { record } => Some(record),
+                    DropEvidence::ForkDiscard { .. } => None,
+                };
+                order = record.map_or(SelectedOrder::Discard, |record| SelectedOrder::Record(record.clone()));
                 if let Some(batch) = held {
-                    let record = match &selected {
-                        DropEvidence::Named { record, .. } | DropEvidence::Unbound { record } => Some(record),
-                        DropEvidence::ForkDiscard { .. } => None,
-                    };
                     let opener = self.databases.opener();
                     let store = opener.store();
                     let ledger = rtdb_reclaim_ledger::collection::CollectionRecords::new(store.as_ref());
                     // Final retirement precedes the sweep. After it lands the
                     // same segment may already have lost its key on retry.
                     if !ledger.has_final_retirement(db.0).await? && !ledger.disposal_admitted(db.0).await? {
-                        let Some(checked) = published_held_tail(
+                        match published_held_tail(
                             &self.registers.control_records(), &self.pool, record, ended, &log, &head, &batch,
-                        ).await? else {
-                            self.page_unfinished_drop(db.0).await;
-                            return Ok(Some(rtdb_cell_records::timing::wall_millis(self.wall.as_ref()) + DISPOSAL_RETRY_MS));
-                        };
-                        ended = checked;
+                        ).await {
+                            Ok(Some(checked)) => ended = checked,
+                            Ok(None) => {
+                                self.page_unfinished_drop(db.0).await;
+                                return Ok(Some(rtdb_cell_records::timing::wall_millis(self.wall.as_ref()) + DISPOSAL_RETRY_MS));
+                            }
+                            // The last segment then certifies nothing, and the disposal judges it with the other gaps.
+                            Err(error) => tracing::warn!(%db, code = %error.code.name, "A dropped database's last segment did not open"),
+                        }
                     }
                 }
             } else {
@@ -125,7 +175,7 @@ impl DisposalRunner {
                 }
             }
         }
-        let step = self.dispose_step(ended).await;
+        let step = self.dispose_step(ended, &order).await;
         if !matches!(step, Ok(None)) {
             self.page_unfinished_drop(ended.db()).await;
             return step;
@@ -135,8 +185,7 @@ impl DisposalRunner {
         if opener.disposed(ended.db()).await? {
             return Ok(Some(now + DISPOSAL_RETRY_MS));
         }
-        let domain = Domain::new(opener.domain_name());
-        forget_disposed_registers(&self.registers, &self.cell, &self.pool, &domain, db).await?;
+        forget_disposed_registers(&self.registers, &self.cell, &self.pool, db).await?;
         let time = KeeperTime::new(&self.log.database(ended.db()));
         let next = collect_drop_record(&self.registers, &self.pool, db, now, &time).await?;
         if next.is_none()
@@ -173,8 +222,18 @@ impl DisposalRunner {
         }
     }
 
-    async fn dispose_step(&self, ended: LogEnded) -> Result<Option<Millis>> {
-        let step = self.databases.collection().dispose(self.databases.opener(), &self.log, ended).await?;
+    async fn dispose_step(&self, ended: LogEnded, selected: &SelectedOrder) -> Result<Option<Millis>> {
+        let records = self.registers.control_records();
+        let holds = match records.dropped(&self.pool, Db(ended.db())).await {
+            Ok(stored) => ordered_holds(stored.as_ref(), selected),
+            Err(error) => {
+                tracing::warn!(db = %ended.db(), code = %error.code.name, "A drop's order is unread, which counts as a legal hold");
+                OrderedHolds::Unknown
+            }
+        };
+        let destroyed = RecordedStores { records, cell: self.cell.clone() };
+        let order = DropOrder { holds, destroyed: &destroyed };
+        let step = self.databases.collection().dispose(self.databases.opener(), &self.log, ended, order).await?;
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let next = disposal_retry(step, now);
         // A whole-database destroy can lift the hold before the expiry in the terminal register.
@@ -187,11 +246,11 @@ impl DisposalRunner {
     }
 }
 
-async fn forget_disposed_registers(registers: &DueStore, cell: &Cell, pool: &Pool, domain: &Domain, db: Db) -> Result<()> {
+/// The closed masking mark stays, so that no late publisher can open a new one.
+async fn forget_disposed_registers(registers: &DueStore, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
     let shared = registers.directory().shared();
     registers.control_records().forget_parked_seal(cell, db).await?;
     registers.control_records().forget_census_fence(cell, db).await?;
-    rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::new(shared.objects()).forget(domain.as_str(), db).await?;
     registers.control_records().forget_quarantine(cell, db).await?;
     shared.terminals().forget_seal(cell, db).await?;
     registers.fired_dues().forget_database(pool, db).await?;
@@ -241,6 +300,27 @@ pub(crate) fn disposal_retry(step: DisposalStep, now: Millis) -> Option<Millis> 
 
 #[cfg(test)]
 #[test]
+fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
+    use rtdb_cell_records::records::DropOrigin;
+
+    let drop = |holds| DropRecord { unreadable_by_micros: 7, origin: DropOrigin::default(), holds };
+    let ordered = drop(DropHolds::Ordered(HoldDecision::Released { statement: [3; 32] }));
+    let clear = |holds| matches!(holds, OrderedHolds::Clear { .. });
+    let named = |record: &DropRecord| SelectedOrder::Record(record.clone());
+    assert!(clear(ordered_holds(Some(&ordered), &named(&ordered))));
+    assert!(clear(ordered_holds(Some(&ordered), &SelectedOrder::Unnamed)));
+    assert!(!clear(ordered_holds(None, &named(&ordered))), "a missing record");
+    assert!(!clear(ordered_holds(Some(&ordered), &SelectedOrder::Discard)), "a discarded fork");
+    let unbound = drop(DropHolds::Unbound);
+    assert!(!clear(ordered_holds(Some(&unbound), &named(&unbound))), "a drop nobody ordered");
+    let outside = drop(DropHolds::Ordered(HoldDecision::NoInstallation));
+    assert!(!clear(ordered_holds(Some(&outside), &named(&outside))), "a decision that read no list of holds");
+    let other = drop(DropHolds::Ordered(HoldDecision::NoneStands { database: Db(uuid::Uuid::from_u128(4)), position: 9 }));
+    assert!(!clear(ordered_holds(Some(&ordered), &named(&other))), "another decision than the End selected");
+}
+
+#[cfg(test)]
+#[test]
 fn disposal_retry_uses_the_collection_outcome() {
     assert_eq!(disposal_retry(DisposalStep::Gone, 1_000), None);
     assert_eq!(disposal_retry(DisposalStep::Deferred, 1_000), Some(31_000));
@@ -259,7 +339,7 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
     let registers = DueStore::in_memory();
     let cell = Cell::new("c");
     let pool = Pool::new("p");
-    let domain = Domain::new("d");
+    let domain = rtdb_store::register::Domain::new("d");
     let db = Db(uuid::Uuid::from_u128(1));
     let other = Db(uuid::Uuid::from_u128(2));
     let token = uuid::Uuid::from_u128(3);
@@ -289,11 +369,11 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
     let dispose = DueMarker::of_db(pool.clone(), 0, DueKind::Dispose, db);
     registers.timers().arm(&dispose, "node").await.unwrap();
 
-    forget_disposed_registers(&registers, &cell, &pool, &domain, db).await.unwrap();
-    forget_disposed_registers(&registers, &cell, &pool, &domain, db).await.unwrap();
+    forget_disposed_registers(&registers, &cell, &pool, db).await.unwrap();
+    forget_disposed_registers(&registers, &cell, &pool, db).await.unwrap();
     assert!(parks.parked_seal(&cell, db).await.unwrap().is_none());
     assert!(parks.parked_seal(&cell, other).await.unwrap().is_some());
-    assert!(marks.masking_mark(domain.as_str(), db).await.unwrap().is_none());
+    assert!(marks.masking_mark(domain.as_str(), db).await.unwrap().is_some(), "the mark outlives its database");
     assert!(marks.masking_mark(domain.as_str(), other).await.unwrap().is_some());
     assert!(parks.quarantine(&cell, db).await.unwrap().is_none());
     assert!(parks.quarantine(&cell, other).await.unwrap().is_some());

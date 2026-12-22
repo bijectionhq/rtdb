@@ -155,9 +155,10 @@ impl Seats {
         Ok(MoveMembership { read, inherited_version })
     }
 
-    /// §2.10-H.19 U7 (HC7): no fence instance outlives its issuer's End. An End of `db` is refused, retryable `hold-draining`, while
+    /// §2.10-H.19 U7 (HC7): no fence instance outlives its issuer's disposal. An End of `db` is refused, retryable `hold-draining`, while
     /// its family's slot holds an instance `db` issued, as the first split is (H.15.8); its own `HoldFenceClose` due removes it.
-    /// A database with no birth record has no family, so no slot. Disposal follows End, so no instance is ever adopted.
+    /// A database with no birth record has no family, so no slot. The Drop of a quarantined database
+    /// skips this check, and its disposal settles the instances before it destroys anything. No instance is ever adopted.
     pub(in crate::lifecycle) async fn require_hold_drained(&self, db: Db) -> Result<()> {
         use rtdb_lineage::{lineage::hold_fence, lineage_secrets};
 

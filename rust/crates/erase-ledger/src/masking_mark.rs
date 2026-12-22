@@ -1,9 +1,12 @@
 //! Masking marks track acknowledged erase positions per database.
 
-use rtdb_log::terminal_register::{cas, component, read};
+use rtdb_lineage::lineage::hold_fence::HoldFence;
+use rtdb_log::{ended::LogEnded, terminal_register::{cas, component, read}};
 use rtdb_store::register::{Db, RegisterStore, Tagged};
 use rtdb_value::error::{Anomaly, Result};
+use rtdb_unit_store::unit_store::UnitStore;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 /// `masking-mark/<domain>/<db>`: the newest position of a database's erase ledger, which a descendant reads
 /// in place of listing it. Its writer advances it before acknowledging the erase at that position, so
@@ -11,19 +14,28 @@ use serde::{Deserialize, Serialize};
 /// Its writer opens it at no position before it writes its first entry. A ledger with entries therefore always has a mark,
 /// and a reader refuses one without.
 ///
-/// Wire shape: `{"erase": <position> | null}`, position as the ledger names its entries.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// Wire shape: `{"erase": <position> | null}`, position as the ledger names its entries, with `"closed": true` once the
+/// database has ended. A closed mark stays for good: without it a publisher that comes back late could open a new one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct MaskingMark {
     /// The newest entry of the database's erase ledger.
     pub erase: Option<u64>,
 }
 
-impl MaskingMark {
-    /// The newer position of `self` and `other`.
-    pub fn joined(self, other: Self) -> Self {
-        Self { erase: self.erase.max(other.erase) }
-    }
+/// The register's value. A closed mark never moves again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MarkRegister {
+    erase: Option<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    closed: bool,
+}
+
+/// What a raise to `to` leaves in a register that holds `erase`: `None` where the mark is closed below it. The mark is
+/// closed by one conditional write after the database's checked End, so an erase it does not cover can never land.
+fn raised(erase: Option<u64>, closed: bool, to: Option<u64>) -> Option<Option<u64>> {
+    if to <= erase { return Some(erase); }
+    if closed { None } else { Some(to) }
 }
 
 /// Passive single-writer register codec for `masking-mark/<domain>/<db>`.
@@ -42,25 +54,91 @@ impl<'a> MaskingMarkRegisters<'a> {
     }
 
     pub async fn masking_mark(&self, domain: &str, db: Db) -> Result<Option<Tagged<MaskingMark>>> {
-        read(self.store, &Self::masking_mark_key(domain, db)?).await
+        Ok(read::<MarkRegister>(self.store, &Self::masking_mark_key(domain, db)?).await?
+            .map(|mark| Tagged { value: MaskingMark { erase: mark.value.erase }, tag: mark.tag }))
     }
 
-    pub async fn forget(&self, domain: &str, db: Db) -> Result<()> {
+    /// Closes the masking mark of the database that `ended`, by CAS from the mark as read, and answers the last erase it
+    /// covers. A publisher delayed since before the End can then no longer raise it. Repeating it changes nothing.
+    pub async fn close(&self, domain: &str, ended: LogEnded) -> Result<ClosedMark> {
+        self.close_database(domain, Db(ended.db())).await
+    }
+
+    async fn close_database(&self, domain: &str, db: Db) -> Result<ClosedMark> {
+        let key = Self::masking_mark_key(domain, db)?;
+        for _ in 0..16 {
+            let observed = read::<MarkRegister>(self.store, &key).await?;
+            let erase = observed.as_ref().and_then(|observed| observed.value.erase);
+            let mark = ClosedMark { database: db.0, erase };
+            if observed.as_ref().is_some_and(|observed| observed.value.closed) { return Ok(mark) }
+            let register = MarkRegister { erase, closed: true };
+            if cas(self.store, &key, observed.as_ref().map(|observed| &observed.tag), &register).await?.applied().is_some() {
+                return Ok(mark);
+            }
+        }
+        Err(contended(&key))
+    }
+
+    /// Loses a mark, which nothing in production does.
+    #[cfg(test)]
+    pub(crate) async fn lose(&self, domain: &str, db: Db) -> Result<()> {
         self.store.delete(&Self::masking_mark_key(domain, db)?).await
     }
 
+    /// Gives `db` a mark at no position, unless it has one. Refused on a closed mark, so an ended database gets no new
+    /// ledger entry.
+    pub async fn open_masking_mark(&self, domain: &str, db: Db) -> Result<()> {
+        let key = Self::masking_mark_key(domain, db)?;
+        for _ in 0..16 {
+            match read::<MarkRegister>(self.store, &key).await? {
+                Some(mark) if mark.value.closed => return Err(closed(db)),
+                Some(_) => return Ok(()),
+                None => {}
+            }
+            if cas(self.store, &key, None, &MarkRegister { erase: None, closed: false }).await?.applied().is_some() { return Ok(()) }
+        }
+        Err(contended(&key))
+    }
+
     /// Advances `db`'s masking mark to at least `to`, by CAS from the mark as read; a mark already there is left as it
-    /// is, so a mark never moves back.
+    /// is, so a mark never moves back. Refused past a closed mark.
     pub async fn advance_masking_mark(&self, domain: &str, db: Db, to: MaskingMark) -> Result<()> {
         let key = Self::masking_mark_key(domain, db)?;
         for _ in 0..16 {
-            let observed = read::<MaskingMark>(self.store, &key).await?;
-            let joined = observed.as_ref().map_or(to, |observed| observed.value.joined(to));
-            if observed.as_ref().is_some_and(|observed| observed.value == joined) { return Ok(()) }
-            if cas(self.store, &key, observed.as_ref().map(|observed| &observed.tag), &joined).await?.applied().is_some() { return Ok(()) }
+            let observed = read::<MarkRegister>(self.store, &key).await?;
+            let (erase, is_closed) = observed.as_ref().map_or((None, false), |observed| (observed.value.erase, observed.value.closed));
+            let raised = raised(erase, is_closed, to.erase).ok_or_else(|| closed(db))?;
+            if observed.is_some() && raised == erase { return Ok(()) }
+            let register = MarkRegister { erase: raised, closed: is_closed };
+            if cas(self.store, &key, observed.as_ref().map(|observed| &observed.tag), &register).await?.applied().is_some() { return Ok(()) }
         }
-        Err(Anomaly::from_code(crate::errors::MASKING_MARK_CONTENDED,
-            format!("{key} kept changing under its advance")))
+        Err(contended(&key))
+    }
+}
+
+fn closed(db: Db) -> Anomaly {
+    Anomaly::from_code(crate::errors::MASKING_MARK_CLOSED, format!("{db} has ended, so its erase can no longer be published"))
+}
+
+fn contended(key: &str) -> Anomaly {
+    Anomaly::from_code(crate::errors::MASKING_MARK_CONTENDED, format!("{key} kept changing under its advance"))
+}
+
+/// The final masking mark of one ended database. Only [`MaskingMarkRegisters::close`] makes one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClosedMark {
+    database: Uuid,
+    erase: Option<u64>,
+}
+
+impl ClosedMark {
+    /// The last erase the database published. No later one ever will be.
+    pub fn erase(&self) -> Option<u64> { self.erase }
+
+    /// Removes the fence instances the ended database left in its family's slot. An instance protects held units until
+    /// its mask lands: one at or below this mark has landed, and one above it never can.
+    pub async fn settle_instances(&self, store: &UnitStore, family: Uuid) -> Result<()> {
+        HoldFence::release_ended(store, family, self.database).await
     }
 }
 
@@ -81,6 +159,34 @@ mod tests {
         assert!(marks.masking_mark("blue", db).await.is_err());
         assert!(marks.advance_masking_mark("blue", db, MaskingMark { erase: Some(8) }).await.is_err());
         assert_eq!(read::<serde_json::Value>(registers.objects(), &key).await.unwrap().unwrap().value, old);
+    }
+
+    /// The history a judgement without the close gets wrong: the mark is read at 7, the instance of the erase at 8 is
+    /// removed because its issuer ended, a relative writes the held unit, and the delayed raise to 8 then hides it.
+    #[tokio::test]
+    async fn a_publisher_delayed_past_the_end_cannot_raise_a_closed_mark() {
+        let registers = Registers::in_memory();
+        let marks = MaskingMarkRegisters::new(registers.objects());
+        let db = Db(Uuid::from_u128(3));
+        marks.advance_masking_mark("blue", db, MaskingMark { erase: Some(7) }).await.unwrap();
+        assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), Some(7));
+        assert_eq!(marks.advance_masking_mark("blue", db, MaskingMark { erase: Some(8) }).await.unwrap_err().code,
+            crate::errors::MASKING_MARK_CLOSED);
+        assert_eq!(marks.open_masking_mark("blue", db).await.unwrap_err().code, crate::errors::MASKING_MARK_CLOSED);
+        marks.advance_masking_mark("blue", db, MaskingMark { erase: Some(7) }).await.unwrap();
+        assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), Some(7));
+        assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(7) });
+    }
+
+    #[tokio::test]
+    async fn a_mark_never_written_closes_with_no_erase() {
+        let registers = Registers::in_memory();
+        let marks = MaskingMarkRegisters::new(registers.objects());
+        let db = Db(Uuid::from_u128(4));
+        assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), None);
+        assert_eq!(marks.open_masking_mark("blue", db).await.unwrap_err().code, crate::errors::MASKING_MARK_CLOSED);
+        assert_eq!(marks.advance_masking_mark("blue", db, MaskingMark { erase: Some(1) }).await.unwrap_err().code,
+            crate::errors::MASKING_MARK_CLOSED);
     }
 
     #[tokio::test]

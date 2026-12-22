@@ -441,6 +441,34 @@ Late fenced uploads, live-epoch reclamation, disposal retries, and large lineage
 - Large lineage closure streams paginated birth and child listings (`live_birth_catalogs_page`, `children_page`) with per-candidate `CatalogRoot` probe deduplication whenever fan-out or depth exceeds the `REACH_ENTRIES` (`16,384`) fast-path workspace, up to the fail-closed `MAX_CLOSURE_MEMBERS` (`262,144`) ceiling with zero silent truncation; unreadable descendants or cap overflows fail closed per candidate/patch without stalling unrelated safe reclamation or skipping keyring punctures.
 Object versions and backups kept by the storage provider remain outside store evidence.
 
+## A dropped database with an unread range
+
+A dropped database is normally destroyed only once every generation through its end is certified.
+Part of a log can be lost for good, and then that never happens.
+`kernel_step::unread_step` is the one decision that lets such a database go, and `disposal_verdict` reaches it through `disposal_step`.
+It needs all of these:
+
+- The stored drop order carries a decision about legal holds, which its owner read from a complete list.
+  RTDB cannot check that the list was complete.
+- `MaskingMarkRegisters::close` closed the masking mark after the End, so no erase of the database can still be published.
+- No fork is being staged, and the family's permanent register names every relative.
+- If a relative lives, `DatabaseLog::account_uncovered` settled every uncertified position: it opens now and owes no erase, or it is lost for good.
+- `DisposedUnread` is stored, after a copy for each living relative where part of the range is lost.
+
+A range is lost for good if the segment's key is tombstoned, or if every keeper of the segment says itself that it stores nothing.
+A silent keeper keeps the disposal waiting, because it can come back with the frames.
+
+`rtdb_erasure_disposal_waits_total` counts each pass that waits.
+Its incident names the segment, the silent keepers with their stores, and what ends the wait.
+Only if that exact store no longer exists, an operator records it with `rtdb destroyed-keeper-store`.
+The statement is copied into the incident.
+Until the retirement is written, a keeper that answers again outranks the statement.
+After it, a returning keeper can serve nothing: the log has ended, and the key sweep tombstones every key of the log, including those of segments that no keeper described.
+
+An operator repeats an erase on a flagged relative from the record at `lineage/<relative>/unread-relatives/<dropped>`.
+It names the lost range, the last erase the dropped database published (`erased_through`) and its last masking record (`last_masking`).
+The content of a lost erase is lost with the range.
+
 ## Ordered unit bindings
 
 The shared binding judgement takes positive liveness at the append's predecessor.

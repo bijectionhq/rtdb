@@ -13,10 +13,26 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
-use rtdb_reclaim::{CertifiedGenerations, Coverage};
-use rtdb_reclaim_ledger::seal_archive::Archive;
+use rtdb_reclaim::{CertifiedGenerations, Coverage, admitted_drop_coverage};
+use rtdb_lineage::lineage::unread::DisposedUnread;
+use rtdb_reclaim_ledger::{collection::{CollectionRecords, DisposalEnd}, seal_archive::Archive};
 use rtdb_value::error::Result;
 use uuid::Uuid;
+
+/// Coverage of what a database admitted to disposal still stores. A drop admitted with a durable unread incident has
+/// nothing left to certify: its ending, and not its coverage, released its objects.
+pub(super) async fn disposing(store: &UnitStore, domain: &str, database: Uuid) -> Result<Coverage> {
+    let stored = StoredGenerations::read(store, domain, database).await?.stored();
+    if stored == Coverage::Known { return Ok(stored); }
+    let records = CollectionRecords::new(store);
+    let ending = match records.tombstones(database).await?.first() {
+        Some(tombstone) => Some(tombstone.ending()),
+        None => records.final_retirement(database).await?.map(|record| record.ending),
+    };
+    let Some(DisposalEnd::Dropped { end }) = ending else { return Ok(stored) };
+    let recorded = DisposedUnread::of(store, database).await?.is_some_and(|incident| incident.end == end);
+    Ok(admitted_drop_coverage(stored, recorded))
+}
 
 /// One database's certified generations as its stored roots and sealed evidence packs show them.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -25,6 +41,8 @@ pub(crate) struct StoredGenerations {
     newest_root: Option<u64>,
     certified_before_first_gap: Option<u64>,
     sealed_through: u64,
+    /// The inclusive ranges the evidence certifies, in ascending order: the rooted or retired prefix, then each pack.
+    ranges: Vec<(u64, u64)>,
 }
 
 impl StoredGenerations {
@@ -50,6 +68,7 @@ impl StoredGenerations {
         };
         // The archive advances this prefix only after retiring its packs under the committed floor.
         certified.compact(retired_through.saturating_add(1), retired_through, retired_through, None);
+        let ranges = std::iter::once((1, certified.certified_prefix)).chain(packs.iter().copied()).collect();
         let certified_before_first_gap = if let (None, Some(&(first, _))) = (rooted, packs.first())
             && first.saturating_sub(1) > certified.certified_prefix
         {
@@ -71,7 +90,7 @@ impl StoredGenerations {
             }
         }
         let sealed_through = packs.last().map_or(retired_through, |&(_, last)| last);
-        Self { certified, newest_root: rooted, certified_before_first_gap, sealed_through }
+        Self { certified, newest_root: rooted, certified_before_first_gap, sealed_through, ranges }
     }
 
     pub(super) fn newest_root(&self) -> Option<u64> { self.newest_root }
@@ -100,6 +119,22 @@ impl StoredGenerations {
         }
         let prefix = self.certified.certified_prefix;
         self.certified.project(prefix, prefix.max(first - 1))
+    }
+
+    /// The inclusive ranges of `[1, end]` that nothing certifies, given a last segment opened from `held_from`. `None`
+    /// where the evidence contradicts the end or leaves no gap, which no exemption may explain.
+    pub(super) fn uncovered(&self, end: u64, held_from: Option<u64>) -> Option<Vec<(u64, u64)>> {
+        if self.sealed_through > end || self.newest_root.is_some_and(|root| root > end) { return None; }
+        let mut ranges = self.ranges.clone();
+        if let Some(first) = held_from.filter(|&first| first != 0 && first <= end) { ranges.push((first, end)); }
+        ranges.sort_unstable();
+        let (mut gaps, mut next) = (Vec::new(), 1);
+        for (first, last) in ranges {
+            if first > next && last >= first { gaps.push((next, first - 1)); }
+            if last >= first { next = next.max(last.saturating_add(1)); }
+        }
+        if next <= end { gaps.push((next, end)); }
+        (!gaps.is_empty()).then_some(gaps)
     }
 
     /// Coverage of a declared loss's range. With checked loss evidence naming the `durable` point, only the

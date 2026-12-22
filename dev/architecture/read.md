@@ -1761,6 +1761,7 @@ The typed plaintext delivery path requires the admission value before it can cap
 The mark commits the mask prefix even when storage already lists a later prepared entry.
 If the marked entry is missing, admission refuses.
 The writer opens the mark at no position before it writes a ledger's first entry, so a ledger with entries and no mark means a lost mark, and admission refuses `rtdb.erasure/masking-mark-missing`.
+The disposal of an ended database closes its mark for good. A closed mark can be neither raised nor opened, and it outlives the database.
 A new database, a fork before the first erase and a writer that stopped before its first mark have either no entries or an open mark, so they are admitted.
 Concurrent refreshes of the same ledger can only advance the cached prefix.
 

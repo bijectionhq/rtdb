@@ -28,6 +28,7 @@ pub mod segment_continuity;
 pub mod served;
 pub mod signed_time;
 pub mod ended;
+pub mod unread;
 pub mod terminal;
 pub mod terminal_register;
 pub mod time;

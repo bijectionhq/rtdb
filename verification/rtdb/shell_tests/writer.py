@@ -127,10 +127,10 @@ class WriterShellTests(ShellCase):
             ('hold-undone-everywhere', 'G10 a restore that waited its bound gives its place up, so it never blocks a hold it does not run beside (§2.10-H.19 G10, U6)',
              '                HoldFence::release_restore_party(store.as_ref(), family, issuer).await?;\n                return Err(hold_fence::restore_hold_busy());',
              ('                return Err(hold_fence::restore_hold_busy());',)),
-            ('hold-issuer-handoff', 'U7 End refused while an instance its database issued stands; a loss alone is exempt (§2.10-H.19 U7, HC7)',
+            ('hold-issuer-handoff', 'U7 End refused while an instance its database issued stands; a loss is exempt, and a quarantined drop leaves the instance to its disposal (§2.10-H.19 U7, HC7)',
              'SealOp::End { expected_version, decision } => {\n                self.seats.require_hold_drained(db).await?;',
              ('SealOp::End { expected_version, decision } => {',)),
-            ('hold-issuer-handoff', 'U7 End refused while an instance its database issued stands; a loss alone is exempt (§2.10-H.19 U7, HC7)',
+            ('hold-issuer-handoff', 'U7 End refused while an instance its database issued stands; a loss is exempt, and a quarantined drop leaves the instance to its disposal (§2.10-H.19 U7, HC7)',
              'SealOp::DeclareLost { expected_version, order, .. } => {\n                self.seats.declare_lost',
              ('SealOp::DeclareLost { expected_version, order, .. } => {\n'
               '                self.seats.require_hold_drained(db).await?;\n                self.seats.declare_lost',)),

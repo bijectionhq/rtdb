@@ -354,9 +354,10 @@ async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
     assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
 }
 
-/// The hold refuses the Drop of a quarantined database before anything of it is fenced or sealed.
+/// A quarantined database has no writer that could drain its instance, so its Drop does not wait for it. The instance
+/// still stands after the End: only the disposal removes it, once the masking mark is closed.
 #[tokio::test]
-async fn a_quarantined_drop_waits_while_an_instance_its_database_issued_stands() {
+async fn a_quarantined_drop_leaves_the_instance_its_database_issued_to_its_disposal() {
     use rtdb_cell::lifecycle::acts::SealOp;
     use rtdb_cell_records::{records::QuarantineEvidenceRecord, standing::Quarantine};
     use rtdb_format::log_record::scope::FreezeAttempt;
@@ -385,9 +386,9 @@ async fn a_quarantined_drop_waits_while_an_instance_its_database_issued_stands()
 
     let record = DropRecord { unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
     let scope = DropScope::Quarantined { version: quarantined.version.0, evidence_digest };
-    let refused = x.acts.drop_database(db, &DatabaseName::parse("n").unwrap(), record, scope).await.expect_err("End with a live instance");
-    assert!(refused.message.as_deref().is_some_and(|message| message.starts_with("hold-draining")), "{refused:?}");
-    assert_eq!(head(&x.log, db).await, quarantined);
+    let outcome = x.acts.drop_database(db, &DatabaseName::parse("n").unwrap(), record, scope).await.expect("no writer can drain it");
+    assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
+    assert!(HoldFence::stands(&store, db.0, db.0).await.unwrap(), "the End alone does not release the held units");
 }
 
 // -------------------------------------------------------------------------------------------------

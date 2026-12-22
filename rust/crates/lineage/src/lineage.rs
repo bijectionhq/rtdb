@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 mod custody;
 pub mod hold_fence;
+pub mod unread;
 
 /// Each declared loss as `(lost, successor)`. A database may have several: a declaration Logkeeper refused leaves a
 /// successor that never wakes beside the one a later declaration made.
@@ -1125,10 +1126,11 @@ pub async fn edges(store: &UnitStore, parent: Uuid) -> Result<ForkEdges> {
     Ok(lineage(store, parent).await?.edges)
 }
 
-/// Ends `database`'s lineage. Its register keeps the spent id and any founder placement flag for good.
+/// Ends `database`'s lineage and removes the unread flags it carries. Its register keeps the spent id and any founder
+/// placement flag for good, and its own unread incident stays.
 pub async fn remove(store: &UnitStore, database: Uuid) -> Result<()> {
     manifest(database).remove(store).await?;
-    for index in [CHILDREN, LOSSES, BIRTH_ROOTS] {
+    for index in [CHILDREN, LOSSES, BIRTH_ROOTS, unread::UNREAD_RELATIVES] {
         for child in indexed(store, database, index).await? {
             rtdb_unit_store::passthrough::delete_missing_ok(store, child_entry(database, index, child)?.key()).await?;
         }

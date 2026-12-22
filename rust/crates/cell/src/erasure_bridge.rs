@@ -153,8 +153,10 @@ impl DomainCollection {
         ForkStaging::new(self.registers.objects(), self.domain.as_str(), database)
     }
 
-    pub async fn dispose(&self, opener: &DatabaseOpener, pool: &PoolLog, ended: LogEnded) -> Result<DisposalStep> {
-        self.reach.dispose(&self.erasure(opener), pool, ended).await
+    pub async fn dispose(
+        &self, opener: &DatabaseOpener, pool: &PoolLog, ended: LogEnded, order: rtdb_erasure::DropOrder<'_>,
+    ) -> Result<DisposalStep> {
+        self.reach.dispose_ordered(&self.erasure(opener), pool, ended, order).await
     }
 
     pub async fn collect_parked(&self, opener: &DatabaseOpener, pool: &PoolLog, db: Uuid) -> Result<Collected> {
