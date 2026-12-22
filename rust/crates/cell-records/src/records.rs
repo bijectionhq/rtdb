@@ -39,6 +39,7 @@ pub use control_members::{ControlRoster, MemberStanding};
 mod authority_cut;
 pub use authority_cut::AuthorityEpoch;
 mod drop;
+mod ended;
 mod fork;
 mod fork_step;
 mod founder_authority;
@@ -73,6 +74,7 @@ pub use reservation_limits::{ReservationLimitEdit, ReservationLimitRecord};
 mod store_admission;
 pub use store_admission::{STORE_ADMISSION_TERM_MICROS, StoreAdmissionEdit, StoreAdmissionRecord};
 pub use drop::{DropHolds, DropOrigin, DropRecord, FenceTold, HoldDecision, HoldStatement, MAX_DROP_CALLER_LABEL_BYTES};
+pub use ended::{DatabaseEnd, EndedDatabase};
 pub use fork::{DiscardedBirth, ENDED_ATTACH_KEPT_MILLIS, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition};
 pub use loss::{LostHome, LossCut, LossRecord, LossStage, SurvivingCut, UndoneInterval};
 pub use quarantine::{QuarantineBound, QuarantineEvidenceRecord, QuarantineRecord, QuarantineStatus};
@@ -224,10 +226,12 @@ pub enum ControlFamily {
     PoolSegmentHold,
     /// Cell-scoped operator statement that one keeper's store is destroyed.
     DestroyedKeeperStore,
+    /// Cell-scoped end of a database whose birth record disposal deleted.
+    EndedDatabase,
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 52] = [
+    pub const ALL: [Self; 53] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -280,6 +284,7 @@ impl ControlFamily {
         Self::StoreAdmission,
         Self::PoolSegmentHold,
         Self::DestroyedKeeperStore,
+        Self::EndedDatabase,
     ];
 
     /// Constructs a node-create-only [`RegisterFamily`] whose [`GrantClass`] is structurally
@@ -369,6 +374,7 @@ impl ControlFamily {
             Self::StoreAdmission => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "store-admission", 1),
             Self::PoolSegmentHold => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "pool-segment-hold", 1),
             Self::DestroyedKeeperStore => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "destroyed-keeper-store", 1),
+            Self::EndedDatabase => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "ended-database", 1),
         }
     }
 

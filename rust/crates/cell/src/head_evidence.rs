@@ -5,7 +5,7 @@ use rtdb_log::{DatabaseLog, PoolLog, log_error, scoped_head::HeadObservation};
 use rtdb_store::register::{Cell, Db};
 use rtdb_cell_records::registers::Registers;
 use rtdb_database::serving::AttachmentAccess;
-use rtdb_cell_records::records::{ControlRecords, LossRecord, LossStage, NamedRecord, ParkedSeal, SurvivingCut};
+use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, LossRecord, LossStage, NamedRecord, ParkedSeal, SurvivingCut};
 use rtdb_cell_records::records::NameRecord;
 use {
     rtdb_value::error::{Anomaly, Result},
@@ -80,6 +80,8 @@ pub enum NameGone {
     Unknown,
     /// A drop of this database is recorded. Readers take this for the proof that its data goes.
     Dropped,
+    /// A terminal seal or a split ended this database. The databases that its order named carry the data on.
+    Ended,
     /// The name serves another database. That says nothing of how this one ended, or whether the other one continues it.
     Rebound([u8; 16]),
     /// The database left the addressed pool: the route's pool and generation (round 28 G3).
@@ -91,6 +93,14 @@ pub enum NameGone {
 impl NameGone {
     pub fn lost(db: Db, loss: &LossRecord) -> Self {
         Self::Lost { predecessor: *db.0.as_bytes(), successor: *loss.successor.0.as_bytes(), surviving: loss.surviving }
+    }
+
+    pub fn of_end(db: Db, end: &DatabaseEnd) -> Self {
+        match end {
+            DatabaseEnd::Dropped => Self::Dropped,
+            DatabaseEnd::Ended => Self::Ended,
+            DatabaseEnd::Lost(loss) => Self::lost(db, loss),
+        }
     }
 }
 
@@ -108,21 +118,29 @@ fn name_gone(db: Db, loss: Option<&LossRecord>, dropped: bool, state: Option<Nam
     }
 }
 
-/// How `db` ended, read from its `head`, which outlives its records. A head without an End, a terminal seal and a split
-/// are no drop.
-pub(crate) async fn ended(records: &ControlRecords, cell: &Cell, db: Db, head: &Head) -> Result<NameGone> {
-    let Head::End { cause, .. } = head else { return Ok(NameGone::Unknown) };
-    Ok(match cause {
-        EndCause::Terminal { memo, .. } if memo.is_empty() => NameGone::Dropped,
+/// How `db` ended, read from its `head`, which outlives its records. `None` for a head without an End, and for a loss that
+/// names no successor.
+pub(crate) async fn database_end(records: &ControlRecords, cell: &Cell, db: Db, head: &Head) -> Result<Option<DatabaseEnd>> {
+    let Head::End { cause, .. } = head else { return Ok(None) };
+    Ok(Some(match cause {
+        EndCause::Terminal { memo, .. } if memo.is_empty() => DatabaseEnd::Dropped,
+        EndCause::Terminal { .. } | EndCause::Split { .. } => DatabaseEnd::Ended,
         EndCause::Lost { successor: Some((_, successor)) } => {
-            let loss = match records.loss_record(cell, db).await? {
-                Some(loss) => loss,
-                None => LossRecord::decided(Db(uuid::Uuid::from_u128(successor.0)), None),
-            };
-            NameGone::lost(db, &loss)
+            let loss = records.loss_record(cell, db).await?;
+            DatabaseEnd::Lost(loss.unwrap_or_else(|| LossRecord::decided(Db(uuid::Uuid::from_u128(successor.0)), None)))
         }
-        EndCause::Lost { successor: None } | EndCause::Terminal { .. } | EndCause::Split { .. } => NameGone::Unknown,
-    })
+        EndCause::Lost { successor: None } => return Ok(None),
+    }))
+}
+
+/// What a reader of the ended `head` of `db` is told.
+pub(crate) async fn ended(records: &ControlRecords, cell: &Cell, db: Db, head: &Head) -> Result<NameGone> {
+    Ok(database_end(records, cell, db, head).await?.map_or(NameGone::Unknown, |end| NameGone::of_end(db, &end)))
+}
+
+/// Whether disposal recorded that `db` was dropped. It does so before the birth record goes.
+async fn drop_kept(records: &ControlRecords, cell: &Cell, db: Db) -> Result<bool> {
+    Ok(records.ended(cell, db).await?.is_some_and(|ended| ended.end == DatabaseEnd::Dropped))
 }
 
 pub async fn binding(
@@ -171,7 +189,7 @@ pub(crate) async fn routed_binding(
             None => None,
         };
         let loss = records.loss_record(cell, db).await?;
-        return Ok(Err(BindingRefusal::Gone(name_gone(db, loss.as_ref(), false, current_name))));
+        return Ok(Err(BindingRefusal::Gone(name_gone(db, loss.as_ref(), drop_kept(records, cell, db).await?, current_name))));
     };
     let (pool, route_generation) = (route.value.pool, route.value.generation);
     if let Some(name) = named.name.as_deref() {
@@ -181,7 +199,7 @@ pub(crate) async fn routed_binding(
         }
         if state.as_ref().and_then(NameRecord::serving) != Some(db) {
             let loss = records.loss_record(cell, db).await?;
-            let dropped = records.dropped(&pool, db).await?.is_some();
+            let dropped = records.dropped(&pool, db).await?.is_some() || drop_kept(records, cell, db).await?;
             return Ok(Err(BindingRefusal::Gone(name_gone(db, loss.as_ref(), dropped, state))));
         }
     }
@@ -330,7 +348,7 @@ mod tests {
         };
         let terminal = |memo: &'static [u8]| end(EndCause::Terminal { last: None, held: None, memo: bytes::Bytes::from_static(memo) });
         assert_eq!(ended(&records, &cell, db, &terminal(b"")).await.unwrap(), NameGone::Dropped);
-        assert_eq!(ended(&records, &cell, db, &terminal(b"sealed")).await.unwrap(), NameGone::Unknown);
+        assert_eq!(ended(&records, &cell, db, &terminal(b"sealed")).await.unwrap(), NameGone::Ended);
         assert_eq!(ended(&records, &cell, db, &end(EndCause::Lost { successor: None })).await.unwrap(), NameGone::Unknown);
         let lost = end(EndCause::Lost {
             successor: Some((logkeeper_testkit::test_pool("b"), logkeeper_contract::DbId(successor.0.as_u128()))),

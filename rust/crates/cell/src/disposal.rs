@@ -478,8 +478,9 @@ const REGISTER_DISPOSAL_PAGE_SIZE: usize = 128;
 
 /// What a database's head proves to the control process before it disposes the database's registers.
 enum DropProof {
-    /// The head proves the drop and identifies any selected terminal evidence.
-    Proven { selected_predecessor: Option<u64> },
+    /// The head proves the drop, says how the database ended and identifies any selected terminal evidence. An id that was
+    /// fenced before its birth has no end.
+    Proven { selected_predecessor: Option<u64>, end: Option<rtdb_cell_records::records::DatabaseEnd> },
     /// The head is a decided `End` whose terminal register and name binding an earlier disposal already forgot.
     Disposed,
     /// The head is absent, live, or ended otherwise.
@@ -598,7 +599,7 @@ impl RegisterDisposer<'_> {
             return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL_PENDING, "The database's drop record is still retained"));
         }
         match self.drop_proven(heads, cell, pool, db).await? {
-            DropProof::Proven { selected_predecessor } => self.dispose_registers(cell, pool, db, selected_predecessor).await,
+            DropProof::Proven { selected_predecessor, end } => self.dispose_registers(cell, pool, db, selected_predecessor, end).await,
             DropProof::Disposed => Ok(()),
             DropProof::Unproven => Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL,
                 format!("{db}'s head in {pool} does not prove its drop; its registers are not disposed"))),
@@ -612,7 +613,7 @@ impl RegisterDisposer<'_> {
     async fn drop_proven(&self, heads: &dyn DatabaseHeads, cell: &Cell, pool: &Pool, db: Db) -> Result<DropProof> {
         let head = match heads.head(pool, db).await? {
             None => return Ok(DropProof::Unproven),
-            Some(ObservedHead::RetiredUnborn(_)) => return Ok(DropProof::Proven { selected_predecessor: None }),
+            Some(ObservedHead::RetiredUnborn(_)) => return Ok(DropProof::Proven { selected_predecessor: None, end: None }),
             Some(ObservedHead::Head(head)) => head,
         };
         let selected_predecessor = match &head.value {
@@ -626,7 +627,10 @@ impl RegisterDisposer<'_> {
             None
         };
         match LogEnded::read(self.0.directory().shared(), cell, db.0, &head.value).await {
-            Ok(_) => Ok(DropProof::Proven { selected_predecessor }),
+            Ok(_) => {
+                let end = crate::head_evidence::database_end(&self.0.control_records(), cell, db, &head.value).await?;
+                Ok(if end.is_some() { DropProof::Proven { selected_predecessor, end } } else { DropProof::Unproven })
+            }
             Err(error) if error.is(&Kind::Incorrect(IncorrectKind::NotEnded)) => {
                 let disposed = matches!(head.value, Head::End { .. })
                     && self.0.directory().shared().terminals().terminal(cell, db).await?.is_none()
@@ -639,8 +643,12 @@ impl RegisterDisposer<'_> {
 
     /// Disposes the registers of `db`, proven dropped in `pool`: its name, route, fork and timer registers in `pool` and in
     /// every pool it has left, then its cell-scope binding. A pool that still names `db` as its own is never touched, and
-    /// the cell-scope binding then stays.
-    async fn dispose_registers(&self, cell: &Cell, pool: &Pool, db: Db, selected_predecessor: Option<u64>) -> Result<()> {
+    /// the cell-scope binding then stays. How `db` ended is recorded for good before the binding goes, so a crash between
+    /// the two leaves the binding, and the repeat finds the same record.
+    async fn dispose_registers(
+        &self, cell: &Cell, pool: &Pool, db: Db, selected_predecessor: Option<u64>,
+        end: Option<rtdb_cell_records::records::DatabaseEnd>,
+    ) -> Result<()> {
         let records = self.0.control_records();
         let prefix = rtdb_cell_records::records::ControlFamily::NameIndex.prefix(cell.as_str(), &[&db.to_string()])?;
         let mut after: Option<String> = None;
@@ -672,6 +680,10 @@ impl RegisterDisposer<'_> {
             return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL,
                 format!("{db} ended by a drop in {pool} but {elsewhere} still names it; its cell registers are kept")));
         }
+        let birth = records.named(cell, db).await?.map(|record| record.value);
+        if let (Some(birth), Some(end)) = (&birth, end) {
+            records.record_end(cell, db, &rtdb_cell_records::records::EndedDatabase::of(db, birth, end)).await?;
+        }
         rtdb_cell_records::fences::FenceEnrollments::new(records.store().clone(), cell.clone())
             .remove_disposed(rtdb_value::coord::DatabaseId::from_uuid(db.0)).await?;
         self.forget_unselected_terminal_evidence(cell, db, selected_predecessor).await?;
@@ -680,7 +692,6 @@ impl RegisterDisposer<'_> {
         {
             records.forget_route(cell, pool, db, route.value.stamp()).await?;
         }
-        let birth = records.named(cell, db).await?.map(|record| record.value);
         if let Some(name) = birth.as_ref().and_then(|birth| birth.name.as_deref()) {
             records.forget_route_name(cell, name, db).await?;
         }
@@ -961,6 +972,7 @@ async fn register_disposal_refuses_a_database_whose_head_does_not_prove_its_drop
         let refused = RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, &heads, 0, &key).await;
         assert_eq!(refused.expect_err("a live or moved database is never disposed").code, rtdb_cell_records::errors::REGISTER_DISPOSAL);
         assert!(records.named(&cell, db).await.unwrap().is_some(), "a refused request disposes nothing");
+        assert!(records.ended(&cell, db).await.unwrap().is_none(), "a refused request records no end");
         assert!(records.name(&pool, name).await.unwrap().is_some());
         assert!(records.read_named_route(&cell, name).await.unwrap().is_some());
     }
@@ -968,6 +980,9 @@ async fn register_disposal_refuses_a_database_whose_head_does_not_prove_its_drop
     RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, &Dropped, 0, &key).await.unwrap();
     assert!(records.named(&cell, db).await.unwrap().is_none());
     assert!(records.name(&pool, name).await.unwrap().is_none());
+    let ended = records.ended(&cell, db).await.unwrap().expect("the end outlives the birth record");
+    assert_eq!(ended.end, rtdb_cell_records::records::DatabaseEnd::Dropped);
+    assert!(ended.was_born_with(db, db.0.as_bytes()), "whoever proves the birth key learns the end");
     let decided = Head::End {
         end: logkeeper_contract::Lsn(5), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
         cause: logkeeper_contract::EndCause::Terminal { last: None, held: None, memo: bytes::Bytes::from_static(b"successor") },

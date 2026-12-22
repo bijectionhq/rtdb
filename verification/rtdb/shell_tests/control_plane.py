@@ -2870,16 +2870,25 @@ class ControlPlaneShellTests(ShellCase):
         )
         proof = "control disposes only a database whose head proves its drop, and only the registers of the claim's pool and of pools the database left"
         for original, replacement in (
-            ("Ok(_) => Ok(DropProof::Proven { selected_predecessor }),",
-             "Ok(_) | Err(_) => Ok(DropProof::Proven { selected_predecessor }),"),
+            ("Ok(_) => {\n                let end = ", "Ok(_) | Err(_) => {\n                let end = "),
+            ("Ok(if end.is_some() { DropProof::Proven", "Ok(if true { DropProof::Proven"),
             ("None => return Ok(DropProof::Unproven),",
-             "None => return Ok(DropProof::Proven { selected_predecessor: None }),"),
+             "None => return Ok(DropProof::Proven { selected_predecessor: None, end: None }),"),
             ("DropProof::Disposed => Ok(()),\n            DropProof::Unproven => Err(",
              "DropProof::Disposed | DropProof::Unproven => Ok(()),\n            _ => Err("),
             ("if bound_pool != *pool && self.names_as_its_own(&bound_pool, name, db).await? {", "if false {"),
             ("        if let Some(elsewhere) = named_elsewhere {\n            return Err(", "        if let Some(elsewhere) = named_elsewhere {\n            let _ = ("),
         ):
             self.check_rejected_replacements(shell, proof, original, (replacement,))
+        for law, original, replacement in (
+            ("disposal records the end of a database before its birth record goes",
+             "records.record_end(cell, db, &rtdb_cell_records::records::EndedDatabase::of(db, birth, end)).await?;", ""),
+            ("the kept end holds a digest of the birth key and no name", "birth_key: [u8; 32],", "birth_key: Vec<u8>,"),
+            ("the first recorded end of a database stands", "self.ended_databases().create(&key, ended)", "self.ended_databases().put(&key, ended)"),
+            ("a disposed end is told only to a grant that names the id and its birth key",
+             "if id != db.as_bytes() { return unknown; }", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(
             shell, "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim",
             "let failures = crate::backoff::failures_after(entry.body.failures, attempt.step());\n            let failing_since = attempt.failing_since(entry.body.failing_since);\n            let claim = attempt.claim(&work.shard, entry.body.claim.clone());\n            let mut body = MarkerBody { failures, failing_since, claim, ..entry.body.clone() };",
@@ -5191,7 +5200,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a name tells of a drop only where a drop is recorded",
              "NameGone::Rebound(*other.0.as_bytes()),\n        _ => NameGone::Unknown,", "NameGone::Rebound(*other.0.as_bytes()),\n        _ => NameGone::Dropped,"),
             ("a head tells of a drop only where its End is one",
-             "| EndCause::Split { .. } => NameGone::Unknown,", "| EndCause::Split { .. } => NameGone::Dropped,"),
+             "| EndCause::Split { .. } => DatabaseEnd::Ended,", "| EndCause::Split { .. } => DatabaseEnd::Dropped,"),
             ("a sealed read of a lost database tells of the loss",
              "return Err(SealedChangesError::Gone(gone));", "return Err(SealedChangesError::Gone(NameGone::Dropped));"),
             ("a sealed read of a database that ended elsewhere tells what its head says",

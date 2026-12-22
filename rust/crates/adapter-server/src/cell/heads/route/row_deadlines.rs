@@ -200,7 +200,7 @@ fn pending_capture_refusal(
         PendingRowDuesError::Read(
             SealedChangesError::HoldExpired | SealedChangesError::Disposed | SealedChangesError::NotSealed
         ) => gone(GoneCause::Ended),
-        PendingRowDuesError::Read(SealedChangesError::Gone(_)) if !raw_progress => gone(GoneCause::Ended),
+        PendingRowDuesError::Read(SealedChangesError::Gone(state)) if !raw_progress => crate::cell::heads::name_gone(state),
         PendingRowDuesError::Read(error) if raw_progress => sealed_changes::sealed_error()(error),
         _ => Reason::Unavailable(Empty {}),
     }

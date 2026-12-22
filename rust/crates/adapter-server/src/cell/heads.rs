@@ -98,6 +98,7 @@ pub fn name_gone(state: NameGone) -> Reason {
     let (cause, database_id, surviving_prefix) = match state {
         NameGone::Unknown => return gone(GoneCause::Unspecified),
         NameGone::Dropped => return gone(GoneCause::Dropped),
+        NameGone::Ended => return gone(GoneCause::Ended),
         NameGone::Moved { pool, route_generation } => return moved(pool, route_generation),
         NameGone::Rebound(db) => (GoneCause::Rebound, Some(Bytes::copy_from_slice(&db)), None),
         NameGone::Lost { predecessor, successor, surviving } =>

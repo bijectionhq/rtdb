@@ -1,0 +1,105 @@
+//! What stays of a database after disposal deleted its birth record: how it ended, for whoever still proves its birth key
+//! or reaches the database it was forked from.
+
+use super::*;
+use crate::standing::TerminalDecision;
+
+/// How a database ended.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum DatabaseEnd {
+    /// Dropped, discarded or expired.
+    Dropped,
+    /// Ended by a terminal seal or a split. The databases that its order named carry the data on.
+    Ended,
+    /// Declared lost. The successor carries on what they share.
+    Lost(LossRecord),
+}
+
+impl DatabaseEnd {
+    /// The end that `decision` states, with the recorded `loss` of a lost database.
+    pub fn decided(decision: &TerminalDecision, loss: Option<LossRecord>) -> Self {
+        match decision {
+            TerminalDecision::Dropped { .. } => Self::Dropped,
+            TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. } => Self::Ended,
+            TerminalDecision::Lost { successor, .. } => Self::Lost(loss.unwrap_or_else(|| LossRecord::decided(Db(*successor), None))),
+        }
+    }
+}
+
+/// The end of a disposed database (`ControlFamily::EndedDatabase`). Register disposal writes it before it deletes the birth
+/// record, and nothing changes or deletes it, so an owner who asks late still learns the end. A later end of a child or of a
+/// successor is in the record of that one. A lost database keeps its birth record, so none is written for it. The record
+/// outlives every erase, so it holds ids and a digest, and no name, label or key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EndedDatabase {
+    birth_key: [u8; 32],
+    /// The database it was forked from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forked_from: Option<Db>,
+    pub end: DatabaseEnd,
+}
+
+impl EndedDatabase {
+    pub fn of(db: Db, birth: &NamedRecord, end: DatabaseEnd) -> Self {
+        let birth_key = rtdb_log::feed_key::at_birth(&birth.feed_key, db.0);
+        Self { birth_key: birth_key_digest(db, &birth_key), forked_from: birth.fork_source.as_ref().map(|source| source.parent), end }
+    }
+
+    /// Whether `db` was born with `birth_key`.
+    pub fn was_born_with(&self, db: Db, birth_key: &[u8]) -> bool { self.birth_key == birth_key_digest(db, birth_key) }
+}
+
+fn birth_key_digest(db: Db, birth_key: &[u8]) -> [u8; 32] {
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb/ended-database/birth-key/v1\0");
+    digest.update(db.0.as_bytes());
+    digest.update(birth_key);
+    digest.finalize().into()
+}
+
+impl ControlRecords {
+    fn ended_databases(&self) -> Register<EndedDatabase> { self.store.family(ControlFamily::EndedDatabase.declaration()) }
+
+    /// Records the end of `db` for good. The first record stands.
+    pub async fn record_end(&self, cell: &Cell, db: Db, ended: &EndedDatabase) -> Result<()> {
+        let key = ControlFamily::EndedDatabase.key(cell.as_str(), &[&db.to_string()])?;
+        let _ = self.ended_databases().create(&key, ended).await?;
+        Ok(())
+    }
+
+    /// The recorded end of `db`, once its registers were disposed of.
+    pub async fn ended(&self, cell: &Cell, db: Db) -> Result<Option<EndedDatabase>> {
+        let key = ControlFamily::EndedDatabase.key(cell.as_str(), &[&db.to_string()])?;
+        Ok(self.ended_databases().read(&key).await?.map(|record| record.value))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_first_recorded_end_stands_and_answers_only_its_own_birth_key() {
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+        let (cell, db, parent) = (Cell::new("c1"), Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)));
+        let birth = NamedRecord {
+            feed_key: b"customer-key".to_vec(),
+            fork_source: Some(ForkSource { parent, cut: rtdb_value::coord::TerminalCut { position: 7, time_micros: None } }),
+            ..NamedRecord::new("orders", BirthStatement::new([0x5a; 32]).unwrap())
+        };
+        let ended = EndedDatabase::of(db, &birth, DatabaseEnd::Dropped);
+        records.record_end(&cell, db, &ended).await.unwrap();
+        records.record_end(&cell, db, &EndedDatabase::of(db, &birth, DatabaseEnd::Ended)).await.unwrap();
+        assert_eq!(records.ended(&cell, db).await.unwrap(), Some(ended.clone()));
+        assert_eq!((ended.forked_from, ended.end.clone()), (Some(parent), DatabaseEnd::Dropped));
+        assert!(ended.was_born_with(db, b"customer-key"));
+        assert!(!ended.was_born_with(db, b"other") && !ended.was_born_with(parent, b"customer-key"));
+        let stored = serde_json::to_string(&ended).unwrap();
+        assert!(!stored.contains("orders") && !stored.contains("customer"), "it outlives an erase: {stored}");
+        // A birth without a feed key has its id for one.
+        let plain = EndedDatabase::of(db, &NamedRecord { feed_key: Vec::new(), ..birth }, DatabaseEnd::Dropped);
+        assert!(plain.was_born_with(db, db.0.as_bytes()));
+    }
+}

@@ -510,6 +510,26 @@ impl BoundHeads {
         )
     }
 
+    /// What a caller is told of a database that its grant does not reach here. Disposal deletes the birth record, and with it
+    /// what tells whose database it was. So the end goes only to a grant that names this id and the key it was born with.
+    /// Every other caller gets the answer of an unknown database.
+    async fn disposed_end(&self, capability: &AdmittedCapability, db: uuid::Uuid, now: logkeeper_contract::effects::WallTime) -> Reason {
+        let unknown = Reason::Unauthorized(Default::default());
+        let rtdb_trust::capability::Coverage::Database { id, birth_key, .. } = &capability.leaf().coverage else { return unknown };
+        if id != db.as_bytes() { return unknown; }
+        let target = AccessTarget::Database { id: *id, birth_key, labels: &LabelCoverage::All };
+        match capability.rights_on(target, now) {
+            Ok(rights) if rights.contains(Right::Read) => {}
+            Ok(_) => return unknown,
+            Err(error) => return refusal(&error),
+        }
+        match self.heads.access.disposed_end(db, birth_key).await {
+            Ok(Some(end)) => super::name_gone(end),
+            Ok(None) => unknown,
+            Err(error) => refusal(&error),
+        }
+    }
+
     /// The database and its pool, for a principal that may read its metadata.
     async fn readable_address(&self, database: DatabaseId) -> Reply<(uuid::Uuid, String)> {
         let db = uuid::Uuid::from_bytes(database.0);
@@ -538,7 +558,7 @@ impl BoundHeads {
                 }
                 return Err(Reason::Unauthorized(Default::default()));
             } else {
-                return Err(Reason::Unauthorized(Default::default()));
+                return Err(self.disposed_end(capability, db, watch.wall.now()).await);
             }
         } else {
             let Binding { database: db, pool, .. } = self.heads.resolve_database(&self.principal, db).await.map_err(|error| refusal(&error))??;
@@ -552,8 +572,8 @@ fn served<T>(read: Result<Served<T>>) -> Reply<T> {
     match read.map_err(|error| refusal(&error))? {
         Served::Current(answer) => Ok(answer),
         Served::Moved { pool, route_generation } => Err(super::moved(pool, route_generation)),
-        Served::Ended => Err(gone(GoneCause::Ended)),
-        Served::Absent | Served::Retired => Err(gone(GoneCause::Unspecified)),
+        Served::Gone(state) => Err(super::name_gone(state)),
+        Served::Absent => Err(gone(GoneCause::Unspecified)),
     }
 }
 

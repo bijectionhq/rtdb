@@ -15,7 +15,7 @@ use rtdb_cell::lifecycle::fork_list_step::ForkGrowth;
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
-    Cell, Db, DiscardedBirth, DropHolds, DropOrigin, ForkDiscard, HoldStatement,
+    Cell, DatabaseEnd, Db, DiscardedBirth, DropHolds, DropOrigin, ForkDiscard, HoldStatement,
     ForkDiscardFence, ForkDiscardTarget, ForkSource, LifecycleOutcome, NameRecord, Pool, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
@@ -307,6 +307,19 @@ impl LifecycleApi {
         }
     }
 
+    /// What a reader of `db` is told of the `decision` that ended it. A lost database lives on in its successor, so it is
+    /// never told as ended.
+    async fn decided_end(&self, db: Db, decision: &TerminalDecision) -> Reason {
+        let loss = match decision {
+            TerminalDecision::Lost { .. } => match self.desk.records().loss_record(self.desk.cell(), db).await {
+                Ok(loss) => loss,
+                Err(error) => return refusal(&error),
+            },
+            TerminalDecision::Dropped { .. } | TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. } => None,
+        };
+        told_end(db, &DatabaseEnd::decided(decision, loss))
+    }
+
     /// The source that the birth record of `child` names. A hosted caller that asks for a fork of another source is refused,
     /// so it learns nothing of a child that is not the fork it asks about.
     async fn recorded_source(
@@ -537,6 +550,7 @@ impl LifecycleApi {
                         read: LifecycleRead::ReplayTerminal { db },
                     };
                     return match self.desk.read(caller, read_req).await {
+                        Ok(LifecycleReadAnswer::Terminal(TerminalReplay::Ended(decision))) => Err(self.decided_end(db, &decision).await),
                         Ok(LifecycleReadAnswer::Terminal(replay)) => {
                             render_terminal_replay(db, &replay).unwrap_or_else(|e| Err(refusal(&e)))
                         }
@@ -575,6 +589,8 @@ impl LifecycleApi {
                     read: LifecycleRead::Suspension { db: scope.database_id },
                 };
                 match self.desk.read(caller, read_req).await {
+                    Ok(LifecycleReadAnswer::Head(Some(rtdb_cell::lifecycle::desk::HeadView { standing: Standing::Ended(decision), .. }))) =>
+                        Err(self.decided_end(scope.database_id, &decision).await),
                     Ok(LifecycleReadAnswer::Head(Some(view))) => {
                         render_standing_read(scope, &view.standing, &self.pool, self.desk.cell())
                             .unwrap_or_else(|error| Err(refusal(&error)))
@@ -838,6 +854,10 @@ impl LifecycleApi {
     }
 }
 
+fn told_end(db: Db, end: &DatabaseEnd) -> Reason {
+    crate::cell::heads::name_gone(rtdb_cell::head_evidence::NameGone::of_end(db, end))
+}
+
 /// Answers for the scope `asked`. A retired epoch is gone, whatever stands now, unless it is the suspended one: a caller that
 /// asks what became of its suspension must not be told that its scope still runs. A suspension of another epoch is refused
 /// with its own scope.
@@ -870,7 +890,7 @@ fn render_standing_read(asked: ScopeRef, standing: &Standing, pool: &Pool, cell:
         Standing::Live { service: Service::Serving { .. }, .. } => {
             Ok(Done::SuspensionRead(SuspensionRead::Running(placed_scope(asked, pool, cell))))
         }
-        Standing::Ended(_) => Err(gone(GoneCause::Ended)),
+        Standing::Ended(decision) => Err(told_end(asked.database_id, &DatabaseEnd::decided(decision, None))),
     })
 }
 
@@ -950,7 +970,7 @@ fn render_terminal_replay(db: Db, replay: &TerminalReplay) -> Result<Reply<Done>
         TerminalReplay::Sealed { evidence, .. } | TerminalReplay::Split { evidence, .. } => {
             render_terminal_sealed(db, evidence).map(|reply| reply.map(Done::TerminalSealed))
         }
-        TerminalReplay::Ended(_) => Ok(Err(gone(GoneCause::Ended))),
+        TerminalReplay::Ended(decision) => Ok(Err(told_end(db, &DatabaseEnd::decided(decision, None)))),
         TerminalReplay::Gone => Ok(Err(gone(GoneCause::Unspecified))),
     }
 }
@@ -1092,6 +1112,17 @@ mod tests {
             panic!("expected running read");
         };
         assert_eq!(super::super::placed_ref(Some(&scope)).map(|s| s.writer_epoch), Some(5));
+
+        for (decision, cause) in [
+            (TerminalDecision::Dropped { end_position: 9 }, GoneCause::Dropped),
+            (TerminalDecision::Split { children: Vec::new(), end_position: 9, evidence_digest: [0; 32] }, GoneCause::Ended),
+            (TerminalDecision::Lost { successor: uuid::Uuid::from_u128(8), end_position: 9 }, GoneCause::Lost),
+        ] {
+            let Err(Reason::Gone(told)) = render_standing_read(asked, &Standing::Ended(decision), &pool, &cell).unwrap() else {
+                panic!("an ended database has no suspension");
+            };
+            assert_eq!(told.cause, i32::from(cause), "each end is told as what it is");
+        }
     }
 }
 

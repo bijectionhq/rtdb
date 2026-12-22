@@ -1296,6 +1296,36 @@ async fn footprint_binding_storage_failure_is_unavailable_for_both_authorities()
 }
 
 #[tokio::test]
+async fn the_end_of_a_disposed_database_is_told_only_to_a_grant_that_names_its_id_and_birth_key() {
+    use rtdb_cell_records::records::{DatabaseEnd, EndedDatabase};
+    use rtdb_history::lineage::BirthStatement;
+    use rtdb_trust::capability::{Coverage, LabelCoverage};
+
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let registers = DueStore::new(store.clone());
+    let fixture = Fixture::with_registers(registers.clone());
+    let issue = route_feed_chains(&fixture, store).await;
+    let gone_db = Db(Uuid::from_u128(77));
+    let birth = NamedRecord { feed_key: b"birth-key".to_vec(), ..NamedRecord::new("orders", BirthStatement::new([0x5a; 32]).unwrap()) };
+    registers.control_records()
+        .record_end(&Cell::new(fixture.heads.access.cell()), gone_db, &EndedDatabase::of(gone_db, &birth, DatabaseEnd::Dropped)).await.unwrap();
+
+    let named = |id: [u8; 16], birth_key: &[u8]| Coverage::Database { id, birth_key: birth_key.to_vec(), labels: LabelCoverage::All };
+    let asked = DatabaseId(gone_db.0.into_bytes());
+    let own = Arc::clone(&fixture.heads).bind(issue(named(asked.0, b"birth-key"), RightSet::only(Right::Read)), None);
+    assert_eq!(own.serving_scope(asked).await, Err(gone(GoneCause::Dropped)));
+    for (coverage, rights) in [
+        (named(asked.0, b"other"), RightSet::only(Right::Read)),
+        (named([9; 16], b"birth-key"), RightSet::only(Right::Read)),
+        (named(asked.0, b"birth-key"), RightSet::only(Right::ReadFootprint)),
+        (Coverage::Cell, RightSet::only(Right::Read)),
+    ] {
+        let other = Arc::clone(&fixture.heads).bind(issue(coverage, rights), None);
+        assert_eq!(other.serving_scope(asked).await, Err(Reason::Unauthorized(Default::default())), "it learns nothing of another's database");
+    }
+}
+
+#[tokio::test]
 async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     use crate::protocol::decode::cell::{DecodedRouteChanges, DecodedRouteSnapshot};
     use rtdb_trust::capability::{Coverage, LabelCoverage};

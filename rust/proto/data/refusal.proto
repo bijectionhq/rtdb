@@ -307,6 +307,9 @@ message Refusal {
     // says nothing of how the requested one ended, or whether the other one
     // continues it.
     GONE_CAUSE_REBOUND = 4;
+    // A terminal seal or a split ended it, and the databases that its order
+    // named carry the data on. Also answered for a sealed read whose hold is
+    // over.
     GONE_CAUSE_ENDED = 5;
   }
   message Gone {

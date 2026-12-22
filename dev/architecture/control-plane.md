@@ -192,7 +192,15 @@ Before any act the record fixes one successor id and the version of the lost hea
 The version that the lost database and its successor share is recorded before the name passes (`Seats::surviving_cut`).
 It comes from the successor's lineage register and birth root, because its head changes with its first writer, a move or a restore.
 Whoever finishes a loss that was sealed without it records it then. After the successor's own disposal nothing tells that version, and the loss is recorded without it.
-`Gone{Dropped}` is answered only for a recorded drop. An ended database without a record of a drop or a loss answers an unspecified cause, and `Gone{Rebound}` says nothing of how the database ended.
+`Gone{Dropped}` is answered only for a recorded drop, and `Gone{Rebound}` says nothing of how the database ended.
+Every read that finds a database ended answers what its End says: `Dropped`, `Lost` with the successor, or `Ended` for a terminal seal or a split, whose databases carry the data on.
+A drop record goes about a day after the legal erasure bound, and register disposal then deletes the birth record.
+Before it does, it records the end for good (`EndedDatabase`, written once by the control process and never deleted), so an owner who asks years later still learns it.
+A stop between the two leaves the birth record, and the repeat finds the same record.
+That record is what stays of a database after its deletion, also when an installation is deleted.
+It holds the id, the id of the database it was forked from, a digest of the birth key, and the end. It holds no name, label or key, and no erase reaches it.
+A later end of a child or a successor does not change it. A lost database keeps its birth record and its loss record, so none is written for it.
+Only a grant that names exactly this id and its birth key, with the right to read, is told of it. Every other caller gets the answer of an unknown database.
 A declared loss ends the lost log for good. Once its successor is rooted or has ended and nothing else needs the lost database, collection destroys the segment keys of that log (`retire_lost_log`).
 No legal hold is asked, neither by the declaration nor by collection, although commits after the surviving point exist nowhere else.
 A copy of the bucket or of a keeper's disk made before is ciphertext and cannot be read after that, so commits that a hold can cover must be saved as readable data before the declaration. No RTDB command does that.

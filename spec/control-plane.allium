@@ -3050,6 +3050,10 @@ entity RegisterDisposalRequest {
     named_by_another_pool: Boolean
     disposed: Boolean
     disposed_pools_still_naming_it: Boolean
+    -- The id had a birth: its head slot is an End and not the fence of an unborn fork.
+    was_born: Boolean
+    -- The lasting record of the end stands.
+    end_recorded: Boolean
 }
 
 rule DisposeRegistersOnlyForTheClaimingShardOwner {
@@ -3062,6 +3066,9 @@ rule DisposeRegistersOnlyForTheClaimingShardOwner {
     -- It disposes the registers of the claim's pool and of every pool the database has left; a pool that still names the database as its own keeps all of them, and so does the cell-scope binding, and the request is refused.
     -- Control collects unselected staged terminal evidence for this database and preserves any predecessor key selected by its committed End for retained replay.
     -- A decided End whose terminal register and cell-scope binding are already gone was disposed by an earlier request, which forgets them last, and a repeated request does nothing.
+    -- Before the cell-scope binding goes, the control replica records how the database ended, in a create-only record that nothing deletes.
+    -- The record holds ids, a digest of the birth key and the end, and no name, label or key.
+    -- Its end is told only to a grant that names the id and the key it was born with, and every other caller gets the answer of an unknown database.
     when: RegisterDisposalRequested(request)
     requires: request.invitation_armed
         and request.claim_node = request.node
@@ -3072,6 +3079,7 @@ rule DisposeRegistersOnlyForTheClaimingShardOwner {
     ensures:
         request.disposed = not request.named_by_another_pool
         request.disposed_pools_still_naming_it = false
+        request.end_recorded = request.disposed and request.was_born
 }
 
 rule ReportArmsInvitationsBeforeRecord {

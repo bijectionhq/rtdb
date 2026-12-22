@@ -203,9 +203,9 @@ pub enum Served<T> {
     Current(T),
     /// The database left the pool read: the route's pool and generation.
     Moved { pool: Pool, route_generation: rtdb_cell_records::records::RouteGeneration },
-    Retired,
     Absent,
-    Ended,
+    /// The database ended, as its End says.
+    Gone(NameGone),
 }
 
 pub type ServingEpoch = Served<u64>;
@@ -286,6 +286,14 @@ impl HeadAccess {
             let generation = binding.route_generation;
             (Binding::from(binding), generation)
         }))
+    }
+
+    /// The end that disposal recorded for `database`, for a caller that proves the key it was born with. `None` tells nothing.
+    pub async fn disposed_end(&self, database: Uuid, birth_key: &[u8]) -> Result<Option<NameGone>> {
+        let db = Db(database);
+        Ok(self.registers.control_records().ended(&self.cell, db).await?
+            .filter(|ended| ended.was_born_with(db, birth_key))
+            .map(|ended| NameGone::of_end(db, &ended.end)))
     }
 
     /// Where a database lives (round 51 S2): its pool and generation, read from `route/<cell>/<db>` and confirmed
@@ -605,14 +613,17 @@ impl HeadAccess {
                     rtdb_cell_records::records::Departure::Moved(route) => {
                         Served::Moved { pool: route.pool, route_generation: route.generation }
                     }
-                    rtdb_cell_records::records::Departure::Gone => Served::Retired,
+                    rtdb_cell_records::records::Departure::Gone => Served::Gone(
+                        head_evidence::ended(&self.registers.control_records(), &self.cell, Db(database), &head.value).await?,
+                    ),
                 }
             );
         }
-        Ok(match head.value {
-            Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => Served::Ended,
-            Head::End { .. } => Served::Retired,
-            _ => {
+        Ok(match &head.value {
+            Head::End { .. } => Served::Gone(
+                head_evidence::ended(&self.registers.control_records(), &self.cell, Db(database), &head.value).await?,
+            ),
+            Head::Hot { .. } | Head::Cold(..) => {
                 let standing = Standing::read_live(&log, head).await?;
                 standing.require_reader_scope(&log.db, epoch, epoch)?;
                 Served::Current(read(&log, &observed, &standing)?)
