@@ -15,8 +15,9 @@ printf '%s\n' '{"cell":"cell-a","registers_bucket":"registers","group_prefix":"c
 # The case's inputs: `target`, the state that the instance goes to;
 # `permitted_at` and `accepted_at`, the turn from which the keeper permits and
 # Auto Scaling has an action (0: never); and `serves_at`, the turn from which
-# the keeper serves. A case ends at `turns`.
-turns=6
+# the keeper serves. A case ends at `turns`, when the container exits with `exits`.
+turns=6 exits=1
+exit_status() { echo "$exits"; }
 turn() { wc -l < "$scratch/turns"; }
 from() { (( $1 > 0 && $(turn) >= $1 )); }
 sleep() { echo >> "$scratch/turns"; }
@@ -28,7 +29,9 @@ container_running() { [[ ! -e $scratch/stopped ]] && (( $(turn) <= turns )); }
 docker() {
     echo "docker $*" >> "$scratch/calls"
     case "$1" in
-        exec) from "$permitted_at" || { echo "keeper $keeper may not go"; return 1; } ;;
+        exec)
+            from "$permitted_at" || { echo "keeper $keeper may not go"; return 1; }
+            printf '{"schema":"%s","keeper":"%s","may_leave":true,"segments":7}\n' "$schema" "$keeper" ;;
         stop) touch "$scratch/stopped" ;;
         kill) ;;
         *) fail "Unexpected docker call: $*" ;;
@@ -45,6 +48,7 @@ watch() {
     echo > "$scratch/turns"
     (monitor_keeper "$scratch/deployment.json" i-1 euw1-az1 "$keeper") > "$scratch/out" 2>&1
 }
+schema=logkeeper/keeper-leave/v2
 count() { grep -c -- "$1" "$scratch/calls" || :; }
 
 # In service: nobody drains, asks or completes.
@@ -61,6 +65,30 @@ watch
 grep -F -- '--instance-id i-1 --lifecycle-hook-name logkeeper-drain --auto-scaling-group-name cell-a-keepers-euw1-az1 --lifecycle-action-result CONTINUE' \
     "$scratch/calls" >/dev/null
 [[ $(tail -n 1 "$scratch/calls") == 'docker stop --time 60 logkeeper' ]]
+
+grep -F 'may go: Auto Scaling terminates this instance. 7 segments go on with two copies' "$scratch/out" >/dev/null
+[[ $(count '--max-segments') == 0 ]]
+
+# A limit of the deployment goes to the keeper's own check. Zero is a limit.
+cp "$scratch/deployment.json" "$scratch/plain.json"
+jq '.leave_max_segments = 0' "$scratch/plain.json" > "$scratch/deployment.json"
+permitted_at=1
+watch
+[[ $(count '--max-segments 0') == 1 ]]
+mv "$scratch/plain.json" "$scratch/deployment.json"
+
+# An answer of another form is no permission.
+schema=logkeeper/keeper-leave/v1
+if watch; then fail "An answer of another form let the instance go"; fi
+[[ $(count 'aws ') == 0 && $(count 'docker stop') == 0 ]]
+schema=logkeeper/keeper-leave/v2
+
+# A keeper whose disk hangs ends the unit with its own status, and nothing says that the disk is lost.
+target=InService exits=75
+watch && ended=0 || ended=$?
+[[ $ended == 75 ]]
+grep -F 'does not show that the disk is lost' "$scratch/out" >/dev/null
+target=Terminated exits=1
 
 # Refused: nothing is completed and the keeper is not stopped.
 permitted_at=0

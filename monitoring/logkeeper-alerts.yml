@@ -11,6 +11,9 @@
 #   logkeeper_start_time_seconds  when the process started
 #   logkeeper_connections_active  active TCP connections held by the keeper
 #   logkeeper_owner_pending_handoffs  owner handoffs awaiting acknowledgement
+#   logkeeper_entry_remaining_seconds, logkeeper_entry_lifetime_seconds  how long the
+#                            last entry in the hint bucket still lets the keeper answer
+#                            (0 while it is silent) and at most, by `bucket`
 #   logkeeper_witness_ahead_seconds  how far its last signed witness time is
 #                            ahead of its wall clock
 #   logkeeper_witness_stuck  1 while that is more than MAX_WITNESS_STEP (10 min)
@@ -38,7 +41,7 @@ groups:
           severity: warning
         annotations:
           summary: "Keeper {{ $labels.instance }} does not answer scrapes"
-          description: "Prometheus cannot scrape {{ $labels.instance }}. Writers on its segments keep writing on the other two members and self-seal onto fresh members; new segments skip it once its hint expires. Check the instance and logkeeper.service."
+          description: "Prometheus cannot scrape {{ $labels.instance }}. Writers on its segments keep writing on the other two members and self-seal onto fresh members; new segments skip it once its hint expires. Check the instance and logkeeper.service. If the journal shows status=75 the disk hangs, with 74 the store stopped: neither shows that the disk is lost, so do not empty or replace it, and reboot the host if it still hangs."
 
       - alert: LogkeeperKeepersDownInSeveralZones
         expr: count(count by (zone) (up{job="logkeeper"} == 0)) >= 2
@@ -48,6 +51,25 @@ groups:
         annotations:
           summary: "Keepers are down in {{ $value }} zones"
           description: "A segment has one member in each of three zones. With keepers down in two zones, segments with members on both have lost their majority: their writers cannot commit until a keeper returns. Restore the keepers before anything else."
+
+      - alert: LogkeeperHintBucketOutage
+        # A keeper answers only for one lifetime after its last entry in the
+        # bucket. Two zones without an answer leave no segment a quorum.
+        expr: count by (bucket) (count by (bucket, zone) (logkeeper_entry_remaining_seconds{job="logkeeper"} == 0)) >= 2
+        labels:
+          severity: critical
+        annotations:
+          summary: "Bucket {{ $labels.bucket }} is out of reach, and the keepers of {{ $value }} zones answer nobody"
+          description: "Appends, reads and fences of the cell stop until the keepers reach the bucket. Nothing is lost. Repair the access to {{ $labels.bucket }}: the service, the network path or the keeper role. Do nothing to the keepers: each answers again within about ten seconds of the bucket. Do not restart them and declare no loss."
+
+      - alert: LogkeeperHintBucketFailing
+        expr: logkeeper_entry_remaining_seconds{job="logkeeper"} < logkeeper_entry_lifetime_seconds{job="logkeeper"} / 2
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keeper {{ $labels.instance }} does not renew its entry in {{ $labels.bucket }}"
+          description: "Its last entry lets it answer for {{ $value }} more seconds. At 0 it answers nobody until it reaches {{ $labels.bucket }} again, and then goes on by itself. Check the bucket, the network path from this host and the keeper role."
 
       - alert: LogkeeperNearCapacity
         # 0.9 × the module's `timings.capacity` (default 1048576). Past it a
@@ -196,7 +218,7 @@ groups:
           severity: critical
         annotations:
           summary: "Keeper {{ $labels.instance }} keeps restarting"
-          description: "It started {{ $value }} more times in 15 minutes. A keeper whose disk is full fails at each checkpoint and restarts. Read the reason in its log."
+          description: "It started {{ $value }} more times in 15 minutes. A keeper whose disk is full fails at each checkpoint and restarts. Read the reason in its log. With exit status 75 its disk hangs: reboot the host, and do not empty or replace the disk."
 
       - alert: LogkeeperSpaceUnreported
         expr: up{job="logkeeper"} == 1 unless on (instance) logkeeper_space_level{job="logkeeper"}

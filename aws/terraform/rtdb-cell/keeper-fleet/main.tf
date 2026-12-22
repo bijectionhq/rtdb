@@ -176,6 +176,7 @@ locals {
     log_group            = aws_cloudwatch_log_group.keeper.name
     group_prefix         = "${var.name}-keepers-"
     drain_hook           = local.drain_hook
+    leave_max_segments   = var.leave_max_segments
     quiet_ms             = var.timings.quiet_ms
     segment_expiry_secs  = var.timings.segment_expiry_secs
     hint_ttl_secs        = var.timings.hint_ttl_secs

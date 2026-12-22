@@ -32,6 +32,7 @@ module "keepers" {
   metrics                 = var.keepers.metrics
 
   retained_alarm_topic_arn = var.keepers.retained_alarm_topic_arn
+  leave_max_segments       = var.keepers.leave_max_segments
 
   key_buckets = {
     primary          = aws_s3_bucket.primary_keys.bucket

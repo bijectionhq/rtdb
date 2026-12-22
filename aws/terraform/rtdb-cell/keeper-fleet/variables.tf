@@ -148,6 +148,17 @@ variable "retained_alarm_topic_arn" {
   }
 }
 
+variable "leave_max_segments" {
+  description = "The most segments that may go on with two copies when a keeper leaves (`logkeeper leave --max-segments`). Null sets no limit; 0 waits until the keeper holds none."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.leave_max_segments == null || try(var.leave_max_segments >= 0 && floor(var.leave_max_segments) == var.leave_max_segments, false)
+    error_message = "Give leave_max_segments as a whole number of at least 0, or null."
+  }
+}
+
 variable "issuer" {
   description = "The RTDB issuer function URL and ARN, its HTTPS trust anchors, and the cell's certificate trust anchors."
   type = object({

@@ -104,9 +104,9 @@ impl logkeeper_proto::Bucket for RecoveryKeyBucket {
     /// The marker's label reaches the bucket only through this call, so a keeper's read of it sees what a production key
     /// bucket shows. Without it the keepers would keep every dropped segment's records.
     fn put_retired<'a>(
-        &'a self, path: &'a str, bytes: bytes::Bytes, condition: logkeeper_proto::Condition,
+        &'a self, path: &'a str, condition: logkeeper_proto::Condition,
     ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_proto::Tag, logkeeper_proto::RegisterError>> {
-        self.inner.put_retired(path, bytes, condition)
+        self.inner.put_retired(path, condition)
     }
 
     fn delete<'a>(&'a self, path: &'a str) -> logkeeper_contract::BoxFuture<'a, std::result::Result<(), logkeeper_proto::RegisterError>> {

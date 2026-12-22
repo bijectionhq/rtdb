@@ -161,6 +161,8 @@ variable "keepers" {
       alert can fire.
     - `retained_alarm_topic_arn`: the SNS topic, in the cell's region, that hears when a keeper's instance is retained
       (README, "Keepers"). Null, the default, creates no alarm.
+    - `leave_max_segments`: the most segments that may go on with two copies when a keeper leaves. Null, the default,
+      sets no limit (README, "Keepers").
     - `q_ms`: the writer silence `q`, the deployment's `keepers.quietMs` and every keeper's `quiet_ms`.
       To raise it, the keepers of all zones come first and then the nodes (README, "Changing the writer silence").
       A node with a longer one than its keepers can start no segment. Lower it in any order.
@@ -182,6 +184,7 @@ variable "keepers" {
       image_digest          = string
     }))
     retained_alarm_topic_arn = optional(string)
+    leave_max_segments       = optional(number)
   })
   validation {
     condition     = length(distinct(var.keepers.subnet_ids)) == length(var.keepers.subnet_ids) && length(var.keepers.subnet_ids) >= 3

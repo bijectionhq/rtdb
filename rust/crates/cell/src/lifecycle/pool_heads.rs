@@ -19,7 +19,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use logkeeper_contract::{
     BatchSeal, DbId, DbRef, EndCause, Ending, FeedKey, Head, HeadVersion, Lsn, Next, Refusal, RetireUnborn,
-    RetireUnbornOutcome, SealSends, SealSettlement, Sealed, SegmentGenesis, SegmentRef, Versioned, WriteError,
+    RetireUnbornOutcome, SealSends, SealSettlement, Sealed, SegmentGenesis, SegmentRef, UnknownCause, Versioned, WriteError,
 };
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_erasure::{drop_fence_step, drop_writer_step};
@@ -393,11 +393,12 @@ fn require_held_selection(
 ///   write), answered `HeadMoved` with the observed head.
 ///
 /// A head or selection that cannot be read, a `Superseded` answer (never given for an End) and sends exhausted without
-/// a settlement leave the outcome unknown: [`seal_unsettled`] or [`terminal_unsettled`], never a refusal.
+/// a settlement leave the outcome unknown: [`end_unsettled`] or [`terminal_unsettled`], never a refusal.
 pub(in crate::lifecycle) async fn seal_end(
     log: &DatabaseLog, db: Db, expected: HeadVersion, next: Next, envelope: Bytes, held: Option<BatchSeal>,
 ) -> Result<std::result::Result<Versioned<Head>, Refusal>> {
     let mut sends = SealSends::default();
+    let mut unanswered = None;
     for _ in 0..SEAL_ATTEMPTS {
         let send = async {
             match held {
@@ -420,7 +421,7 @@ pub(in crate::lifecycle) async fn seal_end(
             Ok(Err(refusal)) => return Ok(Err(refusal)),
             Err(unsettled) => unsettled,
         };
-        let observed = log.observe_head().await.map_err(|_| seal_unsettled(db))?;
+        let observed = log.observe_head().await.map_err(|_| end_unsettled(db, &next, Some(&unsettled)))?;
         rtdb_log::checked_head(log, &observed.head.value)?;
         let ended_next = matches!(&observed.head.value, Head::End { .. })
             && expected.0.checked_add(1) == Some(observed.head.version.0);
@@ -428,6 +429,7 @@ pub(in crate::lifecycle) async fn seal_end(
             SealSettlement::Resend | SealSettlement::Stale => {
                 tracing::debug!(target: "rtdb_multi::cell", %db, sent = ?unsettled,
                     "An End seal's outcome is unsettled and the head read decides nothing; sealing again");
+                unanswered = Some(unsettled);
             }
             SealSettlement::Landed | SealSettlement::Moved if ended_next => {
                 let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
@@ -447,7 +449,16 @@ pub(in crate::lifecycle) async fn seal_end(
             SealSettlement::Landed | SealSettlement::Superseded => return Err(seal_unsettled(db)),
         }
     }
-    Err(seal_unsettled(db))
+    Err(end_unsettled(db, &next, unanswered.as_ref()))
+}
+
+/// An End seal that no read settled, after its last send. A declared loss that ended because keepers gave no answer says so.
+fn end_unsettled(db: Db, next: &Next, sent: Option<&WriteError>) -> Anomaly {
+    let keepers = matches!(sent, Some(WriteError::Unknown(unknown)) if matches!(unknown.cause, UnknownCause::Keepers));
+    match next {
+        Next::End(Ending::Lost { .. }) if keepers => crate::decide::loss_unanswered(db),
+        _ => seal_unsettled(db),
+    }
 }
 
 /// A seal whose outcome no read settled: it may or may not have landed, and the caller retries (API-v1 §5.3).
@@ -1231,6 +1242,19 @@ mod tests {
 
     use super::*;
     use rtdb_cell_records::standing::{SuspensionCut, SuspensionId};
+
+    #[test]
+    fn a_loss_that_keepers_did_not_answer_names_the_hint_bucket() {
+        let db = Db(uuid::Uuid::from_u128(1));
+        let lost = Next::End(Ending::Lost {
+            evidence: logkeeper_contract::LossEvidence { keepers: Vec::new(), statement: Bytes::new() }, durable: None, successor: None,
+        });
+        let sent = WriteError::unknown(UnknownCause::Keepers);
+        assert_eq!(end_unsettled(db, &lost, Some(&sent)).message, crate::decide::loss_unanswered(db).message);
+        let register = WriteError::unknown(UnknownCause::Register);
+        assert_eq!(end_unsettled(db, &lost, Some(&register)).message, seal_unsettled(db).message);
+        assert_eq!(end_unsettled(db, &lost, None).message, seal_unsettled(db).message);
+    }
 
     fn suspended() -> Standing {
         let id = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };

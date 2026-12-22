@@ -267,6 +267,10 @@ For a pool-set or launch-template change, start an ASG instance refresh for one 
 A keeper leaves only with its own permission.
 Its host drains it when Auto Scaling wants to terminate it, asks `logkeeper leave`, and completes the lifecycle action once the keeper says that each segment it holds keeps its two other members.
 Within 1800 seconds without that answer, the group retains the instance (`Terminating:Retained`) and terminates nothing.
+That permission keeps the quorum of each segment, not its third copy: a planned removal uses up the one loss that these segments survive, until their writers roll.
+The host's journal says how many segments that are.
+`keepers.leave_max_segments` refuses the permission while the keeper holds more, and `0` waits until it holds none.
+A segment of an idle database can stay for long, so with a low limit expect instances that are retained.
 So a second zone that is refreshed too early keeps its keepers: they are refused while a segment still names a store that the first zone lost.
 Auto Scaling still starts the replacements, and an instance refresh does not stop or fail because of a retained instance.
 So a refresh that succeeded does not say that its old keepers are gone.
@@ -317,6 +321,10 @@ Each start claims the keeper's entry under `hint/<cell>/` before it answers.
 After a quick restart it waits until the last entry expires, up to `hint_ttl_secs` (30 seconds), within the 240 seconds that its unit has to start.
 A running keeper that cannot reach that entry for `hint_ttl_secs` answers nobody, neither appends nor reads nor fences, until it reaches it again.
 So an outage of the registers bucket that lasts longer stops the databases of the cell until it ends, also for reads that need a keeper.
+A keeper whose store stops ends its unit with status 75 if the disk hangs and 74 for any other reason, and says so in the host's journal.
+Neither shows that the disk is lost: never empty or replace it for that, and name no such keeper in a declared loss.
+The unit starts it again on the same disk. If the disk still hangs, reboot the host.
+The request memory of a keeper (`in_flight_memory_mib`) must be at least 96 MiB. The fleet does not set it, so Logkeeper's default of 256 MiB holds.
 Never start a copy of a keeper's data directory.
 A keeper that finds its disk older than its entry moves the data to `refused-<number>` in its data directory, exits, and starts again as an empty store.
 That directory still holds the records of the refused store.
@@ -326,6 +334,14 @@ Each keeper listens on IPv6 TCP port 5448 and publishes its IPv6 endpoint in its
 The fleet consumes the Cell's trusted IPv6 prefix list and owns the rule on the keeper security group.
 Logkeeper authenticates the connecting pool certificate.
 `keepers.image_digest` must be the keeper image digest the release manifest names.
+
+=== Updating Logkeeper
+
+Refresh the keepers of every zone before the first pool process runs the new release.
+A node sends its fences, repairs and drops to a path of their own, and a keeper that is older than this path refuses them, so such a node could not take over from a lost writer.
+To go back, go back with the pools first.
+A keeper that stops leaves an entry under `hint/<cell>/` that says so, which Logkeeper builds before 42b38c20 cannot read.
+A release that resets the cell replaces every keeper and deletes these entries, so there the order does not matter.
 
 === Changing the writer silence
 
@@ -348,6 +364,11 @@ A keeper that restarts can be silent for `hint_ttl_secs` (30 seconds) plus the t
 A declared loss can wait for less than that, so a keeper that only restarts may not answer in time to refute it.
 Wait longer than `hint_ttl_secs` plus a start before you name a silent keeper, and establish that its instance is terminated.
 Silence alone is never evidence: a keeper that cannot reach the registers bucket is silent and alive.
+
+An outage of that bucket silences every keeper of the cell at once, and nothing is lost.
+Look at `LogkeeperHintBucketOutage` and read the bucket yourself before you name anybody.
+Logkeeper refuses a loss that names every member of the segment while no other keeper of the cell answers, and RTDB then says that keepers gave no answer.
+If all stores of a cell are really gone, start a new keeper, wait until the nodes find it, and repeat the call.
 
 The same holds for each keeper that you name in `replaced`, the members of the segment before the lost one.
 Look up each instance in the provider's own record (`aws ec2 describe-instances`), and name it only when that says `terminated` and its volumes are deleted.

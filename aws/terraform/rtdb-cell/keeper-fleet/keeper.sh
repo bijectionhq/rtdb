@@ -351,6 +351,26 @@ container_running() {
     [[ $(docker inspect --format '{{.State.Running}}' logkeeper 2>/dev/null) == true ]]
 }
 
+# How the stopped container exited.
+exit_status() {
+    docker inspect --format '{{.State.ExitCode}}' logkeeper 2>/dev/null
+}
+
+# Ends the unit with the keeper's own status. 75 and 74 say that its store
+# stopped, which does not show that the disk is lost, so systemd starts the
+# keeper again on the same disk and nobody may replace it for this.
+report_exit() {
+    local status
+    status=$(exit_status) || status=1
+    case "$status" in
+        75) echo "The keeper's disk hangs. That does not show that the disk is lost: do not empty or replace it. Reboot the host if it still hangs" >&2 ;;
+        74) echo "The keeper's store stopped. That does not show that the disk is lost: do not empty or replace it. The keeper's log has the reason" >&2 ;;
+        *) echo "Logkeeper container exited with status $status" >&2 ;;
+    esac
+    [[ $status =~ ^[1-9][0-9]*$ ]] || status=1
+    exit "$status"
+}
+
 # A stop keeps the disk, and the next start serves it again. It must not drain:
 # a drained keeper soon states that it may go, and it stays drained after that.
 stop_keeper() {
@@ -360,14 +380,24 @@ stop_keeper() {
 
 # Whether keeper `id` states that its disk may go: each segment it holds keeps
 # its two other members (Logkeeper's operator guide, "Ask whether a keeper may
-# go"). Any failure means no. Prints the answer or the reason.
+# go"). Any failure means no. Prints how many segments go on with two copies
+# at most until they roll, or the reason. With `leave_max_segments` more
+# segments than that are a refusal.
 may_leave() {
-    local deployment=$1 id=$2 cell bucket
+    local deployment=$1 id=$2 cell bucket most answer
+    local -a limit=()
     cell=$(jq -er '.cell' "$deployment") &&
         bucket=$(jq -er '.registers_bucket' "$deployment") &&
-        timeout 10 docker exec logkeeper /usr/local/bin/logkeeper leave --cell "$cell" --keeper "$id" \
-            --bucket "s3://$bucket" --certificate /etc/logkeeper/certificate.pem \
-            --private-key /etc/logkeeper/private-key.pem --ca /etc/logkeeper/ca.pem 2>&1
+        most=$(jq -r '.leave_max_segments // empty' "$deployment") || return 1
+    [[ -z $most ]] || limit=(--max-segments "$most")
+    answer=$(timeout 10 docker exec logkeeper /usr/local/bin/logkeeper leave --cell "$cell" --keeper "$id" \
+        --bucket "s3://$bucket" --certificate /etc/logkeeper/certificate.pem \
+        --private-key /etc/logkeeper/private-key.pem --ca /etc/logkeeper/ca.pem "${limit[@]}" 2>&1) ||
+        { printf '%s\n' "$answer"; return 1; }
+    tail -n 1 <<< "$answer" | jq -er --arg id "$id" '
+        select(.schema == "logkeeper/keeper-leave/v2" and .keeper == $id and .may_leave == true)
+        | .segments | select(type == "number")' 2>/dev/null ||
+        { printf 'Unexpected answer of logkeeper leave: %s\n' "$answer"; return 1; }
 }
 
 # Watches the keeper, and lets Auto Scaling terminate the instance only once
@@ -376,7 +406,7 @@ may_leave() {
 # retains the instance. A retained keeper goes on serving, drained. When an
 # operator terminates it again, the new lifecycle action gets the answer.
 monitor_keeper() {
-    local deployment=$1 instance=$2 zone=$3 id=$4 group hook lifecycle answer said="" ready=0 draining=0
+    local deployment=$1 instance=$2 zone=$3 id=$4 group hook lifecycle answer segments said="" ready=0 draining=0
     group=$(jq -er '.group_prefix' "$deployment")$zone
     hook=$(jq -er '.drain_hook' "$deployment")
     while container_running; do
@@ -396,12 +426,13 @@ monitor_keeper() {
                 systemd-notify STATUS="Draining for Auto Scaling"
             fi
             if answer=$(may_leave "$deployment" "$id"); then
+                segments=$answer
                 # This fails while the instance is retained: it has no
                 # lifecycle action then.
                 if answer=$(timeout 10 aws autoscaling complete-lifecycle-action --instance-id "$instance" \
                     --lifecycle-hook-name "$hook" --auto-scaling-group-name "$group" \
                     --lifecycle-action-result CONTINUE 2>&1); then
-                    echo "Keeper $id may go: Auto Scaling terminates this instance"
+                    echo "Keeper $id may go: Auto Scaling terminates this instance. $segments segments go on with two copies at most until they roll"
                     # The stop can outlast the unit's watchdog.
                     systemd-notify WATCHDOG=1 WATCHDOG_USEC=90000000
                     stop_keeper
@@ -416,7 +447,7 @@ monitor_keeper() {
         fi
         sleep 5
     done
-    fail "Logkeeper container exited"
+    report_exit
 }
 
 start_keeper() {

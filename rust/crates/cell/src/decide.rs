@@ -561,6 +561,19 @@ pub fn loss_contradicted(name: &str, db: Db) -> Anomaly {
     ))
 }
 
+/// Keepers that had to answer a declared loss of `db` gave no answer: a member that the evidence does not name, or, when
+/// it names every member, any other keeper at all (Logkeeper `Log::seal`). All keepers fall silent at once when their hint
+/// bucket cannot be reached, and then nothing is lost.
+pub fn loss_unanswered(db: Db) -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, format!(
+        "The loss of {db} is not settled, because keepers that had to answer gave no answer. Silence is no sign of a lost store: \
+         look first whether the hint bucket of the keepers, the registers bucket of the cell, can be reached. While it cannot, \
+         every keeper is silent and holds its records, so name none as lost and repeat this call once it is back. If the bucket \
+         answers, every member that the evidence does not name must answer too, and when it names all of them, one other keeper \
+         of the cell must. Bring that keeper back or start a new one, and repeat this call",
+    ))
+}
+
 /// Whether the recovery of the boundary failed because no keeper supplied the sealed segment. Only then can its members be
 /// asked whether it is lost. An error of the object store, a register, a key or a permission says nothing about them.
 pub fn keepers_gave_nothing(error: &Anomaly) -> bool {
