@@ -11,6 +11,7 @@ The [read subsystem](read.md) admits the catalog, snapshot and visibility used b
 An operator or optimizer rule owes one local law: the two sides denote the same answer to an observer that sees row order, multiplicity or only membership.
 Lean `RTDB.Query.Semantics` defines these three equalities (`Same`) and proves which operators carry each one upwards.
 Inner, left and full joins carry all three, the tested side of a semi, anti or mark join matters only through its members, and grouping needs the bag.
+`INTERSECT ALL` keeps the smaller number of copies and `EXCEPT ALL` the difference (`count_intersectAll`, `count_exceptAll`), so both inputs matter as bags.
 The row-at-a-time fold `Operators.groupBy` has the groups of the denotation `groups` (`groupBy_is_groups`).
 `LIMIT` carries equality of sequences only (`slice_needs_order`), so a rule that reorders rows, such as a join reorder, is sound below a limit only under a sort by a total order (`IndexBounds.sort_same`).
 A `WHERE` conjunct on one side of a join moves below it exactly when `join_push::pushes_into` says so (`where_left_moves_iff`, `where_right_moves_iff`).

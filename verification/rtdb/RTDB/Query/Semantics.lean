@@ -17,6 +17,8 @@ optimizer rule needs one local law and no proof about the plan around it.
   `append_same`, `flatMap_same`, `join_same`, `leftJoin_same`, `fullJoin_same`).
   The right side of a semi, anti or mark join matters only through its members (`semiJoin_same`, `antiJoin_same`,
   `markJoin_same`), so a `DISTINCT` there is redundant.
+* `INTERSECT ALL` and `EXCEPT ALL` need both inputs as bags (`intersectAll_same`, `exceptAll_same`), because they
+  count copies (`count_intersectAll`, `count_exceptAll`).
 * `DISTINCT` turns equal members into equal bags (`distinct_same`), and an aggregate that ignores row order turns equal
   bags into one answer (`groups_same`). A sort by a total order turns equal bags into equal sequences
   (`IndexBounds.sort_same`).
@@ -812,6 +814,137 @@ theorem mem_except (x : α) (a b : List α) : x ∈ except a b ↔ x ∈ a ∧ �
   rw [← matched_together x b]
   cases matched together x b <;> decide
 
+/-! `INTERSECT ALL` and `EXCEPT ALL` pair each row of the first input with one equal row of the second that no earlier
+row took. `INTERSECT ALL` keeps the paired rows and `EXCEPT ALL` the others, in the order of the first input.
+Rust `batches::BatchSet` decides each row this way (`BatchKeyIndex::matches` with `all`). That reading is not linked. -/
+
+def intersectAll : List α → List α → List α
+  | [], _ => []
+  | a :: l, r => if a ∈ r then a :: intersectAll l (r.erase a) else intersectAll l r
+
+def exceptAll : List α → List α → List α
+  | [], _ => []
+  | a :: l, r => if a ∈ r then exceptAll l (r.erase a) else a :: exceptAll l r
+
+/-- `INTERSECT ALL` keeps the smaller number of copies. -/
+theorem count_intersectAll (x : α) : ∀ l r : List α, (intersectAll l r).count x = min (l.count x) (r.count x)
+  | [], r => (Nat.zero_min (r.count x)).symm
+  | a :: l, r => by
+    by_cases h : a ∈ r
+    · have step : intersectAll (a :: l) r = a :: intersectAll l (r.erase a) := by
+        show (if a ∈ r then a :: intersectAll l (r.erase a) else intersectAll l r) = _
+        exact ite_eq_left h
+      have held : 0 < r.count a := List.count_pos_iff.mpr h
+      rw [step, List.count_cons, List.count_cons, count_intersectAll x l (r.erase a), List.count_erase]
+      by_cases e : a = x
+      · rw [e] at held
+        rw [ite_eq_left (beq_iff_eq.mpr e)]
+        omega
+      · rw [ite_eq_right fun t => e (beq_iff_eq.mp t)]
+        omega
+    · have step : intersectAll (a :: l) r = intersectAll l r := by
+        show (if a ∈ r then a :: intersectAll l (r.erase a) else intersectAll l r) = _
+        exact ite_eq_right h
+      have missing : r.count a = 0 := List.count_eq_zero.mpr h
+      rw [step, List.count_cons, count_intersectAll x l r]
+      by_cases e : a = x
+      · rw [e] at missing
+        rw [ite_eq_left (beq_iff_eq.mpr e)]
+        omega
+      · rw [ite_eq_right fun t => e (beq_iff_eq.mp t)]
+        omega
+
+/-- `EXCEPT ALL` removes one copy for each copy in the second input. -/
+theorem count_exceptAll (x : α) : ∀ l r : List α, (exceptAll l r).count x = l.count x - r.count x
+  | [], r => (Nat.zero_sub (r.count x)).symm
+  | a :: l, r => by
+    by_cases h : a ∈ r
+    · have step : exceptAll (a :: l) r = exceptAll l (r.erase a) := by
+        show (if a ∈ r then exceptAll l (r.erase a) else a :: exceptAll l r) = _
+        exact ite_eq_left h
+      have held : 0 < r.count a := List.count_pos_iff.mpr h
+      rw [step, List.count_cons, count_exceptAll x l (r.erase a), List.count_erase]
+      by_cases e : a = x
+      · rw [e] at held
+        rw [ite_eq_left (beq_iff_eq.mpr e)]
+        omega
+      · rw [ite_eq_right fun t => e (beq_iff_eq.mp t)]
+        omega
+    · have step : exceptAll (a :: l) r = a :: exceptAll l r := by
+        show (if a ∈ r then exceptAll l (r.erase a) else a :: exceptAll l r) = _
+        exact ite_eq_right h
+      have missing : r.count a = 0 := List.count_eq_zero.mpr h
+      rw [step, List.count_cons, List.count_cons, count_exceptAll x l r]
+      by_cases e : a = x
+      · rw [e] at missing
+        rw [ite_eq_left (beq_iff_eq.mpr e)]
+        omega
+      · rw [ite_eq_right fun t => e (beq_iff_eq.mp t)]
+        omega
+
+/-- `INTERSECT ALL` needs both inputs as bags. -/
+theorem intersectAll_same {a a' b b' : List α} (left : Same .bag a a') (right : Same .bag b b') :
+    Same .bag (intersectAll a b) (intersectAll a' b') := by
+  have left : a.Perm a' := left
+  have right : b.Perm b' := right
+  exact List.perm_iff_count.mpr fun x => by
+    rw [count_intersectAll, count_intersectAll, left.count_eq x, right.count_eq x]
+
+/-- `EXCEPT ALL` needs both inputs as bags. -/
+theorem exceptAll_same {a a' b b' : List α} (left : Same .bag a a') (right : Same .bag b b') :
+    Same .bag (exceptAll a b) (exceptAll a' b') := by
+  have left : a.Perm a' := left
+  have right : b.Perm b' := right
+  exact List.perm_iff_count.mpr fun x => by
+    rw [count_exceptAll, count_exceptAll, left.count_eq x, right.count_eq x]
+
+/-- `INTERSECT ALL` does not depend on which input comes first. -/
+theorem intersectAll_comm (a b : List α) : Same .bag (intersectAll a b) (intersectAll b a) :=
+  List.perm_iff_count.mpr fun x => by
+    rw [count_intersectAll, count_intersectAll, Nat.min_comm]
+
+/-- Every row of the first input is in exactly one of the two answers. -/
+theorem intersectAll_exceptAll (a b : List α) : Same .bag (intersectAll a b ++ exceptAll a b) a :=
+  List.perm_iff_count.mpr fun x => by
+    rw [List.count_append, count_intersectAll, count_exceptAll]
+    omega
+
+/-- `INTERSECT` is `INTERSECT ALL` with one copy of each row. -/
+theorem distinct_intersectAll (a b : List α) : Same .bag (distinct (intersectAll a b)) (intersect a b) := by
+  refine nodup_bag (distinct_nodup _) (distinct_nodup _) fun x => ?_
+  have both : 0 < (intersectAll a b).count x ↔ x ∈ intersectAll a b := List.count_pos_iff
+  have first : 0 < a.count x ↔ x ∈ a := List.count_pos_iff
+  have second : 0 < b.count x ↔ x ∈ b := List.count_pos_iff
+  rw [mem_distinct, mem_intersect, ← both, ← first, ← second, count_intersectAll]
+  omega
+
+/-- `EXCEPT` is not `EXCEPT ALL` with one copy of each row: a copy may outlive its pairs. -/
+theorem distinct_exceptAll_is_not_except : distinct (exceptAll [1, 1] [1]) = [1] ∧ except [1, 1] [1] = [] := by
+  decide
+
+private theorem count_where (p : α → Truth) (x : α) (rows : List α) :
+    (select p rows).count x = if admits (p x) = true then rows.count x else 0 := by
+  unfold select
+  by_cases h : admits (p x) = true
+  · rw [ite_eq_left h]
+    exact List.count_filter h
+  · rw [ite_eq_right h]
+    exact List.count_eq_zero.mpr fun found => h (List.mem_filter.mp found).2
+
+/-- A selection moves below `INTERSECT ALL` into either input; one is enough. -/
+theorem intersectAll_where (p : α → Truth) (a b : List α) :
+    Same .bag (select p (intersectAll a b)) (intersectAll (select p a) b) :=
+  List.perm_iff_count.mpr fun x => by
+    rw [count_where, count_intersectAll, count_intersectAll, count_where]
+    by_cases h : admits (p x) = true <;> simp [h]
+
+/-- A selection moves below `EXCEPT ALL` into the first input; the second may stay whole. -/
+theorem exceptAll_where (p : α → Truth) (a b : List α) :
+    Same .bag (select p (exceptAll a b)) (exceptAll (select p a) b) :=
+  List.perm_iff_count.mpr fun x => by
+    rw [count_where, count_exceptAll, count_exceptAll, count_where]
+    by_cases h : admits (p x) = true <;> simp [h]
+
 end Distinct
 
 /-- Equal members are not equal bags: dropping a `DISTINCT` that something counts is wrong. -/
@@ -1149,6 +1282,12 @@ end Slice
 #print axioms left_is_inner
 #print axioms distinct_same
 #print axioms distinct_where
+#print axioms count_intersectAll
+#print axioms count_exceptAll
+#print axioms intersectAll_exceptAll
+#print axioms distinct_intersectAll
+#print axioms intersectAll_where
+#print axioms exceptAll_where
 #print axioms groupBy_is_groups
 #print axioms groups_same
 #print axioms having_key
