@@ -138,7 +138,7 @@
       ],
       "require": {
         "read byte overflow carries the typed limit and the maximum": "require_limit\\(bytes <= READ_ENVELOPE_BYTES, proto::refusal::LimitKind::ReadRequestBytes,\\s*READ_ENVELOPE_BYTES as u64,",
-        "a read frame checks its length before decoding protobuf": "(?s)impl<Request: ReadFrame> Decoder for ReadDecoder<Request> \\{.*?decode_read_frame\\(frame\\)\\.map\\(Some\\).*?fn decode_read_frame.*?let bytes = frame\\.remaining\\(\\);\\s*require_read_frame_budget\\(bytes, M::resume_budget\\(\\)\\)\\?;.*?M::decode\\(frame\\).*?request\\.check_bytes\\(bytes\\)\\?;",
+        "a read frame checks its length before decoding protobuf": "decode_read_frame\\(frame\\)\\.map\\(Some\\)[\\s\\S]*?fn\\s*decode_read_frame<M:\\s*ReadFrame>\\(mut\\s*frame:\\s*impl\\s*Buf\\)\\s*->\\s*std::result::Result<M,\\s*Status>\\s*\\{\\s*let\\s*bytes\\s*=\\s*frame\\.remaining\\(\\);\\s*M::check_frame_budget\\(bytes\\)\\?;[\\s\\S]*?M::decode\\(frame\\)[\\s\\S]*?request\\.check_bytes\\(bytes\\)\\?;[\\s\\S]*?fn\\s*require_read_frame_budget\\(bytes:\\s*usize,\\s*resume_budget:\\s*usize\\)\\s*->\\s*std::result::Result<\\(\\),\\s*Status>\\s*\\{\\s*let\\s*limit\\s*=\\s*READ_ENVELOPE_BYTES\\s*\\+\\s*resume_budget;\\s*require_limit\\(bytes\\s*<=\\s*limit,[\\s\\S]*?fn\\s*check_frame_budget\\(bytes:\\s*usize\\)\\s*->\\s*std::result::Result<\\(\\),\\s*Status>\\s*\\{\\s*require_read_frame_budget\\(bytes,\\s*Self::resume_budget\\(\\)\\)",
         "sealed read admits bytes before query decoding": "use SealedReadDecodeError::\\{InvalidPredicate, Malformed\\};\\s*request\\.check_bytes\\(request\\.encoded_len\\(\\)\\)\\.map_err\\(Malformed\\)\\?;"
       }
     },
@@ -221,7 +221,7 @@
         "rust/crates/typed/src/read/work.rs"
       ],
       "require": {
-        "a refused read carries no returned row count": "(?s)pub fn refused.*?for report in &mut work \\{\\s*report\\.rows_returned = 0;\\s*\\}\\s*work"
+        "a refused read carries no returned row count": "pub\\s*fn\\s*refused\\(&self\\)\\s*->\\s*Vec<QueryWork>\\s*\\{\\s*let\\s*Some\\(recorded\\)\\s*=\\s*&self\\.0\\.work\\s*else\\s*\\{\\s*return\\s*Vec::new\\(\\);\\s*\\};\\s*let\\s*mut\\s*work\\s*=\\s*std::mem::take\\(&mut\\s*\\*recorded\\.lock\\(\\)\\.expect\\(\"query\\s*work\\s*report\"\\)\\);\\s*for\\s*report\\s*in\\s*&mut\\s*work\\s*\\{\\s*report\\.choice\\s*=\\s*None;\\s*report\\.plan\\s*=\\s*None;\\s*report\\.join\\s*=\\s*None;\\s*report\\.exact_fallback\\s*=\\s*None;\\s*report\\.index\\s*=\\s*None;\\s*report\\.secondary_index\\s*=\\s*None;\\s*report\\.rows_returned\\s*=\\s*0;\\s*\\}\\s*work"
       }
     },
     {
@@ -229,7 +229,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a head read is captured only after the writer confirms it; a replica read only once its cut is applied": "(?s)async fn typed_read\\(.*?TypedCut::Head => \\{\\s*self\\.handle\\.confirm_head_read\\(\\)\\.await\\?;\\s*self\\.handle\\.admit_replica_read\\(None\\)\\.await\\?\\s*\\}.*?TypedCut::AtLeast\\(min_cut\\) \\| TypedCut::ExactApplied\\(min_cut\\) => \\{\\s*let admission = self\\.handle\\.admit_replica_read\\(Some\\(min_cut\\.position\\)\\)\\.await\\?;\\s*self\\.handle\\.admitted_head\\(min_cut\\.position, min_cut\\.until\\)\\.await\\?;\\s*admission\\s*\\}\\s*\\};\\s*let admission = &admission;\\s*let capture = self\\.handle\\.current_head\\(\\);\\s*self\\.handle\\.protected_answer"
+        "a head read is captured only after the writer confirms it; a replica read only once its cut is applied": "async\\s*fn\\s*typed_read_with_epochs\\([\\s\\S]*?let\\s*\\(admission,\\s*captured_head\\)\\s*=\\s*match\\s*at\\s*\\{\\s*TypedCut::Head\\s*=>\\s*\\{\\s*let\\s*head\\s*=\\s*self\\.handle\\.confirm_head_read_captured\\(\\)\\.await\\?;\\s*let\\s*admission\\s*=\\s*self\\.handle\\.admit_replica_read\\(None\\)\\.await\\?;\\s*\\(admission,\\s*Some\\(head\\)\\)\\s*\\}\\s*TypedCut::Exact\\(position\\)\\s*=>\\s*\\(self\\.handle\\.admit_replica_read\\(Some\\(position\\)\\)\\.await\\?,\\s*None\\),\\s*TypedCut::AtLeast\\(min_cut\\)\\s*\\|\\s*TypedCut::ExactApplied\\(min_cut\\)\\s*\\|\\s*TypedCut::CertifiedApplied\\(min_cut\\)\\s*=>\\s*\\{\\s*let\\s*admission\\s*=\\s*self\\.handle\\.admit_replica_read\\(Some\\(min_cut\\.position\\)\\)\\.await\\?;\\s*let\\s*head\\s*=\\s*self\\.handle\\.admitted_head\\(min_cut\\.position,\\s*min_cut\\.until\\)\\.await\\?;\\s*\\(admission,\\s*Some\\(head\\)\\)\\s*\\}\\s*\\};\\s*let\\s*admission\\s*=\\s*&admission;\\s*let\\s*capture\\s*=\\s*async\\s*\\{\\s*match\\s*captured_head\\s*\\{\\s*Some\\(head\\)\\s*=>\\s*Ok\\(head\\),\\s*None\\s*=>\\s*self\\.handle\\.current_head\\(\\)\\.await,\\s*\\}\\s*\\};\\s*self\\.handle\\.protected_answer\\("
       }
     },
     {

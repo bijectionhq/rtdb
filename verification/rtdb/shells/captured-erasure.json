@@ -317,7 +317,7 @@
         "rust/crates/query/src/scan/open.rs"
       ],
       "require": {
-        "restricted point lookups take the visibility-aware primary scan": "let restricted = database\\.snapshots\\(\\)\\.any\\(\\|snapshot\\| visibility\\.restricts_table\\(governed\\(snapshot\\)\\)\\);[\\s\\S]*?let accelerate = scan\\.nullness\\.is_empty\\(\\) && !database\\.is_shared\\(\\) && !restricted;[\\s\\S]*?let \\(path, opened\\) = if accelerate \\{[\\s\\S]*?open_point_path\\(&selector, &projection, bounds\\)\\.await\\?[\\s\\S]*?OpenedPartition::Primary\\(projection\\.plain\\(\\)\\)"
+        "restricted point lookups take the visibility-aware primary scan": "let\\s*restricted\\s*=\\s*database\\.snapshots\\(\\)\\.any\\(\\|snapshot\\|\\s*visibility\\.restricts_table\\(governed\\(snapshot\\)\\)\\);[\\s\\S]*?let\\s*accelerate\\s*=\\s*scan\\.nullness\\.is_empty\\(\\)\\s*&&\\s*!database\\.is_shared\\(\\)\\s*&&\\s*!restricted;\\s*let\\s*accelerate\\s*=\\s*accelerate\\s*&&\\s*context\\.scan_iid_range\\.is_none\\(\\);[\\s\\S]*?let\\s*\\(path,\\s*opened\\)\\s*=\\s*if\\s*accelerate\\s*\\{\\s*let\\s*selector\\s*=\\s*AccessPathSelection\\s*\\{\\s*gatherer,\\s*database\\s*\\};\\s*open_point_path\\(&selector,\\s*bounds\\)\\.await\\?\\s*\\}\\s*else\\s*\\{\\s*let\\s*path\\s*=\\s*AccessPathSelection::primary_path\\(&scan\\);\\s*\\(path,\\s*OpenedPartition::Primary\\)\\s*\\};"
       }
     },
     {
