@@ -1,5 +1,8 @@
 #![allow(unexpected_cfgs)]
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 /// A place on a database's version line (SHARD-v1 §1): logical. Every transaction and control record has one, a
 /// transaction's id is its version, and bases, receipts and feed cursors are versions. A stream's map turns the log
 /// position of a record of the stream into its version.
@@ -8,11 +11,53 @@
 #[cfg_attr(not(verus_keep_ghost), serde(rename = "Pos"))]
 pub struct Version(pub u64);
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Version {
+    /// The version after this one, none past the last.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if self.0 < u64::MAX { Some(Version((self.0 + 1) as u64)) } else { None },
+    ))]
+    pub fn next(self) -> Option<Self> {
+        if self.0 == u64::MAX { return None; }
+        Some(Self(self.0 + 1))
+    }
+
+    /// The version before this one, none before the first.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if self.0 > 0 { Some(Version((self.0 - 1) as u64)) } else { None },
+    ))]
+    pub fn previous(self) -> Option<Self> {
+        if self.0 == 0 { return None; }
+        Some(Self(self.0 - 1))
+    }
+}
+
 /// A record's place in its Logkeeper segment, as RTDB's foundation records carry it: physical. It is the number
 /// Logkeeper's own `Lsn` carries, typed here for the crates below the log. A stream's map turns it into a [`Version`].
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
 pub struct Lsn(pub u64);
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Lsn {
+    /// The position after this one, none past the last.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if self.0 < u64::MAX { Some(Lsn((self.0 + 1) as u64)) } else { None },
+    ))]
+    pub fn next(self) -> Option<Self> {
+        if self.0 == u64::MAX { return None; }
+        Some(Self(self.0 + 1))
+    }
+
+    /// The position before this one, none before the first.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if self.0 > 0 { Some(Lsn((self.0 - 1) as u64)) } else { None },
+    ))]
+    pub fn previous(self) -> Option<Self> {
+        if self.0 == 0 { return None; }
+        Some(Self(self.0 - 1))
+    }
+}
 
 /// The head version installed by a database writer.
 #[derive(Clone, Copy)]

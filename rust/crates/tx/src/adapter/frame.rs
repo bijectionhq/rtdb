@@ -155,7 +155,7 @@ impl SubmitFrame {
         Ok(Self {
             log: predecessor.cut.log,
             order: FrameOrder {
-                predecessor_position: Version(position.0 - 1), predecessor_time: predecessor.time,
+                predecessor_position: position.previous().ok_or_else(invalid_frame)?, predecessor_time: predecessor.time,
                 position, time, observed, assignment: None,
             },
             principal: submission.principal, retry_key: submission.submit.retry_key.clone(),

@@ -200,7 +200,15 @@ pub struct TerminalCut {
 
 #[cfg(test)]
 mod tests {
-    use super::{Coord, Cut, DatabaseId, LogId, SpaceId, Timestamp, Version};
+    use super::{Coord, Cut, DatabaseId, LogId, Lsn, SpaceId, Timestamp, Version};
+
+    #[test]
+    fn a_step_past_either_end_of_a_line_is_none() {
+        assert_eq!((Version(7).previous(), Version(7).next()), (Some(Version(6)), Some(Version(8))));
+        assert_eq!((Version(0).previous(), Version(u64::MAX).next()), (None, None));
+        assert_eq!((Lsn(7).previous(), Lsn(7).next()), (Some(Lsn(6)), Some(Lsn(8))));
+        assert_eq!((Lsn(0).previous(), Lsn(u64::MAX).next()), (None, None));
+    }
 
     #[test]
     fn control_records_change_the_frontier_and_keep_the_decision_time() {

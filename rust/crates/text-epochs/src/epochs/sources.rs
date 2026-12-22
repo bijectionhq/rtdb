@@ -90,7 +90,7 @@ impl Sources {
     fn erase_with(
         &self, at: Version, edit: &SourceErase, scope: SourceScope,
     ) -> Result<(Self, BTreeMap<TextLabel, ErasePartition>)> {
-        let last = Version(at.0.checked_sub(1).ok_or_else(invalid)?);
+        let last = at.previous().ok_or_else(invalid)?;
         let mut next = self.clone();
         next.apply_with(at, &edit.changes, scope)?;
         let mut corrections = by_label(&edit.changes).into_iter().map(|(label, live)| {
@@ -102,7 +102,10 @@ impl Sources {
                 let corrections = &mut corrections.entry(previous.label).or_default().published;
                 while let Some((&from, image)) = images.next() {
                     if from > last { return Err(invalid()); }
-                    let through = images.peek().map_or(last, |(next, _)| Version(next.0 - 1));
+                    let through = match images.peek() {
+                        Some((next, _)) => next.previous().ok_or_else(invalid)?,
+                        None => last,
+                    };
                     image.subtractions(from, through, scope, corrections)?;
                 }
             }

@@ -69,7 +69,7 @@ impl PreparedBatch {
     /// Binds the decided batch to its reserved log position without changing the cut its guards observed.
     pub fn at_log_position(mut self, position: Version) -> Option<Self> {
         if position < self.position { return None; }
-        self.predecessor.cut.through = Version(position.0 - 1);
+        self.predecessor.cut.through = position.previous()?;
         self.position = position;
         if let BatchOutcome::Writes { writes, row_deadlines, .. } = &mut self.outcome {
             use crate::erase::binding;

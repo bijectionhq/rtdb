@@ -136,7 +136,7 @@ impl RowDeadlineIndex<'_> {
         validate_cursor: impl FnOnce(&KeySelector, &Lane<WriterChangeCursor>, WriterChangeCursor) -> Result<()>,
         newest: impl FnOnce(&KeySelector, &Lane<WriterChangeCursor>) -> Result<Option<(u32, WriterChangeCursor)>>,
     ) -> Result<StagedReactionLanes> {
-        let predecessor = Version(at.0.checked_sub(1).ok_or_else(|| invalid("Invalid reaction lane version"))?);
+        let predecessor = at.previous().ok_or_else(|| invalid("Invalid reaction lane version"))?;
         let (entry, key, layout) = self.keyed_at(roots, address, Some(principal), predecessor).await?;
         let (guard, _) = commit.firing();
         if guard.layout_generation != layout.generation { return Err(stale_layout()); }
@@ -166,7 +166,7 @@ impl RowDeadlineIndex<'_> {
     pub async fn stage_reaction_retirement(
         &self, roots: RowDeadlineRoots, address: &ReactionAddress, retirement: &LaneRetirement<WriterChangeCursor>, at: Version,
     ) -> Result<RowDeadlineRoots> {
-        let predecessor = Version(at.0.checked_sub(1).ok_or_else(|| invalid("Invalid reaction lane version"))?);
+        let predecessor = at.previous().ok_or_else(|| invalid("Invalid reaction lane version"))?;
         let (_, _, layout) = self.keyed_at(roots, address, None, predecessor).await?;
         if retirement.lane.layout_generation != layout.generation { return Err(stale_layout()); }
         let lane_address = address.lane(layout.generation, retirement.lane.start);

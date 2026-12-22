@@ -371,7 +371,7 @@ impl DbHead {
             .map(|child| child.with_generation_floors(&generation_floors.0))
             .and_then(|child| child.with_inherited_fence_floors([&fence_floors.0]))
             .and_then(|mut child| {
-                let first = Lsn(at.0.checked_add(1).ok_or_else(fork_depth_overflow)?);
+                let first = at.next().ok_or_else(fork_depth_overflow)?;
                 let opening = child.fork_line_start(first)?;
                 child.index_mut().revocations = revocations.inherited(opening);
                 Ok(child)

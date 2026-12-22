@@ -48,6 +48,10 @@
     "proof::cut::Cut::is_at": "rust/crates/value/src/coord/cut.rs",
     "proof::cut::TimedCut::predecessor_time": "rust/crates/value/src/coord/cut.rs",
     "proof::cut::TimedCut::frontier": "rust/crates/value/src/coord/cut.rs",
+    "proof::line::Version::next": "rust/crates/value/src/coord/line.rs",
+    "proof::line::Version::previous": "rust/crates/value/src/coord/line.rs",
+    "proof::line::Lsn::next": "rust/crates/value/src/coord/line.rs",
+    "proof::line::Lsn::previous": "rust/crates/value/src/coord/line.rs",
     "proof::line::Version::tx_id": "rust/crates/value/src/position/key.rs",
     "proof::line::Version::transaction_key": "rust/crates/value/src/position/key.rs",
     "proof::position::TransactionKey::version": "rust/crates/value/src/position/key.rs",
@@ -171,6 +175,10 @@
     "proof::transact::RecordOrder::cuts": "rust/crates/tx/src/model/granted.rs"
   },
   "controls": {
+    "the_last_version_follows_itself": {"defect": "The last version answers itself as the next one.", "mutate": [{"file": "rust/crates/value/src/coord/line.rs", "find": "        out == if self.0 < u64::MAX { Some(Version((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 == u64::MAX { return None; }\n        Some(Self(self.0 + 1))\n    }", "replace": "        out == if self.0 < u64::MAX { Some(Version((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 == u64::MAX { return Some(self); }\n        Some(Self(self.0 + 1))\n    }"}], "expect": [{"file": "rust/crates/value/src/coord/line.rs", "function": "next", "category": "postcondition not satisfied"}]},
+    "the_first_version_precedes_itself": {"defect": "The first version answers itself as the one before.", "mutate": [{"file": "rust/crates/value/src/coord/line.rs", "find": "        out == if self.0 > 0 { Some(Version((self.0 - 1) as u64)) } else { None },\n    ))]\n    pub fn previous(self) -> Option<Self> {\n        if self.0 == 0 { return None; }\n        Some(Self(self.0 - 1))\n    }\n", "replace": "        out == if self.0 > 0 { Some(Version((self.0 - 1) as u64)) } else { None },\n    ))]\n    pub fn previous(self) -> Option<Self> {\n        if self.0 == 0 { return Some(self); }\n        Some(Self(self.0 - 1))\n    }\n"}], "expect": [{"file": "rust/crates/value/src/coord/line.rs", "function": "previous", "category": "postcondition not satisfied"}]},
+    "the_last_position_follows_itself": {"defect": "The last position answers itself as the next one.", "mutate": [{"file": "rust/crates/value/src/coord/line.rs", "find": "        out == if self.0 < u64::MAX { Some(Lsn((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 == u64::MAX { return None; }\n        Some(Self(self.0 + 1))\n    }", "replace": "        out == if self.0 < u64::MAX { Some(Lsn((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 == u64::MAX { return Some(self); }\n        Some(Self(self.0 + 1))\n    }"}], "expect": [{"file": "rust/crates/value/src/coord/line.rs", "function": "next", "category": "postcondition not satisfied"}]},
+    "the_first_position_precedes_itself": {"defect": "The first position answers itself as the one before.", "mutate": [{"file": "rust/crates/value/src/coord/line.rs", "find": "        out == if self.0 > 0 { Some(Lsn((self.0 - 1) as u64)) } else { None },\n    ))]\n    pub fn previous(self) -> Option<Self> {\n        if self.0 == 0 { return None; }\n        Some(Self(self.0 - 1))\n    }\n", "replace": "        out == if self.0 > 0 { Some(Lsn((self.0 - 1) as u64)) } else { None },\n    ))]\n    pub fn previous(self) -> Option<Self> {\n        if self.0 == 0 { return Some(self); }\n        Some(Self(self.0 - 1))\n    }\n"}], "expect": [{"file": "rust/crates/value/src/coord/line.rs", "function": "previous", "category": "postcondition not satisfied"}]},
     "an_open_time_is_settled": {
       "defect": "A head settles a time after its last commit, which the next commit can still take.",
       "mutate": [
