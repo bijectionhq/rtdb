@@ -227,7 +227,7 @@ impl LeasedRead {
             Self::PlannedHead(reply) => {
                 let result = async {
                     if db.seat_lifecycle().confirm_leased().await?.is_none() { return Ok(None) }
-                    let head = db.state().capture_basis(db.head())?;
+                    let head = db.require_prefix()?.capture_basis(db.head())?;
                     Ok(Some((head, db.erasure_reader.mark())))
                 }
                 .await;
@@ -273,7 +273,7 @@ impl WriterControl {
                         return Err(no_writer());
                     }
                     database.seat_lifecycle().confirm_cut(cut).await?;
-                    let head = database.state().capture_basis(database.head())?;
+                    let head = database.require_prefix()?.capture_basis(database.head())?;
                     Ok((head, database.erasure_reader.mark()))
                 }
                 .await;
@@ -308,7 +308,7 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::AppliedHead(reply) => {
-                let result = db.state().capture_basis(db.head());
+                let result = db.require_prefix().and_then(|state| state.capture_basis(db.head()));
                 finish(db, status, reply, result);
             }
             Self::AuthenticatedHeadMeta(reply) => {
@@ -318,7 +318,7 @@ impl WriterControl {
             Self::ReplayedHead(reply) => {
                 let result = async {
                     db.refresh().await?;
-                    let state = db.state();
+                    let state = db.require_prefix()?;
                     let version = state.stream.version(state.head)?;
                     Ok((version, state.capture_basis(db.head())?))
                 }

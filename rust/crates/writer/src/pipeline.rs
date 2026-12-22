@@ -774,7 +774,7 @@ impl WriterCore {
     ) -> Result<(rtdb_fold_persisted::census::Aggregate, Timestamp)> {
         use rtdb_fold_persisted::census::Aggregate;
 
-        let state = self.state();
+        let state = self.require_prefix()?;
         let home = state.transactions.head();
         let time = time.unwrap_or_else(|| home.meta.census_fold().time());
         let moment_time = home.meta.census_fold().moment_time();
@@ -891,6 +891,17 @@ impl WriterCore {
     pub fn state(&self) -> &Committed {
         self.seat.phase.prefix()
             .expect("operation requires a recovered prefix")
+    }
+
+    /// Returns the applied prefix, or `no_writer` / the sticky regression fault when none is loaded.
+    pub(crate) fn require_prefix(&self) -> Result<&Committed> {
+        if let Some(prefix) = self.seat.phase.prefix() {
+            return Ok(prefix);
+        }
+        if let Some(error) = self.seat.phase.regressed() {
+            return Err(error.clone());
+        }
+        Err(rtdb_log::no_writer())
     }
 
     pub fn durable_transactions(&self) -> &TransactState {

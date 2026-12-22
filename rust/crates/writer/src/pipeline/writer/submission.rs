@@ -1200,7 +1200,8 @@ pub(super) async fn stage_batch(
         before_bytes = before, after_bytes = after, staged_writes = added,
         decision_batch_us = elapsed.as_micros() as u64, mutations = operations,
         cost_limit = database.flush_cut.flow.mutation_limit(),
-        reserved_bytes = after.saturating_sub(before), live_bytes = database.state().transactions.head().live().live_batch_bytes());
+        reserved_bytes = after.saturating_sub(before),
+        live_bytes = database.seat.phase.prefix().map_or(0, |state| state.transactions.head().live().live_batch_bytes()));
     side.enqueue(database, deferred);
     tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database, drained_batch_size,
         decide_us_per_write = clock.now().duration_since(deciding).as_secs_f64() * 1_000_000.0 / drained_batch_size as f64);

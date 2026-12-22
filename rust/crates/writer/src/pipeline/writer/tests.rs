@@ -1412,6 +1412,25 @@ async fn row_retries_need_an_available_durable_prefix() {
 }
 
 #[tokio::test]
+async fn control_reads_refuse_cleanly_without_a_recovered_prefix() {
+    use crate::test_support::{Cell, DATABASE};
+    use super::super::seat::Health;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.seat.phase.fail(|_| Health::Unavailable(None));
+    let handle = WriterHandle::new(writer);
+
+    let applied = handle.applied_head().await;
+    assert!(matches!(applied, Err(error) if error.code.name == "rtdb/no-writer"));
+    let floors = handle.applied_fence_floors().await;
+    assert!(matches!(floors, Err(error) if error.code.name == "rtdb/no-writer"));
+    let census = handle.recorded_census_at(None).await;
+    assert!(matches!(census, Err(error) if error.code.name == "rtdb/no-writer"));
+}
+
+#[tokio::test]
 async fn grouped_witnessed_writes_take_successive_grant_versions_and_times() {
     use crate::test_support::{Cell, DATABASE};
     use super::super::tests::put;

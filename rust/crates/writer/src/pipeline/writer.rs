@@ -1226,7 +1226,7 @@ impl WriterHandle {
     /// Captures the applied fence fold and its physical log frontier for declared-loss recovery.
     pub async fn applied_fence_floors(&self) -> Result<(Lsn, rtdb_typed::fence::FenceRegister)> {
         self.capture_answer_custody(|core| {
-            let state = core.state();
+            let state = core.require_prefix()?;
             Ok((state.head, state.transactions.head().meta.fence_floors().clone()))
         }).await
     }

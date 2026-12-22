@@ -1604,7 +1604,7 @@ impl FlushWriter<'_> {
     /// roll uploads at once: an idle writer has no write burst to start the cut, and the next forced roll would
     /// supersede it before its root retires the segments below. A failure leaves the cut pending for the flush loop.
     async fn complete_boundary(&mut self, writer_epoch: AppendAuthority, uploading: bool) {
-        let owed = self.database.state().cut.as_ref()
+        let owed = self.database.seat.phase.prefix().and_then(|state| state.cut.as_ref())
             .is_some_and(|cut| (uploading || cut.hi.is_none()) && matches!(cut.tip, CutTip::Boundary { .. }));
         if !owed {
             return;
