@@ -604,6 +604,11 @@ impl Forks<'_> {
         if scope.database != log.database().into_bytes() || scope.pool != log.db.pool.name.as_str() || scope.cell != log.db.cell.as_str() {
             return Err(invalid_restore());
         }
+        // The restored deadlines reach the pool and the head in one order only while the claim hides the head. A log
+        // without scoped heads has no claim, so a database whose deadlines fire in a pool never restores over one.
+        if log.scoped_heads.is_none() && self.database.options.due_reporter.is_some() {
+            return Err(log_anomaly(Refusal::InvalidBasis));
+        }
         self.database.check_quarantine(log).await?;
         let retry = scope.retry_digest;
         let mut saved = self.database.fork_history().recorded_restore(retry).await?;
@@ -728,6 +733,7 @@ impl Forks<'_> {
         let sealed = log.seal_parked_with_row_deadlines(hot.version, root.park(keeper_chain)?, cut, restored_deadlines)
             .await.map_err(write_anomaly)?;
         self.expose_restore(log, epoch, &sealed, &recorded, admission).await?;
+        // Without scoped heads no pool holds this database's deadlines, so nothing waits for these roots.
         let sealed = if log.scoped_heads.is_none()
             && let Some(roots) = restored_deadlines
         {
@@ -1189,6 +1195,9 @@ impl Forks<'_> {
         if let Some(reporter) = &self.database.options.due_reporter {
             for timer in rtdb_row_deadlines::rearmed_timers(&held, &restored) {
                 reporter.arm_row_deadline(self.database.options.database, &crate::due::RowDeadlineDue::from(&timer)).await?;
+            }
+            for fired in rtdb_row_deadlines::refired_timers(&held, &restored) {
+                reporter.record_fired_row_deadline(self.database.options.database, &crate::due::RowDeadlineDue::from(&fired)).await?;
             }
         }
         let next = self.database.seed_automatic_expiry(head, &index, next, restored_cut, restore_at).await?;

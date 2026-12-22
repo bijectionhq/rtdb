@@ -3981,7 +3981,7 @@ class TransactionShellTests(ShellCase):
     def test_an_owner_cannot_defer_the_reaction_slot_outside_its_commit(self):
         law = "the owner frame stages one reaction per custody key before the same append binds its roots (R73)"
         for original, mutants in (
-            ("roots = edits.stage(&index, roots, &mut timers, &mut ended).await.map_err(before_append)?;",
+            ("roots = edits.stage(&index, roots, &mut timers, &mut refired, &mut ended).await.map_err(before_append)?;",
              ("roots = before;",)),
             ("let append = bind(roots)", ("let append = bind(before)",)),
             ("let armed = edit.apply(reactions.version(), slots)?;", ("let armed = None;",)),

@@ -231,6 +231,14 @@ pub fn rearmed_timers(held: &BTreeMap<RowAddress, Slots>, restored: &BTreeMap<Ro
     timers
 }
 
+/// The fired slots a rewind from `held` to `restored` brings back, each as the deadline it was armed as.
+pub fn refired_timers(held: &BTreeMap<RowAddress, Slots>, restored: &BTreeMap<RowAddress, Slots>) -> Vec<RowDeadlineTimer> {
+    let standing: std::collections::BTreeSet<_> = pending_timers(held).into_iter().map(|timer| timer.event_id).collect();
+    let mut timers = pending_timers(restored);
+    timers.retain(|timer| !standing.contains(&timer.event_id));
+    timers
+}
+
 /// The fired slots of `slots` still pending, each as the deadline it was armed as (row, purpose, time and event).
 pub fn pending_timers(slots: &BTreeMap<RowAddress, Slots>) -> Vec<RowDeadlineTimer> {
     let mut timers = Vec::new();

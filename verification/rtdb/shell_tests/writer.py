@@ -1280,7 +1280,7 @@ class WriterShellTests(ShellCase):
             ("the contiguous order and size bound group queue records regardless of deadline transitions",
              "&mut staged, capacity, MAX_GROUP_BYTES, Append::stamp", "&mut staged, usize::MAX, MAX_GROUP_BYTES, Append::stamp"),
             ("deadline transitions fold in group order over the prior write's roots",
-             "edits.stage(&index, roots, &mut timers, &mut ended)", "edits.stage(&index, before, &mut timers, &mut ended)"),
+             "edits.stage(&index, roots, &mut timers, &mut refired, &mut ended)", "edits.stage(&index, before, &mut timers, &mut refired, &mut ended)"),
             ("each exact keeper group settles before the next, and a partial append reports Unknown",
              "if after_prefix { error.after_prefix() } else { error }", "error"),
             ("an arming is published before its exact keeper group and ended slots are forgotten after settlement",

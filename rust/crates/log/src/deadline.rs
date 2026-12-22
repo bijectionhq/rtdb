@@ -139,6 +139,20 @@ impl DatabaseLog {
         Ok(RowDeadlineHead::at_head(&observed.value, roots))
     }
 
+    /// The deadline roots that `observed` names or can come to name: its own, and those its pending append reserved. A
+    /// writer and a restore reserve before they tell the pool of a deadline, so an event in none of these roots belongs to
+    /// no publication in progress. Empty for an ended head.
+    pub async fn nameable_row_deadline_roots(&self, observed: &Versioned<Head>) -> ReadResult<Vec<RowDeadlineRoots>> {
+        self.check_head(&observed.value)?;
+        if matches!(observed.value, Head::End { .. }) { return Ok(Vec::new()); }
+        let annex = self.read_annex(observed).await?;
+        match annex.row_deadline_append {
+            Some(append) => Ok(vec![annex.row_deadlines, append.next]),
+            None if annex.has_pending_row_deadline_append() => Err(Refusal::Busy),
+            None => Ok(vec![annex.row_deadlines]),
+        }
+    }
+
     /// Historical slot evidence for a fork, including at a retained terminal cut.
     pub async fn retained_deadline_slots(&self, observed: &Versioned<Head>) -> ReadResult<Option<Digest32>> {
         self.check_head(&observed.value)?;

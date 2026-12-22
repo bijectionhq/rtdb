@@ -303,4 +303,61 @@ theorem an_unmoved_head_loses_a_timer : Loses ⟨true, true, false⟩ := by
   have h5 := Reached.next h4 (.fence 0 0 0 rfl (fun fenced => absurd (fenced : false = true) Bool.false_ne_true))
   exact ⟨_, Reached.next h5 (.clear 0 0 rfl), rfl, rfl⟩
 
+/-!
+## The fired entry
+
+A fired slot that nothing claimed has no timer. The pool finds it by a fired entry, whose keys follow the rules of a timer:
+the publisher of the slot records it first, every record writes, and it is forgotten at the write it was listed at. So an
+entry's key is a second register of the same model. Its `named` says that the head holds the slot fired. An entry has one
+key for each order it is read in, and each key is such a register.
+-/
+
+inductive Slot where
+  | absent
+  | armed
+  | fired
+
+/-- One deadline event over one head: its slot, its timer and its fired entry. -/
+structure Pool where
+  slot : Slot
+  timer : State
+  entry : State
+
+/-- The head decides both registers' `named` by the one slot it holds. -/
+structure Fits (p : Pool) : Prop where
+  armed : p.timer.named = true ↔ p.slot = .armed
+  fired : p.entry.named = true ↔ p.slot = .fired
+
+/-- A turn moves either register by its own steps, or both when the head moves. -/
+def Moves (before after : State) : Prop := after = before ∨ Step sound before after
+
+inductive Turns : Pool → Prop where
+  | start : Turns ⟨.absent, DeadlineTimers.start, DeadlineTimers.start⟩
+  | next {before after : Pool} (rest : Turns before) (timer : Moves before.timer after.timer)
+      (entry : Moves before.entry after.entry) (fits : Fits after) : Turns after
+
+theorem Moves.reached {before after : State} (moves : Moves before after) (reached : Reached sound before) :
+    Reached sound after := by
+  rcases moves with same | step
+  · rw [same]
+    exact reached
+  · exact Reached.next reached step
+
+theorem Turns.reached {p : Pool} (turns : Turns p) : Reached sound p.timer ∧ Reached sound p.entry ∧ Fits p := by
+  induction turns with
+  | start =>
+      refine ⟨Reached.start, Reached.start, ⟨fun named => ?_, fun slot => ?_⟩, ⟨fun named => ?_, fun slot => ?_⟩⟩
+      · exact absurd (named : false = true) Bool.false_ne_true
+      · exact absurd (slot : Slot.absent = .armed) (by simp)
+      · exact absurd (named : false = true) Bool.false_ne_true
+      · exact absurd (slot : Slot.absent = .fired) (by simp)
+  | next _ timer entry fits ih => exact ⟨timer.reached ih.1, entry.reached ih.2.1, fits⟩
+
+/-- A slot that the head names is found by the pool: an armed one by its timer, a fired one by its entry. -/
+theorem a_named_slot_is_found {p : Pool} (turns : Turns p) :
+    (p.slot = .armed → ∃ write, p.timer.timer = some write) ∧ (p.slot = .fired → ∃ write, p.entry.timer = some write) := by
+  obtain ⟨timer, entry, fits⟩ := turns.reached
+  exact ⟨fun armed => a_named_deadline_has_a_timer timer (fits.armed.mpr armed),
+    fun fired => a_named_deadline_has_a_timer entry (fits.fired.mpr fired)⟩
+
 end RTDB.Erase.DeadlineTimers

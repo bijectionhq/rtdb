@@ -234,7 +234,7 @@ impl HeadAccess {
     /// A page examines at most [`FIRED_DEADLINE_SCAN`] entries and lists at most `limit`; each examined entry costs one
     /// head read and one slot read of its database, and the selection's entries are the only ones listed, so a page
     /// costs what the fired deadlines it reaches cost, never an armed deadline or a database without one. An entry found
-    /// spurious is forgotten (and recorded again if a head CAS made it pending meanwhile), so it costs one page once.
+    /// spurious is forgotten unless it was recorded again meanwhile, so it costs one page once.
     /// A fork's own slots may still hold a row an ancestor erased, so a page leaves only through [`Self::clear_deadlines`].
     ///
     /// `admits` is the caller's authority and is applied to each entry first, before it is counted, verified or named
@@ -292,17 +292,17 @@ impl HeadAccess {
     }
 
     /// The listed form of `due` when its database's head holds it fired and pending; forgets it when the head shows it
-    /// spurious, then records it again if a head CAS between the read and the forget made it pending (a restore), so a
-    /// reader never forgets a pending deadline.
+    /// spurious. It lists the entry before it reads the head again, and forgets only what it listed, so it never takes the
+    /// entry of a deadline that a restore made pending meanwhile.
     async fn verified_fired(&self, pool: &Pool, due: FiredDue) -> Result<Option<FiredRowDue>> {
         match self.fired_standing(pool, &due).await? {
             FiredStanding::Pending { writer_epoch, slot } => Ok(Some(listed(due, writer_epoch, slot))),
             FiredStanding::Undecided => Ok(None),
             FiredStanding::Spurious => {
                 let fired = self.registers.fired_dues();
-                fired.forget(pool, &due).await?;
-                if let FiredStanding::Pending { .. } = self.fired_standing(pool, &due).await? {
-                    fired.record(pool, &due).await?;
+                let listed = fired.listed(pool, due).await?;
+                if let FiredStanding::Spurious = self.fired_standing(pool, &listed.due).await? {
+                    fired.forget_listed(&listed).await?;
                 }
                 Ok(None)
             }

@@ -1210,7 +1210,8 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
     registers.fired_dues().record(&pool, &retired).await.unwrap();
     assert_eq!(heads.fired_row_deadlines_of(pool.as_str(), db, 16).await.unwrap_err().code, rtdb_cell_records::errors::EXTENSION_UNSUPPORTED);
     assert!(registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&retired));
-    registers.fired_dues().forget(&pool, &retired).await.unwrap();
+    let retired = registers.fired_dues().listed(&pool, retired).await.unwrap();
+    assert!(registers.fired_dues().forget_listed(&retired).await.unwrap());
 
     struct AdmitAll;
     #[async_trait::async_trait]

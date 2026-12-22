@@ -10,7 +10,7 @@ use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::due_queue::{DueMarker, ListedDeadline, pacing_millis};
-use crate::fired_dues::FiredDue;
+use crate::fired_dues::{FiredDue, ListedFired};
 use crate::due_store::DueStore;
 
 pub async fn arm(registers: &DueStore, pool: &Pool, db: Db, row: &RowDeadlineTimer, armed_by: &str) -> Result<()> {
@@ -34,14 +34,14 @@ async fn arm_conversion_sweeps(
 #[derive(Default)]
 pub struct StoredCopies {
     pub timers: Vec<ListedDeadline>,
-    pub fired: Vec<FiredDue>,
+    pub fired: Vec<ListedFired>,
 }
 
 impl StoredCopies {
     pub async fn list(registers: &DueStore, pool: &Pool, db: Db) -> Result<Self> {
         Ok(Self {
             timers: registers.timers().listed_row_deadlines(pool, db).await?,
-            fired: registers.fired_dues().of_database(pool, db, usize::MAX).await?,
+            fired: registers.fired_dues().listed_of(pool, db).await?,
         })
     }
 }
@@ -90,7 +90,18 @@ pub async fn arm_fork(
     registers: &DueStore, pool: &Pool, db: Db, roots: RowDeadlineRoots, armed_by: &str, memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
     let index = RowDeadlineIndex::new(registers.directory().shared().objects(), memory, pool, db);
-    index.visit_armed(roots, |row| async move { arm(registers, pool, db, &row, armed_by).await }).await
+    index.visit_armed(roots, |row| async move { arm(registers, pool, db, &row, armed_by).await }).await?;
+    // A child inherits the fires its parent's cut held pending.
+    let mut pending = Vec::new();
+    index.visit_fired(roots.fired, RowRange { table: None, start: b"", end: None }, None, |fired| {
+        pending.push(RowDeadlineTimer {
+            target: crate::due::DueTarget::Unsharded, table: fired.row.table, row_key: fired.row.row_key, role: fired.role,
+            at_micros: fired.slot.armed.at_micros, event_id: fired.slot.armed.event_id,
+        });
+        Ok(true)
+    }).await?;
+    for timer in pending { registers.fired_dues().record(pool, &FiredDue { db, timer }).await?; }
+    Ok(())
 }
 
 pub async fn stage_move(
@@ -159,7 +170,6 @@ pub async fn clear_ended_copies(
         return Ok(true);
     };
     let (Some(log), Some(mut head)) = (log, head) else { return Ok(false) };
-    let fired = registers.fired_dues();
     let cell = Cell::new(log.db.cell.as_str());
     for _ in 0..8 {
         let pool = Pool::new(head.pool.name.as_str());
@@ -197,16 +207,14 @@ pub async fn clear_ended_copies(
             held.insert(slot.slot.armed.event_id);
             Ok(true)
         }).await?;
-        for due in copies.fired.iter().filter(|due| !held.contains(&due.timer.event_id)) {
-            fired.forget(&pool, due).await?;
-        }
+        let unfired: Vec<_> = copies.fired.iter().filter(|listed| !held.contains(&listed.due.timer.event_id)).collect();
         if ended {
             // An end takes no further publication, so it fences the listing by itself.
             let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };
             if index.owes_scrub(roots, kept.oldest).await? || index.owes_scrub(retained, kept.oldest).await? { return Ok(false); }
             if waits_for_wake(&index, db, roots, kept).await? || waits_for_wake(&index, db, retained, kept).await? { return Ok(false); }
             index.delete_unreached(stored, roots, annex.retained_deadline_slots).await?;
-            return clear_unnamed(registers, &unnamed).await;
+            return clear_unnamed(registers, &unnamed, &unfired).await;
         }
         // No restore selects a version below the oldest kept root, so the checkpoint it would read is the oldest needed.
         let trimmed = index.trim_reaction_cuts_below(roots, kept.oldest).await?;
@@ -218,8 +226,8 @@ pub async fn clear_ended_copies(
             Ok(moved) => {
                 if !rtdb_row_deadlines::fences_publication(before.0, moved.version.0) { return Ok(false); }
                 index.delete_unreached(stored, roots, annex.retained_deadline_slots).await?;
-                // One armed or claimed since the listing is judged again.
-                if !clear_unnamed(registers, &unnamed).await? { head = moved; continue; }
+                // One armed, claimed or recorded since the listing is judged again.
+                if !clear_unnamed(registers, &unnamed, &unfired).await? { head = moved; continue; }
                 let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };
                 return Ok(!waits_for_wake(&index, db, roots, kept).await? && !waits_for_wake(&index, db, retained, kept).await?);
             }
@@ -237,9 +245,10 @@ async fn waits_for_wake(index: &RowDeadlineIndex<'_>, db: Db, roots: RowDeadline
     Ok(true)
 }
 
-/// Clears the timers a moved head does not name, and answers whether all of them are gone.
-async fn clear_unnamed(registers: &DueStore, unnamed: &[&ListedDeadline]) -> Result<bool> {
+/// Clears the timers and fired entries a moved head does not name, and answers whether all of them are gone.
+async fn clear_unnamed(registers: &DueStore, unnamed: &[&ListedDeadline], unfired: &[&ListedFired]) -> Result<bool> {
     let mut gone = true;
+    for listed in unfired { gone &= registers.fired_dues().forget_listed(listed).await?; }
     for listed in unnamed { gone &= registers.timers().clear_listed(listed).await?; }
     Ok(gone)
 }
@@ -257,16 +266,20 @@ pub async fn forget_index(registers: &DueStore, pool: &Pool, db: Db, memory: &Ar
     RowDeadlineIndex::new(registers.directory().shared().objects(), memory, pool, db).delete_all().await
 }
 
-/// Forgets a fired entry recorded for a fire that `roots` does not hold: the publication lost its head, and then the
-/// row's deadline ended.
+/// Forgets a fired entry recorded for a fire that no head took: the publication lost its head, and then the row's
+/// deadline ended. The head is read again after the listing, because a restore can have brought the slot back.
 async fn forget_unpublished_fire(
-    registers: &DueStore, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, pool: &Pool, db: Db, due: &RowDeadlineTimer,
+    registers: &DueStore, log: &DatabaseLog, index: &RowDeadlineIndex<'_>, pool: &Pool, db: Db, due: &RowDeadlineTimer,
 ) -> Result<()> {
+    let listed = registers.fired_dues().listed(pool, FiredDue { db, timer: due.clone() }).await?;
+    let observed = log.head().await.map_err(rtdb_log::log_error)?;
+    if observed.pool != log.db.pool { return Ok(()); }
     let row = RowAddress { table: due.table.clone(), row_key: due.row_key.clone() };
-    let held = index.slots(roots, &row).await?.pending()
-        .any(|(role, fired)| role == due.role.as_str() && fired.armed.event_id == due.event_id);
-    if held { return Ok(()); }
-    registers.fired_dues().forget(pool, &FiredDue { db, timer: due.clone() }).await
+    for roots in log.nameable_row_deadline_roots(&observed).await.map_err(rtdb_log::log_error)? {
+        let slot = index.slots(roots, &row).await?.get(&due.role);
+        if slot.is_some_and(|slot| slot.schedule().event_id == due.event_id) { return Ok(()); }
+    }
+    registers.fired_dues().forget_listed(&listed).await.map(drop)
 }
 
 pub fn require_home_target(target: crate::due::DueTarget) -> Result<()> {
@@ -356,7 +369,7 @@ async fn fire_timer(
                     Err(error) => return Err(rtdb_log::write_error(error)),
                 }
             }
-            forget_unpublished_fire(registers, &index, roots, pool, db, due).await?;
+            forget_unpublished_fire(registers, &log, &index, pool, db, due).await?;
             return Ok(true);
         };
         // The pool's fired-unclaimed index names the fire before the head CAS publishes it, so a published fire is
@@ -410,9 +423,11 @@ pub async fn convert_reaction_due(
             arm(registers, pool, db, successor, "keyed-reaction-conversion").await?;
         }
         rtdb_cell_records::standing::Standing::read_live(log, &observed).await?.require_due_work(log)?;
+        // The head CAS below ends the slot, so what was listed before it is all that this conversion may forget.
+        let ended = registers.fired_dues().listed(pool, FiredDue { db, timer: due.clone() }).await?;
         match log.compare_row_deadline_roots(observed, converted.roots).await {
             Ok(_) => {
-                registers.fired_dues().forget(pool, &FiredDue { db, timer: due.clone() }).await?;
+                registers.fired_dues().forget_listed(&ended).await?;
                 return Ok(true);
             }
             Err(WriteError::Definite(Refusal::HeadMoved { .. })) => continue,

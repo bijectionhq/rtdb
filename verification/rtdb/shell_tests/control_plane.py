@@ -1323,12 +1323,28 @@ class ControlPlaneShellTests(ShellCase):
             "if rearmed || marker.kind == DueKind::RowDeadline {", ("if rearmed {",),
         )
         self.check_rejected_replacements(
+            "deadline-copies", "every record writes its keys also where they stand",
+            "while self.store.cas(key, stored.as_ref(), encode_envelope(FIRED_FORMAT, due)?).await? == CasOutcome::Conflict {", ("while false {",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "a fired entry is forgotten only at the writes it was listed at",
+            "if !self.store.delete_tagged(key, tag).await?.is_absent() { return Ok(false); }", ("self.store.delete(key).await?;",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "a parked restore records the fires it brings back before the head names them",
+            "for fired in rtdb_row_deadlines::refired_timers(&held, &restored) {", ("for fired in [] {",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "a pool database never restores over a log without scoped heads",
+            "if log.scoped_heads.is_none() && self.database.options.due_reporter.is_some() {", ("if false {",),
+        )
+        self.check_rejected_replacements(
             "deadline-copies", "a listed timer is cleared only at the write it was listed at",
             "if index.tag != listed.tag { return Ok(false); }", ("",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "a review clears timers only after the head moved",
-            "if !clear_unnamed(registers, &unnamed).await? { head = moved; continue; }", ("",),
+            "if !clear_unnamed(registers, &unnamed, &unfired).await? { head = moved; continue; }", ("",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "an ended deadline is judged by a head read after its timers were listed",
@@ -1355,7 +1371,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "fired-row-dues", "the pool forgets every fired slot a settled write ended",
-            "fired.forget(&self.pool, &crate::fired_dues::FiredDue { db: Db(database), timer }).await?;", ("",),
+            "if !named.contains(event) { fired.forget_listed(listed).await?; }", ("", "fired.forget_listed(listed).await?;"),
         )
         self.check_rejected_replacements(
             "fired-row-dues", "a reader lists an entry only while its slot holds that event fired and pending",
@@ -1383,8 +1399,8 @@ class ControlPlaneShellTests(ShellCase):
             ("return Ok(if true {",),
         )
         self.check_rejected_replacements(
-            "fired-row-dues", "a reader records back an entry a head CAS made pending after it read the head",
-            "                    fired.record(pool, &due).await?;\n", ("",),
+            "fired-row-dues", "a reader forgets only the entry it listed before it read the head again",
+            "if let FiredStanding::Spurious = self.fired_standing(pool, &listed.due).await? {", ("if true {",),
         )
         self.check_rejected_replacements(
             "fired-row-dues", "a page examines at most its scan of the selection's fired index",

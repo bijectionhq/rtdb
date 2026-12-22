@@ -13,7 +13,10 @@
 //! - a fire records its entry before the head CAS that publishes the fire, so a published fire is never missing;
 //! - a claim (a cancel of a fired slot), a re-arm (a set or move of it) or a deletion of its row forgets the entry only
 //!   after its append settled, so an entry leaves only once its deadline is no longer pending;
-//! - a restore or a pool move re-indexes the database's pending fired slots after it changes them.
+//! - a restore records the fired slots it brings back before the head names them, and a pool move before it adopts the head;
+//! - every record writes its keys, also where they stand, and an entry is forgotten only at the writes it was listed at,
+//!   for a head read after the listing. So an older judgement never takes the entry a later publication relies on
+//!   (`RTDB.Erase.DeadlineTimers.a_named_slot_is_found`).
 //!
 //! An entry a lost fire CAS, a crashed claim or an undone fire left behind is spurious: a reader verifies every entry
 //! against its database's head and forgets one whose slot no longer holds that event.
@@ -22,7 +25,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use rtdb_row_deadlines::RowDeadlineTimer;
-use rtdb_store::register::{Db, Pool, RegisterStore, check_component, decode_envelope, encode_envelope};
+use rtdb_blob::Tag;
+use rtdb_store::register::{CasOutcome, Db, Pool, RegisterStore, check_component, decode_envelope, encode_envelope};
 use rtdb_typed::model::typed_table;
 use rtdb_value::{error::Result, id::TableRef};
 
@@ -97,26 +101,72 @@ pub struct FiredEntry {
     pub due: Option<FiredDue>,
 }
 
+/// An entry and the exact writes its keys held when it was listed, in the order they are deleted.
+#[derive(Clone, Debug)]
+pub struct ListedFired {
+    pub due: FiredDue,
+    writes: Vec<(String, Tag)>,
+}
+
+impl ListedFired {
+    pub fn is_stored(&self) -> bool { !self.writes.is_empty() }
+}
+
 pub struct FiredDues<'a> {
     pub(crate) store: &'a RegisterStore,
 }
 
 impl FiredDues<'_> {
-    /// Records every projection before the fire is published, creating each key only if absent.
-    /// The database's own key goes first and [`Self::forget`] deletes it last, so an interrupted call never leaves a
-    /// projection that [`Self::of_database`] cannot find: the others are named by the row's key.
+    /// Records every projection before the fired slot is published, writing each key also where it stands.
+    /// The database's own key goes first and is deleted last, so an interrupted call never leaves a projection that
+    /// [`Self::of_database`] cannot find: the others are named by the row's key.
     pub async fn record(&self, pool: &Pool, due: &FiredDue) -> Result<()> {
-        let body = encode_envelope(FIRED_FORMAT, due)?;
-        self.store.create(&db_key(pool, due.db, due.timer.event_id)?, body.clone()).await?;
+        self.write(&db_key(pool, due.db, due.timer.event_id)?, due).await?;
         if let Some(key) = family_key(pool, due)? {
-            self.store.create(&key, body.clone()).await?;
+            self.write(&key, due).await?;
         }
-        self.store.create(&row_key(pool, due)?, body).await?;
+        self.write(&row_key(pool, due)?, due).await
+    }
+
+    async fn write(&self, key: &str, due: &FiredDue) -> Result<()> {
+        let mut stored: Option<Tag> = None;
+        while self.store.cas(key, stored.as_ref(), encode_envelope(FIRED_FORMAT, due)?).await? == CasOutcome::Conflict {
+            stored = self.store.get_tagged(key).await?.map(|(_, tag)| tag);
+        }
         Ok(())
     }
 
-    /// Forgets every projection once its deadline is no longer pending.
-    pub async fn forget(&self, pool: &Pool, due: &FiredDue) -> Result<()> {
+    /// What the pool stores of `due` now, for [`Self::forget_listed`].
+    pub async fn listed(&self, pool: &Pool, due: FiredDue) -> Result<ListedFired> {
+        let keys = [Some(row_key(pool, &due)?), family_key(pool, &due)?, Some(db_key(pool, due.db, due.timer.event_id)?)];
+        let mut writes = Vec::with_capacity(keys.len());
+        for key in keys.into_iter().flatten() {
+            if let Some((_, tag)) = self.store.get_tagged(&key).await? { writes.push((key, tag)); }
+        }
+        Ok(ListedFired { due, writes })
+    }
+
+    /// Every entry of `db` in `pool` with the writes it holds.
+    pub async fn listed_of(&self, pool: &Pool, db: Db) -> Result<Vec<ListedFired>> {
+        let mut listed = Vec::new();
+        for due in self.of_database(pool, db, usize::MAX).await? { listed.push(self.listed(pool, due).await?); }
+        Ok(listed)
+    }
+
+    /// Forgets an entry whose keys still hold the writes it was listed at, and answers whether it is gone. `false`: it was
+    /// recorded again since, so what the caller judged of it no longer holds. The database's own key then stays, and the
+    /// entry can be listed and judged again.
+    ///
+    /// The caller lists, and then finds a head that does not name the slot and that no publication in progress will name.
+    pub async fn forget_listed(&self, listed: &ListedFired) -> Result<bool> {
+        for (key, tag) in &listed.writes {
+            if !self.store.delete_tagged(key, tag).await?.is_absent() { return Ok(false); }
+        }
+        Ok(true)
+    }
+
+    /// Forgets every projection of a database that nothing reads any more.
+    async fn forget(&self, pool: &Pool, due: &FiredDue) -> Result<()> {
         self.store.delete(&row_key(pool, due)?).await?;
         if let Some(key) = family_key(pool, due)? {
             self.store.delete(&key).await?;
@@ -187,14 +237,14 @@ impl FiredDues<'_> {
     /// `stored` was listed before the head was read, so an entry a later fire recorded is not in it. The entry of an armed
     /// slot stays, because a fire records it before the head CAS that publishes it.
     pub async fn reconcile(
-        &self, pool: &Pool, db: Db, stored: &[FiredDue], pending: &[RowDeadlineTimer], armed: &[RowDeadlineTimer],
+        &self, pool: &Pool, db: Db, stored: &[ListedFired], pending: &[RowDeadlineTimer], armed: &[RowDeadlineTimer],
     ) -> Result<()> {
         for timer in pending {
             self.record(pool, &FiredDue { db, timer: timer.clone() }).await?;
         }
         for indexed in stored {
-            if !pending.iter().chain(armed).any(|timer| timer.event_id == indexed.timer.event_id) {
-                self.forget(pool, indexed).await?;
+            if !pending.iter().chain(armed).any(|timer| timer.event_id == indexed.due.timer.event_id) {
+                self.forget_listed(indexed).await?;
             }
         }
         Ok(())
@@ -410,12 +460,18 @@ mod tests {
         fired.record(&pool, &kept).await.unwrap();
         fired.record(&pool, &kept).await.unwrap();
         fired.record(&pool, &undone).await.unwrap();
-        fired.reconcile(&pool, db, &[kept.timer.clone(), restored.timer.clone()]).await.unwrap();
+        let stored = fired.listed_of(&pool, db).await.unwrap();
+        fired.reconcile(&pool, db, &stored, &[kept.timer.clone(), restored.timer.clone()], &[]).await.unwrap();
         assert_eq!(fired.of_database(&pool, db, 16).await.unwrap(), vec![kept.clone(), restored.clone()]);
         let table = TableRef::new("app", "ranges");
         let every = FiredSelection { table: FiredTables::Exact(&table), purpose: "owner", row_key_prefix: b"" };
         assert_eq!(names(&fired, &pool, &every).await, vec![(b"a".to_vec(), 1), (b"c".to_vec(), 3)]);
-        fired.forget(&pool, &kept).await.unwrap();
+        let stale = fired.listed(&pool, kept.clone()).await.unwrap();
+        fired.record(&pool, &kept).await.unwrap();
+        assert!(!fired.forget_listed(&stale).await.unwrap(), "a record since the listing keeps the entry");
+        assert_eq!(names(&fired, &pool, &every).await, vec![(b"a".to_vec(), 1), (b"c".to_vec(), 3)]);
+        let current = fired.listed(&pool, kept).await.unwrap();
+        assert!(fired.forget_listed(&current).await.unwrap());
         assert_eq!(names(&fired, &pool, &every).await, vec![(b"c".to_vec(), 3)]);
         fired.forget_database(&pool, db).await.unwrap();
         assert!(fired.of_database(&pool, db, 16).await.unwrap().is_empty());

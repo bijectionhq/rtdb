@@ -751,9 +751,9 @@ impl DeadlineWriter {
             };
             let mut roots = before;
             let mut timers = BTreeMap::new();
-            let mut ended = Vec::new();
+            let (mut ended, mut refired) = (Vec::new(), Vec::new());
             for edits in decisions.clone() {
-                roots = edits.stage(&index, roots, &mut timers, &mut ended).await.map_err(before_append)?;
+                roots = edits.stage(&index, roots, &mut timers, &mut refired, &mut ended).await.map_err(before_append)?;
             }
             if roots == before { return Ok(None); }
             if self.reporter.is_none() && (!timers.is_empty() || !conversions.is_empty()) {
@@ -764,11 +764,17 @@ impl DeadlineWriter {
                 Ok(observed) => {
                     let reserved = ReservedRowDeadlines {
                         log: log.clone(), observed, append, reported: self.reported, ended, reporter: self.reporter.clone(),
-                        armed: timers.values().cloned().collect(), objects: self.objects.clone(), memory: Arc::clone(&self.memory),
+                        armed: timers.values().chain(&refired).cloned().collect(), objects: self.objects.clone(), memory: Arc::clone(&self.memory),
                     };
                     if let Some(reporter) = &self.reporter {
                         for &(id, generation) in &conversions {
                             if let Err(error) = reporter.arm_reaction_conversion(self.reported.0, id, generation).await {
+                                reserved.cancel().await?;
+                                return Err(before_append(error));
+                            }
+                        }
+                        for due in &refired {
+                            if let Err(error) = reporter.record_fired_row_deadline(self.reported.0, due).await {
                                 reserved.cancel().await?;
                                 return Err(before_append(error));
                             }
@@ -794,7 +800,8 @@ type Timers = BTreeMap<(RowAddress, String), RowDeadlineDue>;
 
 impl DeadlineEdits {
     async fn stage(
-        &self, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, timers: &mut Timers, ended: &mut Vec<RowDeadlineDue>,
+        &self, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, timers: &mut Timers,
+        refired: &mut Vec<RowDeadlineDue>, ended: &mut Vec<RowDeadlineDue>,
     ) -> Result<RowDeadlineRoots> {
         let predecessor = roots;
         let mut roots = roots;
@@ -805,6 +812,7 @@ impl DeadlineEdits {
                 let row = RowAddress { table: arm.table.clone(), row_key: arm.row_key.clone() };
                 timers.insert((row, arm.role.clone()), RowDeadlineDue::from(&arm));
             }
+            refired.extend(rtdb_row_deadlines::refired_timers(&held, &restored).iter().map(RowDeadlineDue::from));
             roots = next;
         }
         let (mut rows, mut cancelled) = index.removed(roots, &self.removals).await?;
@@ -977,7 +985,7 @@ pub(super) struct ReservedRowDeadlines {
     /// The database the pool knows the deadlines under (home's), not the one whose head holds the roots.
     reported: Db,
     ended: Vec<RowDeadlineDue>,
-    /// The timers armed for this append before it was sent.
+    /// The timers armed and the fired slots recorded for this append before it was sent.
     armed: Vec<RowDeadlineDue>,
     objects: RegisterStore,
     memory: Arc<MemoryBudget>,
@@ -1004,12 +1012,11 @@ impl ReservedRowDeadlines {
         reporter.row_deadlines_ended(self.reported.0, &unwritten, Box::pin(self.named(&unwritten))).await
     }
 
-    /// The events of `dues` that the head's slots name, armed or fired. `None` while an append is undecided.
+    /// The events of `dues` that the head's slots name, or that its pending append will name, armed or fired.
     async fn named(&self, dues: &[RowDeadlineDue]) -> Result<Option<BTreeSet<Uuid>>> {
         let head = self.log.head().await.map_err(rtdb_log::log_error)?;
-        let roots = match RowDeadlineHead::from_head(&head) {
-            Ok(RowDeadlineHead::Open(roots)) => roots,
-            Ok(RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone) => RowDeadlineRoots::default(),
+        let nameable = match self.log.nameable_row_deadline_roots(&head).await {
+            Ok(roots) => roots,
             Err(Refusal::Busy) => return Ok(None),
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
@@ -1018,8 +1025,9 @@ impl ReservedRowDeadlines {
         let mut named = BTreeSet::new();
         for due in dues {
             let row = RowAddress { table: due.table.clone(), row_key: due.row_key.clone() };
-            if index.slots(roots, &row).await?.get(&due.role).is_some_and(|slot| slot.schedule().event_id == due.event_id) {
-                named.insert(due.event_id);
+            for &roots in &nameable {
+                let slot = index.slots(roots, &row).await?.get(&due.role);
+                if slot.is_some_and(|slot| slot.schedule().event_id == due.event_id) { named.insert(due.event_id); }
             }
         }
         Ok(Some(named))
@@ -1452,7 +1460,7 @@ mod tests {
         matched.observe(address.clone());
         matched.observe(address.clone());
         let roots = DeadlineEdits::with_reactions(None, matched).unwrap()
-            .stage(&index, RowDeadlineRoots::default(), &mut timers, &mut ended).await.unwrap();
+            .stage(&index, RowDeadlineRoots::default(), &mut timers, &mut Vec::new(), &mut ended).await.unwrap();
         assert!(ended.is_empty());
         assert_eq!(timers.len(), 1);
         let first = std::mem::take(&mut timers).into_values().next().unwrap();
@@ -1462,7 +1470,7 @@ mod tests {
         cursor.consume(address.clone(), first.event_id, Version(10)).unwrap();
         cursor.observe(address.clone());
         let cursor_frame = DeadlineEdits::with_reactions(None, cursor).unwrap();
-        let next = cursor_frame.stage(&index, roots, &mut timers, &mut ended).await.unwrap();
+        let next = cursor_frame.stage(&index, roots, &mut timers, &mut Vec::new(), &mut ended).await.unwrap();
         assert_eq!(ended.len(), 1);
         assert_eq!(ended[0].event_id, first.event_id);
         assert!(next.fired.is_none());
@@ -1501,7 +1509,7 @@ mod tests {
             },
         });
         let (mut timers, mut ended) = (Timers::new(), Vec::new());
-        let error = lane.stage(&index, roots, &mut timers, &mut ended).await.unwrap_err();
+        let error = lane.stage(&index, roots, &mut timers, &mut Vec::new(), &mut ended).await.unwrap_err();
         assert!(error.is(&Kind::Conflict(ConflictKind::LayoutGenerationStale)));
         assert!(timers.is_empty() && ended.is_empty());
     }

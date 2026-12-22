@@ -942,6 +942,15 @@ impl DueReporter for CellDueReporter {
         })
     }
 
+    fn record_fired_row_deadline<'a>(
+        &'a self,
+        database: Uuid,
+        row: &'a RowDeadlineDue,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
+        let due = crate::fired_dues::FiredDue { db: Db(database), timer: rtdb_row_deadlines::RowDeadlineTimer::from(row) };
+        Box::pin(async move { self.registers.fired_dues().record(&self.pool, &due).await })
+    }
+
     fn reconcile_row_deadlines<'a>(
         &'a self,
         database: Uuid,
@@ -964,18 +973,21 @@ impl DueReporter for CellDueReporter {
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async move {
             let (timers, fired) = (self.registers.timers(), self.registers.fired_dues());
-            let mut stored = Vec::new();
+            let (mut stored, mut recorded) = (Vec::new(), Vec::new());
             for due in ended {
                 let timer = rtdb_row_deadlines::RowDeadlineTimer::from(due);
                 let marker = DueMarker::of_row_deadline(self.pool.clone(), Db(database), &timer);
                 for listed in timers.listed_deadlines_under(&self.pool, &marker.id).await? { stored.push((due.event_id, listed)); }
-                fired.forget(&self.pool, &crate::fired_dues::FiredDue { db: Db(database), timer }).await?;
+                let listed = fired.listed(&self.pool, crate::fired_dues::FiredDue { db: Db(database), timer }).await?;
+                if listed.is_stored() { recorded.push((due.event_id, listed)); }
             }
-            // The fire of most ended deadlines already took their timers, and then the head is not read.
-            if stored.is_empty() { return Ok(()); }
+            if stored.is_empty() && recorded.is_empty() { return Ok(()); }
             let Some(named) = named.await? else { return Ok(()) };
             for (event, listed) in &stored {
                 if !named.contains(event) { timers.clear_listed(listed).await?; }
+            }
+            for (event, listed) in &recorded {
+                if !named.contains(event) { fired.forget_listed(listed).await?; }
             }
             Ok(())
         })

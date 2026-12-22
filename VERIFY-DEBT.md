@@ -3217,3 +3217,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(typed,tx)!: no request names an entry of a receipt as an erasure unit. Nothing was compiled, proved or run.
   Owes the tests of `rtdb-value`, `rtdb-fold-core`, `rtdb-typed` and `rtdb-tx`, and the shell gate `erased-units` with its mutants.
   No hosted test sends such a unit yet.
+- fix(cell-due, writer, log)!: a fired entry is forgotten only at the writes it was listed at, and a restore or a birth records the fires it brings back before anyone relies on them. Nothing was compiled, elaborated or run.
+  Owes the builds of `rtdb-log`, `rtdb-row-deadlines`, `rtdb-writer`, `rtdb-cell-due` and `rtdb-cell`, their row deadline and fired index tests, Lean `RTDB.Erase.DeadlineTimers`, and shells `deadline-copies` (four more mutants) and `fired-row-dues`.
+  No test drives a restore that undoes a claim, a fork that inherits a pending fire, or the refusal of a parked restore over a log without scoped heads.

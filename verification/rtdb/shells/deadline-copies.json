@@ -8,9 +8,9 @@
         "every deadline copy is listed before the head is read": "let\\s+stored\\s+=\\s+index\\.list_stored\\(\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*let\\s+copies\\s+=\\s+StoredCopies::list\\(registers,\\s+\\&pool,\\s+db\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*let\\s+observed\\s+=\\s+log\\.head\\(\\)\\.await",
         "only a head that moved after the listing lets the sweep delete": "if\\s+!rtdb_row_deadlines::fences_publication\\(before\\.0,\\s+moved\\.version\\.0\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+(?://[^\\n]*\\s+)*\\}\\s+index\\.delete_unreached\\(stored,\\s+roots,\\s+annex\\.retained_deadline_slots\\)\\.await\\?;",
         "a pending reservation is settled before any copy is judged ended": "if\\s+annex\\.has_pending_row_deadline_append\\(\\)\\s+\\{\\s+if\\s+ended\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+(?://[^\\n]*\\s+)*\\}\\s+match\\s+log\\.settle_row_deadline_append\\(observed\\)\\.await",
-        "a fire that found its event ended takes back the entry it recorded": "forget_unpublished_fire\\(registers,\\s+\\&index,\\s+roots,\\s+pool,\\s+db,\\s+due\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*return\\s+Ok\\(true\\);",
+        "a fire that found its event ended takes back the entry it recorded": "forget_unpublished_fire\\(registers,\\s+\\&log,\\s+\\&index,\\s+pool,\\s+db,\\s+due\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*return\\s+Ok\\(true\\);",
         "a wake that can name an erased place keeps the review owed": "return\\s+Ok\\(!waits_for_wake\\(\\&index,\\s+db,\\s+roots,\\s+kept\\)\\.await\\?\\s+\\&\\&\\s+!waits_for_wake\\(\\&index,\\s+db,\\s+retained,\\s+kept\\)\\.await\\?\\);",
-        "a review clears timers only after the head moved": "index\\.delete_unreached\\(stored,\\s+roots,\\s+annex\\.retained_deadline_slots\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*if\\s+!clear_unnamed\\(registers,\\s+\\&unnamed\\)\\.await\\?\\s+\\{\\s+head\\s+=\\s+moved;\\s+continue;\\s+\\}",
+        "a review clears timers only after the head moved": "index\\.delete_unreached\\(stored,\\s+roots,\\s+annex\\.retained_deadline_slots\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*if\\s+!clear_unnamed\\(registers,\\s+\\&unnamed,\\s+\\&unfired\\)\\.await\\?\\s+\\{\\s+head\\s+=\\s+moved;\\s+continue;\\s+\\}",
         "a fire moves the head before it ends an unnamed reaction": "if\\s+!named\\s+\\&\\&\\s+due\\.role\\s+==\\s+rtdb_history::row_deadline::REACTION_PURPOSE\\s+\\{\\s+(?://[^\\n]*\\s+)*match\\s+log\\.compare_row_deadline_roots\\(observed,\\s+roots\\)\\.await\\s+\\{"
       },
       "forbid": {
@@ -22,7 +22,9 @@
         "rust/crates/cell-due/src/fired_dues.rs"
       ],
       "require": {
-        "the database's own key is recorded before the keys the row names": "self\\.store\\.create\\(\\&db_key\\(pool,\\s+due\\.db,\\s+due\\.timer\\.event_id\\)\\?,\\s+body\\.clone\\(\\)\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*if\\s+let\\s+Some\\(key\\)\\s+=\\s+family_key\\(pool,\\s+due\\)\\?\\s+\\{"
+        "the database's own key is recorded before the keys the row names": "self\\.write\\(\\&db_key\\(pool,\\s+due\\.db,\\s+due\\.timer\\.event_id\\)\\?,\\s+due\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*if\\s+let\\s+Some\\(key\\)\\s+=\\s+family_key\\(pool,\\s+due\\)\\?\\s+\\{",
+        "every record writes its keys also where they stand": "while\\s+self\\.store\\.cas\\(key,\\s+stored\\.as_ref\\(\\),\\s+encode_envelope\\(FIRED_FORMAT,\\s+due\\)\\?\\)\\.await\\?\\s+==\\s+CasOutcome::Conflict\\s+\\{",
+        "a fired entry is forgotten only at the writes it was listed at": "for\\s+\\(key,\\s+tag\\)\\s+in\\s+\\&listed\\.writes\\s+\\{\\s+(?://[^\\n]*\\s+)*if\\s+!self\\.store\\.delete_tagged\\(key,\\s+tag\\)\\.await\\?\\.is_absent\\(\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}"
       }
     },
     {
@@ -114,7 +116,9 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "a parked restore arms its deadlines before the head names them": "let\\s+\\(next,\\s+restored\\)\\s+=\\s+index\\.stage_rewind\\(pre_roots,\\s+rewind\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*if\\s+let\\s+Some\\(reporter\\)\\s+=\\s+\\&self\\.database\\.options\\.due_reporter\\s+\\{\\s+(?://[^\\n]*\\s+)*for\\s+timer\\s+in\\s+rtdb_row_deadlines::rearmed_timers\\(\\&held,\\s+\\&restored\\)\\s+\\{"
+        "a parked restore arms its deadlines before the head names them": "let\\s+\\(next,\\s+restored\\)\\s+=\\s+index\\.stage_rewind\\(pre_roots,\\s+rewind\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*if\\s+let\\s+Some\\(reporter\\)\\s+=\\s+\\&self\\.database\\.options\\.due_reporter\\s+\\{\\s+(?://[^\\n]*\\s+)*for\\s+timer\\s+in\\s+rtdb_row_deadlines::rearmed_timers\\(\\&held,\\s+\\&restored\\)\\s+\\{",
+        "a parked restore records the fires it brings back before the head names them": "for\\s+fired\\s+in\\s+rtdb_row_deadlines::refired_timers\\(\\&held,\\s+\\&restored\\)\\s+\\{\\s+(?://[^\\n]*\\s+)*reporter\\.record_fired_row_deadline\\(",
+        "a pool database never restores over a log without scoped heads": "if\\s+log\\.scoped_heads\\.is_none\\(\\)\\s+\\&\\&\\s+self\\.database\\.options\\.due_reporter\\.is_some\\(\\)\\s+\\{\\s+(?://[^\\n]*\\s+)*return\\s+Err\\("
       }
     }
   ]

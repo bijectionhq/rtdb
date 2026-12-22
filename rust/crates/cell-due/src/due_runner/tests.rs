@@ -875,11 +875,12 @@ async fn a_reconciliation_keeps_the_fired_entry_of_an_armed_deadline_whose_fire_
         event_id: Uuid::from_u128(97),
     };
     fired.record(&pool, &FiredDue { db, timer: timer.clone() }).await.unwrap();
-    let stored = fired.of_database(&pool, db, 8).await.unwrap();
+    let recorded = fired.of_database(&pool, db, 8).await.unwrap();
+    let stored = fired.listed_of(&pool, db).await.unwrap();
     fired.reconcile(&pool, db, &stored, &[], std::slice::from_ref(&timer)).await.unwrap();
-    assert_eq!(fired.of_database(&pool, db, 8).await.unwrap(), stored);
+    assert_eq!(fired.of_database(&pool, db, 8).await.unwrap(), recorded);
     fired.reconcile(&pool, db, &[], &[], &[]).await.unwrap();
-    assert_eq!(fired.of_database(&pool, db, 8).await.unwrap(), stored, "an entry recorded after the listing stays");
+    assert_eq!(fired.of_database(&pool, db, 8).await.unwrap(), recorded, "an entry recorded after the listing stays");
     fired.reconcile(&pool, db, &stored, &[], &[]).await.unwrap();
     assert!(fired.of_database(&pool, db, 8).await.unwrap().is_empty());
 }

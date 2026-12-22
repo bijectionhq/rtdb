@@ -687,7 +687,7 @@ pub fn derive_from_reclaim(
     derive(&input, disposition)
 }
 
-/// A read of the database's head that has not started. The pool runs it after it listed the timers it may clear, so a
+/// A read of the database's head that has not started. The pool runs it after it listed the timers and fired entries it may clear, so a
 /// deadline the head does not name had ended when it was listed. `None`: an append is undecided, and nothing is cleared.
 pub type HeadRead<'a, T> = Pin<Box<dyn Future<Output = Result<Option<T>>> + Send + 'a>>;
 
@@ -769,6 +769,15 @@ pub trait DueReporter: Send + Sync {
             Err(rtdb_value::error::Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER,
                 "The pool has no keyed reaction conversion sink"))
         })
+    }
+
+    /// Names a fired slot in the pool before the head does: a restore brings back a fire whose claim it undoes.
+    fn record_fired_row_deadline<'a>(
+        &'a self,
+        _database: Uuid,
+        _row: &'a RowDeadlineDue,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
     }
 
     fn arm_row_deadline<'a>(
