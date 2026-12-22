@@ -21,8 +21,7 @@ use crate::{
 
 fn space_prefix(root: &StorageRoot, space: FamilySpace) -> Result<ObjectKey> {
     space.mounted(root.prefix()).ok_or_else(|| Error::MessageTooLarge {
-        size: root.prefix().map_or(0, |base| base.as_str().len().saturating_add(1))
-            .saturating_add(space.prefix().len()),
+        size: space.extent(root.prefix(), None),
         maximum: isize::MAX as usize,
     })
 }
@@ -551,7 +550,7 @@ impl ImmutableSpace {
 /// and refuses, so its payload write, [`Self::fill`], carries no durability barrier. The leaf decides what that means: the
 /// filesystem leaf mounts a handle that neither syncs the staged file nor its parent directories, while an object store's
 /// conditional PUT has no client barrier to drop. A filled record is immutable and
-/// retired only through [`RetirementHandle::erase_lease`], so erasure and floor advances reach it as they reach any object.
+/// retired only through [`RetirementHandle::erase`], so erasure and floor advances reach it as they reach any object.
 ///
 /// Like [`UnitSpace`], it is moved only into `rtdb_unit_store::unit_store::UnitStore`, whose `EphemeralCustody` is its one
 /// writer: no durable family is ever written here, and no lease is ever written through a durable space.
@@ -749,21 +748,18 @@ impl RegisterSpace {
 /// Writers never receive this handle; it is non-`Clone` to enforce single-owner transfer.
 pub struct RetirementHandle {
     retirement: Arc<dyn BlobRetirement>,
-    units_prefix: ObjectKey,
-    immutable_prefix: ObjectKey,
-    registers_prefix: ObjectKey,
-    leases_prefix: ObjectKey,
+    root: StorageRoot,
 }
 
 impl RetirementHandle {
     pub fn new(retirement: Arc<dyn BlobRetirement>, root: &StorageRoot) -> Result<Self> {
-        Ok(Self {
-            retirement,
-            units_prefix: space_prefix(root, FamilySpace::Unit)?,
-            immutable_prefix: space_prefix(root, FamilySpace::Immutable)?,
-            registers_prefix: RegisterSpace::physical_prefix(root)?,
-            leases_prefix: space_prefix(root, FamilySpace::Lease)?,
-        })
+        for space in [FamilySpace::Unit, FamilySpace::Immutable, FamilySpace::Register, FamilySpace::Lease] {
+            let size = space.extent(root.prefix(), None);
+            if size > isize::MAX as usize {
+                return Err(Error::MessageTooLarge { size, maximum: isize::MAX as usize });
+            }
+        }
+        Ok(Self { retirement, root: root.clone() })
     }
 
     pub fn namespace(&self) -> &NamespaceId {
@@ -771,49 +767,42 @@ impl RetirementHandle {
     }
 
     /// The namespace alone does not distinguish two roots of one bucket.
+    /// Agreement on one mounted directory fixes the root for every space.
     pub fn covers_registers(&self, registers: &RegisterSpace) -> bool {
-        self.namespace() == registers.namespace() && &self.registers_prefix == registers.prefix()
-    }
-
-    /// Exact all-versions erasure of a unit key under `units/`.
-    pub async fn erase_unit(&self, key: &ObjectKey) -> Result<EraseOutcome> {
-        let full = self.units_prefix.join(key)?;
-        self.retirement.erase(&full).await
-    }
-
-    /// Exact all-versions erasure of an immutable object under `immutable/`.
-    pub async fn erase_immutable(&self, key: &ObjectKey) -> Result<EraseOutcome> {
-        let full = self.immutable_prefix.join(key)?;
-        self.retirement.erase(&full).await
-    }
-
-    /// Exact all-versions erasure of a register under `registers/`.
-    pub async fn erase_register(&self, key: &ObjectKey) -> Result<EraseOutcome> {
-        let full = self.registers_prefix.join(key)?;
-        self.retirement.erase(&full).await
+        self.namespace() == registers.namespace()
+            && FamilySpace::Register.covers(self.root.prefix(), registers.prefix())
     }
 
     pub fn covers_leases(&self, leases: &LeaseSpace) -> bool {
-        self.namespace() == leases.namespace() && &self.leases_prefix == leases.prefix()
+        self.namespace() == leases.namespace()
+            && FamilySpace::Lease.covers(self.root.prefix(), leases.prefix())
     }
 
-    /// Settlement must irreversibly remove all versions through revocation, including
-    /// fills racing the erase. No successor mount may restore a removed marker tag.
-    /// A fresh head can detect a surviving current body, never certify hidden versions.
-    pub async fn erase_lease(&self, key: &ObjectKey) -> Result<EraseOutcome> {
-        let full = self.leases_prefix.join(key)?;
+    fn qualify(&self, space: FamilySpace, key: &ObjectKey) -> Result<ObjectKey> {
+        space.physical(self.root.prefix(), key).ok_or_else(|| Error::MessageTooLarge {
+            size: space.extent(self.root.prefix(), Some(key)),
+            maximum: isize::MAX as usize,
+        })
+    }
+
+    /// Exact all-versions erasure in the space selected by the key's family.
+    /// Lease settlement includes fills racing revocation. No successor mount
+    /// may restore a removed marker tag. A fresh head detects a surviving
+    /// current body but cannot certify hidden versions.
+    pub async fn erase(&self, space: FamilySpace, key: &ObjectKey) -> Result<EraseOutcome> {
+        let full = self.qualify(space, key)?;
         self.retirement.erase(&full).await
     }
 
     /// Tagged removal of an immutable record (such as a settled conclusion entry).
     pub async fn remove_immutable_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
-        let full = self.immutable_prefix.join(key)?;
+        let full = self.qualify(FamilySpace::Immutable, key)?;
         self.retirement.delete_tagged(&full, tag).await
     }
 
     /// Tagged removal of a register entry.
     pub async fn remove_register_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
-        let full = self.registers_prefix.join(key)?;
+        let full = self.qualify(FamilySpace::Register, key)?;
         self.retirement.delete_tagged(&full, tag).await
     }
 }
@@ -925,15 +914,22 @@ mod tests {
             (StorageRoot::parse("realm/é").unwrap(), "realm/é/"),
         ] {
             let (opened, retirement) = store.open_with_retirement(&root).unwrap();
-            for (label, read, erase) in [
-                ("units", opened.units.prefix(), &retirement.units_prefix),
-                ("immutable", opened.immutable.prefix(), &retirement.immutable_prefix),
-                ("registers", opened.registers.prefix(), &retirement.registers_prefix),
-                ("leases", opened.leases.prefix(), &retirement.leases_prefix),
+            let key = ObjectKey::new("catalog/space/page").unwrap();
+            assert!(retirement.covers_registers(&opened.registers));
+            assert!(retirement.covers_leases(&opened.leases));
+            for (label, read, space) in [
+                ("units", opened.units.prefix(), FamilySpace::Unit),
+                ("immutable", opened.immutable.prefix(), FamilySpace::Immutable),
+                ("registers", opened.registers.prefix(), FamilySpace::Register),
+                ("leases", opened.leases.prefix(), FamilySpace::Lease),
             ] {
                 assert_eq!(read.as_str(), format!("{parent}{label}"));
-                assert_eq!(read, erase);
+                assert_eq!(read.join(&key).unwrap(), retirement.qualify(space, &key).unwrap());
             }
+            let sibling = StorageRoot::parse(&format!("{parent}other")).unwrap();
+            let (_, unrelated) = store.open_with_retirement(&sibling).unwrap();
+            assert!(!unrelated.covers_registers(&opened.registers));
+            assert!(!unrelated.covers_leases(&opened.leases));
         }
     }
 

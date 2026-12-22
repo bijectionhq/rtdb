@@ -292,7 +292,7 @@ impl ObjectKey {
             utf8::encode_utf8(rest@) == utf8::encode_utf8(path@).skip(base.raw().len() as int + 1) &&
             utf8::encode_utf8(path@) == base.raw().push(47u8) + utf8::encode_utf8(rest@),
     ))]
-    fn suffix<'a>(path: &'a str, base: &ObjectKey) -> Option<&'a str> {
+    pub(super) fn suffix<'a>(path: &'a str, base: &ObjectKey) -> Option<&'a str> {
         if !Self::below(path, base.as_str()) { return None; }
         let slash = base.as_str().as_bytes().len();
         #[cfg(verus_keep_ghost)]

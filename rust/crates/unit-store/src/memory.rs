@@ -90,7 +90,7 @@ impl MemoryUnits {
 
     /// Erases the unit `key` from the leaf, as pass D's collector retires one: the key may then be published again.
     pub async fn retire(&self, key: &ObjectKey) -> Result<()> {
-        self.retirement.erase_unit(key).await.map(drop)
+        self.retirement.erase(rtdb_blob::FamilySpace::Unit, key).await.map(drop)
     }
 
     /// The writer of these units, as [`writer`] makes one.

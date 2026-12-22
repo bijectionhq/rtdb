@@ -15,7 +15,7 @@ use admission::{Admission, Change, Closing, RecoveryTarget};
 use crate::unit_store::UnitStore;
 use std::sync::Arc;
 
-use rtdb_blob::{EraseOutcome, FamilySpace, RetirementHandle, key::ObjectKey};
+use rtdb_blob::{EraseOutcome, RetirementHandle, key::ObjectKey};
 use rtdb_value::error::{Anomaly, Code, ConflictKind, Kind, Result, UnavailableKind};
 
 use crate::{ephemeral::EphemeralCustody, unit_name::{Custody, KeyFamily}};
@@ -126,13 +126,7 @@ impl ObjectRetirement {
 
     /// Erases `key` in its family's space, refusing an active hold as `Unavailable`.
     async fn erase(&self, key: &ObjectKey, family: KeyFamily) -> Result<()> {
-        let outcome = match family.space() {
-            FamilySpace::Unit => self.0.erase_unit(key).await?,
-            FamilySpace::Immutable => self.0.erase_immutable(key).await?,
-            FamilySpace::Register => self.0.erase_register(key).await?,
-            FamilySpace::Lease => self.0.erase_lease(key).await?,
-        };
-        match outcome {
+        match self.0.erase(family.space(), key).await? {
             EraseOutcome::Settled => Ok(()),
             EraseOutcome::Held { until } => Err(Anomaly::from_code(
                 OBJECT_HELD,
@@ -513,7 +507,7 @@ mod tests {
         store.admit_object(&object).await.unwrap();
         assert!(RetirementProbe::begin(&store, &object).await.unwrap().close(&store).await.unwrap());
         // The provider applies the erase. No caller records the response.
-        retirement.0.erase_unit(&object).await.unwrap();
+        retirement.0.erase(rtdb_blob::FamilySpace::Unit, &object).await.unwrap();
         let reopened = open();
         for key in [admission_key(&object).unwrap(), WitnessFence::key(db).unwrap()] {
             let (bytes, tag) = reopened.get_tagged(&key).await.unwrap().unwrap();

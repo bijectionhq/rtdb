@@ -30,21 +30,11 @@ fn under(dir: &ObjectKey, page: &ObjectKey) -> (out: Option<ObjectKey>)
 
 // A provider coordinate is exact: neither the space nor the relative
 // key can be changed without changing the address under the same root.
-fn physical(storage: Option<&ObjectKey>, space: FamilySpace, key: &ObjectKey)
-    -> (out: Option<ObjectKey>)
-    ensures
-        out.is_some() == (space.directory(storage).len() + 1 + key.raw().len() <= isize::MAX),
-        out matches Some(q) ==> q.raw() == space.directory(storage).push(47u8) + key.raw(),
-{
-    let prefix = space.mounted(storage)?;
-    under(&prefix, key)
-}
-
 fn coordinate(
     storage: Option<&ObjectKey>, a: FamilySpace, b: FamilySpace, left: &ObjectKey, right: &ObjectKey,
 ) {
-    if let Some(first) = physical(storage, a, left) {
-        if let Some(second) = physical(storage, b, right) {
+    if let Some(first) = a.physical(storage, left) {
+        if let Some(second) = b.physical(storage, right) {
             proof {
                 a.spelling();
                 b.spelling();
@@ -67,7 +57,7 @@ fn matched(
 ) {
     if let Some(first) = sample.mounted(a) {
         if let Some(second) = sample.mounted(b) {
-            let yes = first.as_str().as_bytes() == second.as_str().as_bytes();
+            let yes = sample.covers(a, &second);
             proof {
                 if yes { assert(first.raw() =~= second.raw()); }
                 if let Some(left) = a {
@@ -79,8 +69,14 @@ fn matched(
                 } else { assert(yes == b.is_none()); }
             }
             if yes {
-                let left = physical(a, other, key);
-                let right = physical(b, other, key);
+                let left = other.physical(a, key);
+                let peer = other.mounted(b);
+                let right = match peer {
+                    Some(prefix) => under(&prefix, key),
+                    None => None,
+                };
+                let bytes = other.extent(a, Some(key));
+                assert((bytes <= isize::MAX) == left.is_some());
                 assert(left.is_some() == right.is_some());
                 assert(left.is_some() ==> left.unwrap().raw() == right.unwrap().raw());
             }
@@ -276,7 +272,7 @@ fn reproject(
     let family = routing::route(record.as_str().as_bytes()).unwrap();
     let space = family.space();
     assert(space is Register);
-    let block = physical(storage, space, &record).unwrap();
+    let block = space.physical(storage, &record).unwrap();
     let query = register::entry(&root, dir);
     let mount = FamilySpace::Register.mounted(storage).unwrap();
     let scope = under(&mount, &query).unwrap();

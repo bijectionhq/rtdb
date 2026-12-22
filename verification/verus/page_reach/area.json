@@ -192,11 +192,64 @@
     "proof::space::FamilySpace::spelling": "rust/crates/blob/src/key/space.rs",
     "proof::space::FamilySpace::prefix": "rust/crates/blob/src/key/space.rs",
     "proof::space::FamilySpace::mounted": "rust/crates/blob/src/key/space.rs",
-    "proof::mounted::physical": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::coordinate": "verification/verus/page_reach/mounted.rs",
-    "proof::mounted::matched": "verification/verus/page_reach/mounted.rs"
+    "proof::mounted::matched": "verification/verus/page_reach/mounted.rs",
+    "proof::space::FamilySpace::physical": "rust/crates/blob/src/key/space.rs",
+    "proof::space::FamilySpace::covers": "rust/crates/blob/src/key/space.rs",
+    "proof::space::FamilySpace::extent": "rust/crates/blob/src/key/space.rs"
   },
   "controls": {
+    "false_coverage": {
+      "defect": "Accept any mount under a configured root.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/space.rs",
+          "find": "        same\n    }",
+          "replace": "        true\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/space.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "free_separator": {
+      "defect": "Undercharge the slash before a relative key.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/space.rs",
+          "find": "size.saturating_add(1).saturating_add(k.as_str()",
+          "replace": "size.saturating_add(k.as_str()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/space.rs",
+          "function": "extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_root": {
+      "defect": "Erase under the bucket root instead of the selected storage root.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/space.rs",
+          "find": "self.mounted(root)?.joined(key)",
+          "replace": "self.mounted(None)?.joined(key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/space.rs",
+          "function": "physical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "aliased_space": {
       "defect": "Mount the register family under the sealed unit prefix.",
       "mutate": [

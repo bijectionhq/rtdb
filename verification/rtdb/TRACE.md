@@ -1698,8 +1698,11 @@ An exposed private first component still refuses.
 The [mounted address proof](../verus/page_reach/mounted.rs) derives path validity of every catalog child, top, census snapshot and directory from their physical spellings.
 `leaf`, `named` and `scope` feed the generated strings into production validation for arbitrary name suffix bytes.
 `under` gives the checked left inverse at each directory.
-`physical` and `coordinate` show that two successfully qualified keys under one storage root agree exactly when both family space and relative key agree.
-`matched` derives root agreement from equal mount bytes in any one space, implying equal physical addresses and identical capacity refusals in every other space.
+The production `FamilySpace::physical` and `coordinate` show that two successfully qualified keys under one storage root agree exactly when both family space and relative key agree.
+`matched` calls the production `covers` predicate and derives storage root agreement from one matching mount.
+A successful comparison implies that the collector targets exactly the name constructed by the provider for every other space.
+The two callers also agree on capacity refusals, with the size reported up to saturation.
+The [retirement handle](../../rust/crates/blob/src/spaces.rs) retains one storage root, checks the namespace separately and derives each address at deletion time.
 `reproject` qualifies any catalog descendant under the admission directory and the provider mount, qualifies the listing prefix, strips both components and checks logical containment.
 `mounted` feeds the recovered child bytes to `observe` before issuing a fresh number.
 `opaque_record` proves that tops and census snapshots add one retry allowance up to saturation and leave the child cursor unchanged.

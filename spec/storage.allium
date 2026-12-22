@@ -102,6 +102,8 @@
 
 -- Azure Blob and Google Cloud Storage serve domain objects under the domain root through a pinned HTTPS origin.
 -- Only the node opens the separate retirement handle.
+-- Retirement requires the same provider namespace and the entire configured storage root.
+-- The register mount determines that root for durable retirement, and the lease mount determines it for leases.
 -- Each request obtains its bearer access token from the configured absolute file and refuses unreadable, malformed or oversized credentials.
 -- Register, key and recovery media remain independent of the domain object provider.
 -- GCS requires HTTP 200 for object, direct-child and version listings, including retirement scans.

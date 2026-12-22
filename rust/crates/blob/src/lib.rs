@@ -143,10 +143,10 @@ mod tests {
         holds.place_hold(&full_unit, meta.version.as_ref().unwrap(), until).await.unwrap();
 
         store.set_clock_micros(1_000_000);
-        assert_eq!(retirement.erase_unit(&key).await.unwrap(), EraseOutcome::Held { until });
+        assert_eq!(retirement.erase(FamilySpace::Unit, &key).await.unwrap(), EraseOutcome::Held { until });
 
         store.set_clock_micros(6_000_000);
-        assert_eq!(retirement.erase_unit(&key).await.unwrap(), EraseOutcome::Settled);
+        assert_eq!(retirement.erase(FamilySpace::Unit, &key).await.unwrap(), EraseOutcome::Settled);
         assert!(matches!(units.read(&key, None, &ctx).await, Err(Error::MissingObject(_))));
     }
 
