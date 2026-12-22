@@ -209,6 +209,9 @@ mod record_frame;
 pub mod replay_order;
 mod retained;
 pub use retained::{Retained, RetainedEnd};
+mod sealed;
+pub(crate) use sealed::Claimed;
+pub use sealed::{SealedGroup, SealedRecord, SealedRows};
 mod scan;
 pub use scan::{FindTxError, Records, ScanError};
 use record_frame::MAX_DECODED_RECORD_BYTES;
@@ -377,7 +380,7 @@ impl SeatedLog {
     /// resulting [`VerifiedGroupObservation`] to this seat's log, witness, and sending stand.
     pub async fn send_group(
         &self,
-        group: &[(Lsn, KeeperRecord)],
+        group: SealedGroup<'_>,
         kind: AppendKind,
         max_wall_us: Option<i64>,
     ) -> WriteResult<SeatedPending> {
@@ -386,7 +389,7 @@ impl SeatedLog {
             .writer
             .send_group(group, kind, max_wall_us, Arc::clone(&log.verifier))
             .await?;
-        let origin = AppendOrigin::from_seat(self, log, Arc::clone(pending.stand()), group_digest(group));
+        let origin = AppendOrigin::from_seat(self, log, Arc::clone(pending.stand()), group_digest(&group));
         Ok(SeatedPending { origin, pending })
     }
 
@@ -395,7 +398,7 @@ impl SeatedLog {
     pub async fn send_group_on(
         &self,
         expected_segment: SegmentId,
-        group: &[(Lsn, KeeperRecord)],
+        group: SealedGroup<'_>,
         kind: AppendKind,
         max_wall_us: Option<i64>,
     ) -> WriteResult<SeatedPending> {
@@ -404,7 +407,7 @@ impl SeatedLog {
             .writer
             .send_group_for_segment(expected_segment, group, kind, max_wall_us, Arc::clone(&log.verifier))
             .await?;
-        let origin = AppendOrigin::from_seat(self, log, Arc::clone(pending.stand()), group_digest(group));
+        let origin = AppendOrigin::from_seat(self, log, Arc::clone(pending.stand()), group_digest(&group));
         Ok(SeatedPending { origin, pending })
     }
 
@@ -412,21 +415,19 @@ impl SeatedLog {
     /// an origin-bound [`VerifiedGroupObservation`].
     pub async fn append_group(
         &self,
-        at: Lsn,
-        records: Vec<KeeperRecord>,
+        group: SealedGroup<'_>,
         kind: AppendKind,
         max_wall_us: Option<i64>,
     ) -> std::result::Result<VerifiedGroupObservation, VerifiedAppendError> {
+        let (at, records) = group.claim()
+            .ok_or(VerifiedAppendError::Write(WriteError::Definite(Refusal::Malformed)))?;
         let count = records.len();
-        if count == 0 {
-            return Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Malformed)));
-        }
         let expected = Lsn(
             at.0.checked_add(count as u64 - 1)
                 .ok_or(VerifiedAppendError::Write(WriteError::Definite(Refusal::Malformed)))?,
         );
         let log = self.writer.bind_origin(&self.log, self.epoch.0).map_err(VerifiedAppendError::Write)?;
-        let sent_digest = logkeeper_contract::chain_fold(logkeeper_contract::EMPTY_CHAIN, &records);
+        let sent_digest = logkeeper_contract::chain_fold(logkeeper_contract::EMPTY_CHAIN, records.iter());
         let (sent_stand, outcome) = self
             .writer
             .append_with_ceiling_stand(at, records, kind, max_wall_us, Arc::clone(&log.verifier))
@@ -579,7 +580,7 @@ impl IdleTimeSample {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct PreparedFrame {
-    pub record: KeeperRecord,
+    pub record: SealedRecord,
     pub accepted: Bytes,
     pub digest: [u8; 32],
     pub witnessed: Vec<crate::FoldedWitness>,
@@ -640,12 +641,11 @@ impl PreparedPlain {
         if opening.header.idle_witness().is_some() && !self.witnessed.is_empty() {
             return Err(invalid_entry());
         }
-        let commit = opening.commitment()?;
         let digest = opening.header.digest();
         let mut witnessed = self.witnessed;
         witnessed.extend(idle_intervals(&opening.header));
-        let (sealed, accepted) = commitment::StoredFrame { opening, ciphertext: &ciphertext }.encode_pair(&self.bytes)?;
-        let record = if masking { KeeperRecord::masking(sealed, commit) } else { KeeperRecord::plain(sealed, commit) };
+        let stored = commitment::StoredFrame { opening, ciphertext: &ciphertext };
+        let (record, accepted) = SealedRecord::of_frame(&stored, &self.bytes, masking)?;
         Ok(PreparedFrame { record, accepted, digest, witnessed, restore_opening })
     }
 }
@@ -1360,7 +1360,7 @@ impl SegmentLog {
     /// The one append path with nothing in flight: [`Self::send`], waiting for room while the seat is full, then the
     /// batch's outcome. After a possibly held prefix the caller recovers the installed cut
     /// and replays its receipts before deciding any missing request anew.
-    pub async fn append(&self, records: Vec<(Lsn, KeeperRecord)>) -> SegmentLogResult<Lsn> {
+    pub async fn append(&self, records: SealedRows) -> SegmentLogResult<Lsn> {
         let observed = self.append_witnessed(records).await?;
         self.seated_on()?.require_settlement(&observed.packets)?;
         Ok(observed.head)
@@ -1368,7 +1368,7 @@ impl SegmentLog {
 
     /// As `append`, with the observed head, signed positions, and authority status of its final group.
     pub async fn append_witnessed(
-        &self, records: Vec<(Lsn, KeeperRecord)>,
+        &self, records: SealedRows,
     ) -> SegmentLogResult<ObservedAppend> {
         let records = Arc::new(records);
         loop {
@@ -1400,19 +1400,19 @@ impl SegmentLog {
     /// of a later group leaves the batch partly sent, so its outcome is unknown.
     ///
     /// [`Seat::append`]: crate::seat::Seat::append
-    pub async fn send(&self, records: Vec<(Lsn, KeeperRecord)>, kind: AppendKind) -> SegmentLogResult<Claim> {
+    pub async fn send(&self, records: SealedRows, kind: AppendKind) -> SegmentLogResult<Claim> {
         self.send_shared(Arc::new(records), kind).await
     }
 
     /// Retains the caller's exact batch across retries. Only the Logkeeper port needs
     /// owned record descriptors, whose Bytes share the sealed payloads.
-    pub async fn send_shared(&self, records: Arc<Vec<(Lsn, KeeperRecord)>>, kind: AppendKind) -> SegmentLogResult<Claim> {
+    pub async fn send_shared(&self, records: Arc<SealedRows>, kind: AppendKind) -> SegmentLogResult<Claim> {
         let ceiling = self.seated_on()?.log.bounded_append(None);
         self.send_shared_with_ceiling(records, kind, ceiling).await
     }
 
     pub async fn send_shared_with_ceiling(
-        &self, records: Arc<Vec<(Lsn, KeeperRecord)>>, kind: AppendKind, max_wall_us: Option<i64>,
+        &self, records: Arc<SealedRows>, kind: AppendKind, max_wall_us: Option<i64>,
     ) -> SegmentLogResult<Claim> {
         let seat = self.seated_on()?.clone();
         let mut groups = append_group_ranges(&records)?.into_iter();
@@ -1422,7 +1422,7 @@ impl SegmentLog {
         let mut deferred = Vec::new();
         let mut refused = None;
         while let Some(range) = groups.next() {
-            let group = &records[range.clone()];
+            let group = records.group(range.clone());
             match seat.send_group(group, kind, max_wall_us).await {
                 Ok(pending) => sent.push(pending),
                 Err(WriteError::Definite(Refusal::Busy)) if sent.is_empty() => return Ok(Claim::Busy),
@@ -1474,8 +1474,7 @@ impl SegmentLog {
                         landed.record_send_error(WriteError::unknown(UnknownCause::Append), &current_stand);
                         return Err(());
                     }
-                    let group = &records[range];
-                    let at = group[0].0;
+                    let group = records.group(range);
                     // A frame bound to this segment cannot roll on pending expiry. Refill the
                     // seat in order, never waiting for the capability while still holding it.
                     if commitment::StoredFrame::bound_segment(&group[0].1.bytes).is_some() {
@@ -1501,8 +1500,7 @@ impl SegmentLog {
                         continue;
                     }
                     landed.drain(&mut inflight).await?;
-                    let packet = group.iter().map(|(_, record)| record.clone()).collect();
-                    landed.group(seat.append_group(at, packet, kind, max_wall_us).await)?;
+                    landed.group(seat.append_group(group, kind, max_wall_us).await)?;
                 }
                 landed.drain(&mut inflight).await
             }.await;
@@ -3392,7 +3390,7 @@ mod tests {
             log, writer: Arc::clone(&seat_writer), epoch: WriterEpoch(1), witnessed: Arc::clone(&witnessed),
         });
         let Claim::Sent(pending) = segment_log.send(
-            vec![(s1.genesis.base, KeeperRecord::plain(Bytes::from_static(b"r1"), [1; 32]))],
+            SealedRows::raw(vec![(s1.genesis.base, KeeperRecord::plain(Bytes::from_static(b"r1"), [1; 32]))]),
             AppendKind::Other,
         ).await.unwrap() else { panic!("expected idle seat") };
         // Complete verifies the reply against S1 and releases `held`, allowing an in-place roll S1 -> S2
@@ -3413,7 +3411,7 @@ mod tests {
         assert_eq!(other_epoch.writer.recover_append(&other_epoch.log, s1.id, 2).await,
             Err(WriteError::Definite(Refusal::Fenced)));
         assert!(matches!(other_epoch.send_group(
-            &[(seat.segment().genesis.base, KeeperRecord::plain(Bytes::from_static(b"stale"), [2; 32]))],
+            SealedGroup::raw(&[(seat.segment().genesis.base, KeeperRecord::plain(Bytes::from_static(b"stale"), [2; 32]))]),
             AppendKind::Other, None,
         ).await, Err(WriteError::Definite(Refusal::Fenced))));
         let other_witness = SeatedLog { witnessed: Arc::new(crate::WitnessedTime::new()), ..seat.clone() };
@@ -3432,7 +3430,7 @@ mod tests {
         seat.require_current().unwrap();
         let s2 = seat.segment();
         let Claim::Sent(pending) = segment_log.send(
-            vec![(s2.genesis.base, KeeperRecord::plain(Bytes::from_static(b"r2"), [2; 32]))],
+            SealedRows::raw(vec![(s2.genesis.base, KeeperRecord::plain(Bytes::from_static(b"r2"), [2; 32]))]),
             AppendKind::Other,
         ).await.unwrap() else { panic!("expected idle seat") };
         let completed = pending.complete().await;
@@ -3483,17 +3481,17 @@ mod tests {
             witnessed: Arc::clone(&witnessed_a),
         });
         let Claim::Sent(pending_a) = seg_log_a.send(
-            vec![
+            SealedRows::raw(vec![
                 (s1.genesis.base, KeeperRecord::plain(Bytes::from_static(b"g1-0"), [1; 32])),
                 (Lsn(s1.genesis.base.0 + 1), KeeperRecord::plain(Bytes::from_static(b"g1-1"), [2; 32])),
-            ],
+            ]),
             AppendKind::Other,
         ).await.unwrap() else { panic!("expected idle seat A") };
         let completed_a = pending_a.complete().await;
 
         let second_at = Lsn(s1.genesis.base.0 + 2);
         let second = seg_log_a.seated_on().unwrap().send_group(
-            &[(second_at, KeeperRecord::plain(Bytes::from_static(b"second"), [3; 32]))],
+            SealedGroup::raw(&[(second_at, KeeperRecord::plain(Bytes::from_static(b"second"), [3; 32]))]),
             AppendKind::Other, None,
         ).await.unwrap().await.unwrap();
         assert_eq!(second.authority(), ObservedAuthority::CurrentActive);
@@ -3538,7 +3536,7 @@ mod tests {
         assert_eq!(successor.require_settlement(&history), Err(SegmentLogError::Unavailable));
         assert!(successor.witnessed.unfolded(next).is_empty());
         let fresh = successor.send_group(
-            &[(next, KeeperRecord::plain(Bytes::from_static(b"successor"), [4; 32]))],
+            SealedGroup::raw(&[(next, KeeperRecord::plain(Bytes::from_static(b"successor"), [4; 32]))]),
             AppendKind::Other, None,
         ).await.unwrap().await.unwrap().observe();
         assert_eq!((fresh.packet.end(), fresh.packet.authority), (next, ObservedAuthority::CurrentActive));
@@ -3608,7 +3606,7 @@ mod tests {
 
         // 1. Dropping an unobserved CompletedAppend carrying a verified prefix marks the stand unknown immediately.
         let Claim::Sent(pending) = seg_log.send(
-            vec![(base, KeeperRecord::plain(Bytes::from_static(b"c1"), [1; 32]))],
+            SealedRows::raw(vec![(base, KeeperRecord::plain(Bytes::from_static(b"c1"), [1; 32]))]),
             AppendKind::Other,
         ).await.unwrap() else { panic!("expected idle seat") };
         let completed = pending.complete().await;
@@ -3623,7 +3621,7 @@ mod tests {
         };
         assert!(!seat.stand().unknown_seen());
         let Claim::Sent(pending) = seg_log.send(
-            vec![(next_base, KeeperRecord::plain(Bytes::from_static(b"c2"), [2; 32]))],
+            SealedRows::raw(vec![(next_base, KeeperRecord::plain(Bytes::from_static(b"c2"), [2; 32]))]),
             AppendKind::Other,
         ).await.unwrap() else { panic!("expected idle seat") };
         drop(pending);
@@ -3688,14 +3686,14 @@ mod tests {
             Lsn(1), FrameCoordinates::default(), epoch, b"first", true, false,
             HeaderInput::Continuing { time: ContinuingTime::Untimed, decision: None },
         ).await.unwrap();
-        segment_log.append(vec![(Lsn(1), f1.record)]).await.unwrap();
+        segment_log.append(SealedRows::one(Lsn(1), f1.record)).await.unwrap();
 
         // Entry 2 folds Lsn(1) into ordinary `framed.witnessed` and leaves Lsn(2) pending.
         let f2 = segment_log.frame(
             Lsn(2), FrameCoordinates::default(), epoch, b"second", true, false,
             HeaderInput::Continuing { time: ContinuingTime::Untimed, decision: None },
         ).await.unwrap();
-        segment_log.append(vec![(Lsn(2), f2.record)]).await.unwrap();
+        segment_log.append(SealedRows::one(Lsn(2), f2.record)).await.unwrap();
 
         // Entry 3 is an idle Beacon carrying BOTH earlier pending witness Lsn(2) and fresh round Lsn(3) in `header.idle_rounds()`.
         world.lock().unwrap().set_time(110_000_000);
@@ -3703,7 +3701,7 @@ mod tests {
         let beacon = segment_log.frame_idle_beacon(
             Lsn(3), FrameCoordinates::default(), epoch, b"beacon", sample,
         ).await.unwrap();
-        segment_log.append(vec![(Lsn(3), beacon.record)]).await.unwrap();
+        segment_log.append(SealedRows::one(Lsn(3), beacon.record)).await.unwrap();
 
         assert_eq!(
             segment_log.folded_witness_through_in(Lsn(2)..=Lsn(2)).await.unwrap(),
@@ -4338,7 +4336,7 @@ mod tests {
         );
         assert_eq!(framed.witnessed[0].safe_lower().as_micros(), t1 - 3_000_000);
         assert_eq!(framed.witnessed[0].durable_fact().widened_under(), configured_3s);
-        log.append(vec![(Lsn(1), framed.record)]).await.unwrap();
+        log.append(SealedRows::one(Lsn(1), framed.record)).await.unwrap();
 
         // 2. Changed observed maxima (observed rises to 5s, then keepers return to 1.5s):
         //    reopening Lsn(1) still verifies at its recorded 3s floor; fleet clock_bounds() retains 5s
@@ -4388,7 +4386,7 @@ mod tests {
             Some(Timestamp(t3 - 5_000_000)),
         );
         assert_eq!(framed2.witnessed[0].durable_fact().widened_under(), signed_5s);
-        log.append(vec![(Lsn(2), framed2.record)]).await.unwrap();
+        log.append(SealedRows::one(Lsn(2), framed2.record)).await.unwrap();
 
         // 3. Cut/reopen on a fresh process with narrower deployment config (500ms, observed = None)
         //    AND inverse bounds (configured 500ms vs signed 4s on a rolled successor segment):
@@ -4785,7 +4783,7 @@ mod tests {
             Some(Timestamp(20_000_000)),
         );
         assert_eq!(framed1.witnessed[0].durable_fact().widened_under(), wide_10s);
-        log.append(vec![(Lsn(1), framed1.record)]).await.unwrap();
+        log.append(SealedRows::one(Lsn(1), framed1.record)).await.unwrap();
 
         // 2. Keepers return to tight 1.5s: fleet clock_bounds() retains 10.0s for lease/rate waits
         //    while policy_floor() remains 1.5s (zero permanent 8.5s process-local skew latch).
@@ -4809,7 +4807,7 @@ mod tests {
         let stored2 = commitment::StoredFrame::decode(&framed2.record.bytes).unwrap();
         assert_eq!(stored2.opening.header.idle_witness(), Some(Timestamp(38_500_000)));
         assert_eq!(stored2.opening.header.idle_floor(), Some(tight));
-        log.append(vec![(Lsn(2), framed2.record)]).await.unwrap();
+        log.append(SealedRows::one(Lsn(2), framed2.record)).await.unwrap();
 
         // 3. Pending earlier append interval at 70s dominates a slower fresh round at 65s
         //    under the active 1.5s policy floor, and project_idle_beacon matches sealing.
@@ -4821,7 +4819,7 @@ mod tests {
             .frame(Lsn(3), FrameCoordinates::default(), epoch, b"tx-70s", true, false, HeaderInput::Continuing { time: ContinuingTime::Untimed, decision: None })
             .await
             .unwrap();
-        log.append(vec![(Lsn(3), plain3.record)]).await.unwrap();
+        log.append(SealedRows::one(Lsn(3), plain3.record)).await.unwrap();
         assert_eq!(seat1.witnessed.peek_unfolded_rounds().len(), 1);
         {
             let mut w = world.lock().unwrap();
@@ -4842,7 +4840,7 @@ mod tests {
             stored4.opening.header.checked_idle_witness(&s1.genesis.header(), Lsn(4), verifier.as_ref()),
             Some(Timestamp(68_500_000)),
         );
-        log.append(vec![(Lsn(4), framed4.record)]).await.unwrap();
+        log.append(SealedRows::one(Lsn(4), framed4.record)).await.unwrap();
 
         // 4. During-flight policy floor widening (C12-08) on a fresh tight handle:
         //    both regressive pre-append refusal (IDLE_BEACON_SUPERSEDED) and advancing strengthened seal.
@@ -4922,7 +4920,7 @@ mod tests {
         let stored5 = commitment::StoredFrame::decode(&framed5.record.bytes).unwrap();
         assert_eq!(stored5.opening.header.idle_witness(), Some(Timestamp(40_000_000)));
         assert_eq!(stored5.opening.header.idle_floor(), Some(wide_10s));
-        log2.append(vec![(s2.genesis.base, framed5.record)]).await.unwrap();
+        log2.append(SealedRows::one(s2.genesis.base, framed5.record)).await.unwrap();
 
         // 5. Reopen under BOTH tighter (500ms) and wider (30s) config reads historical Beacons identically.
         let mut head_version = second.version;

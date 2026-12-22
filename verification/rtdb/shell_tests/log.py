@@ -13,7 +13,7 @@ class LogShellTests(ShellCase):
     def test_held_sender_binds_the_original_descriptors_and_ceiling(self):
         law = "the held sender binds the checked group and ceiling before accepting the writer claim"
         for original, replacement in (
-            ("claim_rows(group, Record::clone)", "claim_rows(&group[..1], Record::clone)"),
+            ("let (at, records) = group.claim()", "let (at, records) = SealedGroup(&group[..1]).claim()"),
             ("self.send_on(held, at, records, kind, max_wall_us, verifier).await",
              "self.send_on(held, at, records, kind, None, verifier).await"),
             ("AppendExpectation::for_records(sent_segment.id, at, &records, max_wall_us)",
@@ -28,9 +28,9 @@ class LogShellTests(ShellCase):
         for original, replacement in (
             ("let mut groups = append_group_ranges(&records)?.into_iter();",
              "let mut groups = append_group_ranges(&records[..1])?.into_iter();"),
-            ("let group = &records[range.clone()];", "let group = &records[..];"),
-            ("let group = &records[range.clone()];\n            match seat.send_group(group, kind, max_wall_us).await",
-             "let group = &records[range.clone()];\n            match seat.send_group(group, kind, None).await"),
+            ("let group = records.group(range.clone());", "let group = records.group(0..records.len());"),
+            ("let group = records.group(range.clone());\n            match seat.send_group(group, kind, max_wall_us).await",
+             "let group = records.group(range.clone());\n            match seat.send_group(group, kind, None).await"),
             ("fn payload_size(record: &KeeperRecord) -> usize { record.bytes.len() }",
              "fn payload_size(record: &KeeperRecord) -> usize { 0 }"),
             ("records, payload_size,", "records, |_| 0,"),

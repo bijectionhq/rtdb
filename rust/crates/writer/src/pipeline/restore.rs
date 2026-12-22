@@ -1077,7 +1077,7 @@ impl Forks<'_> {
 
     async fn commit_restore_frame(
         log: &DatabaseLog, (head, writer): (Versioned<Head>, Box<dyn logkeeper_contract::Writer>),
-        at: Lsn, frame: logkeeper_contract::Record,
+        at: Lsn, frame: rtdb_log::segment_log::SealedRecord,
         hold_gate: Option<&rtdb_lineage::lineage::hold_fence::HoldGate>,
     ) -> Result<(Versioned<Head>, SegmentRef, [u8; 32])> {
         let segment = writer.segment().clone();
@@ -1096,7 +1096,7 @@ impl Forks<'_> {
         };
         // The append worker and fence both check the current head of the private restore.
         log.check_cell_writer().await.map_err(log_anomaly)?;
-        let records = vec![frame];
+        let records = vec![frame.into_record()];
         let ceiling = log.bounded_append(None);
         let expected = logkeeper_contract::AppendExpectation::for_records(segment.id, at, &records, ceiling)
             .ok_or_else(invalid_restore)?;

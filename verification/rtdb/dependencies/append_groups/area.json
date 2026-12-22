@@ -24,6 +24,7 @@
   ],
   "caller_sources": [
     "rust/crates/log/src/segment_log.rs",
+    "rust/crates/log/src/segment_log/sealed.rs",
     "rust/crates/log/src/seat.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
   ],

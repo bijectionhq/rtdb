@@ -97,7 +97,7 @@ pub(in crate::pipeline) struct Accepted {
     batch: Acknowledged<Append>,
     writer: Arc<rtdb_log::seat::Seat>,
     packets: Vec<rtdb_log::segment_log::PacketSettlement>,
-    records: Arc<Vec<(Lsn, logkeeper_contract::Record)>>,
+    records: Arc<rtdb_log::segment_log::SealedRows>,
 }
 
 impl Accepted {
@@ -127,7 +127,7 @@ pub(in crate::pipeline) struct Appended {
 /// contributes the read-back hash.
 struct Sealed {
     write: Append,
-    record: logkeeper_contract::Record,
+    record: rtdb_log::segment_log::SealedRecord,
     digest: [u8; 32],
     restore_opening: Option<rtdb_history::frame_header::RestoredRecordOpening>,
     tail: Option<[u8; 32]>,
@@ -415,7 +415,7 @@ impl Authority {
         let sealed = sealed.map_err(AttemptError::Local)?;
         let tail = sealed_tail(self.next, group_size, &sealed).map_err(AttemptError::Local)?;
         let mut frames = Vec::with_capacity(group_size);
-        let mut records = Vec::with_capacity(group_size);
+        let mut records = rtdb_log::segment_log::SealedRows::with_capacity(group_size);
         let mut restore_opening = None;
         for frame in sealed {
             if let Some(opening) = frame.restore_opening {
@@ -423,7 +423,7 @@ impl Authority {
             }
             let at = frame.write.at;
             frames.push(Frame::new(frame.write, &frame.record.bytes, frame.digest, frame.record.plain_commit));
-            records.push((at, frame.record));
+            records.push(at, frame.record);
         }
         let lower = self.witnessed_lower();
         let cutoff = frames.iter().filter_map(|frame| frame.write.admit_before).min();
@@ -675,7 +675,7 @@ pub(in crate::pipeline) struct Prepared {
     /// The bound the members' decisions need. A keeper past it makes the writer decide them again.
     pub(super) member_ceiling: Option<i64>,
     pub(super) decided_wall_us: Option<i64>,
-    pub(super) records: Arc<Vec<(Lsn, logkeeper_contract::Record)>>,
+    pub(super) records: Arc<rtdb_log::segment_log::SealedRows>,
     pub(super) row_deadlines: Option<row_deadlines::DeadlineBatch>,
     pub(super) cut: acknowledged::Cut,
     frames: Vec<Frame<Append>>,
@@ -1176,12 +1176,14 @@ mod tests {
         let last = inputs[3].0.at;
         let mut sealed = encode_group(authority.runtime.as_ref(), inputs, last).await.unwrap();
         let tail = sealed_tail(first, 4, &sealed).unwrap();
-        let original = sealed[1].record.bytes.clone();
-        let mut changed = original.to_vec();
-        changed[0] ^= 1;
-        sealed[1].record.bytes = Bytes::from(changed);
+        let original = sealed[1].record.clone();
+        let mut changed = original.clone().into_record();
+        let mut bytes = changed.bytes.to_vec();
+        bytes[0] ^= 1;
+        changed.bytes = Bytes::from(bytes);
+        sealed[1].record = rtdb_log::segment_log::SealedRecord::raw(changed);
         assert_eq!(sealed_tail(first, 4, &sealed).unwrap(), tail);
-        sealed[1].record.bytes = original;
+        sealed[1].record = original;
         assert!(sealed_tail(first, 4, &[]).is_err());
         sealed.swap(1, 2);
         assert!(sealed_tail(first, 4, &sealed).is_err());
@@ -1210,7 +1212,7 @@ mod tests {
         assert!(Arc::ptr_eq(&appended.accepted.writer, &seat.writer));
         assert_eq!(seat.settle_prepared(packets, &records, ceiling).unwrap(), records[1].0);
 
-        let mut changed = records.as_ref().clone();
+        let mut changed = records.to_vec();
         let mut bytes = changed[0].1.bytes.to_vec();
         bytes[0] ^= 1;
         changed[0].1.bytes = Bytes::from(bytes);
@@ -1256,7 +1258,7 @@ mod tests {
             let at = Lsn(through.0 + 1 + index as u64);
             let frame = authority.db_log.encode(at, authority.stream, &mut entry).await.unwrap();
             assert_eq!(write.at, at);
-            assert_eq!(batch.records[index], (at, frame.record));
+            assert_eq!(batch.records[index], (at, frame.record.into_record()));
             assert_eq!(batch.frames[index].digest, frame.digest);
             assert_eq!(entry.witnessed.last().unwrap().through, through);
             assert_eq!(write.entry.witnessed, entry.witnessed);

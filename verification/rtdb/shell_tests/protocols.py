@@ -753,7 +753,19 @@ class ProtocolsShellTests(ShellCase):
     def test_replay_charges_the_original_wire_size_once(self):
         self.check_rejected_replacements(
             "frame-commitment", "the write path builds the record from the new opening and ciphertext",
-            ".encode_pair(&self.bytes)?", (".encode_pair(&ciphertext)?",),
+            "of_frame(&stored, &self.bytes, masking)?", ("of_frame(&stored, &ciphertext, masking)?",),
+        )
+        sealed = "a sealed record holds a frame under the commitment of its own opening"
+        self.check_rejected_replacements(
+            "frame-commitment", sealed, "frame.encode_pair(plain)?", ("frame.encode_pair(frame.ciphertext)?",),
+        )
+        self.check_rejected_replacements(
+            "frame-commitment", sealed, "let commit = frame.opening.commitment()?;", ("let commit = [0; 32];",),
+        )
+        self.check_rejected_replacements(
+            "frame-commitment", "only a test makes a sealed record from raw bytes",
+            "    #[cfg(any(test, feature = \"test-fixtures\"))]\n    pub fn raw(record: Record)",
+            ("    pub fn raw(record: Record)",),
         )
         for law, original, changed in (
             ("the two representations share a single encoded opening",

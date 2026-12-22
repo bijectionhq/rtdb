@@ -1341,7 +1341,7 @@ The [checkpoint scan](../../rust/crates/tx/src/replay/checkpoint.rs) has a separ
 Logkeeper's `WriterCore::answer` and `Appended::verify` require a signed endpoint on the packet or its authenticated continuation.
 `Composition.VerifiedAppendEvidence.reported_vote` and `HistoryA.Split.reported_readback` distinguish the signed vote, packet endpoint and later read extent.
 A single packet spanning (1,3] cannot acknowledge a packet ending at 2.
-In `log/src/seat.rs`, `Seat::send_on` refines the original expectation against the pending one and verifies the returned claim against the sending segment.
+In `log/src/seat.rs`, `Seat::send_on` takes sealed RTDB frames only, refines the original expectation against the pending one, and verifies the returned claim against the sending segment.
 `SeatedPending::poll` passes that result to `VerifiedGroupObservation::bind` in `log/src/segment_log.rs`.
 A mismatched start, header, database or segment marks the claim unknown, as does a different end.
 `Prepared::acknowledge` uses `SeatedLog::settle_prepared` to check the ordered partition, original inputs, ceiling and sending authority before binding the returned head to the prepared cut.
@@ -2605,7 +2605,7 @@ A replaced writer's late write to its own old segment is a quiet step (`late_wri
 | Trusted | Where | What would discharge it |
 | --- | --- | --- |
 | Every change of the log is one ideal Logkeeper step from a database born cold | `verification/rtdb/RTDB/System/Compose/KeeperRun.lean` (`Execution.born`, `Execution.next`) | Logkeeper: its keeper, writer, seal and key-home code refines `Ideal.Step`. |
-| Every record written to the head's segment is an RTDB frame (`Framed`) | `rust/crates/log/src/seat.rs` (`send_on`) | RTDB: make the seat's production send take a sealed frame. `send_on` takes any record and compares the segment only of those that parse as frames. |
+| Every record written to the head's segment is an RTDB frame (`Framed`) | `rust/crates/log/src/segment_log/sealed.rs` (`SealedRecord::of_frame`), `rust/crates/writer/src/pipeline/restore.rs` (`commit_restore_frame`) | Rust's types carry it: `Seat::send_on` takes `Claimed` records, which come only from a `SealedRecord`, and production makes one only from an encoded `StoredFrame`. What is owed is that the encoded bytes decode as that frame, which the `codec` area proves for the envelope. A restore hands its one sealed record to Logkeeper's writer itself. |
 | The released floor starts at zero and rises only to a covered checkpoint | `rust/crates/log/src/trim_basis.rs` (`TrimBasis`), `rust/crates/reclaim-ledger/src/collection/trim.rs` | RTDB: `TrimBasis` holds Logkeeper's `NamedCheckpoint`. What is owed is that its judgment implies the model's `CheckpointCovers`. |
 
 ### What a signature says of the log

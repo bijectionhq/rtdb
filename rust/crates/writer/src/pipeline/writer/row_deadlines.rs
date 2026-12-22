@@ -3,14 +3,14 @@ pub mod reactions;
 use rtdb_value::coord::HOME_OWNER;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, SegmentId, VerifiedAppendError, Versioned, WriteError};
+use logkeeper_contract::{Head, Lsn, Refusal, SegmentId, VerifiedAppendError, Versioned, WriteError};
 use rtdb_row_deadlines::{DeadlineTransition, ExpiryDeadline, RestoredDeadlines, RowDeadlineIndex, RowRemovals, enrollments::ReactionEnrollment};
 use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress};
 use rtdb_budget::memory::MemoryBudget;
 use {
     rtdb_log::{
         DatabaseLog, append_capacity::AppendKind, deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots},
-        segment_log::{AppendFailure, SeatedLog, SettlementPrefix, append_group_ranges},
+        segment_log::{AppendFailure, SealedGroup, SealedRows, SeatedLog, SettlementPrefix, append_group_ranges},
     },
     rtdb_history::row_deadline::{Armed, Slot, Slots, Refusal as SlotRefusal},
 };
@@ -644,7 +644,7 @@ impl DeadlineWriter {
     /// Each keeper append is atomic. Settle its roots before preparing the next, so a failed multi-append group
     /// leaves the deadlines of precisely the committed prefix.
     pub async fn append(
-        &self, edits: &DeadlineBatch, records: &[(Lsn, KeeperRecord)], kind: AppendKind, max_wall_us: Option<i64>,
+        &self, edits: &DeadlineBatch, records: &SealedRows, kind: AppendKind, max_wall_us: Option<i64>,
     ) -> std::result::Result<Vec<rtdb_log::segment_log::PacketSettlement>, DeadlineAppendFailure> {
         let groups = append_group_ranges(records)
             .map_err(|error| DeadlineAppendFailure::Unsent(AttemptError::SegmentLog(error)))?;
@@ -652,7 +652,7 @@ impl DeadlineWriter {
         let mut cancel_guard = super::append::CancelUnknownGuard { stand: None };
         for group in groups {
             let frame_edits = &edits.0[group.clone()];
-            let frames = &records[group];
+            let frames = records.group(group);
             let after_prefix = !landed.is_empty();
             if let Err(error) = self.append_group(frame_edits, frames, kind, max_wall_us, &mut landed, &mut cancel_guard).await {
                 cancel_guard.settle();
@@ -665,7 +665,7 @@ impl DeadlineWriter {
     }
 
     async fn append_group(
-        &self, edits: &[Option<DeadlineEdits>], records: &[(Lsn, KeeperRecord)], kind: AppendKind, max_wall_us: Option<i64>,
+        &self, edits: &[Option<DeadlineEdits>], records: SealedGroup<'_>, kind: AppendKind, max_wall_us: Option<i64>,
         prior: &mut SettlementPrefix,
         cancel_guard: &mut super::append::CancelUnknownGuard,
     ) -> std::result::Result<(), DeadlineAppendFailure> {
@@ -674,7 +674,7 @@ impl DeadlineWriter {
             let stand = self.seat.stand();
             let segment = stand.segment.id;
             let reserved = self.reserve(
-                edits.iter().flatten(), |roots| RowDeadlineAppend::for_group(records, roots), segment,
+                edits.iter().flatten(), |roots| RowDeadlineAppend::for_group(&records, roots), segment,
             ).await?;
             if let Err(error) = prior.require_authority(&self.seat) {
                 if let Some(reserved) = reserved {
@@ -1336,6 +1336,7 @@ impl MemoryDeadlines {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use logkeeper_contract::Record as KeeperRecord;
     use rtdb_log::segment_log::SegmentLogError;
     use rtdb_value::id::TableRef;
 
@@ -1586,7 +1587,7 @@ mod tests {
             };
 
             // Group 1 (Lsn(1)): verified append propagates verified_bounds to DatabaseLog and creates W0.
-            let first = [(Lsn(1), KeeperRecord::plain(Bytes::from_static(b"g1"), [1; 32]))];
+            let first = SealedRows::raw(vec![(Lsn(1), KeeperRecord::plain(Bytes::from_static(b"g1"), [1; 32]))]);
             let end1 = deadline_writer.append(&DeadlineBatch(vec![None]), &first, AppendKind::Submits, None)
                 .await
                 .ok()
@@ -1603,7 +1604,7 @@ mod tests {
             } else {
                 AckRewrite::TruncateQuorum
             });
-            let second = [(Lsn(2), KeeperRecord::plain(Bytes::from_static(b"g2"), [2; 32]))];
+            let second = SealedRows::raw(vec![(Lsn(2), KeeperRecord::plain(Bytes::from_static(b"g2"), [2; 32]))]);
             let outcome = deadline_writer.append(&DeadlineBatch(vec![None]), &second, AppendKind::Submits, None).await;
             if wrong_end {
                 assert!(matches!(outcome, Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Unavailable)))));
@@ -1670,7 +1671,7 @@ mod tests {
         seat_writer.roll(s1.id, None).await.unwrap();
         assert_ne!(seat_writer.segment().id, s1.id);
         let record_at_1 = [(Lsn(1), KeeperRecord::plain(Bytes::from_static(b"stale-seg"), [1; 32]))];
-        let refused = seated.send_group_on(s1.id, &record_at_1, AppendKind::Submits, None).await;
+        let refused = seated.send_group_on(s1.id, SealedGroup::raw(&record_at_1), AppendKind::Submits, None).await;
         assert!(matches!(refused, Err(WriteError::Definite(Refusal::Expired))));
         assert!(!seat_writer.stand().unknown_seen());
 
@@ -1687,6 +1688,7 @@ mod tests {
         let records: Vec<_> = (1..=count)
             .map(|i| (Lsn(i), KeeperRecord::plain(Bytes::from_static(b"d"), [(i & 0xff) as u8; 32])))
             .collect();
+        let records = SealedRows::raw(records);
         let batch = DeadlineBatch((0..records.len()).map(|_| None).collect());
         {
             let append_fut = deadline_writer.append(&batch, &records, AppendKind::Submits, None);
@@ -1757,6 +1759,7 @@ mod tests {
         let records: Vec<_> = (1..=count)
             .map(|i| (Lsn(i), KeeperRecord::plain(Bytes::from_static(b"h"), [(i & 0xff) as u8; 32])))
             .collect();
+        let records = SealedRows::raw(records);
         let batch = DeadlineBatch((0..records.len()).map(|_| None).collect());
         let seat_for_fence = Arc::clone(&seat_writer);
         let fencer = tokio::spawn(async move {

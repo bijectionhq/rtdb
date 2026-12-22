@@ -20,7 +20,7 @@ use rtdb_history::writer_evidence::segment_genesis_digest;
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use tokio::{sync::{OwnedRwLockReadGuard, RwLock}, time::Instant};
 
-use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ends::SettledEnd, roll_lead};
+use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ends::SettledEnd, roll_lead, segment_log::{Claimed, SealedGroup}};
 
 mod owed;
 mod owned;
@@ -688,6 +688,9 @@ impl Seat {
     /// shares the capability until its outcome returns and cryptographically verifies the reply against the exact
     /// sending segment and pre-reply [`AppendExpectation`] before extending the head lease or sampling capacity.
     ///
+    /// The records may be of any form, so only tests call this and [`Self::append`]. Production sends a
+    /// [`SealedGroup`].
+    ///
     /// Every refusal claims nothing:
     /// - `Busy` while a roll or a withdrawal holds the capability, or while its pipeline is full ([`Self::ready`] waits
     ///   for room; a caller holding appends in flight awaits those instead, since a roll waits for them);
@@ -695,6 +698,7 @@ impl Seat {
     ///   place and sends it again, once nothing is in flight;
     /// - `Malformed` when `records` is empty or exceeds Logkeeper's per-batch expectation limits;
     /// - `Fenced` once the capability was withdrawn, and every other pre-send refusal of `Writer::send`.
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub async fn send(
         &self,
         at: Lsn,
@@ -703,14 +707,14 @@ impl Seat {
         verifier: Arc<dyn IdentityVerifier>,
     ) -> WriteResult<VerifiedPending> {
         let held = Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;
-        self.send_on(held, at, records, kind, None, verifier).await
+        self.send_on(held, at, Claimed::raw(records), kind, None, verifier).await
     }
 
     /// One nonempty range from `append_group_ranges`. A gap or duplicate position
     /// is refused before claiming, even for direct callers.
     pub async fn send_group(
         &self,
-        group: &[(Lsn, Record)],
+        group: SealedGroup<'_>,
         kind: AppendKind,
         max_wall_us: Option<i64>,
         verifier: Arc<dyn IdentityVerifier>,
@@ -724,7 +728,7 @@ impl Seat {
     pub async fn send_group_for_segment(
         &self,
         expected_segment: SegmentId,
-        group: &[(Lsn, Record)],
+        group: SealedGroup<'_>,
         kind: AppendKind,
         max_wall_us: Option<i64>,
         verifier: Arc<dyn IdentityVerifier>,
@@ -737,7 +741,7 @@ impl Seat {
         &self,
         held: OwnedRwLockReadGuard<Option<Box<dyn Writer>>>,
         expected_segment: Option<SegmentId>,
-        group: &[(Lsn, Record)],
+        group: SealedGroup<'_>,
         kind: AppendKind,
         max_wall_us: Option<i64>,
         verifier: Arc<dyn IdentityVerifier>,
@@ -748,7 +752,7 @@ impl Seat {
                 return Err(WriteError::Definite(Refusal::Expired));
             }
         }
-        let (at, records) = crate::segment_log::claim_rows(group, Record::clone)
+        let (at, records) = group.claim()
             .ok_or(WriteError::Definite(Refusal::Malformed))?;
         self.send_on(held, at, records, kind, max_wall_us, verifier).await
     }
@@ -787,6 +791,7 @@ impl Seat {
     /// (API-v1 §5.2). Only an unframed Logkeeper record can be retried on a successor.
     /// A sealed RTDB frame requires a new decision and a new seal.
     /// An unknown or unverified outcome is settled by the recovered end and the caller's keyed retry.
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub async fn append(
         &self,
         at: Lsn,
@@ -794,13 +799,14 @@ impl Seat {
         kind: AppendKind,
         verifier: Arc<dyn IdentityVerifier>,
     ) -> Result<VerifiedAppend, VerifiedAppendError> {
-        self.append_with_ceiling(at, records, kind, None, verifier).await
+        self.append_with_ceiling(at, Claimed::raw(records), kind, None, verifier).await
     }
 
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub(crate) async fn append_with_ceiling(
         &self,
         at: Lsn,
-        records: Vec<Record>,
+        records: Claimed,
         kind: AppendKind,
         max_wall_us: Option<i64>,
         verifier: Arc<dyn IdentityVerifier>,
@@ -815,7 +821,7 @@ impl Seat {
     pub(crate) async fn append_with_ceiling_stand(
         &self,
         at: Lsn,
-        records: Vec<Record>,
+        records: Claimed,
         kind: AppendKind,
         max_wall_us: Option<i64>,
         verifier: Arc<dyn IdentityVerifier>,
@@ -844,7 +850,7 @@ impl Seat {
     async fn send_waiting_stand(
         &self,
         at: Lsn,
-        records: &[Record],
+        records: &Claimed,
         kind: AppendKind,
         max_wall_us: Option<i64>,
         verifier: Arc<dyn IdentityVerifier>,
@@ -854,7 +860,7 @@ impl Seat {
             let stand = self.stand();
             let Some(writer) = held.as_ref() else { return (stand, Err(WriteError::Definite(Refusal::Fenced))) };
             self.wait_for_pipeline_room(writer.as_ref()).await;
-            match self.send_on(held, at, records.to_vec(), kind, max_wall_us, Arc::clone(&verifier)).await {
+            match self.send_on(held, at, records.clone(), kind, max_wall_us, Arc::clone(&verifier)).await {
                 Err(WriteError::Definite(Refusal::Busy)) => {}
                 Ok(pending) => {
                     let sent_stand = Arc::clone(pending.stand());
@@ -871,7 +877,7 @@ impl Seat {
         &self,
         held: OwnedRwLockReadGuard<Option<Box<dyn Writer>>>,
         at: Lsn,
-        records: Vec<Record>,
+        records: Claimed,
         kind: AppendKind,
         max_wall_us: Option<i64>,
         verifier: Arc<dyn IdentityVerifier>,
@@ -880,6 +886,7 @@ impl Seat {
         if records.is_empty() {
             return Err(WriteError::Definite(Refusal::Malformed));
         }
+        let records = records.into_records();
         let sent_segment = writer.segment().clone();
         for record in &records {
             if let Some(segment) = crate::segment_log::commitment::StoredFrame::bound_segment(&record.bytes) {
@@ -2051,14 +2058,14 @@ mod tests {
 
         #[tokio::test]
         async fn append_ceiling_refuses_before_storage_and_allows_the_same_position() {
-            use crate::segment_log::{AppendFailure, Claim, SegmentLog, SegmentLogError};
+            use crate::segment_log::{AppendFailure, Claim, SealedRows, SegmentLog, SegmentLogError};
 
             let (seat, clock) = fixture(0).await;
             let at = seat.segment().genesis.base;
             let wall = 1;
             clock.world.lock().unwrap().set_time(wall);
             let log = SegmentLog::aligned(uuid::Uuid::from_u128(seat.log.db.db.0), logkeeper_contract::Replication::Standard).seated(seat);
-            let records = Arc::new(vec![(at, record().pop().unwrap())]);
+            let records = Arc::new(SealedRows::raw(vec![(at, record().pop().unwrap())]));
             let send = |ceiling| log.send_shared_with_ceiling(Arc::clone(&records), AppendKind::Submits, Some(ceiling));
             let Claim::Sent(refused) = send(wall - 1).await.unwrap() else { panic!("idle seat") };
             assert_eq!(refused.await, Err(AppendFailure::Definite(SegmentLogError::WallAhead { wall_us: wall })));
@@ -2071,7 +2078,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_writer_that_pauses_after_its_check_is_refused_by_the_keepers() {
-            use crate::segment_log::{AppendFailure, Claim, SegmentLog, SegmentLogError};
+            use crate::segment_log::{AppendFailure, Claim, SealedRows, SegmentLog, SegmentLogError};
 
             /// Admits every check. Only its instant is left to stop a late send.
             struct Until(AtomicI64);
@@ -2094,7 +2101,7 @@ mod tests {
             assert_eq!(seat.log.bounded_append(Some(late + 5)), Some(late - 1));
             assert_eq!(seat.log.bounded_append(Some(late - 5)), Some(late - 5));
             let log = SegmentLog::aligned(uuid::Uuid::from_u128(db), logkeeper_contract::Replication::Standard).seated(seat);
-            let records = Arc::new(vec![(at, record().pop().unwrap())]);
+            let records = Arc::new(SealedRows::raw(vec![(at, record().pop().unwrap())]));
 
             let Claim::Sent(refused) = log.send_shared(Arc::clone(&records), AppendKind::Submits).await.unwrap() else { panic!("idle seat") };
             assert_eq!(refused.await, Err(AppendFailure::Definite(SegmentLogError::WallAhead { wall_us: late })));
@@ -2510,7 +2517,7 @@ mod tests {
 
     #[test]
     fn claimed_batches_release_seat_slots_before_ordered_observation() {
-        use crate::segment_log::{Claim, SeatedLog, SegmentLog};
+        use crate::segment_log::{Claim, SealedRows, SeatedLog, SegmentLog};
         use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
         let det = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
@@ -2538,7 +2545,7 @@ mod tests {
             let segment = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard).seated(SeatedLog {
                 log, writer: Arc::new(writer), epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::clone(&witnessed),
             });
-            let send = |offset: u64| segment.send(vec![(Lsn(base.0 + offset), record().pop().unwrap())], AppendKind::Submits);
+            let send = |offset: u64| segment.send(SealedRows::raw(vec![(Lsn(base.0 + offset), record().pop().unwrap())]), AppendKind::Submits);
             let Claim::Sent(first) = send(1).await.unwrap() else { panic!("first slot") };
             let Claim::Sent(second) = send(2).await.unwrap() else { panic!("second slot") };
             assert!(matches!(send(3).await, Ok(Claim::Busy)));
@@ -2558,7 +2565,7 @@ mod tests {
 
     #[test]
     fn split_append_refills_a_two_slot_seat_before_draining_the_prefix() {
-        use crate::segment_log::{Claim, SeatedLog, SegmentLog, commitment::StoredFrame};
+        use crate::segment_log::{Claim, SealedRows, SeatedLog, SegmentLog, commitment::StoredFrame};
         use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening};
 
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
@@ -2600,6 +2607,7 @@ mod tests {
             });
             let count = 2 * logkeeper_contract::MAX_APPEND_RECORDS as u64 + 1;
             let records = (1..=count).map(|i| (Lsn(base.0 + i), Record::plain(stored.clone(), commitment))).collect();
+            let records = SealedRows::raw(records);
             let started = clock.now();
             let Claim::Sent(pending) = segment.send(records, AppendKind::Submits).await.unwrap() else { panic!("idle seat") };
             assert!(pending.holds());
@@ -3882,12 +3890,12 @@ mod tests {
         let stand = seat.stand();
         let first = stand.segment.genesis.base;
         let mut group = [(first, record().remove(0)), (Lsn(first.0 + 2), record().remove(0))];
-        let attempt = seat.send_group(&group, AppendKind::Other, None, identities(&world)).await;
+        let attempt = seat.send_group(SealedGroup::raw(&group), AppendKind::Other, None, identities(&world)).await;
         assert!(matches!(attempt, Err(WriteError::Definite(Refusal::Malformed))));
         assert!(stand.retained_claims().is_empty());
         assert!(!stand.unknown_seen());
         group[1].0 = Lsn(first.0 + 1);
-        let pending = seat.send_group(&group, AppendKind::Other, None, identities(&world)).await.unwrap();
+        let pending = seat.send_group(SealedGroup::raw(&group), AppendKind::Other, None, identities(&world)).await.unwrap();
         assert_eq!(pending.await.unwrap().end(), group[1].0);
     }
 
@@ -3903,7 +3911,7 @@ mod tests {
             log, writer, epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::default(),
         };
         let stand = seat.stand();
-        let pending = seat.send_group(&[(stand.segment.genesis.base, record().remove(0))], AppendKind::Other, None)
+        let pending = seat.send_group(SealedGroup::raw(&[(stand.segment.genesis.base, record().remove(0))]), AppendKind::Other, None)
             .await.unwrap();
         let claim = pending.expectation();
         assert!(matches!(pending.await, Err(VerifiedAppendError::InvalidAck(_))));
@@ -3940,7 +3948,7 @@ mod tests {
         };
         let old = seat.stand();
         let group = [(old.segment.genesis.base, record().remove(0))];
-        let mut pending = Box::pin(seat.send_group(&group, AppendKind::Other, None).await.unwrap());
+        let mut pending = Box::pin(seat.send_group(SealedGroup::raw(&group), AppendKind::Other, None).await.unwrap());
         let claim = pending.expectation();
         tokio::select! {
             biased;
@@ -3954,7 +3962,7 @@ mod tests {
         drop(pending);
         assert!(old.unknown_seen());
         assert_eq!(old.retained_claims(), snapshot);
-        assert!(matches!(seat.send_group(&group, AppendKind::Other, None).await, Err(WriteError::Unknown(_))));
+        assert!(matches!(seat.send_group(SealedGroup::raw(&group), AppendKind::Other, None).await, Err(WriteError::Unknown(_))));
         assert_eq!(seat.writer.recover_append(&seat.log, old.segment.id, 1).await,
             Ok(Some(Recovered::Resumed { through: SettledEnd::settled(old.segment.id.0, claim.last().0) })));
         assert!(!old.same_opening(&seat.stand()));
@@ -3990,10 +3998,10 @@ mod tests {
         let old = seat.stand();
         let at = old.segment.genesis.base;
         let send = |p| vec![(p, record().remove(0))];
-        let first = seat.send_group(&send(at), AppendKind::Other, None).await.unwrap();
+        let first = seat.send_group(SealedGroup::raw(&send(at)), AppendKind::Other, None).await.unwrap();
         let a = first.expectation();
         let first = first.await.unwrap();
-        let second = seat.send_group(&send(Lsn(at.0 + 1)), AppendKind::Other, None).await.unwrap();
+        let second = seat.send_group(SealedGroup::raw(&send(Lsn(at.0 + 1))), AppendKind::Other, None).await.unwrap();
         let b = second.expectation();
         let queued = second.await.unwrap();
         assert!(!old.unknown_seen());
@@ -4009,7 +4017,7 @@ mod tests {
             Ok(Some(Recovered::Resumed { through: SettledEnd::settled(old.segment.id.0, b.last().0) })));
         assert_eq!(queued.authority(), crate::segment_log::ObservedAuthority::HistoricalOnly);
         let next = Lsn(b.last().0 + 1);
-        let fresh = seat.send_group(&send(next), AppendKind::Other, None).await.unwrap();
+        let fresh = seat.send_group(SealedGroup::raw(&send(next)), AppendKind::Other, None).await.unwrap();
         let c = fresh.expectation();
         let fresh = fresh.await.unwrap();
         let current = seat.stand().retained_claims();
@@ -4219,7 +4227,7 @@ mod tests {
         let mut queued = Vec::new();
         for offset in 0..3 {
             let at = Lsn(stand.segment.genesis.base.0 + offset);
-            queued.push(seat.send_group(&[(at, record().remove(0))], AppendKind::Other, None)
+            queued.push(seat.send_group(SealedGroup::raw(&[(at, record().remove(0))]), AppendKind::Other, None)
                 .await.unwrap().await.unwrap());
         }
         let middle = stand.retained_claims()[1].expectation();
@@ -4328,7 +4336,7 @@ mod tests {
         seat.writer.register_segment(Arc::new(PauseRoll {
             origin: stand.segment.id, entered: Arc::clone(&entered), allow: AtomicBool::new(false),
         })).await.unwrap();
-        let reply = seat.send_group(&[(stand.segment.genesis.base, record().remove(0))], AppendKind::Other, None)
+        let reply = seat.send_group(SealedGroup::raw(&[(stand.segment.genesis.base, record().remove(0))]), AppendKind::Other, None)
             .await.unwrap().await.unwrap();
         let snapshot = stand.retained_claims();
         let mut rolling = Box::pin(seat.writer.roll(stand.segment.id, None));

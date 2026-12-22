@@ -4597,7 +4597,7 @@ async fn a_first_open_refuses_a_placed_schema_admitted_only_in_the_tail() {
         coordinates: Default::default(),
     };
     let frame = writer.db_log.encode(at, writer.state().stream, &mut entry).await.unwrap();
-    assert_eq!(writer.db_log.append(vec![(at, frame.record)]).await.unwrap(), at);
+    assert_eq!(writer.db_log.append(rtdb_log::segment_log::SealedRows::one(at, frame.record)).await.unwrap(), at);
 
     let refusal = cell.logs.reader(DATABASE).await.err().expect("the base reader refuses the admitted family");
     assert!(refusal.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)), "{refusal:?}");

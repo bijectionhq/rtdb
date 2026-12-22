@@ -4362,7 +4362,7 @@ async fn a_segment_log_keeps_several_batches_in_flight_and_a_definite_failure_fa
     let (faults, writer) = faulted(&cell).await;
     let next = Lsn(writer.state().head.0 + 1);
     let record = |at: u64| (Lsn(at), KeeperRecord::plain(bytes::Bytes::from_static(b"x"), [0; 32]));
-    let send = |at: u64| writer.db_log.send(vec![record(at)], AppendKind::Other);
+    let send = |at: u64| writer.db_log.send(rtdb_log::segment_log::SealedRows::raw(vec![record(at)]), AppendKind::Other);
 
     let Ok(Claim::Sent(first)) = send(next.0).await else { panic!("the first batch is claimed") };
     let Ok(Claim::Sent(second)) = send(next.0 + 1).await else { panic!("a second batch is claimed with the first in flight") };

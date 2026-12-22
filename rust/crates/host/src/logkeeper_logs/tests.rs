@@ -509,7 +509,7 @@ async fn pool_feed_refuses_a_roll_with_a_different_predecessor_roster() {
 async fn deferred_frames_refill_the_seat_and_publish_client_group_totals() {
     use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening};
     use rtdb_log::append_capacity::AppendKind;
-    use rtdb_log::segment_log::{Claim, SeatedLog, SegmentLog, commitment::StoredFrame};
+    use rtdb_log::segment_log::{Claim, SealedRows, SeatedLog, SegmentLog, commitment::StoredFrame};
     use rtdb_observe::{CatalogMetric, CatalogMetrics};
 
     let (logs, _) = keeper_logs().await;
@@ -538,6 +538,7 @@ async fn deferred_frames_refill_the_seat_and_publish_client_group_totals() {
     });
     let count = 2 * logkeeper_contract::MAX_APPEND_RECORDS as u64 + 1;
     let records = (1..=count).map(|at| (Lsn(at), Record::plain(stored.clone(), commitment))).collect();
+    let records = SealedRows::raw(records);
     let Claim::Sent(pending) = segment.send(records, AppendKind::Submits).await.unwrap() else { panic!("idle seat") };
     assert!(pending.holds());
     assert_eq!(capacity.try_totals().unwrap().groups, 0);
