@@ -347,4 +347,55 @@ theorem pending_drain_horizon (position left right : Nat) :
     max left right ≤ position ↔ left ≤ position ∧ right ≤ position := by
   omega
 
+/-! ### Page request limits
+
+One rule sizes every page a read answers: answer rows, ranked hits, change groups and change bytes
+(`rtdb_typed::request_limit::request_limit`, Verus area `request_limit`). A zero request asks for
+the most a page may hold; any other request is cut to it. -/
+
+def requestLimit (requested most : Nat) : Nat :=
+  if requested = 0 then most else min requested most
+
+/-- The page a limited request takes from what remains, in order. -/
+def limitedPage (requested most : Nat) (items : List α) : List α :=
+  items.take (requestLimit requested most)
+
+theorem requestLimit_le_most (requested most : Nat) : requestLimit requested most ≤ most := by
+  unfold requestLimit; split <;> omega
+
+theorem requestLimit_le_requested (requested most : Nat) (asked : requested ≠ 0) :
+    requestLimit requested most ≤ requested := by
+  unfold requestLimit; split <;> omega
+
+theorem requestLimit_exact (requested most : Nat) (asked : requested ≠ 0) (within : requested ≤ most) :
+    requestLimit requested most = requested := by
+  unfold requestLimit; split <;> omega
+
+/-- A positive bound never sizes a page at zero, whatever was requested. -/
+theorem requestLimit_pos (requested most : Nat) (positive : 0 < most) :
+    0 < requestLimit requested most := by
+  unfold requestLimit; split <;> omega
+
+theorem limitedPage_prefix (requested most : Nat) (items : List α) :
+    limitedPage requested most items <+: items :=
+  List.take_prefix _ _
+
+theorem limitedPage_length (requested most : Nat) (items : List α) :
+    (limitedPage requested most items).length = min (requestLimit requested most) items.length := by
+  simp [limitedPage]
+
+/-- A paging reader advances: while items remain and the bound is positive, a page is never empty. -/
+theorem limitedPage_progress (requested most : Nat) (items : List α) (positive : 0 < most)
+    (remaining : items ≠ []) : limitedPage requested most items ≠ [] := by
+  have sized := requestLimit_pos requested most positive
+  intro empty
+  rcases List.take_eq_nil_iff.mp empty with zero | none
+  · omega
+  · exact remaining none
+
+/-- Control: reading a zero request as a zero-item page stalls a reader that still has items. -/
+theorem zero_as_empty_stalls :
+    ([1] : List Nat).take (if (0 : Nat) = 0 then 0 else min 0 5) = [] := by
+  decide
+
 end RTDB.Read.Changes

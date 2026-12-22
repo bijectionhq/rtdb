@@ -460,7 +460,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         let most = if matches!(order, RankOrder::Spatial) { MAX_ANSWER_ROWS as usize } else { MAX_RANKED_HITS };
         Self {
             order, cut, generation, ranking, after, project,
-            limit: if limit == 0 { most } else { (limit as usize).min(most) },
+            limit: crate::request_limit::request_limit(limit, most),
             footprint, best: BinaryHeap::new(),
             max_page_bytes: None,
             kept_page_bytes: 0,

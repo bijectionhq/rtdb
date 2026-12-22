@@ -1,0 +1,93 @@
+{
+  "summary": "Every typed page (answer rows, ranked hits, change groups and change bytes) is sized by one rule: a zero request asks for the page bound, any other request is cut to it, so a page never exceeds its bound or a nonzero request and is never empty under a positive bound (RTDB Read.Changes requestLimit, limitedPage_progress).",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "request_limit",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::request_limit::request_limit": "rust/crates/typed/src/request_limit.rs",
+    "proof::laws::a_page_never_exceeds_its_bound": "verification/verus/request_limit/laws.rs",
+    "proof::laws::a_nonzero_request_is_never_exceeded": "verification/verus/request_limit/laws.rs",
+    "proof::laws::a_request_within_the_bound_is_exact": "verification/verus/request_limit/laws.rs",
+    "proof::laws::a_zero_request_asks_for_the_bound": "verification/verus/request_limit/laws.rs",
+    "proof::laws::a_positive_bound_never_sizes_an_empty_page": "verification/verus/request_limit/laws.rs"
+  },
+  "controls": {
+    "zero_reads_as_an_empty_page": {
+      "defect": "A zero request sizes an empty page, so a reader that asked for the default never advances.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/request_limit.rs",
+          "find": "    if requested == 0 || requested > most { most } else { requested }",
+          "replace": "    if requested > most { most } else { requested }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/request_limit.rs",
+          "function": "request_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "request_not_cut": {
+      "defect": "An oversized request is answered whole, past the page bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/request_limit.rs",
+          "find": "    if requested == 0 || requested > most { most } else { requested }",
+          "replace": "    if requested == 0 { most } else { requested }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/request_limit.rs",
+          "function": "request_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "contract_dropped": {
+      "defect": "The limit promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/request_limit.rs",
+          "find": "verus_spec(out => ensures out as int == request_limit_of(requested, most))",
+          "replace": "verus_spec(out => ensures true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/request_limit/laws.rs",
+          "function": "a_page_never_exceeds_its_bound",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/request_limit/laws.rs",
+          "function": "a_nonzero_request_is_never_exceeded",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/request_limit/laws.rs",
+          "function": "a_request_within_the_bound_is_exact",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/request_limit/laws.rs",
+          "function": "a_zero_request_asks_for_the_bound",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/request_limit/laws.rs",
+          "function": "a_positive_bound_never_sizes_an_empty_page",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

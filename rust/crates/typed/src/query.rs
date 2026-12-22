@@ -331,12 +331,9 @@ pub(crate) fn beyond_ceiling(distance: F64, within: Option<F64>) -> bool {
 }
 
 /// The row limit a zero or oversized request selects.
-pub fn effective_limit(limit: u32) -> usize {
-    match limit {
-        0 => MAX_ANSWER_ROWS as usize,
-        limit => limit.min(MAX_ANSWER_ROWS) as usize,
-    }
-}
+pub fn effective_limit(limit: u32) -> usize { crate::request_limit::request_limit(limit, ANSWER_ROWS) }
+
+const ANSWER_ROWS: usize = MAX_ANSWER_ROWS as usize;
 
 pub(super) fn unit_page_key(cursor: &Keyset) -> Option<&[u8]> {
     match cursor.0.as_slice() {
