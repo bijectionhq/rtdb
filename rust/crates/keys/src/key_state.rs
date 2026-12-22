@@ -54,6 +54,35 @@ pub fn destroy(state: KeyState) -> DestroyKey {
     }
 }
 
+/// A generation over the serving region's slot and the recovery region's.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RegionalKey {
+    Absent,
+    Live,
+    /// The serving region holds the tombstone and the recovery region is not known to.
+    Destroying,
+    Destroyed,
+}
+
+/// The serving slot decides a generation until it holds the tombstone. From then on only a tombstone read in the
+/// recovery slot makes it destroyed, and an unread recovery slot never does.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == RegionalKey::Destroyed) == (serving == KeyState::Destroyed && recovery == Some(KeyState::Destroyed)),
+    (out == RegionalKey::Live) == (serving == KeyState::Live),
+    (out == RegionalKey::Absent) == (serving == KeyState::Absent),
+))]
+pub fn regional(serving: KeyState, recovery: Option<KeyState>) -> RegionalKey {
+    match serving {
+        KeyState::Absent => RegionalKey::Absent,
+        KeyState::Live => RegionalKey::Live,
+        KeyState::Destroyed => match recovery {
+            Some(KeyState::Destroyed) => RegionalKey::Destroyed,
+            _ => RegionalKey::Destroying,
+        },
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
     pub open spec fn state_tag(state: KeyState) -> nat {

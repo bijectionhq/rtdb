@@ -34,7 +34,7 @@ use rtdb_seal::{Binding, KeySource};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 use zeroize::Zeroizing;
 
-use crate::keyrings::leases::Leases;
+use crate::{key_state::{self, CreateKey, KeyState, RegionalKey}, keyrings::leases::Leases};
 
 use {
     crate::{
@@ -188,6 +188,15 @@ impl Stored {
 
     fn live(ciphertext: &[u8]) -> Vec<u8> {
         [LIVE, ciphertext].concat()
+    }
+
+    /// What a slot's read says to the verified decisions.
+    fn slot(stored: Option<&Self>) -> KeyState {
+        match stored {
+            None => KeyState::Absent,
+            Some(Self::Live(_)) => KeyState::Live,
+            Some(Self::Destroyed) => KeyState::Destroyed,
+        }
     }
 }
 
@@ -488,16 +497,16 @@ impl KeyService for BucketKeyService {
         self.require_qualified()?;
         let name = self.object(generation);
         loop {
-            match self
+            let stored = self
                 .read(self.primary.bucket.as_ref(), &name)
                 .await
-                .map_err(Anomaly::from)?
-            {
-                Some(Stored::Destroyed) => return Err(KeyFailure::Destroyed.into()),
-                Some(Stored::Live(ciphertext)) => {
+                .map_err(Anomaly::from)?;
+            match (key_state::create(Stored::slot(stored.as_ref())), stored) {
+                (CreateKey::AlreadyLive, Some(Stored::Live(ciphertext))) => {
                     return self.mirror(&name, &Stored::live(&ciphertext)).await;
                 }
-                None => {
+                (CreateKey::RefuseDestroyed | CreateKey::AlreadyLive, _) => return Err(KeyFailure::Destroyed.into()),
+                (CreateKey::Provision, _) => {
                     let master = random_key(self.entropy())?;
                     let ciphertext = self
                         .primary
@@ -541,14 +550,19 @@ impl KeyService for BucketKeyService {
     /// `destroy_series` destroys a [`GenerationState::Destroying`] generation again.
     async fn state(&self, generation: ServiceGeneration) -> Result<GenerationState> {
         let name = self.object(generation);
-        match self.read(self.primary.bucket.as_ref(), &name).await.map_err(Anomaly::from)? {
-            None => Ok(GenerationState::Absent),
-            Some(Stored::Live(_)) => Ok(GenerationState::Live),
-            Some(Stored::Destroyed) => match self.read(self.replica.bucket.as_ref(), &name).await.map_err(Anomaly::from)? {
-                Some(Stored::Destroyed) => Ok(GenerationState::Destroyed),
-                Some(Stored::Live(_)) | None => Ok(GenerationState::Destroying),
-            },
-        }
+        let serving = Stored::slot(self.read(self.primary.bucket.as_ref(), &name).await.map_err(Anomaly::from)?.as_ref());
+        let recovery = match serving {
+            KeyState::Destroyed => {
+                Some(Stored::slot(self.read(self.replica.bucket.as_ref(), &name).await.map_err(Anomaly::from)?.as_ref()))
+            }
+            KeyState::Absent | KeyState::Live => None,
+        };
+        Ok(match key_state::regional(serving, recovery) {
+            RegionalKey::Absent => GenerationState::Absent,
+            RegionalKey::Live => GenerationState::Live,
+            RegionalKey::Destroying => GenerationState::Destroying,
+            RegionalKey::Destroyed => GenerationState::Destroyed,
+        })
     }
 }
 

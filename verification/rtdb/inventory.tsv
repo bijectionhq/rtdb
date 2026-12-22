@@ -3163,3 +3163,5 @@ verification/verus/puncture_cover/area.json	puncture_cover	verus	keep	r-w7-erase
 verification/verus/puncture_cover/proof.rs	-	verus	keep	r-w7-erase	RTDB.Erase.PunctureCover	design	active
 verification/verus/puncture_cover/proof.rs	puncture_cover	verus	keep	r-w7-erase	RTDB.Erase.PunctureCover	design	active
 verification/rtdb/RTDB/Erase/PunctureCover.lean	-	lean	keep	r-w7-erase	RTDB.Erase.PunctureCover (derives_in_span, no_node_derives_a_punctured_leaf, punctured_in_every_later_revision, overlapping_nodes_survive_a_puncture) [spec/erasure.allium PunctureReachesEveryRegion; rtdb-keys keyrings::ggm::apart]	design	active
+rust/crates/keys/src/bucket.rs	key_state	verus	keep	r-w7-erase	RTDB.Erase.Keys caller: the two-region key buckets create under the slot decision and report destruction under the regional one	design	active
+rust/crates/keys/src/memory.rs	key_state	verus	keep	r-w7-erase	RTDB.Erase.Keys caller: the in-memory key service	design	active

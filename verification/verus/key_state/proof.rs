@@ -16,6 +16,11 @@ fn destruction_before_key_creation_still_tombstones_the_slot() {
     assert(decision == DestroyKey::WriteTombstone);
 }
 
+fn an_unread_recovery_slot_is_never_destroyed(serving: KeyState) {
+    let generation = production::regional(serving, None);
+    assert(generation != production::RegionalKey::Destroyed);
+}
+
 fn creation_projection_matches_production(state: KeyState) {
     let decision = production::create(state);
     let observed = match decision {

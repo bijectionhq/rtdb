@@ -87,4 +87,17 @@ theorem destroyed_mirrors_reject_delayed_creation
   simpa only [destroyed] using
     And.intro (key_never_recreated primaryWrites) (key_never_recreated secondaryWrites)
 
+/-- `key_state::regional` reports a generation destroyed: the serving slot was read as a tombstone and so was the
+recovery slot. An unread recovery slot is `none`. -/
+def reportsDestroyed (serving : KeyState) (recovery : Option KeyState) : Prop :=
+  serving = .destroyed ∧ recovery = some .destroyed
+
+/-- **A generation reported destroyed opens in neither region afterwards**, whatever creations were still in flight. -/
+theorem reported_destruction_is_final {serving : KeyState} {recovery : Option KeyState}
+    (reported : reportsDestroyed serving recovery) (servingWrites recoveryWrites : List Op) :
+    servingWrites.foldl (fun state op => step op state) serving = .destroyed ∧
+    ∃ slot, recovery = some slot ∧ recoveryWrites.foldl (fun state op => step op state) slot = .destroyed := by
+  obtain ⟨rfl, rfl⟩ := reported
+  exact ⟨key_never_recreated servingWrites, .destroyed, rfl, key_never_recreated recoveryWrites⟩
+
 end RTDB.Erase.Keys

@@ -1,15 +1,33 @@
 {
-  "summary": "The key slot's tombstone is terminal and can be installed before a delayed key creation.",
+  "summary": "The key slot's tombstone is terminal and can be installed before a delayed key creation. A generation is destroyed only once both regions' slots were read as tombstones.",
   "flags": ["--no-external-by-default", "--crate-type=lib"],
+  "caller_sources": [
+    "rust/crates/keys/src/bucket.rs",
+    "rust/crates/keys/src/memory.rs"
+  ],
   "required_functions": {
     "proof::production::create": "rust/crates/keys/src/key_state.rs",
     "proof::production::destroy": "rust/crates/keys/src/key_state.rs",
+    "proof::production::regional": "rust/crates/keys/src/key_state.rs",
+    "proof::an_unread_recovery_slot_is_never_destroyed": "verification/verus/key_state/proof.rs",
     "proof::destroyed_generation_cannot_be_provisioned_again": "verification/verus/key_state/proof.rs",
     "proof::destruction_before_key_creation_still_tombstones_the_slot": "verification/verus/key_state/proof.rs",
     "proof::creation_projection_matches_production": "verification/verus/key_state/proof.rs",
     "proof::destruction_projection_matches_production": "verification/verus/key_state/proof.rs"
   },
   "controls": {
+    "destroyed_in_one_region": {
+      "mutate": [{
+        "file": "rust/crates/keys/src/key_state.rs",
+        "find": "            _ => RegionalKey::Destroying,",
+        "replace": "            _ => RegionalKey::Destroyed,"
+      }],
+      "expect": [{
+        "file": "rust/crates/keys/src/key_state.rs",
+        "function": "regional",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "recreate_destroyed_generation": {
       "mutate": [{
         "file": "rust/crates/keys/src/key_state.rs",
