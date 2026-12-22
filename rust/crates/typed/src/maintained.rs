@@ -12,7 +12,7 @@ pub mod vector_top_k;
 
 use std::collections::BTreeMap;
 
-use rtdb_value::exact_sum::{ExactSum, LinearSum, Total};
+use rtdb_value::exact_sum::{ExactSum, LinearSum, Total, decimal_mean};
 
 pub use fused_top_k::{
     ComputedJoinOutput, DEFAULT_MAX_PARTNER_FANOUT_PER_KEY, DEFAULT_MAX_TOTAL_PARTNER_ROWS,
@@ -757,19 +757,6 @@ impl Signed384 {
             && self.limbs[5] == fill)
             .then_some(val)
     }
-
-    fn to_f64(self) -> f64 {
-        const TWO_POW_64: f64 = 18_446_744_073_709_551_616.0;
-        let negative = self.is_negative();
-        let Some(limbs) = self.unsigned_abs() else {
-            return -2.0_f64.powi(383);
-        };
-        let mut mag = 0.0_f64;
-        for i in (0..6).rev() {
-            mag = mag * TWO_POW_64 + (limbs[i] as f64);
-        }
-        if negative { -mag } else { mag }
-    }
 }
 
 /// Exact incremental decimal sum with signed retractions.
@@ -936,16 +923,14 @@ impl DecimalAccumulator {
         Value::decimal(unscaled, u32::from(self.scale)).unwrap_or(Value::Null)
     }
 
+    /// The mean of the exact sum, rounded once as `rtdb_value::exact_sum` rounds every average.
     pub(crate) fn average<V>(&self) -> Result<Cell<V>, Refusal> {
-        if self.contributors == 0 {
-            return Ok(Cell::Null);
+        let count = u64::try_from(self.contributors).map_err(|_| Refusal::InvalidMultiplicity)?;
+        match decimal_mean(self.total.limbs, self.scale, count) {
+            None => Ok(Cell::Null),
+            Some(average) if average.is_finite() => Ok(Cell::Float(F64(average))),
+            Some(_) => Err(Refusal::Overflow),
         }
-        let scale_factor = 10_f64.powi(i32::from(self.scale));
-        let avg = (self.total.to_f64() / scale_factor) / (self.contributors as f64);
-        if !avg.is_finite() {
-            return Err(Refusal::Overflow);
-        }
-        Ok(Cell::Float(F64(avg)))
     }
 }
 
@@ -2202,6 +2187,20 @@ mod tests {
         dec_g.change(1, &[Cell::Decimal { scale: 3, unscaled: 500 }, Cell::Decimal { scale: 3, unscaled: 500 }], -1).unwrap();
         dec_g.finish(None, |_, cells, w| if w > 0 { ans = cells.to_vec(); }).unwrap();
         assert_eq!(ans, vec![Cell::Decimal { scale: 1, unscaled: 15 }, Cell::Float(F64(1.5))]);
+
+        // The mean of the exact sum is rounded once. Rounding the sum, the power of ten or the quotient first misses it.
+        let mut means = Groups::<u8, ()>::with_bounds(vec![Reduction::Average], 8, 8).unwrap();
+        means.change(1, &[Cell::Decimal { scale: 1, unscaled: 3 }], 3).unwrap();
+        means.change(2, &[Cell::Decimal { scale: 0, unscaled: (1 << 53) + 1 }], 3).unwrap();
+        means.change(3, &[Cell::Decimal { scale: 38, unscaled: -(10_i128.pow(37)) }], 7).unwrap();
+        let mut rounded = Vec::new();
+        means.finish(None, |key, cells, _| rounded.push((*key, cells.to_vec()))).unwrap();
+        rounded.sort_by_key(|(key, _)| *key);
+        assert_eq!(rounded, vec![
+            (1, vec![Cell::Float(F64(0.3))]),
+            (2, vec![Cell::Float(F64((1_i64 << 53) as f64))]),
+            (3, vec![Cell::Float(F64(-0.1))]),
+        ]);
 
         // 2b. F12-17 counterexamples #1 & #2: transient scale-38 row over 12.5 (scale 1)
         // and over 6 * (10^38 - 1) (scale 0, which exceeded 256 bits) must overflow only

@@ -2844,3 +2844,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(log)!: a lost segment no longer writes off the older ones it hides. `DatabaseLog::below_lost` opens each older recorded segment or asks its own keepers. Nothing was compiled, proved or run.
   Owes `lake build RTDB.Reclaim.UnreadDisposal` (new `Chain`), the shell gate `disposal-tombstone` with its new mutant, and `cargo test --locked -p rtdb-log unread` with `a_lost_segment_does_not_write_off_the_older_ones_it_hides`.
   No test opens an older segment past a lost one: `latest_seal` of a fenced segment is relied on for its end.
+- fix(typed): a decimal average is the exact sum over the exact count, rounded once by `rtdb_value::exact_sum::decimal_mean`, which `DecimalSum::average_f64` now shares. It rounded the sum, the power of ten and each quotient. Nothing was compiled or run.
+  Owes the tests of `rtdb-value` (`exact_sum`) and `rtdb-typed` (`count_distinct_bounds_decimal_widening_average_and_atomic_overflow_recovery`).

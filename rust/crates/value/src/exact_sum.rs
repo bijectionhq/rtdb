@@ -517,16 +517,23 @@ impl DecimalSum {
 
     /// The exact mean rounded once to IEEE-754 binary64 (ties to even), or `None` when empty.
     pub fn average_f64(&self) -> Option<f64> {
-        if self.contributors == 0 { return None; }
-        let negative = self.limbs[DEC_LIMBS - 1] >> 63 == 1;
-        let magnitude = if negative { negate_limbs(self.limbs) } else { self.limbs };
-        if magnitude.iter().all(|&limb| limb == 0) {
-            return Some(0.0);
-        }
-        let numer = limbs_to_biguint(magnitude);
-        let denom = BigUint::from(self.contributors) * BigUint::from(10_u128.pow(u32::from(DEC_SCALE)));
-        Some(round_ratio_to_f64(&numer, &denom, 0, negative))
+        decimal_mean(self.limbs, DEC_SCALE, self.contributors)
     }
+}
+
+/// The mean of `count` decimals whose exact sum is the two's-complement integer `sum` in units of `10^-scale`,
+/// rounded once to IEEE-754 binary64 (ties to even), or `None` without a contributor. `scale` is at most 38.
+pub fn decimal_mean(sum: [u64; DEC_LIMBS], scale: u8, count: u64) -> Option<f64> {
+    debug_assert!(scale <= DEC_SCALE);
+    if count == 0 { return None; }
+    let negative = sum[DEC_LIMBS - 1] >> 63 == 1;
+    let magnitude = if negative { negate_limbs(sum) } else { sum };
+    if magnitude.iter().all(|&limb| limb == 0) {
+        return Some(0.0);
+    }
+    let numer = limbs_to_biguint(magnitude);
+    let denom = BigUint::from(count) * BigUint::from(10_u128.pow(u32::from(scale)));
+    Some(round_ratio_to_f64(&numer, &denom, 0, negative))
 }
 
 #[cfg(test)]
