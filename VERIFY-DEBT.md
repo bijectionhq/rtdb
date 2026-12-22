@@ -1973,6 +1973,12 @@ Written, not run (no cargo, no terraform under the owner rule):
   the Lean module `RTDB.System.Multi.RegisteredDrop` (`newest`, `reachingStable`, `ownEntryEnds`), the `registered-retained-roots` shell gate with its control, and `check_inventory.py`.
   Open: the async callers are outside Verus, so `winners::carried` and the park's bound are argued by reading and enforced by the refusal.
 
+- fix(writer): refuse a park below the newest covered root before its fence.
+  Nothing was compiled, tested or proved.
+  Owes `cargo test --locked -p rtdb-reclaim-ledger -p rtdb-writer`, the Verus area `segment_collection` (`RootRegister::admits_park`) with its control `park_admits_any`,
+  and the `restore-chain`, `scoped-delivery`, `seal-evidence`, `seat-roll` and `terminal-successor` shell gates, which read `writer/src/pipeline/park.rs`.
+  Open: a completed restore also registers after its seal and has no earlier check.
+
 - verify(lean): make the root register an instance of `Logkeeper.Seat`.
   Unbuilt.
   Owes: Lean `RTDB.System.Multi.RegisterWinner` (`register`, `fence`, `refused_unchanged`, `successor_fences`, `winner_source`) and `check_inventory.py`.

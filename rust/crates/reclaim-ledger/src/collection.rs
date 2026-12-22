@@ -1038,7 +1038,8 @@ impl<'a> CollectionRecords<'a> {
     /// An edit that would lower the newest covered cut is refused as `ROOT_REGRESSED` before any send, and the stored
     /// register stands. A log prefix may already have gone on that cut. The refusal does not depend on timing, so this
     /// command never retries it. Two edits can meet it. A takeover whose replay lacks the newest covered root fails its
-    /// open or restore, which withdraws the writer. A park sealed below that root fails after the writer has left.
+    /// open or restore, which withdraws the writer. A park sealed below that root would fail with the head already Cold,
+    /// so a park asks [`Self::admit_park`] before it fences its segment.
     async fn edit_roots<T>(
         &self, database: Uuid, epoch: u64, edit: impl Fn(&mut RootRegister) -> Result<T>,
     ) -> Result<T> {
@@ -1105,6 +1106,17 @@ impl<'a> CollectionRecords<'a> {
             *current = next;
             Ok(answer)
         }).await
+    }
+
+    /// Refuses with `ROOT_REGRESSED` a park at `through` whose [`Self::park_checkpoint`] would lower the newest covered
+    /// cut. The caller asks before its fence, so the refusal leaves a Hot head, its log and its writer. Under one writer
+    /// epoch only that writer raises the cut, so the answer holds until its own seal.
+    pub async fn admit_park(&self, database: Uuid, through: u64) -> Result<()> {
+        if self.read_root_register(database).await?.is_none_or(|held| held.admits_park(through)) { return Ok(()); }
+        Err(Anomaly::from_code(
+            crate::errors::ROOT_REGRESSED,
+            format!("A park of {database} at {through} lies below its newest covered root"),
+        ))
     }
 
     pub async fn park_checkpoint(
@@ -3724,6 +3736,10 @@ mod tests {
         assert_eq!(store.get_tagged(&key).await.unwrap().unwrap(), stored, "the same epoch keeps its own entries");
         let parked = records.edit_roots(db, 3, |current| { current.park(3, test_seal(older)); Ok(()) }).await.unwrap_err();
         assert_eq!(parked.code, crate::errors::ROOT_REGRESSED);
+        assert_eq!(records.admit_park(db, older.0).await.unwrap_err().code, crate::errors::ROOT_REGRESSED);
+        records.admit_park(db, newest.0).await.unwrap();
+        records.admit_park(db, newest.0 + 1).await.unwrap();
+        records.admit_park(Uuid::from_u128(2), 0).await.unwrap();
         assert_eq!(store.get_tagged(&key).await.unwrap().unwrap(), stored);
 
         open(3, &history).await.unwrap();

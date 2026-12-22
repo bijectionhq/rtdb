@@ -333,6 +333,7 @@
     "proof::register::RootRegister::retry_preserves": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::keeps_newest": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::permits": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+    "proof::register::RootRegister::admits_park": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::winner": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::pending_slot": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::protect": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
@@ -4772,6 +4773,23 @@
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
           "function": "keeps_newest",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "park_admits_any": {
+      "defect": "The check before a park's fence admits a cut below the newest covered one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "self.winner(at, true).is_ok()",
+          "replace": "self.winner(at, false).is_ok()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "function": "admits_park",
+          "category": "postcondition not satisfied"
         }
       ]
     },

@@ -542,6 +542,11 @@ impl RootRegister {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.epoch <= epoch)))]
     pub(super) fn permits(&self, epoch: u64) -> bool { self.epoch <= epoch }
 
+    /// Whether a head sealed at `at` would reach every cut this register covers: exactly when [`Self::park`] at `at`
+    /// keeps the newest one.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !self.newer(at)))]
+    pub(super) fn admits_park(&self, at: u64) -> bool { self.winner(at, true).is_ok() }
+
     /// Whether `next` still covers a root at or beyond every cut this register covers.
     /// The newest entry is stored last, so the two newest cuts decide it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

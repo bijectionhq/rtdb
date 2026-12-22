@@ -95,6 +95,8 @@ impl SeatLifecycle<'_> {
     /// segment accepts no more appends. [`SeatLifecycle::seal_parked`] then installs the root.
     /// An end past the root, which an append that timed out yet reached a keeper causes, refuses
     /// `rtdb/park-tail-moving`: the fenced writer cannot fold it, so the database fails over instead.
+    /// A root register that already covers a cut past the head refuses `rtdb/root-regressed` before the fence, and the
+    /// writer keeps serving.
     pub async fn park_cold(&mut self) -> Result<ColdParked> {
         self.park_cold_with(None).await
     }
@@ -121,6 +123,9 @@ impl SeatLifecycle<'_> {
             self.drop_rolled_for_park(writer_epoch).await?;
             self.database.flush_writer().open_for_checkpoint(writer_epoch).await?;
             let end = self.database.state().head;
+            // The register's own refusal would come once the head is Cold, where every later wake would meet it again.
+            rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref())
+                .admit_park(self.database.options.database, end.0).await?;
             let through = self.database.state().stream.version(end)?;
             let chain = self.database.flush_read().chain_at(through).await?;
             let last_masking = self.database.flush_read().last_masking().await?.min(end);

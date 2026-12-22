@@ -1104,6 +1104,31 @@ async fn a_repeated_parked_drop_answers_from_its_settled_row_after_the_register_
     writer.write_view().drop_parked_history(&handle, &parked_on, coverage).await.unwrap();
 }
 
+/// The register edit of a park comes after its seal. A register that covers a cut past the head must refuse the park
+/// before the fence, or the head would be Cold with every later wake refused.
+#[tokio::test]
+async fn a_park_below_the_newest_covered_root_is_refused_with_the_head_hot_and_the_writer_serving() {
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "before the park")).await.unwrap();
+    let epoch = writer.authority().unwrap();
+    writer.flush_writer().flush_as(epoch, flush::Trigger::Park).await.unwrap();
+    let hot = handle.head().await.unwrap();
+    CollectionRecords::new(cell.store.as_ref())
+        .write_root_register(DATABASE, epoch.epoch.0, [(writer.state().head.0 + 100, [7; 32])], None).await.unwrap();
+
+    let refused = writer.seat_lifecycle().park_cold().await.unwrap_err();
+    assert_eq!(refused.code, rtdb_reclaim_ledger::errors::ROOT_REGRESSED);
+    let head = handle.head().await.unwrap();
+    assert!(matches!(head.value, Head::Hot { .. }));
+    assert_eq!(head.value.segment().map(|segment| segment.id), hot.value.segment().map(|segment| segment.id));
+    writer.apply_transaction(&put(2, 2, "after the refusal")).await.unwrap();
+}
+
 #[tokio::test]
 async fn a_reopening_writer_whose_drop_of_the_parked_segment_fails_admits_nothing() {
     let cell = Cell::new();

@@ -223,6 +223,7 @@ The command never credits an edit from an equal decoded register.
 No edit lowers the newest covered cut: `RootRegister::keeps_newest` compares the two newest entries, and `edit_roots` refuses the write with `rtdb/root-regressed` before it is sent.
 A takeover carries every sealed entry itself and every logged one through its replay, and a park's seal ends at or past every applied record, so neither meets the refusal while the log keeps what it acknowledged.
 A refused takeover fails to open and withdraws its writer. Only disposal removes a register.
+A park asks the same question through `CollectionRecords::admit_park` before it fences its segment, since its own edit follows the seal: a refusal there leaves the head Hot, the log in place and the writer admitting again.
 A caller names its writer epoch with `rtdb_log::AppendAuthority`, which other crates obtain only from an observed head or from the head a seal replaces.
 A fenced writer still holds the lower epoch it installed, so the register compares the epoch on every pass.
 `WriterRoots` carries the history, newest root, proposed upload and required positions of one opened writer, so an edit cannot combine two openings.
