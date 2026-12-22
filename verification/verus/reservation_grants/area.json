@@ -1,0 +1,115 @@
+{
+  "summary": "What the reservation book holds after a record and what it holds when it is read back from an image. fold, the one edit of the book on the writer and on every replaying node, keeps the book sound: every turn at or below the sequence floor and above the restore fence, every conflict redeemed by one turn and every turn by one conflict, and a live redeemed turn with the holder, lapse and charge of its receipt. reopened answers from the lists of an image exactly the sound book they were made from, and any book it answers is sound. So a node that opens from an image and folds the later records holds the turns and receipts of a node that folded the whole log, and a grant stands while its conflict can be redeemed or its turn is live. Premises: the ordered maps of the book are maps that list each entry once, retain keeps what its closure keeps, and the snapshot codec returns the lists it was given.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/reservation.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "grants",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::grants::is_fenced": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+    "proof::grants::fold": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+    "proof::grants::same_redeemed": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+    "proof::grants::rebuilt": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+    "proof::grants::saved_turn": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+    "proof::grants::reopened": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+    "proof::laws::one_step": "verification/verus/reservation_grants/laws.rs",
+    "proof::laws::every_step": "verification/verus/reservation_grants/laws.rs",
+    "proof::laws::in_two_parts": "verification/verus/reservation_grants/laws.rs",
+    "proof::laws::every_grant_is_read_back": "verification/verus/reservation_grants/laws.rs",
+    "proof::laws::a_grant_stands": "verification/verus/reservation_grants/laws.rs"
+  },
+  "controls": {
+    "one-turn-two-conflicts": {
+      "defect": "A second conflict redeems a turn that an earlier one redeemed, so no reader opens the next image.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+          "find": " || book.redeemed(sequence) { return false; }",
+          "replace": " { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+          "function": "fold",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "receipts-never-leave": {
+      "defect": "A grant drops no receipt, so the book grows for as long as the database lives.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+          "find": "            book.forget(closed);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+          "function": "fold",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a-fenced-turn-lives": {
+      "defect": "The newest turn that a restore ended is live again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+          "find": "Some(through) => sequence <= through, None => false }\n}",
+          "replace": "Some(through) => sequence < through, None => false }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+          "function": "is_fenced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a-charge-is-lost": {
+      "defect": "A turn read back from an image loses the charge of its grant.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+          "find": "        if live { book.charge(sequence, receipt.lease_micros); }\n",
+          "replace": "        let _ = live;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+          "function": "reopened",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an-image-drops-a-receipt": {
+      "defect": "A receipt that the image lists is not recorded, so its conflict can be granted again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+          "find": "        book.record(conflict, receipt);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+          "function": "reopened",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

@@ -242,6 +242,10 @@
 -- Authenticated admission and retained decode share the positioned operation rules.
 -- The dedicated register checkpoints its live turns, redemptions, sequence floor and restore fence in rtdb.fold.DedicatedTurnSnapshot.
 -- A finished turn cannot be reissued after reopening a checkpoint because the checkpoint retains its sequence floor.
+-- A redemption receipt stays while its conflict can be redeemed or its turn is live. A later grant drops the receipt of an ended turn whose conflict was decided below the raised history floor or in an incarnation that a restore ended.
+-- The register's checkpoint section holds at most 16 MiB. A grant that would exceed it is refused as exhausted reservation stock before it is appended. The message names the receipts and says that the policy's turn limit is not the cause.
+-- A database whose history floor does not rise keeps every receipt and in the end refuses new turns.
+-- A root is read back as an opener reads it before a page of it is stored. A root that this build cannot open is refused, and the writer keeps its last root and its log.
 -- An absent reservation register emits no checkpoint section.
 -- A writer records the end of every stored turn that lapsed before it cuts a root: before the FlushCut of a flush, and in the opening of a head checkpoint or a park.
 -- A flush with nothing to cut publishes a catalog root where the newest root still holds a lapsed turn, so a quiet writer drops it as well.

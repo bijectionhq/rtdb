@@ -8,6 +8,22 @@ use rtdb_history::{Entry, Section};
 use rtdb_value::{error::{Anomaly, Result}, schema::{Framed, Schema, SchemaId}, timestamp::Timestamp};
 
 use crate::proto;
+use grants::{Book, Edit};
+
+pub(crate) mod grants;
+
+pub use grants::{LiveReservation, ReservationRedemption};
+
+/// The most bytes of the book's snapshot: [`ReservationSnapshot`] reads no longer one, so [`ReservationRegister::folded`]
+/// takes no grant that would make one.
+const MAX_SNAPSHOT_BYTES: u64 = 16 << 20;
+/// No less than a receipt takes in a snapshot: four integers of up to eleven bytes, two digests of 34 and the entry's own
+/// tag and length.
+const RECEIPT_BYTES: u64 = 128;
+/// No less than a live turn takes in a snapshot next to its footprint.
+const TURN_BYTES: u64 = 96;
+/// No less than the sequence floor and the restore fence take in a snapshot.
+const BOOK_BYTES: u64 = 96;
 
 /// The reservation journal carried by the head, independently of placement.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -17,8 +33,11 @@ pub struct ReservationRegister {
     /// and honours the tickets the old one issued.
     reservations: Arc<BTreeMap<u64, LiveReservation>>,
     through_sequence: u64,
-    /// Granted redemptions survive the end of their turn, so reopening a checkpoint cannot revive a consumed conflict.
+    /// Granted redemptions survive the end of their turn, so reopening a checkpoint cannot revive a consumed conflict. One
+    /// goes with a later grant once its conflict can no longer be redeemed ([`Self::folded`]).
     reservation_redemptions: Arc<BTreeMap<rtdb_typed::reservation::ConflictId, ReservationRedemption>>,
+    /// The turns of `reservation_redemptions`.
+    redeemed_turns: Arc<BTreeSet<u64>>,
     /// The newest in-place restore that fenced home's book (SHARD-v2 R60 §3, "Reservation book"): the restore's own fold lapses
     /// every live turn and every turn at or below its `through`, live, settled or lapsed, belongs to an incarnation it ended.
     /// Folded at the `Restored` itself on every replay of a placed database, so a home that takes over refuses every pre-restore
@@ -26,30 +45,10 @@ pub struct ReservationRegister {
     reservation_fence: Option<rtdb_typed::reservation::RestoreFence>,
 }
 
-/// A live turn's holder, lapse and canonical guard footprint.
-/// `Ended` and `Lapsed` events remove the turn from the live register.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LiveReservation {
-    pub principal: [u8; 32],
-    pub lapse: i64,
-    pub footprint: Vec<u8>,
-    lease_micros: Option<u64>,
-}
-
 impl LiveReservation {
     /// The lease this turn was charged at its grant (SHARD-v2 R40), which it holds of both stocks while it lives; `None` for a
     /// turn recorded `Reserved`, which holds what remains of its lease.
     pub fn lease_micros(&self) -> Option<u64> { self.lease_micros }
-}
-
-/// A durable grant receipt, with its original charge of one reservation and `lease_micros` of lease time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ReservationRedemption {
-    pub sequence: u64,
-    pub lapse: i64,
-    pub lease_micros: u64,
-    /// The principal the grant was issued to; `None` for a receipt that predates the field, which is never replayed.
-    pub principal: Option<[u8; 32]>,
 }
 
 impl ReservationRedemption {
@@ -77,62 +76,58 @@ pub enum RedemptionState {
 }
 
 impl ReservationRegister {
-    /// Folds the `Reservation` event for the turn `sequence` (SHARD-v2 R40). A `Reserved` holds the turn; one the register holds
-    /// already keeps its first record, so a repeated record changes nothing. An `Ended` or a `Lapsed` of a turn the register does not
-    /// hold changes nothing either: the turn was ended already, or its `Reserved` is below a root the register restored from. A turn
-    /// has a sequence above 0, a footprint within [`rtdb_typed::reservation::MAX_FOOTPRINT_BYTES`] and a lapse that is a time.
-    pub(super) fn fold(&mut self, record: &ReservationRecord) -> Result<()> {
-        let sequence = record.sequence;
-        if sequence == 0 {
-            return Err(invalid("A dedicated turn requires a sequence above zero"));
-        }
-        match &record.event {
+    /// This book after the `Reservation` event `record` (SHARD-v2 R40), as [`grants::fold`] says. A turn has a sequence above
+    /// 0, a footprint within [`rtdb_typed::reservation::MAX_FOOTPRINT_BYTES`] and a lapse that is a time. A conflict decided
+    /// below `closed` can no longer be redeemed. The writer asks this before it appends a grant, so no replay refuses one.
+    pub(super) fn folded(&self, record: &ReservationRecord, closed: u64) -> Result<Self> {
+        use rtdb_typed::reservation::{ConflictId, Footprint, MAX_FOOTPRINT_BYTES};
+
+        let edit = match &record.event {
             ReservationEvent::Reserved { principal, lapse, footprint } => {
-                if footprint.len() as u64 > rtdb_typed::reservation::MAX_FOOTPRINT_BYTES {
-                    return Err(Anomaly::from_code(crate::errors::RESERVATION_INVALID,
-                        "A reservation has a sequence above 0 and a footprint within its byte budget"));
+                if footprint.len() as u64 > MAX_FOOTPRINT_BYTES {
+                    return Err(invalid("A reservation has a footprint within its byte budget"));
                 }
-                // A turn issued before a restore whose record lands after it is never live (SHARD-v2 R60 §3).
-                if !self.fenced(sequence) {
-                    Arc::make_mut(&mut self.reservations).entry(sequence).or_insert_with(|| LiveReservation {
-                        principal: *principal, lapse: *lapse, footprint: footprint.clone(), lease_micros: None,
-                    });
-                }
+                Edit::Reserved { principal: *principal, lapse: *lapse, footprint: footprint.clone() }
             }
             ReservationEvent::Redeemed { principal, lapse, footprint, predecessor, attempt, lease_micros } => {
-                use rtdb_typed::reservation::{ConflictId, Footprint, MAX_FOOTPRINT_BYTES};
-
-                let conflict = ConflictId { predecessor: *predecessor, attempt: *attempt };
-                let receipt = ReservationRedemption { sequence, lapse: *lapse, lease_micros: *lease_micros, principal: Some(*principal) };
-                if let Some(granted) = self.reservation_redemptions.get(&conflict) {
-                    return if *granted == receipt { Ok(()) } else {
-                        Err(Anomaly::from_code(crate::errors::RESERVATION_INVALID, "A conflict can fund only its first reservation"))
-                    };
-                }
-                if *lease_micros == 0 || self.reservations.contains_key(&sequence)
-                    || footprint.len() as u64 > MAX_FOOTPRINT_BYTES
+                if footprint.len() as u64 > MAX_FOOTPRINT_BYTES
                     || !Footprint::decode_all(footprint).is_ok_and(|footprint| !footprint.is_empty())
                 {
-                    return Err(Anomaly::from_code(crate::errors::RESERVATION_INVALID, "A redemption requires a fresh turn, a positive lease and an encoded footprint"));
+                    return Err(invalid("A redemption requires an encoded footprint within its byte budget"));
                 }
-                Arc::make_mut(&mut self.reservation_redemptions).insert(conflict, receipt);
-                // The conflict is consumed either way; a turn issued before a restore is never live (SHARD-v2 R60 §3).
-                if !self.fenced(sequence) {
-                    Arc::make_mut(&mut self.reservations).insert(sequence, LiveReservation {
-                        principal: *principal, lapse: *lapse, footprint: footprint.clone(), lease_micros: Some(*lease_micros),
-                    });
+                Edit::Redeemed {
+                    conflict: ConflictId { predecessor: *predecessor, attempt: *attempt }, principal: *principal,
+                    lapse: *lapse, footprint: footprint.clone(), lease_micros: *lease_micros,
                 }
             }
-            ReservationEvent::Ended | ReservationEvent::Lapsed => {
-                Arc::make_mut(&mut self.reservations).remove(&sequence);
-            }
+            ReservationEvent::Ended | ReservationEvent::Lapsed => Edit::Ended,
+        };
+        let mut next = self.clone();
+        let mut through = next.through_sequence;
+        if !grants::fold(&mut next, &mut through, self.fenced_through(), closed, record.sequence, edit, |a, b| a == b) {
+            return Err(invalid("A turn has a sequence above 0, and a conflict redeems one fresh turn once under a positive lease"));
         }
-        self.through_sequence = self.through_sequence.max(sequence);
-        Ok(())
+        next.through_sequence = through;
+        if next.snapshot_bytes() > MAX_SNAPSHOT_BYTES {
+            use rtdb_value::error::{ConflictKind, Kind, ReservationStock, ReservationStockExhaustion};
+
+            return Err(Anomaly::from_code(
+                Kind::Conflict(ConflictKind::ReservationStockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count })).code(),
+                format!("The reservation book is as large as a root can carry: {} receipts and {} live turns. This is not the policy's limit on turns. A receipt stays while its conflict can be redeemed, at or above position {closed}, so the book shrinks when the history floor rises",
+                    next.reservation_redemptions.len(), next.reservations.len()),
+            ));
+        }
+        Ok(next)
     }
 
-    /// Whether the turn `sequence` was issued in an incarnation a restore ended (SHARD-v2 R60 §3).
-    fn fenced(&self, sequence: u64) -> bool { self.reservation_fence.is_some_and(|fence| sequence <= fence.through) }
+    /// No less than the encoded length of [`Self::snapshot`].
+    fn snapshot_bytes(&self) -> u64 {
+        let turns: u64 = self.reservations.values().map(|turn| TURN_BYTES + turn.footprint.len() as u64).sum();
+        BOOK_BYTES + turns + RECEIPT_BYTES * self.reservation_redemptions.len() as u64
+    }
+
+    /// The highest turn that a restore ended.
+    fn fenced_through(&self) -> Option<u64> { self.reservation_fence.map(|fence| fence.through) }
 
     /// Lapses live turns and fences all sequences the placed runtime could have issued (SHARD-v2 R60 §3).
     pub(super) fn fence(&mut self, marker: u64, cap: u64, cap_time: Option<i64>, issued_floor: u64) {
@@ -269,41 +264,32 @@ impl ReservationRegister {
     fn from_snapshot(snapshot: proto::DedicatedTurnSnapshot) -> Result<Self> {
         let field = |name| invalid(format!("The reservation snapshot requires {name}"));
         let through_sequence = snapshot.through_sequence.ok_or_else(|| field("the recorded sequence floor"))?;
-        let mut reservations = BTreeMap::<u64, LiveReservation>::new();
+        let mut turns = Vec::with_capacity(snapshot.turns.len());
         for entry in snapshot.turns {
-            let sequence = entry.sequence.filter(|sequence| (1..=through_sequence).contains(sequence)).ok_or_else(|| field("a reservation's sequence above 0"))?;
             let turn = LiveReservation {
                 principal: entry.principal.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| field("a 32-byte reservation principal"))?,
                 lapse: entry.lapse.ok_or_else(|| field("a reservation's lapse"))?,
                 footprint: entry.footprint.ok_or_else(|| field("a reservation's footprint"))?,
                 lease_micros: None,
             };
-            if turn.footprint.len() as u64 > rtdb_typed::reservation::MAX_FOOTPRINT_BYTES || reservations.insert(sequence, turn).is_some() {
-                return Err(invalid("A reservation is held once, within its footprint's byte budget"));
+            if turn.footprint.len() as u64 > rtdb_typed::reservation::MAX_FOOTPRINT_BYTES {
+                return Err(invalid("A reservation is held within its footprint's byte budget"));
             }
+            turns.push((entry.sequence.ok_or_else(|| field("a reservation's sequence"))?, turn));
         }
-        let mut reservation_redemptions = BTreeMap::new();
-        let mut redeemed_turns = BTreeSet::new();
+        let mut receipts = Vec::with_capacity(snapshot.redemptions.len());
         for entry in snapshot.redemptions {
             let conflict = rtdb_typed::reservation::ConflictId {
                 predecessor: entry.predecessor.ok_or_else(|| field("a redemption's predecessor"))?,
                 attempt: entry.attempt.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| field("a 32-byte redemption attempt"))?,
             };
             let receipt = ReservationRedemption {
-                sequence: entry.sequence.filter(|sequence| (1..=through_sequence).contains(sequence)).ok_or_else(|| field("a redemption's sequence above 0"))?,
+                sequence: entry.sequence.ok_or_else(|| field("a redemption's sequence"))?,
                 lapse: entry.lapse.ok_or_else(|| field("a redemption's lapse"))?,
-                lease_micros: entry.lease_micros.filter(|lease| *lease > 0).ok_or_else(|| field("a redemption's positive lease"))?,
+                lease_micros: entry.lease_micros.ok_or_else(|| field("a redemption's lease"))?,
                 principal: entry.principal.map(|bytes| bytes.try_into().map_err(|_| field("a 32-byte redemption principal"))).transpose()?,
             };
-            if !redeemed_turns.insert(receipt.sequence) || reservation_redemptions.insert(conflict, receipt).is_some() {
-                return Err(invalid("A conflict and its turn can be redeemed only once"));
-            }
-            if let Some(turn) = reservations.get_mut(&receipt.sequence) {
-                if turn.lapse != receipt.lapse || Some(turn.principal) != receipt.principal {
-                    return Err(invalid("A redeemed turn keeps its original holder and lapse"));
-                }
-                turn.lease_micros = Some(receipt.lease_micros);
-            }
+            receipts.push((conflict, receipt));
         }
         let reservation_fence = snapshot.fence.map(|fence| Ok::<_, Anomaly>(rtdb_typed::reservation::RestoreFence {
             through: fence.through.filter(|through| *through <= through_sequence).ok_or_else(|| field("a reservation fence's sequence"))?,
@@ -311,15 +297,50 @@ impl ReservationRegister {
             cap: fence.cap.ok_or_else(|| field("a reservation fence's cut"))?,
             cap_time: fence.cap_time,
         })).transpose()?;
-        if reservation_fence.is_some_and(|fence| reservations.keys().next().is_some_and(|&first| first <= fence.through)) {
-            return Err(invalid("No live reservation lies at or below the restore fence"));
+        let book = Self { through_sequence, reservation_fence, ..Self::default() };
+        let fence = book.fenced_through();
+        grants::reopened(book, through_sequence, fence, turns, receipts, |a, b| a == b).ok_or_else(|| invalid(
+            "A turn is held once, above the restore fence and at or below the sequence floor, and a conflict redeems one turn once, under a positive lease, with the turn's holder and lapse",
+        ))
+    }
+}
+
+impl Book<rtdb_typed::reservation::ConflictId, [u8; 32], Vec<u8>> for ReservationRegister {
+    fn turn(&self, sequence: u64) -> Option<&LiveReservation> { self.reservations.get(&sequence) }
+
+    fn receipt(&self, conflict: &rtdb_typed::reservation::ConflictId) -> Option<&ReservationRedemption> {
+        self.reservation_redemptions.get(conflict)
+    }
+
+    fn redeemed(&self, sequence: u64) -> bool { self.redeemed_turns.contains(&sequence) }
+
+    fn hold(&mut self, sequence: u64, turn: LiveReservation) { Arc::make_mut(&mut self.reservations).insert(sequence, turn); }
+
+    fn end(&mut self, sequence: u64) { Arc::make_mut(&mut self.reservations).remove(&sequence); }
+
+    fn record(&mut self, conflict: rtdb_typed::reservation::ConflictId, receipt: ReservationRedemption) {
+        Arc::make_mut(&mut self.redeemed_turns).insert(receipt.sequence);
+        if let Some(replaced) = Arc::make_mut(&mut self.reservation_redemptions).insert(conflict, receipt)
+            && replaced.sequence != receipt.sequence
+        {
+            Arc::make_mut(&mut self.redeemed_turns).remove(&replaced.sequence);
         }
-        Ok(Self {
-            reservations: Arc::new(reservations),
-            through_sequence,
-            reservation_redemptions: Arc::new(reservation_redemptions),
-            reservation_fence,
-        })
+    }
+
+    fn charge(&mut self, sequence: u64, lease_micros: u64) {
+        if let Some(turn) = Arc::make_mut(&mut self.reservations).get_mut(&sequence) {
+            turn.lease_micros = Some(lease_micros);
+        }
+    }
+
+    fn forget(&mut self, closed: u64) {
+        let turns = &self.reservations;
+        let redeemed = Arc::make_mut(&mut self.redeemed_turns);
+        Arc::make_mut(&mut self.reservation_redemptions).retain(|conflict, receipt| {
+            let kept = conflict.predecessor >= closed || turns.contains_key(&receipt.sequence);
+            if !kept { redeemed.remove(&receipt.sequence); }
+            kept
+        });
     }
 }
 
@@ -333,7 +354,7 @@ impl Schema for ReservationSnapshot {
     fn encode(&self) -> Result<Vec<u8>> { Ok(self.0.encode_to_vec()) }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() > 16 << 20 {
+        if bytes.len() as u64 > MAX_SNAPSHOT_BYTES {
             return Err(invalid("The reservation snapshot is over its byte budget"));
         }
         let snapshot = proto::DedicatedTurnSnapshot::decode(bytes).map_err(|error| invalid(error.to_string()))?;
@@ -353,9 +374,7 @@ mod tests {
     use super::*;
 
     fn folded(register: &ReservationRegister, record: &ReservationRecord) -> Result<ReservationRegister> {
-        let mut next = register.clone();
-        next.fold(record)?;
-        Ok(next)
+        register.folded(record, 0)
     }
 
     fn reopen(register: &ReservationRegister) -> ReservationRegister {
@@ -372,7 +391,7 @@ mod tests {
             families: Default::default(), valid: ValidSelect::All, filter: None,
         });
         let mut restored = folded(&ReservationRegister::default(), &reserved(3, 900)).unwrap();
-        restored.fold(&reserved(4, 950)).unwrap();
+        restored = restored.folded(&reserved(4, 950), 0).unwrap();
         restored.fence(40, 30, Some(300), 9);
         let fence = RestoreFence { through: 9, marker: 40, cap: 30, cap_time: Some(300) };
         assert_eq!(restored.reservation_fence(), Some(fence), "the fence covers the lease bound, above every issued sequence");
@@ -403,20 +422,79 @@ mod tests {
         ReservationRecord { sequence, event: ReservationEvent::Reserved { principal: [1; 32], lapse, footprint: vec![9, 9] } }
     }
 
+    fn redeemed(sequence: u64, predecessor: u64, footprint: &[u8]) -> ReservationRecord {
+        ReservationRecord { sequence, event: ReservationEvent::Redeemed {
+            principal: [1; 32], lapse: 900, footprint: footprint.to_vec(), predecessor, attempt: [4; 32], lease_micros: 300,
+        } }
+    }
+
+    fn guarded(name: &str) -> Vec<u8> {
+        use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName, reservation::Footprint};
+
+        Footprint::encode_all(&[Footprint::Predicate(Predicate {
+            table: TableName::new("app", name).unwrap(), places: [b"one".to_vec()].into(),
+            families: Default::default(), valid: ValidSelect::All, filter: None,
+        })]).unwrap()
+    }
+
+    /// A root that names a full book must open, so the book refuses the grant that a root could not carry.
+    #[test]
+    fn a_book_takes_no_more_than_a_root_carries() {
+        let mut book = ReservationRegister::default();
+        let refused = loop {
+            let sequence = book.through_sequence + 1;
+            let event = ReservationEvent::Reserved { principal: [1; 32], lapse: 900, footprint: vec![7; 1 << 20] };
+            match book.folded(&ReservationRecord { sequence, event }, 0) {
+                Ok(next) => book = next,
+                Err(refused) => break refused,
+            }
+        };
+        assert!(refused.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReservationStockExhausted(
+            rtdb_value::error::ReservationStockExhaustion { stock: rtdb_value::error::ReservationStock::Count },
+        ))));
+        assert_eq!(book.reservations().count(), 15);
+        assert!(book.snapshot().unwrap().unwrap().bytes().len() as u64 <= book.snapshot_bytes());
+        assert_eq!(reopen(&book), book);
+    }
+
+    /// The writer refuses a conflict below `closed` before it asks the book, so its receipt goes. One whose turn is live
+    /// stays, because an image has the turn's charge from it alone.
+    #[test]
+    fn a_grant_drops_the_receipts_that_no_redemption_can_ask_for() {
+        use rtdb_typed::reservation::ConflictId;
+
+        let footprint = guarded("events");
+        let conflict = |predecessor| ConflictId { predecessor, attempt: [4; 32] };
+        let mut book = ReservationRegister::default();
+        for sequence in [3, 5, 7] {
+            book = book.folded(&redeemed(sequence, sequence - 1, &footprint), 0).unwrap();
+        }
+        for sequence in [3, 7] {
+            book = book.folded(&ReservationRecord { sequence, event: ReservationEvent::Ended }, 0).unwrap();
+        }
+        let book = book.folded(&redeemed(9, 8, &footprint), 6).unwrap();
+        assert!(book.reservation_redemption(conflict(2)).is_none());
+        assert!(book.reservation_redemption(conflict(4)).is_some(), "its turn is live");
+        assert!(book.reservation_redemption(conflict(6)).is_some() && book.reservation_redemption(conflict(8)).is_some());
+        assert_eq!(reopen(&book), book);
+        assert!(book.folded(&redeemed(7, 9, &footprint), 6).is_err(), "a turn is redeemed once, also after it ended");
+        assert_eq!(book.folded(&reserved(3, 900), 6).unwrap(), book, "a turn that ended does not come back");
+    }
+
     #[test]
     fn the_reservation_book_folds_once_ends_with_its_turn_and_round_trips_a_snapshot() {
         let empty = ReservationRegister::default();
         assert!(empty.snapshot().unwrap().is_none());
         let mut held = folded(&empty, &reserved(3, 900)).unwrap();
-        held.fold(&reserved(4, 950)).unwrap();
+        held = held.folded(&reserved(4, 950), 0).unwrap();
         assert_eq!(held.reservations().map(|(sequence, turn)| (sequence, turn.lapse)).collect::<Vec<_>>(), [(3, 900), (4, 950)]);
         let again = folded(&held, &reserved(3, 1)).unwrap();
         assert_eq!(again, held, "a repeated record keeps the first");
         let decoded = reopen(&held);
         assert_eq!(decoded, held, "the live turns survive a restart from a root");
         let mut ended = held;
-        ended.fold(&ReservationRecord { sequence: 3, event: ReservationEvent::Ended }).unwrap();
-        ended.fold(&ReservationRecord { sequence: 4, event: ReservationEvent::Lapsed }).unwrap();
+        ended = ended.folded(&ReservationRecord { sequence: 3, event: ReservationEvent::Ended }, 0).unwrap();
+        ended = ended.folded(&ReservationRecord { sequence: 4, event: ReservationEvent::Lapsed }, 0).unwrap();
         assert_eq!(ended.reservations().count(), 0, "an end and a lapse remove their turns");
         assert_eq!(folded(&ended, &ReservationRecord { sequence: 3, event: ReservationEvent::Ended }).unwrap(), ended);
         assert_eq!(folded(&empty, &reserved(0, 900)).unwrap_err().code, crate::errors::RESERVATION_INVALID);
@@ -491,8 +569,8 @@ mod tests {
         use rtdb_typed::reservation::{Refusal, Ticket};
 
         let mut register = folded(&ReservationRegister::default(), &reserved(3, 900)).unwrap();
-        register.fold(&reserved(5, 950)).unwrap();
-        register.fold(&reserved(8, 990)).unwrap();
+        register = register.folded(&reserved(5, 950), 0).unwrap();
+        register = register.folded(&reserved(8, 990), 0).unwrap();
         assert!(register.lapsed_turns(Timestamp(899), 0).next().is_none(), "a live turn keeps its place in the order");
         assert_eq!(register.lapsed_turns(Timestamp(950), 0).collect::<Vec<_>>(), [3, 5], "a turn ends at its lapse");
         assert_eq!(register.lapsed_turns(Timestamp(899), 5).collect::<Vec<_>>(), [3, 5], "a restore ended every earlier turn");
@@ -500,7 +578,7 @@ mod tests {
 
         let lapsed: Vec<_> = register.lapsed_turns(Timestamp(950), 0).collect();
         for sequence in lapsed {
-            register.fold(&ReservationRecord { sequence, event: ReservationEvent::Lapsed }).unwrap();
+            register = register.folded(&ReservationRecord { sequence, event: ReservationEvent::Lapsed }, 0).unwrap();
         }
         let reopened = reopen(&register);
         assert!(!reopened.holds_turn_from(7) && reopened.holds_turn_from(8));
@@ -513,7 +591,7 @@ mod tests {
     #[test]
     fn a_finished_turn_keeps_its_sequence_floor_across_reopen() {
         let mut register = folded(&ReservationRegister::default(), &reserved(3, 900)).unwrap();
-        register.fold(&ReservationRecord { sequence: 3, event: ReservationEvent::Ended }).unwrap();
+        register = register.folded(&ReservationRecord { sequence: 3, event: ReservationEvent::Ended }, 0).unwrap();
         let book = reopen(&register).reservation_book(0);
         assert!(book.is_empty());
         assert_eq!(book.sequence(), 3);

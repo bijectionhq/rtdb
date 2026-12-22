@@ -252,13 +252,13 @@
       ],
       "require": {
         "the single-log book considers only current-incarnation reservations": "(?s)pub fn reopen_local_book\\(&self, now: Timestamp, incarnation: u64\\).*?let mut book = self\\.reservation_book\\(0\\);.*?if sequence > incarnation && live\\.lapse > now\\.0",
-        "checkpointed live redemptions restore their full charge and elapsed turns spend no stock": "(?s)pub fn reservation_charges\\(.*?filter\\(move \\|\\(sequence, turn\\)\\| \\*sequence > incarnation && turn\\.lapse > now\\.0\\).*?lease_micros: turn\\.lease_micros\\.unwrap_or.*?for entry in snapshot\\.redemptions.*?turn\\.lease_micros = Some\\(receipt\\.lease_micros\\);",
-        "a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens": "(?s)if let Some\\(granted\\) = self\\.reservation_redemptions\\.get\\(&conflict\\) \\{\\s*return if \\*granted == receipt \\{ Ok\\(\\(\\)\\) \\} else \\{.*?Arc::make_mut\\(\\&mut self\\.reservation_redemptions\\)\\.insert\\(conflict, receipt\\);.*?Arc::make_mut\\(\\&mut self\\.reservations\\)\\.insert\\(sequence, LiveReservation.*?redemptions: self\\.reservation_redemptions\\.iter\\(\\)\\.map\\(.*?for entry in snapshot\\.redemptions.*?reservations: Arc::new\\(reservations\\),\\s*through_sequence,\\s*reservation_redemptions: Arc::new\\(reservation_redemptions\\),\\s*reservation_fence,",
-        "the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)": "(?s)pub fn grant\\(&self, database: \\[u8; 16\\]\\).*?Ticket::new\\(database, self\\.sequence, lapse\\).*?lease_micros: self\\.lease_micros.*?principal: Some\\(\\*principal\\) \\};.*?pub fn redemption_state\\(.*?None if self\\.redeemed_by_another_attempt\\(conflict, principal\\) => RedemptionState::Refused,\\s*None => RedemptionState::Fresh,\\s*Some\\(receipt\\) if receipt\\.principal == Some\\(principal\\) => RedemptionState::Replay\\(\\*receipt\\),\\s*Some\\(_\\) => RedemptionState::Refused,.*?fn redeemed_by_another_attempt\\(.*?range\\(at\\(\\[0; 32\\]\\)\\.\\.=at\\(\\[u8::MAX; 32\\]\\)\\)\\.any\\(\\|\\(_, receipt\\)\\| receipt\\.principal == Some\\(principal\\)\\)",
-        "a reserve holds its turn once, keeping its first record (SHARD-v2 R40)": "Arc::make_mut\\(\\&mut self\\.reservations\\)\\.entry\\(sequence\\)\\.or_insert_with\\(",
-        "an end or a lapse removes the turn (SHARD-v2 R40)": "ReservationEvent::Ended \\| ReservationEvent::Lapsed => \\{\\s*Arc::make_mut\\(\\&mut self\\.reservations\\)\\.remove\\(&sequence\\);",
+        "checkpointed live redemptions restore their full charge and elapsed turns spend no stock": "(?s)pub fn reservation_charges\\(.*?filter\\(move \\|\\(sequence, turn\\)\\| \\*sequence > incarnation && turn\\.lapse > now\\.0\\).*?lease_micros: turn\\.lease_micros\\.unwrap_or.*?for entry in snapshot\\.redemptions.*?grants::reopened\\(book, through_sequence, fence, turns, receipts, \\|a, b\\| a == b\\).*?turn\\.lease_micros = Some\\(lease_micros\\);",
+        "a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens": "(?s)grants::fold\\(&mut next, &mut through, self\\.fenced_through\\(\\), closed, record\\.sequence, edit, \\|a, b\\| a == b\\).*?redemptions: self\\.reservation_redemptions\\.iter\\(\\)\\.map\\(.*?for entry in snapshot\\.redemptions.*?receipts\\.push\\(\\(conflict, receipt\\)\\);.*?grants::reopened\\(book, through_sequence, fence, turns, receipts, .*?self\\.reservation_redemptions\\.get\\(conflict\\).*?Arc::make_mut\\(&mut self\\.reservation_redemptions\\)\\.insert\\(conflict, receipt\\).*?let kept = conflict\\.predecessor >= closed \\|\\| turns\\.contains_key\\(&receipt\\.sequence\\);",
+        "the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)": "(?s)pub fn grant\\(&self, database: \\[u8; 16\\]\\).*?Ticket::new\\(database, self\\.sequence, lapse\\).*?lease_micros: self\\.lease_micros.*?attempt: \\*attempt \\}, principal: \\*principal,.*?pub fn redemption_state\\(.*?None if self\\.redeemed_by_another_attempt\\(conflict, principal\\) => RedemptionState::Refused,\\s*None => RedemptionState::Fresh,\\s*Some\\(receipt\\) if receipt\\.principal == Some\\(principal\\) => RedemptionState::Replay\\(\\*receipt\\),\\s*Some\\(_\\) => RedemptionState::Refused,.*?fn redeemed_by_another_attempt\\(.*?range\\(at\\(\\[0; 32\\]\\)\\.\\.=at\\(\\[u8::MAX; 32\\]\\)\\)\\.any\\(\\|\\(_, receipt\\)\\| receipt\\.principal == Some\\(principal\\)\\)",
+        "a reserve holds its turn once, keeping its first record (SHARD-v2 R40)": "Edit::Reserved \\{ principal: \\*principal, lapse: \\*lapse, footprint: footprint\\.clone\\(\\) \\}[\\s\\S]+?grants::fold\\(&mut next, [\\s\\S]+?fn hold\\(&mut self, sequence: u64, turn: LiveReservation\\) \\{ Arc::make_mut\\(&mut self\\.reservations\\)\\.insert\\(sequence, turn\\); \\}",
+        "an end or a lapse removes the turn (SHARD-v2 R40)": "ReservationEvent::Ended \\| ReservationEvent::Lapsed => Edit::Ended,[\\s\\S]+?fn end\\(&mut self, sequence: u64\\) \\{ Arc::make_mut\\(&mut self\\.reservations\\)\\.remove\\(&sequence\\); \\}",
         "a snapshot carries the live turns (SHARD-v2 R40)": "turns: self\\.reservations\\.iter\\(\\)\\.map\\(\\|\\(&sequence, turn\\)\\| proto::ReservationEntry \\{",
-        "a snapshot restores the live turns into the reservation journal (SHARD-v2 R40)": "(?s)for entry in snapshot\\.turns \\{.*?reservations\\.insert\\(sequence, turn\\)\\.is_some\\(\\).*?Ok\\(Self \\{\\s*reservations: Arc::new\\(reservations\\),\\s*through_sequence,\\s*reservation_redemptions: Arc::new\\(reservation_redemptions\\),\\s*reservation_fence,"
+        "a snapshot restores the live turns into the reservation journal (SHARD-v2 R40)": "(?s)for entry in snapshot\\.turns \\{.*?turns\\.push\\(\\(entry\\.sequence.*?grants::reopened\\(book, through_sequence, fence, turns, receipts, "
       }
     },
     {
@@ -345,8 +345,8 @@
       ],
       "require": {
         "a placed database's restore lapses every live turn and fences every sequence it could have issued, at the restore itself (SHARD-v2 R60 \u00a73)": "pub\\(super\\) fn fence\\(&mut self, marker: u64, cap: u64, cap_time: Option<i64>, issued_floor: u64\\) \\{\\s*let issued = issued_floor\\.max\\(self\\.through_sequence\\);\\s*self\\.through_sequence = issued;\\s*Arc::make_mut\\(&mut self\\.reservations\\)\\.clear\\(\\);\\s*self\\.reservation_fence = Some\\(rtdb_typed::reservation::RestoreFence \\{ through: issued, marker, cap, cap_time \\}\\);",
-        "a turn issued before a restore whose record lands after it is never live, its conflict still consumed (SHARD-v2 R60 \u00a73)": "fn\\s*fenced\\(\\&self,\\s*sequence:\\s*u64\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.reservation_fence\\.is_some_and\\(\\|fence\\|\\s*sequence\\s*<=\\s*fence\\.through\\)\\s*\\}",
-        "the restore fence round-trips a root and the rebuilt book refuses below it (SHARD-v2 R60 \u00a73)": "if let Some\\(fence\\) = self\\.reservation_fence \\{\\s*book\\.fence\\(fence\\);\\s*\\}[\\s\\S]+?fence: self\\.reservation_fence\\.map\\(\\|fence\\| proto::DedicatedTurnFence \\{\\s*through: Some\\(fence\\.through\\), marker: Some\\(fence\\.marker\\), cap: Some\\(fence\\.cap\\), cap_time: fence\\.cap_time,[\\s\\S]+?let reservation_fence = snapshot\\.fence\\.map\\([\\s\\S]+?if reservation_fence\\.is_some_and\\(\\|fence\\| reservations\\.keys\\(\\)\\.next\\(\\)\\.is_some_and\\(\\|&first\\| first <= fence\\.through\\)\\) \\{[\\s\\S]+?reservation_fence,\\s*\\}\\)"
+        "a turn issued before a restore whose record lands after it is never live, its conflict still consumed (SHARD-v2 R60 \u00a73)": "fn fenced_through\\(&self\\) -> Option<u64> \\{ self\\.reservation_fence\\.map\\(\\|fence\\| fence\\.through\\) \\}",
+        "the restore fence round-trips a root and the rebuilt book refuses below it (SHARD-v2 R60 \u00a73)": "if let Some\\(fence\\) = self\\.reservation_fence \\{\\s*book\\.fence\\(fence\\);\\s*\\}[\\s\\S]+?fence: self\\.reservation_fence\\.map\\(\\|fence\\| proto::DedicatedTurnFence \\{\\s*through: Some\\(fence\\.through\\), marker: Some\\(fence\\.marker\\), cap: Some\\(fence\\.cap\\), cap_time: fence\\.cap_time,[\\s\\S]+?let reservation_fence = snapshot\\.fence\\.map\\([\\s\\S]+?let book = Self \\{ through_sequence, reservation_fence, \\.\\.Self::default\\(\\) \\};\\s*let fence = book\\.fenced_through\\(\\);\\s*grants::reopened\\(book, through_sequence, fence, "
       }
     },
     {
@@ -492,7 +492,8 @@
         "rust/crates/writer/src/pipeline/turns.rs"
       ],
       "require": {
-        "The writer makes the redemption durable before answering its grant": "self\\.writes\\(\\)\\.append_group\\(writer, records\\)\\.await\\?;\\s*Ok\\(grant\\)"
+        "The writer makes the redemption durable before answering its grant": "self\\.writes\\(\\)\\.append_group\\(writer, records\\)\\.await\\?;\\s*Ok\\(grant\\)",
+        "The writer folds its records before it appends them": "judged = judged\\.fold_reservation\\(record\\)\\?;[\\s\\S]+?self\\.writes\\(\\)\\.append_group\\(writer, records\\)\\.await\\?;\\s*Ok\\(grant\\)"
       }
     },
     {
@@ -534,7 +535,23 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "The base register folds and snapshots the dedicated reservation journal": "(?s)sections.extend\\(self\\.1\\.snapshot\\(\\)\\?\\);.*?pub fn fold_reservation\\(.*?next\\.rest\\.1\\.fold\\(record\\)\\?;"
+        "The base register folds and snapshots the dedicated reservation journal": "(?s)sections.extend\\(self\\.1\\.snapshot\\(\\)\\?\\);.*?pub fn fold_reservation\\(.*?next\\.rest\\.1 = self\\.rest\\.1\\.folded\\(record, closed\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/reservation.rs"
+      ],
+      "require": {
+        "A grant that a root could not carry is refused": "if next\\.snapshot_bytes\\(\\) > MAX_SNAPSHOT_BYTES \\{[\\s\\S]+?return Err\\([\\s\\S]+?if bytes\\.len\\(\\) as u64 > MAX_SNAPSHOT_BYTES \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/roots.rs"
+      ],
+      "require": {
+        "Every root is read back before a page of it is stored": "catalog\\.require_delta\\(since, through\\)\\?;\\s*catalog\\.require_openable\\(\\)\\?;\\s*let mut candidate"
       }
     }
   ]

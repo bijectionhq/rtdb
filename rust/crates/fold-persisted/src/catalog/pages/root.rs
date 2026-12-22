@@ -678,6 +678,17 @@ impl BoundedCatalog {
         Ok(())
     }
 
+    /// Reads the head this image records as an opener of its root does, and refuses the image that no opener takes: every
+    /// limit and every rule that a register's reader has holds here, because it is that reader. A writer that recorded more
+    /// than a reader takes keeps its last root and its log.
+    pub(in crate::catalog) fn require_openable(&self) -> Result<()> {
+        let codec = self.store.codec;
+        match self.head_image_with(codec, &codec.inventory()?)? {
+            Some(_) => Ok(()),
+            None => Err(corrupt("A root records the head it was cut from")),
+        }
+    }
+
     /// The pages named since `since`, ending with the top page named for the transaction cut `through` an `RootPublish`
     /// will name. A flush's own `Publish` records lie above its cut, so `at()` may exceed `through`.
     /// Sketch pages are not among them: [`BoundedCatalog::with_sealed_sketches`] stores them first, since the top page

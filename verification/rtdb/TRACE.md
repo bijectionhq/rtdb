@@ -874,6 +874,8 @@ Area `live_install` states what that adds: each table the writes name holds the 
 A group installed at once and the same records installed in parts leave the same rows (`grouped_is_serial`), and the batches of a table take row addresses with no hole and no overlap (`laid`).
 `LiveTable::append_group` puts the batches of a group through one function, `relation::append`. After it the table holds the rows it had, at the addresses they had, and then the rows of every write in order, whichever small neighbours were joined, and a lookup by address reads the row that stands there (`a_row_is_found`).
 The row trie then takes the new addresses, each once (area `trie_insert`).
+Area `reservation_grants` states the same of the reservation book, which a record edits through `grants::fold` and an image restores through `grants::reopened`: opening from an image and folding the later records gives the turns and receipts of the whole log (`every_grant_is_read_back`).
+Its premises are the ordered maps and the snapshot codec. That `ReservationRegister::snapshot` lists the maps, and that the byte bound of a full book holds, are read in the source and tested.
 Its premises are that `IndexBatch::try_join_live_run` makes an Arrow batch with the rows of its inputs in order and that the persistent vector is a sequence. The Rust test `live_index_apply_group_matches_sequential_apply` compares the two ways on real batches.
 It passes `Append::stamp` to `acknowledged::bind`, whose stamp sequence is now a ghost argument rather than a runtime parameter.
 Success requires and suffices for a matching observed end and a nonempty contiguous interval in the selected epoch.

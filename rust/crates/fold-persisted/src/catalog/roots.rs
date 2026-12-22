@@ -470,6 +470,9 @@ pub fn catalog_event(sections: &rtdb_history::Entry) -> Result<Option<CatalogEve
 /// `through`, and returns the root an `RootPublish` with that `through` names with the image it is the root of: `catalog`
 /// holding each sketch page by the digest storing it gave, which is what the root commits to.
 ///
+/// Every root of a writer, a fork, an import and a rebuild is written here, and the first step reads the image back as an
+/// opener does ([`BoundedCatalog::require_openable`]), so no root is stored that this build cannot open.
+///
 /// A validated closed admission can force publication to move past a retired orphan.
 /// An immutable collision, damaged register or exhausted open revision is a hard failure.
 pub async fn write_root(
@@ -479,6 +482,7 @@ pub async fn write_root(
     store: &Arc<UnitStore>,
 ) -> Result<(ObjectRef, BoundedCatalog)> {
     catalog.require_delta(since, through)?;
+    catalog.require_openable()?;
     let mut candidate = catalog.clone();
     let mut inventory = None;
     loop {
@@ -1011,7 +1015,7 @@ mod tests {
             catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
         );
         let registry = rtdb_catalog::TableCatalog::default().with_entries_for([table()]).unwrap();
-        let image = before.with_table_catalog(Arc::new(registry)).unwrap();
+        let image = catalogs.checkpoint(&before.with_table_catalog(Arc::new(registry)).unwrap(), &parent_meta()).unwrap();
         let delta = image.write_delta(&before, Lsn(7)).unwrap();
         let mut objects = delta.objects().unwrap();
         assert!(objects.len() >= 2);
@@ -1021,6 +1025,37 @@ mod tests {
         catalogs.store.put_unit(&UnitName::new(key).unwrap(), &FIXED, other.into()).await.unwrap();
         let refused = write_root(&image, &before, Lsn(7), &catalogs.store).await.unwrap_err();
         assert_eq!(refused.code, rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT);
+    }
+
+    /// What no reader opens is refused before a page of it is stored.
+    #[tokio::test]
+    async fn a_root_that_no_reader_opens_is_not_stored() {
+        struct ClosedHead;
+        impl HeadExtension for ClosedHead {
+            fn inventory(&self) -> Result<rtdb_history::admission::SchemaInventory> { Ok(base_inventory()) }
+
+            fn open(&self, _: &rtdb_history::Entry, _: &rtdb_history::admission::SchemaInventory, _: Version) -> Result<DbHead> {
+                Err(Anomaly::from_code(crate::errors::RESERVATION_INVALID, "This section is over its byte budget"))
+            }
+
+            fn checkpoint(&self, head: &DbHead, inventory: &rtdb_history::admission::SchemaInventory) -> Result<rtdb_history::Entry> {
+                crate::BaseHead.checkpoint(head, inventory)
+            }
+        }
+
+        let catalogs = Catalogs { head_extension: &ClosedHead, store: rtdb_unit_store::memory::writer_for(PARENT), ..catalogs() };
+        let before = BoundedCatalog::empty(
+            database_id(PARENT), Default::default(), Arc::clone(&catalogs.store),
+            catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
+        );
+        let image = catalogs.checkpoint(&before, &parent_meta()).unwrap();
+        let refused = write_root(&image, &before, Lsn(7), &catalogs.store).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::RESERVATION_INVALID);
+        let headless = write_root(&before, &before, Lsn(7), &catalogs.store).await.unwrap_err();
+        assert_eq!(headless.code, crate::errors::CORRUPT_PAGE);
+        let open = Catalogs { head_extension: &crate::BaseHead, ..catalogs };
+        let image = open.checkpoint(&before, &parent_meta()).unwrap();
+        write_root(&image, &before, Lsn(7), &open.store).await.unwrap();
     }
 
     #[tokio::test]
@@ -1055,7 +1090,7 @@ mod tests {
             catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
         );
         let registry = rtdb_catalog::TableCatalog::default().with_entries_for([table()]).unwrap();
-        let image = before.with_table_catalog(Arc::new(registry)).unwrap();
+        let image = catalogs.checkpoint(&before.with_table_catalog(Arc::new(registry)).unwrap(), &parent_meta()).unwrap();
         let width = image.next_page() - before.next_page();
         assert!(width > 0);
         let full = 1u64 << 62;

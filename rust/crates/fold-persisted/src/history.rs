@@ -1108,10 +1108,12 @@ impl Head<HostRegisters> {
         Ok(self)
     }
 
-    /// Folds the durable reservation event without changing the cut or placement.
+    /// Folds the durable reservation event without changing the cut or placement. A conflict decided below the raised floor
+    /// or under an incarnation that a restore ended is refused before the book is asked, so the book may drop its receipt.
     pub fn fold_reservation(&self, record: &ReservationRecord) -> Result<Self> {
+        let closed = self.raised_floor().map_or(0, |floor| floor.position).max(self.incarnation_at(u64::MAX));
         let mut next = self.clone();
-        next.rest.1.fold(record)?;
+        next.rest.1 = self.rest.1.folded(record, closed)?;
         Ok(next)
     }
 

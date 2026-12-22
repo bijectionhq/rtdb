@@ -216,6 +216,11 @@ impl super::WriterCore {
                 attempt: deciding.attempt, lease_micros: grant.lease_micros,
             },
         }));
+        // A record that the fold refuses stops every replay, so a book too full for a root refuses the grant here.
+        let mut judged = head.meta.as_ref().clone();
+        for record in &records {
+            if let Record::Reservation(record) = record { judged = judged.fold_reservation(record)?; }
+        }
         let writer = self.authority()?;
         self.writes().append_group(writer, records).await?;
         Ok(grant)
