@@ -1,4 +1,5 @@
 import RTDB.Query.Aggregates
+import RTDB.Query.Operators
 import RTDB.Read.WholeAnswer
 
 set_option autoImplicit false
@@ -18,8 +19,12 @@ cursor at one cut, merged in page order, they are those of the whole answer.
 * `a_null_sum_beside_an_extremum_overflowed`: a native sum is null both without an input and past its range. A minimum
   over the same column tells the two apart.
 
-`K` is the group key up to the one equality of typed values, and `order` is the one order of values (Rust
-`tuple_expr::compare_values`, which `GroupKey` and `RelationValue` follow). Premises, by reading: that order is total.
+* `a_finished_grouping`: the groups are those that SQL makes with `Query.Operators.together`. Every group has one
+  `form`, so equal forms are one group and no other (`together_iff_form`).
+
+`K` is the group key, and `order` is the one order of values (Rust `tuple_expr::compare_values`, which `RelationValue`
+follows). Premises, by reading: that order is total, and Rust `GroupKey` compares by `form`: a number's value, one zero
+and one NaN.
 
 Rust refinement: `rtdb_typed::query::{AggregateFold, AggregateMerger}` and `read::minimum::ordered_minimum`. All three
 take an extremum by `rtdb_value::extremum::replaces` (Verus and link area `extremum`).
@@ -103,6 +108,83 @@ theorem a_finished_aggregate {A : Type} {answer : List R → A} {join : A → A 
       answer (group key k whole) := by
   have held : (pages.map Page.rows).flatten = whole := a_finished_cursor_is_the_whole_answer reads kept
   rw [pages_merge joins key k, List.nil_append, held]
+
+/-! ### The groups of SQL -/
+
+section Together
+
+open RTDB.Query.Operators
+
+variable {α Q : Type}
+
+mutual
+/-- One form for each group of keys: `canon` of every scalar in it. -/
+def form (canon : α → Q) : Nested α → Nested Q
+  | .absent => .absent
+  | .atom a => .atom (canon a)
+  | .list xs => .list (formAll canon xs)
+
+def formAll (canon : α → Q) : List (Nested α) → List (Nested Q)
+  | [] => []
+  | x :: xs => form canon x :: formAll canon xs
+end
+
+mutual
+/-- SQL puts two keys in one group exactly when their forms are equal. -/
+theorem together_iff_form (canon : α → Q) (same : α → α → Bool) (reads : ∀ a b, same a b = true ↔ canon a = canon b) :
+    ∀ x y : Nested α, together true same x y = true ↔ form canon x = form canon y
+  | .absent, .absent => by simp [together, form]
+  | .atom a, .atom b => by simp [together, form, reads a b]
+  | .list xs, .list ys => by simp [together, form, togetherAll_iff_form canon same reads xs ys]
+  | .absent, .atom _ => by simp [together, form]
+  | .absent, .list _ => by simp [together, form]
+  | .atom _, .absent => by simp [together, form]
+  | .atom _, .list _ => by simp [together, form]
+  | .list _, .absent => by simp [together, form]
+  | .list _, .atom _ => by simp [together, form]
+
+theorem togetherAll_iff_form (canon : α → Q) (same : α → α → Bool)
+    (reads : ∀ a b, same a b = true ↔ canon a = canon b) :
+    ∀ xs ys : List (Nested α), togetherAll true same xs ys = true ↔ formAll canon xs = formAll canon ys
+  | [], [] => by simp [togetherAll, formAll]
+  | x :: xs, y :: ys => by
+    simp [togetherAll, formAll, together_iff_form canon same reads x y, togetherAll_iff_form canon same reads xs ys]
+  | [], _ :: _ => by simp [togetherAll, formAll]
+  | _ :: _, [] => by simp [togetherAll, formAll]
+end
+
+/-- The rows that a fold by form puts in the group of `k` are the rows whose key SQL puts together with `k`. -/
+theorem group_is_together [DecidableEq (Nested Q)] (canon : α → Q) (same : α → α → Bool)
+    (reads : ∀ a b, same a b = true ↔ canon a = canon b) (key : R → Nested α) (k : Nested α) (rows : List R) :
+    group (fun r => form canon (key r)) (form canon k) rows = rows.filter (fun r => together true same (key r) k) := by
+  unfold group
+  apply List.filter_congr
+  intro r _
+  show decide (form canon (key r) = form canon k) = together true same (key r) k
+  have one := together_iff_form canon same reads (key r) k
+  by_cases h : form canon (key r) = form canon k
+  · rw [one.mpr h]
+    exact decide_eq_true h
+  · have apart : together true same (key r) k = false := by
+      cases t : together true same (key r) k with
+      | false => rfl
+      | true => exact absurd (one.mp t) h
+    rw [apart]
+    exact decide_eq_false h
+
+/-- The merged fragments of a finished cursor are, for each group of SQL, the answer over the whole answer's rows. -/
+theorem a_finished_grouping [DecidableEq (Nested Q)] {A : Type} {answer : List R → A} {join : A → A → A}
+    (joins : ∀ xs ys, answer (xs ++ ys) = join (answer xs) (answer ys)) (canon : α → Q) (same : α → α → Bool)
+    (reads : ∀ a b, same a b = true ↔ canon a = canon b) (key : R → Nested α) (k : Nested α)
+    {whole : List R} {pages : List (Page R)} (cursor : Reads whole (fun _ => false) pages (fun _ => true))
+    (kept : ∀ p, p ∈ pages → ∀ r, p.gone r = false) :
+    ((pages.map Page.rows).map fun p => answer (group (fun r => form canon (key r)) (form canon k) p)).foldl join
+        (answer (group (fun r => form canon (key r)) (form canon k) [])) =
+      answer (whole.filter fun r => together true same (key r) k) := by
+  rw [a_finished_aggregate joins (fun r => form canon (key r)) (form canon k) cursor kept,
+    group_is_together canon same reads]
+
+end Together
 
 /-- A page without a row of the group changes nothing in it. -/
 theorem a_page_without_the_group {A : Type} {answer : List R → A} {join : A → A → A}

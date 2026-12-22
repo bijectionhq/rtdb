@@ -3,8 +3,8 @@
 //! Expressions evaluate under the relation IR's exact semantics:
 //! - A comparison follows SQL: beside a `Null` it is unknown, which is `Null`, and `IsNull` asks for a null.
 //!   `Decimal` compares numerically across scales without rounding, and `Float64` follows IEEE 754, where both zeros
-//!   are equal and only `Ne` holds with a `NaN` side ([`compare_truth`]). Keys, groups and orders keep one place for
-//!   `Null` and the binary64 total order ([`compare_values`]).
+//!   are equal and only `Ne` holds with a `NaN` side ([`compare_truth`]). Keys and orders keep one place for `Null`
+//!   and the binary64 total order ([`compare_values`]), and a group holds both zeros ([`GroupKey`]).
 //! - Logical `And`, `Or` and `Not` follow three-valued SQL logic and short-circuit left-to-right so
 //!   unreachable operands never trigger checked arithmetic errors.
 //! - `Coalesce` and `Case` short-circuit so unreachable branches never evaluate.
@@ -563,8 +563,12 @@ impl Ord for RelationValue {
 /// [`compare_values`], ensuring numerically equal cross-scale decimals
 /// (`12.5` vs `12.50`) collapse into one group in both snapshot and maintained
 /// operators.
+///
+/// Two keys are equal exactly when SQL puts them in one group ([`rtdb_value::order::OrderKey::same_group`], Lean
+/// `Operators.together`): null with null, and the two zeros together. [`Self::from_values`] keeps one form of each
+/// float, so the zero that a group shows does not depend on which row came first.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
-pub struct GroupKey(pub Vec<RelationValue>);
+pub struct GroupKey(pub(super) Vec<RelationValue>);
 
 impl GroupKey {
     pub fn empty() -> Self {
@@ -572,7 +576,7 @@ impl GroupKey {
     }
 
     pub fn from_values(values: Vec<Value>) -> Self {
-        Self(values.into_iter().map(RelationValue).collect())
+        Self(values.into_iter().map(|value| RelationValue(value.grouped())).collect())
     }
 
     pub fn to_values(&self) -> Vec<Value> {

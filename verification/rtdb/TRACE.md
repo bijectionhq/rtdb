@@ -2527,7 +2527,7 @@ Bijection does both itself over the rows it reads, so they rest on the whole ans
 It holds for a row count, an exact sum (`sum_joins`) and an extremum (`extremum_joins`).
 `each_group_exactly_once` gives one group for each key of a row and no other.
 The production fold, the merger of pages and `LiveMin` take an extremum by one verified rule, `rtdb_value::extremum::replaces`.
-The fold and the merger share one equality of keys, `tuple_expr::GroupKey`.
+The fold and the merger share one equality of keys, `tuple_expr::GroupKey`, and it is that of SQL: `a_finished_grouping` states the groups with `Query.Operators.together`.
 
 | Computed read | Proved | Read off the code |
 |---|---|---|
@@ -2537,10 +2537,15 @@ The fold and the merger share one equality of keys, `tuple_expr::GroupKey`.
 | `Total` | Verus `section_blocks`. | The entries of a total are the rows it sums. |
 | Spatial and nearest join | Nothing. | See below. |
 
-Equality of group keys, for the replies and for SQL:
+Equality of group keys is one relation, for the replies and for SQL: `same_group`.
+Null groups with null, integers and decimals are compared exactly at any scale, the two zeros are one group, and so is every NaN.
+`GroupKey::from_values` keeps one form of each float, so its order decides that relation without a hash. `a_group_of_pages_is_a_group_of_sql` tests the floats against `same_group`.
+A maintained grouping and a grouped join take their keys through it too.
 
-- A typed key equals another by `compare_values`. Null equals null, integers and decimals are compared exactly at any scale, and floats follow the binary64 total order, so the two zeros are two groups.
-- SQL groups by `same_group` instead, which joins the two zeros. `RTDB.Query.KeyHash` keeps its hashes in step with that. The typed path compares and never hashes a key.
+What still follows the total order, which keeps the two zeros apart:
+
+- An index. So `Total` answers for the one zero that its request names, and a caller that wants both asks twice.
+- `CountDistinct` of a grouped join. No native request of Bijection asks for it.
 
 A sum past Int64 answers null, as a sum without an input does.
 Bijection asks for the minimum of the same column beside each integer sum and refuses a null sum whose minimum is not null.
