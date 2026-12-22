@@ -2278,7 +2278,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   No test drives a streaming pool feed through a hidden advance, nor a head read across a segment roll.
 - verify(recovery): a crash between any two durable writes recovers the acknowledged prefix (Lean `RTDB.System.Compose.CrashRecovery`). Unelaborated.
   Owes `lake build RTDB.System.Compose.CrashRecovery` and `RTDB.System.Compose` in verification/rtdb (risks: the alternative names in `cases one`, the `rfl` steps of `Control`).
-  It has no link area. `held` for a root staged again after its release, while its old object is still listed, is a premise that production does not check before the stage.
+  It has no link area.
 - fix(writer): one token from the log's acknowledgement of the judged records is the only way to answer applied.
   Nothing was compiled or run. Owes `cargo test --locked -p rtdb-tx -p rtdb-writer`, including `catalog_replacement_invalidates_an_empty_boundary_publication`,
   `an_acknowledgment_of_other_bytes_at_the_same_positions_is_not_this_groups`, `a_refusal_judged_on_a_staged_write_waits_for_that_write`,
@@ -2374,3 +2374,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   `rtdb-database`, `rtdb-conformance`, and in `rtdb-host --test flight` the head read on a node that does not write its database.
   Owes the `certified-read-index`, `seal-evidence` and `global-expectation` shell gates with their mutants, `persisted-names`, and a regenerated `verification/rtdb/census.tsv`.
   No end-to-end test verifies `pending_erase`, `pin_register` or `global_generations` against a served reply under a capability.
+- fix(erasure): a released root object goes before any file, and a delayed upload writes no released root. Unexecuted.
+  Owes `cargo test -p rtdb-erasure collection` (new: `no_file_goes_before_the_object_of_a_released_root`, `one_pass_deletes_a_released_root_and_then_its_files`), `-p rtdb-fold-persisted durable_roots` (new: `a_released_root_is_not_written_late`), `-p rtdb-writer image_export` and the Lean build of `CrashRecovery`.
+  Superseded root objects are now retired at the start of a pass. No proof covers the order of calls in the collector.

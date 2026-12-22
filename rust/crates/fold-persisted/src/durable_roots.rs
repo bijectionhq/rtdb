@@ -2474,6 +2474,25 @@ pub(crate) mod tests {
             Some((checkpoint.through.0, root.root_publish.root))
         }
 
+        /// A delayed upload whose root the register released, or that a later epoch took over, writes no object.
+        #[tokio::test]
+        async fn a_released_root_is_not_written_late() {
+            use crate::durable_roots::publication;
+            use rtdb_reclaim_ledger::{collection::CollectionRecords, errors::ROOT_RELEASED};
+
+            let db = Uuid::from_u128(1);
+            let (store, _log, writer) = seven_records(db).await;
+            let store = store.as_ref();
+            let root = root_at(7, 8);
+            let records = CollectionRecords::new(store);
+            let put = async || publication::put_root(store, db, 1, &root, certified(writer.as_ref(), &root)).await;
+            records.write_root_register(db, 1, [], None).await.unwrap();
+            assert_eq!(put().await.unwrap_err().code, ROOT_RELEASED);
+            records.write_root_register(db, 2, [], Some((7, [8; 32]))).await.unwrap();
+            assert_eq!(put().await.unwrap_err().code, ROOT_RELEASED);
+            assert!(object_keys_at(store, db, Lsn(7)).await.unwrap().is_empty());
+        }
+
         /// 13 F13-13, C02-1, C02-2, C02-4, C02-6: an erase overtakes a root at 7 and its replacement publishes at 7. Both
         /// copies are certified and listed, so one of the two arms below has the unpublished copy sorting last; the point
         /// is the registered copy in both. With either copy only pending the point is the published root at 4, with

@@ -959,6 +959,88 @@ async fn another_root_invalidates_the_probe_and_completion_never_reopens_a_name(
     assert!(!cell.raw.holds(&key).await);
 }
 
+/// Writes the object of a root at 7 that no register holds, as a writer that staged it and never published it leaves it.
+async fn withdrawn_root(cell: &Fixture, store: &UnitStore) -> ObjectKey {
+    use logkeeper_contract::{Lsn, Next, Record, RootBasis, SealEnvelope, Sealed, root_digest};
+    use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, RootRef, root_object};
+    use rtdb_value::{coord::{Lsn as CatalogLsn, Version}, timestamp::Timestamp};
+
+    let root = ColdRoot::Root(RootRef {
+        history: Default::default(),
+        root_publish: rtdb_catalog::publish::RootPublish {
+            frontier: Version(7), through: CatalogLsn(7), root: [1; 32], chain: [0; 32], fold: [0; 32],
+            t_through: Timestamp(1), reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+        },
+        through: Lsn(7), last_masking: Lsn(0), depth: 0, owed: Vec::new(),
+    });
+    let log = cell.observer(CHILD);
+    let version = log.head().await.unwrap().version;
+    let next = Next::Hot { checkpoint: None, last_allowed: None };
+    let Sealed::Hot { writer, .. } = log.heads.seal(SealEnvelope::new(&log.db, version, next)).await.unwrap() else { panic!("wake") };
+    writer.send(Lsn(1), (0..7).map(|_| Record::plain(Bytes::from_static(b"record"), [0; 32])).collect()).unwrap().await.unwrap();
+    let checkpoint = writer.checkpoint(Lsn(7), root_digest(&root.encode().unwrap()), Lsn(0)).unwrap();
+    let bytes = ColdImage::of(&root, RootBasis::Checkpoint(Box::new(checkpoint))).unwrap().object().encode().unwrap();
+    let object = root_object(CHILD, Lsn(7), 1, &bytes).unwrap();
+    object.write(store, bytes).await.unwrap();
+    object.key().clone()
+}
+
+/// A root that lost its files while its object stayed listed would open no database once a writer staged it again.
+/// So no orphaned or retired file goes while the object remains, and the files are still found once it is gone.
+#[tokio::test]
+async fn no_file_goes_before_the_object_of_a_released_root() {
+    use rtdb_unit_store::publication::claims::Claimant;
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let root = withdrawn_root(&cell, &store).await;
+    let page = ObjectKey::new(format!("~objects/{}/page", CHILD.simple())).unwrap();
+    let retired = ObjectKey::new(format!("~objects/{}/retired", CHILD.simple())).unwrap();
+    for key in [&page, &retired] { cell.publish_unit(CHILD, CHILD, key, Bytes::from_static(b"file")).await; }
+    let records = CollectionRecords::new(store.as_ref());
+    records.write_root_register(CHILD, 1, [], None).await.unwrap();
+    records.write_retirement(CHILD, &Retirement::from_keys(1, [0; 32], [retired.clone()], []).unwrap()).await.unwrap();
+    records.claim(CHILD, Claimant::WriterEpoch { epoch: 1, projected: 0, expires: 5 }, None, page.clone()).await.unwrap();
+    let held = records.claim(CHILD, Claimant::WriterEpoch { epoch: 1, projected: 0, expires: 10_000_000 }, None, root.clone()).await.unwrap();
+
+    let blocked = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD)).collect_after_head(CHILD, false, None, None).await.unwrap();
+    assert_eq!(blocked.deleted, 0);
+    assert!(blocked.pending > 0, "the pass is owed again");
+    assert!(cell.raw.holds(&page).await && cell.raw.holds(&retired).await);
+
+    // A pass deleted the root object and stopped before it released the claim or deleted a file.
+    assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &root).await.unwrap().close(&store).await.unwrap());
+    cell.erasure.object_retirement().retire(store.as_ref(), &root).await.unwrap();
+    records.release_claim_key(held.claim_key()).await.unwrap();
+    records.claim(CHILD, Claimant::WriterEpoch { epoch: 1, projected: 0, expires: 5 }, None, root.clone()).await.unwrap();
+    let resumed = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD)).collect_after_head(CHILD, false, None, None).await.unwrap();
+    assert_eq!(resumed.pending, 0);
+    assert!(!cell.raw.holds(&page).await && !cell.raw.holds(&retired).await, "the files are found without the root");
+    let claims = records.claims(CHILD).await.unwrap();
+    assert!(!claims.contains_key(&page) && !claims.contains_key(&root));
+}
+
+#[tokio::test]
+async fn one_pass_deletes_a_released_root_and_then_its_files() {
+    use rtdb_unit_store::publication::claims::Claimant;
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let root = withdrawn_root(&cell, &store).await;
+    let page = ObjectKey::new(format!("~objects/{}/page", CHILD.simple())).unwrap();
+    cell.publish_unit(CHILD, CHILD, &page, Bytes::from_static(b"file")).await;
+    let records = CollectionRecords::new(store.as_ref());
+    records.write_root_register(CHILD, 1, [], None).await.unwrap();
+    for key in [&page, &root] {
+        records.claim(CHILD, Claimant::WriterEpoch { epoch: 1, projected: 0, expires: 5 }, None, key.clone()).await.unwrap();
+    }
+    let collected = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD)).collect_after_head(CHILD, false, None, None).await.unwrap();
+    assert_eq!((collected.deleted, collected.pending), (2, 0));
+    assert!(matches!(store.head_fresh(&root).await, Err(rtdb_blob::error::Error::MissingObject(_))));
+    assert!(!cell.raw.holds(&page).await);
+    assert!(records.claims(CHILD).await.unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn a_staged_root_holds_its_upload_without_becoming_a_replay_owner() {
     let (cell, store) = fixture();

@@ -289,6 +289,17 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("reclaim-wiring", law, original, (replacement,))
 
+        for law, original, replacement in (
+            (law, "        probed.sort_by_key(|(key, ..)| durable_roots::root_key_position(db, key).is_none());\n", ""),
+            (law, "                    pending = 1;\n                    break;\n", "                    pending = 1;\n"),
+            ("no file goes before the object of a released root", "                probed.clear();\n", ""),
+            ("no file goes before the object of a released root",
+             "            if self.withdrawn_root_remains(family, db).await? { return Ok(0); }\n", ""),
+            ("no file goes before the object of a released root",
+             "register.supplies(history_floor::root_identity(&root))", "true"),
+        ):
+            self.check_rejected_replacements("reclaim-wiring", law, original, (replacement,))
+
     def test_retained_custody_and_republication(self):
         custody = "the retained cut alone admits a catalog transfer before claim release"
         revision = "republication preserves captured seals and invalidates stale completion"

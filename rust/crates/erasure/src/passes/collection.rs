@@ -1493,9 +1493,20 @@ impl Reclamation<'_> {
         if self.fork_uploads_in_flight(db).await? {
             return Ok(Collected { deleted: 0, pending: 1, revisit: None });
         }
+        // A superseded root object goes before the files only it reaches.
+        let mut superseded = 0;
+        if let Some(head) = head {
+            let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+            superseded = root_objects::retire_root_objects(
+                self.storage.store(), self.storage.object_retirement(), self.storage.domain_name(),
+                self.storage.object_names(db).await?, cache, db, self.witnessed_lower(db).await, head, self.storage.frame_facts(), self.storage.head_codec(),
+                replication,
+            ).await?;
+        }
         let records = collection.retirements(db).await?;
         let mut family = Reachability::of(self, db).await?;
         let mut collected = self.settle_records(&mut family, db, records).await?;
+        collected.deleted += superseded;
         let mut ended = family.disposed;
         if let Some(final_record) = collection.final_retirement(db).await? {
             ended = true;
@@ -1510,16 +1521,9 @@ impl Reclamation<'_> {
         }
         let orphans = self.collect_orphans(&mut family, db, head, replication).await?;
         collected.deleted += orphans.deleted;
+        collected.pending += orphans.pending;
         collected.revisit = orphans.revisit;
         collected.deleted += self.sweep_retired_catalog_pages(&mut family, db, ended).await?;
-        if let Some(head) = head {
-            let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
-            collected.deleted += root_objects::retire_root_objects(
-                self.storage.store(), self.storage.object_retirement(), self.storage.domain_name(),
-                self.storage.object_names(db).await?, cache, db, self.witnessed_lower(db).await, head, self.storage.frame_facts(), self.storage.head_codec(),
-                replication,
-            ).await?;
-        }
         Ok(collected)
     }
 
@@ -1730,6 +1734,10 @@ impl Reclamation<'_> {
             // holds without O(N^2) claim listings or per-candidate reachability cache wipes.
             let current_claims = CollectionRecords::new(store).claims(db).await?;
             family.refresh(db).await?;
+            if self.withdrawn_root_remains(family, db).await? {
+                left = true;
+                probed.clear();
+            }
             let mut decided = Vec::new();
             for (key, probe) in probed {
                 if current_claims.get(&key).is_some_and(|current| {
@@ -2109,7 +2117,19 @@ impl Reclamation<'_> {
         if !probed.is_empty() {
             family.refresh(db).await?;
         }
+        // The claims name each file, so a root object can go before the files it reaches: they stay candidates
+        // without it, in this pass and in one that follows a crash.
+        probed.sort_by_key(|(key, ..)| durable_roots::root_key_position(db, key).is_none());
+        let mut roots_settled = false;
+        let mut pending = 0;
         for (key, claims_of_key, probe) in probed {
+            if !roots_settled && durable_roots::root_key_position(db, key).is_none() {
+                if self.withdrawn_root_remains(family, db).await? {
+                    pending = 1;
+                    break;
+                }
+                roots_settled = true;
+            }
             if probe.is_some()
                 && rechecked_claims.as_ref().and_then(|current| current.get(key))
                     .is_some_and(|now| now.iter().any(|claim| !claims_of_key.contains(claim)))
@@ -2199,7 +2219,42 @@ impl Reclamation<'_> {
         if let Some(error) = first_error {
             return Err(error);
         }
-        Ok(Collected { deleted: count, revisit: kept.until, ..Collected::default() })
+        Ok(Collected { deleted: count, pending, revisit: kept.until })
+    }
+
+    /// Whether a root object of `db` that its register neither holds nor supersedes may still be listed. A writer that
+    /// stages the same root again would make it the newest base of a recovery, so no file goes before it does.
+    ///
+    /// Call it after the refresh that the deletions rest on. A root released since then is still held by that evidence,
+    /// and one released before then is seen here. A claim comes before its object and the object is written only while
+    /// the register holds the root, so a claim or a listed object shows every upload that can still land.
+    /// An ended database has no recovery to protect.
+    async fn withdrawn_root_remains(&self, family: &Reachability<'_>, db: Uuid) -> Result<bool> {
+        let store = self.storage.store().as_ref();
+        let records = CollectionRecords::new(store);
+        if family.disposed || records.has_final_retirement(db).await? { return Ok(false); }
+        let mut keys: BTreeSet<ObjectKey> = records.claims(db).await?.into_keys().collect();
+        keys.extend(store.list(Some(&durable_roots::roots_prefix_key(db)?)).await?.into_iter().map(|object| object.key));
+        // The register is read last: a writer registers a root before it claims the object.
+        let register = records.read_root_register(db).await?;
+        let covered = register.as_ref().and_then(|register| register.root_published().map(|root| root.0).max());
+        for key in keys {
+            let Some(position) = durable_roots::root_key_position(db, &key) else { continue };
+            if position.0 == 0 || covered.is_some_and(|covered| position.0 < covered) { continue; }
+            let bytes = match store.read_object(&key, ObjectRead::Fresh).await {
+                Ok(bytes) => bytes,
+                Err(StorageError::MissingObject(_)) => {
+                    if store.retirement_state(&key).await? == RetirementState::Settled { continue; }
+                    return Ok(true);
+                }
+                Err(error) => return Err(error.into()),
+            };
+            let durable_roots::ColdRoot::Root(root) = durable_roots::RootObject::stored(db, &key, &bytes)?.decode()? else { continue };
+            if !register.as_ref().is_some_and(|register| register.supplies(history_floor::root_identity(&root))) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Reclaims late-completed ciphertext catalog pages under `catalog/<db_hex>` whose upload keyring was already
@@ -2280,6 +2335,7 @@ impl Reclamation<'_> {
         if !probed.is_empty() {
             let current_claims = collection.claims(db).await?;
             family.refresh(db).await?;
+            if self.withdrawn_root_remains(family, db).await? { return Ok(0); }
             for (key, seal, probe) in probed {
                 if current_claims.contains_key(&key) { continue; }
                 match family.decide(db, &key, None, &no_claims, ended, ReachReaders::Any).await {

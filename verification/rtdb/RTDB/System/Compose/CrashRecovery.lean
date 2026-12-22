@@ -14,10 +14,11 @@ the fold of every acknowledged record.
 * `put`: a root object is written after its files, while the register holds the root
   (`flush.rs::stage_prepared_root`). `Faithful` is what a complete cut gives (`CutCoverage.rootable_iff`).
 * `edit`: one write of `CollectionRecords::edit_roots`. `kept` and `newest` are the contract of
-  `RootRegister::edited`, stated as in `Multi.RegisteredDrop`. `held` is its `Refused::Released` arm for the root a
-  writer opened from. A root staged for the first time has no object yet.
+  `RootRegister::edited`, stated as in `Multi.RegisteredDrop`. It may stage a root again after a release.
 * `damage` and `remove`: collection deletes one file only `r` reaches, or the object of `r`. Both need `r`
-  neither pending nor published (`reclaim::removal_step`). Collection may stop between the two.
+  neither pending nor published (`reclaim::removal_step`). Collection may stop between the two. Under `ordered`,
+  `damage` also needs every listed root to be one the register supplies
+  (`Reclamation::withdrawn_root_remains`): a released root loses its object before any file goes.
 * `trim`: a log prefix goes below a published cut (`RootRegister::select`, `TrimCut`).
 
 `Supplied` is `RootRegister::supplied`, the Verus contract of `RootRegister::supplies`. `Base` is what
@@ -26,12 +27,14 @@ the fold of every acknowledged record.
 The birth root counts as published until a later root is. The register does not name it. The selection takes a
 birth image without asking the register, and `rank_roots` keeps its object while no later root is published.
 
-`crash_anywhere` is the law. `newest_listed_is_broken` is a reachable crash where the newest listed root has lost
-a file and an older root recovers everything: a selection that ignores the register cannot open.
+`crash_anywhere` is the law, under `ordered`. Without the order, `newest_listed_is_broken` reaches a crash where the
+newest listed root has lost a file, and `old_order_opens_no_database` stages that root again: the register supplies
+it, a recovery takes it as its base, and the base cannot open.
 
-Not proved here, and premises of a use: `held` for a root staged again after its release while its old object is
-still listed, that the keepers return every record above `floor`, that the store returns what was put, and that
-replay equals `foldl step`. No link area ties these definitions to the Rust contracts.
+Not proved here, and premises of a use: that the keepers return every record above `floor`, that the store returns what
+was put, that `withdrawn_root_remains` sees every object that can still land (a claim precedes the object, and
+`put_object` reads the register between them), and that replay equals `foldl step`. No link area ties these definitions
+to the Rust contracts.
 -/
 
 namespace RTDB.System.Compose.CrashRecovery
@@ -57,33 +60,33 @@ def Faithful (image : Image S R) (step : S → E → S) (init : S) (log : List E
 def Supplied (image : Image S R) (d : Disk E R) (r : R) : Prop :=
   d.pending r ∨ d.published r ∨ ∃ c, d.published c ∧ image.cut r < image.cut c
 
-inductive Step (image : Image S R) (step : S → E → S) (init : S) : Disk E R → Disk E R → Prop
+inductive Step (ordered : Prop) (image : Image S R) (step : S → E → S) (init : S) : Disk E R → Disk E R → Prop
   | append {d : Disk E R} (e : E) :
-      Step image step init d { d with acked := d.acked ++ [e] }
+      Step ordered image step init d { d with acked := d.acked ++ [e] }
   | put {d : Disk E R} (r : R) (staged : d.pending r) (correct : Faithful image step init d.acked r) :
-      Step image step init d
+      Step ordered image step init d
         { d with listed := fun x => d.listed x ∨ x = r, whole := fun x => d.whole x ∨ x = r }
   | edit {d : Disk E R} (pending published : R → Prop)
-      (held : ∀ r, pending r → Supplied image d r ∨ ¬ d.listed r ∨ d.whole r)
       (single : ∀ a b, published a → published b → image.cut a = image.cut b → a = b)
       (kept : ∀ r, d.published r → ∃ t, published t ∧ image.cut r ≤ image.cut t)
       (newest : ∃ t, published t ∧ (∀ x, published x → image.cut x ≤ image.cut t) ∧
         (d.published t ∨ (d.pending t ∧ d.listed t))) :
-      Step image step init d { d with pending := pending, published := published }
-  | damage {d : Disk E R} (r : R) (free : ¬ d.pending r) (unpublished : ¬ d.published r) :
-      Step image step init d { d with whole := fun x => d.whole x ∧ x ≠ r }
+      Step ordered image step init d { d with pending := pending, published := published }
+  | damage {d : Disk E R} (r : R) (free : ¬ d.pending r) (unpublished : ¬ d.published r)
+      (objects_first : ordered → ∀ x, d.listed x → Supplied image d x) :
+      Step ordered image step init d { d with whole := fun x => d.whole x ∧ x ≠ r }
   | remove {d : Disk E R} (r : R) (free : ¬ d.pending r) (unpublished : ¬ d.published r) :
-      Step image step init d { d with listed := fun x => d.listed x ∧ x ≠ r }
+      Step ordered image step init d { d with listed := fun x => d.listed x ∧ x ≠ r }
   | trim {d : Disk E R} (n : Nat) (c : R) (named : d.published c) (below : n ≤ image.cut c) :
-      Step image step init d { d with floor := n }
+      Step ordered image step init d { d with floor := n }
 
 def birth (E : Type) (b : R) : Disk E R :=
   ⟨[], 0, fun _ => False, fun x => x = b, fun x => x = b, fun x => x = b⟩
 
-inductive Reach (image : Image S R) (step : S → E → S) (init : S) (b : R) : Disk E R → Prop
-  | born : Reach image step init b (birth E b)
-  | write {d e : Disk E R} (before : Reach image step init b d) (one : Step image step init d e) :
-      Reach image step init b e
+inductive Reach (ordered : Prop) (image : Image S R) (step : S → E → S) (init : S) (b : R) : Disk E R → Prop
+  | born : Reach ordered image step init b (birth E b)
+  | write {d e : Disk E R} (before : Reach ordered image step init b d) (one : Step ordered image step init d e) :
+      Reach ordered image step init b e
 
 /-- The newest published root `t` is complete, and so is every pending listed root at or above its cut. -/
 structure Top (image : Image S R) (d : Disk E R) (t : R) : Prop where
@@ -98,6 +101,7 @@ structure Inv (image : Image S R) (step : S → E → S) (init : S) (d : Disk E 
   faithful : ∀ r, d.listed r → Faithful image step init d.acked r
   single : ∀ a b, d.published a → d.published b → image.cut a = image.cut b → a = b
   top : ∃ t, Top image d t
+  released : ∀ r, d.listed r → ¬ Supplied image d r → d.whole r
 
 theorem Faithful.grows {image : Image S R} {step : S → E → S} {init : S} {log : List E} {r : R}
     (correct : Faithful image step init log r) (e : E) : Faithful image step init (log ++ [e]) r := by
@@ -122,7 +126,7 @@ theorem Top.complete {image : Image S R} {d : Disk E R} {t r : R} (top : Top ima
 theorem birth_inv (image : Image S R) (step : S → E → S) (init : S) (b : R)
     (origin : image.cut b = 0) (empty : image.state b = init) :
     Inv image step init (birth E b) := by
-  refine ⟨?_, ?_, b, ⟨rfl, rfl, rfl, ?_, ?_, Nat.zero_le _⟩⟩
+  refine ⟨?_, ?_, ⟨b, ⟨rfl, rfl, rfl, ?_, ?_, Nat.zero_le _⟩⟩, fun _ listed _ => listed⟩
   · intro r listed
     have same : r = b := listed
     rw [same]
@@ -144,14 +148,15 @@ theorem birth_inv (image : Image S R) (step : S → E → S) (init : S) (b : R)
     exact False.elim no
 
 theorem step_inv {image : Image S R} {step : S → E → S} {init : S} {d d' : Disk E R}
-    (inv : Inv image step init d) (one : Step image step init d d') : Inv image step init d' := by
-  obtain ⟨faithful, single, t, top⟩ := inv
+    (inv : Inv image step init d) (one : Step True image step init d d') : Inv image step init d' := by
+  obtain ⟨faithful, single, ⟨t, top⟩, released⟩ := inv
   cases one with
   | append e =>
     exact ⟨fun r listed => (faithful r listed).grows e, single,
-      t, ⟨top.published, top.listed, top.whole, top.newest, top.pending, top.floor⟩⟩
+      ⟨t, ⟨top.published, top.listed, top.whole, top.newest, top.pending, top.floor⟩⟩, released⟩
   | put r staged correct =>
-    refine ⟨?_, single, t, ⟨top.published, Or.inl top.listed, Or.inl top.whole, top.newest, ?_, top.floor⟩⟩
+    refine ⟨?_, single,
+      ⟨t, ⟨top.published, Or.inl top.listed, Or.inl top.whole, top.newest, ?_, top.floor⟩⟩, ?_⟩
     · intro x listed
       rcases listed with old | new
       · exact faithful x old
@@ -161,46 +166,57 @@ theorem step_inv {image : Image S R} {step : S → E → S} {init : S} {d d' : D
       rcases listed with old | new
       · exact Or.inl (top.pending x held old above)
       · exact Or.inr new
-  | edit pending published held single' kept newest =>
+    · intro x listed lost
+      rcases listed with old | new
+      · exact Or.inl (released x old lost)
+      · exact Or.inr new
+  | edit pending published single' kept newest =>
     obtain ⟨n, named, latest, source⟩ := newest
     obtain ⟨u, usable, reaches⟩ := kept t top.published
     have above : image.cut t ≤ image.cut n := Nat.le_trans reaches (latest u usable)
+    have every : ∀ r, d.listed r → image.cut t ≤ image.cut r → d.whole r := by
+      intro r stored higher
+      by_cases supplied : Supplied image d r
+      · exact top.complete single stored supplied higher
+      · exact released r stored supplied
     have listed : d.listed n := by
       rcases source with old | new
       · have same : n = t := single n t old top.published (Nat.le_antisymm (top.newest n old) above)
         rw [same]
         exact top.listed
       · exact new.2
-    have supplied : Supplied image d n := by
-      rcases source with old | new
-      · exact Or.inr (Or.inl old)
-      · exact Or.inl new.1
-    have whole : d.whole n := top.complete single listed supplied above
-    refine ⟨faithful, single', n, ⟨named, listed, whole, latest, ?_, Nat.le_trans top.floor above⟩⟩
-    intro r wanted stored higher
-    rcases held r wanted with supplied | missing | complete
-    · exact top.complete single stored supplied (Nat.le_trans above higher)
-    · exact absurd stored missing
-    · exact complete
-  | damage r free unpublished =>
-    refine ⟨faithful, single, t, ⟨top.published, top.listed, ⟨top.whole, ?_⟩, top.newest, ?_, top.floor⟩⟩
+    refine ⟨faithful, single',
+      ⟨n, ⟨named, listed, every n listed above, latest, ?_, Nat.le_trans top.floor above⟩⟩, ?_⟩
+    · intro r _ stored higher
+      exact every r stored (Nat.le_trans above higher)
+    · intro r stored lost
+      apply every r stored
+      apply Nat.le_of_not_lt
+      intro lower
+      exact lost (Or.inr (Or.inr ⟨n, named, Nat.lt_of_lt_of_le lower above⟩))
+  | damage r free unpublished objects_first =>
+    refine ⟨faithful, single,
+      ⟨t, ⟨top.published, top.listed, ⟨top.whole, ?_⟩, top.newest, ?_, top.floor⟩⟩, ?_⟩
     · intro same
       exact unpublished (same ▸ top.published)
     · intro x held listed above
       exact ⟨top.pending x held listed above, fun same => free (same ▸ held)⟩
+    · intro x listed lost
+      exact absurd (objects_first trivial x listed) lost
   | remove r free unpublished =>
-    refine ⟨fun x listed => faithful x listed.1, single, t,
-      ⟨top.published, ⟨top.listed, ?_⟩, top.whole, top.newest, ?_, top.floor⟩⟩
+    refine ⟨fun x listed => faithful x listed.1, single,
+      ⟨t, ⟨top.published, ⟨top.listed, ?_⟩, top.whole, top.newest, ?_, top.floor⟩⟩,
+      fun x listed lost => released x listed.1 lost⟩
     · intro same
       exact unpublished (same ▸ top.published)
     · intro x held listed above
       exact top.pending x held listed.1 above
   | trim n c named below =>
-    exact ⟨faithful, single, t, ⟨top.published, top.listed, top.whole, top.newest, top.pending,
-      Nat.le_trans below (top.newest c named)⟩⟩
+    exact ⟨faithful, single, ⟨t, ⟨top.published, top.listed, top.whole, top.newest, top.pending,
+      Nat.le_trans below (top.newest c named)⟩⟩, released⟩
 
 theorem reach_inv {image : Image S R} {step : S → E → S} {init : S} {b : R} {d : Disk E R}
-    (origin : image.cut b = 0) (empty : image.state b = init) (reach : Reach image step init b d) :
+    (origin : image.cut b = 0) (empty : image.state b = init) (reach : Reach True image step init b d) :
     Inv image step init d := by
   induction reach with
   | born => exact birth_inv image step init b origin empty
@@ -235,7 +251,7 @@ theorem greatest (P : Nat → Prop) (bound : Nat) (below : ∀ n, P n → n ≤ 
 
 theorem base_exists {image : Image S R} {step : S → E → S} {init : S} {d : Disk E R}
     (inv : Inv image step init d) : ∃ r, Base image d r := by
-  obtain ⟨faithful, _, t, top⟩ := inv
+  obtain ⟨faithful, _, ⟨t, top⟩, _⟩ := inv
   have bounded : ∀ n, (∃ r, d.listed r ∧ Supplied image d r ∧ image.cut r = n) → n ≤ d.acked.length := by
     intro n ⟨r, listed, _, same⟩
     rw [← same]
@@ -251,7 +267,7 @@ theorem base_exists {image : Image S R} {step : S → E → S} {init : S} {d : D
 theorem recovers {image : Image S R} {step : S → E → S} {init : S} {d : Disk E R} {r : R}
     (inv : Inv image step init d) (base : Base image d r) :
     d.whole r ∧ d.floor ≤ image.cut r ∧ recovered image step d r = d.acked.foldl step init := by
-  obtain ⟨faithful, single, t, top⟩ := inv
+  obtain ⟨faithful, single, ⟨t, top⟩, _⟩ := inv
   have above : image.cut t ≤ image.cut r := base.newest t top.listed (Or.inr (Or.inl top.published))
   refine ⟨top.complete single base.listed base.supplied above, Nat.le_trans top.floor above, ?_⟩
   unfold recovered
@@ -260,7 +276,7 @@ theorem recovers {image : Image S R} {step : S → E → S} {init : S} {d : Disk
 /-- At every crash point recovery finds a base, all its files are there, the log keeps every record above it, and
 the replay is the fold of every acknowledged record. -/
 theorem crash_anywhere {image : Image S R} {step : S → E → S} {init : S} {b : R} {d : Disk E R}
-    (origin : image.cut b = 0) (empty : image.state b = init) (reach : Reach image step init b d) :
+    (origin : image.cut b = 0) (empty : image.state b = init) (reach : Reach True image step init b d) :
     (∃ r, Base image d r) ∧ ∀ r, Base image d r →
       d.whole r ∧ d.floor ≤ image.cut r ∧ recovered image step d r = d.acked.foldl step init :=
   have inv := reach_inv origin empty reach
@@ -290,33 +306,27 @@ theorem birth_only (x : Bool) (named : x = false) : image.cut x ≤ image.cut fa
   rw [named]
   exact Nat.le_refl _
 
-theorem reached : Reach image count 0 false crashed := by
-  have one : Reach image count 0 false acknowledged := .write .born (.append ())
-  have two : Reach image count 0 false staged := by
-    refine .write one (.edit (fun x => x = true) (fun x => x = false) ?_ ?_ ?_ ?_)
-    · intro r same
-      refine Or.inr (Or.inl (fun listed => ?_))
-      have here : r = true := same
-      have other : r = false := listed
-      exact absurd (here.symm.trans other) (by decide)
+theorem reached : Reach False image count 0 false crashed := by
+  have one : Reach False image count 0 false acknowledged := .write .born (.append ())
+  have two : Reach False image count 0 false staged := by
+    refine .write one (.edit (fun x => x = true) (fun x => x = false) ?_ ?_ ?_)
     · exact fun _ _ first second _ => Eq.trans first (Eq.symm second)
     · exact fun r named => ⟨r, named, Nat.le_refl _⟩
     · exact ⟨false, rfl, birth_only, Or.inl rfl⟩
-  have three : Reach image count 0 false stored :=
+  have three : Reach False image count 0 false stored :=
     .write two (.put true rfl ⟨Nat.le_refl 1, rfl⟩)
-  have four : Reach image count 0 false released := by
-    refine .write three (.edit (fun _ => False) (fun x => x = false) ?_ ?_ ?_ ?_)
-    · exact fun _ no => False.elim no
+  have four : Reach False image count 0 false released := by
+    refine .write three (.edit (fun _ => False) (fun x => x = false) ?_ ?_ ?_)
     · exact fun _ _ first second _ => Eq.trans first (Eq.symm second)
     · exact fun r named => ⟨r, named, Nat.le_refl _⟩
     · exact ⟨false, rfl, birth_only, Or.inl rfl⟩
-  refine .write four (.damage true (fun no => no) (fun named => ?_))
+  refine .write four (.damage true (fun no => no) (fun named => ?_) (fun no => False.elim no))
   have same : true = false := named
   exact absurd same (by decide)
 
 /-- The newest listed root has lost a file. The birth root and the log hold everything. -/
 theorem newest_listed_is_broken :
-    Reach image count 0 false crashed ∧ crashed.listed true ∧
+    Reach False image count 0 false crashed ∧ crashed.listed true ∧
       (∀ x, crashed.listed x → image.cut x ≤ image.cut true) ∧ ¬ crashed.whole true ∧
       Base image crashed false ∧ recovered image count crashed false = 1 := by
   refine ⟨reached, Or.inr rfl, ?_, fun whole => whole.2 rfl, ⟨Or.inl rfl, Or.inr (Or.inl rfl), ?_⟩, rfl⟩
@@ -329,6 +339,23 @@ theorem newest_listed_is_broken :
     · exact False.elim no
     · exact birth_only x named
     · exact absurd (Nat.lt_of_lt_of_le later (birth_only c named)) (Nat.not_lt_zero _)
+
+/-- A writer stages the released root again. -/
+def restaged : Disk Unit Bool :=
+  { crashed with pending := fun x => x = true, published := fun x => x = false }
+
+/-- Files before the object: a crash after the root is staged again leaves a base that has lost a file. -/
+theorem old_order_opens_no_database :
+    Reach False image count 0 false restaged ∧ Base image restaged true ∧ ¬ restaged.whole true := by
+  refine ⟨.write reached (.edit (fun x => x = true) (fun x => x = false) ?_ ?_ ?_),
+    ⟨Or.inr rfl, Or.inl rfl, ?_⟩, fun whole => whole.2 rfl⟩
+  · exact fun _ _ first second _ => Eq.trans first (Eq.symm second)
+  · exact fun r named => ⟨r, named, Nat.le_refl _⟩
+  · exact ⟨false, rfl, birth_only, Or.inl rfl⟩
+  · intro x _ _
+    cases x
+    · exact Nat.zero_le 1
+    · exact Nat.le_refl 1
 
 end Control
 

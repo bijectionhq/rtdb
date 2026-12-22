@@ -15,9 +15,10 @@ pub use stored::{Publishable, Stored, claim_outlasts};
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{Checkpoint, Lsn, RootBasis, SegmentId, root_digest};
 use rtdb_catalog::publish::RootPublish;
-use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkedObject, PublishedRoot, RootRegister, TrimEvidence};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkedObject, PublishedRoot, RegisteredRoot, RootRegister, TrimEvidence};
+use rtdb_reclaim_ledger::errors::ROOT_RELEASED;
 use super::{ColdImage, ColdRoot, RootNamed, RootRef, carried_checkpoint, malformed, object_at, object_keys_at, root_object, select_image};
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 /// The checkpoint of a root its database published. Both constructors read the root register, so a root object that is
@@ -112,7 +113,7 @@ pub async fn put_root_leased(
     if checkpoint.root != root_digest(&image.root) || checkpoint.last_masking != root.last_masking {
         return Err(malformed("a root's checkpoint names other root bytes"));
     }
-    put_object(store, db, epoch, expires, &image).await?;
+    put_object(store, db, epoch, expires, &image, (root.root_publish.through.0, root.root_publish.root)).await?;
     Ok(stored::stored(root.root_publish.clone(), expires))
 }
 
@@ -141,12 +142,19 @@ pub async fn put_cold_if_missing(store: &UnitStore, db: Uuid, epoch: u64, image:
     }
 }
 
-async fn put_object(store: &UnitStore, db: Uuid, epoch: u64, expires: u64, image: &ColdImage) -> Result<()> {
+/// The object is written only while the register holds `held` under no later epoch. The claim comes first, so a collector
+/// that releases the root's files either sees this upload or has released the root where this read sees it.
+async fn put_object(
+    store: &UnitStore, db: Uuid, epoch: u64, expires: u64, image: &ColdImage, held: RegisteredRoot,
+) -> Result<()> {
     image.require_owner(db)?;
     let bytes = image.object().encode()?;
     let root = root_object(db, image.through, epoch, &bytes)?;
-    rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
-        .claim(db, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch, projected: 0, expires }, None, root.key().clone()).await?;
+    let records = CollectionRecords::new(store);
+    records.claim(db, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch, projected: 0, expires }, None, root.key().clone()).await?;
+    if records.read_root_register(db).await?.is_some_and(|register| register.epoch > epoch || !register.supplies(held)) {
+        return Err(Anomaly::from_code(ROOT_RELEASED, "The register released this root before its object was written"));
+    }
     root.write(store, bytes).await?;
     Ok(())
 }
