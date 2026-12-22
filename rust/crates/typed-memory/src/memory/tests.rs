@@ -7363,7 +7363,7 @@ fn commit_embedded_repartition(
     state.time = Some(time);
     let mut effects = Effects::default();
     let ops = [Mutation::Reaction(ReactionMutation::Repartition { id, expected_generation, lane_count })];
-    state.apply_reactions(version, Some(([4; 32], &ops)), &[], db, &mut effects.feed, &BTreeSet::new(), &BTreeSet::new()).unwrap();
+    state.apply_reactions(version, Some(([4; 32], &ops)), &[], db, &mut effects.feed, &BTreeSet::new(), &ErasedAddresses::default()).unwrap();
     db.publish(version.0, state, effects, &ancestry::Step::Control);
     version
 }
@@ -11284,6 +11284,47 @@ fn an_erase_of_a_sample_wakes_the_reactions_of_its_place() {
     apply(&mut db, 5, vec![erase_unit(b"unit/one")]);
     let [first, all] = fired(&mut db, 5);
     assert_eq!((first, all), (2, 1), "each reaction of the place is woken");
+}
+
+#[test]
+fn an_erase_of_the_parent_wakes_the_reactions_of_its_fork_for_a_row_and_for_a_sample() {
+    use rtdb_history::row_deadline::RowRange;
+    use rtdb_typed::instant::{Edit, Op, Sample};
+    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+    use uuid::Uuid;
+
+    let ids = [(73, b"one".to_vec()), (74, b"two".to_vec())].map(|(id, place)| (Uuid::from_u128(id), place));
+    let enroll = || ids.iter().map(|(id, place)| {
+        let place = rtdb_value::place::Selector::Places([place.clone()].into());
+        Mutation::Reaction(ReactionMutation::Enroll(ReactionInterest::new(*id, table(), Some(place), None).unwrap()))
+    }).collect::<Vec<_>>();
+    let mut rows = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut rows, 1, vec![definition()]);
+    apply(&mut rows, 2, vec![put(1, "copied", b"unit/one"), census_put(b"two", 2, b"unit/two")]);
+    let mut series = series_hold_database();
+    let sample = |place: &[u8], unit: &[u8]| Mutation::InstantSeries(Edit {
+        table: table(), place: place.to_vec(), series_id: b"s".to_vec(), key_payload: vec![], label: place.to_vec(),
+        op: Op::Put(Sample {
+            at_micros: 1, value: vec![1], label: place.to_vec(), units: [unit.to_vec()].into(),
+            accepted_micros: None, expires_micros: None, expires_after_micros: None,
+        }),
+    });
+    apply(&mut series, 2, vec![sample(b"one", b"unit/one"), sample(b"two", b"unit/two")]);
+    for mut parent in [rows, series] {
+        let cap = parent.cut().basis.position();
+        let mut child = parent.fork([2; 16], cap, [8; 32], ForkShare::Branch(None)).unwrap();
+        apply(&mut child, 3, enroll());
+        apply(&mut parent, 4, vec![erase_unit(b"unit/one")]);
+        child.purge(Timestamp(5)).unwrap();
+        child.fire_due_deadlines(Timestamp(5)).unwrap();
+        let source = table().table_ref();
+        let fired = ids.each_ref().map(|(id, _)| {
+            let prefix = ReactionAddress::prefix(*id);
+            child.fired_deadlines(RowRange { table: Some(&source), start: &prefix, end: None }, None, 0).unwrap().len()
+        });
+        assert!(fired[0] > 0, "the erase took a version of this place");
+        assert_eq!(fired[1], 0, "the erase took nothing of this place");
+    }
 }
 
 #[test]

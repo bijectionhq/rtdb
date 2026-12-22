@@ -39,7 +39,7 @@
         "rust/crates/writer/src/pipeline/lineage_masks.rs"
       ],
       "require": {
-        "the writer derives the fold using the same ordered suffix before persistence and append": "let masks = head\\.open_lineage_masks\\(&self\\.erasure_reader, &erases\\)\\.await\\?;[\\s\\S]*?let fold = head\\.census_for_lineage_masks\\(census_moment, &masks\\)\\?;[\\s\\S]*?self\\.persist_census_snapshot\\(writer_epoch, next, &fold\\)\\.await\\?;[\\s\\S]*?self\\.writes\\(\\)\\.append_lineage_mask\\(writer_epoch, sections, removals\\)\\.await\\?"
+        "the writer derives the fold using the same ordered suffix before persistence and append": "let masks = head\\.open_lineage_masks\\(&self\\.erasure_reader, &erases\\)\\.await\\?;[\\s\\S]*?let fold = head\\.census_for_lineage_masks\\(census_moment, &masks\\)\\?;[\\s\\S]*?self\\.persist_census_snapshot\\(writer_epoch, next, &fold\\)\\.await\\?;[\\s\\S]*?self\\.writes\\(\\)\\.append_lineage_mask\\(writer_epoch, sections, removals, masked\\)\\.await\\?"
       }
     },
     {

@@ -264,7 +264,7 @@
         "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions.rs"
       ],
       "require": {
-        "signed keyed observations settle at their current lane addresses (R74)": "(?s)for \\(table, route\\) in addresses\\.keyed_rows\\(\\).*?route\\.coordinate\\(keyed\\.key\\(\\)\\).*?observation\\.hashes\\.insert\\(hash\\);.*?index\\.stage_reaction_observation\\(roots, &place\\.address, place\\.principal, self\\.at\\)\\.await\\?;\\s*roots = next;.*?decision\\.observe\\(place\\.address\\.lane\\(layout\\.generation, layout\\.count\\.covering\\(hash\\)\\.start\\(\\)\\)\\);"
+        "signed keyed observations settle at their current lane addresses (R74)": "(?s)for \\(table, route\\) in addresses\\.keyed_rows\\(\\).*?route\\.coordinate\\(keyed\\.key\\(\\)\\).*?observation\\.hashes\\.get_or_insert_default\\(\\)\\.insert\\(hash\\);.*?index\\.stage_reaction_observation\\(roots, &place\\.address, place\\.principal, self\\.at\\)\\.await\\?;\\s*roots = next;.*?decision\\.observe\\(place\\.address\\.lane\\(layout\\.generation, layout\\.count\\.covering\\(hash\\)\\.start\\(\\)\\)\\);"
       }
     },
     {

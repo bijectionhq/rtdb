@@ -156,6 +156,19 @@ pub async fn folded_row_deadlines(
     Ok(WrittenArmings::new(rows, written))
 }
 
+/// The storage keys of those of `iids` that `head` holds a version of. No erase mask is applied, so a row that a mask hides is
+/// named as well. Only the key column is read.
+pub async fn unmasked_row_keys(
+    head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, table: &TableRef, iids: &BTreeSet<Iid>,
+) -> Result<Vec<Vec<u8>>> {
+    if iids.is_empty() { return Ok(Vec::new()); }
+    let open = head.with_lineage_erasures(Arc::new(rtdb_fold_core::erasure::LineageErasures::default()));
+    let resident = open.make_resident(std::slice::from_ref(table)).await?;
+    let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
+    let iids: Vec<Iid> = iids.iter().copied().collect();
+    Ok(reader.stored_keys(table, &iids).await?.into_values().collect())
+}
+
 /// Rebuilds one table's inherited events at the exact cut.
 pub async fn filtered_fork_rows(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,

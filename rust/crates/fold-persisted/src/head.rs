@@ -31,7 +31,7 @@ mod sketches;
 
 pub use frontier::AppliedFrontier;
 pub use rewritten::Rewritten;
-pub use row_lookup::{CapturedMask, ErasedRow, RowLookup, StoredKeptGroups};
+pub use row_lookup::{ErasedRow, RowLookup, StoredKeptGroups};
 
 use sketches::PublishedSketches;
 

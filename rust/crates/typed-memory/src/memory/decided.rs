@@ -316,7 +316,7 @@ impl MemoryDatabase {
             if !closed.is_empty() {
                 for entry in self.history.values() { lost.record_series(&entry.state, &closed); }
             }
-            state.apply_reactions(position, selected, &decided.writes, self, &mut effects.feed, erased, &lost.series)
+            state.apply_reactions(position, selected, &decided.writes, self, &mut effects.feed, erased, &lost)
                 .map_err(|error| Refusal::Reaction(Box::new(error)))?;
         }
         let mut own_closed = BTreeSet::new();

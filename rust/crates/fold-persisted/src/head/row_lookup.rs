@@ -39,8 +39,6 @@ pub struct RowLookup {
     pub cell: Cell,
     /// The row's logical place.
     pub place: Vec<u8>,
-    /// The row's typed storage key: what a reaction interest whose selection holds the row matches (SHARD-v2 R73).
-    pub key: Vec<u8>,
     /// The row's admitted expiry deadline in microseconds, `None` where its table does not expire or the row has none.
     pub deadline: Option<i64>,
     /// The kept-total sections counting the row, by projection identity.
@@ -116,7 +114,7 @@ impl HeadState {
         }
         let cell = if self.snapshot().placement(table).is_home() { Cell::Home } else { Cell::At(iid.cell()) };
         Ok(Some(RowLookup {
-            version: (from.0, version, ordinal), cell, place: place.to_vec(), key: key.clone(), deadline, projections, groups: grouped,
+            version: (from.0, version, ordinal), cell, place: place.to_vec(), deadline, projections, groups: grouped,
         }))
     }
 
@@ -125,17 +123,8 @@ impl HeadState {
     pub async fn capture_masked_rows(
         &self, storage: &Arc<BufferPool>, masks: &rtdb_fold_core::erasure::LineageErasures, groups: &dyn StoredKeptGroups,
     ) -> Result<Vec<MaskedRow>> {
-        Ok(self.capture_mask(storage, masks, groups).await?.counted)
-    }
-
-    /// What the inherited `masks` end on this head, captured before they apply, in one read of each row: the counted rows'
-    /// [`MaskedRow`] evidence (SHARD-v2 R44) and the address of every visible row they end, counted or not, which the reaction
-    /// interests whose selection holds it observe at the mask's version (SHARD-v2 R73). No content.
-    pub async fn capture_mask(
-        &self, storage: &Arc<BufferPool>, masks: &rtdb_fold_core::erasure::LineageErasures, groups: &dyn StoredKeptGroups,
-    ) -> Result<CapturedMask> {
         let masks = self.meta.source_erasures(masks);
-        let mut captured = CapturedMask::default();
+        let mut captured = Vec::new();
         for entry in self.snapshot().table_catalog().entries() {
             let table = &entry.table;
             if !masks.inherits_erase_of(table) { continue; }
@@ -147,9 +136,8 @@ impl HeadState {
                 let Some((from, version, ordinal)) = self.meta.census_fold().visible_version(table_id, iid) else { continue };
                 if !erased.erases(iid, from, version, ordinal) { continue; }
                 let Some(row) = self.row_lookup(storage, table, iid, groups).await? else { continue };
-                captured.erased.push(ErasedRow { table: table.clone(), key: row.key.clone() });
                 if row.projections.is_empty() { continue; }
-                captured.counted.push(MaskedRow {
+                captured.push(MaskedRow {
                     table: table.clone(), generation: definition.generation, place: row.place, cell: row.cell, row: iid.0,
                     version: row.version, deadline: row.deadline, projections: row.projections, groups: row.groups,
                 });
@@ -158,6 +146,24 @@ impl HeadState {
         Ok(captured)
     }
 
+    /// The rows of `tables` that the inherited `masks` take a version from, read before the masks apply. A reaction that
+    /// consumed such a version can keep a copy of it, also where the row has changed since, so the visible version decides
+    /// nothing here. A subject that this history never held names no row.
+    pub async fn rows_under_masks(
+        &self, storage: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+        masks: &rtdb_fold_core::erasure::LineageErasures, tables: &BTreeSet<TableRef>,
+    ) -> Result<Vec<ErasedRow>> {
+        let masks = self.meta.source_erasures(masks);
+        let mut rows = Vec::new();
+        for table in tables {
+            if !masks.inherits_erase_of(table) || !self.snapshot().contains_table(table) { continue; }
+            let Some(erased) = masks.table(table) else { continue };
+            let subjects: BTreeSet<_> = erased.marks().map(|(iid, _)| iid).chain(erased.exact().map(|(iid, _, _)| iid)).collect();
+            let keys = crate::persisted::unmasked_row_keys(self, storage, memory, table, &subjects).await?;
+            rows.extend(keys.into_iter().map(|key| ErasedRow { table: table.clone(), key }));
+        }
+        Ok(rows)
+    }
 }
 
 /// The address of one row an erase ends at its owner without a row effect naming it (SHARD-v2 R73): its table and typed storage
@@ -166,13 +172,4 @@ impl HeadState {
 pub struct ErasedRow {
     pub table: TableRef,
     pub key: Vec<u8>,
-}
-
-/// What [`HeadState::capture_mask`] reads before an inherited mask applies.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CapturedMask {
-    /// The counted rows' evidence, which the mask's record carries (SHARD-v2 R44).
-    pub counted: Vec<MaskedRow>,
-    /// Every visible row the mask ends, which never leaves its owner's process (SHARD-v2 R73).
-    pub erased: Vec<ErasedRow>,
 }

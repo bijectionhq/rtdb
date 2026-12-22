@@ -573,9 +573,9 @@ impl MemoryDatabase {
         let position = self.next_cut(observed)?;
         let units: BTreeSet<UnitDigest> = pending.iter().flat_map(|key| family.erases[key].units.iter().copied()).collect();
         let (erased, mut feed) = self.purge_changes(&units, &family.closed_units(own));
-        let deadline_state = if self.state.reactions.enrollments().any(|entry| entry.interest.keyed().is_some()) {
+        let deadline_state = if !self.state.reactions.is_empty() {
             let mut state = self.state.as_ref().clone();
-            state.apply_reactions(Version(position), None, &[], self, &mut feed, &BTreeSet::new(), &BTreeSet::new())?;
+            state.apply_reactions(Version(position), None, &[], self, &mut feed, &BTreeSet::new(), &erased)?;
             Some(state)
         } else {
             None

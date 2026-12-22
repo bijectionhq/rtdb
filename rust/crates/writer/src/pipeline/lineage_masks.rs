@@ -2,7 +2,7 @@
 //! inherited erase is recorded as an ordered `LineageMask` effect. The ledgers themselves are read through
 //! `ErasureReader` and written only through `rtdb_erase_ledger::erase_ledger::EraseLedger`.
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::{head::HeadState, history::{MaskedTextSubjects, record_masked_text_subjects}};
@@ -11,13 +11,13 @@ use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_store::register::Db;
 use rtdb_value::error::Result;
 
-use super::WriterCore;
+use super::{WriterCore, writer::row_deadlines::reactions::MaskedPlaces};
 
 impl WriterCore {
     fn unapplied_lineage_masks(&self, ledgers: &LedgerMark) -> Result<Vec<([u8; 16], u64)>> {
         let own = *self.options.database.as_bytes();
         let head = self.require_prefix()?.transactions.head();
-        let mut databases = std::collections::BTreeSet::new();
+        let mut databases = BTreeSet::new();
         for (database, _) in &ledgers.0 {
             if *database != own { databases.insert(*database); }
         }
@@ -84,6 +84,7 @@ impl WriterCore {
             let fold = head.census_for_lineage_masks(census_moment, &masks)?;
             let next = self.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
             let version = self.require_prefix()?.stream.version(next)?;
+            let masked = self.masked_places(&head, &masks, version).await?;
             let admitted = head.meta.admitted_schemas().schemas()
                 .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID);
             let mut sections = Vec::new();
@@ -106,7 +107,7 @@ impl WriterCore {
             let census_section = Framed::encode(&CensusSnapshot::base(census.digest))?;
             sections.extend([mask_section, census_section]);
             let sections = rtdb_history::Entry::new(sections)?;
-            self.writes().append_lineage_mask(writer_epoch, sections, removals).await?;
+            self.writes().append_lineage_mask(writer_epoch, sections, removals, masked).await?;
             // The mask has committed. Promote its log-tail claim to its committed projection version.
             if let Err(error) = self.claim_committed_census(version, &census).await {
                 tracing::warn!(database = %self.options.database, code = %error.code.name, "Could not claim a masked census at its version");
@@ -127,6 +128,27 @@ impl WriterCore {
             record_masked_text_subjects(&mut subjects, issuer_slot, &suffix);
         }
         Ok(subjects)
+    }
+
+    /// What `masks` take from the tables that a reaction of this database follows, so the record at `version` wakes it. The
+    /// rows that this database wrote itself are not here: the resolution of the erase names them, and is ordered before.
+    async fn masked_places(
+        &self, head: &HeadState, masks: &rtdb_fold_core::erasure::LineageErasures, version: rtdb_value::coord::Version,
+    ) -> Result<MaskedPlaces> {
+        let Some(objects) = &self.options.row_deadline_store else { return Ok(MaskedPlaces::default()); };
+        let log = &self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
+        let observed = log.head().await.map_err(rtdb_log::log_error)?;
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
+            else { return Err(rtdb_log::no_writer()); };
+        let index = RowDeadlineIndex::new(objects, &self.options.memory, log.db.cell.as_str(), Db(log.database()));
+        let followed: BTreeSet<_> = index.reaction_enrollments(roots).await?.iter()
+            .map(|enrollment| enrollment.interest.table.table_ref()).collect();
+        if followed.is_empty() { return Ok(MaskedPlaces::default()); }
+        let rows = head.rows_under_masks(&self.buffers, &self.options.memory, masks, &followed).await?;
+        let closed = masks.closed_units().map(rtdb_value::unit_digest::UnitDigest).collect();
+        let series = head.meta.instant_series().close_at(version, &closed)?.erased_by(version)
+            .filter(|(table, _)| followed.contains(*table)).map(|(table, place)| (table.clone(), place.to_vec())).collect();
+        Ok(MaskedPlaces { rows, series })
     }
 
     async fn masked_deadline_rows(&self, masks: &rtdb_fold_core::erasure::LineageErasures) -> Result<RowRemovals> {

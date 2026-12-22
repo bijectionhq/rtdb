@@ -7937,6 +7937,16 @@ impl FollowedPlace {
 
     /// Follows the place in `table`, which `definition` defines first.
     async fn open_on(table: rtdb_typed::model::TableName, definition: Vec<adapter::Mutation>) -> Self {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (writer, epoch) = writer_with_history(&cell).await;
+        Self::follow(cell, writer, epoch, table, definition).await
+    }
+
+    /// As [`Self::open_on`], in the database that `writer` writes.
+    async fn follow(
+        cell: Cell, mut writer: WriterCore, epoch: u64, table: rtdb_typed::model::TableName, definition: Vec<adapter::Mutation>,
+    ) -> Self {
         use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
         use rtdb_typed::submit::reaction::{ReactionInterest, ReactionMutation};
 
@@ -7950,9 +7960,6 @@ impl FollowedPlace {
             }
         }
 
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let (mut writer, epoch) = writer_with_history(&cell).await;
         writer.options.due_reporter = Some(Arc::new(Timers));
         writer.options.firing_authority = Some(Arc::new(
             crate::writer::firing_gate::test_support::Answering(crate::writer::firing_gate::SourceClass::Live)));
@@ -8007,9 +8014,10 @@ impl FollowedPlace {
         use rtdb_store::register::Db;
         use rtdb_typed::submit::reaction::ReactionAddress;
 
-        let log = self.cell.logs.observer(DATABASE);
+        let database = self.writer.options.database;
+        let log = self.cell.logs.observer(database);
         let objects = self.writer.options.row_deadline_store.clone().unwrap();
-        let index = RowDeadlineIndex::new(&objects, &self.writer.options.memory, log.db.cell.as_str(), Db(DATABASE))
+        let index = RowDeadlineIndex::new(&objects, &self.writer.options.memory, log.db.cell.as_str(), Db(database))
             .with_lineage(self.writer.head().snapshot().lineage_keys());
         let address = ReactionAddress::new(self.table.table_ref(), ADAPTER_PLACE, Self::REACTION).unwrap();
         let observed = log.head().await.unwrap();
@@ -8143,6 +8151,42 @@ async fn an_erase_of_a_consumed_sample_wakes_the_reaction_and_the_next_firing_pa
     assert_eq!(after, Some(sample));
     // The range holds no edit, so the handler may write what it rebuilt.
     followed.consume(event, erase).await.unwrap();
+}
+
+/// A reaction of the fork copied a row that the fork inherits, and the parent erases it. No record of the fork names the
+/// row, so the mask of the erase wakes the reaction. The mask writes no batch, and the woken reaction still consumes it, on a
+/// fork where nothing else happens.
+#[tokio::test(start_paused = true)]
+async fn an_erase_that_a_fork_inherits_wakes_its_reaction_and_the_next_firing_passes() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    for changed in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut root, root_epoch) = writer_with_history(&cell).await;
+        let inherited = submission(&cell, &root, 1, vec![], vec![put_unit(b"subject", b"erased", UNIT)]);
+        submit(&mut root, root_epoch, inherited).await;
+        let (fork, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+        let mut followed = FollowedPlace::follow(cell, fork, epoch, adapter_table(), Vec::new()).await;
+        if changed {
+            // The erased version is no longer the visible one, and the reaction may still keep it.
+            let ended = followed.write(vec![delete(b"subject")]).await.unwrap();
+            let (event, _) = followed.fire().await;
+            followed.consume(event, ended).await.unwrap();
+        }
+
+        end_idle_hold(&followed.writer).await;
+        let erase = submission(&followed.cell, &root, 2, vec![], vec![erase_unit(UNIT)]);
+        assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+        let position = newest_erase(&root, DATABASE).await;
+        assert!(followed.writer.apply_lineage_masks().await.unwrap());
+        let mask = followed.writer.head().meta.erase_on_history(DATABASE.into_bytes(), position).expect("the mask is recorded");
+        assert!(followed.writer.head().cut().basis.version() < mask, "the mask writes no batch");
+
+        let (event, _) = followed.fire().await;
+        followed.consume(event, mask).await.unwrap();
+        assert!(!followed.writer.apply_lineage_masks().await.unwrap(), "one mask wakes once");
+    }
 }
 
 #[tokio::test]

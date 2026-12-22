@@ -6,7 +6,8 @@ use rtdb_row_deadlines::{RowDeadlineIndex, enrollments::ReactionEnrollment};
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_tx::{record_effect::Effect, transact::ResolvedTransact};
-use rtdb_typed::submit::reaction::{AdmittedInterest, InterestIndex, ReactionAddress, ReactionDecision, ReactionInterest};
+use rtdb_fold_persisted::head::ErasedRow;
+use rtdb_typed::submit::reaction::{AdmittedInterest, InterestIndex, ReactionAddress, ReactionDecision, ReactionInterest, ReactionRegistry};
 use rtdb_value::{coord::Version, error::Result, hash::Digest, id::TableRef, place::split_key};
 
 /// The admitted interest view supplied by a log owner for its transaction share.
@@ -38,15 +39,6 @@ impl ReactionInterests {
     pub(super) fn observe(&self, owner: &ResolvedTransact, keys: &LineageKeys, decision: &mut ReactionDecision) -> Result<()> {
         observe(&self.0, owner, keys, decision)
     }
-
-    /// Observes `rows`, the rows an erase ends at this owner without a row effect naming them (SHARD-v2 R73): a scoped erase's
-    /// closure or an inherited family mask. Each interest whose selection holds one observes the erase at the decision's version,
-    /// as an erase that names its row is observed.
-    pub fn observe_rows<'a>(
-        &self, rows: impl IntoIterator<Item = (&'a TableRef, &'a [u8])>, keys: &LineageKeys, decision: &mut ReactionDecision,
-    ) -> Result<()> {
-        self.0.observe(decision, rows, |table, key| keys.row_coordinate(table, key))
-    }
 }
 
 pub(super) fn observe(index: &InterestIndex, owner: &ResolvedTransact, keys: &LineageKeys, decision: &mut ReactionDecision) -> Result<()> {
@@ -58,11 +50,37 @@ pub(super) fn observe(index: &InterestIndex, owner: &ResolvedTransact, keys: &Li
     index.observe(decision, changed, |table, key| keys.row_coordinate(table, key))
 }
 
+/// What an erase of an ancestor takes from this database, by the place that each reaction follows. The mask that records the
+/// erase is no transaction: no effect of it names a row, and it signs no address.
+#[derive(Clone, Debug, Default)]
+pub struct MaskedPlaces {
+    pub rows: Vec<ErasedRow>,
+    /// The places of instant series that lose a sample.
+    pub series: Vec<(TableRef, Vec<u8>)>,
+}
+
+impl MaskedPlaces {
+    pub fn is_empty(&self) -> bool { self.rows.is_empty() && self.series.is_empty() }
+
+    /// The wakes of the mask at `at`, as an erase of this database's own has them.
+    pub(super) fn decide(
+        &self, registry: &ReactionRegistry, at: Version, keys: &LineageKeys,
+    ) -> Result<(ReactionDecision, Option<KeyedObservations>)> {
+        let decision = registry.decide(at, None, |interests, decision| {
+            interests.observe(decision, self.rows.iter().map(|row| (&row.table, row.key.as_slice())),
+                |table, key| keys.row_coordinate(table, key))?;
+            interests.observe_places(decision, self.series.iter().map(|(table, place)| (table, place.as_slice())))
+        })?;
+        Ok((decision, KeyedObservations::of_mask(registry.enrollments(), at, &self.rows)))
+    }
+}
+
 /// A decided frame's signed observations, before the deadline reservation resolves their current lanes.
 struct KeyedPlace {
     address: ReactionAddress,
     principal: Digest,
-    hashes: BTreeSet<u32>,
+    /// `None` for every lane, where the frame signs no address that says which one holds the row.
+    hashes: Option<BTreeSet<u32>>,
 }
 
 pub(super) struct KeyedObservations {
@@ -93,12 +111,27 @@ impl KeyedObservations {
                 let Some(hash) = route.coordinate(keyed.key()) else { continue; };
                 let Some(address) = ReactionAddress::new(table.clone(), place, entry.interest.id) else { continue; };
                 let observation = observations.entry(address.clone()).or_insert_with(|| KeyedPlace {
-                    address, principal: entry.principal, hashes: BTreeSet::new(),
+                    address, principal: entry.principal, hashes: Some(BTreeSet::new()),
                 });
-                observation.hashes.insert(hash);
+                observation.hashes.get_or_insert_default().insert(hash);
             }
         }
         (!observations.is_empty()).then(|| Self { at, places: observations.into_values().collect() })
+    }
+
+    /// The observations of a mask that takes `rows`. The feed of each lane of such a place ends there
+    /// (`check_unsigned_erases`), so each one is woken.
+    fn of_mask<'a>(entries: impl Iterator<Item = &'a AdmittedInterest>, at: Version, rows: &[ErasedRow]) -> Option<Self> {
+        let mut places = BTreeMap::new();
+        for entry in entries.filter(|entry| entry.enrolled_at <= at && entry.interest.keyed().is_some()) {
+            let table = entry.interest.table.table_ref();
+            for (place, _) in rows.iter().filter(|row| row.table == table).filter_map(|row| split_key(&row.key)) {
+                if entry.interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }
+                let Some(address) = ReactionAddress::new(table.clone(), place, entry.interest.id) else { continue; };
+                places.insert(address.clone(), KeyedPlace { address, principal: entry.principal, hashes: None });
+            }
+        }
+        (!places.is_empty()).then(|| Self { at, places: places.into_values().collect() })
     }
 
     pub(super) async fn stage(
@@ -108,8 +141,13 @@ impl KeyedObservations {
         for place in &self.places {
             let (next, layout) = index.stage_reaction_observation(roots, &place.address, place.principal, self.at).await?;
             roots = next;
-            for &hash in &place.hashes {
-                decision.observe(place.address.lane(layout.generation, layout.count.covering(hash).start()));
+            match &place.hashes {
+                Some(hashes) => for &hash in hashes {
+                    decision.observe(place.address.lane(layout.generation, layout.count.covering(hash).start()));
+                },
+                None => for lane in layout.count.ranges() {
+                    decision.observe(place.address.lane(layout.generation, lane.start()));
+                },
             }
         }
         Ok((roots, decision))
@@ -148,9 +186,14 @@ mod tests {
         let pivot = 1 << 31;
         let observations = KeyedObservations {
             at: boundary,
-            places: vec![KeyedPlace { address: place.clone(), principal, hashes: [0, pivot - 1, pivot, u32::MAX].into() }],
+            places: vec![KeyedPlace { address: place.clone(), principal, hashes: Some([0, pivot - 1, pivot, u32::MAX].into()) }],
         };
+        let unsigned = KeyedObservations {
+            at: boundary, places: vec![KeyedPlace { address: place.clone(), principal, hashes: None }],
+        };
+        let (_, every) = unsigned.stage(&index, roots).await.unwrap();
         let (progress, decided) = observations.stage(&index, roots).await.unwrap();
+        assert!(every.slots().keys().eq(decided.slots().keys()), "a frame that signs no address wakes each lane");
         assert_ne!(progress, roots);
         assert_eq!(decided.slots().keys().cloned().collect::<BTreeSet<_>>(),
             BTreeSet::from([place.lane(boundary, 0), place.lane(boundary, pivot)]));

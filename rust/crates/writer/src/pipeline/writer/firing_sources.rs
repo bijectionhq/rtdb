@@ -120,7 +120,7 @@ impl WriterCore {
         let head = self.applied_head()?;
         let index = RowDeadlineIndex::new(objects, &self.options.memory, log.db.cell.as_str(), Db(log.database()))
             .with_lineage(head.snapshot().lineage_keys());
-        if head.cut().basis.version() != at {
+        if super::row_deadlines::last_record(&head) != at {
             return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
                 "The firing gate's predecessor moved during its structural check"));
         }
@@ -431,8 +431,9 @@ fn first_version(after: WriterChangeCursor) -> Version {
 /// floor, below the cut a fork inherits or before the writer signed. Without this, history that is missing would read as a
 /// range without a change.
 ///
-/// An inherited erase has no address either and does not refuse the range: it is no change that a firing consumes. The
-/// lane's feed ends for it (`read_adapter_keyed_changes`), and this commit is how the lane goes on after its rebuild.
+/// An inherited erase has no address either and does not refuse the range: it is no change that a firing consumes, and no
+/// account ordered it here. Its mask wakes the reactions of the places it takes rows from. The feed of each ends for it, and
+/// this commit is how the reaction goes on after its rebuild.
 fn require_signed(head: &DbHead, after: WriterChangeCursor) -> Result<()> {
     let first = first_version(after);
     head.check_retained_version(first)?;

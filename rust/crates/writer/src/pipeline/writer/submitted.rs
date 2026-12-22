@@ -26,6 +26,8 @@ pub(crate) struct Append {
     pub(super) reaction_receipts: Option<Arc<rtdb_fold_persisted::history::IndexHead>>,
     /// The places of instant series that lost a sample to this transaction's erase. Its effects name none of them.
     pub(super) erased_series: Vec<(rtdb_value::id::TableRef, Vec<u8>)>,
+    /// What the lineage mask of this record takes from the places that reactions follow.
+    pub(super) masked: super::row_deadlines::reactions::MaskedPlaces,
     /// An earlier automatic deadline armed by the exact acknowledged record.
     pub(super) armed_expiry_micros: Option<i64>,
     pub(in crate::pipeline) admit_before: Option<Timestamp>,

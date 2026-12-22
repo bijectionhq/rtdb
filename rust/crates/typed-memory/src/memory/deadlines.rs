@@ -20,7 +20,7 @@ use rtdb_typed::{
     submit::{Mutation, Write, reaction::{AdmittedInterest, EnrollmentEdit, LayoutRead, LayoutToken, LayoutWitness, ReactionAddress, ReactionDebt, ReactionDebtAddress, ReactionDebtChange, ReactionDebtCounts, ReactionDebtSelection, ReactionDecision, ReactionFiring, ReactionLaneLookup, ReactionRegistry}},
 };
 
-use super::{KeyedHistory, MemoryDatabase, Result, State, StoredChange, sort_feed};
+use super::{ErasedAddresses, KeyedHistory, MemoryDatabase, Result, State, StoredChange, sort_feed};
 
 /// The passive deadline state of one embedded snapshot.
 #[derive(Clone, Default)]
@@ -440,15 +440,17 @@ impl State {
 
     pub(super) fn apply_reactions(
         &mut self, at: Version, selected: Option<(Digest, &[Mutation])>, writes: &[Write], db: &MemoryDatabase,
-        feed: &mut [StoredChange], erased: &BTreeSet<UnitDigest>, erased_series: &BTreeSet<(TableName, Vec<u8>)>,
+        feed: &mut [StoredChange], erased: &BTreeSet<UnitDigest>, unnamed: &ErasedAddresses,
     ) -> Result<()> {
         let keys = &db.row_iids;
         let decision = self.reactions.decide(at, selected, |interests, decision| {
             if interests.is_empty() { return Ok(()); }
-            let rows: Vec<_> = writes.iter().filter_map(Write::changed_address).map(|(table, key)| (table.table_ref(), key)).collect();
+            let masked = unnamed.by_table.iter().flat_map(|(table, rows)| rows.iter().map(move |(key, _)| (table.table_ref(), key.clone())));
+            let rows: Vec<_> = writes.iter().filter_map(Write::changed_address).map(|(table, key)| (table.table_ref(), key))
+                .chain(masked).collect();
             interests.observe(decision, rows.iter().map(|(table, key)| (table, key.as_slice())),
                 |table, key| keys.row_coordinate(table, key))?;
-            let places: Vec<_> = erased_series.iter().map(|(table, place)| (table.table_ref(), place)).collect();
+            let places: Vec<_> = unnamed.series.iter().map(|(table, place)| (table.table_ref(), place)).collect();
             interests.observe_places(decision, places.iter().map(|(table, place)| (table, place.as_slice())))
         })?;
         let registry = decision.registry().cloned().map(Arc::new).unwrap_or_else(|| Arc::clone(&self.reactions));

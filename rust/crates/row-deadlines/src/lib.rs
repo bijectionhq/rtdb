@@ -692,7 +692,10 @@ impl<'a> RowDeadlineIndex<'a> {
             };
             if before == next { continue; }
             debt_changes.extend(ReactionDebtChange::between(&row, &before, &next));
-            if matches!(transition, DeadlineTransition::LineageMask) {
+            // A mask ends the armings of the rows it erases. The slot of a reaction is no row's: the mask only wakes it.
+            if matches!(transition, DeadlineTransition::LineageMask)
+                && rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_none()
+            {
                 for event in before.arming_events() {
                     edits.slots.insert(masked_arming_key(event), Some(Vec::new()));
                 }

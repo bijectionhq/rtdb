@@ -225,6 +225,7 @@ mod tests {
             reaction_edits: false,
             reaction_receipts: None,
             erased_series: Vec::new(),
+            masked: Default::default(),
             armed_expiry_micros: None,
             admit_before: None,
             family_mask_read: rtdb_fold_core::erasure::LedgerMark::empty(),

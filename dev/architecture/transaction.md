@@ -928,7 +928,14 @@ The writer reads the place from the mark that the staged head keeps of the erase
 A page from before the erase then answers an expired cursor with the applied head as its floor. This names no erase and no row. The reaction does not stop: its handler rebuilds once, and the next page starts at that floor.
 The page sends no erased range, because such a range promises that the rows it leaves standing follow it.
 The firing gate judges no source for the erase, since the erase edits no series.
-An erase that a fork takes over from its parent wakes no reaction, neither for a row nor for a sample.
+An erase that a fork takes over from its parent wakes the fork's reactions as well.
+The resolution of the erase names the rows that the fork wrote itself, so its record wakes their places as any erase does.
+The rows and samples that the fork inherits are named by no record of the fork. Its lineage mask wakes their places (`MaskedPlaces`).
+Before the mask is appended, the writer reads the storage key of each subject that the ledger names and this history holds, for the tables that a reaction follows, without any mask (`HeadState::rows_under_masks`).
+A row that has changed since is named too, because a reaction can keep a copy of the erased version.
+The mask signs no address, so the lane of such a row is unknown and every lane of its place is woken.
+The mask is no source of a firing: no account ordered it in the fork, and the firing holds nothing of it to judge. The feed of the place ends once for it, as above.
+The mask writes no batch, so it lies above the cut of the head. The gate therefore takes the last applied record as the predecessor of a firing (`last_record`), which is where a page of changes ends. With the cut in its place, a firing on a quiet fork would be refused until the next commit.
 A keyed reaction finds its changes by signed addresses alone, so its enrollment on an instant series is refused.
 
 A reaction is woken by the rows that a commit changes and judged by the addresses that the commit signs.

@@ -3514,12 +3514,13 @@ impl Writes<'_> {
 
     pub(super) async fn append_lineage_mask(
         &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
-        removals: rtdb_row_deadlines::RowRemovals,
+        removals: rtdb_row_deadlines::RowRemovals, masked: row_deadlines::reactions::MaskedPlaces,
     ) -> Result<()> {
         refuse_claimed_records(&sections)?;
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
         write.entry.sections = sections;
         write.head_removals = removals;
+        write.masked = masked;
         self.commit_one(writer_epoch, write).await.map(drop)
     }
 
@@ -3606,6 +3607,7 @@ impl Writes<'_> {
             reaction_edits: false,
             reaction_receipts: None,
             erased_series: Vec::new(),
+            masked: Default::default(),
             armed_expiry_micros: None,
             entry: Entry {
                 epoch: writer_epoch.epoch,
@@ -3914,6 +3916,7 @@ fn stage_ordered(
         family_mask_read,
         skip_deadline_decode: false,
         erased_series: erased_series(&writer.pipeline, &decision, version),
+        masked: Default::default(),
         decision: Some(decision),
         _admission: None,
         head_removals: Default::default(),

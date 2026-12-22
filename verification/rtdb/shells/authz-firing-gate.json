@@ -226,6 +226,78 @@
         "each authority class keeps its gate class": "(?s)ReactionAuthority::Admitted\\(_\\) => SourceClass::Live,\\s*ReactionAuthority::Revoked => SourceClass::Retire,\\s*ReactionAuthority::Lagging => SourceClass::Withhold,"
       },
       "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/lineage_masks.rs"
+      ],
+      "require": {
+        "the mask of an inherited erase carries what it takes from the places that reactions follow": "let masked = self\\.masked_places\\(&head, &masks, version\\)\\.await\\?;[\\s\\S]*?append_lineage_mask\\(writer_epoch, sections, removals, masked\\)\\.await\\?;[\\s\\S]*?let rows = head\\.rows_under_masks\\(&self\\.buffers, &self\\.options\\.memory, masks, &followed\\)\\.await\\?;[\\s\\S]*?instant_series\\(\\)\\.close_at\\(version, &closed\\)\\?\\.erased_by\\(version\\)[\\s\\S]*?Ok\\(MaskedPlaces \\{ rows, series \\}\\)"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "the append of a mask keeps the places that it takes from": "write\\.head_removals = removals;\\s*write\\.masked = masked;"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/append.rs"
+      ],
+      "require": {
+        "the append of a mask reads the enrollments that it wakes": "wakes_reactions \\|= !write\\.masked\\.is_empty\\(\\);[\\s\\S]*?if \\(application_batch \\|\\| wakes_reactions\\) && self\\.owner_reactions\\.is_none\\(\\) \\{"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
+      ],
+      "require": {
+        "a mask wakes the reactions of its places in its own append": "Some\\(owner\\) if !write\\.masked\\.is_empty\\(\\) =>\\s*Some\\(write\\.masked\\.decide\\(&owner\\.registry, write\\.version, owner\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\)\\)\\?\\),[\\s\\S]*?return Ok\\(Self::with_keyed\\(Self::with_reactions\\(control, decision\\), keyed\\)\\);"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
+      ],
+      "require": {
+        "a firing can consume each record that is applied before it, with or without a batch": "Ok\\(\\(log, roots, last_record\\(&self\\.applied_head\\(\\)\\?\\)\\)\\)[\\s\\S]*?fn last_record\\(head: &rtdb_tx::transact::HeadState\\) -> Version \\{ head\\.cut\\(\\)\\.frontier\\(head\\.applied_version\\(\\)\\) \\}"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions.rs"
+      ],
+      "require": {
+        "a row that a mask takes wakes every lane of its place, since no address names its lane": "places\\.insert\\(address\\.clone\\(\\), KeyedPlace \\{ address, principal: entry\\.principal, hashes: None \\}\\);[\\s\\S]*?None => for lane in layout\\.count\\.ranges\\(\\) \\{\\s*decision\\.observe\\(place\\.address\\.lane\\(layout\\.generation, lane\\.start\\(\\)\\)\\);"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head/row_lookup.rs"
+      ],
+      "require": {
+        "a mask names each row that it takes a version from, also one that has changed since": "let subjects: BTreeSet<_> = erased\\.marks\\(\\)\\.map\\(\\|\\(iid, _\\)\\| iid\\)\\.chain\\(erased\\.exact\\(\\)\\.map\\(\\|\\(iid, _, _\\)\\| iid\\)\\)\\.collect\\(\\);\\s*let keys = crate::persisted::unmasked_row_keys\\(self, storage, memory, table, &subjects\\)\\.await\\?;"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/row-deadlines/src/lib.rs"
+      ],
+      "require": {
+        "a mask ends no arming of a reaction slot": "if matches!\\(transition, DeadlineTransition::LineageMask\\)\\s*&& rtdb_typed::submit::reaction::ReactionAddress::parts\\(&row\\.row_key\\)\\.is_none\\(\\)\\s*\\{"
+      },
+      "forbid": {}
     }
   ]
 }

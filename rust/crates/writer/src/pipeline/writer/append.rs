@@ -337,6 +337,7 @@ impl Authority {
         let mut special: Option<Box<Sealed>> = None;
         let mut application_batch = false;
         let mut has_reaction_edits = false;
+        let mut wakes_reactions = false;
         for (offset, mut write) in writes.into_iter().enumerate() {
             if !acknowledged::admits_entry(self.next, offset, write.at, self.writer_epoch.epoch, write.entry.epoch) {
                 return Err(AttemptError::Local(order_error(
@@ -356,6 +357,7 @@ impl Authority {
                 application_batch = true;
             }
             has_reaction_edits |= write.reaction_edits;
+            wakes_reactions |= !write.masked.is_empty();
             if let Some(reporter) = &self.due_reporter
                 && !is_deferred
                 && (has_tx_batch || !matches!(write.entry.record, Record::Beacon))
@@ -407,7 +409,7 @@ impl Authority {
                 }
             },
             async {
-                if application_batch && self.owner_reactions.is_none() {
+                if (application_batch || wakes_reactions) && self.owner_reactions.is_none() {
                     Box::pin(self.open_owner_reactions()).await
                 } else {
                     Ok(())
