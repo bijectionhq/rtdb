@@ -22,7 +22,7 @@ use aws_sdk_s3::{
     Client,
     config::{BehaviorVersion, Region},
     error::{ProvideErrorMetadata, SdkError},
-    operation::{list_object_versions::ListObjectVersionsOutput, list_objects_v2::ListObjectsV2Output},
+    operation::{get_bucket_versioning::GetBucketVersioningOutput, list_object_versions::ListObjectVersionsOutput, list_objects_v2::ListObjectsV2Output},
     primitives::{ByteStream, DateTime as AwsDateTime},
     types::{
         BucketVersioningStatus, ChecksumAlgorithm, CompletedMultipartUpload,
@@ -399,7 +399,7 @@ async fn open_probed(
                             format!("GetBucketVersioning failed for {}: {}", config.bucket, describe_sdk_error(&error)),
                         )
                     })?;
-                let is_versioned = versioning_out.status() == Some(&BucketVersioningStatus::Enabled);
+                let is_versioned = may_hold_versions(&versioning_out);
                 let versioning_observed = match versioning_out.status() {
                     Some(status) => format!("s3:versioning:{}", status.as_str()),
                     None => "s3:versioning:never-enabled".to_owned(),
@@ -1697,6 +1697,12 @@ impl BlobRetirement for S3BlobStore {
     }
 }
 
+/// Whether the bucket may hold earlier versions. S3 reports no status only for a bucket whose versioning was never
+/// enabled. A suspended bucket keeps the versions it already has.
+fn may_hold_versions(reported: &GetBucketVersioningOutput) -> bool {
+    reported.status().is_some() || reported.mfa_delete().is_some()
+}
+
 fn s3_child_request_matches(page: &ListObjectsV2Output, bucket: &str, directory: &str, continuation: Option<&str>) -> bool {
     page.name().is_none_or(|name| name == bucket)
         && page.prefix().is_none_or(|prefix| prefix == directory)
@@ -2070,6 +2076,15 @@ mod tests {
             request.common_prefixes(aws_sdk_s3::types::CommonPrefix::builder().prefix("dir/sub/").build()).build(),
         ] {
             assert!(!matches(page));
+        }
+    }
+
+    #[test]
+    fn a_suspended_bucket_may_hold_versions() {
+        let reported = |status| GetBucketVersioningOutput::builder().set_status(status).build();
+        assert!(!may_hold_versions(&reported(None)));
+        for status in [BucketVersioningStatus::Enabled, BucketVersioningStatus::Suspended] {
+            assert!(may_hold_versions(&reported(Some(status))));
         }
     }
 

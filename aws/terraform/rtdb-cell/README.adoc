@@ -360,3 +360,6 @@ A retirement can finish only when both regions acknowledge the tombstone.
   Compare envelope revisions and bytes, and investigate bucket replacement, reversed roles, or a stale restore.
   Preserve both objects and escalate to the storage operator for reconciliation before restoring service.
   Preserve every confirmed tombstone and puncture during reconciliation.
+  Never restore a key bucket or key object from a backup, snapshot, replica or earlier version.
+  A restore can bring a retired key back.
+  If no valid copy is left, the key is lost.
