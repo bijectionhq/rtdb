@@ -80,6 +80,8 @@ use identity::TxKey;
 mod order;
 #[path = "../../../rust/crates/writer/src/speculation/applied.rs"]
 mod applied;
+#[path = "../../../rust/crates/writer/src/speculation/adoption.rs"]
+mod adoption;
 mod apply;
 
 #[path = "../../../rust/crates/history/src/frame_header/version_line.rs"]

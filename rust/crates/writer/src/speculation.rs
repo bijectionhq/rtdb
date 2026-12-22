@@ -37,6 +37,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
+mod adoption;
 mod applied;
 mod conflict_window;
 mod order;
@@ -864,16 +865,17 @@ impl SpeculativeHead {
     /// Folds every acknowledged decision through `through` into the durable state and returns
     /// their receipts in position order.
     pub fn acknowledge(&mut self, through: u64) -> Result<Vec<Receipt>> {
-        if self.in_flight.entries().front().is_some_and(|entry| entry.position() <= through) {
+        let released = adoption::apply(
+            &mut self.in_flight, through, &mut self.durable,
+            |mut candidate, entry| {
+                let tx = entry.batch.transaction();
+                let receipt = candidate.adopt_staged(tx, &entry.write, Arc::clone(&entry.meta), entry.cut())?;
+                Ok((candidate, receipt, entry.write.tx_key(), tx.receipt_namespace()))
+            },
+            invalid_record,
+        )?;
+        if !released.is_empty() {
             self.invalidate_speculative_cache();
-        }
-        let mut released = Vec::new();
-        while let Some(entry) = self.in_flight.entries().front().filter(|entry| entry.position() <= through) {
-            let receipt = self.durable.adopt_staged(
-                entry.batch.transaction(), Arc::clone(&entry.write), Arc::clone(&entry.meta), entry.cut(),
-            )?;
-            let _ = order::pop(&mut self.in_flight, order::End::First);
-            released.push(receipt);
         }
         Ok(released)
     }
@@ -1399,7 +1401,7 @@ mod tests {
         let mut applied = head.durable().clone();
         let mut receipts = Vec::new();
         for entry in head.in_flight.entries().iter().take(2) {
-            receipts.push(applied.adopt_staged(entry.batch.transaction(), Arc::clone(&entry.write), Arc::clone(&entry.meta), entry.cut())?);
+            receipts.push(applied.adopt_staged(entry.batch.transaction(), &entry.write, Arc::clone(&entry.meta), entry.cut())?);
         }
         applied.fold_control(|meta| Ok(meta.witnessed(Timestamp(2000))))?;
         let folded = applied.head().clone();
@@ -1493,6 +1495,38 @@ mod tests {
         assert!(dropped[0] == key);
         assert!(!head.is_deciding(&key));
         assert_eq!(head.predecessor(), original);
+    }
+
+    #[tokio::test]
+    async fn a_late_adoption_error_keeps_the_entire_prefix_and_its_slots() -> Result<()> {
+        for wrong_slot in [false, true] {
+            let store = rtdb_unit_store::memory::writer();
+            let mut head = speculative(&store);
+            decide_at(&mut head, &store, Frame::at(Version(1)), &delete(&[1; 16])).await?;
+            decide_at(&mut head, &store, Frame::at(Version(2)), &delete(&[2; 16])).await?;
+            let first = head.in_flight.entries()[0].key.clone();
+            let second = order::pop(&mut head.in_flight, order::End::Last).unwrap();
+            let mut cut = second.cut();
+            let mut key = second.key;
+            if wrong_slot {
+                key.namespace = if key.namespace.is_none() { Some([0; 32]) } else { None };
+            } else {
+                cut.basis.version = Version(3);
+            }
+            let bad = InFlight::new(cut, key.clone(), second.batch, second.write, second.meta);
+            assert!(order::stage(&mut head.in_flight, bad).is_ok());
+            let prior = head.durable().cut();
+            assert!(head.acknowledge(3).is_err());
+            assert_eq!(head.durable().cut(), prior);
+            assert_eq!(head.in_flight(), 2);
+            assert!(head.is_deciding(&first) && head.is_deciding(&key));
+            let released = head.acknowledge(1)?;
+            assert_eq!(released.len(), 1);
+            assert!(released[0].key == first.key);
+            assert!(!head.is_deciding(&first) && head.is_deciding(&key));
+            assert_eq!(head.in_flight(), 1);
+        }
+        Ok(())
     }
 
     #[tokio::test]

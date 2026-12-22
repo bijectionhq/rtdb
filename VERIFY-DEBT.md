@@ -1581,3 +1581,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   and `cargo test --locked -p rtdb-reclaim-ledger hot_replacement_reselects_the_boundary_winner_and_pending_files_after_a_tag_conflict`.
   Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
   Verus checks the writer holds against a validated sequence of winners. The exact tagged persistence decision and the construction of that sequence remain external.
+- `fix(writer): adopt anchored decisions as one checked prefix`.
+  Unexecuted native scenarios include `a_late_adoption_error_keeps_the_entire_prefix_and_its_slots`,
+  `failed_adoption_keeps_the_suffix_and_retry_identity_until_withdrawal`, the transaction
+  staged-adoption and adapter tests, and `vopr_sync`. The `xact-grouped` caller controls
+  also remain unexecuted. Verus checks the production serial loop against the supplied
+  clone and fold contracts. Proving the native transaction fold, transaction state copy,
+  actor projections and cache handling remains open.

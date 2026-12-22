@@ -359,6 +359,11 @@ The pending queue owns the index of its full retry slots.
 The index represents exactly the pending namespace and ledger-word pairs, with one occurrence per slot.
 A change of speculative generation clears the sliding conflict history while pending slots stay occupied.
 Only successful adoption, a checked applied prefix or withdrawal frees a pending slot.
+At an anchor, the writer folds the eligible prefix into a private copy of its durable transaction state.
+Each step uses the previous result, the staged write and its metadata at acknowledgement.
+Every returned receipt must match that decision's cut, signed write key and retry slot.
+A failed step or a mismatched receipt leaves the entering state and every pending slot intact.
+The writer installs the new state and retires the prefix only after the entire fold succeeds.
 Changing metadata or settling staged erasure leaves the ordered slot sequence intact.
 This covers witness advances at an unchanged cut and generation changes that reuse a position.
 A read miss keeps the remaining decisions on the serial path so the first pinned request still closes the pass.

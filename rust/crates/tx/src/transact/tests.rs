@@ -2078,7 +2078,7 @@ impl BoundedSeats {
         });
         let (append, staged) = prepare_typed(&author, &buffers, &Self::request(1, vec![define], DecisionVisibility::unrestricted()), 1, None).await?;
         let TransactionRecord::Tx(tx) = append.record();
-        assert_eq!(author.adopt_staged(tx, staged, Arc::clone(append.meta()), append.cut())?.outcome, Outcome::Then);
+        assert_eq!(author.adopt_staged(tx, &staged, Arc::clone(append.meta()), append.cut())?.outcome, Outcome::Then);
         let follower = TransactState::new(author.head().clone(), memory);
         Ok(Self { author, follower, buffers })
     }
@@ -2115,7 +2115,7 @@ impl BoundedSeats {
     async fn adopt_and_replay(&mut self, request: &GuardedWrite, position: u64) -> Result<Receipt> {
         let (append, staged) = prepare_typed(&self.author, &self.buffers, request, position, None).await?;
         let TransactionRecord::Tx(tx) = append.record();
-        let adopted = self.author.adopt_staged(tx, staged, Arc::clone(append.meta()), append.cut())?;
+        let adopted = self.author.adopt_staged(tx, &staged, Arc::clone(append.meta()), append.cut())?;
         let replayed = self.follower.apply_prefetched(&self.buffers, position, append.into_record()).await?.unwrap();
         assert_eq!(replayed, adopted);
         assert_eq!(self.follower.cut(), self.author.cut());
@@ -2132,12 +2132,12 @@ async fn adoption_rejects_write_or_metadata_from_a_competing_grant() -> Result<(
     let (rival, other) = prepare_typed(&seats.author, &seats.buffers, &request, 3, None).await?;
     let TransactionRecord::Tx(tx) = append.record();
     let wrong_time = Cut { system_time: Timestamp(append.cut().system_time.0 + 1), ..append.cut() };
-    assert!(seats.author.adopt_staged(tx, Arc::clone(&staged), Arc::clone(append.meta()), wrong_time).is_err());
-    assert!(seats.author.adopt_staged(tx, Arc::clone(&other), Arc::clone(rival.meta()), rival.cut()).is_err());
-    assert!(seats.author.adopt_staged(tx, Arc::clone(&staged), Arc::clone(rival.meta()), append.cut()).is_err());
-    assert!(seats.author.adopt_staged(tx, other, Arc::clone(append.meta()), append.cut()).is_err());
+    assert!(seats.author.adopt_staged(tx, &staged, Arc::clone(append.meta()), wrong_time).is_err());
+    assert!(seats.author.adopt_staged(tx, &other, Arc::clone(rival.meta()), rival.cut()).is_err());
+    assert!(seats.author.adopt_staged(tx, &staged, Arc::clone(rival.meta()), append.cut()).is_err());
+    assert!(seats.author.adopt_staged(tx, &other, Arc::clone(append.meta()), append.cut()).is_err());
     assert_eq!(seats.author.cut(), predecessor);
-    let adopted = seats.author.adopt_staged(tx, staged, Arc::clone(append.meta()), append.cut())?;
+    let adopted = seats.author.adopt_staged(tx, &staged, Arc::clone(append.meta()), append.cut())?;
     assert_eq!(adopted, seats.follower.apply_prefetched(&seats.buffers, 2, append.into_record()).await?.unwrap());
     assert_eq!(seats.author.cut(), seats.follower.cut());
     Ok(())
@@ -2197,7 +2197,7 @@ async fn one_selected_write_at_five_survives_replay_and_a_rival_at_seven() -> Re
     let writes = staged.tables()[&table].batch().unwrap();
     assert_eq!(writes.len(), 1);
     let expected = writes.view().read_event(0)?;
-    let receipt = seats.author.adopt_staged(tx, staged, Arc::clone(append.meta()), append.cut())?;
+    let receipt = seats.author.adopt_staged(tx, &staged, Arc::clone(append.meta()), append.cut())?;
     let replayed = seats.follower.apply_prefetched_staged(&seats.buffers, 5, TransactionRecord::Tx(record.clone())).await?;
     assert_eq!(replayed.receipt.as_ref(), Some(&receipt));
     let follower = replayed.staged.unwrap();
@@ -2306,7 +2306,7 @@ async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
 
     let entry = append.entry()?;
     assert!(entry.section(EventAdmission::NAME).is_none());
-    let adopted = seats.author.adopt_staged(tx, staged, Arc::clone(append.meta()), append.cut())?;
+    let adopted = seats.author.adopt_staged(tx, &staged, Arc::clone(append.meta()), append.cut())?;
     let Some(EntryBatch::Application(record)) = EntryBatch::read(&entry, &rtdb_format::log_record::AlignedRecordFacts)?
         else { panic!("a capacity refusal is an application receipt") };
     let replayed = seats.follower.apply_prefetched(&seats.buffers, 3, TransactionRecord::Tx(record)).await?.unwrap();
@@ -2919,7 +2919,7 @@ async fn series_and_rows_replay_one_decision_and_refuse_together() -> Result<()>
     let Some(EntryBatch::Application(record)) = EntryBatch::read(&append.entry()?, &rtdb_format::log_record::AlignedRecordFacts)?
         else { panic!("missing mixed decision") };
     let TransactionRecord::Tx(tx) = append.record();
-    let receipt = seats.author.adopt_staged(tx, staged, Arc::clone(append.meta()), append.cut())?;
+    let receipt = seats.author.adopt_staged(tx, &staged, Arc::clone(append.meta()), append.cut())?;
     let replayed = seats.follower.apply_prefetched(&seats.buffers, 3, TransactionRecord::Tx(record)).await?;
     assert_eq!(replayed, Some(receipt.clone()));
     let manifest = seats.author.head().meta.instant_series().clone();

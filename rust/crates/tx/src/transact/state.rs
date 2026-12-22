@@ -2012,8 +2012,17 @@ impl TransactState {
 
     /// The writer's own decision, acknowledged: the same fold as [`Self::apply`] of its record,
     /// reusing the write the decision staged instead of staging it again.
-    pub fn adopt_staged(&mut self, tx: &ResolvedTransact, write: Arc<StagedWrite>, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
-        self.adopt(tx, write, meta, cut)
+    pub fn adopt_staged(&mut self, tx: &ResolvedTransact, write: &StagedWrite, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
+        let position = cut.basis.position();
+        self.check_record(position, tx)?;
+        if meta.head() != cut || !db_writer::matches_staged_cut(cut, tx.receipt.timed_cut(), write.tx_key())? {
+            return Err(invalid_record());
+        }
+        let (taints, owed) = taints(&meta, tx, &tx.effects, write, position)?;
+        let head = HeadState::new(self.head.snapshot().with_applied(write)?, Arc::clone(self.head.catalog()), meta)
+            .with_applied_version(self.head.applied_version());
+        self.install_head(head, taints, owed)?;
+        Ok(tx.receipt.clone())
     }
 
     /// Folds a writer-authored group of acknowledged staged decisions in one durable live-index step.
@@ -2068,19 +2077,6 @@ pub(crate) struct StagedAdoption<'a> {
 }
 
 impl TransactState {
-    pub(super) fn adopt(&mut self, tx: &ResolvedTransact, write: Arc<StagedWrite>, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
-        let position = cut.basis.position();
-        self.check_record(position, tx)?;
-        if meta.head() != cut || !db_writer::matches_staged_cut(cut, tx.receipt.timed_cut(), write.tx_key())? {
-            return Err(invalid_record());
-        }
-        let (taints, owed) = taints(&meta, tx, &tx.effects, &write, position)?;
-        let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta)
-            .with_applied_version(self.head.applied_version());
-        self.install_head(head, taints, owed)?;
-        Ok(tx.receipt.clone())
-    }
-
     fn install_record(&mut self, tx: &ResolvedTransact) -> Result<Arc<StagedWrite>> {
         let receipt = &tx.receipt;
         let effects = &tx.effects;

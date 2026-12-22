@@ -760,6 +760,10 @@ rule GroupCommitQueuedWrites {
     -- The durable pipeline takes the immutable committed head at exactly the acknowledged version, including its erasure obligations.
     -- The surviving speculative suffix inherits the applied keeper lower bound without changing its generation.
     -- Ordered controls and overlap with a recovered prefix retain their separate anchor and acknowledgement checks.
+    -- Within each anchored adoption through a position the writer checks the staged decisions in order.
+    -- Each sees its predecessor's result and returns a fresh receipt at its own cut and retry slot.
+    -- An adoption failure leaves the entering durable state, pending prefix and retry index intact.
+    -- Success installs the final state and releases precisely the decisions at or below the position.
     -- A failed stream conversion, control anchor, staged adoption or rebase while installing the acknowledgement
     -- withdraws the speculative writer before publishing any receipts or advancing the writer's acknowledged position.
     -- The installed committed prefix remains available to recovery.

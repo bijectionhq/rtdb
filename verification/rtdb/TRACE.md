@@ -892,6 +892,14 @@ Both production `Clone` implementations preserve the complete ledger word and li
 The [pending queue](../../rust/crates/writer/src/speculation/order.rs) keeps its slot tree and deque private.
 `Queue::indexed` requires the tree to represent exactly the distinct pairs in the deque.
 `Queue::new` establishes this invariant and `stage`, `edit`, `pop`, `retire`, `withdraw_from` and [applied installation](../../rust/crates/writer/src/speculation/applied.rs) preserve it.
+[Anchored adoption](../../rust/crates/writer/src/speculation/adoption.rs) passes each original pending entry to the serial fold on the preceding result.
+`chain` records the successful callback results together with the checked signed key, namespace, cut and original receipt.
+`rejected` identifies an eligible next entry with either a callback error or a failed ownership check.
+The verified loop changes neither the queue nor the durable state on either error.
+On an ordered queue it releases precisely the entries at or below the supplied version and installs the last result.
+A prefix with no eligible entries preserves both inputs.
+The starting copy obeys the supplied `Clone` contract.
+The concrete `TransactState` copy, its staged transaction fold, the projection from the staged decision to the key and namespace, and the actor's cache and withdrawal handling remain caller obligations.
 `pending_history` checks arbitrary finite sequences of decisions, probes, batch and metadata edits, withheld or released prefixes, single adoptions and withdrawals.
 Repeated keys at a regressed version receive the occupied-slot verdict first.
 A probe succeeds exactly when the queue contains a matching namespace and complete ledger word.

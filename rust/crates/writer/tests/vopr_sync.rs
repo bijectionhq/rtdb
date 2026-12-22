@@ -258,7 +258,7 @@ impl Branch {
         };
         self.journal.push((pos, prepared.entry().unwrap().encode().unwrap()));
         let TransactionRecord::Tx(tx) = prepared.record();
-        let receipt = self.state.adopt_staged(tx, staged, prepared.meta().clone(), prepared.cut()).unwrap();
+        let receipt = self.state.adopt_staged(tx, &staged, prepared.meta().clone(), prepared.cut()).unwrap();
         assert_eq!(receipt.outcome, Outcome::Then, "{edit:?} at {step}");
         assert_eq!(self.state.cut().system_time, now);
         let mut image = self.truth.last().unwrap().1;

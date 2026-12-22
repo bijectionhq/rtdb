@@ -1809,11 +1809,15 @@ class WriterShellTests(ShellCase):
         for law, original, replacement in (
             ("a partial withdraw drops the decisions at a position and above and keeps those below",
              "order::withdraw_from(&mut self.in_flight, position)", "order::withdraw_from(&mut self.in_flight, 0)"),
-            ("a single decision is discharged only after successful adoption",
-             "let _ = order::pop(&mut self.in_flight, order::End::First);", ""),
-            ("a single decision is discharged only after successful adoption",
-             "let _ = order::pop(&mut self.in_flight, order::End::First);",
-             "let _ = order::pop(&mut self.in_flight, order::End::Last);"),
+            ("the anchored prefix uses each ordered write and the transaction's receipt namespace",
+             "&mut self.in_flight, through, &mut self.durable,",
+             "&mut self.in_flight, through + 1, &mut self.durable,"),
+            ("the anchored prefix uses each ordered write and the transaction's receipt namespace",
+             "candidate.adopt_staged(tx, &entry.write, Arc::clone(&entry.meta), entry.cut())?",
+             "candidate.adopt_staged(tx, &entry.write, Arc::clone(&entry.meta), candidate.cut())?"),
+            ("the anchored prefix uses each ordered write and the transaction's receipt namespace",
+             "Ok((candidate, receipt, entry.write.tx_key(), tx.receipt_namespace()))",
+             "Ok((candidate, receipt, entry.write.tx_key(), None))"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

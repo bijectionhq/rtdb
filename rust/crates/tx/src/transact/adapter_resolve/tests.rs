@@ -925,7 +925,7 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
         }, DecisionVisibility::unrestricted());
         let (append, staged) = crate::transact::tests::prepare_typed(state, buffers, &request, at, None).await?;
         let TransactionRecord::Tx(tx) = append.record();
-        let receipt = state.adopt_staged(tx, staged, Arc::clone(append.meta()), append.cut())?;
+        let receipt = state.adopt_staged(tx, &staged, Arc::clone(append.meta()), append.cut())?;
         assert_eq!(receipt.outcome, Outcome::Then);
         Ok(())
     }
@@ -1087,7 +1087,7 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
                 })
             }).await?;
         let TransactionRecord::Tx(tx) = append.record();
-        let original = writer.adopt_staged(tx, write, Arc::clone(append.meta()), append.cut())?;
+        let original = writer.adopt_staged(tx, &write, Arc::clone(append.meta()), append.cut())?;
         assert_eq!(original.outcome, Outcome::Then);
         assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
         let retry = async |reader: &TransactState, requested| -> Result<Receipt> {
