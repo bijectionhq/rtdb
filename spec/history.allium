@@ -321,6 +321,7 @@
 -- Exact evidence for a surviving restore cut opens a frame at its signed batch position.
 -- Its authenticated frame coordinates yield the cut version, and its hiding digest matches the receipt's digest.
 -- Exact evidence at the cut a database was born at is its birth record, because no frame of its own log holds that cut.
+-- The birth record is also the frame of its own version, which comes next. A read or a change page that ends there names it as any other record, and it opens only as the first frame of its segment.
 -- The birth record signs this database, its source, the cut's version and time, and whether it succeeds a declared loss or branches.
 -- The rows at that cut are those of the birth root, whose digest the first segment's genesis signs, or the birth record itself for a regional import.
 -- When an empty segment precedes the birth record, only its record leaf commits to that root, and the verifier reports no root.

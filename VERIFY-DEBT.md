@@ -3833,3 +3833,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(log): a fresh read joins no round that was sent before it asked, by one checked decision.
   Nothing was compiled, tested, proved or generated.
   Owes `cargo test --locked -p rtdb-log -p rtdb-writer`, Verus area `fresh_cut` with its new function, law and two controls, and the shell mutants of `certified-read-index`.
+- fix(history): evidence of a read or a change page exactly at the version of a database's birth record opens at the client. The server sent that frame as a record, and `SealedFrame::decode` and `open` refused every birth header, while the server's own check and `WriterSegment::open_frame` opened it. `open` now takes a birth at the start of its segment, for its own version only. Nothing was compiled, elaborated, proved or run.
+  Owes the build and tests of `rtdb-history` (changed: `writer_receipts_open_the_birth_and_agree_with_continuing_certificates`), `rtdb-adapter-api` and `rtdb-adapter-server` (new: `a_birth_record_is_the_frame_of_its_own_version_and_of_no_other`), and the shell gate `cut-verifier` with its mutants.
+  No test reads that version from a running node. Clients take the fix with their next pin of RTDB.

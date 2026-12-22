@@ -1052,7 +1052,7 @@ fn a_batch_counts_as_committed_under_the_votes_of_a_quorum_that_held_it() {
 #[cfg(test)]
 mod birth_cut {
     use rtdb_adapter_api::evidence::{certificate::{ClientState, verify_birth_cut, verify_read_page}, reply::ReplyVerifier};
-    use rtdb_history::certificate::{ReadKind, Selection};
+    use rtdb_history::certificate::{ReadKind, Selection, Verdict};
     use rtdb_history::frame_header::{FrameCoordinates, FrameHeader, FrameOpening};
     use rtdb_history::lineage::{Audience, BirthStatement, BirthTerms, ForkOrigin, ForkPoint, LossStart};
     use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
@@ -1155,6 +1155,40 @@ mod birth_cut {
         assert!(ordinary(relabelled.clone()).is_err(), "nor under the name of a record");
         assert!(verify_birth_cut(&relabelled, &cut(VERSION), child().0).is_err());
         assert!(crate::protocol::fields::read_provenance(&cut(VERSION), Some(&relabelled), true).is_err());
+    }
+
+    /// The record is a frame of its own version, one above the cut it states, as a read and a page that end there name it.
+    #[test]
+    fn a_birth_record_is_the_frame_of_its_own_version_and_of_no_other() {
+        let signer = Signer::generate().unwrap();
+        let (forked, first) = (forked_segment(&signer), genesis(&signer, 1, Predecessor::Empty));
+        let whole = Selection { tables: Vec::new(), windows: Vec::new() };
+        let record = |mut evidence: proto::ReadCutEvidence| {
+            use proto::read_cut_evidence::{Anchor, Record};
+            let Some(Anchor::Birth(birth)) = evidence.anchor.take() else { panic!("a birth anchor") };
+            evidence.anchor = Some(Anchor::Record(Record { frame_digest: birth.frame_digest }));
+            evidence
+        };
+        let read = |evidence: &proto::ReadCutEvidence, at| verify_read_page(
+            &page(evidence.clone(), cut(at)), child().0, &whole, &ReadKind::Exact, &mut ClientState::default(),
+        );
+        for (segment, birth, offset) in [(&forked, successor(SOURCE), 0), (&forked, branch(), 0), (&first, import(), VERSION as i64)] {
+            let own = record(evidence(&signer, segment, birth, offset, 0));
+            assert!(crate::protocol::fields::read_provenance(&cut(VERSION + 1), Some(&own), true).is_ok(), "what the server lets out");
+            assert_eq!(read(&own, VERSION + 1).unwrap(), Some(Verdict::SingleLog { at: segment.base.0 }), "opens at the client");
+            for at in [VERSION, VERSION + 2] {
+                assert!(read(&own, at).is_err(), "the record is no frame of version {at}");
+            }
+            let end = |at| proto::RowChangePage {
+                after: VERSION, through: Some(cut(at)), sealed: own.sealed.clone(), frame: own.frame.clone(), ..Default::default()
+            };
+            let change = |at| rtdb_adapter_api::evidence::certificate::verify_change_page(
+                &end(at), child().0, VERSION, &whole, &mut ClientState::default(),
+            );
+            assert!(change(VERSION + 1).is_ok() && change(VERSION + 2).is_err());
+        }
+        let late = record(evidence(&signer, &forked, successor(SOURCE), 0, 1));
+        assert!(read(&late, VERSION + 2).is_err(), "a birth stands only at the start of its segment");
     }
 
     #[test]

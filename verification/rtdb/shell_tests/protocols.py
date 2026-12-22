@@ -1286,6 +1286,9 @@ class ProtocolsShellTests(ShellCase):
             ("single-log evidence is home's frame at v and never PLACED (CR5)",
              "FrameHeader::Extension { .. } => return Err(Invalid::FrameExtensionUnsupported),",
              ("FrameHeader::Extension { .. } => (),",)),
+            ("single-log evidence is home's frame at v and never PLACED (CR5)",
+             "FrameHeader::Genesis { birth, .. } => self.require_birth_place(*birth)?,",
+             ("FrameHeader::Genesis { .. } => {}",)),
         ):
             self.check_rejected_replacements("cut-verifier", law, original, mutants)
         self.check_rejected_replacements(

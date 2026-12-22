@@ -143,11 +143,12 @@ pub(crate) fn verify_writer(genesis: &SegmentGenesis, trust: &dyn IdentityVerifi
 
 impl SealedFrame {
     /// The frame of the wire evidence's fields: the segment id, the inlined genesis and Exact seal, the header, the record
-    /// leaf and the frame's path in the batch.
+    /// leaf and the frame's path in the batch. The birth record is a frame of its own version too, and [`Self::open`]
+    /// checks its place.
     pub fn decode<S: AsRef<[u8]>>(
         segment_id: &[u8], genesis: &[u8], seal: &[u8], header: &[u8], record_leaf: &[u8], batch_index: u64, siblings: &[S],
     ) -> Result<Self, Invalid> {
-        Self::decode_with(segment_id, genesis, seal, header, record_leaf, batch_index, siblings, FrameHeader::decode_continuing)
+        Self::decode_with(segment_id, genesis, seal, header, record_leaf, batch_index, siblings, FrameHeader::decode)
     }
 
     /// The singleton birth opens with the genesis header codec.
@@ -213,20 +214,25 @@ impl SealedFrame {
 
     /// Opens a database's singleton birth: the first frame of its first segment, alone in its batch.
     pub fn birth(&self, facts: &dyn crate::frame_facts::FrameFacts) -> rtdb_value::error::Result<crate::lineage::Birth> {
-        if !self.opening.header.is_genesis() || self.seal.last != self.genesis.base
-            || self.seal.previous_last != self.genesis.predecessor_end()
-        {
-            return Err(Invalid::Seal.anomaly());
-        }
+        if !self.opening.header.is_genesis() { return Err(Invalid::Seal.anomaly()); }
         let verified = self.verified_opening().map_err(Invalid::anomaly)?;
         let birth = facts.birth(&verified)?.ok_or_else(|| Invalid::Malformed.anomaly())?;
-        if birth.database().0 != self.genesis.db.db.0.to_be_bytes() { return Err(Invalid::Identity.anomaly()); }
+        self.require_birth_place(birth).map_err(Invalid::anomaly)?;
+        Ok(birth)
+    }
+
+    /// `birth` is this segment's database's, alone in the first batch of the segment. A created database continues nothing.
+    fn require_birth_place(&self, birth: crate::lineage::Birth) -> Result<(), Invalid> {
+        if self.seal.last != self.genesis.base || self.seal.previous_last != self.genesis.predecessor_end() {
+            return Err(Invalid::Seal);
+        }
+        if birth.database().0 != self.genesis.db.db.0.to_be_bytes() { return Err(Invalid::Identity); }
         if matches!(birth, crate::lineage::Birth::Created { .. })
             && !matches!(self.genesis.predecessor, logkeeper_contract::Predecessor::Empty)
         {
-            return Err(Invalid::Seal.anomaly());
+            return Err(Invalid::Seal);
         }
-        Ok(birth)
+        Ok(())
     }
 
     /// The digest of the root object the frame's segment begins on, when its genesis names one.
@@ -242,13 +248,16 @@ impl SealedFrame {
     }
 
     /// Verifies the seal under the genesis and the frame's inclusion at its position, and opens what it names.
+    ///
+    /// A birth record opens at its own version only. The cut that the database was born at lies below it and is opened by
+    /// [`Self::birth`].
     pub fn open(&self) -> Result<OpenedFrame, Invalid> {
         let at = self.authenticate()?;
         let header = self.opening.header.clone();
         match &header {
             FrameHeader::Continuing(_) => {}
             FrameHeader::Extension { .. } => return Err(Invalid::FrameExtensionUnsupported),
-            FrameHeader::Genesis { .. } => return Err(Invalid::Malformed),
+            FrameHeader::Genesis { birth, .. } => self.require_birth_place(*birth)?,
         }
         OpenedFrame::from_authenticated(at, header, self.genesis.db.db.0.to_be_bytes())
     }
@@ -1482,11 +1491,9 @@ mod tests {
             let opened = writer.open_frame(&batch, &encoded, leaf, 0, &[]).unwrap();
             assert_eq!((opened.database, opened.at, opened.version), (database, at.0, version));
             assert_eq!(opened.header, frame.opening.header);
-            if at == Lsn(1) {
-                assert_eq!(frame.open(), Err(Invalid::Malformed));
-            } else {
-                assert_eq!(frame.open(), Ok(opened));
-            }
+            assert_eq!(frame.open(), Ok(opened), "both verifiers open the birth record at its own version");
+            assert_eq!(single_log(&frame, database, version), Ok(at.0));
+            assert_eq!(single_log(&frame, database, version - 1), Err(Invalid::SingleLog));
             assert_eq!(writer.open_frame(&batch, &encoded, leaf, 1, &[]), Err(Invalid::Seal));
             assert_eq!(writer.open_frame(&batch, &encoded, leaf, 0, &[[0; 32]; 65]), Err(Invalid::Seal));
             assert_eq!(writer.open_frame(&batch, &[], leaf, 0, &[]), Err(Invalid::Malformed));
