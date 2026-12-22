@@ -279,6 +279,7 @@ impl Running {
     pub fn database_id(&self, name: &str) -> [u8; 16] { *self.uuid(name).as_bytes() }
 
     /// Moves the clock the node and the cell read.
+    #[allow(dead_code)]
     pub fn advance(&self, by: Duration) {
         self.node_clock.0.fetch_add(i64::try_from(by.as_micros()).unwrap(), Ordering::Relaxed);
     }
