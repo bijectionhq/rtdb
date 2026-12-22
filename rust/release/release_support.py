@@ -218,7 +218,7 @@ def verify_native_build_info(artifacts, metadata):
     if digest(artifacts["artifacts/tzdb.dat"]) != selected["sha256"] or artifacts["artifacts/tzdb.dat"].stat().st_size != selected["bytes"]:
         raise ValueError("packaged TZDB bytes differ from the selected build input")
     report = json.loads(artifacts["artifacts/rtdb-build-info.json"].read_bytes())
-    expected = {"schema_version": 1, "engine": "rust", "revision": metadata["revision"], "version": metadata["version"], "tzdb_sha256": selected["sha256"]}
+    expected = {"schema_version": 1, "engine": "rust", "revision": metadata["revision"], "logkeeper_revision": metadata["logkeeper_revision"], "version": metadata["version"], "tzdb_sha256": selected["sha256"]}
     if not isinstance(report, dict) or any(report.get(key) != value for key, value in expected.items()):
         raise ValueError("rtdb compiled metadata differs from the selected build input")
     if not isinstance(report.get("tzdb_version"), str) or not 1 <= len(report["tzdb_version"]) <= 128:

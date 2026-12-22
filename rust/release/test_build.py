@@ -216,11 +216,11 @@ class ReleaseSelectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "tzdb.dat").write_bytes(b"selected database")
-            metadata = {"revision": "a" * 40, "version": "0.1.0", "tzdb": {"sha256": release.digest(root / "tzdb.dat"), "bytes": 17}}
-            report = {"schema_version": 1, "engine": "rust", "version": "0.1.0", "revision": "a" * 40, "tzdb_version": "2026e", "tzdb_sha256": metadata["tzdb"]["sha256"]}
+            metadata = {"revision": "a" * 40, "logkeeper_revision": "c" * 40, "version": "0.1.0", "tzdb": {"sha256": release.digest(root / "tzdb.dat"), "bytes": 17}}
+            report = {"schema_version": 1, "engine": "rust", "version": "0.1.0", "revision": "a" * 40, "logkeeper_revision": "c" * 40, "tzdb_version": "2026e", "tzdb_sha256": metadata["tzdb"]["sha256"]}
             (root / "rtdb-build-info.json").write_text(json.dumps(report))
             self.assertEqual(release.verify_native_build_info({"artifacts/" + path.name: path for path in root.iterdir()}, metadata), report)
-            for field, value in [("revision", "b" * 40), ("tzdb_sha256", "b" * 64), ("tzdb_version", "")]:
+            for field, value in [("revision", "b" * 40), ("logkeeper_revision", "b" * 40), ("logkeeper_revision", None), ("tzdb_sha256", "b" * 64), ("tzdb_version", "")]:
                 (root / "rtdb-build-info.json").write_text(json.dumps({**report, field: value}))
                 with self.assertRaises(ValueError):
                     release.verify_native_build_info({"artifacts/" + path.name: path for path in root.iterdir()}, metadata)

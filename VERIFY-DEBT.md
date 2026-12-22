@@ -1360,3 +1360,8 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(writer): run the sequencer tests, parallel adapter wave regressions and `funded-clock-range`
   shell controls when authorized. Verus establishes the iterator and adjacent staged key laws.
   The native caller still needs execution with prefetched inputs and its worker scheduler.
+- feat(adapter): state the linked Logkeeper commit in `Capabilities.logkeeper_revision` and `rtdb --build-info`.
+  Written and unrun: `capabilities_state_each_compiled_commit_and_leave_an_unsupplied_one_empty` in `rtdb-adapter-server`, the `rtdb-cli` provenance test and `test_compiled_executable_reports_must_match_selected_tzdb_and_revision` in `rust/release/test_build.py`.
+  Regenerate `tools/crate-graph/persisted-names.json`, which lacks `rtdb.data.v1.Capabilities.logkeeper_revision=7` (generation not run).
+  The shell rules in `verification/rtdb/shells` that read `rust/proto/data/read.proto` or the adapter's `verbs.rs` need a rerun.
+  No image was built, so the compiled value has not been compared with the image label.

@@ -21,7 +21,7 @@ The version uses `DEFAULT_RUNTIME_VERSION` and the build-time `RTDB_REVISION` wh
 The command-line version, SQL session-information functions, Flight SqlInfo and the native ADBC vendor and driver versions share that value.
 The pgwire `server_version` parameter stays the PostgreSQL major version `16`, as in the reference.
 Release builds embed their recorded source revision in the native executable.
-`compiled_build_info()` returns the full build revision, crate version and selected TZDB version and digest without consulting runtime overrides.
+`compiled_build_info()` returns the full build revision, linked Logkeeper revision, crate version and selected TZDB version and digest without consulting runtime overrides.
 The server and configuration migrator expose that same immutable report through `--build-info` for release-package validation.
 
 == Calendar and timezone values

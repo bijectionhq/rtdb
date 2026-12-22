@@ -31,9 +31,9 @@ python3 rust/release/build.py --platform linux/amd64 \
 The output directory must not exist.
 `package.json` records the actual image ID, source revision and manifest, build arguments, platform, extracted artifact hashes and saved image archive hash.
 The driver creates an owned container to extract artifacts, checks that jemalloc is loaded, and runs `rtdb --build-info` before removing it.
-The report includes the compiled version, full source revision, TZDB version and TZDB SHA-256, independently of runtime version overrides.
+The report includes the compiled version, full source revision, linked Logkeeper revision, TZDB version and TZDB SHA-256, independently of runtime version overrides.
 The driver checks the image labels for hosted configuration fields and adapter capabilities against the archived source declarations.
-It checks the compiled report against the archived source revision and selected time-zone bytes and retains the report alongside the executable hash and `tzdb.dat`.
+It checks the compiled report against the archived source revision, the Logkeeper revision of the archived `Cargo.lock` and selected time-zone bytes and retains the report alongside the executable hash and `tzdb.dat`.
 Native packaging uses the bundled time-zone data by default; `--tzdb /absolute/path/tzdb.dat` copies an explicit replacement into the retained build context and image.
 The build compiles that exact file through `RTDB_TZDB_PATH`; subsequent changes to the original path do not change the captured input.
 The extraction owner captures the container's anonymous volume names, removes the container and volumes separately, and checks that each resource is gone.
@@ -111,7 +111,7 @@ No entry can name those, and an absent entry is never a discharge.
 Four Logkeeper identities stay apart, and a consumer must not substitute one for another:
 
 * declared and resolved Lean: `proof.logkeeper.declared` and `proof.logkeeper.resolved`; RTDB's Lean claims are over `resolved` only;
-* linked native input: `logkeeper.revision`, which `Cargo.toml` declares and `Cargo.lock` resolves (assembly refuses when they differ) and which every assumption is judged at;
+* linked native input: `logkeeper.revision`, which `Cargo.toml` declares and `Cargo.lock` resolves (assembly refuses when they differ), which a node built from the release states as `Capabilities.logkeeper_revision`, and which every assumption is judged at;
 * shipped runtime: the node image's `io.rtdb.logkeeper-revision` label and the keeper image's revision label, which assembly requires equal to `logkeeper.revision`, and the keeper module `logkeeper.module.ref`;
 * evidence: each counted record's `source` (the commit it ran at), `result`, closure path set `paths`, input closure `closure`, the signed statements that `admitted` it, each with its signer and whether that statement is trusted, and the attested executed tools `observed`, at `proof.evidence.commit`; the claim's `toolchain` is the declared pin digest, not an executed identity.
 

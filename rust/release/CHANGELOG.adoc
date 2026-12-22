@@ -2,6 +2,13 @@
 
 == Unreleased
 
+=== Linked Logkeeper commit
+
+`Capabilities.logkeeper_revision` (field 7) and `rtdb --build-info` state the Logkeeper commit compiled into the process.
+It is empty, or absent from the report, when the build did not supply it.
+A keeper states its own commit in `logkeeper_build_info`, so the two can differ during a rollout.
+Release assembly refuses an executable whose report differs from `Cargo.lock`.
+
 === Bound counter adds
 
 `BoundedAdd.bindings` (field 12) orders unit bindings on a counter add as `PutBound.bindings` does on a put, under `typed.ordered-unit-binding-adds`.

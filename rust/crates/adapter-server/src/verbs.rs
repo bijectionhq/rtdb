@@ -1416,6 +1416,7 @@ pub fn capabilities() -> proto::Capabilities {
         revision: option_env!("RTDB_REVISION").unwrap_or_default().into(),
         features: data_features().to_vec(),
         home_unit_prefix: advertises_home_unit_prefix().then_some(rtdb_value::unit_digest::HOME_UNIT_PREFIX),
+        logkeeper_revision: option_env!("RTDB_LOGKEEPER_REVISION").unwrap_or_default().into(),
     }
 }
 

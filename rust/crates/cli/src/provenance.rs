@@ -4,14 +4,15 @@ pub(crate) struct BuildInfo {
     pub engine: &'static str,
     pub version: &'static str,
     pub revision: Option<&'static str>,
+    pub logkeeper_revision: Option<&'static str>,
     pub tzdb_version: &'static str,
     pub tzdb_sha256: &'static str,
 }
 
 /// Identifies the compiled artifact and selected time-zone data, independently of runtime version overrides.
-/// The full revision is absent when the build did not supply `RTDB_REVISION`.
+/// Each full revision is absent when the build did not supply `RTDB_REVISION` or `RTDB_LOGKEEPER_REVISION`.
 pub(crate) fn compiled_build_info() -> BuildInfo {
-    BuildInfo { schema_version: 1, engine: "rust", version: env!("CARGO_PKG_VERSION"), revision: option_env!("RTDB_REVISION"), tzdb_version: rtdb_value::zone::TZDB_VERSION, tzdb_sha256: rtdb_value::zone::TZDB_SHA256 }
+    BuildInfo { schema_version: 1, engine: "rust", version: env!("CARGO_PKG_VERSION"), revision: option_env!("RTDB_REVISION"), logkeeper_revision: option_env!("RTDB_LOGKEEPER_REVISION"), tzdb_version: rtdb_value::zone::TZDB_VERSION, tzdb_sha256: rtdb_value::zone::TZDB_SHA256 }
 }
 
 #[cfg(test)]

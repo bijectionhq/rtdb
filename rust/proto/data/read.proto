@@ -55,6 +55,9 @@ message Capabilities {
   // The big-endian unit prefix for a standalone unit anchored at Home.
   // Present whenever the feature units.home-prefix is advertised.
   optional fixed64 home_unit_prefix = 6;
+  // Logkeeper commit compiled into this process, empty when the build did not supply it.
+  // It says nothing about the keepers this process talks to.
+  string logkeeper_revision = 7;
 }
 
 message AppendEnvelope {

@@ -3040,6 +3040,13 @@ fn append_envelope_capability_returns_the_admission_contract() {
 }
 
 #[test]
+fn capabilities_state_each_compiled_commit_and_leave_an_unsupplied_one_empty() {
+    let reply = verbs::capabilities();
+    assert_eq!(reply.revision, option_env!("RTDB_REVISION").unwrap_or_default());
+    assert_eq!(reply.logkeeper_revision, option_env!("RTDB_LOGKEEPER_REVISION").unwrap_or_default());
+}
+
+#[test]
 fn seals_after_requires_a_start_and_the_same_database() {
     use proto::seals_after_request::Start;
     let database_id = head_query(1).database_id;
