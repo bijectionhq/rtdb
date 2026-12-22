@@ -1524,6 +1524,24 @@ pub fn plan_probe_access(
     PlanChoice { plan: chosen, receipt }
 }
 
+/// Summarize observed in-memory equality-probe strategy windows into a
+/// well-formed, disclosure-sanitized [`PlanReceipt`]. Bijection's kernel
+/// states its join probes with it.
+pub fn plan_join_probe_summary(
+    dominant: Option<JoinStrategy>,
+    run_reads: usize,
+    disclosure: &Disclosure,
+    allow_cost_alternatives: bool,
+) -> PlanReceipt {
+    let (strategy, basis) = match dominant {
+        Some(strategy) => (PhysicalStrategy::from(strategy), SelectionBasis::AdaptiveRuntime),
+        None if run_reads > 0 => (PhysicalStrategy::ProbeRun, SelectionBasis::AdaptiveRuntime),
+        None => (PhysicalStrategy::NoAccess, SelectionBasis::CompleteZero),
+    };
+    PlanReceipt::new(strategy.domain(), strategy, basis)
+        .sanitize_for_disclosure(disclosure, allow_cost_alternatives)
+}
+
 /// One relationship candidate for bounded multiway join ordering.
 #[derive(Clone, Debug)]
 pub struct JoinOrderCandidate<'a> {
