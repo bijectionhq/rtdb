@@ -189,6 +189,7 @@ Clients may then be refused `rtdb/log-flush-pressure` until the hold ends.
 
 A raised history floor ends reads, not retries, so the seal packs below it stay for 24 hours (`Archive::evidence_bound`).
 `Archive::bytes_below` sums their lengths from the archive manifest, and `pipeline/kept_evidence.rs` keeps the writer's last measure.
+The writer measures when it starts, after each floor raise and, at the limit, until there is room.
 The limit is 48 times the database's retained-log quota (`KEPT_EVIDENCE_QUOTAS`), so 48 GiB for a quota of 1 GiB.
 At the limit `LogBudget::admit` refuses new client writes with `rtdb/evidence-full`, a busy refusal that appended nothing and can be sent again.
 Nothing deletes evidence to make room: writes resume as the oldest packs expire and collection deletes them.

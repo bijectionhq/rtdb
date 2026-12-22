@@ -721,7 +721,8 @@ rule GroupCommitQueuedWrites {
     -- That evidence is the seal packs below the archive floor that collection has not deleted, by the lengths the archive manifest records.
     -- The limit never lets a pack go: a pack leaves only when no retry decided in it can be inside its horizon.
     -- Owed work, releases and publications are not held back, and a retry of a decided key is answered at any stock because it appends nothing.
-    -- The writer measures after each floor raise and, while the limit holds writes back, again after 1 s doubling to 32 s.
+    -- The writer measures when it starts and after each floor raise and, while the limit holds writes back, again after 1 s doubling to 32 s.
+    -- Until the first measure of a new writer, writes are admitted.
     -- One raise can pass more history than the limit, so the stock can exceed it by the packs that raise passed and by what the log still held.
     -- Client is the class of every application batch, history pin placement or renewal and turn reservation or redemption, so no client command can take the headroom above T - T/4.
     -- Ending a turn, releasing a hold or pin and every publication or cut that lets the keepers trim keep their classes above the client limit; a lapse recorded with a redemption travels in the redemption's client group.
