@@ -243,6 +243,15 @@ impl LifecycleApi {
         }
     }
 
+    /// Refuses a new name that the grant does not let its caller bind. This tells of the grant alone and says nothing about an
+    /// earlier attempt.
+    fn require_own_name(capability: Option<&AdmittedCapability>, name: Option<&DatabaseName>) -> Reply<()> {
+        match (capability, name) {
+            (Some(capability), Some(name)) if !capability.binds_name(name.as_str()) => Err(Reason::Forbidden(Empty {})),
+            _ => Ok(()),
+        }
+    }
+
     /// The source that the birth record of `child` names. A hosted caller that asks for a fork of another source is refused,
     /// so it learns nothing of a child that is not the fork it asks about.
     async fn recorded_source(
@@ -385,6 +394,7 @@ impl LifecycleApi {
                 use rtdb_cell::lifecycle::placement::PlacedAttachAudience;
                 use rtdb_cell::lifecycle::copy_export::CopyExportProof;
 
+                Self::require_own_name(capability, req.name.as_ref())?;
                 let reservation = req.fork_retry_key.receipt_key(caller.principal());
                 // The order names no parent. A grant over one database attaches only a fork of that database.
                 if let Some(capability) = capability
@@ -427,6 +437,7 @@ impl LifecycleApi {
             }
             Request::Restore(req) => {
                 let mode = req.mode.ok_or_else(|| Reason::Unsupported(Unsupported { feature: "mode".into() }))?;
+                Self::require_own_name(capability, req.keep_name.as_ref())?;
                 let (now, key) = self.receipt_key(caller, &req.retry_key)?;
                 let cell_req = LifecycleRequest::Restore {
                     name: None,

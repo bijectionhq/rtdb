@@ -2,7 +2,8 @@
 //!
 //! A suspension serves the acts that end or rewind a database, so Suspend, ReadSuspension and Resume need Recover, as Drop
 //! and Restore do. The Verus area `lifecycle_access` proves that no other bit admits any of them, and that a chain over one
-//! database gets only the acts that name a database that exists.
+//! database gets only the acts that name a database that exists. A name that such a chain binds begins with the id
+//! of its database, so two chains over different databases never want one name.
 
 #![allow(unexpected_cfgs)]
 
@@ -17,6 +18,9 @@ pub(crate) const WRITE: u8 = 2;
 pub(crate) const SHAPE: u8 = 4;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const RECOVER: u8 = 8;
+/// The byte `.`, which ends the owner in a name. No database id holds it.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const DOT: u8 = 0x2e;
 
 /// One verb an assigned chain is checked for.
 #[derive(Clone, Copy)]
@@ -93,6 +97,13 @@ pub open spec fn lifecycle_admitted(reach: Reach, bits: u8, verb: AccessVerb) ->
     }
 }
 
+/// `name` is `owner`, a dot and at least one more byte.
+pub open spec fn name_under(owner: Seq<u8>, name: Seq<u8>) -> bool {
+    &&& name.len() > owner.len() + 1
+    &&& name[owner.len() as int] == DOT
+    &&& forall|i: int| 0 <= i < owner.len() ==> #[trigger] name[i] == owner[i]
+}
+
 } // verus!
 
 /// Whether the access `bits` admit `verb`.
@@ -122,5 +133,38 @@ pub const fn lifecycle_admits(reach: Reach, bits: u8, verb: AccessVerb) -> bool 
             AccessVerb::Read | AccessVerb::Write | AccessVerb::Feed | AccessVerb::Create | AccessVerb::Split => false,
         },
         Reach::Range => false,
+    }
+}
+
+/// Whether `name` belongs to `owner`: it is `<owner>.<rest>`, where the rest is not empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == name_under(owner@, name@)))]
+pub fn is_name_under(owner: &[u8], name: &[u8]) -> bool {
+    if name.len() <= owner.len() || name.len() - owner.len() < 2 || name[owner.len()] != DOT { return false; }
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= owner@.len(),
+            name@.len() > owner@.len() + 1,
+            name@[owner@.len() as int] == DOT,
+            forall|j: int| 0 <= j < i ==> #[trigger] name@[j] == owner@[j],
+        decreases owner@.len() - i,
+    ))]
+    while i < owner.len() {
+        if name[i] != owner[i] { return false; }
+        i += 1;
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_name_under;
+
+    #[test]
+    fn a_name_belongs_to_the_owner_that_it_begins_with() {
+        assert!(is_name_under(b"ab", b"ab.x"));
+        for name in ["", "a", "ab", "ab.", "abx", "ab-x", "cb.x", "abc.x"] {
+            assert!(!is_name_under(b"ab", name.as_bytes()), "{name}");
+        }
     }
 }

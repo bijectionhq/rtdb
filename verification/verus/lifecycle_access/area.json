@@ -1,5 +1,5 @@
 {
-  "summary": "Which access bit of an assigned chain admits which lifecycle verb. Suspend, ReadSuspension and Resume need Recover, the right of the Drop and the Restore that a suspension serves. A chain over one database gets, with Recover, only the acts on a database that exists, and never a Create or a Split. A chain over key ranges gets none.",
+  "summary": "Which access bit of an assigned chain admits which lifecycle verb. Suspend, ReadSuspension and Resume need Recover, the right of the Drop and the Restore that a suspension serves. A chain over one database gets, with Recover, only the acts on a database that exists, and never a Create or a Split. The names that it binds begin with the id of its database, so two such chains never want one name. A chain over key ranges gets none.",
   "caller_sources": [
     "rust/crates/trust/src/access.rs",
     "rust/crates/trust/src/capability.rs",
@@ -13,12 +13,53 @@
   "required_functions": {
     "proof::access_step::admits": "rust/crates/trust/src/access_step.rs",
     "proof::access_step::lifecycle_admits": "rust/crates/trust/src/access_step.rs",
+    "proof::access_step::is_name_under": "rust/crates/trust/src/access_step.rs",
+    "proof::laws::two_owners_want_no_common_name": "verification/verus/lifecycle_access/laws.rs",
     "proof::laws::only_recover_stops_a_database": "verification/verus/lifecycle_access/laws.rs",
     "proof::laws::who_may_drop_may_suspend": "verification/verus/lifecycle_access/laws.rs",
     "proof::laws::a_narrower_chain_gets_no_more": "verification/verus/lifecycle_access/laws.rs",
     "proof::laws::a_chain_over_one_database_makes_none": "verification/verus/lifecycle_access/laws.rs"
   },
   "controls": {
+    "a_name_that_only_ends_like_the_owner": {
+      "defect": "The bytes of the owner are not compared, so a chain over one database binds a name that belongs to another.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "        if name[i] != owner[i] { return false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "function": "is_name_under",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_name_of_a_longer_owner": {
+      "defect": "The dot after the owner is not asked for, so a chain binds a name that continues its id in some other way.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "    if name.len() <= owner.len() || name.len() - owner.len() < 2 || name[owner.len()] != DOT { return false; }",
+          "replace": "    if name.len() <= owner.len() || name.len() - owner.len() < 2 { return false; }"
+        },
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "            name@[owner@.len() as int] == DOT,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "function": "is_name_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_chain_over_one_database_creates_another": {
       "defect": "A chain over one database is checked like one over the cell for a Create, so it makes databases that it does not name.",
       "mutate": [

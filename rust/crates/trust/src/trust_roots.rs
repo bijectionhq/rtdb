@@ -436,6 +436,18 @@ impl AdmittedCapability {
         }
     }
 
+    /// Whether an order under this leaf may bind the new name `name`. Names belong to the whole cell, so a leaf over one
+    /// database binds only names that begin with that database's id, and takes none that another tenant could want.
+    pub fn binds_name(&self, name: &str) -> bool {
+        match &self.leaf.coverage {
+            Coverage::Cell => true,
+            Coverage::Database { id, .. } => {
+                crate::access_step::is_name_under(uuid::Uuid::from_bytes(*id).simple().to_string().as_bytes(), name.as_bytes())
+            }
+            Coverage::KeyRanges { .. } => false,
+        }
+    }
+
     pub fn chain_digest(&self) -> [u8; 32] {
         self.chain_digest
     }

@@ -646,6 +646,15 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
             child, fork_retry_key: retry_key, name: None, audience: AttachAudience::Inherited(None), ceilings: Default::default(),
         }).await, Err(forbidden.clone()), "{child}");
     }
+    // The child is the caller's own, and the name is one that anybody could want, or belongs to another database.
+    let own_child = id(6);
+    records.create_named(&cell, own_child, &birth(&narrow, Some(ForkSource { parent: own, cut }))).await.unwrap();
+    for name in ["orders".to_owned(), own.to_string(), format!("{own}."), format!("{own}-copy"), format!("{foreign}.copy")] {
+        assert_eq!(narrow.attach(DecodedAttach {
+            child: own_child, fork_retry_key: retry_key, name: Some(rtdb_cell_records::name::DatabaseName::parse(&name).unwrap()),
+            audience: AttachAudience::Inherited(None), ceilings: Default::default(),
+        }).await, Err(forbidden.clone()), "{name}");
+    }
     let split = |db: Db, mode: proto::LifecycleMode| DecodedSealTerminal::try_from(&proto::SealTerminalRequest {
         database_id: Bytes::copy_from_slice(db.0.as_bytes()), retry_key: issued_key(5),
         expected_head: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: 4, time_micros: Some(400) }),

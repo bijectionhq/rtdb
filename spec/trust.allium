@@ -440,6 +440,7 @@ rule AccessAdmitsItsVerbs {
     -- Drop under Recover replaces every static lifecycle principal a pool member held for disposal: a retired branch or Child, a Copy's abandoned copy and a managed placement's database.
     -- Hosted database lifecycle verbs need a current assignment leaf. One covering the cell admits every verb of its access.
     -- One covering a single database, compared by its id and birth key and never by a name, admits with Recover only Suspend, ReadSuspension, Resume, Restore and Drop of it, and Fork, DiscardFork and Attach of its children. It never creates or splits.
+    -- A name that it binds, in an Attach or for the fork that a Restore keeps, is the id of that database, a dot and a rest that is not empty. Only a leaf covering the cell binds other names.
     -- Read, Shape and Export without Recover over one database admit the Copy of it: preparation, discard and fresh Attach. Recover over the source would also end it.
     -- Coverage names no tenant, so every verb on an existing database also needs the subject in its audience; a foreign database, one outside the grant and an unknown one refuse alike.
     -- A repeat of the subject's own admitted order is answered from its receipt once disposal has deleted the birth record. Without a receipt the answer is KeyExpired once the pool's watermark has passed the key, and else Forbidden, which then means that the order did nothing under this key in this pool.

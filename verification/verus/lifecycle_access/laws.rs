@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::access_step::{AccessVerb, Reach, admitted, lifecycle_admitted};
+use crate::access_step::{AccessVerb, Reach, admitted, lifecycle_admitted, name_under};
 
 verus! {
 
@@ -44,6 +44,22 @@ pub proof fn a_chain_over_one_database_makes_none(bits: u8)
         !lifecycle_admitted(Reach::Database, bits, AccessVerb::Create),
         !lifecycle_admitted(Reach::Database, bits, AccessVerb::Split),
 {
+}
+
+/// Two chains over different databases never bind one name. Every database id is written with the same number of bytes.
+pub proof fn two_owners_want_no_common_name(one: Seq<u8>, other: Seq<u8>, name: Seq<u8>)
+    requires
+        one.len() == other.len(),
+        name_under(one, name),
+        name_under(other, name),
+    ensures
+        one == other,
+{
+    assert forall|i: int| 0 <= i < one.len() implies one[i] == other[i] by {
+        assert(name[i] == one[i]);
+        assert(name[i] == other[i]);
+    }
+    assert(one =~= other);
 }
 
 } // verus!

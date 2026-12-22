@@ -693,6 +693,11 @@ Both are checked before anything of the database is read, for these verbs and fo
 
 A grant that only copies must not carry Recover, because Recover over the source also ends it.
 
+Names belong to the whole cell.
+Under a grant over one database, the name of an Attach and the name of the fork that a Restore keeps must be `<database id>.<rest>`, with the id as 32 lowercase hex digits and a rest that is not empty (`AdmittedCapability::binds_name`).
+Any other name is `Forbidden`, before anything is read, so such a grant takes no name that another tenant could want.
+An Attach without a name is always allowed, and a grant over the cell binds any free name.
+
 | Call | Answer |
 | --- | --- |
 | without Recover, or for a database that the grant does not cover | `Forbidden`, which tells of the grant alone and says nothing about an earlier attempt |

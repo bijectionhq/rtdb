@@ -398,6 +398,7 @@ message AttachRequest {
   bytes child_database_id = 1;
   // The full timestamped key from ForkRequest.
   bytes fork_retry_key = 2;
+  // Under a grant over one database: that database's id in 32 lowercase hex digits, a dot, and at least one character.
   optional string name = 3;
   reserved 4;
   reserved "grants";
@@ -428,7 +429,8 @@ message AttachReply {
 }
 
 message KeepUndone {
-  // The name the fork that keeps the undone head is bound to.
+  // The name the fork that keeps the undone head is bound to. Under a grant over one database it has the form of
+  // AttachRequest.name.
   string keep_as = 1;
 }
 
