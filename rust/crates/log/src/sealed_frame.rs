@@ -115,6 +115,17 @@ impl SealedFrames {
     }
 }
 
+/// The writer's evidence of its committed tip, as an answer at or below it carries it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommittedTip {
+    pub seal: WriterSeal,
+    /// One frame of the sealed batch, on a database whose versions are not its log positions. A seal names log positions
+    /// only, and the frame's signed header states how far this database's versions lie above them.
+    pub frame: Option<FrameProof>,
+    /// The last version the evidence reaches.
+    pub through: Version,
+}
+
 /// One frame of a signed batch and the inclusion proof that opens it under the batch's original writer seal: the
 /// Exact evidence of a cut, which a submit's reply and a read at that cut both carry.
 #[derive(Clone, Debug, PartialEq, Eq)]

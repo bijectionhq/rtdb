@@ -301,6 +301,35 @@ async fn a_replacement_opens_the_cut_it_was_born_at_by_its_birth_record() {
     assert!(matches!(later, Some(CutOpening::Frame(_))), "its own commits have frames of their own");
 }
 
+/// The replacement's log positions start near zero and its versions continue the source's. The signed tip of an answer
+/// states the versions, also from a writer that has written nothing itself.
+#[tokio::test]
+async fn the_signed_tip_of_a_replacement_reaches_its_versions() {
+    use rtdb_history::frame_facts::{AlignedFacts, FrameFacts};
+
+    let (_, image, _) = source().await;
+    let cell = partner().await;
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
+    cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+    let mut replacement = cell.writer(REPLACEMENT, 1).await;
+    replacement.apply_transaction(&put(4, 4, "own")).await.unwrap();
+    for epoch in [1, 2] {
+        if epoch == 2 {
+            drop(replacement);
+            replacement = cell.writer(REPLACEMENT, 2).await;
+        }
+        let state = replacement.state();
+        let (head, version) = (state.head, state.stream.version(state.head).unwrap());
+        assert!(version.0 > head.0);
+        let tip = replacement.write_view().committed_tip().await.unwrap().unwrap();
+        assert_eq!(tip.through, version);
+        let seal = tip.seal.seal.unwrap();
+        assert!(seal.holds(head) && seal.commit >= head);
+        let opened = tip.frame.as_ref().expect("an import opens its version line").verify(&tip.seal, head).unwrap();
+        assert_eq!(AlignedFacts.home_version(&opened).unwrap(), version);
+    }
+}
+
 /// The source flushed one table and only wrote the other. The replacement holds the row, the receipt and the batch time
 /// of the one no flush ever wrote.
 #[tokio::test]

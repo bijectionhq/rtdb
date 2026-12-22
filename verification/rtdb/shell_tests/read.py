@@ -761,7 +761,7 @@ class ReadShellTests(ShellCase):
              "if current_pool != pool || current_scope != scope {",
              "if false {"),
             ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
-             "page.sealed = Some(exact_at(&sealed, &cut).await?);",
+             "opened_at(&sealed, &cut).await?.attach(&mut page);",
              "let _ = &cut;"),
             ("sealed change page validation requires an Exact seal with inline genesis for positive cuts",
              "seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;",

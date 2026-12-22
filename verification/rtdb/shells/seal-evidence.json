@@ -553,9 +553,35 @@
       }
     },
     {
-      "paths": ["rust/crates/cell/src/head_access.rs"],
+      "paths": [
+        "rust/crates/cell/src/head_access.rs"
+      ],
       "require": {
-        "a detached head seal authenticates the database and exact position": "(?s)fn verified_exact\\(.*?witness\\.genesis\\.db\\.same_database\\(&log\\.db\\)\\s+&& VerifiedSeal::verify\\(&witness\\.genesis, seal\\)\\.is_ok_and\\(\\|verified\\| verified\\.holds\\(at\\)\\)\\)\\s+\\.then_some\\(witness\\)"
+        "a sealed cut opens through the retained view and the database's own log": "pub async fn cut_opening\\(&self, position: u64\\)[^\\n]*\\n\\s*self\\.view\\.handle\\(\\)\\.read_parked_cut_opening\\(position, &self\\.log\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/sealed_frame.rs"
+      ],
+      "require": {
+        "an opened cut is a frame of its database at exactly its version": "pub fn require_home_cut\\([^\\n]*\\n\\s*let opening = self\\.checked_opening\\(cut\\.database, at\\)\\?;\\s*if facts\\.home_version\\(&opening\\)\\? != cut\\.version\\(\\) \\{\\s*return Err\\(malformed\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "a signed tip reaches a version only by the line its own batch's frame states": "pub fn signed_versions<[\\s\\S]*?SealedFrame \\{ genesis: self\\.0\\.clone\\(\\), seal, opening, path \\}\\.verified_opening\\(\\)\\?;[\\s\\S]*?coordinates\\.require_aligned\\(\\)[\\s\\S]*?Ok\\(\\(version\\(seal\\.last\\)\\?, version\\(seal\\.commit\\)\\?\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/adapter_submit.rs"
+      ],
+      "require": {
+        "a tip that states versions is a committed frame at the head": "pub async fn committed_tip\\([\\s\\S]*?original_home_frame\\(cut, state\\.head, HomeFrameLookup::Acknowledged, None\\)\\.await\\?[\\s\\S]*?self\\.commit_shown\\(frame\\)\\.await\\?;\\s*if shown\\.witness\\.seal\\.is_some_and\\(\\|seal\\| seal\\.commit >= state\\.head\\)"
       }
     },
     {

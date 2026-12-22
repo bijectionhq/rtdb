@@ -8,7 +8,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_log::{fenced_end, no_writer};
 use rtdb_log::write_anomaly;
 use logkeeper_contract::Refusal;
-use rtdb_log::{sealed_frame::SealedFrame, writer_seal::WriterSeal};
+use rtdb_log::{sealed_frame::{CommittedTip, SealedFrame}, writer_seal::WriterSeal};
 use rtdb_tx::transact::{Receipt, GuardedWrite};
 use rtdb_typed::submit::AdapterHandoff;
 use rtdb_typed::submit::{self as adapter, AdapterWriter};
@@ -147,6 +147,28 @@ impl WriteView<'_> {
         let seal = seat.writer.committed_seal(head).await
             .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?;
         Ok(Some(WriterSeal { genesis, seal: Some(seal) }))
+    }
+
+    /// The committed tip as an answer carries it: [`Self::tip_seal`], and on a database whose versions are not its log
+    /// positions the tip's own frame with it. That frame comes from this writer's memory when it wrote the tip, and from
+    /// the keepers or the archive when it opened at it. Before a segment holds a batch, it is the last frame of an earlier one.
+    pub async fn committed_tip(&self) -> Result<Option<CommittedTip>> {
+        let state = self.database.require_prefix()?;
+        if state.stream.offset != 0 && self.database.db_log.seat().is_some() {
+            let through = state.stream.version(state.head)?;
+            let cut = rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), through.0);
+            if let Some(frame) = self.original_home_frame(cut, state.head, HomeFrameLookup::Acknowledged, None).await? {
+                let shown = self.commit_shown(frame).await?;
+                if shown.witness.seal.is_some_and(|seal| seal.commit >= state.head) {
+                    return Ok(Some(CommittedTip { seal: shown.witness, frame: Some(shown.frame), through }));
+                }
+            }
+        }
+        Ok(self.tip_seal().await?.map(|seal| {
+            // A version is never below its log position, so the seal alone reaches at least these versions.
+            let reached = seal.seal.map_or(seal.genesis.predecessor_end(), |batch| batch.last.min(batch.commit));
+            CommittedTip { seal, frame: None, through: rtdb_value::coord::Version(reached.0) }
+        }))
     }
 
     /// The seal of the batch holding the cut at version `position`, with the genesis needed to verify it after a drop.

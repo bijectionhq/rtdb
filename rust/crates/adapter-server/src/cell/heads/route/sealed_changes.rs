@@ -14,8 +14,8 @@ use rtdb_value::timestamp::Timestamp;
 
 use crate::protocol::principal::principal_pin_name;
 use crate::protocol::decode::data::SealedChangeRange;
-use crate::protocol::pages::{TypedChangeSource, TypedChangesRead, cursor_expired, feed_pin_refusal, feed_pin_replaced,
-    project_typed_changes, sealed_exactly};
+use crate::protocol::pages::{OpenedEnd, TypedChangeSource, TypedChangesRead, cursor_expired, feed_pin_refusal, feed_pin_replaced,
+    project_typed_changes};
 use crate::protocol::{RowChangeResponse, SealedChangeResponse, interests::InterestIndex};
 
 use super::*;
@@ -155,7 +155,7 @@ impl BoundHeads {
                 let page_database = DatabaseId::from_slice(&cut.database_id)
                     .filter(|id| *id == database).ok_or(Reason::IncompleteHistory(Empty {}))?;
                 if cut.position > 0 {
-                    page.sealed = Some(exact_at(&sealed, &cut).await?);
+                    opened_at(&sealed, &cut).await?.attach(&mut page);
                 }
                 if let Some((window, _memory)) = &registry {
                     let through = TimedCut { basis: Cut::new(page_database.0, cut.position),
@@ -163,10 +163,14 @@ impl BoundHeads {
                     let (frontier, changed) = window.frontier(through).ok_or(Reason::IncompleteHistory(Empty {}))?;
                     let prefix = proto::IndexedSealedChangesPage { page: Some(page), registry_frontier: Some(wire_pin(frontier)) };
                     if let Some(changed) = changed {
-                        let seal = exact_at(&sealed, &wire_cut(changed.cut)).await?;
-                        SealedChangeResponse::RegistryChanged(proto::SealedChangesRegistryChanged {
-                            prefix: Some(prefix), registry_pin: Some(wire_pin(changed)), sealed: Some(seal),
-                        })
+                        let mut terminal = proto::SealedChangesRegistryChanged {
+                            prefix: Some(prefix), registry_pin: Some(wire_pin(changed)), ..Default::default()
+                        };
+                        match opened_at(&sealed, &wire_cut(changed.cut)).await? {
+                            OpenedEnd::Frame { sealed, frame } => (terminal.sealed, terminal.frame) = (Some(sealed), Some(frame)),
+                            OpenedEnd::Inherited(birth) => terminal.inherited = Some(birth),
+                        }
+                        SealedChangeResponse::RegistryChanged(terminal)
                     } else {
                         SealedChangeResponse::Indexed(prefix)
                     }
@@ -299,15 +303,17 @@ fn wire_pin(pin: RegistryPin) -> proto::SealedChangesRegistryPin {
     proto::SealedChangesRegistryPin { cut: Some(wire_cut(pin.cut)), digest: Bytes::copy_from_slice(&pin.digest) }
 }
 
-async fn exact_at(sealed: &SealedDatabase, cut: &proto::Cut) -> Reply<proto::SealEvidence> {
-    let exact = sealed.exact_seal(cut.position).await.map_err(|error| {
-        if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutUnsealable)) {
-            Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut.clone()), inherited_through: None })
-        } else {
-            refusal(&error)
-        }
-    })?;
-    sealed_exactly(exact, cut)
+async fn opened_at(sealed: &SealedDatabase, cut: &proto::Cut) -> Reply<OpenedEnd> {
+    let opening = sealed.cut_opening(cut.position).await.map_err(|error| cut_refusal(&error, cut))?;
+    OpenedEnd::of(opening, cut)
+}
+
+/// The refusal of a sealed cut that did not open.
+pub(super) fn cut_refusal(error: &Anomaly, cut: &proto::Cut) -> Reason {
+    if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutUnsealable)) {
+        return Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut.clone()), inherited_through: None });
+    }
+    refusal(error)
 }
 
 /// A terminally sealed history's head, read from its pinned restorable floor.

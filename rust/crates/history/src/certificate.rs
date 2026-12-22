@@ -130,6 +130,33 @@ impl CertifiedSegment {
         crate::writer_evidence::VerifiedSeal::verify(&self.0, &seal).map_err(|_| Invalid::Seal)?;
         Ok((seal.last.0, seal.commit.0))
     }
+
+    /// [`Self::signed_tip`] in the versions of this segment's database. `frame` opens one frame of the batch that `seal`
+    /// signs. A log keeps one distance between its positions and its versions, so that frame's header states it for both.
+    pub fn signed_versions<S: AsRef<[u8]>>(
+        &self, seal: &[u8], header: &[u8], record_leaf: &[u8], batch_index: u64, siblings: &[S],
+    ) -> Result<(u64, u64), Invalid> {
+        let seal = BatchSeal::decode(seal).ok_or(Invalid::Malformed)?;
+        let (opening, path) = decode_opening(header, record_leaf, batch_index, siblings, FrameHeader::decode)?;
+        let opened = SealedFrame { genesis: self.0.clone(), seal, opening, path }.verified_opening()?;
+        let header = &opened.opening().header;
+        if header.requires_extension() { return Err(Invalid::FrameExtensionUnsupported); }
+        let line = header.coordinates().and_then(|coordinates| coordinates.require_aligned()).map_err(|_| Invalid::Malformed)?;
+        let version = |at| line.version(at).map(|version| version.0).map_err(|_| Invalid::Malformed);
+        Ok((version(seal.last)?, version(seal.commit)?))
+    }
+}
+
+/// The frame opening and batch path that wire fields carry. Decoding verifies nothing.
+fn decode_opening<S: AsRef<[u8]>>(
+    header: &[u8], record_leaf: &[u8], batch_index: u64, siblings: &[S],
+    decode: impl FnOnce(&[u8]) -> rtdb_value::error::Result<FrameHeader>,
+) -> Result<(FrameOpening, PlainCommitmentPath), Invalid> {
+    let header = decode(header).map_err(|_| Invalid::Malformed)?;
+    let record_leaf = record_leaf.try_into().map_err(|_| Invalid::Malformed)?;
+    let siblings = siblings.iter().map(|sibling| sibling.as_ref().try_into().map_err(|_| Invalid::Malformed))
+        .collect::<Result<Vec<[u8; 32]>, _>>()?;
+    Ok((FrameOpening { header, record_leaf }, PlainCommitmentPath { index: batch_index, siblings }))
 }
 
 /// `trust` certified the genesis's writer key, and the segment has the replication those anchors require.
@@ -169,11 +196,8 @@ impl SealedFrame {
             return Err(Invalid::Malformed);
         }
         let seal = BatchSeal::decode(seal).ok_or(Invalid::Malformed)?;
-        let header = decode(header).map_err(|_| Invalid::Malformed)?;
-        let record_leaf = record_leaf.try_into().map_err(|_| Invalid::Malformed)?;
-        let siblings = siblings.iter().map(|sibling| sibling.as_ref().try_into().map_err(|_| Invalid::Malformed))
-            .collect::<Result<Vec<[u8; 32]>, _>>()?;
-        Ok(Self { genesis, seal, opening: FrameOpening { header, record_leaf }, path: PlainCommitmentPath { index: batch_index, siblings } })
+        let (opening, path) = decode_opening(header, record_leaf, batch_index, siblings, decode)?;
+        Ok(Self { genesis, seal, opening, path })
     }
 
     pub fn forked_birth(&self, facts: &dyn crate::frame_facts::FrameFacts) -> rtdb_value::error::Result<crate::lineage::ForkedBirth> {

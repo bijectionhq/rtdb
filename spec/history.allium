@@ -1449,6 +1449,7 @@ rule AHoldSurvivesARangeSplitOnlyOnTheParent {
     -- The sealed parent is read-only: it folds nothing after its seal, so its restorable floor stays where the seal left it (SealedHold.pinned_floor), whatever its holds' untils, and it renews or releases no hold.
     -- It stays readable at cuts from that floor through its terminal cut for its terminal retention hold (retain_for, which the sealing request names, at most the deployment's maximum history window), then is disposed.
     -- Readable means both changes inspection (SealedChanges) and typed snapshot reads at an exact cut (SealedRead, read.allium SealedSnapshotRead), each refused below the pinned floor, above the terminal cut and outside the hold.
+    -- A changes page carries its end's own frame under its Exact seal, or the birth record where it ends in inherited history, as a live page does.
     -- The seal arms the hold from a keeper upper bound and only a keeper lower bound reaching the deadline lapses it.
     -- A fork using this hold also needs a fresh keeper upper bound strictly below the deadline and a cut at or above the frozen floor.
     -- When the lower bound is below the deadline but the upper bound reaches it, the hold remains and the fork retries.

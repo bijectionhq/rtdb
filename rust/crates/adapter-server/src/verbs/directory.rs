@@ -63,7 +63,7 @@ pub(super) async fn release_scope(
 }
 
 /// A sealed read's page is a read page at exactly the named cut, whose evidence anchors its frame: the frame digest and
-/// Exact seal at a positive cut, the genesis alone at position zero.
+/// Exact seal at a positive cut, the birth record at the cut the database was born at, the genesis alone at position zero.
 pub(crate) fn sealed_read_page(page: &proto::ReadPage, database_id: &[u8], at: u64, queries: usize, report_work: bool) -> Result<(), Status> {
     use proto::read_cut_evidence::Anchor;
     let invalid = || internal("invalid adapter sealed read page");
@@ -76,14 +76,15 @@ pub(crate) fn sealed_read_page(page: &proto::ReadPage, database_id: &[u8], at: u
     match (&evidence.anchor, at) {
         (Some(Anchor::Genesis(_)), 0) if evidence.sealed.is_none() => Ok(()),
         (Some(Anchor::Record(record)), 1..) if record.frame_digest.len() == 32 => {
-            sealed(evidence.sealed.as_ref(), at)?;
+            sealed_at(evidence.sealed.as_ref(), evidence.frame.as_ref(), cut)?;
             seal_kind(evidence.sealed.as_ref(), proto::SealKind::Exact)
         }
+        (Some(Anchor::Birth(_)), 1..) => read_provenance(cut, Some(evidence), true),
         _ => Err(invalid()),
     }
 }
 
-/// A sealed page carries its historical Exact seal or its placed feed certificate.
+/// A sealed page carries its historical Exact seal, the birth record of the history it ends in, or its placed feed certificate.
 pub(crate) fn sealed_change_page(
     page: &proto::RowChangePage, request: crate::protocol::decode::data::SealedChangeRange, interests: &InterestIndex,
 ) -> Result<(), Status> {
@@ -110,14 +111,16 @@ pub(crate) fn sealed_change_page(
     }
     if page.owner_complete_through.is_some() { return Err(invalid()); }
     if let Some(certificate) = &page.certificate {
-        if certificate.version != through || page.sealed.is_some() || page.frame.is_some()
+        if certificate.version != through || page.sealed.is_some() || page.frame.is_some() || page.inherited.is_some()
         {
             return Err(invalid());
         }
+    } else if page.inherited.is_some() {
+        rtdb_adapter_api::evidence::certificate::verify_inherited_page(page, request.database.0, request.after).map_err(|_| invalid())?;
     } else if through > 0 {
-        sealed(page.sealed.as_ref(), through)?;
+        sealed_at(page.sealed.as_ref(), page.frame.as_ref(), cut)?;
         seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;
-    } else if page.sealed.is_some() {
+    } else if page.sealed.is_some() || page.frame.is_some() {
         return Err(invalid());
     }
     change_groups(page, interests, through, false).map(drop)
@@ -168,7 +171,12 @@ pub(crate) fn sealed_registry_changed(
     {
         return Err(invalid());
     }
-    sealed(terminal.sealed.as_ref(), cut.position)?;
+    if let Some(birth) = &terminal.inherited {
+        if terminal.sealed.is_some() || terminal.frame.is_some() { return Err(invalid()); }
+        return rtdb_adapter_api::evidence::certificate::verify_inherited_cut(birth, cut, request.database.0)
+            .map(|_| ()).map_err(|_| invalid());
+    }
+    sealed_at(terminal.sealed.as_ref(), terminal.frame.as_ref(), cut)?;
     seal_kind(terminal.sealed.as_ref(), proto::SealKind::Exact)
 }
 

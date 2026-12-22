@@ -580,6 +580,11 @@ message SealedChangesRegistryChanged {
   IndexedSealedChangesPage prefix = 1;
   SealedChangesRegistryPin registry_pin = 2;
   SealEvidence sealed = 3;
+  // The frame at registry_pin.cut under sealed.
+  FrameEvidence frame = 4;
+  // The birth anchor, when registry_pin.cut lies in the history this database
+  // began with. sealed and frame are then absent, as on RowChangePage.inherited.
+  ReadCutEvidence inherited = 5;
 }
 
 // A feed pin durably retains the log suffix after a feed cursor.

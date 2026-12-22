@@ -1124,7 +1124,8 @@ entity SealedSnapshotRead {
     -- The adapter decodes the database and typed queries once before opening the sealed head.
     -- Invalid typed predicates are refused before a history lookup.
     -- It is served only while the parent's terminal retention hold is live, at a cut from its pinned restorable floor through its terminal cut, and outside an undone restore span.
-    -- Its page carries the cut's frame digest and Exact writer seal.
+    -- Its page carries the cut's frame digest, that frame's opening and the Exact writer seal over it, so the cut's version is read from the signed header and never from a log position.
+    -- At the cut the database was born at, the page carries the signed birth record. An earlier inherited cut is refused, and the refusal names the birth cut.
     -- The call binds no epoch and needs unrestricted Read to select every place.
     at: Integer
     pinned_floor: Integer
@@ -1814,6 +1815,7 @@ entity PoolRead {
     -- It cannot advance the applied position or replace a log proof.
     -- A head read with cut evidence or a signed cut still follows the same protocol.
     -- A signed cut is the certified writer's seal of a committed tip at or past the page's cut, taken once per committed head and shared by the reads it covers.
+    -- A seal names log positions. A database restored from another region numbers its versions above them, so there the cut carries one frame of the sealed batch, whose signed header states the distance.
     -- It shows the database, the writer and that the cut was committed.
     -- That the rows are the true and complete contents at the cut stays the serving node's word.
     -- A bounded follower read carries no signed cut, and a speculative read that asks for one is refused.

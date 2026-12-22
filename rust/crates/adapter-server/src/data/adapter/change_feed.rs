@@ -555,22 +555,9 @@ impl TypedChangeSource for AttachedChanges<'_> {
         if !self.cut_evidence { return Ok(()); }
         let through = page.through.clone().ok_or(Reason::IncompleteHistory(proto::Empty {}))?;
         if through.position > 0 {
-            use rtdb_writer::cut_evidence::CutOpening;
-            let refused = |error: &rtdb_value::error::Anomaly| read_cut_refusal(self.database, Some(through.position), error);
-            let exact = match self.attachment.adapter_cut_opening(through.position).await.map_err(|error| refused(&error))? {
-                Some(CutOpening::Birth(birth) | CutOpening::Inherited { birth, .. }) => {
-                    page.inherited = Some(crate::protocol::pages::birth_cut_evidence(&birth).map_err(|error| refused(&error))?);
-                    return Ok(());
-                }
-                Some(CutOpening::Frame(frame)) => Some(*frame),
-                None => None,
-            };
-            if exact.as_ref().is_some_and(|frame| frame.frame.opening.header.requires_extension()) {
-                return Err(Reason::CertificateRequired(proto::refusal::CertificateRequired { cut: Some(through) }));
-            }
-            let (sealed, frame, _) = frame_sealed_exactly(exact, &through)?;
-            page.frame = Some(frame);
-            page.sealed = Some(sealed);
+            let opening = self.attachment.adapter_cut_opening(through.position).await
+                .map_err(|error| read_cut_refusal(self.database, Some(through.position), &error))?;
+            crate::protocol::pages::OpenedEnd::of(opening, &through)?.attach(page);
         }
         Ok(())
     }

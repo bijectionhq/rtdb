@@ -522,6 +522,38 @@ pub fn frame_sealed_exactly(
     Ok((sealed_exactly(Some(exact.witness), cut)?, frame, commit))
 }
 
+/// What opens the end of a change page that asked for evidence: its own frame under the seal of its batch, or the birth
+/// record when the page ends in the history its database began with.
+pub enum OpenedEnd {
+    Frame { sealed: proto::SealEvidence, frame: proto::FrameEvidence },
+    Inherited(proto::ReadCutEvidence),
+}
+
+impl OpenedEnd {
+    pub fn of(opening: Option<rtdb_writer::cut_evidence::CutOpening>, through: &proto::Cut) -> Outcome<Self> {
+        use rtdb_writer::cut_evidence::CutOpening;
+        let exact = match opening {
+            Some(CutOpening::Birth(birth) | CutOpening::Inherited { birth, .. }) => {
+                return birth_cut_evidence(&birth).map(Self::Inherited).map_err(|error| crate::protocol::lifecycle::refusal(&error));
+            }
+            Some(CutOpening::Frame(frame)) => Some(*frame),
+            None => None,
+        };
+        if exact.as_ref().is_some_and(|frame| frame.frame.opening.header.requires_extension()) {
+            return Err(Reason::CertificateRequired(proto::refusal::CertificateRequired { cut: Some(through.clone()) }));
+        }
+        let (sealed, frame, _) = frame_sealed_exactly(exact, through)?;
+        Ok(Self::Frame { sealed, frame })
+    }
+
+    pub fn attach(self, page: &mut proto::RowChangePage) {
+        match self {
+            Self::Frame { sealed, frame } => (page.sealed, page.frame) = (Some(sealed), Some(frame)),
+            Self::Inherited(birth) => page.inherited = Some(birth),
+        }
+    }
+}
+
 /// The cut a typed read answered at, as its page names it: its time is absent at the empty prefix.
 pub fn timed_cut_to_wire(database: DatabaseId, cut: rtdb_value::coord::TimedCut) -> Outcome<proto::Cut> {
     if cut.basis.database != database {

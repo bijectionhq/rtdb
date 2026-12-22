@@ -3,13 +3,12 @@ use std::{sync::Arc, time::Duration};
 use logkeeper_contract::effects::Monotonic;
 
 use logkeeper_contract::{DbRef, EndCause, Head, Lsn, Refusal, Versioned};
-use rtdb_log::{DatabaseLog, FreshProbe, KeeperTime, head_annex::{ControlKind, HeadAnnex}, restorable_floor::RestorableFloor, scoped_head::HeadObservation, writer_seal::WriterSeal};
+use rtdb_log::{DatabaseLog, FreshProbe, KeeperTime, head_annex::{ControlKind, HeadAnnex}, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
 use rtdb_store::register::Cell;
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_cell_due::due_store::DueStore;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
 use rtdb_history::lineage::ForkFilterOpening;
-use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_writer::DatabaseOpener;
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -131,8 +130,6 @@ impl From<Anomaly> for SealedChangesError {
 
 pub struct SealedHold {
     head: Versioned<Head>,
-    seal: Option<WriterSeal>,
-    pub terminal: u64,
     pub pinned_floor: RestorableFloor,
 }
 
@@ -145,8 +142,6 @@ pub struct SealedDatabase {
     head: CapturedHead,
     view: CutView,
     log: DatabaseLog,
-    seal: Option<WriterSeal>,
-    end: u64,
     pinned_floor: RestorableFloor,
 }
 
@@ -175,45 +170,13 @@ impl SealedDatabase {
         self.log.fleet_clock_bounds()
     }
 
-    /// The SHA-256 of the stored frame committed at `position` of the sealed history.
-    pub async fn frame_digest(&self, position: u64) -> Result<[u8; 32]> {
-        self.view.handle().adapter_frame_digest(position).await
-    }
-
-    /// Exact writer batch seal holding `position` (inline genesis), checked against `self.log`.
-    pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
-        if position == 0 { return Ok(None); }
-        if let Some(witness) = self.view.handle().adapter_exact_seal(position).await?
-            && let Some(verified) = verified_exact(&self.log, witness, position)
-        {
-            return Ok(Some(verified));
-        }
-        match self.log.seal_holding(Lsn(position)).await {
-            Ok(rtdb_log::HistoryRead::Held((genesis, seal))) => {
-                if let Some(witness) = verified_exact(&self.log, WriterSeal { genesis, seal: Some(seal) }, position) {
-                    return Ok(Some(witness));
-                }
-            }
-            Ok(rtdb_log::HistoryRead::Released(_) | rtdb_log::HistoryRead::Uncommitted) => {}
-            Ok(rtdb_log::HistoryRead::Lost(loss)) => return Err(loss.into_anomaly()),
-            Err(error) => return Err(keeper_refusal(error)),
-        }
-        if position == self.end
-            && let Some(witness) = self.seal.clone()
-        {
-            return Ok(verified_exact(&self.log, witness, position));
-        }
-        Ok(None)
+    /// What opens the cut at version `position`: its frame, or this database's birth record in the history it began with.
+    /// `None` when neither the archive nor the keepers hold the frame.
+    pub async fn cut_opening(&self, position: u64) -> Result<Option<rtdb_writer::cut_evidence::CutOpening>> {
+        self.view.handle().read_parked_cut_opening(position, &self.log).await
     }
 }
 
-fn verified_exact(log: &DatabaseLog, witness: WriterSeal, position: u64) -> Option<WriterSeal> {
-    let at = Lsn(position);
-    let seal = witness.seal.as_ref()?;
-    (witness.genesis.db.same_database(&log.db)
-        && VerifiedSeal::verify(&witness.genesis, seal).is_ok_and(|verified| verified.holds(at)))
-        .then_some(witness)
-}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Binding {
     pub database: Uuid,
@@ -416,7 +379,7 @@ impl HeadAccess {
                     },
                 ));
         }
-        let terminal = match &head.value {
+        match &head.value {
             Head::Hot { .. } | Head::Cold(..) => return Err(SealedChangesError::NotSealed),
             Head::End { cause: EndCause::Lost { .. }, .. } => {
                 return Err(SealedChangesError::Gone(NameGone::Dropped));
@@ -425,15 +388,14 @@ impl HeadAccess {
                 return Err(SealedChangesError::Gone(NameGone::Dropped));
             }
             Head::End { root: None, .. } => return Err(SealedChangesError::Disposed),
-            Head::End { end, root: Some(_), .. } => end.0,
-        };
+            Head::End { root: Some(_), .. } => {}
+        }
         let Some(evidence) = crate::lifecycle::pool_heads::open_sealed_terminal(&log, db, &head).await? else {
             return Err(SealedChangesError::NotSealed);
         };
         let Some(retain_until) = evidence.retain_until_micros.map(Timestamp) else {
             return Err(SealedChangesError::HoldExpired);
         };
-        let seal = evidence.sealed_batch.as_deref().and_then(WriterSeal::decode);
         let now = KeeperTime::new(&log).witness().await?;
         if rtdb_value::lapse::lapsed(retain_until, Some(now.lower())) {
             return Err(SealedChangesError::HoldExpired);
@@ -442,7 +404,7 @@ impl HeadAccess {
             return Err(SealedChangesError::Disposed);
         }
         let pinned_floor = RestorableFloor::from_head(&head).map_err(keeper_refusal)?;
-        Ok(SealedHold { head, seal, terminal, pinned_floor })
+        Ok(SealedHold { head, pinned_floor })
     }
 
     /// Opens a terminally sealed database within its retention hold, read-only, for changes inspection and typed
@@ -453,14 +415,14 @@ impl HeadAccess {
     ) -> std::result::Result<SealedDatabase, SealedChangesError> {
         let hold = self.confirm_sealed_hold(reader, pool, database).await?;
         let log = self.logs.of(reader.views.pool()).await?.database(database);
-        let (seal, end, mut pinned_floor) = (hold.seal.clone(), hold.terminal, hold.pinned_floor);
+        let mut pinned_floor = hold.pinned_floor;
         let view = reader.views.open_cut_view(DatabaseId::from(database), HeadSelector::Sealed(hold)).await?;
         let head = view.admission().mask(&view.handle().applied_head().await?);
         let position = view.admission().floor_in_force();
         if position > pinned_floor.position {
             pinned_floor = RestorableFloor { position, time_micros: None };
         }
-        Ok(SealedDatabase { head, view, log, seal, end, pinned_floor })
+        Ok(SealedDatabase { head, view, log, pinned_floor })
     }
 
     /// Checks pin expiry against a fresh keeper witness for a passive archive read.

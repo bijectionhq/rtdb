@@ -592,7 +592,10 @@ fn an_answer_without_a_record_is_named_as_rtdbs_word_and_a_stripped_record_is_no
 #[test]
 fn a_signed_cut_names_its_database_and_writer_and_reaches_only_a_committed_cut() {
     use rtdb_adapter_api::evidence::{cut::CutStanding, reply::ReplyVerifier};
-    use rtdb_log::writer_seal::WriterSeal;
+    use rtdb_log::{sealed_frame::CommittedTip, writer_seal::WriterSeal};
+    let signed_cut = |seal: &WriterSeal| {
+        super::signed_cut(&CommittedTip { seal: seal.clone(), frame: None, through: rtdb_value::coord::Version(0) }).unwrap()
+    };
 
     let signer = Signer::generate().unwrap();
     let segment = genesis(&signer, 1, Predecessor::Empty);
@@ -629,6 +632,36 @@ fn a_signed_cut_names_its_database_and_writer_and_reaches_only_a_committed_cut()
     assert_eq!((shown.standing, shown.committed), (CutStanding::Opened, None));
     assert!(shown.committed().is_err(), "an opened segment shows no commit");
     assert!(verifier.signed_cut(&opened, &cut(1), None).is_err());
+}
+
+#[test]
+fn a_signed_cut_of_an_imported_database_reaches_the_versions_its_frame_states() {
+    use rtdb_adapter_api::evidence::reply::ReplyVerifier;
+
+    let signer = Signer::generate().unwrap();
+    let segment = genesis(&signer, 1, Predecessor::Empty);
+    let database = segment.db.db.0.to_be_bytes();
+    let cut = |position| proto::Cut { database_id: Bytes::copy_from_slice(&database), position, time_micros: Some(1) };
+    let trust = TestIdentities::new();
+    let verifier = ReplyVerifier::new("cell", database, &trust);
+    let signed = |at, offset| {
+        let (sealed, frame) = sealed_frame(&signer, &segment, 0, 9, at, offset);
+        proto::SignedCut { segment_id: sealed.segment_id, genesis: sealed.genesis, seal: sealed.seal, frame: Some(frame) }
+    };
+    // Every frame of the batch states the same distance, so any of them opens the versions of both its ends.
+    for at in [1, 9] {
+        let shown = verifier.signed_cut(&signed(at, 100), &cut(109), None).unwrap();
+        assert_eq!(shown.committed, Some(109));
+        assert!(verifier.signed_cut(&signed(at, 100), &cut(110), None).is_err());
+    }
+    let bare = proto::SignedCut { frame: None, ..signed(9, 100) };
+    assert!(verifier.signed_cut(&bare, &cut(10), None).is_err(), "positions alone reach no version above them");
+    assert!(verifier.signed_cut(&bare, &cut(9), None).is_ok());
+
+    let foreign = proto::SignedCut { frame: signed(9, 200).frame, ..signed(9, 100) };
+    assert!(verifier.signed_cut(&foreign, &cut(9), None).is_err(), "a frame that the sealed batch does not hold");
+    let unsealed = proto::SignedCut { seal: Bytes::new(), ..signed(9, 100) };
+    assert!(verifier.signed_cut(&unsealed, &cut(0), None).is_err(), "a frame needs the seal of its batch");
 }
 
 #[test]
@@ -1136,6 +1169,21 @@ mod birth_cut {
             let untimed = proto::Cut { time_micros: Some(TIME + 1), ..cut(VERSION) };
             assert!(verify_birth_cut(&evidence, &untimed, child().0).is_err(), "another time than the signed one");
         }
+    }
+
+    #[test]
+    fn an_inherited_cut_lies_at_or_below_the_birth() {
+        use rtdb_adapter_api::evidence::certificate::verify_inherited_cut;
+        let signer = Signer::generate().unwrap();
+        let first = genesis(&signer, 1, Predecessor::Empty);
+        let evidence = evidence(&signer, &first, import(), VERSION as i64, 0);
+        for at in [1, VERSION - 1, VERSION] {
+            assert!(verify_inherited_cut(&evidence, &cut(at), child().0).is_ok());
+        }
+        for at in [0, VERSION + 1] {
+            assert!(verify_inherited_cut(&evidence, &cut(at), child().0).is_err());
+        }
+        assert!(verify_inherited_cut(&evidence, &cut(VERSION - 1), SOURCE).is_err());
     }
 
     #[test]

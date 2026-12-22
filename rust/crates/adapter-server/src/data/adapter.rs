@@ -1786,7 +1786,7 @@ fn pool_statement(
 /// could not seal its tip: the caller that asked for it decides whether to use the answer without it.
 async fn signed_cut(attachment: &HostedDatabase, covers: u64, cancellation: &CancellationToken) -> Option<proto::SignedCut> {
     let tip = attachment.adapter_signed_tip(covers, cancellation).await.ok()??;
-    Some(crate::protocol::seal_evidence::signed_cut(&tip))
+    crate::protocol::seal_evidence::signed_cut(&tip).ok()
 }
 
 fn unsealable_cut(cut: proto::Cut, inherited_through: Option<u64>) -> Reason {

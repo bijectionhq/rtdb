@@ -142,7 +142,10 @@ message SealEvidence {
 // for an answer that carries no evidence of its cut's own frame.
 //
 // It is the writer's seal of a committed tip whose last position and commit
-// index are both at or above the answer's cut. One seal serves every answer at
+// index are both at or above the answer's cut. A seal names positions of the
+// database's log. The cut names a version, which lies above its log position on
+// a database restored from another region. There the reply carries one frame of
+// the sealed batch, whose signed header states that distance. One seal serves every answer at
 // or below it, so the cost is one signature per committed head and no keeper
 // round. Check it with rtdb_adapter_api::evidence::cut.
 //
@@ -159,6 +162,11 @@ message SignedCut {
   // BatchSeal::put. Empty while the segment holds no batch. The genesis then
   // shows only that the segment was opened at or past the cut.
   bytes seal = 3;
+  // One frame of the batch that seal signs, on a database whose versions are not
+  // its log positions. Without it both ends of the seal are compared with the cut
+  // as they stand, which never accepts too much: a version is never below its log
+  // position. Absent while seal is empty.
+  FrameEvidence frame = 4;
 }
 
 message SignedCutRequest {

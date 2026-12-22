@@ -2184,7 +2184,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
         rows: Vec::new(),
         sealed: None,
         after_event: None, through_event: None,
-        range_completeness: Vec::new(),
+        range_completeness: Vec::new(), inherited: None,
     };
     assert!(data::change_page(&page, &open, 4, None, &interests).is_ok());
     assert!(data::change_page(&page, &open, 3, None, &interests).is_err(), "a page starts at the feed's position");
@@ -3784,6 +3784,54 @@ fn an_owner_archive_requires_epochless_scope_and_nested_certificate() {
     assert!(directory::sealed_change_page(&page, range, &interests).is_err());
 }
 
+/// A database restored from another region numbers its versions above its log positions, and its ended history says so.
+#[test]
+fn a_sealed_page_of_an_imported_database_is_judged_by_its_versions() {
+    use crate::protocol::seal_evidence::tests::sealed_frame;
+    use proto::read_cut_evidence::{Anchor, Record};
+
+    let segments = SealedSubmits::new(1);
+    let (signer, genesis) = &segments.segments[0];
+    let offset = 100;
+    let (sealed, frame) = sealed_frame(signer, genesis, 1, 4, 3, offset);
+    let interests = SealedInterests::decode(&[proto::Interest { id: 9, target: Some(proto::interest::Target::Selection(proto::Selection {
+        table: Some(proto::Table { schema: "app".into(), name: "bytes".into() }), ..Default::default()
+    })) }]).unwrap().admit(ReaderScope::Unrestricted).0;
+    let range = SealedChangeRange {
+        database: BOUND, after: 101, through: None, limit_groups: 0, indexed: true, owner_scoped: false, pin_id: None,
+    };
+    let page = |position, frame: Option<proto::FrameEvidence>| proto::RowChangePage {
+        after: 101, through: Some(cut(position)), sealed: Some(sealed.clone()), frame, ..Default::default()
+    };
+    assert!(directory::sealed_change_page(&page(103, Some(frame.clone())), range, &interests).is_ok());
+    assert!(directory::sealed_change_page(&page(104, Some(frame.clone())), range, &interests).is_err(), "another version of the batch");
+    assert!(directory::sealed_change_page(&page(103, None), range, &interests).is_err(), "the seal names log positions only");
+
+    let read = |position, frame: Option<proto::FrameEvidence>| proto::ReadPage {
+        cut: Some(cut(position)), complete: true, register_version: 1, register_digest: Bytes::from_static(&[1; 32]),
+        evidence: Some(proto::ReadCutEvidence {
+            anchor: Some(Anchor::Record(Record { frame_digest: Bytes::from_static(&[3; 32]) })),
+            sealed: Some(sealed.clone()), frame, ..Default::default()
+        }),
+        ..Default::default()
+    };
+    assert!(directory::sealed_read_page(&read(103, Some(frame.clone())), &DATABASE, 103, 0, false).is_ok());
+    assert!(directory::sealed_read_page(&read(3, Some(frame.clone())), &DATABASE, 3, 0, false).is_err());
+    assert!(directory::sealed_read_page(&read(103, None), &DATABASE, 103, 0, false).is_err());
+
+    let pin = |position, digest| proto::SealedChangesRegistryPin { cut: Some(cut(position)), digest: Bytes::from_static(digest) };
+    let (next_sealed, next_frame) = sealed_frame(signer, genesis, 1, 4, 4, offset);
+    let changed = proto::SealedChangesRegistryChanged {
+        prefix: Some(proto::IndexedSealedChangesPage { page: Some(page(103, Some(frame))), registry_frontier: Some(pin(103, &[1; 32])) }),
+        registry_pin: Some(pin(104, &[2; 32])), sealed: Some(next_sealed), frame: Some(next_frame), inherited: None,
+    };
+    assert!(directory::sealed_registry_changed(&changed, range, &interests).is_ok());
+    let unopened = proto::SealedChangesRegistryChanged { frame: None, ..changed.clone() };
+    assert!(directory::sealed_registry_changed(&unopened, range, &interests).is_err());
+    let doubled = proto::SealedChangesRegistryChanged { inherited: Some(Default::default()), ..changed };
+    assert!(directory::sealed_registry_changed(&doubled, range, &interests).is_err(), "one opening for one cut");
+}
+
 #[test]
 fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal() {
     use crate::protocol::SealedChangeResponse;
@@ -3835,7 +3883,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         rows: Vec::new(),
         sealed,
         after_event: None, through_event: None,
-        range_completeness: Vec::new(),
+        range_completeness: Vec::new(), inherited: None,
     };
 
     for invalid in [None, Some(seal(3, proto::SealKind::Covering)), Some(seal(4, proto::SealKind::Exact))] {
@@ -3866,7 +3914,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         after: 0, through: Some(proto::Cut { database_id: to_wire(BOUND), position: 0, time_micros: None }),
         groups: Vec::new(), rows: Vec::new(), sealed: None,
         after_event: None, through_event: None,
-        range_completeness: Vec::new(),
+        range_completeness: Vec::new(), inherited: None,
     };
     assert!(directory::sealed_change_page(&zero_page, zero_request, &interests()).is_ok());
     let zero_with_seal = proto::RowChangePage { sealed: Some(seal(1, proto::SealKind::Exact)), ..zero_page };

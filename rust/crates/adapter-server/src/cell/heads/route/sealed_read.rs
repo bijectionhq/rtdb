@@ -8,9 +8,9 @@ use rtdb_value::error::{Kind, NotFoundKind};
 use rtdb_auth::AnswerRelease;
 use rtdb_value::labels::ReaderScope;
 
-use crate::protocol::pages::{cut_evidence, sealed_exactly, typed_read_page};
+use crate::protocol::pages::{birth_cut_evidence, cut_evidence, frame_sealed_exactly, typed_read_page};
 
-use super::sealed_changes::sealed_error;
+use super::sealed_changes::{cut_refusal, sealed_error};
 use super::*;
 
 impl BoundHeads {
@@ -48,15 +48,26 @@ impl BoundHeads {
             let evidence = if cut.position == 0 {
                 cut_evidence(None, None)
             } else {
-                let digest = sealed.frame_digest(cut.position).await.map_err(|error| refusal(&error))?;
-                let exact = sealed.exact_seal(cut.position).await.map_err(|error| {
-                    if error.is(&Kind::NotFound(NotFoundKind::CutUnsealable)) {
-                        Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut.clone()), inherited_through: None })
-                    } else {
-                        refusal(&error)
+                use rtdb_writer::cut_evidence::CutOpening;
+                let opening = sealed.cut_opening(cut.position).await.map_err(|error| cut_refusal(&error, &cut))?;
+                match opening {
+                    // The birth record opens the cut its database was born at. It signs no earlier one.
+                    Some(CutOpening::Birth(birth)) => birth_cut_evidence(&birth).map_err(|error| refusal(&error))?,
+                    Some(CutOpening::Inherited { through, .. }) => {
+                        return Err(Reason::CutUnsealable(proto::refusal::CutUnsealable {
+                            cut: Some(cut.clone()), inherited_through: Some(through.0),
+                        }));
                     }
-                })?;
-                cut_evidence(Some(digest), Some(sealed_exactly(exact, &cut)?))
+                    Some(CutOpening::Frame(exact)) if exact.frame.opening.header.requires_extension() => {
+                        return Err(Reason::CertificateRequired(proto::refusal::CertificateRequired { cut: Some(cut.clone()) }));
+                    }
+                    opening => {
+                        let exact = opening.and_then(CutOpening::into_frame);
+                        let digest = exact.as_ref().map(|exact| exact.digest());
+                        let (seal, frame, _) = frame_sealed_exactly(exact, &cut)?;
+                        proto::ReadCutEvidence { frame: Some(frame), ..cut_evidence(digest, Some(seal)) }
+                    }
+                }
             };
             if request.require_audit_proof {
                 if cut.position == 0 && read.answers.iter().all(|a| matches!(a.answer, rtdb_typed::query::Answer::Rows { ref rows, .. } if rows.is_empty())) {

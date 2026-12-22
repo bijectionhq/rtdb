@@ -129,7 +129,7 @@ impl DatabaseHandle {
         Ok((adapter_answer(receipt), frame))
     }
 
-    pub async fn adapter_tip_seal(&self) -> Result<Option<WriterSeal>> {
+    pub async fn adapter_tip_seal(&self) -> Result<Option<rtdb_log::sealed_frame::CommittedTip>> {
         self.writes.adapter_tip_seal().await
     }
 
@@ -138,10 +138,6 @@ impl DatabaseHandle {
             return Ok(followed.replica.cut_evidence(position, false).await?.map(|frame| frame.witness));
         }
         self.writes.adapter_exact_seal(position).await
-    }
-
-    pub async fn adapter_frame_digest(&self, position: u64) -> Result<[u8; 32]> {
-        self.writes.adapter_frame_digest(position).await
     }
 
     pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
@@ -164,6 +160,13 @@ impl DatabaseHandle {
             return followed.replica.read_cut_opening(position).await;
         }
         self.writes.read_cut_opening(position).await
+    }
+
+    /// [`Self::read_cut_opening`] on a view of a parked or ended database, whose last segments `log` can still hold.
+    pub async fn read_parked_cut_opening(
+        &self, position: u64, log: &rtdb_log::DatabaseLog,
+    ) -> Result<Option<rtdb_writer::cut_evidence::CutOpening>> {
+        self.writes.read_parked_cut_opening(position, log).await
     }
 
     pub async fn adapter_scope(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {

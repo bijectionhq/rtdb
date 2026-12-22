@@ -1184,6 +1184,7 @@ mod tests {
         };
         let signed = proto::SignedCut {
             segment_id: Bytes::from_static(&[3; 16]), genesis: Bytes::from_static(b"genesis"), seal: Bytes::from_static(b"seal"),
+            frame: Some(proto::FrameEvidence { header: Bytes::from_static(b"header"), ..Default::default() }),
         };
         assert_eq!(ask(&[]).unwrap().without_held(signed.clone()), signed);
         assert_eq!(ask(&[4; 16]).unwrap().without_held(signed.clone()), signed);

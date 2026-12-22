@@ -346,7 +346,7 @@ pub struct HostedDatabase {
     writer_gate: Option<Arc<WriterWorkGate>>,
     role: ServingRole,
     /// The writer's last signed tip, reused by every answer at or below it.
-    signed_tip: tokio::sync::Mutex<Option<Arc<rtdb_log::writer_seal::WriterSeal>>>,
+    signed_tip: tokio::sync::Mutex<Option<Arc<rtdb_log::sealed_frame::CommittedTip>>>,
 }
 
 impl HostedDatabase {
@@ -2061,26 +2061,23 @@ impl HostedDatabase {
         }).await
     }
 
-    /// The writer's seal of its committed tip, with its segment's genesis; `None` where this node does not write the
+    /// The writer's evidence of its committed tip, with its segment's genesis; `None` where this node does not write the
     /// database.
-    async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
+    async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_log::sealed_frame::CommittedTip>> {
         self.serve(async {
             cancellation.run_until_cancelled(async { self.handle.adapter_tip_seal().await })
                 .await.ok_or_else(interrupted)?
         }).await
     }
 
-    /// The writer's seal of a committed tip at or past `covers`, or, while its segment holds no batch, that segment's
+    /// The writer's seal of a committed tip at or past the version `covers`, or, while its segment holds no batch, that segment's
     /// genesis. One signature serves every caller at or below the tip it signs: callers past it wait on one mailbox hop, and
     /// no keeper is asked. `None` where this node does not write the database and holds no such seal.
     pub async fn adapter_signed_tip(
         &self, covers: u64, cancellation: &CancellationToken,
-    ) -> Result<Option<Arc<rtdb_log::writer_seal::WriterSeal>>> {
+    ) -> Result<Option<Arc<rtdb_log::sealed_frame::CommittedTip>>> {
         let mut held = cancellation.run_until_cancelled(self.signed_tip.lock()).await.ok_or_else(interrupted)?;
-        if let Some(tip) = held.as_ref().filter(|tip| match &tip.seal {
-            Some(seal) => seal.last.0 >= covers && seal.commit.0 >= covers,
-            None => tip.genesis.predecessor_end().0 >= covers,
-        }) {
+        if let Some(tip) = held.as_ref().filter(|tip| tip.through.0 >= covers) {
             return Ok(Some(Arc::clone(tip)));
         }
         let tip = self.adapter_tip_seal(cancellation).await?.map(Arc::new);

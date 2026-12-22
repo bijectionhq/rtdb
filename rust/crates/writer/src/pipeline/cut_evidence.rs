@@ -48,6 +48,15 @@ pub enum CutOpening {
     Inherited { birth: Box<SealedBirth>, through: Version },
 }
 
+impl CutOpening {
+    pub fn into_frame(self) -> Option<SealedFrame> {
+        match self {
+            Self::Frame(frame) => Some(*frame),
+            Self::Birth(_) | Self::Inherited { .. } => None,
+        }
+    }
+}
+
 /// The position of this database's birth record when `version` lies below it, on history the database began with.
 fn born_above(state: &rtdb_tx::replay::Committed, version: Version) -> Result<Option<Lsn>> {
     let first = next(Lsn(state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0)))?;
@@ -80,15 +89,25 @@ impl WriteView<'_> {
     /// Opens an already-applied cut: its own frame, or this database's signed birth record for history it began with.
     /// `None` when the seal is still pending.
     pub async fn read_cut_opening(&self, position: u64) -> Result<Option<CutOpening>> {
+        self.open_cut(position, HomeFrameLookup::Acknowledged).await
+    }
+
+    /// [`Self::read_cut_opening`] for a view that writes nothing: `log` still reads a segment that the archive does not hold.
+    pub async fn read_parked_cut_opening(&self, position: u64, log: &DatabaseLog) -> Result<Option<CutOpening>> {
+        self.open_cut(position, HomeFrameLookup::Parked(log)).await
+    }
+
+    async fn open_cut(&self, position: u64, lookup: HomeFrameLookup<'_>) -> Result<Option<CutOpening>> {
         let cut = Cut::new(self.database.options.database.into_bytes(), position);
         let Some(at) = born_above(self.database.require_prefix()?, cut.version())? else {
-            return Ok(self.adapter_acknowledged_cut_evidence(position).await?.map(|frame| CutOpening::Frame(Box::new(frame))));
+            let frame = self.original_home_frame(cut, self.cut_lsn(cut.version())?, lookup, None).await?;
+            return Ok(frame.map(|frame| CutOpening::Frame(Box::new(frame))));
         };
         let options = &self.database.options;
         let kept = kept_birth(&self.database.store, &options.domain, &self.database.db_log).await?;
         let birth = match kept {
             Some(birth) => birth,
-            None => match self.cut_evidence(at, HomeFrameLookup::Acknowledged).await? {
+            None => match self.cut_evidence(at, lookup).await? {
                 Some(frame) => SealedBirth::from_frame(frame)?,
                 None => return Ok(None),
             },

@@ -32,7 +32,8 @@ pub struct SignedThrough {
     /// `SignedCutRequest.held_segment`: that reply omits the genesis and its check needs one signature.
     pub segment: CertifiedSegment,
     pub standing: CutStanding,
-    /// How far the writer signed that its log was committed. Absent while the segment holds no batch.
+    /// The version through which the writer signed that its log was committed, or its log position when the reply carried no
+    /// frame, which is at or below that version. Absent while the segment holds no batch.
     pub committed: Option<u64>,
 }
 
@@ -57,9 +58,16 @@ impl ReplyVerifier<'_> {
         };
         if segment.cell() != self.cell || segment.database() != self.database { return Err(Invalid::Identity.anomaly()); }
         let tip = match signed.seal.is_empty() {
+            true if signed.frame.is_some() => return Err(Invalid::Malformed.anomaly()),
             true => None,
             false => {
-                let (last, commit) = segment.signed_tip(&signed.seal).map_err(Invalid::anomaly)?;
+                let (last, commit) = match &signed.frame {
+                    Some(frame) => segment.signed_versions(
+                        &signed.seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.siblings,
+                    ),
+                    // A version is never below its log position, so what the positions reach, the versions reach.
+                    None => segment.signed_tip(&signed.seal),
+                }.map_err(Invalid::anomaly)?;
                 Some(SignedTip { last, commit })
             }
         };

@@ -348,8 +348,22 @@ pub(super) fn inherited_page_frame(
         return Err(invalid());
     }
     super::edep::admit(page.edep_evidence.as_ref(), Some(super::edep::Opening::SingleLog))?;
-    let (frame, birth) = birth_frame(required(&page.inherited)?, database)?;
-    let point = birth.birth.point().ok_or_else(invalid)?.cut;
+    inherited_cut_frame(required(&page.inherited)?, cut, database)
+}
+
+/// Verifies that `cut` lies in the history `database` began with. It says no more of the cut than [`verify_inherited_page`]
+/// says of a page's end.
+pub fn verify_inherited_cut(evidence: &proto::ReadCutEvidence, cut: &proto::Cut, database: [u8; 16]) -> Result<BirthCut> {
+    inherited_cut_frame(evidence, cut, database).map(|(_, birth)| birth)
+}
+
+fn inherited_cut_frame(
+    evidence: &proto::ReadCutEvidence, cut: &proto::Cut, database: [u8; 16],
+) -> Result<(SealedFrame, BirthCut)> {
+    if cut.database_id.as_ref() != database { return Err(Invalid::Identity.anomaly()); }
+    if cut.position == 0 { return Err(Invalid::Malformed.anomaly()); }
+    let (frame, birth) = birth_frame(evidence, database)?;
+    let point = birth.birth.point().ok_or_else(|| Invalid::Malformed.anomaly())?.cut;
     let ends_at = point.basis.position();
     if cut.position > ends_at || (cut.position == ends_at && cut.time_micros != Some(point.system_time.0)) {
         return Err(Invalid::Judge.anomaly());

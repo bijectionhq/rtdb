@@ -9,7 +9,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The end of the last batch a writer signed, and how far it signed that its log was committed.
+/// The end of the last batch a writer signed, and how far it signed that its log was committed. Both are versions of the
+/// database, or log positions, which are never above the versions they hold.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct SignedTip {

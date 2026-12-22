@@ -226,6 +226,8 @@ fn assert_exact_seal(page: &proto::RowChangePage, expected_cut: u64) {
     let seal = seal.expect("Exact seal carries a batch seal");
     VerifiedSeal::verify(&genesis, &seal).expect("Exact seal verifies cryptographically");
     assert!(seal.holds(Lsn(expected_cut)), "Exact seal holds the page cut");
+    rtdb_adapter_server::protocol::fields::sealed_at(Some(sealed), page.frame.as_ref(), through).expect("the page's own frame is under the seal");
+    assert!(page.frame.is_some() && page.inherited.is_none());
 }
 
 #[tokio::test]

@@ -32,16 +32,17 @@ pub fn seal_evidence(genesis: &SegmentGenesis, seal: Option<&BatchSeal>, kind: p
 }
 
 /// The writer's signed tip as an answer below it carries it, its genesis inlined.
-pub fn signed_cut(tip: &rtdb_log::writer_seal::WriterSeal) -> proto::SignedCut {
+pub fn signed_cut(tip: &rtdb_log::sealed_frame::CommittedTip) -> rtdb_value::error::Result<proto::SignedCut> {
     let mut sealed = Vec::new();
-    if let Some(seal) = &tip.seal {
+    if let Some(seal) = &tip.seal.seal {
         seal.put(&mut sealed);
     }
-    proto::SignedCut {
-        segment_id: Bytes::copy_from_slice(&tip.genesis.id().0.to_be_bytes()),
-        genesis: Bytes::from(tip.genesis.bytes()),
+    Ok(proto::SignedCut {
+        segment_id: Bytes::copy_from_slice(&tip.seal.genesis.id().0.to_be_bytes()),
+        genesis: Bytes::from(tip.seal.genesis.bytes()),
         seal: Bytes::from(sealed),
-    }
+        frame: tip.frame.as_ref().map(frame_evidence).transpose()?,
+    })
 }
 
 pub fn fence_backed(evidence: FenceBacked) -> proto::FenceBacked {

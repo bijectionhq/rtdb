@@ -5,7 +5,7 @@
         "rust/crates/cell/src/head_access.rs"
       ],
       "require": {
-        "The sealed read floor includes the checked reader boundary": "let \\(seal, end, mut pinned_floor\\) = \\(hold\\.seal\\.clone\\(\\), hold\\.terminal, hold\\.pinned_floor\\);[\\s\\S]*?let position = view\\.admission\\(\\)\\.floor_in_force\\(\\);\\s*if position > pinned_floor\\.position \\{\\s*pinned_floor = RestorableFloor \\{ position, time_micros: None \\};"
+        "The sealed read floor includes the checked reader boundary": "let mut pinned_floor = hold\\.pinned_floor;[\\s\\S]*?let position = view\\.admission\\(\\)\\.floor_in_force\\(\\);\\s*if position > pinned_floor\\.position \\{\\s*pinned_floor = RestorableFloor \\{ position, time_micros: None \\};"
       }
     }
   ]
