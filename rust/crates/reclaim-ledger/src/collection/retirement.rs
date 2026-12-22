@@ -8,6 +8,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(not(verus_keep_ghost), serde(rename_all = "snake_case"))]
+// lean-link: segment_drop_journal
 pub enum SegmentRetirementState<D> {
     /// Recovery found work with no prepared sender.
     Pending,
@@ -29,6 +30,7 @@ use SegmentRetirementState::*;
 /// authenticated beginning or by one authenticated local predecessor.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+// lean-link: segment_drop_journal
 pub struct SegmentExtent {
     pub base: u64,
     pub end: u64,
@@ -51,12 +53,14 @@ pub struct Row<D> {
 pub(super) struct InvalidExtent;
 
 #[derive(Clone, Copy)]
+// lean-link: segment_drop_journal
 pub(super) enum Live {
     Prepared,
     Retry,
 }
 
 #[derive(Clone, Copy)]
+// lean-link: segment_drop_journal
 pub(super) enum Edit<D> {
     Observe(SegmentExtent),
     Send(SegmentExtent, Live),
@@ -155,40 +159,59 @@ pub(super) open spec fn result<D>(
     }
 }
 
+// lean-link: segment_drop_journal = RTDB.Reclaim.SegmentDropJournal.step
 pub(super) open spec fn edit_phase<D>(
     before: SegmentRetirementState<D>, edit: Edit<D>,
 ) -> Option<SegmentRetirementState<D>> {
     match edit {
         Edit::Observe(_) => Some(before),
         Edit::Send(_, request) => match before {
-            Pending => if request is Prepared { Some(First(0)) } else { Some(before) },
-            Withdrawn(last) => match request {
+            SegmentRetirementState::Pending => match request {
+                Live::Prepared => Some(SegmentRetirementState::First(0)),
                 Live::Retry => Some(before),
-                Live::Prepared if last < u128::MAX => Some(First((last + 1) as u128)),
-                Live::Prepared => None,
             },
-            First(_) | Shared => Some(Shared),
+            SegmentRetirementState::Withdrawn(last) => match request {
+                Live::Retry => Some(before),
+                Live::Prepared => if last < u128::MAX {
+                    Some(SegmentRetirementState::First((last + 1) as u128))
+                } else {
+                    None
+                },
+            },
+            SegmentRetirementState::First(_) => Some(SegmentRetirementState::Shared),
+            SegmentRetirementState::Shared => Some(SegmentRetirementState::Shared),
             _ => Some(before),
         },
-        Edit::End(_) => if before is Settled { Some(before) } else { Some(Terminal) },
-        Edit::Withdraw(id) => if before == First(id) { Some(Withdrawn(id)) } else { Some(before) },
+        Edit::End(_) => match before {
+            SegmentRetirementState::Settled(_) => Some(before),
+            _ => Some(SegmentRetirementState::Terminal),
+        },
+        Edit::Withdraw(id) => match before {
+            SegmentRetirementState::First(held) => if held == id {
+                Some(SegmentRetirementState::Withdrawn(id))
+            } else {
+                Some(before)
+            },
+            _ => Some(before),
+        },
         Edit::Settle(_, until) => match before {
-            Withdrawn(_) => None,
-            Settled(_) => Some(before),
-            _ => Some(Settled(until)),
+            SegmentRetirementState::Withdrawn(_) => None,
+            SegmentRetirementState::Settled(_) => Some(before),
+            _ => Some(SegmentRetirementState::Settled(until)),
         },
     }
 }
 
+// lean-link: segment_drop_journal = RTDB.Reclaim.SegmentDropJournal.transition
 pub(super) open spec fn next<D>(
     previous: Option<SegmentRetirementState<D>>, edit: Edit<D>,
 ) -> Option<SegmentRetirementState<D>> {
     match previous {
         Some(state) => edit_phase(state, edit),
         None => match edit {
-            Edit::Observe(_) => Some(Pending),
-            Edit::Send(_, Live::Prepared) => Some(First(0)),
-            Edit::End(_) => Some(Terminal),
+            Edit::Observe(_) => Some(SegmentRetirementState::Pending),
+            Edit::Send(_, Live::Prepared) => Some(SegmentRetirementState::First(0)),
+            Edit::End(_) => Some(SegmentRetirementState::Terminal),
             _ => None,
         },
     }

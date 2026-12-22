@@ -3,7 +3,8 @@ import Std
 /-!
 The segment drop journal row of `reclaim-ledger/src/collection/retirement.rs`.
 
-`step` and `transition` mirror the Rust `transition` arm by arm, with `finish` standing for `Edit::End`.
+`step` and `transition` are `edit_phase` and `next`, the contract of the Rust `transition` (link area
+`segment_drop_journal`), with `finish` standing for `Edit::End`.
 The extent is omitted: `decide` checks it independently and it never changes the phase.
 A refused edit (`none`) leaves the stored row unchanged, as `edit_segment_drop` writes nothing.
 
@@ -267,25 +268,24 @@ theorem withdrawn_settles_only_through_terminal :
     run (none : Option (State Nat)) [.send .prepared, .withdraw 0, .finish, .settle 5] = some (.settled 5) := by
   decide
 
-/-! ### One equation per arm of the Rust `transition` (`collection/retirement.rs`, R 3965915) -/
+/-! ### One equation per arm of the Rust `transition` (`collection/retirement.rs`) -/
 
-/-- `:210`: an absent row refuses a withdrawal, a settlement and a retry. -/
+/-- An absent row refuses a withdrawal, a settlement and a retry. -/
 theorem arm_absent_refused (g : Nat) (d : D) :
     transition (none : Option (State D)) (.withdraw g) = none ∧
     transition (none : Option (State D)) (.settle d) = none ∧
     transition (none : Option (State D)) (.send .retry) = none := ⟨rfl, rfl, rfl⟩
 
-/-- `:211`: any other edit of an absent row starts from `Pending`. -/
+/-- Any other edit of an absent row starts from `Pending`. -/
 theorem arm_absent_pending :
     transition (none : Option (State D)) .observe = some .pending ∧
     transition (none : Option (State D)) .finish = some .terminal ∧
     transition (none : Option (State D)) (.send .prepared) = some (.first 0) := ⟨rfl, rfl, rfl⟩
 
-/-- `:215`, first alternative: `settled_absorbing`. Second alternative: observation changes no phase. -/
+/-- Observation changes no phase. `settled_absorbing` is the other half of the arm. -/
 theorem arm_observe (state : State D) : step state .observe = some state := by
   cases state <;> rfl
 
-/-- `:216`. -/
 theorem arm_finish (state : State D) (live : ∀ d, state ≠ .settled d) :
     step state .finish = some .terminal := by
   cases state with
@@ -296,7 +296,7 @@ theorem arm_finish (state : State D) (live : ∀ d, state ≠ .settled d) :
   | terminal => rfl
   | settled d => exact absurd rfl (live d)
 
-/-- `:217` is `withdrawn_never_settles`; `:218`. -/
+/-- `withdrawn_never_settles` is the arm that refuses. -/
 theorem arm_settle (state : State D) (d : D) (live : ∀ e, state ≠ .settled e)
     (admitted : ∀ g, state ≠ .withdrawn g) : step state (.settle d) = some (.settled d) := by
   cases state with
@@ -307,11 +307,10 @@ theorem arm_settle (state : State D) (d : D) (live : ∀ e, state ≠ .settled e
   | terminal => rfl
   | settled e => exact absurd rfl (live e)
 
-/-- `:219`. -/
 theorem arm_withdraw_own (g : Nat) : step (.first g : State D) (.withdraw g) = some (.withdrawn g) := by
   simp [step]
 
-/-- `:220`, for a row whose sender is another generation (`stale_withdraw_inert`) or holds none. -/
+/-- For a row whose sender is another generation (`stale_withdraw_inert`) or holds none. -/
 theorem arm_withdraw_other (state : State D) (unsent : ∀ g, state ≠ .first g) (sender : Nat) :
     step state (.withdraw sender) = some state := by
   cases state with
@@ -322,23 +321,18 @@ theorem arm_withdraw_other (state : State D) (unsent : ∀ g, state ≠ .first g
   | terminal => rfl
   | settled d => rfl
 
-/-- `:221`. -/
 theorem arm_send_live (g : Nat) (live : Live) :
     step (.first g : State D) (.send live) = some .shared ∧
     step (.shared : State D) (.send live) = some .shared := ⟨rfl, rfl⟩
 
-/-- `:222`. -/
 theorem arm_send_terminal (live : Live) : step (.terminal : State D) (.send live) = some .terminal := rfl
 
-/-- `:223`. -/
 theorem arm_admit : step (.pending : State D) (.send .prepared) = some (.first 0) := rfl
 
-/-- `:224`–`:229`. -/
 theorem arm_readmit (last : Nat) :
     step (.withdrawn last : State D) (.send .prepared) =
       if last = maxGeneration then none else some (.first (last + 1)) := rfl
 
-/-- `:231`. -/
 theorem arm_retry (g : Nat) :
     step (.pending : State D) (.send .retry) = some .pending ∧
     step (.withdrawn g : State D) (.send .retry) = some (.withdrawn g) := ⟨rfl, rfl⟩

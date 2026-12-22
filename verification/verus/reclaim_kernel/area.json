@@ -471,8 +471,8 @@
         },
         {
           "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
-          "find": "Some(First((last + 1) as u128))",
-          "replace": "Some(First(last))"
+          "find": "Some(SegmentRetirementState::First((last + 1) as u128))",
+          "replace": "Some(SegmentRetirementState::First(last))"
         }
       ],
       "expect": [
@@ -884,8 +884,8 @@
         },
         {
           "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
-          "find": "Edit::End(_) => Some(Terminal),\n            _ => None,",
-          "replace": "Edit::End(_) => Some(Terminal),\n            Edit::Send(_, Live::Retry) => Some(Shared),\n            _ => None,"
+          "find": "Edit::End(_) => Some(SegmentRetirementState::Terminal),\n            _ => None,",
+          "replace": "Edit::End(_) => Some(SegmentRetirementState::Terminal),\n            Edit::Send(_, Live::Retry) => Some(SegmentRetirementState::Shared),\n            _ => None,"
         }
       ],
       "expect": [

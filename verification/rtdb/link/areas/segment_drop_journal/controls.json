@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_send_after_a_withdrawal_reuses_its_generation",
+    "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+    "find": "Some(SegmentRetirementState::First((last + 1) as u128))",
+    "replace": "Some(SegmentRetirementState::First(last))",
+    "theorem": "link_edit_phase"
+  },
+  {
+    "name": "an_absent_row_admits_a_retry",
+    "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+    "find": "            Edit::Send(_, Live::Prepared) => Some(SegmentRetirementState::First(0)),",
+    "replace": "            Edit::Send(_, _) => Some(SegmentRetirementState::First(0)),",
+    "theorem": "link_next"
+  }
+]
