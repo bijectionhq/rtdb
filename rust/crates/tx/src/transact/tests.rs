@@ -58,6 +58,38 @@ fn stored(key: &[u8]) -> StoredReceipt {
     }
 }
 
+fn applied_row(key: &[u8]) -> StoredReceipt {
+    use rtdb_typed::submit::{Branch, Evidence};
+
+    let mut row = stored(key);
+    row.receipt.adapter = Some(Evidence::Applied {
+        head: super::outcome::evidence_head(row.receipt.timed_cut()),
+        branch: Branch::Primary, batch_digest: [3; 32],
+        adds: Vec::new(), condition_adds: Vec::new(), row_deadlines: Vec::new(), cancelled: Vec::new(),
+        erasures: Vec::new(), fit_denials: Vec::new(), fences: Vec::new(),
+    });
+    row
+}
+
+#[test]
+fn terminal_publication_intent_requires_recorded_adapter_evidence() -> Result<()> {
+    use rtdb_format::log_record::AlignedRecordFacts;
+
+    let mut native = stored(&[4; 16]);
+    native.receipt_namespace = None;
+    let bytes = native.encode()?;
+    let mut message = crate::family::proto::StoredReceipt::decode(bytes.as_slice()).unwrap();
+    for intent in [[0; 32], [7; 32]] {
+        native.publication_intent = Some(intent);
+        assert!(native.encode().is_err());
+        message.publication_intent = Some(intent.to_vec());
+        let error = StoredReceipt::decode(&message.encode_to_vec(), native.anchor, &AlignedRecordFacts).unwrap_err();
+        assert_eq!(error.code, invalid_record().code);
+        assert!(error.prior_use_unknown());
+    }
+    Ok(())
+}
+
 #[test]
 fn a_stored_receipt_survives_its_row_encoding() {
     let original = stored(&[4; 16]);
@@ -112,7 +144,7 @@ fn receipt_origins_have_one_encoding_and_cannot_be_replaced() -> Result<()> {
 fn each_receipt_body_has_the_single_outer_encoding_written_by_its_schema() -> Result<()> {
     use rtdb_format::log_record::AlignedRecordFacts;
 
-    let mut original = stored(&[4; 16]);
+    let mut original = applied_row(&[4; 16]);
     for namespace in [None, Some([5; 32])] {
         for intent in [None, Some([7; 32])] {
             original.receipt_namespace = namespace;
@@ -283,7 +315,7 @@ fn retry_compares_every_byte_in_the_requested_domain() {
     use super::receipts::{Retained, publication_step};
     use rtdb_typed::judge::judge_step::ReceiptStep;
 
-    let mut row = stored(b"same-key");
+    let mut row = applied_row(b"same-key");
     row.fingerprint = [0; 32];
     row.publication_intent = None;
     assert!(row.compare([0; 32]));
@@ -304,7 +336,7 @@ fn the_same_publish_conflict_can_leave_different_stock_obligations() {
     use super::receipts::{Retained, publication_step};
     use rtdb_typed::judge::judge_step::ReceiptStep;
 
-    let mut row = stored(b"same-key");
+    let mut row = applied_row(b"same-key");
     row.receipt_namespace = None;
     let intent = [2; 32];
     assert_eq!(publication_step(None, intent), ReceiptStep::Proceed);
@@ -314,7 +346,9 @@ fn the_same_publish_conflict_can_leave_different_stock_obligations() {
     row.publication_intent = Some([1; 32]);
     assert_eq!(publication_step(Some(Retained::Body(&row)), intent), ReceiptStep::KeyConflict);
     assert!(row.consumed_publication());
-    row.receipt.outcome = Outcome::Refused { error: invalid_record() };
+    let cause = rtdb_typed::submit::Refusal::RowAbsent { mutation: 3 };
+    row.receipt.outcome = Outcome::Refused { error: super::adapter_resolve::recorded_refusal(&cause) };
+    row.receipt.adapter = Some(rtdb_typed::submit::Evidence::Refused(cause));
     assert!(!row.consumed_publication());
     assert_eq!(publication_step(Some(Retained::Body(&row)), [1; 32]), ReceiptStep::Replay(&row.receipt));
 

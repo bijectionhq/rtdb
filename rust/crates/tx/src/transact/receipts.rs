@@ -72,10 +72,11 @@ impl StoredReceipt {
 
     /// The row's body: its receipt, adapter evidence included, its fingerprint and its namespace.
     pub(super) fn encode(&self) -> Result<Vec<u8>> {
-        let (length, write) = super::outcome::receipt_writer(&self.receipt, true)?;
         let fields = body::Fields {
             fingerprint: self.fingerprint, namespace: self.receipt_namespace, intent: self.publication_intent,
         };
+        if !fields.admits(self.receipt.adapter.is_some()) { return Err(invalid_record()); }
+        let (length, write) = super::outcome::receipt_writer(&self.receipt, true)?;
         let encoded = fields.encode(length, write)
             .ok_or_else(|| Anomaly::from_code(crate::errors::RECORD_ENCODING, "Cannot encode the stored receipt at its declared length"))?;
         super::outcome::with_extension(&self.receipt, encoded)
@@ -86,6 +87,7 @@ impl StoredReceipt {
         let (extension, bytes) = super::outcome::split_extension(bytes, facts)?;
         let (payload, fields) = body::decode(bytes).ok_or_else(invalid_record)?;
         let receipt = super::outcome::receipt_of(payload, extension, facts)?;
+        if !fields.admits(receipt.adapter.is_some()) { return Err(invalid_record().with_prior_use_unknown()); }
         Ok(Self {
             receipt,
             fingerprint: fields.fingerprint,

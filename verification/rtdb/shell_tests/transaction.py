@@ -2339,6 +2339,15 @@ class TransactionShellTests(ShellCase):
 
     def test_every_recorded_publication_outcome_closes_the_key(self):
         shell = "staged-publication"
+        for actual, replacement in (
+            ("fields.admits(self.receipt.adapter.is_some())", "fields.admits(true)"),
+            ("fields.admits(receipt.adapter.is_some())", "fields.admits(true)"),
+            ("publication_intent: fields.intent,", "publication_intent: Some(fields.fingerprint),"),
+        ):
+            self.check_rejected_replacements(
+                shell, "publication intents require adapter evidence when storing and reopening a receipt",
+                actual, (replacement,),
+            )
         self.check_rejected_replacements(
             shell, "every recorded adapter outcome takes publication intent from its canonical request",
             "let publication_intent = if receipt.adapter.is_some() {",

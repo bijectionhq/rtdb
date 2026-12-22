@@ -140,6 +140,15 @@ pub(super) proof fn recover(payload: Seq<u8>, fields: Fields)
 } // verus!
 
 impl Fields {
+    /// Only a recorded adapter decision can carry a publication intent.
+    /// An inline adapter decision still occupies its key without one.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (self.intent is Some ==> adapter),
+    ))]
+    pub(super) fn admits(&self, adapter: bool) -> bool {
+        self.intent.is_none() || adapter
+    }
+
     /// Reserve exactly one complete body. Refuse a writer that fails
     /// or appends a different number of bytes from its stated length.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -420,14 +420,15 @@ fn one_decision(
             Err(Invalid::Identity)
         }
         else if recorded.wire() != key.wire() || owner != scope.namespace || !shared { Err(Invalid::Identity) }
-        else if decoded is None { Err(Invalid::Identity) }
+        else if decoded is None || (intent is Some && decoded.unwrap().adapter is None) { Err(Invalid::Identity) }
         else if delivery::direct(decoded.unwrap(), retired) && claimed != (position, time) { Err(Invalid::Origin) }
         else if body_late { Ok(ReceiptStep::KeyExpired) }
         else if restores.undone(claimed.0) { Ok(ReceiptStep::RetryUnverifiable { position: claimed.0 }) }
         else if intent == Some(requested) { Ok(ReceiptStep::Replay(delivery::image(receipt))) }
         else { Ok(ReceiptStep::KeyConflict) });
     assert(first matches Ok(ReceiptStep::Replay(bytes)) ==> bytes@ == receipt &&
-        recorded::parse(bytes@) == Some((origin.stamp(), payload@)) && decoded is Some);
+        recorded::parse(bytes@) == Some((origin.stamp(), payload@)) &&
+        decoded is Some && decoded.unwrap().adapter is Some && claimed == (position, time));
     assert(first != Ok(ReceiptStep::Proceed));
 }
 
@@ -585,6 +586,9 @@ fn read_request<'a, U>(
                 #[trigger] wins(coordinates(history), valid, system, i) &&
                 (history[i].op matches Operation::Put(body) &&
                     bytes@ == body.payload() && scope.identifies(key.wire(), body) &&
+                    body.answer().adapter is Some &&
+                    body.origin().position == history[i].position &&
+                    Timestamp(body.origin().time) == history[i].system_time &&
                     !restores.undone(body.origin().position) &&
                     body::parse(body.wire@).unwrap().1.intent == Some(intent))
         }),
@@ -632,6 +636,9 @@ fn read_request<'a, U>(
                 history@[i].occupied();
             assert(history@[i].op matches Operation::Put(body) &&
                 bytes@ == body.payload() && scope.identifies(key.wire(), body) &&
+                body.answer().adapter is Some &&
+                body.origin().position == history@[i].position &&
+                Timestamp(body.origin().time) == history@[i].system_time &&
                 !restores.undone(body.origin().position) &&
                 body::parse(body.wire@).unwrap().1.intent == Some(intent));
         }
