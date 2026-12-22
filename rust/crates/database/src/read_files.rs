@@ -39,6 +39,8 @@ impl ReadBudget {
         Admission::typed_read(self.0.reservation().budget()).map(Self)
     }
 
+    pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { self.0.reservation().budget() }
+
     pub fn limit_bytes(&self) -> u64 { self.0.reservation().budget().limit_bytes() as u64 }
 }
 
@@ -245,6 +247,13 @@ impl DatabaseFiles {
         &self, head: &CapturedHead, memory: &Arc<MemoryBudget>, scope: &LabelScope, cut: Cut,
     ) -> Result<Basis> {
         persisted::projected(head.fold(), &self.0, memory, scope, cut).await
+    }
+
+    /// Whether the batch at `position` names a label `scope` reads, or none where the head no longer holds its row.
+    pub async fn batch_names(
+        &self, head: &CapturedHead, memory: &Arc<MemoryBudget>, scope: &LabelScope, position: u64,
+    ) -> Result<Option<bool>> {
+        persisted::batch_names(head.fold(), &self.0, memory, position, scope).await
     }
 
     pub async fn source_cut(

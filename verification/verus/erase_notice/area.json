@@ -1,0 +1,81 @@
+{
+  "summary": "What a feed owes a reader when an erase removes a row: a reader who may hold it is shown the erase or ended, and a reader who never could read it is told nothing (RTDB Read.EraseNotice).",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "erase_notice",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::erase_notice::erase_notice": "rust/crates/typed/src/changes/erase_notice.rs",
+    "proof::laws::a_reader_who_may_hold_the_row_is_told": "verification/verus/erase_notice/laws.rs",
+    "proof::laws::a_reader_who_never_could_read_the_row_learns_nothing": "verification/verus/erase_notice/laws.rs",
+    "proof::laws::a_reader_from_genesis_is_never_ended": "verification/verus/erase_notice/laws.rs"
+  },
+  "controls": {
+    "unproven_erase_passed": {
+      "defect": "A reader who may hold the row, but can no longer be proved to read it, passes the erase in silence and keeps the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_notice.rs",
+          "find": "} else if (row.reads || row.may_read) && !row.starts_empty {",
+          "replace": "} else if row.reads && !row.starts_empty {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_notice.rs",
+          "function": "erase_notice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_told_to_every_reader": {
+      "defect": "A reader who never could read the row learns of the erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_notice.rs",
+          "find": "} else if (row.reads || row.may_read) && !row.starts_empty {",
+          "replace": "} else if !row.starts_empty {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_notice.rs",
+          "function": "erase_notice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "contract_dropped": {
+      "defect": "The decision promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_notice.rs",
+          "find": "        out == (if shows(row.reads, row.named) { EraseNotice::Show }\n            else if may_hold(row.reads, row.may_read, row.starts_empty) { EraseNotice::End }\n            else { EraseNotice::Pass }),",
+          "replace": "        true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_notice/laws.rs",
+          "function": "a_reader_who_may_hold_the_row_is_told",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/erase_notice/laws.rs",
+          "function": "a_reader_who_never_could_read_the_row_learns_nothing",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/erase_notice/laws.rs",
+          "function": "a_reader_from_genesis_is_never_ended",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

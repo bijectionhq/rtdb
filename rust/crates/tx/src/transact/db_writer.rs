@@ -559,6 +559,8 @@ pub(crate) struct Staged {
     pub(crate) write: Arc<StagedWrite>,
     pub(crate) meta: Arc<DbHead>,
     pub(crate) sections: super::MetadataSections,
+    /// The labels of the stored rows the record ends, replaces or erases ([`super::ended_labels`]).
+    pub(crate) ended_labels: BTreeSet<Vec<u8>>,
 }
 
 /// The record a staging stages: its metadata, which folds first, and its effects on rows.
@@ -572,6 +574,7 @@ pub(crate) struct RecordBody<'a> {
     pub(crate) text_erase: Option<&'a TextEraseCorrections>,
     pub(crate) text_writes: RecordTextWrites<'a>,
     pub(crate) row_addresses: RecordRowAddresses<'a>,
+    pub(crate) ended_labels: RecordEndedLabels<'a>,
     /// The shard this staging applies for (SHARD-v2 R44, R51): it settles the kept events whose row cell it owns, an event
     /// another shard owns being that owner's, and its own corrections once per decision.
     pub(crate) kept_owner: u32,
@@ -581,6 +584,12 @@ pub(crate) struct RecordBody<'a> {
     pub(crate) erase_by: Option<Timestamp>,
     /// The receipt the record folds, which settles the history pins its transaction arms ([`settled_pins`]).
     pub(crate) settles: &'a crate::model::Receipt,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum RecordEndedLabels<'a> {
+    Author,
+    Carried(&'a BTreeSet<Vec<u8>>),
 }
 
 #[derive(Clone, Copy)]
@@ -711,7 +720,7 @@ fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: ReceiptRow,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
-    let RecordBody { metadata, effects, write_admission, typed_puts, text_erase, text_writes, row_addresses: address_source, kept_owner, erase_by, settles: _ } = record;
+    let RecordBody { metadata, effects, write_admission, typed_puts, text_erase, text_writes, row_addresses: address_source, ended_labels: ended_source, kept_owner, erase_by, settles: _ } = record;
     let erase_by = || erase_by.ok_or_else(crate::errors::invalid_record);
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
@@ -752,6 +761,13 @@ fn stage_over(
     }
     let mut sections = metadata.sections(floor, &addresses)?;
     let mut labels: Vec<_> = metadata.instant_edits().iter().map(|edit| edit.label.clone()).collect();
+    let mut ended = match ended_source {
+        RecordEndedLabels::Author => BTreeSet::new(),
+        RecordEndedLabels::Carried(labels) => labels.clone(),
+    };
+    if matches!(ended_source, RecordEndedLabels::Author) && super::ended_labels::ends_unknown_labels(base, metadata, effects) {
+        ended.insert(super::ended_labels::unknown_label());
+    }
     let mut counts_declared = false;
     let mut reindexed = Vec::new();
     for (index, effect) in effects.iter().enumerate() {
@@ -881,6 +897,9 @@ fn stage_over(
         if typed_put.is_none() && let Some(admission) = write_admission && let Some(table) = application_event_table(effect) {
             buffer.record_last_write_admission(table, admission)?;
         }
+        if matches!(ended_source, RecordEndedLabels::Author) && let Some((table, iid, taken)) = taken_rows(&buffer, effect)? {
+            super::ended_labels::ended_labels(base, &meta, histories, table, iid, taken, &mut ended)?;
+        }
         if address_admitted && let Some((table, header)) = addressed_event(&buffer, effect)?
         {
             let receipt = rtdb_format::event::writer_change_key(table, header);
@@ -944,6 +963,7 @@ fn stage_over(
     }
     receipt.append(cut, &mut buffer)?;
     let renewed = renewed_tables(before, metadata);
+    labels.extend(ended.iter().cloned());
     let write = buffer.stage()?.with_labels(labels).with_renewed_tables(renewed.clone());
     let keys = base.snapshot().lineage_keys();
     for table in &renewed {
@@ -1045,7 +1065,7 @@ fn stage_over(
     }
     sections.text_erase = evidence.cloned();
     let write = write.with_index(index);
-    Ok(Staged { write: Arc::new(write.with_automatic_expiries(automatic_expiries)), meta: Arc::new(meta), sections })
+    Ok(Staged { write: Arc::new(write.with_automatic_expiries(automatic_expiries)), meta: Arc::new(meta), sections, ended_labels: ended })
 }
 
 pub(super) fn application_event_table(effect: &Effect) -> Option<&TableRef> {
@@ -1056,6 +1076,24 @@ pub(super) fn application_event_table(effect: &Effect) -> Option<&TableRef> {
     };
     (!matches!(table.schema.as_str(), "rtdb" | "store" | "xt" | "information_schema" | "pg_catalog")
         && *table != receipts_table()).then_some(table)
+}
+
+/// What the row effect just staged takes from the readers of the stored row it names.
+fn taken_rows<'a, S: TransactionBase>(
+    buffer: &TransactionBuffer<S>, effect: &'a Effect,
+) -> Result<Option<(&'a TableRef, Iid, super::ended_labels::Ended<'a>)>> {
+    use super::ended_labels::Ended;
+    let staged = |table: &TableRef| buffer.last_buffered_event(table).ok_or_else(crate::errors::invalid_record);
+    Ok(match effect {
+        Effect::Put { table, .. } if *table == receipts_table() => None,
+        Effect::Put { table, .. } | Effect::Delete { table, .. } | Effect::DeletePlaced { table, .. } => {
+            let header = staged(table)?;
+            Some((table, header.iid, Ended::Slice(header.valid_time)))
+        }
+        Effect::Erase { table, .. } | Effect::EraseIid { table, .. } => Some((table, staged(table)?.iid, Ended::Row)),
+        Effect::EraseVersions { table, iid, versions, .. } => Some((table, *iid, Ended::Versions(versions))),
+        _ => None,
+    })
 }
 
 /// The payload-free address and original writer identity of the row event just staged by this effect.

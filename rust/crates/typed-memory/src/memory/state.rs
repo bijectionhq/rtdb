@@ -188,8 +188,7 @@ impl State {
                                 source = Some(Image { row: row.into_owned(), version: event.version });
                             }
                         }
-                        erasures.by_table.entry(table.clone()).or_default().extend(events.iter()
-                            .filter(|event| removed(event)).map(|event| (key.clone(), event.valid)));
+                        erasures.record(table, key, &table_state.visibility, events.iter().filter(|event| removed(event)));
                         let surviving = table_state.surviving(events, |event| removed(event) || event.erased(erased) || event.erased(closed));
                         feed.extend(StoredChange::erase(table, key, &table_state.visibility, surviving));
                         if let Some(image) = source {

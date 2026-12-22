@@ -9,7 +9,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use rtdb_history::basis::{BasisSelector, History, OpenedBasis, RestoreLink, basis_ahead};
+use rtdb_history::basis::{BasisSelector, History, OpenedBasis, RestoreLink, basis_ahead, cut_retired};
 use rtdb_history::fork_filter::{ForkFilter, admit_fork_filter};
 use rtdb_history::row_deadline::{RowAddress, Slots};
 use rtdb_crypto::row_iid::RowIidKey;
@@ -26,7 +26,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, ErasedEdit, FeedWindow, KeySelector, KeyedSelection, PriorImage, ReceiptedChange, RowChange, change_before_images, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows, surviving_slices},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, erase_notice, FeedWindow, KeySelector, KeyedSelection, PriorImage, ReceiptedChange, RowChange, change_before_images, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows, surviving_slices},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
@@ -695,6 +695,8 @@ impl Entry {
 #[derive(Clone, Default)]
 struct ErasedAddresses {
     by_table: BTreeMap<TableName, Vec<(Vec<u8>, ValidTime)>>,
+    /// The labels of the removed versions, by table. They tell whose feed the erase ends, and name no row.
+    labels: BTreeMap<TableName, BTreeSet<Vec<u8>>>,
     /// Whether the entry settles erases another family member issued: they are not ordered on this history, so a
     /// guard whose places they touch has no evidence of when, as `inherited_erase_since` in the persisted host.
     inherited: bool,
@@ -703,6 +705,15 @@ struct ErasedAddresses {
 impl ErasedAddresses {
     fn of(&self, table: &TableName) -> impl Iterator<Item = &(Vec<u8>, ValidTime)> + Clone {
         self.by_table.get(table).into_iter().flatten()
+    }
+
+    /// Records the address of each removed version of `key`, and the label its row carried.
+    fn record<'e>(&mut self, table: &TableName, key: &[u8], visibility: &Option<Visibility>, removed: impl Iterator<Item = &'e Event>) {
+        for event in removed {
+            self.by_table.entry(table.clone()).or_default().push((key.to_vec(), event.valid));
+            let label = visibility.as_ref().and_then(|label| event.row()?.visibility_label(&label.column));
+            if let Some(label) = label { self.labels.entry(table.clone()).or_default().insert(label.to_vec()); }
+        }
     }
 
     /// Whether an erase hid a row the witness may have read. It leaves no signed entry: it touches a place selection at
@@ -1326,9 +1337,10 @@ impl MemoryDatabase {
         for ((at, ordinal), time, stored) in candidates {
             if stored.change.table != rows.table { continue; }
             let Some(change) = stored.select(rows, valid, scope, &erased, time, def)? else {
-                if rows.admits_place(&stored.change.place) && stored.is_unproven_erase(scope, &self.history[&at].erased) {
-                    return Err(Anomaly::from_code(Kind::NotFound(rtdb_value::error::NotFoundKind::IncompleteHistory).code(),
-                        "An erase removed a row this scope may have read and left no label to show it by"));
+                let starts_empty = after == 0 && cursor.ordinal().is_none();
+                if rows.admits_place(&stored.change.place) && stored.ends_feed(scope, &self.history[&at].erased, starts_empty) {
+                    // What a cursor below the retained history answers, with the head as the floor: it names no erase.
+                    return Err(cut_retired(Version(after), Version(self.head)));
                 }
                 continue;
             };
@@ -1850,14 +1862,19 @@ impl StoredChange {
         std::iter::once(change(surviving, ChangeAction::Erased)).chain(puts).collect()
     }
 
-    /// Whether this is an erase's marker for a row that a label-scoped reader may have held, with no label left to tell.
-    /// `ended` are the addresses the erase removed at this position. A place label is judged by the row's place instead.
-    fn is_unproven_erase(&self, scope: &ReaderScope, ended: &ErasedAddresses) -> bool {
+    /// Whether this is an erase's marker that ends the feed of a label-scoped reader it cannot be shown to: the reader
+    /// may hold the row. `ended` are the addresses the erase removed at this position and their labels. A place label is
+    /// judged by the row's place instead.
+    fn ends_feed(&self, scope: &ReaderScope, ended: &ErasedAddresses, starts_empty: bool) -> bool {
+        let ReaderScope::Scoped { labels } = scope else { return false };
         matches!(self.change.action, ChangeAction::Erased)
             && self.visibility.as_ref().is_some_and(|label| label.column != rtdb_typed::model::PLACE)
-            && matches!(scope.for_table(true), RowAccess::Labels(_))
             && ended.of(&self.change.table).any(|(key, _)| rtdb_value::place::split_key(key)
                 == Some((self.change.place.as_slice(), self.change.id.as_slice())))
+            && erase_notice(ErasedRow {
+                reads: false, named: true, starts_empty,
+                may_read: ended.labels.get(&self.change.table).is_some_and(|erased| !erased.is_disjoint(&labels.read)),
+            }) == EraseNotice::End
     }
 
     fn coordinates(&self, keys: &RowIidKey) -> impl Iterator<Item = (KeySelector, u32)> + '_ {

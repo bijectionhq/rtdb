@@ -731,6 +731,10 @@ message TransactionRecord {
   // ReceiptsRedactWhatErasureCovers). Its receipt row carries them as its `_units` attachment, so
   // a family erase closing any of them redacts the receipt's body while the row keeps occupying its key.
   repeated bytes receipt_units = 15;
+  // The labels of the stored rows it ends, replaces or erases, in strictly ascending order. Its batch row names them beside
+  // the labels of the rows it writes, so a label scope that could read such a row counts the batch. The empty label stands for
+  // rows whose labels the writer no longer holds, and concerns every label scope.
+  repeated bytes ended_labels = 16;
 }
 
 // Original mint facts in the receipt's integrity-covered transaction batch.

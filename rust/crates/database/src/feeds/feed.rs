@@ -6,6 +6,9 @@ use {rtdb_value::coord::TimedCut as Cut, rtdb_history::lineage::RestoreMark};
 use crate::read_progress::AppliedProgress;
 use crate::read_capture::CapturedHead;
 use crate::read_files::DatabaseFiles;
+use crate::ordered_reads::RangeErasures;
+use rtdb_fold_core::temporal::time_map;
+use rtdb_typed::changes::{EraseNotice, ErasedRow, erase_notice};
 use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
@@ -112,6 +115,13 @@ pub struct ChangeRow {
     pub erased_written_basis: Option<Basis>,
     pub before: Option<Arc<StructFields<Value>>>,
     pub after: Option<Arc<StructFields<Value>>>,
+}
+
+/// The history a cursor needs is not there to deliver: it is below the retained floor, or an erase removed a row the reader
+/// may hold and left nothing to show it by. Both answer alike, so the answer tells of no row, no erase and no range. The
+/// reader takes a new read and follows from its cut.
+pub fn cursor_expired() -> Anomaly {
+    Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "The retained history no longer covers the changes cursor")
 }
 
 /// The events of one batch that supersede each of its writes. A batch may write one entity several times over the same
@@ -310,6 +320,48 @@ impl ChangeSource<'_> {
     pub async fn batches(&self, tables: &BTreeSet<TableRef>, after: u64, upper: u64) -> Result<Vec<AppliedBatch>> {
         read_applied_batches(self.head, self.storage, self.memory, tables, after, upper).await
     }
+
+    /// The first position of `(after, upper]` where an erase ends the feed of a reader of `scope`: it removed a row the
+    /// reader may hold, and `shows` finds no change in the page that says so. An erase only the reader's other scopes
+    /// could read is passed, so the page tells nothing of it. The feed's masks must hold every erase through `upper`, as
+    /// `batches` requires.
+    pub async fn erase_end(
+        &self, tables: &BTreeSet<TableRef>, scope: &ReaderScope, starts_empty: bool, after: u64, upper: u64,
+        shows: impl Fn(u64, &TableRef, Iid) -> bool,
+    ) -> Result<Option<u64>> {
+        if starts_empty || upper <= after { return Ok(None); }
+        let every_table = if tables.is_empty() { self.head.fold().snapshot().tables() } else { Default::default() };
+        let order = &self.head.fold().meta;
+        let database_id = self.head.cut().basis.database_id();
+        let mut erases = BTreeMap::<u64, BTreeSet<(TableRef, bool)>>::new();
+        for table in every_table.iter().chain(tables).filter(|table| table.schema != time_map::SCHEMA) {
+            for (iid, at) in RangeErasures::new(self.head, order, table).boundaries(Iid::MIN..=Iid::MAX) {
+                if at > after && at <= upper { erases.entry(at).or_default().insert((table.clone(), shows(at, table, iid))); }
+            }
+        }
+        for (at, erased) in erases {
+            let mut named = None;
+            for (table, shown) in erased {
+                let visibility = crate::visibility::visibility_at_cut(self.head, &table, Basis::new(database_id, at));
+                let may_read = match (scope, scope.for_table(visibility.is_some())) {
+                    (_, RowAccess::All) => true,
+                    (_, RowAccess::Hidden) => false,
+                    (ReaderScope::Scoped { labels }, RowAccess::Labels(_)) if !labels.read.is_empty() => match named {
+                        Some(named) => named,
+                        None => {
+                            let names = self.storage.batch_names(self.head, self.memory, labels, at).await?.unwrap_or(true);
+                            *named.insert(names)
+                        }
+                    },
+                    (_, RowAccess::Labels(_)) => false,
+                };
+                if erase_notice(ErasedRow { reads: shown, may_read, starts_empty, named: shown }) == EraseNotice::End {
+                    return Ok(Some(at));
+                }
+            }
+        }
+        Ok(None)
+    }
 }
 
 /// The bytes one change group may prefetch for its before images.
@@ -326,7 +378,7 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
     request.require_limit()?;
     let after = request.after.map(position).transpose()?.unwrap_or(source.floor);
     if after < source.floor {
-        return Err(Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "The changes cursor is below the retained floor"));
+        return Err(cursor_expired());
     }
     let until = request.until.map(position).transpose()?;
     if until.is_some_and(|until| until < after) {
@@ -340,6 +392,11 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
     let upper = bound.through;
     let descending = request.order == ChangeOrder::Descending;
     let applied = source.batches(&request.tables, after, upper).await?;
+    let ends = source.erase_end(&request.tables, scope, request.after.is_none_or(|after| after.position() == 0), after, upper, |at, table, iid| {
+        applied.iter().filter(|batch| batch.cut.basis.position() == at).flat_map(|batch| &batch.writes)
+            .any(|write| write.table == *table && write.event.iid == iid && matches!(write.event.operation, StoredOperation::Erase))
+    }).await?;
+    if descending && ends.is_some() { return Err(cursor_expired()); }
     let order: Box<dyn Iterator<Item = &AppliedBatch> + Send> = if descending {
         Box::new(applied.iter().rev())
     } else {
@@ -348,6 +405,7 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
     let mut page = Vec::new();
     let mut next = None;
     for batch in order {
+        if ends.is_some_and(|end| batch.cut.basis.position() >= end) { break; }
         let writes: Vec<_> = batch.writes.iter()
             .filter(|write| source.exposes_table(scope, &write.table, batch.cut.system_time))
             .collect();
@@ -371,6 +429,11 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
             append_change_rows(&mut rows, &write.table, &write.id, &written, order.after(write), &previous, request.images)?;
         }
         page.push(ChangeGroup { cut: batch.cut, rows });
+    }
+    if let (Some(end), None) = (ends, next) {
+        // The page delivers what came before the erase, and the read that resumes there meets it first.
+        if page.is_empty() { return Err(cursor_expired()); }
+        next = Some(end);
     }
     let through = match (descending, next, page.last()) {
         (true, Some(next), _) => next,

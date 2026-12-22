@@ -96,10 +96,7 @@ impl History {
             ));
         }
         match select_cut(self.version_floor.0, self.head.version().0, version.0) {
-            CutSelection::Retired => Err(Anomaly::from_code(
-                Code::new(CUT_RETIRED, Kind::NotFound(NotFoundKind::CutRetired)),
-                "The read cut is below the floor in force",
-            ).with_context("position", version.0.into()).with_context("floor", self.version_floor.0.into())),
+            CutSelection::Retired => Err(cut_retired(version, self.version_floor)),
             CutSelection::Ahead => Err(basis_ahead()),
             CutSelection::Admitted => Ok(cut),
         }
@@ -251,6 +248,12 @@ impl History {
         }
         Ok(SurvivingSpan { first: Version(0), last, marker_commit: None })
     }
+}
+
+/// A selected version is below the oldest one a reader may still open.
+pub fn cut_retired(version: Version, floor: Version) -> Anomaly {
+    Anomaly::from_code(Code::new(CUT_RETIRED, Kind::NotFound(NotFoundKind::CutRetired)), "The read cut is below the floor in force")
+        .with_context("position", version.0.into()).with_context("floor", floor.0.into())
 }
 
 /// A selected version is beyond the observation or has no applied entry there.

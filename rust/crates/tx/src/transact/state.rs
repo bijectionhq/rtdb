@@ -14,7 +14,7 @@ use crate::{record_effect::Effect, typed::derive::RowHistories};
 use super::held::{Held, Records};
 use super::judged::Judged;
 use super::db_writer::{
-    DbHead, HeadState, ReceiptKeys, ReceiptRow, Reads, RecordBody, RecordRowAddresses, RecordTextWrites, Staged,
+    DbHead, HeadState, ReceiptKeys, ReceiptRow, Reads, RecordBody, RecordEndedLabels, RecordRowAddresses, RecordTextWrites, Staged,
     Version, head_cut, point, stage, whole_table,
 };
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch, read_admission};
@@ -2124,7 +2124,7 @@ impl TransactState {
             super::adapter_resolve::check_binding_copy(&view, effects, receipt.system_time)?;
         }
         let (judged, (meta, sections)) = Judged::stage(tx, |tx| {
-            let Staged { write, meta, sections } = stage_record(&self.head, tx, Route::Replay, &self.memory, &reads)?;
+            let Staged { write, meta, sections, .. } = stage_record(&self.head, tx, Route::Replay, &self.memory, &reads)?;
             Ok::<_, Anomaly>((tx, write, (meta, sections)))
         })?;
         let (_, write) = judged.into_parts();
@@ -2373,7 +2373,8 @@ pub(crate) fn prepare(
                 receipt_keys: receipt_keys.as_ref(),
             };
             let judged = Judged::stage(tx, |mut tx| {
-                let Staged { write, meta, sections } = stage_record(head, &tx, route, memory, &reads)?;
+                let Staged { write, meta, sections, ended_labels } = stage_record(head, &tx, route, memory, &reads)?;
+                tx.ended_labels = ended_labels;
                 if sections.text_writes.is_some() || sections.text_erase.is_some() || sections.row_addresses.is_some() {
                     tx.appended = Some(sections.clone());
                 }
@@ -2411,23 +2412,24 @@ fn stage_record(
 ) -> Result<Staged> {
     let appended = tx.appended.as_ref();
     let floor = || base.catalog().fold().read_floor();
-    let (stored, typed_puts, text_erase, text_writes, row_addresses, floor) = match route {
+    let (stored, typed_puts, text_erase, text_writes, row_addresses, ended_labels, floor) = match route {
         Route::Author { typed_puts, publication_intent, receipt_keys } => (
             StoredReceipt::new(tx, publication_intent), Some(typed_puts), None, RecordTextWrites::Author,
-            RecordRowAddresses::Author(receipt_keys), floor(),
+            RecordRowAddresses::Author(receipt_keys), RecordEndedLabels::Author, floor(),
         ),
         // A record read from an entry stages under the history floor its definitions were decided over, and must build
         // the metadata sections that entry carries: the same definitions and hold address.
         Route::Replay => (
             StoredReceipt::of(tx)?, None, tx.text_erase(), RecordTextWrites::Carried(tx.text_writes()),
             RecordRowAddresses::Replay(appended.and_then(|sections| sections.row_addresses.as_ref())),
+            RecordEndedLabels::Carried(&tx.ended_labels),
             appended.and_then(super::MetadataSections::floor).unwrap_or_else(floor),
         ),
     };
     let row = stored.row(tx.receipt_units())?;
     let record = RecordBody {
         metadata: &tx.metadata, effects: &tx.effects, write_admission: tx.write_admission.as_ref(), typed_puts,
-        text_erase, text_writes, row_addresses, kept_owner: tx.kept_owner(), erase_by: tx.receipt.erasure,
+        text_erase, text_writes, row_addresses, ended_labels, kept_owner: tx.kept_owner(), erase_by: tx.receipt.erasure,
         settles: &tx.receipt,
     };
     stage(

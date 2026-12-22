@@ -141,7 +141,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     }
     let census_moment = census_moment.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     let tx = ResolvedTransact {
-        receipt_units: Default::default(), dated_units: Vec::new(),
+        receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint, receipt, metadata, effects, receipt_namespace, admitted_at: now, census_moment,
         request: Some(canonical_request), adapter_frame: None, write_admission: None, reaction_retirements: None, kept_owner: None, appended: None,
     };

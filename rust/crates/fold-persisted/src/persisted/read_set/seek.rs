@@ -602,34 +602,59 @@ pub(super) fn files_at<'s>(snapshot: &'s Snapshot, floor: Option<Timestamp>, tab
     }).collect()
 }
 
-/// The projected basis of `cut` under `scope`: how many batches at or below it wrote a label the scope reads.
+/// The projected basis of `cut` under `scope`: how many batches at or below it wrote, ended or erased a row under a label
+/// the scope reads.
 pub async fn projected_basis(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut, scope: &LabelScope,
 ) -> Result<u64> {
+    counted_batches(head, storage, memory, cut, 0..=cut.basis.position(), scope).await.map(|counted| counted.meeting)
+}
+
+/// Whether the batch at `position` names a label that `scope` reads, or none where its row is not held.
+pub async fn batch_names(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, position: u64, scope: &LabelScope,
+) -> Result<Option<bool>> {
+    let counted = counted_batches(head, storage, memory, head.cut(), position..=position, scope).await?;
+    Ok((counted.held > 0).then_some(counted.meeting > 0))
+}
+
+#[derive(Default)]
+struct CountedBatches {
+    held: u64,
+    meeting: u64,
+}
+
+impl CountedBatches {
+    fn add(&mut self, meets: bool) {
+        self.held = self.held.saturating_add(1);
+        self.meeting = self.meeting.saturating_add(u64::from(meets));
+    }
+}
+
+async fn counted_batches(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut,
+    positions: std::ops::RangeInclusive<u64>, scope: &LabelScope,
+) -> Result<CountedBatches> {
     let table = batches_table();
     let head = head.make_resident(std::slice::from_ref(&table)).await?;
     let reader = Reader::new(&head, storage, cut, Arc::clone(memory))?;
     let live = reader.snapshot.live().batches();
-    let through = cut.basis.position();
-    let mut visible = 0u64;
-    for (&position, batch) in live.range(..=through) {
-        if batch.t <= cut.system_time && reader.snapshot.admits_index_version(position, batch.t)
-            && batch.labels.iter().any(|label| scope.read.contains(label))
-        {
-            visible = visible.saturating_add(1);
+    let mut counted = CountedBatches::default();
+    for (&position, batch) in live.range(positions.clone()) {
+        if batch.t <= cut.system_time && reader.snapshot.admits_index_version(position, batch.t) {
+            counted.add(batch.labels.iter().any(|label| label_meets(label, &scope.read)));
         }
     }
-    reader.visit(&table, (Iid::MIN, batch_iid(through)), &mut |event| {
+    reader.visit(&table, (batch_iid(*positions.start()), batch_iid(*positions.end())), &mut |event| {
         // A flush publishes the batch table before the live index absorbs the cut.
         if batch_pos(event.iid).is_some_and(|position| !live.contains_key(&position))
             && let StoredOperation::Put(cells) = &event.operation
-            && labels_meet(cells.get(time_map::BATCH_LABELS), &scope.read)
         {
-            visible = visible.saturating_add(1);
+            counted.add(labels_meet(cells.get(time_map::BATCH_LABELS), &scope.read));
         }
         Ok(())
     }).await?;
-    Ok(visible)
+    Ok(counted)
 }
 
 #[test]

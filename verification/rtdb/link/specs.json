@@ -345,6 +345,12 @@
       "serves": "RTDB.System.Multi.SeatRecovery.Recovery.prefixAdmits"
     }
   },
+  "erase_notice": {
+    "rust/crates/typed/src/changes/erase_notice.rs": {
+      "shows": "RTDB.Read.EraseNotice.shows",
+      "may_hold": "RTDB.Read.EraseNotice.mayHold"
+    }
+  },
   "after_erase": {
     "rust/crates/typed/src/changes/after_erase.rs": {
       "after_erase": "RTDB.Read.EraseRepair.afterErase"

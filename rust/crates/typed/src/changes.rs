@@ -15,6 +15,8 @@ pub use hash_range::KeyedSelection;
 mod after_erase;
 mod window_step;
 pub use window_step::{EdgeSide, WindowEdge};
+mod erase_notice;
+pub use erase_notice::{EraseNotice, ErasedRow, erase_notice};
 mod declared_key;
 pub use declared_key::DeclaredReactionKey;
 pub mod events;

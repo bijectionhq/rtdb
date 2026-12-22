@@ -1382,10 +1382,16 @@ entity TypedFeedPage {
     -- A live typed feed in a fork family retains its admitted ancestor mask across pages and idle waits.
     -- A put masked by a closed attachment or its exact erasure record covers its original valid-time slice with an erased image, whether it comes from live memory, a flushed page or a compacted page.
     -- On a governed table, a reader without table-wide row authority sees both fresh and persisted redactions as ordinary deletes over their original valid-time slices.
-    -- An erase leaves no label of the row it removed, so a label-scoped feed that could have delivered that row and holds no other proof ends as incomplete history at the erase.
-    -- It never passes the erase in silence, since the reader would keep the erased row; the refusal tells the reader only that an erase reached its range.
-    -- A place label is judged by the row's place, and a reader who could never have read the row passes the erase.
-    -- The embedded feed decides the same way.
+    -- A reader who could have received an erased slice must stop holding it, so its feed shows the erase or ends.
+    -- A reader who never could read the slice must not learn that it existed, so its feed goes on unchanged.
+    -- The erase leaves no label of the row it removed, so a label-scoped feed is judged by the labels that the erasing batch names, and by the row's place where the place is the label.
+    -- Where the store can no longer tell, the feed ends.
+    -- A feed that ends at an erase gives the answer of an expired cursor with the head as the floor, which names no row, no erase and no range.
+    -- A page delivers the changes before the erase first, and the read that resumes there gets that answer.
+    -- A feed that starts before the first commit holds nothing and passes the erase.
+    -- The hosted feed, the embedded feed and both SQL feeds decide this way through `erase_notice`.
+    -- An unrestricted SQL feed ends in the same way at an erase whose row it can no longer name.
+    -- A label-scoped SQL cursor below the retained floor expires as an unrestricted one does.
     -- This projection applies before SQL scan and as-of resolution, point histories, ordered history resolution and feed image or marker selection.
     -- Label-restricted SQL point lookups take the visibility-aware primary scan, and the header-only fast path also defers to the primary scan when applying the mask requires stored attachments.
     -- A restricted feed predecessor covers its redacted slice without returning an image or turning the following delete into an erased address.

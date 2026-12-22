@@ -7,9 +7,9 @@ use rtdb_typed::{checkpoint::Catalog, generation_floor::GenerationFloor, instant
 use rtdb_value::{domain::DomainName, epochs::{DomainEpoch, StructuralEpochs}, retry_identity::RetryIdentity};
 
 const MAGIC: &[u8; 8] = b"RTDBTMEM";
-const FORMAT: u16 = 1;
+const FORMAT: u16 = 2;
 const FULL_MAGIC: &[u8; 8] = b"RTDBTFUL";
-const FULL_FORMAT: u16 = 1;
+const FULL_FORMAT: u16 = 2;
 
 struct SnapshotDigest;
 
@@ -471,7 +471,7 @@ fn encode_entry_with_mode(entry: &Entry, out: &mut Vec<u8>, mode: SnapshotMode) 
         snapshot_write!(out, (key, entries));
     }
     snapshot_write!(out, (&entry.delta, &entry.expiry_transfers, &entry.changes, &entry.erased.by_table,
-        entry.erased.inherited, entry.feed.len()));
+        &entry.erased.labels, entry.erased.inherited, entry.feed.len()));
     for event in entry.feed.iter() {
         snapshot_write!(out, (event.series_ordinal, &event.change, &event.removal.units, event.removal.masked,
             event.removal.masks_image, &event.visibility, &event.column_coordinates));
@@ -579,14 +579,14 @@ fn decode_entry_with_mode(
         section.apply(&entries);
         if section.len() != entries.len() || state.sections.insert(key, section).is_some() { return Err(invalid()); }
     }
-    let (delta, expiry_transfers, changes, by_table, inherited, count): (_, _, _, _, _, usize) = snapshot_read!(input);
+    let (delta, expiry_transfers, changes, by_table, labels, inherited, count): (_, _, _, _, _, _, usize) = snapshot_read!(input);
     let mut feed = Vec::new();
     for _ in 0..count {
         let (series_ordinal, change, units, masked, masks_image, visibility, column_coordinates) = snapshot_read!(input);
         feed.push(StoredChange { series_ordinal, change, removal: Removal { units, masked, masks_image }, visibility, column_coordinates });
     }
     Ok(Entry { state: Arc::new(state), delta, expiry_transfers, changes,
-        erased: ErasedAddresses { by_table, inherited }, feed: Arc::new(feed) })
+        erased: ErasedAddresses { by_table, labels, inherited }, feed: Arc::new(feed) })
 }
 
 fn decode_table_with_mode(

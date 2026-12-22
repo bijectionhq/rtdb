@@ -158,7 +158,7 @@ pub async fn filtered_batch_times(
     rows_at_cut(head, storage, memory, &batches_table(), Some((filter, labels)), position, time).await
 }
 
-/// The labels of the rows and samples a filter selects, by the batch that wrote each.
+/// The labels of the rows and samples a filter selects, by the batch that wrote, ended or replaced each.
 #[derive(Clone, Debug, Default)]
 pub struct SelectedLabels {
     rows: BTreeMap<Timestamp, BTreeSet<Vec<u8>>>,
@@ -180,23 +180,35 @@ impl SelectedLabels {
         Ok(Self { rows: BTreeMap::new(), samples })
     }
 
-    /// Adds the label of every version in `rows`, one table's selected rows, under any visibility the table has had.
+    /// Adds the label of every version in `rows`, one table's selected rows, under any visibility the table has had. Every
+    /// batch that changed a selected row also holds the labels of the row's older versions: a delete, a move to another label
+    /// and an erase name the label they took the row from.
     pub fn add_rows(&mut self, meta: &crate::history::DbHead, rows: &crate::live::LiveTable) -> Result<()> {
         let columns: BTreeSet<_> = meta.visibility_columns(rows.table()).collect();
         if columns.is_empty() { return Ok(()); }
+        let mut changes = BTreeMap::<Iid, BTreeSet<Timestamp>>::new();
+        let mut written = BTreeMap::<Iid, BTreeMap<Vec<u8>, Timestamp>>::new();
         for row in rows.ordered_events()? {
             let event = row.source.event()?;
+            changes.entry(event.iid).or_default().insert(event.system_from);
             let StoredOperation::Put(cells) = &event.operation else { continue };
             for label in columns.iter().filter_map(|column| binary_cell(cells.get(*column))) {
-                self.rows.entry(event.system_from).or_default().insert(label.to_vec());
+                written.entry(event.iid).or_default().entry(label.to_vec())
+                    .and_modify(|first| *first = (*first).min(event.system_from)).or_insert(event.system_from);
+            }
+        }
+        for (iid, labels) in written {
+            for (label, first) in labels {
+                for &at in changes[&iid].range(first..) { self.rows.entry(at).or_default().insert(label.clone()); }
             }
         }
         Ok(())
     }
 
     fn holds(&self, at: Option<u64>, time: Timestamp, label: &Value) -> bool {
+        // The unknown label stands for a change of the whole database, which the fork inherits, and names no row.
         binary_cell(Some(label)).is_some_and(|label| {
-            self.rows.get(&time).is_some_and(|held| held.contains(label))
+            label == time_map::UNKNOWN_LABEL || self.rows.get(&time).is_some_and(|held| held.contains(label))
                 || at.and_then(|at| self.samples.get(&Version(at))).is_some_and(|held| held.contains(label))
         })
     }

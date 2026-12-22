@@ -1310,22 +1310,23 @@ fn a_member_purge_refunds_the_bound_of_its_own_rows_alone() {
     assert!(take(&mut child, 9, 2).is_ok(), "the bound gave back both rows");
 }
 
-/// An erase leaves no label by which a scoped reader could be shown the row it held, so the feed says that its history
-/// is incomplete. A reader whose label is the row's place is judged by the place.
+/// An erase leaves no label by which a scoped reader could be shown the row it held, so that reader's feed ends as an
+/// expired cursor does. A reader of another label never could read the row and learns nothing, and a reader from genesis
+/// holds nothing. A reader whose label is the row's place is judged by the place.
 #[test]
-fn a_scoped_feed_refuses_an_erase_of_a_row_it_can_no_longer_prove_readable() {
+fn a_scoped_feed_ends_at_an_erase_only_for_a_reader_who_may_hold_the_row() {
     use rtdb_value::labels::LabelScope;
 
     let scoped = |label: &[u8]| ReaderScope::scoped(LabelScope { read: [label.to_vec()].into(), ..Default::default() });
-    let follow = |db: &MemoryDatabase, place: &[u8], scope: &ReaderScope| {
+    let follow_from = |db: &MemoryDatabase, after: u64, place: &[u8], scope: &ReaderScope| {
         let selection = Selection { table: table(), places: [place.to_vec()].into(), families: BTreeSet::new(), filter: None,
             projection: rtdb_typed::interest::ChangeProjection::Full };
-        db.changes(ChangeCursor::Commit(Version(2)), None, ChangeLimits::default(), &selection, scope).map(|page| match page {
+        db.changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, scope).map(|page| match page {
             Changes::Page { groups, .. } => groups.into_iter().flat_map(|group| group.events).map(|event| event.change.action).collect::<Vec<_>>(),
             Changes::Restored { .. } => panic!("no restore"),
         })
     };
-    let incomplete = Kind::NotFound(rtdb_value::error::NotFoundKind::IncompleteHistory);
+    let follow = |db: &MemoryDatabase, place: &[u8], scope: &ReaderScope| follow_from(db, 2, place, scope);
     for column in ["label", rtdb_typed::model::PLACE] {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
@@ -1342,7 +1343,12 @@ fn a_scoped_feed_refuses_an_erase_of_a_row_it_can_no_longer_prove_readable() {
             assert_eq!(follow(&db, b"one", &scoped(b"one")).unwrap(), [ChangeAction::Erased]);
             assert_eq!(follow(&db, b"one", &scoped(b"other")).unwrap(), []);
         } else {
-            assert!(follow(&db, b"one", &scoped(b"one")).unwrap_err().is(&incomplete));
+            let ended = follow(&db, b"one", &scoped(b"one")).unwrap_err();
+            assert_eq!(ended, rtdb_history::basis::cut_retired(Version(2), Version(3)));
+            assert_eq!(follow(&db, b"one", &scoped(b"other")).unwrap(), [], "a reader of another label learns nothing");
+            assert_eq!(follow_from(&db, 0, b"one", &scoped(b"one")).unwrap(), [], "a reader from genesis holds nothing");
+            let reopened = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
+            assert_eq!(follow(&reopened, b"one", &scoped(b"one")).unwrap_err(), ended);
         }
     }
 }

@@ -426,6 +426,134 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     assert_eq!(row.id, EntityId::Integer(4));
 }
 
+/// A scope counts the batches that take a row from it, not only those that give it one: a delete and a move to a label it
+/// does not read each advance its projected basis and close the row in its feed. Negative control: with the labels of the
+/// written rows alone, both batches are passed in silence and the reader keeps the row.
+#[tokio::test]
+async fn a_scoped_feed_closes_a_row_that_a_delete_or_a_new_label_takes_away() {
+    use rtdb_value::labels::LabelScope;
+
+    let (_cell, clock, writer, _) = clocked_writer().await;
+    let cancel = CancellationToken::new();
+    let mut declared = write(1, "declaration", None);
+    declared.then = CatalogEffect::Declare {
+        table: TableRef::new("public", "notes"), change: fixtures::fold::label_visibility("label"),
+    }.into();
+    let declared = writer.write().transact(declared.into(), &cancel).await.unwrap();
+    assert_eq!(declared.outcome, Outcome::Then);
+    let labelled = |key, label, id| {
+        let mut submission = write(key, "row", None);
+        let RowEffect::Put { rows, .. } = &mut submission.then.rows[0] else { unreachable!() };
+        rows[0].id = EntityId::Integer(id);
+        rows[0].valid = Some(Interval::ALL.into());
+        rows[0].cells.insert("label".into(), Cell::Value(Value::Binary(vec![label])));
+        submission
+    };
+    let scope = |label| ServingScope {
+        labels: LabelScope { read: BTreeSet::from([vec![label]]), write: BTreeSet::from([vec![label]]) },
+        receipt_namespace: [7; 32], hold: None,
+    };
+    for (key, label, id) in [(2, 1, 1), (3, 1, 2)] {
+        writer.write().transact(labelled(key, label, id).into(), &cancel).await.unwrap();
+    }
+    let (writer, cancel) = (&writer, &cancel);
+    let page = |scope: ServingScope, after: u64| async move {
+        let after = Basis::new(scope.labels.main_read_database_id(declared.basis.database_id()), after);
+        writer.feed().changes_scoped(Changes {
+            tables: BTreeSet::new(), after: Some(after), until: None,
+            order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 8, wait: Duration::ZERO,
+        }, &scope, cancel).await.unwrap().page
+    };
+    clock.advance_to(20);
+    let mut delete = write(4, "row", None);
+    delete.then.rows = vec![RowEffect::Delete {
+        table: TableRef::new("public", "notes"), ids: vec![EntityId::Integer(1)], valid: Some(Interval::ALL.into()),
+    }];
+    writer.write().transact(delete.into(), cancel).await.unwrap();
+    clock.advance_to(30);
+    writer.write().transact(labelled(5, 2, 2).into(), cancel).await.unwrap();
+
+    let closed = page(scope(1), 2).await;
+    assert_eq!(closed.through.position(), 4);
+    let rows = |page: &rtdb_database::feeds::ChangePage| page.groups.iter().map(|group| (
+        group.cut.basis.position(),
+        group.rows.iter().map(|row| (row.id.clone(), row.before.is_some(), row.after.is_some())).collect::<Vec<_>>(),
+    )).collect::<Vec<_>>();
+    assert_eq!(rows(&closed), [
+        (3, vec![(EntityId::Integer(1), true, false)]),
+        (4, vec![(EntityId::Integer(2), true, false)]),
+    ]);
+    // The other scope sees the row arrive in its first batch, and learns of no delete.
+    let arrived = page(scope(2), 0).await;
+    assert_eq!(rows(&arrived), [(1, vec![(EntityId::Integer(2), false, true)])]);
+}
+
+/// An erase leaves no image to show, so it ends the feed of each reader who may hold the row, with the answer an expired
+/// cursor gets, after the changes before it are delivered. A scope that never could read the row reads on and learns of no
+/// erase, and a feed from genesis holds nothing. Negative control: with `erase_end` answering none, the first scope and the
+/// unrestricted reader pass the erase in silence and keep the row.
+#[tokio::test]
+async fn an_erase_ends_the_feed_of_a_reader_who_may_hold_the_row_and_no_other() {
+    use rtdb_value::labels::LabelScope;
+
+    let (_cell, clock, writer, _) = clocked_writer().await;
+    let cancel = CancellationToken::new();
+    let mut declared = write(1, "declaration", None);
+    declared.then = CatalogEffect::Declare {
+        table: TableRef::new("public", "notes"), change: fixtures::fold::label_visibility("label"),
+    }.into();
+    let declared = writer.write().transact(declared.into(), &cancel).await.unwrap().basis;
+    let labelled = |key, label, id| {
+        let mut submission = write(key, "row", None);
+        let RowEffect::Put { rows, .. } = &mut submission.then.rows[0] else { unreachable!() };
+        rows[0].id = EntityId::Integer(id);
+        rows[0].valid = Some(Interval::ALL.into());
+        rows[0].cells.insert("label".into(), Cell::Value(Value::Binary(vec![label])));
+        submission
+    };
+    let scope = |label| ServingScope {
+        labels: LabelScope { read: BTreeSet::from([vec![label]]), write: BTreeSet::from([vec![label]]) },
+        receipt_namespace: [7; 32], hold: None,
+    };
+    for (key, label, id) in [(2, 1, 1), (3, 2, 2), (4, 1, 3)] {
+        clock.advance_to(i64::from(key) * 10);
+        writer.write().transact(labelled(key, label, id).into(), &cancel).await.unwrap();
+    }
+    clock.advance_to(50);
+    let erased = writer.write().transact(erase_note(5, 1).into(), &cancel).await.unwrap().basis;
+    clock.advance_to(60);
+    writer.write().transact(labelled(6, 2, 4).into(), &cancel).await.unwrap();
+
+    let request = |after: Basis| Changes {
+        tables: BTreeSet::new(), after: Some(after), until: None,
+        order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 8, wait: Duration::ZERO,
+    };
+    let (writer, cancel) = (&writer, &cancel);
+    let page = |scope: ServingScope, after: u64| async move {
+        let after = Basis::new(scope.labels.main_read_database_id(declared.database_id()), after);
+        writer.feed().changes_scoped(request(after), &scope, cancel).await.map(|page| page.page)
+    };
+    let ids = |page: &rtdb_database::feeds::ChangePage| page.groups.iter()
+        .flat_map(|group| group.rows.iter().map(|row| (group.cut.basis.position(), row.id.clone()))).collect::<Vec<_>>();
+
+    let before = page(scope(1), 1).await.unwrap();
+    assert_eq!((ids(&before), before.through.position(), before.complete), (vec![(2, EntityId::Integer(3))], 2, false));
+    let ended = page(scope(1), 2).await.err().unwrap();
+    assert_eq!((ended.code, ended.message), {
+        let expired = rtdb_database::feeds::cursor_expired();
+        (expired.code, expired.message)
+    });
+    assert_eq!(page(scope(1), 3).await.unwrap().groups.len(), 0, "a cursor past the erase reads on");
+
+    let other = page(scope(2), 1).await.unwrap();
+    assert_eq!((ids(&other), other.through.position(), other.complete), (vec![(2, EntityId::Integer(4))], 2, true));
+
+    let unscoped = |after: u64| writer.feed().changes(request(Basis::new(declared.database_id(), after)), cancel);
+    assert_eq!(unscoped(erased.position() - 1).await.err().unwrap().code.name, "rtdb/cursor-expired");
+    assert!(unscoped(erased.position()).await.is_ok());
+    assert!(unscoped(0).await.is_ok(), "a reader from genesis holds no row");
+}
+
 #[tokio::test]
 async fn anchored_writes_route_with_or_without_a_namespace_and_visibility() {
     use rtdb_database::transaction::{AnchorRouter, AnchoredRequest, OrderedTransaction};

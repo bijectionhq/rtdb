@@ -38,6 +38,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 mod adapter_resolve;
+mod ended_labels;
 mod erasure_ids;
 pub use adapter_resolve::erasure::retained_hold_versions;
 pub mod answer_replay;
@@ -323,6 +324,9 @@ pub struct ResolvedTransact {
     /// ([`ResolvedTransact::bind_receipt_units`]). Its record carries them, so every replica writes
     /// the same receipt row, whose `_units` attachment the family mask redacts once an erase closes any of them.
     receipt_units: BTreeSet<Vec<u8>>,
+    /// The labels of the stored rows it ends, replaces or erases ([`ended_labels`]). Its record carries them, since an
+    /// erase leaves no row that a replay could read them from.
+    ended_labels: BTreeSet<Vec<u8>>,
     /// The Control-signed authority used at the original issuer decision.
     write_admission: Option<rtdb_format::event::EventAdmission>,
     /// The firing gate's keyed source retirements, carried only by the frameless refused entry of the firing it

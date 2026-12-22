@@ -444,8 +444,14 @@ impl Visibility {
 
     #[cfg(feature = "arrow")]
     pub fn label<'a>(&self, cells: &'a crate::ordered::StructFields<crate::value::Value>) -> Option<&'a [u8]> {
+        Self::label_in(&self.column, cells)
+    }
+
+    /// The label a stored row carries in `column`.
+    #[cfg(feature = "arrow")]
+    pub fn label_in<'a>(column: &str, cells: &'a crate::ordered::StructFields<crate::value::Value>) -> Option<&'a [u8]> {
         use crate::value::Value;
-        match cells.get(&self.column)? {
+        match cells.get(column)? {
             Value::Binary(label) | Value::FixedSizeBinary(label) if !label.is_empty() => Some(label),
             _ => None,
         }

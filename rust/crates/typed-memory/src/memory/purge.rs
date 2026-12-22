@@ -648,6 +648,7 @@ impl MemoryDatabase {
     /// marker and the slices its current history still holds under every unit `closed` on this member's line.
     fn purge_changes(&self, units: &BTreeSet<UnitDigest>, closed: &BTreeSet<UnitDigest>) -> (ErasedAddresses, Vec<StoredChange>) {
         let mut addresses = BTreeSet::new();
+        let mut labels = BTreeMap::<_, BTreeSet<Vec<u8>>>::new();
         let mut rows = BTreeMap::new();
         for entry in self.history.values() {
             for (name, table) in &entry.state.tables {
@@ -659,13 +660,17 @@ impl MemoryDatabase {
                     if let Some(history) = table.rows.get(&key)
                         && history.iter().any(|event| event.erased(units))
                     {
-                        addresses.extend(history.iter().filter(|event| event.erased(units)).map(|event| (name.clone(), key.clone(), event.valid)));
+                        for event in history.iter().filter(|event| event.erased(units)) {
+                            addresses.insert((name.clone(), key.clone(), event.valid));
+                            let label = table.visibility.as_ref().and_then(|label| event.row()?.visibility_label(&label.column));
+                            if let Some(label) = label { labels.entry(name.clone()).or_default().insert(label.to_vec()); }
+                        }
                         rows.insert((name.clone(), key), &table.visibility);
                     }
                 }
             }
         }
-        let mut erased = ErasedAddresses { inherited: true, ..ErasedAddresses::default() };
+        let mut erased = ErasedAddresses { inherited: true, labels, ..ErasedAddresses::default() };
         for (table, key, valid) in addresses {
             erased.by_table.entry(table).or_default().push((key, valid));
         }

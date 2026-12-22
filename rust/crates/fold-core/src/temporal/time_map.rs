@@ -10,6 +10,9 @@ pub const SCHEMA: &str = "rtdb";
 pub const BATCH_POS: &str = "pos";
 pub const BATCH_T: &str = "t";
 pub const BATCH_LABELS: &str = "labels";
+/// The label of a batch that removed rows whose labels its writer no longer held. No row carries it, and every scope that
+/// reads a label counts the batch.
+pub const UNKNOWN_LABEL: &[u8] = b"";
 
 pub const RECEIPT_NAMESPACE: &str = "namespace";
 pub const RECEIPT_KEY: &str = "key";
@@ -35,7 +38,7 @@ pub fn is_receipts_table(table: &TableRef) -> bool {
     table.schema == SCHEMA && table.table == "receipts"
 }
 
-/// `{pos, t, labels}`: the log position, the batch's system time, and the write labels of its rows.
+/// `{pos, t, labels}`: the log position, the batch's system time, and the labels of the rows it wrote, ended or erased.
 pub fn batches_columns() -> StructFields<LogicalType> {
     StructFields::from([
         (BATCH_POS.to_owned(), LogicalType::Scalar(ScalarType::U64)),

@@ -1701,12 +1701,18 @@ async fn a_filtered_fork_names_no_label_of_a_row_it_leaves_out() {
     cell.at(3_000);
     let last = submission(&cell, &parent, 3, vec![], vec![put_in_family(b"left/a", b"kept again", &[])]);
     let last = submit(&mut parent, epoch, last).await;
+    cell.at(4_000);
+    let table = adapter_table();
+    let remove = adapter::Mutation::Delete { table, place: family_place(b"left/a"), id: b"left/a".to_vec(), units: Default::default() };
+    let ended = submission(&cell, &parent, 4, vec![], vec![remove, put_in_family(b"right/a", b"excluded again", &[])]);
+    let ended = submit(&mut parent, epoch, ended).await;
     let at = |receipt: &Receipt| receipt.basis.position();
-    let cut = TimedCut { basis: last.basis, system_time: last.system_time };
+    let cut = TimedCut { basis: ended.basis, system_time: ended.system_time };
     let (kept, dropped) = (family_place(b"left/a"), family_place(b"right/a"));
     let held = labels(&parent).await;
     assert_eq!(held[&at(&both)], BTreeSet::from([kept.clone(), dropped.clone()]));
     assert_eq!(held[&at(&excluded)], BTreeSet::from([family_place(b"right/b")]));
+    assert_eq!(held[&at(&ended)], BTreeSet::from([kept.clone(), dropped.clone()]), "a delete names the label it ends");
     parent.flush_writer().park().await.unwrap();
 
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
@@ -1722,9 +1728,10 @@ async fn a_filtered_fork_names_no_label_of_a_row_it_leaves_out() {
     assert_eq!(named[&at(&both)], BTreeSet::from([kept.clone()]));
     assert!(named[&at(&excluded)].is_empty());
     assert_eq!(named[&at(&last)], BTreeSet::from([kept.clone()]));
+    assert_eq!(named[&at(&ended)], BTreeSet::from([kept.clone()]), "the selected row's delete names its label, and only that");
     let head = child.head();
     let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
-    for (label, visible) in [(kept, 2), (dropped, 0)] {
+    for (label, visible) in [(kept, 3), (dropped, 0)] {
         let scope = LabelScope { read: BTreeSet::from([label]), write: BTreeSet::new() };
         assert_eq!(projected_basis(&head, &child.buffers, &memory, head.cut(), &scope).await.unwrap(), visible);
     }

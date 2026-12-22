@@ -96,8 +96,13 @@ pub(super) fn time_cell(value: Option<&Value>) -> Option<Timestamp> {
     }
 }
 
+/// Whether a scope that reads `read` could read a row that a batch with `label` changed.
+pub(super) fn label_meets(label: &[u8], read: &BTreeSet<Vec<u8>>) -> bool {
+    if label == rtdb_fold_core::temporal::time_map::UNKNOWN_LABEL { !read.is_empty() } else { read.contains(label) }
+}
+
 pub(super) fn labels_meet(labels: Option<&Value>, read: &BTreeSet<Vec<u8>>) -> bool {
-    let meets = |label: &Value| binary_cell(Some(label)).is_some_and(|label| read.contains(label));
+    let meets = |label: &Value| binary_cell(Some(label)).is_some_and(|label| label_meets(label, read));
     match labels {
         Some(Value::List(labels)) => labels.iter().any(|label| meets(&label)),
         Some(Value::Set(labels)) => labels.iter().any(meets),

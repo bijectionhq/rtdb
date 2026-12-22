@@ -77,6 +77,10 @@ impl TransactionRecord {
             return Err(invalid_record());
         }
         let receipt_units = message.receipt_units.into_iter().collect();
+        if !message.ended_labels.windows(2).all(|pair| pair[0] < pair[1]) {
+            return Err(invalid_record());
+        }
+        let ended_labels = message.ended_labels.into_iter().collect();
         let tx = ResolvedTransact {
             fingerprint: required(fingerprint, "a record's fingerprint")?.try_into()
                 .map_err(|_| family::invalid("A tx outcome record's fingerprint is not 32 bytes"))?,
@@ -84,6 +88,7 @@ impl TransactionRecord {
             metadata,
             dated_units,
             receipt_units,
+            ended_labels,
             effects: message.effects.into_iter().map(effect_of).collect::<Result<_>>()?,
             write_admission: None,
             reaction_retirements: None,
@@ -197,6 +202,7 @@ fn encode_tx(tx: &ResolvedTransact, include_metadata: bool) -> Result<Vec<u8>> {
         authority: None,
         dated_units: tx.dated_units().iter().map(dated_work::unit_message).collect(),
         receipt_units: tx.receipt_units.iter().cloned().collect(),
+        ended_labels: tx.ended_labels.iter().cloned().collect(),
     };
     let encoded = recorded::encode_record(&tx.fingerprint, length, message.encoded_len(), write, |mut bytes| {
         message.encode(&mut bytes).ok()?;
@@ -867,7 +873,7 @@ mod tests {
                 reservation_guard: None, extension: None, admission: None, decision: None,
                 cancelled_deadlines: Vec::new(),
             },
-            metadata, effects, receipt_units: Default::default(), dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
+            metadata, effects, receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
             request: Some(request), adapter_frame: None, write_admission: None, reaction_retirements: None, kept_owner: None, appended: None,
         }
     }

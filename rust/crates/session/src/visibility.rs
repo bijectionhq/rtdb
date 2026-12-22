@@ -14,7 +14,7 @@ use {
 };
 
 use crate::AdmittedQuery;
-use rtdb_database::feeds::{BatchOrder, CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows};
+use rtdb_database::feeds::{BatchOrder, CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows, cursor_expired};
 
 #[derive(Clone)]
 pub struct ServingScope {
@@ -37,7 +37,8 @@ impl ServingScope {
     }
 
     /// The change page in projected coordinates: only batches with a row visible to the scope count,
-    /// and a row whose label leaves the scope closes its last visible image.
+    /// and a row whose label leaves the scope closes its last visible image. A page ends with the expired answer where an
+    /// erase removed a row the scope may read, and passes every other erase.
     pub async fn changes(&self, source: ChangeSource<'_>, request: &Changes) -> Result<ChangePage> {
         request.require_limit()?;
         let (head, storage, memory) = (source.head, source.storage, source.memory);
@@ -61,6 +62,7 @@ impl ServingScope {
                 // The scope sees no batch a restore undid, so the last raw position of a cursor at a cap can lie inside
                 // the undone interval: the cursor stands at the cap, where it gets the marker.
                 let last = storage.source_cut(head, memory, &self.labels, basis).await?.basis;
+                if last.position() < source.floor { return Err(cursor_expired()); }
                 let cap = history.restore_cap(last.position());
                 Basis::new(last.database_id(), cap.unwrap_or(last.position()))
             }
@@ -87,6 +89,16 @@ impl ServingScope {
         let descending = request.order == ChangeOrder::Descending;
         let scope = ReaderScope::scoped(self.labels.clone());
         let applied = source.batches(&request.tables, raw_after.position(), bound.through).await?;
+        // The scope's own labels tell whether it may hold an erased row, and no image is left to show it by.
+        let ends = source.erase_end(&request.tables, &scope, after == 0, raw_after.position(), bound.through, |_, _, _| false).await?;
+        let ends = match ends {
+            Some(end) => {
+                let cut = Cut { basis: Basis::new(raw_head.database_id(), end), system_time: storage.batch_time(head, end).await? };
+                (storage.projected(head, memory, &self.labels, cut).await?.position() <= upper).then_some(end)
+            }
+            None => None,
+        };
+        if descending && ends.is_some() { return Err(cursor_expired()); }
         let mut groups = Vec::new();
         let mut more = false;
         let ordered: Box<dyn Iterator<Item = _> + Send> = if descending {
@@ -95,6 +107,7 @@ impl ServingScope {
             Box::new(applied.iter())
         };
         for batch in ordered {
+            if ends.is_some_and(|end| batch.cut.basis.position() >= end) { break; }
             let projected = storage.projected(head, memory, &self.labels, batch.cut).await?;
             if batch.cut.basis.position() <= source.floor || projected.position() <= after || projected.position() > upper { continue; }
             let writes = &batch.writes;
@@ -133,6 +146,11 @@ impl ServingScope {
                 break;
             }
             groups.push(ChangeGroup { cut: Cut { basis: projected, system_time: batch.cut.system_time }, rows });
+        }
+        if ends.is_some() && !more {
+            // The page delivers what came before the erase, and the read that resumes there meets it first.
+            if groups.is_empty() { return Err(cursor_expired()); }
+            more = true;
         }
         let through = match (descending, more, groups.last()) {
             (true, true, Some(group)) => group.cut.basis.position().saturating_sub(1),

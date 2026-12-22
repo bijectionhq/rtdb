@@ -1,0 +1,65 @@
+//! What a feed owes a reader when an erase removes a row.
+//!
+//! A reader who may hold the row must stop holding it: the feed shows the erase or ends. A reader who never could read
+//! the row must not learn that it existed: the feed goes on as if the erase were not there. The hosted feed, the embedded
+//! feed and the SQL session feeds decide here.
+//!
+//! `verification/verus/erase_notice` mounts this file; the link area `erase_notice` proves `shows` and `may_hold` equal to
+//! those of Lean `RTDB.Read.EraseNotice`.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EraseNotice {
+    /// The feed delivers the erase.
+    Show,
+    /// The feed goes on and says nothing.
+    Pass,
+    /// The feed ends as it does for an expired history, whose answer names no row, no erase and no range.
+    End,
+}
+
+/// What a store knows about one reader and one erased row. The erase left no label of the row itself.
+#[derive(Clone, Copy, Debug)]
+pub struct ErasedRow {
+    /// The reader reads every row of the table, or a slice or an address of this row it can still be shown to read.
+    pub reads: bool,
+    /// Something still held names a label the reader reads, or nothing held can rule that out.
+    pub may_read: bool,
+    /// The reader follows from before the first commit, so no page or snapshot gave it a row.
+    pub starts_empty: bool,
+    /// The feed can name the row to a reader who reads it.
+    pub named: bool,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The feed can show the reader the erase.
+pub open spec fn shows(reads: bool, named: bool) -> bool { reads && named }
+
+/// The reader may hold a slice that the erase removed.
+pub open spec fn may_hold(reads: bool, may_read: bool, starts_empty: bool) -> bool {
+    (reads || may_read) && !starts_empty
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (if shows(row.reads, row.named) { EraseNotice::Show }
+            else if may_hold(row.reads, row.may_read, row.starts_empty) { EraseNotice::End }
+            else { EraseNotice::Pass }),
+))]
+pub fn erase_notice(row: ErasedRow) -> EraseNotice {
+    if row.reads && row.named {
+        EraseNotice::Show
+    } else if (row.reads || row.may_read) && !row.starts_empty {
+        EraseNotice::End
+    } else {
+        EraseNotice::Pass
+    }
+}

@@ -556,6 +556,9 @@ fn a_batch_is_visible_when_one_of_its_labels_is_in_scope() {
     assert!(!labels_meet(Some(&labels(&[b"z"])), &read));
     assert!(!labels_meet(Some(&labels(&[])), &read));
     assert!(!labels_meet(None, &read));
+    // The writer no longer held a removed row's label: the batch concerns whoever reads any label, and nobody else.
+    assert!(labels_meet(Some(&labels(&[b"z", b""])), &read));
+    assert!(!labels_meet(Some(&labels(&[b""])), &BTreeSet::new()));
 }
 
 /// P5-09-receipt-dependencies: the rows a count counted are dependencies of the decision's receipt, and a count summed across
