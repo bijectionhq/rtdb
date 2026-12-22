@@ -199,7 +199,11 @@ async fn lineage_protected_roots(
             // A birth writes its record before its reference, so none is under way. The id is spent all the same before the
             // reference goes, and no attempt can record a parent after that. A stored root says that the child was born and
             // both records were lost. It is not refused then, and it still reads through the reference.
-            if !lineage::refuse_birth(store, db, child).await? && !replaced { birth_roots.insert(reference); }
+            if !lineage::refuse_birth(store, db, child).await? && !replaced {
+                tracing::warn!(database = %db, %child,
+                    "Keeping a catalog for a born child that lost its lineage register and its birth record; no pass can release it");
+                birth_roots.insert(reference);
+            }
         } else if !replaced {
             birth_roots.insert(reference);
         }

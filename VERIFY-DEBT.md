@@ -3943,3 +3943,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - proof(standing): `RTDB.Cell.Standing` has the restore event. Nothing was elaborated or run.
   Owes `lake build` of `RTDB.Cell.Standing`, `StandingActs` and `System.Multi.ServingAuthority`, and the shell gate `standing` (1 new rule with 1 mutant). `a_suspension_keeps_its_identity` now excludes the restore.
   Older gaps between the model and `Standing::step`: a serving database refuses CompleteResume, and the model admits it above the retired epoch. RecordQuarantine turns a pending Resume into a serving database, and the model leaves it resuming. `QuarantineUnseatedResume` has no event.
+- fix(erasure): a pass warns with the child's id when it keeps a catalog for a born child that lost its lineage register and its birth record. Nothing was compiled or run.
+  Owes the build of `rtdb-erasure`. The warning is written each time the list of protected roots is read, so more than once in a pass that retires several roots. No test reads it.

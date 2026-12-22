@@ -282,6 +282,7 @@ The packs that wait are charged to a limit of their own, and at that limit the w
 The floor's certification does not wait for those packs: the pass reports when the next one may go (`Collected::revisit`), and the collection due fires again then.
 The history receipt joins a settled physical log prefix with the floor's version and any separately certified owner versions.
 Registered roots, claims, open fork edges and birth references continue to protect their roots.
+The warning "Keeping a catalog for a born child that lost its lineage register and its birth record" names a child whose reference no pass can release. The parent's last pages stay until that child publishes a root of its own.
 Every root-register edit goes through one passive command, `CollectionRecords::edit_roots`, which reads the register once, computes the edit and schedules fresh bytes carrying a fresh `WriteId` under the observed tag and write identity.
 An equal register written by another edit therefore never shares stored bytes or a content-derived tag, so a delayed send scheduled against an earlier revision (for example a first-split release against a hold that was released and taken again) is refused.
 A lost reply is settled by one read-back of the same key through Logkeeper's `settle_tagged_mutation`: the edit's own stored bytes return its answer, another write or absence recomputes the edit, and a still-standing predecessor surfaces `OUTCOME_UNKNOWN`.

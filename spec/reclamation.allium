@@ -482,6 +482,7 @@ entity SegmentRetirement {
 -- A birth whose head was never created is durably completed via Logkeeper retire_unborn (HeadSlot::RetiredUnborn), which blocks any delayed birth head and drives EndKind::Unborn storage and register disposal; an unsealed fork ended at its inherited cut with no root register disposes via EndKind::UnsealedFork.
 -- A reference whose child's manifest records no parent belongs to a birth that was never admitted, and a reference whose child was admitted under a disjoint lineage owner is a stale loser reference.
 -- Once nothing else keeps an unadmitted birth's root, a collection pass refuses that birth in the child's manifest first and removes the reference second; a disjoint-owner loser reference is released from the losing parent alone without touching the winning child.
+-- A child that was born and lost both its lineage manifest and its birth record keeps its parent's catalog until it publishes a root of its own, because nothing else says when it stops reading. Each pass of the parent that meets it warns with the child's id.
 -- A claim that outlives an erase's legal deadline wins over the deadline: the object or segment stays, the erase's Log line stays Pending, and an incident names the hold (EraseFrameDestruction).
 
 rule EraseFrameDestruction {
