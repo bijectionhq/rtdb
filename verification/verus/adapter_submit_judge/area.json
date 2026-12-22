@@ -1703,6 +1703,113 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "opening_second_row_ignored": {
+      "defect": "Take the first of two rows held at one instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "find": "if found.is_some() { return None; }\n            found = Some(i);",
+          "replace": "if found.is_none() { found = Some(i); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "function": "sole",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "opening_inactive_row": {
+      "defect": "Take a row outside the instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "find": "if active(&rows[i]) {",
+          "replace": "if !active(&rows[i]) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "function": "sole",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "function": "sole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "quantity_sum_counted": {
+      "defect": "Count a summed row as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "find": "if counts { return 1; }",
+          "replace": "if !counts { return 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "function": "amount",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "quantity_missing_sum": {
+      "defect": "Count a row without an integer sum as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "find": "        _ => 0,\n    }\n}\n\n/// The open group",
+          "replace": "        _ => 1,\n    }\n}\n\n/// The open group"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "function": "amount",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "group_not_entered": {
+      "defect": "Open a group without recording its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "find": "        self.0.insert(key, group);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "function": "enter",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "group_never_ended": {
+      "defect": "Keep the group of an ended bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "find": "        self.0.remove(key);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "function": "end",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }
