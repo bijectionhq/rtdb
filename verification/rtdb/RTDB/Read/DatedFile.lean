@@ -87,7 +87,7 @@ theorem partial_history_bounds {top date lo hi : Int} {seen all : List Int} (kno
   intro c member
   have := closing_mono (top := top) known
   cases member with
-  | head => simp only; omega
+  | head => show min hi (closing top all) ≤ date; omega
   | tail _ none => cases none
 
 /-- A merge drops only a version closed before the first system time a read may use. -/
@@ -102,8 +102,7 @@ where the capped history shows it. -/
 theorem old_date_skips_a_current_row :
     let visible := [20].filter (fun time : Int => decide (time ≤ 10))
     (⟨0, 100, closing 1000 visible⟩ : Cell).CurrentAt 50 50 ∧ ¬ (50 : Int) < min 100 (closing 1000 [20]) := by
-  simp [Cell.CurrentAt, closing]
-  omega
+  simp [Cell.CurrentAt, closing] <;> omega
 
 #print axioms never_skipped
 #print axioms partial_history_bounds
