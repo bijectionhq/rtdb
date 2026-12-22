@@ -1173,10 +1173,10 @@ class WriterShellTests(ShellCase):
     def test_row_deadlines_group_with_neighbours_and_settle_each_keeper_append(self):
         for law, original, replacement in (
             ("the contiguous order and size bound group queue records regardless of deadline transitions",
-             "&& staged.front().is_some_and(|next| next.write.at == position)",
-             "&& staged.front().is_some_and(|next| next.write.at == position && (writes.is_empty() || !row_deadlines::reserves(&next.write)))"),
+             "MAX_GROUP_BYTES, Append::stamp, |item| item.estimated_cost().0",
+             "MAX_GROUP_BYTES, Append::stamp, |item| if row_deadlines::reserves(&item.write) { u64::MAX } else { item.estimated_cost().0 }"),
             ("the contiguous order and size bound group queue records regardless of deadline transitions",
-             "while writes.len() < capacity", "while writes.len() < usize::MAX"),
+             "&mut staged, capacity, MAX_GROUP_BYTES, Append::stamp", "&mut staged, usize::MAX, MAX_GROUP_BYTES, Append::stamp"),
             ("deadline transitions fold in group order over the prior write's roots",
              "edits.stage(&index, roots, &mut timers, &mut ended)", "edits.stage(&index, before, &mut timers, &mut ended)"),
             ("each exact keeper group settles before the next, and a partial append reports Unknown",

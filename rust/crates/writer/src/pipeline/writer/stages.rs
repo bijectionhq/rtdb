@@ -1,100 +1,9 @@
-//! Narrow, private stage-handoff values for the in-process `Resolve -> Log -> Apply` burst pipeline.
-//!
-//! Each value enforces its stage boundary invariants at construction so illegal combinations
-//! (empty groups, waiter/write count mismatches, non-contiguous log positions, mixed writer epochs,
-//! or digest/endpoint mismatches) are unrepresentable downstream.
+//! The writer queue pairs each staged decision with its waiting caller.
+//! Log confirmation binds that prefix to the interval released for Apply.
+
+pub(super) mod queue;
 
 use super::*;
-use super::submission::Staged;
-
-/// Resolve -> Log handoff: a non-empty, contiguous slice of decided writes sharing one writer epoch,
-/// paired 1-to-1 with their waiting callers in submission order.
-pub(super) struct ResolvedGroup {
-    waiters: Vec<Work>,
-    writes: Vec<Append>,
-    through: Lsn,
-}
-
-impl ResolvedGroup {
-    /// Drains the longest contiguous prefix from `staged` within `capacity` that shares the front's
-    /// writer epoch. Returns `None` when `staged` is empty or `capacity` is zero.
-    pub(super) fn drain(staged: &mut VecDeque<Staged>, capacity: usize) -> Option<Self> {
-        Self::drain_bounded(staged, capacity, u64::MAX, |_| 0)
-    }
-
-    /// Drains the longest contiguous prefix from `staged` within `capacity` and `max_bytes`
-    /// (always admitting at least the front item) that shares the front's writer epoch.
-    pub(super) fn drain_bounded(
-        staged: &mut VecDeque<Staged>,
-        capacity: usize,
-        max_bytes: u64,
-        estimate_bytes: impl Fn(&Staged) -> u64,
-    ) -> Option<Self> {
-        let front = staged.front()?;
-        if capacity == 0 {
-            return None;
-        }
-        let epoch = front.write.entry.epoch;
-        let mut position = front.write.at;
-        let mut writes = Vec::with_capacity(staged.len().min(capacity));
-        let mut waiters = Vec::with_capacity(staged.len().min(capacity));
-        let mut batch_bytes = 0u64;
-        while writes.len() < capacity
-            && staged.front().is_some_and(|next| next.write.at == position && next.write.entry.epoch == epoch)
-        {
-            let next_bytes = estimate_bytes(staged.front().expect("checked queue"));
-            if !writes.is_empty() && batch_bytes.saturating_add(next_bytes) > max_bytes {
-                break;
-            }
-            let Staged { work, write } = staged.pop_front().expect("checked queue");
-            batch_bytes = batch_bytes.saturating_add(next_bytes);
-            position = Lsn(write.at.0.saturating_add(1));
-            writes.push(write);
-            waiters.push(work);
-        }
-        let through = writes.last()?.at;
-        Some(Self { waiters, writes, through })
-    }
-
-    /// Constructs a [`ResolvedGroup`] from already-paired waiters and writes, checking all stage
-    /// boundary invariants explicitly.
-    #[cfg(test)]
-    pub(super) fn new(waiters: Vec<Work>, writes: Vec<Append>) -> Result<Self> {
-        let first = writes.first().ok_or_else(|| order_error("The resolved group is empty"))?;
-        if waiters.len() != writes.len() {
-            return Err(order_error("The resolved group's waiters and writes must have equal length"));
-        }
-        let epoch = first.entry.epoch;
-        let base = first.at.0;
-        for (offset, write) in writes.iter().enumerate() {
-            let expected = base
-                .checked_add(offset as u64)
-                .ok_or_else(|| order_error("The resolved group's log positions overflowed"))?;
-            if write.at.0 != expected {
-                return Err(order_error("The resolved group's log positions must be contiguous"));
-            }
-            if write.entry.epoch != epoch {
-                return Err(order_error("The resolved group must belong to one writer epoch"));
-            }
-        }
-        let through = writes.last().expect("checked non-empty").at;
-        Ok(Self { waiters, writes, through })
-    }
-
-    #[cfg(test)]
-    pub(super) fn through(&self) -> Lsn {
-        self.through
-    }
-
-    #[cfg(test)]
-    pub(super) fn len(&self) -> usize {
-        self.writes.len()
-    }
-
-    pub(super) fn into_parts(self) -> (Vec<Work>, Vec<Append>, Lsn) {
-        (self.waiters, self.writes, self.through)
-    }
-}
 
 /// Log quorum confirmation -> Apply handoff: one quorum-acknowledged batch bound to its writer
 /// epoch and waiting callers. The accepted frames own the only copy of the confirmed interval.
@@ -153,6 +62,7 @@ impl AppliedGroup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::submission::Staged;
     use crate::pipeline::tests::put;
 
     fn test_work(key: u8) -> Work {
@@ -206,42 +116,20 @@ mod tests {
             Staged { work: test_work(3), write: test_append(12, 4) },
             Staged { work: test_work(4), write: test_append(14, 4) },
         ]);
-        assert!(ResolvedGroup::drain(&mut staged, 0).is_none());
+        assert!(queue::drain(&mut staged, 0, 0, Append::stamp, |_| 1).is_none());
         assert_eq!(staged.len(), 4);
 
-        let first = ResolvedGroup::drain(&mut staged, 4).expect("drains contiguous epoch-3 prefix");
-        assert_eq!(first.len(), 2);
-        assert_eq!(first.through(), Lsn(11));
+        let (waiters, writes, end) = queue::drain(&mut staged, 4, 2, Append::stamp, |_| 1).unwrap();
+        assert_eq!((waiters.len(), writes.len(), end), (2, 2, 11));
         assert_eq!(staged.len(), 2);
 
-        let second = ResolvedGroup::drain(&mut staged, 4).expect("drains single epoch-4 write before gap");
-        assert_eq!(second.len(), 1);
-        assert_eq!(second.through(), Lsn(12));
+        let (_, writes, end) = queue::drain(&mut staged, 4, 2, Append::stamp, |_| 1).unwrap();
+        assert_eq!((writes.len(), end), (1, 12));
         assert_eq!(staged.len(), 1);
 
-        let third = ResolvedGroup::drain(&mut staged, 1).expect("drains final write");
-        assert_eq!(third.len(), 1);
-        assert_eq!(third.through(), Lsn(14));
-        assert!(ResolvedGroup::drain(&mut staged, 4).is_none());
-    }
-
-    #[test]
-    fn resolved_group_rejects_empty_mismatched_noncontiguous_and_mixed_epoch_inputs() {
-        assert!(ResolvedGroup::new(vec![], vec![]).is_err());
-        assert!(ResolvedGroup::new(vec![test_work(1)], vec![test_append(5, 1), test_append(6, 1)]).is_err());
-        assert!(ResolvedGroup::new(
-            vec![test_work(1), test_work(2)],
-            vec![test_append(5, 1), test_append(7, 1)],
-        ).is_err());
-        assert!(ResolvedGroup::new(
-            vec![test_work(1), test_work(2)],
-            vec![test_append(5, 1), test_append(6, 2)],
-        ).is_err());
-        let valid = ResolvedGroup::new(
-            vec![test_work(1), test_work(2)],
-            vec![test_append(5, 2), test_append(6, 2)],
-        ).unwrap();
-        assert_eq!(valid.through(), Lsn(6));
+        let (_, writes, end) = queue::drain(&mut staged, 1, 0, Append::stamp, |_| 1).unwrap();
+        assert_eq!((writes.len(), end), (1, 14));
+        assert!(queue::drain(&mut staged, 1, 8, Append::stamp, |_| 1).is_none());
     }
 
     #[tokio::test]

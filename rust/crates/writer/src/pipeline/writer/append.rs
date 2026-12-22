@@ -38,7 +38,7 @@ pub(in crate::pipeline) struct Append {
 }
 
 impl Append {
-    fn stamp(&self) -> (u64, u64) { (self.at.0, self.entry.epoch.0) }
+    pub(super) fn stamp(&self) -> (u64, u64) { (self.at.0, self.entry.epoch.0) }
 
     /// Compare the canonical ordered request, including both arms, operation order
     /// and client admission commitment. A scoped retry key alone can collide.

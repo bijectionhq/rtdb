@@ -16,11 +16,98 @@ mod segment_log {
 
 #[path = "../../../rust/crates/writer/src/acknowledged.rs"]
 mod acknowledged;
+#[path = "../../../rust/crates/writer/src/pipeline/writer/stages/queue.rs"]
+mod queue;
 
 use acknowledged::{Cut, Frame, admits_entry, belongs_to, bind, projects};
 use vstd::prelude::*;
 
 verus! {
+
+/// The queue and keeper checks do not share a representation. Any sealing
+/// transformation can intervene. Confirmation succeeds exactly when the cut,
+/// reply, count and every projected position agree with the drained prefix.
+fn drain_and_confirm<Q, W, B, Stamp, Cost, Project>(
+    staged: &mut std::collections::VecDeque<queue::Staged<Q, W>>, capacity: usize, limit: u64,
+    stamp: Stamp, cost: Cost, items: Ghost<Seq<queue::Item>>,
+    cut: Cut, observed: u64, frames: Vec<Frame<B>>, tail: [u8; 32],
+    project: Project, stamps: Ghost<Seq<(u64, u64)>>, owner: u128,
+)
+    where
+        Stamp: Fn(&W) -> (u64, u64),
+        Cost: Fn(&queue::Staged<Q, W>) -> u64,
+        Project: Fn(&B) -> (u64, u64),
+    requires
+        queue::measured(old(staged)@, stamp, cost, items@),
+        projects(frames@, project, stamps@),
+{
+    if staged.len() == 0 { return; }
+    let (_, epoch) = stamp(&staged[0].write);
+    assert(epoch == items@[0].1);
+    let Some((waiters, writes, end)) = queue::drain(staged, capacity, limit, stamp, cost, items) else {
+        assert(staged@ == old(staged)@);
+        assert(capacity == 0 || items@[0].0 == 0);
+        return;
+    };
+    let ghost n = writes@.len();
+    assert(queue::fits(items@, capacity, limit, n as int));
+    assert forall|k: int| #[trigger] queue::fits(items@, capacity, limit, k) implies k <= n by {}
+    let ghost agrees = cut.epoch == items@[0].1 && cut.through == end && observed == end
+        && stamps@.len() == n && forall|i: int| 0 <= i < n ==>
+            (#[trigger] stamps@[i]) == (items@[i].0, items@[i].1);
+    let accepted = bind(cut, observed, frames, tail, project, stamps);
+    let Some(batch) = accepted else {
+        assert(!agrees);
+        return;
+    };
+    let confirmed = batch.confirms(epoch, end, waiters.len());
+    assert(confirmed == agrees);
+    if confirmed {
+        let (first, last) = batch.interval();
+        assert(first == items@[0].0 && last == end);
+        let (actual, records, digest) = batch.into_parts();
+        let current = belongs_to(&actual, owner, epoch);
+        assert(current == (owner == cut.log_number));
+        assert(actual.through == observed && digest@ == tail@);
+        assert(records@.len() == waiters@.len());
+        assert(staged@ == old(staged)@.skip(n as int));
+        assert forall|i: int| 0 <= i < n implies {
+            &&& (#[trigger] records@[i]) == frames@[i]
+            &&& stamps@[i].0 == first + i
+            &&& waiters@[i] == old(staged)@[i].work
+            &&& writes@[i] == old(staged)@[i].write
+        } by {}
+    }
+}
+
+/// Instantiate the queue projections on arbitrary controls, arbitrary byte
+/// estimates and arbitrary waiter identities without a precondition.
+fn take_prefix<Q>(
+    staged: &mut std::collections::VecDeque<queue::Staged<Q, queue::Item>>, capacity: usize, limit: u64,
+) {
+    let stamp = |write: &queue::Item| -> (r: (u64, u64))
+        ensures r == (write.0, write.1),
+    { (write.0, write.1) };
+    let cost = |item: &queue::Staged<Q, queue::Item>| -> (r: u64)
+        ensures r == item.write.2,
+    { item.write.2 };
+    let ghost items = Seq::new(staged@.len(), |i: int| staged@[i].write);
+    let result = queue::drain(staged, capacity, limit, stamp, cost, Ghost(items));
+    if let Some((waiters, writes, through)) = result {
+        let ghost n = writes@.len();
+        assert(0 < n <= capacity && n <= items.len());
+        assert(n == 1 || queue::bytes(items, n as int) <= limit);
+        assert(through == items[0].0 + n - 1);
+        assert(staged@ == old(staged)@.skip(n as int));
+        assert forall|i: int| 0 <= i < n implies {
+            &&& (#[trigger] writes@[i]).0 == items[0].0 + i
+            &&& writes@[i].1 == items[0].1
+            &&& waiters@[i] == old(staged)@[i].work
+        } by { assert(items[i] == old(staged)@[i].write); }
+    } else {
+        assert(staged@ == old(staged)@);
+    }
+}
 
 /// No assumptions on the count, endpoint, reply, epoch or ordering. The caller
 /// supplies exactly the position and epoch it reads from each prepared write.

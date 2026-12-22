@@ -1395,3 +1395,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   hold-lease-unknown-tail, native-decisions and multi-replay shell checks and
   mutations remain unexecuted. Verus covers the ordered frame vector given the
   position and epoch projection. The async callers are outside the harness.
+- fix(writer): take the longest contiguous queue prefix without saturating its
+  position or byte sum. Native queue, stage and burst tests plus group-commit
+  shell mutations remain unexecuted. Verify the estimate and stamp supplied
+  by submission separately from the checked queue and acknowledgment bodies.

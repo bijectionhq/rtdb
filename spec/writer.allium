@@ -1506,6 +1506,9 @@ entity CensusFencedAppend {
 -- A pending row deadline keeps its stable identity while an adopted head waits for its published route.
 -- A burst may prepare the next contiguous append group concurrently while earlier batches are in flight, keeping waiters on the ordering owner so cancellation settles them in submission order.
 -- Resolve emits a nonempty contiguous single-epoch group paired one-to-one with its waiters.
+-- It takes the longest such prefix within the record count and estimated-byte limits. A single oversized
+-- first item may run alone. The remainder stays queued in its original order, including a rejected lookahead.
+-- An empty queue, zero capacity or a zero initial log position consumes nothing.
 -- Each sealed write carries its own frame identity and the charge for its stored bytes from admission through Apply.
 -- A keeper reply ending at h confirms n writes only if h is the prepared end, 0 < n <= h, and their positions are
 -- h - n + 1 through h in the prepared writer epoch. The last accepted record supplies the distinct read-back hash.

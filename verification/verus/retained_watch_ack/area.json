@@ -1,5 +1,5 @@
 {
-  "summary": "The staged acknowledgment interval binds every ordered write, stored length charge and frame identity to an observed log cut. The final accepted-byte hash is retained separately.",
+  "summary": "The writer dequeues the longest ordered prefix allowed by the count and soft byte bounds. Confirmation checks the whole resulting interval and preserves each charged frame in sequence.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
@@ -26,7 +26,12 @@
     "proof::positioned": "verification/verus/retained_watch_ack/proof.rs",
     "proof::one_record": "verification/verus/retained_watch_ack/proof.rs",
     "proof::input_entries_use_one_writer_epoch_and_contiguous_positions": "verification/verus/retained_watch_ack/proof.rs",
-    "proof::acknowledged::Acknowledged::interval": "rust/crates/writer/src/acknowledged.rs"
+    "proof::acknowledged::Acknowledged::interval": "rust/crates/writer/src/acknowledged.rs",
+    "proof::queue::shorter": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+    "proof::queue::maximal": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+    "proof::queue::drain": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+    "proof::drain_and_confirm": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::take_prefix": "verification/verus/retained_watch_ack/proof.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -257,6 +262,10 @@
       }],
       "expect": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "drain_and_confirm",
+        "category": "assertion failed"
+      }, {
+        "file": "verification/verus/retained_watch_ack/proof.rs",
         "function": "publication",
         "category": "assertion failed"
       }]
@@ -268,6 +277,10 @@
         "replace": "out.1@.len() == self.frame_values().len(), out.2@ == self.tail_bytes()"
       }],
       "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "drain_and_confirm",
+        "category": "assertion failed"
+      }, {
         "file": "verification/verus/retained_watch_ack/proof.rs",
         "function": "publication",
         "category": "assertion failed"
@@ -294,6 +307,174 @@
       "expect": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
         "function": "interval",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "queue_reuse_max_position": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "find": "admits_entry(first, writes.len(), at, epoch, writer)",
+        "replace": "admits_entry(first, 0, at, epoch, writer)"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "function": "drain",
+        "category": "invariant not satisfied at end of loop body"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "function": "drain",
+        "category": "loop invariant not satisfied"
+      }]
+    },
+    "queue_foreign_entry": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "find": "admits_entry(first, writes.len(), at, epoch, writer)",
+        "replace": "admits_entry(first, writes.len(), at, epoch, epoch)"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "function": "drain",
+        "category": "invariant not satisfied at end of loop body"
+      }]
+    },
+    "queue_ignore_count": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "find": "let size = staged.len().min(capacity);",
+        "replace": "let size = staged.len();"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "function": "drain",
+        "category": "invariant not satisfied before loop"
+      }]
+    },
+    "queue_refuse_singleton": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "find": "if !writes.is_empty() && next > limit",
+        "replace": "if next > limit"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "function": "drain",
+        "category": "loop invariant not satisfied"
+      }]
+    },
+    "queue_refuse_exact_fit": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "find": "!writes.is_empty() && next > limit",
+        "replace": "!writes.is_empty() && next >= limit"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "function": "drain",
+        "category": "loop invariant not satisfied"
+      }]
+    },
+    "queue_saturate_estimate": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "find": "let Some(next) = total.checked_add(estimate) else { break; };",
+        "replace": "let next = total.saturating_add(estimate);"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "function": "drain",
+        "category": "invariant not satisfied at end of loop body"
+      }]
+    },
+    "queue_pop_back": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "find": "staged.pop_front().unwrap()",
+        "replace": "staged.pop_back().unwrap()"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "function": "drain",
+        "category": "assertion failed"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "function": "drain",
+        "category": "invariant not satisfied at end of loop body"
+      }]
+    },
+    "queue_drop_waiter": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "find": "        waiters.push(work);",
+        "replace": ""
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "function": "drain",
+        "category": "invariant not satisfied at end of loop body"
+      }]
+    },
+    "queue_stale_end": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "find": "        through = at;",
+        "replace": "        through = first;"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "function": "drain",
+        "category": "invariant not satisfied at end of loop body"
+      }]
+    },
+    "queue_accept_zero": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "find": "if first == 0 { return None; }",
+        "replace": ""
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "function": "drain",
+        "category": "invariant not satisfied before loop"
+      }]
+    },
+    "drop_prefix_maximality": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "find": "&&& forall|k: int| #[trigger] fits(items@, capacity, limit, k) ==> k <= n",
+        "replace": "&&& forall|k: int| #[trigger] fits(items@, capacity, limit, k) ==> k <= capacity"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "drain_and_confirm",
+        "category": "assertion failed"
+      }]
+    },
+    "drop_suffix_equality": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+        "find": "&&& final(staged)@ == old(staged)@.skip(n as int)",
+        "replace": "&&& final(staged)@.len() == old(staged)@.skip(n as int).len()"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "drain_and_confirm",
+        "category": "assertion failed"
+      }, {
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "take_prefix",
+        "category": "assertion failed"
+      }]
+    },
+    "saturate_position": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "next.checked_add(offset as u64) == Some(at)",
+        "replace": "next.saturating_add(offset as u64) == at"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "admits_entry",
         "category": "postcondition not satisfied"
       }]
     }

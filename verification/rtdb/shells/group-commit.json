@@ -35,10 +35,17 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/writer/submission.rs"
+      ],
+      "require": {
+        "the contiguous order and size bound group queue records regardless of deadline transitions": "let Some\\(\\(waiters, writes, end\\)\\) = queue::drain\\(\\s*&mut staged, capacity, MAX_GROUP_BYTES, Append::stamp, \\|item\\| item\\.estimated_cost\\(\\)\\.0,\\s*\\) else \\{\\s*stage\\.stop\\(Vec::new\\(\\), AttemptError::Local\\(order_error\\(\"No positive append interval fits the staged head\"\\)\\)\\);\\s*break;\\s*\\};\\s*let through = Lsn\\(end\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/writer/stages.rs"
       ],
       "require": {
-        "the contiguous order and size bound group queue records regardless of deadline transitions": "while\\ writes\\.len\\(\\)\\ <\\ capacity\\s*\\&\\&\\ staged\\.front\\(\\)\\.is_some_and\\(\\|next\\|\\ next\\.write\\.at\\ ==\\ position\\ \\&\\&\\ next\\.write\\.entry\\.epoch\\ ==\\ epoch\\)\\s*\\{\\s*let\\ next_bytes\\ =\\ estimate_bytes\\(staged\\.front\\(\\)\\.expect\\(\"checked\\ queue\"\\)\\);\\s*if\\ !writes\\.is_empty\\(\\)\\ \\&\\&\\ batch_bytes\\.saturating_add\\(next_bytes\\)\\ >\\ max_bytes\\ \\{\\s*break;\\s*\\}\\s*let\\ Staged\\ \\{\\ work,\\ write\\ \\}\\ =\\ staged\\.pop_front\\(\\)\\.expect\\(\"checked\\ queue\"\\);\\s*batch_bytes\\ =\\ batch_bytes\\.saturating_add\\(next_bytes\\);\\s*position\\ =\\ Lsn\\(write\\.at\\.0\\.saturating_add\\(1\\)\\);\\s*writes\\.push\\(write\\);\\s*waiters\\.push\\(work\\);\\s*\\}",
         "the logged handoff returns every waiter unless the acknowledged interval matches": "if !accepted\\.confirms\\(writer_epoch, through, waiters\\.len\\(\\)\\) \\{\\s*return Err\\(\\(waiters, order_error\\(\"The logged writer, end and waiter count must match the acknowledged group\"\\)\\)\\);\\s*\\}\\s*Ok\\(Self \\{ writer_epoch, accepted, waiters \\}\\)"
       }
     },

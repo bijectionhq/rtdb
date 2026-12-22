@@ -1,12 +1,10 @@
 //! Orders queued submissions, stages distinct requests and settles exact append groups.
 
 use super::*;
+use super::stages::queue;
 use super::submission_time::{BurstTime, FrontierEvent};
 
-pub(super) struct Staged {
-    pub(super) work: Work,
-    pub(super) write: Append,
-}
+pub(super) type Staged = queue::Staged<Work, Append>;
 
 /// One batch of a burst in flight (Logkeeper API-v1 §5.4): the writes it carries, in position order, and its outcome.
 struct InFlight {
@@ -531,10 +529,13 @@ async fn drive(
                 Some(unclaimed) => unclaimed,
                 None => {
                     if staged.is_empty() { break; }
-                    let Some(resolved) = ResolvedGroup::drain_bounded(
-                        &mut staged, capacity, MAX_GROUP_BYTES, |item| item.estimated_cost().0,
-                    ) else { break };
-                    let (waiters, writes, through) = resolved.into_parts();
+                    let Some((waiters, writes, end)) = queue::drain(
+                        &mut staged, capacity, MAX_GROUP_BYTES, Append::stamp, |item| item.estimated_cost().0,
+                    ) else {
+                        stage.stop(Vec::new(), AttemptError::Local(order_error("No positive append interval fits the staged head")));
+                        break;
+                    };
+                    let through = Lsn(end);
                     let preparing_at = clock.now();
                     if !flight.is_empty() {
                         stage.start_preparing(|mut auth| {
@@ -1838,8 +1839,8 @@ mod tests {
         let mut budget = GroupBudget { bytes: 1024, mutations: 1 };
         budget.charge(bytes, count);
         assert!(budget.full());
-        assert_eq!(ResolvedGroup::drain_bounded(&mut staged, 1, 1024, |item| item.estimated_cost().0)
-            .unwrap().into_parts().0.len(), 1);
+        assert_eq!(queue::drain(&mut staged, 1, 1024, Append::stamp, |item| item.estimated_cost().0)
+            .unwrap().0.len(), 1);
     }
 
     #[tokio::test]

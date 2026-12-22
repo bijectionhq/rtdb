@@ -12,7 +12,7 @@ mod submission_time;
 
 use decisions::resolve_prefetched;
 use maintenance_authority::MaintenancePermit;
-use stages::{AppliedGroup, LoggedGroup, ResolvedGroup};
+use stages::{AppliedGroup, LoggedGroup};
 use submission::burst;
 use revocations::{Observation, RevocationPoll};
 use super::fences::FenceEnrollmentPoll;
