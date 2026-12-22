@@ -12,6 +12,8 @@ message PublicationPartRef {
   UnchangedPrefix unchanged_prefix = 6;
   DecisionFoldSet decision_fold_set = 7;
   optional sfixed64 lease_until_micros = 8;
+  // Random, and held nowhere else: `digest` is the commitment to the body under it.
+  optional bytes salt = 9;
 
   message UnchangedPrefix {
     optional uint64 through = 1;

@@ -9356,23 +9356,34 @@ fn an_erase_redacts_every_earlier_receipt_over_a_bounded_total_of_its_table() {
     }
 }
 
-/// C09-1, C09-5 (lane 09, unrun): where both arms erase, the branch tells whether the erased row existed, so the first retry
-/// learns the position alone and nothing runs again. Negative controls: an erase without an alternative only acknowledges,
-/// and where one arm erases the erase itself names the arm, so both replay their first answer.
+/// C09-1, C09-5 (lane 09, unrun): a kept receipt holds plain digests of its request beside its retry key, so a request that
+/// names anything beside its erase, an arm, a guard's comparand or a deleted row, is withheld from its first retry, which
+/// learns the position alone and runs nothing. Negative control: a request of one erase by unit replays its first answer,
+/// and another request under its key conflicts.
 #[test]
 fn an_erase_withholds_an_answer_that_tells_of_the_rows_it_erased() {
     use rtdb_typed::submit::{Alternative, AssertionGroup, Condition};
 
-    for (conditional, both_erase) in [(true, true), (true, false), (false, false)] {
-        let withheld = conditional && both_erase;
+    #[derive(Clone, Copy, PartialEq)]
+    enum Beside { Nothing, ErasingArm, WritingArm, Guard, Delete }
+
+    for beside in [Beside::Nothing, Beside::ErasingArm, Beside::WritingArm, Beside::Guard, Beside::Delete] {
+        let withheld = beside != Beside::Nothing;
+        let conditional = matches!(beside, Beside::ErasingArm | Beside::WritingArm);
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
         apply(&mut db, 2, vec![put(1, "gone", b"unit/one")]);
+        let delete = Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: BTreeSet::new() };
         let absent = Guard::Absent { predicate: filtered_at(b"one", "gone") };
         let request = Submit {
             fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
-            guards: Vec::new(), within: None,
-            ops: vec![if conditional && !both_erase { put(2, "other", b"unit/two") } else { erase_unit(b"unit/one") }],
+            guards: if beside == Beside::Guard { vec![Guard::Absent { predicate: filtered_at(b"one", "other") }] } else { Vec::new() },
+            within: None,
+            ops: match beside {
+                Beside::WritingArm => vec![put(2, "other", b"unit/two")],
+                Beside::Delete => vec![delete, erase_unit(b"unit/one")],
+                Beside::Nothing | Beside::ErasingArm | Beside::Guard => vec![erase_unit(b"unit/one")],
+            },
             alternative: conditional.then(|| Alternative {
                 condition: Condition::Guards(AssertionGroup::new(vec![absent]).unwrap()), on_false: vec![erase_unit(b"unit/one")],
             }),
@@ -9386,6 +9397,11 @@ fn an_erase_withholds_an_answer_that_tells_of_the_rows_it_erased() {
                 Refusal::RetryUnverifiable { position } if *position == head.cut.through)),
             other => panic!("unexpected retry answer {other:?}"),
         }
+        assert_eq!(matches!(db.receipts[&([4; 32], perpetual_key(3))], MemoryReceipt::Redacted { .. }), withheld,
+            "a withheld receipt keeps no digest beside its key");
+        let another = Submit { ops: vec![erase_unit(b"unit/two")], guards: Vec::new(), alternative: None, ..request.clone() };
+        let refusal = db.submit(&another, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(5)).unwrap_err();
+        assert_eq!(matches!(refusal.site_and_cause().1, Refusal::KeyConflict), !withheld, "{refusal:?}");
     }
 }
 

@@ -462,6 +462,8 @@ rule ReleaseAbandonedPublication {
 -- Restore clears the pending directory and keeps the release ledger, which answers only dispositions whose original cut survives.
 -- Release evidence uses the common receipt expiry and keeps its elapsed key as a tombstone.
 -- Stage checks its candidate manifest against surviving retained releases at installation, including a same-body acknowledgement.
+-- A part's digest commits to its body under a random salt its directory leaf alone holds (erasure.allium), so a retry of the same body finds the held leaf by that leaf's salt.
+-- The same body staged after its leaf was released is a new part with a new manifest, and the released manifest still answers its own disposition to Publish and Abandon.
 -- The single-log writer claims each new allocation at its next uncheckpointed position before uploading the sealed page.
 -- It records each protected page's assigned key and writer epoch before uploading the body.
 -- After recording the custody of every protected page of a Stage, it reads the lineage's ledgers afresh and uploads no body once one of the Stage's units is closed.

@@ -1320,11 +1320,13 @@ async fn armed_erase(cell: &Cell) -> (WriterHandle, Receipt) {
 }
 
 #[tokio::test]
-async fn an_erase_receipt_its_retry_and_its_status_are_armed_under_the_erases_deadline() {
+async fn an_erase_receipt_is_armed_and_its_retry_and_status_name_the_erases_position() {
     let cell = Cell::new();
     let (mut writer, receipt) = armed_erase(&cell).await;
-    assert_eq!(writer.transact(erase(2, 1)).await.unwrap().erasure, receipt.erasure, "a retry answers the armed receipt");
-    assert_eq!(writer.tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.unwrap().erasure, receipt.erasure);
+    let withheld = rtdb_tx::ledger::retry_unverifiable(receipt.basis.position()).kind;
+    assert_eq!(writer.transact(erase(2, 1)).await.unwrap_err().kind, withheld, "a receipt that names its row is withheld");
+    let key = rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap();
+    assert_eq!(writer.tx_status(&key).await.unwrap_err().kind, withheld);
     writer.transact(put(3, 2, "after")).await.expect("an armed erase fences no later write");
 }
 

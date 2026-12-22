@@ -265,13 +265,16 @@ impl WriterCore {
             StageLease::Requested { until } | StageLease::Admitted { until, .. } => until,
         });
         let lease_cutoff = directory.stage_lease_cutoff(&predecessor, id, &key, &part).await?;
+        // Whoever knows the salt can test guesses of an erased body, so it is drawn at random and never derived from it.
+        let mut salt = [0; 32];
+        self.buffers.object_store().keys().entropy().fill_bytes(&mut salt).map_err(rtdb_effects::entropy_failed)?;
         let mut prepared = if staged_units.is_empty() {
-            part.into()
+            crate::publication::PreparedStagePart::new(part, salt)
         } else {
             let lineage = self.erasure_reader.read_mark().ok_or_else(no_writer)?;
             let mark = lineage.newest(*self.options.database.as_bytes());
             let closures = std::iter::empty();
-            crate::publication::PreparedStagePart::at_attach_grant(part, closures, mark, lineage)?
+            crate::publication::PreparedStagePart::at_attach_grant(part, salt, closures, mark, lineage)?
         };
         prepared.unchanged_prefix = unchanged_prefix;
         let (staged, edit) = directory.stage(&predecessor, id, key, expected, prepared, staging_limit).await?;

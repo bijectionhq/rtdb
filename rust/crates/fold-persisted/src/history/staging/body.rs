@@ -11,14 +11,20 @@ use rtdb_cow_tree::{AllocatedPageStore, Edit, PageReader};
 use super::{PartBody, StagingPartRef, pages::{BODY_PAGE_BYTES, begin}};
 
 impl StagingPartRef {
-    pub fn digest_body(bytes: &[u8]) -> Digest {
-        Sha256::new_with_prefix(b"rtdb.tx/staged-publication/part/v2\0").chain_update(bytes).finalize().into()
+    /// The commitment to a body under the salt of its leaf. Once an erase or a release has removed the leaf, no guess of
+    /// the body can be tested against what is left.
+    pub fn commit_body(salt: &[u8; 32], bytes: &[u8]) -> Digest {
+        Sha256::new_with_prefix(b"rtdb.tx/staged-publication/part/v3\0").chain_update(salt).chain_update(bytes).finalize().into()
     }
 
-    /// Writes one canonical body under the digest its Stage compared to the directory.
+    /// Whether this leaf commits to `body`, so that a retried Stage of the same bytes finds the part it staged.
+    pub fn commits(&self, body: &[u8]) -> bool { Self::commit_body(&self.salt, body) == self.digest }
+
+    /// Writes one canonical body and commits to it under `salt`.
     pub async fn store_body(
-        pages: &dyn AllocatedPageStore, memory: &Arc<MemoryBudget>, bytes: &[u8], digest: Digest, units: BTreeSet<UnitDigest>,
+        pages: &dyn AllocatedPageStore, memory: &Arc<MemoryBudget>, bytes: &[u8], salt: [u8; 32], units: BTreeSet<UnitDigest>,
     ) -> Result<Self> {
+        let digest = Self::commit_body(&salt, bytes);
         if let Some(protected) = ProtectedUnits::new(units) {
             let mut chunks = Vec::new();
             for chunk in bytes.chunks(BODY_PAGE_BYTES) {
@@ -31,7 +37,7 @@ impl StagingPartRef {
                 });
             }
             validate_protected_pages(bytes.len() as u64, &chunks)?;
-            return Ok(Self { body: PartBody::Protected { chunks, units: protected }, digest, body_bytes: bytes.len() as u64,
+            return Ok(Self { body: PartBody::Protected { chunks, units: protected }, digest, salt, body_bytes: bytes.len() as u64,
                 unchanged_prefix: None, decision_fold_set: None, lease_until: None });
         }
         let edits = bytes.chunks(BODY_PAGE_BYTES).chain(bytes.is_empty().then_some(&[][..])).enumerate()
@@ -39,7 +45,7 @@ impl StagingPartRef {
             .collect();
         let root = rtdb_cow_tree::apply(pages, None, edits, memory).await?
             .ok_or_else(|| invalid("A staged part has no body pages"))?;
-        Ok(Self { body: PartBody::Tree(root), digest, body_bytes: bytes.len() as u64,
+        Ok(Self { body: PartBody::Tree(root), digest, salt, body_bytes: bytes.len() as u64,
             unchanged_prefix: None, decision_fold_set: None, lease_until: None })
     }
 
@@ -64,7 +70,7 @@ impl StagingPartRef {
                 body
             }
         };
-        if body.len() as u64 != self.body_bytes || Self::digest_body(&body) != self.digest {
+        if body.len() as u64 != self.body_bytes || !self.commits(&body) {
             return Err(invalid("A staged part body differs from its manifest"));
         }
         Ok(body)
@@ -119,10 +125,11 @@ mod tests {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(4 << 20);
         for bytes in [vec![], vec![0x65; 2 * BODY_PAGE_BYTES + 1]] {
-            let digest = StagingPartRef::digest_body(&bytes);
-            let reference = StagingPartRef::store_body(&pages, &memory, &bytes, digest, BTreeSet::new()).await.unwrap();
+            let reference = StagingPartRef::store_body(&pages, &memory, &bytes, [6; 32], BTreeSet::new()).await.unwrap();
             assert_eq!(reference.open_body(&pages, &memory).await.unwrap(), bytes);
             let changed = StagingPartRef { digest: [0; 32], ..reference.clone() };
+            assert!(changed.open_body(&pages, &memory).await.is_err());
+            let changed = StagingPartRef { salt: [0; 32], ..reference.clone() };
             assert!(changed.open_body(&pages, &memory).await.is_err());
             let changed = StagingPartRef { body_bytes: reference.body_bytes + 1, ..reference.clone() };
             assert!(changed.open_body(&pages, &memory).await.is_err());
@@ -141,9 +148,8 @@ mod tests {
         let memory = MemoryBudget::new(4 << 20);
         let mut bytes = vec![0x65; 2 * BODY_PAGE_BYTES + 1];
         bytes[0] = 0xff;
-        let digest = StagingPartRef::digest_body(&bytes);
         let units = [UnitDigest::of(b"subject")].into();
-        let held = StagingPartRef::store_body(&pages, &memory, &bytes, digest, units).await.unwrap();
+        let held = StagingPartRef::store_body(&pages, &memory, &bytes, [6; 32], units).await.unwrap();
         let decoded = StagingPartRef::decode(&held.encode()).unwrap();
         assert_eq!(decoded.units(), &BTreeSet::from([UnitDigest::of(b"subject")]));
         assert_eq!(decoded.open_body(&pages, &memory).await.unwrap(), bytes);

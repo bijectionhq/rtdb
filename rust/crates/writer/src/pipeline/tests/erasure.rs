@@ -107,17 +107,24 @@ async fn an_erase_retried_past_its_acknowledgement_bound_stands_but_is_not_ackno
     cell.at(1_000);
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
-    let erased = writer.apply_transaction(&erase(2, 1)).await.unwrap();
+    let database_id = writer.writes().adapter_writer().await.unwrap().db_log.bytes();
+    let erase = GuardedWrite::adapter([1; 32], rtdb_typed::submit::Submit {
+        fence_lineage: None, database_id, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap(),
+        guards: vec![], alternative: None, within: None,
+        ops: vec![rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
+            units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None,
+        })],
+    });
+    let erased = writer.apply_transaction(&erase).await.unwrap();
     let by = writer.options.erase_inflight.acknowledge_by(erased.system_time).unwrap();
 
     cell.at(by.0 - 1);
-    let inside = writer.apply_transaction(&erase(2, 1)).await.unwrap();
+    let inside = writer.apply_transaction(&erase).await.unwrap();
     assert!(inside.replayed);
     assert_eq!(inside.basis, erased.basis);
 
     cell.at(by.0);
-    let late = writer.apply_transaction(&erase(2, 1)).await.unwrap_err();
+    let late = writer.apply_transaction(&erase).await.unwrap_err();
     assert_eq!(late.code, rtdb_fold_core::errors::ERASE_ACKNOWLEDGED_LATE);
     assert_eq!(late.context.get("position").and_then(|position| position.as_u64()), Some(erased.basis.position()));
 }

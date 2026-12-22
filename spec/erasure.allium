@@ -573,17 +573,19 @@ entity ReceiptOfAnErase {
     retry_executes: Boolean
 
     invariant AcknowledgementReplays {
-        -- An answer that tells only that the request's one arm committed, and where, depends on nothing it erased: its entries omit the units its own erase closed.
-        -- For a typed submit that is an applied batch with no adds, armed or cancelled deadlines or fit denials, where at most one arm erases: the erase recorded at the position then already names the arm that ran. For a native write it is one without guards or cancelled deadlines.
+        -- A receipt that tells only that the request committed, and where, depends on nothing it erased: its entries omit the units its own erase closed.
+        -- The body holds the request fingerprint and the batch digest beside the retry key, and both are plain digests that a retry must be compared with, so whoever reads the row can test guesses of everything the request names.
+        -- It is therefore an applied typed submit of erases by unit and nothing else, with no cancelled deadline: the marker of each erase already keeps the digest of the unit it names.
+        -- A salt would not help, since the comparison needs it in the same row.
         -- A member's resolution of an inherited erase is one too.
         acknowledgement_only implies replays_answer
     }
 
     invariant AnswerOverErasedRowsIsWithheld {
-        -- Any other answer folds rows the erase covered or tells which of two erasing arms they selected, so its receipt carries the withheld entry and is redacted from its own decision on.
+        -- Any other request names a guard, a row or a second arm beside its erase, and a native erase names its rows by id, so its receipt carries the withheld entry and is redacted from its own decision on.
         -- A retry answers AnswerErased at the commit position, where EraseStatus confirms each erase of the batch.
         -- The first reply, and a caller joined to it before its release, carry the whole answer: the decision was judged before the erase.
-        -- For a request without an alternative or guards, that its answer was withheld shows one bit: the erase or its batch moved a deadline, a bound or an add.
+        -- For a request of erases by unit alone, that its answer was withheld shows one bit: an erase cancelled a deadline.
         not acknowledgement_only implies not replays_answer
     }
 
@@ -765,6 +767,9 @@ entity ReceiptOfAnErase {
 -- A local unit closure and its staged-carrier stock release are one ordered record.
 -- The staged directory accounts for each removed part once even when several unit custody entries name it.
 -- StagedErased retains the pre-discard manifest, the closing position and the exact removed stock.
+-- A release row keeps its publication key beside the manifest, so the manifest must not confirm a guess of an erased body.
+-- Each part digest is the commitment to its body under a random salt that only the part's directory leaf holds, and the manifest is taken over those commitments.
+-- The release removes the leaf and its salt, and a retry still names the manifest its Stage was acknowledged with.
 -- Detached payload key custody settles from the accepted staging root under the existing erasure ledger rules.
 
 ---- Physical purge, audit and durable receipts

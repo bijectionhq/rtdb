@@ -294,8 +294,10 @@ async fn a_physical_erase_assigns_its_time_from_keepers_and_the_predecessor() {
     assert_eq!(receipt.erasure, rtdb_history::erasure_time::legal_erase_by(receipt.system_time));
 }
 
+/// A native erase names its rows by id, which its kept fingerprint would confirm, so its receipt is withheld: every retry of
+/// its key learns the position, whichever row it names.
 #[tokio::test]
-async fn an_armed_erase_retry_replays_before_parking_refuses_admission() {
+async fn an_armed_erase_retry_is_answered_before_parking_refuses_admission() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -306,11 +308,10 @@ async fn an_armed_erase_retry_replays_before_parking_refuses_admission() {
 
     let head = writer.db_log.head().await.unwrap();
     writer.seat.phase.begin_parking().unwrap();
-    assert_eq!(
-        writer.apply_transaction(&erase(3, 1)).await.unwrap(),
-        Receipt { replayed: true, ..decision },
-    );
-    assert_eq!(writer.apply_transaction(&erase(3, 2)).await.unwrap_err().code.name, "rtdb/idempotency-key");
+    let withheld = rtdb_tx::ledger::retry_unverifiable(decision.basis.position()).kind;
+    for row in [1, 2] {
+        assert_eq!(writer.apply_transaction(&erase(3, row)).await.unwrap_err().kind, withheld);
+    }
     assert_eq!(writer.db_log.head().await.unwrap(), head);
 }
 

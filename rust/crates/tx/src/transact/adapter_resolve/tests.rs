@@ -967,7 +967,7 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
         let prefix = prefix.expect("at least one certified guard");
         let submit = publication::join(LogId::of(DATABASE), RetryIdentity::perpetual([9; 16]).unwrap(), None, [part]).unwrap();
         let address = publication::PartKey { cell: publication::PartCell::HOME, name: b"guards".to_vec() };
-        let digest = rtdb_fold_persisted::history::StagingPartRef::digest_body(&part.encode());
+        let digest = rtdb_fold_persisted::history::StagingPartRef::commit_body(&[6; 32], &part.encode());
         let manifest = publication::manifest_digest([(&address, &digest)]);
         GuardedWrite::publication_admitted(PRINCIPAL, submit, manifest, None, DecisionVisibility::unrestricted())
             .with_publication_premises([part])?

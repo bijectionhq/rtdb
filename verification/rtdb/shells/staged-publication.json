@@ -184,7 +184,8 @@
         "rust/crates/fold-persisted/src/history/staging/body.rs"
       ],
       "require": {
-        "a part load authenticates the body size and digest": "(?s)if self\\.body_bytes > isize::MAX as u64 \\{\\s*return Err\\(invalid\\(.*?let body = match &self\\.body \\{.*?if body\\.len\\(\\) as u64 != self\\.body_bytes \\|\\| Self::digest_body\\(&body\\) != self\\.digest \\{\\s*return Err\\(invalid\\(",
+        "a staged part's digest commits to its body under the leaf's own salt": "(?s)fn commit_body\\(salt: &\\[u8; 32\\], bytes: &\\[u8\\]\\) -> Digest \\{\\s*Sha256::new_with_prefix\\([^)]*\\)\\.chain_update\\(salt\\)\\.chain_update\\(bytes\\).*?fn commits\\(&self, body: &\\[u8\\]\\) -> bool \\{ Self::commit_body\\(&self\\.salt, body\\) == self\\.digest \\}.*?let digest = Self::commit_body\\(&salt, bytes\\);",
+        "a part load authenticates the body size and digest": "(?s)if self\\.body_bytes > isize::MAX as u64 \\{\\s*return Err\\(invalid\\(.*?let body = match &self\\.body \\{.*?if body\\.len\\(\\) as u64 != self\\.body_bytes \\|\\| !self\\.commits\\(&body\\) \\{\\s*return Err\\(invalid\\(",
         "the complete part tree must have the declared page sequence": "(?s)async fn open_tree\\(.*?let mut sequence = begin\\(self\\.body_bytes\\);.*?rtdb_cow_tree::visit_all\\(pages, root, memory, \\|row\\| \\{\\s*if !sequence\\.tree_row\\(&row\\.key, row\\.value\\.len\\(\\)\\) \\{\\s*return Err\\(invalid\\(.*?body\\.extend\\(row\\.value\\);\\s*Ok\\(true\\)\\s*\\}\\)\\.await\\?;\\s*if !sequence\\.complete\\(\\) \\{\\s*return Err\\(invalid\\(",
         "protected staged pages authenticate each chunk against its reference": "(?s)let bytes = pages\\.get_page\\(page\\)\\.await\\?;\\s*if bytes\\.len\\(\\) as u64 != page\\.length \\|\\| cow_page::digest\\(&bytes\\) != page\\.digest",
         "protected staged pages form one complete ordered sequence of distinct allocations": "(?s)fn validate_protected_pages\\(.*?let mut sequence = begin\\(size\\);.*?for page in pages \\{\\s*if !sequence\\.protected\\(page\\.length, page\\.height, &page\\.summary\\) \\|\\| !allocations\\.insert\\(page\\.address\\)\\s*\\{\\s*return Err\\(invalid\\(.*?\\}\\s*\\}\\s*if !sequence\\.complete\\(\\) \\{\\s*return Err\\(invalid\\("
@@ -201,7 +202,8 @@
         "scoped erasure confirms each reverse hit in the directory before releasing it": "(?s)for &unit in closed \\{\\s*for key in self\\.part_keys_for_unit\\(root, unit\\)\\.await\\? \\{\\s*matches\\.entry\\(key\\)\\.or_default\\(\\)\\.insert\\(unit\\);.*?for \\(key, indexed\\) in matches \\{\\s*let \\(receipt_key, address\\) = parse_entry\\(&key\\)\\?;\\s*let part = self\\.leaf\\(root, &key\\)\\.await\\?\\.ok_or_else\\(.*?\\)\\?;\\s*if !indexed\\.is_subset\\(part\\.units\\(\\)\\) \\{\\s*return Err\\(invalid\\(.*?\\)\\);",
         "retiring a staging leaf releases its stock and all its reverse entries together": "(?s)for \\(key, address, part\\) in parts \\{\\s*let charge = stored_charge\\(address, &key, part\\).*?remaining = revise\\(remaining, charge, 0, 0\\).*?custody\\.extend\\(part\\.units\\(\\)\\.iter\\(\\)\\.map\\(\\|unit\\| custody_key\\(\\*unit, &key\\)\\)\\);\\s*if !keys\\.insert\\(key\\) \\{ return Err\\(invalid\\(.*?\\)\\); \\}\\s*\\}.*?self\\.edit\\(\\s*root, keys\\.into_iter\\(\\)\\.map\\(Edit::Delete\\)\\.collect\\(\\), custody\\.into_iter\\(\\)\\.map\\(Edit::Delete\\)\\.collect\\(\\),\\s*remaining, root\\.release_ledger\\(\\)\\.cloned\\(\\),\\s*\\)",
         "the part's authenticated bytes must match its unit descriptor": "if &decoded\\.units\\(\\) != part\\.units\\(\\) \\{\\s*return Err\\(invalid\\(\\\"The staged part body differs from its unit custody\\\"\\)\\);\\s*\\}",
-        "the staging stock admits growth before writing a part's body": "(?s)let next_charge = revise\\(root\\.charged_bytes\\(\\), old_charge, charge, limit\\)\\.map_err\\(stock_refusal\\)\\?;\\s*let mut part = StagingPartRef::store_body\\(self\\.pages, self\\.memory, &encoded, digest, units\\)\\.await\\?",
+        "a retried Stage finds its held part under the held salt": "previous\\.filter\\(\\|part\\| part\\.commits\\(&encoded\\)\\)",
+        "the staging stock admits growth before writing a part's body": "(?s)let next_charge = revise\\(root\\.charged_bytes\\(\\), old_charge, charge, limit\\)\\.map_err\\(stock_refusal\\)\\?;\\s*let mut part = StagingPartRef::store_body\\(self\\.pages, self\\.memory, &encoded, salt, units\\)\\.await\\?",
         "Stage charges and persists the checked guard prefix on its part leaf": "(?s)let extensions = StagingPartRef::charge_extensions\\(\\s*body_bytes, !units\\.is_empty\\(\\), unchanged_prefix\\.as_ref\\(\\), decision_fold_set\\.as_ref\\(\\), lease\\.is_some\\(\\),\\s*\\)\\.ok_or_else\\(exhausted\\)\\?;\\s*let charge = part_charge\\(&address, &key, body_bytes, units\\.len\\(\\), extensions\\).*?part\\.unchanged_prefix = unchanged_prefix;.*?value: part\\.encode\\(\\)",
         "Publish passes the verified parts' own guard prefixes to the joint judge": "(?s)let prefixes = parts\\.iter\\(\\)\\.zip\\(entries\\.values\\(\\)\\)\\.filter_map\\(\\|\\(part, entry\\)\\| \\{\\s*entry\\.unchanged_prefix\\.as_ref\\(\\)\\.map\\(\\|prefix\\| \\(part, prefix\\)\\)\\s*\\}\\);.*?\\.reuse_staged_guards\\(prefixes\\)\\?",
         "Abandon records its retry evidence in the same root edit that releases the parts": "(?s)let \\(released, mut edit\\) = self\\.remove\\(root, id, &parts\\)\\.await\\?;\\s*let release = release_fact\\(expected, released, position, decided_at, StagingDisposition::Abandoned\\)\\?;.*?let ledger = self\\.record_releases\\(root, \\[\\(key, release\\)\\]\\)\\.await\\?;\\s*edit\\.next = edit\\.next\\.with_releases\\(ledger\\);\\s*Ok\\(\\(released, edit\\)\\)",
@@ -283,7 +285,7 @@
         "rust/crates/tx/src/publication.rs"
       ],
       "require": {
-        "the retained Publish intent distinguishes an absent terminal part and commits the exact body": "(?s)digest\\.update\\(manifest\\);\\s*digest\\.update\\(\\[u8::from\\(tail\\.is_some\\(\\)\\)\\]\\);\\s*if let Some\\(tail\\) = tail \\{\\s*digest\\.update\\(StagingPartRef::digest_body\\(&tail\\.encode\\(\\)\\)\\);"
+        "the retained Publish intent distinguishes an absent terminal part and commits the exact body": "(?s)digest\\.update\\(manifest\\);\\s*digest\\.update\\(\\[u8::from\\(tail\\.is_some\\(\\)\\)\\]\\);\\s*if let Some\\(tail\\) = tail \\{\\s*digest\\.update\\(Sha256::digest\\(tail\\.encode\\(\\)\\)\\);"
       }
     },
     {
@@ -357,7 +359,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "Protected Stage carries the database mark and lineage mask in its fold set": "let lineage = self.erasure_reader.read_mark\\(\\).ok_or_else\\(no_writer\\)\\?;\\s*let mark = lineage.newest\\(\\*self.options.database.as_bytes\\(\\)\\);\\s*let closures = std::iter::empty\\(\\);\\s*crate::publication::PreparedStagePart::at_attach_grant\\(part, closures, mark, lineage\\)\\?"
+        "Protected Stage carries the database mark and lineage mask in its fold set": "let lineage = self.erasure_reader.read_mark\\(\\).ok_or_else\\(no_writer\\)\\?;\\s*let mark = lineage.newest\\(\\*self.options.database.as_bytes\\(\\)\\);\\s*let closures = std::iter::empty\\(\\);\\s*crate::publication::PreparedStagePart::at_attach_grant\\(part, salt, closures, mark, lineage\\)\\?"
       }
     },
     {

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_fold_persisted::{history::StagingPartRef, snapshot::Snapshot};
+use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_typed::{erase::binding::BindingRef, fence::FenceIncarnation, model::TableName, submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit}};
 use rtdb_value::{coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, retry_identity::RetryIdentity, unit_digest::{UnitAnchorKey, UnitDigest}};
 use rtdb_domain::{cell::{CellRange}};
@@ -379,7 +379,9 @@ pub fn manifest_digest<'a>(parts: impl IntoIterator<Item = (&'a PartKey, &'a Dig
     digest.finalize().into()
 }
 
-/// What a Publish retry can prove after the acknowledged staging release.
+/// What a Publish retry can prove after the acknowledged staging release. The manifest is taken over salted commitments
+/// ([`rtdb_fold_persisted::history::StagingPartRef::commit_body`]), so the plain digest of the terminal part beside it confirms no guess once the leaves
+/// are gone.
 pub fn publish_intent(manifest: Digest, tail: Option<&Part>, within: Option<HistoryWindow>) -> Digest {
     use prost::Message as _;
 
@@ -387,7 +389,7 @@ pub fn publish_intent(manifest: Digest, tail: Option<&Part>, within: Option<Hist
     digest.update(manifest);
     digest.update([u8::from(tail.is_some())]);
     if let Some(tail) = tail {
-        digest.update(StagingPartRef::digest_body(&tail.encode()));
+        digest.update(Sha256::digest(tail.encode()));
     }
     if let Some(window) = within {
         digest.update(crate::family::typed::history_window(window).encode_to_vec());
@@ -677,7 +679,7 @@ mod tests {
     fn a_publication_manifest_changes_if_only_the_cells_change() {
         let left = PartKey { cell: PartCell::at(Cell::At(0)), name: vec![2] };
         let right = PartKey { cell: PartCell::at(Cell::At(1)), name: left.name.clone() };
-        let body = StagingPartRef::digest_body(&[]);
+        let body = rtdb_fold_persisted::history::StagingPartRef::commit_body(&[6; 32], &[]);
         assert_ne!(manifest_digest([(&left, &body)]), manifest_digest([(&right, &body)]));
         assert_ne!(PartCell::at(Cell::Home), PartCell::at(Cell::At(0)));
         assert!(PartCell::range(CellRange { start: 0, end: Some(0) }).is_err());

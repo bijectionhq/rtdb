@@ -43,6 +43,30 @@
     },
     {
       "paths": [
+        "rust/crates/typed/src/submit.rs"
+      ],
+      "require": {
+        "a kept erase receipt belongs to a request of erases by unit alone": "(?s)pub fn acknowledges_only\\(&self, submit: &Submit\\) -> bool \\{\\s*match self \\{\\s*Self::Applied \\{ cancelled, \\.\\. \\} =>\\s*submit\\.guards\\.is_empty\\(\\) && submit\\.alternative\\.is_none\\(\\) && cancelled\\.is_empty\\(\\)\\s*&& submit\\.ops\\.iter\\(\\)\\.all\\(\\|op\\| matches!\\(op, Mutation::Erase\\(_\\)\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/receipts.rs"
+      ],
+      "require": {
+        "every other erase, a native one included, withholds its receipt": "(?s)if self\\.acknowledges_only\\(\\)\\? \\{.*?\\} else \\{\\s*entries\\.insert\\(rtdb_fold_core::erasure::dependency::withheld\\(\\)\\);.*?\\(Some\\(adapter\\), Some\\(evidence\\)\\) => evidence\\.acknowledges_only\\(&adapter\\.submit\\),\\s*_ => false,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed-memory/src/memory/submissions.rs"
+      ],
+      "require": {
+        "the embedded host keeps no digest of an erase it withholds": "let receipt = if erasing && !evidence\\.acknowledges_only\\(request\\) \\{\\s*MemoryReceipt::Redacted \\{ position: Version\\(position\\) \\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/transact/outcome.rs"
       ],
       "require": {

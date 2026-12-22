@@ -26,7 +26,12 @@ mod part_proto {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StagingPartRef {
     body: PartBody,
+    /// The commitment to the body under `salt` ([`StagingPartRef::commit_body`]). It outlives the leaf in the manifest of a
+    /// release row and in a Publish receipt's intent, beside the publication's retry key.
     pub digest: Digest,
+    /// Drawn at random by the Stage that wrote the leaf. Whoever knows it can test guesses of the body, so only the leaf
+    /// holds it, and it goes with the leaf.
+    pub salt: [u8; 32],
     pub body_bytes: u64,
     pub unchanged_prefix: Option<StagedUnchangedPrefix>,
     pub decision_fold_set: Option<StagedFoldSet>,
@@ -124,6 +129,7 @@ impl StagingPartRef {
             unchanged_prefix: self.unchanged_prefix.as_ref().map(StagedUnchangedPrefix::wire),
             decision_fold_set: self.decision_fold_set.as_ref().map(StagedFoldSet::wire),
             lease_until_micros: self.lease_until.map(|time| time.0),
+            salt: Some(self.salt.to_vec()),
         }.encode_to_vec()
     }
 
@@ -143,6 +149,7 @@ impl StagingPartRef {
         let part = Self {
             body,
             digest: wire.digest.and_then(|digest| digest.try_into().ok()).ok_or_else(invalid)?,
+            salt: wire.salt.and_then(|salt| salt.try_into().ok()).ok_or_else(invalid)?,
             body_bytes,
             unchanged_prefix: wire.unchanged_prefix.map(StagedUnchangedPrefix::from_wire).transpose()?,
             decision_fold_set: wire.decision_fold_set.map(StagedFoldSet::from_wire).transpose()?,
@@ -457,7 +464,9 @@ mod tests {
         original.extend_from_slice(&[0x12, 32]);
         original.extend_from_slice(&[5; 32]);
         original.extend_from_slice(&[0x18, 19]);
-        let part = StagingPartRef { body: PartBody::Tree(root), digest: [5; 32], body_bytes: 19,
+        original.extend_from_slice(&[0x4a, 32]);
+        original.extend_from_slice(&[6; 32]);
+        let part = StagingPartRef { body: PartBody::Tree(root), digest: [5; 32], salt: [6; 32], body_bytes: 19,
             unchanged_prefix: None, decision_fold_set: None, lease_until: None };
         assert_eq!(StagingPartRef::decode(&original).unwrap(), part);
         assert_eq!(part.encode(), original);
@@ -465,6 +474,8 @@ mod tests {
         let mut mixed = part_proto::PublicationPartRef::decode(original.as_slice()).unwrap();
         mixed.units.push(vec![1; 32]);
         assert!(StagingPartRef::decode(&mixed.encode_to_vec()).is_err());
+        let unsalted = original.len() - 34;
+        assert!(StagingPartRef::decode(&original[..unsalted]).is_err());
     }
 
     #[test]
@@ -474,7 +485,7 @@ mod tests {
                 address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
                 digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
             }),
-            digest: [5; 32], body_bytes: 19, unchanged_prefix: None, decision_fold_set: None, lease_until: None,
+            digest: [5; 32], salt: [6; 32], body_bytes: 19, unchanged_prefix: None, decision_fold_set: None, lease_until: None,
         };
         let prefix = StagedUnchangedPrefix { through: 7, mask: [8; 32], guards: [0, 7, 192].into(), absent_guards: [2, 6].into() };
         let with_prefix = StagingPartRef { unchanged_prefix: Some(prefix), ..part.clone() };
@@ -496,7 +507,7 @@ mod tests {
                 address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
                 digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
             }),
-            digest: [5; 32], body_bytes: 19, unchanged_prefix: None, decision_fold_set: None, lease_until: None,
+            digest: [5; 32], salt: [6; 32], body_bytes: 19, unchanged_prefix: None, decision_fold_set: None, lease_until: None,
         };
         let fold_set = StagedFoldSet::capture([12], Some(11), rtdb_fold_core::erasure::LedgerMark(vec![([6; 16], None)])).unwrap();
         let recorded = StagingPartRef { decision_fold_set: Some(fold_set), ..part.clone() };

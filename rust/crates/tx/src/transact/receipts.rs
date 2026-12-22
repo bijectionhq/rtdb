@@ -205,9 +205,10 @@ impl ResolvedTransact {
     /// executed again ([`Retained::Redacted`]). Receipt rows are no rows of the transaction: their attachments are not
     /// counted.
     ///
-    /// An erase reads what it erases, so its own receipt would name what it closes. Where the answer is only an
-    /// acknowledgement those entries are left out and a retry replays it. Any other answer may tell of the erased rows, so
-    /// it is withheld from every retry, which learns the position and reads the erase's status there.
+    /// An erase reads what it erases, so its own receipt would name what it closes. Where the receipt is only an
+    /// acknowledgement those entries are left out and a retry replays it. Any other receipt may tell of the erased rows, by
+    /// its answer or by a guess tested against its digests, so it is withheld from every retry, which learns the position
+    /// and reads the erase's status there.
     pub(super) fn bind_receipt_units(&mut self, set: &ReadSet) -> Result<()> {
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
         let mut entries = set.dependencies();
@@ -232,14 +233,16 @@ impl ResolvedTransact {
         Ok(())
     }
 
-    /// Whether its answer tells the holder of its request nothing but that it committed and where. A member's resolution of
-    /// an inherited erase is the cell's own request and answers no application.
+    /// Whether its receipt tells a reader nothing but that it committed and where ([`Evidence::acknowledges_only`]). A
+    /// member's resolution of an inherited erase is the cell's own request and answers no application. A native erase names
+    /// its rows by id, which the kept fingerprint would confirm.
+    ///
+    /// [`Evidence::acknowledges_only`]: rtdb_typed::submit::Evidence::acknowledges_only
     fn acknowledges_only(&self) -> Result<bool> {
         if self.effects.iter().any(|effect| matches!(effect, Effect::FamilyErase { .. })) { return Ok(true); }
         let request = self.canonical_request().ok_or_else(invalid_record)?.decode()?;
         Ok(match (&request.adapter, &self.receipt.adapter) {
             (Some(adapter), Some(evidence)) => evidence.acknowledges_only(&adapter.submit),
-            (None, None) => request.guards.is_empty() && self.receipt.cancelled_deadlines.is_empty(),
             _ => false,
         })
     }

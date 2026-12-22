@@ -32,21 +32,29 @@ pub struct StagedPart {
 /// A part with the guard checks obtained by the writer before allocation.
 pub struct PreparedStagePart {
     pub(crate) body: Part,
+    /// What a new leaf commits to its body under. A retry of the same body keeps the held leaf and its salt.
+    salt: [u8; 32],
     pub(crate) unchanged_prefix: Option<StagedUnchangedPrefix>,
     decision_fold_set: Option<StagedFoldSet>,
 }
 
+#[cfg(test)]
 impl From<Part> for PreparedStagePart {
-    fn from(body: Part) -> Self { Self { body, unchanged_prefix: None, decision_fold_set: None } }
+    fn from(body: Part) -> Self { Self::new(body, [6; 32]) }
 }
 
 impl PreparedStagePart {
+    /// `salt` is drawn at random for this call and never derived from the part, whose erased body it hides.
+    pub fn new(body: Part, salt: [u8; 32]) -> Self {
+        Self { body, salt, unchanged_prefix: None, decision_fold_set: None }
+    }
+
     /// Use the owner's held predecessor of the attach grant, including its folded closure copies.
     pub fn at_attach_grant(
-        body: Part, closures: impl IntoIterator<Item = u64>, database_mark: Option<u64>, lineage: LedgerMark,
+        body: Part, salt: [u8; 32], closures: impl IntoIterator<Item = u64>, database_mark: Option<u64>, lineage: LedgerMark,
     ) -> Result<Self> {
         let decision_fold_set = StagedFoldSet::capture(closures, database_mark, lineage)?;
-        Ok(Self { body, unchanged_prefix: None, decision_fold_set: Some(decision_fold_set) })
+        Ok(Self { decision_fold_set: Some(decision_fold_set), ..Self::new(body, salt) })
     }
 }
 
@@ -90,13 +98,12 @@ impl<'a> Directory<'a> {
         &self, root: &StagingRoot, id: &PublicationId, address: PartKey, expected: Option<Digest>,
         part: impl Into<PreparedStagePart> + Send, limit: u64,
     ) -> Result<(StagedPart, Option<StagingRootEdit>)> {
-        let PreparedStagePart { body, unchanged_prefix, decision_fold_set } = part.into();
+        let PreparedStagePart { body, salt, unchanged_prefix, decision_fold_set } = part.into();
         if address.name.is_empty() || address.name.len() > rtdb_typed::model::MAX_KEY_BYTES {
             return Err(invalid("A stage part name is outside its bounds"));
         }
         let mut parts = self.entries(root, id).await?;
         let encoded = body.encode();
-        let digest = StagingPartRef::digest_body(&encoded);
         let previous = parts.get(&address);
         use rtdb_tx::publication::StageLease;
         let lease = match body.stage_lease() {
@@ -108,12 +115,12 @@ impl<'a> Directory<'a> {
         {
             return Err(moved(PublicationMoveCause::Lease));
         }
-        if let Some(previous) = previous.filter(|part| part.digest == digest) {
-            let staged = StagedPart { part: digest, manifest: manifest(&parts) };
+        if let Some(previous) = previous.filter(|part| part.commits(&encoded)) {
+            let staged = StagedPart { part: previous.digest, manifest: manifest(&parts) };
             let Some((until, _)) = lease.filter(|(until, _)| previous.lease_until.is_none_or(|held| *until > held)) else {
                 return Ok((staged, None));
             };
-            if expected != Some(digest) { return Err(moved(PublicationMoveCause::Manifest)); }
+            if expected != Some(previous.digest) { return Err(moved(PublicationMoveCause::Manifest)); }
             let mut part = previous.clone();
             part.lease_until = Some(until);
             let growth = previous.renewal_growth();
@@ -137,7 +144,7 @@ impl<'a> Directory<'a> {
         ).ok_or_else(exhausted)?;
         let charge = part_charge(&address, &key, body_bytes, units.len(), extensions).ok_or_else(exhausted)?;
         let next_charge = revise(root.charged_bytes(), old_charge, charge, limit).map_err(stock_refusal)?;
-        let mut part = StagingPartRef::store_body(self.pages, self.memory, &encoded, digest, units).await?;
+        let mut part = StagingPartRef::store_body(self.pages, self.memory, &encoded, salt, units).await?;
         part.unchanged_prefix = unchanged_prefix;
         part.decision_fold_set = decision_fold_set;
         part.lease_until = lease.map(|(until, _)| until);
@@ -146,6 +153,7 @@ impl<'a> Directory<'a> {
         let custody = custody_edits(&key, previous_units, part.units());
         let edit = self.edit(root, vec![Edit::Put(Row { key, value: part.encode() })], custody,
             next_charge, root.release_ledger().cloned()).await?;
+        let digest = part.digest;
         parts.insert(address, part);
         Ok((StagedPart { part: digest, manifest: manifest(&parts) }, Some(edit)))
     }
@@ -844,6 +852,9 @@ mod tests {
             .await.unwrap().unwrap();
         assert_eq!(release.disposition, StagingDisposition::Erased);
         assert_eq!(release.position, 6);
+        // The release row holds the acknowledged manifest and not the salt a guess of the erased body needs.
+        assert_eq!(release.manifest, staged.manifest);
+        assert!(!release.encode().windows(32).any(|bytes| bytes == target.salt));
         assert_eq!(release.released_bytes.get(), root.charged_bytes() - next.charged_bytes());
         assert_eq!(next.charged_bytes(), kept.charged_bytes());
         assert_eq!(directory.entries(&next, &id).await.unwrap().into_keys().collect::<Vec<_>>(), [unrelated]);
@@ -886,6 +897,12 @@ mod tests {
         let held = edit.apply(&StagingRoot::EMPTY).unwrap();
         assert_eq!(held.charged_bytes(), limit);
         assert_eq!(directory.stage(&held, &id, key.clone(), None, body(5), 0).await.unwrap(), (first, None));
+        // A retry draws its own salt and still finds the held part. The same body staged anew commits to other digests.
+        let redrawn = PreparedStagePart::new(body(5), [7; 32]);
+        assert_eq!(directory.stage(&held, &id, key.clone(), None, redrawn, 0).await.unwrap(), (first, None));
+        let anew = PreparedStagePart::new(body(5), [7; 32]);
+        let (anew, _) = directory.stage(&StagingRoot::EMPTY, &id, key.clone(), None, anew, limit).await.unwrap();
+        assert!(anew.part != first.part && anew.manifest != first.manifest);
         let stale = directory.stage(&held, &id, key.clone(), None, body(6), limit).await.unwrap_err();
         assert_eq!(stale.code, moved(PublicationMoveCause::Manifest).code);
         let other = PublicationId { key: rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap(), ..id.clone() };

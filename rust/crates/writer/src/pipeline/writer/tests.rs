@@ -1093,7 +1093,8 @@ async fn restore_preserves_surviving_abandon_and_records_its_own_staging_release
         position: marker, cap: cap.basis.position(), released_bytes: pending_bytes,
     }));
     assert_eq!(writer.state().head, at);
-    assert_eq!(writer.stage_publication_part(admission, &id(3), key, None, body, 4096).await.unwrap(), undone);
+    let anew = writer.stage_publication_part(admission, &id(3), key, None, body, 4096).await.unwrap();
+    assert_ne!(anew.manifest, undone.manifest, "the same body staged anew commits under its own salt");
 }
 
 #[tokio::test]

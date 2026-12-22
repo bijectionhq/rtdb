@@ -157,7 +157,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let body = b"part";
         let part = StagingPartRef::store_body(
-            &pages, &memory, body, StagingPartRef::digest_body(body), BTreeSet::new(),
+            &pages, &memory, body, [6; 32], BTreeSet::new(),
         ).await.unwrap();
         let directory = rtdb_cow_tree::apply(
             &pages, None, vec![Edit::Put(Row { key: vec![1], value: part.encode() })], &memory,
@@ -182,7 +182,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let body = b"part";
         let part = StagingPartRef::store_body(
-            &pages, &memory, body, StagingPartRef::digest_body(body), BTreeSet::new(),
+            &pages, &memory, body, [6; 32], BTreeSet::new(),
         ).await.unwrap();
         let directory = rtdb_cow_tree::apply(
             &pages, None, vec![Edit::Put(Row { key: vec![1], value: part.encode() })], &memory,
