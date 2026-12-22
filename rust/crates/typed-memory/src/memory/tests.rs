@@ -10759,3 +10759,305 @@ fn materialized_snapshot_preserves_restored_receipts_and_live_reservation_sequen
     assert!(matches!(&restored.receipts[&([4; 32], perpetual_key(2))], MemoryReceipt::Redacted { position: Version(2) }));
     assert!(restored.state.tables[&table()].rows.is_empty());
 }
+
+#[test]
+fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
+    use rtdb_typed::changes::{ChangeCursor, ChangeLimits, Changes};
+    use rtdb_typed::interest::{ChangeProjection, Selection};
+    use rtdb_typed::submit::Instant;
+
+    let ledger = TableName::new("app", "ledger").unwrap();
+    let define_ledger = Mutation::Define(TableDef {
+        table: ledger.clone(),
+        columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
+        indexes: vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }],
+        valid_mode: true.into(),
+        expires: false,
+        place_by: None,
+        domain: None,
+    });
+    let put_ledger = |id: u8, text: &str, unit: &[u8], from: i64, to: Option<i64>| Mutation::Put {
+        table: ledger.clone(),
+        row: PutRow {
+            bound_debits: Default::default(),
+            id: vec![id],
+            place: b"one".to_vec(),
+            units: BTreeSet::from([unit.to_vec()]),
+            valid_from: Some(Instant::At(from)),
+            valid_to: to.map(Instant::At),
+            expires: None,
+            columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8(text.into())))]),
+        },
+    };
+    let read_table = |db: &MemoryDatabase, tbl: &TableName, at: Option<u64>, valid: ValidSelect| -> Vec<Row> {
+        let query = Query {
+            predicate: Predicate {
+                table: tbl.clone(),
+                places: BTreeSet::from([b"one".to_vec()]),
+                families: BTreeSet::new(),
+                valid,
+                filter: None,
+            },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 100, after: None },
+            staged: Default::default(),
+            section_after: None,
+        };
+        let mut read = complete(db.read(&[query], at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(100), None)).unwrap();
+        let Answer::Rows { rows, .. } = read.result.answers.remove(0).answer else { panic!("primary rows") };
+        rows.into_iter().map(|(row, _)| row).collect()
+    };
+
+    let mut mem = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut mem, 1, vec![
+        definition(),
+        define_ledger.clone(),
+        put(1, "fox alpha", b"unit/alpha"),
+        put(2, "fox beta", b"unit/beta"),
+        put(3, "fox gamma", b"unit/gamma"),
+        put_ledger(10, "v1", b"unit/bitemp", 10, Some(50)),
+    ]);
+    apply(&mut mem, 2, vec![
+        put(1, "fox alpha v2", b"unit/alpha"),
+        put_ledger(10, "v2", b"unit/bitemp", 20, Some(40)),
+        put_ledger(11, "keep", b"unit/keep01", 0, None),
+    ]);
+    apply(&mut mem, 3, vec![
+        put(4, "fox delta", b"unit/delta"),
+        put_ledger(10, "v3", b"unit/bitemp", 30, Some(60)),
+        Mutation::SetGlobal { key: b"epoch_marker".to_vec(), value_digest: [42; 32] },
+    ]);
+    let pre_erase = apply(&mut mem, 4, vec![erase_unit(b"unit/delta")]);
+    let Evidence::Applied { erasures: pre_erase_ids, .. } = pre_erase else { panic!("pre-fork erase") };
+
+    // Populate held recorded answers before forking so answer holds are also exercised.
+    let _recorded = complete(mem.read(&[text()], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(50), None)).unwrap();
+    assert!(!mem.answers.lock().unwrap().is_empty());
+
+    // Create a logical branch before forking snapshots.
+    let pre_branch = mem.fork([2; 16], 3, [8; 32], None).unwrap();
+
+    // Capture full pre-fork ground truth across ALL unpinned cuts (1..=4).
+    let expected_notes: Vec<_> = (1..=4).map(|cut| read_table(&mem, &table(), Some(cut), ValidSelect::All)).collect();
+    let expected_hits: Vec<_> = (1..=4).map(|cut| hits(&mem, Some(cut))).collect();
+    let expected_ledger_at_15: Vec<_> = (1..=4).map(|cut| read_table(&mem, &ledger, Some(cut), ValidSelect::At(15))).collect();
+    let expected_ledger_at_25: Vec<_> = (1..=4).map(|cut| read_table(&mem, &ledger, Some(cut), ValidSelect::At(25))).collect();
+    let expected_ledger_at_35: Vec<_> = (1..=4).map(|cut| read_table(&mem, &ledger, Some(cut), ValidSelect::At(35))).collect();
+    let expected_branch_notes = read_table(&pre_branch, &table(), None, ValidSelect::All);
+
+    let mut fork_a = mem.fork_snapshot();
+    let mut fork_b = mem.fork_snapshot();
+    let mut branch_snap = pre_branch.fork_snapshot();
+
+    // Structural sharing & full preservation of unpinned history (floor stays 0).
+    assert!(Arc::ptr_eq(&mem.state, &fork_a.state));
+    assert!(Arc::ptr_eq(&mem.state, &fork_b.state));
+    assert_eq!(fork_a.retention.floor, 0);
+    assert_eq!(fork_b.retention.floor, 0);
+    assert_eq!(fork_a.history.len(), mem.history.len());
+    assert_eq!(fork_a.erase_status(&pre_erase_ids[0]).unwrap(), mem.erase_status(&pre_erase_ids[0]).unwrap());
+
+    let mutate_fork = |fork: &mut MemoryDatabase| -> [u8; 16] {
+        // 1. Overwrite rows and retract row 3.
+        apply(fork, 5, vec![
+            put(1, "wolf overwritten", b"unit/alpha"),
+            put_ledger(11, "ledger mutated", b"unit/keep01", 0, None),
+            Mutation::Delete {
+                table: table(),
+                place: b"one".to_vec(),
+                id: vec![3],
+                units: BTreeSet::from([b"unit/gamma".to_vec()]),
+            },
+        ]);
+        // 2. Erase unit/beta and unit/bitemp.
+        let Evidence::Applied { erasures, .. } = apply(fork, 6, vec![
+            erase_unit(b"unit/beta"),
+            erase_unit(b"unit/bitemp"),
+        ]) else { panic!("fork erase") };
+        // 3. Logical branch off the fork, write on branch, then drop branch and compact floor.
+        let mut branch = fork.fork([3; 16], fork.cut().basis.position(), [7; 32], None).unwrap();
+        apply(&mut branch, 7, vec![put(9, "fox branch only", b"unit/branch")]);
+        assert!(hits(&branch, None).iter().any(|(id, _)| id == &[9]));
+        assert!(!hits(fork, None).iter().any(|(id, _)| id == &[9]));
+        drop(branch);
+        // 4. Advance retention floor / compact older history on this fork only.
+        fork.reclaim(Version(3)).unwrap();
+        assert_eq!(fork.retention.floor, 3);
+        assert!(fork.retained(1).is_err());
+        assert!(fork.retained(2).is_err());
+        erasures[0]
+    };
+
+    let erase_a = mutate_fork(&mut fork_a);
+
+    // Fork A observed all its mutations, erasures, and compaction.
+    assert!(read_table(&fork_a, &table(), None, ValidSelect::All).iter().all(|r| r.id != [2] && r.id != [3]));
+    assert!(read_table(&fork_a, &ledger, None, ValidSelect::All).iter().all(|r| r.id != [10]));
+    assert!(read_table(&fork_a, &ledger, Some(3), ValidSelect::All).iter().all(|r| r.id != [10]));
+
+    // Parent AND Fork B MUST STILL observe the EXACT pre-fork state across ALL unpinned cuts (1..=4),
+    // including the rows and units erased on Fork A!
+    for (idx, cut) in (1..=4).enumerate() {
+        assert_eq!(read_table(&mem, &table(), Some(cut), ValidSelect::All), expected_notes[idx], "parent notes at cut {cut}");
+        assert_eq!(read_table(&fork_b, &table(), Some(cut), ValidSelect::All), expected_notes[idx], "fork_b notes at cut {cut}");
+        assert_eq!(hits(&mem, Some(cut)), expected_hits[idx], "parent hits at cut {cut}");
+        assert_eq!(hits(&fork_b, Some(cut)), expected_hits[idx], "fork_b hits at cut {cut}");
+        assert_eq!(read_table(&mem, &ledger, Some(cut), ValidSelect::At(15)), expected_ledger_at_15[idx]);
+        assert_eq!(read_table(&fork_b, &ledger, Some(cut), ValidSelect::At(15)), expected_ledger_at_15[idx]);
+        assert_eq!(read_table(&mem, &ledger, Some(cut), ValidSelect::At(25)), expected_ledger_at_25[idx]);
+        assert_eq!(read_table(&fork_b, &ledger, Some(cut), ValidSelect::At(25)), expected_ledger_at_25[idx]);
+        assert_eq!(read_table(&mem, &ledger, Some(cut), ValidSelect::At(35)), expected_ledger_at_35[idx]);
+        assert_eq!(read_table(&fork_b, &ledger, Some(cut), ValidSelect::At(35)), expected_ledger_at_35[idx]);
+    }
+    assert_eq!(mem.retention.floor, 0);
+    assert_eq!(fork_b.retention.floor, 0);
+
+    // Erasing on parent AFTER forking masks parent and its live logical child,
+    // but NEVER affects fork_b or branch_snap!
+    apply(&mut mem, 8, vec![erase_unit(b"unit/gamma")]);
+    assert!(read_table(&mem, &table(), None, ValidSelect::All).iter().all(|r| r.id != [3]));
+    assert!(read_table(&pre_branch, &table(), None, ValidSelect::All).iter().all(|r| r.id != [3]));
+    assert!(read_table(&fork_b, &table(), None, ValidSelect::All).iter().any(|r| r.id == [3]));
+    assert_eq!(read_table(&branch_snap, &table(), None, ValidSelect::All), expected_branch_notes);
+
+    // Detached snapshot of a logical branch can erase independently without affecting parent or live branch.
+    apply(&mut branch_snap, 9, vec![erase_unit(b"unit/keep01")]);
+    assert!(read_table(&branch_snap, &ledger, None, ValidSelect::All).iter().all(|r| r.id != [11]));
+    assert!(read_table(&pre_branch, &ledger, None, ValidSelect::All).iter().any(|r| r.id == [11]));
+    assert!(read_table(&mem, &ledger, None, ValidSelect::All).iter().any(|r| r.id == [11]));
+
+    // Apply the exact same mutation/erasure/branch/reclaim sequence to fork_b:
+    // fork_a and fork_b must produce bit-for-bit identical reads across current + historical cuts!
+    let erase_b = mutate_fork(&mut fork_b);
+    assert_eq!(erase_a, erase_b);
+    assert_eq!(fork_a.cut(), fork_b.cut());
+    assert_eq!(fork_a.structural_epochs(), fork_b.structural_epochs());
+    assert_eq!(fork_a.retention.floor, fork_b.retention.floor);
+    assert_eq!(fork_a.erase_status(&erase_a).unwrap(), fork_b.erase_status(&erase_b).unwrap());
+    for cut in [Some(3), Some(4), Some(5), Some(6), None] {
+        assert_eq!(read_table(&fork_a, &table(), cut, ValidSelect::All), read_table(&fork_b, &table(), cut, ValidSelect::All));
+        assert_eq!(hits(&fork_a, cut), hits(&fork_b, cut));
+        assert_eq!(read_table(&fork_a, &ledger, cut, ValidSelect::All), read_table(&fork_b, &ledger, cut, ValidSelect::All));
+    }
+    let selection = Selection {
+        table: table(),
+        places: BTreeSet::from([b"one".to_vec()]),
+        families: BTreeSet::new(),
+        filter: None,
+        projection: ChangeProjection::Full,
+    };
+    let changes_a = fork_a.changes(ChangeCursor::Commit(Version(3)), None, ChangeLimits::default(), &selection, &ReaderScope::Unrestricted).unwrap();
+    let changes_b = fork_b.changes(ChangeCursor::Commit(Version(3)), None, ChangeLimits::default(), &selection, &ReaderScope::Unrestricted).unwrap();
+    let (Changes::Page { through: through_a, cursor: cursor_a, groups: groups_a, .. },
+         Changes::Page { through: through_b, cursor: cursor_b, groups: groups_b, .. }) = (changes_a, changes_b) else {
+        panic!("expected change pages");
+    };
+    assert_eq!(through_a, through_b);
+    assert_eq!(cursor_a, cursor_b);
+    assert_eq!(groups_a.len(), groups_b.len());
+    for (ga, gb) in groups_a.iter().zip(groups_b.iter()) {
+        assert_eq!(ga.at, gb.at);
+        assert_eq!(ga.events.len(), gb.events.len());
+        for (ea, eb) in ga.events.iter().zip(gb.events.iter()) {
+            assert_eq!(ea.receipt, eb.receipt);
+            assert_eq!(ea.change, eb.change);
+        }
+    }
+}
+
+#[test]
+fn fork_snapshot_1000_forks_is_sub_millisecond_per_fork() {
+    use std::time::{Duration, Instant as WallInstant};
+
+    let items = TableName::new("app", "items").unwrap();
+    let define_items = Mutation::Define(TableDef {
+        table: items.clone(),
+        columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
+        indexes: vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }],
+        valid_mode: true.into(),
+        expires: false,
+        place_by: None,
+        domain: None,
+    });
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let submit_batch = |db: &mut MemoryDatabase, seq: u64, ops: Vec<Mutation>| {
+        let request = Submit {
+            fence_lineage: None,
+            database_id: LogId::of(DatabaseId(db.id)).bytes(),
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(u128::from(seq).to_be_bytes()).unwrap(),
+            guards: Vec::new(),
+            alternative: None,
+            within: None,
+            ops,
+        };
+        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(seq as i64)).unwrap();
+    };
+    submit_batch(&mut db, 1, vec![definition(), define_items]);
+    // Populate 320 rows across both tables (> POINTS_INDEX_THRESHOLD = 256) with multi-version unpinned history.
+    for batch in 0..16u64 {
+        let mut ops = Vec::with_capacity(40);
+        for offset in 0..20u64 {
+            let row_id = (batch * 20 + offset) as u32;
+            let unit = format!("unit/{:04}", row_id % 32).into_bytes();
+            ops.push(Mutation::Put {
+                table: table(),
+                row: PutRow {
+                    bound_debits: Default::default(),
+                    id: row_id.to_be_bytes().to_vec(),
+                    place: b"one".to_vec(),
+                    units: BTreeSet::from([unit.clone()]),
+                    valid_from: None,
+                    valid_to: None,
+                    expires: None,
+                    columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8(format!("fox item {row_id}"))))]),
+                },
+            });
+            ops.push(Mutation::Put {
+                table: items.clone(),
+                row: PutRow {
+                    bound_debits: Default::default(),
+                    id: row_id.to_be_bytes().to_vec(),
+                    place: b"one".to_vec(),
+                    units: BTreeSet::from([unit]),
+                    valid_from: Some(rtdb_typed::submit::Instant::At((batch * 10) as i64)),
+                    valid_to: None,
+                    expires: None,
+                    columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8(format!("val-{row_id}"))))]),
+                },
+            });
+        }
+        submit_batch(&mut db, batch + 2, ops);
+    }
+    submit_batch(&mut db, 18, vec![erase_unit(b"unit/0000")]);
+    assert_eq!(db.state.tables[&table()].rows.len(), 320);
+    assert_eq!(db.history.len(), 19);
+
+    // Warm up allocator/caches once.
+    let _warm = db.fork_snapshot();
+
+    const N: usize = 1_000;
+    let mut samples: Vec<Duration> = Vec::with_capacity(N);
+    let mut retained_forks: Vec<MemoryDatabase> = Vec::with_capacity(N);
+    let total_start = WallInstant::now();
+    for _ in 0..N {
+        let start = WallInstant::now();
+        let forked = db.fork_snapshot();
+        samples.push(start.elapsed());
+        retained_forks.push(forked);
+    }
+    let total = total_start.elapsed();
+    samples.sort_unstable();
+    let median_us = samples[N / 2].as_secs_f64() * 1e6;
+    let mean_us = (total.as_secs_f64() * 1e6) / (N as f64);
+    eprintln!(
+        "fork_snapshot_1000_forks: n={N} mean={mean_us:.2} us/fork median={median_us:.2} us/fork total={:.2} ms",
+        total.as_secs_f64() * 1e3
+    );
+
+    assert!(Arc::ptr_eq(&db.state, &retained_forks[0].state));
+    assert!(Arc::ptr_eq(&db.history[&1], &retained_forks[N - 1].history[&1]));
+    // Verify mutation/erasure on one fork leaves parent and sibling forks untouched.
+    submit_batch(&mut retained_forks[0], 19, vec![erase_unit(b"unit/0001")]);
+    assert_ne!(retained_forks[0].cut(), db.cut());
+    assert_eq!(retained_forks[1].cut(), db.cut());
+    assert!(mean_us < 500.0, "expected mean < 500 us/fork, got {mean_us:.2} us/fork");
+}

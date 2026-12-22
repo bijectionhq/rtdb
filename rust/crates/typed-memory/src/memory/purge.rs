@@ -31,6 +31,7 @@ use super::{Shared, CarryBook, Effects, ErasedAddresses, Event, EventList, Folde
 pub(super) struct Family {
     members: Shared<BTreeMap<DatabaseId, Member>>,
     erases: Shared<BTreeMap<(DatabaseId, Version), CommittedErase>>,
+    epoch: usize,
 }
 
 #[derive(Clone)]
@@ -38,17 +39,18 @@ struct Member {
     parent: Option<(DatabaseId, Version)>,
     lease: Weak<MemberHistory>,
     terminal: bool,
-    closed_units: BTreeSet<UnitDigest>,
+    closed_units: Shared<BTreeSet<UnitDigest>>,
     mask_cover: Option<u64>,
-    purged_generations: rtdb_value::unit_digest::PurgedGenerations,
+    purged_generations: Shared<rtdb_value::unit_digest::PurgedGenerations>,
 }
 
 /// Weak access to the retained cuts while their database is alive.
 #[derive(Default)]
-pub(super) struct MemberHistory(Mutex<BTreeMap<u64, RetainedCut>>);
+pub(super) struct MemberHistory(Mutex<imbl::OrdMap<u64, RetainedCut>>);
 
 type OpenCut = (Version, Arc<State>, Arc<Vec<StoredChange>>);
 
+#[derive(Clone)]
 struct RetainedCut {
     state: Weak<State>,
     feed: Weak<Vec<StoredChange>>,
@@ -61,6 +63,10 @@ impl RetainedCut {
 }
 
 impl MemberHistory {
+    pub(super) fn snapshot_clone(&self) -> Arc<Self> {
+        Arc::new(Self(Mutex::new(self.0.lock().expect("memory member history").clone())))
+    }
+
     pub(super) fn remember(&self, position: u64, entry: &super::Entry) {
         self.0.lock().expect("memory member history").insert(position, RetainedCut::of(entry));
     }
@@ -73,13 +79,16 @@ impl MemberHistory {
 
     pub(super) fn forget_before(&self, floor: u64) {
         let mut cuts = self.0.lock().expect("memory member history");
-        *cuts = cuts.split_off(&floor);
+        let expired: Vec<_> = cuts.range(..floor).map(|(&at, _)| at).collect();
+        for position in expired {
+            cuts.remove(&position);
+        }
     }
 
     fn latest(&self) -> Option<(Version, Arc<State>)> {
         let cuts = self.0.lock().expect("memory member history");
-        let (&position, cut) = cuts.last_key_value()?;
-        Some((Version(position), cut.state.upgrade()?))
+        let (position, cut) = cuts.get_max()?;
+        Some((Version(*position), cut.state.upgrade()?))
     }
 
     fn newest_first(&self) -> Result<Vec<OpenCut>, Refusal> {
@@ -130,9 +139,55 @@ impl Family {
         let member = Arc::new(MemberHistory::default());
         self.members.insert(id, Member {
             parent, lease: Arc::downgrade(&member), terminal: false,
-            closed_units: BTreeSet::new(), mask_cover: None, purged_generations: Default::default(),
+            closed_units: Shared::default(), mask_cover: None, purged_generations: Shared::default(),
         });
         Ok(member)
+    }
+
+    /// Create a completely detached copy-on-write snapshot of `id`'s erase family state.
+    ///
+    /// For a standalone root database this is O(1) and shares the erase ledger and closed-unit
+    /// sets copy-on-write without copying them. For a member of a multi-database logical fork
+    /// family, this retains `id`'s lineage (all inherited closed units, covers, purged
+    /// generations, and pending ancestral erases) while severing every external weak lease so
+    /// subsequent mutations or erasures on the parent, siblings, or children cannot alias it.
+    pub(super) fn detach_snapshot(&self, id: DatabaseId, lease: Option<Weak<MemberHistory>>) -> Self {
+        if self.members.len() == 1 && self.members.contains_key(&id) {
+            let mut family = self.clone();
+            if let Some(member) = family.members.get_mut(&id) {
+                member.lease = lease.unwrap_or_default();
+            }
+            return family;
+        }
+        let lineage: BTreeSet<DatabaseId> = self.lineage(id).map(|(member_id, _)| member_id).collect();
+        let mut members = BTreeMap::new();
+        for &member_id in &lineage {
+            let mut member = self.members[&member_id].clone();
+            member.lease = if member_id == id { lease.clone().unwrap_or_default() } else { Weak::new() };
+            members.insert(member_id, member);
+        }
+        let mut erases = BTreeMap::new();
+        for (key, erase) in self.erases.iter() {
+            if !lineage.contains(&key.0) {
+                continue;
+            }
+            let mut detached = erase.clone();
+            for (&member_id, status) in detached.members.iter_mut() {
+                if matches!(status, MemberPurge::Awaiting(_)) {
+                    *status = if member_id == id {
+                        MemberPurge::Awaiting(lease.clone().unwrap_or_default())
+                    } else {
+                        MemberPurge::Awaiting(Weak::new())
+                    };
+                }
+            }
+            erases.insert(*key, detached);
+        }
+        Self {
+            members: Shared(Arc::new(members)),
+            erases: Shared(Arc::new(erases)),
+            epoch: self.epoch,
+        }
     }
 
     fn lineage(&self, id: DatabaseId) -> impl Iterator<Item = (DatabaseId, &Member)> {
@@ -206,7 +261,7 @@ impl Family {
         Ok(self.lineage(id).filter_map(|(_, member)| member.mask_cover).max())
     }
 
-    pub(super) fn erase_epoch(&self) -> usize { self.erases.len() }
+    pub(super) fn erase_epoch(&self) -> usize { self.epoch }
 
     /// Whether an erase after the family's `epoch` reached a fold of `folded` on database `id`. An inherited erase names
     /// the issuer's tables only, so it reaches every fold of a descendant.
@@ -227,7 +282,7 @@ impl Family {
             return Ok(Cow::Borrowed(&state.carries));
         }
         let force_reflect = rtdb_effects::buggify!("typed_memory.purge.force_reflect_lineage", 150_000);
-        if !force_reflect && state.carries.reflected_erases == self.erases.len() {
+        if !force_reflect && state.carries.reflected_erases == self.epoch {
             return Ok(Cow::Borrowed(&state.carries));
         }
         let lineage: BTreeSet<_> = self.lineage(id).map(|(member, _)| member).collect();
@@ -244,7 +299,7 @@ impl Family {
             }
             previous.extend(erase.units.iter().copied());
         }
-        reflected.reflected_erases = self.erases.len();
+        reflected.reflected_erases = self.epoch;
         Ok(Cow::Owned(reflected))
     }
 
@@ -353,8 +408,9 @@ impl Family {
         let members = self.members.iter().filter(|(id, member)| member.lease.strong_count() > 0
             && self.lineage(**id).any(|(ancestor, _)| ancestor == issuer))
             .map(|(id, member)| (*id, MemberPurge::Awaiting(member.lease.clone()))).collect();
+        self.epoch += 1;
         let receipt = CommittedErase {
-            sequence: self.erases.len() + 1,
+            sequence: self.epoch,
             erased, ids: ids.iter().copied().collect(), units, tables, held, kept_totals, members,
             target, erase_by,
         };
@@ -627,7 +683,7 @@ impl Family {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "Linked databases require a family checkpoint"));
         }
-        snapshot_write!(out, (member.terminal, member.mask_cover, &member.purged_generations, self.erases.len()));
+        snapshot_write!(out, (member.terminal, member.mask_cover, &*member.purged_generations, self.erases.len()));
         for erase in self.erases.values() {
             let Some(MemberPurge::Settled { observed, work }) = erase.members.get(&id) else {
                 return Err(super::snapshot::invalid());
@@ -658,7 +714,7 @@ impl Family {
         let member = family.members.get_mut(&id).ok_or_else(super::snapshot::invalid)?;
         member.terminal = terminal;
         member.mask_cover = cover;
-        member.purged_generations = generations;
+        member.purged_generations = Shared(Arc::new(generations));
         Ok((family, lease))
     }
 }

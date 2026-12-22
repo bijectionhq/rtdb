@@ -58,6 +58,40 @@ pub struct MaterializedSnapshot {
 }
 
 impl MemoryDatabase {
+    /// Clone this database at its current head in constant time using copy-on-write
+    /// structural sharing, preserving all retained unpinned history with zero serialization
+    /// and completely detached mutable and erasure state.
+    pub fn fork_snapshot(&self) -> Self {
+        let member = self.member.as_ref().map(|member| member.snapshot_clone());
+        let lease = member.as_ref().map(Arc::downgrade);
+        let family = self.erasures.lock().expect("memory erase ledger")
+            .detach_snapshot(DatabaseId(self.id), lease);
+        let answers = self.answers.lock().expect("memory answer holds").clone();
+        Self {
+            id: self.id,
+            key: self.key,
+            row_iids: Arc::clone(&self.row_iids),
+            head: self.head,
+            birth: self.birth,
+            retention: self.retention.detach_snapshot(),
+            binding_proposal_window: self.binding_proposal_window,
+            state: Arc::clone(&self.state),
+            history: self.history.clone(),
+            keyed_history: self.keyed_history.clone(),
+            named_global_history: self.named_global_history.clone(),
+            receipts: self.receipts.clone(),
+            reservations: self.reservations.clone(),
+            reservation_limits: self.reservation_limits,
+            restores: self.restores.clone(),
+            erasures: Arc::new(Mutex::new(family)),
+            masked_armings: self.masked_armings.clone(),
+            answers: Mutex::new(answers),
+            member,
+            #[cfg(any(test, feature = "test-support"))]
+            fault_hook: self.fault_hook.clone(),
+        }
+    }
+
     /// Freeze all checkpoint roots in constant time, including the erase ledger.
     pub fn capture_snapshot(&self) -> MaterializedSnapshot {
         MaterializedSnapshot {

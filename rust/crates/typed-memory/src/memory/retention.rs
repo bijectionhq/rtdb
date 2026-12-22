@@ -72,7 +72,7 @@ pub(super) struct Retention {
     pub(super) floor: u64,
     holds: Shared<BTreeMap<String, HistoryPinState>>,
     /// Names of the holds armed on each submission, in register order.
-    armed: BTreeMap<[u8; 32], BTreeSet<String>>,
+    armed: Shared<BTreeMap<[u8; 32], BTreeSet<String>>>,
     witnessed_lo: Option<Timestamp>,
     /// Requests a definite refusal fenced, by settling digest, until the latest expiry among the placements it freed.
     refused: Shared<BTreeMap<[u8; 32], Timestamp>>,
@@ -113,6 +113,19 @@ impl Retention {
         child.parent_link = Some(linked);
         // The witnessed bound never falls, so a key the parent refuses as expired stays refused in the child.
         child.witnessed_lo = self.witnessed_lo;
+    }
+
+    pub(super) fn detach_snapshot(&self) -> Self {
+        Self {
+            floor: self.floor,
+            holds: self.holds.clone(),
+            armed: self.armed.clone(),
+            witnessed_lo: self.witnessed_lo,
+            refused: self.refused.clone(),
+            closed: self.closed.clone(),
+            forks: Mutex::default(),
+            parent_link: None,
+        }
     }
 
     fn remove(&mut self, name: &str) {

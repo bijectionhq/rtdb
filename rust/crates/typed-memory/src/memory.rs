@@ -588,8 +588,8 @@ fn sort_feed(feed: &mut [StoredChange]) {
 
 type FeedPosition = (u64, u64);
 
-#[derive(Default)]
-struct KeyedHistory(BTreeMap<(TableName, Vec<u8>, KeySelector), HashRangeIndex<FeedPosition>>);
+#[derive(Clone, Default)]
+struct KeyedHistory(imbl::OrdMap<(TableName, Vec<u8>, KeySelector), HashRangeIndex<FeedPosition>>);
 
 impl KeyedHistory {
     fn capture(
@@ -644,7 +644,7 @@ impl KeyedHistory {
             if matches!(change.action, ChangeAction::Schema) { continue; }
             for (selector, hash) in event.coordinates(keys) {
                 let namespace = (change.table.clone(), change.place.clone(), selector);
-                if let std::collections::btree_map::Entry::Occupied(mut held) = self.0.entry(namespace) {
+                if let imbl::ordmap::Entry::Occupied(mut held) = self.0.entry(namespace) {
                     held.get_mut().remove(hash, (version, index as u64 + 1));
                     if held.get().is_empty() { held.remove(); }
                 }
