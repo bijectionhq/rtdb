@@ -2,14 +2,14 @@
 //!
 //! The walk hands out one database at a time and takes its answer back before it goes on. Only a walk that ended makes a
 //! [`PunctureScope`], so no caller can skip a database that it reached, and one whose birth is open ends the walk without
-//! a scope. The order in which its answers hold is the one of every walk ([`crate::reading_order::again`]).
+//! a scope. The order in which its answers hold is the one of every walk ([`crate::reading_order::onward`]).
 
 use std::collections::BTreeSet;
 
 use rtdb_blob::{Dated, key::ObjectKey};
 use uuid::Uuid;
 
-use crate::{reading_order::{Again, Reading, Word}, readings::{Readings, StillChanging}};
+use crate::{reading_order::{Again, Reading, Word}, readings::{Readings, Relatives, StillChanging}};
 
 /// Scope of databases whose files an erase pass may puncture (Pass D §3.4 step 4).
 ///
@@ -59,13 +59,12 @@ pub struct BirthUnderWay {
     pub child: Uuid,
 }
 
-/// Active: the databases still to visit from those an erase covers, over the births whose catalogs share one of its objects.
+/// Active: the databases read so far from those an erase covers, over the births whose catalogs share one of its objects.
 #[derive(Debug)]
 pub struct OutsideWalk {
     inside: BTreeSet<Uuid>,
     /// The objects that no outside database was found to read.
     wanted: BTreeSet<ObjectKey>,
-    pending: Vec<Uuid>,
     readings: Readings,
     /// The visited databases whose births are listed again.
     relist: Vec<Uuid>,
@@ -102,24 +101,15 @@ pub struct Visited {
     answer: Option<Dated<Word>>,
 }
 
-/// Who shares an object with a visited database, by the birth catalog between them, among those that were not visited yet.
-#[derive(Clone, Debug, Default)]
-pub struct Relatives {
-    pub parent: Option<Uuid>,
-    pub children: Vec<Uuid>,
-}
-
 impl OutsideWalk {
     /// A walk from the databases `inside` the erase for the readers of `wanted`. It visits at most `limit` databases.
     pub fn new(inside: BTreeSet<Uuid>, wanted: BTreeSet<ObjectKey>, limit: usize) -> Self {
-        Self { pending: inside.iter().copied().collect(), inside, wanted, readings: Readings::default(), relist: Vec::new(),
-            reached: BTreeSet::new(), limit }
+        Self { readings: Readings::of(inside.iter().copied()), inside, wanted, relist: Vec::new(), reached: BTreeSet::new(), limit }
     }
 
     pub fn step(mut self) -> OutsideStep {
         while !self.wanted.is_empty() {
-            if let Some(database) = self.pending.pop() {
-                if self.readings.contains(database) { continue; }
+            if let Some(database) = self.readings.unread() {
                 if self.readings.len() >= self.limit { return OutsideStep::TooMany; }
                 return OutsideStep::Visit(Visit { walk: self, database });
             }
@@ -130,7 +120,9 @@ impl OutsideWalk {
                 Ok(Again::Settled) => break,
                 Ok(Again::List(owners)) => self.relist = owners,
                 Err(changing) => return OutsideStep::StillChanging(changing),
-                Ok(Again::Read(_)) => unreachable!("A database without a root ends the walk"),
+                Ok(Again::Visit(_) | Again::Read(_)) => {
+                    unreachable!("Everyone unread is visited first, and a database without a root ends the walk")
+                }
             }
         }
         // Once every object has an outside reader, none may be punctured, whoever else reads it.
@@ -183,18 +175,18 @@ impl Visited {
     /// The objects that a birth has to share to lead on.
     pub fn wanted(&self) -> &BTreeSet<ObjectKey> { &self.walk.wanted }
 
-    pub fn is_seen(&self, database: Uuid) -> bool { self.walk.readings.contains(database) }
+    pub fn readings(&self) -> &Readings { &self.walk.readings }
 
     /// Goes on with `relatives`.
     pub fn follow(mut self, relatives: Dated<Relatives>) -> OutsideWalk {
-        let (readings, children) = (&mut self.walk.readings, relatives.children.iter().copied());
+        let readings = &mut self.walk.readings;
         match &self.answer {
-            Some(answer) => readings.record(self.database, Reading::of(**answer, answer, &relatives), children),
-            None => readings.relist(self.database, &relatives, children),
+            Some(answer) => {
+                let reading = Reading::of(**answer, answer, &relatives);
+                readings.record(self.database, reading, relatives.into_value());
+            }
+            None => readings.relist(self.database, relatives),
         }
-        let Relatives { parent, children } = relatives.into_value();
-        self.walk.pending.extend(parent);
-        self.walk.pending.extend(children);
         self.walk
     }
 }

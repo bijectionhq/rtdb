@@ -27,12 +27,15 @@ object of the fork after that instant.
 
 A pass does not read both at once, so its readings need an order: whoever has no root is read after everyone who could have
 let its files go (`a_fork_without_a_root_is_read_after_its_parent`). Every walk keeps that order by one function
-(`rtdb_reclaim::reading_order::again`, Verus `reclaim_kernel_step`: `Settled` only of readings `in_order`), wherever it starts
-(`rtdb_reclaim::reach`, `Reachability::walk_closure`, `rtdb_reclaim::OutsideWalk`): a member without a root counts only
+(`rtdb_reclaim::reading_order::onward`, Verus `reclaim_kernel_step`: `Settled` only of readings `in_order`), wherever it starts
+(`rtdb_reclaim::reach`, `passes::reach::reader_of`, `rtdb_reclaim::OutsideWalk`): a member without a root counts only
 if its reading began after that of every visited member with a root had ended, and is read again otherwise. An erase starts a
 walk at every member of its scope, so it can read the fork first, and the next file is judged over what that walk read. The
-control `a_fork_read_before_its_parent_is_missed` is that sequence. By reading: the parent is visited whenever the fork is,
-because both are born of the one catalog that names the file, or one of the other's.
+control `a_fork_read_before_its_parent_is_missed` is that sequence. The same function
+settles only once everyone was read whom a start or a birth names (`everyone_was_read`), so a walk that came to the fork came
+to its parent (`a_fork_under_way_has_its_parent_visited`): both are born of the one catalog that names the file, or one of
+the other's. By reading: a walk names every birth whose catalog may name the file, from the register of the child and from the
+list of the owner. While the register of a fork names no catalog yet, only the owner's list leads to the fork.
 An erase makes a second walk, and what no reader outside it holds it punctures for good (`rtdb_reclaim::OutsideWalk`). That
 walk skips a disposed ancestor of the issuer with every root that its edges pin, so `gone` says nothing to it. It reads the
 open edges of the ancestor, then the births. An open edge, or a database without a root whose birth nothing refused, ends the
@@ -259,6 +262,49 @@ theorem a_fork_without_a_root_is_read_after_its_parent {u v w : World} (parent :
     fun b => absurd ((atFork.stands b).1.symm.trans rootless) (by decide),
     fun o => absurd (o.symm.trans rootless) (by decide)⟩
   exact ((inv_runs atFork later).told told).elim id fun b => absurd b (unneeded_runs unneeded later).notBorne
+
+/-! ## A walk visits both ends of a birth -/
+
+/-- The catalog that each database was born on, by its owner and its place there, and which of them name the file. -/
+structure Family (Database : Type) where
+  bornOn : Database → Option (Database × Nat)
+  names : Database × Nat → Prop
+
+/-- Everyone was read whom a birth of a visited database names, from either end. -/
+structure Visits {Database : Type} (family : Family Database) (visited : Database → Prop) : Prop where
+  owner : ∀ {child : Database} {root : Database × Nat},
+    visited child → family.bornOn child = some root → family.names root → visited root.1
+  child : ∀ {child : Database} {root : Database × Nat},
+    visited root.1 → family.bornOn child = some root → family.names root → visited child
+
+/-- **A walk that came to a fork, or to the owner of its catalog, came to its parent.** The fork is born of a catalog of its
+parent, or of the catalog that the parent was itself born on. -/
+theorem a_fork_under_way_has_its_parent_visited {Database : Type} {family : Family Database} {visited : Database → Prop}
+    {fork parent : Database} {root : Database × Nat} (walk : Visits family visited) (born : family.bornOn fork = some root)
+    (named : family.names root) (bore : root.1 = parent ∨ family.bornOn parent = some root)
+    (seen : visited fork ∨ visited root.1) : visited parent := by
+  have owner : visited root.1 := seen.elim (fun fork => walk.owner fork born named) id
+  cases bore with
+  | inl same => exact same ▸ owner
+  | inr inherited => exact walk.child owner inherited named
+
+/-- The fork 1 and its parent 2 are born on a catalog of 0 that names the file. -/
+def siblings : Family Nat := ⟨fun | 0 => none | _ + 1 => some (0, 0), fun _ => True⟩
+
+/-- **Control.** A walk that follows a birth to its owner alone, and no list, never comes to the parent. -/
+theorem a_walk_without_the_lists_misses_the_parent :
+    (∀ {child : Nat} {root : Nat × Nat}, child ≠ 2 → siblings.bornOn child = some root → siblings.names root → root.1 ≠ 2) ∧
+      siblings.bornOn 1 = some (0, 0) ∧ siblings.bornOn 2 = some (0, 0) ∧ siblings.names (0, 0) ∧ (1 : Nat) ≠ 2 := by
+  refine ⟨?_, rfl, rfl, trivial, by decide⟩
+  intro child root _ born _
+  cases child with
+  | zero =>
+    have none_ : (none : Option (Nat × Nat)) = some root := born
+    cases none_
+  | succ _ =>
+    have same : some (0, 0) = some root := born
+    cases same
+    exact (by decide : (0 : Nat) ≠ 2)
 
 /-! ## An erase skips a disposed parent -/
 

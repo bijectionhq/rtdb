@@ -11,7 +11,7 @@ use crate::{
     evidence::{BirthReference, CatalogRoot},
     kernel_step,
     reading_order::{Again, Reading, Word},
-    readings::Readings,
+    readings::{Readings, Relatives},
 };
 
 /// Missing or unreadable reachability evidence that aborts a removal check (Pass D N8).
@@ -118,7 +118,7 @@ impl ReachEvidence {
 ///
 /// Missing or unreadable root/birth evidence aborts with [`Err(MissingEvidence)`] rather than treating the
 /// object as unreached (Pass D N8). So does evidence that was read in an order in which it can miss a reader
-/// ([`crate::reading_order::again`]).
+/// or left out one end of a birth ([`crate::reading_order::onward`]).
 pub fn reach(
     evidence: &ReachEvidence,
     start: Uuid,
@@ -145,8 +145,6 @@ pub fn reach(
         // missing evidence even when the readers exclude its own roots.
         let read_roots = evidence.member_roots.get(&member).ok_or(MissingEvidence::MemberRoots(member))?;
         let outgoing = evidence.outgoing_births.get(&member).ok_or(MissingEvidence::MemberRoots(member))?;
-        let names = outgoing.iter().map(|birth| birth.database).filter(|child| evidence.ended.contains(child));
-        readings.record(member, Reading::of(evidence.word(member), read_roots, outgoing), names);
         let all_roots: &BTreeSet<CatalogRoot> = read_roots;
         let roots = match readers {
             ReachReaders::OtherThan(excluded) if member == excluded => evidence.fork_pins.get(&member),
@@ -156,22 +154,27 @@ pub fn reach(
         if let Some(roots) = roots && evidence.roots_reach(roots, key)? {
             return Ok(Some(member));
         }
+        // A successor that was visited is named all the same, because the order holds between it and this member too.
+        let mut relatives = Relatives::default();
         if let Some(incoming) = evidence.incoming_birth.get(&member) {
             let parent = member_id(&mut members, &mut ids, incoming.database);
-            if !kernel_step::is_visited(&visited, parent) && evidence.birth_may_share(incoming.root, key)? {
+            if kernel_step::is_visited(&visited, parent) || evidence.birth_may_share(incoming.root, key)? {
+                relatives.parent = Some(incoming.database);
                 successors.push(parent);
             }
         }
         for child in outgoing.iter() {
             let id = member_id(&mut members, &mut ids, child.database);
-            if !kernel_step::is_visited(&visited, id) && evidence.birth_may_share(child.root, key)? {
+            if kernel_step::is_visited(&visited, id) || evidence.birth_may_share(child.root, key)? {
+                relatives.children.push(child.database);
                 successors.push(id);
             }
         }
+        readings.record(member, Reading::of(evidence.word(member), read_roots, outgoing), relatives);
     }
     match readings.again() {
         Again::Settled => Ok(None),
-        Again::List(due) | Again::Read(due) => Err(MissingEvidence::MemberRoots(due.first().copied().unwrap_or(start))),
+        Again::Visit(due) | Again::List(due) | Again::Read(due) => Err(MissingEvidence::MemberRoots(due.first().copied().unwrap_or(start))),
     }
 }
 

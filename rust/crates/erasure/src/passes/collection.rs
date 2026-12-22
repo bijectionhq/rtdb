@@ -21,10 +21,10 @@
 use crate::storage::{DisposalStep, ErasureStorage};
 
 use rtdb_store::ObjectRead;
-use super::reach::{BirthEdges, CatalogRoot};
+use super::reach::{BirthEdges, CatalogRoot, ReaderReads};
 use rtdb_reclaim::{
-    Again, BirthReference, ClaimEvidence, ClaimantKind, Claims, Coverage, DisposalVerdict, KeepReason, MissingEvidence, ReachEvidence,
-    ReachReaders, Reading, Readings, RemovalDecision, RootSet, Unneeded, Word, decide_object_removal_from_reach, decide_swap_discard,
+    BirthReference, ClaimEvidence, ClaimantKind, Claims, Coverage, DisposalVerdict, KeepReason, MissingEvidence, ReachEvidence,
+    ReachReaders, RemovalDecision, RootSet, Unneeded, Word, decide_object_removal_from_reach, decide_swap_discard,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -762,7 +762,7 @@ impl<'a> Reachability<'a> {
     }
 
     /// Reads the one piece of evidence the kernel found missing. A member that changes each time it is read is refused in the
-    /// end, and the paged walk judges the object, which has a bound of its own ([`Readings::next_round`]).
+    /// end, and the paged walk judges the object, which has a bound of its own ([`rtdb_reclaim::Readings::next_round`]).
     async fn supply(&mut self, missing: MissingEvidence, key: &ObjectKey) -> Result<()> {
         let storage = self.reclamation.storage;
         let store = storage.store().as_ref();
@@ -789,84 +789,10 @@ impl<'a> Reachability<'a> {
         Ok(())
     }
 
-    /// Complete paginated sharing-lineage reachability walk used when a lineage's fan-out or depth exceeds the
-    /// in-memory `ReachEvidence` projection workspace (`REACH_ENTRIES`). Streams `live_birth_catalogs_page`,
-    /// deduplicates per-candidate `CatalogRoot` probes within a bounded cache, and fails closed with `reach_limit()`
-    /// if the sharing component exceeds [`MAX_CLOSURE_MEMBERS`] (zero silent truncation) or changes in every round. It
-    /// reads again what [`rtdb_reclaim::reading_order::again`] asks for, as [`rtdb_reclaim::reach`] does.
+    /// The paged walk of a lineage whose fan-out or depth exceeds the in-memory [`ReachEvidence`] workspace
+    /// ([`REACH_ENTRIES`]): [`super::reach::reader_of`].
     async fn stream_reach(&self, start: Uuid, key: &ObjectKey, readers: ReachReaders) -> Result<Dated<Option<Uuid>>> {
-        Dated::read(self.walk_closure(start, key, readers)).await
-    }
-
-    async fn walk_closure(&self, start: Uuid, key: &ObjectKey, readers: ReachReaders) -> Result<Option<Uuid>> {
-        let store = self.reclamation.storage.store().as_ref();
-        let mut frontier = vec![start];
-        let mut readings = Readings::default();
-        let mut due = BTreeSet::new();
-        let mut share_probes: BTreeMap<CatalogRoot, bool> = BTreeMap::new();
-
-        loop {
-            let Some(member) = frontier.pop() else {
-                match readings.next_round().map_err(super::reach::still_changing)? {
-                    Again::Settled => return Ok(None),
-                    Again::List(members) | Again::Read(members) => {
-                        due.extend(members.iter().copied());
-                        frontier = members;
-                    }
-                }
-                continue;
-            };
-            if readings.contains(member) {
-                if !due.remove(&member) { continue; }
-            } else if readings.len() >= MAX_CLOSURE_MEMBERS {
-                return Err(reach_limit());
-            }
-            refuse_owner_references(store, member).await?;
-            let disposed = CollectionRecords::new(store).is_disposed(member).await?;
-            let roots = Dated::read(current_roots_unbounded(store, member, disposed)).await?;
-            let word = if roots.unborn { Word::Rootless } else if roots.ended { Word::Ended } else { Word::Rooted };
-            let check_roots = match readers {
-                ReachReaders::OtherThan(excluded) if member == excluded => Some(&roots.fork_pins),
-                ReachReaders::Live if disposed => None,
-                _ => Some(&roots.cut.live),
-            };
-            if let Some(check_roots) = check_roots {
-                for &root in check_roots {
-                    if self.probes.catalog_contains(root, key).await? {
-                        return Ok(Some(member));
-                    }
-                }
-            }
-            if let Some((owner, (at, digest))) = lineage::incoming_birth_catalog(store, member).await? {
-                let birth_root = (owner, at, digest);
-                if !readings.contains(owner)
-                    && self.probes.birth_shares_cached(birth_root, key, &mut share_probes).await?
-                {
-                    frontier.push(owner);
-                }
-            }
-            let mut births = Gathering::begin(());
-            let mut named = Vec::new();
-            let mut after = None;
-            loop {
-                let page = lineage::live_birth_catalogs_page(store, member, after.as_ref(), &mut births).await?;
-                for (child, (at, digest)) in page.entries {
-                    let birth_root = (member, at, digest);
-                    if readings.contains(child) {
-                        named.push(child);
-                    } else if self.probes.birth_shares_cached(birth_root, key, &mut share_probes).await? {
-                        named.push(child);
-                        frontier.push(child);
-                    }
-                }
-                after = page.next;
-                if after.is_none() {
-                    break;
-                }
-            }
-            let births = births.finish(None)?;
-            readings.record(member, Reading::of(word, &roots, &births), named);
-        }
+        Dated::read(super::reach::reader_of(&mut PagedReads { probes: &self.probes, object: key, readers }, start, key)).await
     }
 
     async fn decide_streaming(
@@ -1100,20 +1026,6 @@ impl<'a> BranchProbes<'a> {
         walked.whole().map(Walked::Whole)
     }
 
-    async fn birth_shares_cached(
-        &self, root: CatalogRoot, key: &ObjectKey, cache: &mut BTreeMap<CatalogRoot, bool>,
-    ) -> Result<bool> {
-        if let Some(&shared) = cache.get(&root) {
-            return Ok(shared);
-        }
-        let shared = self.birth_names(root, key).await?.may_hold();
-        if cache.len() >= REACH_ENTRIES {
-            cache.clear();
-        }
-        cache.insert(root, shared);
-        Ok(shared)
-    }
-
 }
 
 impl BirthEdges for BranchProbes<'_> {
@@ -1136,6 +1048,45 @@ impl BirthEdges for BranchProbes<'_> {
 
     async fn shares(&mut self, root: CatalogRoot, wanted: &BTreeSet<ObjectKey>) -> Result<bool> {
         Ok(self.catalog_matches(root, true, |object| wanted.contains(object)).await?.may_hold())
+    }
+}
+
+/// Passive: what the paged walk for a reader of `object` reads of the store.
+struct PagedReads<'a, 'b> {
+    probes: &'b BranchProbes<'a>,
+    object: &'b ObjectKey,
+    readers: ReachReaders,
+}
+
+impl BirthEdges for PagedReads<'_, '_> {
+    async fn incoming(&self, child: Uuid) -> Result<Option<(Uuid, CatalogRoot)>> { self.probes.incoming(child).await }
+
+    async fn outgoing_page(
+        &self, parent: Uuid, after: Option<&rtdb_blob::ListContinuation>,
+    ) -> Result<(Vec<(Uuid, CatalogRoot)>, Option<rtdb_blob::ListContinuation>)> { self.probes.outgoing_page(parent, after).await }
+
+    /// The walk wants its one object, and the probes keep the names of a catalog for the next one.
+    async fn shares(&mut self, root: CatalogRoot, _: &BTreeSet<ObjectKey>) -> Result<bool> {
+        Ok(self.probes.birth_names(root, self.object).await?.may_hold())
+    }
+}
+
+impl ReaderReads for PagedReads<'_, '_> {
+    async fn roots(&self, database: Uuid) -> Result<(Word, bool)> {
+        let store = self.probes.storage.store().as_ref();
+        refuse_owner_references(store, database).await?;
+        let disposed = CollectionRecords::new(store).is_disposed(database).await?;
+        let roots = current_roots_unbounded(store, database, disposed).await?;
+        let word = if roots.unborn { Word::Rootless } else if roots.ended { Word::Ended } else { Word::Rooted };
+        let counted = match self.readers {
+            ReachReaders::OtherThan(excluded) if database == excluded => Some(&roots.fork_pins),
+            ReachReaders::Live if disposed => None,
+            _ => Some(&roots.cut.live),
+        };
+        for &root in counted.into_iter().flatten() {
+            if self.probes.catalog_contains(root, self.object).await? { return Ok((word, true)); }
+        }
+        Ok((word, false))
     }
 }
 

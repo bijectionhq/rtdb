@@ -220,7 +220,7 @@ What each row rests on, in the order of the table. A contract is Verus on the fu
 * **Contract with one part read, three rows.**
   * Records that a receipt reads: the pack at a position comes from the segment that was installed there.
   * A restore point, a pin or a hold: the floor never passes a hold.
-  * A page, a file or a catalog object: a whole walk returned every name of its root, and `walk_closure`, which answers for a lineage too large for `reach`, has no contract.
+  * A page, a file or a catalog object: a whole walk returned every name of its root, and both `reach` and `reader_of`, the paged walk of a lineage too large for it, settle only by `reading_order::onward`. That a walk names every birth whose catalog shares the file is read.
 * **Read, one row:** a pack of the archive. `whole_prefix` and `answering` have contracts. `evidence_bound`, which joins them to the packs and their last times, has none.
 * **Nothing:** no row.
 

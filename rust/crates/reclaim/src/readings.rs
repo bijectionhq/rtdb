@@ -17,41 +17,87 @@ pub struct StillChanging {
     pub database: Uuid,
 }
 
-/// Active: the last reading of each visited database, and whom each list of births names.
+/// Who shares an object of the walk with a database, by the birth catalog between them. One that was read already may be named
+/// whatever the catalog says.
+#[derive(Clone, Debug, Default)]
+pub struct Relatives {
+    /// The owner of the catalog that the database was born on.
+    pub parent: Option<Uuid>,
+    pub children: Vec<Uuid>,
+}
+
+/// Active: the databases that a walk found, with the last reading of each and the births between them.
 #[derive(Debug, Default)]
 pub struct Readings {
+    /// The place of each database in `members` and `readings`.
     ids: BTreeMap<Uuid, usize>,
     members: Vec<Uuid>,
-    readings: Vec<Reading>,
-    named: BTreeSet<(usize, Uuid)>,
+    /// `None` until the database is read.
+    readings: Vec<Option<Reading>>,
+    /// The owner and the child of each birth.
+    births: BTreeSet<(usize, usize)>,
+    /// The places that [`Self::unread`] did not hand out yet.
+    pending: Vec<usize>,
+    read: usize,
     rounds: usize,
 }
 
 impl Readings {
-    pub fn contains(&self, member: Uuid) -> bool { self.ids.contains_key(&member) }
+    /// A walk that visits `starts` and everyone whom their births lead to.
+    pub fn of(starts: impl IntoIterator<Item = Uuid>) -> Self {
+        let mut readings = Self::default();
+        for start in starts { readings.place(start); }
+        readings
+    }
 
-    pub fn len(&self) -> usize { self.members.len() }
+    /// Whether `member` was read.
+    pub fn contains(&self, member: Uuid) -> bool { self.reading(member).is_some() }
 
-    pub fn is_empty(&self) -> bool { self.members.is_empty() }
+    /// How many databases were read.
+    pub fn len(&self) -> usize { self.read }
 
-    /// Records `member`, or replaces its reading. `children` are those its list names. One that the walk never visits may be
-    /// left out.
-    pub fn record(&mut self, member: Uuid, reading: Reading, children: impl IntoIterator<Item = Uuid>) {
-        let id = *self.ids.entry(member).or_insert(self.members.len());
-        match self.readings.get_mut(id) {
-            Some(last) => *last = reading,
-            None => {
-                self.members.push(member);
-                self.readings.push(reading);
-            }
+    pub fn is_empty(&self) -> bool { self.read == 0 }
+
+    fn reading(&self, member: Uuid) -> Option<Reading> { self.ids.get(&member).and_then(|&id| self.readings[id]) }
+
+    fn place(&mut self, database: Uuid) -> usize {
+        *self.ids.entry(database).or_insert_with(|| {
+            let id = self.members.len();
+            self.members.push(database);
+            self.readings.push(None);
+            self.pending.push(id);
+            id
+        })
+    }
+
+    /// The next database to read for the first time. A walk needs no list of its own: whom it forgot, [`Self::next_round`]
+    /// still names.
+    pub fn unread(&mut self) -> Option<Uuid> {
+        while let Some(id) = self.pending.pop() {
+            if self.readings[id].is_none() { return Some(self.members[id]); }
         }
-        self.named.extend(children.into_iter().map(|child| (id, child)));
+        None
+    }
+
+    /// Records `member`, or replaces its reading. `relatives` were read with the births of `reading`.
+    pub fn record(&mut self, member: Uuid, reading: Reading, relatives: Relatives) {
+        let id = self.place(member);
+        if self.readings[id].replace(reading).is_none() { self.read += 1; }
+        if let Some(parent) = relatives.parent {
+            let owner = self.place(parent);
+            self.births.insert((owner, id));
+        }
+        for child in relatives.children {
+            let child = self.place(child);
+            self.births.insert((id, child));
+        }
     }
 
     /// Records that the births of a visited `member` were listed again.
-    pub(crate) fn relist<T>(&mut self, member: Uuid, births: &Dated<T>, children: impl IntoIterator<Item = Uuid>) {
-        if let Some(&reading) = self.ids.get(&member).and_then(|&id| self.readings.get(id)) {
-            self.record(member, Reading { list: births.since(), listed: births.answered(), ..reading }, children);
+    pub(crate) fn relist(&mut self, member: Uuid, relatives: Dated<Relatives>) {
+        if let Some(reading) = self.reading(member) {
+            let reading = Reading { list: relatives.since(), listed: relatives.answered(), ..reading };
+            self.record(member, reading, relatives.into_value());
         }
     }
 
@@ -65,15 +111,15 @@ impl Readings {
         Ok(again)
     }
 
-    /// What the readings so far ask for ([`reading_order::again`]). It names each database once.
+    /// What the readings so far ask for ([`reading_order::onward`]). It names each database once.
     pub(crate) fn again(&self) -> Again<Uuid> {
-        let named: Vec<_> = self.named.iter()
-            .filter_map(|&(owner, child)| self.ids.get(&child).map(|&child| Named { owner, child })).collect();
+        let named: Vec<_> = self.births.iter().map(|&(owner, child)| Named { owner, child }).collect();
         let members = |due: Vec<usize>| {
             due.into_iter().collect::<BTreeSet<_>>().into_iter().map(|id| self.members[id]).collect()
         };
-        match reading_order::again(&self.readings, &named) {
+        match reading_order::onward(&self.readings, &named) {
             Again::Settled => Again::Settled,
+            Again::Visit(due) => Again::Visit(members(due)),
             Again::List(due) => Again::List(members(due)),
             Again::Read(due) => Again::Read(members(due)),
         }

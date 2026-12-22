@@ -27,6 +27,7 @@
   ],
   "required_functions": {
     "proof::reading_order::again": "rust/crates/reclaim/src/reading_order.rs",
+    "proof::reading_order::onward": "rust/crates/reclaim/src/reading_order.rs",
     "proof::unneeded::Unneeded::decide": "rust/crates/reclaim/src/unneeded.rs",
     "proof::unneeded::Unneeded::database": "rust/crates/reclaim/src/unneeded.rs",
     "proof::unneeded::Unneeded::object": "rust/crates/reclaim/src/unneeded.rs",
@@ -152,6 +153,23 @@
         {
           "file": "rust/crates/reclaim/src/reading_order.rs",
           "function": "again",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_database_that_a_birth_names_is_not_visited": {
+      "defect": "A walk settles although it never read a database that one of its births names.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/reading_order.rs",
+          "find": "None => due.push(index),",
+          "replace": "None => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/reading_order.rs",
+          "function": "onward",
           "category": "invariant not satisfied at end of loop body"
         }
       ]

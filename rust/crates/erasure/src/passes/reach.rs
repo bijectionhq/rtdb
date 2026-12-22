@@ -2,15 +2,18 @@
 //!
 //! Object reachability for collection is decided by the pure `rtdb-reclaim` kernel ([`rtdb_reclaim::reach`],
 //! [`rtdb_reclaim::decide_object_removal`], [`rtdb_reclaim::kept_answered_by_owner`]) over the evidence the collection
-//! pass projects. This walk finds which members' catalogs an erase must read, and the pure [`rtdb_reclaim::OutsideWalk`]
-//! decides from their answers what it may puncture.
+//! pass projects. Two walks read as they go. [`outside_scope`] finds which members' catalogs an erase must read, and the pure
+//! [`rtdb_reclaim::OutsideWalk`] decides from their answers what it may puncture. [`reader_of`] looks for a reader of one file
+//! in a family that is too large to project. Whom either visits, and in which order, the pure [`rtdb_reclaim::Readings`] says.
 
 use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
 use rtdb_blob::{Dated, ListContinuation, key::ObjectKey};
 use rtdb_lineage::lineage::{MAX_CLOSURE_MEMBERS, REACH_ENTRIES, reach_limit};
 pub use rtdb_reclaim::CatalogRoot;
-use rtdb_reclaim::{BirthUnderWay, OutsideMember, OutsideStep, OutsideWalk, PunctureScope, Relatives, StillChanging, Visited};
+use rtdb_reclaim::{
+    Again, BirthUnderWay, OutsideMember, OutsideStep, OutsideWalk, PunctureScope, Reading, Readings, Relatives, StillChanging, Word,
+};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -32,6 +35,36 @@ pub(crate) trait OutsideReads: BirthEdges {
     fn member(&self, database: Uuid) -> impl Future<Output = Result<OutsideMember>> + Send;
 }
 
+/// What a walk for a reader of one object reads of the databases that it visits ([`reader_of`]).
+pub(crate) trait ReaderReads: BirthEdges {
+    /// What the roots of `database` say of it, and whether one of them that counts names the object.
+    fn roots(&self, database: Uuid) -> impl Future<Output = Result<(Word, bool)>> + Send;
+}
+
+/// The first database from `start`, over the births whose catalogs share `object`, that reads it. It refuses a family of more
+/// than [`MAX_CLOSURE_MEMBERS`] and one that changes in every round, so nobody is left out in silence.
+pub(crate) async fn reader_of(reads: &mut impl ReaderReads, start: Uuid, object: &ObjectKey) -> Result<Option<Uuid>> {
+    let wanted = BTreeSet::from([object.clone()]);
+    let mut readings = Readings::of([start]);
+    let mut probed = BTreeMap::new();
+    let mut due = Vec::new();
+    loop {
+        let Some(member) = readings.unread().or_else(|| due.pop()) else {
+            match readings.next_round().map_err(still_changing)? {
+                Again::Settled => return Ok(None),
+                Again::Visit(members) | Again::List(members) | Again::Read(members) => due = members,
+            }
+            continue;
+        };
+        if !readings.contains(member) && readings.len() >= MAX_CLOSURE_MEMBERS { return Err(reach_limit()); }
+        let roots = Dated::read(reads.roots(member)).await?;
+        let (word, reads_it) = *roots;
+        if reads_it { return Ok(Some(member)); }
+        let births = Dated::read(relatives(reads, &mut probed, member, &readings, &wanted)).await?;
+        readings.record(member, Reading::of(word, &roots, &births), births.into_value());
+    }
+}
+
 /// Which objects an erase may puncture: those of `wanted` that no database but `inside` reads. A database that may still be
 /// born with one of them refuses the pass, which its timer runs again: its edge or its register is settled by then.
 pub(crate) async fn outside_scope(
@@ -44,7 +77,9 @@ pub(crate) async fn outside_scope(
             OutsideStep::TooMany => return Err(reach_limit()),
             OutsideStep::StillChanging(changing) => return Err(still_changing(changing)),
             OutsideStep::Relist(visited) => {
-                let relatives = Dated::read(relatives(reads, &visited)).await?;
+                let relatives = Dated::read(relatives(
+                    reads, &mut BTreeMap::new(), visited.database(), visited.readings(), visited.wanted(),
+                )).await?;
                 walk = visited.follow(relatives);
                 continue;
             }
@@ -56,7 +91,9 @@ pub(crate) async fn outside_scope(
         } else {
             visit.outside(Dated::read(reads.member(database)).await?)
         }.map_err(birth_under_way)?;
-        let relatives = Dated::read(relatives(reads, &visited)).await?;
+        let relatives = Dated::read(relatives(
+            reads, &mut BTreeMap::new(), visited.database(), visited.readings(), visited.wanted(),
+        )).await?;
         walk = visited.follow(relatives);
     }
 }
@@ -76,22 +113,23 @@ fn birth_under_way(BirthUnderWay { child }: BirthUnderWay) -> Anomaly {
     Anomaly::from_code(crate::errors::ERASE_BIRTH_UNDER_WAY, format!("The birth of {child} is open, and it would read a file of this erase"))
 }
 
-/// The parent and the children of a visited database whose birth catalog shares a wanted object, streaming outgoing birth
-/// references page by page and deduplicating repeated birth-catalog probes within the call.
-async fn relatives(edges: &mut impl BirthEdges, visited: &Visited) -> Result<Relatives> {
-    let mut probed: BTreeMap<CatalogRoot, bool> = BTreeMap::new();
+/// The parent and the children of `database` that were read or whose birth catalog shares an object of `wanted`, streaming
+/// outgoing birth references page by page. `probed` holds the answers of the birth catalogs for the same `wanted`.
+async fn relatives(
+    edges: &mut impl BirthEdges, probed: &mut BTreeMap<CatalogRoot, bool>, database: Uuid, readings: &Readings,
+    wanted: &BTreeSet<ObjectKey>,
+) -> Result<Relatives> {
     let mut relatives = Relatives::default();
-    if let Some((parent, root)) = edges.incoming(visited.database()).await?
-        && !visited.is_seen(parent)
-        && shares_cached(edges, &mut probed, root, visited.wanted()).await?
+    if let Some((parent, root)) = edges.incoming(database).await?
+        && (readings.contains(parent) || shares_cached(edges, probed, root, wanted).await?)
     {
         relatives.parent = Some(parent);
     }
     let mut after = None;
     loop {
-        let (page, next) = edges.outgoing_page(visited.database(), after.as_ref()).await?;
+        let (page, next) = edges.outgoing_page(database, after.as_ref()).await?;
         for (child, root) in page {
-            if !visited.is_seen(child) && shares_cached(edges, &mut probed, root, visited.wanted()).await? {
+            if readings.contains(child) || shares_cached(edges, probed, root, wanted).await? {
                 relatives.children.push(child);
             }
         }
@@ -182,5 +220,53 @@ mod tests {
         assert!(!borne.may_puncture(&file()), "the fork that was born reads the file");
         let refused = scope(false, false, OutsideMember::ReadsNothing).await.unwrap();
         assert!(refused.may_puncture(&file()), "no fork of this birth ever reads it");
+    }
+
+    /// The parent was born on a catalog of the owner and bears a fork from it, so the owner names both. Nobody has a root that
+    /// names the file. While the parent is read the fork is born, or its birth ends.
+    struct Bearing {
+        borne: bool,
+        read: std::sync::Mutex<Vec<Uuid>>,
+    }
+
+    const OWNER: Uuid = Uuid::from_u128(4);
+
+    impl BirthEdges for Bearing {
+        async fn incoming(&self, child: Uuid) -> Result<Option<(Uuid, CatalogRoot)>> {
+            Ok((child != OWNER).then_some((OWNER, (OWNER, 1, [1; 32]))))
+        }
+
+        async fn outgoing_page(
+            &self, parent: Uuid, _: Option<&ListContinuation>,
+        ) -> Result<(Vec<(Uuid, CatalogRoot)>, Option<ListContinuation>)> {
+            let born = [PARENT, FORK].into_iter().filter(|_| parent == OWNER);
+            Ok((born.map(|child| (child, (OWNER, 1, [1; 32]))).collect(), None))
+        }
+
+        async fn shares(&mut self, _: CatalogRoot, wanted: &BTreeSet<ObjectKey>) -> Result<bool> { Ok(wanted.contains(&file())) }
+    }
+
+    impl ReaderReads for Bearing {
+        async fn roots(&self, database: Uuid) -> Result<(Word, bool)> {
+            let mut read = self.read.lock().unwrap();
+            read.push(database);
+            if database != FORK { return Ok((Word::Rooted, false)); }
+            let borne = self.borne && read.contains(&PARENT);
+            Ok((if borne { Word::Rooted } else { Word::Rootless }, borne))
+        }
+    }
+
+    /// The walk starts at the fork, which has no root yet. It comes to the parent over the owner's catalog, and then reads the
+    /// fork again.
+    #[tokio::test]
+    async fn a_paged_walk_reads_a_fork_again_after_the_parent_that_bore_it_meanwhile() {
+        for borne in [true, false] {
+            let mut family = Bearing { borne, read: Default::default() };
+            let reader = reader_of(&mut family, FORK, &file()).await.unwrap();
+            assert_eq!(reader, borne.then_some(FORK));
+            let read = family.read.into_inner().unwrap();
+            assert_eq!((read[0], read.len(), read[read.len() - 1]), (FORK, 4, FORK), "{read:?}");
+            assert_eq!(BTreeSet::from_iter(read), BTreeSet::from([FORK, OWNER, PARENT]));
+        }
     }
 }
