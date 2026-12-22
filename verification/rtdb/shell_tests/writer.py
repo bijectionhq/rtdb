@@ -2420,26 +2420,9 @@ class WriterShellTests(ShellCase):
              "column.uses_byte_keys(&definition.schema).then(|| (column.column.clone(), lower.clone(), upper.clone()))",
              "Some((column.column.clone(), lower.clone(), upper.clone()))"),
             # claim_cut skips check_not_undone
-            ("a claim cut refuses undone bases, foreign databases and versions above v - 1, and uses the retained cut time",
+            ("a claim cut refuses an undone basis before it takes the exact cut",
              "    if basis.database_id() == head.basis.database_id() {\n        meta.check_not_undone(basis.position())?;\n    }\n",
              ""),
-            # accepts a basis from an unrelated shard
-            ("a claim cut refuses undone bases, foreign databases and versions above v - 1, and uses the retained cut time",
-             "let Some(below) = reads.across().filter(|_| basis.database_id() == head.basis.database_id()) else {",
-             "let Some(below) = reads.across() else {"),
-            # accepts a position above v-1
-            ("a claim cut refuses undone bases, foreign databases and versions above v - 1, and uses the retained cut time",
-             "if basis.position() > below {",
-             "if false {"),
-            ("a claim cut refuses undone bases, foreign databases and versions above v - 1, and uses the retained cut time",
-             "if basis.position() > below {",
-             "if basis.position() > below + 1 {"),
-            ("a claim cut refuses undone bases, foreign databases and versions above v - 1, and uses the retained cut time",
-             "let found = reads.cut_time(basis.position())?.map(|time| time.0);",
-             "let found = Some(head.system_time.0);"),
-            ("a claim cut refuses undone bases, foreign databases and versions above v - 1, and uses the retained cut time",
-             "let time = recorded_time(found, basis.position())\n        .ok_or_else(|| unknown(\"No shard's retained batch time establishes the requested cut\"))?;",
-             "let time = found.unwrap_or(i64::MIN);"),
         ):
             self.check_rejected_replacements("funded-clock-range", law, original, (replacement,))
 

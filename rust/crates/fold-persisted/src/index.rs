@@ -291,9 +291,8 @@ pub fn unsectioned<'a>(snapshot: &'a Snapshot, key: &SectionKey) -> Vec<&'a Cata
 
 /// What the signed sections of one owner say of one index at a cut: how many of the files and live segments the cut
 /// reads that hold rows of the index's generation carry its section (`held`), and how many do not (`missing`). The
-/// evidence is the sections alone: a row count, or an empty row result, says nothing of coverage. `owners` is how many
-/// owners' answers the value conjoins (one for one owner's read), so that an activation can tell an omitted owner from a
-/// covered one.
+/// evidence is the sections alone: a row count, or an empty row result, says nothing of coverage. `owners` is one
+/// for an owner's answer, so that an activation can tell no answer from a covered index.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SectionCoverage {
     pub held: u64,
@@ -314,12 +313,6 @@ impl SectionCoverage {
 
     pub fn counts(&self) -> rtdb_index::lifecycle::SectionCoverage {
         rtdb_index::lifecycle::SectionCoverage { held: self.held, missing: self.missing, owners: self.owners }
-    }
-
-    /// The conjunction of two owners' answers at one basis: covered only where both are, never where one is left out.
-    pub fn and(&self, other: Self) -> Self {
-        Self { held: self.held.saturating_add(other.held), missing: self.missing.saturating_add(other.missing),
-            owners: self.owners.saturating_add(other.owners), stalled: self.stalled.clone().or(other.stalled) }
     }
 }
 
@@ -1013,17 +1006,13 @@ mod tests {
         assert!(!repairable(&StorageError::PermissionDenied { key: "section".into(), message: "no read access".into() }));
     }
 
-    /// SHARD-v2 ix-guard: coverage is a conjunction over every owner. A missing section on one owner uncovers the
-    /// whole, and an answer of no owner covers nothing, whatever sections it counts.
+    /// A missing section uncovers the index, and an answer of no owner covers nothing, whatever sections it counts.
     #[test]
-    fn section_coverage_is_a_conjunction_and_an_empty_answer_covers_nothing() {
+    fn a_missing_section_uncovers_the_index_and_an_empty_answer_covers_nothing() {
         let covered = SectionCoverage { held: 2, missing: 0, owners: 1, stalled: None };
         let lacking = SectionCoverage { held: 0, missing: 1, owners: 1, stalled: None };
         assert!(covered.complete());
-        assert!(covered.and(covered.clone()).complete());
-        assert!(!covered.and(lacking).complete());
-        assert!(!SectionCoverage { held: 0, missing: 1, owners: 1, stalled: None }.and(covered.clone()).complete());
-        assert_eq!(covered.and(covered.clone()).owners, 2);
+        assert!(!lacking.complete());
         assert!(!SectionCoverage { held: 9, missing: 0, owners: 0, stalled: None }.complete(), "sections counted by no owner prove nothing");
     }
 

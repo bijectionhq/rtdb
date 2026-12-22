@@ -1220,12 +1220,10 @@ fn only_erasure_effects_leave_a_suspension_unbroken() {
 }
 
 
-/// SHARD-v1 §13 A4: a claim's basis above the head is refused unless the reads span shards, and then only at or below
-/// the version below the decision's, of this database. `exact` itself still refuses every basis above the head, though
-/// the batch-time lookup would answer one with the head's time. A basis an in-place restore undid is refused on every
-/// path, a shard that restored only its global replica included (review counterexample 2).
+/// A claim's basis past the last applied version is refused, though the batch-time lookup would answer one with the
+/// head's time. A basis that an in-place restore undid is refused.
 #[tokio::test]
-async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decision() -> Result<()> {
+async fn a_claim_basis_past_the_applied_version_or_undone_is_refused() -> Result<()> {
     use std::collections::BTreeSet;
     use rtdb_fold_persisted::{history::RestoreRecord, persisted::ReadKey};
 
@@ -1253,34 +1251,20 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     assert_eq!(state::claim_cut(&head.meta, &prefix, cut, basis(10))?, Cut { basis: basis(10), system_time: cut.system_time });
     assert_eq!(state::claim_cut(&head.meta, &prefix, cut, basis(12)).unwrap_err().code.name, "rtdb/unknown-basis");
     let future = [10, 12, u64::MAX];
-    let keys: BTreeSet<ReadKey> = [7].into_iter().chain(future).map(|pos| ReadKey::BatchTime { pos })
-        .chain([5, 7, 10].map(|pos| ReadKey::CutTime { pos })).collect();
+    let keys: BTreeSet<ReadKey> = [5, 7].into_iter().chain(future).map(|pos| ReadKey::BatchTime { pos }).collect();
     let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
     let mut admission = rtdb_catalog::Admission::read(&budget).unwrap();
-    let mut prefetched = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, cut, &mut admission).await?;
-    {
-        // N = 1: one shard's reads. The lookup answers every future position with the head's time; no claim takes it.
-        let reads = db_writer::Reads::new(&prefetched, &head);
-        assert_eq!(reads.batch_time(u64::MAX)?, Some(Timestamp(20)));
-        for position in future {
-            assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(position)).unwrap_err().code.name, "rtdb/unknown-basis", "{position}");
-            assert_eq!(state::exact(&reads, cut, basis(position)).unwrap_err().code.name, "rtdb/unknown-basis", "{position}");
-        }
-        assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(7))?.system_time, Timestamp(10));
-    }
-    // Read across shards for a decision at 12: a basis at 10 is below it, at the newest batch time of every shard
-    // read; 12 and above are not yet decided.
-    prefetched.read_across(11);
+    let prefetched = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, cut, &mut admission).await?;
     let reads = db_writer::Reads::new(&prefetched, &head);
-    assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(10))?, Cut { basis: basis(10), system_time: Timestamp(20) });
-    for position in [12, u64::MAX] {
+    assert_eq!(reads.batch_time(u64::MAX)?, Some(Timestamp(20)));
+    for position in future {
         assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(position)).unwrap_err().code.name, "rtdb/unknown-basis", "{position}");
+        assert_eq!(state::exact(&reads, cut, basis(position)).unwrap_err().code.name, "rtdb/unknown-basis", "{position}");
     }
+    assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(7))?.system_time, Timestamp(10));
     let mut other = database_id;
     other[0] ^= 0xff;
     assert_eq!(state::claim_cut(&head.meta, &reads, cut, Basis::new(other, 10)).unwrap_err().code.name, "rtdb/unknown-basis");
-    // `exact` and every caller of it but a claim refuse a basis above the head as before.
-    assert_eq!(state::exact(&reads, cut, basis(10)).unwrap_err().code.name, "rtdb/unknown-basis");
 
     let restored = head.meta.restored(RestoreRecord {
         position: 5, cap: Timestamp(10), marker_commit: Some(Timestamp(1_010)), at: 11, through: 10, root: [0; 32], kept: None, scope_change: None, previous_marker: None,

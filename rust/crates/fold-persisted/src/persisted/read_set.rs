@@ -64,7 +64,6 @@ pub struct ReadSet {
     clearance_seeds: BTreeMap<(TableRef, CountRange), ClearanceSection>,
     receipts: BTreeMap<slot::Slot<rtdb_value::id::Place>, ReceiptRead>,
     batch_times: BTreeMap<u64, Option<Timestamp>>,
-    cut_times: BTreeMap<u64, Option<Timestamp>>,
     coverages: BTreeMap<(TableRef, [u8; 32], u64), crate::index::SectionCoverage>,
     /// The anchor table rows read (SHARD-v2 §5.1 K2), each as the owner of its cell held it; `None` where it holds none.
     anchors: BTreeMap<rtdb_value::unit_digest::UnitAnchorKey, Option<crate::history::UnitAnchor>>,
@@ -74,9 +73,6 @@ pub struct ReadSet {
     settled_deadlines: BTreeMap<uuid::Uuid, Option<Armed>>,
     reaction_layouts: BTreeMap<uuid::Uuid, (rtdb_value::hash::Digest, rtdb_typed::changes::lanes::Layout)>,
     reaction_keys: Option<DeclaredReactionKeys>,
-    /// Set when the set reads across shards for a decision at `below + 1` (SHARD-v1 §6.3 step 3): every other shard it
-    /// adopted was read complete through `below`, and every cut time on every shard.
-    across: Option<u64>,
     account: Account,
 }
 
@@ -87,8 +83,8 @@ impl From<Cut> for ReadSet {
 impl ReadSet {
     fn new(cut: Cut) -> Self {
         Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), counted: BTreeMap::new(), receipts: BTreeMap::new(),
-            batch_times: BTreeMap::new(), cut_times: BTreeMap::new(), coverages: BTreeMap::new(), anchors: BTreeMap::new(),
-            markers: BTreeMap::new(), binding_premises: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, reaction_layouts: BTreeMap::new(), across: None, account: Account::EMPTY,
+            batch_times: BTreeMap::new(), coverages: BTreeMap::new(), anchors: BTreeMap::new(),
+            markers: BTreeMap::new(), binding_premises: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, reaction_layouts: BTreeMap::new(), account: Account::EMPTY,
             clearance: BTreeMap::new(), clearance_seeds: BTreeMap::new() }
     }
 
@@ -98,15 +94,6 @@ impl ReadSet {
 
     /// Whether every round read far enough back for this request.
     pub fn covers_valid_from(&self, requested: Timestamp) -> bool { self.account.covers(requested) }
-
-    /// Marks the set as read across shards for a decision at `below + 1` (SHARD-v1 §6.3 step 3): the reader read every
-    /// other shard complete through `below`, and every [`ReadKey::CutTime`] on every shard, whose times
-    /// [`ReadSet::adopt`] keeps the newest of.
-    pub fn read_across(&mut self, below: u64) { self.across = Some(below); }
-
-    /// The version below the decision's every other shard was read complete through, `None` for a set of one shard's
-    /// reads: at N = 1, and on a shard writer without peers.
-    pub fn across(&self) -> Option<u64> { self.across }
 
     /// The bytes this read set charged to its admission.
     pub fn bytes(&self) -> usize { self.account.bytes }
@@ -170,7 +157,6 @@ impl ReadSet {
             }
             ReadKey::Receipt { anchor, namespace, key } => slot::probe(&self.receipts, *anchor, *namespace, key).is_ok(),
             ReadKey::BatchTime { pos } => self.batch_times.contains_key(pos),
-            ReadKey::CutTime { pos } => self.cut_times.contains_key(pos),
             ReadKey::Coverage { table, identity, generation } => self.coverages.contains_key(&(table.clone(), *identity, *generation)),
             ReadKey::Anchor { unit } => self.anchors.contains_key(unit),
             ReadKey::Marker { unit, cell } => self.markers.contains_key(&(*unit, *cell)),
@@ -206,97 +192,15 @@ impl ReadSet {
         self.clearance_seeds.extend(other.clearance_seeds);
         self.receipts.extend(other.receipts);
         self.batch_times.extend(other.batch_times);
-        self.cut_times.extend(other.cut_times);
         self.coverages.extend(other.coverages);
         self.anchors.extend(other.anchors);
         self.markers.extend(other.markers);
         self.binding_premises.extend(other.binding_premises);
-        self.across = self.across.or(other.across);
         self.account.absorb(other.account);
         Ok(())
     }
 
-    /// Adds the reads another shard served for a decision of this one (SHARD-v1 §6.3 step 3): each was fetched on that
-    /// shard at its own cut, exactly at the version below the decision's, so its cut is not this set's. A row lies on
-    /// one shard, so a point, a receipt and a batch time one shard served is that shard's alone and a found one is kept
-    /// over a missing one; a range that spans shards merges by key, and a count sums each shard's rows. The size of the
-    /// largest group cannot be summed shard by shard, so a second shard's is refused. A cut time is each shard's newest
-    /// batch at or below the position, and the database's is the newest of them (V1: a later version took a later time).
-    pub fn adopt(&mut self, other: ReadSet) -> Result<()> {
-        for (key, events) in other.points {
-            let kept = self.points.entry(key).or_default();
-            if kept.is_empty() { *kept = events; }
-        }
-        for (key, entries) in other.ranges {
-            let merged = self.ranges.entry(key).or_default();
-            merged.extend(entries);
-            merged.sort_by(|left, right| left.0.cmp(&right.0));
-            merged.dedup_by(|later, earlier| later.0 == earlier.0);
-        }
-        for (key, entries) in other.seeks {
-            let merged = self.seeks.entry(key).or_default();
-            merged.extend(entries);
-            merged.sort_by(|left, right| left.0.cmp(&right.0));
-            merged.dedup_by(|later, earlier| later.0 == earlier.0);
-        }
-        for ((table, range), count) in other.counts {
-            if matches!(range, CountRange::LargestGroup { .. }) && self.counts.contains_key(&(table.clone(), range.clone())) {
-                return Err(Anomaly::from_code(crate::errors::CROSS_SHARD,
-                    "The size of the largest group of a count constraint spanning shards cannot be summed shard by shard"));
-            }
-            let summed = self.counts.entry((table, range)).or_default();
-            *summed = summed.saturating_add(count);
-        }
-        for (key, counted) in other.counted {
-            self.counted.entry(key).or_default().union(counted);
-        }
-        for (key, support) in other.clearance {
-            let held = self.clearance.entry(key).or_default();
-            let overflow = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Total clearance exceeds the count domain");
-            held.presence = held.presence.checked_add(support.presence).ok_or_else(overflow)?;
-            held.support = held.support.checked_add(support.support).ok_or_else(overflow)?;
-        }
-        for (key, mut receipt) in other.receipts {
-            self.receipts.entry(key).and_modify(|kept| {
-                if kept.visible().is_none() {
-                    std::mem::swap(kept, &mut receipt);
-                }
-            }).or_insert(receipt);
-        }
-        for (pos, time) in other.batch_times {
-            self.batch_times.entry(pos).or_insert(time);
-        }
-        for (pos, time) in other.cut_times {
-            let kept = self.cut_times.entry(pos).or_insert(time);
-            *kept = (*kept).max(time);
-        }
-        // Coverage is a conjunction over every owner read at the basis: an owner's missing section makes the whole
-        // missing, and the owners answered are summed so that an omitted owner is seen as one ([`SectionCoverage::and`]).
-        for (key, coverage) in other.coverages {
-            let joined = match self.coverages.get(&key) {
-                Some(kept) => kept.and(coverage),
-                None => coverage,
-            };
-            self.coverages.insert(key, joined);
-        }
-        // An anchor row lies at the one owner of its cell, so a row one shard served is kept over another's absence; a marker
-        // is the answer of the one owner of its cell, so either answer that holds it holds it.
-        for (unit, anchor) in other.anchors {
-            let kept = self.anchors.entry(unit).or_insert(None);
-            if kept.is_none() {
-                *kept = anchor;
-            }
-        }
-        for (key, marked) in other.markers {
-            *self.markers.entry(key).or_insert(false) |= marked;
-        }
-        self.binding_premises.extend(other.binding_premises);
-        self.account.absorb(other.account);
-        Ok(())
-    }
-
-    /// What the owners read for `key` say of the sections of the index of projection `identity` of `table` under
-    /// `generation`: one owner's answer, or the conjunction of every owner's once the set adopted the others.
+    /// What the signed sections say of the index of projection `identity` of `table` under `generation`.
     pub fn coverage(&self, table: &TableRef, identity: &[u8; 32], generation: u64) -> Result<crate::index::SectionCoverage> {
         self.coverages.get(&(table.clone(), *identity, generation)).cloned().ok_or_else(miss)
     }
@@ -328,11 +232,6 @@ impl ReadSet {
 
     pub fn batch_time(&self, pos: u64) -> Result<Option<Timestamp>> {
         self.batch_times.get(&pos).copied().ok_or_else(miss)
-    }
-
-    /// The newest batch time at or below `pos` on every shard the set read it on ([`ReadKey::CutTime`]).
-    pub fn cut_time(&self, pos: u64) -> Result<Option<Timestamp>> {
-        self.cut_times.get(&pos).copied().ok_or_else(miss)
     }
 
     /// Every event of the entity `iid` in `table`, newest first.

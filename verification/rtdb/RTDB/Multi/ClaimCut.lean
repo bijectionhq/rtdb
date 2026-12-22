@@ -19,9 +19,6 @@ Production correspondence: the link area `claim_cut` proves `source` and `record
 (`rust/crates/tx/src/transact/state.rs`) and the claim checks are bound in `shells/funded-clock-range.json`. What the opened
 history answers is `trailing`, left open here.
 
-`claim_cut` also holds an arm for reads across the shards of one database. One database has one log and no production
-caller asks for such reads, so the arm is not modelled.
-
 Positions are naturals, times integers; `Timestamp::MIN` is `timeMin`.
 -/
 

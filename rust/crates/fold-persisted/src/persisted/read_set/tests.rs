@@ -284,49 +284,13 @@ fn refreshed_clearance_replaces_the_snapshot_verdict() -> Result<()> {
 }
 
 #[test]
-fn clearance_adopts_presence_and_support_at_the_same_cut() -> Result<()> {
+fn a_coverage_read_answers_only_the_generation_it_read() {
     let table = TableRef::new("app", "parts");
-    let range = CountRange::TotalClearance {
-        identity: [7; 32], generation: 3, scope: b"one".to_vec(), token: [8; 32], at: Timestamp(10),
-    };
-    let read = |presence, support| {
-        let mut set = read_at(5);
-        set.clearance.insert((table.clone(), range.clone()), GroupSupport { presence, support });
-        set
-    };
-    let mut covered = read(2, 2);
-    covered.adopt(read(0, 0))?;
-    assert!(covered.clearance(&table, &range)?.clears());
-    covered.adopt(read(3, 2))?;
-    assert_eq!(covered.clearance(&table, &range)?, GroupSupport { presence: 5, support: 4 });
-    assert!(!covered.clearance(&table, &range)?.clears());
-    Ok(())
-}
-
-/// SHARD-v2 ix-guard: the coverage of a placed table's index is the conjunction of every owner's answer at the
-/// basis. One owner lacking a section makes the whole lack it, and the owners adopted are counted, so a caller
-/// holding the number it asked sees an omitted owner.
-#[test]
-fn adopted_coverage_is_the_conjunction_of_every_owner_and_counts_the_owners_that_answered() {
-    use crate::index::SectionCoverage;
-    let table = TableRef::new("app", "parts");
-    let covered = SectionCoverage { held: 2, missing: 0, owners: 1, stalled: None };
-    let lacking = SectionCoverage { held: 1, missing: 1, owners: 1, stalled: None };
-
-    let mut both = coverage_read(5, covered.clone());
-    both.adopt(coverage_read(5, covered.clone())).unwrap();
-    let joined = both.coverage(&table, &[7; 32], 3).unwrap();
-    assert!(joined.complete() && joined.owners == 2, "two covered owners cover");
-
-    let mut one_lacks = coverage_read(5, covered.clone());
-    one_lacks.adopt(coverage_read(5, lacking)).unwrap();
-    let joined = one_lacks.coverage(&table, &[7; 32], 3).unwrap();
-    assert!(!joined.complete() && joined.owners == 2, "an owner without its section uncovers the table");
-
-    let alone = coverage_read(5, covered.clone());
-    assert_eq!(alone.coverage(&table, &[7; 32], 3).unwrap().owners, 1, "an owner left out shows as one answer fewer");
-    assert!(alone.coverage(&table, &[7; 32], 4).is_err(), "a generation not read is a miss, not an answer");
-    assert!(alone.contains(&ReadKey::Coverage { table: table.clone(), identity: [7; 32], generation: 3 }));
+    let covered = crate::index::SectionCoverage { held: 2, missing: 0, owners: 1, stalled: None };
+    let read = coverage_read(5, covered.clone());
+    assert_eq!(read.coverage(&table, &[7; 32], 3).unwrap(), covered);
+    assert!(read.coverage(&table, &[7; 32], 4).is_err(), "a generation not read is a miss, not an answer");
+    assert!(read.contains(&ReadKey::Coverage { table, identity: [7; 32], generation: 3 }));
 }
 
 #[test]
@@ -561,11 +525,10 @@ fn a_batch_is_visible_when_one_of_its_labels_is_in_scope() {
     assert!(!labels_meet(Some(&labels(&[b""])), &BTreeSet::new()));
 }
 
-/// P5-09-receipt-dependencies: the rows a count counted are dependencies of the decision's receipt, and a count summed across
-/// shards depends on every shard's counted rows. Negative control: a set whose count kept no rows leaves them out of
+/// P5-09-receipt-dependencies: the rows a count counted are dependencies of the decision's receipt. Negative control: a set whose count kept no rows leaves them out of
 /// `dependencies`, so an erase of a counted row would not redact the receipt.
 #[test]
-fn a_count_is_a_read_of_the_rows_it_counted_on_every_shard() {
+fn a_count_is_a_read_of_the_rows_it_counted() {
     let table = TableRef::new("public", "seats");
     let range = CountRange::Present { columns: vec!["v".into()], valid_at: Some(Timestamp(3)) };
     let units = |unit: &[u8]| StructFields::from([
@@ -591,13 +554,6 @@ fn a_count_is_a_read_of_the_rows_it_counted_on_every_shard() {
     assert!(set.dependencies().is_empty(), "negative control: a count without its rows depends on none");
     set.counted.insert((table.clone(), range.clone()), counted(1, &b"u1"[..]));
     assert_eq!(set.dependencies(), entries(&[(1, &b"u1"[..])]));
-
-    let mut other = read_at(4);
-    other.counts.insert((table.clone(), range.clone()), 1);
-    other.counted.insert((table.clone(), range.clone()), counted(2, &b"u2"[..]));
-    set.adopt(other).unwrap();
-    assert_eq!(set.count(&ReadKey::Count { table: table.clone(), range: range.clone() }), Some(2));
-    assert_eq!(set.dependencies(), entries(&[(1, &b"u1"[..]), (2, &b"u2"[..])]), "a summed count depends on every shard's rows");
 
     let mut receipts = Counted::default();
     receipts.extend_events(&receipts_table(), &[row(2, b"r")]);

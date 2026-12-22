@@ -1130,7 +1130,6 @@ The shell checks are source bindings and do not establish codec or Rust refineme
   - the selected lifecycle joins both checked floor sources
   - the placed writer checks both floors on the registered source
   - a placed loss successor checks its final cut before composing the birth
-- `claim-across`
   - a claim's cut time is read on every placed shard, home and the decider
   - a placed row's point is read on the shard owning its cell
   - a decision across shards reads every other shard at the version below its own and merges the reads

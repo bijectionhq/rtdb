@@ -2496,7 +2496,6 @@ verification/rtdb/shells/certified-read-index.json	-	shell	keep	r-w11-adapter	a 
 verification/rtdb/shells/change-feed.json	-	shell	keep	r-w11-adapter	witness capture, deadline scheduling, regression refusal and earliest positioned frontier [rtdb-adapter-server, rtdb-database, rtdb-index-witness, rtdb-typed-memory, rtdb-history, rtdb-writer, rtdb-session, rtdb-adapter-api, rtdb-format, rtdb-native-api]	design	active
 verification/rtdb/shells/change-scan.json	-	shell	keep	r-shard-xact	a page resumes strictly after the last event it returned, inside a commit as at its edge (SHARD-v2 R61) [rtdb-shard]	design	active
 verification/rtdb/shells/child-floor-is-birth.json	-	shell	keep	r-shard-xact	a placed member refuses a cut below its birth [rtdb-fold-persisted, rtdb-cell]	design	active
-verification/rtdb/shells/claim-across.json	-	shell	keep	r-shard-xact	a claim's cut time is read on every placed shard, home and the decider [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/collector.json	-	shell	keep	r-w3-reclaim	collection key decode refuses keys of another database [rtdb-erasure, rtdb-unit-store]	design	active
 verification/rtdb/shells/completeness-cache-proves-or-asks.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/condemned-holder-slots.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

@@ -25,8 +25,6 @@ impl Counted {
         }
     }
 
-    pub(super) fn union(&mut self, other: Counted) { self.0.extend(other.0); }
-
     pub(super) fn dependencies(&self) -> &Dependencies { &self.0 }
 }
 

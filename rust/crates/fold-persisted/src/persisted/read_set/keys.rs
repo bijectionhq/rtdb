@@ -18,10 +18,6 @@ pub enum ReadKey {
     Receipt { anchor: rtdb_value::id::Place, namespace: Option<[u8; 32]>, key: Vec<u8> },
     /// The system time of the last batch at or below `pos`.
     BatchTime { pos: u64 },
-    /// The system time of the database's cut at `pos`, which a claim's basis names (SHARD-v1 §13 A4): the last batch at
-    /// or below `pos` on each shard the read reaches. One shard's is its [`ReadKey::BatchTime`]; reads across shards
-    /// read it on every shard and keep the newest ([`ReadSet::adopt`]).
-    CutTime { pos: u64 },
     /// Whether the owner's signed sections cover the index of projection `identity` of `table` under `generation` at the
     /// cut (SHARD-v2 ix-guard, round-27 E4): every live file and every live segment, unflushed ones included, that holds
     /// rows of that generation carries the index's section. The answer is the sections' own
@@ -43,7 +39,7 @@ impl ReadKey {
         match self {
             Self::Point { table, .. } | Self::Range { table, .. } | Self::Seek { table, .. } | Self::Count { table, .. } | Self::Coverage { table, .. } => Some(table.clone()),
             Self::Receipt { .. } => Some(receipts_table()),
-            Self::BatchTime { .. } | Self::CutTime { .. } => Some(batches_table()),
+            Self::BatchTime { .. } => Some(batches_table()),
             Self::Anchor { .. } | Self::Marker { .. } | Self::BindingPremise { .. } => None,
         }
     }

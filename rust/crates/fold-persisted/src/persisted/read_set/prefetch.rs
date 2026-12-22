@@ -132,10 +132,6 @@ pub async fn prefetch_from(
                 let time = reader.batch_time(head, *pos, &mut |event| charge.event(event)).await?;
                 set.batch_times.insert(*pos, time);
             }
-            ReadKey::CutTime { pos } => {
-                let time = reader.batch_time(head, *pos, &mut |event| charge.event(event)).await?;
-                set.cut_times.insert(*pos, time);
-            }
             ReadKey::Coverage { table, identity, generation } => {
                 // Read from the signed sections alone, files and live segments, at the cut: no row is read.
                 let section = SectionKey { table: table.clone(), identity: *identity, generation: *generation };

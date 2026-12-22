@@ -271,7 +271,6 @@ impl FootprintIndex {
             || !reads.markers.is_empty()
             || !reads.binding_premises.is_empty()
             || reads.batch_times.keys().any(|pos| *pos > snapshot)
-            || reads.cut_times.keys().any(|pos| *pos > snapshot)
         {
             return false;
         }
@@ -349,7 +348,7 @@ impl ReadSet {
                     let Some(receipt) = self.receipts.get(&(*anchor, *namespace, key.clone())) else { continue };
                     (receipts_table(), receipt.iid)
                 }
-                ReadKey::Count { .. } | ReadKey::Coverage { .. } | ReadKey::BatchTime { .. } | ReadKey::CutTime { .. }
+                ReadKey::Count { .. } | ReadKey::Coverage { .. } | ReadKey::BatchTime { .. }
                 | ReadKey::Anchor { .. } | ReadKey::Marker { .. } | ReadKey::BindingPremise { .. } => continue,
             };
             if let EventSelection::Entities(ids) = selected.entry(table).or_insert_with(|| EventSelection::Entities(BTreeSet::new())) {
@@ -401,7 +400,6 @@ impl ReadSet {
             || !self.markers.is_empty()
             || !self.binding_premises.is_empty()
             || self.batch_times.keys().any(|pos| *pos > snapshot)
-            || self.cut_times.keys().any(|pos| *pos > snapshot)
         {
             return None;
         }
@@ -496,9 +494,6 @@ impl ReadSet {
         for pos in self.batch_times.keys().filter(|pos| **pos > snapshot) {
             touched.insert(ReadKey::BatchTime { pos: *pos });
         }
-        for pos in self.cut_times.keys().filter(|pos| **pos > snapshot) {
-            touched.insert(ReadKey::CutTime { pos: *pos });
-        }
         touched
     }
 
@@ -524,7 +519,6 @@ impl ReadSet {
             || !self.markers.is_empty()
             || !self.binding_premises.is_empty()
             || self.batch_times.keys().any(|pos| *pos > snapshot)
-            || self.cut_times.keys().any(|pos| *pos > snapshot)
         {
             return None;
         }
@@ -665,9 +659,8 @@ impl ReadSet {
                     newest_first(&mut receipt.events);
                     receipt.at = at.system_time;
                 }
-                ReadKey::BatchTime { pos } | ReadKey::CutTime { pos } => {
-                    let times = if matches!(&key, ReadKey::BatchTime { .. }) { &mut self.batch_times } else { &mut self.cut_times };
-                    if let Some(time) = times.get_mut(pos) {
+                ReadKey::BatchTime { pos } => {
+                    if let Some(time) = self.batch_times.get_mut(pos) {
                         *time = staged.iter().rev().map(|write| write.tx_key())
                             .find(|batch| u64::try_from(batch.tx_id.0).is_ok_and(|position| position <= *pos))
                             .map(|batch| batch.system_time).or(*time);

@@ -1827,14 +1827,13 @@ mod tests {
         let mut admission = Admission::read(head.durable().memory()).unwrap();
         let snapshot = head.decision_snapshot().unwrap();
         let pos = snapshot.mark.position + 1;
-        let keys = BTreeSet::from([ReadKey::BatchTime { pos }, ReadKey::CutTime { pos }]);
+        let keys = BTreeSet::from([ReadKey::BatchTime { pos }]);
         let base = prefetch(&snapshot.head, &buffers, &keys, snapshot.head.cut(), &mut admission).await.unwrap();
         decide_at(&mut head, &store, Frame::at(Version(pos)), &delete(&[1; 16])).await.unwrap();
         let staged_head = head.decision_snapshot().unwrap().head;
         let at = staged_head.cut();
         let fresh = prefetch(&staged_head, &buffers, &keys, at, &mut admission).await.unwrap();
         assert_eq!(fresh.batch_time(pos).unwrap(), Some(at.system_time));
-        assert_eq!(fresh.cut_time(pos).unwrap(), Some(at.system_time));
 
         head.acknowledge(pos).unwrap();
         let (written, staged) = head.staged_since(snapshot.mark).unwrap();
@@ -1842,7 +1841,6 @@ mod tests {
         let touched = reads.touched(snapshot.mark.position, &written);
         assert!(reads.bring_forward(touched, &staged, at, staged_head.snapshot().lineage_erasures(), &mut admission).unwrap().is_empty());
         assert_eq!(reads.batch_time(pos).unwrap(), fresh.batch_time(pos).unwrap());
-        assert_eq!(reads.cut_time(pos).unwrap(), fresh.cut_time(pos).unwrap());
     }
 
     #[tokio::test]

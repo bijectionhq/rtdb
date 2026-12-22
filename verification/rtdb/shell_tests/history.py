@@ -2007,13 +2007,6 @@ class HistoryShellTests(ShellCase):
             "pub(super) async fn admit_schemas(&mut self, writer_epoch: AppendAuthority) -> Result<()> {",
             ("pub(super) async fn admit_schemas(&mut self, writer_epoch: AppendAuthority) -> Result<()> {\n        let _ = ShardRecord::Mark { w: 0 };",))
 
-    def test_a_claim_across_shards_reads_its_cut_time_and_points_where_they_lie(self):
-        shell = "claim-across"
-        for law, original, replacement in (
-            ("the shards' cut times merge by max", "*kept = (*kept).max(time);", ""),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-
     def test_shared_batch_time_ports_stay_on_the_version_line(self):
         for law, original, mutant in (
             ("shared time lookup accepts only a logical version",

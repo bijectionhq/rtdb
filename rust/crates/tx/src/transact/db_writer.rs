@@ -412,10 +412,6 @@ impl<'a> Reads<'a> {
         self.set.batch_time(position)
     }
 
-    /// The version below the decision's every other shard was read complete through, where the reads span shards
-    /// ([`ReadSet::across`]).
-    pub(crate) fn across(&self) -> Option<u64> { self.set.across() }
-
     pub(crate) fn reaction_layout(&self, id: uuid::Uuid) -> Option<(rtdb_value::hash::Digest, rtdb_typed::changes::lanes::Layout)> {
         self.set.reaction_layout(id)
     }
@@ -428,19 +424,13 @@ impl<'a> Reads<'a> {
         self.set.deadline_identity(armed)
     }
 
-    /// What the signed sections of every owner of `table` say of the index of projection `identity` under `generation`
-    /// ([`ReadKey::Coverage`]): the conjunction of the owners the read set holds, with how many answered.
+    /// What the signed sections of `table` say of the index of projection `identity` under `generation`
+    /// ([`ReadKey::Coverage`]).
     pub(crate) fn coverage(&self, table: &TableRef, identity: [u8; 32], generation: u64) -> Result<rtdb_fold_persisted::index::SectionCoverage> {
         self.held(ReadKey::Coverage { table: table.clone(), identity, generation })?;
         self.set.coverage(table, &identity, generation)
     }
 
-
-    /// The database's time at `position`: the newest batch at or below it on every shard read ([`ReadKey::CutTime`]).
-    pub(crate) fn cut_time(&self, position: u64) -> Result<Option<Timestamp>> {
-        self.held(ReadKey::CutTime { pos: position })?;
-        self.set.cut_time(position)
-    }
 
     /// The anchor table row of `unit` as the owner of its anchor cell holds it at the decision's predecessor (SHARD-v2 §5.1
     /// K2, [`ReadKey::Anchor`]).

@@ -141,9 +141,6 @@
         "rust/crates/fold-persisted/src/persisted/read_set.rs",
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
-      "require": {
-        "adoption adds both counts from every owner at the predecessor (R85)": "held\\.presence = held\\.presence\\.checked_add\\(support\\.presence\\)\\.ok_or_else\\(overflow\\)\\?;\\s*held\\.support = held\\.support\\.checked_add\\(support\\.support\\)\\.ok_or_else\\(overflow\\)\\?;"
-      },
       "forbid": {
         "hosted clearance never walks signed postings (R85)": "CountRange::TotalClearance \\{ identity, generation, scope, token, at \\} \\} => \\{(?s:(?!\\n            \\}).)*\\.(?:entries|entries_in|in_range|summary_slices)\\("
       }
