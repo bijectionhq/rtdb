@@ -86,6 +86,7 @@ use fork_cap::ForkCap;
 use ledger::RetryIdentity;
 use held::{Held, Records};
 use model::RecordOrder;
+use place::Place;
 use retained::Retained;
 use row_step::RowStep;
 use timestamp::Timestamp;
@@ -97,10 +98,13 @@ verus! {
 // The directory of `RTDB.Core.DecidedOnce`, with its steps. `Run.sound` there proves that any run of them decides each
 // slot once. Each function below runs the production decision and shows that its result is one of the steps.
 
-/// A principal and its key.
+/// What `retained::same_row` compares: a principal, its key and the place where the receipt is anchored. One key under two
+/// anchors is two slots, and this area lets both be decided. In a cell, Control binds a key to one anchor before the writer
+/// sees it (`ControlKeyBirths::bind`), and that is what makes the anchor a function of the key.
 pub struct Slot {
     pub owner: Option<[u8; 32]>,
     pub key: Seq<u8>,
+    pub anchor: Place,
 }
 
 pub open spec fn horizon(slot: Slot) -> Option<Timestamp> {
@@ -181,16 +185,16 @@ fn row_at(same_cut: bool, row: Stored) -> (out: Result<Option<Retained<u64>>, u8
 
 /// `find_receipt_at` answers absence exactly where the slot may be decided. That the row it reads is occupied exactly
 /// when the head shows a receipt of the slot is what the storage read owes (`receipt_visibility`).
-fn lookup(key: &RetryIdentity, owner: Option<[u8; 32]>, held: HeadWitness, same_cut: bool, row: Stored, s: Ghost<State>)
+fn lookup(key: &RetryIdentity, owner: Option<[u8; 32]>, anchor: Place, held: HeadWitness, same_cut: bool, row: Stored, s: Ghost<State>)
     -> (out: Result<Option<Retained<u64>>, u8>)
     requires
         key.valid(),
         held.0 == s@.floor,
-        same_cut ==> row.occupied == shows(s@, Slot { owner, key: key.wire() }),
+        same_cut ==> row.occupied == shows(s@, Slot { owner, key: key.wire(), anchor }),
     ensures
         out == Ok::<Option<Retained<u64>>, u8>(None) ==>
-            decides(s@, Slot { owner, key: key.wire() }, appended(s@, Slot { owner, key: key.wire() })),
-        same_cut && !shows(s@, Slot { owner, key: key.wire() })
+            decides(s@, Slot { owner, key: key.wire(), anchor }, appended(s@, Slot { owner, key: key.wire(), anchor })),
+        same_cut && !shows(s@, Slot { owner, key: key.wire(), anchor })
             && !ledger::reached(ledger::deadline(key.wire()), s@.floor)
             ==> out == Ok::<Option<Retained<u64>>, u8>(None),
 {
@@ -703,7 +707,7 @@ pub open spec fn shown_in_flight(s: State, log: Log, head: nat, end: nat) -> spe
 /// postcondition compares the slot with every entry of the queue. `stage` refuses a slot that the queue holds, and
 /// `retire` removes an entry only when its record is applied, so a decision in flight holds its key until then.
 fn decides_at_its_own_head(
-    held: &Held<Image>, key: &RetryIdentity, owner: Option<[u8; 32]>, same_cut: bool, row: Stored, deciding: bool,
+    held: &Held<Image>, key: &RetryIdentity, owner: Option<[u8; 32]>, anchor: Place, same_cut: bool, row: Stored, deciding: bool,
     s: Ghost<State>, log: Ghost<Log>, end: Ghost<nat>, pending: Ghost<Seq<(nat, Slot)>>,
 ) -> (out: Result<Option<Retained<u64>>, u8>)
     requires
@@ -712,18 +716,18 @@ fn decides_at_its_own_head(
         held.image().cut.basis.version.0 <= end@,
         in_flight(pending@, log@, held.image().cut.basis.version.0 as nat, end@),
         !deciding ==> forall|i: int| 0 <= i < pending@.len() ==>
-            (#[trigger] pending@[i]).1 != (Slot { owner, key: key.wire() }),
-        same_cut && !deciding ==> row.occupied == shows(s@, Slot { owner, key: key.wire() }),
+            (#[trigger] pending@[i]).1 != (Slot { owner, key: key.wire(), anchor }),
+        same_cut && !deciding ==> row.occupied == shows(s@, Slot { owner, key: key.wire(), anchor }),
     ensures
         out == Ok::<Option<Retained<u64>>, u8>(None) ==> judged(
             log@, end@, shown_in_flight(s@, log@, held.image().cut.basis.version.0 as nat, end@), s@.floor,
-            Slot { owner, key: key.wire() },
+            Slot { owner, key: key.wire(), anchor },
         ),
 {
     if deciding { return Err(2); }
-    let out = lookup(key, owner, held.get().witness, same_cut, row, s);
+    let out = lookup(key, owner, anchor, held.get().witness, same_cut, row, s);
     proof {
-        let slot = Slot { owner, key: key.wire() };
+        let slot = Slot { owner, key: key.wire(), anchor };
         let at = held.image().cut.basis.version.0 as nat;
         let present = shown_in_flight(s@, log@, at, end@);
         if out == Ok::<Option<Retained<u64>>, u8>(None) {

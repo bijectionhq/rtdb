@@ -42,9 +42,11 @@ nothing here speaks of it.
 
 The theorems leave the type of a slot open. In production it is the retry key, the receipt namespace of the
 principal, and the place at which the receipt is anchored. A retry of one request names the same anchor,
-because the request carries it. Two different requests of one principal that use one key under two anchors
-have two slots, and both can commit. So "once" is not true of the pair of principal and key alone. Typed
-submissions look for the key at every owner before they decide, which is stricter than this law.
+because the request carries it. Two requests of one principal that use one key under two anchors have two slots,
+and this law lets both commit. So it does not give "once" for the pair of principal and key. In a cell Control gives
+it: it binds the key to one database birth and one anchor before the writer sees the request, and it refuses another
+anchor (`ControlKeyBirths::bind`). A node outside a cell takes no anchor. Both are premises here and are not proved in
+Lean.
 
 Lean was not run on this file.
 -/
