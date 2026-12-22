@@ -1,0 +1,21 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/typed/src/filter.rs"
+      ],
+      "require": {
+        "a row passes a filter only where the verified evaluator says that it is true": "pub fn matches_columns<V: Borrow<Value>>\\(&self, read: &impl Fn\\(&Column\\) -> V\\) -> bool \\{\\s*meaning::decided\\(self, read, true\\)\\s*\\}",
+        "a stored row is tested over its own columns": "pub fn matches\\(&self, row: &Row\\) -> bool \\{\\s*self\\.matches_columns\\(&\\|column\\| column\\.read\\(row\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/filter/leaf.rs"
+      ],
+      "require": {
+        "the evaluator compares values in the canonical order": "fn compare\\(left: &Value, right: &Value\\) -> Ordering \\{ left\\.cmp\\(right\\) \\}\\s*pub\\(super\\) fn contains\\(values: &\\[Value\\], value: &Value\\) -> bool \\{ values\\.contains\\(value\\) \\}"
+      }
+    }
+  ]
+}

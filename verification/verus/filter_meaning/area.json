@@ -1,0 +1,79 @@
+{
+  "summary": "What a filter means over one row. The evaluator that decides which rows a read, a guard or a feed keeps answers exactly the three-valued truth of the filter: each test by the canonical order of its values, unknown beside a null, and And, Or and Not by the connectives of truth.rs. A row is kept only where the filter is true.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "meaning"
+  ],
+  "caller_sources": [
+    "rust/crates/typed/src/filter.rs",
+    "rust/crates/typed/src/filter/leaf.rs",
+    "rust/crates/typed/src/index_projection.rs",
+    "rust/crates/typed/src/seek.rs"
+  ],
+  "required_functions": {
+    "proof::meaning::one_more": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::connectives": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::is_null": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::any_null": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::within": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::each": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::one": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::decided": "rust/crates/typed/src/filter/meaning.rs"
+  },
+  "controls": {
+    "no_match_beside_a_null_is_false": {
+      "defect": "A value that matched nothing is outside a list that holds a null, so NOT IN keeps its row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "matched == want && (matched || !any_null(values))",
+          "replace": "matched == want"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_negated_unknown_is_kept": {
+      "defect": "A negated comparison holds beside a null, so a row without the field passes NOT.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "!is_null(left) && !is_null(value) && holds(*op, leaf::compare(left, value)) == want",
+          "replace": "(!is_null(left) && !is_null(value) && holds(*op, leaf::compare(left, value))) == want"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_false_conjunction_needs_every_term": {
+      "defect": "A conjunction is false only where every term is, so its negation drops rows that it selects.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "if want { each(terms, read, true) } else { one(terms, read, false) }",
+          "replace": "each(terms, read, want)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

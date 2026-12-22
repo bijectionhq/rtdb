@@ -3509,3 +3509,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-cell-records -p rtdb-cell` (new: `a_fork_binding_is_written_once`), Verus area `fork_step` with its three controls and the shell test `test_birth_audience_mutants`.
 - refactor(cell): each call that declares a loss is decided by `succession::loss_call`, in the control process and on the node. Nothing was compiled, proved, elaborated or run.
   Owes the tests of `rtdb-cell` (new: `a_loss_call_acts_only_with_its_recorded_plan`), Verus and link `seat_ownership` (new `loss_call`: 2 Verus controls, 1 link control), the Lean build of `RTDB.System.Multi.Succession`, and the shell gates `lifecycle-receipts` and `scoped-delivery` with their mutants.
+- verify(typed): a filter keeps a row exactly where its three-valued meaning is true (`filter/meaning.rs`, account row Q11). Nothing was compiled, proved or run.
+  Owes Verus `filter_meaning` (new area, 8 functions, 3 controls), a regenerated `census.tsv`, the tests of `rtdb-typed`, and the shell gate `row-filter` with its mutants.
+  Risks: the mutual recursion of `decided`, `each` and `one` under the trait `Cell`, and the generic `shown::<V, R>` in loop invariants.

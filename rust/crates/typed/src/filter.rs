@@ -18,6 +18,9 @@ use rtdb_value::truth::{Order, Relation};
 use super::ordered_merge::page;
 use super::model::{ColumnType, MAX_FILTER_TERMS, Row, TableDef, TableName, ValidTime, Value};
 
+mod leaf;
+mod meaning;
+
 /// A column a predicate or an order names. `_place` is not one: places are selected by [`Predicate::places`] alone.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Column {
@@ -436,59 +439,9 @@ impl Filter {
     /// Evaluate the row filter directly over a caller's image. Supply the same
     /// logical values as Column::value, including Null for an absent field.
     /// Place-set membership is resolved separately before evaluating its residual.
+    /// The answer is the filter's meaning, `meaning::truth`: true exactly when the filter is true of the row, and never when it is unknown.
     pub fn matches_columns<V: Borrow<Value>>(&self, read: &impl Fn(&Column) -> V) -> bool {
-        self.decided(read, true)
-    }
-
-    /// Whether the filter's SQL truth is known to be `want`. An unknown truth is neither, so `Not` asks its term for the
-    /// other value, a conjunction is false as soon as one term is, and a disjunction is true as soon as one term is.
-    fn decided<V: Borrow<Value>>(&self, read: &impl Fn(&Column) -> V, want: bool) -> bool {
-        let within = |present: bool, matched: bool, absent: bool| present && matched == want && (matched || !absent);
-        match self {
-            Self::Compare { column, op, value } => {
-                let left = read(column);
-                let left = left.borrow();
-                !left.is_null() && !value.is_null() && op.holds(left.cmp(value)) == want
-            }
-            Self::In { column, values } => {
-                let left = read(column);
-                let left = left.borrow();
-                within(!left.is_null(), values.contains(left), values.iter().any(Value::is_null))
-            }
-            Self::Prefix { column, prefix } => {
-                let left = read(column);
-                let left = left.borrow();
-                !left.is_null() && !prefix.is_null() && want == match (left, prefix) {
-                    (Value::Utf8(text), Value::Utf8(prefix)) => text.starts_with(prefix.as_str()),
-                    (Value::Binary(bytes), Value::Binary(prefix)) | (Value::Id(bytes), Value::Binary(prefix)) => bytes.starts_with(prefix),
-                    _ => false,
-                }
-            }
-            Self::IsNull(column) => read(column).borrow().is_null() == want,
-            Self::Contains { column, value } => {
-                let items = read(column);
-                let items = items.borrow();
-                match items {
-                    Value::List(items) => within(!value.is_null(), items.contains(value), items.iter().any(Value::is_null)),
-                    items => !items.is_null() && !value.is_null() && !want,
-                }
-            }
-            Self::Keyset { order, key, side } => {
-                let ordering = Keyset::compare_values(order, order.len() + 1, |index| {
-                    read(order.get(index).map_or(&Column::Id, |key| &key.column))
-                }, key);
-                want == match side {
-                    KeysetSide::After => ordering.is_gt(),
-                    KeysetSide::Through => ordering.is_le(),
-                }
-            }
-            Self::And(terms) if want => terms.iter().all(|term| term.decided(read, true)),
-            Self::And(terms) => terms.iter().any(|term| term.decided(read, false)),
-            Self::Or(terms) if want => terms.iter().any(|term| term.decided(read, true)),
-            Self::Or(terms) => terms.iter().all(|term| term.decided(read, false)),
-            Self::Not(term) => term.decided(read, !want),
-            Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => false,
-        }
+        meaning::decided(self, read, true)
     }
 
     pub fn check(&self, def: &TableDef) -> Result<(), String> {

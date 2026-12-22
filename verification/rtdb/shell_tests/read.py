@@ -1159,6 +1159,20 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("certified-read-index", law, original, mutants)
 
+    def test_row_filter(self):
+        for law, original, mutants in (
+            ("a row passes a filter only where the verified evaluator says that it is true",
+             "meaning::decided(self, read, true)",
+             ("!meaning::decided(self, read, false)",)),
+            ("a stored row is tested over its own columns",
+             "self.matches_columns(&|column| column.read(row))",
+             ("self.matches_columns(&|_| Column::Id.read(row))",)),
+            ("the evaluator compares values in the canonical order",
+             "{ left.cmp(right) }",
+             ("{ right.cmp(left) }",)),
+        ):
+            self.check_rejected_replacements("row-filter", law, original, mutants)
+
     def test_distance_rings(self):
         for law, original, mutants in (
             ("a distance read stops only at its radius or with its lookahead inside the ring",

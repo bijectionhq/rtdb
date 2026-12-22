@@ -219,7 +219,7 @@ pub fn filter_columnar_batch(
     )
 }
 
-/// The rows on which the filter's SQL truth is known to be `want`, as `Filter::decided` reads one row.
+/// The rows on which the filter's SQL truth is known to be `want`, as `filter::meaning::decided` reads one row.
 fn eval_filter_buf(batch: &RecordBatch, def: &TableDef, filter: &Filter, want: bool) -> Result<BooleanBuffer> {
     let len = batch.num_rows();
     match filter {
