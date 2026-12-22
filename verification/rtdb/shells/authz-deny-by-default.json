@@ -194,7 +194,7 @@
         "rust/crates/cell/src/pool_reads.rs"
       ],
       "require": {
-        "absent and unauthorized pool database names share one Gone refusal": "let\\s+unknown\\s+=\\s+\\|\\|\\s+Anomaly::gone\\(\"The\\s+pool\\s+has\\s+no\\s+binding\\s+for\\s+this\\s+database\"\\);[\\s\\S]*?\\.ok_or_else\\(unknown\\)\\?;[\\s\\S]*?let\\s+access\\s+=\\s+self\\.attachment_access\\(Db\\(db_id\\.uuid\\(\\)\\)\\)\\.await\\?;[\\s\\S]*?if\\s+!access\\.admits\\(user\\)\\s+\\{\\s+return\\s+Err\\(unknown\\(\\)\\);\\s+\\}",
+        "absent and unauthorized pool database names share one Gone refusal": "let\\s+unknown\\s+=\\s+\\|\\|\\s+Anomaly::gone\\(\"The\\s+pool\\s+has\\s+no\\s+binding\\s+for\\s+this\\s+database\"\\);\\s+let db_id = match named_id\\(name\\) \\{\\s+Some\\(id\\) => id,\\s+None => [^;]*?\\.ok_or_else\\(unknown\\)\\?,\\s+\\};\\s+let\\s+access\\s+=\\s+self\\.attachment_access\\(Db\\(db_id\\.uuid\\(\\)\\)\\)\\.await\\?;[\\s\\S]*?if\\s+!access\\.admits\\(user\\)\\s+\\{\\s+return\\s+Err\\(unknown\\(\\)\\);\\s+\\}",
         "pool attachments use the shared resolved birth grant": "pub\\s+async\\s+fn\\s+attachment_access\\(\\&self,\\s+db:\\s+Db\\)\\s+\\->\\s+Result<AttachmentAccess>[\\s\\S]*?let\\s+Some\\(binding\\)\\s+=\\s+records\\.binding\\(\\&self\\.cell,\\s+db\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(AttachmentAccess::default\\(\\)\\);\\s+\\};[\\s\\S]*?Ok\\(if\\s+bound\\s+\\{\\s+binding\\.access\\s+\\}\\s+else\\s+\\{\\s+AttachmentAccess::default\\(\\)\\s+\\}\\)"
       }
     },

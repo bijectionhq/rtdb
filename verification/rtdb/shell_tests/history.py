@@ -1970,8 +1970,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a positioned row change is after a SQL claim only by version",
-            "position.map_or(time > cut.system_time, |position| position > cut.basis.position())",
-            ("time > cut.system_time", "position.map_or(time > cut.system_time, |position| position >= cut.basis.position())"),
+            "crate::claim_step::written_after(cut.basis.position(), cut.system_time.0, position, time.0)",
+            ("time > cut.system_time", "crate::claim_step::written_after(cut.basis.position(), cut.system_time.0, None, time.0)"),
         )
         self.check_rejected_replacements(
             shell, "the SQL claim tests an erase by its recorded version too",
