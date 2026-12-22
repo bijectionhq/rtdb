@@ -1718,7 +1718,11 @@ Both are durable collection registers inside the raw mutation guard.
 `register::entry` invokes that decision on every constructed admission and held-answer register.
 `register::catalog` shows that arbitrary catalog pages remain eligible for the unit path and require closure.
 The same strict path predicate checks the guard, listing scope and prefix removal.
-`permanent::project` admits precisely the in-scope logical names requiring closure, preserving every unknown logical name for the caller's separate family error.
+`permanent::gated` selects physical units and unsealed root descriptors from the same classifier during admission and rediscovery.
+`family_round_trip` proves that every in-scope logical name passes this family test exactly when its qualifying register projects back to it.
+`permanent::project` preserves every unknown logical name for the caller's separate family error.
+The [caller](../../rust/crates/unit-store/src/retirement.rs) also rejects page views before forming any physical admission key.
+Parsing overlays and performing the actual register write remain outside this proof.
 The projection excludes a reserved private prefix even if stripping the register directory exposes it.
 The write and listing storage roots must agree, and the qualified register mount length plus 118 bytes for a child, 173 for a census snapshot or 183 for a top must fit the addressable string budget.
 `flat` also covers an optional provider base outside those prefixes.

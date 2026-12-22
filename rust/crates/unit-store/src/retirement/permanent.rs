@@ -63,6 +63,18 @@ verus! {
     }
 }
 
+/// The same family must support the gate on creation and on rediscovery.
+/// Keep unknown families distinct from known families without a gate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match KeyFamily::family(key.raw()) {
+        Some(family) => Some(family.storage() is Unit || family is RootOfPositions),
+        None => None,
+    },
+))]
+pub(super) fn gated(key: &ObjectKey) -> Option<bool> {
+    Some(KeyFamily::classify(key.as_str().as_bytes())?.requires_close())
+}
+
 /// Recover the logical name of one listed admission only inside the requested subtree.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -90,6 +102,6 @@ pub(super) fn project(
     row: &ObjectKey, root: &ObjectKey, directory: &ObjectKey,
 ) -> Result<Option<ObjectKey>, ObjectKey> {
     let Some(key) = object(row, root, directory) else { return Ok(None); };
-    let Some(family) = KeyFamily::classify(key.as_str().as_bytes()) else { return Err(key); };
-    if family.requires_close() { Ok(Some(key)) } else { Ok(None) }
+    let Some(required) = gated(&key) else { return Err(key); };
+    if required { Ok(Some(key)) } else { Ok(None) }
 }

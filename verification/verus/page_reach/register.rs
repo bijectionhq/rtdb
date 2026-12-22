@@ -83,6 +83,29 @@ pub(super) fn catalog(key: &ObjectKey)
     assert(family == kind && space is Unit && close);
 }
 
+// Every eligible family can recover its exact name from its own subtree.
+// Rejected names are exactly those inventory cannot admit.
+fn family_round_trip(object: &ObjectKey, directory: &ObjectKey)
+    requires object.raw().len() + 28 <= isize::MAX,
+        object.raw() == directory.raw() || path::child(directory.raw(), object.raw()),
+{
+    let selected = permanent::gated(object);
+    let root = admission();
+    let row = entry(&root, object);
+    let _ = object.as_str();
+    proof {
+        assert(row.raw().take(27) =~= root.raw());
+        assert(row.raw()[27] == 47);
+        assert(row.raw().skip(28) =~= object.raw());
+    }
+    let recovered = permanent::project(&row, &root, directory);
+    assert((selected == Some(true)) == (recovered matches Ok(Some(_))));
+    assert((selected == Some(false)) == (recovered == Ok(None)));
+    assert(selected.is_none() == recovered.is_err());
+    assert(recovered matches Ok(Some(k)) ==> k.raw() == object.raw());
+    assert(recovered matches Err(k) ==> k.raw() == object.raw());
+}
+
 // Even equal relative names in the two families denote distinct records.
 fn separation(object: &ObjectKey, witness: &ObjectKey)
     requires object.raw().len() + 28 <= isize::MAX, witness.raw().len() + 29 <= isize::MAX,

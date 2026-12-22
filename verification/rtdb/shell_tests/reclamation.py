@@ -306,6 +306,8 @@ class ReclamationShellTests(ShellCase):
              "require_absence(store, key).await?;", ""),
             ("only a quiescent observed revision can close",
              "mount.replace(&self.register, &tag, Bytes::from(bytes))", "mount.create(&self.register, Bytes::from(bytes))"),
+            ("physical admission validates the family before creating or reading any register",
+             "match permanent::gated(object) {", "match Some(true) {"),
             ("all admission consumers read validated counters and targets",
              "Self::restore(&bytes, |raw| std::str::from_utf8(raw).ok().map(str::to_owned))", "Some(Self::initial())"),
             ("only validated permanent refusals permit choosing a new name",

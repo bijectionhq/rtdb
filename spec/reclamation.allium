@@ -741,6 +741,9 @@ rule CollectUnreachableObjects {
     -- A sibling mount cannot protect an upload even when the object name, claimant and publication keyring match.
     -- The checked name selects the seal, provider send and adoption of an existing immutable winner.
     -- The publication and the store that opens the winner must share the same key home before tagging or sealing.
+    -- Only a physical unit or a root descriptor has an admission register.
+    -- A page view or ineligible family refuses claim preflight, admission and probing before any register write.
+    -- The family test on admission agrees with the family test on rediscovery.
     -- A claim is admitted after its durable write and before it can authorize an upload.
     -- In one storage root, the physical unit name selects a single permanent admission register across databases and catalog identities.
     -- Every admitted change of an existing open register advances its revision, including a retry of the same name.

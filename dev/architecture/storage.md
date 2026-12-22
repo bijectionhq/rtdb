@@ -134,6 +134,9 @@ Only a unit is eligible for cache and peer reads.
 The [permanent directories](../../rust/crates/unit-store/src/retirement/permanent.rs) separate object admissions from witness floors.
 The raw mutation guard and listing projection check a complete component at each directory boundary.
 One family decision routes ordinary creation, publication, replacement, deletion and retirement.
+Only a physical unit or root descriptor can open a permanent admission.
+Admission, claim preflight and retirement probes refuse virtual page views, unknown families and families outside closure before writing any register.
+The admission inventory uses the same family test to recover the logical name.
 A root creation still reserves one send before the immutable write, including the staged fork path.
 Only the dedicated admission and witness transitions write the protected directories.
 At a fixed register mount, qualification and stripping recover the same catalog page name and therefore the same issued number.

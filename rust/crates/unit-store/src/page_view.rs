@@ -243,7 +243,7 @@ pub fn pack_patch_pages(pages: &[Vec<u8>]) -> (Bytes, PatchPagesPaging) {
 }
 
 /// The path segment that separates a view key's base unit from its encoded overlay.
-const VIEW: &str = "~view";
+const VIEW_SEPARATOR: &str = "/~view/";
 
 const ENCODING: u8 = 1;
 
@@ -317,12 +317,12 @@ impl PageView {
             bytes.extend_from_slice(&patch.to_le_bytes());
             bytes.extend_from_slice(&patch_page.to_le_bytes());
         }
-        ObjectKey::new(format!("{}/{VIEW}/{}", self.base, URL_SAFE_NO_PAD.encode(bytes)))
+        ObjectKey::new(format!("{}{VIEW_SEPARATOR}{}", self.base, URL_SAFE_NO_PAD.encode(bytes)))
     }
 
     /// The view `key` names, `None` for a key that names no view.
     pub fn parse(key: &ObjectKey) -> Result<Option<Self>> {
-        let Some((base, encoded)) = key.as_str().split_once(&format!("/{VIEW}/")) else { return Ok(None) };
+        let Some((base, encoded)) = key.as_str().split_once(VIEW_SEPARATOR) else { return Ok(None) };
         let bytes = URL_SAFE_NO_PAD.decode(encoded).map_err(|_| malformed("a view key's overlay is not base64"))?;
         let mut reader = Reader { bytes: &bytes, at: 0 };
         if reader.take::<1>()? != [ENCODING] { return Err(malformed("a view key's overlay has an unknown encoding")) }

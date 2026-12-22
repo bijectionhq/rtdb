@@ -155,7 +155,14 @@ pub(crate) fn mutation_family(key: &ObjectKey) -> StorageResult<KeyFamily> {
 /// root digests and retirement records. Never remove it, even after completion.
 /// Changing the bytes on every admission also fences content-derived provider tags.
 fn admission_key(object: &ObjectKey) -> StorageResult<ObjectKey> {
-    ObjectKey::new(permanent::ADMISSION)?.join(object)
+    if crate::page_view::PageView::parse(object)?.is_some() {
+        return Err(Error::InvalidKey(object.to_string()));
+    }
+    match permanent::gated(object) {
+        Some(true) => ObjectKey::new(permanent::ADMISSION)?.join(object),
+        Some(false) => Err(Error::InvalidKey(object.to_string())),
+        None => Err(Error::UnsealedKeyFamily { key: object.to_string() }),
+    }
 }
 
 impl Admission {
@@ -189,9 +196,6 @@ pub struct RetirementProbe {
 
 impl RetirementProbe {
     pub async fn begin(store: &UnitStore, object: &ObjectKey) -> StorageResult<Self> {
-        if crate::page_view::PageView::parse(object)?.is_some() {
-            return Err(Error::InvalidKey(object.to_string()));
-        }
         let register = admission_key(object)?;
         let initial = Admission::initial();
         let observed = match store.admission_mount().create(&register, initial.encode(&register)?).await? {
@@ -380,6 +384,36 @@ mod tests {
         assert_eq!(project("collection/plain", "collection"), Ok(None));
         assert_eq!(project("keys/internal", "catalog"), Ok(None));
         assert_eq!(project("other/name", "other"), Err(ObjectKey::new("other/name").unwrap()));
+    }
+
+    #[tokio::test]
+    async fn rejected_names_leave_neither_claim_nor_permanent_admission() {
+        use crate::page_view::{PageView, PatchPage};
+        use crate::publication::claims::{ClaimName, Claimant};
+
+        let store = crate::memory::units();
+        let home = ObjectKey::new(permanent::ADMISSION).unwrap();
+        let catalog = ObjectKey::new("catalog/a/0").unwrap();
+        let patch = PatchPage { patch: ObjectKey::new("data/d/patches/a").unwrap(), page: 0 };
+        let overlay = PageView::new(catalog, [(0, patch)].into()).unwrap().key().unwrap();
+        for object in [
+            ObjectKey::new("collection/root").unwrap(),
+            ObjectKey::new("data/d/adapter-seals/issuer/manifest").unwrap(),
+            ObjectKey::new("held-answers/db/cut/digest").unwrap(),
+            ObjectKey::new("unknown/name").unwrap(),
+            overlay,
+        ] {
+            let register = home.join(&object).unwrap();
+            let database = uuid::Uuid::nil();
+            let claimant = Claimant::LogTail { position: 1, projected: 0 };
+            let claim = ClaimName::encode(database, claimant, None, &object).unwrap();
+            let name = ClaimName { database, claimant, ring: None, object: object.clone() };
+            assert!(name.publish(&store).await.is_err());
+            assert!(store.admit_object(&object).await.is_err());
+            assert!(RetirementProbe::begin(&store, &object).await.is_err());
+            assert!(store.get_tagged(&claim).await.unwrap().is_none());
+            assert!(store.get_tagged(&register).await.unwrap().is_none());
+        }
     }
 
     #[tokio::test]

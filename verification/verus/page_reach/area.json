@@ -196,9 +196,28 @@
     "proof::space::FamilySpace::covers": "rust/crates/blob/src/key/space.rs",
     "proof::space::FamilySpace::extent": "rust/crates/blob/src/key/space.rs",
     "proof::path::ObjectKey::located": "rust/crates/blob/src/key/path.rs",
-    "proof::mounted::addressed": "verification/verus/page_reach/mounted.rs"
+    "proof::mounted::addressed": "verification/verus/page_reach/mounted.rs",
+    "proof::permanent::gated": "rust/crates/unit-store/src/retirement/permanent.rs",
+    "proof::register::family_round_trip": "verification/verus/page_reach/register.rs"
   },
   "controls": {
+    "ungated_root": {
+      "defect": "Allow admission only for units and lose the unsealed root gate.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "find": "Some(KeyFamily::classify(key.as_str().as_bytes())?.requires_close())",
+          "replace": "Some(KeyFamily::classify(key.as_str().as_bytes())?.sealed())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "function": "gated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "lost_mount": {
       "defect": "Drop a configured provider root.",
       "mutate": [
@@ -476,7 +495,7 @@
       "mutate": [
         {
           "file": "rust/crates/unit-store/src/retirement/permanent.rs",
-          "find": "if family.requires_close() { Ok(Some(key)) } else { Ok(None) }",
+          "find": "if required { Ok(Some(key)) } else { Ok(None) }",
           "replace": "Ok(Some(key))"
         }
       ],
