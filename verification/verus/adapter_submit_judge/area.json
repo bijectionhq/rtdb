@@ -984,6 +984,11 @@
       "expect": [
         {
           "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "denied_writes",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
           "function": "fit_request",
           "category": "assertion failed"
         }
@@ -1225,6 +1230,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "function": "first",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "verification/verus/adapter_submit_judge/laws.rs",
           "function": "first_crossing",
