@@ -40,14 +40,18 @@ impl LifecycleActs {
             LifecycleAct::RetirePool { .. } => {
                 Err(Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "Only the control lifecycle desk retires a pool"))
             }
-            LifecycleAct::Create { name, db, window, class, census, access, claim, custody_edep } => {
-                self.create(db, &name, super::Created { window, class, census, access, claim, custody_edep }).await
+            LifecycleAct::Create { name, db, window, class, census, access, statement, claim, custody_edep } => {
+                self.create(db, &name, super::Created { window, class, census, access, statement, claim, custody_edep }).await
             }
             LifecycleAct::Fork { child, db, parent, cut_position, filter, window, custody_edep } => {
                 self.fork(parent, db, &child, cut_position, filter, window, custody_edep).await
             }
-            LifecycleAct::PrepareFork { parent, child, cut, evidence, filter, feed_key, window, expires_at, custody_edep } => {
-                self.prepare_fork(child, PreparedFork { parent, cut, evidence, filter, feed_key, window, expires_at, custody_edep }).await
+            LifecycleAct::PrepareFork { parent, child, cut, evidence, filter, feed_key, window, expires_at, custody_edep, statement: sent } => {
+                let statement_inherited = sent.is_none();
+                let statement = self.records.birth_statement(&self.cell, parent).await?.child(sent);
+                self.prepare_fork(child, PreparedFork {
+                    parent, cut, evidence, filter, feed_key, window, expires_at, custody_edep, statement, statement_inherited,
+                }).await
             }
             LifecycleAct::Attach { name, db } => self.attach(db, name.as_ref()).await,
             LifecycleAct::DiscardFork { child, order, target } => self.discard_fork(child, order, target).await,

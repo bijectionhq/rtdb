@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::{IdClaim, LifecycleAct, LifecycleDesk};
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_records::name::DatabaseName;
-use rtdb_history::lineage::DatabaseClass;
+use rtdb_history::lineage::{BirthStatement, DatabaseClass};
 use rtdb_cell_records::records::{ControlFamily, ControlRecords, LifecycleOutcome, NameRecord, NamedRecord};
 
 /// The one local account the deployment selects as this genesis database's creator: its name and its incarnation, the
@@ -36,6 +36,8 @@ pub struct GenesisDatabase {
     pub database_id: Db,
     pub pool: Pool,
     pub access: GenesisCreator,
+    /// 64 lowercase hexadecimal digits, signed in the birth. RTDB never interprets it.
+    pub statement: BirthStatement,
     pub stale_work_bound_micros: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "TenantSelectors::deserialize_present")]
     pub tenant_grants: Option<TenantSelectors>,
@@ -89,10 +91,11 @@ impl GenesisDatabase {
         Ok(TenantAccess::restricted(identities, self.explicit_ceilings.clone()))
     }
 
-    pub(crate) fn matches_birth(name: &DatabaseName, access: &TenantAccess, birth: &NamedRecord) -> bool {
+    pub(crate) fn matches_birth(name: &DatabaseName, access: &TenantAccess, statement: BirthStatement, birth: &NamedRecord) -> bool {
         birth.name.as_deref() == Some(name.as_str())
             && birth.class == DatabaseClass::Data
             && birth.birth_access.as_ref() == Some(access)
+            && birth.statement == Some(statement)
             && birth.provisioned.is_none()
             && birth.fork_source.is_none()
             && birth.succeeds.is_none()
@@ -100,13 +103,14 @@ impl GenesisDatabase {
 
     pub(crate) async fn require_pending(
         records: &ControlRecords, cell: &Cell, pool: &Pool, name: &DatabaseName, db: Db, access: &TenantAccess,
+        statement: BirthStatement,
     ) -> Result<Self> {
         let key = ControlFamily::GenesisDatabase.key(cell.as_str(), &[name.as_str()])?;
         let record = records.store().family::<GenesisRecord>(ControlFamily::GenesisDatabase.declaration()).read(&key).await?;
         if let Some(record) = record {
             let declaration = record.value.database;
             if declaration.database_id == db && declaration.pool == *pool && declaration.name == *name
-                && declaration.birth_access(cell)? == *access
+                && declaration.birth_access(cell)? == *access && declaration.statement == statement
             {
                 if record.value.created {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, format!("Genesis already finished creating {name}")));
@@ -129,7 +133,7 @@ struct GenesisRecord {
 impl LifecycleDesk {
     pub(crate) async fn genesis_database(&self, database: &GenesisDatabase) -> Result<()> {
         let budget = &DispatchBudget::standard(&self.monotonic);
-        let GenesisDatabase { name, database_id, pool, .. } = database;
+        let GenesisDatabase { name, database_id, pool, statement, .. } = database;
         let access = database.birth_access(&self.cell)?;
         let key = ControlFamily::GenesisDatabase.key(self.cell.as_str(), &[name.as_str()])?;
         let register = self.records.store().family::<GenesisRecord>(ControlFamily::GenesisDatabase.declaration());
@@ -163,7 +167,7 @@ impl LifecycleDesk {
                 format!("Genesis database {name} is moving"))),
             Some(_) if route.is_some() => {
                 if !self.records.named(&self.cell, *database_id).await?
-                    .is_some_and(|birth| GenesisDatabase::matches_birth(name, &access, &birth.value))
+                    .is_some_and(|birth| GenesisDatabase::matches_birth(name, &access, *statement, &birth.value))
                 {
                     return Err(database.conflict());
                 }
@@ -183,6 +187,7 @@ impl LifecycleDesk {
                     class: DatabaseClass::Data,
                     census: CensusRegister::ungrouped(),
                     access: access.clone(),
+                    statement: *statement,
                     claim: IdClaim::Genesis,
                 }, budget).await?;
                 if !matches!(outcome, LifecycleOutcome::Created { database, pool: ref born_pool, .. }

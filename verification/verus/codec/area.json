@@ -1,5 +1,5 @@
 {
-  "summary": "Prove writer receipt selection, stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model. A catalog page decoder accepts stored bytes only when they are exactly the encoding of the page they decode to. A log that names no root opens only from its stored birth root, and an absent one is refused. Cold manifests, unit sets, unit segment indexes and publication file descriptors end with the same decision. A sealed record leaves the writer only when its bytes decode to the frame it was sealed from.",
+  "summary": "Prove writer receipt selection, stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model. A catalog page decoder accepts stored bytes only when they are exactly the encoding of the page they decode to. A log that names no root opens only from its stored birth root, and an absent one is refused. Cold manifests, unit sets, unit segment indexes and publication file descriptors end with the same decision. A sealed record leaves the writer only when its bytes decode to the frame it was sealed from. A birth statement is refused when it is all zero, a fork that sends none is born with its parent's, and Attach publishes an unchanged audience only under the parent's statement and a changed one only under a sent statement.",
   "caller_sources": [
     "rust/crates/history/src/writer_evidence.rs",
     "rust/crates/history/src/certificate.rs",
@@ -19,7 +19,9 @@
     "rust/crates/catalog/src/cold_manifest.rs",
     "rust/crates/catalog/src/unit_set.rs",
     "rust/crates/catalog/src/unit_segments.rs",
-    "rust/crates/catalog/src/publish_record.rs"
+    "rust/crates/catalog/src/publish_record.rs",
+    "rust/crates/cell/src/lifecycle/acts/verbs.rs",
+    "rust/crates/cell/src/lifecycle/desk/operations.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -77,7 +79,12 @@
     "proof::birth::opening": "rust/crates/tx/src/replay/birth.rs",
     "proof::birth::Opening::root": "rust/crates/tx/src/replay/birth.rs",
     "proof::canonical::decodes_to": "rust/crates/value/src/canonical.rs",
-    "proof::laws::a_sealed_record_opens_as_its_frame": "verification/verus/codec/laws.rs"
+    "proof::laws::a_sealed_record_opens_as_its_frame": "verification/verus/codec/laws.rs",
+    "proof::statement::BirthStatement::new": "rust/crates/history/src/lineage/statement.rs",
+    "proof::statement::BirthStatement::bytes": "rust/crates/history/src/lineage/statement.rs",
+    "proof::statement::BirthStatement::child": "rust/crates/history/src/lineage/statement.rs",
+    "proof::statement::BirthStatement::publishes": "rust/crates/history/src/lineage/statement.rs",
+    "proof::laws::fork_statement": "verification/verus/codec/laws.rs"
   },
   "controls": {
     "receipt_foreign": {
@@ -1282,6 +1289,74 @@
         {
           "file": "rust/crates/value/src/canonical.rs",
           "function": "decodes_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "statement_audience": {
+      "defect": "Attach publishes the parent's audience under a statement of the fork's own.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "if same_audience { same } else { sent }",
+          "replace": "if same_audience { same || sent } else { sent }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "function": "publishes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "statement_unsent": {
+      "defect": "Attach publishes another audience on a fork whose caller sent no statement.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "if same_audience { same } else { sent }",
+          "replace": "if same_audience { same } else { same || sent }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "function": "publishes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "statement_dropped": {
+      "defect": "A fork is born with its parent's statement whatever its caller sent.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "            Some(own) => own,",
+          "replace": "            Some(_) => self,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "function": "child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "statement_unset": {
+      "defect": "An unset field passes for a birth statement.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "let unset = bytes == empty;",
+          "replace": "let unset = false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "function": "new",
           "category": "postcondition not satisfied"
         }
       ]

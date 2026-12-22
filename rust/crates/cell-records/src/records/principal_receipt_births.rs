@@ -960,7 +960,7 @@ mod tests {
 
     async fn publish(records: &ControlRecords, cell: &Cell, pool: &Pool, id: u128, name: &str) -> ReceiptBirth {
         let database = Db(Uuid::from_u128(id));
-        let mut birth = super::super::NamedRecord::new(name);
+        let mut birth = super::super::NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
         birth.birth_access = Some(TenantAccess::for_local(CellName::try_from("c1".to_owned()).unwrap(), "ada", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])).unwrap());
         records.create_named(cell, database, &birth).await.unwrap().applied().unwrap();
         records.claim_route(cell, name, pool, database, false).await.unwrap();

@@ -330,6 +330,7 @@ process:
         - name: {DATABASE}
           pool: {POOL}
           databaseId: '{id}'
+          statement: '5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a'
           access: {{state: granted, subject: {USER}, incarnation: 00000000-0000-0000-0000-000000000001}}
     node:
       peer: '[::1]:0'

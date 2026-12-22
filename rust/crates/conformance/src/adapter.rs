@@ -769,6 +769,7 @@ impl Runner for Adapter {
         let key = Bytes::from(key);
         let request = self.request(cell::ForkRequest {
             custody_edep: None,
+            statement: None,
             retry_key: key.clone(),
             mode: cell::LifecycleMode::Order as i32,
             parent_cut: Some(cut),

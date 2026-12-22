@@ -208,6 +208,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
             home_account: None,
             assignment_root: Some(AssignmentRoot::new(signer.slot().key().clone())),
             genesis_databases: vec![GenesisDatabase {
+                statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
                 access: rtdb_cell::lifecycle::desk::GenesisCreator::for_account(rtdb_auth::ROOT_USERNAME, rtdb_domain::tenant::AccountIncarnation::ROOT),
                 name: DatabaseName::parse("occupied").unwrap(),
                 database_id: target_database,
@@ -401,6 +402,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
         database_id: database.0.as_bytes().to_vec().into(),
         retry_key: retry_key.into(),
         stale_work_bound_micros: Some(initial_bound),
+        statement: vec![0x5a; 32].into(),
         ..Default::default()
     };
     for denied in [&shape, &narrowed, &other_root] {
@@ -982,7 +984,7 @@ async fn operator_reservation_limits_require_a_routed_dedicated_birth_and_the_cu
     let records = ControlRecords::new(media.registers.clone());
     let cell = Cell::new(MEMORY_CELL);
     let database = Db(uuid::Uuid::from_u128(12));
-    let mut birth = NamedRecord::at_birth(None);
+    let mut birth = NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
     birth.ordering = DatabaseOrdering::DedicatedFifo(ChargingLimits {
         attempt_lease_micros: 10.try_into().unwrap(),
         stock: StockLimit { count: 3.try_into().unwrap(), lease_micros: 100.try_into().unwrap() },
@@ -1193,6 +1195,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
             home_account: None,
             assignment_root: None,
             genesis_databases: vec![GenesisDatabase {
+                statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
                 access: rtdb_cell::lifecycle::desk::GenesisCreator::for_account(rtdb_auth::ROOT_USERNAME, rtdb_domain::tenant::AccountIncarnation::ROOT),
                 name: DatabaseName::parse(name).unwrap(),
                 database_id,
@@ -1318,6 +1321,7 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
 
     let request = serde_json::from_str(r#"{
         "operation":"create","name":"ledger","pool":"pool-a",
+        "statement":"5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
         "stale_work_bound_micros":30,
         "tenant_grants":[{"kind":"local","realm":"memory","subject":"kernel","incarnation":"01010101-0101-0101-0101-010101010101"}]
     }"#).unwrap();
@@ -1353,7 +1357,7 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     let refusal = operator.request_admin(&address, lowered).await.unwrap_err();
     assert_eq!(refusal.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::StaleWorkBoundLowered));
 
-    let request = serde_json::from_str(r#"{"operation":"create","name":"other","pool":"pool-a"}"#).unwrap();
+    let request = serde_json::from_str(r#"{"operation":"create","name":"other","pool":"pool-a","statement":"5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"}"#).unwrap();
     let Reply::Created { db, .. } = operator.request_admin(&address, request).await.unwrap()
         else { panic!("expected the other database") };
     assert!(!records.binding(&cell, db).await.unwrap().unwrap().access.admits(Some(TenantMember::Local { subject: "kernel", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));

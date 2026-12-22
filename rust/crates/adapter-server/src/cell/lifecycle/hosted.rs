@@ -144,8 +144,11 @@ impl LifecycleApi {
             Some(bytes) => chosen_id(bytes).map_err(|e| refusal(&e))?,
             None => Db(uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes())),
         };
+        let statement = rtdb_history::lineage::BirthStatement::from_slice(&request.statement).ok_or_else(|| refusal(&Anomaly::from_code(
+            rtdb_cell_records::errors::CONFIGURATION, "An installation's birth statement is exactly 32 bytes, not all zero",
+        )))?;
         let (_, key) = self.receipt_key(caller, &[]);
-        let req = InstallationCreate { name, database: planned, actor: actor.clone() };
+        let req = InstallationCreate { name, database: planned, actor: actor.clone(), statement };
         match self.placement.create_installation(&key, req).await {
             Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
             Err(error) => Err(refusal(&error)),
@@ -251,6 +254,11 @@ impl LifecycleApi {
                     return match self.desk.read(caller, read_req).await {
                         Ok(LifecycleReadAnswer::ForkBirth(Some(bytes))) => {
                             let birth = SealedBirth::decode_with_replication(&bytes, self.replication).map_err(|e| refusal(&e))?;
+                            let forked = birth.forked(self.frame_facts).map_err(|e| refusal(&e))?;
+                            if req.statement.is_some_and(|sent| forked.is_none_or(|born| born.statement() != sent)) {
+                                return Err(refusal(&Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN,
+                                    "The child id already belongs to a birth with another statement")));
+                            }
                             let birth = crate::protocol::seal_evidence::fork_birth(&birth).map_err(|e| refusal(&e))?;
                             let scope = ServingScope {
                                 r#ref: ScopeRef { database_id: child, writer_epoch: 1 },
@@ -277,6 +285,7 @@ impl LifecycleApi {
                     feed_key: req.feed_key,
                     history_window: None,
                     custody_edep: req.custody_edep,
+                    statement: req.statement,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
                     Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),

@@ -81,7 +81,7 @@ class ProtocolsShellTests(ShellCase):
     def test_installation_placement_authority_mutants(self):
         for law, original, mutant in (
             ("The admitted Admin Create goes to the Control placement port",
-             "actor: actor.clone() };", "actor: default_actor };"),
+             "actor: actor.clone(), statement };", "actor: default_actor, statement };"),
             ("The receiving Control requires a live node and selects the pool from its certified identity",
              "self.plane.require_live_node(&peer, &pool).await?;\n        let now = rtdb_cell_records::timing::wall_millis(self.plane.wall.as_ref());\n        request.admit",
              "let now = rtdb_cell_records::timing::wall_millis(self.plane.wall.as_ref());\n        request.admit"),

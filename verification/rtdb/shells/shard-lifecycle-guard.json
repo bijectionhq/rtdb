@@ -21,7 +21,7 @@
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {
-        "a birth root is Empty without any placement field or a Fork root, and the loss successor of any other birth is refused": "Empty\\s+\\{\\s+window:\\s+Duration,\\s+lost:\\s+Option<Uuid>,\\s+class:\\s+DatabaseClass,\\s+census:\\s+CensusRegister,\\s+custody_edep:\\s+Option<u64>\\s+\\},\\s+Root\\(RootRef\\),\\s+Fork\\(ForkRoot\\),[\\s\\S]*?_\\s+=>\\s+return\\s+Err\\(malformed\\(\"a\\s+birth\\s+root\\s+object\\s+is\\s+not\\s+on\\s+its\\s+birth\\s+basis\"\\)\\),"
+        "a birth root is Empty without any placement field or a Fork root, and the loss successor of any other birth is refused": "Empty\\s+\\{\\s+window:\\s+Duration,\\s+statement:\\s+BirthStatement,\\s+lost:\\s+Option<Uuid>,\\s+class:\\s+DatabaseClass,\\s+census:\\s+CensusRegister,\\s+custody_edep:\\s+Option<u64>\\s+\\},\\s+Root\\(RootRef\\),\\s+Fork\\(ForkRoot\\),[\\s\\S]*?_\\s+=>\\s+return\\s+Err\\(malformed\\(\"a\\s+birth\\s+root\\s+object\\s+is\\s+not\\s+on\\s+its\\s+birth\\s+basis\"\\)\\),"
       }
     },
     {

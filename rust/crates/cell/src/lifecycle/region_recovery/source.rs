@@ -93,7 +93,9 @@ impl WriterImageSource {
             DatabaseClass::Data => ImageClass::Data,
             DatabaseClass::Ledger => ImageClass::Ledger,
         };
-        Ok(ImageBirth { realm, class, access })
+        let statement = binding.birth.statement
+            .ok_or_else(|| fault("A barrier database's birth record names no birth statement"))?;
+        Ok(ImageBirth { realm, class, access, statement })
     }
 
     /// The family founder's stale-work bound under this Cell's verified founder entry, by the witness-certified founder.

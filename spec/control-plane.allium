@@ -1477,7 +1477,8 @@ rule CommissionGenesisDatabase {
     -- Control opens the pending declaration to commission the signed founder entry before dispatch.
     -- The target pool's acting node binds that exact id to the name and creates an empty data database using the default history window.
     -- The create-only birth binding records the creator and any declared tenant selectors before the name or route can publish.
-    -- The checked pending declaration's exact audience must match the birth on replay.
+    -- The checked pending declaration's exact audience and birth statement must match the birth on replay.
+    -- The Terraform cell module takes each statement as a required input of 64 lowercase hexadecimal digits, not all zero, with no default.
     -- The ordinary route journal publishes its initial route.
     -- While a pool has no serving node, the control process waits to report ready and retries the same declaration.
     -- An already bound matching id and name is a no-op, including after a move.
@@ -1539,6 +1540,39 @@ rule CreateRecordsClass {
 
     ensures:
         db.class = requested_class
+}
+
+rule BirthStatesItsStatement {
+    -- Every signed birth carries 32 bytes that are not all zero, which RTDB never interprets, and a birth without them does not decode.
+    -- A create must supply them; an absent, short, long or all-zero statement is refused, and a replay with another one is a key conflict.
+    -- A fork that sends none is born with its parent's.
+    -- A one-phase fork, a restore's kept fork, a declared loss's successor and a regional replacement keep their source's.
+    -- Databases with different audiences may carry the same statement.
+    when: DatabaseBorn(db, statement)
+
+    ensures:
+        db.statement = statement
+}
+
+rule AttachJoinsAudienceAndStatement {
+    -- A fork's birth is signed before Attach picks its audience, so Attach refuses ForkStatement when the two do not go together.
+    -- An unchanged audience keeps the source's statement, and another audience needs a statement that the fork's caller sent.
+    when: ForkAttached(source, child, audience)
+    requires: if audience = source.audience: child.statement = source.statement else: child.statement_sent
+
+    ensures:
+        child.audience = audience
+}
+
+rule AudienceIsFixedAtBirth {
+    -- No operation adds, removes or replaces a key in a published database's audience, or changes its statement.
+    -- A regional replacement renames the keys to its new Cell under a new id.
+    -- A destroyed database's id is never born again.
+    -- A write whose first delegated key is outside the audience is refused before it is ordered, and its receipt namespace depends only on that verified key and its cell.
+    when: DatabaseOperated(db)
+
+    ensures:
+        db.audience == db.audience and db.statement == db.statement
 }
 
 rule RefuseLedgerRebuild {

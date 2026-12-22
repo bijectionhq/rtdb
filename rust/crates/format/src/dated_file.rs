@@ -42,18 +42,17 @@ pub(crate) fn may_hold(end: Option<i64>, floor: i64) -> bool {
     }
 }
 
+pub(crate) const DAY_MICROS: i64 = 86_400_000_000;
+
 /// The instant the date of a file names, from the days since the epoch that the file's key spells. A date past the last
 /// timestamp bounds nothing, as no date does.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Some(end) ==> days is Some && end == days->0 * 86_400_000_000,
-    out is None ==> days is None || days->0 * 86_400_000_000 > i64::MAX || days->0 * 86_400_000_000 < i64::MIN,
+    out matches Some(end) ==> days is Some && end == days->0 * DAY_MICROS,
+    out is None ==> days is None || days->0 * DAY_MICROS > i64::MAX || days->0 * DAY_MICROS < i64::MIN,
 ))]
 pub(crate) fn date_end(days: Option<i64>) -> Option<i64> {
     match days {
-        Some(days) => {
-            let micros = days as i128 * 86_400_000_000;
-            if i64::MIN as i128 <= micros && micros <= i64::MAX as i128 { Some(micros as i64) } else { None }
-        }
+        Some(days) => days.checked_mul(DAY_MICROS),
         None => None,
     }
 }

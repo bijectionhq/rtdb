@@ -137,7 +137,7 @@ impl<R> InMemoryHostedHarness<R> {
         let log = DatabaseLog::open(
             Arc::new(keepers.handle(1, storage.parent_roots())), keepers.verifier(), CellLimits::TEST_DEFAULT, &keepers.scope(), ID,
         );
-        let cold = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+        let cold = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
         durable_roots::put_birth_root(storage.store(), ID, &cold, None).await.unwrap();
         let current = log.create(cold.root.clone()).await.unwrap();
         let seal = SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None });

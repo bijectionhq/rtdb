@@ -633,6 +633,7 @@ fn sim_control_spec(seed: u64) -> ProcessSpec {
     const BASE: u128 = 0x51A0_0000_0000;
     static GENESIS: OnceLock<GenesisDatabase> = OnceLock::new();
     let mut database = GENESIS.get_or_init(|| GenesisDatabase {
+        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         access: GenesisCreator::for_account(rtdb_auth::ROOT_USERNAME, rtdb_domain::tenant::AccountIncarnation::ROOT),
         name: rtdb_cell_records::name::DatabaseName::parse("simdb").unwrap(),
         database_id: Db(uuid::Uuid::from_u128(BASE)),

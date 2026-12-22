@@ -669,6 +669,7 @@ impl<L> Node<L> {
         let control = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), now).await?;
         registers.control_records().create_founder_authority(cell, db, self.acts.pool(), StaleWorkBound::Undeclared, &control).await?;
         let created = Created {
+            statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             window,
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),

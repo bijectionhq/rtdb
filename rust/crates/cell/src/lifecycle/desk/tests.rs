@@ -98,12 +98,12 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
     let parent = Db(Uuid::from_u128(1));
     records.create_named(&cell, parent, &rtdb_cell_records::records::NamedRecord {
         birth_access: Some(TenantAccess::Open),
-        ..rtdb_cell_records::records::NamedRecord::new("parent")
+        ..rtdb_cell_records::records::NamedRecord::new("parent", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     records.create_named(&cell, child, &rtdb_cell_records::records::NamedRecord {
         fork_source: Some(ForkSource { parent, cut: rtdb_value::coord::TerminalCut { position: 1, time_micros: None } }),
         fork_reservation_pool: Some(source.clone()),
-        ..rtdb_cell_records::records::NamedRecord::new("child")
+        ..rtdb_cell_records::records::NamedRecord::new("child", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     let request = LifecycleRequest::Attach {
         child, name: None, pool: source.clone(), placement: destination.clone(), reservation_receipt: owner.clone(),
@@ -218,7 +218,7 @@ async fn genesis_finishes_a_lost_reply_and_never_recreates_a_disposed_name() {
     let pool = Pool::new("p1");
     let name = DatabaseName::parse("genesis.cell.indexer").unwrap();
     let db = Db(Uuid::from_u128(12));
-    let database = GenesisDatabase { name: name.clone(), database_id: db, pool: pool.clone(), access: GenesisCreator::for_account("rtdb", rtdb_domain::tenant::AccountIncarnation::ROOT), stale_work_bound_micros: None, tenant_grants: None, explicit_ceilings: Default::default() };
+    let database = GenesisDatabase { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), name: name.clone(), database_id: db, pool: pool.clone(), access: GenesisCreator::for_account("rtdb", rtdb_domain::tenant::AccountIncarnation::ROOT), stale_work_bound_micros: None, tenant_grants: None, explicit_ceilings: Default::default() };
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let dispatcher = Arc::new(FlakyDispatcher(parking_lot::Mutex::new(Vec::new())));
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
@@ -226,7 +226,7 @@ async fn genesis_finishes_a_lost_reply_and_never_recreates_a_disposed_name() {
     assert_eq!(desk.genesis_database(&database).await.unwrap_err().code, UNAVAILABLE);
     records.create_named(&cell, db, &rtdb_cell_records::records::NamedRecord {
         birth_access: Some(database.birth_access(&cell).unwrap()),
-        ..rtdb_cell_records::records::NamedRecord::new(name.as_str())
+        ..rtdb_cell_records::records::NamedRecord::new(name.as_str(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     records.bind_name(&cell, &pool, name.as_str(), db, rtdb_cell_records::records::RouteClaim::Claim).await.unwrap();
     desk.genesis_database(&database).await.unwrap();
@@ -253,6 +253,7 @@ async fn genesis_refuses_a_name_and_id_born_under_another_creator() {
     let name = DatabaseName::parse("orders").unwrap();
     let db = Db(Uuid::from_u128(12));
     let database = GenesisDatabase {
+        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         name: name.clone(), database_id: db, pool: pool.clone(), access: GenesisCreator::for_account("alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])), stale_work_bound_micros: None, tenant_grants: None,
         explicit_ceilings: Default::default(),
     };
@@ -264,7 +265,7 @@ async fn genesis_refuses_a_name_and_id_born_under_another_creator() {
                 incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
             }, None,
         ).unwrap(), Default::default())),
-        ..rtdb_cell_records::records::NamedRecord::new(name.as_str())
+        ..rtdb_cell_records::records::NamedRecord::new(name.as_str(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     records.bind_name(&cell, &pool, name.as_str(), db, rtdb_cell_records::records::RouteClaim::Claim).await.unwrap();
     let dispatcher = Arc::new(FlakyDispatcher(parking_lot::Mutex::new(Vec::new())));
@@ -329,6 +330,7 @@ async fn a_create_claims_its_id_on_its_receipts_first_dispatch_only() {
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "claim-1".into() };
     let request = LifecycleRequest::Create {
+        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: Some(30) },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
@@ -344,6 +346,11 @@ async fn a_create_claims_its_id_on_its_receipts_first_dispatch_only() {
     let LifecycleRequest::Create { founder, .. } = &mut changed else { unreachable!() };
     *founder = FounderProvision::Declare { stale_work_bound_micros: Some(40) };
     assert_eq!(desk.admit(&caller, &key, 1_001, changed).await.unwrap_err().code, rtdb_cell_records::errors::RETRY_CONFLICT);
+    let mut restated = request.clone();
+    let LifecycleRequest::Create { statement, .. } = &mut restated else { unreachable!() };
+    *statement = rtdb_history::lineage::BirthStatement::new([0x5b; 32]).unwrap();
+    assert_eq!(desk.admit(&caller, &key, 1_001, restated).await.unwrap_err().code, rtdb_cell_records::errors::RETRY_CONFLICT,
+        "a replay never changes what the birth states");
     desk.admit(&caller, &key, 1_001, request).await.unwrap();
     assert_eq!(*dispatcher.0.lock(), vec![IdClaim::First, IdClaim::Again]);
 }
@@ -368,6 +375,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "req-1".into() };
     let db = Db(Uuid::from_u128(10));
     let req = LifecycleRequest::Create {
+        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
@@ -390,6 +398,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
 
     // Different request under the same key conflicts.
     let conflict = LifecycleRequest::Create {
+        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
@@ -408,6 +417,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         identity: key_selector([4; 32]), rights: rtdb_domain::tenant::ExtendedRights { erase: true, export: false },
     }]).unwrap();
     let outside_ceiling = LifecycleRequest::Create {
+        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
@@ -425,6 +435,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
 
     // Window exceeding policy is refused before dispatch.
     let bad_window = LifecycleRequest::Create {
+        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
@@ -450,6 +461,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     );
     let req3 = LifecycleRequest::Create {
+        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
@@ -514,6 +526,7 @@ async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
     let key = ReceiptKey { issued_at_millis: 2_000, principal: "alice".into(), key: "race-1".into() };
     let db = Db(Uuid::from_u128(42));
     let req = LifecycleRequest::Create {
+        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
@@ -571,6 +584,7 @@ async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_wat
 
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
     let req = LifecycleRequest::Create {
+        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
@@ -865,6 +879,7 @@ fn a_quarantine_acceptance_fingerprint_binds_the_held_seal_it_accepts() {
 #[test]
 fn a_create_fingerprint_binds_its_database_class() {
     let data = LifecycleRequest::Create {
+        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
@@ -879,6 +894,7 @@ fn a_create_fingerprint_binds_its_database_class() {
         unreachable!()
     };
     let ledger = LifecycleRequest::Create {
+        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
@@ -897,7 +913,7 @@ async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_a_ledger_before_any_r
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let cell = Cell::new("c1");
     let ledger = Db(Uuid::from_u128(80));
-    let named = rtdb_cell_records::records::NamedRecord { class: DatabaseClass::Ledger, ..rtdb_cell_records::records::NamedRecord::new("journal") };
+    let named = rtdb_cell_records::records::NamedRecord { class: DatabaseClass::Ledger, ..rtdb_cell_records::records::NamedRecord::new("journal", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()) };
     records.create_named(&cell, ledger, &named).await.unwrap();
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
     let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
@@ -1136,7 +1152,7 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
 
     let child = Db(Uuid::from_u128(71));
     let fork = LifecycleRequest::PrepareFork {
-        custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
+        custody_edep: None, statement: None, parent: None, parent_db: parent, child, pool: pool.clone(),
         cut: TerminalCut { position: 15, time_micros: None },
         evidence: vec![2], filter: None, feed_key: vec![3],
         history_window: None,

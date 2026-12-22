@@ -29,7 +29,7 @@ pub async fn register_database(registers: &DueStore, name: &str, db: Db) {
     let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
     registers.control_records().create_named(&cell, db, &NamedRecord {
         birth_access: Some(rtdb_database::attached::TenantAccess::Open),
-        ..NamedRecord::new(name)
+        ..NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     registers.control_records().claim_route(&cell, name, &pool, db, true).await.unwrap();
     registers.control_records().put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();

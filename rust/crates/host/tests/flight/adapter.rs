@@ -720,7 +720,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     use rtdb_cell_records::records::{NameRecord, NamedRecord};
     let birth = NamedRecord {
         birth_access: Some(rtdb_database::attached::TenantAccess::Open),
-        ..NamedRecord::new("tenant")
+        ..NamedRecord::new("tenant", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     };
     records.create_named(&cell, db, &birth).await.unwrap();
     records.claim_route(&cell, "tenant", &pool, db, true).await.unwrap();
@@ -1412,6 +1412,7 @@ mod pool_desk {
             let caller = CallerScope::Control { principal: order.principal.clone() };
             let now = rtdb_effects::system::wall().now().as_millis();
             self.0.admit(&caller, order, now, LifecycleRequest::Create {
+                statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
                 founder: rtdb_cell::lifecycle::desk::FounderProvision::Declare {
                     stale_work_bound_micros: request.stale_work_bound_micros,
                 },
@@ -1463,6 +1464,7 @@ mod pool_desk {
         let now = rtdb_effects::system::wall().now().as_millis();
         let actor = |issuer: &str| TenantSelector::Oidc { issuer: issuer.into(), subject: "operator".into() };
         let request = InstallationCreate {
+            statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             name: DatabaseName::parse("ledger").unwrap(), database: Db(uuid::Uuid::from_u128(8)), actor: actor("https://one.example"),
         };
         let order = rtdb_cell_records::standing::ReceiptKey {
@@ -1504,7 +1506,7 @@ mod pool_desk {
             header: FrameHeader::Genesis { segment: genesis.id(),
                 coordinates: Default::default(),
                 digest: [3; 32],
-                birth: Birth::Created { database: database.into(), writer_epoch: WriterEpoch(1), class: rtdb_history::lineage::DatabaseClass::Data },
+                birth: Birth::Created { database: database.into(), writer_epoch: WriterEpoch(1), class: rtdb_history::lineage::DatabaseClass::Data, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap() },
             },
             record_leaf: [5; 32],
         };
@@ -1551,7 +1553,7 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
     let channel = running.server.channel().await;
     let mut client = AdminClient::new(channel);
 
-    let create = admin::CreateInstallationRequest { installation: "ledger".into(), database_id: Some(TENANT.0.to_vec()) };
+    let create = admin::CreateInstallationRequest { installation: "ledger".into(), database_id: Some(TENANT.0.to_vec()), statement: vec![0x5a; 32] };
     let created = client.create_installation(cell.request(create.clone())).await.unwrap().into_inner();
     let control = pool.installations_at_control.lock().unwrap().clone();
     let actor = rtdb_domain::tenant::TenantSelector::Local { realm: "c".to_owned().try_into().unwrap(), subject: "rtdb".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
@@ -1582,6 +1584,10 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
 
     let nil = admin::CreateInstallationRequest { database_id: Some(vec![0; 16]), ..create.clone() };
     assert_eq!(client.create_installation(cell.request(nil)).await.unwrap_err().code(), Code::InvalidArgument);
+    for statement in [Vec::new(), vec![0; 32], vec![0x5a; 31]] {
+        let unstated = admin::CreateInstallationRequest { statement, ..create.clone() };
+        assert_eq!(client.create_installation(cell.request(unstated)).await.unwrap_err().code(), Code::InvalidArgument);
+    }
     let anonymous = Cell::connect(&running.server, None).await;
     assert_eq!(client.create_installation(anonymous.request(create.clone())).await.unwrap_err().code(), Code::Unauthenticated);
 
@@ -1613,7 +1619,7 @@ async fn an_account_without_control_cannot_submit_cell_lifecycle_orders() {
     ).await;
     let create = proto::CreateRequest {
         name: "ledger".into(), pool_class: "installation".into(), retry_key: vec![7; 16].into(),
-        database_id: Bytes::from_static(&TENANT.0), ..Default::default()
+        database_id: Bytes::from_static(&TENANT.0), statement: Bytes::from_static(&[0x5a; 32]), ..Default::default()
     };
     for credentials in [Some("reader:secret"), None] {
         let mut client = Cell::connect(&running.server, credentials).await;
@@ -1637,7 +1643,7 @@ async fn installation_administration_without_a_grant_is_unimplemented_and_is_not
     let cell = Cell::connect(&running.server, Some("rtdb:secret")).await;
     let channel = running.server.channel().await;
     let mut client = AdminClient::new(channel);
-    let create = admin::CreateInstallationRequest { installation: "ledger".into(), database_id: None };
+    let create = admin::CreateInstallationRequest { installation: "ledger".into(), database_id: None, statement: vec![0x5a; 32] };
     assert_eq!(client.create_installation(cell.request(create.clone())).await.unwrap_err().code(), Code::Unimplemented);
 
     let mut flight = Client::connect_with_database(&running.server, Some("rtdb:secret"), Some("tenant")).await;
@@ -1657,7 +1663,7 @@ async fn a_cell_lifecycle_action_is_unimplemented_where_no_lifecycle_route_is_se
     )
     .await;
     let mut client = Cell::connect(&running.server, Some("rtdb:secret")).await;
-    let create = proto::CreateRequest { name: "ledger".into(), pool_class: "installation".into(), retry_key: vec![7; 16].into(), database_id: Bytes::from_static(&TENANT.0), ..Default::default() };
+    let create = proto::CreateRequest { name: "ledger".into(), pool_class: "installation".into(), retry_key: vec![7; 16].into(), database_id: Bytes::from_static(&TENANT.0), statement: Bytes::from_static(&[0x5a; 32]), ..Default::default() };
     let refused = client.client.create(client.request(create)).await.unwrap_err();
     assert_eq!(refused.code(), Code::Unimplemented);
     assert!(decode_status_refusal(&refused).is_some(), "the refusal is typed");

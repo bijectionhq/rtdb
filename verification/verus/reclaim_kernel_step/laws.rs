@@ -405,14 +405,6 @@ pub fn a_possible_legal_hold_keeps_an_unread_range(facts: DisposalFacts<i64, u64
     assert(step is Keep);
 }
 
-pub fn a_hold_after_the_order_keeps_an_unread_range(facts: DisposalFacts<i64, u64>)
-    requires
-        !facts.unread.hold_current,
-{
-    let step = unread_step(&facts);
-    assert(step is Keep);
-}
-
 pub fn an_unknown_family_or_a_fork_under_way_keeps_an_unread_range(facts: DisposalFacts<i64, u64>)
     requires
         facts.unread.readers is Unknown || facts.has_fork_staging_writers,

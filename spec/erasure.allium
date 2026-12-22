@@ -601,26 +601,11 @@ entity ReceiptOfAnErase {
 
 ---- Logical and physical completion
 
--- An erase is hidden, then acknowledged, then purged. The three claims are distinct, and no evidence for one establishes another.
--- Hidden is the commit of the erase at the family root and its admission by each member's mask: from then no admitted read, receipt answer included, returns a version or a receipt body the erase covers.
--- Acknowledged means that the caller was told so, after a keeper round showed that the erase was hidden before its in-flight deadline less the delivery margin.
--- An erase can be hidden and never acknowledged. It then stands and still has to be purged.
--- The erased content of a row is its values, its labels and units, and its key: a key often names the person the row is about.
--- So a stored copy of the key alone is a copy of the row, and no erase is purged while one is stored where RTDB controls it. A digest of the key under a secret that the erase destroys is no copy.
--- Purged is settlement: every page, derived file, held copy and receipt version the erase reaches is rewritten to a tombstone, superseded keys are destroyed in both key-home regions after their holders' leases, and EraseStatusAnswer.purged holds.
+-- Three claims are distinct, and no evidence for one establishes another.
+-- Logical erasure is the commit of the erase at the family root and its admission by each member's mask: from then no admitted read, receipt answer included, returns a version or a receipt body the erase covers.
+-- Physical destruction is settlement: every page, derived file, held copy and receipt version the erase reaches is rewritten to a tombstone, superseded keys are destroyed in both key-home regions after their holders' leases, and EraseStatusAnswer.purged holds.
 -- A deadline bound is a premise, not evidence: X20's legal deadline is met only under rtdb.allium Premise ledger X-17 (the scheduler runs deadline-driven removal), X-8 and X-9 (the object store and both key-home buckets delete what a settled tombstone names within the provider's stated window) and X-14 (copies outside them).
--- A status that reports family_masked reports that the erase is hidden; only purged reports physical destruction, and neither implies the other's evidence.
-
-invariant DisposalKeepsOwedErases {
-    -- An obligation of the reclaim code (reclamation.DestroyDisposedGenerationSeries), on which the settlement of every erase rests.
-    -- No database, erase ledger or masking mark is destroyed, and no mark is closed for good below an erase, while an erase it owes has no durable record outside it.
-    -- An erase is owed by its issuer until it is published, and by a living relative until it is purged there: a relative can owe it only through the issuer's ledger and mark.
-    -- A disposal that finishes counts as proof that its database owes nothing, whether its generations were certified or excused. So both paths meet this before the first destruction.
-    -- The record names the erase or, where its frame can never be read, the range that may have held it, and each living relative carries it.
-    for disposal in Disposals:
-        for erase in disposal.database.owed_erases:
-            disposal.destroyed_nothing or erase.has_durable_record
-}
+-- A status that reports family_masked reports logical erasure only; only purged reports physical destruction, and neither implies the other's evidence.
 
 -- Each retained copy has one destruction owner and one evidence form.
 -- Pages, derived files, index sections, witness files and held copies: the erase pass's tombstone rewrite, evidenced by the content audit at the purge's ledger prefix.

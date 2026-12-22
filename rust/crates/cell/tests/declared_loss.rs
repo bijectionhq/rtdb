@@ -196,7 +196,7 @@ fn harness(effects: &rtdb_effects::Effects) -> (Arc<QuietHeads>, Arc<LifecycleAc
 
 async fn publish_source(heads: &QuietHeads, acts: &LifecycleActs, records: &ControlRecords, db: Db, name: &DatabaseName) {
     let access = TenantAccess::for_local(CellName::try_from(acts.cell().to_string()).unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])).unwrap();
-    let named = NamedRecord { birth_access: Some(access), ..NamedRecord::new(name.as_str()) };
+    let named = NamedRecord { birth_access: Some(access), ..NamedRecord::new(name.as_str(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()) };
     records.create_named(acts.cell(), db, &named).await.unwrap();
     records.bind_name(acts.cell(), acts.pool(), name.as_str(), db, RouteClaim::Claim).await.unwrap();
     heads.insert_hot(db);

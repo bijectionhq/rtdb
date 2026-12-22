@@ -34,7 +34,7 @@ pub struct ClaimEvidence {
     pub footprint: ClaimFootprint,
     #[serde(default)]
     pub binding: ClaimBinding,
-    /// The transaction time a write's statements judged each row's lifetime and current valid time at; absent where the claim's cut judged them.
+    /// The transaction time a write's statements judged each row's lifetime at; absent where the claim's cut judged it.
     pub judged_at: Option<Timestamp>,
 }
 

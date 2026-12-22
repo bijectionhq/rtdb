@@ -155,7 +155,8 @@ mod tests {
             catalog_root: exported.base.catalog_root,
             root_publish: exported.base.root_publish.clone(),
             units: exported.base.units.clone(),
-            birth: ImageBirth { realm: CellName::try_from("source".to_owned()).unwrap(), class: ImageClass::Data, access: ImageAccess::Open },
+            birth: ImageBirth { realm: CellName::try_from("source".to_owned()).unwrap(), class: ImageClass::Data, access: ImageAccess::Open,
+                statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap() },
             founder: FounderBound::Declared(0),
         }.encode().unwrap();
         let entry = |locator: String, first: u64, last: u64, plain: &[u8]| Object {

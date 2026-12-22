@@ -1,4 +1,3 @@
-import RTDB.Query.Binary64
 import RTDB.Query.ByteKeyRange
 import RTDB.Query.Controls
 import RTDB.Query.DelegatedScan

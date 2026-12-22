@@ -3391,9 +3391,8 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_lea
     collector.dispose_ordered(&log, ended, order).await.unwrap();
     let incident = DisposedUnread::of(store, DATABASE).await.unwrap().expect("the lost range is on record");
     assert_eq!((incident.end, incident.holds.as_str()), (end, "none stands"));
-    assert_eq!(incident.uncertified.last().map(|range| range.1), Some(end));
+    assert_eq!(incident.uncovered.last().map(|range| range.1), Some(end));
     assert!(incident.relatives.is_empty() && incident.unreadable.is_empty(), "nobody else can miss an erase");
-    assert_eq!(incident.not_asked, incident.uncertified, "the incident does not claim a loss that nobody looked for");
     assert!(
         cell.storage.disposed(DATABASE).await.unwrap() || durable_roots::newest_cold(store, DATABASE).await.unwrap().is_none(),
         "the drop is tombstoned, or already swept whole",

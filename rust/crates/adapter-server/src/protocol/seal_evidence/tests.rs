@@ -282,7 +282,7 @@ pub fn created_birth_evidence(
     let opening = FrameOpening {
         header: FrameHeader::Genesis { segment: genesis.id(),
             coordinates: Default::default(), digest: [3; 32],
-            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(writer_epoch), class: rtdb_history::lineage::DatabaseClass::Data },
+            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(writer_epoch), class: rtdb_history::lineage::DatabaseClass::Data, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap() },
         },
         record_leaf: [5; 32],
     };
@@ -313,7 +313,7 @@ pub fn birth_evidence(
                     cut: TimedCut { basis: Cut::new(parent, position), system_time: time_micros.map_or(Timestamp::MIN, Timestamp) },
                     filter: filter.as_ref().map(|filter| fork_filter_digest(&[4; 32], filter).unwrap().into()),
                 },
-            }).unwrap()),
+            }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap()),
         },
         record_leaf: [5; 32],
     };

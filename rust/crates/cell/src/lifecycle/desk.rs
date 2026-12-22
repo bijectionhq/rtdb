@@ -153,6 +153,8 @@ pub enum LifecycleRequest {
         planned: Db,
         /// The class the database is born with, fixed for its life.
         class: DatabaseClass,
+        /// Signed in the birth and kept for the database's life. RTDB never interprets it.
+        statement: rtdb_history::lineage::BirthStatement,
         census: CensusRegister,
         audience: rtdb_domain::tenant::TenantSelectors,
         /// Explicit Erase and Export extensions, each naming a stable assigned key of `audience`.
@@ -182,6 +184,8 @@ pub enum LifecycleRequest {
         filter: Option<ForkFilter>,
         feed_key: Vec<u8>,
         history_window: Option<Duration>,
+        /// What the child's birth states. `None` repeats the parent's, and then only the parent's audience can be attached.
+        statement: Option<rtdb_history::lineage::BirthStatement>,
     },
     /// Second phase of a two-phase fork: binds `name` to a prepared `child` once its `reservation_receipt`
     /// admits attaching it, claiming `ForkDisposition::Attaching -> Attached`.
@@ -410,8 +414,9 @@ impl LifecycleRequest {
         h.update(self.pool().as_str().as_bytes());
         h.update([0]);
         match self {
-            Self::Create { founder, history_window, planned, class, census, audience, ceilings, .. } => {
+            Self::Create { founder, history_window, planned, class, statement, census, audience, ceilings, .. } => {
                 h.update(planned.0.as_bytes());
+                h.update(statement.bytes());
                 window(&mut h, *history_window);
                 h.update([match class {
                     DatabaseClass::Data => 0,
@@ -534,7 +539,7 @@ impl LifecycleRequest {
                     h.update(bytes);
                 }
             }
-            Self::PrepareFork { parent_db, child, cut, evidence, filter, feed_key, history_window, .. } => {
+            Self::PrepareFork { parent_db, child, cut, evidence, filter, feed_key, history_window, statement, .. } => {
                 h.update(parent_db.0.as_bytes());
                 h.update(child.0.as_bytes());
                 json(&mut h, cut)?;
@@ -545,6 +550,7 @@ impl LifecycleRequest {
                 h.update((feed_key.len() as u64).to_be_bytes());
                 h.update(feed_key);
                 window(&mut h, *history_window);
+                json(&mut h, statement)?;
             }
             Self::Attach { child, reservation_receipt, audience, ceilings, .. } => {
                 h.update(child.0.as_bytes());
@@ -601,6 +607,7 @@ pub enum LifecycleAct {
         class: DatabaseClass,
         census: CensusRegister,
         access: TenantAccess,
+        statement: rtdb_history::lineage::BirthStatement,
         claim: IdClaim,
     },
     Fork {
@@ -618,6 +625,8 @@ pub enum LifecycleAct {
         feed_key: Vec<u8>,
         window: Duration,
         expires_at: Millis,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        statement: Option<rtdb_history::lineage::BirthStatement>,
     },
     Attach { name: Option<DatabaseName>, db: Db },
     DiscardFork { child: Db, order: ForkDiscard, target: ForkDiscardTarget },
@@ -655,8 +664,8 @@ impl LifecycleAct {
     /// This act as a retry of its receipt dispatches it: a create no longer claims its id.
     fn retried(self) -> Self {
         match self {
-            Self::Create { name, db, window, class, census, custody_edep, access, .. } => {
-                Self::Create { name, db, window, class, census, custody_edep, access, claim: IdClaim::Again }
+            Self::Create { name, db, window, class, census, custody_edep, access, statement, .. } => {
+                Self::Create { name, db, window, class, census, custody_edep, access, statement, claim: IdClaim::Again }
             }
             other => other,
         }

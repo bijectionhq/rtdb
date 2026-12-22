@@ -809,7 +809,7 @@ mod tests {
         let (records, cell, from) = records();
         let (middle, to) = (Pool::new("p2"), Pool::new("p3"));
         let db = Db(Uuid::from_u128(9));
-        records.create_named(&cell, db, &crate::records::NamedRecord::new("orders")).await.unwrap();
+        records.create_named(&cell, db, &crate::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
         records.bind_name(&cell, &from, "orders", db, RouteClaim::Claim).await.unwrap();
 
         let in_flight = records.departure(&cell, &from, db).await.unwrap_err();

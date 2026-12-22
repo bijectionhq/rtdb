@@ -6,7 +6,7 @@
 
 use super::*;
 
-const RECORD_FORMAT: u8 = 2;
+const RECORD_FORMAT: u8 = 1;
 pub(super) const UNREAD_RELATIVES: &str = "unread-relatives";
 
 /// Why a range can never be read again, by the segment that proves it.
@@ -41,12 +41,8 @@ pub struct DisposedUnread {
     pub database: Uuid,
     pub end: u64,
     /// The inclusive ranges that no stored root, sealed pack or opened last segment certified.
-    /// This says nothing about whether they could be read. `unreadable` and `not_asked` do.
-    pub uncertified: Vec<(u64, u64)>,
-    /// The parts of `uncertified` that nobody tried to read, because no relative was left that could miss an erase in them.
-    /// They may have been intact.
-    pub not_asked: Vec<(u64, u64)>,
-    /// The parts of `uncertified` that are proven lost for good. The parts in neither list opened, or were never this log's.
+    pub uncovered: Vec<(u64, u64)>,
+    /// The parts of them that can never be read. Empty for a database no relative can read, which needs no such proof.
     pub unreadable: Vec<UnreadableRange>,
     /// The decision about legal holds that the drop's order carried.
     pub holds: String,
@@ -64,9 +60,9 @@ fn incident_key(database: Uuid) -> Result<ObjectKey> {
 
 impl DisposedUnread {
     /// Whether this record still names everything one pass observes: the same end, no wider range and no new relative.
-    pub fn covers(&self, end: u64, uncertified: &[(u64, u64)], relatives: &BTreeSet<Uuid>) -> bool {
+    pub fn covers(&self, end: u64, uncovered: &[(u64, u64)], relatives: &BTreeSet<Uuid>) -> bool {
         self.end == end && relatives.is_subset(&self.relatives)
-            && uncertified.iter().all(|&(from, through)| self.uncertified.iter().any(|&(low, high)| low <= from && through <= high))
+            && uncovered.iter().all(|&(from, through)| self.uncovered.iter().any(|&(low, high)| low <= from && through <= high))
     }
 
     /// Whether a part of the proof is an operator's statement, which the keeper it names can still contradict.
@@ -127,7 +123,7 @@ mod tests {
 
     fn incident() -> DisposedUnread {
         DisposedUnread {
-            database: Uuid::from_u128(1), end: 9, uncertified: vec![(3, 6)], not_asked: Vec::new(),
+            database: Uuid::from_u128(1), end: 9, uncovered: vec![(3, 6)],
             unreadable: vec![UnreadableRange { from: 3, through: 6, proof: UnreadableProof::StoredNowhere {
                 segment: Uuid::from_u128(7),
                 destroyed: vec![StatedStore { keeper: Uuid::from_u128(8), store: Uuid::from_u128(9), statement: "disk shredded".into() }],

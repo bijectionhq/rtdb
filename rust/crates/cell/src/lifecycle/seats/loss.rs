@@ -146,7 +146,7 @@ impl Seats {
     /// reaches every position a quorum sealed, recovered without a writer when none published it
     /// ([`Self::loss_durable`]). The hot segment above that cut can be unavailable.
     pub(super) async fn loss_successor_root(
-        &self, lost: Db, successor: Db, custody_edep: Option<u64>,
+        &self, lost: Db, successor: Db, custody_edep: Option<u64>, statement: rtdb_history::lineage::BirthStatement,
     ) -> Result<(Bytes, RootBasis)> {
         let observed = self.observe(lost).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         let (durable, _) = self.loss_durable(lost, &observed).await?
@@ -155,7 +155,7 @@ impl Seats {
         let witnessed = rtdb_log::KeeperTime::new(&lost_log).witness().await?;
         let (cold, basis) = match &durable {
             DurablePoint::Checkpoint(checkpoint) => {
-                self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(&lost_log, checkpoint, successor.0, witnessed.upper(), custody_edep).await?
+                self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(&lost_log, checkpoint, successor.0, witnessed.upper(), custody_edep, statement).await?
             }
             DurablePoint::Fork { .. } | DurablePoint::Empty => {
                 let buffers = self.databases.opener().buffers();
@@ -163,6 +163,10 @@ impl Seats {
                     ?
             }
         };
+        // A birth root carries the lost database's own statement, which its birth record repeats.
+        if cold.decode()?.statement() != Some(statement) {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::STATEMENT_UNRECORDED, format!("{lost}: its birth root and its birth record state differently")));
+        }
         if let RootBasis::Fork { parent, .. } = &basis
             && let ColdRoot::Fork(fork) = cold.decode()?
             && let Some(image) = fork.checkpoint_image(parent)?

@@ -36,25 +36,12 @@ pub enum OrderedHolds {
     Clear { decision: String },
 }
 
-/// Whether a legal hold can have been acknowledged after the decision in [`OrderedHolds`] was read.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum LaterHolds {
-    /// It can, or nothing is known. This is the answer for every database that is not proven to be an original: a hold on the
-    /// installation is still acknowledged while the drop of one of its branches is under way, and the order does not show it.
-    /// A decision that the owner of the holds read later ends this wait. It enters here, as a variant that carries it.
-    #[default]
-    Possible,
-    /// The database is an original. It was closed to new holds before its order read them.
-    ClosedBeforeOrder,
-}
-
 /// What was observed of a drop whose generation range is not certified whole.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UnreadEvidence {
     /// The stored incident names at least the uncovered range and every living reader observed now.
     pub recorded: bool,
     pub holds: OrderedHolds,
-    pub later_holds: LaterHolds,
     /// No erase of this database can complete any more.
     pub mark_closed: bool,
     pub readers: kernel_step::FamilyReaders,
@@ -65,7 +52,7 @@ impl UnreadEvidence {
     /// Nothing is known, so an uncovered range keeps the database.
     pub fn unknown() -> Self {
         Self {
-            recorded: false, holds: OrderedHolds::Unknown, later_holds: LaterHolds::Possible, mark_closed: false,
+            recorded: false, holds: OrderedHolds::Unknown, mark_closed: false,
             readers: kernel_step::FamilyReaders::Unknown, accounted: false,
         }
     }
@@ -74,7 +61,6 @@ impl UnreadEvidence {
         kernel_step::UnreadFacts {
             recorded: self.recorded,
             no_hold: self.mark_closed && matches!(self.holds, OrderedHolds::Clear { .. }),
-            hold_current: matches!(self.later_holds, LaterHolds::ClosedBeforeOrder),
             readers: self.readers,
             accounted: self.accounted,
         }
@@ -336,8 +322,7 @@ mod tests {
     fn an_order_without_a_hold_decision_keeps_an_uncovered_drop() {
         let mut store = store(CheckedEnding::dropped(DB, 7, None));
         store.0.unread = UnreadEvidence {
-            recorded: false, holds: OrderedHolds::Clear { decision: "none stands".into() },
-            later_holds: LaterHolds::ClosedBeforeOrder, mark_closed: true,
+            recorded: false, holds: OrderedHolds::Clear { decision: "none stands".into() }, mark_closed: true,
             readers: kernel_step::FamilyReaders::Living, accounted: true,
         };
         let DisposalVerdict::RecordUnread(admission) = verdict(&store) else { panic!("the incident must be asked for first") };
@@ -347,9 +332,6 @@ mod tests {
         store.0.unread.holds = OrderedHolds::Unknown;
         assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
         store.0.unread.holds = OrderedHolds::Clear { decision: "none stands".into() };
-        store.0.unread.later_holds = LaterHolds::Possible;
-        assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::UncertifiedCoverage), "a branch can be held after its order");
-        store.0.unread.later_holds = LaterHolds::ClosedBeforeOrder;
         store.0.unread.mark_closed = false;
         assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
     }

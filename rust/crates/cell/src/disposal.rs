@@ -760,7 +760,7 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     records.index_name(&cell, db, &pool, name).await.unwrap();
     records.claim_route(&cell, name, &pool, db, true).await.unwrap();
     records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
-    records.create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
+    records.create_named(&cell, db, &NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
     let timers = node.timers();
     timers.arm(&disposal, "node").await.unwrap();
@@ -821,7 +821,7 @@ async fn register_disposal_refuses_a_node_that_does_not_hold_the_claim_from_a_sh
     records.index_name(&cell, db, &pool, name).await.unwrap();
     records.claim_route(&cell, name, &pool, db, true).await.unwrap();
     records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
-    records.create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
+    records.create_named(&cell, db, &NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
     registers.timers().arm(&disposal, "node").await.unwrap();
     let (owner, stranger) = (NodeId::new("owner"), NodeId::new("stranger"));
@@ -867,7 +867,7 @@ async fn register_disposal_refuses_a_database_whose_head_does_not_prove_its_drop
     records.index_name(&cell, db, &pool, name).await.unwrap();
     records.claim_route(&cell, name, &pool, db, true).await.unwrap();
     records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
-    records.create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
+    records.create_named(&cell, db, &NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
     registers.timers().arm(&disposal, "node").await.unwrap();
     let node = NodeId::new("n");
@@ -909,7 +909,7 @@ async fn register_disposal_keeps_every_register_of_a_pool_that_still_names_the_d
         records.index_name(&cell, db, location, name).await.unwrap();
         records.put_name(location, name, None, &NameRecord::bound(db)).await.unwrap();
     }
-    records.create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
+    records.create_named(&cell, db, &NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     let elsewhere = DueMarker::of_db(other.clone(), 0, DueKind::Collect, db);
     registers.timers().arm(&elsewhere, "node").await.unwrap();
     let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
@@ -949,7 +949,7 @@ async fn register_disposal_accepts_a_retired_unborn_head_slot() {
     records.index_name(&cell, db, &pool, name).await.unwrap();
     records.claim_route(&cell, name, &pool, db, true).await.unwrap();
     records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
-    records.create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
+    records.create_named(&cell, db, &NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
     registers.timers().arm(&disposal, "node").await.unwrap();
     let node = NodeId::new("n");

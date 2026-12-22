@@ -15,7 +15,7 @@ use async_trait::async_trait;
 use rtdb_blob::ObjectKey;
 use rtdb_database::attached::TenantAccess;
 use rtdb_domain::names::CellName;
-use rtdb_history::lineage::ForkPoint;
+use rtdb_history::lineage::{BirthStatement, ForkPoint};
 use rtdb_keys::family_head::recovery::{
     CertificateReadRefusal, CertificateReadReport, RecoveryActivation, RecoveryImage, RestoreRequest, admit_restore,
     cell::{
@@ -52,7 +52,7 @@ pub trait PartnerNode: Send + Sync {
     /// An exact retry returns the first birth's facts; the born replacement serves nothing until Control admits it.
     async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth>;
 
-    async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32]) -> Result<rtdb_cell_records::records::ServingScope>;
+    async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], statement: BirthStatement) -> Result<rtdb_cell_records::records::ServingScope>;
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -107,6 +107,8 @@ pub struct PartnerBirth {
     pub database_certificate_digest: [u8; 32],
     /// The source's tenant access as this Cell names it; `None` when the source served no tenant.
     pub access: Option<TenantAccess>,
+    /// What the source's birth states, and so the replacement's.
+    pub statement: BirthStatement,
     /// The inherited fork family's founder and the stale-work bound the checked image certified for it.
     pub founder: Uuid,
     pub founder_bound: PartnerFounder,
@@ -134,7 +136,7 @@ impl From<FounderBound> for PartnerFounder {
 pub enum PartnerRequest {
     ReadCertificate(PartnerCertificateRequest),
     Bear(PartnerBirthRequest),
-    OpenWriter { replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32] },
+    OpenWriter { replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], statement: BirthStatement },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -196,6 +198,7 @@ impl ReplacementPlane {
             binding: bound,
             database_certificate_digest: binding.certificate_digest,
             access,
+            statement: image.birth().statement,
             founder: lineage.founder(),
             founder_bound: image.base().founder.into(),
         })
@@ -271,9 +274,9 @@ impl PartnerRecovery {
                 Err(CertificateReadRefusal::Integrity(refusal)) => PartnerAnswer::CertificateRefused { integrity: true, refusal },
             }),
             PartnerRequest::Bear(request) => self.bear(&request).await.map(PartnerAnswer::Born),
-            PartnerRequest::OpenWriter { replacement, source, root } => {
+            PartnerRequest::OpenWriter { replacement, source, root, statement } => {
                 let expected = rtdb_history::lineage::ForkedBirth::imported(
-                    replacement.into(), source.basis.database, ForkPoint { cut: source, filter: None }, root,
+                    replacement.into(), source.basis.database, ForkPoint { cut: source, filter: None }, root, statement,
                 )?;
                 let log = node.seats().pool_log().database(replacement);
                 let generation = log.cell_write_fence().filter(|fence| fence.enrolls_cell())

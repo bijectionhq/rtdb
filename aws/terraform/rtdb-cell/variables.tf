@@ -236,6 +236,7 @@ variable "genesis_databases" {
   type = list(object({
     role                    = string
     pool_class              = string
+    statement               = string
     creator = optional(object({
       subject     = string
       incarnation = string
@@ -302,6 +303,13 @@ variable "genesis_databases" {
       false
     )])
     error_message = "Each genesis database needs a role of 1 to 63 lowercase letters, digits, underscores or hyphens starting with a letter, and a release pool class."
+  }
+  validation {
+    condition = alltrue([for database in var.genesis_databases : try(
+      can(regex("^[0-9a-f]{64}$", database.statement)) && !can(regex("^0+$", database.statement)),
+      false
+    )])
+    error_message = "Each genesis database needs a birth statement of 64 lowercase hexadecimal digits, not all zero."
   }
   validation {
     condition     = length(toset([for database in var.genesis_databases : jsonencode([database.role, database.pool_class])])) == length(var.genesis_databases)

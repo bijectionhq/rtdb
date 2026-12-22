@@ -131,7 +131,7 @@ async fn replaying_the_same_birth_returns_the_recorded_receipt_without_a_second_
         cut: rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(SOURCE.into_bytes(), 11), system_time: Timestamp(14) },
         filter: None,
     };
-    let genesis = |root| rtdb_history::lineage::ForkedBirth::imported(REPLACEMENT.into(), SOURCE.into(), point, root).unwrap();
+    let genesis = |root| rtdb_history::lineage::ForkedBirth::imported(REPLACEMENT.into(), SOURCE.into(), point, root, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
     let records = &installer.imports.records;
     let cell = Cell::new("partner");
     let db = Db(REPLACEMENT);
@@ -139,7 +139,7 @@ async fn replaying_the_same_birth_returns_the_recorded_receipt_without_a_second_
     let born = BornReplacement {
         enrollment: records.reserve_import(&cell, &pool, db).await.unwrap(),
         source: SOURCE, version: 11, time: Timestamp(14), committed_birth_digest: first.binding.replacement_birth_digest,
-        binding: [9; 32], access: None,
+        binding: [9; 32], access: None, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
     };
     let births = Register::new(records.store().clone(), ControlFamily::RegionImport.declaration());
     let key = BornReplacement::key(&births, "partner", REPLACEMENT).unwrap();
@@ -153,7 +153,7 @@ async fn replaying_the_same_birth_returns_the_recorded_receipt_without_a_second_
     let mut later = point;
     later.cut.system_time = Timestamp(15);
     let altered = rtdb_history::lineage::ForkedBirth::imported(
-        REPLACEMENT.into(), SOURCE.into(), later, first.binding.replacement_birth_digest,
+        REPLACEMENT.into(), SOURCE.into(), later, first.binding.replacement_birth_digest, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
     ).unwrap();
     assert!(installer.imports.restore_birth(altered, "recovery").await.is_err());
     let opened = installer.imports.restore_birth(selected, "recovery").await.unwrap();

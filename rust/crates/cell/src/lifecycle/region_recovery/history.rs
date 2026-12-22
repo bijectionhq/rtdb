@@ -65,6 +65,8 @@ pub struct BornReplacement {
     pub binding: [u8; 32],
     /// The source's tenant access as this Cell names it; `None` when the source served no tenant.
     pub access: Option<TenantAccess>,
+    /// What the source's birth states. The replacement's birth record keeps it.
+    pub statement: rtdb_history::lineage::BirthStatement,
 }
 
 impl BornReplacement {
@@ -72,7 +74,7 @@ impl BornReplacement {
         NamedRecord {
             feed_key: replacement.as_bytes().to_vec(),
             class: DatabaseClass::Data, birth_access: self.access.clone(), succeeds: Some(Db(self.source)),
-            ..NamedRecord::at_birth(None)
+            ..NamedRecord::at_birth(None, Some(self.statement))
         }
     }
 
@@ -139,6 +141,7 @@ impl ReplacementHistory for ImportedHistory {
             enrollment,
             source: born.source, version: born.version, time: born.time,
             committed_birth_digest: born.committed_birth_digest, binding: born.binding, access: born.access,
+            statement: born.statement,
         };
         let key = self.birth_key(intent.replacement)?;
         if let Some(held) = self.births.read(&key).await? {
@@ -174,7 +177,7 @@ impl ReplacementHistory for ImportedHistory {
         {
             return Err(another_birth());
         }
-        let opened = self.partner.open_writer(replacement, source, born.committed_birth_digest).await?;
+        let opened = self.partner.open_writer(replacement, source, born.committed_birth_digest, born.statement).await?;
         if opened.cell != self.cell || &opened.pool != born.enrollment.pool() || opened.r#ref.database_id != db
             || self.records.named(&self.cell, db).await?.ok_or_else(unsettled)?.value != named
         {

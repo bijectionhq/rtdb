@@ -42,7 +42,7 @@ Control and nodes therefore cannot differ in a rendered deployment; a node that 
 Each `!UserList` database grant can independently set `erase: true` or `export: true` alongside `access` and `labels`.
 Both default to false, including for `READ_WRITE` with all labels.
 Null is the empty `!UserList {users: {}, rules: [], grants: {}}`, which configures no account.
-| `genesis_databases` | Optional list of declarations with distinct `role` and `pool_class` pairs, a `creator`, optional `tenant_grants`, optional `explicit_ceilings`, and optional `stale_work_bound_micros`.
+| `genesis_databases` | Optional list of declarations with distinct `role` and `pool_class` pairs, a required `statement`, a `creator`, optional `tenant_grants`, optional `explicit_ceilings`, and optional `stale_work_bound_micros`.
 Each class must exist in the release manifest's `pool_classes` and have an entry in `genesis_pools`.
 An omitted bound commissions a signed founder entry with an absent bound.
 | `control_tasks` | Control replica count, task size and `operator_security_group_ids` allowed to reach TCP 3006.
@@ -184,6 +184,8 @@ The module reports databases by `<role>/<pool_class>`, using the `cell` and `ins
 It allocates each UUID once in Terraform state and names the database `genesis.<namespace>.<role>`.
 The fixed namespaces are `cell` and `tenant` respectively, preserving the UUID resource addresses and commissioned database names.
 Keep the Terraform state and the genesis declarations for the lifetime of the cell.
+Each `statement` is 64 lowercase hexadecimal digits, not all zero, and has no default.
+The database's signed birth carries those 32 bytes for its life; RTDB never interprets them, and changing a declared one is refused as a genesis conflict.
 The module passes the exact UUIDs, names, pools and tenant declarations to the control process through `process.control.genesisDatabases`.
 The birth grants the creator and each additional identity in `tenant_grants`.
 Each `explicit_ceilings` entry (`cell`, `key_digest`, `rights`) extends Erase, Export or both, spelled `erase` and `export`, to one capability key of `tenant_grants`.

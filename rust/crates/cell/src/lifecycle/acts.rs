@@ -162,6 +162,9 @@ pub struct PreparedFork {
     pub evidence: Vec<u8>,
     pub filter: Option<ForkFilter>,
     pub feed_key: Vec<u8>,
+    /// What the child's birth states: the caller's, or the parent's when it sent none.
+    pub statement: rtdb_history::lineage::BirthStatement,
+    pub statement_inherited: bool,
     pub window: Duration,
     pub expires_at: rtdb_store::register::Millis,
 }
@@ -170,11 +173,11 @@ pub struct PreparedFork {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BirthPlan {
     /// A new empty database, born with its class and census register.
-    Created { founder: rtdb_cell_records::records::OpenedFounder, window: Duration, class: rtdb_history::lineage::DatabaseClass, census: CensusRegister, custody_edep: Option<u64> },
+    Created { founder: rtdb_cell_records::records::OpenedFounder, window: Duration, class: rtdb_history::lineage::DatabaseClass, census: CensusRegister, custody_edep: Option<u64>, statement: rtdb_history::lineage::BirthStatement },
     /// A child of `parent` at its `cut_position`, optionally filtered to admitted key ranges.
-    Forked { parent: Rebuildable, cut_position: u64, filter: Option<ForkFilter>, window: Duration, custody_edep: Option<u64> },
+    Forked { parent: Rebuildable, cut_position: u64, filter: Option<ForkFilter>, window: Duration, custody_edep: Option<u64>, statement: rtdb_history::lineage::BirthStatement },
     /// The successor of a database declared lost, inheriting its newest durable root.
-    LossSuccessor { lost: Rebuildable, window: Duration, custody_edep: Option<u64> },
+    LossSuccessor { lost: Rebuildable, window: Duration, custody_edep: Option<u64>, statement: rtdb_history::lineage::BirthStatement },
 }
 
 /// A confirmed birth.

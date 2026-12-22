@@ -21,7 +21,7 @@ use super::hosted_cell::HostedCell;
 
 /// The birth image of an empty database under `register`, with the default history window.
 pub fn empty_birth(register: CensusRegister) -> ColdImage {
-    ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register, rtdb_history::lineage::DatabaseClass::Data).unwrap()
+    ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register, rtdb_history::lineage::DatabaseClass::Data, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap()
 }
 
 /// Bears `child` in `cell` as a fork of `parent` at its retained root `(at, root)`, cut at the head, with the default
@@ -35,7 +35,7 @@ pub async fn bear_head_fork(cell: &HostedCell, child: Uuid, parent: Uuid, at: u6
 pub async fn adopt_native_fork(cell: &HostedCell, parent: &WriterHandle, child: Uuid, position: Option<u64>) {
     let from = position.map_or(ForkFrom::Head, ForkFrom::Position);
     let origin = parent.cold_fork_point(child, from).await.unwrap();
-    let birth = parent.shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+    let birth = parent.shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).await.unwrap();
     adopt(cell, child, &birth).await;
 }
 
@@ -43,7 +43,7 @@ pub async fn adopt_native_fork(cell: &HostedCell, parent: &WriterHandle, child: 
 /// adopts it in `child`'s log.
 pub async fn adopt_filtered_fork(cell: &HostedCell, parent: &WriterHandle, child: Uuid, cut: TimedCut, filter: &ForkFilter) {
     let origin = parent.cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
-    let birth = parent.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, filter, cut, None).await.unwrap();
+    let birth = parent.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).await.unwrap();
     adopt(cell, child, &birth).await;
 }
 

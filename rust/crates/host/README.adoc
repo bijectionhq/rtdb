@@ -66,6 +66,8 @@ The server logs a warning when the opt-in is active and only accepts a passwordl
 For capability-only service, configure `authn: !UserList {users: {}, rules: [], grants: {}}` and register the roots that may issue capabilities.
 Provision tenant access separately from the account's database rights or capability rights.
 A database without a tenant grant stays closed.
+State each genesis database's birth in `process.control.genesisDatabases[].statement`, 64 lowercase hexadecimal digits, not all zero, and each operator `admin create` in its `statement`.
+The signed birth carries the bytes for the database's life, and RTDB never interprets them.
 Declare additional tenant selectors at birth in `process.control.genesisDatabases[].tenantGrants`, in Cell Create, or through operator `admin create`.
 Extend Erase or Export to one stable assigned key of that audience with `explicitCeilings` entries of `{identity, rights}` (rights spelled `erase` and `export`) in `process.control.genesisDatabases[]`, `RestrictedTenant.explicit_ceilings` in Cell Create and Attach, or `explicit_ceilings` in operator `admin create`.
 No aggregate grants either right; local and OIDC accounts take them from their configured grants.

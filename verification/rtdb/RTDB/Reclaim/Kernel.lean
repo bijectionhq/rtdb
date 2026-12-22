@@ -204,7 +204,6 @@ inductive FamilyReaders where
 structure Unread where
   recorded : Bool
   noHold : Bool
-  holdCurrent : Bool
   readers : FamilyReaders
   accounted : Bool
   deriving DecidableEq
@@ -217,7 +216,7 @@ inductive UnreadStep where
 
 /-- `unread_step`: the one decision that an uncertified range no longer keeps a dropped database. -/
 def unreadStep (dropped staging : Bool) (u : Unread) : UnreadStep :=
-  if !dropped || !u.noHold || !u.holdCurrent || staging then .keep
+  if !dropped || !u.noHold || staging then .keep
   else
     match u.readers with
     | .unknown => .keep
@@ -239,7 +238,7 @@ structure Evidence where
   lineageHolds : Bool
   inventoryEmpty : Bool
   issuedInstance : Bool := false
-  unread : Unread := ⟨false, false, false, .unknown, false⟩
+  unread : Unread := ⟨false, false, .unknown, false⟩
   deriving DecidableEq
 
 /-- `retention_hold_active`: the drop's hold, released by a tombstone, a destroyed lineage, or the keeper witness

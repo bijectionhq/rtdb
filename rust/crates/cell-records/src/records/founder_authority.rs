@@ -642,7 +642,7 @@ mod tests {
             lineage_secrets::write_birth(&domain, founder.0, founder.0).await.unwrap();
             lineage_secrets::write_birth(&domain, child.0, founder.0).await.unwrap();
             lineage_secrets::write_birth(&domain, successor.0, child.0).await.unwrap();
-            let mut successor_birth = crate::records::NamedRecord::at_birth(None);
+            let mut successor_birth = crate::records::NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
             successor_birth.succeeds = Some(child);
             records.create_named(&cell, successor, &successor_birth).await.unwrap();
 
@@ -687,7 +687,7 @@ mod tests {
             let pool = Pool::new("partner");
             let domain = rtdb_unit_store::memory::units();
             lineage_secrets::inherit_birth(&domain, replacement.0, founder.0).await.unwrap();
-            let mut birth = crate::records::NamedRecord::at_birth(None);
+            let mut birth = crate::records::NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
             birth.succeeds = Some(Db(Uuid::from_u128(1)));
             records.create_named(&cell, replacement, &birth).await.unwrap();
             assert!(records.member_founder_authority(&cell, &domain, replacement).await.unwrap_err()

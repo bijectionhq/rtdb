@@ -866,6 +866,7 @@ mod suspension_tests {
         let parent_seal = exact(&writer, 0, 4);
         let base = |filter| proto::ForkRequest {
             custody_edep: None,
+            statement: None,
             retry_key: [1_i64.to_be_bytes().as_slice(), &[9; 24]].concat().into(),
             mode: proto::LifecycleMode::Order.into(),
             parent_cut: Some(proto::Cut {

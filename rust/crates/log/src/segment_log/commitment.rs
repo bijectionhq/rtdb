@@ -570,7 +570,7 @@ mod tests {
         };
         let birth = Birth::Forked(ForkedBirth::new(
             DatabaseId([3; 16]),
-            ForkOrigin::SucceedsLoss { lost: DatabaseId([4; 16]), start: LossStart::At(point) },
+            ForkOrigin::SucceedsLoss { lost: DatabaseId([4; 16]), start: LossStart::At(point) }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         ).unwrap());
         let genesis = FrameHeader::Genesis {
             segment: logkeeper_contract::SegmentId(0), birth, coordinates: FrameCoordinates::aligned(1), digest: [5; 32],

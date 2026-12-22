@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::LifecycleOutcome, standing::ReceiptKey};
-use rtdb_history::lineage::DatabaseClass;
+use rtdb_history::lineage::{BirthStatement, DatabaseClass};
 use rtdb_domain::tenant::{TenantSelector, TenantSelectors};
 use rtdb_format::census::CensusRegister;
 use rtdb_store::register::{Db, Pool};
@@ -27,6 +27,7 @@ pub struct PlacedCreate<A = rtdb_domain::tenant::TenantSelectors> {
     pub database: Db,
     pub history_window: Option<Duration>,
     pub class: DatabaseClass,
+    pub statement: BirthStatement,
     pub census: CensusRegister,
     pub audience: A,
     /// The birth's explicit Erase and Export extensions, each naming a stable assigned key of the final audience.
@@ -37,9 +38,9 @@ pub struct PlacedCreate<A = rtdb_domain::tenant::TenantSelectors> {
 
 impl<A> PlacedCreate<A> {
     pub fn map_audience<B>(self, admit: impl FnOnce(A) -> Result<B>) -> Result<PlacedCreate<B>> {
-        let Self { custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, class, census, audience, ceilings, feed_key } = self;
+        let Self { custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, class, statement, census, audience, ceilings, feed_key } = self;
         Ok(PlacedCreate {
-            custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, class, census,
+            custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, class, statement, census,
             audience: admit(audience)?, ceilings, feed_key,
         })
     }
@@ -58,6 +59,7 @@ pub struct InstallationCreate {
     pub name: DatabaseName,
     pub database: Db,
     pub actor: TenantSelector,
+    pub statement: BirthStatement,
 }
 
 impl InstallationCreate {
@@ -82,6 +84,7 @@ impl InstallationCreate {
             history_window: None,
             planned: self.database,
             class: DatabaseClass::Data,
+            statement: self.statement,
             census: CensusRegister::ungrouped(),
             custody_edep: None,
             audience,

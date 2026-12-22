@@ -16,6 +16,7 @@ pub const CLAIMED_ID_BOUND: Code = Code::new("rtdb.multi/claimed-id-bound", Kind
 /// The code of a create that claims a caller's id something already used: a head, a birth root, or a live
 /// concurrent claim of it. `Forbidden`: the id is another database's.
 pub const CLAIMED_ID_TAKEN: Code = Code::new("rtdb.multi/claimed-id-taken", Kind::Forbidden(ForbiddenKind::OutOfScope));
+pub const STATEMENT_UNRECORDED: Code = Code::new("rtdb.multi/statement-unrecorded", Kind::Fault(FaultKind::Internal));
 pub const CLASS_UNRECORDED: Code = Code::new("rtdb.multi/class-unrecorded", Kind::Fault(FaultKind::Internal));
 pub const CONFIGURATION: Code = Code::new("rtdb.multi/configuration", Kind::Incorrect(IncorrectKind::Invalid));
 pub const CONTROL_CERTIFICATE: Code = Code::new("rtdb.multi/control-certificate", Kind::Forbidden(ForbiddenKind::PermissionDenied));
@@ -38,6 +39,9 @@ pub const FORK_DISPOSITION_MOVED: Code = Code::new("rtdb.multi/fork-disposition-
 pub const FORK_EVIDENCE: Code = Code::new("rtdb.multi/fork-evidence", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FORK_NEVER_ADMITTED: Code = Code::new("rtdb.multi/fork-never-admitted", Kind::Conflict(ConflictKind::ForkNeverAdmitted));
 pub const FORK_RETRY_TIME: Code = Code::new("rtdb.multi/fork-retry-time", Kind::Incorrect(IncorrectKind::Invalid));
+/// An Attach whose audience and birth statement do not go together: an unchanged audience under another statement than the
+/// source's, or a changed audience on a fork whose caller sent no statement.
+pub const FORK_STATEMENT: Code = Code::new("rtdb.multi/fork-statement", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FRAME_SIZE: Code = Code::new("rtdb.peer/frame-size", Kind::Incorrect(IncorrectKind::Invalid));
 pub const GENESIS_DATABASE_CONFLICT: Code = Code::new("rtdb.cell/genesis-database-conflict", Kind::Conflict(ConflictKind::Conflict));
 pub const GRANT_ROOTS: Code = Code::new("rtdb.directory/grant-roots", Kind::Incorrect(IncorrectKind::Invalid));

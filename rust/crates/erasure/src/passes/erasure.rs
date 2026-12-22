@@ -651,8 +651,8 @@ impl ErasureIncident {
             }
             Self::DisposedUnread { incident } => {
                 tracing::error!(metric = IncidentKind::DisposedUnread.metric(), database = %incident.database, end = incident.end,
-                    uncertified = ?incident.uncertified, not_asked = ?incident.not_asked, lost = ?incident.unreadable, relatives = ?incident.relatives,
-                    "A dropped database is destroyed although part of its log was never certified. Only the ranges in `lost` are proven lost");
+                    uncovered = ?incident.uncovered, unreadable = ?incident.unreadable, relatives = ?incident.relatives,
+                    "A dropped database is destroyed although part of its log was never certified");
                 (IncidentKind::DisposedUnread, Some(incident.database))
             }
             Self::DisposalWaits { database, wait } => {

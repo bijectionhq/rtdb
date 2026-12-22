@@ -319,6 +319,16 @@ impl LifecycleDesk {
                     }
                     None
                 };
+                let parent_statement = source.birth.statement
+                    .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::STATEMENT_UNRECORDED, "The fork source has no recorded birth statement"))?;
+                let statement = child_birth.statement
+                    .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::STATEMENT_UNRECORDED, "The prepared child has no recorded birth statement"))?;
+                let same_audience = matches!(&source.access,
+                    rtdb_database::serving::AttachmentAccess::Restricted { identities, .. } if identities == audience);
+                if !parent_statement.publishes(statement, same_audience, !child_birth.statement_inherited) {
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_STATEMENT,
+                        "A fork that keeps its source's audience keeps its birth statement, and one with another audience was sent its own"));
+                }
                 let binding = ForkPublication {
                     name: route_name.map(str::to_owned),
                     audience: audience.clone(),

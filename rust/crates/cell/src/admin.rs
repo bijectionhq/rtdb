@@ -21,6 +21,8 @@ pub enum Request {
     Create {
         name: String,
         pool: Pool,
+        /// 64 lowercase hexadecimal digits, not all zero, signed in the birth. RTDB never interprets it.
+        statement: rtdb_history::lineage::BirthStatement,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         window_secs: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -236,14 +238,19 @@ mod tests {
         assert_eq!(serde_json::to_string(&request).unwrap(), wire);
         assert!(serde_json::from_str::<Request>(r#"{"operation":"declare_loss","name":"orders","keepers":["1","2"],"terminated":["i-1"],"statement":"console","confirmed":true,"shard":2}"#).is_err());
         assert!(serde_json::from_str::<Request>(r#"{"operation":"create","name":"x"}"#).is_err(), "a create names its pool");
+        for statement in [String::new(), "00".repeat(32), "5A".repeat(32), "5a".repeat(31)] {
+            let wire = format!(r#"{{"operation":"create","name":"x","pool":"p","statement":"{statement}"}}"#);
+            assert!(serde_json::from_str::<Request>(&wire).is_err(), "a birth statement is 64 lowercase hexadecimal digits, not all zero");
+        }
+        assert!(serde_json::from_str::<Request>(r#"{"operation":"create","name":"x","pool":"p"}"#).is_err(), "a create states its birth");
         let request: Request = serde_json::from_str(r#"{"operation":"set_history_window","name":"orders","window_secs":86400}"#).unwrap();
         assert_eq!(request, Request::SetHistoryWindow { name: "orders".into(), window_secs: 86_400 });
         let request: Request = serde_json::from_str(r#"{"operation":"restore_points","name":"orders"}"#).unwrap();
         assert_eq!(request, Request::RestorePoints { name: "orders".into() });
         assert!(serde_json::from_str::<Request>(r#"{"operation":"set_tier","name":"orders","tier":"free"}"#).is_err());
-        let request: Request = serde_json::from_str(r#"{"operation":"create","name":"x","pool":"p"}"#).unwrap();
+        let request: Request = serde_json::from_str(r#"{"operation":"create","name":"x","pool":"p","statement":"5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"}"#).unwrap();
         assert_eq!(request, Request::Create {
-            name: "x".into(), pool: Pool::new("p"), window_secs: None, stale_work_bound_micros: None, tenant_grants: None, explicit_ceilings: Default::default(),
+            name: "x".into(), pool: Pool::new("p"), statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), window_secs: None, stale_work_bound_micros: None, tenant_grants: None, explicit_ceilings: Default::default(),
         });
         let request: Request = serde_json::from_str(r#"{"operation":"fork","parent":"x","child":"y","window_secs":60}"#).unwrap();
         assert_eq!(request, Request::Fork { parent: "x".into(), child: "y".into(), as_of_micros: None, valid_time_micros: None, window_secs: Some(60) });
@@ -268,7 +275,7 @@ mod tests {
     #[test]
     fn operator_create_spells_explicit_ceilings_as_exact_rights_of_one_capability_key() {
         let key = "07".repeat(32);
-        let wire = format!(r#"{{"operation":"create","name":"orders","pool":"p","tenant_grants":[{{"kind":"capability_key","cell":"cell","key_digest":"{key}"}}],"explicit_ceilings":[{{"identity":{{"kind":"capability_key","cell":"cell","key_digest":"{key}"}},"rights":["erase","export"]}}]}}"#);
+        let wire = format!(r#"{{"operation":"create","name":"orders","pool":"p","statement":"{key}","tenant_grants":[{{"kind":"capability_key","cell":"cell","key_digest":"{key}"}}],"explicit_ceilings":[{{"identity":{{"kind":"capability_key","cell":"cell","key_digest":"{key}"}},"rights":["erase","export"]}}]}}"#);
         let request: Request = serde_json::from_str(&wire).unwrap();
         let Request::Create { explicit_ceilings, .. } = &request else { panic!("a create") };
         let [ceiling] = explicit_ceilings.entries() else { panic!("one extension") };
@@ -285,7 +292,7 @@ mod tests {
 
     #[test]
     fn operator_create_accepts_an_initial_stale_work_bound() {
-        let wire = r#"{"operation":"create","name":"orders","pool":"p","stale_work_bound_micros":2592000000000}"#;
+        let wire = r#"{"operation":"create","name":"orders","pool":"p","statement":"5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a","stale_work_bound_micros":2592000000000}"#;
         let request: Request = serde_json::from_str(wire).unwrap();
         assert!(matches!(request, Request::Create { stale_work_bound_micros: Some(2_592_000_000_000), .. }));
         assert_eq!(serde_json::to_string(&request).unwrap(), wire);

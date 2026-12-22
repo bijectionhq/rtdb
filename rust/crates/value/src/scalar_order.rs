@@ -12,9 +12,7 @@
 //! tie. The predicate relation (`ieee`) is IEEE 754: a NaN leaves its operands unordered and the zeros are equal.
 //! Wherever it orders two values strictly, the key relation orders them the same way (`predicate_coarsens_key`), and a
 //! key tie of numbers is a predicate tie. Lean `Relational.keyRelation`, `predicateRelation` and
-//! `predicate_coarsens_key` state the same over an abstract binary64, and `RTDB.Query.Binary64` instantiates them on
-//! the bits: `keyRelation_decode` is `floats`, `predicateRelation_decode` is `ieee`, and `numeric_adjacent` discharges
-//! the law's premise (link area `float_bits`).
+//! `predicate_coarsens_key` state the same over an abstract binary64.
 //!
 //! Lean `RTDB.Query.Relational` states these orders (`byValue`, `boolOrder`, `Ordering.then`) and proves each
 //! reflexive and antisymmetric (`byValue_refl`, `byValue_swap`, `then_refl`, `then_swap`, and for bytes

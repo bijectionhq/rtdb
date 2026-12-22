@@ -240,9 +240,18 @@ pub(crate) async fn bound(registers: &DueStore, pool: &Pool, name: &str) -> Resu
     })
 }
 
+/// What the birth of an embedded node's own installation states: a digest of its name, so every process that creates it
+/// states the same bytes.
+fn embedded_statement(name: &str) -> [u8; 32] {
+    use sha2::Digest as _;
+    sha2::Sha256::new_with_prefix(b"rtdb.host/embedded-installation/v1\0").chain_update(name.as_bytes()).finalize().into()
+}
+
 /// Creates `name` in the node's pool. A create another process won first answers the database it bound.
 async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
-    let request = admin::CreateInstallationRequest { installation: name.to_owned(), database_id: None };
+    let request = admin::CreateInstallationRequest {
+        installation: name.to_owned(), database_id: None, statement: embedded_statement(name).to_vec(),
+    };
     let operator = rtdb_domain::tenant::TenantSelector::Local {
         realm: node.lifecycle.realm()?, subject: rtdb_auth::ROOT_USERNAME.into(),
         incarnation: rtdb_auth::AccountIncarnation::ROOT,

@@ -6,6 +6,9 @@ extern crate self as rtdb_history;
 #[path = "../../../rust/crates/history/src/lineage/imported.rs"]
 mod imported;
 
+#[path = "../../../rust/crates/history/src/lineage/statement.rs"]
+mod statement;
+
 mod lineage {
     pub use crate::imported::Imported;
 }

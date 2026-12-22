@@ -20,7 +20,7 @@ use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::persisted::{BasisRequest, first_surviving_version_at_or_after, history::{ForkFrom, RestorableRange, basis_retired}, retention_version_at};
 use rtdb_lineage::lineage::EdgeOwner;
 use rtdb_log::restorable_floor::RestorableFloor;
-use rtdb_history::fork_filter::ForkFilter;
+use rtdb_history::{fork_filter::ForkFilter, lineage::BirthStatement};
 use rtdb_value::coord::{DatabaseId, Lsn as RootLsn, Version};
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_catalog::publish::RootPublish};
@@ -115,15 +115,15 @@ impl ChildBasis {
         }
     }
 
-    fn child_root(&self, cut: ForkCut, window: Duration) -> Result<ColdImage> {
-        ColdImage::of(&ColdRoot::Fork(self.fork(cut, window)), self.basis())
+    fn child_root(&self, cut: ForkCut, window: Duration, statement: BirthStatement) -> Result<ColdImage> {
+        ColdImage::of(&ColdRoot::Fork(self.fork(cut, window, statement)), self.basis())
     }
 
-    fn fork(&self, cut: ForkCut, window: Duration) -> ForkRoot {
+    fn fork(&self, cut: ForkCut, window: Duration, statement: BirthStatement) -> ForkRoot {
         let parent = Uuid::from_u128(self.parent.db.db.0);
         let point = &self.point;
         ForkRoot {
-            parent, at: point.at, root: point.root, cut, depth: point.depth, window, birth_time: self.birth_time,
+            parent, at: point.at, root: point.root, cut, depth: point.depth, window, birth_time: self.birth_time, statement,
             filtered: None, shared: None, owed: self.owed.clone(), custody_edep: None, witnessed_floor: self.witnessed_floor,
         }
     }
@@ -174,16 +174,17 @@ impl Forks<'_> {
     }
 
     /// Writes a fork's selected rows and catalog before its birth root can point at them.
+    #[allow(clippy::too_many_arguments)]
     pub async fn filtered_birth(
         &mut self, child: Uuid, origin: &ChildBasis, window: Duration, filter: &ForkFilter, cut: Cut,
-        staging: Option<&WritingForkStaging>,
+        staging: Option<&WritingForkStaging>, statement: BirthStatement,
     ) -> Result<ColdImage> {
         use rtdb_fold_persisted::catalog::roots::open_fork;
 
         filter.check()?;
         let registered = origin.registered(self.database.store.as_ref(), child).await?;
         let window = rtdb_fold_persisted::durable_roots::birth_window(window)?;
-        let fork = origin.fork(origin.cut(), window);
+        let fork = origin.fork(origin.cut(), window, statement);
         let (parent_root, _) = registered.image(self.database.store.as_ref()).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
         let (head, resolved) = open_fork(child, registered, fork.as_of(), origin.exact(), fork.valid_time(), fork.birth_time, &self.database.catalogs).await?;
@@ -270,11 +271,11 @@ impl Forks<'_> {
     /// or running `rebuild_census` synchronously (census boundary is anchored lazily on open).
     pub async fn shared_birth(
         &mut self, child: Uuid, origin: &ChildBasis, window: Duration,
-        _staging: Option<&WritingForkStaging>,
+        _staging: Option<&WritingForkStaging>, statement: BirthStatement,
     ) -> Result<ColdImage> {
         let _registered = origin.registered(self.database.store.as_ref(), child).await?;
         let window = rtdb_fold_persisted::durable_roots::birth_window(window)?;
-        let fork = origin.fork(origin.cut(), window);
+        let fork = origin.fork(origin.cut(), window, statement);
         ColdImage::of(&ColdRoot::Fork(fork), origin.basis())
     }
 
@@ -647,16 +648,19 @@ impl Forks<'_> {
     /// Its creator writes the result as the child's root object with [`rtdb_fold_persisted::durable_roots::put_birth_root`] before
     /// [`rtdb_log::DatabaseLog::adopt_fork`] creates the child's head.
     /// The child's `window` is checked before the edge opens.
-    pub async fn fork_cold(&mut self, child: Uuid, from: ForkFrom, window: Duration) -> Result<(ColdImage, RootBasis)> {
+    pub async fn fork_cold(
+        &mut self, child: Uuid, from: ForkFrom, window: Duration, statement: BirthStatement,
+    ) -> Result<(ColdImage, RootBasis)> {
         let window = rtdb_fold_persisted::durable_roots::birth_window(window)?;
         let basis = self.cold_fork_point(child, from).await?;
-        Ok((self.shared_birth(child, &basis, window, None).await?, basis.basis()))
+        Ok((self.shared_birth(child, &basis, window, None, statement).await?, basis.basis()))
     }
 
     /// Inherits the lost database's newest authenticated checkpoint at its durable cut. It opens an edge to `child`, which
     /// the caller closes once the child has its head, and for which it armed a due item first.
     pub async fn fork_lost(
         &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>,
+        statement: BirthStatement,
     ) -> Result<(ColdImage, RootBasis)> {
         Box::pin(async move {
             if Uuid::from_u128(durable.db.db.0) != self.database.options.database || lost.database() != self.database.options.database {
@@ -677,7 +681,7 @@ impl Forks<'_> {
             };
             basis.registered(self.database.store.as_ref(), child).await?;
             // The successor continues the lost database's history, so it keeps its window.
-            let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database, inherited: None }, point.window)?.with_birth_custody_edep(custody_edep)?;
+            let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database, inherited: None }, point.window, statement)?.with_birth_custody_edep(custody_edep)?;
             rtdb_fold_persisted::durable_roots::put_birth_root(
                 self.database.store.as_ref(), child, &cold, Some(witnessed),
             ).await?;
@@ -921,7 +925,7 @@ mod bitemporal_o1_tests {
         let error = parent.forks().fork_root(CHILD, at(later)).await.unwrap_err();
         assert_eq!(error.code, crate::errors::FORK_PARENT);
         let basis = parent.forks().fork_root(CHILD, at(cut.system_time)).await.unwrap().with_birth_time(Timestamp(900));
-        let image = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+        let image = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).await.unwrap();
         let ColdRoot::Fork(root) = image.decode().unwrap() else { panic!("expected fork") };
         assert_eq!(root.birth_time, Timestamp(900));
         let inherited = root.cut.exact().unwrap();
@@ -957,7 +961,7 @@ mod bitemporal_o1_tests {
         };
         let basis = parent.forks().fork_root(CHILD, from).await.unwrap();
         assert_eq!(basis.cut().exact().unwrap().valid_time, Some(Timestamp(200)));
-        let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+        let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).await.unwrap();
         let ColdRoot::Fork(decoded) = forked.decode().unwrap() else { panic!("expected ForkRoot") };
         assert_eq!(decoded.valid_time(), Some(Timestamp(200)));
         assert!(decoded.shared.is_none(), "bitemporal fork must be zero-copy O(1) without CappedFork projection");
@@ -1016,7 +1020,7 @@ mod bitemporal_o1_tests {
         parent.apply_transaction(&put_with_valid(3, 2, "written after the cut", 0, 1000)).await.unwrap();
 
         let basis = parent.forks().fork_root(CHILD, ForkFrom::Position(first.basis.position())).await.unwrap();
-        let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+        let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).await.unwrap();
         put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
         cell.logs.observer(CHILD).adopt_fork(forked.root, basis.basis()).await.unwrap();
         let unwritten = cell.reader(CHILD).await;
@@ -1058,7 +1062,7 @@ mod bitemporal_o1_tests {
         // Record buffer pool read counters before `shared_birth`: O(1) zero-copy must scan ZERO parent data pages.
         let before_misses = parent.buffers().budget().misses();
         let before_batches = parent.buffers().budget().record_batch_requests();
-        let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+        let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).await.unwrap();
         let after_misses = parent.buffers().budget().misses();
         let after_batches = parent.buffers().budget().record_batch_requests();
         assert_eq!(

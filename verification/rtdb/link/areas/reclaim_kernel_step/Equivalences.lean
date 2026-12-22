@@ -153,10 +153,10 @@ private def unreadStepCode : RTDB.Reclaim.Kernel.UnreadStep → Int
 
 /-- `unread_step` is `unreadStep`. -/
 theorem link_unread_code (dropped staging : Bool) (u : RTDB.Reclaim.Kernel.Unread) :
-    unread_code dropped staging u.noHold u.holdCurrent u.recorded (readersCode u.readers) u.accounted =
+    unread_code dropped staging u.noHold u.recorded (readersCode u.readers) u.accounted =
       unreadStepCode (RTDB.Reclaim.Kernel.unreadStep dropped staging u) := by
-  obtain ⟨recorded, noHold, holdCurrent, readers, accounted⟩ := u
-  cases dropped <;> cases staging <;> cases recorded <;> cases noHold <;> cases holdCurrent <;> cases readers <;> cases accounted <;>
+  obtain ⟨recorded, noHold, readers, accounted⟩ := u
+  cases dropped <;> cases staging <;> cases recorded <;> cases noHold <;> cases readers <;> cases accounted <;>
     simp [unread_code, RTDB.Reclaim.Kernel.unreadStep, readersCode, unreadStepCode]
 
 end RTDB.Link.reclaim_kernel_step

@@ -91,7 +91,7 @@ async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_in
         }, &[]).await;
         let channel = running.server.channel().await;
         let mut client = AdminClient::new(channel);
-        let create = proto::CreateInstallationRequest { installation: TENANT.into(), ..Default::default() };
+        let create = proto::CreateInstallationRequest { installation: TENANT.into(), statement: vec![0x5a; 32], ..Default::default() };
         let delete = proto::DeleteInstallationRequest { installation: TENANT.into(), holds: None };
         let denied_create = client.create_installation(authenticated(READER, create)).await.unwrap_err();
         let denied_delete = client.delete_installation(authenticated(READER, delete.clone())).await.unwrap_err();

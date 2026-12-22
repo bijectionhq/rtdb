@@ -6,7 +6,7 @@ use bytes::Bytes;
 use prost::Message as _;
 use rtdb_cell::lifecycle::placement::PlacedCreate;
 use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::{ForkRetryKey, HoldDecision}};
-use rtdb_history::lineage::DatabaseClass;
+use rtdb_history::lineage::{BirthStatement, DatabaseClass};
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_cell_records::{
     records::{Cell, Db, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
@@ -574,6 +574,8 @@ pub(crate) fn identity_selector(
     })
 }
 
+const STATEMENT_REQUIRED: &str = "a birth statement is exactly 32 bytes, not all zero";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedCreate {
     pub placement: PlacedCreate<Option<rtdb_domain::tenant::TenantSelectors>>,
@@ -606,6 +608,8 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
         let pool_class = PoolClass::parse(&request.pool_class)
             .map_err(|error| Malformed(invalid_request_status(error.to_string())))?;
         retry_key(&request.retry_key).map_err(Malformed)?;
+        let statement = BirthStatement::from_slice(&request.statement)
+            .ok_or_else(|| Malformed(invalid_request_status(STATEMENT_REQUIRED)))?;
 
         let invalid = |error| Invalid { database, error };
         let name = DatabaseName::parse(&request.name).map_err(invalid)?;
@@ -618,6 +622,7 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
             history_window: request.window_micros.map(Duration::from_micros),
             database,
             class,
+            statement,
             census,
             ceilings: explicit_ceilings(request.tenant_disposition.as_ref()).map_err(invalid)?,
             audience: tenant_disposition(request.tenant_disposition).map_err(invalid)?,
@@ -711,6 +716,8 @@ pub struct DecodedFork {
     pub feed_key: Vec<u8>,
     pub retry_key: ForkRetryKey,
     pub evidence: Vec<u8>,
+    /// `None` repeats the parent's.
+    pub statement: Option<BirthStatement>,
 }
 
 impl DecodedFork {
@@ -739,6 +746,9 @@ impl DecodedFork {
             return Err(invalid());
         }
         let evidence = writer.bytes().ok_or_else(invalid)?;
+        let statement = request.statement.as_ref().map(|sent| {
+            BirthStatement::from_slice(sent).ok_or_else(|| invalid_request_status(STATEMENT_REQUIRED))
+        }).transpose()?;
         Ok(Self {
             child,
             parent,
@@ -749,6 +759,7 @@ impl DecodedFork {
             feed_key: request.feed_key.to_vec(),
             retry_key,
             evidence,
+            statement,
         })
     }
 }
@@ -1118,6 +1129,7 @@ mod tests {
             stale_work_bound_micros: Some(2_592_000_000_000),
             tenant_disposition: Some(restricted_test_audience(&["alice", "bob", "alice"])),
             feed_key: Bytes::from_static(b"orders-and-returns"),
+            statement: Bytes::from_static(&[0x5a; 32]),
             ..Default::default()
         };
         let decoded = DecodedCreate::try_from(request.clone()).unwrap();
@@ -1132,6 +1144,12 @@ mod tests {
         assert_eq!(decoded.placement.audience, tenant_disposition(Some(restricted_test_audience(&["bob", "alice"]))).unwrap());
         assert_eq!(decoded.placement.feed_key, b"orders-and-returns");
         assert_eq!(decoded.placement.census, rtdb_format::census::CensusRegister::ungrouped());
+
+        assert_eq!(decoded.placement.statement.bytes(), [0x5a; 32]);
+        for statement in [Bytes::new(), Bytes::from_static(&[0; 32]), Bytes::from_static(&[0x5a; 33])] {
+            assert!(matches!(DecodedCreate::try_from(proto::CreateRequest { statement, ..request.clone() }),
+                Err(LifecycleDecodeError::Malformed(status)) if status.code() == tonic::Code::InvalidArgument));
+        }
 
         request.name = "invalid/name".into();
         assert!(matches!(DecodedCreate::try_from(request.clone()),
@@ -1217,6 +1235,7 @@ mod tests {
             retry_key: Bytes::from_static(&[5; 32]),
             feed_key: Bytes::from_static(b"fork-feed"),
             mode: proto::LifecycleMode::ReplayOnly.into(),
+            statement: None,
             filter: vec![proto::ForkFilterEntry {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
                 selector: Some(proto::Selector { kind: Some(proto::selector::Kind::Family(Bytes::from_static(b"p"))) }),
@@ -1230,6 +1249,12 @@ mod tests {
         assert_eq!(decoded.mode, Some(proto::LifecycleMode::ReplayOnly));
         assert_eq!(decoded.retry_key.wire_bytes().as_slice(), request.retry_key.as_ref());
         assert_eq!(decoded.feed_key, b"fork-feed");
+        assert_eq!(decoded.statement, None, "an absent statement repeats the parent's");
+        let stated = |sent: Bytes| DecodedFork::decode(&proto::ForkRequest { statement: Some(sent), ..request.clone() });
+        assert_eq!(stated(Bytes::from_static(&[0x5b; 32])).unwrap().statement.unwrap().bytes(), [0x5b; 32]);
+        for sent in [Bytes::new(), Bytes::from_static(&[0; 32]), Bytes::from_static(&[0x5b; 31])] {
+            assert!(stated(sent).is_err_and(|error| error.code() == tonic::Code::InvalidArgument), "a malformed statement never reads as absent");
+        }
         assert_eq!(decoded.filter.unwrap().entries().len(), 1);
         let seal = decoded.evidence;
         assert_eq!(rtdb_log::writer_seal::WriterSeal::decode(&seal).unwrap().seal, Some(batch));

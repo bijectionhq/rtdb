@@ -23,6 +23,8 @@ message CreateInstallationRequest {
   string installation = 1;
   // The owner's 16-byte nonzero UUID, under which the database is born. When omitted, the control process picks one.
   optional bytes database_id = 2;
+  // Required: 32 bytes, not all zero. RTDB signs them in the birth and never interprets or changes them.
+  bytes statement = 3;
 }
 message Installation {
   string installation = 1;

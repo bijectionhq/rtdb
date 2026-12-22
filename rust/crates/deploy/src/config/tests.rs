@@ -474,12 +474,14 @@ fn a_control_config_carries_the_exact_genesis_database_id_name_and_pool() {
         "        staleWorkBoundMicros: 2592000000000\n",
         "        tenantGrants:\n",
         "          - {kind: capability_key, cell: local, key_digest: 'abababababababababababababababababababababababababababababababab'}\n",
+        "        statement: '5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a'\n",
         "        databaseId: '4a7c7c75-a187-4a56-8e0b-9bbcedc18c6f'\n",
     ))).unwrap();
     let ProcessSpec { role: Role::Control(sections), .. } = control.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };
     let [database] = sections.genesis_databases.as_slice() else { panic!("expected one genesis database") };
     assert_eq!(database.name.as_str(), "genesis.cell.indexer");
     assert_eq!(database.pool.as_str(), "pool-a");
+    assert_eq!(database.statement.bytes(), [0x5a; 32]);
     assert_eq!(database.stale_work_bound_micros, Some(2_592_000_000_000));
     assert_eq!(database.access, rtdb_cell::lifecycle::desk::GenesisCreator::for_account("rtdb", rtdb_domain::tenant::AccountIncarnation::ROOT));
     let cell = rtdb_domain::names::CellName::try_from("local".to_owned()).unwrap();

@@ -1221,11 +1221,12 @@ run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
   variables {
     genesis_pools = { cell = "pool-a", installation = "pool-b" }
     genesis_databases = [
-      { role = "index_worker", pool_class = "cell" },
-      { role = "index_worker", pool_class = "installation" },
+      { role = "index_worker", pool_class = "cell", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
+      { role = "index_worker", pool_class = "installation", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
       {
         role                    = "maintenance"
         pool_class              = "cell"
+        statement               = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
         creator                 = { subject = "maintenance-owner", incarnation = "01010101-0101-0101-0101-010101010101" }
         stale_work_bound_micros = 2592000000000
         tenant_grants = [{
@@ -1266,6 +1267,7 @@ run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
           } : {
           subject = "rtdb", incarnation = "00000000-0000-0000-0000-000000000000"
         })
+        statement            = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
         staleWorkBoundMicros = database.name == "genesis.cell.maintenance" ? 2592000000000 : null
         }, database.name == "genesis.cell.maintenance" ? {
         tenantGrants = [{
@@ -1284,9 +1286,9 @@ run "reordering_the_declarations_preserves_every_id" {
   variables {
     genesis_pools = { cell = "pool-a", installation = "pool-b" }
     genesis_databases = [
-      { role = "maintenance", pool_class = "cell" },
-      { role = "index_worker", pool_class = "installation" },
-      { role = "index_worker", pool_class = "cell" },
+      { role = "maintenance", pool_class = "cell", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
+      { role = "index_worker", pool_class = "installation", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
+      { role = "index_worker", pool_class = "cell", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
     ]
   }
   assert {
@@ -1300,9 +1302,27 @@ run "reject_duplicate_genesis_pairs" {
   variables {
     genesis_pools = { cell = "pool-a" }
     genesis_databases = [
-      { role = "index_worker", pool_class = "cell" },
-      { role = "index_worker", pool_class = "cell" },
+      { role = "index_worker", pool_class = "cell", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
+      { role = "index_worker", pool_class = "cell", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" },
     ]
+  }
+  expect_failures = [var.genesis_databases]
+}
+
+run "reject_a_short_birth_statement" {
+  command = plan
+  variables {
+    genesis_pools     = { cell = "pool-a" }
+    genesis_databases = [{ role = "index_worker", pool_class = "cell", statement = "5a" }]
+  }
+  expect_failures = [var.genesis_databases]
+}
+
+run "reject_a_zero_birth_statement" {
+  command = plan
+  variables {
+    genesis_pools     = { cell = "pool-a" }
+    genesis_databases = [{ role = "index_worker", pool_class = "cell", statement = "0000000000000000000000000000000000000000000000000000000000000000" }]
   }
   expect_failures = [var.genesis_databases]
 }
@@ -1310,7 +1330,7 @@ run "reject_duplicate_genesis_pairs" {
 run "reject_unknown_genesis_pool_classes" {
   command = plan
   variables {
-    genesis_databases = [{ role = "index_worker", pool_class = "archive" }]
+    genesis_databases = [{ role = "index_worker", pool_class = "archive", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" }]
   }
   expect_failures = [var.genesis_databases]
 }
@@ -1318,7 +1338,7 @@ run "reject_unknown_genesis_pool_classes" {
 run "reject_genesis_without_an_initial_pool" {
   command = plan
   variables {
-    genesis_databases = [{ role = "index_worker", pool_class = "cell" }]
+    genesis_databases = [{ role = "index_worker", pool_class = "cell", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" }]
   }
   expect_failures = [var.genesis_databases]
 }
@@ -1327,7 +1347,7 @@ run "reject_reserved_genesis_pool_names" {
   command = plan
   variables {
     genesis_pools     = { cell = "control" }
-    genesis_databases = [{ role = "index_worker", pool_class = "cell" }]
+    genesis_databases = [{ role = "index_worker", pool_class = "cell", statement = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a" }]
   }
   expect_failures = [var.genesis_pools]
 }

@@ -411,7 +411,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     let (source, destination) = (lifecycle(&from), lifecycle(&to));
     let (from_db, to_db) = (from_log.database(db.0), to_log.database(db.0));
 
-    let cold = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
+    let cold = ColdImage::empty(DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
     put_birth_root(objects.as_ref(), db.0, &cold, None).await.unwrap();
     from_db.create(cold.root).await.unwrap();
     let writer = cell.logs().writer_on(1, from_db.clone()).await.unwrap();
@@ -721,7 +721,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
     let db = Db(Uuid::from_u128(27));
     let log = pool_log.database(db.0);
 
-    let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
+    let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
     put_birth_root(objects.as_ref(), db.0, &birth, None).await.unwrap();
     log.create(birth.root).await.unwrap();
     let writer = cell.logs().writer_on(1, pool_log.database(db.0)).await.unwrap();
@@ -939,7 +939,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     });
     let writer_logs = cell.logs().with_storage(storage.clone());
 
-    let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
+    let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
     put_birth_root(objects.as_ref(), db.0, &birth, None).await.unwrap();
     log.create(birth.root).await.unwrap();
     let writer = writer_logs.writer_on(1, pool_log.database(db.0)).await.unwrap();

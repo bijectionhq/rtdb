@@ -109,7 +109,7 @@ impl ActDispatcher for ControlDispatcher {
         if targets.is_empty() {
             return Err(dispatch_unavailable());
         }
-        if let LifecycleAct::Create { name, access, claim, .. } = &act {
+        if let LifecycleAct::Create { name, access, statement, claim, .. } = &act {
             let control = self.dialer.identity();
             let cell = Cell::new(control.scope().cell.as_str());
             let records = self.registers.control_records();
@@ -119,8 +119,8 @@ impl ActDispatcher for ControlDispatcher {
             }
             let bound_micros = match claim {
                 IdClaim::Genesis => {
-                    let declaration = GenesisDatabase::require_pending(&records, &cell, pool, name, db, access).await?;
-                    if named.as_ref().is_some_and(|birth| !GenesisDatabase::matches_birth(name, access, birth)) {
+                    let declaration = GenesisDatabase::require_pending(&records, &cell, pool, name, db, access, *statement).await?;
+                    if named.as_ref().is_some_and(|birth| !GenesisDatabase::matches_birth(name, access, *statement, birth)) {
                         return Err(declaration.conflict());
                     }
                     declaration.stale_work_bound_micros
@@ -321,7 +321,7 @@ impl ControlPlane {
                     stale_work_bound_micros: request.stale_work_bound_micros,
                 }),
                 birth_access: Some(rtdb_database::attached::TenantAccess::restricted(request.audience.clone(), request.ceilings.clone())),
-                ..NamedRecord::new(request.name.as_str())
+                ..NamedRecord::new(request.name.as_str(), request.statement)
             };
             records.create_named(cell, db, &record).await?;
         }
@@ -344,7 +344,7 @@ impl ControlPlane {
         self.desk.admit(&caller, &order, now, LifecycleRequest::Create {
             founder: FounderProvision::Reserved(reserved),
             name: request.name, pool, history_window: request.history_window, planned: db,
-            class: request.class, census: request.census, custody_edep: request.custody_edep, audience: request.audience,
+            class: request.class, statement: request.statement, census: request.census, custody_edep: request.custody_edep, audience: request.audience,
             ceilings: request.ceilings,
         }).await
     }
@@ -784,7 +784,7 @@ impl ControlPlane {
                 let authority = self.raise_stale_work_bound(caller, founder, expected_revision, bound_micros, &receipt).await?;
                 Ok(authority.into())
             }
-            Request::Create { name, pool, window_secs, stale_work_bound_micros, tenant_grants, explicit_ceilings } => {
+            Request::Create { name, pool, statement, window_secs, stale_work_bound_micros, tenant_grants, explicit_ceilings } => {
                 rtdb_cell_records::pool_name::data_pool(pool.as_str())?;
                 let db_name = DatabaseName::parse(&name)?;
                 asked_window(self.desk.policy(), window_secs)?;
@@ -805,6 +805,7 @@ impl ControlPlane {
                             history_window: window_secs.map(Duration::from_secs),
                             planned: Db(crate::fresh_uuid(self.desk.entropy())?),
                             class: DatabaseClass::Data,
+                            statement,
                             census: CensusRegister::ungrouped(),
                             audience,
                             ceilings: explicit_ceilings,

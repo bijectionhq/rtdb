@@ -785,8 +785,8 @@ async fn named_records_enforce_immutable_feed_key_formats_and_loss() {
     let db1 = Db(Uuid::from_u128(1));
     let db2 = Db(Uuid::from_u128(2));
 
-    records.create_named(&cell, db1, &NamedRecord::new("orders")).await.unwrap().applied().unwrap();
-    assert_eq!(records.create_named(&cell, db1, &NamedRecord::new("other")).await.unwrap(), CasOutcome::Conflict);
+    records.create_named(&cell, db1, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap().applied().unwrap();
+    assert_eq!(records.create_named(&cell, db1, &NamedRecord::new("other", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap(), CasOutcome::Conflict);
     let observed = records.named(&cell, db1).await.unwrap().unwrap();
     assert_eq!(observed.value.feed_key, db1.0.as_bytes());
     let mut other_feed = observed.value.clone();
@@ -848,7 +848,7 @@ async fn named_records_keep_the_first_birth_ordering() {
         attempt_lease_micros: NonZeroU64::MIN,
         stock: StockLimit { count: NonZeroU32::MIN, lease_micros: NonZeroU64::MIN },
     });
-    let created = NamedRecord { ordering, ..NamedRecord::new("orders") };
+    let created = NamedRecord { ordering, ..NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()) };
     records.create_named(&cell, db, &created).await.unwrap().applied().unwrap();
     let observed = records.named(&cell, db).await.unwrap().unwrap();
     let shared = NamedRecord { ordering: DatabaseOrdering::Shared, ..observed.value };
@@ -1131,7 +1131,7 @@ fn the_loss_record_refuses_a_retired_certificate() {
 #[test]
 fn a_birth_record_states_its_class_and_never_decodes_without_one() {
     for class in [DatabaseClass::Data, DatabaseClass::Ledger] {
-        let mut record = serde_json::to_value(NamedRecord { class, ..NamedRecord::new("orders") }).unwrap();
+        let mut record = serde_json::to_value(NamedRecord { class, ..NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()) }).unwrap();
         assert_eq!(serde_json::from_value::<NamedRecord>(record.clone()).unwrap().class, class);
         assert!(record.as_object_mut().unwrap().remove("class").is_some());
         assert!(serde_json::from_value::<NamedRecord>(record).is_err());
@@ -1146,12 +1146,12 @@ async fn a_cells_named_census_lists_its_cell_pool_catalog_root_beside_installati
     let installation = Db(Uuid::from_u128(0x01));
     let ledger = Db(Uuid::from_u128(0x0a));
     for db in [catalog_root, installation] {
-        assert!(matches!(records.create_named(&cell, db, &NamedRecord::at_birth(None)).await.unwrap(), CasOutcome::Applied(_)));
+        assert!(matches!(records.create_named(&cell, db, &NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()))).await.unwrap(), CasOutcome::Applied(_)));
     }
-    let ledger_birth = NamedRecord { class: DatabaseClass::Ledger, ..NamedRecord::at_birth(Some("journal".into())) };
+    let ledger_birth = NamedRecord { class: DatabaseClass::Ledger, ..NamedRecord::at_birth(Some("journal".into()), Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())) };
     assert!(matches!(records.create_named(&cell, ledger, &ledger_birth).await.unwrap(), CasOutcome::Applied(_)));
     let elsewhere = Cell::new("partner");
-    records.create_named(&elsewhere, Db(Uuid::from_u128(0x02)), &NamedRecord::at_birth(None)).await.unwrap();
+    records.create_named(&elsewhere, Db(Uuid::from_u128(0x02)), &NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()))).await.unwrap();
 
     assert_eq!(records.named_databases(&cell).await.unwrap(), vec![installation, ledger, catalog_root]);
     assert_eq!(records.class(&cell, installation).await.unwrap(), DatabaseClass::Data);
@@ -1176,7 +1176,7 @@ async fn reservation_limits_require_a_routed_dedicated_birth_and_preserve_its_ce
     let cell = Cell::new("one");
     let db = Db(Uuid::from_u128(12));
     let pool = Pool::new("orders");
-    let mut birth = NamedRecord::at_birth(None);
+    let mut birth = NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
     let policy = |count| ChargingLimits {
         attempt_lease_micros: 10.try_into().unwrap(),
         stock: StockLimit { count: std::num::NonZeroU32::new(count).unwrap(), lease_micros: 100.try_into().unwrap() },
@@ -1196,7 +1196,7 @@ async fn reservation_limits_require_a_routed_dedicated_birth_and_preserve_its_ce
     assert_eq!(records.read(&cell, db).await.unwrap(), None);
     assert_eq!(records.named(&cell, db).await.unwrap().unwrap().value.ordering, birth.ordering);
     let shared = Db(Uuid::from_u128(13));
-    records.create_named(&cell, shared, &NamedRecord::at_birth(None)).await.unwrap();
+    records.create_named(&cell, shared, &NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()))).await.unwrap();
     records.publish_unnamed_route(&cell, &pool, shared).await.unwrap();
     assert!(records.set_reservation_limits(&cell, shared, 0, Some(policy(1))).await.is_err());
 }

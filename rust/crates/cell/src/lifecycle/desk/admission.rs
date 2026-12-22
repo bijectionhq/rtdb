@@ -138,7 +138,7 @@ impl LifecycleDesk {
         let planned = request.plan_receipt(self.entropy())?;
         let pool_ref = &pool;
         if let LifecycleRequest::PrepareFork {
-            parent_db, child, cut, evidence, filter, feed_key, history_window, custody_edep, ..
+            parent_db, child, cut, evidence, filter, feed_key, history_window, custody_edep, statement, ..
         } = &request {
             if parent_db == child {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork requires a distinct child database"));
@@ -168,6 +168,7 @@ impl LifecycleDesk {
                         feed_key: feed_key.clone(),
                         window,
                         expires_at,
+                        statement: *statement,
                     }, budget).await
                 },
             ).await;
@@ -216,7 +217,7 @@ impl LifecycleDesk {
 
         // Check HistoryPolicy at admission before writing a receipt or dispatching an act (T6).
         let act = match &request {
-            LifecycleRequest::Create { name, history_window, planned, class, census, custody_edep, audience, ceilings, .. } => {
+            LifecycleRequest::Create { name, history_window, planned, class, statement, census, custody_edep, audience, ceilings, .. } => {
                 ceilings.require_within(audience)?;
                 let window = self.policy.resolve(*history_window)?;
                 LifecycleAct::Create {
@@ -227,6 +228,7 @@ impl LifecycleDesk {
                     class: *class,
                     census: census.clone(),
                     access: TenantAccess::restricted(audience.clone(), ceilings.clone()),
+                    statement: *statement,
                     claim: IdClaim::First,
                 }
             }
@@ -322,7 +324,7 @@ impl LifecycleDesk {
             if matches!(request_ref, LifecycleRequest::Create { .. } | LifecycleRequest::Fork { .. }) {
                 self.records.require_open_route_pool(&self.cell, pool_ref).await?;
             }
-            if let LifecycleRequest::Create { founder, planned, name, class, audience, ceilings, .. } = request_ref {
+            if let LifecycleRequest::Create { founder, planned, name, class, statement, audience, ceilings, .. } = request_ref {
                 let owner = rtdb_cell_records::records::RetryId::new(caller.principal(), receipt_key.key.as_bytes());
                 let provision = match founder {
                     FounderProvision::Declare { stale_work_bound_micros } => {
@@ -336,7 +338,7 @@ impl LifecycleDesk {
                             class: *class,
                             birth_access: Some(TenantAccess::restricted(audience.clone(), ceilings.clone())),
                             provisioned: Some(provision.clone()),
-                            ..rtdb_cell_records::records::NamedRecord::new(name.as_str())
+                            ..rtdb_cell_records::records::NamedRecord::new(name.as_str(), *statement)
                         };
                         self.records.create_named(&self.cell, *planned, &birth).await?;
                         provision

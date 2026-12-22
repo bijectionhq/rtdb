@@ -264,7 +264,7 @@
         "rust/crates/adapter-server/src/protocol/decode/cell.rs"
       ],
       "require": {
-        "fork admission constructs the filter before returning the decoded order": "(?s)let filter = decode_fork_filter\\(&request\\.filter\\)\\?;.*?let evidence = writer\\.bytes\\(\\).ok_or_else\\(invalid\\)\\?;\\s*Ok\\(Self \\{\\s*child,\\s*parent,\\s*cut: TerminalCut \\{[^}]*\\},\\s*filter,"
+        "fork admission constructs the filter before returning the decoded order": "(?s)let filter = decode_fork_filter\\(&request\\.filter\\)\\?;.*?let evidence = writer\\.bytes\\(\\).ok_or_else\\(invalid\\)\\?;.*?Ok\\(Self \\{\\s*child,\\s*parent,\\s*cut: TerminalCut \\{[^}]*\\},\\s*filter,"
       }
     }
   ]

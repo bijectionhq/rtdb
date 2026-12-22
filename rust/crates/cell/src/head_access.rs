@@ -622,11 +622,11 @@ impl HeadAccess {
         self.registers.control_records().class(&self.cell, Db(database)).await
     }
 
-    /// The recorded class and the published signed birth, refusing a birth that signs another class or database.
+    /// The recorded class and the published signed birth, refusing a birth that signs another class, statement or database.
     pub async fn signed_class(
         &self, pool: &str, database: Uuid,
     ) -> Result<(rtdb_history::lineage::DatabaseClass, Option<rtdb_log::sealed_frame::SealedBirth>)> {
-        let class = self.class(database).await?;
+        let (class, statement) = self.registers.control_records().born_as(&self.cell, Db(database)).await?;
         let log = self.logs.of(&Pool::new(pool)).await?.database(database);
         let birth = match &log.scoped_heads {
             Some(heads) => heads.birth(&log.db).await.map_err(keeper_refusal)?,
@@ -634,7 +634,7 @@ impl HeadAccess {
         };
         if let Some(signed) = &birth {
             let opened = signed.opened_birth(&rtdb_history::frame_facts::AlignedFacts)?;
-            if opened.class() != class || !signed.witness.genesis.verify_writer_binding(log.verifier.as_ref()) {
+            if opened.class() != class || opened.statement() != statement || !signed.witness.genesis.verify_writer_binding(log.verifier.as_ref()) {
                 return Err(keeper_refusal(Refusal::Corrupted));
             }
         }

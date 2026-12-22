@@ -1325,7 +1325,6 @@ class ReclamationShellTests(ShellCase):
             ("return Disposal::RecordUnread;", "return Disposal::Sweep;"),
             ("if !matches!(facts.ending, EndingStep::Dropped) {", "if false {"),
             ("if !facts.unread.no_hold {", "if false {"),
-            ("if !facts.unread.hold_current {", "if false {"),
             ("if matches!(facts.unread.readers, FamilyReaders::Unknown) {", "if false {"),
             ("if !facts.unread.accounted {", "if false {"),
             ("if !facts.unread.recorded {", "if false {"),
@@ -1352,12 +1351,6 @@ class ReclamationShellTests(ShellCase):
             ("only a stored order that decided over a list of holds clears an unread range",
              "DropHolds::Ordered(HoldDecision::NoInstallation) | DropHolds::Unbound => OrderedHolds::Unknown,",
              "DropHolds::Unbound => OrderedHolds::Unknown,"),
-            ("only an original closed before its order needs no later hold decision",
-             "hold_current: matches!(self.later_holds, LaterHolds::ClosedBeforeOrder),", "hold_current: true,"),
-            ("a database that is not proven to be an original waits for a later hold decision",
-             "Ok(_) | Err(_) => LaterHolds::Possible,", "Ok(_) => LaterHolds::Possible,\n        Err(_) => LaterHolds::ClosedBeforeOrder,"),
-            ("a database that is not proven to be an original waits for a later hold decision",
-             "if founder == database && manifest.parent().is_none() =>", "if founder == database =>"),
             ("an unread range is clear of holds only over a closed masking mark", "no_hold: self.mark_closed && matches!", "no_hold: matches!"),
         ):
             self.check_rejected_replacements("disposal-tombstone", law, original, (replacement,))

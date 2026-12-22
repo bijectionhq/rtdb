@@ -22,4 +22,3 @@ import RTDB.System.Compose.SignedLog
 import RTDB.System.Compose.ReplacedWriter
 import RTDB.System.Compose.LogkeeperWitness
 import RTDB.System.Compose.Lifecycle
-import RTDB.System.Compose.RecoveryStore

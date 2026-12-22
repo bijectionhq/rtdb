@@ -565,13 +565,5 @@
       "version": "RTDB.StreamBasis.version",
       "alignment": "RTDB.StreamBasis.alignedAt"
     }
-  },
-  "float_bits": {
-    "rust/crates/value/src/float_bits.rs": {
-      "magnitude_of": "RTDB.Query.Binary64.magnitude",
-      "not_number": "RTDB.Query.Binary64.isNan",
-      "word_of": "RTDB.Query.Binary64.word",
-      "number_of": "RTDB.Query.Binary64.numeric"
-    }
   }
 }

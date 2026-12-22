@@ -328,12 +328,12 @@ mod tests {
         let records = registers.control_records();
         let unprovisioned = Db(Uuid::from_u128(21));
         let provisioned = Db(Uuid::from_u128(22));
-        records.create_named(&cell, unprovisioned, &NamedRecord::new("unprovisioned")).await.unwrap();
+        records.create_named(&cell, unprovisioned, &NamedRecord::new("unprovisioned", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
         records.create_named(&cell, provisioned, &NamedRecord {
             birth_access: Some(TenantAccess::restricted(rtdb_domain::tenant::TenantSelectors::for_local(
                 rtdb_domain::names::CellName::try_from(cell.to_string()).unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
             ).unwrap(), Default::default())),
-            ..NamedRecord::new("provisioned")
+            ..NamedRecord::new("provisioned", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
         }).await.unwrap();
         for (name, db) in [("unprovisioned", unprovisioned), ("provisioned", provisioned)] {
             records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();

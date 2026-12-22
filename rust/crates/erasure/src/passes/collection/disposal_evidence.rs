@@ -8,7 +8,7 @@ use rtdb_lineage::{lineage::{hold_fence::HoldFence, unread::{DisposedUnread, Sta
 use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked, DestroyedStores, UncoveredHistory, UndecidedOn, UndecidedSegment, UnreadableEvidence}};
 use rtdb_reclaim::{
     CheckedEnding, DisposalAdmission, DisposalEvidence, DisposalObservation, DisposalRead,
-    Coverage, DisposalVerdict, FamilyReaders, LaterHolds, LineageEvidence, OrderedHolds, RecordedEnding, UnreadEvidence, Witness,
+    Coverage, DisposalVerdict, FamilyReaders, LineageEvidence, OrderedHolds, RecordedEnding, UnreadEvidence, Witness,
     disposal_verdict,
 };
 use std::{collections::BTreeSet, sync::Mutex};
@@ -38,9 +38,6 @@ pub(in crate::passes) struct UnreadInquiry<'a> {
 pub enum UnreadWait {
     /// The drop's order says nothing, or nothing usable, about legal holds.
     HoldDecision,
-    /// The database is a branch, or nothing proves that it is not. A hold placed after its drop was ordered may cover it, and
-    /// no later decision about holds is at hand ([`LaterHolds::Possible`]).
-    BranchHold,
     /// This storage domain has no masking marks to close, or the database lost its own.
     MaskingMark,
     /// The stored roots and packs reach past the checked end.
@@ -66,9 +63,6 @@ impl std::fmt::Display for UnreadWait {
         let never = "Nothing in RTDB can end this wait, so the database is kept until a person decides about it.";
         match self {
             Self::HoldDecision => write!(f, "The drop's order carries no usable decision about legal holds, which counts as a hold. {certified}"),
-            Self::BranchHold => write!(f, "The database is a branch, or its origin could not be read. A legal hold placed after its drop was ordered \
-                        may cover it, and the order does not show such a hold. It can finish once every generation is certified, or once \
-                        the owner of the holds decides again after the order."),
             Self::MaskingMark => write!(f, "The database has no masking mark that could be closed, so an erase can still be under way. {certified} {never}"),
             Self::StoredPastEnd => write!(f, "The stored generations reach past the end of the log. {certified}"),
             Self::Family => write!(f, "The members of the fork family are not all known. It continues once the family's register can be read; \
@@ -78,9 +72,7 @@ impl std::fmt::Display for UnreadWait {
                         The database's masking mark is closed, so that erase can no longer be published. {never}"),
             Self::HoldInstance => write!(f, "A fence instance that the database issued still stands, and the database has no masking mark \
                         that could be closed to settle it. {never}"),
-            Self::LastSegment => write!(f, "The last segment opens, but this pass could not certify it. An outage explains one such pass. \
-                        If this message repeats, the cause lasts and more passes do not end the wait: the warning \"A dropped database's last \
-                        segment did not open\" carries its error code, and a person must act on it."),
+            Self::LastSegment => write!(f, "The last segment could not be certified in this pass, but it opens. The next pass tries again."),
             Self::Segment(UndecidedSegment { segment, from, waits: UndecidedOn::OtherPool { pool } }) =>
                 write!(f, "Segment {} from position {from} is on the keepers of pool {pool}, which this pool cannot ask. \
                     Pool {pool} cannot retire meanwhile. {certified}", hex(segment.0)),
@@ -89,10 +81,6 @@ impl std::fmt::Display for UnreadWait {
                 for member in answering {
                     write!(f, " Keeper {} with store {} answers and may still hold it: it must serve the segment or say that it stores nothing.",
                         hex(member.keeper.0), hex(member.store.0))?;
-                }
-                if !answering.is_empty() {
-                    write!(f, " While a keeper answers, no statement about its store ends the wait. If the segment is damaged on every keeper, \
-                        nothing in RTDB does, and a person must decide about the database.")?;
                 }
                 for member in silent {
                     write!(f, " Keeper {} with store {} does not answer: it must come back, or, only if that exact store no longer exists, \
@@ -155,15 +143,6 @@ async fn living_relatives(store: &UnitStore, records: &CollectionRecords<'_>, da
     Ok(Some(living))
 }
 
-/// Only a database that its birth record names as the founder of its family, and that no lineage link gives a parent, is an
-/// original. A missing or unreadable record proves nothing, so the database counts as a branch.
-async fn later_holds(store: &UnitStore, database: Uuid, manifest: &lineage::Lineage) -> LaterHolds {
-    match lineage_secrets::lineage_of(store, database).await {
-        Ok(founder) if founder == database && manifest.parent().is_none() => LaterHolds::ClosedBeforeOrder,
-        Ok(_) | Err(_) => LaterHolds::Possible,
-    }
-}
-
 fn unreadable(history: &UncoveredHistory) -> Vec<UnreadableRange> {
     history.unreadable().iter().map(|range| UnreadableRange {
         from: range.from, through: range.through,
@@ -193,7 +172,7 @@ impl Reader<'_, '_> {
 
     /// Judges an uncovered range of a drop. Whatever cannot be read is unknown, which keeps the database.
     async fn unread(
-        &self, database: Uuid, manifest: &lineage::Lineage, admission: &DisposalAdmission, generations: &StoredGenerations,
+        &self, database: Uuid, admission: &DisposalAdmission, generations: &StoredGenerations,
     ) -> Result<UnreadEvidence> {
         let store = self.reclamation.storage.store().as_ref();
         let stored = DisposedUnread::of(store, database).await?;
@@ -203,8 +182,8 @@ impl Reader<'_, '_> {
             DisposalAdmission::Retired(RecordedEnding::Terminal { end }) | DisposalAdmission::Tombstoned(RecordedEnding::Terminal { end }) =>
                 return Ok(match stored.filter(|record| record.end == *end) {
                     Some(record) => UnreadEvidence {
-                        recorded: true, holds: OrderedHolds::Clear { decision: record.holds },
-                        later_holds: LaterHolds::ClosedBeforeOrder, mark_closed: true, readers: readers(&record.relatives), accounted: true,
+                        recorded: true, holds: OrderedHolds::Clear { decision: record.holds }, mark_closed: true,
+                        readers: readers(&record.relatives), accounted: true,
                     },
                     None => UnreadEvidence::unknown(),
                 }),
@@ -214,8 +193,6 @@ impl Reader<'_, '_> {
             return Ok(UnreadEvidence::unknown());
         };
         let OrderedHolds::Clear { decision } = &inquiry.holds else { return Ok(self.waits(UnreadWait::HoldDecision)) };
-        let later_holds = later_holds(store, database, manifest).await;
-        if later_holds == LaterHolds::Possible { return Ok(self.waits(UnreadWait::BranchHold)); }
         let Some(mark) = inquiry.mark else { return Ok(self.waits(UnreadWait::MaskingMark)) };
         let end = inquiry.ended.end().0;
         let Some(uncovered) = generations.uncovered(end, inquiry.ended.certified_from().map(|first| first.0)) else {
@@ -227,7 +204,7 @@ impl Reader<'_, '_> {
             Err(error) => return Ok(self.waits(UnreadWait::Unavailable { code: error.code.name.to_string() })),
         };
         let mut evidence = UnreadEvidence {
-            recorded: false, holds: inquiry.holds.clone(), later_holds, mark_closed: true, readers: readers(&relatives), accounted: false,
+            recorded: false, holds: inquiry.holds.clone(), mark_closed: true, readers: readers(&relatives), accounted: false,
         };
         evidence.recorded = stored.as_ref().is_some_and(|record| record.covers(end, &uncovered, &relatives)
             && record.holds == *decision && record.erased_through == mark.erase());
@@ -245,7 +222,7 @@ impl Reader<'_, '_> {
             Ok(Accounting::Whole(history)) => {
                 evidence.accounted = true;
                 self.found(Finding::Incident(DisposedUnread {
-                    database, end, uncertified: uncovered, not_asked: history.not_asked().to_vec(), unreadable: unreadable(&history), holds: decision.clone(), erased_through: mark.erase(),
+                    database, end, uncovered, unreadable: unreadable(&history), holds: decision.clone(), erased_through: mark.erase(),
                     last_masking: inquiry.ended.last_masking().0, relatives,
                 }));
                 return Ok(evidence);
@@ -354,7 +331,7 @@ impl DisposalRead for Reader<'_, '_> {
             (DisposalAdmission::Retired(_) | DisposalAdmission::Tombstoned(_), _) => generations.stored(),
         };
         let unread = if coverage == Coverage::Known { UnreadEvidence::unknown() } else {
-            self.unread(database, &manifest, &admission, &generations).await?
+            self.unread(database, &admission, &generations).await?
         };
         let issued_instance = self.issued_instance(database, &admission).await?;
         let successor_rooted_or_ended = match self.ending {
@@ -475,21 +452,6 @@ mod tests {
         assert!(store.list(Some(&ObjectKey::new(&prefix).unwrap())).await.unwrap().is_empty());
         assert_eq!(list(&store, [prefix]).await.unwrap(), [root, sibling]);
         assert!(list(&store, [format!("db/{}", Uuid::nil())]).await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn only_a_proven_original_is_closed_to_later_holds() {
-        let store = rtdb_unit_store::memory::units();
-        let (parent, fork, unlinked) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
-        let judged = async |database| later_holds(&store, database, &lineage::lineage(&store, database).await.unwrap()).await;
-        assert_eq!(judged(parent).await, LaterHolds::Possible, "no birth record");
-        lineage_secrets::write_birth(&store, parent, parent).await.unwrap();
-        assert_eq!(judged(parent).await, LaterHolds::ClosedBeforeOrder);
-        lineage_secrets::write_birth(&store, fork, fork).await.unwrap();
-        lineage::record_child(&store, parent, fork, lineage::Birth::Fork { at: 7, as_of: None }, None).await.unwrap();
-        assert_eq!(judged(fork).await, LaterHolds::Possible, "a lineage link names a parent");
-        lineage_secrets::write_birth(&store, unlinked, parent).await.unwrap();
-        assert_eq!(judged(unlinked).await, LaterHolds::Possible, "another database founded its family");
     }
 
     #[tokio::test]

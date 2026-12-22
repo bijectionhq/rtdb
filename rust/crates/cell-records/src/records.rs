@@ -8,7 +8,7 @@
 
 use crate::standing::ReceiptKey;
 use rtdb_database::attached::TenantAccess;
-use rtdb_history::lineage::DatabaseClass;
+use rtdb_history::lineage::{BirthStatement, DatabaseClass};
 use rtdb_identity::issuer_records::PoolDomainRecord;
 use std::collections::{BTreeSet, VecDeque};
 use std::num::NonZeroUsize;
@@ -520,6 +520,12 @@ pub struct NamedRecord {
     pub feed_key: Vec<u8>,
     /// The class the database was created with, fixed at birth. A record without one does not decode.
     pub class: DatabaseClass,
+    /// What the database's signed birth states, fixed at birth. `None` only for an id discarded before any birth.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub statement: Option<BirthStatement>,
+    /// The fork's caller sent no statement, so `statement` is its parent's. Its audience can then only be its parent's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub statement_inherited: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provisioned: Option<Provisioned>,
     /// Tenant access decided with an ordinary named birth.
@@ -536,16 +542,18 @@ pub struct NamedRecord {
 }
 
 impl NamedRecord {
-    pub fn new(name: impl Into<String>) -> Self {
-        Self::at_birth(Some(name.into()))
+    pub fn new(name: impl Into<String>, statement: BirthStatement) -> Self {
+        Self::at_birth(Some(name.into()), Some(statement))
     }
 
-    pub fn at_birth(name: Option<String>) -> Self {
+    pub fn at_birth(name: Option<String>, statement: Option<BirthStatement>) -> Self {
         Self {
             ordering: rtdb_typed::reservation::DatabaseOrdering::Shared,
             name,
             feed_key: Vec::new(),
             class: DatabaseClass::Data,
+            statement,
+            statement_inherited: false,
             provisioned: None,
             birth_access: None,
             fork_source: None,
@@ -827,6 +835,10 @@ pub struct ControlRecords {
     route_appender: Option<Arc<RouteAppends>>,
 }
 
+fn unrecorded_statement(db: Db) -> Anomaly {
+    Anomaly::from_code(crate::errors::STATEMENT_UNRECORDED, format!("{db} has no recorded birth statement"))
+}
+
 fn unrecorded_class(db: Db) -> Anomaly {
     Anomaly::from_code(crate::errors::CLASS_UNRECORDED, format!("{db} has no birth record, so its class is unknown"))
 }
@@ -946,6 +958,17 @@ impl ControlRecords {
     pub async fn class(&self, cell: &Cell, db: Db) -> Result<DatabaseClass> {
         self.named(cell, db).await?.map(|named| named.value.class)
             .ok_or_else(|| unrecorded_class(db))
+    }
+
+    /// The class and statement recorded with `db`'s birth, both of which its signed birth repeats.
+    pub async fn born_as(&self, cell: &Cell, db: Db) -> Result<(DatabaseClass, BirthStatement)> {
+        let named = self.named(cell, db).await?.ok_or_else(|| unrecorded_class(db))?.value;
+        Ok((named.class, named.statement.ok_or_else(|| unrecorded_statement(db))?))
+    }
+
+    /// What `db`'s signed birth states. A birth derived from `db` may repeat it.
+    pub async fn birth_statement(&self, cell: &Cell, db: Db) -> Result<BirthStatement> {
+        Ok(self.born_as(cell, db).await?.1)
     }
 
     /// Refuses [`crate::errors::LEDGER_CLASS`] an act that would re-create `db`'s state from an earlier cut when `db` is a ledger.

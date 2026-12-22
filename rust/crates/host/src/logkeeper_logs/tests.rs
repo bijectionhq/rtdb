@@ -408,7 +408,8 @@ async fn fork_adoption_reads_the_parent_head_on_a_single_thread_runtime() {
     let child_root = ColdRoot::Fork(ForkRoot {
         parent: parent.database(), at: checkpoint.through.0, root: [7; 32], cut: ForkCut::Head,
         depth: 1, window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
-        birth_time: rtdb_value::timestamp::Timestamp(42), filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
+        birth_time: rtdb_value::timestamp::Timestamp(42), statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
+        filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
     }).encode().unwrap();
     let wrong = RootBasis::Fork {
         parent: Box::new(logkeeper_contract::Checkpoint { root: [99; 32], ..checkpoint.clone() }),

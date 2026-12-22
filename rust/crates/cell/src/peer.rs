@@ -927,6 +927,7 @@ mod tests {
         let database = Db(uuid::Uuid::from_u128(1));
         let name = DatabaseName::parse("orders").unwrap();
         let create = Request::CreatePlaced { order: order.clone(), request: PlacedCreate {
+            statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             custody_edep: None, ordering: rtdb_typed::reservation::DatabaseOrdering::Shared,
             stale_work_bound_micros: Some(2_592_000_000_000),
             pool_class: PoolClass::parse("default").unwrap(), name: name.clone(), database, history_window: None,

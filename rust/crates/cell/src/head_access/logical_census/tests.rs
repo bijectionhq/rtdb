@@ -461,7 +461,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
 
     let db = Db(Uuid::from_u128(43));
     let (from_db, to_db) = (from_log.database(db.0), to_log.database(db.0));
-    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register.clone(), rtdb_history::lineage::DatabaseClass::Data).unwrap();
+    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register.clone(), rtdb_history::lineage::DatabaseClass::Data, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
     put_birth_root(objects.as_ref(), db.0, &birth, None).await.unwrap();
     from_db.create(birth.root).await.unwrap();
 
@@ -509,7 +509,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let records = registers.control_records();
     let cell_name = Cell::new("cell");
     let order = Relocation::Balance(Uuid::from_u128(45));
-    records.create_named(&cell_name, db, &rtdb_cell_records::records::NamedRecord::new("orders")).await.unwrap();
+    records.create_named(&cell_name, db, &rtdb_cell_records::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     records.bind_name(&Cell::new("cell"), &from, "orders", db, rtdb_cell_records::records::RouteClaim::Claim).await.unwrap();
     let MoveReservation::Selected(stamp) = records.reserve_route_move(
         &cell_name, &from, &to, db, RouteGeneration::FIRST, &order, MoveAdmission::Order { name: None },
@@ -556,7 +556,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
 
     let empty_db = Db(Uuid::from_u128(44));
     let (empty_from_db, empty_to_db) = (from_log.database(empty_db.0), to_log.database(empty_db.0));
-    let empty_birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register.clone(), rtdb_history::lineage::DatabaseClass::Data).unwrap();
+    let empty_birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register.clone(), rtdb_history::lineage::DatabaseClass::Data, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()).unwrap();
     put_birth_root(objects.as_ref(), empty_db.0, &empty_birth, None).await.unwrap();
     empty_from_db.create(empty_birth.root).await.unwrap();
     let (empty_parked, _, empty_scope) = suspension_fixture(&empty_from_db, &[6; 16]).await;

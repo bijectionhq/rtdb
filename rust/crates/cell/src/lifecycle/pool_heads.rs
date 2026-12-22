@@ -1079,7 +1079,7 @@ mod tests {
             source_db.create(Bytes::new()).await.unwrap();
             let before = source_db.observe_head().await.unwrap();
             let name = format!("orders-{database}");
-            records.create_named(&cell, db, &NamedRecord::new(&name)).await.unwrap();
+            records.create_named(&cell, db, &NamedRecord::new(&name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
             records.bind_name(&cell, &source, &name, db, RouteClaim::Claim).await.unwrap();
             let order = Relocation::Balance(Uuid::from_u128(42));
             let MoveReservation::Selected(admission) = records.reserve_route_move(

@@ -317,6 +317,7 @@ impl ForkDesk {
     pub async fn prepare(&self, parent_name: &str, child: Db, fork: PreparedFork) -> Result<(LifecycleOutcome, ReceiptKey)> {
         let order = self.order();
         let outcome = self.desk.admit(&self.caller, &order, order.issued_at_millis, LifecycleRequest::PrepareFork {
+            statement: None,
             parent: Some(DatabaseName::parse(parent_name)?),
             parent_db: fork.parent,
             child,
@@ -532,6 +533,7 @@ impl Cell {
         let reply = control.operator.request_admin(&addr, Request::Create {
             name: name.to_owned(),
             pool: pool.clone(),
+            statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             window_secs: Some(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW.as_secs()),
             stale_work_bound_micros: None,
             tenant_grants: Some(tenant_grants),

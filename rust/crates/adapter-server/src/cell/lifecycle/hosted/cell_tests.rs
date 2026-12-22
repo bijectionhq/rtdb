@@ -122,6 +122,7 @@ impl rtdb_cell::lifecycle::placement::BirthPlacement for PlaceInPool {
         let caller = CallerScope::Control { principal: order.principal.clone() };
         let now = rtdb_effects::system::wall().now().as_millis();
         self.desk.admit(&caller, order, now, LifecycleRequest::Create {
+            statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             founder: rtdb_cell::lifecycle::desk::FounderProvision::Declare {
                 stale_work_bound_micros: request.stale_work_bound_micros,
             },
@@ -164,6 +165,7 @@ async fn create_and_replay_via_hosted_desk_produce_identical_proto_replies() {
         pool_class: "installation".into(),
         database_id: Bytes::copy_from_slice(db.as_bytes()),
         retry_key: Bytes::from(vec![7; 16]),
+        statement: Bytes::from_static(&[0x5a; 32]),
         ..Default::default()
     };
     let req = DecodedCreate::try_from(req).unwrap();
@@ -210,7 +212,7 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
     let cell = Cell::new("cell-1");
     let db = Db(Uuid::from_u128(99));
-    records.create_named(&cell, db, &rtdb_cell_records::records::NamedRecord::new("orders")).await.unwrap();
+    records.create_named(&cell, db, &rtdb_cell_records::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     let req = DecodedDrop::try_from(proto::DropRequest {
         scope: Some(proto::ScopeRef { database_id: Bytes::copy_from_slice(db.0.as_bytes()), writer_epoch: 2 }),
         retry_key: Bytes::from(vec![8; 16]),
@@ -325,7 +327,7 @@ async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exp
     for db in [source, other] {
         let birth = NamedRecord {
             feed_key: vec![9], birth_access: Some(TenantAccess::restricted(audience.clone(), ceilings.clone())),
-            ..NamedRecord::new(db.to_string())
+            ..NamedRecord::new(db.to_string(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
         };
         records.create_named(api.desk.cell(), db, &birth).await.unwrap();
         records.publish_unnamed_route(api.desk.cell(), &api.pool, db).await.unwrap();
@@ -340,7 +342,7 @@ async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exp
     assert!(bound.admit(Verb::Drop).is_err());
     api.authorize_copy_parent(&capability, &actor, source).await.unwrap();
     let replay = |parent, child| crate::protocol::decode::cell::DecodedFork {
-        custody_edep: None, child, parent, cut: TerminalCut { position: 7, time_micros: None },
+        custody_edep: None, statement: None, child, parent, cut: TerminalCut { position: 7, time_micros: None },
         filter: None, mode: Some(proto::LifecycleMode::ReplayOnly), feed_key: vec![9],
         retry_key: rtdb_cell_records::records::ForkRetryKey::from_wire(&[0; 32]).unwrap(), evidence: vec![],
     };

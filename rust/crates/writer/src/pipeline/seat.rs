@@ -617,12 +617,12 @@ impl WriterCore {
                 self.db_log.set_fork_birth(origin, staged);
                 Some(rtdb_tx::log_entry::GenesisAppend::Forked { catalog, opening })
             }
-            ColdRoot::Empty { lost: Some(lost), .. } => {
+            ColdRoot::Empty { lost: Some(lost), statement, .. } => {
                 use rtdb_history::lineage::{ForkOrigin, ForkedBirth, LossStart};
                 let child = self.options.database;
                 let birth = ForkedBirth::new(child.into(), ForkOrigin::SucceedsLoss {
                     lost: (*lost).into(), start: LossStart::Empty,
-                })?;
+                }, *statement)?;
                 self.db_log.set_fork_birth(birth, None);
                 Some(rtdb_tx::log_entry::GenesisAppend::EmptyLoss)
             }
@@ -641,11 +641,13 @@ impl WriterCore {
                 };
                 let birth = ForkedBirth::imported(
                     self.options.database.into(), predecessor.into(), point, logkeeper_contract::root_digest(&cold.encode()?),
+                    imported.statement,
                 )?;
                 self.db_log.set_fork_birth(birth, None);
                 Some(rtdb_tx::log_entry::GenesisAppend::Imported)
             }
-            ColdRoot::Empty { lost: None, class, .. } => Some(rtdb_tx::log_entry::GenesisAppend::Created { class: *class }),
+            ColdRoot::Empty { lost: None, class, statement, .. } =>
+                Some(rtdb_tx::log_entry::GenesisAppend::Created { class: *class, statement: *statement }),
             ColdRoot::Root(_) => None,
         })
     }

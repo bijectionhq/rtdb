@@ -107,7 +107,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "an as-of fork records the exact version in the zero-copy birth image": "pub async fn shared_birth\\([\\s\\S]*?origin\\.registered\\(self\\.database\\.store\\.as_ref\\(\\),\\s*child\\)\\.await\\?;[\\s\\S]*?let fork = origin\\.fork\\(origin\\.cut\\(\\), window\\);\\s*ColdImage::of\\(&ColdRoot::Fork\\(fork\\), origin\\.basis\\(\\)\\)"
+        "an as-of fork records the exact version in the zero-copy birth image": "pub async fn shared_birth\\([\\s\\S]*?origin\\.registered\\(self\\.database\\.store\\.as_ref\\(\\),\\s*child\\)\\.await\\?;[\\s\\S]*?let fork = origin\\.fork\\(origin\\.cut\\(\\), window, statement\\);\\s*ColdImage::of\\(&ColdRoot::Fork\\(fork\\), origin\\.basis\\(\\)\\)"
       }
     },
     {

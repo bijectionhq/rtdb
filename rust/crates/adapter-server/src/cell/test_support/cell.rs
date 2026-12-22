@@ -657,6 +657,7 @@ impl Node {
     pub async fn create(&self, db: Db, name: &str, window: Duration) -> Result<Db> {
         let name = DatabaseName::parse(name)?;
         let created = Created {
+            statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             window,
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),

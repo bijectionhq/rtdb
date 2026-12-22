@@ -137,7 +137,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
             db,
             &NamedRecord {
                 birth_access: Some(TenantAccess::restricted(allowed, Default::default())),
-                ..NamedRecord::new(TENANT)
+                ..NamedRecord::new(TENANT, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
             },
         )
         .await

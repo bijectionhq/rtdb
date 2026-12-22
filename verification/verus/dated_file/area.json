@@ -100,8 +100,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/dated_file.rs",
-          "find": "days as i128 * 86_400_000_000;",
-          "replace": "days as i128 * 86_400_000;"
+          "find": "        Some(days) => days.checked_mul(DAY_MICROS),\n",
+          "replace": "        Some(days) => days.checked_mul(DAY_MICROS / 1000),\n"
         }
       ],
       "expect": [

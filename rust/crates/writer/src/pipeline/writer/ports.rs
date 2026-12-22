@@ -117,9 +117,9 @@ pub(super) enum WriterControl {
     DropParkedHistory { log: DatabaseLog, segment: SegmentRef, coverage: Checkpoint, reply: Reply<()> },
     PendingLineageMasks(Reply<bool>),
     ColdForkPoint { child: Uuid, from: ForkFrom, reply: Reply<ChildBasis> },
-    FilteredBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, filter: ForkFilter, cut: Cut, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
-    SharedBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
-    ForkLost { log: DatabaseLog, durable: Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>, reply: Reply<(ColdImage, RootBasis)> },
+    FilteredBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, filter: ForkFilter, cut: Cut, staging: Option<WritingForkStaging>, statement: rtdb_history::lineage::BirthStatement, reply: Reply<ColdImage> },
+    SharedBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, staging: Option<WritingForkStaging>, statement: rtdb_history::lineage::BirthStatement, reply: Reply<ColdImage> },
+    ForkLost { log: DatabaseLog, durable: Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>, statement: rtdb_history::lineage::BirthStatement, reply: Reply<(ColdImage, RootBasis)> },
     ResolveRestoreTime { log: DatabaseLog, observed: HeadObservation, time: Timestamp, reply: Reply<TerminalCut> },
     RecordedHeadRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<Option<RecordedHeadRestore>> },
     RecordedRestore { retry: [u8; 32], reply: Reply<Option<RecordedRestore>> },
@@ -189,6 +189,7 @@ pub(super) enum AfterCutControl {
         window_cap: Duration,
         selection: Option<(ForkFilter, Cut)>,
         staging: Option<WritingForkStaging>,
+        statement: rtdb_history::lineage::BirthStatement,
         reply: Reply<ColdImage>,
     },
     ForkRoot { child: Uuid, from: ForkFrom, reply: Reply<ChildBasis> },
@@ -557,16 +558,16 @@ impl WriterControl {
                 let result = db.forks().cold_fork_point(child, from).await;
                 finish(db, status, reply, result);
             }
-            Self::FilteredBirth { child, origin, window, filter, cut, staging, reply } => {
-                let result = db.forks().filtered_birth(child, &origin, window, &filter, cut, staging.as_ref()).await;
+            Self::FilteredBirth { child, origin, window, filter, cut, staging, statement, reply } => {
+                let result = db.forks().filtered_birth(child, &origin, window, &filter, cut, staging.as_ref(), statement).await;
                 finish(db, status, reply, result);
             }
-            Self::SharedBirth { child, origin, window, staging, reply } => {
-                let result = db.forks().shared_birth(child, &origin, window, staging.as_ref()).await;
+            Self::SharedBirth { child, origin, window, staging, statement, reply } => {
+                let result = db.forks().shared_birth(child, &origin, window, staging.as_ref(), statement).await;
                 finish(db, status, reply, result);
             }
-            Self::ForkLost { log, durable, child, birth_time, custody_edep, reply } => {
-                let result = db.forks().fork_lost(&log, &durable, child, birth_time, custody_edep).await;
+            Self::ForkLost { log, durable, child, birth_time, custody_edep, statement, reply } => {
+                let result = db.forks().fork_lost(&log, &durable, child, birth_time, custody_edep, statement).await;
                 finish(db, status, reply, result);
             }
             Self::ResolveRestoreTime { log, observed, time, reply } => {
@@ -658,14 +659,14 @@ impl AfterCutControl {
                 let result = db.seat_lifecycle().park_cold_with(certify.as_deref()).await;
                 finish(db, status, reply, result);
             }
-            Self::ForkImage { child, from, window, window_cap, selection, staging, reply } => {
+            Self::ForkImage { child, from, window, window_cap, selection, staging, statement, reply } => {
                 let result = async {
                     let mut forks = db.forks();
                     let origin = forks.fork_root(child, from).await?;
                     let window = window.unwrap_or(origin.point.window).min(window_cap);
                     match selection {
-                        Some((filter, cut)) => forks.filtered_birth(child, &origin, window, &filter, cut, staging.as_ref()).await,
-                        None => forks.shared_birth(child, &origin, window, staging.as_ref()).await,
+                        Some((filter, cut)) => forks.filtered_birth(child, &origin, window, &filter, cut, staging.as_ref(), statement).await,
+                        None => forks.shared_birth(child, &origin, window, staging.as_ref(), statement).await,
                     }
                 }.await;
                 finish(db, status, reply, result);
@@ -1075,12 +1076,14 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::SealParked { parked, standing, reply }).await
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn fork_image(
         &self, child: Uuid, from: ForkFrom, window: Option<Duration>, window_cap: Duration,
         selection: Option<(ForkFilter, Cut)>, staging: Option<WritingForkStaging>,
+        statement: rtdb_history::lineage::BirthStatement,
     ) -> Result<ColdImage> {
         self.call_after_cut(|reply| AfterCutControl::ForkImage {
-            child, from, window, window_cap, selection, staging, reply,
+            child, from, window, window_cap, selection, staging, statement, reply,
         }).await
     }
 
@@ -1283,26 +1286,30 @@ impl WriterHandle {
         self.call_after_cut(|reply| AfterCutControl::PinForkRoot { time, reply }).await
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn filtered_birth(
         &self, child: Uuid, origin: &ChildBasis, window: Duration, filter: &ForkFilter, cut: Cut,
-        staging: Option<WritingForkStaging>,
+        staging: Option<WritingForkStaging>, statement: rtdb_history::lineage::BirthStatement,
     ) -> Result<ColdImage> {
         let (origin, filter) = (Box::new(origin.clone()), filter.clone());
-        self.call_control(|reply| WriterControl::FilteredBirth { child, origin, window, filter, cut, staging, reply }).await
+        self.call_control(|reply| WriterControl::FilteredBirth { child, origin, window, filter, cut, staging, statement, reply }).await
     }
 
     pub async fn shared_birth(
         &self, child: Uuid, origin: &ChildBasis, window: Duration,
-        staging: Option<WritingForkStaging>,
+        staging: Option<WritingForkStaging>, statement: rtdb_history::lineage::BirthStatement,
     ) -> Result<ColdImage> {
         let origin = Box::new(origin.clone());
-        self.call_control(|reply| WriterControl::SharedBirth { child, origin, window, staging, reply }).await
+        self.call_control(|reply| WriterControl::SharedBirth { child, origin, window, staging, statement, reply }).await
     }
 
     /// The declared-loss successor born on the newest authenticated checkpoint.
-    pub async fn fork_lost(&self, log: &DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>) -> Result<(ColdImage, RootBasis)> {
+    pub async fn fork_lost(
+        &self, log: &DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>,
+        statement: rtdb_history::lineage::BirthStatement,
+    ) -> Result<(ColdImage, RootBasis)> {
         let (log, durable) = (log.clone(), durable.clone());
-        self.call_control(|reply| WriterControl::ForkLost { log, durable, child, birth_time, custody_edep, reply }).await
+        self.call_control(|reply| WriterControl::ForkLost { log, durable, child, birth_time, custody_edep, statement, reply }).await
     }
 
     pub async fn resolve_restore_time(&self, log: &DatabaseLog, observed: HeadObservation, time: Timestamp) -> Result<TerminalCut> {

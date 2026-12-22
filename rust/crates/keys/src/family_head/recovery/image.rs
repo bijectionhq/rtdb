@@ -32,6 +32,7 @@ use rtdb_value::{
     error::Result,
     timestamp::Timestamp,
 };
+use rtdb_history::lineage::BirthStatement;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -45,7 +46,7 @@ use super::{
 use super::family_state::FamilyEraseEffect;
 use crate::family_head::FamilyHead;
 
-const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v5";
+const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v6";
 const SUFFIX_DOMAIN: &str = "rtdb/recovery/image-suffix/v1";
 const BINDING_DOMAIN: &str = "rtdb/recovery/image-binding/v1";
 
@@ -84,6 +85,8 @@ pub struct ImageBirth {
     pub realm: CellName,
     pub class: ImageClass,
     pub access: ImageAccess,
+    /// What the source's birth states. The replacement's birth repeats it.
+    pub statement: BirthStatement,
 }
 
 impl ImageBirth {
@@ -99,7 +102,7 @@ impl ImageBirth {
             }
             other => other.clone(),
         };
-        Ok(Self { realm: to.clone(), class: self.class, access })
+        Ok(Self { realm: to.clone(), class: self.class, access, statement: self.statement })
     }
 
     fn check(&self) -> bool {
@@ -273,7 +276,7 @@ fn write_birth(out: &mut Cbor, birth: &ImageBirth) -> std::result::Result<(), Er
         ImageClass::Data => CLASS_DATA,
         ImageClass::Ledger => CLASS_LEDGER,
     };
-    out.array(3)?.str(birth.realm.as_str())?.u8(class)?;
+    out.array(4)?.str(birth.realm.as_str())?.u8(class)?.bytes(&birth.statement.bytes())?;
     match &birth.access {
         ImageAccess::Closed => { out.array(1)?.u8(ACCESS_CLOSED)?; }
         ImageAccess::Hidden => { out.array(1)?.u8(ACCESS_HIDDEN)?; }
@@ -306,13 +309,14 @@ fn write_selector(out: &mut Cbor, selector: &TenantSelector) -> std::result::Res
 }
 
 fn read_birth(input: &mut Decoder<'_>) -> Option<ImageBirth> {
-    array(input, 3)?;
+    array(input, 4)?;
     let realm = CellName::try_from(input.str().ok()?.to_owned()).ok()?;
     let class = match input.u8().ok()? {
         CLASS_DATA => ImageClass::Data,
         CLASS_LEDGER => ImageClass::Ledger,
         _ => return None,
     };
+    let statement = BirthStatement::from_slice(input.bytes().ok()?)?;
     let fields = input.array().ok()??;
     let access = match (input.u8().ok()?, fields) {
         (ACCESS_CLOSED, 1) => ImageAccess::Closed,
@@ -336,7 +340,7 @@ fn read_birth(input: &mut Decoder<'_>) -> Option<ImageBirth> {
         }
         _ => return None,
     };
-    Some(ImageBirth { realm, class, access })
+    Some(ImageBirth { realm, class, access, statement })
 }
 
 fn read_selector(input: &mut Decoder<'_>) -> Option<TenantSelector> {

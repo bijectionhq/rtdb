@@ -52,6 +52,9 @@ message CreateRequest {
   TenantDisposition tenant_disposition = 15;
   // The initial founder stale-work bound. Absent leaves the founder undeclared.
   optional uint64 stale_work_bound_micros = 16;
+  // Required: 32 bytes, not all zero. RTDB signs them in the birth and never interprets or changes them.
+  // A replay of this create with other bytes is refused.
+  bytes statement = 17;
 }
 
 message TenantDisposition {
@@ -258,6 +261,10 @@ message ForkRequest {
   reserved 15;
   reserved "edep_stamp";
   optional uint64 custody_edep = 16;
+  // What the child's birth states: 32 bytes, not all zero. Absent repeats the parent's.
+  // Attach refuses an unchanged audience under another statement than the parent's, and a changed audience on a fork
+  // that sent none.
+  optional bytes statement = 17;
 }
 
 // The rows of one table at the places a selector admits, with ids in an

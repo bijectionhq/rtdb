@@ -766,8 +766,8 @@ class WriterShellTests(ShellCase):
             ("restore-scales", "exact fork cuts above the last batch use the registered publication",
              "BasisHead::Applied(publish.frontier), request,", "BasisHead::Applied(Version(publish.through.0)), request,"),
             ("restore-scales", "an as-of fork records the exact version in the zero-copy birth image",
-             "let fork = origin.fork(origin.cut(), window);\n        ColdImage::of(&ColdRoot::Fork(fork), origin.basis())",
-             "let fork = origin.fork(ForkCut::Exact { position: fork.at, time: Timestamp::MIN, cap: None, valid_time: None }, window);\n        ColdImage::of(&ColdRoot::Fork(fork), origin.basis())"),
+             "let fork = origin.fork(origin.cut(), window, statement);\n        ColdImage::of(&ColdRoot::Fork(fork), origin.basis())",
+             "let fork = origin.fork(ForkCut::Exact { position: fork.at, time: Timestamp::MIN, cap: None, valid_time: None }, window, statement);\n        ColdImage::of(&ColdRoot::Fork(fork), origin.basis())"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -2030,11 +2030,7 @@ class WriterShellTests(ShellCase):
             ("a placed claim rejects a recorded change or a crossed valid time boundary",
              " || crossed(valid.upper())", ""),
             ("a placed claim rejects a recorded change or a crossed valid time boundary",
-             "crosses_expiry(judged, now, cells)?", "false"),
-            ("a placed claim rejects a recorded change or a crossed valid time boundary",
-             "claim.judged_at.unwrap_or(cut.system_time)", "cut.system_time"),
-            ("a placed claim rejects a recorded change or a crossed valid time boundary",
-             "(judged.min(now), judged.max(now))", "(judged, now)"),
+             "crosses_expiry(claim.judged_at.unwrap_or(cut.system_time), now, cells)?", "false"),
             ("only single byte-key columns use byte bounds",
              "if self.is_compound() { return false; }", ""),
             ("only single byte-key columns use byte bounds",

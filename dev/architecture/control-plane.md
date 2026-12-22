@@ -83,7 +83,16 @@ The acting pool verifies the selected phase after observing its keeper predecess
 The source marker removes only the invitation generations, fired entry tags, and name tag observed under that published move.
 `rtdb-cell-records` records each database's `DatabaseClass` (`Data` or `Ledger`) immutably in its create-only name-binding `NamedRecord`, from `CreateRequest.class`.
 The first writer signs the same class in the database's birth header, which `Birth::Created` carries.
-`ServingScope` answers the recorded class and that signed birth, and refuses when the two differ.
+Every signed birth also carries a statement: 32 bytes, not all zero, that the creator chooses, RTDB never interprets, and `Birth::statement` returns.
+`CreateRequest`, `CreateInstallationRequest`, operator `create` and each genesis declaration must supply it, and a replay with another statement conflicts.
+The class and the statement are recorded in the same `NamedRecord`.
+A fork's birth is signed at `PrepareFork`, before Attach picks its audience, so the rule that joins them is checked at Attach.
+A fork that sends no statement is born with its parent's.
+Attach refuses `rtdb.multi/fork-statement` when the source's audience is kept under another statement, and when another audience is given to a fork whose caller sent none.
+A one-phase fork, a restore's kept fork, a declared loss's successor and a regional replacement keep their source's statement, and the certified image carries it beside the birth access.
+No operation changes the audience or the statement of an existing database, and a destroyed database's id is never born again (`RTDB.Cell.FixedAudience`).
+RTDB does not check the statement against the audience: databases with different audiences may carry the same one.
+`ServingScope` answers the recorded class and that signed birth, and refuses when its class or its statement differs from the record.
 A database without a birth record has no known class: `ServingScope` and `ConfirmScopes` fail and never answer `Data`, and a fork, restore or declared loss of it is refused `rtdb.multi/class-unrecorded` by the act.
 Every birth writes the record, though a birth interrupted before it, and a region replacement until its admission, has a head and no record.
 Disposal deletes the record, so the desk reads the receipt of a repeated request before the act looks for it.

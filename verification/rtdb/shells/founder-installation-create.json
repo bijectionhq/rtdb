@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"],
       "require": {
-        "The admitted Admin Create goes to the Control placement port": "(?s)async fn create_installation\\(.*?let req = InstallationCreate \\{ name, database: planned, actor: actor\\.clone\\(\\) \\};\\s*match self\\.placement\\.create_installation\\(&key, req\\)\\.await"
+        "The admitted Admin Create goes to the Control placement port": "(?s)async fn create_installation\\(.*?let req = InstallationCreate \\{ name, database: planned, actor: actor\\.clone\\(\\), statement \\};\\s*match self\\.placement\\.create_installation\\(&key, req\\)\\.await"
       }
     },
     {

@@ -203,7 +203,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "create binds the retry owner and records the admitted typed audience": "(?s)pub async fn admit\\(.*?if receipt_key\\.principal != caller\\.principal\\(\\) \\{.*?return Err\\(Anomaly::from_code\\(rtdb_cell_records::errors::ACCESS_DENIED,.*?LifecycleRequest::Create \\{[^}]*\\baudience\\b[^}]*\\} => \\{.*?access: TenantAccess::restricted\\(audience\\.clone\\(\\), ceilings\\.clone\\(\\)\\),\\s*claim: IdClaim::First"
+        "create binds the retry owner and records the admitted typed audience": "(?s)pub async fn admit\\(.*?if receipt_key\\.principal != caller\\.principal\\(\\) \\{.*?return Err\\(Anomaly::from_code\\(rtdb_cell_records::errors::ACCESS_DENIED,.*?LifecycleRequest::Create \\{[^}]*\\baudience\\b[^}]*\\} => \\{.*?access: TenantAccess::restricted\\(audience\\.clone\\(\\), ceilings\\.clone\\(\\)\\),\\s*statement: \\*statement,\\s*claim: IdClaim::First"
       }
     },
     {
@@ -211,8 +211,8 @@
         "rust/crates/cell/src/lifecycle/desk/genesis.rs"
       ],
       "require": {
-        "genesis requires one creator and dispatches its checked grant": "let\\s*GenesisCreator::Granted\\s*\\{\\s*subject,\\s*\\.\\.\\s*\\}\\s*=\\s*&database\\.access;\\s*if\\s*subject\\.trim\\(\\)\\.is_empty\\(\\)\\s*\\|\\|\\s*subject\\.contains\\('\\\\0'\\)\\s*\\{\\s*return\\s*Err\\([\\s\\S]*?let\\s*GenesisCreator::Granted\\s*\\{\\s*subject,\\s*incarnation\\s*\\}\\s*=\\s*&self\\.access;\\s*TenantSelectors::for_local\\(\\s*rtdb_domain::names::CellName::try_from\\(cell\\.to_string\\(\\)\\)\\?,\\s*subject,\\s*\\*incarnation,\\s*self\\.tenant_grants\\.clone\\(\\),[\\s\\S]*?pub\\(super\\)\\s*fn\\s*birth_access\\(&self,\\s*cell:\\s*&Cell\\)\\s*->\\s*Result<TenantAccess>\\s*\\{\\s*let\\s*identities\\s*=\\s*self\\.audience\\(cell\\)\\?;\\s*self\\.explicit_ceilings\\.require_within\\(&identities\\)\\?;[\\s\\S]*?if\\s*current\\.value\\.database\\s*!=\\s*\\*database\\s*\\{\\s*return\\s*Err\\(database\\.conflict\\(\\)\\);\\s*\\}[\\s\\S]*?access:\\s*access\\.clone\\(\\),\\s*claim:\\s*IdClaim::Genesis,",
-        "a genesis retry verifies the permanent birth grant before completing": "\\&\\&\\s+birth\\.birth_access\\.as_ref\\(\\)\\s+==\\s+Some\\(access\\)[\\s\\S]*?\\.is_some_and\\(\\|birth\\| GenesisDatabase::matches_birth\\(name, \\&access, \\&birth\\.value\\)\\)[\\s\\S]*?GenesisRecord\\s+\\{\\s+database:\\s+database\\.clone\\(\\),\\s+created:\\s+true\\s+\\}"
+        "genesis requires one creator and dispatches its checked grant": "let\\s*GenesisCreator::Granted\\s*\\{\\s*subject,\\s*\\.\\.\\s*\\}\\s*=\\s*&database\\.access;\\s*if\\s*subject\\.trim\\(\\)\\.is_empty\\(\\)\\s*\\|\\|\\s*subject\\.contains\\('\\\\0'\\)\\s*\\{\\s*return\\s*Err\\([\\s\\S]*?let\\s*GenesisCreator::Granted\\s*\\{\\s*subject,\\s*incarnation\\s*\\}\\s*=\\s*&self\\.access;\\s*TenantSelectors::for_local\\(\\s*rtdb_domain::names::CellName::try_from\\(cell\\.to_string\\(\\)\\)\\?,\\s*subject,\\s*\\*incarnation,\\s*self\\.tenant_grants\\.clone\\(\\),[\\s\\S]*?pub\\(super\\)\\s*fn\\s*birth_access\\(&self,\\s*cell:\\s*&Cell\\)\\s*->\\s*Result<TenantAccess>\\s*\\{\\s*let\\s*identities\\s*=\\s*self\\.audience\\(cell\\)\\?;\\s*self\\.explicit_ceilings\\.require_within\\(&identities\\)\\?;[\\s\\S]*?if\\s*current\\.value\\.database\\s*!=\\s*\\*database\\s*\\{\\s*return\\s*Err\\(database\\.conflict\\(\\)\\);\\s*\\}[\\s\\S]*?access:\\s*access\\.clone\\(\\),\\s*statement:\\s*\\*statement,\\s*claim:\\s*IdClaim::Genesis,",
+        "a genesis retry verifies the permanent birth grant before completing": "\\&\\&\\s+birth\\.birth_access\\.as_ref\\(\\)\\s+==\\s+Some\\(access\\)\\s+\\&\\&\\s+birth\\.statement\\s+==\\s+Some\\(statement\\)[\\s\\S]*?\\.is_some_and\\(\\|birth\\| GenesisDatabase::matches_birth\\(name, \\&access, \\*statement, \\&birth\\.value\\)\\)[\\s\\S]*?GenesisRecord\\s+\\{\\s+database:\\s+database\\.clone\\(\\),\\s+created:\\s+true\\s+\\}"
       }
     },
     {
@@ -220,7 +220,7 @@
         "rust/crates/cell/src/lifecycle/acts/birth.rs"
       ],
       "require": {
-        "plain and genesis create record a creator grant before publishing the name": "if\\s+claim\\s+==\\s+IdClaim::Genesis\\s+\\{\\s+self\\.claim_genesis_birth\\(db,\\s+name,\\s+\\&named\\)\\.await\\?;\\s+\\}[\\s\\S]*?let\\s+CasOutcome::Conflict\\s+=\\s+self\\.records\\.create_named\\(\\&self\\.cell,\\s+db,\\s+\\&named\\)\\.await\\?[\\s\\S]*?bound\\.birth\\.birth_access\\s+!=\\s+named\\.birth_access[\\s\\S]*?self\\.records\\.bind_name\\(\\&self\\.cell,\\s+\\&self\\.pool,\\s+name,\\s+db,\\s+RouteClaim::Claim\\)\\.await\\?;[\\s\\S]*?GenesisDatabase::require_pending\\(\\&self\\.records,\\s*\\&self\\.cell,\\s*\\&self\\.pool,\\s*\\&name,\\s*db,\\s*access\\)\\.await\\?;[\\s\\S]*?self\\.records\\.create_named\\(\\&self\\.cell,\\s+db,\\s+named\\)\\.await\\?;[\\s\\S]*?GenesisDatabase::matches_birth\\(\\&name,\\s*access,\\s*\\&bound\\)[\\s\\S]*?let\\s+named\\s+=\\s+NamedRecord\\s+\\{\\s+class,\\s+birth_access:\\s+Some\\(access\\),\\s+\\.\\.NamedRecord::new\\(name\\.as_str\\(\\)\\)\\s+\\};"
+        "plain and genesis create record a creator grant before publishing the name": "if\\s+claim\\s+==\\s+IdClaim::Genesis\\s+\\{\\s+self\\.claim_genesis_birth\\(db,\\s+name,\\s+\\&named\\)\\.await\\?;\\s+\\}[\\s\\S]*?let\\s+CasOutcome::Conflict\\s+=\\s+self\\.records\\.create_named\\(\\&self\\.cell,\\s+db,\\s+\\&named\\)\\.await\\?[\\s\\S]*?bound\\.birth\\.birth_access\\s+!=\\s+named\\.birth_access\\s+\\|\\|\\s+bound\\.birth\\.statement\\s+!=\\s+named\\.statement[\\s\\S]*?self\\.records\\.bind_name\\(\\&self\\.cell,\\s+\\&self\\.pool,\\s+name,\\s+db,\\s+RouteClaim::Claim\\)\\.await\\?;[\\s\\S]*?GenesisDatabase::require_pending\\(\\&self\\.records,\\s*\\&self\\.cell,\\s*\\&self\\.pool,\\s*\\&name,\\s*db,\\s*access,\\s*statement\\)\\.await\\?;[\\s\\S]*?self\\.records\\.create_named\\(\\&self\\.cell,\\s+db,\\s+named\\)\\.await\\?;[\\s\\S]*?GenesisDatabase::matches_birth\\(\\&name,\\s*access,\\s*statement,\\s*\\&bound\\)[\\s\\S]*?let\\s+named\\s+=\\s+NamedRecord\\s+\\{\\s+class,\\s+birth_access:\\s+Some\\(access\\),\\s+\\.\\.NamedRecord::new\\(name\\.as_str\\(\\),\\s*statement\\)\\s+\\};"
       }
     },
     {
@@ -334,7 +334,7 @@
         "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
-        "create retry identity binds the typed audience": "(?s)Self::Create \\{ founder, history_window, planned, class, census, audience, ceilings, \\.\\. \\} => \\{.*?json\\(&mut h, census\\)\\?;\\s*json\\(&mut h, audience\\)\\?;"
+        "create retry identity binds the typed audience": "(?s)Self::Create \\{ founder, history_window, planned, class, statement, census, audience, ceilings, \\.\\. \\} => \\{.*?h\\.update\\(statement\\.bytes\\(\\)\\);.*?json\\(&mut h, census\\)\\?;\\s*json\\(&mut h, audience\\)\\?;"
       }
     },
     {

@@ -11,6 +11,7 @@ locals {
       name                    = "genesis.${local.genesis_namespaces[database.pool_class]}.${database.role}"
       pool                    = lookup(var.genesis_pools, database.pool_class, null)
       creator                 = database.creator
+      statement               = database.statement
       stale_work_bound_micros = database.stale_work_bound_micros
       tenant_grants           = database.tenant_grants
       explicit_ceilings       = database.explicit_ceilings

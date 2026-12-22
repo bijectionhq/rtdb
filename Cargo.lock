@@ -4732,6 +4732,7 @@ dependencies = [
  "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",
+ "rtdb-history",
  "rtdb-index",
  "rtdb-reclaim",
  "rtdb-seal",

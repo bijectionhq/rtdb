@@ -13,6 +13,8 @@ message Created {
   optional bytes database = 1;
   optional uint64 writer_epoch = 2;
   optional DatabaseClass class = 3;
+  // 32 bytes from the creator, never all zero. A birth without them does not decode.
+  optional bytes statement = 4;
 }
 
 // The class a database is created with. A ledger is never forked or succeeded, so a forked birth is always DATA.
@@ -27,6 +29,8 @@ message Forked {
     ForkPoint branch = 2;
     SucceedsLoss succeeds_loss = 3;
   }
+  // The parent's statement when the fork inherits its audience, as for Created.
+  optional bytes statement = 4;
 }
 
 message ForkPoint {

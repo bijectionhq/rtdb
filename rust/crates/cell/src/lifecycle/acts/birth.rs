@@ -15,7 +15,7 @@ use rtdb_cell_due::due::{Disposition, EndDisposition};
 use rtdb_history::fork_filter::admit_fork_filter;
 use crate::lifecycle::desk::{GenesisDatabase, IdClaim};
 use rtdb_cell_records::name::DatabaseName;
-use rtdb_history::lineage::DatabaseClass;
+use rtdb_history::lineage::{BirthStatement, DatabaseClass};
 use rtdb_cell_records::records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, ForkSource, LifecycleOutcome, NamedRecord, Rebuildable, RouteClaim};
 use crate::lifecycle::pool_heads::RetireOutcome;
 use crate::seat::SeatKind;
@@ -43,6 +43,8 @@ pub struct Created {
     pub class: DatabaseClass,
     pub census: CensusRegister,
     pub access: TenantAccess,
+    /// Signed in the birth and kept for the database's life.
+    pub statement: BirthStatement,
     pub claim: IdClaim,
 }
 
@@ -101,7 +103,7 @@ impl LifecycleActs {
             let bound = self.records.binding(&self.cell, db).await?;
             if bound.as_ref().is_none_or(|bound| {
                 bound.birth.name != named.name || bound.birth.class != named.class || bound.birth.fork_source != named.fork_source
-                    || bound.birth.birth_access != named.birth_access
+                    || bound.birth.birth_access != named.birth_access || bound.birth.statement != named.statement
             }) {
                 return Err(birth_conflict(db));
             }
@@ -145,7 +147,10 @@ impl LifecycleActs {
         let access = named.birth_access.as_ref().ok_or_else(|| {
             Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION, "A genesis birth requires creator access")
         })?;
-        let declaration = GenesisDatabase::require_pending(&self.records, &self.cell, &self.pool, &name, db, access).await?;
+        let statement = named.statement.ok_or_else(|| {
+            Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION, "A genesis birth requires a birth statement")
+        })?;
+        let declaration = GenesisDatabase::require_pending(&self.records, &self.cell, &self.pool, &name, db, access, statement).await?;
         let claim = self.heads.require_unused_media(db).await;
         if claim.is_ok() {
             let _ = self.records.create_named(&self.cell, db, named).await?;
@@ -153,7 +158,7 @@ impl LifecycleActs {
         // The birth binding precedes storage writes so a replica can distinguish an interrupted
         // genesis from a pre-existing, unrelated use of this id.
         match self.records.named(&self.cell, db).await?.map(|record| record.value) {
-            Some(bound) if GenesisDatabase::matches_birth(&name, access, &bound) => Ok(()),
+            Some(bound) if GenesisDatabase::matches_birth(&name, access, statement, &bound) => Ok(()),
             Some(_) => Err(declaration.conflict()),
             None => {
                 claim?;
@@ -164,10 +169,10 @@ impl LifecycleActs {
 
     /// Create: births `db` `Cold(Empty)` under its window and census register, and binds `name` to it with its class, fixed for the database's life.
     pub async fn create(&self, db: Db, name: &DatabaseName, created: Created) -> Result<LifecycleOutcome> {
-        let Created { window, class, census, access, claim, custody_edep } = created;
+        let Created { window, class, census, access, statement, claim, custody_edep } = created;
         let founder = self.records.open_founder_birth(&self.cell, db, &self.pool).await?;
-        let named = NamedRecord { class, birth_access: Some(access), ..NamedRecord::new(name.as_str()) };
-        let born = self.execute_birth(db, BirthPlan::Created { founder, window, class, census, custody_edep }, named, claim).await?;
+        let named = NamedRecord { class, birth_access: Some(access), ..NamedRecord::new(name.as_str(), statement) };
+        let born = self.execute_birth(db, BirthPlan::Created { founder, window, class, census, custody_edep, statement }, named, claim).await?;
         Ok(LifecycleOutcome::Created {
             database: db,
             writer_epoch: born.writer_epoch,
@@ -192,15 +197,18 @@ impl LifecycleActs {
             admit_fork_filter(filter)?;
         }
         let source = self.records.require_rebuildable(&self.cell, parent).await?;
+        // The child takes its parent's whole audience, so it takes its statement.
+        let statement = self.records.birth_statement(&self.cell, parent).await?;
         let named = NamedRecord {
             birth_access: Some(self.inherited_tenant_access(parent).await?),
             fork_source: Some(ForkSource {
                 parent,
                 cut: rtdb_value::coord::TerminalCut { position: cut_position, time_micros: None },
             }),
-            ..NamedRecord::new(name.as_str())
+            statement_inherited: true,
+            ..NamedRecord::new(name.as_str(), statement)
         };
-        let plan = BirthPlan::Forked { parent: source, cut_position, filter, window, custody_edep };
+        let plan = BirthPlan::Forked { parent: source, cut_position, filter, window, custody_edep, statement };
         let born = self.execute_birth(child, plan, named, IdClaim::Again).await?;
         Ok(LifecycleOutcome::Forked {
             child,
@@ -255,12 +263,14 @@ impl LifecycleActs {
         let parent = fork.parent;
         let cut = fork.cut;
         let expected_feed_key = rtdb_log::feed_key::at_birth(&fork.feed_key, child.0);
+        let (statement, statement_inherited) = (fork.statement, fork.statement_inherited);
         let born = self.heads.prepare_fork(child, source, fork).await?;
         let named = NamedRecord {
             feed_key: expected_feed_key.clone(),
             fork_source: Some(ForkSource { parent, cut }),
             fork_reservation_pool: Some(self.pool.clone()),
-            ..NamedRecord::at_birth(None)
+            statement_inherited,
+            ..NamedRecord::at_birth(None, Some(statement))
         };
         match self.records.create_named(&self.cell, child, &named).await? {
             CasOutcome::Applied(_) => {}
@@ -269,6 +279,7 @@ impl LifecycleActs {
                 if bound.as_ref().is_none_or(|bound| {
                     bound.fork_source != named.fork_source || bound.feed_key != expected_feed_key
                         || bound.fork_reservation_pool != named.fork_reservation_pool
+                        || bound.statement != named.statement || bound.statement_inherited != named.statement_inherited
                 }) {
                     return Err(birth_conflict(child));
                 }
@@ -391,7 +402,8 @@ impl LifecycleActs {
             feed_key: expected_feed_key.clone(),
             fork_source: Some(expected_source),
             fork_reservation_pool: Some(self.pool.clone()),
-            ..NamedRecord::at_birth(None)
+            // The discard may come before any birth. An earlier preparation's record keeps its statement.
+            ..NamedRecord::at_birth(None, None)
         };
         match self.records.create_named(&self.cell, child, &named).await? {
             CasOutcome::Applied(_) => {}

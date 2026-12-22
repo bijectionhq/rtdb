@@ -660,6 +660,7 @@ impl Node {
         let db = Db(uuid::Uuid::new_v4());
         let name = DatabaseName::parse(name)?;
         let created = Created {
+            statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             window,
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),

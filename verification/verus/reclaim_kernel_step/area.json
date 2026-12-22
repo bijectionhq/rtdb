@@ -97,7 +97,6 @@
     "proof::laws::a_deletion_has_no_kept_reachable_reader": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::production::unread_step": "rust/crates/reclaim/src/kernel_step.rs",
     "proof::laws::a_possible_legal_hold_keeps_an_unread_range": "verification/verus/reclaim_kernel_step/laws.rs",
-    "proof::laws::a_hold_after_the_order_keeps_an_unread_range": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::an_unknown_family_or_a_fork_under_way_keeps_an_unread_range": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::an_unaccounted_range_is_kept_with_or_without_a_reader": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::nothing_unread_is_excused_before_its_incident_is_stored": "verification/verus/reclaim_kernel_step/laws.rs",
@@ -990,23 +989,6 @@
         {
           "file": "rust/crates/reclaim/src/kernel_step.rs",
           "find": "    if !facts.unread.no_hold {\n        return UnreadStep::Keep;\n    }\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "function": "unread_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "unread_range_excused_on_an_outdated_hold_decision": {
-      "defect": "A branch with an unread range goes although a hold may have been placed after its order.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "find": "    if !facts.unread.hold_current {\n        return UnreadStep::Keep;\n    }\n",
           "replace": ""
         }
       ],
