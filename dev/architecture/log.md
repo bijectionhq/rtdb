@@ -230,6 +230,15 @@ If a lost reply is followed by exact readback of the proposed bytes, one change 
 Two callers proposing identical bytes can both observe that change.
 The [delivery proof](../../verification/rtdb/dependencies/segment_collection/rollback.rs) allows arbitrary delay, duplicate requests, cancelled futures and restarts.
 It includes a history where copying the original revision would let a delayed claim take effect after cancellation.
+It also gives an exact state count for the following restricted experiment.
+Start at revision zero, claim the same parked base and cancel before any private seal, reusing one retry identity and epoch.
+At the `k`th return the revision is `2k` and every other public byte is unchanged.
+Admission reserves four writes, so the final return has revision `2^128 - 4` and three writes left.
+There are `2^127 - 1` public observations including the initial one.
+For any two of them, a request to claim the earlier head wins at that head and loses after the later return.
+An implementation preserving those comparison answers needs that many distinguishable states across the register and the provider together.
+The ordinal `k` suffices for this experiment, requiring 127 bits in a fixed-width code.
+The full protocol must also represent private working heads and unrelated edits.
 
 The [restore wrapper](../../rust/crates/log/src/scoped_head/restore.rs) adds 81 bytes to the two encoded heads.
 Its 21-byte prefix precedes a 16-byte revision, 32-byte retry identity, eight-byte predecessor epoch and four-byte base length.

@@ -1,5 +1,5 @@
 {
-  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A candidate exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external. The collection section uses zero, eight or twenty-four bytes in both head layouts. A restart recovers its exact fields with any bounded suffix. A clean pass at a signed point separates any two held claims if all such probes are permitted. A direct conditional update must preserve the open head, placement, feed and seal nonce and offer the exact successor version. The pinned head transition and settlement laws decide admission and ambiguous readback on those projections. Scope, head decoding, authentic identity comparisons and the object comparison remain external. Over arbitrary deliveries to one head, recover both clean comparisons for every positive collection answer. A stronger pass releases the old claim and can simultaneously arm the next one. Seals and direct floor raises must preserve the collection section. A private restore may expose several versions at once. Direct changes to the pair have exactly the shape of a release for some callback answers. Their authenticity remains a caller obligation. The collection observer needs no initial nonce or log position. Arbitrary prefixes with identical projected inputs agree on versions, terminal status, protected history and change decisions. A delayed empty fence cancels only the same private segment. Any representation answering that cancellation must distinguish different segments at one base. A checked 128-bit revision advances under the complete object tag. Delayed writes cannot cross cancellation even on a content-tagged store. Exact-byte readback identifies one intervening installation, though equivalent senders remain indistinguishable. An unstarted claim retains the observed or submitted bytes and tag. Its release cannot displace a later claim with identical retry and epoch. Reloading a new tag admits such a displacement even with strictly increasing revisions. The same parked revision, retry and epoch determine a private reader and seal input across all working edits. A later reservation has a different base revision, so neither the public gap nor any new claim can admit the old input. A private dependency stamp and a masking rewind are mutually exclusive. Prove the exact exposed epoch against the decoded Logkeeper batch, including endpoint, genesis position and parked chain. The last masking position changes this decision even when all other projections match. Authentication, matching frame and cut construction and delivery of the final comparison remain external. Private seals require an untouched cold base or a hot writer at exactly the first new position. Every admitted hot writer can park either outcome. A replacement needs room for its own later park. A parked private image cannot be sealed again. Compose the admitted cold wake, empty replacement and parked singleton with Logkeeper transition. Its last position is reserved. Installing a private replacement requires the actual recovered end to be exactly one below the working base. A birth and a rewind use one singleton batch predicate. Given the genesis and frame projections, a valid attached birth can only publish a stamp at the old serving epoch. Authentication, preparation storage and the projected headers remain external. The production cut codec consumes one descriptor plus exactly the selected eight-byte words. It separates a head or birth suffix uniquely. Eight descriptor values are necessary when the raw field payloads are fixed and every suffix is allowed. Park normalizes the empty log and accepts an attachment only with a private frame digest. Count installed comparisons over any delivery interval. Construct capacity witnesses for every header, then append claim, any positive number of writer installs, Park and exposure with the production guards and stamp. Exact capacity concerns the counters and arbitrary supplied payloads. It does not imply progress or authenticate a draft.",
+  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A candidate exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external. The collection section uses zero, eight or twenty-four bytes in both head layouts. A restart recovers its exact fields with any bounded suffix. A clean pass at a signed point separates any two held claims if all such probes are permitted. A direct conditional update must preserve the open head, placement, feed and seal nonce and offer the exact successor version. The pinned head transition and settlement laws decide admission and ambiguous readback on those projections. Scope, head decoding, authentic identity comparisons and the object comparison remain external. Over arbitrary deliveries to one head, recover both clean comparisons for every positive collection answer. A stronger pass releases the old claim and can simultaneously arm the next one. Seals and direct floor raises must preserve the collection section. A private restore may expose several versions at once. Direct changes to the pair have exactly the shape of a release for some callback answers. Their authenticity remains a caller obligation. The collection observer needs no initial nonce or log position. Arbitrary prefixes with identical projected inputs agree on versions, terminal status, protected history and change decisions. A delayed empty fence cancels only the same private segment. Any representation answering that cancellation must distinguish different segments at one base. A checked 128-bit revision advances under the complete object tag. Delayed writes cannot cross cancellation even on a content-tagged store. Exact-byte readback identifies one intervening installation, though equivalent senders remain indistinguishable. An unstarted claim retains the observed or submitted bytes and tag. Its release cannot displace a later claim with identical retry and epoch. Reloading a new tag admits such a displacement even with strictly increasing revisions. The same parked revision, retry and epoch determine a private reader and seal input across all working edits. A later reservation has a different base revision, so neither the public gap nor any new claim can admit the old input. A private dependency stamp and a masking rewind are mutually exclusive. Prove the exact exposed epoch against the decoded Logkeeper batch, including endpoint, genesis position and parked chain. The last masking position changes this decision even when all other projections match. Authentication, matching frame and cut construction and delivery of the final comparison remain external. Private seals require an untouched cold base or a hot writer at exactly the first new position. Every admitted hot writer can park either outcome. A replacement needs room for its own later park. A parked private image cannot be sealed again. Compose the admitted cold wake, empty replacement and parked singleton with Logkeeper transition. Its last position is reserved. Installing a private replacement requires the actual recovered end to be exactly one below the working base. A birth and a rewind use one singleton batch predicate. Given the genesis and frame projections, a valid attached birth can only publish a stamp at the old serving epoch. Authentication, preparation storage and the projected headers remain external. The production cut codec consumes one descriptor plus exactly the selected eight-byte words. It separates a head or birth suffix uniquely. Eight descriptor values are necessary when the raw field payloads are fixed and every suffix is allowed. Park normalizes the empty log and accepts an attachment only with a private frame digest. Count installed comparisons over any delivery interval. Construct capacity witnesses for every header, then append claim, any positive number of writer installs, Park and exposure with the production guards and stamp. Exact capacity concerns the counters and arbitrary supplied payloads. It does not imply progress or authenticate a draft. For repeated untouched claims and cancellations, construct all public images until the four-write reserve closes admission. The delivery of a previously legal comparison separates every pair. Exactly 2^127 - 1 public states occur starting at revision zero. The public rank on this path is the revision divided by two.",
   "flags": [
     "--edition",
     "2024",
@@ -212,7 +212,20 @@
     "proof::rollback::header_history": "verification/rtdb/dependencies/segment_collection/rollback.rs",
     "proof::rollback::physical_cost": "verification/rtdb/dependencies/segment_collection/rollback.rs",
     "proof::rollback::install": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::restore_budget": "verification/rtdb/dependencies/segment_collection/rollback.rs"
+    "proof::rollback::restore_budget": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::cycle_shape": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::cycle_ordinal": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::cycle_slot": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::cycle_history": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::repeated_delivery": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::public_shape": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::public_probe": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::public_count": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::returning_states": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::stamp_exact": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::same_stamp": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::unique_claim": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::cycle_round": "verification/rtdb/dependencies/segment_collection/rollback.rs"
   },
   "controls": {
     "strict": {
@@ -2492,6 +2505,79 @@
           "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
           "function": "restore_budget",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cycle_back": {
+      "defect": "Reinstate the previous public revision after every cancellation.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "find": "    if i % 2 == 0 {\n        at_age(raw, i)",
+          "replace": "    if i % 2 == 0 {\n        at_age(raw, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "cycle_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cycle_working": {
+      "defect": "Cut one byte off the working image of a new claim.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "find": "let pending = restore::PendingRestore { retry, predecessor_epoch: epoch, base, working: base };",
+          "replace": "let pending = restore::PendingRestore { retry, predecessor_epoch: epoch, base, working: &base[1..] };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "claim_round",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "cycle_wrong_probe": {
+      "defect": "Ask a later public state about a different comparison.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "find": "let q = cycles(raw, retry, epoch, j)[2 * i + 1];\n    let x = cycle_image",
+          "replace": "let q = cycles(raw, retry, epoch, j)[2 * i];\n    let x = cycle_image"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "public_count",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "returning_states",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "cycle_ordinal": {
+      "defect": "Admit a stale comparison whenever its public rank is less than the current rank.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "find": "age(write.before) == 2 * k",
+          "replace": "age(write.before) <= 2 * k"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "returning_states",
+          "category": "assertion failed"
         }
       ]
     }
