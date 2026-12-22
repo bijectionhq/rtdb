@@ -29,6 +29,10 @@ verus! {
 /// A register that a linked child or a fold's ancestor proves was written, and that is not there.
 pub open spec fn missing(needed: bool, present: bool) -> bool { needed && !present }
 
+/// A database that another one of this storage domain bore: its fold records an ancestor, or it succeeds a loss that was
+/// not declared `abroad`.
+pub open spec fn born_here(ancestors: bool, succeeds: bool, abroad: bool) -> bool { ancestors || (succeeds && !abroad) }
+
 /// The successor's own register joins it to the lost database.
 pub open spec fn joins(spent: bool, recorded: bool) -> bool { recorded && !spent }
 
@@ -83,6 +87,12 @@ proof fn removed(rest: Seq<(u128, u128)>, at: int)
 /// written: a founder that nothing joins has none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == missing(needed, present)))]
 pub fn is_missing(needed: bool, present: bool) -> bool { needed && !present }
+
+/// Whether the register of a database must record its birth. A successor of an empty database has no ancestor, so its
+/// fold's word that it succeeds a loss is all that tells it from a founder. A regional replacement says the same of a
+/// loss that another Cell declared, and has no register.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == born_here(ancestors, succeeds, abroad)))]
+pub fn is_born_here(ancestors: bool, succeeds: bool, abroad: bool) -> bool { ancestors || (succeeds && !abroad) }
 
 /// Whether a loss joins a successor to the lost database, by the successor's register: `spent` is whether its id is
 /// spent, `recorded` whether it records that birth, and `listed` whether the lost database's listing led to it. A link
@@ -226,6 +236,15 @@ mod tests {
         assert_eq!(of(4, &[1, 6]), [1, 2, 3, 6, 5]);
         assert_eq!(of(4, &[4, 1, 2]), [1, 2, 3]);
         assert!(of(4, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_successor_without_ancestors_is_no_founder_and_a_replacement_needs_no_register() {
+        assert!(is_born_here(false, true, false));
+        assert!(!is_born_here(false, true, true));
+        assert!(!is_born_here(false, false, false));
+        assert!(is_born_here(true, false, false));
+        assert!(is_born_here(true, true, true), "a successor of a replacement lists the replacement");
     }
 
     #[test]

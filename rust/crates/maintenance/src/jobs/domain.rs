@@ -109,10 +109,11 @@ impl SectionPlan {
 }
 
 
-/// `db_id` followed by its lineage chain through `ancestors`, nearest first, declared losses included, from the birth
-/// records `store` holds. Refused where a record that must be there is not: a shorter chain would serve erased rows.
-pub async fn lineage_chain(store: &UnitStore, db_id: Uuid, ancestors: Vec<Uuid>) -> Result<Vec<Uuid>> {
-    rtdb_lineage::lineage::chain_of(store, db_id, ancestors).await
+/// `db_id` followed by its lineage chain through the ancestors of `descent`, nearest first, declared losses included,
+/// from the birth records `store` holds. Refused where a record that must be there is not: a shorter chain would serve
+/// erased rows. [`descent`](rtdb_fold_persisted::history::DbHead::descent) gives what `db_id`'s own fold says.
+pub async fn lineage_chain(store: &UnitStore, db_id: Uuid, descent: rtdb_lineage::lineage::Descent) -> Result<Vec<Uuid>> {
+    rtdb_lineage::lineage::chain_of(store, db_id, descent).await
 }
 
 /// Passive: one storage domain's job planning and building, over the domain's units read as stored.
@@ -600,9 +601,9 @@ impl DomainJobs {
     /// `db_id` and every database whose erase reaches it, from the ancestors `catalog`'s fold records and the declared
     /// losses: each ancestor's ledger is read whole, its entries after the fork included, since they still cover `db_id`.
     async fn catalog_chain(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Vec<Uuid>> {
-        let ancestors = self.open_head(catalog)?.map(|meta| meta.ancestors().iter()
-            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
-        lineage_chain(self.store.as_ref(), db_id, ancestors).await
+        let descent = self.open_head(catalog)?
+            .map_or_else(|| rtdb_lineage::lineage::Descent::unfolded(Vec::new()), |meta| meta.descent());
+        lineage_chain(self.store.as_ref(), db_id, descent).await
     }
 
     /// The partition `root` of `db_id` names, with `tables` resident, or `None` once collection has removed the root.
@@ -869,8 +870,7 @@ impl DomainJobs {
         if catalog.table_catalog().entry(job.table()).is_none() { return Ok(JobReply::NotOffered); }
         let meta = self.open_head(&catalog)?
             .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_META, "The job's root records no fold metadata"))?;
-        let ancestors = meta.ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
-        let chain = lineage_chain(self.store.as_ref(), db_id, ancestors).await?;
+        let chain = lineage_chain(self.store.as_ref(), db_id, meta.descent()).await?;
         let erased = Arc::new(erase_ledger::chain_erasures(
             self.store.as_ref(), self.domain.as_str(), &chain, &request.ledger, self.erase_ledger_bytes,
         ).await?);

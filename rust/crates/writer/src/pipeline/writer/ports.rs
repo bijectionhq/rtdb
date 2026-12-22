@@ -985,10 +985,9 @@ impl WriterHandle {
     pub async fn read_masks(&self) -> Result<std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>> {
         let snapshot = if self.input.is_closed() { None } else { self.snapshot.borrow().clone() };
         if let Some(snapshot) = snapshot.filter(|snapshot| snapshot.decision.is_live()) {
-            let ancestors = snapshot.decision.head().meta.ancestors().iter()
-                .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
+            let descent = snapshot.decision.head().meta.descent();
             let chain = rtdb_maintenance::jobs::lineage_chain(
-                snapshot.domain_objects.as_ref(), uuid::Uuid::from_bytes(self.database_id), ancestors,
+                snapshot.domain_objects.as_ref(), uuid::Uuid::from_bytes(self.database_id), descent,
             ).await?;
             return snapshot.erasures.refresh(
                 &chain, snapshot.erase_ledger_bytes,

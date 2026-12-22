@@ -21,7 +21,8 @@
     "proof::chain::touching": "rust/crates/lineage/src/lineage/chain.rs",
     "proof::chain::take": "rust/crates/lineage/src/lineage/chain.rs",
     "proof::chain::grow": "rust/crates/lineage/src/lineage/chain.rs",
-    "proof::chain::closure": "rust/crates/lineage/src/lineage/chain.rs"
+    "proof::chain::closure": "rust/crates/lineage/src/lineage/chain.rs",
+    "proof::chain::is_born_here": "rust/crates/lineage/src/lineage/chain.rs"
   },
   "controls": {
     "a_link_is_passed_over": {
@@ -105,6 +106,40 @@
         {
           "file": "rust/crates/lineage/src/lineage/chain.rs",
           "function": "loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_successor_without_ancestors_is_a_founder": {
+      "defect": "A database without ancestors passes for a founder, whatever its fold says it succeeds.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "find": "pub fn is_born_here(ancestors: bool, succeeds: bool, abroad: bool) -> bool { ancestors || (succeeds && !abroad) }",
+          "replace": "pub fn is_born_here(ancestors: bool, succeeds: bool, abroad: bool) -> bool { { let _ = (succeeds, abroad); ancestors } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "function": "is_born_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replacement_needs_a_register": {
+      "defect": "A regional replacement is refused for a register that it never had.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "find": "pub fn is_born_here(ancestors: bool, succeeds: bool, abroad: bool) -> bool { ancestors || (succeeds && !abroad) }",
+          "replace": "pub fn is_born_here(ancestors: bool, succeeds: bool, abroad: bool) -> bool { ancestors || (succeeds) || (abroad && !abroad) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "function": "is_born_here",
           "category": "postcondition not satisfied"
         }
       ]

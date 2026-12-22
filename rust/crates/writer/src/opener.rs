@@ -286,7 +286,7 @@ impl DatabaseOpener {
         while let Some(inherited) = ancestry.parent().await? {
             ancestors.push(inherited.birth.database);
         }
-        for issuer in rtdb_maintenance::jobs::lineage_chain(&self.store, member, ancestors).await? {
+        for issuer in rtdb_maintenance::jobs::lineage_chain(&self.store, member, lineage::Descent::unfolded(ancestors)).await? {
             if let Some(frontier) = retirement::admission_frontier(&self.store, self.domain.as_str(), issuer).await? {
                 let windows = frontier.windows;
                 skew = Some(skew.map_or(windows.skew_ceil, |skew| skew.max(windows.skew_ceil)));
@@ -502,13 +502,13 @@ impl DatabaseOpener {
         reader.writerless_boundary(&log, observed).await
     }
 
-    /// Arms the erase job of every issuer of `child`'s lineage chain through `ancestors` that has erased anything, once
+    /// Arms the erase job of every issuer of `child`'s lineage chain through `descent` that has erased anything, once
     /// `child`'s birth object names files of its own. A job that ran before that object was listed passed the child
     /// over, and the issuer's own timer does not know the child exists. A domain with no due reporter arms no erase
     /// job at all.
-    pub async fn arm_birth_erasures(&self, child: Uuid, ancestors: Vec<Uuid>) -> Result<()> {
+    pub async fn arm_birth_erasures(&self, child: Uuid, descent: rtdb_lineage::lineage::Descent) -> Result<()> {
         let Some(reporter) = self.due_reporter() else { return Ok(()) };
-        for issuer in rtdb_maintenance::jobs::lineage_chain(self.store.as_ref(), child, ancestors).await? {
+        for issuer in rtdb_maintenance::jobs::lineage_chain(self.store.as_ref(), child, descent).await? {
             if !rtdb_erase_ledger::erase_ledger::listed(self.store.as_ref(), self.domain_name(), issuer).await?.is_empty() {
                 reporter.arm_erase(issuer).await?;
             }

@@ -90,6 +90,26 @@ pub async fn family_root(store: &UnitStore, database: Uuid) -> Result<Option<Uui
     })
 }
 
+/// How a database came into this storage domain, by its birth record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Origin {
+    Founder,
+    /// It inherits a fork family founded in another Cell: a regional replacement, or a successor that reads the imported
+    /// catalog of one and lists it among its ancestors.
+    Abroad,
+    /// Another database of this storage domain bore it.
+    Member,
+}
+
+/// `None` for a database that was never born here, or whose disposal removed the record.
+pub(crate) async fn origin(store: &UnitStore, database: Uuid) -> Result<Option<Origin>> {
+    Ok(read_birth(store, database).await?.map(|birth| match birth {
+        FamilyBirth::Root(founder) if founder == database => Origin::Founder,
+        FamilyBirth::Root(_) => Origin::Abroad,
+        FamilyBirth::Member(_) => Origin::Member,
+    }))
+}
+
 fn recovery_record(founder: Uuid) -> Result<Passthrough> {
     Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/recovery", founder.simple()))?)
 }

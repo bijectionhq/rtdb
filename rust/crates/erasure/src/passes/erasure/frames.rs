@@ -64,7 +64,7 @@ pub(crate) fn frames_destroyed(
 /// the erase covers even once no root of theirs is left for a pass to reach.
 pub(crate) async fn lost_databases(store: &UnitStore, issuer: Uuid, members: impl IntoIterator<Item = Uuid>) -> Result<BTreeSet<Uuid>> {
     let seeds = std::iter::once(issuer).chain(members);
-    Ok(rtdb_lineage::lineage::loss_links(store, seeds).await?.into_iter().map(|(lost, _)| lost).collect())
+    Ok(rtdb_lineage::lineage::recorded_links(store, seeds).await?.into_iter().map(|(lost, _)| lost).collect())
 }
 
 impl Collector {

@@ -1371,9 +1371,8 @@ impl FlushWriter<'_> {
     /// log does not yet carry, so that `last_masking` passes every puncture that may have taken a page a cut below read.
     /// One listing per ledger of the chain.
     pub(super) async fn log_punctures(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
-        let ancestors = self.database.require_prefix()?.transactions.head().meta.ancestors().iter()
-            .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
-        let chain = self.database.chain_of(ancestors).await?;
+        let descent = self.database.require_prefix()?.transactions.head().meta.descent();
+        let chain = self.database.chain_of(descent).await?;
         let (store, domain, database) = (Arc::clone(&self.database.store), self.database.options.domain.clone(), self.database.options.database);
         for issuer in chain {
             for erase in rtdb_erase_ledger::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
@@ -1719,9 +1718,8 @@ impl FlushWriter<'_> {
                     "The derived job upload lease is too close to expiry to publish. Replan at a fresh root",
                 ));
             };
-            let ancestors = self.database.require_prefix()?.transactions.head().meta.ancestors().iter()
-                .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
-            if self.database.ledger_overtaken(ancestors, &planned).await? {
+            let descent = self.database.require_prefix()?.transactions.head().meta.descent();
+            if self.database.ledger_overtaken(descent, &planned).await? {
                 return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
             }
             self.database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;
@@ -2612,8 +2610,8 @@ impl FlushRead<'_> {
 
     /// Arms each erase job of the lineage chain, so that a pass covers the root that follows the drop.
     async fn rerun_erasures(&self) {
-        let chain = match self.database.family_ancestors() {
-            Ok(ancestors) => self.database.chain_of(ancestors).await,
+        let chain = match self.database.durable_transactions().map(|transactions| transactions.head().meta.descent()) {
+            Ok(descent) => self.database.chain_of(descent).await,
             Err(error) => Err(error),
         };
         match chain {

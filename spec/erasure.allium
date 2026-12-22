@@ -364,7 +364,9 @@ rule LedgerEntryCreateOnly {
 -- A database reads the ledgers of itself, of its ancestors and of every database that a declared loss joins to one of these, in either direction and over any number of losses.
 -- The register of a successor joins it to the lost database, also where the listing does not show it. The register is written first.
 -- A register that must be there and is not, or a listed successor whose register does not record the loss, refuses the read. A shorter chain would serve erased rows.
--- A successor whose own register is lost and whose fold records no ancestor cannot be told from a founder, and is not refused.
+-- A database whose fold says that it succeeds a loss, or records an ancestor, and whose own register does not record its birth is refused, also where a later child wrote the register again.
+-- A regional replacement succeeds a loss that another Cell declared. Its birth record says so, it has no register, and it serves.
+-- An erase pass, its plan, its audit and its review of frames ask the same of every database they start from. Where no fold is at hand, the birth record says whether another database bore it.
 -- The mark is opened at no position before the ledger's first entry. A ledger with entries and no mark is refused, never read as having erased nothing.
 -- The closure reaches every current and future fork and restored incarnation, including a rewind past the marker.
 -- The family follows lineage across pools within the storage domain.

@@ -1097,10 +1097,9 @@ impl WriterHandle {
     ) -> Result<(u64, Arc<rtdb_fold_core::erasure::LineageErasures>)> {
         let snapshot = self.live_snapshot(generation)?;
         let floor = super::flush::history_floor_in_force(&snapshot.seat.log).await?;
-        let ancestors = snapshot.decision.head().meta.ancestors().iter()
-            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
+        let descent = snapshot.decision.head().meta.descent();
         let chain = rtdb_maintenance::jobs::lineage_chain(
-            snapshot.domain_objects.as_ref(), Uuid::from_bytes(self.database_id), ancestors,
+            snapshot.domain_objects.as_ref(), Uuid::from_bytes(self.database_id), descent,
         ).await?;
         let masks = snapshot.erasures.refresh(
             &chain, snapshot.erase_ledger_bytes,
@@ -3085,9 +3084,8 @@ impl Writes<'_> {
         };
         let position = write.at;
         self.database.write_view().require_adapter_epoch(writer_epoch)?;
-        let ancestors = self.database.require_prefix()?.transactions.head().meta.ancestors().iter()
-            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
-        if self.database.ledger_overtaken(ancestors, planned).await? {
+        let descent = self.database.require_prefix()?.transactions.head().meta.descent();
+        if self.database.ledger_overtaken(descent, planned).await? {
             return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
         }
         let receipts = self.commit_one(authority, write).await?;

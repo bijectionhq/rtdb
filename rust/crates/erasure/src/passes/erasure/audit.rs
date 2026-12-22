@@ -291,7 +291,7 @@ impl<'a> ErasureAudit<'a> {
         let scope = plan.scope(issuer).await?;
         let members = plan.members(issuer, &scope).await?;
         let Some(own) = members.iter().find(|member| member.database == issuer) else { return Ok(BTreeMap::new()) };
-        let lost = rtdb_lineage::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
+        let lost = own.losses(self.storage.store().as_ref()).await?;
         let family = family(issuer, &lost);
         let mut audits = BTreeMap::new();
         let (positions, _) = self.storage.purge_positions(issuer).await?;

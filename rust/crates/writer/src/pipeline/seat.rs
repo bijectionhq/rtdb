@@ -1002,7 +1002,9 @@ impl SeatLifecycle<'_> {
             (state, claim, false)
         };
         let through = Lsn(claim.head());
-        let masks_current = ledgers_preloaded && through == opened && state.transactions.head().meta.ancestors().is_empty();
+        // The preload took the database for a founder. A root of its own does not say that it succeeds a loss, its fold does.
+        let founder = { let meta = &state.transactions.head().meta; meta.ancestors().is_empty() && meta.succeeds_loss().is_none() };
+        let masks_current = ledgers_preloaded && through == opened && founder;
         let state = state.with_frame_facts(self.database.db_log.facts());
         self.database.install_committed(state, observed).await?;
         if let Some(basis) = &named {

@@ -346,8 +346,7 @@ impl Seats {
         &self, registered: &RegisteredForkBirth, folded: &rtdb_fold_persisted::history::DbHead,
     ) -> Result<()> {
         if registered.fork().filtered.is_none() { return Ok(()); }
-        let ancestors = folded.ancestors().iter().map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
-        self.databases.opener().arm_birth_erasures(registered.database(), ancestors).await
+        self.databases.opener().arm_birth_erasures(registered.database(), folded.descent()).await
     }
 
     pub(super) async fn fork_reaction_roots(

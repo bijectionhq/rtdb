@@ -84,9 +84,8 @@ impl ErasureWork<'_> {
     /// in place while the jobs run, so a run cut short covers nothing.
     pub async fn cover_unrooted(&mut self) -> Result<()> {
         let Some(mark) = self.database.flush_cut.unrooted.clone() else { return Ok(()) };
-        let ancestors = self.database.require_prefix()?.transactions.head().meta.ancestors().iter()
-            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
-        let chain = self.database.chain_of(ancestors).await?;
+        let descent = self.database.require_prefix()?.transactions.head().meta.descent();
+        let chain = self.database.chain_of(descent).await?;
         let mut failed = None;
         let mut armed = true;
         for issuer in chain {
@@ -209,9 +208,8 @@ impl ErasureWork<'_> {
         &mut self, ancestor_marks: rtdb_erase_ledger::erase_ledger::AncestorMarks,
     ) -> Result<()> {
         // Only a recovered prefix names the ancestors. A chain without them would read their masks as absent.
-        let ancestors = self.database.require_prefix()?.transactions.head().meta.ancestors().iter()
-            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
-        let chain = self.database.chain_of(ancestors).await?;
+        let descent = self.database.require_prefix()?.transactions.head().meta.descent();
+        let chain = self.database.chain_of(descent).await?;
         let erasures = self.database.erasure_reader.refresh(
             &chain, self.database.options.erase_ledger_bytes, ancestor_marks,
         ).await?;
@@ -376,9 +374,8 @@ impl ErasureView<'_> {
     /// one shard and at every owner of a placed database alike (SHARD-v2 R52): it never waits on a resolution.
     pub(super) async fn read_masks(&self) -> Result<Arc<LineageErasures>> {
         let state = self.database.seat.phase.prefix().ok_or_else(rtdb_log::no_writer)?;
-        let ancestors = state.transactions.head().meta.ancestors().iter()
-            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
-        let chain = self.database.chain_of(ancestors).await?;
+        let descent = state.transactions.head().meta.descent();
+        let chain = self.database.chain_of(descent).await?;
         self.database.erasure_reader.refresh(
             &chain, self.database.options.erase_ledger_bytes,
             rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh,

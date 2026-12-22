@@ -69,7 +69,7 @@
         "rust/crates/writer/src/pipeline/erasure/adoption.rs"
       ],
       "require": {
-        "AD1 existing retirement heads activate the horizon when configuration is absent": "let mut windows = options\\.reclaim\\.erase_retirement_windows\\(\\)\\.map\\(RetirementWindows::from_config\\);\\s*let mut retired_through = None;\\s*let mut adoption = AdoptionEvidence::default\\(\\);\\s*for issuer in self\\.database\\.chain_of\\(ancestors\\)\\.await\\? \\{\\s*if let Some\\(frontier\\) = retirement::admission_frontier[\\s\\S]*?windows = Some\\(windows\\.map_or\\(frontier\\.windows, \\|current\\| current\\.join\\(frontier\\.windows\\)\\)\\);",
+        "AD1 existing retirement heads activate the horizon when configuration is absent": "let mut windows = options\\.reclaim\\.erase_retirement_windows\\(\\)\\.map\\(RetirementWindows::from_config\\);\\s*let mut retired_through = None;\\s*let mut adoption = AdoptionEvidence::default\\(\\);\\s*for issuer in self\\.database\\.chain_of\\(descent\\)\\.await\\? \\{\\s*if let Some\\(frontier\\) = retirement::admission_frontier[\\s\\S]*?windows = Some\\(windows\\.map_or\\(frontier\\.windows, \\|current\\| current\\.join\\(frontier\\.windows\\)\\)\\);",
         "AD1 a disposing or disposed descendant cannot admit an adoption": "if disposition\\.is_disposed\\(descendant\\.uuid\\(\\)\\)\\.await\\? \\|\\| disposition\\.disposal_settled\\(descendant\\.uuid\\(\\)\\)\\.await\\?\\.is_some\\(\\) \\{\\s*return Ok\\(None\\);"
       }
     },

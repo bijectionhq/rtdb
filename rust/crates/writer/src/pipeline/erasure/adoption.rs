@@ -79,12 +79,11 @@ impl ErasureView<'_> {
             let options = &self.database.options;
             let database = DatabaseId::from_uuid(options.database);
             let store = options.domain_objects.as_ref();
-            let ancestors = self.database.require_prefix()?.transactions.head().meta.ancestors().iter()
-                .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
+            let descent = self.database.require_prefix()?.transactions.head().meta.descent();
             let mut windows = options.reclaim.erase_retirement_windows().map(RetirementWindows::from_config);
             let mut retired_through = None;
             let mut adoption = AdoptionEvidence::default();
-            for issuer in self.database.chain_of(ancestors).await? {
+            for issuer in self.database.chain_of(descent).await? {
                 if let Some(frontier) = retirement::admission_frontier(store, &options.domain, issuer).await? {
                     windows = Some(windows.map_or(frontier.windows, |current| current.join(frontier.windows)));
                     retired_through = retired_through.max(frontier.retired_through);

@@ -3688,7 +3688,7 @@ class WriterShellTests(ShellCase):
     def test_a_loaded_mirror_is_exact_only_at_the_position_it_opened(self):
         for law, original, mutants in (
             ("writer activation follows replay and an epoch check",
-             "let masks_current = ledgers_preloaded && through == opened && state.transactions.head().meta.ancestors().is_empty();",
-             ("let masks_current = ledgers_preloaded && state.transactions.head().meta.ancestors().is_empty();", "let masks_current = ledgers_preloaded && through == opened;",)),
+             "let masks_current = ledgers_preloaded && through == opened && founder;",
+             ("let masks_current = ledgers_preloaded && founder;", "let masks_current = ledgers_preloaded && through == opened;",)),
         ):
             self.check_rejected_replacements("multi-replay", law, original, mutants)

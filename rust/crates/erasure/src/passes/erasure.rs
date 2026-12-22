@@ -933,7 +933,7 @@ impl Collector {
         let marking = self.storage.units().sealing(Arc::clone(&marks),
             rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(self.storage.store()), issuer, 0));
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
-        let lost = rtdb_lineage::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
+        let lost = own.losses(self.storage.store().as_ref()).await?;
         let family = family(issuer, &lost);
         let source_cuts = plan::SourceCuts::read(self.storage.store().as_ref(), issuer, &members).await?;
         let mut failed = Vec::new();

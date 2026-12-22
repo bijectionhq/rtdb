@@ -45,10 +45,17 @@ pub(super) struct Member {
     /// Every database whose erase reaches this one: the fold's ancestors, each preceded by the lost database ids whose
     /// declared successor it, or this database, is.
     pub(super) chain: Vec<Uuid>,
+    /// What `chain` was gathered from.
+    descent: lineage::Descent,
 }
 
 impl Member {
     pub(super) fn root_digest(&self) -> [u8; 32] { self.root.digest }
+
+    /// The declared losses that its chain crosses. Its own predecessors through losses are among them.
+    pub(super) async fn losses(&self, store: &UnitStore) -> Result<lineage::LossLinks> {
+        lineage::links_of(store, self.database, &self.descent).await
+    }
 }
 
 /// One erase of the job: its issuer, its position in the issuer's log, and its subjects.
@@ -486,6 +493,8 @@ impl<'a> ErasePlan<'a> {
         {
             root = inherited.birth.database;
         }
+        // The walk ends where a register records no birth. One that was lost would leave the relatives behind it unerased.
+        lineage::require_recorded(store, root).await?;
         let mut scope = lineage::descendants(store, root).await?;
         scope.push(root);
         if !scope.contains(&issuer) {
@@ -519,6 +528,7 @@ impl<'a> ErasePlan<'a> {
         } else {
             collection::covered_image(store, database, &collection::read_cut(store, database).await?).await?
         };
+        let lost = image.as_ref().and_then(ColdRoot::lost);
         let published = matches!(image, Some(ColdRoot::Root(_)));
         let owing = image.as_ref().is_some_and(|root| !root.owed().is_empty());
         let (root, through, born_of) = match image {
@@ -532,14 +542,20 @@ impl<'a> ErasePlan<'a> {
             Some(ColdRoot::Empty { .. }) | None => return Ok(None),
         };
         let catalog = BoundedCatalog::install(root, store.clone(), self.storage.object_names(database).await?, cache, self.storage.head_codec()).await?;
-        let recorded: Vec<Uuid> = self.storage.open_head(&catalog)?.map(|meta| meta.ancestors().iter()
-            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
+        let meta = self.storage.open_head(&catalog)?;
+        let recorded = meta.iter().flat_map(|meta| meta.ancestors()).map(|ancestor| Uuid::from_bytes(ancestor.database_id));
         let ancestors: Vec<_> = born_of.into_iter().chain(recorded).collect();
-        let lost = lineage::loss_links(store.as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
-        let chain = lineage::through_losses(database, ancestors, &lost);
+        // A birth root can name the catalog of another database, whose fold tells of that one's birth.
+        let own = meta.as_ref().filter(|meta| meta.head().basis.database_id() == database.into_bytes());
+        let descent = match (lost, own) {
+            (Some(lost), _) => lineage::Descent::folded(ancestors, Some(lost)),
+            (None, Some(own)) => lineage::Descent::folded(ancestors, own.succeeds_loss().map(Uuid::from_bytes)),
+            (None, None) => lineage::Descent::unfolded(ancestors),
+        };
+        let chain = lineage::chain_of(store.as_ref(), database, descent.clone()).await?.split_off(1);
         let successors = PrimarySuccessors::resolved(Arc::clone(store), self.storage.units().clone(), database, &chain);
         let catalog = catalog.with_successors(Arc::new(successors));
-        Ok(Some(Member { database, root, catalog: Arc::new(catalog), through, published, owing, chain }))
+        Ok(Some(Member { database, root, catalog: Arc::new(catalog), through, published, owing, chain, descent }))
     }
 
     /// Disposal releases the issuer's private catalog even while its Cold receipt remains.

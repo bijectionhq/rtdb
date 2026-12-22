@@ -332,16 +332,11 @@ impl FamilyCapture {
             let sibling = family_member_address(log.sibling(member)).await?;
             let state = self.read_family_member(sibling, fence.family(), instance, self.hold_lease).await?;
             let head = state.transactions.head();
-            let ancestors = head
-                .meta
-                .ancestors()
-                .iter()
-                .map(|ancestor| Uuid::from_bytes(ancestor.database_id))
-                .collect();
+            let descent = head.meta.descent();
             let chain = rtdb_maintenance::jobs::lineage_chain(
                 self.domain_objects.as_ref(),
                 member,
-                ancestors,
+                descent,
             )
             .await?;
             let reader = ErasureReader::new(

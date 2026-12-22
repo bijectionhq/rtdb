@@ -2,8 +2,8 @@
   {
     "name": "missing_when_nothing_needs_it",
     "file": "rust/crates/lineage/src/lineage/chain.rs",
-    "find": "-> bool { needed && !present }\n\n/// The successor's",
-    "replace": "-> bool { !present }\n\n/// The successor's",
+    "find": "-> bool { needed && !present }\n\n/// A database that another",
+    "replace": "-> bool { !present }\n\n/// A database that another",
     "theorem": "link_missing"
   },
   {
@@ -19,5 +19,12 @@
     "find": "{ listed && !spent && !recorded }",
     "replace": "{ listed && !recorded }",
     "theorem": "link_broken"
+  },
+  {
+    "name": "asks_a_replacement",
+    "file": "rust/crates/lineage/src/lineage/chain.rs",
+    "find": "-> bool { ancestors || (succeeds && !abroad) }\n\n/// The successor's",
+    "replace": "-> bool { ancestors || succeeds }\n\n/// The successor's",
+    "theorem": "link_born_here"
   }
 ]

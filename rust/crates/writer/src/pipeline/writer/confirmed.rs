@@ -58,9 +58,9 @@ impl WriterHandle {
             }
         };
         let prefix = snapshot.committed.as_ref().expect("checked committed prefix");
-        let ancestors = prefix.head.meta.ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
+        let descent = prefix.head.meta.descent();
         let chain = rtdb_maintenance::jobs::lineage_chain(
-            snapshot.domain_objects.as_ref(), Uuid::from_bytes(self.database_id), ancestors,
+            snapshot.domain_objects.as_ref(), Uuid::from_bytes(self.database_id), descent,
         ).await?;
         let Some((masks, mark)) = snapshot.erasures.confirmed_masks(&chain).await? else { return Ok(None) };
         let still_live = self.snapshot.borrow().as_ref().is_some_and(|current| {
