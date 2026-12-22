@@ -64,6 +64,23 @@
         }
       ]
     },
+    "a_lost_register_passes_for_a_founder": {
+      "defect": "A fork whose register was lost and written again by a later fork records no birth and has an edge. It is taken for a founder, its reference is released, and collection deletes the catalog it reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "{ !owned } else { founded }",
+          "replace": "{ !owned } else { let _ = founded; self.held() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "function": "settles_reference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_pruned_attempt_is_born_on_a_closed_database": {
       "defect": "An attempt whose edge expired links to the closed parent, where no disposal looks for it any more.",
       "mutate": [

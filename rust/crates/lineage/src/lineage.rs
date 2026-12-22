@@ -666,15 +666,24 @@ pub async fn reference_birth_root(
     Ok(())
 }
 
-/// Releases `child`'s reference to a catalog of `owner`, once `child`'s own register says that nobody reads through it
+/// Releases `child`'s reference to a catalog of `owner`, once `child`'s own register says that nobody reads through it, or
+/// that register records no birth and the birth record says that `child` founded its family
 /// ([`Membership::settles_reference`]). Answers false, and changes nothing, otherwise: a child born on the catalog reads it
-/// through this reference alone. [`refuse_birth`] settles a child of which nothing is recorded.
+/// through this reference alone. A birth record that cannot be read fails the call, and the reference stays.
+/// [`refuse_birth`] settles a child of which nothing is recorded.
 pub async fn release_birth_root(store: &UnitStore, owner: Uuid, child: Uuid) -> Result<bool> {
     let recorded = lineage(store, child).await?;
-    let owned = admits_birth_owner(store, owner, child).await?;
-    if !recorded.membership().settles_reference(owned) { return Ok(false); }
+    let owned = !recorded.is_spent() && leads_to(store, owner, child).await?;
+    let founded = !recorded.is_spent() && recorded.born_of.is_none() && is_founder(store, child).await?;
+    if !recorded.membership().settles_reference(owned, founded) { return Ok(false); }
     delete_birth_root(store, owner, child).await?;
     Ok(true)
+}
+
+/// Whether the birth record of `database` says that it founded its family. The successor of an imported database that
+/// never flushed has the record of an import and reads that database's catalog, so an import is no such answer.
+async fn is_founder(store: &UnitStore, database: Uuid) -> Result<bool> {
+    Ok(super::lineage_secrets::origin(store, database).await? == Some(Origin::Founder))
 }
 
 async fn delete_birth_root(store: &UnitStore, owner: Uuid, child: Uuid) -> Result<()> {
@@ -779,18 +788,24 @@ pub async fn incoming_birth_catalog(store: &UnitStore, child: Uuid) -> Result<Op
     Ok(None)
 }
 
-/// Whether `owner` is a valid catalog owner for `child`'s admitted birth: `owner` is either `child`'s direct parent or
-/// reached from `child` through a chain of [`Birth::DeclaredLoss`] hops (matching [`incoming_birth_catalog`]).
+/// Whether `owner` is a catalog owner of `child`'s admitted birth, or may be one ([`leads_to`]).
 /// Returns `false` when `child` is unlinked/refused, unadmitted, or admitted under a disjoint parent lineage.
 pub async fn admits_birth_owner(store: &UnitStore, owner: Uuid, child: Uuid) -> Result<bool> {
-    let recorded = lineage(store, child).await?;
-    if !recorded.birth_admitted() { return Ok(false); }
+    Ok(lineage(store, child).await?.birth_admitted() && leads_to(store, owner, child).await?)
+}
+
+/// Whether `owner` is `child`'s direct parent or is reached from `child` through a chain of [`Birth::DeclaredLoss`] hops
+/// (matching [`incoming_birth_catalog`]). A register on that chain without a birth ends it only for a founder. Another
+/// database lost its register and a later fork wrote it again, so `owner` may lie beyond it and the answer is `true`.
+async fn leads_to(store: &UnitStore, owner: Uuid, child: Uuid) -> Result<bool> {
     let mut ancestry = Ancestry::of(store, child);
+    let mut last = child;
     while let Some(Inherited { birth, .. }) = ancestry.parent().await? {
         if birth.database == owner { return Ok(true); }
-        if birth.birth != Birth::DeclaredLoss { break; }
+        if birth.birth != Birth::DeclaredLoss { return Ok(false); }
+        last = birth.database;
     }
-    Ok(false)
+    Ok(!is_founder(store, last).await?)
 }
 
 /// One bounded page of live birth-catalog references under a parent database.
@@ -852,15 +867,22 @@ pub async fn live_birth_catalogs(store: &UnitStore, parent: Uuid) -> Result<List
 /// if `child` was admitted under a disjoint lineage (or is a founder with children), only the losing `owner`'s stale reference
 /// is released while leaving `child`'s manifest and birth secret untouched. Otherwise the refusal is written in the same
 /// register first, and no attempt can record a parent after it, so the reference and the family record can go.
+/// A manifest without a birth beside a stored root was lost: the child was born, so neither its id nor its reference goes
+/// ([`has_root`]).
 /// A settlement interrupted after the refusal is completed by any later call, which also removes what a stalled attempt
 /// wrote again for a refused or disposed child. The refused id is never born.
 pub async fn refuse_birth(store: &UnitStore, owner: Uuid, child: Uuid) -> Result<bool> {
+    let borne = has_root(store, child).await?;
     let mut admitted = false;
     edit(store, child, |lineage| {
         let decided = lineage.membership().spend_unborn();
-        admitted = matches!(decided, Founding::Born | Founding::Held);
+        admitted = match &decided {
+            Founding::Spend(_) => borne,
+            Founding::Born | Founding::Held => true,
+            Founding::Spent => false,
+        };
         match decided {
-            Founding::Spend(next) if !admitted => { lineage.decide(next); Ok(true) }
+            Founding::Spend(next) if !borne => { lineage.decide(next); Ok(true) }
             _ => Ok(false),
         }
     }).await?;
@@ -868,6 +890,22 @@ pub async fn refuse_birth(store: &UnitStore, owner: Uuid, child: Uuid) -> Result
     if admitted { return Ok(false); }
     super::lineage_secrets::forget_birth(store, child).await?;
     Ok(true)
+}
+
+/// Whether a root object of `database` is stored: the one it was born with, or one it cut. The first is written only after
+/// the manifest records the birth, and collection takes it only once the database has published another. So where this
+/// answers no and the manifest, read later, records no birth, no attempt has borne the database yet.
+async fn has_root(store: &UnitStore, database: Uuid) -> Result<bool> {
+    let birth = Passthrough::birth_root(database)?;
+    let (directory, _) = birth.key().as_str().rsplit_once('/').ok_or_else(malformed)?;
+    let directory = ObjectKey::new(directory)?;
+    let mut next = None;
+    loop {
+        let page = store.list_page(&directory, next.as_ref(), 1).await?;
+        if !page.entries.is_empty() { return Ok(true); }
+        next = page.next;
+        if next.is_none() { return Ok(false); }
+    }
 }
 
 /// Refuses an attempt to bear `child` of `parent` before it writes anything, once a birth of `child` was refused, `child` was
@@ -1736,6 +1774,92 @@ mod tests {
         assert!(admits_birth_owner(&store, parent_b, successor).await.unwrap());
         assert!(!refuse_birth(&store, parent_b, successor).await.unwrap());
         assert_eq!(birth_root_reference(&store, parent_b, successor).await.unwrap(), Some((7, [4; 32])));
+    }
+
+    async fn lose_register(store: &UnitStore, database: Uuid) {
+        rtdb_unit_store::passthrough::delete_missing_ok(store, &manifest(database).key().unwrap()).await.unwrap();
+    }
+
+    /// The register of a living fork was lost, and a fork of that fork writes it again: it then has an open edge or a child
+    /// and records no birth. A founder's register looks the same, so only the birth record tells the two apart.
+    #[tokio::test]
+    async fn a_fork_whose_register_was_lost_and_written_again_keeps_its_catalog() {
+        let [parent, fork, later] = [1, 2, 3].map(Uuid::from_u128);
+        for linked in [false, true] {
+            let store = rtdb_unit_store::memory::units();
+            for (database, bore) in [(parent, parent), (fork, parent)] {
+                super::super::lineage_secrets::write_birth(&store, database, bore).await.unwrap();
+            }
+            reference_birth_root(&store, parent, fork, 7, [9; 32]).await.unwrap();
+            record_child(&store, parent, fork, FORK, None).await.unwrap();
+            lose_register(&store, fork).await;
+            open_birth_edge(&store, fork, later, 9_000, Uuid::from_u128(9), i64::MAX, None).await.unwrap();
+            if linked { record_child(&store, fork, later, FORK, None).await.unwrap(); }
+            assert!(lineage(&store, fork).await.unwrap().born_of.is_none());
+
+            assert!(!release_birth_root(&store, parent, fork).await.unwrap());
+            assert!(!refuse_birth(&store, parent, fork).await.unwrap());
+            assert_eq!(live_birth_catalogs(&store, parent).await.unwrap().into_value(), [(fork, (7, [9; 32]))]);
+
+            let record = Passthrough::birth_record(fork).unwrap();
+            rtdb_unit_store::passthrough::delete_missing_ok(&store, record.key()).await.unwrap();
+            assert!(!release_birth_root(&store, parent, fork).await.unwrap(), "an absent record says nothing");
+            record.write(&store, Bytes::from_static(b"unreadable")).await.unwrap();
+            assert!(release_birth_root(&store, parent, fork).await.is_err());
+            assert_eq!(birth_root_reference(&store, parent, fork).await.unwrap(), Some((7, [9; 32])));
+
+            // Control: a founder in the same state reads no catalog of another database.
+            reference_birth_root(&store, later, parent, 7, [9; 32]).await.unwrap();
+            assert!(release_birth_root(&store, later, parent).await.unwrap());
+        }
+    }
+
+    /// The register that was lost lies on the way to the catalog: a successor reads it through the database it replaced.
+    #[tokio::test]
+    async fn a_successor_keeps_the_catalog_beyond_a_register_that_was_lost_and_written_again() {
+        let store = rtdb_unit_store::memory::units();
+        let [parent, lost, successor, later, stranger, empty, heir] = [1, 2, 3, 4, 5, 6, 7].map(Uuid::from_u128);
+        for (database, bore) in [
+            (parent, parent), (lost, parent), (successor, lost), (stranger, stranger), (empty, empty), (heir, empty),
+        ] {
+            super::super::lineage_secrets::write_birth(&store, database, bore).await.unwrap();
+        }
+        record_child(&store, parent, lost, FORK, None).await.unwrap();
+        reference_birth_root(&store, parent, successor, 7, [9; 32]).await.unwrap();
+        record_loss(&store, lost, successor, 7, None).await.unwrap();
+        lose_register(&store, lost).await;
+        record_child(&store, lost, later, FORK, None).await.unwrap();
+
+        assert!(admits_birth_owner(&store, parent, successor).await.unwrap());
+        assert!(!release_birth_root(&store, parent, successor).await.unwrap());
+        assert_eq!(live_birth_catalogs(&store, parent).await.unwrap().into_value(), [(successor, (7, [9; 32]))]);
+
+        // Control: the chain ends at a founder, so nothing lies beyond it.
+        record_loss(&store, empty, heir, 0, None).await.unwrap();
+        reference_birth_root(&store, stranger, heir, 7, [9; 32]).await.unwrap();
+        assert!(release_birth_root(&store, stranger, heir).await.unwrap());
+    }
+
+    /// Nobody wrote the lost register again, so the fork looks like an attempt that stopped before its admission. Its stored
+    /// root tells that it was born.
+    #[tokio::test]
+    async fn a_fork_whose_register_was_lost_is_not_refused_as_an_unborn_attempt() {
+        let store = rtdb_unit_store::memory::units();
+        let [parent, born, stopped] = [1, 2, 3].map(Uuid::from_u128);
+        for child in [born, stopped] {
+            super::super::lineage_secrets::write_birth(&store, child, parent).await.unwrap();
+            reference_birth_root(&store, parent, child, 7, [9; 32]).await.unwrap();
+        }
+        record_child(&store, parent, born, FORK, None).await.unwrap();
+        Passthrough::birth_root(born).unwrap().write(&store, Bytes::from_static(b"birth")).await.unwrap();
+        lose_register(&store, born).await;
+
+        assert!(!refuse_birth(&store, parent, born).await.unwrap());
+        assert!(!lineage(&store, born).await.unwrap().is_spent());
+        assert_eq!(birth_root_reference(&store, parent, born).await.unwrap(), Some((7, [9; 32])));
+        assert!(super::super::lineage_secrets::has_birth(&store, born).await.unwrap());
+        assert!(refuse_birth(&store, parent, stopped).await.unwrap(), "no root: it was never born");
+        assert_eq!(birth_root_reference(&store, parent, stopped).await.unwrap(), None);
     }
 
     #[tokio::test]

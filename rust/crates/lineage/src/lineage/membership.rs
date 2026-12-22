@@ -195,15 +195,15 @@ impl<P, E> Membership<P, E> {
     pub fn settles_edge(&self, here: bool, linked: bool) -> bool { self.spent || (self.born.is_some() && (!here || linked)) }
 
     /// Whether nobody reads through this child's birth reference to a catalog of some owner. `owned` is whether the recorded
-    /// birth leads to that owner. A database that something links to while no birth is recorded is the founder of its family: a
-    /// fork is taken only of a database with a head, and the head of a fork comes after its recorded birth. Its family
-    /// record is create-only and older than its head, so it refuses an attempt of another family before that attempt writes
-    /// a reference. One of which nothing is recorded may still be born.
+    /// birth leads to that owner, or may. `founded` is whether the child's birth record says that it founded its family.
+    /// A register without a birth says nothing by itself, whatever links to the database: an attempt may still bear it, or
+    /// the register was lost and a later fork of the database wrote it again. A founder's record is create-only and refuses
+    /// an attempt of another family before that attempt writes a reference.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (
-        self.spent || (self.born is Some && !owned) || (self.born is None && !self.free())
+        self.spent || (self.born is Some && !owned) || (self.born is None && founded)
     )))]
-    pub fn settles_reference(&self, owned: bool) -> bool {
-        if self.spent { true } else if self.born.is_some() { !owned } else { self.held() }
+    pub fn settles_reference(&self, owned: bool, founded: bool) -> bool {
+        if self.spent { true } else if self.born.is_some() { !owned } else { founded }
     }
 
     /// Lets no new reader in, for good. `None` when none is let in already.
@@ -409,10 +409,13 @@ mod tests {
             assert!(!FRESH.settles_edge(here, linked) && spent.settles_edge(here, linked));
             assert_eq!(born.settles_edge(here, linked), !here || linked);
         }
-        assert!(!FRESH.settles_reference(false), "nothing recorded: an attempt may still bear the child");
-        assert!(!born.settles_reference(true), "it reads through the reference");
-        assert!(born.settles_reference(false) && spent.settles_reference(true));
-        assert!(Register { children: 1, ..FRESH }.settles_reference(false), "a founder with a child is born of nobody");
+        let linked = Register { children: 1, ..FRESH };
+        for founded in [false, true] {
+            assert!(!born.settles_reference(true, founded), "it reads through the reference");
+            assert!(born.settles_reference(false, founded) && spent.settles_reference(true, founded));
+            assert_eq!(FRESH.settles_reference(false, founded), founded, "an attempt may still bear the child");
+            assert_eq!(linked.settles_reference(false, founded), founded, "its register may have lost the birth");
+        }
     }
 
     #[test]
