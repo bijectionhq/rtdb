@@ -55,6 +55,7 @@
     "proof::storage::open_current": "verification/verus/restore_spans/storage.rs",
     "proof::storage::published_lookup": "verification/verus/restore_spans/storage.rs",
     "proof::storage::body_lookup": "verification/verus/restore_spans/storage.rs",
+    "proof::storage::scope_history": "verification/verus/restore_spans/storage.rs",
     "proof::storage::scope_lookup": "verification/verus/restore_spans/storage.rs",
     "proof::marks::advance": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::marks::prune": "rust/crates/log/src/scoped_head/marks.rs",
@@ -336,25 +337,15 @@
       "mutate": [
         {
           "file": "verification/verus/restore_spans/storage.rs",
-          "find": "let history = marks::pack(seal, rows, previous, last.position)?;",
-          "replace": "let history = marks::pack(birth, rows, previous, last.position)?;"
+          "find": "let history = marks::pack(seal, rows, previous, cap)?;",
+          "replace": "let history = marks::pack(birth, rows, previous, cap)?;"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/restore_spans/storage.rs",
-          "function": "scope_lookup",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/restore_spans/storage.rs",
-          "function": "scope_lookup",
+          "function": "scope_history",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/restore_spans/storage.rs",
-          "function": "scope_lookup",
-          "category": "precondition not satisfied"
         }
       ]
     },

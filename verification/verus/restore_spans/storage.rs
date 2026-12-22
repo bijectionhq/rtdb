@@ -307,6 +307,23 @@ fn body_lookup(
     Some(marks::undone(&stored, last, position))
 }
 
+/// Keep the two issuer inputs distinct at the inner codec boundary.
+fn scope_history<'a>(
+    birth: &'a [u8], seal: &[u8], rows: &[RestoreMark], previous: u64, cap: u64,
+) -> (out: Option<(&'a [u8], Vec<u8>)>)
+    ensures
+        out is Some <==> seal@.len() <= u32::MAX && rows@.len() <= u32::MAX
+            && marks::admitted(rows@, previous, cap),
+        out matches Some((anchor, history)) ==> {
+            &&& anchor@ == birth@
+            &&& history@ == marks::framed(seal@, rows@)
+            &&& history@.len() == 8 + seal@.len() + 16 * rows@.len() + 8 * marks::timed(rows@)
+        },
+{
+    let history = marks::pack(seal, rows, previous, cap)?;
+    Some((birth, history))
+}
+
 /// Stamp and reopen a scope containing both opaque evidence bodies.
 /// The latest seal reaches the authenticator unchanged. Its checked
 /// predecessor and cap projections select the original history.
@@ -334,7 +351,7 @@ fn scope_lookup(
     proof {
         if marks::admitted(rows@, previous, last.position) { marks::cost(rows@); }
     }
-    let history = marks::pack(seal, rows, previous, last.position)?;
+    let (birth, history) = scope_history(birth, seal, rows, previous, last.position)?;
     let source = evidence::BirthEvidence { birth, restores: &history, epoch_predecessor: predecessor };
     let write = [0u8; 16];
     let mut raw = evidence::header(write, epoch, source)?;
