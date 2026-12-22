@@ -119,7 +119,7 @@ impl WriterCore {
             if !self.erasure_work().masking_current(&masked_under).await? { continue; }
             put_root(store.as_ref(), database, epoch, &root, checkpoint.clone()).await?;
             self.cover_boundary().await?;
-            records.cover_boundary(database, epoch, registered.1, &checkpoint).await?
+            records.cover_boundary(database, epoch, registered, &checkpoint).await?
                 .ok_or_else(|| ambiguous("The staged boundary was retired or overtaken before promotion"))?;
             return self.published_boundary(log, hot).await?
                 .ok_or_else(|| ambiguous("The register no longer publishes a boundary checkpoint"));

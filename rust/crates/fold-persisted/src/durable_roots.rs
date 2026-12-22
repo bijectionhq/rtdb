@@ -1336,7 +1336,7 @@ pub async fn register_woken_root(store: &UnitStore, db: Uuid, epoch: u64, parked
     let image = object_at(store, db, parked.through, RootNamed::Checkpoint(&parked.reference())).await?;
     let registered = image.parked_publication(db)?;
     rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
-        .wake_checkpoint(db, epoch, registered.1, parked)
+        .wake_checkpoint(db, epoch, registered, parked)
         .await?.ok_or_else(retained::unregistered)?;
     Ok(())
 }
@@ -2108,6 +2108,49 @@ pub(crate) mod tests {
         }
 
         #[tokio::test]
+        async fn unbound_checkpoints_leave_the_staged_root_unpublished() {
+            use rtdb_reclaim_ledger::{collection::CollectionRecords, errors::ROOT_REGISTRY, root_history::RootHistory};
+
+            let db = Uuid::from_u128(1);
+            let (store, _, writer) = seven_records(db).await;
+            let records = CollectionRecords::new(&store);
+            let root = root_at(7, 3);
+            let checkpoint = certified(writer.as_ref(), &root);
+            let registered = (7, root.root_publish.root);
+            assert_eq!(records.stage_boundary(db, 1, registered).await.unwrap(), Some(registered));
+            let staged = records.read_root_register(db).await.unwrap().unwrap();
+            assert_eq!(staged.pending(), &[registered]);
+            assert!(staged.publication(registered).is_none());
+            let mut history = RootHistory::default();
+            for bad in [
+                Checkpoint { root: logkeeper_contract::NO_ROOT, ..checkpoint.clone() },
+                Checkpoint { through: Lsn(8), ..checkpoint.clone() },
+                Checkpoint { last_masking: Lsn(8), ..checkpoint.clone() },
+                {
+                    let mut other = checkpoint.clone();
+                    other.db.db.0 = 2;
+                    other
+                },
+            ] {
+                assert_eq!(records.cover_boundary(db, 1, registered, &bad).await.unwrap_err().code, ROOT_REGISTRY);
+                assert_eq!(records.wake_checkpoint(db, 2, registered, &bad).await.unwrap_err().code, ROOT_REGISTRY);
+                assert_eq!(records.park_checkpoint(db, 2, registered, &bad).await.unwrap_err().code, ROOT_REGISTRY);
+                assert_eq!(records.read_root_register(db).await.unwrap().unwrap(), staged);
+                assert_eq!(history.observe_seal(db, registered, &bad).unwrap_err().code, ROOT_REGISTRY);
+                assert_eq!(history, RootHistory::default());
+            }
+            publication::put_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
+            for _ in 0..2 {
+                assert_eq!(records.cover_boundary(db, 1, registered, &checkpoint).await.unwrap(), Some(registered));
+                history.observe_seal(db, registered, &checkpoint).unwrap();
+            }
+            let landed = records.read_root_register(db).await.unwrap().unwrap();
+            assert!(landed.pending().is_empty());
+            assert!(landed.published_image(registered, &checkpoint.root).is_some());
+            assert!(history.covers(registered));
+        }
+
+        #[tokio::test]
         async fn a_losing_boundary_upload_stays_protected_without_authorizing_birth() {
             use rtdb_reclaim_ledger::collection::CollectionRecords;
             use crate::durable_roots::retained::RegisteredRetainedRoot;
@@ -2122,7 +2165,7 @@ pub(crate) mod tests {
             }
             let winner = (7, [3; 32]);
             for digest in [3, 4] {
-                assert_eq!(records.cover_boundary(db, 1, [digest; 32], &certified(writer.as_ref(), &root_at(7, digest))).await.unwrap(), Some(winner));
+                assert_eq!(records.cover_boundary(db, 1, (7, [digest; 32]), &certified(writer.as_ref(), &root_at(7, digest))).await.unwrap(), Some(winner));
             }
             let held = RegisteredRetainedRoot::require(&store, db, Lsn(7), [4; 32]).await.unwrap();
             let (image, _) = held.image(&store).await.unwrap();
@@ -2217,7 +2260,7 @@ pub(crate) mod tests {
             publication::put_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
             let records = CollectionRecords::new(&store);
             records.stage_boundary(db, 1, (7, [3; 32])).await.unwrap().unwrap();
-            records.cover_boundary(db, 1, [3; 32], &checkpoint).await.unwrap().unwrap();
+            records.cover_boundary(db, 1, (7, [3; 32]), &checkpoint).await.unwrap().unwrap();
             let registered = RegisteredRetainedRoot::require(&store, db, Lsn(7), [3; 32]).await.unwrap();
             let selected = registered.at_checkpoint(&checkpoint).unwrap();
             let mut twin = root.clone();
@@ -2320,7 +2363,7 @@ pub(crate) mod tests {
             let install = async |at: u64, digest: [u8; 32], pending: Option<(u64, [u8; 32])>| {
                 records.write_root_register(db, 1, [], pending).await.unwrap();
                 let checkpoint = certified(writer.as_ref(), &root_at(at, digest[0]));
-                assert_eq!(records.wake_checkpoint(db, 1, digest, &checkpoint).await.unwrap(), Some((at, digest)));
+                assert_eq!(records.wake_checkpoint(db, 1, (at, digest), &checkpoint).await.unwrap(), Some((at, digest)));
             };
             assert_eq!(point_of(store, db).await, None, "three certified objects and no registered root: the birth is the point");
             for (published, overtaken) in [([8; 32], [9; 32]), ([9; 32], [8; 32])] {
@@ -2465,7 +2508,7 @@ pub(crate) mod tests {
             assert_eq!(handover(logkeeper_contract::SegmentId(segment.0 ^ 1)).await, None, "another segment's root hands nothing over");
 
             let stale = of(&twin.root_publish).await.unwrap();
-            records.park_checkpoint(db, 2, first.1, &covering).await.unwrap();
+            records.park_checkpoint(db, 2, first, &covering).await.unwrap();
             let register = records.read_root_register(db).await.unwrap().unwrap();
             assert_eq!(stale.published_reference(&register), None);
             assert_eq!(of(&twin.root_publish).await, None);

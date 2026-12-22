@@ -91,9 +91,9 @@ impl RootHistory {
             .then_some(()).ok_or_else(malformed)
     }
 
-    pub fn observe_seal(&mut self, root: RegisteredRoot, seal: &logkeeper_contract::Checkpoint) -> Result<()> {
-        if root.0 != seal.through.0 { return Err(malformed()); }
-        self.resume_seal(root, seal.root);
+    pub fn observe_seal(&mut self, database: uuid::Uuid, root: RegisteredRoot, seal: &logkeeper_contract::Checkpoint) -> Result<()> {
+        let installed = crate::collection::sealed_root(database, root, seal)?;
+        self.resume_seal(installed.root, seal.root);
         Ok(())
     }
 
@@ -125,6 +125,17 @@ fn malformed() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_frozen_seal_requires_an_object_and_a_successor_position() {
+        let resume = |at, object| RootCheckpoint {
+            covered: vec![CoveredRoot { root: (at, [0; 32]), evidence: Coverage::Seal { object } }],
+            publication: None,
+        }.resume(u64::MAX);
+        assert!(resume(7, logkeeper_contract::NO_ROOT).is_err());
+        assert!(resume(u64::MAX, [3; 32]).is_err());
+        assert!(resume(u64::MAX - 1, [3; 32]).unwrap().covers((u64::MAX - 1, [0; 32])));
+    }
 
     #[test]
     fn sparse_and_full_cuts_agree_across_late_coverage_and_replacement() {

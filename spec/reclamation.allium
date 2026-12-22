@@ -709,6 +709,7 @@ rule CollectUnreachableObjects {
     -- Coverage releases only the tail hold, leaving every independent claim and reachability check in force.
     -- One Fold checkpoint supplies the writer epoch, retained covered identities and physical holds for each member.
     -- A pending, withheld or scan-held catalog vetoes removal but cannot discharge replay or make a loss successor rooted.
+    -- Reject a stored seal with no object or with a reserved final cut before it can count toward reclamation.
     -- A listed certification and another delta retiring the catalog top supply no publication evidence.
     -- Read the checkpoint before fork pins, then follow birth references, retaining the birth catalog until its own covered replacement.
     -- An ended database transfers the retained inventory and outstanding log-tail claims to final retirement before withdrawing the checkpoint.

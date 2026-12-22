@@ -482,11 +482,10 @@ impl RootRegister {
     }
 }
 
-fn sealed_root(database: Uuid, catalog: [u8; 32], checkpoint: &logkeeper_contract::Checkpoint) -> Result<CoveredRoot> {
-    if checkpoint.db.db.0 != database.as_u128() {
-        return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY, "The sealed root belongs to another database"));
-    }
-    Ok(CoveredRoot { root: (checkpoint.through.0, catalog), evidence: Coverage::Seal { object: checkpoint.root } })
+pub(crate) fn sealed_root(database: Uuid, root: RegisteredRoot, checkpoint: &logkeeper_contract::Checkpoint) -> Result<CoveredRoot> {
+    CoveredRoot::from_checkpoint(database.as_u128(), root, checkpoint).ok_or_else(|| {
+        Anomaly::from_code(crate::errors::ROOT_REGISTRY, "The checkpoint must name a root at this database and physical cut")
+    })
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -1050,16 +1049,16 @@ impl<'a> CollectionRecords<'a> {
 
     /// The predecessor's certified complete object binds this observation to a cut.
     pub async fn cover_boundary(
-        &self, database: Uuid, epoch: u64, catalog: [u8; 32], checkpoint: &logkeeper_contract::Checkpoint,
+        &self, database: Uuid, epoch: u64, root: RegisteredRoot, checkpoint: &logkeeper_contract::Checkpoint,
     ) -> Result<Option<RegisteredRoot>> {
-        let record = sealed_root(database, catalog, checkpoint)?;
+        let record = sealed_root(database, root, checkpoint)?;
         self.observe_boundary(database, epoch, record, true).await
     }
 
     pub async fn wake_checkpoint(
-        &self, database: Uuid, epoch: u64, catalog: [u8; 32], checkpoint: &logkeeper_contract::Checkpoint,
+        &self, database: Uuid, epoch: u64, root: RegisteredRoot, checkpoint: &logkeeper_contract::Checkpoint,
     ) -> Result<Option<RegisteredRoot>> {
-        self.observe_boundary(database, epoch, sealed_root(database, catalog, checkpoint)?, false).await
+        self.observe_boundary(database, epoch, sealed_root(database, root, checkpoint)?, false).await
     }
 
     async fn observe_boundary(
@@ -1141,17 +1140,11 @@ impl<'a> CollectionRecords<'a> {
     }
 
     pub async fn park_checkpoint(
-        &self, database: Uuid, epoch: u64, catalog: [u8; 32], checkpoint: &logkeeper_contract::Checkpoint,
+        &self, database: Uuid, epoch: u64, root: RegisteredRoot, checkpoint: &logkeeper_contract::Checkpoint,
     ) -> Result<()> {
-        let record = sealed_root(database, catalog, checkpoint)?;
-        self.replace_checkpoint(database, epoch, vec![record], Vec::new()).await
-    }
-
-    async fn replace_checkpoint(
-        &self, database: Uuid, epoch: u64, covered: Vec<CoveredRoot>, pending: Vec<RegisteredRoot>,
-    ) -> Result<()> {
+        let record = sealed_root(database, root, checkpoint)?;
         self.edit_roots(database, epoch, |current| {
-            *current = RootRegister::successor(current, epoch, covered.clone(), pending.clone());
+            current.park(epoch, record);
             Ok(())
         }).await
     }
@@ -1162,8 +1155,11 @@ impl<'a> CollectionRecords<'a> {
         pending: impl IntoIterator<Item = RegisteredRoot>,
     ) -> Result<()> {
         let covered: Vec<_> = live.into_iter().map(test_seal).collect();
-        let pending = pending.into_iter().filter(|root| !covered.iter().any(|entry| entry.root == *root)).collect();
-        self.replace_checkpoint(database, epoch, covered, pending).await
+        let pending: Vec<_> = pending.into_iter().filter(|root| !covered.iter().any(|entry| entry.root == *root)).collect();
+        self.edit_roots(database, epoch, |current| {
+            *current = RootRegister::successor(current, epoch, covered.clone(), pending.clone());
+            Ok(())
+        }).await
     }
 
     /// Holds this published home catalog in the collector's own root union.
@@ -3646,9 +3642,9 @@ mod tests {
 
     #[test]
     fn register_validation_keeps_every_pending_catalog_byte_and_the_physical_position() {
-        let root = (u64::MAX, [0; 32]);
+        let root = (u64::MAX - 1, [0; 32]);
         let mut register = RootRegister {
-            covered: vec![test_seal(root)],
+            covered: vec![CoveredRoot { root, evidence: Coverage::Seal { object: [9; 32] } }],
             pending: vec![(0, root.1)],
             ..RootRegister::default()
         };

@@ -13,13 +13,39 @@ mod head;
 mod head_record;
 mod big_endian;
 mod batch_wire;
+mod append_claim;
+mod batch_seal;
 mod positions;
 mod database;
 mod root_reference;
-pub use acceptance::digest_eq;
+mod clock_bounds;
+mod identity_fields;
+mod segment_header;
+mod sign_kind;
+mod signed_positions;
+mod signed_payload;
+mod member_votes;
+mod fence_check;
+mod checkpoint_record;
+use clock_bounds as clock;
+use identity_fields as identity;
+pub use acceptance::{FenceEnd, FenceReply, certificate_admits, digest_eq, fence_end, store_answer_counts};
+pub use segment::{
+    ResealAdmission, SealSpan, cutoff_valid, reseal_admission, seal_holds, seal_link,
+    seal_span_valid, seals_equivocate, stamp_in_ends,
+};
 pub use database::DbRef;
 pub use root_reference::RootReference;
-pub type Digest32 = [u8; 32];
+pub use segment_header::SegmentHeader;
+pub use fence_check::FenceCertificate;
+pub use checkpoint_record::{Checkpoint, CheckpointEvidence, NO_ROOT};
+// As in the Logkeeper roots harness, the header fields carrying the
+// feed key and writer node are opaque. No decoder or decision consumes
+// their representations here.
+pub type FeedKey = Vec<u8>;
+pub type NodeId = u128;
+pub type KeyDigest = [u8; 32];
+pub use append_claim::{Digest32, MAX_APPEND_RECORDS};
 pub use batch_wire::BatchSeal;
 pub use positions::Lsn;
 pub use head::{HeadShape, Refusal, prepare_annex, settle_annex, settled_write, settle_unknown_seal, annex_status};
@@ -154,26 +180,28 @@ fn publication_restart(
     publication::refers_to(&restored, wanted)
 }
 
-/// Validate a decoded register, stage an identity, promote its seal and lose the reply. A
-/// retry on the same installed register must select the very same root
-/// without changing any hold or publication. A racing incumbent retains
+/// A refused checkpoint can leave a staged hold but cannot publish.
+/// A retry on the same installed register must select the very same
+/// root without changing any hold or publication. An incumbent retains
 /// its own object constraint, even if its catalog equals the upload.
 fn boundary_retry(
-    register: &mut register::RootRegister, epoch: u64,
-    root: RegisteredRoot, offered: [u8; 32], candidate: [u8; 32],
+    register: &mut register::RootRegister, epoch: u64, database: u128,
+    root: RegisteredRoot, checkpoint: &Checkpoint, candidate: [u8; 32],
 ) -> (out: Option<(RegisteredRoot, bool)>)
     ensures
         final(register).consistent() == old(register).consistent(),
-        out.is_some() == (old(register).consistent() && old(register).epoch <= epoch
-            && !old(register).newer(root.0)),
-        out.is_none() ==> *final(register) == *old(register),
+        if old(register).consistent() && old(register).epoch <= epoch && !old(register).newer(root.0) {
+            &&& out.is_some() == coverage::bound(database, root, *checkpoint)
+            &&& out.is_none() ==> old(register).staged(*final(register), epoch, root)
+                && final(register).withheld(root) == (old(register).occupant(root.0) != Some(root))
+        } else { out.is_none() && *final(register) == *old(register) },
         out.is_some() ==> final(register).epoch == epoch,
         out matches Some((winner, _)) ==> winner == old(register).answer(root),
         out matches Some((winner, _)) ==> final(register).withheld(root) == (winner != root),
         out matches Some((winner, _)) ==> final(register).occupant(root.0) == Some(winner),
         out matches Some((_, accepted)) ==> accepted == match old(register).occupant(root.0) {
             Some(held) => register::allows(old(register).lookup(held), candidate),
-            None => candidate == offered,
+            None => candidate == checkpoint.root,
         },
 {
     let mut payload = Ghost(0nat);
@@ -184,7 +212,7 @@ fn boundary_retry(
     proof { old(register).stage_consistent(&protected, epoch, root); }
     let staged_valid = register.valid_entries(&mut payload);
     assert(staged_valid);
-    let record = CoveredRoot { root, evidence: Coverage::Seal { object: offered } };
+    let record = CoveredRoot::from_checkpoint(database, root, checkpoint)?;
     let installed = register.boundary(epoch, record, true).unwrap();
     let ghost landed = *register;
     proof {
@@ -206,23 +234,69 @@ fn boundary_retry(
     Some((reply, admitted))
 }
 
+/// Parking writes one installed head. Waking can instead find a winner
+/// already at its cut, or refuse to displace a newer cut. Checkpoint
+/// validation precedes any register edit in both paths.
+fn installed_checkpoint(
+    register: &mut register::RootRegister, epoch: u64, database: u128,
+    root: RegisteredRoot, checkpoint: &Checkpoint, park: bool, candidate: [u8; 32],
+) -> (out: Option<(RegisteredRoot, bool)>)
+    ensures
+        out.is_some() == (coverage::bound(database, root, *checkpoint)
+            && old(register).consistent() && old(register).epoch <= epoch
+            && (park || !old(register).newer(root.0))),
+        out.is_none() ==> *final(register) == *old(register),
+        out.is_some() ==> final(register).consistent() && old(register).advanced(*final(register), epoch),
+        out matches Some((winner, _)) ==> final(register).occupant(root.0) == Some(winner),
+        out matches Some((winner, accepted)) ==> if park {
+            &&& winner == root && accepted == (candidate == checkpoint.root)
+            &&& final(register).pending@.len() == 0
+            &&& final(register).covered@ == seq![CoveredRoot {
+                root, evidence: Coverage::Seal { object: checkpoint.root },
+            }]
+        } else {
+            &&& winner == old(register).answer(root)
+            &&& accepted == match old(register).occupant(root.0) {
+                Some(held) => register::allows(old(register).lookup(held), candidate),
+                None => candidate == checkpoint.root,
+            }
+        },
+{
+    let record = CoveredRoot::from_checkpoint(database, root, checkpoint)?;
+    let mut payload = Ghost(0nat);
+    if !register.valid_entries(&mut payload) || !register.permits(epoch) { return None; }
+    let winner = if park {
+        register.park(epoch, record);
+        root
+    } else {
+        let held = register.boundary(epoch, record, false)?;
+        proof { old(register).promotion_consistent(register, epoch, record); }
+        held
+    };
+    let valid = register.valid_entries(&mut payload);
+    assert(valid);
+    let mut inspected = Ghost(0nat);
+    let admitted = register.published_image(winner, &candidate, &mut inspected).is_some();
+    Some((winner, admitted))
+}
+
 /// Checkpoint replay can meet a competing installed predecessor either
 /// before or after processing the hot coverage frame. Both paths keep
 /// exactly the installed digest and leave every other position untouched.
 fn successor_coverage(
     publications: &mut Vec<Publication>, roots: &[CoveredRoot], floor: u64,
     cut: u64, published: u64, covered: u64, root: RegisteredRoot,
-    winner: RegisteredRoot, object: [u8; 32],
+    winner: RegisteredRoot, database: u128, checkpoint: &Checkpoint,
 ) -> (out: Option<(bool, Vec<CoveredRoot>)>)
     requires
         publication::ordered(old(publications)@), publication::first_cut(floor) <= cut,
         cut < covered, root.0 == winner.0,
     ensures
-        out.is_some() == coverage::opens(roots@, cut),
+        out.is_some() == (coverage::opens(roots@, cut) && coverage::bound(database, winner, *checkpoint)),
         out matches Some((accepted, replayed)) ==> {
             &&& accepted == publication::observes(old(publications)@, cut, (published, root))
             &&& coverage::installs(roots@, replayed@,
-                CoveredRoot { root: winner, evidence: Coverage::Seal { object } })
+                CoveredRoot { root: winner, evidence: Coverage::Seal { object: checkpoint.root } })
         },
 {
     publication::trim(publications, floor);
@@ -231,7 +305,9 @@ fn successor_coverage(
     let mut replayed = coverage::resume(roots, cut)?;
     let _ = coverage::cover(&mut replayed, &references, covered, published, root);
     let ghost hot = replayed@;
-    coverage::seal(&mut replayed, winner, object);
+    let installed = CoveredRoot::from_checkpoint(database, winner, checkpoint)?;
+    let object = checkpoint.root;
+    coverage::seal(&mut replayed, installed.root, object);
     proof {
         assert(publication::observes(old(publications)@, cut, (published, root))
             == publication::observes(publications@, cut, (published, root)));

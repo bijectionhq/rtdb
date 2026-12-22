@@ -2714,7 +2714,7 @@ impl FlushRead<'_> {
             .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "The sealed head has no Cold image"))?;
         let published = image.parked_publication(db)?;
         CollectionRecords::new(self.database.store.as_ref())
-            .park_checkpoint(db, writer_epoch.epoch.0, published.1, image.basis.checkpoint()
+            .park_checkpoint(db, writer_epoch.epoch.0, published, image.basis.checkpoint()
                 .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "The sealed head has no checkpoint"))?).await
     }
 }

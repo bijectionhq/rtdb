@@ -49,7 +49,7 @@ impl RootRegister {
         match self.occupant(root.0) { Some(held) => held, None => root }
     }
 
-    pub(super) closed spec fn authorized(self, epoch: u64, root: RegisteredRoot, requires_stage: bool) -> bool {
+    pub(super) open spec fn authorized(self, epoch: u64, root: RegisteredRoot, requires_stage: bool) -> bool {
         &&& !self.newer(root.0)
         &&& !requires_stage || (self.epoch == epoch
             && (self.occupant(root.0) == Some(root) || self.withheld(root)))
@@ -198,6 +198,7 @@ impl RootRegister {
     pub(super) proof fn promotion_consistent(&self, next: &Self, epoch: u64, record: CoveredRoot)
         requires self.consistent(), record.well_formed(), self.promoted(*next, epoch, record),
         ensures
+            self.advanced(*next, epoch),
             next.consistent(),
             next.occupant(record.root.0) == Some(self.answer(record.root)),
             !next.withheld(self.answer(record.root)),
@@ -330,6 +331,34 @@ impl RootRegister {
     fn advance(&mut self, epoch: u64) {
         self.first_split_scan = self.scan_at(epoch);
         self.epoch = epoch;
+    }
+
+    /// Parking replaces the writer's obligations with one installed head.
+    /// The split scan belongs to this epoch independently of that head.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires old(self).epoch <= epoch, record.well_formed(),
+        ensures
+            old(self).advanced(*final(self), epoch),
+            final(self).consistent(),
+            final(self).covered@ == seq![record],
+            final(self).pending@.len() == 0,
+            final(self).occupant(record.root.0) == Some(record.root),
+            final(self).lookup(record.root) == Some(match record.evidence {
+                Coverage::Seal { object } => Some(object),
+                _ => None,
+            }),
+    ))]
+    pub(super) fn park(&mut self, epoch: u64, record: CoveredRoot) {
+        self.advance(epoch);
+        self.pending.clear();
+        self.covered.clear();
+        self.covered.push(record);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(self.covered@ =~= seq![record]);
+            self.position_of(0);
+            self.publication_at(0);
+        }
     }
 
     // Only boundary operations refuse a newer cut. Hot writers also

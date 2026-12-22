@@ -566,7 +566,7 @@ impl WriterCore {
         let state = self.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
         if woken && let RootBasis::Checkpoint(seal) = &image.basis {
             let root = image.parked_publication(database)?;
-            state.root_history.observe_seal(root, seal)?;
+            state.root_history.observe_seal(database, root, seal)?;
         }
         Ok(())
     }

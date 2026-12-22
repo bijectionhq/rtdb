@@ -3,7 +3,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::digest_eq;
+use logkeeper_contract::{Checkpoint, digest_eq};
+#[cfg(verus_keep_ghost)]
+use logkeeper_contract::NO_ROOT;
 #[cfg(not(verus_keep_ghost))]
 use crate::collection::{Coverage, CoveredRoot, RegisteredRoot};
 #[cfg(verus_keep_ghost)]
@@ -18,7 +20,7 @@ impl CoveredRoot {
         match self.evidence {
             Coverage::Log { publication, covered } => self.root.0 < publication < covered,
             Coverage::ImportedBirth => self.root.0 == 0,
-            Coverage::Seal { .. } => true,
+            Coverage::Seal { object } => self.root.0 < u64::MAX && object != NO_ROOT,
         }
     }
 
@@ -32,6 +34,13 @@ impl CoveredRoot {
     pub(super) open spec fn frozen(self, through: u64) -> bool {
         self.well_formed() && self.root.0 <= through && self.control_seen(through)
     }
+}
+
+pub(super) open spec fn bound(database: u128, root: RegisteredRoot, cp: Checkpoint) -> bool {
+    &&& cp.db.db.0 == database
+    &&& cp.through.0 == root.0
+    &&& cp.last_masking.0 <= root.0 < u64::MAX
+    &&& cp.root != NO_ROOT
 }
 
 pub(super) open spec fn ordered(s: Seq<CoveredRoot>) -> bool {
@@ -71,6 +80,22 @@ proof fn extend(s: Seq<CoveredRoot>, next: CoveredRoot)
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CoveredRoot {
+    /// The caller authenticates the checkpoint and reads the catalog
+    /// from its object. A bare terminal certificate supplies no object.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.is_some() == bound(database, root, *checkpoint),
+        out matches Some(record) ==> record.well_formed()
+            && record == (CoveredRoot { root, evidence: Coverage::Seal { object: checkpoint.root } }),
+    ))]
+    pub(crate) fn from_checkpoint(database: u128, root: RegisteredRoot, checkpoint: &Checkpoint) -> Option<Self> {
+        if checkpoint.db.db.0 != database || checkpoint.through.0 != root.0
+            || !checkpoint.valid_cut() || !checkpoint.has_root()
+        {
+            return None;
+        }
+        Some(Self { root, evidence: Coverage::Seal { object: checkpoint.root } })
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.control_seen(through)))]
     pub(super) fn coverage_visible_at(&self, through: u64) -> bool {
         !matches!(self.evidence, Coverage::Log { covered, .. } if covered > through)
@@ -81,7 +106,7 @@ impl CoveredRoot {
         match self.evidence {
             Coverage::Log { publication, covered } => self.root.0 < publication && publication < covered,
             Coverage::ImportedBirth => self.root.0 == 0,
-            Coverage::Seal { .. } => true,
+            Coverage::Seal { object } => self.root.0 < u64::MAX && Checkpoint::names_root(&object),
         }
     }
 }
@@ -372,7 +397,7 @@ fn apply(entries: &mut Vec<CoveredRoot>, entry: CoveredRoot) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    requires ordered(old(entries)@),
+    requires ordered(old(entries)@), root.0 < u64::MAX, object != NO_ROOT,
     ensures installs(old(entries)@, final(entries)@,
         CoveredRoot { root, evidence: Coverage::Seal { object } }),
 ))]

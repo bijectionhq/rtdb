@@ -1535,3 +1535,11 @@ Written, not run (no cargo, no terraform under the owner rule):
   Caller controls for hosted-history-basis and funded-clock-range remain unexecuted.
   The proof covers input observations and basis transitions. It leaves journal
   selection, physical snapshot replacement and asynchronous fallback open.
+- `fix(recovery): reject unbound checkpoint publications`.
+  Unexecuted native scenarios include `cargo test --locked -p rtdb-fold-persisted unbound_checkpoints_leave_the_staged_root_unpublished`,
+  `cargo test --locked -p rtdb-reclaim-ledger a_frozen_seal_requires_an_object_and_a_successor_position`,
+  `cargo test --locked -p rtdb-reclaim-ledger register_validation_keeps_every_pending_catalog_byte_and_the_physical_position`
+  and `cargo test --locked -p rtdb-erasure a_listed_root_the_register_does_not_publish_discharges_no_log_tail`.
+  Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
+  Verus uses the pinned Logkeeper checkpoint with its unused feed key and writer node represented opaquely.
+  Authenticating and reading the exact object, recovering its catalog, retaining its bytes and delivering the register edit still need caller proofs.

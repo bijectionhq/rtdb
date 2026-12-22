@@ -191,6 +191,8 @@
 -- An admitted boundary retry returns the register incumbent and leaves that incumbent's entire object constraint intact, even for an equal catalog.
 -- Staging a competing catalog protects its bytes without publishing it. A newer covered position refuses both staging and promotion.
 -- The installed wake path can restore a predecessor without a prior stage. A proposed writerless boundary requires the exact same-epoch incumbent or pending identity.
+-- Installation compares the selected catalog's physical cut and database with the checkpoint and requires a named object at a cut with a successor and no later masking position.
+-- A refused boundary checkpoint cannot remove an earlier stage. A bare terminal certificate establishes a cut without publishing an object.
 -- Pending uploads and the first-split scan protect bytes without adding evidence.
 -- Keep same-epoch pending boundary attempts and discard the scan on takeover.
 -- A parked head replaces the hot inventory with its own single sealed observation after its root object is stored.

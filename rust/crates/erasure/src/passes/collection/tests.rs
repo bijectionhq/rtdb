@@ -697,7 +697,7 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     assert!(matches!(super::covered_image(&store, CHILD, &family.root_set).await.unwrap(), Some(ColdRoot::Empty { .. })));
     records.write_root_register(CHILD, 1, [(4, [2; 32])], Some((7, [1; 32]))).await.unwrap();
     assert_eq!(super::read_cut(&store, CHILD).await.unwrap().published.last().map(|root| root.0), Some(4));
-    assert_eq!(records.cover_boundary(CHILD, 1, [1; 32], &cp).await.unwrap(), Some((7, [1; 32])));
+    assert_eq!(records.cover_boundary(CHILD, 1, (7, [1; 32]), &cp).await.unwrap(), Some((7, [1; 32])));
     family.refresh(CHILD).await.unwrap();
     assert!(matches!(pass.root_custody(&family, CHILD, &key).await.unwrap(), super::RootCustody::Covered));
     let competing = writer.checkpoint(Lsn(7), root_digest(&twin.encode().unwrap()), Lsn(0)).unwrap();
