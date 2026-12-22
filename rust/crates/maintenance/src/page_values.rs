@@ -104,6 +104,7 @@ fn slotted_operations(op: &dyn Array, slotted: &[Option<Slot>], memory: &Arc<Mem
     let delete = if slotted.contains(&Some(Slot::Tombstone)) { Some(leg("delete")?) } else { None };
     let offsets = op.offsets().ok_or_else(|| invalid("A dense union carries offsets"))?;
     let mut kept: Vec<(i8, Vec<u32>)> = fields.iter().map(|(id, _)| (id, Vec::new())).collect();
+    let mut places = rtdb_columnar::UnionPlaces::new(kept.len());
     let mut type_ids = Vec::with_capacity(slotted.len());
     let mut leg_offsets = Vec::with_capacity(slotted.len());
     for (row, slot) in slotted.iter().enumerate() {
@@ -112,9 +113,9 @@ fn slotted_operations(op: &dyn Array, slotted: &[Option<Slot>], memory: &Arc<Mem
             Some(Slot::Tombstone) => delete.ok_or_else(|| invalid("A tombstone slot needs a delete leg"))?,
             None => op.type_id(row),
         };
-        let (_, rows) = kept.iter_mut().find(|(leg, _)| *leg == id).ok_or_else(|| invalid("An operation names no leg"))?;
-        leg_offsets.push(i32::try_from(rows.len()).map_err(invalid)?);
-        rows.push(if slot.is_some() { 0 } else { u32::try_from(offsets[row]).map_err(invalid)? });
+        let leg = kept.iter().position(|(leg, _)| *leg == id).ok_or_else(|| invalid("An operation names no leg"))?;
+        leg_offsets.push(places.place(leg).ok_or_else(|| invalid("An operation leg exceeds i32 offsets"))?);
+        kept[leg].1.push(if slot.is_some() { 0 } else { u32::try_from(offsets[row]).map_err(invalid)? });
         type_ids.push(id);
     }
     let children = fields.iter().zip(kept).map(|((id, field), (_, rows))| {

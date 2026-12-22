@@ -282,15 +282,12 @@ fn copy_runs<R: RunEndIndexType>(arrays: &[&dyn Array], cells: Selection<'_>, pa
     }).collect::<Result<Vec<_>>>()?;
     let inputs = runs.iter().map(|array| array.values().as_ref()).collect::<Vec<_>>();
     let mut picks = Vec::new();
-    let mut ends = Vec::new();
-    for (index, cell) in cells.iter().enumerate() {
+    let mut selected = crate::RunEnds::new();
+    for cell in cells.iter() {
         let physical = cell.map(|(source, row)| (source, runs[source].get_physical_index(row)));
-        if picks.last() != Some(&physical) {
-            if !picks.is_empty() { ends.push(end(index)?); }
-            picks.push(physical);
-        }
+        if selected.row(picks.last() == Some(&physical)) { picks.push(physical); }
     }
-    if !picks.is_empty() { ends.push(end(cells.len())?); }
+    let ends = selected.ends().into_iter().map(end).collect::<Result<Vec<_>>>()?;
     let values = copy_nested_cells(&inputs, Selection::Nullable(&picks), padding)?;
     let ends = PrimitiveArray::<R>::new(ScalarBuffer::from(ends), None);
     let data = ArrayData::builder(arrays[0].data_type().clone()).len(cells.len())
@@ -303,6 +300,7 @@ fn interleave_union<C>(fields: &UnionFields, arrays: &[&dyn Array], cells: impl 
 where C: Copy + From<(usize, usize)> + Into<Cell> {
     let unions = arrays.iter().map(|array| array.as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid("A union source is not a union"))).collect::<Result<Vec<_>>>()?;
     let mut picks: Vec<Vec<C>> = vec![Vec::new(); fields.iter().map(|(id, _)| id as usize + 1).max().unwrap_or(0)];
+    let mut places = crate::UnionPlaces::new(picks.len());
     let mut ids = Vec::with_capacity(len);
     let mut offsets = Vec::with_capacity(len);
     let masked_leg = padding.union_leg(fields).map(|(id, _)| id);
@@ -313,9 +311,9 @@ where C: Copy + From<(usize, usize)> + Into<Cell> {
         } else {
             (masked_leg.ok_or_else(|| invalid("A masked union cell needs a leg"))?, cell)
         };
-        let leg = picks.get_mut(usize::try_from(id).map_err(|_| invalid("A union cell names no leg"))?).ok_or_else(|| invalid("A union cell names no leg"))?;
-        offsets.push(i32::try_from(leg.len()).map_err(|_| invalid("A union leg exceeds i32 offsets"))?);
-        leg.push(pick);
+        let leg = usize::try_from(id).ok().filter(|leg| *leg < picks.len()).ok_or_else(|| invalid("A union cell names no leg"))?;
+        offsets.push(places.place(leg).ok_or_else(|| invalid("A union leg exceeds i32 offsets"))?);
+        picks[leg].push(pick);
         ids.push(id);
     }
     let children = fields.iter().map(|(id, _)| {

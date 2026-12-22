@@ -594,15 +594,12 @@ fn admitted(target: &Field, cell: Cell<'_>) -> bool {
 
 fn run_positions<'a>(cells: &[Cell<'a>]) -> (Vec<usize>, Vec<Cell<'a>>) {
     // Compare before widening the layout, which could make distinct structs identical.
-    let mut ends = Vec::new();
+    let mut runs = rtdb_columnar::RunEnds::new();
     let mut values = Vec::new();
     for (index, &cell) in cells.iter().enumerate() {
-        if cells.get(index + 1).is_none_or(|&next| !same_cell(cell, next)) {
-            ends.push(index + 1);
-            values.push(cell);
-        }
+        if runs.row(index > 0 && same_cell(cells[index - 1], cell)) { values.push(cell); }
     }
-    (ends, values)
+    (runs.ends(), values)
 }
 
 fn gather_runs(target: &Field, run_ends: Vec<usize>, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
@@ -625,6 +622,7 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
         }
         DataType::Union(legs, UnionMode::Dense) => {
             let mut picks = vec![Vec::new(); legs.len()];
+            let mut places = rtdb_columnar::UnionPlaces::new(legs.len());
             let mut ids = Vec::with_capacity(cells.len());
             let mut offsets = Vec::with_capacity(cells.len());
             for &cell in cells {
@@ -637,8 +635,8 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
                     (position, id)
                 };
                 ids.push(id);
-                offsets.push(i32::try_from(picks[position].len())
-                    .map_err(|_| Anomaly::from_code(rtdb_columnar::errors::UNION_OFFSET_OVERFLOW, "Union child exceeds i32 offsets"))?);
+                offsets.push(places.place(position)
+                    .ok_or_else(|| Anomaly::from_code(rtdb_columnar::errors::UNION_OFFSET_OVERFLOW, "Union child exceeds i32 offsets"))?);
                 picks[position].push(cell);
             }
             let mut values = Vec::with_capacity(legs.len());

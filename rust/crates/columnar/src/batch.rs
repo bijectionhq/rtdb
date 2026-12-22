@@ -1399,6 +1399,7 @@ pub(crate) fn joined_union(children: &[Option<StoredVector>], cells: &[(usize, u
         });
     }
     let mut picks: Vec<Vec<(usize, usize)>> = vec![Vec::new(); legs.iter().map(|(id, _)| id as usize + 1).max().unwrap_or(0)];
+    let mut places = crate::UnionPlaces::new(picks.len());
     let mut ids = Vec::with_capacity(cells.len());
     let mut offsets = Vec::with_capacity(cells.len());
     for &(source, row) in cells {
@@ -1410,9 +1411,8 @@ pub(crate) fn joined_union(children: &[Option<StoredVector>], cells: &[(usize, u
                 None => return Err(invalid(crate::errors::COLUMN_GATHER, "A union cell names no leg")),
             },
         };
-        let picked = &mut picks[leg as usize];
-        offsets.push(i32::try_from(picked.len()).map_err(|_| invalid(crate::errors::COLUMN_GATHER, "A union leg exceeds i32 offsets"))?);
-        picked.push((source, offset));
+        offsets.push(places.place(leg as usize).ok_or_else(|| invalid(crate::errors::COLUMN_GATHER, "A union leg exceeds i32 offsets"))?);
+        picks[leg as usize].push((source, offset));
         ids.push(leg);
     }
     let children = legs.iter().map(|(id, leg)| -> Result<ArrayRef> {

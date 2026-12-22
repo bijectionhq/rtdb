@@ -2955,3 +2955,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   The seated writer replays a series through the same `series::select`, but only the embedded engine has a test of the quiet database.
 - verify(system): Lean `SignedLog.Batches` states what a signature owes, one field for each owner, and `Batches.recorded` gives it in the form of Bijection's `OwnLog`. Nothing was run.
   Owes the Lean build of `RTDB.System.Compose.SignedLog`. Bijection's `ReplyPremises` owes the instance once its pin has this file.
+- feat(columnar): every writer of a stored union places its rows with the verified `UnionPlaces`, and every run-end writer takes its ends from the verified `RunEnds`. Nothing was compiled, proved or run.
+  Owes Verus `value_columns` with its three controls, Lean `RTDB.Read.ValueColumns`, the generated census, and the build and tests of `rtdb-columnar`, `rtdb-format` and `rtdb-maintenance`.
+  `RunEnds` keeps each end as a `usize` until the column is written, so `copy_runs` takes up to six bytes more for each run than before; the tests that bound a copy's memory are owed.

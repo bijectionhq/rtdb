@@ -1,0 +1,191 @@
+import RTDB.Read.PageBytes
+
+set_option autoImplicit false
+
+/-!
+# RTDB.Read.ValueColumns
+
+A document's cells read back as the values they were written from.
+
+A column is built from the values of its rows (`rtdb_columnar::values_funded::build_in`) and read one row at a time
+(`values::read_typed`). `Reads` is that a row reads as the value it was written from, after `norm`: a field the document
+lacks reads as null. The laws give `Reads` for a layout from `Reads` for its children, one law for each layout:
+
+* `field_reads`: a struct holds one child row for each of its rows;
+* `union_reads`: a dense union hands each leg the cells of its rows, in order, and gives a row the offset of its cell;
+* `list_reads`: a list holds its elements between two offsets, which are the lengths of the lists before it;
+* `runs_read`: a run-end column holds one value for each run.
+
+A column type is a finite tree of these over scalars, so its columns read back whole.
+
+Arrow is a library, and `Keeps` states all that is taken of its file decoder: from the bytes `ipc/canonical.rs` wrote for
+a page, it returns a page whose cells read the same. `a_page_reads_its_values` adds the page's digest.
+-/
+
+namespace RTDB.Read.ValueColumns
+
+open RTDB.Recovery.CanonicalPages (Codec)
+open RTDB.Read.PageBytes (Distinct read)
+
+variable {V W C D : Type}
+
+/-- How a column is built from the values of its rows, and what a row of it reads as. -/
+structure Column (V W C : Type) where
+  build : List V → C
+  cell : C → Nat → Option W
+
+/-- Each row of a column of admitted values reads as its own value. -/
+def Reads (c : Column V W C) (fits : V → Prop) (norm : V → W) : Prop :=
+  ∀ (vs : List V), (∀ v ∈ vs, fits v) → ∀ (i : Nat) (v : V), vs[i]? = some v → c.cell (c.build vs) i = some (norm v)
+
+/-- A struct's child is built from the field of each row, and read at the struct's own row. -/
+theorem field_reads {F G : Type} (c : Column F G C) (fits : F → Prop) (norm : F → G) (reads : Reads c fits norm)
+    (field : V → F) (vs : List V) (all : ∀ v ∈ vs, fits (field v)) (i : Nat) (v : V) (at_i : vs[i]? = some v) :
+    c.cell (c.build (vs.map field)) i = some (norm (field v)) := by
+  apply reads (vs.map field)
+  · intro f member
+    obtain ⟨w, inside, same⟩ := List.mem_map.mp member
+    rw [← same]
+    exact all w inside
+  · rw [List.getElem?_map, at_i]
+    rfl
+
+/-- How many rows before `i` take the leg: a row's offset in it. Verus `UnionPlaces::place` computes it. -/
+def offset (takes : V → Bool) (vs : List V) (i : Nat) : Nat := ((vs.take i).filter takes).length
+
+theorem offset_finds (takes : V → Bool) (vs : List V) (i : Nat) (v : V) (at_i : vs[i]? = some v)
+    (mine : takes v = true) : (vs.filter takes)[offset takes vs i]? = some v := by
+  induction vs generalizing i with
+  | nil => simp at at_i
+  | cons w rest ih =>
+    cases i with
+    | zero =>
+      rw [List.getElem?_cons_zero] at at_i
+      have same : w = v := Option.some.inj at_i
+      subst same
+      unfold offset
+      rw [List.take_zero, List.filter_nil, List.length_nil, List.filter_cons_of_pos mine, List.getElem?_cons_zero]
+    | succ k =>
+      rw [List.getElem?_cons_succ] at at_i
+      have found := ih k at_i
+      unfold offset at found ⊢
+      rw [List.take_succ_cons]
+      by_cases takes_w : takes w = true
+      · rw [List.filter_cons_of_pos takes_w, List.filter_cons_of_pos takes_w, List.length_cons,
+          List.getElem?_cons_succ]
+        exact found
+      · rw [List.filter_cons_of_neg takes_w, List.filter_cons_of_neg takes_w]
+        exact found
+
+/-- A row of a dense union reads its own value from the leg it takes. -/
+theorem union_reads (c : Column V W C) (fits : V → Prop) (norm : V → W) (reads : Reads c fits norm)
+    (takes : V → Bool) (vs : List V) (all : ∀ v ∈ vs, takes v = true → fits v) (i : Nat) (v : V)
+    (at_i : vs[i]? = some v) (mine : takes v = true) :
+    c.cell (c.build (vs.filter takes)) (offset takes vs i) = some (norm v) := by
+  apply reads (vs.filter takes)
+  · intro w member
+    obtain ⟨inside, taken⟩ := List.mem_filter.mp member
+    exact all w inside taken
+  · exact offset_finds takes vs i v at_i mine
+
+/-- Where list `i` starts among the elements of every list. -/
+def start (vs : List (List V)) (i : Nat) : Nat := ((vs.take i).flatten).length
+
+/-- A list ends where the next one starts, so the two offsets say how many elements it has. -/
+theorem list_length (vs : List (List V)) (i : Nat) (v : List V) (at_i : vs[i]? = some v) :
+    start vs (i + 1) = start vs i + v.length := by
+  induction vs generalizing i with
+  | nil => simp at at_i
+  | cons w rest ih =>
+    cases i with
+    | zero =>
+      rw [List.getElem?_cons_zero] at at_i
+      have same : w = v := Option.some.inj at_i
+      subst same
+      unfold start
+      rw [List.take_succ_cons, List.take_zero, List.take_zero, List.flatten_cons, List.flatten_nil,
+        List.append_nil, List.length_nil, Nat.zero_add]
+    | succ k =>
+      rw [List.getElem?_cons_succ] at at_i
+      have next := ih k at_i
+      unfold start at next ⊢
+      rw [List.take_succ_cons, List.take_succ_cons, List.flatten_cons, List.flatten_cons, List.length_append,
+        List.length_append, next, Nat.add_assoc]
+
+theorem start_finds (vs : List (List V)) (i : Nat) (v : List V) (at_i : vs[i]? = some v) (k : Nat) (e : V)
+    (at_k : v[k]? = some e) : vs.flatten[start vs i + k]? = some e := by
+  induction vs generalizing i with
+  | nil => simp at at_i
+  | cons w rest ih =>
+    cases i with
+    | zero =>
+      rw [List.getElem?_cons_zero] at at_i
+      have same : w = v := Option.some.inj at_i
+      subst same
+      unfold start
+      rw [List.take_zero, List.flatten_nil, List.length_nil, Nat.zero_add, List.flatten_cons,
+        List.getElem?_append_left (List.getElem?_eq_some_iff.mp at_k).1]
+      exact at_k
+    | succ n =>
+      rw [List.getElem?_cons_succ] at at_i
+      have found := ih n at_i
+      unfold start at found ⊢
+      rw [List.take_succ_cons, List.flatten_cons, List.flatten_cons, List.length_append, Nat.add_assoc,
+        List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
+      exact found
+
+/-- Each element of a list reads as its own value. -/
+theorem list_reads (c : Column V W C) (fits : V → Prop) (norm : V → W) (reads : Reads c fits norm)
+    (vs : List (List V)) (all : ∀ v ∈ vs, ∀ e ∈ v, fits e) (i : Nat) (v : List V) (at_i : vs[i]? = some v)
+    (k : Nat) (e : V) (at_k : v[k]? = some e) :
+    c.cell (c.build vs.flatten) (start vs i + k) = some (norm e) := by
+  apply reads vs.flatten
+  · intro w member
+    obtain ⟨list, inside, element⟩ := List.mem_flatten.mp member
+    exact all list inside w element
+  · exact start_finds vs i v at_i k e at_k
+
+/-- A row of a run-end column reads the value kept for its run. `found` is Verus `a_row_reads_its_runs_value`, where
+`same` is `same_representation`: values that read alike. -/
+theorem runs_read (c : Column V W C) (fits : V → Prop) (norm : V → W) (reads : Reads c fits norm)
+    (same : V → V → Prop) (alike : ∀ a b, same a b → norm a = norm b)
+    (kept : List V) (all : ∀ v ∈ kept, fits v) (run : Nat) (w v : V) (at_run : kept[run]? = some w)
+    (found : same w v) : c.cell (c.build kept) run = some (norm v) := by
+  rw [reads kept all run w at_run, alike w v found]
+
+/-- All that is taken of Arrow's file decoder: from the bytes written for a page it returns a page whose every cell reads
+the same. Nothing is taken of what it does with other bytes. -/
+def Keeps (cell : C → Nat → Option W) (arrow : Codec C) : Prop :=
+  ∀ page, ∃ decoded, arrow.dec (arrow.enc page) = some decoded ∧ ∀ i, cell decoded i = cell page i
+
+/-- A page that opens reads, at each row, the value the row was written from. -/
+theorem a_page_reads_its_values [DecidableEq D] (c : Column V W C) (fits : V → Prop) (norm : V → W)
+    (reads : Reads c fits norm) (arrow : Codec C) (keeps : Keeps c.cell arrow) (digest : List UInt8 → D)
+    (vs : List V) (all : ∀ v ∈ vs, fits v) (returned : List UInt8)
+    (distinct : Distinct digest (arrow.enc (c.build vs)) returned) (page : C)
+    (opened : read arrow digest (digest (arrow.enc (c.build vs))) returned = some page) (i : Nat) (v : V)
+    (at_i : vs[i]? = some v) : c.cell page i = some (norm v) := by
+  unfold read at opened
+  by_cases same : digest returned = digest (arrow.enc (c.build vs))
+  · rw [if_pos same, distinct same] at opened
+    obtain ⟨decoded, is_decoded, alike⟩ := keeps (c.build vs)
+    have is_page : decoded = page := Option.some.inj (is_decoded.symm.trans opened)
+    rw [← is_page, alike i]
+    exact reads vs all i v at_i
+  · rw [if_neg same] at opened
+    exact absurd opened (by simp)
+
+/-- A column of numbers, one cell for each row. -/
+def numbers : Column Nat Nat (List Nat) := ⟨id, fun cells i => cells[i]?⟩
+
+theorem numbers_read : Reads numbers (fun _ => True) id := by
+  intro vs _ i v at_i
+  exact at_i
+
+/-- Control: a second row given the first row's offset reads the first row's value. -/
+theorem an_offset_that_stands_still_reads_another :
+    numbers.cell (numbers.build ([4, 6].filter fun _ => true)) (offset (fun _ => true) [4, 6] 0) = some 4 ∧
+      numbers.cell (numbers.build ([4, 6].filter fun _ => true)) (offset (fun _ => true) [4, 6] 1) = some 6 := by
+  constructor <;> rfl
+
+end RTDB.Read.ValueColumns

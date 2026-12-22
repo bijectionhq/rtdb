@@ -1,0 +1,78 @@
+{
+  "summary": "A column of values reads back as it was written: a row of a dense union finds its own cell in the leg its tag names, and a row of a run-end column finds the value of its own run.",
+  "caller_sources": [
+    "rust/crates/columnar/src/values_funded.rs",
+    "rust/crates/columnar/src/interleave.rs",
+    "rust/crates/columnar/src/batch.rs",
+    "rust/crates/columnar/src/documents/union.rs",
+    "rust/crates/format/src/batch/selected.rs",
+    "rust/crates/maintenance/src/page_values.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::run_ends::opened_grows": "rust/crates/columnar/src/run_ends.rs",
+    "proof::run_ends::RunEnds::new": "rust/crates/columnar/src/run_ends.rs",
+    "proof::run_ends::RunEnds::row": "rust/crates/columnar/src/run_ends.rs",
+    "proof::run_ends::RunEnds::ends": "rust/crates/columnar/src/run_ends.rs",
+    "proof::union_places::UnionPlaces::new": "rust/crates/columnar/src/union_places.rs",
+    "proof::union_places::UnionPlaces::place": "rust/crates/columnar/src/union_places.rs",
+    "proof::laws::a_union_row_reads_its_own_value": "verification/verus/value_columns/laws.rs",
+    "proof::laws::a_row_reads_its_runs_value": "verification/verus/value_columns/laws.rs",
+    "proof::laws::the_ends_written_separate_the_runs": "verification/verus/value_columns/laws.rs"
+  },
+  "controls": {
+    "two_rows_share_a_cell": {
+      "defect": "A row does not advance its leg, so the next row of the leg reads its cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/union_places.rs",
+          "find": "        self.held[leg] = at + 1;",
+          "replace": "        self.held[leg] = at;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/union_places.rs",
+          "function": "place",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_run_ends_one_row_late": {
+      "defect": "The row that opens a run is counted into the run before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "find": "        if opens && self.rows > 0 { self.closed.push(self.rows); }\n        self.rows += 1;",
+          "replace": "        self.rows += 1;\n        if opens && self.rows > 1 { self.closed.push(self.rows); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "function": "row",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_run_has_no_end": {
+      "defect": "The open run is dropped, so its rows lie past every end.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "find": "        if rows > 0 { ends.push(rows); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "function": "ends",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

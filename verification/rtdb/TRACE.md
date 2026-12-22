@@ -2324,12 +2324,33 @@ Bijection's `A-rtdb` stands for the running program realizing the modelled run, 
 | Which row an instant shows | `Timeline::take` | Verus `visible_slices` | The versions arrive newest first. |
 | A receipt by key | `selection::select`, `selected_receipt`, `recorded` | Verus `receipt_visibility` | The receipt's stored key names its row. The history is the key's whole one, since a receipt holds over all valid time. |
 | An index page | `ordered_merge`, `page` | Verus `ordered_selection` | The index holds an entry for each visible slice. Hydration is one function of the cut and the candidate. |
-| Bytes to rows | `PageDirectory::verify`, `legs::leg`, `Legs::place`, `position_bytes` | Lean `read_is_written_or_refused`, Verus `event_page` | The Arrow decoder reads back what RTDB's own writer encoded, and the value columns do too (`RoundTrips`). See below. |
+| Bytes to rows | `PageDirectory::verify`, `legs::leg`, `Legs::place`, `position_bytes` | Lean `read_is_written_or_refused`, `a_page_reads_its_values`, Verus `event_page`, `value_columns` | Arrow's file decoder returns the cells RTDB's own writer encoded (`Keeps`). See below. |
 
 A page read through its file's directory is decoded only when the digest of its bytes is the published one, so the digest settles which bytes are decoded and X-1 is all that takes.
 The codec then owes one thing, that it reads back what the writer encoded, and nothing about any other bytes.
 Of that, Verus `event_page` proves the operation of each row, the document each put reads and the position.
-Still owed by the codec: Arrow's decoder over `ipc/canonical.rs`, and the value columns of `rtdb_columnar` that build and read a document's cells.
+Of a document's cells, `RTDB.Read.ValueColumns` proves the round trip one layout at a time, from the children's:
+
+| Layout | Decision | Law |
+| --- | --- | --- |
+| Struct | one child row for each row | Lean `field_reads` |
+| Dense union | `UnionPlaces::place`, in every writer of a stored union | Verus `a_union_row_reads_its_own_value` (VALUE-COLUMN-1), Lean `union_reads` |
+| List, map, set | offsets are the lengths before | Lean `list_length`, `list_reads` |
+| Run-end encoding | `RunEnds::{row, ends}` | Verus `a_row_reads_its_runs_value` (VALUE-COLUMN-2), Lean `runs_read` |
+
+By reading: `build_in` and `read_typed` recurse over the column type as these laws compose, a scalar builder appends one cell for each value and `read_scalar` takes the same Arrow type, a field absent from a document reads as null, and `same_representation` holds only of values that read alike.
+
+What is relied on of Arrow is `Keeps`, and it is these behaviours:
+
+- an array returns from `value`, `is_null`, `type_id`, `value_offset`, `value_offsets` and `values` what the buffers it was built from hold;
+- `get_physical_index` returns the first run that ends past the row (Kani checks this for two runs in `rtdb_columnar`'s `tests/proofs.rs`);
+- `ArrayDataBuilder::build` and `UnionArray::try_new` keep the buffers they are given, or refuse them;
+- the file decoder gives each field the nodes and buffers of its message in schema order, which is the order `ipc/canonical.rs` writes them in, and undoes the message's FlatBuffers framing.
+
+Run time catches part of this.
+The decoder refuses a buffer outside its body, buffers too short for their array, a null count that differs from its bitmap, list offsets that fall or leave their child, a union tag with no leg, a union offset past its leg, run ends that do not rise, and text that is not UTF-8.
+`read_selected` refuses a row past its array and an array of another type than its field's at every level.
+A wrong value of the right shape is not caught, so that part of `Keeps` rests on the tests that write and read pages.
 Two reads have no digest: a file opened without its published directory (`PageReader::open_layout`) and a Parquet file. Their bytes are the store's word (X-2), and a sealed object also authenticates them.
 
 `pages_cover_the_range` composes pages at one cut, given ranges that cover the read's.

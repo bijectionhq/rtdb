@@ -906,6 +906,7 @@ fn build_union(
     let ids = fields.iter().map(|(id, _)| id).collect::<Vec<_>>();
     let admissions = legs.iter().map(Admission::new).collect::<Vec<_>>();
     let mut children: Vec<Vec<&Value>> = legs.iter().map(|_| Vec::new()).collect();
+    let mut places = crate::UnionPlaces::new(legs.len());
     let mut union_builder = FundedUnionBuilder::dense(credit, fields.clone());
     for value in values.iter().map(Borrow::borrow) {
         let leg = if matches!(value, Value::Undefined) {
@@ -915,7 +916,7 @@ fn build_union(
                 Anomaly::from_code(crate::errors::UNION_VALUE, "Value has no matching union leg")
             })?
         };
-        let offset = i32::try_from(children[leg].len()).map_err(|_| {
+        let offset = places.place(leg).ok_or_else(|| {
             Anomaly::from_code(crate::errors::UNION_OFFSET_OVERFLOW, "Union child exceeds i32 offsets")
         })?;
         union_builder.append_dense(ids[leg], offset)?;
@@ -939,16 +940,11 @@ fn build_runs(
     memory: &Arc<MemoryBudget>,
 ) -> Result<FundedColumn> {
     let mut distinct = Vec::new();
-    let mut ends = Vec::new();
+    let mut runs = crate::RunEnds::new();
     for (index, value) in values.iter().map(Borrow::borrow).enumerate() {
-        if values
-            .get(index + 1)
-            .is_none_or(|next| !same_representation(value, next.borrow()))
-        {
-            distinct.push(value);
-            ends.push(index + 1);
-        }
+        if runs.row(index > 0 && same_representation(values[index - 1].borrow(), value)) { distinct.push(value); }
     }
+    let ends = runs.ends();
     let child = build_in(value_type, &distinct, check_precision, credit, memory)?;
     pack_funded_runs(to_field("", logical)?.data_type(), width, &ends, child, credit)
 }

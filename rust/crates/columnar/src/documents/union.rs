@@ -75,6 +75,7 @@ pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<
     }
 
     let mut picks = vec![Vec::new(); targets.len()];
+    let mut places = crate::UnionPlaces::new(targets.len());
     let mut tags = Vec::new();
     let mut offsets = Vec::new();
     if targets.len() > 1 {
@@ -92,7 +93,7 @@ pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<
         };
         if targets.len() > 1 {
             tags.push(target as i8);
-            offsets.push(i32::try_from(picks[target].len()).map_err(|_| overflow())?);
+            offsets.push(places.place(target).ok_or_else(overflow)?);
         }
         picks[target].push((source, offset));
     }
