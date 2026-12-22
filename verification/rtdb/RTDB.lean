@@ -95,6 +95,7 @@ import RTDB.Read.ReplicaPublication
 import RTDB.Read.ReadNode
 import RTDB.Read.ReturnedRegion
 import RTDB.Writer.RegionExposure
+import RTDB.System.RegionLoss
 import RTDB.Read.EraseRepair
 import RTDB.Read.DatedFile
 import RTDB.Read.FileReach
