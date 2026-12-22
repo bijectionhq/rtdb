@@ -7,9 +7,12 @@
 // Premises, each a named contract where the reply crosses the network (`log/src/seat.rs`): a verified acknowledgement ends
 // at the last row of its append; a definite refusal other than an equivocation stored nothing (`reply_of`); after a roll or
 // a resumption the history of the seat's segments ends at the settled end (Logkeeper `InstalledCut`, `LiveSettlement`).
-use crate::owed::{NoneOwed, Owed, OwedRows, Reply, replied, sent, settled};
-use crate::owned::OwnedHead;
-use crate::receipt_evidence::{CurrentReceipts, Prefix, Recorded};
+use crate::owed::{NoneOwedNow, Owed, OwedRows, Reply, replied, sent, settled};
+use crate::owned::HeadOwnedNow;
+use crate::receipt_evidence::{ReceiptsNow, Prefix, Recorded};
+use crate::coord::DatabaseId;
+use crate::cursor::Serving;
+use crate::line::Lsn;
 use vstd::prelude::*;
 
 verus! {
@@ -151,32 +154,32 @@ pub fn covered_prefix(seat: &OwedRows, head: u64, Ghost(w): Ghost<World>) -> (co
 }
 
 /// **The unfinished replay.** A new seat whose prefix is behind the predecessor's end forms no evidence.
-pub fn unfinished_replay_has_no_evidence(database: u128, end: u64, applied: u64)
+pub fn unfinished_replay_has_no_evidence(database: DatabaseId, end: u64, applied: u64)
     requires applied < end,
 {
-    let seat = OwedRows::opened(end);
+    let seat = OwedRows::opened(database, end);
     let owed = seat.lend(applied);
-    if let Some(head) = OwnedHead::judged(database, true) {
-        let token = CurrentReceipts::of_owner(&head, false, owed.as_ref(), Prefix::of(database, applied));
+    if let Some(head) = HeadOwnedNow::judged(database, true) {
+        let token = ReceiptsNow::of_owner(&head, None, owed.as_ref(), Prefix::of(database, Lsn(applied)));
         assert(token is None);
     }
 }
 
 /// **The reader's seat** never gives evidence by itself, whatever it applied.
-pub fn foreign_seat_has_no_evidence(database: u128, applied: u64) {
-    let seat = OwedRows::foreign();
+pub fn foreign_seat_has_no_evidence(database: DatabaseId, applied: u64) {
+    let seat = OwedRows::foreign(database);
     let owed = seat.lend(applied);
-    if let Some(head) = OwnedHead::judged(database, true) {
-        let token = CurrentReceipts::of_owner(&head, false, owed.as_ref(), Prefix::of(database, applied));
+    if let Some(head) = HeadOwnedNow::judged(database, true) {
+        let token = ReceiptsNow::of_owner(&head, None, owed.as_ref(), Prefix::of(database, Lsn(applied)));
         assert(token is None);
     }
 }
 
 /// **The lost append.** It ends the evidence at every position until a settled end, and then below that end.
-pub fn lost_append_has_no_evidence_until_it_is_applied(start: u64, end: u64, applied: u64)
+pub fn lost_append_has_no_evidence_until_it_is_applied(database: DatabaseId, start: u64, end: u64, applied: u64)
     requires applied < end,
 {
-    let mut seat = OwedRows::opened(start);
+    let mut seat = OwedRows::opened(database, start);
     seat.send();
     seat.reply(Reply::Lost);
     let lost = seat.none_above(u64::MAX);
@@ -186,49 +189,65 @@ pub fn lost_append_has_no_evidence_until_it_is_applied(start: u64, end: u64, app
     assert(!settled);
 }
 
-/// A receipt opens only for the owner of the head, only when it serves or its prefix is covered, and only with the
-/// evidence of the prefix it was read from: the same database at the same position. What opens is the receipt that was
-/// read.
-pub fn opened_receipt<T>(
-    head: &OwnedHead, serves: bool, owed: Option<&NoneOwed>, applied: Prefix, read: Prefix, receipt: T,
+/// A receipt opens only for the owner of the head, only when a writer serves that database or its prefix is covered, and
+/// only with the evidence of the prefix it was read from: the same database at the same position. What opens is the receipt
+/// that was read.
+pub(crate) fn opened_receipt<T>(
+    head: &HeadOwnedNow, serving: Option<&Serving>, owed: Option<&NoneOwedNow>, applied: Prefix, read: Prefix, receipt: T,
 ) -> (out: Option<T>)
     ensures
         out is Some ==> head.owner_of() == applied.database && read == applied
-            && (serves || (owed matches Some(word) && word.above() <= applied.applied)),
+            && ((serving matches Some(token) && token.won().answer().owner() == applied.database)
+                || (owed matches Some(word) && word.owner() == applied.database && word.above() <= applied.applied.0)),
         out matches Some(found) ==> found == receipt,
 {
     let recorded = Recorded::at(read, receipt);
-    match CurrentReceipts::of_owner(head, serves, owed, applied) {
+    match ReceiptsNow::of_owner(head, serving, owed, applied) {
         Some(current) => recorded.open(&current),
         None => None,
     }
 }
 
 /// A refresh that read the log past the prefix, or a register that settles another position, opens nothing.
-pub fn stale_prefix_opens_nothing(database: u128, end: u64, applied: u64)
+pub fn stale_prefix_opens_nothing(database: DatabaseId, end: u64, applied: u64)
     requires applied < end,
 {
-    let behind = CurrentReceipts::of_log(end, Prefix::of(database, applied));
-    let moved = CurrentReceipts::of_settled(end, Prefix::of(database, applied));
+    let behind = ReceiptsNow::of_log(Lsn(end), Prefix::of(database, Lsn(applied)));
+    let moved = ReceiptsNow::of_settled(Lsn(end), Prefix::of(database, Lsn(applied)));
     assert(behind is None && moved is None);
 }
 
 /// **Another database.** The owner of one database's head opens nothing read from another, at the same position too, and
 /// forms no evidence for the other.
-pub fn foreign_database_opens_nothing<T>(mine: u128, other: u128, applied: u64, receipt: T)
+pub(crate) fn foreign_database_opens_nothing<T>(
+    mine: DatabaseId, other: DatabaseId, serving: &Serving, applied: u64, receipt: T,
+)
     requires mine != other,
 {
-    let read = Prefix::of(other, applied);
-    let taken = Prefix::of(mine, applied);
+    let read = Prefix::of(other, Lsn(applied));
+    let taken = Prefix::of(mine, Lsn(applied));
     assert(read != taken);
-    if let Some(head) = OwnedHead::judged(mine, true) {
-        if let Some(current) = CurrentReceipts::of_owner(&head, true, None, taken) {
+    if let Some(head) = HeadOwnedNow::judged(mine, true) {
+        if let Some(current) = ReceiptsNow::of_owner(&head, Some(serving), None, taken) {
             let opened = Recorded::at(read, receipt).open(&current);
             assert(opened is None);
         }
-        let borrowed = CurrentReceipts::of_owner(&head, true, None, read);
+        let borrowed = ReceiptsNow::of_owner(&head, Some(serving), None, read);
         assert(borrowed is None);
     }
+}
+
+/// **Another database's writer.** Neither the token of a writer that serves one database nor the word of its seat is a
+/// ground for another database, though the head is owned.
+pub(crate) fn another_databases_writer_gives_no_ground(
+    head: &HeadOwnedNow, serving: &Serving, word: &NoneOwedNow, applied: Prefix,
+)
+    requires
+        serving.won().answer().owner() != applied.database,
+        word.owner() != applied.database,
+{
+    let taken = ReceiptsNow::of_owner(head, Some(serving), Some(word), applied);
+    assert(taken is None);
 }
 
 }

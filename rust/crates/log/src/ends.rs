@@ -2,16 +2,19 @@
 
 //! The two ends a writer's right to serve rests on, each still naming the evidence Logkeeper gave for it. The seat's log
 //! forms them and no caller can: a writer that claims a head passes the answer of a round, never a number. A segment id is
-//! the digest of its genesis, which names the database, so an end names its database too.
+//! the digest of its genesis, which names the database, so a settled end names its database by its segment. A fresh end
+//! also names it outright, because the evidence that a writer serves is compared with a prefix, and a prefix has no segment.
 
+use rtdb_value::coord::{DatabaseId, WriterEpoch};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The committed head one fresh round answered on this seat's own segment, with the epoch the seat writes it at. The log
-/// reached this head at this epoch for good. That no later epoch exists was true at the round only.
+/// The committed head of `database` that one fresh round answered on this seat's own segment, with the epoch the seat
+/// writes it at. The log reached this head at this epoch for good. That no later epoch exists was true at the round only.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct FreshEnd {
+    database: DatabaseId,
     segment: u128,
     epoch: u64,
     head: u64,
@@ -29,6 +32,7 @@ pub struct SettledEnd {
 #[cfg(verus_keep_ghost)]
 verus! {
     impl FreshEnd {
+        pub closed spec fn owner(self) -> DatabaseId { self.database }
         pub closed spec fn on(self) -> u128 { self.segment }
         pub closed spec fn tenure(self) -> u64 { self.epoch }
         pub closed spec fn at(self) -> u64 { self.head }
@@ -42,9 +46,16 @@ verus! {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl FreshEnd {
-    /// The answer of a fresh round on `segment`, written at `epoch`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.on() == segment, out.tenure() == epoch, out.at() == head))]
-    pub(crate) fn answered(segment: u128, epoch: u64, head: u64) -> Self { Self { segment, epoch, head } }
+    /// The answer of a fresh round on `segment` of `database`, written at `epoch`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out.owner() == database, out.on() == segment, out.tenure() == epoch.0, out.at() == head,
+    ))]
+    pub(crate) fn answered(database: DatabaseId, segment: u128, epoch: WriterEpoch, head: u64) -> Self {
+        Self { database, segment, epoch: epoch.0, head }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]
+    pub fn database(&self) -> DatabaseId { self.database }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.on()))]
     pub fn segment(&self) -> u128 { self.segment }

@@ -6,7 +6,12 @@ extern crate self as rtdb_tx;
 extern crate self as rtdb_log;
 
 #[path = "../../../rust/crates/value/src/coord/line.rs"]
-pub mod coord;
+mod line;
+#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+mod basis_cut;
+pub mod coord {
+    pub use crate::{basis_cut::{Cut, DatabaseId, TimedCut}, line::{Lsn, Version, WriterEpoch}};
+}
 #[path = "../../../rust/crates/fold-persisted/src/sections/catalog/cut.rs"]
 pub mod sections;
 #[path = "../../../rust/crates/log/src/segment_log/replay_order.rs"]

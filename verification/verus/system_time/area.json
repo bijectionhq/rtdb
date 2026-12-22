@@ -153,6 +153,7 @@
     "proof::cursor::Serving::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Serving::captures": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::ends::FreshEnd::answered": "rust/crates/log/src/ends.rs",
+    "proof::ends::FreshEnd::database": "rust/crates/log/src/ends.rs",
     "proof::ends::FreshEnd::segment": "rust/crates/log/src/ends.rs",
     "proof::ends::FreshEnd::epoch": "rust/crates/log/src/ends.rs",
     "proof::ends::FreshEnd::head": "rust/crates/log/src/ends.rs",

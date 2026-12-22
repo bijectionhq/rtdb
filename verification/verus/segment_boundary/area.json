@@ -31,8 +31,8 @@
     "rust/crates/fold-persisted/src/head.rs"
   ],
   "required_functions": {
-    "proof::coord::Version::tx_id": "rust/crates/value/src/position/key.rs",
-    "proof::coord::Version::transaction_key": "rust/crates/value/src/position/key.rs",
+    "proof::line::Version::tx_id": "rust/crates/value/src/position/key.rs",
+    "proof::line::Version::transaction_key": "rust/crates/value/src/position/key.rs",
     "proof::laws::transaction_key": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::installed_tail": "verification/verus/segment_boundary/laws.rs",
     "proof::selection::between": "rust/crates/log/src/seat/selection.rs",
@@ -157,6 +157,7 @@
     "proof::cursor::Serving::acknowledged": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Serving::replayed": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::ends::FreshEnd::answered": "rust/crates/log/src/ends.rs",
+    "proof::ends::FreshEnd::database": "rust/crates/log/src/ends.rs",
     "proof::ends::FreshEnd::segment": "rust/crates/log/src/ends.rs",
     "proof::ends::FreshEnd::epoch": "rust/crates/log/src/ends.rs",
     "proof::ends::FreshEnd::head": "rust/crates/log/src/ends.rs",

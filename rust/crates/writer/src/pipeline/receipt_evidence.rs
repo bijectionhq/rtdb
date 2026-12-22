@@ -3,7 +3,7 @@
 //! The evidence a recorded receipt answers with, and the receipt that waits for it.
 //!
 //! A receipt read from the applied prefix is the log's receipt only while no other row can undo, redact or lapse it
-//! unseen. [`CurrentReceipts`] says so for one applied position, on one of three grounds, and [`Recorded`] opens only with
+//! unseen. [`ReceiptsNow`] says so for one applied position, on one of three grounds, and [`Recorded`] opens only with
 //! the evidence of the position it was read at. The numbers are read at an async boundary, in `replay.rs` and `fresh.rs`,
 //! which say what each of them is. Verus area `receipt_evidence` proves the contracts here. Link area
 //! `receipt_evidence` binds the three guards to Lean `RTDB.System.Multi.SuccessionTokens`, whose `evidence_answer` says
@@ -12,7 +12,11 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_log::seat::{NoneOwed, OwnedHead};
+use logkeeper_contract::Lsn;
+use rtdb_log::seat::{HeadOwnedNow, NoneOwedNow};
+use rtdb_value::coord::DatabaseId;
+
+use super::writer::Serving;
 
 /// Whether a prefix applied through `applied` holds a log read to its end at `end`: Lean `SuccessionTokens.readsLog`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (end <= applied)))]
@@ -31,11 +35,12 @@ fn reads_owned(owner: bool, serves: bool, covered: bool) -> bool { owner && (ser
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 pub(crate) struct Prefix {
-    pub(super) database: u128,
-    pub(super) applied: u64,
+    pub(super) database: DatabaseId,
+    pub(super) applied: Lsn,
 }
 
-/// Evidence that a receipt in its prefix is the one the log gives. Only this file forms it.
+/// Evidence that a receipt in its prefix is the one the log gives. Only this file forms it. It is perishable
+/// (`dev/architecture/evidence.md`).
 ///
 /// It is true at the moment it was taken: when the lease was judged, or when the register or the log's end was read. It
 /// is not a lease, and nothing extends it. A request takes it after it arrived, so an answer it opens was the log's answer
@@ -45,7 +50,7 @@ pub(crate) struct Prefix {
 /// before the writer applied more opens nothing read after. A writer that sees its fence before it replies also withholds
 /// the answer (`Origin::send_live`).
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-pub(crate) struct CurrentReceipts {
+pub(crate) struct ReceiptsNow {
     prefix: Prefix,
 }
 
@@ -57,7 +62,7 @@ pub(crate) struct Recorded<T> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    impl CurrentReceipts {
+    impl ReceiptsNow {
         pub(super) closed spec fn prefix(self) -> Prefix { self.prefix }
     }
 
@@ -70,19 +75,19 @@ verus! {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Prefix {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.database == database, out.applied == applied))]
-    pub(super) fn of(database: u128, applied: u64) -> Self { Self { database, applied } }
+    pub(super) fn of(database: DatabaseId, applied: Lsn) -> Self { Self { database, applied } }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl CurrentReceipts {
+impl ReceiptsNow {
     /// The log was read to its end at `end`, on a segment no successor had fenced, and the prefix holds it all.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.is_some() == (end <= prefix.applied),
+            out.is_some() == (end.0 <= prefix.applied.0),
             out matches Some(current) ==> current.prefix() == prefix,
     ))]
-    pub(super) fn of_log(end: u64, prefix: Prefix) -> Option<Self> {
-        if reads_log(end, prefix.applied) { Some(Self { prefix }) } else { None }
+    pub(super) fn of_log(end: Lsn, prefix: Prefix) -> Option<Self> {
+        if reads_log(end.0, prefix.applied.0) { Some(Self { prefix }) } else { None }
     }
 
     /// The register settles the database at `through`, and the prefix is the one it settles.
@@ -91,23 +96,33 @@ impl CurrentReceipts {
             out.is_some() == (through == prefix.applied),
             out matches Some(current) ==> current.prefix() == prefix,
     ))]
-    pub(super) fn of_settled(through: u64, prefix: Prefix) -> Option<Self> {
-        if reads_settled(through, prefix.applied) { Some(Self { prefix }) } else { None }
+    pub(super) fn of_settled(through: Lsn, prefix: Prefix) -> Option<Self> {
+        if reads_settled(through.0, prefix.applied.0) { Some(Self { prefix }) } else { None }
     }
 
-    /// The lease or the register showed that the prefix's database is this seat's (`head`), and the seat serves or gave
-    /// its word that it owes no row above the prefix (`owed`).
+    /// The lease or the register showed that the prefix's database is this seat's (`head`), and a writer serves that
+    /// database (`serving`, the token it serves by) or the seat gave its word that it owes no row above the prefix (`owed`).
+    /// The token's segment is not compared: it names the one its round answered on, and the seat can roll off it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.is_some() == (head.owner_of() == prefix.database && (serves || (match owed {
-                Some(word) => word.above() <= prefix.applied,
+            out.is_some() == (head.owner_of() == prefix.database && ((match serving {
+                Some(token) => token.won().answer().owner() == prefix.database,
+                None => false,
+            }) || (match owed {
+                Some(word) => word.owner() == prefix.database && word.above() <= prefix.applied.0,
                 None => false,
             }))),
             out matches Some(current) ==> current.prefix() == prefix,
     ))]
-    pub(super) fn of_owner(head: &OwnedHead, serves: bool, owed: Option<&NoneOwed>, prefix: Prefix) -> Option<Self> {
+    pub(super) fn of_owner(
+        head: &HeadOwnedNow, serving: Option<&Serving>, owed: Option<&NoneOwedNow>, prefix: Prefix,
+    ) -> Option<Self> {
+        let serves = match serving {
+            Some(token) => token.database().same(prefix.database),
+            None => false,
+        };
         let covered = match owed {
-            Some(word) => word.within(prefix.applied),
+            Some(word) => word.within(prefix.database, prefix.applied.0),
             None => false,
         };
         if reads_owned(head.is_of(prefix.database), serves, covered) { Some(Self { prefix }) } else { None }
@@ -125,8 +140,8 @@ impl<T> Recorded<T> {
             out.is_some() == (self.prefix() == current.prefix()),
             out matches Some(receipt) ==> receipt == self.held(),
     ))]
-    pub(super) fn open(self, current: &CurrentReceipts) -> Option<T> {
-        if self.prefix.database == current.prefix.database && self.prefix.applied == current.prefix.applied {
+    pub(super) fn open(self, current: &ReceiptsNow) -> Option<T> {
+        if self.prefix.database.same(current.prefix.database) && self.prefix.applied.0 == current.prefix.applied.0 {
             Some(self.receipt)
         } else {
             None
@@ -136,12 +151,13 @@ impl<T> Recorded<T> {
 
 #[test]
 fn a_receipt_opens_only_with_the_evidence_of_its_own_prefix() {
-    let at = Prefix::of(1, 7);
-    assert!(CurrentReceipts::of_log(8, at).is_none());
-    assert!(CurrentReceipts::of_settled(8, at).is_none());
-    let current = CurrentReceipts::of_log(7, at).unwrap();
-    let later = CurrentReceipts::of_settled(8, Prefix::of(1, 8)).unwrap();
-    let other = CurrentReceipts::of_log(7, Prefix::of(2, 7)).unwrap();
+    let prefix = |database, applied| Prefix::of(DatabaseId([database; 16]), Lsn(applied));
+    let at = prefix(1, 7);
+    assert!(ReceiptsNow::of_log(Lsn(8), at).is_none());
+    assert!(ReceiptsNow::of_settled(Lsn(8), at).is_none());
+    let current = ReceiptsNow::of_log(Lsn(7), at).unwrap();
+    let later = ReceiptsNow::of_settled(Lsn(8), prefix(1, 8)).unwrap();
+    let other = ReceiptsNow::of_log(Lsn(7), prefix(2, 7)).unwrap();
     assert_eq!(Recorded::at(at, "receipt").open(&current), Some("receipt"));
     assert_eq!(Recorded::at(at, "receipt").open(&later), None);
     assert_eq!(Recorded::at(at, "receipt").open(&other), None, "another database at the same position");

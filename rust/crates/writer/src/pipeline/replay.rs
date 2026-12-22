@@ -11,13 +11,13 @@ use logkeeper_contract::{Head, Lsn};
 use rtdb_log::{DatabaseLog, segment_log::SegmentLog};
 use rtdb_unit_store::{IoClass, ReadContext};
 use rtdb_tx::replay::{Committed, ReplayError, SegmentStart};
-use rtdb_value::error::{Anomaly, ConflictKind, FaultKind, InterruptedKind, Kind, Result};
+use rtdb_value::{coord::DatabaseId, error::{Anomaly, ConflictKind, FaultKind, InterruptedKind, Kind, Result}};
 
-use super::{WriterCore, writer::{AcknowledgedEnd, Answer, Unsent}, receipt_evidence::{CurrentReceipts, Prefix, Recorded}, refresh::{AfterFailure, Refresh}, seat::Health};
+use super::{WriterCore, writer::{AcknowledgedEnd, Answer, Unsent}, receipt_evidence::{ReceiptsNow, Prefix, Recorded}, refresh::{AfterFailure, Refresh}, seat::Health};
 
 impl<T> Recorded<T> {
     /// The receipt with `current`, else a refusal that says nothing of what the key decided.
-    pub(super) fn answer(self, current: &CurrentReceipts) -> Result<T> {
+    pub(super) fn answer(self, current: &ReceiptsNow) -> Result<T> {
         self.open(current).ok_or_else(|| rtdb_log::no_writer().with_prior_use_unknown())
     }
 }
@@ -28,14 +28,14 @@ impl WriterCore {
         self.require_prefix().map(|state| self.prefix_at(state.head)).map_err(Anomaly::with_prior_use_unknown)
     }
 
-    fn prefix_at(&self, head: Lsn) -> Prefix { Prefix::of(self.options.database.as_u128(), head.0) }
+    fn prefix_at(&self, head: Lsn) -> Prefix { Prefix::of(DatabaseId::from_uuid(self.options.database), head) }
 
     pub async fn refresh(&mut self) -> Result<()> {
         self.refresh_as(Refresh::Read).await.map(drop)
     }
 
     /// A current refresh is evidence by itself: it read the whole log and no successor holds it.
-    pub(super) async fn refresh_receipts(&mut self) -> Result<CurrentReceipts> {
+    pub(super) async fn refresh_receipts(&mut self) -> Result<ReceiptsNow> {
         let current = self.refresh_as(Refresh::Current).await.map_err(Anomaly::with_prior_use_unknown)?;
         current.ok_or_else(|| rtdb_log::no_writer().with_prior_use_unknown())
     }
@@ -52,13 +52,13 @@ impl WriterCore {
     }
 
     /// The same refresh, with its evidence for a receipt recorded before the write. `None` once the writer was fenced.
-    pub(super) async fn refresh_write_receipts(&mut self) -> Result<Option<CurrentReceipts>> {
+    pub(super) async fn refresh_write_receipts(&mut self) -> Result<Option<ReceiptsNow>> {
         self.refresh_as(Refresh::Write).await
     }
 
     /// Refreshes the prefix, and answers the evidence the refresh gives for a receipt in it: a log read to its end, a
     /// register that settles this root, or a register that still names the serving writer's own empty segment.
-    async fn refresh_as(&mut self, purpose: Refresh) -> Result<Option<CurrentReceipts>> {
+    async fn refresh_as(&mut self, purpose: Refresh) -> Result<Option<ReceiptsNow>> {
         Box::pin(async move {
         let Some(purpose) = purpose.start(self.seat.phase.serving().is_some(), self.seat.phase.recovering()) else {
             return Err(rtdb_log::no_writer());
@@ -73,7 +73,7 @@ impl WriterCore {
             return Ok(current);
         }
         let current = match self.replay(None).await {
-            Ok(end) => CurrentReceipts::of_log(end.0, self.prefix_at(self.require_prefix()?.head)),
+            Ok(end) => ReceiptsNow::of_log(end, self.prefix_at(self.require_prefix()?.head)),
             Err(error) => {
                 let fenced = error.is(&Kind::Conflict(ConflictKind::Fenced));
                 let applied = self.seat.phase.prefix().map(|state| state.head.0);
@@ -93,8 +93,8 @@ impl WriterCore {
                         None
                     }
                     // The register names this serving writer's own segment.
-                    Ok(head) => applied.and_then(|applied| CurrentReceipts::of_owner(
-                        &head, self.seat.phase.serving().is_some(), None, self.prefix_at(Lsn(applied)),
+                    Ok(head) => applied.and_then(|applied| ReceiptsNow::of_owner(
+                        &head, self.seat.phase.serving_token(), None, self.prefix_at(Lsn(applied)),
                     )),
                 }
             }
@@ -125,7 +125,7 @@ impl WriterCore {
     ///
     /// A seat that owes only a control row could answer too. It does not: the seat sees sealed frames, the kind it counts
     /// (`AppendKind::Other`) also covers erases and restores, and a control row can raise the retry floor.
-    pub(super) async fn current_receipts(&self) -> Result<CurrentReceipts> {
+    pub(super) async fn current_receipts(&self) -> Result<ReceiptsNow> {
         async {
             let state = self.require_prefix()?;
             let prefix = self.prefix_at(state.head);
@@ -133,27 +133,27 @@ impl WriterCore {
             let Some(seat) = self.db_log.seat() else {
                 return if writes { Err(rtdb_log::no_writer()) } else { self.opened_root_receipts().await };
             };
-            let serves = self.seat.phase.serving().is_some();
-            let owed = if serves { None } else { seat.writer.owes_no_row_above(state.head) };
-            let ends_here = !serves && owed.is_none() && state.verify_unchanged_head(&self.db_log).await?;
+            let serving = self.seat.phase.serving_token();
+            let owed = if serving.is_some() { None } else { seat.writer.owes_no_row_above(state.head) };
+            let ends_here = serving.is_none() && owed.is_none() && state.verify_unchanged_head(&self.db_log).await?;
             let head = if writes {
                 seat.owned_head().await.map_err(rtdb_log::log_error)?.ok_or_else(rtdb_log::no_writer)?
             } else {
                 self.unsucceeded_head(seat).await?
             };
             let current = if ends_here {
-                CurrentReceipts::of_log(state.head.0, prefix)
+                ReceiptsNow::of_log(state.head, prefix)
             } else {
-                CurrentReceipts::of_owner(&head, serves, owed.as_ref(), prefix)
+                ReceiptsNow::of_owner(&head, serving, owed.as_ref(), prefix)
             };
             current.ok_or_else(rtdb_log::no_writer)
         }.await.map_err(Anomaly::with_prior_use_unknown)
     }
 
     /// The evidence a serving writer holds under its head lease, with no round.
-    pub(super) fn leased_receipts(&self) -> Option<CurrentReceipts> {
-        self.seat.phase.serving()?;
-        CurrentReceipts::of_owner(&self.db_log.seat()?.leased_head()?, true, None, self.applied_prefix().ok()?)
+    pub(super) fn leased_receipts(&self) -> Option<ReceiptsNow> {
+        let serving = self.seat.phase.serving_token()?;
+        ReceiptsNow::of_owner(&self.db_log.seat()?.leased_head()?, Some(serving), None, self.applied_prefix().ok()?)
     }
 
     /// A refusal of a write whose key was missed in the prefix `missed`. It says that the write was not applied, which is
@@ -194,7 +194,7 @@ impl WriterCore {
         self.unsucceeded_head(seat).await.map(drop)
     }
 
-    async fn unsucceeded_head(&self, seat: &rtdb_log::segment_log::SeatedLog) -> Result<rtdb_log::seat::OwnedHead> {
+    async fn unsucceeded_head(&self, seat: &rtdb_log::segment_log::SeatedLog) -> Result<rtdb_log::seat::HeadOwnedNow> {
         seat.holds_segment(seat.stand().segment.id).await.map_err(rtdb_log::log_anomaly)?.ok_or_else(rtdb_log::no_writer)
     }
 
@@ -205,7 +205,7 @@ impl WriterCore {
     /// it: a move keeps the image and an end keeps the root and the position. A wake that appended nothing and parked
     /// again can name another image at the same position, and that image folds the same log. A receipt changes only by a
     /// row above the position.
-    async fn opened_root_receipts(&self) -> Result<CurrentReceipts> {
+    async fn opened_root_receipts(&self) -> Result<ReceiptsNow> {
         let (Some(register), Some(state)) = (&self.seat.register, self.seat.phase.prefix()) else {
             return Err(rtdb_log::no_writer());
         };
@@ -214,7 +214,7 @@ impl WriterCore {
             Head::End { end, .. } => end,
             Head::Hot { .. } => return Err(rtdb_log::no_writer()),
         };
-        CurrentReceipts::of_settled(through.0, self.prefix_at(state.head)).ok_or_else(rtdb_log::no_writer)
+        ReceiptsNow::of_settled(through, self.prefix_at(state.head)).ok_or_else(rtdb_log::no_writer)
     }
 
     pub(super) async fn catch_up(&mut self, end: Lsn) -> Result<()> {

@@ -2,6 +2,17 @@
 
 extern crate self as rtdb_tx;
 extern crate self as rtdb_log;
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+mod timestamp;
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+mod line;
+#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+mod cut;
+pub mod coord {
+    pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::{Lsn, Version, WriterEpoch}};
+}
 
 mod ack;
 #[path = "../../../rust/crates/fold-core/src/intake.rs"]

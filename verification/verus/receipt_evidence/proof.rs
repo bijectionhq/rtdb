@@ -1,6 +1,36 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as logkeeper_contract;
 extern crate self as rtdb_log;
+extern crate self as rtdb_tx;
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+mod timestamp;
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+mod line;
+#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+mod cut;
+pub mod coord {
+    pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::{Version, WriterEpoch}};
+}
+pub use line::Lsn;
+
+// The serving token, down to the round and the replay that form it.
+#[path = "../../../rust/crates/log/src/ends.rs"]
+pub mod ends;
+#[path = "../../../rust/crates/log/src/segment_log/replay_order.rs"]
+mod replay_order;
+#[path = "../../../rust/crates/tx/src/replay/visit.rs"]
+mod visit;
+pub mod replay {
+    pub use crate::visit::Replayed;
+}
+#[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"]
+mod cursor;
+mod writer {
+    pub(crate) use crate::cursor::Serving;
+}
 
 #[path = "../../../rust/crates/log/src/seat/owed.rs"]
 mod owed;
@@ -9,7 +39,7 @@ mod owed;
 mod owned;
 
 pub mod seat {
-    pub use crate::{owed::NoneOwed, owned::OwnedHead};
+    pub use crate::{owed::NoneOwedNow, owned::HeadOwnedNow};
 }
 
 #[path = "../../../rust/crates/writer/src/pipeline/receipt_evidence.rs"]

@@ -20,7 +20,7 @@ use rtdb_history::frame_header::{
     HeaderInput, RestoredRecordOpening,
 };
 use rtdb_history::writer_evidence::VerifiedSeal;
-use rtdb_value::{coord::WriterEpoch, error::{Anomaly, AnomalyCategory, FaultKind, Kind, Result}};
+use rtdb_value::{coord::{DatabaseId, WriterEpoch}, error::{Anomaly, AnomalyCategory, FaultKind, Kind, Result}};
 use uuid::Uuid;
 
 use crate::append_capacity::AppendKind;
@@ -250,6 +250,9 @@ pub struct SeatedLog {
 }
 
 impl SeatedLog {
+    /// The database whose log this seat writes.
+    pub fn database_id(&self) -> DatabaseId { DatabaseId::from_uuid(self.log.database()) }
+
     /// The segment this writer alone appends to.
     pub fn segment(&self) -> SegmentRef { self.writer.segment() }
 
@@ -349,10 +352,10 @@ impl SeatedLog {
     }
 
     /// This writer's ownership of the head under its lease, with no round.
-    pub fn leased_head(&self) -> Option<crate::seat::OwnedHead> { self.judged_head(self.has_head_lease()) }
+    pub fn leased_head(&self) -> Option<crate::seat::HeadOwnedNow> { self.judged_head(self.has_head_lease()) }
 
     /// This writer's ownership of the head, under its lease or by one read of the register ([`Self::head_epoch`]).
-    pub async fn owned_head(&self) -> logkeeper_contract::ReadResult<Option<crate::seat::OwnedHead>> {
+    pub async fn owned_head(&self) -> logkeeper_contract::ReadResult<Option<crate::seat::HeadOwnedNow>> {
         let (_, owns) = self.head_epoch().await?;
         Ok(self.judged_head(owns))
     }
@@ -360,13 +363,13 @@ impl SeatedLog {
     /// Whether the register still names `segment`, one of this seat's own, read afresh. No successor has sealed over it.
     pub async fn holds_segment(
         &self, segment: logkeeper_contract::SegmentId,
-    ) -> logkeeper_contract::ReadResult<Option<crate::seat::OwnedHead>> {
+    ) -> logkeeper_contract::ReadResult<Option<crate::seat::HeadOwnedNow>> {
         let head = self.log.head().await?;
         Ok(self.judged_head(matches!(head.value, logkeeper_contract::Head::Hot { segment: named, .. } if named == segment)))
     }
 
-    fn judged_head(&self, owns: bool) -> Option<crate::seat::OwnedHead> {
-        crate::seat::OwnedHead::judged(self.log.database().as_u128(), owns)
+    fn judged_head(&self, owns: bool) -> Option<crate::seat::HeadOwnedNow> {
+        crate::seat::HeadOwnedNow::judged(self.database_id(), owns)
     }
 
     /// Whether `observed` names this seated writer's exact active segment and tenure.
@@ -837,7 +840,7 @@ impl SegmentLog {
                     return Ok(FreshHead::Uncommitted);
                 }
                 Ok(FreshHead::Held {
-                    end: crate::ends::FreshEnd::answered(own.segment.id.0, seat.epoch.0, query.target.0),
+                    end: crate::ends::FreshEnd::answered(seat.database_id(), own.segment.id.0, seat.epoch, query.target.0),
                     last_masking: query.last_masking.min(query.target),
                 })
             }

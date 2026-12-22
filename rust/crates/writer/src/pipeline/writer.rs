@@ -80,7 +80,7 @@ use crate::speculation::{DecisionSnapshot, PreResolved, SnapshotMark, Speculatio
 use crate::publication::PublicationAdmission;
 use rtdb_typed::submit::Decided;
 use super::adapter_submit::not_seat;
-use super::receipt_evidence::{CurrentReceipts, Recorded};
+use super::receipt_evidence::{ReceiptsNow, Recorded};
 use rtdb_tx::adapter::{AdapterSubmitOptions, SubmitScope};
 
 use super::log_pressure::{Relief, ReliefSchedule};
@@ -3630,7 +3630,7 @@ fn refuse_claimed_records(entry: &rtdb_history::Entry) -> Result<()> {
 impl WriteView<'_> {
     /// The receipt recorded under `namespace`, or its proved absence, both under the evidence `current`.
     pub(crate) async fn original_receipt(
-        &self, current: &CurrentReceipts, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&LabelScope>,
+        &self, current: &ReceiptsNow, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&LabelScope>,
     ) -> Result<Option<Receipt>> {
         let Some(receipt) = self.recorded_original(current, key, namespace, anchor).await? else { return Ok(None) };
         let scope = WriteAuthority { labels, receipt_namespace: namespace };
@@ -3640,7 +3640,7 @@ impl WriteView<'_> {
     /// The receipt that the history lost along `chain` recorded under `namespace` and this database inherited, or `None`
     /// when the surviving history holds none. A receipt this database cannot place on that history is refused.
     pub(crate) async fn inherited_receipt(
-        &self, current: &CurrentReceipts, chain: &rtdb_log::lost_end::LossChain, key: &rtdb_value::retry_identity::RetryIdentity,
+        &self, current: &ReceiptsNow, chain: &rtdb_log::lost_end::LossChain, key: &rtdb_value::retry_identity::RetryIdentity,
         namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&LabelScope>,
     ) -> Result<Option<Receipt>> {
         let unplaced = |detail| Anomaly::from_code(
@@ -3663,7 +3663,7 @@ impl WriteView<'_> {
     }
 
     async fn recorded_original(
-        &self, current: &CurrentReceipts, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place,
+        &self, current: &ReceiptsNow, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place,
     ) -> Result<Option<Receipt>> {
         let applied = self.database.applied_prefix()?;
         let (found, _) = self.durable_lookup(BTreeSet::new(), |state, set| state.original_receipt(set, key, namespace, anchor)).await?;

@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::publication::{Directory, ReleaseSlot, permits, release_refusal};
 
-use super::super::{flush::Publication, receipt_evidence::{CurrentReceipts, Recorded}};
+use super::super::{flush::Publication, receipt_evidence::{ReceiptsNow, Recorded}};
 use super::{Anomaly, ConflictKind, DecisionVisibility, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, no_writer};
 
 /// Passive page allocation during one ordered edit of the staging root.
@@ -505,7 +505,7 @@ impl WriterCore {
 
     async fn refresh_publication(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
-    ) -> Result<Option<CurrentReceipts>> {
+    ) -> Result<Option<ReceiptsNow>> {
         let current = self.refresh_write_receipts().await?;
         if !(16..=64).contains(&id.key.as_bytes().len()) {
             return Err(Anomaly::from_code(rtdb_tx::errors::INVALID_IDEMPOTENCY_KEY, "A publication key must contain 16 to 64 bytes"));

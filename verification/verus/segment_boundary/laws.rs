@@ -1,5 +1,5 @@
 use crate::boundary::{AdvanceError, BatchClock, BatchOrder, stage};
-use crate::coord::{Lsn, Version};
+use crate::coord::{DatabaseId, Lsn, Version, WriterEpoch};
 use crate::cut::{classify, opens, BoundaryError, CutReplay, FrameSegment, Misplaced, SegmentOpening};
 use crate::diagnostics::Diagnostics;
 use crate::position::{TransactionKey, TxId};
@@ -876,8 +876,8 @@ pub fn opening(flushed: Option<TransactionKey>, end: Lsn, root: Version, frame: 
 // lies beyond the head: the cursor resumes at h + 1, and when the seat's fresh segment continues there, the boundary
 // cut it owes is placed at h and is the successor's first record.
 pub fn succession(
-    acknowledged: u64, installed: Option<SettledEnd>, segment: u128, head: u64, writer_epoch: u64, fenced: u64,
-    replayed: Replayed, own_replayed: Replayed, start: crate::cursor::Opening,
+    acknowledged: u64, installed: Option<SettledEnd>, database: DatabaseId, segment: u128, head: u64, writer_epoch: u64,
+    fenced: u64, replayed: Replayed, own_replayed: Replayed, start: crate::cursor::Opening,
     current: u64, applied: crate::basis_head::AppliedBasis, recorded: Option<crate::scoped_head::RecordedCut>,
     base: Lsn, live: crate::live::Boundary,
 )
@@ -901,7 +901,7 @@ pub fn succession(
         }
     }
     // Both claims name the same fresh round. A head below the end the predecessor was sealed at forms none.
-    let round = FreshEnd::answered(segment, writer_epoch, head);
+    let round = FreshEnd::answered(database, segment, WriterEpoch(writer_epoch), head);
     let (claim, own) = match (
         crate::cursor::claimed(writer_epoch, Some(round), fenced),
         crate::cursor::claimed(writer_epoch, Some(round), fenced),

@@ -4,6 +4,7 @@
 
 use crate::chain::legal;
 use crate::cursor;
+use crate::coord::{DatabaseId, WriterEpoch};
 use crate::ends::{FreshEnd, SettledEnd};
 use crate::replay::Replayed;
 use crate::visit::Visited;
@@ -388,7 +389,7 @@ fn resume(world: World, installed: bool) -> (out: World)
 {
     hide(shows);
     proof { reveal(World::sound); }
-    let claim = cursor::claimed(world.epoch, Some(FreshEnd::answered(0, world.epoch, world.end)), world.covered);
+    let claim = cursor::claimed(world.epoch, Some(FreshEnd::answered(DatabaseId([0; 16]), 0, WriterEpoch(world.epoch), world.end)), world.covered);
     assert(claim is Some);
     let Some(claim) = claim else { return world; };
     let kept = cursor::kept(claim, world.acknowledged, if installed { Some(SettledEnd::settled(0, world.end)) } else { None });

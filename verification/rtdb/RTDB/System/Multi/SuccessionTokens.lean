@@ -24,7 +24,7 @@ The definitions here restate their Verus contracts. Link area `writer_recovery` 
 In production the claim and the settlement are the log's own answers (`log/src/ends.rs`), which no caller can form. The
 model keeps their numbers. That the fresh head is the end of the log (`whole`) stays a premise where it is used.
 
-The second half is the evidence `CurrentReceipts` (`writer/src/pipeline/receipt_evidence.rs`), which every stored
+The second half is the evidence `ReceiptsNow` (`writer/src/pipeline/receipt_evidence.rs`), which every stored
 receipt needs to answer. `Evidence` has its three grounds, and `evidence_answer` says what each gives. A `Seat` is one
 log, the epoch its register names, and how far one writer sent and applied. A retry reads the writer's applied prefix,
 which is a `Logkeeper.Fold` read at a cut, and the check reads the register afterwards.
@@ -669,7 +669,7 @@ theorem serving_answer (step : M → E → M) (init : M) (look : M → A) (unkno
   · exact .inl (all.trans ((congrArg some same).trans mine.symm))
   · exact .inr ⟨_, all, lapsed⟩
 
-/-- The three grounds of `CurrentReceipts`, each with what its numbers are. `ends` and `whole` say who read them,
+/-- The three grounds of `ReceiptsNow`, each with what its numbers are. `ends` and `whole` say who read them,
 `leased` is the clocks, `tracks` the seat's counts, and `owes` the rows a serving writer has not applied. -/
 inductive Evidence (me : Nat) (s : Seat E) (burst : E → Prop) : Prop where
   | read (ending : Nat) (ends : ending = s.log.length) (within : s.applied ≤ s.log.length)

@@ -9,6 +9,7 @@
 
 use rtdb_log::ends::{FreshEnd, SettledEnd};
 use rtdb_tx::replay::Replayed;
+use rtdb_value::coord::DatabaseId;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -65,7 +66,7 @@ pub(crate) struct Opening {
 /// That the log reached this head at this epoch stays true. That the epoch is the newest was true when the round was
 /// answered, and a successor can end it at any moment, so a claim is never present authority. Each use asks again: the seat
 /// starts a writer only at an epoch it never served (`SeatEpochs::occupy`), the keepers refuse an append on a segment a
-/// successor fenced, a receipt answers a retry only with `CurrentReceipts`, and the register refuses an edit under an older
+/// successor fenced, a receipt answers a retry only with `ReceiptsNow`, and the register refuses an edit under an older
 /// epoch.
 pub(crate) struct Claim {
     round: FreshEnd,
@@ -277,7 +278,11 @@ impl Serving {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.won().authority()))]
     pub(crate) fn epoch(&self) -> u64 { self.claim.round.epoch() }
 
-    /// The segment the claim's round answered on, whose id names the database.
+    /// The database whose log the claim's round answered for.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.won().answer().owner()))]
+    pub(crate) fn database(&self) -> DatabaseId { self.claim.round.database() }
+
+    /// The segment the claim's round answered on.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.won().answer().on()))]
     pub(crate) fn segment(&self) -> u128 { self.claim.round.segment() }
 

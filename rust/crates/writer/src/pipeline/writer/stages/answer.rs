@@ -12,7 +12,7 @@ use logkeeper_contract::Lsn;
 use rtdb_tx::transact::Receipt;
 use rtdb_value::coord::{Cut, Version};
 #[cfg(not(verus_keep_ghost))]
-use crate::pipeline::receipt_evidence::{CurrentReceipts, Recorded};
+use crate::pipeline::receipt_evidence::{ReceiptsNow, Recorded};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -124,13 +124,13 @@ impl std::ops::Deref for Answer {
 /// Verus area `receipt_evidence` proves when the evidence opens a stored receipt. The type checker alone carries it here.
 #[cfg(not(verus_keep_ghost))]
 impl Answer {
-    pub(in crate::pipeline) fn recorded(stored: Recorded<Receipt>, current: &CurrentReceipts) -> rtdb_value::error::Result<Self> {
+    pub(in crate::pipeline) fn recorded(stored: Recorded<Receipt>, current: &ReceiptsNow) -> rtdb_value::error::Result<Self> {
         stored.answer(current).map(Self)
     }
 
     /// The stored receipt of the same request, or the one another request left under its key.
     pub(in crate::pipeline) fn retried(
-        stored: Recorded<rtdb_tx::transact::RetryVerdict>, current: &CurrentReceipts,
+        stored: Recorded<rtdb_tx::transact::RetryVerdict>, current: &ReceiptsNow,
     ) -> rtdb_value::error::Result<Result<Self, Receipt>> {
         use rtdb_tx::transact::RetryVerdict;
         Ok(match stored.answer(current)? {

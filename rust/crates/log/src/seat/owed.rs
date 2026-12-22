@@ -8,6 +8,7 @@
 //! nothing above a position has no row there. Link area `receipt_evidence` binds [`owes_none`] to Lean
 //! `RTDB.System.Multi.SuccessionTokens.owesNone`.
 
+use rtdb_value::coord::DatabaseId;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -24,6 +25,8 @@ pub(super) enum Reply {
 
 /// The rows of one seat above the prefix it was opened on.
 pub(super) struct OwedRows {
+    /// The database whose log the seat's segments hold.
+    database: DatabaseId,
     /// No row of a settled append, and none below the seat's first segment, lies above this position.
     stored: u64,
     /// Appends sent whose reply is not judged.
@@ -32,17 +35,19 @@ pub(super) struct OwedRows {
     unsettled: bool,
 }
 
-/// A seat's word that no row it owes lies above `through`. Only [`OwedRows::lend`] forms it. It holds until the seat sends
-/// again, so it is used for the request it was taken for and is not `Clone`.
+/// The word of a seat of `database` that no row it owes lies above `through`. Only [`OwedRows::lend`] forms it. It holds
+/// until the seat sends again, so it is used for the request it was taken for and is not `Clone`.
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-pub struct NoneOwed {
+pub struct NoneOwedNow {
+    database: DatabaseId,
     through: u64,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
-impl NoneOwed {
+impl NoneOwedNow {
+    pub closed spec fn owner(self) -> DatabaseId { self.database }
     pub closed spec fn above(self) -> u64 { self.through }
 }
 
@@ -50,6 +55,7 @@ impl NoneOwed {
 pub(super) type Owed = (u64, u64, bool);
 
 impl OwedRows {
+    pub(super) closed spec fn owner(self) -> DatabaseId { self.database }
     pub(super) closed spec fn owed(self) -> Owed { (self.stored, self.sending, self.unsettled) }
 }
 
@@ -85,17 +91,23 @@ fn owes_none(stored: u64, sending: u64, unsettled: bool, head: u64) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl OwedRows {
-    /// A writer's seat whose first segment continues a predecessor that ends at `end`. A prefix that has not reached
-    /// `end` misses rows this seat never sent.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.owed() == (end, 0u64, false)))]
-    pub(super) fn opened(end: u64) -> Self { Self { stored: end, sending: 0, unsettled: false } }
+    /// A writer's seat of `database` whose first segment continues a predecessor that ends at `end`. A prefix that has not
+    /// reached `end` misses rows this seat never sent.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.owner() == database, out.owed() == (end, 0u64, false)))]
+    pub(super) fn opened(database: DatabaseId, end: u64) -> Self {
+        Self { database, stored: end, sending: 0, unsettled: false }
+    }
 
     /// A seat with no capability. Another writer may extend its segment, so it can never say what it does not owe.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.owed() == (0u64, 0u64, true)))]
-    pub(super) fn foreign() -> Self { Self { stored: 0, sending: 0, unsettled: true } }
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.owner() == database, out.owed() == (0u64, 0u64, true)))]
+    pub(super) fn foreign(database: DatabaseId) -> Self {
+        Self { database, stored: 0, sending: 0, unsettled: true }
+    }
 
     /// Counts an append before its frames leave.
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(self).owed() == sent(old(self).owed())))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        final(self).owner() == old(self).owner(), final(self).owed() == sent(old(self).owed()),
+    ))]
     pub(super) fn send(&mut self) {
         match self.sending.checked_add(1) {
             Some(more) => self.sending = more,
@@ -104,7 +116,9 @@ impl OwedRows {
     }
 
     /// Judges one counted append.
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(self).owed() == replied(old(self).owed(), reply)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        final(self).owner() == old(self).owner(), final(self).owed() == replied(old(self).owed(), reply),
+    ))]
     pub(super) fn reply(&mut self, reply: Reply) {
         if self.sending == 0 {
             self.unsettled = true;
@@ -122,7 +136,9 @@ impl OwedRows {
 
     /// A roll or a resumption settled every append of the seat: the history it continues ends at `end`. The caller holds
     /// the capability exclusively, so no append is in flight.
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(self).owed() == settled(old(self).owed(), end)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        final(self).owner() == old(self).owner(), final(self).owed() == settled(old(self).owed(), end),
+    ))]
     pub(super) fn settle(&mut self, end: u64) {
         if self.stored < end { self.stored = end; }
         self.sending = 0;
@@ -141,23 +157,25 @@ impl OwedRows {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.is_some() == (!self.owed().2 && self.owed().1 == 0 && self.owed().0 <= head),
-            out matches Some(word) ==> word.above() == head,
+            out matches Some(word) ==> word.owner() == self.owner() && word.above() == head,
     ))]
-    pub(super) fn lend(&self, head: u64) -> Option<NoneOwed> {
-        if self.none_above(head) { Some(NoneOwed { through: head }) } else { None }
+    pub(super) fn lend(&self, head: u64) -> Option<NoneOwedNow> {
+        if self.none_above(head) { Some(NoneOwedNow { database: self.database, through: head }) } else { None }
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl NoneOwed {
-    /// Whether the prefix applied through `applied` holds every row the seat owed.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.above() <= applied)))]
-    pub fn within(&self, applied: u64) -> bool { self.through <= applied }
+impl NoneOwedNow {
+    /// Whether the prefix of `database` applied through `applied` holds every row the seat owed.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.owner() == database && self.above() <= applied)))]
+    pub fn within(&self, database: DatabaseId, applied: u64) -> bool {
+        self.database.same(database) && self.through <= applied
+    }
 }
 
 #[test]
 fn a_seat_owes_its_predecessor_every_append_in_flight_and_every_lost_one() {
-    let mut owed = OwedRows::opened(7);
+    let mut owed = OwedRows::opened(DatabaseId([1; 16]), 7);
     assert!(!owed.none_above(6), "an unfinished replay misses the predecessor's rows");
     assert!(owed.none_above(7));
 
@@ -179,5 +197,14 @@ fn a_seat_owes_its_predecessor_every_append_in_flight_and_every_lost_one() {
 
 #[test]
 fn a_seat_that_does_not_write_its_segment_always_owes() {
-    assert!(!OwedRows::foreign().none_above(u64::MAX));
+    assert!(!OwedRows::foreign(DatabaseId([1; 16])).none_above(u64::MAX));
+}
+
+#[test]
+fn a_seats_word_covers_only_a_prefix_of_its_own_database() {
+    let (own, other) = (DatabaseId([1; 16]), DatabaseId([2; 16]));
+    let word = OwedRows::opened(own, 7).lend(7).unwrap();
+    assert!(word.within(own, 7));
+    assert!(!word.within(own, 6));
+    assert!(!word.within(other, 7), "another database at the same position");
 }

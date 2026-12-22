@@ -653,7 +653,7 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
 pub struct ReceiptDirectory {
     reader: WriterCore,
     position: u64,
-    current: crate::pipeline::receipt_evidence::CurrentReceipts,
+    current: crate::pipeline::receipt_evidence::ReceiptsNow,
 }
 
 impl ReceiptDirectory {

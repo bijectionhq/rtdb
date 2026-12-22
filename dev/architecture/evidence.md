@@ -61,6 +61,23 @@ Every stage carries the whole `Settled`, so a stage cannot name another database
 The pack evidence names the segment it was kept for, and `Due` names the segment it was decided on, so a roll between the two cannot match them wrongly.
 `Settled` names no segment: the positions of a log continue over a roll, and one group can lie on both sides of it.
 
+## A stored receipt
+
+| Type | Made by | Kind | Taken by |
+| --- | --- | --- | --- |
+| `rtdb_log::ends::FreshEnd` | `FreshEnd::answered`, by one register round | permanent | `cursor::claimed` |
+| `rtdb_log::ends::SettledEnd` | `SettledEnd::settled`, by a quorum round or a roll | permanent; its segment names its database | `cursor::kept` |
+| `cursor::Serving` | `Kept::serving` | perishable, held only by the seat's serving mode | `ReceiptsNow::of_owner` |
+| `rtdb_log::seat::HeadOwnedNow` | `HeadOwnedNow::judged`, by the lease or one register read | perishable | `ReceiptsNow::of_owner` |
+| `rtdb_log::seat::NoneOwedNow` | `OwedRows::lend` | perishable | `ReceiptsNow::of_owner` |
+| `receipt_evidence::ReceiptsNow` | `of_log`, `of_settled`, `of_owner` | perishable | `Recorded::open`, which compares the whole prefix |
+| `receipt_evidence::Recorded` | `Recorded::at` | permanent; it names what was read and proves nothing alone | `Recorded::open` |
+
+`ReceiptsNow::of_owner` compares the database of each value with the database of the prefix.
+It does not compare the segment of `Serving`: the token keeps the segment of its opening round, and the seat can roll off that segment while it serves.
+
+## Premises
+
 These parts are premises that the contracts do not check:
 
 - `publish_order::owned` takes two booleans from its caller: that the sending seat is the current one, and that it still holds the packets settled.

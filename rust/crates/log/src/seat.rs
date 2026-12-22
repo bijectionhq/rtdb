@@ -27,7 +27,7 @@ mod owned;
 mod selection;
 
 use owed::{OwedRows, Reply};
-pub use {owed::NoneOwed, owned::OwnedHead};
+pub use {owed::NoneOwedNow, owned::HeadOwnedNow};
 
 /// The physical segment installed by the seal, as opened to the seat's registrar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -467,9 +467,10 @@ impl Seat {
     ) -> Self {
         let installed_head = writer.as_ref().map(|writer| writer.installed_head().clone());
         let withdrawn = Arc::new(AtomicBool::new(writer.is_none()));
+        let database = DatabaseId::from_uuid(crate::log_address::database(segment.db()));
         let owed = match &writer {
-            Some(_) => OwedRows::opened(segment.genesis.predecessor_end().0),
-            None => OwedRows::foreign(),
+            Some(_) => OwedRows::opened(database, segment.genesis.predecessor_end().0),
+            None => OwedRows::foreign(database),
         };
         Self {
             settlement_origin: Default::default(),
@@ -615,7 +616,7 @@ impl Seat {
     /// Whether a prefix applied through `head` holds every row of this seat's segments and of their predecessor: no append
     /// is in flight or lost, and none known to be stored ends above `head`. A seat with no capability always owes, because
     /// it does not know what its segment's writer appends.
-    pub fn owes_no_row_above(&self, head: Lsn) -> Option<NoneOwed> { lock(&self.owed).lend(head.0) }
+    pub fn owes_no_row_above(&self, head: Lsn) -> Option<NoneOwedNow> { lock(&self.owed).lend(head.0) }
 
     /// Whether this segment still excludes every successor's fence, so the writer may answer at its applied head with
     /// no Logkeeper round. An acknowledged append (including an RTDB witness beacon) refreshed a quorum's silence timers

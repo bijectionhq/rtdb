@@ -83,7 +83,7 @@ class NativeDecisions(ShellCase):
             ("purpose.failed(error, fenced, applied, active)", "purpose.failed(error, true, applied, active)"),
             ("AfterFailure::Withdraw(result) => Err(result)", "AfterFailure::Withdraw(_) => Err(Ok(()))"),
             ("seat.holds_segment(expected)", "seat.owned_head()"),
-            ("&head, self.seat.phase.serving().is_some(), None", "&head, true, None"),
+            ("&head, self.seat.phase.serving_token(), None", "&head, Some(&token), None"),
             ("self.writes().withdraw_writer();\n                        result?;", "result?;\n                        self.writes().withdraw_writer();"),
         ):
             self.check_rejected_replacements("multi-replay", law, before, (after,))

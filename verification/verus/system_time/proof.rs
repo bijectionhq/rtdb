@@ -38,7 +38,7 @@ mod line;
 mod cut;
 
 mod coord {
-    pub use crate::{cut::{Cut, TimedCut}, line::{Lsn, Version}};
+    pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::{Lsn, Version, WriterEpoch}};
 }
 
 #[path = "../../../rust/crates/value/src/position/key.rs"]

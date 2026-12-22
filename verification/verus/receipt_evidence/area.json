@@ -1,5 +1,5 @@
 {
-  "summary": "Evidence for a recorded receipt: a seat counts every append from before it is sent until its reply is judged, so a seat that owes nothing above a prefix has no row there, over every history of sends, replies, losses, rolls and resumptions. The token forms only for a log read to its end within the prefix, a register that settles the prefix, or the owner of that database's head that serves or lends its word that it owes no row above the prefix, and a receipt opens only with the token of the prefix it was read from, the same database at the same position (RTDB System.Multi.SuccessionTokens evidence_answer).",
+  "summary": "Evidence for a recorded receipt: a seat counts every append from before it is sent until its reply is judged, so a seat that owes nothing above a prefix has no row there, over every history of sends, replies, losses, rolls and resumptions. The token forms only for a log read to its end within the prefix, a register that settles the prefix, or the owner of that database's head with the token of a writer that serves the same database or its seat's word that it owes no row above the prefix, and a receipt opens only with the token of the prefix it was read from, the same database at the same position (RTDB System.Multi.SuccessionTokens evidence_answer).",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -14,16 +14,16 @@
     "proof::owed::OwedRows::settle": "rust/crates/log/src/seat/owed.rs",
     "proof::owed::OwedRows::none_above": "rust/crates/log/src/seat/owed.rs",
     "proof::owed::OwedRows::lend": "rust/crates/log/src/seat/owed.rs",
-    "proof::owed::NoneOwed::within": "rust/crates/log/src/seat/owed.rs",
-    "proof::owned::OwnedHead::judged": "rust/crates/log/src/seat/owned.rs",
-    "proof::owned::OwnedHead::is_of": "rust/crates/log/src/seat/owned.rs",
+    "proof::owed::NoneOwedNow::within": "rust/crates/log/src/seat/owed.rs",
+    "proof::owned::HeadOwnedNow::judged": "rust/crates/log/src/seat/owned.rs",
+    "proof::owned::HeadOwnedNow::is_of": "rust/crates/log/src/seat/owned.rs",
     "proof::receipt_evidence::reads_log": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::reads_settled": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::reads_owned": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::Prefix::of": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-    "proof::receipt_evidence::CurrentReceipts::of_log": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-    "proof::receipt_evidence::CurrentReceipts::of_settled": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-    "proof::receipt_evidence::CurrentReceipts::of_owner": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+    "proof::receipt_evidence::ReceiptsNow::of_log": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+    "proof::receipt_evidence::ReceiptsNow::of_settled": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+    "proof::receipt_evidence::ReceiptsNow::of_owner": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::Recorded::at": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::Recorded::open": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::laws::opening_tracks": "verification/verus/receipt_evidence/laws.rs",
@@ -40,16 +40,54 @@
     "proof::laws::lost_append_has_no_evidence_until_it_is_applied": "verification/verus/receipt_evidence/laws.rs",
     "proof::laws::opened_receipt": "verification/verus/receipt_evidence/laws.rs",
     "proof::laws::stale_prefix_opens_nothing": "verification/verus/receipt_evidence/laws.rs",
-    "proof::laws::foreign_database_opens_nothing": "verification/verus/receipt_evidence/laws.rs"
+    "proof::laws::foreign_database_opens_nothing": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::another_databases_writer_gives_no_ground": "verification/verus/receipt_evidence/laws.rs",
+    "proof::cut::DatabaseId::same": "rust/crates/value/src/coord/cut.rs",
+    "proof::ends::FreshEnd::database": "rust/crates/log/src/ends.rs",
+    "proof::cursor::Serving::database": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"
   },
   "controls": {
+    "server_of_another_database": {
+      "defect": "A writer that serves another database is a ground for this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "find": "Some(token) => token.database().same(prefix.database),",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "function": "of_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "word_of_another_database": {
+      "defect": "The word of another database's seat covers this prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "find": "self.database.same(database) && self.through <= applied",
+          "replace": "self.through <= applied"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "function": "within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "new_seat_owes_nothing": {
       "defect": "A new seat starts at zero and forgets its predecessor's rows.",
       "mutate": [
         {
           "file": "rust/crates/log/src/seat/owed.rs",
-          "find": "Self { stored: end, sending: 0, unsettled: false }",
-          "replace": "Self { stored: 0, sending: 0, unsettled: false }"
+          "find": "Self { database, stored: end, sending: 0, unsettled: false }",
+          "replace": "Self { database, stored: 0, sending: 0, unsettled: false }"
         }
       ],
       "expect": [
@@ -65,8 +103,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/seat/owed.rs",
-          "find": "Self { stored: 0, sending: 0, unsettled: true }",
-          "replace": "Self { stored: 0, sending: 0, unsettled: false }"
+          "find": "Self { database, stored: 0, sending: 0, unsettled: true }",
+          "replace": "Self { database, stored: 0, sending: 0, unsettled: false }"
         }
       ],
       "expect": [
@@ -235,8 +273,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-          "find": "if self.prefix.database == current.prefix.database && self.prefix.applied == current.prefix.applied {",
-          "replace": "if self.prefix.database == current.prefix.database {"
+          "find": "if self.prefix.database.same(current.prefix.database) && self.prefix.applied.0 == current.prefix.applied.0 {",
+          "replace": "if self.prefix.database.same(current.prefix.database) {"
         }
       ],
       "expect": [
@@ -286,8 +324,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-          "find": "if self.prefix.database == current.prefix.database && self.prefix.applied == current.prefix.applied {",
-          "replace": "if self.prefix.applied == current.prefix.applied {"
+          "find": "if self.prefix.database.same(current.prefix.database) && self.prefix.applied.0 == current.prefix.applied.0 {",
+          "replace": "if self.prefix.applied.0 == current.prefix.applied.0 {"
         }
       ],
       "expect": [
@@ -320,8 +358,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/seat/owed.rs",
-          "find": "-> bool { self.through <= applied }",
-          "replace": "-> bool { true }"
+          "find": "self.database.same(database) && self.through <= applied",
+          "replace": "self.database.same(database)"
         }
       ],
       "expect": [
@@ -354,7 +392,7 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/seat/owned.rs",
-          "find": "-> bool { self.database == database }",
+          "find": "-> bool { self.database.same(database) }",
           "replace": "-> bool { true }"
         }
       ],

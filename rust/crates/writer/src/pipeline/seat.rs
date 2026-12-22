@@ -298,6 +298,14 @@ impl SeatPhase {
         self.occupant().filter(|occupant| occupant.serves()).map(|occupant| &occupant.writer)
     }
 
+    /// The token the writer on this seat serves by, while it is serving.
+    pub(super) fn serving_token(&self) -> Option<&Serving> {
+        match &self.occupant()?.mode {
+            WriterMode::Serving(token) => Some(token),
+            WriterMode::Recovering(_) => None,
+        }
+    }
+
     pub(super) fn serving_mut(&mut self) -> Option<&mut super::Speculation> {
         match self {
             Self::Writing { occupant, .. } if occupant.serves() => Some(&mut occupant.writer),

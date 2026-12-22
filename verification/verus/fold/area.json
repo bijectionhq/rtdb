@@ -180,6 +180,7 @@
     "proof::laws::visited_state": "verification/verus/fold/laws.rs",
     "proof::laws::visited_fold": "verification/verus/fold/laws.rs",
     "proof::ends::FreshEnd::answered": "rust/crates/log/src/ends.rs",
+    "proof::ends::FreshEnd::database": "rust/crates/log/src/ends.rs",
     "proof::ends::FreshEnd::segment": "rust/crates/log/src/ends.rs",
     "proof::ends::FreshEnd::epoch": "rust/crates/log/src/ends.rs",
     "proof::ends::FreshEnd::head": "rust/crates/log/src/ends.rs",
