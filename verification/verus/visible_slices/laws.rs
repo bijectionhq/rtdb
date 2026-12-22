@@ -1,6 +1,7 @@
 //! What a reader shows of one row, over every fold of its versions.
 
 use super::coverage::held;
+use super::event_order;
 use super::page_statement::{defined_by, keeps_newest, newest};
 use super::standing::{may_stand, recorded, stands, Standing};
 use super::start::undecided;
@@ -245,6 +246,116 @@ proof fn an_erase_ends_exactly_the_slices_it_refunds(edits: Seq<Edit>, erased: s
             }
         }
     }
+}
+
+/// The rank of a version is its recorded time, then its transaction, then its ordinal. `x` ranks above `y`.
+pub open spec fn outranks(x: (i64, nat, nat), y: (i64, nat, nat)) -> bool {
+    y.0 < x.0 || (y.0 == x.0 && (y.1 < x.1 || (y.1 == x.1 && y.2 < x.2)))
+}
+
+/// The version at `index` ranks above every other version that defines the instant. Only pieces of one write share a
+/// rank, and of those the first listed wins.
+pub open spec fn wins(ranks: Seq<(i64, nat, nat)>, defines: spec_fn(int) -> bool, index: int) -> bool {
+    &&& 0 <= index && index < ranks.len()
+    &&& defines(index)
+    &&& forall|other: int| 0 <= other && other < ranks.len() && #[trigger] defines(other) && other != index
+            ==> outranks(ranks[index], ranks[other]) || (!outranks(ranks[other], ranks[index]) && index < other)
+}
+
+spec fn rank(key: event_order::Key) -> (i64, nat, nat) { (key.0.0, key.1.0 as nat, key.1.1 as nat) }
+
+spec fn ranks(keys: Seq<event_order::Key>) -> Seq<(i64, nat, nat)> {
+    Seq::new(keys.len(), |i: int| rank(keys[i]))
+}
+
+/// The order every reader sorts a row's versions into before it folds them.
+spec fn newest_first(ranks: Seq<(i64, nat, nat)>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < ranks.len() ==> !outranks(#[trigger] ranks[j], #[trigger] ranks[i])
+}
+
+spec fn definers(edits: Seq<Edit>, at: int) -> spec_fn(int) -> bool { |i: int| edits[i].defines(at) }
+
+/// VISIBLE-SLICES-9: over versions sorted by `EventHeader::precedence`, the version an instant shows is the one of the
+/// greatest recorded time, then transaction, then ordinal. A version the reader may not see still wins its instants.
+proof fn the_first_definer_wins(ranks: Seq<(i64, nat, nat)>, edits: Seq<Edit>, i: int, at: int)
+    requires ranks.len() == edits.len(), newest_first(ranks),
+    ensures
+        shown(edits, i, at)
+            == (0 <= i < edits.len() && edits[i].shows && !edits[i].erases && wins(ranks, definers(edits, at), i)),
+{
+    let defines = definers(edits, at);
+    if shown(edits, i, at) {
+        assert(defines(i));
+        assert forall|other: int| 0 <= other && other < ranks.len() && #[trigger] defines(other) && other != i
+            implies outranks(ranks[i], ranks[other]) || (!outranks(ranks[other], ranks[i]) && i < other) by {
+            if other < i { assert(!edits[other].defines(at)); } else { assert(!outranks(ranks[other], ranks[i])); }
+        }
+    }
+    if wins(ranks, defines, i) {
+        assert(defines(i));
+        assert forall|newer: int| 0 <= newer < i implies !(#[trigger] edits[newer]).defines(at) by {
+            if edits[newer].defines(at) {
+                assert(defines(newer));
+                assert(!outranks(ranks[i], ranks[newer]));
+            }
+        }
+    }
+}
+
+/// VISIBLE-SLICES-9 of the production fold: the slices `Timeline::take` answers for a version are the instants where it
+/// wins. `keys` are the versions' sort keys.
+fn a_row_shows_its_winners(keys: Ghost<Seq<event_order::Key>>, edits: Vec<Edit>) -> (out: Vec<Vec<(i64, i64)>>)
+    requires keys@.len() == edits@.len(), newest_first(ranks(keys@)),
+    ensures
+        out@.len() == edits@.len(),
+        forall|i: int, at: int| 0 <= i < edits@.len() ==> #[trigger] held(out@[i]@, at)
+            == (edits@[i].shows && !edits@[i].erases && wins(ranks(keys@), definers(edits@, at), i)),
+{
+    let ghost versions = edits@;
+    let out = a_row_shows_its_timeline(edits);
+    proof {
+        assert forall|i: int, at: int| 0 <= i < versions.len() implies #[trigger] held(out@[i]@, at)
+            == (versions[i].shows && !versions[i].erases && wins(ranks(keys@), definers(versions, at), i)) by {
+            the_first_definer_wins(ranks(keys@), versions, i, at);
+        }
+    }
+    out
+}
+
+/// VISIBLE-SLICES-10: `VisibleHistory::insert` places a version before the first one it ranks above, so the versions it
+/// holds stay newest first in whatever order a read's sources offer them.
+proof fn an_insertion_keeps_the_newest_first(held: Seq<(i64, nat, nat)>, at: int, new: (i64, nat, nat))
+    requires
+        newest_first(held),
+        0 <= at <= held.len(),
+        forall|i: int| 0 <= i < at ==> !outranks(new, #[trigger] held[i]),
+        forall|i: int| at <= i < held.len() ==> outranks(new, #[trigger] held[i]),
+    ensures newest_first(held.insert(at, new)),
+{
+    let after = held.insert(at, new);
+    held.insert_ensures(at, new);
+    assert forall|i: int, j: int| 0 <= i < j < after.len() implies !outranks(#[trigger] after[j], #[trigger] after[i]) by {
+        if i == at {
+            assert(after[j] == held[j - 1]);
+        } else if j == at {
+            assert(after[i] == held[i]);
+        } else {
+            let x = if i < at { i } else { i - 1 };
+            let y = if j < at { j } else { j - 1 };
+            assert(after[i] == held[x]);
+            assert(after[j] == held[y]);
+        }
+    }
+}
+
+/// The sort key production computes ranks a version by its header: the time, then a transaction above every write that
+/// has none, then the ordinal, which is the commit's own index where there is no transaction.
+fn a_sort_key_ranks_its_header(system: super::timestamp::Timestamp, position: Option<(i64, u64)>, commit: u32) {
+    let key = event_order::precedence(system, position, commit);
+    assert(rank(key) == match position {
+        None => (system.0, 0nat, commit as nat),
+        Some((transaction, ordinal)) => (system.0, (transaction - i64::MIN + 1) as nat, ordinal as nat),
+    });
 }
 
 }

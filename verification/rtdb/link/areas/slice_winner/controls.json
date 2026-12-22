@@ -1,0 +1,16 @@
+[
+  {
+    "name": "an_equal_time_ignores_the_transaction",
+    "file": "verification/verus/visible_slices/laws.rs",
+    "find": "y.0 < x.0 || (y.0 == x.0 && (y.1 < x.1 || (y.1 == x.1 && y.2 < x.2)))",
+    "replace": "y.0 < x.0 || (y.0 == x.0 && y.2 < x.2)",
+    "theorem": "link_outranks"
+  },
+  {
+    "name": "the_last_listed_piece_wins",
+    "file": "verification/verus/visible_slices/laws.rs",
+    "find": "(!outranks(ranks[other], ranks[index]) && index < other)",
+    "replace": "(!outranks(ranks[other], ranks[index]) && other < index)",
+    "theorem": "link_wins"
+  }
+]

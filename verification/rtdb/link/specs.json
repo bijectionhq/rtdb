@@ -835,5 +835,11 @@
         "Window"
       ]
     }
+  },
+  "slice_winner": {
+    "verification/verus/visible_slices/laws.rs": {
+      "outranks": "RTDB.Core.Temporal.Outranks",
+      "wins": "RTDB.Core.Temporal.Wins"
+    }
   }
 }

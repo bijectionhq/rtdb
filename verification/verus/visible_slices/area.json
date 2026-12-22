@@ -29,7 +29,12 @@
     "proof::window_step::kept": "rust/crates/typed/src/changes/window_step.rs",
     "proof::laws::a_closure_decides_the_window": "verification/verus/visible_slices/laws.rs",
     "proof::laws::a_closure_keeps_the_newest": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::an_erase_ends_exactly_the_slices_it_refunds": "verification/verus/visible_slices/laws.rs"
+    "proof::laws::an_erase_ends_exactly_the_slices_it_refunds": "verification/verus/visible_slices/laws.rs",
+    "proof::event_order::precedence": "rust/crates/value/src/time/event_order.rs",
+    "proof::laws::the_first_definer_wins": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_row_shows_its_winners": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::an_insertion_keeps_the_newest_first": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_sort_key_ranks_its_header": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
     "a_delete_covers_nothing": {
@@ -215,6 +220,40 @@
         {
           "file": "verification/verus/visible_slices/laws.rs",
           "function": "an_erase_ends_exactly_the_slices_it_refunds",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_oldest_version_is_taken_first": {
+      "defect": "A reader folds a row's versions oldest first, so an instant shows its oldest version.",
+      "mutate": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "find": "==> !outranks(#[trigger] ranks[j], #[trigger] ranks[i])",
+          "replace": "==> !outranks(#[trigger] ranks[i], #[trigger] ranks[j])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "function": "the_first_definer_wins",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_version_is_placed_before_a_newer_one": {
+      "defect": "An offered version is held before versions that rank above it, so an older version wins their instants.",
+      "mutate": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "find": "at <= i < held.len() ==> outranks(new, #[trigger] held[i])",
+          "replace": "at <= i < held.len() ==> !outranks(new, #[trigger] held[i])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "function": "an_insertion_keeps_the_newest_first",
           "category": "assertion failed"
         }
       ]

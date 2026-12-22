@@ -15,6 +15,12 @@ pub mod standing;
 #[path = "../../../rust/crates/typed/src/changes/window_step.rs"]
 pub mod window_step;
 
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+mod timestamp;
+
+#[path = "../../../rust/crates/value/src/time/event_order.rs"]
+mod event_order;
+
 #[path = "../primary_walk/page_statement.rs"]
 mod page_statement;
 

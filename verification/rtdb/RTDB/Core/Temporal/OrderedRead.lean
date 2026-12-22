@@ -266,4 +266,74 @@ theorem NativeOrdinal.event_sound (a b : NativeOrdinal) (x y : Key) (s t : Int)
   simpa only [Prod.mk.injEq, true_and, and_true] using
     replay_piece_iff a b x x s t 0 0 op next
 
+/-- `EventHeader::precedence` as numbers: the recorded time, the bucket of the transaction and the ordinal. -/
+abbrev Rank := Int × Nat × Nat
+
+def Outranks (x y : Rank) : Prop :=
+  y.1 < x.1 ∨ (y.1 = x.1 ∧ (y.2.1 < x.2.1 ∨ (y.2.1 = x.2.1 ∧ y.2.2 < x.2.2)))
+
+def NativeOrdinal.rank (order : NativeOrdinal) (time : Int) : Rank :=
+  match order with
+  | .commit i => (time, 0, i.val)
+  | .operation tx i => (time, (tx.val + 9223372036854775809).toNat, i.val)
+
+/-- One version ranks above another exactly when the model's event is the later one. -/
+theorem outranks_iff_later (a b : NativeOrdinal) (x y : Key) (s t : Int) (op next : Operation Value) :
+    Outranks (a.rank s) (b.rank t) ↔ (b.event y t next).earlier (a.event x s op) = true := by
+  rw [Event.earlier_sound]
+  cases a with
+  | commit i =>
+    have small := i.isLt
+    cases b with
+    | commit j =>
+      simp only [Outranks, NativeOrdinal.rank, NativeOrdinal.event, Event.time, Event.ordinal]
+      omega
+    | operation ty j =>
+      have low := ty.property.1
+      simp only [Outranks, NativeOrdinal.rank, NativeOrdinal.event, positionedEvent, Event.time, Event.ordinal]
+      omega
+  | operation tx i =>
+    have low := tx.property.1
+    have small := i.isLt
+    cases b with
+    | commit j =>
+      have bound := j.isLt
+      simp only [Outranks, NativeOrdinal.rank, NativeOrdinal.event, positionedEvent, Event.time, Event.ordinal]
+      omega
+    | operation ty j =>
+      have floor := ty.property.1
+      have bound := j.isLt
+      simp only [Outranks, NativeOrdinal.rank, NativeOrdinal.event, positionedEvent, Event.time, Event.ordinal]
+      omega
+
+/-- The version one instant shows: of those that define it, the one of the greatest recorded time, then transaction, then
+ordinal. Only pieces of one write share a rank, and of those the first listed wins. -/
+def Wins (ranks : List Rank) (defines : Nat → Bool) (i : Nat) : Prop :=
+  ∃ x, ranks[i]? = some x ∧ defines i = true ∧
+    ∀ j y, j ≠ i → ranks[j]? = some y → defines j = true → Outranks x y ∨ (¬ Outranks y x ∧ i < j)
+
+theorem wins_unique {ranks : List Rank} {defines : Nat → Bool} {i j : Nat}
+    (left : Wins ranks defines i) (right : Wins ranks defines j) : i = j := by
+  obtain ⟨x, atLeft, leftDefines, overLeft⟩ := left
+  obtain ⟨y, atRight, rightDefines, overRight⟩ := right
+  by_cases same : i = j
+  · exact same
+  · have down := overLeft j y (Ne.symm same) atRight rightDefines
+    have up := overRight i x same atLeft leftDefines
+    simp only [Outranks] at down up
+    omega
+
+/-- At one recorded time the transaction decides, and the place in the list does not. -/
+theorem an_equal_time_is_decided_by_the_transaction :
+    Wins [(5, 1, 0), (5, 2, 0)] (fun _ => true) 1 ∧ ¬ Wins [(5, 1, 0), (5, 2, 0)] (fun _ => true) 0 := by
+  have second : Wins [(5, 1, 0), (5, 2, 0)] (fun _ => true) 1 := by
+    refine ⟨(5, 2, 0), rfl, rfl, fun j y differs found _ => ?_⟩
+    have inside : j < 2 := (List.getElem?_eq_some_iff.mp found).1
+    have first : j = 0 := by omega
+    subst first
+    have same : ((5, 1, 0) : Rank) = y := Option.some.inj found
+    subst same
+    exact .inl (by simp [Outranks])
+  exact ⟨second, fun first => absurd (wins_unique first second) (by decide)⟩
+
 end RTDB.Core.Temporal
