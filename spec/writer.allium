@@ -1122,6 +1122,8 @@ rule FlushOnBytesOrAge {
     -- A later failure, including exhaustion of catalog page numbers, rejects the whole group.
     -- Check the upload lease margin after the last page read.
     -- A sketch drop must fold at its proposed successor before append.
+    -- A fork materialization marker is decided on the live head alone: its own caps, since a restore precedes every root that names its cap.
+    -- It waits while any live file lies at or below the highest cap, is read masked, or is still the parent's under an unsettled birth edge.
     -- Before a fork materialization marker, check that its inherited catalog pages can be renamed on the same captured catalog and metadata.
     -- A failed preparation appends no table entry and leaves the logged cut recoverable.
     -- After ordering the table publications the actor admits later writes while one worker prepares the frozen checkpoint, its frame chain, immutable pages and retirement evidence.

@@ -38,6 +38,7 @@ mod reservation;
 pub mod restore;
 mod retention;
 mod schema;
+pub mod settlement;
 mod scoped_hold;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]

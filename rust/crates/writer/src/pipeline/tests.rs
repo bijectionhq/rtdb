@@ -1539,6 +1539,68 @@ async fn a_compaction_planned_right_after_a_restore_publishes() {
     assert!(offered.is_subset(&applied), "each table the restore's root offered a job for after the first is offered again and compacted");
 }
 
+/// A restored database whose newest root predates the restore: the publish after it failed, so only the live head holds the
+/// restore's cap. The second value is the undone write's cut.
+async fn restored_without_a_root(cell: &Cell) -> (WriterCore, rtdb_value::coord::TimedCut) {
+    let (mut writer, c, undone) = written_past(cell).await;
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    writer.forks().retained_root(None).await.unwrap();
+    let failed = cell.faults.failures();
+    cell.faults.fail_next_write(&format!("db/{DATABASE}/roots/"));
+    writer.forks().restore_to(c).await.unwrap();
+    assert_eq!(cell.faults.failures(), failed + 1, "the publish after the restore failed");
+    let marker = writer.head().meta.last_restore_marker().expect("the restore is in the log");
+    assert!(writer.flush_read().job_root().unwrap().through < marker.0, "no root names the restore's cap");
+    (writer, undone)
+}
+
+fn refuses_undone(writer: &WriterCore, undone: rtdb_value::coord::TimedCut) {
+    assert_eq!(rtdb_fold_persisted::read::read(&writer.head(), None, undone).unwrap_err().code.name, rtdb_value::error::CUT_UNDONE);
+}
+
+#[tokio::test]
+async fn a_reclaim_pass_keeps_the_cap_of_a_restore_that_no_root_names() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, undone) = restored_without_a_root(&cell).await;
+    assert!(writer.forks().settle_fork_caps().await.unwrap(), "the files still hold the undone row");
+    writer.erasure_work().reclaim_keys().await.unwrap();
+    assert_eq!(writer.head().meta.fork_caps().len(), 1);
+    assert_eq!(visible_docs(&writer).await, 1, "the undone write stays undone");
+    refuses_undone(&writer, undone);
+    materialize(&cell, DATABASE, &mut writer, 3).await;
+    assert!(writer.head().meta.fork_caps().is_empty(), "rewritten files need no cap");
+    assert_eq!(visible_docs(&writer).await, 2);
+}
+
+#[tokio::test]
+async fn a_writer_that_replaces_one_stopped_after_a_restore_keeps_its_cap() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (writer, undone) = restored_without_a_root(&cell).await;
+    drop(writer);
+    let mut writer = cell.writer(DATABASE, 2).await;
+    writer.erasure_work().reclaim_keys().await.unwrap();
+    assert_eq!(visible_docs(&writer).await, 1, "the undone write stays undone");
+    refuses_undone(&writer, undone);
+}
+
+#[tokio::test]
+async fn a_compaction_planned_on_the_root_before_a_restore_is_refused_after_it() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, undone) = restored_without_a_root(&cell).await;
+    let requests = cell.jobs.compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap();
+    let request = requests.first().expect("the flushed files are offered for compaction");
+    let built = cell.jobs.build(request, &tokio_util::sync::CancellationToken::new()).await.unwrap().expect("the job builds");
+    let refused = writer.flush_writer().accept_job(request, JobReply::Built(built)).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_fold_persisted::errors::PUBLISH_BEFORE_RESTORE, "it read the files uncapped");
+    writer.erasure_work().reclaim_keys().await.unwrap();
+    assert_eq!(visible_docs(&writer).await, 1, "the undone write stays undone");
+    refuses_undone(&writer, undone);
+}
+
 #[tokio::test]
 async fn a_fork_of_the_root_a_restore_publishes_opens_at_the_restored_state() {
     let cell = Cell::new();

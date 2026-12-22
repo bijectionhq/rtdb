@@ -23,7 +23,7 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_catalog::Limits;
 use rtdb_fold_persisted::live::{FrozenLive, coverage::{Cover, Covered}};
 use rtdb_catalog::{Decision, PublicationRequest};
-use rtdb_fold_persisted::history::DbHead;
+use rtdb_fold_persisted::history::{DbHead, settlement::Settlement};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot, RetirementOwner};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::write_root;
@@ -975,8 +975,6 @@ impl PreparedPublication {
 pub(super) struct ForkScan {
     epoch: AppendAuthority,
     head: HeadState,
-    codec: &'static dyn rtdb_fold_persisted::HeadExtension,
-    at: u64,
 }
 
 pub(super) struct MaterializedFork {
@@ -986,21 +984,12 @@ pub(super) struct MaterializedFork {
 
 impl ForkScan {
     pub(super) async fn prepare(self) -> Result<Option<MaterializedFork>> {
-        let catalog = self.head.catalog();
-        if rtdb_maintenance::masked_files_remain(catalog)
-            || rtdb_maintenance::capped_files_remain(catalog, self.codec, self.at).await?
-            || self.head.meta.fork_edge().is_some() && rtdb_maintenance::inherited_files_remain(catalog).await?
-        {
-            return Ok(None);
-        }
+        let Settlement::Settled(settled) = self.head.settlement().await? else { return Ok(None) };
         if self.head.meta.fork_edge().is_some() {
             // Replay will rename every inherited page at this marker.
             self.head.localize_fork_pages().await?;
         }
-        let section = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkMaterialized {
-            at: Version(self.at),
-        })?;
-        Ok(Some(MaterializedFork { scan: self, entry: rtdb_history::Entry::new(vec![section])? }))
+        Ok(Some(MaterializedFork { entry: settled.record()?, scan: self }))
     }
 }
 
@@ -1026,9 +1015,8 @@ impl FlushWriter<'_> {
     pub(super) fn fork_scan(&self) -> Result<Option<ForkScan>> {
         let epoch = self.database.settled_prefix()?.authority;
         let head = self.database.state().transactions.head();
-        let at = head.meta.fork_caps().iter().map(|cap| cap.at)
-            .chain(head.meta.fork_edge().map(|edge| edge.through.0)).max();
-        Ok(at.map(|at| ForkScan { epoch, head: head.clone(), codec: self.database.catalogs().head_codec(), at }))
+        let settles = !head.meta.fork_caps().is_empty() || head.meta.fork_edge().is_some();
+        Ok(settles.then(|| ForkScan { epoch, head: head.clone() }))
     }
 
     pub(super) async fn materialize_fork(&mut self, prepared: MaterializedFork) -> Result<()> {

@@ -413,15 +413,6 @@ pub fn plan_purge_jobs(
         .collect()
 }
 
-pub async fn inherited_files_remain(catalog: &BoundedCatalog) -> Result<bool> {
-    for table in catalog.tables() {
-        if catalog.tries(table).await?.files().iter().any(|file| file.admitted == Version(0)) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 /// A raised floor must be able to prune a table even when its files have no ordinary merge in common.
 fn plan_pruning_job(
     tries: &TableTries, base: Version, witness: Option<Version>, mask: Option<&Arc<LineageErasures>>,
@@ -441,18 +432,6 @@ fn plan_pruning_job(
         table: tries.table().clone(), base, inputs, part: Vec::new(), output, recency_mode: RecencyMode::Partition,
         absorbs_erase: witness, horizon: Some(horizon), certifies_pruning: true, retry_floor: None, mask: mask.cloned(), purge: None,
     }))
-}
-
-/// Whether any current file is still a fork ancestor's read under a cap at or below `at`: until none is, the fork
-/// has not materialized its capped image.
-pub async fn capped_files_remain(catalog: &BoundedCatalog, codec: &dyn rtdb_fold_persisted::HeadExtension, at: u64) -> Result<bool> {
-    let Some(fold) = catalog.head_image_with(codec, &codec.inventory()?)? else { return Ok(false) };
-    if !fold.fork_caps().iter().any(|cap| cap.at <= at) { return Ok(false); }
-    for table in catalog.tables() {
-        let tries = catalog.tries(table).await?;
-        if tries.files().iter().any(|file| file.capped_at.0 <= at) { return Ok(true); }
-    }
-    Ok(false)
 }
 
 /// One complete traversal from a raw catalog ordinal, before eligibility filters.
@@ -679,10 +658,6 @@ pub fn plan_mask_jobs(
         })
         .collect()
 }
-
-/// Whether any live file of `catalog` is still read masked (SHARD-v2 R60 P1 §5): a fork child that composed its parent's
-/// owners records `ForkMaterialized` only once materialization rewrote every one, since its reads still drop rows of them.
-pub fn masked_files_remain(catalog: &BoundedCatalog) -> bool { catalog.holds_masked_files() }
 
 fn oldest_tainted(tries: &TableTries) -> Option<Version> {
     tries.files().iter().filter(|file| file.tainted).map(|file| file.admitted).min()

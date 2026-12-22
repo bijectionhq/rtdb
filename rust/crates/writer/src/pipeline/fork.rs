@@ -27,6 +27,7 @@ use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_catalog:
 use uuid::Uuid;
 
 use super::{Lsn, WriterCore, AppendAuthority, flush::Trigger};
+use rtdb_fold_persisted::history::settlement::Settlement;
 use rtdb_fold_persisted::durable_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot};
 use rtdb_keys::family_head::recovery::image::AppliedClosure;
 use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
@@ -354,30 +355,20 @@ impl Forks<'_> {
         Ok((root, cap))
     }
 
-    /// Once no current file is a fork ancestor's under a cap any more, and none is read masked (SHARD-v2 R60 P1 §5: a child
-    /// that composed its parent's owners reads their files at its share's cells until materialization rewrote them), appends
-    /// `ForkMaterialized` for the highest such cap: the child has rewritten what its caps named, and its reads have nothing
-    /// left to skip. Answers whether any capped or masked file remains.
+    /// Appends `ForkMaterialized` once the live head's files need no cap, mask or parent any more
+    /// ([`HeadState::settlement`](rtdb_fold_persisted::HeadState::settlement)): the database has rewritten what its caps
+    /// named, and its reads have nothing left to skip. Answers whether any such file remains.
     pub async fn settle_fork_caps(&mut self) -> Result<bool> {
         Box::pin(async move {
             let writer_epoch = self.database.settled_prefix()?.authority;
-            let head = self.database.state().transactions.head();
-            let meta = &head.meta;
-            let edge = meta.fork_edge();
-            let at = meta.fork_caps().iter().map(|cap| cap.at)
-                .chain(edge.map(|edge| edge.through.0)).max();
-            let Some(at) = at else { return Ok(false) };
-            if rtdb_maintenance::masked_files_remain(head.catalog())
-                || rtdb_maintenance::capped_files_remain(head.catalog(), self.database.catalogs().head_codec(), at).await?
-                || edge.is_some() && rtdb_maintenance::inherited_files_remain(head.catalog()).await?
-            {
-                return Ok(true);
+            match self.database.state().transactions.head().settlement().await? {
+                Settlement::Free => Ok(false),
+                Settlement::Waiting => Ok(true),
+                Settlement::Settled(settled) => {
+                    self.database.writes().append_sections(writer_epoch, settled.record()?).await?;
+                    Ok(false)
+                }
             }
-            let section = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkMaterialized {
-                at: rtdb_value::coord::Version(at),
-            })?;
-            self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
-            Ok(false)
         }).await
     }
 
