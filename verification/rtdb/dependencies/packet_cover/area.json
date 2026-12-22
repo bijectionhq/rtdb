@@ -1,5 +1,5 @@
 {
-  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. The streaming selector refines the same history for every prefix. Each incoming link is charged once to a comparison, a roll or the final path on success. Compose the production selector and roll traversal from two verified replies. Handle identity, authentication, opening and custody projections and binding those operations to the asynchronous caller remain external. The signed batch end and its reported commit must each fit the same inclusive segment cutoff. A re-signature can advance a commit beyond the batch end without widening that cutoff. Given the signed verdict, the path checker proves admission and refusal, exact endpoint equality, first mismatched link and the number of links visited. For nonempty batches, acceptance of every suffix and target requires exactly the batch span, segment, chains and plain root. Genesis extraction and signature verification stay external. The keeper's in_segment combines the exclusive upper successor, initial seed and stable empty beacon. For deterministic seed callbacks the RTDB verdict is exact. The same source closure checks full segment fencing and the original signed recovery source. The public native wrapper and actual identity, key and seed operations remain external. The complete genesis and signed batch determine the kept seal uniquely and cost exactly their combined length. The production encoder and parser compose with any genesis decoder accepting the given language and recovering the submitted genesis. Prefix freedom of nonempty genesis words is necessary and sufficient for rejecting all proper truncations and extensions. The concrete genesis decoder remains external. Replaying the two held nonempty seals decides all same-segment classifier replies. The extra distinction over path acceptance is exactly the commit point. Given a stable authentication verdict, replay traverses the unique valid prefix or rejects at the first incorrect edge. Splitting a reply before the target preserves its answer, cursor and total number of inspected batches. Feed addressing, native verification and the asynchronous request loop remain external. For a checked committed checkpoint, an exact kept seal admitted at any held position under the same header is interchangeable for every later path decision, and conversely. A fenced checkpoint checks only position and chain. Header identity and checkpoint verification are native inputs.",
+  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. The streaming selector refines the same history for every prefix. Each incoming link is charged once to a comparison, a roll or the final path on success. Compose the production selector and roll traversal from two verified replies. Handle identity, authentication, opening and custody projections and binding those operations to the asynchronous caller remain external. The signed batch end and its reported commit must each fit the same inclusive segment cutoff. A re-signature can advance a commit beyond the batch end without widening that cutoff. The path checker constructs the signed message for the supplied segment, invokes the verifier on that exact message, signing domain, key and signature, and proves admission and refusal, exact endpoint equality, first mismatched link and the number of links visited. For nonempty batches, acceptance of every suffix and target requires exactly the batch span, segment, chains and plain root. Genesis extraction and signature verification stay external. The keeper's in_segment combines the exclusive upper successor, initial seed and stable empty beacon. For deterministic signature and seed callbacks the RTDB verdict is exact, with signature refusal first. The same source closure checks full segment fencing and the original signed recovery source. The public native wrapper and actual identity, key and seed operations remain external. The complete genesis and signed batch determine the kept seal uniquely and cost exactly their combined length. The production encoder and parser compose with any genesis decoder accepting the given language and recovering the submitted genesis. Prefix freedom of nonempty genesis words is necessary and sufficient for rejecting all proper truncations and extensions. The concrete genesis decoder remains external. Replaying the two held nonempty seals decides all same-segment classifier replies. The extra distinction over path acceptance is exactly the commit point. Given a stable authentication verdict, replay traverses the unique valid prefix or rejects at the first incorrect edge. Splitting a reply before the target preserves its answer, cursor and total number of inspected batches. Feed addressing, native verification and the asynchronous request loop remain external. For a checked committed checkpoint, an exact kept seal admitted at any held position under the same header is interchangeable for every later path decision, and conversely. A fenced checkpoint checks only position and chain. Header identity and checkpoint verification are native inputs.",
   "flags": [
     "--edition",
     "2024",
@@ -1240,6 +1240,67 @@
         {
           "file": "rust/crates/history/src/writer_evidence/path.rs",
           "function": "opens_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "other_writer_message": {
+      "defect": "Authenticate the batch under another segment id.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "seal.checked_batch(segment, key, &verify)",
+          "replace": "seal.checked_batch(SegmentId(0), key, &verify)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "checked",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "other_writer_key": {
+      "defect": "Authenticate the batch against its chain instead of the segment key.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "seal.checked_batch(segment, key, &verify)",
+          "replace": "seal.checked_batch(segment, &seal.chain, &verify)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "checked",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "span_before_signature": {
+      "defect": "Expose an invalid span before the writer has been authenticated.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "if !signed {",
+          "replace": "if !signed && seal.span_valid(base) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "checked",
           "category": "postcondition not satisfied"
         }
       ]

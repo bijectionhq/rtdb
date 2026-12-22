@@ -53,6 +53,7 @@ pub use segment::{
     stored_coverage,
 };
 pub use settlement::*;
+pub use sign_kind::SignKind;
 pub use signed_positions::{SignedPosition, Stamps, ZERO_NONCE};
 pub use witnessed_time::*;
 

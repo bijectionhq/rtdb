@@ -2,9 +2,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::{BatchSeal, Digest32, Lsn, SegmentId};
+use logkeeper_contract::{BatchSeal, Digest32, Lsn, SegmentId, SignKind};
 #[cfg(not(verus_keep_ghost))]
-use logkeeper_contract::{SegmentGenesis, chain_base};
+use logkeeper_contract::{SegmentGenesis, chain_base, verify_signature};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -36,6 +36,12 @@ pub struct BatchEnd {
 verus! {
 pub open spec fn seeded<C: Fn(SegmentId) -> Digest32>(initial: C, segment: SegmentId, seed: Digest32) -> bool {
     forall|answer: Digest32| #[trigger] initial.ensures((segment,), answer) ==> answer == seed
+}
+
+pub open spec fn verdict<F: Fn(&Digest32, SignKind, &[u8], &[u8; 64]) -> bool>(
+    seal: &BatchSeal, segment: SegmentId, key: &Digest32, verify: F, signed: bool,
+) -> bool {
+    !seal.verification(segment, key, verify, !signed)
 }
 
 impl VerifiedSeal {
@@ -171,25 +177,31 @@ impl VerifiedSeal {
     #[cfg(not(verus_keep_ghost))]
     pub fn verify(genesis: &SegmentGenesis, seal: &BatchSeal) -> Result<Self, SealVerificationError> {
         let header = genesis.header();
-        Self::checked(header.id(), header.base, header.last_allowed, seal, seal.verifies_batch(&header), chain_base)
+        Self::checked(header.id(), header.base, header.last_allowed, &header.segment_key, seal, chain_base, verify_signature)
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires initial.requires((segment,)),
+        requires initial.requires((segment,)), seal.can_verify(segment, key, verify),
         ensures
+            seal.verification(segment, key, verify, !(out matches Err(SealVerificationError::BadSignature))),
             out matches Ok(verified) ==> verified.segment == segment && verified.seal == *seal &&
-                signed && seal.last.0 <= limit.0 && seal.commit.0 <= limit.0 &&
+                seal.last.0 <= limit.0 && seal.commit.0 <= limit.0 &&
                 seal.fits(base, limit) && seal.anchored(base, segment, initial),
-            (out matches Err(SealVerificationError::BadSignature)) == !signed,
-            out matches Err(SealVerificationError::BadSpan) ==> signed &&
+            out matches Err(SealVerificationError::BadSpan) ==>
                 (!seal.fits(base, limit) || seal.different_seed(base, segment, initial)),
-            forall|seed: Digest32| #[trigger] seeded(initial, segment, seed) ==>
-                (out is Ok) == (signed && seal.fits(base, limit)
-                    && (seal.previous_last.0 + 1 == base.0 ==> seal.previous == seed)),
+            forall|signed: bool| #[trigger] verdict(seal, segment, key, verify, signed) ==>
+                (out matches Err(SealVerificationError::BadSignature)) == !signed,
+            forall|seed: Digest32, signed: bool| #[trigger] seeded(initial, segment, seed)
+                && #[trigger] verdict(seal, segment, key, verify, signed) ==> {
+                    let valid = seal.fits(base, limit) && (seal.previous_last.0 + 1 == base.0 ==> seal.previous == seed);
+                    &&& (out is Ok) == (signed && valid)
+                    &&& (out matches Err(SealVerificationError::BadSpan)) == (signed && !valid)
+                },
     ))]
-    fn checked<C: Fn(SegmentId) -> Digest32>(
-        segment: SegmentId, base: Lsn, limit: Lsn, seal: &BatchSeal, signed: bool, initial: C,
+    fn checked<C: Fn(SegmentId) -> Digest32, F: Fn(&Digest32, SignKind, &[u8], &[u8; 64]) -> bool>(
+        segment: SegmentId, base: Lsn, limit: Lsn, key: &Digest32, seal: &BatchSeal, initial: C, verify: F,
     ) -> Result<Self, SealVerificationError> {
+        let signed = seal.checked_batch(segment, key, &verify);
         if !signed {
             return Err(SealVerificationError::BadSignature);
         }
