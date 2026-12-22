@@ -3265,3 +3265,17 @@ verification/verus/answer_evidence/area.json	answer_evidence	verus	keep	r-w1-log
 verification/verus/answer_evidence/proof.rs	-	verus	keep	r-w1-log-link	An answer that is not a commit names a cut only a certified writer's signed commit reaches, and a pool statement opens only the answer it signed [spec/read.allium PoolRead]	design	active
 verification/verus/answer_evidence/proof.rs	answer_evidence	verus	keep	r-w1-log-link	An answer that is not a commit names a cut only a certified writer's signed commit reaches, and a pool statement opens only the answer it signed [spec/read.allium PoolRead]	design	active
 rust/crates/adapter-api/src/evidence/cut/judge.rs	answer_evidence	verus	keep	r-w1-log-link	An answer that is not a commit names a cut only a certified writer's signed commit reaches, and a pool statement opens only the answer it signed [spec/read.allium PoolRead]	design	active
+rust/crates/erasure/src/receipt/window.rs	purge_window	verus	keep	r-w7-erase	RTDB.Erase.Review: every database of the window is discharged, a retired one only by its disposal, and every key relied on is shredded	design	active
+rust/crates/erasure/src/receipt.rs	purge_window	verus	keep	r-w7-erase	RTDB.Erase.Review caller: reads each database's evidence from the attributed progress records	design	active
+verification/verus/purge_window/area.json	-	verus	keep	r-w7-erase	RTDB.Erase.Review	design	active
+verification/verus/purge_window/area.json	purge_window	verus	keep	r-w7-erase	RTDB.Erase.Review	design	active
+verification/verus/purge_window/proof.rs	-	verus	keep	r-w7-erase	RTDB.Erase.Review	design	active
+verification/verus/purge_window/proof.rs	purge_window	verus	keep	r-w7-erase	RTDB.Erase.Review	design	active
+rust/crates/erasure/src/passes/erasure/retained.rs	retained_images	verus	keep	r-w7-erase	RTDB.Erase.Images: bounds only from roots that all reflect the erase	design	active
+rust/crates/erasure/src/passes/erasure/images.rs	retained_images	verus	keep	r-w7-erase	RTDB.Erase.Images caller: opens each retained root and judges uploads and retirements by the bounds	design	active
+verification/verus/retained_images/area.json	-	verus	keep	r-w7-erase	RTDB.Erase.Images	design	active
+verification/verus/retained_images/area.json	retained_images	verus	keep	r-w7-erase	RTDB.Erase.Images	design	active
+verification/verus/retained_images/proof.rs	-	verus	keep	r-w7-erase	RTDB.Erase.Images	design	active
+verification/verus/retained_images/proof.rs	retained_images	verus	keep	r-w7-erase	RTDB.Erase.Images	design	active
+verification/rtdb/RTDB/Erase/Images.lean	-	lean	keep	r-w7-erase	RTDB.Erase.Images (accepted_review_holds_nothing, a_weaker_bound_leaves_a_covered_upload, a_retirement_at_the_bound_leaves_a_covered_object) [spec/reclamation.allium EraseImageRetirement]	design	active
+verification/rtdb/RTDB/Erase/Review.lean	-	lean	keep	r-w7-erase	RTDB.Erase.Review (ready_cohort_holds_nothing, settled_window_is_complete, a_claim_does_not_discharge_a_retired_database) [spec/erasure.allium, spec/reclamation.allium EraseImageRetirement]	design	active

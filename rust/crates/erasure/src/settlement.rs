@@ -311,10 +311,7 @@ impl<'a> ErasureRecords<'a> {
         };
         // A review in another job cannot replace the coverage of the pass that paid this member.
         for (database, discharge) in &receipt.discharged {
-            let at = match *discharge {
-                Discharge::Rewritten { at, .. } | Discharge::Clear { at, .. } | Discharge::Disposed { at, .. } => at,
-            };
-            if !positions[&at].evidence.covered.contains_key(&Uuid::from_bytes(*database)) {
+            if !positions[&discharge.at()].evidence.covered.contains_key(&Uuid::from_bytes(*database)) {
                 return Ok(Err(Owed::Unread));
             }
         }

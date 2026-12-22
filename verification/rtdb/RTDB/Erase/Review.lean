@@ -1,0 +1,92 @@
+import RTDB.Erase.FrameBound
+import RTDB.Erase.Images
+import RTDB.Erase.Live
+
+/-!
+# What a finished review proves
+
+`Live.Archive.Ready` asks that every member of the cohort be in the review's `frames` and `images`. By itself that says
+only that two lists hold a name. This file says what production records before it adds one: `FramesReviewed` is the
+evidence behind a `FramesDestroyed` record and `ImagesReviewed` the evidence behind an `ImagesRetired` record.
+`ready_cohort_holds_nothing` then concludes that no member keeps a readable frame or a stored object the erase covers.
+
+`settled_window_is_complete` is the same for the family receipt, whose decision is `receipt::window::discharge`.
+-/
+
+namespace RTDB.Erase.Review
+
+/-- What a member holds: its log, which frames are destroyed, its objects, and where each came from. -/
+structure Member (Object : Type) where
+  log : List FrameBound.Frame
+  destroyed : FrameBound.Frame → Prop
+  stored : Object → Prop
+  source : Object → Images.Source
+  covered : Object → Prop
+
+/-- The evidence of `FramesDestroyed`. An open log is bounded by a published root that reflects the erase
+(`BoundingRoot::judge`), a closed one by its end. The drop journal then reaches the bound. -/
+inductive FramesReviewed {Object : Type} (erased : Int) (m : Member Object) : Prop where
+  | open_ (root : FrameBound.Root) (first : Nat) (bounds : root.Bounds erased) (order : root.Precedes m.log)
+      (refuses : root.Refuses m.log) (dropped : ∀ f ∈ m.log, f.position ≤ max root.through first → m.destroyed f)
+  | closed (ends : Nat) (later : ∀ f ∈ m.log, ends < f.position → erased < f.time ∧ f.carries = false)
+      (dropped : ∀ f ∈ m.log, f.position ≤ ends → m.destroyed f)
+
+/-- The evidence of `ImagesRetired`: bounds from roots that all reflect the erase, and every stored object accepted
+under them. -/
+structure ImagesReviewed {Object : Type} (m : Member Object) : Prop where
+  review : ∃ roots resolved bounds, Images.Sound roots resolved bounds ∧
+    Images.Writes m.source m.covered roots resolved ∧ ∀ o, m.stored o → Images.Accepts roots bounds (m.source o)
+
+theorem reviewed_frames_are_destroyed {Object : Type} {erased : Int} {m : Member Object}
+    (reviewed : FramesReviewed erased m) : ∀ f ∈ m.log, FrameBound.Covered erased f → m.destroyed f := by
+  cases reviewed with
+  | open_ root first bounds order refuses dropped =>
+    exact FrameBound.destroyed_below_bound bounds order refuses dropped
+  | closed ends later dropped =>
+    intro f inLog covered
+    exact dropped f inLog (FrameBound.closed_log_bounds later f inLog covered)
+
+theorem reviewed_images_hold_nothing {Object : Type} {m : Member Object} (reviewed : ImagesReviewed m) :
+    ∀ o, m.stored o → ¬ m.covered o := by
+  obtain ⟨roots, resolved, bounds, sound, writes, accepted⟩ := reviewed.review
+  exact Images.accepted_review_holds_nothing sound writes m.stored accepted
+
+/-- **A ready cohort holds nothing the erase covers.** -/
+theorem ready_cohort_holds_nothing {Object : Type} {erased : Int} (members : Nat → Member Object)
+    {current : Live.Archive.Cohort} {work : Live.Archive.Review} (ready : Live.Archive.Ready current work)
+    (frames : ∀ db ∈ work.frames, FramesReviewed erased (members db))
+    (images : ∀ db ∈ work.images, ImagesReviewed (members db)) :
+    ∀ db ∈ current.members,
+      (∀ f ∈ (members db).log, FrameBound.Covered erased f → (members db).destroyed f) ∧
+      ∀ o, (members db).stored o → ¬ (members db).covered o := by
+  intro db inCohort
+  obtain ⟨framed, imaged⟩ := ready.2.2.2 db inCohort
+  exact ⟨reviewed_frames_are_destroyed (frames db framed), reviewed_images_hold_nothing (images db imaged)⟩
+
+/-- `receipt::window::Member`. -/
+structure Entry where
+  retired : Bool
+  claimed : Bool
+  disposed : Bool
+
+/-- `receipt::window::dischargeable`. -/
+def Entry.Discharged (e : Entry) : Prop := e.disposed = true ∨ (e.claimed = true ∧ e.retired = false)
+
+/-- **A settled window is complete.** A completed claim leaves the database clean, and so does a settled disposal. A claim
+on a database with no live root says nothing, so a retired one needs its disposal. -/
+theorem settled_window_is_complete {Db : Type} (window : List Db) (entry : Db → Entry) (clean : Db → Prop)
+    (settled : ∀ db ∈ window, (entry db).Discharged)
+    (rewritten : ∀ db ∈ window, (entry db).claimed = true → (entry db).retired = false → clean db)
+    (gone : ∀ db ∈ window, (entry db).disposed = true → clean db) : ∀ db ∈ window, clean db := by
+  intro db inWindow
+  rcases settled db inWindow with disposed | ⟨claimed, live⟩
+  · exact gone db inWindow disposed
+  · exact rewritten db inWindow claimed live
+
+/-- A claim alone does not discharge a retired database. -/
+theorem a_claim_does_not_discharge_a_retired_database : ¬ (⟨true, true, false⟩ : Entry).Discharged := by
+  rintro (disposed | ⟨_, live⟩)
+  · exact Bool.noConfusion disposed
+  · exact Bool.noConfusion live
+
+end RTDB.Erase.Review

@@ -18,6 +18,7 @@ pub(crate) mod frames;
 pub(crate) mod images;
 pub(crate) mod patch;
 pub(crate) mod plan;
+mod retained;
 mod swap;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};

@@ -2385,3 +2385,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the area `retained_watch_ack` with the controls `evidence_limit_inclusive` and `evidence_unlimited`, `lake build RTDB.Writer.LogHeadroom`, and `cargo test --locked -p rtdb-reclaim-ledger seal_archive`, `-p rtdb-writer full_evidence`, `-p rtdb-writer pipeline::tests::log_pressure` and `-p rtdb-writer --test erasure_suite`.
   The seal archive manifest is version 2, so an existing archive does not open.
   Nothing was compiled, proved or run.
+
+- refactor(erasure): the family receipt settles through `receipt::window` and the image review through `retained::Retained`, both with contracts.
+  Nothing was compiled, proved or run. Owes Verus `purge_window` and `retained_images` (baselines and 3 controls each; risks: the closed specs of `Retained` across the module boundary, the existential in its loop invariant),
+  `lake build RTDB.Erase.Images RTDB.Erase.Review`, `cargo test --locked -p rtdb-erasure`, the `purge-receipt` shell gate with its mutants, and a regenerated `census.tsv`.
+  `images_through` still assembles the roots, claims and records itself, so no contract covers the order it reads them in.

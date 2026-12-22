@@ -15,7 +15,7 @@ use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
 use rtdb_value::coord::Lsn;
 
 use super::super::collection::{covered_image, current_roots_unbounded, db_root, reach_catalogs_in};
-use super::{frames::Standing, *};
+use super::{frames::Standing, retained::{Retained, Root}, *};
 use crate::progress::{EraseProgress, EraseProgressRecords};
 
 /// What holds a member's state from before an erase.
@@ -176,27 +176,28 @@ impl Collector {
         }
 
         // A database whose end released its roots keeps nothing, so every object it still stores is held.
-        let mut reflected_at = if roots.is_empty() { u64::MAX } else { 0 };
+        let mut kept = Vec::with_capacity(roots.len());
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let closed: BTreeSet<_> = units.iter().copied().map(rtdb_value::unit_digest::UnitDigest).collect();
         for &(owner, at, digest) in roots {
             let Some(image) = self.root_image(owner, at, digest, &cache).await? else { return Ok(Err(ImagesHeld::Root)) };
-            let Some(from) = reflected(&image, issuer, position) else { return Ok(Err(ImagesHeld::Root)) };
+            let mut clean_from = reflected(&image, issuer, position);
             // A reflected position alone cannot attest to a completed inline rewrite.
             let series = image.instant_series();
-            if !closed.is_empty() && series.rewrite_excluding(&closed)? != *series {
-                return Ok(Err(ImagesHeld::Root));
-            };
-            reflected_at = reflected_at.max(from);
+            if clean_from.is_some() && !closed.is_empty() && series.rewrite_excluding(&closed)? != *series {
+                clean_from = None;
+            }
+            kept.push(Root { own: owner == member, through: at, clean_from });
+            if clean_from.is_none() { break; }
         }
-        let oldest = roots.iter().filter(|(owner, _, _)| *owner == member).map(|(_, at, _)| *at).min();
+        let Some(kept) = Retained::of(&kept) else { return Ok(Err(ImagesHeld::Root)) };
+        let reflected_at = kept.reflected_at();
 
         // A record at or below the oldest kept root can retire objects of a root from before the erase. Every later one
         // retires objects of a root that reflects it.
-        let bound = oldest.unwrap_or(u64::MAX);
         let mut superseded = BTreeSet::new();
         for (_, record) in records.retirements(member).await? {
-            if record.at <= bound { return Ok(Err(ImagesHeld::Retired)); }
+            if !kept.follows(record.at) { return Ok(Err(ImagesHeld::Retired)); }
             superseded.extend(record.retired_keys());
         }
         for key in ended.iter().flat_map(|record| record.retired_keys()) {
@@ -256,7 +257,7 @@ impl Collector {
         }
         // Every upload, image, or payload keyring punctured or retired before its claim/record left records its
         // witnessed `L_KEY` deadline before deletion; hold until every relevant key lease is past.
-        if records.retired_key_leases(member).await?.holds_erase(reflected_at, bound, now) {
+        if records.retired_key_leases(member).await?.holds_erase(reflected_at, kept.bound(), now) {
             return Ok(Err(ImagesHeld::KeyLease));
         }
         for ancestor in ancestors {
@@ -264,7 +265,7 @@ impl Collector {
                 return Ok(Err(ImagesHeld::KeyLease));
             }
         }
-        Ok(Ok((oldest.unwrap_or_default(), image_inventory(member, roots, names))))
+        Ok(Ok((kept.oldest().unwrap_or_default(), image_inventory(member, roots, names))))
     }
 
     /// Every database `member` descends from, whose erase jobs reach its files: those its newest root names and those the

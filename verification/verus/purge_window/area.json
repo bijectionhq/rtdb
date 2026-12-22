@@ -1,0 +1,66 @@
+{
+  "summary": "An erase's family window settles only when a completed claim or a settled disposal discharges every database in it, a retired database only by its disposal, and every position relied on has its keys shredded in both regions.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "caller_sources": [
+    "rust/crates/erasure/src/receipt.rs"
+  ],
+  "required_functions": {
+    "proof::production::judge": "rust/crates/erasure/src/receipt/window.rs",
+    "proof::production::discharge": "rust/crates/erasure/src/receipt/window.rs",
+    "proof::production::shredded": "rust/crates/erasure/src/receipt/window.rs",
+    "proof::a_settled_window_discharges_every_database": "verification/verus/purge_window/proof.rs",
+    "proof::a_retired_database_waits_for_its_disposal": "verification/verus/purge_window/proof.rs"
+  },
+  "controls": {
+    "claim_discharges_retired": {
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "find": "    if !member.retired && member.claimed {",
+          "replace": "    if member.claimed {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_an_owed_rewrite": {
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "find": "            Err(Debt::Rewrite) => if rewrite.is_none() { rewrite = Some(i); },",
+          "replace": "            Err(Debt::Rewrite) => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "function": "discharge",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "skip_an_unshredded_position": {
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "find": "        if !settled { return Err(position); }",
+          "replace": "        if !settled && position == 0 { return Err(position); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "function": "shredded",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

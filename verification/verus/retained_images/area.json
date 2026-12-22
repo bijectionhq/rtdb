@@ -1,0 +1,67 @@
+{
+  "summary": "The bounds under which a member's unrooted objects are judged. They exist only when every retained root reflects the erase, the version is at or past every root's own, and the position is at or below every root the member published.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/images.rs"
+  ],
+  "required_functions": {
+    "proof::production::Retained::of": "rust/crates/erasure/src/passes/erasure/retained.rs",
+    "proof::production::Retained::follows": "rust/crates/erasure/src/passes/erasure/retained.rs",
+    "proof::production::Retained::bound": "rust/crates/erasure/src/passes/erasure/retained.rs",
+    "proof::an_accepted_upload_follows_every_reflection": "verification/verus/retained_images/proof.rs",
+    "proof::an_accepted_retirement_follows_a_clean_root": "verification/verus/retained_images/proof.rs",
+    "proof::a_member_with_no_root_accepts_no_retirement": "verification/verus/retained_images/proof.rs"
+  },
+  "controls": {
+    "keep_the_first_reflection": {
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "find": "            if kept.reflected_at < from { kept.reflected_at = from; }",
+          "replace": "            if kept.reflected_at == 0 { kept.reflected_at = from; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "function": "of",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "keep_the_newest_own_root": {
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "find": "                    Some(at) if at <= root.through => Some(at),",
+          "replace": "                    Some(at) if at >= root.through => Some(at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "function": "of",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "accept_a_retirement_at_the_bound": {
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "find": "-> bool { self.bound() < at }",
+          "replace": "-> bool { self.bound() <= at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
