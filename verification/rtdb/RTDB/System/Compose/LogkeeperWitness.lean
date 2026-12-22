@@ -37,7 +37,7 @@ namespace RTDB.System.Compose.LogkeeperWitness
 open _root_.Logkeeper.Ideal
 open LogkeeperJournal
 
-variable {V : Type}
+variable {V D : Type}
 
 /-- The keeper system the backend runs: members, writers and keys are naturals. -/
 abbrev Keeper (V : Type) := Sys Nat Nat (Database.Slot V) Nat
@@ -51,10 +51,10 @@ def hash : ChainHash (List (Database.Slot V)) (Database.Slot V) := .all fun d r 
 theorem inj : ChainInjective (hash (V := V)) :=
   .of_all fun _ _ _ _ h => (List.cons.inj h).symm
 
-/-- This list digest hashes every input, so every comparison is covered. -/
-theorem compared (d0 : List (Database.Slot V)) (f g : Nat → Database.Slot V) (n : Nat) :
-    Compared hash d0 f g n :=
-  .inr ⟨fun _ _ => trivial, fun _ _ => trivial⟩
+/-- A record function compared with itself needs no hashed input. -/
+theorem agrees (H : ChainHash D (Database.Slot V)) (d0 : D) (f : Nat → Database.Slot V) (n : Nat) :
+    Compared H d0 f f n :=
+  .inl fun _ _ _ => rfl
 
 /-- The writer's segment: keepers 1, 2, 3, base 1. -/
 def genesis1 : Genesis Nat Nat where
@@ -223,103 +223,107 @@ def headRequest : Request := ⟨c.home, c.successor, .head 0 0 0⟩
 def successorClaim : Request := ⟨c.home, c.successor, .claim 2 Writer.Guard.none 1⟩
 
 /-- The checkpoint the seal makes verifiable: segment 1 through its recovered end 2. -/
-def checkpoint : _root_.Logkeeper.Ideal.Checkpoint (List (Database.Slot V)) (Database.Slot V) :=
-  ⟨2, chainTo hash [] ((k22 c).log 1) 2, (k22 c).log 1, .sealed 1⟩
+def checkpoint (H : ChainHash D (Database.Slot V)) (d0 : D) :
+    _root_.Logkeeper.Ideal.Checkpoint D (Database.Slot V) :=
+  ⟨2, chainTo H d0 ((k22 c).log 1) 2, (k22 c).log 1, .sealed 1⟩
 
 end States
 
-/-! ## The keeper steps -/
+/-! ## The keeper steps
+
+Each step holds for every chain digest and genesis value. The run compares a record function only with
+itself (`agrees`), so it asks nothing of the digest and its hashed inputs can be any set. -/
 
 section Steps
 
-variable (c : Scene V)
+variable (c : Scene V) {H : ChainHash D (Database.Slot V)} {d0 : D}
 
-theorem step0 : Step hash [] (k0 (V := V)) k1 :=
+theorem step0 : Step H d0 (k0 (V := V)) k1 :=
   Step.createKey _ 1 0 none rfl (List.not_mem_nil _)
 
-theorem step1 : Step hash [] (k1 (V := V)) k2 :=
+theorem step1 : Step H d0 (k1 (V := V)) k2 :=
   Step.genesis _ 1 genesis1 (fun _ => none) rfl (by decide)
 
-theorem step2 : Step hash [] (k2 (V := V)) k3 :=
+theorem step2 : Step H d0 (k2 (V := V)) k3 :=
   Step.createMember _ 1 1 genesis1 rfl (by decide) rfl rfl
 
-theorem step3 : Step hash [] (k3 (V := V)) k4 :=
+theorem step3 : Step H d0 (k3 (V := V)) k4 :=
   Step.createMember _ 2 1 genesis1 rfl (by decide) rfl rfl
 
-theorem step4 : Step hash [] (k4 (V := V)) k5 :=
+theorem step4 : Step H d0 (k4 (V := V)) k5 :=
   Step.createMember _ 3 1 genesis1 rfl (by decide) rfl rfl
 
-theorem served5 : Serves hash [] (claimRequest c) (k5 (V := V)) k6 :=
+theorem served5 : Serves H d0 (claimRequest c) (k5 (V := V)) k6 :=
   Serves.claim c.home c.writer 1 Writer.Guard.none 0 _ _ 1
-    (Step.wake _ 1 0 (fun _ => none) genesis1 rfl rfl rfl rfl ⟨rfl, compared _ _ _ _⟩
+    (Step.wake _ 1 0 (fun _ => none) genesis1 rfl rfl rfl rfl ⟨rfl, agrees _ _ _ _⟩
       (by
         show (∃ k, _) ∧ _
         exact ⟨⟨0, rfl⟩, fun _ h => by cases h⟩))
     rfl rfl (fun h => by cases h) rfl
 
-theorem served6 : Serves hash [] (firstAppend c) (k6 (V := V)) (k7 c) :=
+theorem served6 : Serves H d0 (firstAppend c) (k6 (V := V)) (k7 c) :=
   Serves.append c.home c.writer 1 0 c.first.stored.digest _ 1 genesis1 5 c.first rfl rfl rfl
     (by decide) rfl rfl
 
-theorem step7 : Step hash [] (k7 c) (k8 c) :=
+theorem step7 : Step H d0 (k7 c) (k8 c) :=
   Step.accept _ 1 1 1 1 ((k7 c).log 1 1) genesis1 rfl (by decide) rfl ⟨rfl, rfl⟩ rfl rfl
     (by decide) rfl
 
-theorem step8 : Step hash [] (k8 c) (k9 c) :=
+theorem step8 : Step H d0 (k8 c) (k9 c) :=
   Step.accept _ 2 1 1 1 ((k8 c).log 1 1) genesis1 rfl (by decide) rfl ⟨rfl, rfl⟩ rfl rfl
     (by decide) rfl
 
-theorem step9 : Step hash [] (k9 c) (k10 c) :=
+theorem step9 : Step H d0 (k9 c) (k10 c) :=
   Step.commit _ 1 1 votes genesis1 5 rfl rfl majority
     (by
       intro k _ voted
       rcases of_decide_eq_true voted with rfl | rfl <;> exact Nat.le_refl _)
     (Nat.le_refl _) (Nat.zero_le _)
 
-theorem served10 : Serves hash [] (secondAppend c) (k10 c) (k11 c) :=
+theorem served10 : Serves H d0 (secondAppend c) (k10 c) (k11 c) :=
   Serves.append c.home c.writer 1 0 c.second.stored.digest _ 1 genesis1 5 c.second rfl rfl rfl
     (by decide) rfl rfl
 
-theorem step11 : Step hash [] (k11 c) (k12 c) :=
+theorem step11 : Step H d0 (k11 c) (k12 c) :=
   Step.accept _ 1 1 1 2 ((k11 c).log 1 2) genesis1 rfl (by decide) rfl ⟨rfl, rfl⟩ rfl rfl
     (by decide) rfl
 
-theorem step12 : Step hash [] (k12 c) (k13 c) :=
+theorem step12 : Step H d0 (k12 c) (k13 c) :=
   Step.accept _ 2 1 1 2 ((k12 c).log 1 2) genesis1 rfl (by decide) rfl ⟨rfl, rfl⟩ rfl rfl
     (by decide) rfl
 
-theorem step13 : Step hash [] (k13 c) (k14 c) :=
+theorem step13 : Step H d0 (k13 c) (k14 c) :=
   Step.commit _ 1 2 votes genesis1 5 rfl rfl majority
     (by
       intro k _ voted
       rcases of_decide_eq_true voted with rfl | rfl <;> exact Nat.le_refl _)
     (by decide) (by decide)
 
-theorem served14 : Serves hash [] (headRequest c) (k14 c) (k15 c) :=
+theorem served14 : Serves H d0 (headRequest c) (k14 c) (k15 c) :=
   Serves.head c.home c.successor 0 0 0 _ 0 rfl
 
-theorem step15 : Step hash [] (k15 c) (k16 c) :=
+theorem step15 : Step H d0 (k15 c) (k16 c) :=
   Step.respond _ 0 1 1 genesis1 14 rfl rfl (by decide) ⟨rfl, rfl⟩
 
-theorem step16 : Step hash [] (k16 c) (k17 c) :=
+theorem step16 : Step H d0 (k16 c) (k17 c) :=
   Step.respond _ 0 2 1 genesis1 14 rfl rfl (by decide) ⟨rfl, rfl⟩
 
-theorem step17 : Step hash [] (k17 c) (k18 c) :=
+theorem step17 : Step H d0 (k17 c) (k18 c) :=
   Step.answerQuorum _ 0 14 1 5 genesis1 votes 2 rfl rfl rfl rfl majority
     (by
       intro k _ voted
       rcases of_decide_eq_true voted with rfl | rfl <;> exact ⟨_, rfl, rfl, rfl, rfl⟩)
 
-theorem step18 : Step hash [] (k18 c) (k19 c) :=
+theorem step18 : Step H d0 (k18 c) (k19 c) :=
   Step.createKey _ 2 1 none rfl (by decide)
 
-theorem step19 : Step hash [] (k19 c) (k20 c) :=
+theorem step19 : Step H d0 (k19 c) (k20 c) :=
   Step.genesis _ 2 genesis2 ((k19 c).log 1) rfl (by decide)
 
-theorem step20 : Step hash [] (k20 c) (k21 c) :=
+theorem step20 : Step H d0 (k20 c) (k21 c) :=
   Step.fence _ 1 1 genesis1 rfl (by decide) ⟨rfl, rfl⟩
 
-theorem step21 : Step hash [] (k21 c) (k22 c) :=
+theorem step21 : Step H d0 (k21 c) (k22 c) :=
   Step.fence _ 2 1 genesis1 rfl (by decide) ⟨rfl, rfl⟩
 
 /-- The fence certificate: keepers 1 and 2 are fenced, admitted at most 2, and keeper 1 holds 2. -/
@@ -335,36 +339,36 @@ theorem replicated : Replicated (k22 c) 1 2 :=
     fun k _ voted => by
       rcases of_decide_eq_true voted with rfl | rfl <;> exact ⟨_, rfl, rfl, Nat.le_refl _⟩⟩
 
-theorem served22 : Serves hash [] (successorClaim c) (k22 c) (k23 c) :=
+theorem served22 : Serves H d0 (successorClaim c) (k22 c) (k23 c) :=
   Serves.claim c.home c.successor 2 Writer.Guard.none 1 _ _ 2
     (Step.sealTo _ 1 votes 2 (.hot 2) 0 rfl (certified c) (replicated c)
       (by
         show ∃ g', _
-        exact ⟨genesis2, rfl, rfl, rfl, rfl, compared _ _ _ _⟩)
+        exact ⟨genesis2, rfl, rfl, rfl, rfl, agrees _ _ _ _⟩)
       (by
         show (∃ k, _) ∧ _
         exact ⟨⟨1, rfl⟩, fun _ h => by cases h⟩))
     rfl rfl (fun h => by cases h) rfl
 
 /-- The sealed checkpoint verifies at the seal's state. -/
-theorem checkpoint_verified : (checkpoint c).Verified hash [] (k23 c) := by
+theorem checkpoint_verified : (checkpoint c H d0).Verified H d0 (k23 c) := by
   show _ ∧ _
-  exact ⟨rfl, ⟨_, rfl, rfl, rfl⟩, compared _ _ _ _⟩
+  exact ⟨rfl, ⟨_, rfl, rfl, rfl⟩, agrees _ _ _ _⟩
 
-theorem checkpoint_verified24 : (checkpoint c).Verified hash [] (k24 c) := by
+theorem checkpoint_verified24 : (checkpoint c H d0).Verified H d0 (k24 c) := by
   show _ ∧ _
-  exact ⟨rfl, ⟨_, rfl, rfl, rfl⟩, compared _ _ _ _⟩
+  exact ⟨rfl, ⟨_, rfl, rfl, rfl⟩, agrees _ _ _ _⟩
 
-theorem step23 : Step hash [] (k23 c) (k24 c) :=
-  Step.trim _ 1 1 (checkpoint c) 2 genesis1 rfl (by decide) ⟨rfl, rfl⟩ (checkpoint_verified c)
+theorem step23 : Step H d0 (k23 c) (k24 c) :=
+  Step.trim _ 1 1 (checkpoint c H d0) 2 genesis1 rfl (by decide) ⟨rfl, rfl⟩ (checkpoint_verified c)
     (Nat.le_refl _) (Nat.le_refl _) (by decide)
 
-theorem step24 : Step hash [] (k24 c) (k25 c) :=
-  Step.trim _ 2 1 (checkpoint c) 2 genesis1 rfl (by decide) ⟨rfl, rfl⟩ (checkpoint_verified24 c)
+theorem step24 : Step H d0 (k24 c) (k25 c) :=
+  Step.trim _ 2 1 (checkpoint c H d0) 2 genesis1 rfl (by decide) ⟨rfl, rfl⟩ (checkpoint_verified24 c)
     (Nat.le_refl _) (Nat.le_refl _) (by decide)
 
 /-- The answered head round's state is reachable. -/
-theorem reach18 : Reachable hash [] (k18 c) :=
+theorem reach18 : Reachable H d0 (k18 c) :=
   .step (.step (.step (.step (.step (.step (.step (.step (.step (.step (.step (.step (.step
     (.step (.step (.step (.step (.step (.init _ _)
     step0) step1) step2) step3) step4) (served5 c).step) (served6 c).step) (step7 c)) (step8 c))
@@ -372,7 +376,7 @@ theorem reach18 : Reachable hash [] (k18 c) :=
     (step15 c)) (step16 c)) (step17 c)
 
 /-- The seal's state is reachable. -/
-theorem reach23 : Reachable hash [] (k23 c) :=
+theorem reach23 : Reachable H d0 (k23 c) :=
   .step (.step (.step (.step (.step (.step (.step (.step (.step (.step (.step (.step (.step
     (.step (.step (.step (.step (.step (.step (.step (.step (.step (.step (.init _ _)
     step0) step1) step2) step3) step4) (served5 c).step) (served6 c).step) (step7 c)) (step8 c))
@@ -381,7 +385,7 @@ theorem reach23 : Reachable hash [] (k23 c) :=
     (served22 c).step
 
 /-- RTDB's floor release to 2 is covered by the sealed checkpoint. -/
-theorem checkpoint_covers : CheckpointCovers hash [] (k23 c) 2 :=
+theorem checkpoint_covers (inj : ChainInjective H) : CheckpointCovers H d0 (k23 c) 2 :=
   CheckpointCovers.of_verified inj (reach23 c) (checkpoint_verified c) (Nat.le_refl _)
 
 end Steps
@@ -471,7 +475,7 @@ theorem moves : ∀ n, Moves hash [] c.home (states c n) (acts c n) (states c (n
   | 20 => Moves.keep _ _ (step20 c) (quiet rfl rfl)
   | 21 => Moves.keep _ _ (step21 c) (quiet rfl rfl)
   | 22 => Moves.serve _ _ _ (served22 c) rfl
-  | 23 => Moves.reclaim _ 2 (Nat.zero_le _) (checkpoint_covers c)
+  | 23 => Moves.reclaim _ 2 (Nat.zero_le _) (checkpoint_covers c inj)
   | 24 => Moves.keep _ _ (step23 c) (quiet rfl rfl)
   | 25 => Moves.keep _ _ (step24 c) (quiet rfl rfl)
   | n + 26 => by
@@ -516,7 +520,7 @@ theorem head_covers :
       (∃ t, AckedAt (k18 c) 1 1 t ∧ t < 14) ∧ (∃ t, AckedAt (k18 c) 1 2 t ∧ t < 14) ∧
       (k18 c).log 1 1 = some c.first ∧ (k18 c).log 1 2 = some c.second := by
   refine ⟨fun _ _ _ acked before =>
-      t2i_fresh_read_covers_acks inj (reach18 c) (rfl : (k18 c).ans 0 = some (2, 17))
+      t2i_fresh_read_covers_acks inj (reach18 (d0 := []) c) (rfl : (k18 c).ans 0 = some (2, 17))
         (rfl : (k18 c).inv 0 = some 14) acked before,
     ⟨_, ⟨_, List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)), rfl, rfl, rfl, rfl⟩, by decide⟩,
     ⟨_, ⟨_, List.Mem.tail _ (List.Mem.head _), rfl, rfl, rfl, rfl⟩, by decide⟩, rfl, rfl⟩
