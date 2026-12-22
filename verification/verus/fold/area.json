@@ -214,6 +214,11 @@
     "proof::chain::FrameChain::covering": "rust/crates/tx/src/replay/chain.rs",
     "proof::chain::FrameChain::read": "rust/crates/tx/src/replay/chain.rs",
     "proof::chain::FrameChain::names": "rust/crates/tx/src/replay/chain.rs",
+    "proof::checkpoint::announced": "rust/crates/tx/src/replay/checkpoint.rs",
+    "proof::journal_checkpoint::replayed_root_chain": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::applied_root_chain": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::scans_announcements": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::opens_the_newest_announcement": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::linked_frames": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::resident_root_chain": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::scanned_root_chain": "verification/verus/fold/journal_checkpoint.rs",
@@ -3226,6 +3231,40 @@
         {
           "file": "rust/crates/tx/src/replay/chain.rs",
           "function": "names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scan_passes_over_an_inexact_publication": {
+      "defect": "Skip a retained frame whose publication is not exact.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "Ok(false) => Err(refused()),",
+          "replace": "Ok(false) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "announced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "announcement_at_another_position": {
+      "defect": "Announce a publication at its cut and not at its frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "let through = through(&root);\n            Ok(Some(Announcement { through, at, root }))",
+          "replace": "let through = through(&root);\n            Ok(Some(Announcement { through, at: through, root }))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "announced",
           "category": "postcondition not satisfied"
         }
       ]

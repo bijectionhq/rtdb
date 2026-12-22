@@ -228,6 +228,38 @@ fn into_basis<T>(state: Scan<T>) -> Option<T> {
     }
 }
 
+/// What one retained frame announces: the publication its sections decode to, at the frame's own position. A frame with
+/// no publication announces nothing. One that is not an exact publication of an earlier cut of its stream fails the scan,
+/// so the scan never passes over it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires published matches Some(root) ==>
+        call_requires(through, (&root,)) && call_requires(exact, (&root,)) && call_requires(refused, ()),
+    ensures match out {
+        Ok(None) => published is None,
+        Ok(Some(found)) => found.at == at && published == Some(found.root)
+            && call_ensures(through, (&found.root,), found.through) && call_ensures(exact, (&found.root,), Ok(true)),
+        Err(error) => published matches Some(root)
+            && (call_ensures(exact, (&root,), Err(error))
+                || call_ensures(exact, (&root,), Ok(false)) && call_ensures(refused, (), error)),
+    },
+))]
+pub(super) fn announced<T, E, Through, Exact, Refusal>(
+    at: u64, published: Option<T>, through: Through, exact: Exact, refused: Refusal,
+) -> Result<Option<Announcement<T>>, E>
+where
+    Through: Fn(&T) -> u64, Exact: Fn(&T) -> Result<bool, E>, Refusal: Fn() -> E,
+{
+    let Some(root) = published else { return Ok(None); };
+    match exact(&root) {
+        Ok(true) => {
+            let through = through(&root);
+            Ok(Some(Announcement { through, at, root }))
+        }
+        Ok(false) => Err(refused()),
+        Err(error) => Err(error),
+    }
+}
+
 /// Visit even ineligible publications so that the first decoder error has
 /// priority over selection and floor refusal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

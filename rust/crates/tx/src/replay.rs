@@ -1201,15 +1201,15 @@ impl Committed {
         };
         let (scan, extent) = checkpoint::prepare(&mut decoded, predecessor.0, end.0, extension, |frame| {
             let entry = &frame.entry.entry;
-            let Some(published) = entry.sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()?
-                else { return Ok(None); };
-            let root = published.0;
-            if !matches!(entry.record, Record::Beacon) || entry.sections.sections().len() != 1
-                || !entry.coordinates.earlier_cut(frame.at, Lsn(root.through.0), root.frontier)?
-            {
-                return Err(invalid("The retained frame is not an exact catalog publication"));
-            }
-            Ok(Some(checkpoint::Announcement { through: root.through.0, at: frame.at.0, root }))
+            let published = entry.sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()?;
+            checkpoint::announced(
+                frame.at.0, published.map(|published| published.0), |root| root.through.0,
+                |root| -> Result<bool> {
+                    Ok(matches!(entry.record, Record::Beacon) && entry.sections.sections().len() == 1
+                        && entry.coordinates.earlier_cut(frame.at, Lsn(root.through.0), root.frontier)?)
+                },
+                || invalid("The retained frame is not an exact catalog publication"),
+            )
         }).map_err(|error| ReplayError::failed(error, None))?;
         let opened = checkpoint::opening(scan, extent).map_err(|refused| match refused {
             checkpoint::Refused::NoBasis => ReplayError::failed(no_retained_admission_basis(), None),

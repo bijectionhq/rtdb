@@ -780,6 +780,137 @@ proof fn newest_below_target<F, T, E>(frames: Seq<F>, project: Projection<F, T, 
     }
 }
 
+/// What `CheckpointReadback.announcements` reads of a frame: its position, and the root its payload decodes to.
+pub struct Decoder<F, T> {
+    pub at: spec_fn(F) -> u64,
+    pub root: spec_fn(F) -> Option<T>,
+    pub through: spec_fn(T) -> u64,
+}
+
+/// `CheckpointReadback.announcements`, in log order.
+spec fn announcements<F, T>(frames: Seq<F>, decoder: Decoder<F, T>) -> Seq<Announcement<T>>
+    decreases frames.len(),
+{
+    if frames.len() == 0 {
+        Seq::empty()
+    } else {
+        let earlier = announcements(frames.drop_last(), decoder);
+        match (decoder.root)(frames.last()) {
+            None => earlier,
+            Some(root) => earlier.push(Announcement {
+                through: (decoder.through)(root), at: (decoder.at)(frames.last()), root,
+            }),
+        }
+    }
+}
+
+/// `ReplyPremises.newest` of the Bijection flagship: the last announcement whose cut is at or below the target.
+spec fn newest<T>(announced: Seq<Announcement<T>>, target: u64) -> Option<Announcement<T>>
+    decreases announced.len(),
+{
+    if announced.len() == 0 {
+        None
+    } else if announced.last().through <= target {
+        Some(announced.last())
+    } else {
+        newest(announced.drop_last(), target)
+    }
+}
+
+/// A frame the scan accepts projects to what the decoder reads of it.
+spec fn projects<F, T, E>(project: Projection<F, T, E>, decoder: Decoder<F, T>, frame: F) -> bool {
+    project(frame) matches Ok(found) ==> found == match (decoder.root)(frame) {
+        None => None,
+        Some(root) => Some(Announcement { through: (decoder.through)(root), at: (decoder.at)(frame), root }),
+    }
+}
+
+/// The scan's own search over frames is `newest` over their announcements.
+proof fn scans_announcements<F, T, E>(
+    frames: Seq<F>, project: Projection<F, T, E>, decoder: Decoder<F, T>, n: int, target: u64,
+)
+    requires
+        0 <= n <= frames.len(),
+        crate::checkpoint::read_prefix(frames, project, n),
+        forall |i: int| 0 <= i < n ==> projects(project, decoder, #[trigger] frames[i]),
+    ensures last(frames, project, n, target, None) == newest(announcements(frames.take(n), decoder), target),
+    decreases n,
+{
+    reveal_with_fuel(last, 2);
+    reveal_with_fuel(announcements, 2);
+    reveal_with_fuel(newest, 2);
+    if n > 0 {
+        scans_announcements(frames, project, decoder, n - 1, target);
+        let read = frames.take(n);
+        assert(read.drop_last() =~= frames.take(n - 1));
+        assert(read.last() == frames[n - 1]);
+        assert(project(frames[n - 1]) is Ok);
+        assert(projects(project, decoder, frames[n - 1]));
+        if let Some(root) = (decoder.root)(frames[n - 1]) {
+            let earlier = announcements(frames.take(n - 1), decoder);
+            let found = Announcement { through: (decoder.through)(root), at: (decoder.at)(frames[n - 1]), root };
+            assert(earlier.push(found).drop_last() =~= earlier);
+        }
+    }
+}
+
+/// A publication's record: it names its own cut.
+#[derive(Clone, Copy)]
+struct Published {
+    through: u64,
+    root: u64,
+}
+
+/// A retained frame: its position, the publication it decodes to, and whether that one is exact at this frame.
+#[derive(Clone, Copy)]
+struct Kept {
+    at: u64,
+    published: Option<Published>,
+    exact: bool,
+}
+
+spec fn projected(frame: Kept) -> Result<Option<Announcement<Published>>, u8> {
+    match frame.published {
+        None => Ok(None),
+        Some(root) => if frame.exact { Ok(Some(Announcement { through: root.through, at: frame.at, root })) } else { Err(1u8) },
+    }
+}
+
+/// `Committed::open` scans with `checkpoint::announced`, whose result is `decodeRoot` at the frame's own position. So the
+/// image an opening installs is the newest publication that the retained rows announce, as `Reinstalled.found` asks.
+fn opens_the_newest_announcement(frames: &mut Vec<Kept>, predecessor: u64, target: u64, extension: Option<u64>) {
+    let decode = |frame: &Kept| -> (found: Result<Option<Announcement<Published>>, u8>)
+        ensures found == projected(*frame),
+    {
+        let exact = frame.exact;
+        crate::checkpoint::announced(
+            frame.at, frame.published,
+            |root: &Published| -> (through: u64) ensures through == root.through { root.through },
+            |root: &Published| -> (is: Result<bool, u8>) ensures is == Ok::<bool, u8>(exact) { Ok(exact) },
+            || -> (error: u8) ensures error == 1u8 { 1 },
+        )
+    };
+    let ghost project: Projection<Kept, Published, u8> = |frame: Kept| projected(frame);
+    let ghost original = old(frames)@;
+    let prepared = #[verus_spec(with Ghost(project))]
+        crate::checkpoint::prepare(frames, predecessor, target, extension, decode);
+    if let Ok((scan, extent)) = prepared {
+        let opened = crate::checkpoint::opening(scan, extent);
+        proof {
+            let decoder = Decoder::<Kept, Published> {
+                at: |frame: Kept| frame.at, root: |frame: Kept| frame.published, through: |root: Published| root.through,
+            };
+            assert forall |i: int| 0 <= i < original.len() implies projects(project, decoder, #[trigger] original[i]) by {}
+            scans_announcements(original, project, decoder, original.len() as int, target);
+            assert(original.take(original.len() as int) =~= original);
+            let chosen = newest(announcements(original, decoder), target);
+            assert(opened matches Ok(o) ==> (o.image is None <==> chosen is None));
+            assert(opened matches Ok(o) ==> (o.image matches Some(image) ==>
+                (chosen matches Some(b) && image.root == b.root && predecessor <= b.through)));
+        }
+    }
+}
+
 // Recovery from a newly installed checkpoint after obsolete history was reclaimed, as `Committed::open` runs it:
 // prepare the retained frames above the predecessor of the retained floor, then open. The newest publication at or
 // below the target is the only image ever opened. If reclamation removed part of its suffix (its cut lies below the
