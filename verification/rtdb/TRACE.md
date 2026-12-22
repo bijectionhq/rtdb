@@ -2536,7 +2536,11 @@ Two things that the model says and production does otherwise:
 `a_page_gives_each_stored_version` says that a page gathered row by row is the stored versions of all its rows that lie in the page, each once.
 Its scan skips a version by position before the receipt is known, and skips none that is owed (`rtdb_typed::changes::within`, Verus `the_scan_reads_every_owed_version`).
 The shell `sealed-changes` holds `project_row_touches` to one touch for each version that the scan keeps.
-Read off the code: the histories hold every version of the selected rows. A version without a recorded position is placed by its time.
+Read off the code: from the history floor on, the histories hold every version of the selected rows that no erase covers. A version without a recorded position is placed by its time.
+Below the floor they do not. A merge drops a version that ended before the floor (`compact/step.rs`).
+Known gap: a feed from position 0 on a fork can be served below the floor. `change_window` and `read_adapter_owner_changes` exempt position 0 from the time floor and rely on the position floor of the head annex.
+`RetentionSnapshot::project` leaves that position at 0 while the floor lies at or below the birth of the database, although the child inherits its parent's time floor and pruned files.
+Such a page lacks the dropped versions and does not say so. `changes` refuses this cursor.
 
 A feed that cannot go on says where to start again:
 
