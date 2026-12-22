@@ -591,6 +591,11 @@
       "reference_agrees": "RTDB.System.Multi.NativeOpening.referenceAgrees"
     }
   },
+  "acknowledged_end": {
+    "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs": {
+      "ack_move": "RTDB.System.SuccessorCut.ackMove"
+    }
+  },
   "cut_action": {
     "rust/crates/writer/src/pipeline/writer/cut_action.rs": {
       "cut_action": "RTDB.Writer.CutAdmission.classify",

@@ -39,6 +39,14 @@ pub(crate) struct Released { before: u64, through: u64 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    /// The acknowledged end of the writer of epoch `epoch` after one step from `prior`: the seat serving under `serving`
+    /// acknowledges the confirmed group ending at `through` under `group_epoch`. Only a step the seat serves under the
+    /// writer's epoch, for a group of that epoch, at or past the end, moves it. [`Confirmed::acknowledge`] takes exactly
+    /// this step; link area `acknowledged_end` proves it equal to Lean `RTDB.System.SuccessorCut.ackMove`.
+    pub(crate) open spec fn ack_move(epoch: u64, prior: u64, serving: Option<u64>, through: u64, group_epoch: u64) -> u64 {
+        if serving == Some(epoch) && group_epoch == epoch && prior <= through { through } else { prior }
+    }
+
     impl Owned {
         pub(crate) closed spec fn group(self) -> (u64, u64) { (self.through, self.epoch) }
     }
@@ -186,6 +194,8 @@ impl Confirmed {
         ensures
             out.is_some() == (serving == Some(self.group().1) && acknowledged <= self.group().0),
             out matches Some(end) ==> end == self.group().0,
+            match out { Some(end) => end, None => acknowledged }
+                == ack_move(self.group().1, acknowledged, serving, self.group().0, self.group().1),
     ))]
     pub(crate) fn acknowledge(&self, serving: Option<u64>, acknowledged: u64) -> Option<u64> {
         match serving {

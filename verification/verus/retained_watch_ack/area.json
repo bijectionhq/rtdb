@@ -4500,6 +4500,23 @@
         }
       ]
     },
+    "ack_move_backwards": {
+      "defect": "The step a writer's acknowledged end takes may move it back, so Final would not follow from the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "        if serving == Some(epoch) && group_epoch == epoch && prior <= through { through } else { prior }",
+          "replace": "        if serving == Some(epoch) && group_epoch == epoch { through } else { prior }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "function": "acknowledge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "cut_erasure_beside_checkpoint": {
       "defect": "An erasing write or a checkpoint-sensitive control proceeds beside a checkpoint upload.",
       "mutate": [

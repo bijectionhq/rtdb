@@ -1007,17 +1007,16 @@ fn failed_append_answers(kind: failure::AttemptFailureKind) {
 /// One step of a writer's acknowledged end: the seat serving under `step.0` acknowledges the confirmed group `step.1`.
 pub type AckStep = (Option<u64>, (u64, u64));
 
-/// The acknowledged end of the writer of epoch `epoch` after the run, as `Confirmed::acknowledge` moves it: only a step
-/// the seat serves under that epoch, for a group of that epoch, at or past the end, moves it.
+/// The acknowledged end of the writer of epoch `epoch` after the run: the left fold of production's one step
+/// `publish_order::ack_move` (Lean `SuccessorCut.ackedEnd`, the fold of `ackMove`, link area `acknowledged_end`).
 pub open spec fn acked_end(start: u64, epoch: u64, run: Seq<AckStep>) -> u64
     decreases run.len(),
 {
     if run.len() == 0 {
         start
     } else {
-        let prior = acked_end(start, epoch, run.drop_last());
         let step = run.last();
-        if step.0 == Some(epoch) && step.1.1 == epoch && prior <= step.1.0 { step.1.0 } else { prior }
+        publish_order::ack_move(epoch, acked_end(start, epoch, run.drop_last()), step.0, step.1.0, step.1.1)
     }
 }
 

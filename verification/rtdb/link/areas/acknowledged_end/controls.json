@@ -1,0 +1,16 @@
+[
+  {
+    "name": "ack_move_other_epoch_group",
+    "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "find": "        if serving == Some(epoch) && group_epoch == epoch && prior <= through { through } else { prior }",
+    "replace": "        if serving == Some(epoch) && prior <= through { through } else { prior }",
+    "theorem": "link_ack_move"
+  },
+  {
+    "name": "ack_move_backwards",
+    "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "find": "        if serving == Some(epoch) && group_epoch == epoch && prior <= through { through } else { prior }",
+    "replace": "        if serving == Some(epoch) && group_epoch == epoch { through } else { prior }",
+    "theorem": "link_ack_move"
+  }
+]
