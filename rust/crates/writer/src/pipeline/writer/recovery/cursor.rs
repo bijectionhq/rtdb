@@ -49,6 +49,17 @@ fn serves(writer_epoch: u64, prefix_epoch: u64, acknowledged: u64, floor: u64) -
     prefix_epoch <= writer_epoch && floor <= acknowledged.saturating_add(1)
 }
 
+/// Whether one fresh round's answer is the claim of the writer at `epoch`: the round's head is held under `tenure`, that
+/// very epoch, and lies at or past `fenced`, the end its predecessor's segment was sealed at. Lean
+/// `Writer.Session.claimHolds`, bound by the `writer_recovery` link area: with [`admits`] it decides the session's
+/// `claimed` step (`Session.claimed_installs`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (tenure == epoch && fenced <= head),
+))]
+fn holds(epoch: u64, tenure: u64, fenced: u64, head: u64) -> bool {
+    tenure == epoch && fenced <= head
+}
+
 /// Why the log holds everything below the oldest segment a seat keeps, for the image the seat opens from. The image reaches
 /// that segment, so no position lies between them. Only [`opening`] forms it.
 ///
@@ -178,7 +189,7 @@ pub(super) fn opening(database: DatabaseId, image: u64, below: u64, woken: Optio
 ))]
 pub(super) fn claimed(epoch: WriterEpoch, held: Option<FreshEnd>, fenced: u64) -> Option<Claim> {
     let round = held?;
-    if round.epoch() == epoch.0 && fenced <= round.head() {
+    if holds(epoch.0, round.epoch(), fenced, round.head()) {
         Some(Claim { round, fenced })
     } else {
         None

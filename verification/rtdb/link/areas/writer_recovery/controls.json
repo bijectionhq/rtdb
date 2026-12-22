@@ -26,5 +26,19 @@
     "find": "ensures out == (prefix_epoch <= writer_epoch && floor <= acknowledged + 1),",
     "replace": "ensures out == (prefix_epoch <= writer_epoch && floor <= acknowledged + 2),",
     "theorem": "link_serves"
+  },
+  {
+    "name": "holds_ignores_fence",
+    "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "find": "ensures out == (tenure == epoch && fenced <= head),",
+    "replace": "ensures out == (tenure == epoch),",
+    "theorem": "link_holds"
+  },
+  {
+    "name": "holds_any_tenure",
+    "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "find": "ensures out == (tenure == epoch && fenced <= head),",
+    "replace": "ensures out == (tenure <= epoch && fenced <= head),",
+    "theorem": "link_holds"
   }
 ]

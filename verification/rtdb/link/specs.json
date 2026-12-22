@@ -402,7 +402,8 @@
   "writer_recovery": {
     "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs": {
       "admits": "RTDB.System.Multi.Schedule.recoveryAdmits",
-      "serves": "RTDB.System.Multi.SeatRecovery.Recovery.prefixAdmits"
+      "serves": "RTDB.System.Multi.SeatRecovery.Recovery.prefixAdmits",
+      "holds": "RTDB.Writer.Session.claimHolds"
     }
   },
   "batch_order": {

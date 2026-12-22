@@ -74,6 +74,12 @@ def afterUnavailable (basis last head : Nat) (matchedThrough : Option Nat) (mine
     else if mine = true ∧ matched = head ∧ basis ≤ head ∧ head < last then .resend (head + 1)
     else .unknown
 
+/-- Whether a fresh round's answer is the claim of the writer at `epoch`: held under `tenure`, that very epoch, at a head
+at or past `fenced`, the end its predecessor was sealed at. Production `recovery/cursor.rs` `holds` (link area
+`writer_recovery`), which `cursor::claimed` takes; with `Schedule.recoveryAdmits` (`cursor::admits`) it decides the
+`claimed` arm of `step` (`RTDB.Link.writer_recovery.claimed_installs`). -/
+def claimHolds (epoch tenure fenced head : Nat) : Bool := decide (tenure = epoch ∧ fenced ≤ head)
+
 def mayServe (installed : Option Nat) (epoch cover applied : Nat) : Bool :=
   decide (installed = some epoch ∧ cover = applied)
 

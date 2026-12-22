@@ -30,9 +30,12 @@ The deployed state is the model's state and what only production holds: on each 
 `realizes` is the per-arm proof. `quiet` is a production invariant the model cannot state: a stopped process holds no
 seat state, so a seat serves only on a running node (`serving_running`): no writer of a crashed process is seated.
 
-Not discharged here: the writer arm's decisions are the model's `Writer.Session.step` and `Database.Command.allows`,
-which have no linked Rust function (TRACE closure row 1: the async callers `opening`, `bind_settled`,
-`install_committed`, `acknowledge`); the publication admission (`roots::refused`, linked to `PublicationStep`) and the
+The writer arm's session decision is linked where production decides it: the `claimed` step of `Writer.Session.step`
+installs exactly when `recovery/cursor.rs` `holds` (taken by `cursor::claimed`) and `admits` (taken by `cursor::kept`)
+pass (`RTDB.Link.writer_recovery.claimed_installs`); serving is `Kept::serving` over `serves` (`recovery_admits`) and
+the acknowledgement is `ack_move` (link `acknowledged_end`). Not discharged here: `Database.Command.allows` and the
+async callers that thread these decisions (TRACE closure row 1: `opening`, `bind_settled`, `install_committed`,
+`acknowledge`); the publication admission (`roots::refused`, linked to `PublicationStep`) and the
 commit-time stamping (`system_time::assign`) sit inside the `object` and `writer` arms by reading.
 -/
 

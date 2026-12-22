@@ -3085,7 +3085,10 @@ split (`Repr.CowSplit`, link and Verus `cow_split`; since 22 Dec the balanced cu
 `balancedSize`, `cut_balanced`; the writer's rules `full`, `placement`, `join_step` (graft down the adjacent spine) and `top`, unchecked); row 5's floor (`Compose.TrimRelease`). Round 21 (unchecked): link gap 1
 arm by arm (`Compose.ProductionSteps.realizes`: keeper, seat by `seat_step`, cut by `cut_next`, writer gated by its seat,
 ledger, object, crash, restart; `productionRun` is the `Run` Bijection's `RTDBSubstrate.run` takes); a seat serves only
-on a running process (`serving_running`). The writer arm's session decisions stay row 1. B1 link gap 8, RTDB half (unchecked):
+on a running process (`serving_running`). The writer arm's session decision, round 22 (unchecked): `Writer.Session.step`'s
+`claimed` arm installs exactly when `recovery/cursor.rs` `holds` (new, taken by `cursor::claimed`, linked to
+`Session.claimHolds`) and `admits` pass (`writer_recovery` `claimed_installs`, controls `holds_ignores_fence`,
+`holds_any_tenure`); the async callers stay row 1. B1 link gap 8, RTDB half (unchecked):
 `ReplicaSettlement::from_frozen_shipments` decides through `family_head/recovery/settlement.rs` `answer` (Verus
 `key_state`, ensures Bijection's `replicaAnswer`, 3 controls); `ReplicaJournal::bucket_settlement` states Bijection's
 `Reads` flag by flag as the contract of every implementation (none in production yet).
