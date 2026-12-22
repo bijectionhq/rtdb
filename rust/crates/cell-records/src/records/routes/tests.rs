@@ -414,6 +414,12 @@ async fn a_pool_does_not_retire_over_an_armed_timer() {
     let (pool, fork) = (Pool::new("preparation"), db(1));
     let timer = ControlFamily::DueItemState.key(pool.as_str(), &[&fork.to_string()]).unwrap();
     let armed = records.due_items().cas(&timer, None, &DueItemState::Pending { due_at_micros: 1 }).await.unwrap().applied().unwrap();
+    let subject = fork.to_string();
+    let queued = ControlFamily::DueTimeIndex.key(pool.as_str(), &["0000", "00000000000000000009", "fork", &subject, "a"]).unwrap();
+    assert_eq!(records.pool_still_needed(&cell, &pool).await.unwrap(), Some(format!("a timer of {fork} is armed in it")));
+    records.store().cas(queued.as_str(), None, Vec::new()).await.unwrap().applied().unwrap();
+    assert_eq!(records.pool_still_needed(&cell, &pool).await.unwrap(),
+        Some(format!("the timer fork of {fork} is armed in it and fires next at 9 (milliseconds of the epoch)")));
     records.drain_route_pool(&cell, &pool).await.unwrap();
     assert_eq!(records.retire_route_pool(&cell, &pool).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
     records.due_items().delete_tagged(&timer, &armed).await.unwrap();

@@ -343,9 +343,12 @@ A different terminal source decision can win the source seal while a balance mov
 The owner then journals the release in the destination and leaves the source route for disposal.
 When the class owner finds a Closed pool without references, its journal appender verifies the scan at the same bounds CAS that retires the pool.
 The scan covers what a node of the pool still has to do (`pool_still_needed`): the routes that name it, the attaches of forks that were prepared in it, every armed timer, and the segments that a moved database left.
-So a pool holds until a dropped database's last timer has fired, and `RtdbDueOverdue` tells of one that does not.
+No timer belongs to the pool itself, so each one that holds it names a database.
+A disposal can wait without a bound, for a legal hold or for the last fork that reads a file of the dropped database, and holds the pool as long, because no other pool takes it over. One node is enough for that.
+A refused `RetireIfEmpty` answers `PoolNotEmpty`, and the log of the control process that appends to the pool's journal says what still needs the pool, with the kind, the database and the next time of a timer. `RtdbDueOverdue` tells of a timer that keeps failing.
 A pool drains before the scan that lets it close, and a preparation and the claim of an attach write their own record before they ask whether the pool drains, so one of the two finds the other (`RTDB.System.Multi.PoolRetirement`).
 A retirement that finds the pool in use only after it drained is refused and leaves the pool draining.
+Nothing opens a draining pool again. A pool that is wanted back needs a new name.
 After Closed-pool work, the owner uses the newest pool envelopes to balance Open pools.
 It compares physical appends with R20 capacity, ingress reads with R13 serving capacity, and settled journal position changes with a one-hour cursor retention budget.
 At 85 percent occupancy it ranks database contributions in the pressured dimensions.

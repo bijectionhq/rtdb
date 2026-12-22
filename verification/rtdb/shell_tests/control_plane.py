@@ -1233,7 +1233,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_retirement_and_destination_admission_share_a_pool_cas(self):
         for law, original, mutants in (
             ("an empty scan authorizes retirement only against that pools observed tip",
-             "if let Some(need) = self.pool_still_needed(cell, pool).await? {", ("if let Some(need) = None::<&str> {",)),
+             "if let Some(need) = self.pool_still_needed(cell, pool).await? {", ("if let Some(need) = None::<String> {",)),
             ("an empty scan authorizes retirement only against that pools observed tip",
              "if self.append_route_page(cell, pool, observed, page, tenure).await? {\n            return Ok(Some(position));",
              ("if self.append_route_page(cell, pool, None, page, tenure).await? {\n            return Ok(Some(position));",)),
@@ -1521,7 +1521,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a pool retires only over a scan that follows its drain and finds no route, attach, timer or segment",
              "if self.pool_has_attach(pool).await? {", ("if false {",)),
             ("a pool retires only over a scan that follows its drain and finds no route, attach, timer or segment",
-             "if self.pool_has_dues(pool).await? {", ("if false {",)),
+             "if let Some(timer) = self.armed_timer(pool).await? {", ("if let Some(timer) = None {",)),
             ("an attach asks whether its pool drains only after its claim stands",
              "return self.withdraw_claim(pool, db, claimed, closed).await;", ("let _ = closed;",)),
             ("the end of a fork is written before its reservations are given up",

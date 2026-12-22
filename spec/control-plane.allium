@@ -2118,7 +2118,8 @@ rule AttachPublishesAReservedFork {
     -- No move is reserved for a fork while its attach is open. The route is published before the head lets go of the attach's own move, so a second move would never be admitted by the head.
     -- A pool does not retire while a route names it, while the attach of a fork that was prepared in it is open or its end is not forgotten, while a timer is armed in it, or while a moved database's segments are left in it.
     -- The pool drains before the scan that lets it close. PrepareFork arms the fork's timer, and an attach writes its claim, before either asks whether the pool drains, so no retirement misses both (RTDB.System.Multi.PoolRetirement).
-    -- A retirement that is refused by its first scan changes nothing. One that is refused after the pool drained leaves it draining.
+    -- A retirement that is refused by its first scan changes nothing. One that is refused after the pool drained leaves it draining, for good.
+    -- No timer is excepted. A disposal that waits for a legal hold or for a living fork holds the pool as long.
     -- An Attaching fork may reserve its own preparation pool while that drains, and not once it retired.
     -- The disposal of the fork, and a declared loss of a fork whose attach is Attaching, write Ended over the attach and give its reservations up after that. Whoever reserved for the attach reads it again and gives the reservation back unless the attach is open.
     -- An hour after a control process first sees Ended, it gives the reservations up once more and deletes the record. A process that stops for longer than that between its read and its reservation, and then stops for good, can still leave one.

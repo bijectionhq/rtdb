@@ -706,7 +706,10 @@ impl ControlRecords {
         }
         let draining = self.route_pool_draining(cell, pool).await?.is_some();
         if let Some(need) = self.pool_still_needed(cell, pool).await? {
-            return Err(Anomaly::from_code(crate::errors::POOL_NOT_EMPTY, format!("Pool {pool} is still needed: {need}")));
+            // The operator's answer carries only the code.
+            tracing::warn!(pool = pool.as_str(), %need, draining, "A pool cannot retire yet. A draining pool takes nothing new and cannot be opened again");
+            let state = if draining { "It drains, and cannot be opened again" } else { "It stays open" };
+            return Err(Anomaly::from_code(crate::errors::POOL_NOT_EMPTY, format!("Pool {pool} is still needed: {need}. {state}")));
         }
         if !draining {
             self.drain_route_pool_at(cell, pool, observed, tenure).await?;
@@ -724,21 +727,34 @@ impl ControlRecords {
     /// What a node of `pool` still has to do, if anything. Each kind of work is read before the kinds that it can turn into, so
     /// none is missed on its way. A timer turns into the claim of an attach only under a pool that does not drain
     /// ([`Self::name_attach`]), and an attach into a route only with an entry in the journal that the closure compares against.
-    pub async fn pool_still_needed(&self, cell: &Cell, pool: &Pool) -> Result<Option<&'static str>> {
-        if self.route_pool_has_entries(cell, pool).await? { return Ok(Some("a route names it")); }
-        if self.pool_has_attach(pool).await? { return Ok(Some("the attach of a fork that was prepared in it has not been settled")); }
-        if self.pool_has_dues(pool).await? { return Ok(Some("a timer of a database is armed in it")); }
+    pub async fn pool_still_needed(&self, cell: &Cell, pool: &Pool) -> Result<Option<String>> {
+        if self.route_pool_has_entries(cell, pool).await? { return Ok(Some("a route names it".into())); }
+        if self.pool_has_attach(pool).await? { return Ok(Some("the attach of a fork that was prepared in it has not been settled".into())); }
+        if let Some(timer) = self.armed_timer(pool).await? { return Ok(Some(timer)); }
         // A moving database's hold was written while its route still named the pool, so this read, which follows the
         // empty route index, sees it.
-        if self.pool_holds_segments(pool).await? { return Ok(Some("a database that moved away left segments in it")); }
+        if self.pool_holds_segments(pool).await? { return Ok(Some("a database that moved away left segments in it".into())); }
         Ok(None)
     }
 
-    /// Whether a timer is armed in `pool`. Each one names a database, and only a node of `pool` fires it: the expiry of a
-    /// prepared fork, the disposal that the expiry orders, and the deletions that a dropped database still owes.
-    async fn pool_has_dues(&self, pool: &Pool) -> Result<bool> {
-        let prefix = ControlFamily::DueItemState.prefix(pool.as_str(), &[])?;
-        Ok(!self.store.list(prefix.as_str(), None, 1).await?.is_empty())
+    /// A timer that is armed in `pool`, with its next time where the queue shows one. Each timer names a database, and only a
+    /// node of `pool` fires it: the expiry of a prepared fork, the disposal that the expiry orders, and the deletions that a
+    /// dropped database still owes. The pool has no timer of its own. None is excepted, although the disposal of a dropped
+    /// database has no bound: it waits for a legal hold and for the last fork that still reads a file, and no other pool
+    /// takes it over. Without a node here the data would stay for good.
+    async fn armed_timer(&self, pool: &Pool) -> Result<Option<String>> {
+        let armed = ControlFamily::DueItemState.prefix(pool.as_str(), &[])?;
+        let Some(first) = self.store.list(armed.as_str(), None, 1).await?.pop() else { return Ok(None) };
+        let queue = ControlFamily::DueTimeIndex.prefix(pool.as_str(), &[])?;
+        let queued = self.store.list(queue.as_str(), None, 1).await?.pop();
+        // `<bucket>/<time>/<kind>/<id>/<generation>`
+        let named = queued.as_deref().and_then(|key| key.strip_prefix(queue.as_str())).and_then(|key| {
+            let parts: Vec<_> = key.split('/').collect();
+            let [_, at, kind, id, _] = parts.as_slice() else { return None };
+            let at: i64 = at.parse().ok()?;
+            Some(format!("the timer {kind} of {id} is armed in it and fires next at {at} (milliseconds of the epoch)"))
+        });
+        Ok(Some(named.unwrap_or_else(|| format!("a timer of {} is armed in it", first.rsplit('/').next().unwrap_or(&first)))))
     }
 
     async fn indexed_route(&self, cell: &Cell, pool: &Pool, key: &str) -> Result<Option<RouteSlot>> {
