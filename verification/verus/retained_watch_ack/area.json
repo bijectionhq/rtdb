@@ -144,7 +144,8 @@
     "proof::identity::same_cut": "rust/crates/tx/src/model/identity.rs",
     "proof::receipt::Receipt::promotion_version": "rust/crates/tx/src/model/identity.rs",
     "proof::promotion::pair": "rust/crates/writer/src/speculation/promotion.rs",
-    "proof::order::Pending::contents": "rust/crates/writer/src/speculation/order.rs"
+    "proof::order::Pending::contents": "rust/crates/writer/src/speculation/order.rs",
+    "proof::pipeline::Append::promotion_entry": "rust/crates/writer/src/pipeline/writer/submitted.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -3249,8 +3250,8 @@
     "promotion_digest": {
       "mutate": [{
         "file": "rust/crates/writer/src/speculation/promotion.rs",
-        "find": "let (at, version, entry) = open(&mut frame.write);",
-        "replace": "frame.digest = [0; 32];\n        let (at, version, entry) = open(&mut frame.write);"
+        "find": "let (at, version, entry) = frame.write.promotion_entry();",
+        "replace": "frame.digest = [0; 32];\n        let (at, version, entry) = frame.write.promotion_entry();"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/promotion.rs",
@@ -3272,9 +3273,9 @@
     },
     "promotion_alias": {
       "mutate": [{
-        "file": "rust/crates/writer/src/speculation/promotion.rs",
-        "find": "&&& (self.issued)(*final(w)) == (x.0, x.1, *final(x.2))",
-        "replace": "&&& true"
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "find": "final(self).opened() == (out.0, out.1, *final(out.2)),",
+        "replace": "true,"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/promotion.rs",
@@ -3284,14 +3285,74 @@
     },
     "promotion_rollback": {
       "mutate": [{
-        "file": "rust/crates/writer/src/speculation/promotion.rs",
-        "find": "&&& *final(x.2) == *x.2 ==> *final(w) == *w",
-        "replace": "&&& true"
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "find": "*final(out.2) == *out.2 ==> *final(self) == *old(self),",
+        "replace": "true,"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/promotion.rs",
         "function": "pair",
         "category": "assertion failed"
+      }]
+    },
+    "promotion_opaque": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "find": "*final(self) == old(self).replacing(*final(out.2)),",
+        "replace": "true,"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/promotion.rs",
+        "function": "pair",
+        "category": "assertion failed"
+      }]
+    },
+    "promotion_admission": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "find": "(self.at, self.version, &mut self.entry)",
+        "replace": "self._admission = None;\n        (self.at, self.version, &mut self.entry)"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "function": "promotion_entry",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "promotion_grant": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "find": "(self.at, self.version, &mut self.entry)",
+        "replace": "(self.at, Version(0), &mut self.entry)"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "function": "promotion_entry",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "promotion_offset": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "find": "(self.at, self.version, &mut self.entry)",
+        "replace": "(Lsn(0), self.version, &mut self.entry)"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "function": "promotion_entry",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "promotion_deadline": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "find": "(self.at, self.version, &mut self.entry)",
+        "replace": "self.admit_before = None;\n        (self.at, self.version, &mut self.entry)"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "function": "promotion_entry",
+        "category": "postcondition not satisfied"
       }]
     }
   }

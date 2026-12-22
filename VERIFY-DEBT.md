@@ -1612,4 +1612,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(writer): exercise the late version mismatch and substituted batch in
   `a_substituted_batch_leaves_the_entire_prefix_and_frames_available_for_replay`,
   the typed grouped promotion comparison and the `multi-replay` shell controls.
-  These remain unexecuted. Verus checks pairing under the two projection contracts.
+  These remain unexecuted. Verus checks pairing under the pending decision projection contract.
+  The prepared append now supplies its entry directly. The writer future-size tests using that type remain unexecuted.

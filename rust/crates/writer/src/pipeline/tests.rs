@@ -183,7 +183,7 @@ async fn a_substituted_batch_leaves_the_entire_prefix_and_frames_available_for_r
     let pipeline = &writer.seat.phase.serving().unwrap().pipeline;
     frames[1].write.version = frames[0].write.version;
     let mismatch = pipeline.apply_staged_group(
-        &mut prefix, &writer.db_log, &mut frames, writer::Append::promotion_entry,
+        &mut prefix, &writer.db_log, &mut frames,
     ).unwrap();
     assert!(mismatch.is_none());
     assert_eq!(frames[0].write.entry.sections, sections);
@@ -194,7 +194,7 @@ async fn a_substituted_batch_leaves_the_entire_prefix_and_frames_available_for_r
     frames[1].write.version = version;
     frames[1].write.entry.sections = sections.clone();
     let result = pipeline.apply_staged_group(
-        &mut prefix, &writer.db_log, &mut frames, writer::Append::promotion_entry,
+        &mut prefix, &writer.db_log, &mut frames,
     ).unwrap();
     assert!(result.is_none());
     assert_eq!(prefix.head, writer.state().head);

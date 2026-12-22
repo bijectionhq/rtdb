@@ -5,6 +5,9 @@ extern crate self as rtdb_value;
 extern crate self as rtdb_tx;
 extern crate self as rtdb_typed;
 extern crate self as rtdb_format;
+extern crate self as rtdb_fold_core;
+extern crate self as rtdb_fold_persisted;
+extern crate self as rtdb_row_deadlines;
 
 // The native Receipt and Evidence declarations are checked directly.
 // Payloads which no checked function inspects, compares or constructs
@@ -42,6 +45,7 @@ mod receipt;
 mod canonical;
 mod transact {
     pub use crate::{canonical::CanonicalRequest, receipt::Receipt};
+    pub type ResolvedTransact = crate::Payload<24>;
 }
 
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/binding.rs"]
@@ -102,6 +106,7 @@ mod charge;
 
 mod segment_log {
     pub use crate::charge::retained_charge;
+    pub type IdleTimeSample = crate::Payload<25>;
 }
 
 #[path = "../../../rust/crates/writer/src/acknowledged.rs"]
@@ -113,9 +118,25 @@ use line::Version;
 type StagedBatch = Payload<12>;
 type StagedWrite = Payload<13>;
 type DbHead = Payload<14>;
-type Lsn = Payload<15>;
 type Record = Payload<16>;
 struct Entry<R>(R, Payload<17>);
+
+// The writer's Append is checked verbatim. Its log position is
+// copied opaquely using RTDB's local carrier for the physical number.
+use line::Lsn;
+use timestamp::Timestamp;
+use std::collections::BTreeMap;
+type Admission = Payload<15>;
+type RowRemovals = Payload<18>;
+type ExpiryDeadline = Payload<19>;
+mod log_entry { pub type GenesisAppend = crate::Payload<20>; }
+mod history { pub type IndexHead = crate::Payload<21>; }
+mod erasure { pub type LedgerMark = crate::Payload<22>; }
+mod replay { pub type DeferredEntry = crate::Payload<23>; }
+#[path = "../../../rust/crates/writer/src/pipeline/writer/submitted.rs"]
+mod pipeline;
+use pipeline::Append;
+
 type InFlight = order::Pending<StagedBatch, Arc<StagedWrite>, Arc<DbHead>>;
 type PendingQueue = order::Queue<StagedBatch, Arc<StagedWrite>, Arc<DbHead>>;
 #[path = "../../../rust/crates/tx/src/replay/staged.rs"]

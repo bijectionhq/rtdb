@@ -6,9 +6,9 @@
 use std::future::Future;
 
 use super::{
-    AppendAuthority, Control, GuardedWrite, Observations, RevocationPoll, Submission,
+    Append, AppendAuthority, Control, GuardedWrite, Observations, RevocationPoll, Submission,
     TransactionOrder, Work, WriterCore, WriterHandle, Writes,
-    append::{Append, Authority, Prepared},
+    append::{Authority, Prepared},
     decisions::DecisionInput,
     submission::{Turn, burst},
 };

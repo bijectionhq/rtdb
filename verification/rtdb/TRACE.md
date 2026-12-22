@@ -803,7 +803,10 @@ The original lower input is `admitted_at` in `transact/outcome.rs`.
 `stage_ordered` installs exactly that candidate before taking the grant.
 `publish_staged_with_evidence` binds settlement to the accepted group.
 `promotion::pair` takes the acknowledged slice directly and pairs each frame with the pending decision at the same offset.
-For exact issued and pending projections the Verus proof characterizes success by nonempty prefix coverage, matching versions and original receipt ownership.
+For an exact pending projection the Verus proof characterizes success by nonempty prefix coverage, matching versions and original receipt ownership.
+`Append::promotion_entry` lends the issued entry at the append's physical and logical positions.
+The checked postcondition reconstructs the complete append by replacing that field alone, even when the fold changes it.
+The physical position is copied using RTDB's local carrier, and the entry and unrelated payloads are opaque in this proof.
 On an ordered queue the last issued version determines the exact prefix.
 The proof gives the origin and destination of each mutable entry, the charged bytes, the pending batch, write and metadata, and unchanged digests.
 Refusal preserves the full frame slice, including entries borrowed before a later mismatch.
@@ -812,7 +815,7 @@ Refusal preserves the full frame slice, including entries borrowed before a late
 `staged_origin` proves that choosing the version from the receipt after this check agrees with the issued position and the original pending cut whenever the staged slot binds.
 It also derives the signed live-index key from that receipt.
 The transaction fold borrows the very same frame slice, with no second vector of projected adoption records.
-The native `Append::promotion_entry` and `InFlight::opening` projections, matching of sections, installation of the final witness bound and the live-index fold remain unverified.
+The native `InFlight::opening` projection, matching of sections, installation of the final witness bound and the live-index fold remain unverified.
 `Committed::fold_entry` applies an uncovered transaction through `apply_prefetched` and `apply_staged`.
 `JoinedRetries::answer` reads each waiter's own durable slot.
 The `anchored-receipts`, `window-pending` and `group-commit` shells bind these paths.

@@ -2447,7 +2447,6 @@ pub(super) mod tests {
             &mut fast_state,
             &db.db_log,
             &mut frames,
-            Append::promotion_entry,
         ).unwrap();
         let receipts = promoted.expect("typed adapter writes with RowAddresses must fast-promote");
         assert_eq!(receipts.len(), 8);

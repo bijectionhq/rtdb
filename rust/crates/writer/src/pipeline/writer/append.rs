@@ -6,44 +6,8 @@ use crate::acknowledged::Frame;
 use rtdb_log::segment_log::{CapturedFrame, PreparedFrame};
 use rtdb_lineage::{lineage::hold_fence::GateCheck, lineage::hold_fence::HoldGate};
 
-pub(in crate::pipeline) struct Append {
-    pub(super) witness_ceiling: Option<i64>,
-    pub(super) decided_wall_us: Option<i64>,
-    pub(super) genesis: Option<rtdb_tx::log_entry::GenesisAppend>,
-    pub(super) idle_time: Option<rtdb_log::segment_log::IdleTimeSample>,
-    /// The version the grant gave the frame, which its entry carries to the append (SHARD-v1 A17).
-    pub(in crate::pipeline) version: Version,
-    /// The log position the frame is appended at: today the stream's position of `version`, checked again at append.
-    pub(in crate::pipeline) at: Lsn,
-    pub(in crate::pipeline) entry: Entry<Record>,
-    /// Rows removed by this control decision's head transition.
-    pub(super) head_removals: rtdb_row_deadlines::RowRemovals,
-    pub(super) automatic_expiries: BTreeMap<rtdb_row_deadlines::ExpiryDeadline, bool>,
-    pub(super) reaction_edits: bool,
-    pub(super) reaction_receipts: Option<Arc<rtdb_fold_persisted::history::IndexHead>>,
-    /// An earlier automatic deadline armed by the exact acknowledged record.
-    pub(super) armed_expiry_micros: Option<i64>,
-    pub(in crate::pipeline) admit_before: Option<Timestamp>,
-    /// Every chain ledger's mark the decision read, an ancestor absent reading as never published (§2.10-H.19 G8).
-    pub(super) family_mask_read: rtdb_fold_core::erasure::LedgerMark,
-    /// True when the staged transaction is a plain SQL put with no removals, adapter frame,
-    /// automatic expiries, or reaction retirements, allowing `DeadlineBatch::from_writes` to skip
-    /// re-decoding `TxBatch` when no reaction enrollments are active.
-    pub(super) skip_deadline_decode: bool,
-    /// Deferred `TxBatch` protobuf encoding and SHA-256 binding digest, materialized in parallel inside `encode_group`.
-    pub(super) deferred_entry: Option<rtdb_tx::replay::DeferredEntry>,
-    /// In-memory resolved transaction for this append, avoiding redundant `TxBatch` protobuf decodes on the write path.
-    pub(super) staged_tx: Option<Arc<rtdb_tx::transact::ResolvedTransact>>,
-    /// The unpublished bytes this batch reserved at admission, released once it applies.
-    pub(in crate::pipeline) _admission: Option<Admission>,
-}
-
 impl Append {
     pub(super) fn stamp(&self) -> (u64, u64) { (self.at.0, self.entry.epoch.0) }
-
-    pub(in crate::pipeline) fn promotion_entry(&mut self) -> (Lsn, Version, &mut Entry<Record>) {
-        (self.at, self.version, &mut self.entry)
-    }
 
     /// Compare the canonical ordered request, including both arms, operation order
     /// and client admission commitment. A scoped retry key alone can collide.
@@ -888,7 +852,7 @@ impl Writes<'_> {
             && live.writer.writer_epoch.epoch == writer_epoch.epoch && live.writer.acknowledged == state.head
         {
             live.writer.pipeline.apply_staged_group(
-                &mut state, &self.database.db_log, &mut frames, Append::promotion_entry,
+                &mut state, &self.database.db_log, &mut frames,
             )
         } else {
             Ok(None)

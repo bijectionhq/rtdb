@@ -1472,9 +1472,11 @@ fn send_boxed_work(slot: mpsc::Permit<'_, Submission>, work: Box<Work>) {
 }
 
 mod append;
+mod submitted;
 #[cfg(test)]
 mod future_size_tests;
-pub(super) use append::{Append, AppendFailed, Appended, Authority, Prepared, Sending, Sent};
+pub(super) use append::{AppendFailed, Appended, Authority, Prepared, Sending, Sent};
+pub(crate) use submitted::Append;
 
 pub fn record_min_census_moment(
     record: &Record, sections: &rtdb_history::Entry, facts: &dyn rtdb_format::log_record::RecordFacts,

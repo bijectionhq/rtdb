@@ -12,9 +12,7 @@ use std::sync::{Arc, Weak};
 
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{live::StagedWrite, history::DbHead, persisted::{FootprintIndex, ReadFootprint, ReadKey, ReadSet, UnsettledArmings, prefetch, prefetch_from}};
-use logkeeper_contract::Lsn;
-use rtdb_format::log_record::ContinuingRecord as Record;
-use rtdb_log::{deadline::RowDeadlineHead, segment_log::{Entry, SegmentLog}};
+use rtdb_log::{deadline::RowDeadlineHead, segment_log::SegmentLog};
 use rtdb_row_deadlines::RowDeadlineIndex;
 use rtdb_store::register::{Db, Pool};
 use rtdb_catalog::Admission;
@@ -36,6 +34,8 @@ use rtdb_value::{
     error::{Anomaly, Result},
     timestamp::Timestamp,
 };
+
+use crate::pipeline::writer::Append;
 
 mod adoption;
 mod applied;
@@ -809,17 +809,16 @@ impl SpeculativeHead {
     }
 
     /// Bind exactly the pending prefix, leaving its keys in flight through installation and evidence publication.
-    pub(crate) fn apply_staged_group<'a, W: 'a>(
-        &'a self, state: &mut Committed, log: &SegmentLog,
-        writes: &'a mut [crate::acknowledged::Frame<W>],
-        open: impl Fn(&mut W) -> (Lsn, Version, &mut Entry<Record>),
+    pub(crate) fn apply_staged_group(
+        &self, state: &mut Committed, log: &SegmentLog,
+        writes: &mut [crate::acknowledged::Frame<Append>],
     ) -> Result<Option<Vec<Receipt>>> {
         if self.durable.cut() != state.transactions.cut()
             || self.durable.head().snapshot().tx_basis() != state.transactions.head().snapshot().tx_basis()
         {
             return Ok(None);
         }
-        let Some(mut frames) = promotion::pair(&self.in_flight, writes, InFlight::opening, open) else {
+        let Some(mut frames) = promotion::pair(&self.in_flight, writes, InFlight::opening) else {
             return Ok(None);
         };
         state.apply_staged_group(log, &mut frames)
