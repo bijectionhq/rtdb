@@ -250,7 +250,8 @@
     "rust/crates/cow-tree/src/split_step.rs": {
       "rounded_up": "RTDB.Repr.CowSplit.ceilDiv",
       "page_total": "RTDB.Repr.CowSplit.pageTotal",
-      "split_width": "RTDB.Repr.CowSplit.splitWidth"
+      "split_width": "RTDB.Repr.CowSplit.splitWidth",
+      "tail_cut": "RTDB.Repr.CowSplit.tailCut"
     }
   },
   "trim_release": {

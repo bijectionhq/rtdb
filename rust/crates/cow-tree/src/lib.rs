@@ -5,6 +5,7 @@ pub mod errors;
 mod split_step;
 
 use std::{
+    cmp::Ordering,
     collections::{BTreeMap, btree_map::Entry},
     future::Future,
     ops::Range,
@@ -14,6 +15,7 @@ use std::{
 
 use bytes::Bytes;
 use rtdb_value::object::PhysicalObjectName;
+use split_step::Settled;
 use rtdb_format::cow_page::{
     DecodedPage, Edge, LeafRows, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
     PageDescriptor, RootRef, Row, decode_referenced, digest, encode,
@@ -83,6 +85,13 @@ async fn load(
     Ok((page, charge))
 }
 
+/// What rewriting a page leaves at its level: edges at the page's own height, or a single edge below it. A branch
+/// never keeps a single child, so that edge is grafted onto a neighbour by the page above.
+enum Rewritten {
+    Edges(Vec<Edge>),
+    Lone(Edge),
+}
+
 struct Writer<'a> {
     memory: &'a Arc<MemoryBudget>,
     store: &'a dyn AllocatedPageStore,
@@ -142,13 +151,132 @@ impl Writer<'_> {
         Ok(children)
     }
 
-    async fn branches(&mut self, children: Vec<Edge>, height: u8) -> Result<Vec<Edge>> {
-        let width = split_step::page_width(children.len(), MAX_FANOUT);
-        let mut parents = Vec::new();
-        for page in split_step::cut_pages(children, width) {
-            parents.push(self.write(Page::Branch(page), height).await?);
+    /// Publishes `children` as branch pages at `height`, at least two children to a page (`split_step::settle`). A
+    /// single child is handed back instead, for the page above to graft onto a neighbour.
+    async fn publish(&mut self, children: Vec<Edge>, height: u8) -> Result<Rewritten> {
+        match split_step::settle(children, MAX_FANOUT) {
+            Settled::Empty => Ok(Rewritten::Edges(Vec::new())),
+            Settled::Lone(child) => Ok(Rewritten::Lone(child)),
+            Settled::Pages(pages) => {
+                let mut parents = Vec::with_capacity(pages.len());
+                for page in pages {
+                    parents.push(self.write(Page::Branch(page), height).await?);
+                }
+                Ok(Rewritten::Edges(parents))
+            }
         }
-        Ok(parents)
+    }
+
+    /// The one edge over `edges`, neighbours of one height: they are published a level at a time until one page holds
+    /// them all.
+    async fn lift(&mut self, mut edges: Vec<Edge>) -> Result<Option<Edge>> {
+        while edges.len() > 1 {
+            let height = edges[0].root.height + 1;
+            edges = match self.publish(edges, height).await? {
+                Rewritten::Edges(parents) => parents,
+                Rewritten::Lone(edge) => vec![edge],
+            };
+        }
+        Ok(edges.pop())
+    }
+
+    /// Rewrites `target`'s page with `lone`, an edge of a lower height, as its first (`left`) or last descendant at that
+    /// height. Every page on the way down holds at least two children, so the result is one or two edges at `target`'s
+    /// height, each a page of at least two children.
+    fn graft<'a>(
+        &'a mut self,
+        target: Edge,
+        lone: Edge,
+        left: bool,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<Edge>>> + Send + 'a>> {
+        Box::pin(async move {
+            let height = target.root.height;
+            let below = match (lone.root.height + 1).cmp(&height) {
+                Ordering::Greater => return Err(invalid("A lone child is grafted onto a page no higher than itself")),
+                Ordering::Equal => false,
+                Ordering::Less => true,
+            };
+            let (page, _charge) = load(self.store, &target.root, Some(&target), Some(self.memory)).await?;
+            let DecodedPage::Branch(children) = page else {
+                return Err(invalid("A lone child is grafted onto a leaf"));
+            };
+            let mut children = children.into_edges(None);
+            if below {
+                let inner = if left {
+                    (!children.is_empty()).then(|| children.remove(0))
+                } else {
+                    children.pop()
+                }
+                .ok_or_else(|| invalid("A branch page holds no child"))?;
+                let mut grafted = self.graft(inner, lone, left).await?;
+                if left {
+                    grafted.extend(children);
+                    children = grafted;
+                } else {
+                    children.extend(grafted);
+                }
+            } else if left {
+                children.insert(0, lone);
+            } else {
+                children.push(lone);
+            }
+            match self.publish(children, height).await? {
+                Rewritten::Edges(edges) => Ok(edges),
+                Rewritten::Lone(_) => Err(invalid("A branch page holds a single child")),
+            }
+        })
+    }
+
+    /// Joins two neighbouring lone edges into one: the lower is grafted onto the higher, and two of one height become
+    /// a page of two.
+    async fn join(&mut self, left: Edge, right: Edge) -> Result<Edge> {
+        let edges = match left.root.height.cmp(&right.root.height) {
+            Ordering::Less => self.graft(right, left, true).await?,
+            Ordering::Greater => self.graft(left, right, false).await?,
+            Ordering::Equal => vec![left, right],
+        };
+        self.lift(edges)
+            .await?
+            .ok_or_else(|| invalid("Two lone children joined into nothing"))
+    }
+
+    /// Adds a rewritten child's result to `updated`, the run of edges at `height` below the page being rewritten. A lone
+    /// edge is grafted onto the edge before it or, when there is none yet, waits in `pending` and is grafted onto the
+    /// next one; `updated` is empty while one waits.
+    async fn absorb(
+        &mut self,
+        updated: &mut Vec<Edge>,
+        pending: &mut Option<Edge>,
+        rewritten: Rewritten,
+        height: u8,
+    ) -> Result<()> {
+        match rewritten {
+            Rewritten::Edges(edges) => {
+                let mut edges = edges.into_iter();
+                if pending.is_some()
+                    && let Some(first) = edges.next()
+                    && let Some(lone) = pending.take()
+                {
+                    updated.extend(self.graft(first, lone, true).await?);
+                }
+                updated.extend(edges);
+            }
+            Rewritten::Lone(lone) => {
+                if let Some(last) = updated.pop() {
+                    updated.extend(self.graft(last, lone, false).await?);
+                } else if let Some(waiting) = pending.take() {
+                    let joined = self.join(waiting, lone).await?;
+                    if joined.root.height == height {
+                        updated.push(joined);
+                    } else {
+                        *pending = Some(joined);
+                    }
+                } else {
+                    *pending = Some(lone);
+                }
+            }
+        }
+        Ok(())
     }
 
     fn merge_leaf(
@@ -181,18 +309,19 @@ impl Writer<'_> {
         root: &'a RootRef,
         edge: Option<&'a Edge>,
         edits: &'a [Edit],
-        top: bool,
-    ) -> Pin<Box<dyn Future<Output = Result<Vec<Edge>>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<Rewritten>> + Send + 'a>> {
         Box::pin(async move {
             let (page, _charge) = load(self.store, root, edge, Some(self.memory)).await?;
             let children = match page {
                 DecodedPage::Branch(children) => children.into_edges(None),
                 DecodedPage::Leaf(rows) => {
                     let (rows, _merge) = self.merge_leaf(rows.into_rows(None), edits)?;
-                    return self.leaves(rows).await;
+                    return Ok(Rewritten::Edges(self.leaves(rows).await?));
                 }
             };
+            let below = root.height - 1;
             let mut updated = Vec::new();
+            let mut pending = None;
             let mut remaining = edits;
             let mut children = children.into_iter().peekable();
             while let Some(child) = children.next() {
@@ -201,11 +330,9 @@ impl Writer<'_> {
                 });
                 let (touching, rest) = remaining.split_at(end);
                 remaining = rest;
-                if touching.is_empty() {
-                    updated.push(child);
-                    continue;
-                }
-                if child.root.height == 0
+                let rewritten = if touching.is_empty() {
+                    Rewritten::Edges(vec![child])
+                } else if child.root.height == 0
                     && touching.iter().any(|edit| matches!(edit, Edit::Delete(_)))
                 {
                     let (DecodedPage::Leaf(rows), _left) =
@@ -214,12 +341,13 @@ impl Writer<'_> {
                         unreachable!()
                     };
                     let (mut rows, _merge) = self.merge_leaf(rows.into_rows(None), touching)?;
+                    let mut _right = None;
                     if !rows.is_empty()
                         && rows.len() < MAX_LEAF_ROWS / 2
                         && let Some(next) = children.peek()
                         && remaining.is_empty()
                     {
-                        let (DecodedPage::Leaf(right), _right) =
+                        let (DecodedPage::Leaf(right), charge) =
                             load(self.store, &next.root, Some(next), Some(self.memory)).await?
                         else {
                             unreachable!()
@@ -227,22 +355,19 @@ impl Writer<'_> {
                         if rows.len() + right.row_count() <= MAX_LEAF_ROWS {
                             rows.extend(right.into_rows(None));
                             children.next();
-                            updated.extend(self.leaves(rows).await?);
-                            continue;
+                            _right = charge;
                         }
                     }
-                    updated.extend(self.leaves(rows).await?);
+                    Rewritten::Edges(self.leaves(rows).await?)
                 } else {
-                    updated.extend(
-                        self.rewrite(&child.root, Some(&child), touching, false)
-                            .await?,
-                    );
-                }
+                    self.rewrite(&child.root, Some(&child), touching).await?
+                };
+                self.absorb(&mut updated, &mut pending, rewritten, below).await?;
             }
-            if top && updated.len() <= 1 {
-                return Ok(updated);
+            if let Some(lone) = pending {
+                return Ok(Rewritten::Lone(lone));
             }
-            self.branches(updated, root.height).await
+            self.publish(updated, root.height).await
         })
     }
 }
@@ -348,10 +473,10 @@ async fn apply_edits(
         store,
         admit_leaf_edits,
     };
-    let mut edges = if let Some(base) = base {
-        let edges = writer.rewrite(base, None, &edits, true).await?;
+    let level = if let Some(base) = base {
+        let level = writer.rewrite(base, None, &edits).await?;
         drop(edits);
-        edges
+        level
     } else {
         let rows = edits
             .into_iter()
@@ -360,14 +485,14 @@ async fn apply_edits(
                 Edit::Delete(_) => None,
             })
             .collect();
-        writer.leaves(rows).await?
+        Rewritten::Edges(writer.leaves(rows).await?)
     };
     drop(input);
-    while edges.len() > 1 {
-        let height = edges[0].root.height + 1;
-        edges = writer.branches(edges, height).await?;
-    }
-    Ok(edges.pop().map(|edge| edge.root))
+    let edges = match level {
+        Rewritten::Edges(edges) => edges,
+        Rewritten::Lone(edge) => vec![edge],
+    };
+    Ok(writer.lift(edges).await?.map(|edge| edge.root))
 }
 
 pub async fn scan(
@@ -1063,6 +1188,51 @@ mod tests {
         .await
         .unwrap();
         assert!(root.is_none());
+    }
+
+    /// Every branch page reachable from `root` holds at least two children.
+    async fn branches_hold_two(store: &AllocatedPages, root: &RootRef) {
+        for page in reachable(store, root).await.unwrap() {
+            if page.height > 0 {
+                let bytes = store.get_page(&page).await.unwrap();
+                assert!(page_children(bytes, page.descriptor()).unwrap().len() >= 2);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_branch_left_with_one_child_is_grafted_onto_its_neighbour() {
+        let store = AllocatedPages::default();
+        let memory = MemoryBudget::new(1 << 30);
+        // 65 leaves of 2,017 rows (the last 1,985) under two branches of 33 and 32 leaves.
+        let count = MAX_LEAF_ROWS * MAX_FANOUT + 1;
+        let width = 2017;
+        let root = apply(&store, None, (0..count).map(put).collect(), &memory)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(root.height, 2);
+        branches_hold_two(&store, &root).await;
+        // Empty every leaf of the second branch but its last.
+        let root = apply(
+            &store,
+            Some(&root),
+            (33 * width..64 * width).map(|i| Edit::Delete(key(i))).collect(),
+            &memory,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        // The lone leaf joins the first branch, and the root, left with one child, is that branch.
+        assert_eq!(root.height, 1);
+        let bytes = store.get_page(&root).await.unwrap();
+        assert_eq!(page_children(bytes, root.descriptor()).unwrap().len(), 34);
+        branches_hold_two(&store, &root).await;
+        let rows = scan(&store, &root, key(0)..key(count), &memory).await.unwrap();
+        assert_eq!(
+            rows.into_iter().map(|row| row.key).collect::<Vec<_>>(),
+            (0..33 * width).chain(64 * width..count).map(key).collect::<Vec<_>>()
+        );
     }
 
     #[tokio::test]
