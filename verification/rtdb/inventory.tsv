@@ -1871,6 +1871,8 @@ verification/rtdb/dependencies/segment_collection/area.json	-	verus	keep	r-w3-re
 verification/rtdb/dependencies/segment_collection/area.json	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 verification/rtdb/dependencies/segment_collection/deliveries.rs	-	verus	keep	r-w3-reclaim	Two committed collection comparisons across arbitrary late delivery and writer replacement	design	active
 verification/rtdb/dependencies/segment_collection/deliveries.rs	segment_collection	verus	keep	r-w3-reclaim	Two committed collection comparisons across arbitrary late delivery and writer replacement	design	active
+verification/rtdb/dependencies/segment_collection/rollback.rs	-	verus	keep	r-w3-reclaim	Delayed comparisons and exact readback across scoped restore cancellation	design	active
+verification/rtdb/dependencies/segment_collection/rollback.rs	segment_collection	verus	keep	r-w3-reclaim	Delayed comparisons and exact readback across scoped restore cancellation	design	active
 verification/rtdb/dependencies/segment_collection/proof.rs	-	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 verification/rtdb/dependencies/segment_collection/proof.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 rust/crates/erasure/src/passes/collection/history_floor.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
@@ -1887,6 +1889,7 @@ rust/crates/log/src/scoped_head.rs	segment_collection	verus	keep	r-w3-reclaim	Ex
 rust/crates/log/src/scoped_head/annex_records.rs	segment_collection	verus	keep	r-w3-reclaim	Bounded control byte and original restore basis applied to stored preparation records	design	active
 rust/crates/log/src/scoped_head/annex_step.rs	segment_collection	verus	keep	r-w3-reclaim	Exact annex successor and settlement under the same open head and nonce	design	active
 rust/crates/log/src/scoped_head/restore.rs	segment_collection	verus	keep	r-w3-reclaim	Private restore framing, original and working byte selection, public write exclusion	design	active
+rust/crates/log/src/scoped_head/revision.rs	segment_collection	verus	keep	r-w3-reclaim	Strict revision advance for every scoped conditional write, including restore cancellation	design	active
 rust/crates/log/src/time.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 rust/crates/log/src/time/deadline.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 rust/crates/reclaim-ledger/Cargo.toml	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active

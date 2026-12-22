@@ -2,7 +2,12 @@
 -- A quiescent simulated keeper fork preserves live stores, stopped media, clock skews and pending fault observations.
 -- With independent effects at the same clock and entropy cursor, identical requests yield byte-identical replies.
 -- Process handles, disk writes and membership changes stay local to each branch.
--- Scoped head writes and private restore envelopes draw independent write tags from the log node's entropy port.
+-- Every scoped head or pending restore starts with its 21-byte discriminator followed by a big-endian unsigned 128-bit revision.
+-- Birth takes zero. A conditional update advances the complete observed object's revision by exactly one before sending.
+-- Short inputs and exhaustion refuse the send. A cancellation copies the original public bytes except for that revision.
+-- A tag match must identify the full predecessor under one atomic condition. Successful writes never repeat an earlier revision.
+-- Exact byte readback after an unknown outcome identifies one installed change from the original predecessor.
+-- Equivalent senders can observe the same change. The reply does not identify which transmission reached storage.
 -- If the port fails, encoding fails before the register write.
 -- A shared tail waiter honours its deadline before processing another poll notification.
 -- Tail backoff and held keeper reads spend the monotonic budget of their log and keeper respectively.

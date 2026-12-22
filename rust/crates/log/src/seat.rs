@@ -2226,7 +2226,7 @@ mod tests {
                 ports.boundary([node; 32], NodeId(node.into()), scope.pool.clone()) else {
                     unreachable!("in-process keepers use the standard boundary")
                 };
-            let judge = Arc::new(crate::scoped_head::ScopedHeadRegisters::new(effects.entropy().clone(), store.clone()));
+            let judge = Arc::new(crate::scoped_head::ScopedHeadRegisters::new(store.clone()));
             let attempts = Arc::new(CountedJudge { judge: judge.clone(), puts: Default::default() });
             let log = Arc::new(Log::new(
                 port,
@@ -3507,7 +3507,7 @@ mod tests {
         let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots)));
         let identities: Arc<dyn logkeeper_contract::IdentityVerifier> = world.lock().unwrap().identities();
         let db_uuid = Uuid::from_u128(0x10_0002);
-        let registers = Arc::new(crate::scoped_head::ScopedHeadRegisters::new(rtdb_effects::system::entropy(), Arc::new(logkeeper::MemoryRegisters::new())));
+        let registers = Arc::new(crate::scoped_head::ScopedHeadRegisters::new(Arc::new(logkeeper::MemoryRegisters::new())));
         let mut log = DatabaseLog::over(rtdb_effects::system::monotonic(), Arc::clone(&handle), world.lock().unwrap().segment_keys(), Arc::clone(&identities), crate::CellLimits::TEST_DEFAULT, &scope, db_uuid);
         log.scoped_heads = Some(Arc::clone(&registers));
 

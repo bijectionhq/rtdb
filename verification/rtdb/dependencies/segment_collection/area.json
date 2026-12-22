@@ -1,5 +1,5 @@
 {
-  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A candidate exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external. The collection section uses zero, eight or twenty-four bytes in both head layouts. A restart recovers its exact fields with any bounded suffix. A clean pass at a signed point separates any two held claims if all such probes are permitted. A direct conditional update must preserve the open head, placement, feed and seal nonce and offer the exact successor version. The pinned head transition and settlement laws decide admission and ambiguous readback on those projections. Scope, head decoding, authentic identity comparisons and the object comparison remain external. Over arbitrary deliveries to one head, recover both clean comparisons for every positive collection answer. A stronger pass releases the old claim and can simultaneously arm the next one. Seals and direct floor raises must preserve the collection section. A private restore may expose several versions at once. Direct changes to the pair have exactly the shape of a release for some callback answers. Their authenticity remains a caller obligation. The collection observer needs no initial nonce or log position. Arbitrary prefixes with identical projected inputs agree on versions, terminal status, protected history and change decisions. A delayed empty fence cancels only the same private segment. Any representation answering that cancellation must distinguish different segments at one base.",
+  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A candidate exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external. The collection section uses zero, eight or twenty-four bytes in both head layouts. A restart recovers its exact fields with any bounded suffix. A clean pass at a signed point separates any two held claims if all such probes are permitted. A direct conditional update must preserve the open head, placement, feed and seal nonce and offer the exact successor version. The pinned head transition and settlement laws decide admission and ambiguous readback on those projections. Scope, head decoding, authentic identity comparisons and the object comparison remain external. Over arbitrary deliveries to one head, recover both clean comparisons for every positive collection answer. A stronger pass releases the old claim and can simultaneously arm the next one. Seals and direct floor raises must preserve the collection section. A private restore may expose several versions at once. Direct changes to the pair have exactly the shape of a release for some callback answers. Their authenticity remains a caller obligation. The collection observer needs no initial nonce or log position. Arbitrary prefixes with identical projected inputs agree on versions, terminal status, protected history and change decisions. A delayed empty fence cancels only the same private segment. Any representation answering that cancellation must distinguish different segments at one base. A checked 128-bit revision advances under the complete object tag. Delayed writes cannot cross cancellation even on a content-tagged store. Exact-byte readback identifies one intervening installation, though equivalent senders remain indistinguishable.",
   "flags": [
     "--edition",
     "2024",
@@ -132,7 +132,20 @@
     "proof::restore::empty": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::restore::cancels": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::cancel_original": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::two_restore_segments": "verification/rtdb/dependencies/segment_collection/proof.rs"
+    "proof::two_restore_segments": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::revision::bounds": "rust/crates/log/src/scoped_head/revision.rs",
+    "proof::revision::successor": "rust/crates/log/src/scoped_head/revision.rs",
+    "proof::revision::stamp": "rust/crates/log/src/scoped_head/revision.rs",
+    "proof::rollback::step": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::order": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::no_crossing": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::readback": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::prepare": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::delayed_claim": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::frame_after_stamp": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::claim_and_cancel": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::prefix": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::rollback::extend": "verification/rtdb/dependencies/segment_collection/rollback.rs"
   },
   "controls": {
     "strict": {
@@ -1464,6 +1477,140 @@
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "two_restore_segments",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "revision_repeat": {
+      "defect": "Keep the same revision when the low word has room.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "find": "        Ok((high, next))",
+          "replace": "        Ok((high, low))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "revision_wrap": {
+      "defect": "Wrap the counter after its last revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "find": "high.checked_add(1).ok_or(Failure::Exhausted)?",
+          "replace": "high.checked_add(1).unwrap_or(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "revision_short": {
+      "defect": "Reject a header with exactly the required number of bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "find": "if next.len() < END",
+          "replace": "if next.len() <= END"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "function": "stamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "revision_payload": {
+      "defect": "Change one payload byte along with the revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "find": "    let (high, low) = successor(prior)?;",
+          "replace": "    let (high, low) = successor(prior)?;\n    if next.len() > END { next[END] = 0; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "function": "stamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cancel_recopy": {
+      "defect": "Derive the post-cancellation revision from the selected base, skipping the working wrapper.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "find": "revision::stamp(Some(&staged), &mut released)",
+          "replace": "revision::stamp(Some(&initial), &mut released)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "claim_and_cancel",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "claim_and_cancel",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stale_comparison": {
+      "defect": "Deliver a conditional request even after its observed predecessor changed.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "find": "p.compare && p.before == cell",
+          "replace": "p.compare"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "no_crossing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ambiguous_crossing": {
+      "defect": "Settle a lost reply from object presence alone.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "find": "replay(h, now) == Some(bytes),",
+          "replace": "replay(h, now) is Some,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "readback",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "readback",
           "category": "postcondition not satisfied"
         }
       ]

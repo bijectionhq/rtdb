@@ -23,6 +23,9 @@ mod lapse_deadline;
 #[path = "../../../../rust/crates/log/src/restorable_floor/release.rs"]
 mod release;
 
+#[path = "../../../../rust/crates/log/src/scoped_head/revision.rs"]
+mod revision;
+
 #[path = "../../../../rust/crates/log/src/scoped_head/restore.rs"]
 mod restore;
 
@@ -56,6 +59,7 @@ mod retirement;
 #[path = "../../../../verification/verus/reclaim_kernel/laws.rs"]
 mod laws;
 mod deliveries;
+mod rollback;
 
 use deadline::WitnessedDeadline;
 use annex_step::History;

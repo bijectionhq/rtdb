@@ -207,9 +207,23 @@ The [control comparison](../../rust/crates/log/src/scoped_head.rs) retains the f
 During a restore, the administrative reader uses the original head and the restore owner uses the working head.
 Each reads its own evidence.
 Both retain the private wrapper as the object matched by the tag, so neither view can authorize a public edit.
+The [revision](../../rust/crates/log/src/scoped_head/revision.rs) counts successful conditional writes to one database head, starting at zero.
+It follows a 21-byte format discriminator in all three envelopes, `current`, `chained` and `restore`.
+The chained form stores the predecessor epoch and digest immediately after the birth and restore evidence.
+Each write advances the big-endian 128-bit revision from the complete object under the provider tag.
+A short header or exhausted revision refuses the write before submission.
+The logical head version can repeat after cancellation.
+The physical revision cannot, provided a matched tag identifies the captured bytes and the key retains one lifetime.
+A cancellation publishes the exact stored base with the next revision of the wrapper.
+This avoids rebuilding the scoped evidence and removes the need to draw a fresh random value on every update.
+If a lost reply is followed by exact readback of the proposed bytes, one change occurred between the original read and readback.
+Two callers proposing identical bytes can both observe that change.
+The [delivery proof](../../verification/rtdb/dependencies/segment_collection/rollback.rs) allows arbitrary delay, duplicate requests, cancelled futures and restarts.
+It includes a history where copying the original revision would let a delayed claim take effect after cancellation.
+
 The [restore wrapper](../../rust/crates/log/src/scoped_head/restore.rs) adds 81 bytes to the two encoded heads.
-Its 21-byte prefix precedes a 16-byte write tag, 32-byte retry identity, eight-byte predecessor epoch and four-byte base length.
-The two integers use big-endian order.
+Its 21-byte prefix precedes a 16-byte revision, 32-byte retry identity, eight-byte predecessor epoch and four-byte base length.
+All three integers use big-endian order.
 The working head occupies the remaining bytes.
 A marked object with a truncated header or an impossible length cannot be opened as a public value.
 The owner check compares the database, retry identity and epoch even when the two heads have identical bytes.

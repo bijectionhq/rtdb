@@ -1,0 +1,310 @@
+//! One scoped register over an arbitrary history of conditional deliveries.
+//! The provider may reject a comparison even when bytes agree. A matched
+//! tag must identify the bytes captured at the original read. No liveness,
+//! tag generation rule, request order or reply delivery is assumed.
+
+use super::{restore, revision};
+use vstd::prelude::*;
+
+verus! {
+
+type Image = Option<Seq<u8>>;
+
+struct Write {
+    read: int,
+    before: Image,
+    bytes: Seq<u8>,
+    compare: bool,
+}
+
+// Count a cancelled, lost or duplicated RPC by its effects at storage.
+// A slot can stutter for any reason, including a restart or timeout.
+type History = Seq<Option<Write>>;
+
+spec fn age(cell: Image) -> int {
+    match cell {
+        None => -1,
+        Some(raw) => revision::number(raw),
+    }
+}
+
+spec fn offered(before: Image, bytes: Seq<u8>) -> bool {
+    &&& before matches Some(raw) ==> raw.len() >= 37
+    &&& bytes.len() >= 37
+    &&& revision::number(bytes) == age(before) + 1
+}
+
+spec fn applied(cell: Image, slot: Option<Write>) -> bool {
+    slot matches Some(p) && p.compare && p.before == cell
+}
+
+spec fn apply(cell: Image, slot: Option<Write>) -> Image {
+    if applied(cell, slot) { Some(slot->Some_0.bytes) } else { cell }
+}
+
+spec fn replay(h: History, n: int) -> Image
+    recommends 0 <= n <= h.len(),
+    decreases n,
+{
+    if n <= 0 { None } else { apply(replay(h, n - 1), h[n - 1]) }
+}
+
+spec fn won(h: History, i: int) -> bool
+    recommends 0 <= i < h.len(),
+{
+    applied(replay(h, i), h[i])
+}
+
+/// A writer copies both the predecessor bytes and its tag at read time.
+/// An offer must have passed stamp. It need not still match at delivery.
+spec fn issued(h: History, i: int) -> bool
+    recommends 0 <= i < h.len(),
+{
+    h[i] matches Some(p) ==> 0 <= p.read <= i
+        && p.before == replay(h, p.read) && offered(p.before, p.bytes)
+}
+
+spec fn well_formed(h: History) -> bool {
+    forall|i: int| 0 <= i < h.len() ==> #[trigger] issued(h, i)
+}
+
+proof fn step(h: History, i: int)
+    requires well_formed(h), 0 <= i < h.len(),
+    ensures
+        won(h, i) ==> age(replay(h, i + 1)) == age(replay(h, i)) + 1,
+        won(h, i) ==> (h[i] matches Some(p) && p.before == replay(h, i)
+            && replay(h, i + 1) == Some(p.bytes)),
+        !won(h, i) ==> replay(h, i + 1) == replay(h, i),
+{
+    assert(issued(h, i));
+    reveal(replay);
+}
+
+proof fn order(h: History, earlier: int, later: int)
+    requires well_formed(h), 0 <= earlier <= later <= h.len(),
+    ensures
+        age(replay(h, earlier)) <= age(replay(h, later)),
+        age(replay(h, earlier)) == age(replay(h, later)) ==> replay(h, earlier) == replay(h, later),
+    decreases later - earlier,
+{
+    if earlier < later {
+        order(h, earlier, later - 1);
+        step(h, later - 1);
+    }
+}
+
+/// A cancellation counts as one write even if the public version and
+/// every evidence byte return to their old values. No older comparison
+/// survives it, including a second delivery of the cancellation itself.
+proof fn no_crossing(h: History, change: int, later: int)
+    requires
+        well_formed(h), 0 <= change < later < h.len(), won(h, change),
+        h[later] matches Some(p) && p.read <= change,
+    ensures !won(h, later),
+{
+    assert(issued(h, later));
+    let p = h[later]->Some_0;
+    order(h, p.read, change);
+    step(h, change);
+    order(h, change + 1, later);
+}
+
+/// The exact-byte reply permits two competing senders of identical
+/// proposals. It still identifies a unique installed change and its
+/// predecessor. A different intervening write cannot yield that reply.
+proof fn readback(h: History, seen: int, now: int, bytes: Seq<u8>) -> (slot: int)
+    requires
+        well_formed(h), 0 <= seen <= now <= h.len(), offered(replay(h, seen), bytes),
+        replay(h, now) == Some(bytes),
+    ensures
+        seen <= slot < now, won(h, slot),
+        replay(h, slot) == replay(h, seen), replay(h, slot + 1) == Some(bytes),
+        forall|j: int| seen <= j < now && #[trigger] won(h, j) ==> slot == j,
+    decreases now - seen,
+{
+    assert(seen < now);
+    let i = now - 1;
+    step(h, i);
+    if won(h, i) {
+        order(h, seen, i);
+        assert forall|j: int| seen <= j < now && #[trigger] won(h, j) implies i == j by {
+            if j < i {
+                order(h, seen, j);
+                step(h, j);
+                order(h, j + 1, i);
+            }
+        };
+        i
+    } else {
+        readback(h, seen, i, bytes)
+    }
+}
+
+proof fn prefix(h: History, event: Option<Write>, n: int)
+    requires 0 <= n <= h.len(),
+    ensures replay(h.push(event), n) == replay(h, n),
+    decreases n,
+{
+    reveal(replay);
+    if n > 0 {
+        prefix(h, event, n - 1);
+        assert(h.push(event)[n - 1] == h[n - 1]);
+    }
+}
+
+proof fn extend(h: History, event: Option<Write>)
+    requires
+        well_formed(h),
+        event matches Some(p) ==> 0 <= p.read <= h.len()
+            && p.before == replay(h, p.read) && offered(p.before, p.bytes),
+    ensures well_formed(h.push(event)),
+{
+    let next = h.push(event);
+    assert forall|i: int| 0 <= i < next.len() implies #[trigger] issued(next, i) by {
+        if i < h.len() {
+            assert(next[i] == h[i]);
+            assert(issued(h, i));
+        } else {
+            assert(next[i] == event);
+        }
+        if let Some(p) = next[i] {
+            prefix(h, event, p.read);
+        }
+    };
+}
+
+spec fn snapshot(raw: Option<&[u8]>) -> Image {
+    match raw { Some(bytes) => Some(bytes@), None => None }
+}
+
+/// Append the production update at any delivery slot at or after its
+/// original observation. The caller supplies the read, proposed bytes
+/// and provider choice. The new revision is derived here.
+fn prepare(
+    before: Option<&[u8]>, bytes: &mut [u8],
+    Ghost(h): Ghost<History>, Ghost(read): Ghost<int>, Ghost(compare): Ghost<bool>,
+) -> (result: Result<(), revision::Failure>)
+    requires well_formed(h), 0 <= read <= h.len(), snapshot(before) == replay(h, read),
+    ensures
+        result is Ok ==> offered(snapshot(before), final(bytes)@),
+        result is Ok ==> well_formed(h.push(Some(Write {
+            read, before: snapshot(before), bytes: final(bytes)@, compare,
+        }))),
+        result is Err ==> final(bytes)@ == old(bytes)@,
+{
+    revision::stamp(before, bytes)?;
+    proof {
+        extend(h, Some(Write { read, before: snapshot(before), bytes: bytes@, compare }));
+    }
+    Ok(())
+}
+
+spec fn attempt(read: int, before: Image, bytes: Seq<u8>) -> Option<Write> {
+    Some(Write { read, before, bytes, compare: true })
+}
+
+/// Birth, a claim, cancellation, then a late delivery of that same claim.
+/// If cancellation reinstalls the old object literally, exact content
+/// comparison permits the delayed claim to resurrect the private wrapper.
+proof fn delayed_claim(base: Seq<u8>, claim: Seq<u8>, cancelled: Seq<u8>)
+    requires offered(None, base), offered(Some(base), claim), offered(Some(claim), cancelled),
+{
+    let birth = attempt(0, None, base);
+    let acquire = attempt(1, Some(base), claim);
+    let release = attempt(2, Some(claim), cancelled);
+    let h = seq![birth, acquire, release, acquire];
+    let wrong = seq![birth, acquire, attempt(2, Some(claim), base), acquire];
+    reveal_with_fuel(replay, 6);
+    assert(replay(h, 1) == Some(base));
+    assert(replay(h, 2) == Some(claim));
+    assert(replay(h, 3) == Some(cancelled));
+    assert(well_formed(h)) by {
+        assert forall|i: int| 0 <= i < h.len() implies #[trigger] issued(h, i) by {
+            assert(i == 0 || i == 1 || i == 2 || i == 3);
+        };
+    };
+    no_crossing(h, 2, 3);
+    assert(replay(h, 4) == Some(cancelled));
+    assert(!issued(wrong, 2));
+    assert(won(wrong, 3));
+    assert(replay(wrong, 4) == Some(claim));
+}
+
+proof fn frame_after_stamp(
+    draft: Seq<u8>, staged: Seq<u8>, retry: Seq<u8>, epoch: u64,
+    base: Seq<u8>, working: Seq<u8>, original: Seq<u8>,
+)
+    requires
+        original.len() == 16, retry.len() == 32, base.len() <= u32::MAX,
+        draft == restore::frame(original, retry, epoch, base, working),
+        draft.take(21) == staged.take(21), draft.skip(37) == staged.skip(37), draft.len() == staged.len(),
+    ensures
+        staged == restore::frame(staged.subrange(21, 37), retry, epoch, base, working),
+        restore::fits(staged),
+        staged.subrange(37, 69) == retry,
+        super::big_endian::value(staged.skip(69)) == epoch,
+        staged.skip(81).take(restore::length(staged.skip(77)) as int) == base,
+        staged.skip(81).skip(restore::length(staged.skip(77)) as int) == working,
+{
+    restore::recover(original, retry, epoch, base, working);
+    let stamp = staged.subrange(21, 37);
+    let expected = restore::frame(stamp, retry, epoch, base, working);
+    restore::recover(stamp, retry, epoch, base, working);
+    assert(expected.skip(37) =~= draft.skip(37));
+    assert(expected =~= staged) by {
+        assert forall|i: int| 0 <= i < staged.len() implies expected[i] == staged[i] by {
+            if i < 21 {
+                assert(staged.take(21)[i] == staged[i]);
+            } else if i < 37 {
+                assert(stamp[i - 21] == staged[i]);
+            } else {
+                assert(staged.skip(37)[i - 37] == staged[i]);
+            }
+        };
+    };
+}
+
+/// Exercise the production encoders, revision update, pending reader
+/// and exact base copy for every well-sized public object and turn.
+fn claim_and_cancel(base: &[u8], retry: [u8; 32], epoch: u64) -> (released: Vec<u8>)
+    requires
+        37 <= base@.len() <= u32::MAX, 81 + 2 * base@.len() <= isize::MAX,
+        !restore::wrapped(base@),
+    ensures
+        !restore::wrapped(released@),
+        released@.take(21) == base@.take(21), released@.skip(37) == base@.skip(37),
+        revision::number(released@) == 2,
+{
+    let mut initial = Vec::new();
+    initial.extend_from_slice(base);
+    assert(initial@ =~= base@);
+    let Ok(()) = revision::stamp(None, &mut initial) else { assert(false); return initial; };
+    assert(initial@.take(21) == base@.take(21));
+    let pending = restore::PendingRestore {
+        retry, predecessor_epoch: epoch, base: &initial, working: &initial,
+    };
+    let empty = [0u8; 16];
+    let Some(mut staged) = restore::encode(empty, &pending) else { assert(false); return initial; };
+    let ghost draft = staged@;
+    let Ok(()) = revision::stamp(Some(&initial), &mut staged) else { assert(false); return initial; };
+    proof {
+        frame_after_stamp(draft, staged@, retry@, epoch, initial@, initial@, empty@);
+    }
+    let Some(current) = restore::decode(&staged) else { assert(false); return initial; };
+    assert(current.base@ == current.working@);
+    assert(current.retry@ == retry@);
+    assert(current.predecessor_epoch == epoch);
+    let mut released = Vec::new();
+    released.extend_from_slice(current.base);
+    assert(released@ =~= initial@);
+    let Ok(()) = revision::stamp(Some(&staged), &mut released) else { assert(false); return initial; };
+    proof {
+        delayed_claim(initial@, staged@, released@);
+        assert(restore::RESTORE_TAG@.len() == 21);
+        assert(released@.take(21) == initial@.take(21));
+        assert(!restore::wrapped(released@));
+    }
+    released
+}
+
+} // verus!

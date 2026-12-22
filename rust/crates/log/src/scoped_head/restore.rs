@@ -7,8 +7,8 @@ use rtdb_value::big_endian;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(super) const RESTORE_TAG: &[u8; 21] = b"rtdb/head-restore/v8\0";
-pub(super) const HEADER_SIZE: usize = 16;
+pub(super) const RESTORE_TAG: &[u8; super::revision::PREFIX] = b"rtdb/head-restore/v9\0";
+const HEADER_SIZE: usize = 16;
 // Metadata preceding the base and working byte strings.
 const FIXED: usize = 21 + HEADER_SIZE + 32 + 8 + 4;
 

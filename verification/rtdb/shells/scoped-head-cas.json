@@ -5,7 +5,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "the ambiguous scoped head is won only on exact readback": "(?s)use logkeeper_proto::put_if_exact;.*?async fn commit_head\\([^{]*\\{\\s*put_if_exact\\(self\\.store\\.as_ref\\(\\), key, bytes, condition\\)\\.await\\s*\\}"
+        "the ambiguous scoped head is won only on exact readback": "async\\s+fn\\s+commit_head\\(\\&self,\\s+key:\\s+\\&str,\\s+held:\\s+Option<\\(\\&\\[u8\\],\\s+\\&Tag\\)>,\\s+bytes:\\s+Bytes\\)\\s+\\->\\s+Result<Tag,\\s+RegisterError>\\s+\\{\\s+let\\s+mut\\s+next\\s+=\\s+bytes::BytesMut::from\\(bytes\\);\\s+revision::stamp\\(held\\.map\\(\\|\\(raw,\\s+_\\)\\|\\s+raw\\),\\s+\\&mut\\s+next\\)\\.map_err\\(\\|error\\|\\s+match\\s+error\\s+\\{[\\s\\S]*?\\}\\)\\?;\\s+let\\s+condition\\s+=\\s+held\\.map_or\\(Condition::Absent,\\s+\\|\\(_,\\s+tag\\)\\|\\s+Condition::Matches\\(tag\\.clone\\(\\)\\)\\);\\s+put_if_exact\\(self\\.store\\.as_ref\\(\\),\\s+key,\\s+next\\.freeze\\(\\),\\s+condition\\)\\.await\\s+\\}"
       }
     }
   ]

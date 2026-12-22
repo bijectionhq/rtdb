@@ -864,8 +864,8 @@ class LogShellTests(ShellCase):
              "if !control::admitted(proposed.control_digest.map(|d| d.kind), false, false, false) {",
              "if false {"),
             ("an annex only cas reuses the cut epoch and last seal without an event",
-             "let annex = encode_with_birth(self.entropy.as_ref(), *epoch, *cut, &bytes, birth, *last_seal)?;",
-             "let annex = encode_with_birth(self.entropy.as_ref(), next.version.0, *cut, &bytes, birth, *last_seal)?;"),
+             "let annex = encode_with_birth(*epoch, *cut, &bytes, birth, *last_seal)?;",
+             "let annex = encode_with_birth(next.version.0, *cut, &bytes, birth, *last_seal)?;"),
             ("an annex only cas reuses the cut epoch and last seal without an event",
              "= &before && envelope.is_none() {", "= &before {"),
             ("an annex only cas reuses the cut epoch and last seal without an event",
@@ -876,8 +876,11 @@ class LogShellTests(ShellCase):
              "if !annex_step::direct(Self::history(&old), Self::history(&proposed)) {",
              "if false {"),
             ("writes without events go directly to the per-database register",
-             "put_if_exact(self.store.as_ref(), key, bytes, condition).await",
-             "put_if_exact(self.store.as_ref(), key, bytes, Condition::Absent).await"),
+             "revision::stamp(held.map(|(raw, _)| raw), &mut next)",
+             "revision::stamp(None, &mut next)"),
+            ("writes without events go directly to the per-database register",
+             "put_if_exact(self.store.as_ref(), key, next.freeze(), condition).await",
+             "put_if_exact(self.store.as_ref(), key, next.freeze(), Condition::Absent).await"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 
