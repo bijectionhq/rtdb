@@ -1172,7 +1172,7 @@ fn an_erase_before_the_basis_is_no_evidence_against_a_later_guard() {
 }
 
 #[test]
-fn a_member_settling_an_ancestor_erase_has_no_evidence_only_at_the_erased_places() {
+fn a_member_settling_an_ancestor_erase_retires_the_basis_only_at_the_erased_places() {
     let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut parent, 1, vec![definition()]);
     apply(&mut parent, 2, vec![census_put(b"p1", 1, b"unit/ada"), census_put(b"p2", 2, b"unit/other")]);
@@ -1185,7 +1185,11 @@ fn a_member_settling_an_ancestor_erase_has_no_evidence_only_at_the_erased_places
     assert_eq!(child.head, since);
     child.purge(Timestamp(5)).unwrap();
     assert!(matches!(unchanged_guard(&mut child, 6, &filtered_at(b"p2", "occupied"), since), Ok(Evidence::Validated { .. })));
-    assert_eq!(unchanged_guard(&mut child, 7, &filtered_at(b"p1", "occupied"), since), Err(Refusal::EvidenceUnavailable));
+    // The guard is told a newer basis, and one at that basis holds.
+    let refused = unchanged_guard(&mut child, 7, &filtered_at(b"p1", "occupied"), since);
+    assert_eq!(refused, Err(Refusal::BasisRetired { guard: 0, floor: Version(child.head) }));
+    let head = child.head;
+    assert!(matches!(unchanged_guard(&mut child, 7, &filtered_at(b"p1", "occupied"), head), Ok(Evidence::Validated { .. })));
     let clear = Guard::Unchanged { predicate: filtered_at(b"p2", "occupied"), since };
     let affected = Guard::Unchanged { predicate: filtered_at(b"p1", "occupied"), since };
     let future = Guard::Unchanged { predicate: filtered_at(b"p3", "occupied"), since: child.head + 1 };
@@ -1205,11 +1209,11 @@ fn a_member_settling_an_ancestor_erase_has_no_evidence_only_at_the_erased_places
     assert_eq!(child.submit(&request(8, vec![clear.clone(), future.clone(), affected.clone()]), [4; 32], &scope, Timestamp(8)),
         Err(Refusal::BasisAfterPredecessor { guard: 1, predecessor }));
     assert_eq!(child.submit(&request(9, vec![clear, affected, future]), [4; 32], &scope, Timestamp(9)),
-        Err(Refusal::EvidenceUnavailable));
+        Err(Refusal::BasisRetired { guard: 1, floor: predecessor }));
 }
 
 /// An ancestor's erase masks a member's rows at once and takes a place on its history when the member next decides a
-/// write. A guard that read one of those rows then has no evidence that it still holds.
+/// write. A guard that read one of those rows is then told to read again.
 #[test]
 fn a_write_settles_a_pending_ancestor_erase_before_it_judges_its_guards() {
     use rtdb_typed::filter::{Column, Compare, Filter};
@@ -1237,8 +1241,10 @@ fn a_write_settles_a_pending_ancestor_erase_before_it_judges_its_guards() {
         ..filtered_at(b"one", "")
     };
     for basis in [birth, since] {
-        assert_eq!(unchanged_guard(&mut child, 5, &filtered_at(b"one", "fox"), basis), Err(Refusal::EvidenceUnavailable));
-        assert_eq!(unchanged_guard(&mut child, 5, &pinned(1), basis), Err(Refusal::EvidenceUnavailable));
+        for predicate in [filtered_at(b"one", "fox"), pinned(1)] {
+            let refused = unchanged_guard(&mut child, 5, &predicate, basis);
+            assert_eq!(refused, Err(Refusal::BasisRetired { guard: 0, floor: Version(child.head) }));
+        }
         assert!(matches!(unchanged_guard(&mut child, 5, &pinned(2), basis), Ok(Evidence::Validated { .. })));
         assert!(matches!(unchanged_guard(&mut child, 5, &filtered_at(b"p2", "fox"), basis), Ok(Evidence::Validated { .. })));
     }

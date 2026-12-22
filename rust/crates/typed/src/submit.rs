@@ -1833,8 +1833,20 @@ impl TableChanges {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ChangeError {
+    /// The changes after the basis can no longer be told, and never will be. A guard at `floor` or after it is judged.
     Retired { floor: Version },
+    /// The evidence could not be gathered. The same request may be answered later.
     Unavailable,
+}
+
+impl ChangeError {
+    /// The history after `since` cannot tell what changed by `head`, the predecessor judged.
+    pub fn untold(since: Version, head: Version) -> Self {
+        match crate::judge::judge_step::newer_basis(since.0, head.0) {
+            Some(basis) => Self::Retired { floor: Version(basis) },
+            None => Self::Unavailable,
+        }
+    }
 }
 
 /// The immutable authorized view of one confirmed predecessor.

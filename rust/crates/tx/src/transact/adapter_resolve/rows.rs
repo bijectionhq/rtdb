@@ -222,10 +222,14 @@ pub(super) fn staged_place_changes(
 
 pub(super) fn change_basis_time(view: &View<'_>, since: Version) -> Result<std::result::Result<Timestamp, ChangeError>> {
     let head = view.cut;
+    // Below the raised floor compaction may have dropped the versions that a change left behind.
+    if let Some(floor) = view.meta().raised_floor().filter(|floor| since.0 < floor.position) {
+        return Ok(Err(ChangeError::Retired { floor: Version(floor.position) }));
+    }
     let after = match view.exact(Basis::new(head.basis.database_id(), since.0)) {
         Ok(cut) => cut.system_time,
         Err(error) if db_writer::needs_reads(&error) => return Err(error),
-        Err(_) => return Ok(Err(ChangeError::Unavailable)),
+        Err(_) => return Ok(Err(ChangeError::untold(since, Version(head.basis.position())))),
     };
     let window = i64::try_from(view.meta().readable_window().as_micros()).unwrap_or(i64::MAX);
     if rtdb_typed::judge::judge_step::retired_basis(since.0, after.0, head.system_time.0, window) {
@@ -254,7 +258,7 @@ fn change_position(event: &StoredEvent, basis: Cut, latest: Version) -> std::res
         Some(at) if at > latest.0 => Err(ChangeError::Unavailable),
         Some(at) => Ok((at > basis.basis.position()).then_some(Version(at))),
         None if event.system_from < basis.system_time => Ok(None),
-        None => Err(ChangeError::Unavailable),
+        None => Err(ChangeError::untold(basis.basis.version(), latest)),
     }
 }
 
@@ -342,7 +346,7 @@ fn a_clock_tie_needs_a_position_and_never_borrows_the_head() {
         system_from: basis.system_time, commit_position: 0, valid_time: rtdb_value::time::Interval::ALL,
         operation: StoredOperation::DELETE, recency: None,
     };
-    assert_eq!(change_position(&event, basis, Version(8)), Err(ChangeError::Unavailable));
+    assert_eq!(change_position(&event, basis, Version(8)), Err(ChangeError::Retired { floor: Version(8) }));
     event.position = Some(EventPosition { transaction: TxId(5), ordinal: 1 });
     assert_eq!(change_position(&event, basis, Version(8)), Ok(Some(Version(5))));
     assert_eq!(change_position(&event, basis, Version(4)), Err(ChangeError::Unavailable));
@@ -361,8 +365,10 @@ fn place_changes_after(
     let basis = Cut { basis: Basis::new(head.basis.database_id(), since.0), system_time: after };
     let latest = Version(head.basis.position());
     let table = def.table.table_ref();
+    // What an erase, a redaction or compaction took from the history after the basis does not come back.
+    let untold = ChangeError::untold(since, latest);
     if inherited_erase_since(view, &table, predicate, since) {
-        return Ok(Err(ChangeError::Unavailable));
+        return Ok(Err(untold));
     }
     let erasures = view.head.snapshot().lineage_erasures();
     let generation = view.meta().table(&table).map_or(0, |definition| definition.generation);
@@ -420,12 +426,12 @@ fn place_changes_after(
         let mut previous = since;
         for event in events.iter().rev() {
             if generation > 0 && let StoredOperation::Put(stored) = &event.operation {
-                let Some(written) = cells::written_position(stored) else { return Ok(Err(ChangeError::Unavailable)); };
+                let Some(written) = cells::written_position(stored) else { return Ok(Err(untold)); };
                 if written < generation { superseded = true; continue; }
             }
             let (slot, later) = if matches!(event.operation, StoredOperation::Erase) { (None, None) }
                 else if let Some(masked) = mask(event) { masked }
-                else { return Ok(Err(ChangeError::Unavailable)); };
+                else { return Ok(Err(untold)); };
             if later.is_some_and(|at| at > latest) { return Ok(Err(ChangeError::Unavailable)); }
             erased_since = erased_since.into_iter().chain(later).min();
             if slot == Some(Slot::Erased) { continue; }
@@ -441,11 +447,11 @@ fn place_changes_after(
             }
             let event = if slot == Some(Slot::Tombstone) { Cow::Owned(tombstone(event)) } else { Cow::Borrowed(event) };
             let Some(at) = at else {
-                if previous != since { return Ok(Err(ChangeError::Unavailable)); }
+                if previous != since { return Ok(Err(untold)); }
                 earlier.push(event);
                 continue;
             };
-            if at < previous { return Ok(Err(ChangeError::Unavailable)); }
+            if at < previous { return Ok(Err(untold)); }
             previous = at;
             let put = match &event.operation {
                 StoredOperation::Put(stored) => Some(cells::row(defined, id, event.valid_time, stored)?),
@@ -456,7 +462,7 @@ fn place_changes_after(
         match rtdb_typed::judge::judge_step::explained(!edits.is_empty(), erased_since.is_some(), superseded) {
             Some(true) => {}
             Some(false) => continue,
-            None => return Ok(Err(ChangeError::Unavailable)),
+            None => return Ok(Err(untold)),
         }
         let mut before = cells::visible_rows(defined, id, earlier.iter().rev().map(Cow::as_ref))?;
         before.retain(|row| row.live_at(after.0));

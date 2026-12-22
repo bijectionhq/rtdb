@@ -648,6 +648,20 @@ pub fn explained(edited: bool, erased: bool, superseded: bool) -> Option<bool> {
     else { None }
 }
 
+/// The basis to read again from, where the history after `since` can no longer be told: the predecessor judged, `head`,
+/// after which nothing changed. It is newer than the one the guard named, so a request that follows it makes progress and
+/// the unchanged request is never told to try again. `None` where the guard already names the head: then no basis helps,
+/// and the evidence itself is unavailable.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        Some(basis) => since < basis && basis == head,
+        None => head <= since,
+    },
+))]
+pub fn newer_basis(since: u64, head: u64) -> Option<u64> {
+    if since < head { Some(head) } else { None }
+}
+
 /// Whether an `Unchanged` guard's basis `since` (at history time `time_at_since`) has retired
 /// outside `window` relative to `head_time`.
 ///
@@ -676,6 +690,13 @@ pub fn retired_basis(since: u64, time_at_since: i64, head_time: i64, window: i64
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_guard_whose_history_is_gone_is_told_a_newer_basis_or_none() {
+        assert_eq!(newer_basis(3, 7), Some(7));
+        assert_eq!(newer_basis(7, 7), None);
+        assert_eq!(newer_basis(8, 7), None);
+    }
 
     #[test]
     fn valid_between_requires_strictly_ordered_bounds() {

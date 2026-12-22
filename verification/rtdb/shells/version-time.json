@@ -147,7 +147,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
       ],
       "require": {
-        "a typed unchanged guard separates later writes and basis images by version": "let\\s*basis\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*Basis::new\\(head\\.basis\\.database_id\\(\\),\\s*since\\.0\\),\\s*system_time:\\s*after\\s*\\};[\\s\\S]*?let\\s*at\\s*=\\s*match\\s*change_position\\(event,\\s*basis,\\s*latest\\)\\s*\\{\\s*Ok\\(position\\)\\s*=>\\s*position,\\s*Err\\(error\\)\\s*=>\\s*return\\s*Ok\\(Err\\(error\\)\\),[\\s\\S]*?let\\s*Some\\(at\\)\\s*=\\s*at\\s*else\\s*\\{\\s*if\\s*previous\\s*!=\\s*since\\s*\\{\\s*return\\s*Ok\\(Err\\(ChangeError::Unavailable\\)\\);\\s*\\}\\s*earlier\\.push\\(event\\);\\s*continue;\\s*\\};\\s*if\\s*at\\s*<\\s*previous\\s*\\{\\s*return\\s*Ok\\(Err\\(ChangeError::Unavailable\\)\\);\\s*\\}\\s*previous\\s*=\\s*at;[\\s\\S]*?edits\\.push\\(\\(at,\\s*edit,\\s*put\\)\\);[\\s\\S]*?let\\s*mut\\s*before\\s*=\\s*cells::visible_rows\\(defined,\\s*id,\\s*earlier\\.iter\\(\\)\\.rev\\(\\)\\.map\\(Cow::as_ref\\)\\)\\?;\\s*before\\.retain\\(\\|row\\|\\s*row\\.live_at\\(after\\.0\\)\\);",
+        "a typed unchanged guard separates later writes and basis images by version": "let\\s*basis\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*Basis::new\\(head\\.basis\\.database_id\\(\\),\\s*since\\.0\\),\\s*system_time:\\s*after\\s*\\};[\\s\\S]*?let\\s*at\\s*=\\s*match\\s*change_position\\(event,\\s*basis,\\s*latest\\)\\s*\\{\\s*Ok\\(position\\)\\s*=>\\s*position,\\s*Err\\(error\\)\\s*=>\\s*return\\s*Ok\\(Err\\(error\\)\\),[\\s\\S]*?let\\s*Some\\(at\\)\\s*=\\s*at\\s*else\\s*\\{\\s*if\\s*previous\\s*!=\\s*since\\s*\\{\\s*return\\s*Ok\\(Err\\(untold\\)\\);\\s*\\}\\s*earlier\\.push\\(event\\);\\s*continue;\\s*\\};\\s*if\\s*at\\s*<\\s*previous\\s*\\{\\s*return\\s*Ok\\(Err\\(untold\\)\\);\\s*\\}\\s*previous\\s*=\\s*at;[\\s\\S]*?edits\\.push\\(\\(at,\\s*edit,\\s*put\\)\\);[\\s\\S]*?let\\s*mut\\s*before\\s*=\\s*cells::visible_rows\\(defined,\\s*id,\\s*earlier\\.iter\\(\\)\\.rev\\(\\)\\.map\\(Cow::as_ref\\)\\)\\?;\\s*before\\.retain\\(\\|row\\|\\s*row\\.live_at\\(after\\.0\\)\\);",
         "a typed unchanged guard checks definition writes after its version": "(?s)for\\s*event\\s*in view\\.reads\\.point\\(&registry, iid\\)\\?\\s*\\{\\s*match\\s*change_position\\(event,\\s*basis,\\s*latest\\)"
       }
     },
@@ -364,7 +364,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
       ],
       "require": {
-        "a typed proof refuses an intersecting inherited erase before using row changes": "(?s)if inherited_erase_since\\(view, &table, predicate, since\\) \\{\\s*return Ok\\(Err\\(ChangeError::Unavailable\\)\\);"
+        "a typed proof refuses an intersecting inherited erase before using row changes": "(?s)if inherited_erase_since\\(view, &table, predicate, since\\) \\{\\s*return Ok\\(Err\\(untold\\)\\);"
       }
     },
     {

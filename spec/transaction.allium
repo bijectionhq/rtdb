@@ -1612,7 +1612,9 @@ rule JudgeTypedGuards {
     -- For required guards at one predecessor, the combined pass verdict is the conjunction of the group verdicts.
     -- The first immediate error overrides earlier conflicts, otherwise minimize (competitor position, guard ordinal).
     -- Conditional assertions select a branch separately and only the selected arm contributes its observations.
-    -- A row the change index names is judged from its images or refuses the guard as unavailable evidence, never passed over.
+    -- A row the change index names is judged from its images or retires the guard's basis, never passed over.
+    -- A refusal for history that is gone names a newer basis, the predecessor judged, so no unchanged request is retried for ever.
+    -- Unavailable evidence is for what could not be gathered and may be answered later.
     -- Unchanged judges only the rows the change index names at its places after since, or anywhere in the table where
     -- it selects every place.
     -- Unchanged also fails at the predecessor when a row visible and live at since's time, at its places, with an expiry

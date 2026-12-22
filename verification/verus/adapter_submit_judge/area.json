@@ -159,7 +159,8 @@
     "proof::production::earlier": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::production::Observed::first_conflict": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::laws::an_unchanged_guard_without_conflict_saw_no_change": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::laws::an_admitted_batch_left_no_guard_in_conflict": "verification/verus/adapter_submit_judge/laws.rs"
+    "proof::laws::an_admitted_batch_left_no_guard_in_conflict": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::production::newer_basis": "rust/crates/typed/src/judge/judge_step.rs"
   },
   "controls": {
     "fit_no_denials": {
@@ -1945,6 +1946,23 @@
         {
           "file": "rust/crates/typed/src/judge/judge_step.rs",
           "function": "first_conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_guard_is_told_its_own_basis": {
+      "defect": "A guard at the head whose evidence is missing is told to read again at the basis it already names, for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "find": "    if since < head { Some(head) } else { None }",
+          "replace": "    if since <= head { Some(head) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "function": "newer_basis",
           "category": "postcondition not satisfied"
         }
       ]

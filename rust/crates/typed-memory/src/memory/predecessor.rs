@@ -338,7 +338,7 @@ impl<'a> PredecessorView<'a> {
                 let mut removed = erasures.clone();
                 if entry.erased.inherited {
                     if removed.any(|(key, _)| inherited_erase_touches(predicate, key)) {
-                        **answer = Err(ChangeError::Unavailable);
+                        **answer = Err(ChangeError::untold(Version(since), Version(db.head)));
                     }
                 } else if removed.any(|(key, valid)| addresses.admits(key, valid)) {
                     changes.redacted = changes.redacted.or(Some(Version(at)));

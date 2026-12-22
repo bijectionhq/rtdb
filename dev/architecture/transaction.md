@@ -686,12 +686,18 @@ The embedded predecessor walks every retained slot after the basis, including co
 This replaces a second position list per table with a linear walk of the suffix for each distinct predicate and basis.
 Temporal overwrites retain the old slice and up to two surviving images because filters can read either endpoint.
 Hosted `place_changes_after` resolves the live basis once with `cells::visible_rows` and replays later edits in event order, including ordinals within a commit.
-A missing position at or beyond the basis time needs a recorded written basis or the guard refuses unavailable evidence.
+A missing position at or beyond the basis time needs a recorded written basis or the guard refuses its basis as retired.
 An earlier clock alone can exclude an event.
 A known later position at the same clock is still a change.
-A row that the change index names and whose events show no change refuses the guard as unavailable evidence, unless only versions from before the table's current generation were passed over (`judge_step::explained`).
-So a guard whose basis predates an erase may be refused after compaction removed the erased history, and a fresh read settles it.
-An erase in flight beside a ledgered one of the same row also refuses until its ledger entry arrives.
+A row that the change index names and whose events show no change retires the guard's basis, unless only versions from before the table's current generation were passed over (`judge_step::explained`).
+So a guard whose basis predates an erase may be refused after compaction removed the erased history.
+An erase in flight beside a ledgered one of the same row refuses the same way.
+Such a refusal is permanent for that basis, so it is `BasisRetired` and names the predecessor judged, which is newer than the guard's basis (`judge_step::newer_basis`).
+A guard at the named basis is not refused for history before it, and the caller reads again there or later.
+The named basis is the only one that is always safe, because a caller cannot see when a row it selects was last erased.
+A basis is also safe when it is inside the readable window, not below the raised floor and not before the last erase or redaction of a selected row.
+A basis below the raised floor is refused for every guard, because compaction may have dropped the versions a change left behind.
+`EvidenceUnavailable` means that the evidence could not be gathered, and only then may the same request be sent again.
 `temporal_images` keeps the disjoint visible slices in order and visits, for each edit, those that end after the edit starts.
 Its decision is [`moved`](../../rust/crates/index/src/derive/moves.rs): every slice shown at only one of the basis and the head is among its images, with its exact bounds (Verus `change_images`).
 A basis slice contributes its first removal, while each put and new edge contributes its creation.

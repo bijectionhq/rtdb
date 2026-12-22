@@ -76,9 +76,6 @@ pub(super) fn indexed_guard_selection(
         return Ok(Err(History(ChangeError::Unavailable)));
     }
     let cut = if let Some(since) = since {
-        if let Some(floor) = view.meta().raised_floor().filter(|floor| since.0 < floor.position) {
-            return Ok(Err(History(ChangeError::Retired { floor: Version(floor.position) })));
-        }
         let system_time = match change_basis_time(view, since)? {
             Ok(time) => time,
             Err(error) => return Ok(Err(History(error))),
@@ -91,10 +88,10 @@ pub(super) fn indexed_guard_selection(
         Ok(basis) => basis,
         Err(error) => return Ok(Err(error)),
     };
-    let registry_changed = if since.is_some() {
+    let registry_changed = if let Some(since) = since {
         match witnessed_changes(view, definitions, &basis.registry, scope, None)? {
             WitnessCheck::Checked { first, .. } => first,
-            WitnessCheck::Invalid => return Ok(Err(History(ChangeError::Unavailable))),
+            WitnessCheck::Invalid => return Ok(Err(History(ChangeError::untold(since, view.cut.basis.version())))),
         }
     } else { None };
     Ok(Ok(IndexedGuardSelection { data: basis.data, registry_changed }))
