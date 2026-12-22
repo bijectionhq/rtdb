@@ -170,12 +170,12 @@ theorem kept_step {before after : State} (kept : Kept before) (step : Step sound
       refine ⟨kept.timer_old, kept.review_old, fun other version held => Nat.le_succ_of_le (kept.armed_old other version held),
         fun reviewer write version held => ?_, fun _ => kept.safe (Or.inr ⟨publisher, current⟩)⟩
       have old := (kept.read_old reviewer write version held).1
-      exact ⟨Nat.le_succ_of_le old, fun same => absurd (same : version = before.version + 1) (by omega)⟩
+      exact ⟨Nat.le_succ_of_le old, fun same => by dsimp only at same; omega⟩
   | move keeps =>
       refine ⟨kept.timer_old, kept.review_old, fun other version held => Nat.le_succ_of_le (kept.armed_old other version held),
         fun reviewer write version held => ?_, fun need => ?_⟩
       · have old := (kept.read_old reviewer write version held).1
-        exact ⟨Nat.le_succ_of_le old, fun same => absurd (same : version = before.version + 1) (by omega)⟩
+        exact ⟨Nat.le_succ_of_le old, fun same => by dsimp only at same; omega⟩
       · rcases need with named | armed
         · have both : (before.named && keeps) = true := named
           rw [Bool.and_eq_true] at both
@@ -226,7 +226,7 @@ theorem kept_step {before after : State} (kept : Kept before) (step : Step sound
   | clear reviewer write known =>
       refine ⟨fun found held => kept.timer_old found (clear_keeps held), kept.review_set (fun found held => ?_),
         kept.armed_old, fun other found version held => ?_, fun need => ?_⟩
-      · exact absurd (held : (none : Option Nat) = some found) (by simp)
+      · cases held
       · rcases set_cases held with new | old
         · cases new
         · exact kept.read_old other found version old
@@ -243,20 +243,20 @@ theorem kept_step {before after : State} (kept : Kept before) (step : Step sound
   | stop reviewer =>
       refine ⟨kept.timer_old, kept.review_set (fun found held => ?_), kept.armed_old, fun other found version held => ?_,
         fun need => safe_set (kept.safe need) (fun _ => by simp)⟩
-      · exact absurd (held : (none : Option Nat) = some found) (by simp)
+      · cases held
       · rcases set_cases held with new | old
         · cases new
         · exact kept.read_old other found version old
 
 theorem kept_start : Kept start := by
   refine ⟨fun _ held => ?_, fun _ _ held => ?_, fun _ _ held => ?_, fun _ _ _ held => ?_, fun need => ?_⟩
-  · exact absurd (held : (none : Option Nat) = some _) (by simp)
-  · exact absurd (held : (none : Option Nat) = some _) (by simp)
-  · exact absurd (held : (none : Option Nat) = some _) (by simp)
-  · exact absurd (held : Review.idle = .read _ _) (by simp)
+  · cases held
+  · cases held
+  · cases held
+  · cases held
   · rcases need with named | ⟨_, armed⟩
     · exact absurd (named : false = true) Bool.false_ne_true
-    · exact absurd (armed : (none : Option Nat) = some _) (by simp)
+    · cases armed
 
 /-- In every order of the steps, and wherever a party stops, a deadline that the live head names has a timer. -/
 theorem a_named_deadline_has_a_timer {s : State} (reached : Reached sound s) (named : s.named = true) :
