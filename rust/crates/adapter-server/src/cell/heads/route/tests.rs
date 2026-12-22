@@ -1059,7 +1059,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
         source_id: 29,
         source_seq: 5,
         seal: Some((Arc::new(segment.genesis.clone()), live_seal)),
-        birth: None,
+        birth: Ok(None),
     }).is_ok());
 
     let database_id = query(db).database_id;
@@ -2731,7 +2731,7 @@ async fn hot_advance(
         source_id: 29,
         source_seq: at,
         seal: Some((Arc::new(segment.genesis.clone()), seal)),
-        birth: None,
+        birth: Ok(None),
     };
     (advance, seal)
 }

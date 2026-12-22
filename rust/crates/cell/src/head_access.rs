@@ -698,7 +698,9 @@ impl HeadAccess {
             )?,
             (_, None) => decode_feed_standing(&annex.control)?,
         };
-        let birth = observed.birth(&log.db).ok().flatten().and_then(|birth| birth.encode().ok()).map(bytes::Bytes::from);
+        // An unreadable birth refuses the read. Left out, a fork would be told as a database that was never forked.
+        let birth = observed.birth(&log.db).map_err(keeper_refusal)?
+            .map(|birth| birth.encode()).transpose()?.map(bytes::Bytes::from);
         Ok(Some(FeedChange {
             db: log.db.clone(),
             feed_key: feed_key.into(),

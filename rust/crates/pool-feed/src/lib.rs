@@ -469,7 +469,9 @@ pub struct KeeperAdvance {
     pub source_id: u64,
     pub source_seq: u64,
     pub seal: Option<(Arc<SegmentGenesis>, BatchSeal)>,
-    pub birth: Option<Bytes>,
+    /// The birth the head states, absent when it states none. A birth that cannot be read is an error, never an absent one,
+    /// and like the control state it is retained until this entry is selected.
+    pub birth: Result<Option<Bytes>>,
 }
 
 /// Terminal or continuing end of a single range page from Logkeeper LKVIEW-v1.
@@ -595,6 +597,9 @@ fn decode_advances(
         let standing = adv.standing.map_err(|e| {
             FeedPollError::MalformedFrame { detail: e.to_string() }
         })?;
+        let birth = adv.birth.map_err(|e| {
+            FeedPollError::MalformedFrame { detail: e.to_string() }
+        })?;
         let kind = classify_head(&adv.head, &annex, &standing, adv.previous_fired_root);
         out.push(FeedChange {
             db: adv.db,
@@ -605,7 +610,7 @@ fn decode_advances(
             source_seq: adv.source_seq,
             kind,
             seal: adv.seal,
-            birth: adv.birth,
+            birth,
         });
     }
     Ok(())
@@ -1351,7 +1356,7 @@ mod tests {
             source_id,
             source_seq,
             seal: None,
-            birth: None,
+            birth: Ok(None),
         }
     }
 
@@ -1879,6 +1884,21 @@ mod tests {
     fn invalid_standing_is_refused_only_for_selected_advances() {
         let mut malformed = advance(b"a", 1, 1, 1);
         malformed.standing = Err(Anomaly::from_code(errors::POOL_FEED_CODEC, "Invalid standing"));
+        let mut changes = Vec::new();
+        decode_advances(&[interval(b"b", None)], vec![malformed.clone()], &mut changes).unwrap();
+        assert!(changes.is_empty());
+        assert!(matches!(
+            decode_advances(&[interval(b"a", None)], vec![malformed], &mut changes),
+            Err(FeedPollError::MalformedFrame { .. })
+        ));
+        assert!(changes.is_empty());
+    }
+
+    /// A fork whose birth cannot be read must not reach a reader as a database that was never forked.
+    #[test]
+    fn an_unreadable_birth_is_refused_only_for_selected_advances() {
+        let mut malformed = advance(b"a", 1, 1, 1);
+        malformed.birth = Err(Anomaly::from_code(errors::POOL_FEED_CODEC, "Invalid birth"));
         let mut changes = Vec::new();
         decode_advances(&[interval(b"b", None)], vec![malformed.clone()], &mut changes).unwrap();
         assert!(changes.is_empty());

@@ -3398,3 +3398,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   No test drives a cold offload that names a replacement while a fork's birth names the collected original.
 - fix(database)!: a statement as of a time takes a head that settles the time, or the writer's confirmed head (`DatabaseHandle::statement_head`). Nothing was compiled, proved or run.
   Owes Verus `system_time` (one new function, one law, one control), the tests of `rtdb-tx`, `rtdb-database`, `rtdb-session` and `rtdb-host` (new: `a_read_as_of_a_time_is_never_served_short`), and the shell gate `view-cache` with its mutants.
+- fix(pool-feed): a head whose birth cannot be read is refused in a feed and in a head read. It was told as a head without a birth, so a fork reached its reader as a database that was never forked.
+  Owes the build and tests of `rtdb-pool-feed` (new: `an_unreadable_birth_is_refused_only_for_selected_advances`), `rtdb-cell`, `rtdb-host` and `rtdb-adapter-server`.
+  No test writes a damaged birth into a head and reads the feed.

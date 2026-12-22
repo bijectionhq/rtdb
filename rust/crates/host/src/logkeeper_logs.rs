@@ -765,12 +765,8 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                 let (heads, db) = (Arc::clone(&scoped_heads), db.clone());
                 async move { heads.read(&db, None).await.map(Arc::new) }.boxed()
             }).await.map_err(ReadRangeError::KeeperRefused)?;
-            let birth = observed
-                .birth(&db)
-                .ok()
-                .flatten()
-                .and_then(|b| b.encode().ok())
-                .map(bytes::Bytes::from);
+            let birth = observed.birth(&db).map_err(rtdb_log::log_error)
+                .and_then(|birth| birth.map(|birth| birth.encode().map(bytes::Bytes::from)).transpose());
             let standing = if matches!(&observed.head.value, logkeeper_contract::Head::End { .. }) {
                 Ok(FeedStanding::Serving)
             } else {
