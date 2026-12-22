@@ -195,6 +195,18 @@ def change (db table : Nat) (m : Material) (c : Change) : Option Material :=
   | .release child => some { m with pins := m.pins.filter fun p => p.child != child }
   | .unchanged => some m
 
+/-- An applied publication changes the hot catalog and nothing else of the material. -/
+theorem change_publication {db table v : Nat} {m : Material} {p : Repr.Catalog.Publication}
+    (applied : Repr.Catalog.decide m.catalog.hot v p = .applied) :
+    change db table m ⟨v, .catalog (.publication p)⟩ =
+      some { m with catalog := { m.catalog with
+        hot := Repr.Catalog.applyPublication m.catalog.hot v p } } := by
+  have ran : Repr.Catalog.step m.catalog.hot v (.publication p) =
+      (Repr.Catalog.applyPublication m.catalog.hot v p, .applied) :=
+    Prod.ext ((Repr.Catalog.publish_spec _ _ _).trans (ite_eq_left applied))
+      ((Repr.Catalog.publish_fn_sound _ _ _).trans applied)
+  simp only [change, ran, ↓reduceIte]
+
 variable {W B D X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
   {states : Nat → Sys Nat W B X}
 

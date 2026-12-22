@@ -297,6 +297,30 @@ theorem publish_spec (catalog : TableCat) (position : Pos) (pub : Publication) :
   unfold publish
   cases decide catalog position pub <;> rfl
 
+/-- A flush applies: an input-free publication of new files whose tail continues the flushed
+position, on an open catalog that has not applied it and has no erase after its base. -/
+theorem flush_applies {catalog : TableCat} {position : Pos} {pub : Publication} {tail : Tail}
+    (openTable : catalog.retired = none)
+    (unapplied : (catalog.applied.any fun receipt => receipt.2 == pub) = false)
+    (inputs : pub.inputs = []) (included : pub.tail = some tail) (later : pub.base < position)
+    (fresh : firstNonFresh pub.outputs catalog.bornNames = none)
+    (adjacent : tailAdjacent catalog.flushed tail.lower tail.upper position)
+    (witness : pub.absorbsErase = none) (current : pub.firstStaleErase catalog position = none)
+    (markers : pub.dropMarkersBelow = none) :
+    decide catalog position pub = .applied := by
+  have available : pub.firstUnavailableInput catalog = none := by
+    unfold Publication.firstUnavailableInput
+    rw [inputs] <;> rfl
+  have complete : pub.belowFloor catalog = none := by
+    unfold Publication.belowFloor
+    rw [markers] <;> rfl
+  obtain ⟨lower, upper⟩ := tail
+  obtain ⟨rfl, below, above⟩ := adjacent
+  have proper : catalog.flushed < upper := below
+  have earlier : upper < position := above
+  simp [decide, tailAdjacent, openTable, unapplied, inputs, included, Nat.not_le.mpr later, available,
+    fresh, proper, earlier, witness, current, markers, complete]
+
 theorem applied_live_membership {catalog next : TableCat} {position : Pos} {pub : Publication}
     (applied : publish catalog position pub = (next, .applied)) (file : File) :
     file ∈ next.live ↔
