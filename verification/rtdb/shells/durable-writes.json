@@ -48,6 +48,7 @@
         "rust/crates/*/src/**/*.rs"
       ],
       "exclude": [
+        "rust/crates/row-deadlines/src/lib.rs",
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/*_tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
@@ -156,7 +157,6 @@
         "rust/crates/log/src/database_scope.rs",
         "rust/crates/log/src/memory.rs",
         "rust/crates/log/src/memory/**/*.rs",
-        "rust/crates/cell/src/head_access.rs",
         "rust/crates/pool-feed/src/lib.rs",
         "rust/crates/writer/src/runtime.rs",
         "rust/crates/writer/src/pipeline/cut_evidence.rs",
