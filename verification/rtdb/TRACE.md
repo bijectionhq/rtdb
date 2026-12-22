@@ -3055,7 +3055,7 @@ A closed unit stays closed, and `closes_dependency` asks that first, whatever th
 So one erase of the unit `rtdb.receipt-dependency.v1`, a zero byte and the kind 3 redacted the receipt of every decision that had read a total, earlier or later and whoever made it.
 A retry then learned only that its key was used. No key was decided twice.
 The kinds 0 and 2 did the same for other groups of receipts. The erase needed the right to erase, and no row had to carry the unit.
-Shell `erased-units`, with `no_mutation_names_an_entry_of_a_receipt_as_a_unit` and `an_untyped_put_cannot_name_an_entry_of_a_receipt`.
+Shell `erased-units`, with `no_mutation_names_an_entry_of_a_receipt_as_a_unit`, `an_untyped_put_cannot_name_an_entry_of_a_receipt`, and over gRPC `no_erase_over_grpc_names_an_entry_of_a_receipt_in_either_arm`.
 
 | Register in the head | Who can change it |
 | --- | --- |

@@ -3301,3 +3301,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - proof(tx): the predicate of an admitted `unchanged` guard selects at the commit what it selected at the read (`RTDB.Transaction.UnchangedAnswer`). Nothing was elaborated or proved.
   Owes the Lean build of `RTDB.Transaction.UnchangedAnswer` and `RTDB`, and the census. No link relates its premises to the Verus areas `change_images` and `adapter_submit_judge`.
   By reading only: the change index names every key written after the basis, and the read's present is not before the time of its cut.
+- test(host): an erase over gRPC that names an entry of a receipt is refused in either arm, and the retry it would have redacted still replays. Nothing was compiled or run.
+  Owes `rtdb-host` test `flight`, `no_erase_over_grpc_names_an_entry_of_a_receipt_in_either_arm`.

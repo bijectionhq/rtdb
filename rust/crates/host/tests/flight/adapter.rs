@@ -2458,6 +2458,51 @@ use rtdb_adapter_server::data::service::DataRoutes;
         running.stop().await;
     }
 
+    /// An erase of an entry that only receipts carry would redact the answer of every request that depends on it.
+    #[tokio::test]
+    async fn no_erase_over_grpc_names_an_entry_of_a_receipt_in_either_arm() {
+        let running = start().await;
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        cell.create(DATABASE).await;
+        let seat = Seat::new(cell.writer(DATABASE, 1).await);
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
+        let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
+        running.node.attach_hosted("tenant".into(), serving, AttachmentGeneration { database: DATABASE, writer_epoch: 1 }, permit).await.unwrap();
+        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
+        let first = define_and_put(1, &[row(b"a", ERASED_UNIT)]);
+        let submit_reply::Outcome::Applied(applied) = send(&mut client, first.clone()).await else { panic!("the put is recorded") };
+
+        // The row is present, so the guard fails and the second arm is the one that would run.
+        let absent = || proto::Guard { guard: Some(proto::guard::Guard::Absent(proto::Predicate {
+            table: Some(table()), places: vec![Bytes::from_static(PLACE)], ..Default::default()
+        })), answer_recipe: Default::default() };
+        let entries = (0u8..4).map(|kind| [rtdb_value::unit_digest::RECEIPT_DEPENDENCY, &[kind]].concat())
+            .chain([rtdb_fold_core::erasure::dependency::withheld(), rtdb_value::unit_digest::RECEIPT_DEPENDENCY.to_vec()]);
+        for (index, entry) in entries.enumerate() {
+            let retry = 10 + 3 * u8::try_from(index).unwrap();
+            let alone = erase(retry, &[KEPT_UNIT, &entry]);
+            let conditional = |retry, mutations, on_false| proto::SubmitRequest {
+                alternative: Some(proto::Alternative {
+                    condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![absent()] })), on_false,
+                }),
+                mutations, ..submit(retry, vec![], vec![])
+            };
+            let unselected = conditional(retry + 1, erase(0, &[&entry]).mutations, erase(0, &[KEPT_UNIT]).mutations);
+            let selected = conditional(retry + 2, erase(0, &[KEPT_UNIT]).mutations, erase(0, &[&entry]).mutations);
+            for request in [alone, unselected, selected] {
+                let outcome = send(&mut client, request).await;
+                assert!(matches!(&outcome, submit_reply::Outcome::Refusal(proto::Refusal {
+                    reason: Some(Reason::InvalidMutation(invalid)), ..
+                }) if invalid.mutation_index == 0), "{entry:?}: {outcome:?}");
+            }
+        }
+
+        let submit_reply::Outcome::Applied(replayed) = send(&mut client, first).await else { panic!("the receipt still answers its retry") };
+        assert_eq!(replayed.cut, applied.cut);
+        assert_eq!(count(&mut client, None).await, 1, "no refused erase reached a row");
+        running.stop().await;
+    }
+
     #[tokio::test]
     async fn retained_place_census_guards_submit_and_publish_over_grpc() {
         use proto::{place_census_reply::Next, place_census_request::Start};
