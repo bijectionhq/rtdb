@@ -26,6 +26,7 @@ use rtdb_typed::{
 };
 use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity, projection::{Kind as ProjectionKind, Ordered}};
 
+use super::erase_turn::{EraseTurn, erase_turn};
 use super::{Shared, CarryBook, Effects, ErasedAddresses, Event, EventList, Folded, MemoryDatabase, Result, State, StoredChange, Table, row_erased, version_at};
 
 #[derive(Clone, Default)]
@@ -540,11 +541,9 @@ impl MemoryDatabase {
         self.settle_inherited(&mut family, observed)
     }
 
-    /// The time at which this member resolves every ancestor erase it still owes, after its own head and each of them.
-    /// `None` where it owes none.
-    pub(super) fn resolution_time(&self, family: &Family) -> Option<Timestamp> {
-        let latest = family.latest_pending(DatabaseId(self.id))?;
-        Some(self.state.time.map_or(latest, |head| latest.max(Timestamp(head.0.saturating_add(1)))))
+    /// What this member owes its ancestors' erases before a write at `write` is decided.
+    pub(super) fn erase_turn(&self, family: &Family, write: Timestamp) -> EraseTurn {
+        erase_turn(family.latest_pending(DatabaseId(self.id)).map(|at| at.0), self.state.time.map(|at| at.0), write.0)
     }
 
     /// Resolves the ancestor erases this member owes before it decides a write at `time`, as a hosted member does
@@ -554,9 +553,9 @@ impl MemoryDatabase {
         let family = Arc::clone(&self.erasures);
         let mut family = family.lock().expect("memory erase ledger");
         if self.require_live().is_err() || !family.open(DatabaseId(self.id)) { return Ok(()); }
-        match self.resolution_time(&family) {
-            Some(at) if at < time => self.settle_inherited(&mut family, at),
-            _ => Ok(()),
+        match self.erase_turn(&family, time) {
+            EraseTurn::At(at) => self.settle_inherited(&mut family, Timestamp(at)),
+            EraseTurn::Settled | EraseTurn::NoRoom(_) => Ok(()),
         }
     }
 

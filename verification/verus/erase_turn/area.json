@@ -1,0 +1,71 @@
+{
+  "summary": "When an embedded member resolves the ancestor erases it owes: at a cut of its own after its head and before the write it is asked to decide, or the write is refused (RTDB Erase.SliceRefund).",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "erase_turn",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::erase_turn::erase_turn": "rust/crates/typed-memory/src/memory/erase_turn.rs",
+    "proof::laws::a_write_never_passes_an_owed_erase": "verification/verus/erase_turn/laws.rs",
+    "proof::laws::a_resolution_stands_between_the_head_and_the_write": "verification/verus/erase_turn/laws.rs",
+    "proof::laws::a_settled_member_decides": "verification/verus/erase_turn/laws.rs"
+  },
+  "controls": {
+    "the_write_goes_first": {
+      "defect": "A write with no room before it is decided while an erase is owed, so the row it replaces is never refunded.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/erase_turn.rs",
+          "find": "{ EraseTurn::NoRoom(at) }",
+          "replace": "{ EraseTurn::Settled }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/erase_turn.rs",
+          "function": "erase_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_resolution_takes_the_head_cut": {
+      "defect": "The resolution takes the time of the head, which already has a commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/erase_turn.rs",
+          "find": "{ newest + 1 },",
+          "replace": "{ newest },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/erase_turn.rs",
+          "function": "erase_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_resolution_takes_the_write_cut": {
+      "defect": "The resolution takes the time of the write it must precede.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/erase_turn.rs",
+          "find": "    if at < write {",
+          "replace": "    if at <= write {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/erase_turn.rs",
+          "function": "erase_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -54,6 +54,7 @@ pub use snapshot::MaterializedSnapshot;
 
 mod deadlines;
 mod epochs;
+mod erase_turn;
 mod place_census;
 mod purge;
 mod reads;

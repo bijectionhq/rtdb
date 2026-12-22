@@ -1,6 +1,7 @@
 //! Orders and publishes embedded submissions with the held family state.
 
 use super::*;
+use super::erase_turn::EraseTurn;
 use rtdb_typed::generation_floor::{GenerationFloors, GenerationLease};
 
 impl MemoryDatabase {
@@ -253,7 +254,11 @@ impl MemoryDatabase {
         let mut family = family.lock().expect("memory erase ledger");
         let id = DatabaseId(self.id);
         if !family.open(id) { return Err(Refusal::EvidenceUnavailable); }
-        if let Some(predecessor) = self.resolution_time(&family) { return Err(Refusal::NotAfterPredecessor { predecessor }); }
+        // `resolve_before_write` ran under an earlier hold of this ledger, so an erase may have been issued since.
+        match self.erase_turn(&family, time) {
+            EraseTurn::Settled => {}
+            EraseTurn::At(at) | EraseTurn::NoRoom(at) => return Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(at) }),
+        }
         let binding_time = rtdb_typed::erase::binding::BindingTime::new(
             self.retention.witnessed_lower(),
             self.binding_proposal_window.map(|(window, skew)| (time, window, skew)),

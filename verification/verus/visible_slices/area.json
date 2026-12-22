@@ -28,7 +28,8 @@
     "proof::window_step::earliest_start": "rust/crates/typed/src/changes/window_step.rs",
     "proof::window_step::kept": "rust/crates/typed/src/changes/window_step.rs",
     "proof::laws::a_closure_decides_the_window": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::a_closure_keeps_the_newest": "verification/verus/visible_slices/laws.rs"
+    "proof::laws::a_closure_keeps_the_newest": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::an_erase_ends_exactly_the_slices_it_refunds": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
     "a_delete_covers_nothing": {
@@ -198,6 +199,23 @@
           "file": "rust/crates/typed/src/changes/window_step.rs",
           "function": "latest_end",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_erased_version_uncovers_its_slice": {
+      "defect": "A version an erase named stops covering its slice, so the older version there is visible again and refunded twice.",
+      "mutate": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "find": "    Seq::new(edits.len(), |i: int| Edit { shows: edits[i].shows && !erased(i), ..edits[i] })",
+          "replace": "    Seq::new(edits.len(), |i: int| if erased(i) { Edit { shows: false, erases: false, lo: 0, hi: 0 } } else { edits[i] })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/visible_slices/laws.rs",
+          "function": "an_erase_ends_exactly_the_slices_it_refunds",
+          "category": "assertion failed"
         }
       ]
     }

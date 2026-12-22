@@ -219,4 +219,32 @@ proof fn a_closure_keeps_the_newest(
     }
 }
 
+/// The versions after an erase of those `erased` names. Each keeps its slice and shows nothing there.
+pub open spec fn masked(edits: Seq<Edit>, erased: spec_fn(int) -> bool) -> Seq<Edit> {
+    Seq::new(edits.len(), |i: int| Edit { shows: edits[i].shows && !erased(i), ..edits[i] })
+}
+
+/// VISIBLE-SLICES-8: an erase refunds each slice of a version it names that is visible before it, and that slice alone
+/// stops being visible. Nothing older shows through, and a second erase of the version finds no slice of it
+/// (`RTDB.Erase.SliceRefund`).
+proof fn an_erase_ends_exactly_the_slices_it_refunds(edits: Seq<Edit>, erased: spec_fn(int) -> bool)
+    ensures
+        forall|i: int, at: int| #[trigger] shown(masked(edits, erased), i, at) == (shown(edits, i, at) && !erased(i)),
+{
+    let after = masked(edits, erased);
+    assert forall|i: int, at: int| #[trigger] shown(after, i, at) == (shown(edits, i, at) && !erased(i)) by {
+        assert forall|j: int| 0 <= j < edits.len() implies (#[trigger] after[j]).defines(at) == edits[j].defines(at) by {}
+        if shown(after, i, at) {
+            assert forall|newer: int| 0 <= newer < i implies !(#[trigger] edits[newer]).defines(at) by {
+                assert(!after[newer].defines(at));
+            }
+        }
+        if shown(edits, i, at) {
+            assert forall|newer: int| 0 <= newer < i implies !(#[trigger] after[newer]).defines(at) by {
+                assert(!edits[newer].defines(at));
+            }
+        }
+    }
+}
+
 }
