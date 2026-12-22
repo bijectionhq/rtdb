@@ -517,6 +517,23 @@ theorem journal_head_iff (inv : Inv a) (p : Nat) :
     · rw [hot]
       exact Nat.le_trans (inv.effective_written effective) (Nat.le_max_right _ _)
 
+private theorem view_through {x y floor : Nat} (same : x = y) (left : floor ≤ x) (right : floor ≤ y) :
+    view a x floor left = view a y floor right := by
+  subst same
+  rfl
+
+/-- The journal is the computable `view` at any head that covers exactly the journal's positions:
+a concrete run names its head once (`covers`), and every slot is then `history a (i + 1)` by
+evaluation of `List.ofFn`, with no `Classical.choose` left to unfold. -/
+theorem journal_eq_view (inv : Inv a) {n : Nat} (covers : ∀ p, p ≤ n ↔ journalCovered a p) :
+    journal a = view a n 0 (Nat.zero_le n) := by
+  have head : (journal a).head = n := Nat.le_antisymm
+    ((covers _).mpr ((journal_head_iff inv _).mp (Nat.le_refl _)))
+    ((journal_head_iff inv _).mpr ((covers n).mp (Nat.le_refl n)))
+  unfold journal at head ⊢
+  rw [view_head] at head
+  exact view_through head _ _
+
 theorem journal_loss (inv : Inv a) {S : Nat} {loss}
     (lost : a.lost S = some loss) : (journal a).head = loss.through := by
   obtain ⟨done, _, _, _, _, cut, _⟩ := inv.lost_ok _ _ lost
