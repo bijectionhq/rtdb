@@ -1469,3 +1469,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   Unexecuted caller checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots retained-root-after-purge floor-raise terminal-successor erase-shards`
   and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
   Verus covers the retained selector and full Logkeeper reference comparison. It does not cover the native pin loop, publication enumeration or correspondence of image bytes to verified checkpoint evidence.
+- refactor(tx): move the retained receipt into each lookup response.
+  Native replay, publication and expiry regressions and affected shell controls
+  remain unexecuted. The typed responder and source comparison are checked
+  separately. Wire-to-typed projection, admission precedence in the native
+  dispatcher and all outer callers still require refinement.
+  The source fixture for the reserved field is maintained by hand. No generated
+  descriptor or runtime release was produced.

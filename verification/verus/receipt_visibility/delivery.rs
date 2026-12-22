@@ -350,17 +350,13 @@ fn deliver<'a, G: Fn(Timestamp) -> Option<Timestamp>, M: Fn(u64) -> bool>(
             Some(current)
         }
     };
-    let borrowed = match &checked {
-        None => None,
-        Some(row) => Some(row.as_ref()),
-    };
-    let project = |body: &Opened<'a>| -> (pair: (Option<[u8; 32]>, &'a [u8]))
+    let project = |body: Opened<'a>| -> (pair: (Option<[u8; 32]>, &'a [u8]))
         ensures pair == (body.fields.intent, body.answer),
     {
         (body.fields.intent, body.answer)
     };
     proof {
-        if let Some(Retained::Body(body)) = &borrowed {
+        if let Some(Retained::Body(body)) = &checked {
             if let Some(bytes) = body.fields.intent {
                 if judge_step::agrees(body.fields.intent, intent) {
                     assert(bytes =~= intent);
@@ -369,8 +365,8 @@ fn deliver<'a, G: Fn(Timestamp) -> Option<Timestamp>, M: Fn(u64) -> bool>(
             assert(judge_step::agrees(body.fields.intent, intent) == (body.fields.intent == Some(intent)));
         }
     }
-    let result = retained::publication(borrowed, intent, project);
-    assert(borrowed matches Some(Retained::Body(body)) ==> result == if body.fields.intent == Some(intent) {
+    let result = retained::publication(checked, intent, project);
+    assert(checked matches Some(Retained::Body(body)) ==> result == if body.fields.intent == Some(intent) {
         ReceiptStep::Replay(body.answer)
     } else { ReceiptStep::KeyConflict });
     Ok(result)

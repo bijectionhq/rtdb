@@ -607,6 +607,8 @@ rule CommitTransaction {
 -- A recorded refusal returns its original head on replay, even after the response is lost and another submission advances the head.
 -- Stored rows and transaction records carry exactly one ordered outcome after the receipt origin.
 -- Replay is derived at lookup.
+-- Lookup consumes the selected original and marks its response replayed without changing any other field.
+-- Repeated replay is idempotent and distinct original decisions give distinct responses.
 -- The original receipt rejects field 5.
 -- Removing its key and value saves two bytes in each nested answer before outer length delimiters.
 -- A refusal must carry its declared code and definite details. The frozen JSON-only field is invalid, even alongside a typed branch.

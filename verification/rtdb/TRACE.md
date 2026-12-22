@@ -894,8 +894,11 @@ The [answer decoder](../../rust/crates/tx/src/transact/answer.rs) accepts one ou
 `no_replay_field` rejects tag 40 after any canonical outcome for every suffix.
 `marker_cost` proves its one-byte key and one-byte value would add two bytes inside the nested answer.
 Outer length delimiters are separate.
-The [lookup](../../rust/crates/tx/src/transact/receipts.rs) sets the replay flag only on the returned copy.
-That native projection remains a caller obligation.
+The [lookup](../../rust/crates/tx/src/transact/receipts.rs) consumes the selected answer in the intent judge.
+[Receipt::into_replay](../../rust/crates/tx/src/model/receipt.rs) moves that receipt into the reply and sets only its replay flag.
+`replay_observation` proves idempotence, distinctness of the replies of distinct originals and exclusion of every replay from every original cut.
+The proof treats unread typed payloads as opaque.
+Projection from the validated wire image to those native payloads and selection of the correct receipt by outer callers remain open.
 A refusal requires a positive code in the signed enum range and exactly one details field.
 `retired` rules out the frozen JSON-only tag for every suffix.
 `receipt_injective` proves that equal canonical receipt bytes determine the same origin, choices, codes and nested payload bytes.

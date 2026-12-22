@@ -106,7 +106,9 @@ fn request_local_answers_never_enter_a_record_or_a_retained_row() {
     let row = stored(&[4; 16]);
     assert!(!row.receipt.is_request_local());
     let mut replay = row.clone();
-    replay.receipt.replayed = true;
+    replay.receipt = replay.receipt.into_replay();
+    assert_eq!(replay.receipt, Receipt { replayed: true, ..row.receipt.clone() });
+    assert_eq!(replay.receipt.clone().into_replay(), replay.receipt);
     let mut guarded = row.clone();
     guarded.receipt.reservation_guard = Some(Guard::Global {
         record: GlobalRef::Named(vec![1]), generation: rtdb_value::coord::Version(3),
@@ -329,17 +331,17 @@ fn a_stored_receipt_answers_by_the_one_receipt_rule() -> Result<()> {
     let stored = stored(&[4; 16]);
     let key = &stored.receipt.key;
     let retention = std::time::Duration::from_micros(100);
-    let live = Retained::Body(&stored).at_floor(key, retention, None);
+    let live = Retained::Body(stored.clone()).at_floor(key, retention, None);
     assert!(live.clone().body()?.compare(stored.fingerprint));
     assert!(!live.clone().body()?.compare([0; 32]));
-    let undone = Retained::<&StoredReceipt>::Redacted { position: 3, system_time: Timestamp(30) };
+    let undone = Retained::<StoredReceipt>::Redacted { position: 3, system_time: Timestamp(30) };
     assert_eq!(undone.clone().at_floor(key, retention, Some(Timestamp(129))).body().unwrap_err().code,
         crate::ledger::retry_unverifiable(3).code);
     for row in [live, undone] {
         let expired = row.at_floor(key, retention, Some(Timestamp(130)));
         assert!(matches!(expired.at_floor(key, retention, Some(Timestamp(140))), Retained::Expired { horizon: Timestamp(130) }));
     }
-    assert!(Retained::Body(&stored).at_floor(key, std::time::Duration::MAX, Some(Timestamp(i64::MAX))).body().is_ok());
+    assert!(Retained::Body(stored.clone()).at_floor(key, std::time::Duration::MAX, Some(Timestamp(i64::MAX))).body().is_ok());
     Ok(())
 }
 
@@ -352,15 +354,15 @@ fn retry_compares_every_byte_in_the_requested_domain() {
     row.fingerprint = [0; 32];
     row.publication_intent = None;
     assert!(row.compare([0; 32]));
-    assert_eq!(publication_step(Some(Retained::Body(&row)), [0; 32]), ReceiptStep::KeyConflict);
+    assert_eq!(publication_step(Some(Retained::Body(row.clone())), [0; 32]), ReceiptStep::KeyConflict);
     for index in 0..32 {
         let mut intent = row.fingerprint;
         intent[index] = 1;
         row.publication_intent = Some(intent);
         let row = StoredReceipt::decode(&row.encode().unwrap(), row.anchor, &rtdb_format::log_record::AlignedRecordFacts).unwrap();
         assert!(!row.compare(intent));
-        assert_eq!(publication_step(Some(Retained::Body(&row)), row.fingerprint), ReceiptStep::KeyConflict);
-        assert_eq!(publication_step(Some(Retained::Body(&row)), intent), ReceiptStep::Replay(&row.receipt));
+        assert_eq!(publication_step(Some(Retained::Body(row.clone())), row.fingerprint), ReceiptStep::KeyConflict);
+        assert_eq!(publication_step(Some(Retained::Body(row.clone())), intent), ReceiptStep::Replay(row.receipt));
     }
 }
 
@@ -373,17 +375,17 @@ fn the_same_publish_conflict_can_leave_different_stock_obligations() {
     row.receipt_namespace = None;
     let intent = [2; 32];
     assert_eq!(publication_step(None, intent), ReceiptStep::Proceed);
-    assert_eq!(publication_step(Some(Retained::Body(&row)), intent), ReceiptStep::KeyConflict);
+    assert_eq!(publication_step(Some(Retained::Body(row.clone())), intent), ReceiptStep::KeyConflict);
     assert!(!row.consumed_publication());
 
     row.publication_intent = Some([1; 32]);
-    assert_eq!(publication_step(Some(Retained::Body(&row)), intent), ReceiptStep::KeyConflict);
+    assert_eq!(publication_step(Some(Retained::Body(row.clone())), intent), ReceiptStep::KeyConflict);
     assert!(row.consumed_publication());
     let cause = rtdb_typed::submit::Refusal::RowAbsent { mutation: 3 };
     row.receipt.outcome = Outcome::Refused { error: super::adapter_resolve::recorded_refusal(&cause) };
     row.receipt.adapter = Some(rtdb_typed::submit::Evidence::Refused(cause));
     assert!(!row.consumed_publication());
-    assert_eq!(publication_step(Some(Retained::Body(&row)), [1; 32]), ReceiptStep::Replay(&row.receipt));
+    assert_eq!(publication_step(Some(Retained::Body(row.clone())), [1; 32]), ReceiptStep::Replay(row.receipt));
 
     let undone = Retained::Redacted { position: 3, system_time: Timestamp(30) };
     assert_eq!(publication_step(Some(undone), intent), ReceiptStep::RetryUnverifiable { position: 3 });
@@ -429,7 +431,7 @@ fn a_receipt_row_fills_every_declared_receipts_column_under_its_lookup_id() {
 fn an_unarmable_receipt_does_not_expire_at_the_maximum_floor() {
     use super::receipts::Retained;
     let key = RetryIdentity::perpetual(vec![4; 16]).unwrap();
-    let row = Retained::<&StoredReceipt>::Redacted { position: 3, system_time: Timestamp(i64::MAX - 1) };
+    let row = Retained::<StoredReceipt>::Redacted { position: 3, system_time: Timestamp(i64::MAX - 1) };
     let floor = Some(Timestamp(i64::MAX));
     assert!(matches!(row.clone().at_floor(&key, std::time::Duration::from_micros(1), floor),
         Retained::Expired { horizon: Timestamp(i64::MAX) }));

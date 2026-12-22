@@ -52,6 +52,16 @@ impl Receipt {
 }
 
 impl Receipt {
+    /// Return the original decision as this lookup's response.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (Receipt { replayed: true, ..self }),
+        out.request_local(),
+    ))]
+    pub(crate) fn into_replay(mut self) -> Self {
+        self.replayed = true;
+        self
+    }
+
     /// Does this answer carry request-only information? A negative answer
     /// still needs the staged transaction and its exact recorded evidence.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.request_local()))]

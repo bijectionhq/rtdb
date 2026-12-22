@@ -479,7 +479,7 @@ class TrustShellTests(ShellCase):
              "if receipt.adapter.is_none() && retired_sources_evidence(receipt).is_none() {",
              "if receipt.adapter.is_none() {"),
             ("a retained frameless sources-retired receipt replays as its recorded re-evaluate refusal",
-             "Ok(Some(original)) => Ok(replay(original)),",
+             "Ok(Some(original)) => Ok(original.into_replay()),",
              "Ok(Some(_)) => Err(invalid_record()),"),
             ("the projection is decided from the receipt alone",
              "(None, Outcome::Refused { error })", "(_, Outcome::Refused { error })"),

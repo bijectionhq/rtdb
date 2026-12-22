@@ -1,5 +1,5 @@
 {
-  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release. Directly check the native Receipt, typed Evidence variants and original-at-cut test. Payloads copied through without inspection have separate opaque carriers.",
+  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release. Directly check the native Receipt, typed Evidence variants and original-at-cut test. Payloads copied through without inspection have separate opaque carriers. A lookup consumes its original receipt and sets the replay flag while preserving every other field. Distinct originals stay distinct, repeated replay is idempotent and no replay is eligible at any new cut.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
@@ -16,7 +16,12 @@
     "rust/crates/tx/src/transact/db_writer.rs",
     "rust/crates/tx/src/transact/outcome.rs",
     "rust/crates/tx/src/transact/receipts.rs",
-    "rust/crates/typed/src/submit.rs"
+    "rust/crates/typed/src/submit.rs",
+    "rust/crates/tx/src/transact/decide.rs",
+    "rust/crates/tx/src/transact/decide/resolve.rs",
+    "rust/crates/tx/src/transact/decide/router.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -90,7 +95,9 @@
     "proof::settlement::request_only": "rust/crates/tx/src/transaction_api/settlement.rs",
     "proof::receipt::Receipt::original_at": "rust/crates/tx/src/model/receipt.rs",
     "proof::receipt::Receipt::is_request_local": "rust/crates/tx/src/model/receipt.rs",
-    "proof::receipt::Receipt::timed_cut": "rust/crates/tx/src/model/receipt.rs"
+    "proof::receipt::Receipt::timed_cut": "rust/crates/tx/src/model/receipt.rs",
+    "proof::receipt::Receipt::into_replay": "rust/crates/tx/src/model/receipt.rs",
+    "proof::replay_observation": "verification/verus/retained_watch_ack/proof.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -1710,6 +1717,66 @@
       "expect": [{
         "file": "rust/crates/tx/src/model/receipt.rs",
         "function": "timed_cut",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "fresh_again": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "self.replayed = true;",
+        "replace": "self.replayed = false;"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "into_replay",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "second_basis": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "self.replayed = true;",
+        "replace": "self.replayed = true;\n        self.basis = Basis::new([0; 16], 0);"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "into_replay",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "erase_retained_admission": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "self.replayed = true;",
+        "replace": "self.replayed = true;\n        self.admission = None;"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "into_replay",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "drop_typed_evidence": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "self.replayed = true;",
+        "replace": "self.replayed = true;\n        self.adapter = None;"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "into_replay",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "clear_critical_extension": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "find": "self.replayed = true;",
+        "replace": "self.replayed = true;\n        self.extension = None;"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/receipt.rs",
+        "function": "into_replay",
         "category": "postcondition not satisfied"
       }]
     }

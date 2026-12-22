@@ -76,21 +76,6 @@ impl<T> Retained<T> {
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            self matches Self::Body(b) ==> out == Retained::Body(b),
-            self matches Self::Redacted { position, system_time } ==>
-                out == (Retained::Redacted { position: *position, system_time: *system_time }),
-            self matches Self::Expired { horizon } ==> out == (Retained::Expired { horizon: *horizon }),
-    ))]
-    pub(crate) fn as_ref(&self) -> Retained<&T> {
-        match self {
-            Self::Body(body) => Retained::Body(body),
-            Self::Redacted { position, system_time } => Retained::Redacted { position: *position, system_time: *system_time },
-            Self::Expired { horizon } => Retained::Expired { horizon: *horizon },
-        }
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self matches Self::Body(b) ==> call_requires(f, (b,)),
         ensures
             self matches Self::Body(b) ==> match out {

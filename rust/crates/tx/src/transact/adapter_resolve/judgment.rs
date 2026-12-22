@@ -18,7 +18,6 @@ pub(in crate::transact) fn answer(key: &RetryIdentity, cut: Cut, evidence: Evide
 
 pub(in crate::transact) struct AdapterResolve<'a> {
     pub(in crate::transact) request: &'a GuardedWrite,
-    pub(in crate::transact) stored: Option<&'a crate::transact::receipts::Retained<StoredReceipt>>,
     pub(in crate::transact) position: u64,
     /// The time the grant of `position` assigned; `None` where no grant assigned one, and the observed time assigns it here.
     pub(in crate::transact) time: Option<GrantedTime>,
@@ -28,7 +27,6 @@ pub(in crate::transact) struct AdapterResolve<'a> {
     pub(in crate::transact) witnessed_upper: Option<Timestamp>,
     pub(in crate::transact) now: Timestamp,
     pub(in crate::transact) canonical_request: CanonicalRequest,
-    pub(in crate::transact) receipt_retention: std::time::Duration,
     pub(in crate::transact) legal_erasure_bound: std::time::Duration,
     /// Locates a typed row's place name under its table, as a hold's source place is checked (SHARD-v2 R33).
     pub(in crate::transact) typed_places: crate::typed::placer::TypedPlaces,
@@ -42,13 +40,10 @@ pub(in crate::transact) struct AdapterResolve<'a> {
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned.
 pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
-    let AdapterResolve { request, stored, position, time, census_moment, witnessed_lower, witnessed_upper, now, receipt_retention, typed_places, counter_epoch, answer_replays, committed_fence_head, legal_erasure_bound, firing, .. } = input;
+    let AdapterResolve { request, position, time, census_moment, witnessed_lower, witnessed_upper, now, typed_places, counter_epoch, answer_replays, committed_fence_head, legal_erasure_bound, firing, .. } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     let principal = &adapter.principal;
     let submit = &adapter.submit;
-    if let Some(stored) = stored {
-        return retry_adapter(view.cut, view.meta(), request, stored, receipt_retention).map(Decision::Answer);
-    }
     if let Err(refusal) = super::receipt_admission::check_slot(view.cut, adapter, &request.key) {
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
     }

@@ -39,8 +39,15 @@
         "rust/crates/tx/src/transact/receipts.rs"
       ],
       "require": {
-        "stored rows use the same opening and receipt decoder as transaction records": "let \\(length, write\\) = super::outcome::receipt_writer\\(receipt, true\\)\\?;[\\s\\S]*?fields\\.encode\\(length, write\\)[\\s\\S]*?super::outcome::with_extension\\(receipt, encoded\\)[\\s\\S]*?let \\(extension, bytes\\) = super::outcome::split_extension\\(bytes, facts\\)\\?;\\s*let \\(payload, fields\\) = body::decode\\(bytes\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*let receipt = super::outcome::receipt_of\\(payload, extension, facts\\)\\?;",
-        "replaying an original derives the response flag and preserves its fields": "pub\\(super\\) fn replay\\(receipt: &Receipt\\) -> Receipt \\{\\s*Receipt \\{ replayed: true, \\.\\.receipt\\.clone\\(\\) \\}\\s*\\}"
+        "stored rows use the same opening and receipt decoder as transaction records": "let \\(length, write\\) = super::outcome::receipt_writer\\(receipt, true\\)\\?;[\\s\\S]*?fields\\.encode\\(length, write\\)[\\s\\S]*?super::outcome::with_extension\\(receipt, encoded\\)[\\s\\S]*?let \\(extension, bytes\\) = super::outcome::split_extension\\(bytes, facts\\)\\?;\\s*let \\(payload, fields\\) = body::decode\\(bytes\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*let receipt = super::outcome::receipt_of\\(payload, extension, facts\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/model/receipt.rs"
+      ],
+      "require": {
+        "replaying an original derives the response flag and preserves its fields": "pub\\(crate\\) fn into_replay\\(mut self\\) -> Self \\{\\s*self\\.replayed = true;\\s*self\\s*\\}"
       }
     },
     {

@@ -4,13 +4,13 @@ use super::*;
 
 pub(in crate::transact) fn retry_adapter(
     cut: Cut, meta: &rtdb_fold_persisted::history::DbHead, request: &GuardedWrite,
-    stored: &crate::transact::receipts::Retained<StoredReceipt>, configured_retention: std::time::Duration,
+    stored: crate::transact::receipts::Retained<StoredReceipt>, configured_retention: std::time::Duration,
 ) -> Result<Receipt> {
     use crate::transact::receipts::Retained;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     let submit = &adapter.submit;
     let retention = adapter_receipt_retention(configured_retention, meta.readable_window());
-    let retained = match stored.as_ref().at_floor(&request.key, retention, meta.effective_retry_floor()) {
+    let retained = match stored.at_floor(&request.key, retention, meta.effective_retry_floor()) {
         Retained::Expired { .. } => RetainedReceipt::Expired,
         // A row whose body a family erase redacted answers its position only (`spec/erasure.allium`).
         Retained::Redacted { position, .. } => RetainedReceipt::Redacted { position: Version(position) },
@@ -20,20 +20,20 @@ pub(in crate::transact) fn retry_adapter(
         SubmitJudge::compare_receipt(Some(retained), adapter.work.as_ref(), || crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()))
     });
     match compared {
-        Ok(Some(original)) => Ok(replay(original)),
+        Ok(Some(original)) => Ok(original.into_replay()),
         Err(refusal) => Ok(answer(&request.key, cut, Evidence::Unrecorded(refusal))),
         Ok(None) => Err(invalid_record()),
     }
 }
 
-/// Compare the validated commit image itself. Only a matching retry copies it.
-fn retained(stored: &StoredReceipt) -> Result<RetainedReceipt<&Receipt>> {
+/// Pass the validated commit image through the judge to its matching request.
+fn retained(stored: StoredReceipt) -> Result<RetainedReceipt<Receipt>> {
     let receipt = &stored.receipt;
     if receipt.adapter.is_none() && retired_sources_evidence(receipt).is_none() {
         return Err(crate::transact::receipts::conflicting_key());
     }
     crate::transact::outcome::check_adapter_receipt(receipt)?;
-    Ok(RetainedReceipt::Comparable { fingerprint: stored.fingerprint, recorded: receipt })
+    Ok(RetainedReceipt::Comparable { fingerprint: stored.fingerprint, recorded: stored.receipt })
 }
 
 /// The adapter evidence of the firing gate's frameless `ReactionSourcesRetired` refusal, decided from the stored

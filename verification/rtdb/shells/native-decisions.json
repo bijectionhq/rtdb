@@ -90,16 +90,26 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve/judgment.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/decide.rs"
+      ],
       "require": {
-        "a retained adapter request bypasses fresh judgment": "if let Some\\(stored\\) = stored \\{\\s*return retry_adapter\\(view\\.cut, view\\.meta\\(\\), request, stored, receipt_retention\\)\\.map\\(Decision::Answer\\);\\s*\\}\\s*if let Err\\(refusal\\) = super::receipt_admission::check_slot",
-        "the judge supplies the unread arm": "Err\\(Refusal::ArmObservationsUnread\\(branch\\)\\) => \\{\\s*predecessor\\.read_arm\\(adapter, branch, assigned, answer_replays\\)\\?;"
+        "a retained adapter request bypasses fresh judgment": "let stored = view\\.receipt_at\\(request\\.anchor, receipt_namespace, &request\\.key\\)\\?;\\s*if request\\.adapter\\.is_some\\(\\) \\{\\s*let canonical_request = request\\.canonical_request\\(\\)\\?;\\s*if let Some\\(stored\\) = stored \\{\\s*return adapter_resolve::retry_adapter\\(view\\.cut, view\\.meta\\(\\), request, stored, adapter_receipt_retention\\)\\s*\\.map\\(Decision::Answer\\);\\s*\\}\\s*return adapter_resolve::resolve_adapter\\(view, adapter_resolve::AdapterResolve \\{\\s*request, position, time, census_moment, witnessed_lower, witnessed_upper, now,\\s*canonical_request, typed_places, counter_epoch, answer_replays,\\s*committed_fence_head, legal_erasure_bound, firing,\\s*\\}\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
+      ],
+      "require": {
+        "the judge supplies the unread arm": "Err\\(Refusal::ArmObservationsUnread\\(branch\\)\\) => \\{\\s*predecessor\\.read_arm\\(adapter, branch, assigned, answer_replays\\)\\?;",
+        "fresh judgment checks the active receipt slot": "fn resolve_adapter\\([\\s\\S]*?if let Err\\(refusal\\) = super::receipt_admission::check_slot\\(view\\.cut, adapter, &request\\.key\\)"
       }
     },
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs"],
       "require": {
-        "adapter retry checks the slot before comparison and refuses an impossible miss": "let compared = check_slot\\(cut, adapter, &request\\.key\\)\\.and_then\\(\\|\\(\\)\\| \\{\\s*SubmitJudge::compare_receipt\\(Some\\(retained\\), adapter\\.work\\.as_ref\\(\\), \\|\\| crate::adapter::ordered_fingerprint\\(adapter, submit, request\\.client_admission_digest\\(\\)\\)\\)\\s*\\}\\);\\s*match compared \\{\\s*Ok\\(Some\\(original\\)\\) => Ok\\(replay\\(original\\)\\),\\s*Err\\(refusal\\) => Ok\\(answer\\(&request\\.key, cut, Evidence::Unrecorded\\(refusal\\)\\)\\),\\s*Ok\\(None\\) => Err\\(invalid_record\\(\\)\\),"
+        "adapter retry checks the slot before comparison and refuses an impossible miss": "let compared = check_slot\\(cut, adapter, &request\\.key\\)\\.and_then\\(\\|\\(\\)\\| \\{\\s*SubmitJudge::compare_receipt\\(Some\\(retained\\), adapter\\.work\\.as_ref\\(\\), \\|\\| crate::adapter::ordered_fingerprint\\(adapter, submit, request\\.client_admission_digest\\(\\)\\)\\)\\s*\\}\\);\\s*match compared \\{\\s*Ok\\(Some\\(original\\)\\) => Ok\\(original\\.into_replay\\(\\)\\),\\s*Err\\(refusal\\) => Ok\\(answer\\(&request\\.key, cut, Evidence::Unrecorded\\(refusal\\)\\)\\),\\s*Ok\\(None\\) => Err\\(invalid_record\\(\\)\\),"
       }
     },
     {

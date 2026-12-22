@@ -112,7 +112,7 @@ pub(in crate::transact) fn retry_receipt(view: &View<'_>, resolution: &FamilyRes
     if !stored.compare(fingerprint) {
         return Err(crate::transact::receipts::conflicting_key());
     }
-    Ok(Some(replay(&stored.receipt)))
+    Ok(Some(stored.receipt.into_replay()))
 }
 
 #[cfg(test)]

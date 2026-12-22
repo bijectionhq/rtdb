@@ -49,9 +49,14 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     // there (SHARD-v2): an adapter request names the place of its rows as its anchor, as an ordinary transaction does.
     let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;
     if request.adapter.is_some() {
+        let canonical_request = request.canonical_request()?;
+        if let Some(stored) = stored {
+            return adapter_resolve::retry_adapter(view.cut, view.meta(), request, stored, adapter_receipt_retention)
+                .map(Decision::Answer);
+        }
         return adapter_resolve::resolve_adapter(view, adapter_resolve::AdapterResolve {
-            request, stored: stored.as_ref(), position, time, census_moment, witnessed_lower, witnessed_upper, now,
-            canonical_request: request.canonical_request()?, receipt_retention: adapter_receipt_retention, typed_places, counter_epoch, answer_replays,
+            request, position, time, census_moment, witnessed_lower, witnessed_upper, now,
+            canonical_request, typed_places, counter_epoch, answer_replays,
             committed_fence_head, legal_erasure_bound, firing,
         });
     }
@@ -64,7 +69,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         if !stored.compare(request.retry_fingerprint(&request.canonical_request()?)) {
             return Err(super::receipts::conflicting_key());
         }
-        return Ok(Decision::Answer(replay(&stored.receipt)));
+        return Ok(Decision::Answer(stored.receipt.into_replay()));
     }
     let canonical_request = request.canonical_request()?;
     let fingerprint = request.retry_fingerprint(&canonical_request);

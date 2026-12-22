@@ -64,7 +64,7 @@ pub(in crate::transact) fn retry_receipt(view: &View<'_>, key: &TxKey) -> Result
     let fingerprint = router_fingerprint(&key.key)?;
     // The key is the request's fingerprint, so a stored row under it with another fingerprint is corrupt, not a conflict.
     if !stored.compare(fingerprint) { return Err(invalid_record()); }
-    Ok(Some(replay(&stored.receipt)))
+    Ok(Some(stored.receipt.into_replay()))
 }
 
 pub(crate) fn decide_router(view: &View<'_>, request: &RouterCommit, frame: Frame, now: Timestamp) -> Result<Decision> {

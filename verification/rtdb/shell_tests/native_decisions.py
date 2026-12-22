@@ -223,7 +223,7 @@ class NativeDecisions(ShellCase):
             ("the judge supplies the unread arm",
              "predecessor.read_arm(adapter, branch, assigned, answer_replays)?;", ""),
             ("a retained adapter request bypasses fresh judgment",
-             "return retry_adapter(view.cut, view.meta(), request, stored, receipt_retention).map(Decision::Answer);", ""),
+             "return adapter_resolve::retry_adapter(view.cut, view.meta(), request, stored, adapter_receipt_retention)\n                .map(Decision::Answer);", ""),
             ("adapter retry checks the slot before comparison and refuses an impossible miss",
              "check_slot(cut, adapter, &request.key).and_then", "Ok(()).and_then"),
             ("receipt history includes sought rows", "self.ranges.iter().chain(&self.seeks)", "self.ranges.iter()"),

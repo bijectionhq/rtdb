@@ -325,7 +325,7 @@ rust/crates/writer/src/pipeline/writer/stages/binding.rs	retained_watch_ack	veru
 rust/crates/value/src/retry_identity/slot.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome identical retry-slot probes before Apply and after recovery	design	active
 rust/crates/value/src/position/key.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome signed write identifier computed from the receipt version	design	active
 rust/crates/tx/src/model/identity.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome exact staged cut, signed write key, original receipt and pending retry identity	design	active
-rust/crates/tx/src/model/receipt.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome typed original receipt and request-only evidence at the staged cut	design	active
+rust/crates/tx/src/model/receipt.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome typed original receipt, request-local evidence and exact move into an idempotent replay	design	active
 rust/crates/typed/src/submit/evidence.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome typed original receipt and request-only evidence at the staged cut	design	active
 rust/crates/tx/src/transaction_api/settlement.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome request-local responses cannot bind an original frame	design	active
 rust/crates/writer/src/speculation/order.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome staged placement, exact prefix lookup, ordered retirement and withdrawal over arbitrary histories	design	active

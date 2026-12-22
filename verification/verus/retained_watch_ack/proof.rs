@@ -109,6 +109,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A lookup consumes the native receipt once. Marking a response cannot
+/// fuse distinct original decisions or make one eligible for staging.
+fn replay_observation(a: receipt::Receipt, b: receipt::Receipt, db: [u8; 16], version: u64) {
+    let first = a.into_replay();
+    let second = b.into_replay();
+    let local = first.is_request_local();
+    let original = first.original_at(db, version);
+    assert(local && !original);
+    assert(!a.request_local() && !b.request_local() ==> ((first == second) == (a == b)));
+    let again = first.into_replay();
+    assert(again == first);
+}
+
 /// The transaction may be absent from a physical append. Only a staged
 /// transaction carries both request bytes and the original receipt scope.
 struct Staged<'a> {
