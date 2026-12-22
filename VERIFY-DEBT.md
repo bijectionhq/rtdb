@@ -3154,3 +3154,8 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(erase): the step of a masking mark and the head fence of the deadline sweep are leaf modules with Verus contracts (`mark_step.rs`, `head_fence.rs`, area `erase_fences`). Nothing was proved, elaborated, compiled or run.
   Owes Verus `erase_fences` with its four controls, and `cargo test --locked -p rtdb-erase-ledger mark_step`. `Lifetime.lean` changed only in its header comment.
   Of `Lifetime.Step` only `mark` is linked. `acknowledge` (`EraseInflight::require_acknowledged`) and `open_` (`read_masks`) are not.
+- gap(erasure): the footprint of a dedicated turn outlives an erase. Found by reading, nothing was run, and no code changed.
+  `ReservationEvent::{Reserved, Redeemed}` store the guard footprint, whose predicates hold places and key ranges, in `ReservationRegister`, which every root carries. A turn that lapsed without an `Ended` record stays there.
+  Only `redeem_local_conflict` (`writer/src/pipeline/turns.rs`) records `Lapsed`, for one turn per redemption. So on a database that redeems no further conflict, a kept root can name an erased key for good, and the image review does not look at it.
+  The repair is a record of every lapsed turn before a root is published, or a snapshot that omits them, and an image review that waits for a kept root without a turn from before the erase.
+  `LineageMask.rows` has no such copy: `capture_masked_rows` is called only by a test, and the production mask (`lineage_masks.rs`) writes no rows. If several shards fill it again, its `place` lies in a frame the frame review destroys.
