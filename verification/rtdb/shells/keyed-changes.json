@@ -13,7 +13,7 @@
         "rust/crates/adapter-server/src/protocol/status.rs"
       ],
       "require": {
-        "a retired prefix reports a definite mutation refusal even after handoff": "(?s)Reason::BasisRetired\\(_\\)(?:(?!pub fn).)*?\\| Reason::ReactionSourcesRetired\\(_\\)(?:(?!pub fn).)*?=> RefusalEffect::NotApplied,"
+        "a retired prefix reports a definite mutation refusal even after handoff": "(?s)fn outcome_unknown(?:(?!\nfn |pub fn).)*?Reason::BasisRetired\\(_\\)(?:(?!\nfn |pub fn).)*?\\| Reason::ReactionSourcesRetired\\(_\\)(?:(?!\nfn |pub fn).)*?=> false,"
       }
     },
     {

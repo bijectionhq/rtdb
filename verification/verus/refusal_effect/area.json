@@ -1,0 +1,93 @@
+{
+  "summary": "A refusal answers MAY_HAVE_APPLIED exactly for an ended Submit basis, a keyed write refused before hand-off and an unknown backend outcome after hand-off on a mutating verb, so a definite NOT_APPLIED, on which the pin register frees a request's pins, is never answered for an attempt that may have applied (RTDB Core.PinSettlement).",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "effect",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::effect::may_have_applied": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+    "proof::laws::a_keyed_write_refused_before_handoff_may_have_applied": "verification/verus/refusal_effect/laws.rs",
+    "proof::laws::an_ended_submit_may_have_applied_at_every_boundary": "verification/verus/refusal_effect/laws.rs",
+    "proof::laws::an_unknown_outcome_after_handoff_may_have_applied": "verification/verus/refusal_effect/laws.rs",
+    "proof::laws::a_read_refusal_is_definite": "verification/verus/refusal_effect/laws.rs",
+    "proof::laws::a_definite_reason_after_handoff_is_not_applied": "verification/verus/refusal_effect/laws.rs"
+  },
+  "controls": {
+    "keyed_write_settled_before_handoff": {
+      "defect": "A keyed write refused before hand-off answers NOT_APPLIED although an earlier attempt under its key may have applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "find": "    if !after_handoff {\n        return keyed_write;\n    }",
+          "replace": "    if !after_handoff {\n        return false;\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "function": "may_have_applied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_outcome_settled": {
+      "defect": "A mutating verb whose backend outcome is unknown answers NOT_APPLIED.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "find": "    mutating && unknown_outcome\n}",
+          "replace": "    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "function": "may_have_applied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "contract_dropped": {
+      "defect": "The decision promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "find": "    ensures out == (ended_submit || (keyed_write && !after_handoff) || (after_handoff && mutating && unknown_outcome)),",
+          "replace": "    ensures true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "a_keyed_write_refused_before_handoff_may_have_applied",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "an_ended_submit_may_have_applied_at_every_boundary",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "an_unknown_outcome_after_handoff_may_have_applied",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "a_read_refusal_is_definite",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "a_definite_reason_after_handoff_is_not_applied",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

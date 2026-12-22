@@ -2266,8 +2266,8 @@ class WriterShellTests(ShellCase):
              '"The speculative basis generation ended").with_prior_use_unknown()',
              '"The speculative basis generation ended")'),
             ("the Submit wire effect for an ended basis does not depend on handoff",
-             "if verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_)) {\n        return RefusalEffect::MayHaveApplied;",
-             "if verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_)) {\n        return RefusalEffect::NotApplied;"),
+             "let ended_submit = verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_));",
+             "let ended_submit = false;"),
         ):
             self.check_rejected_replacements("speculative-submit-settlement", law, original, (replacement,))
 

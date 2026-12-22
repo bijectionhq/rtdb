@@ -27,6 +27,8 @@ pub use rtdb_adapter_api::data::v1::RefusalEffect;
 pub use rtdb_adapter_api::status::reason_for_anomaly;
 use rtdb_adapter_api::status::busy_refusal;
 
+mod effect;
+
 /// Verb-derived refusal construction for [`Refusal`].
 pub trait RefusalVerbExt: Sized {
     /// Construct a wire refusal whose effect is derived from the verb, reason, and whether
@@ -50,15 +52,18 @@ impl RefusalVerbExt for Refusal {
 /// After hand-off on a mutating verb, definite refusals are [`RefusalEffect::NotApplied`] and
 /// unknown-outcome refusals are [`RefusalEffect::MayHaveApplied`].
 pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEffect {
-    if verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_)) {
-        return RefusalEffect::MayHaveApplied;
+    let ended_submit = verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_));
+    let unknown = outcome_unknown(reason);
+    if effect::may_have_applied(ended_submit, verb.is_keyed_write(), verb.is_mutating(), after_handoff, unknown) {
+        RefusalEffect::MayHaveApplied
+    } else {
+        RefusalEffect::NotApplied
     }
-    if !after_handoff && verb.is_keyed_write() {
-        return RefusalEffect::MayHaveApplied;
-    }
-    if !after_handoff || !verb.is_mutating() {
-        return RefusalEffect::NotApplied;
-    }
+}
+
+/// Whether `reason` leaves unknown what a mutating backend did with the attempt. Every reason is listed, so a new one
+/// is classified where it is added.
+fn outcome_unknown(reason: &Reason) -> bool {
     match reason {
         Reason::Unavailable(_)
         | Reason::SealUnavailable(_)
@@ -67,7 +72,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::KeyExpired(_)
         | Reason::KeyMissing(_)
         | Reason::Cancelled(_)
-        | Reason::Internal(_) => RefusalEffect::MayHaveApplied,
+        | Reason::Internal(_) => true,
 
         Reason::BasisRetired(_)
         | Reason::CursorExpired(_)
@@ -188,7 +193,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::GrantRootRotationNotAuthorized(_)
         | Reason::ProtectedRowUnreadable(_)
         | Reason::EpochMismatch(_)
-        | Reason::InvalidRequest(_) => RefusalEffect::NotApplied,
+        | Reason::InvalidRequest(_) => false,
     }
 }
 

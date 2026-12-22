@@ -31,7 +31,7 @@
         "rust/crates/adapter-server/src/protocol/status.rs"
       ],
       "require": {
-        "the authority-refusal responses are definite after handoff": "(?s)pub fn effect_for.*?\\| Reason::ClientAdmissionTagInvalid\\(_\\)\\s*\\| Reason::ClientAdmissionTagTooLarge\\(_\\)\\s*\\| Reason::RetryBirthRebound\\(_\\)\\s*\\| Reason::ReactionAuthorityRevoked\\(_\\)[^}]*=> RefusalEffect::NotApplied,"
+        "the authority-refusal responses are definite after handoff": "(?s)fn outcome_unknown.*?\\| Reason::ClientAdmissionTagInvalid\\(_\\)\\s*\\| Reason::ClientAdmissionTagTooLarge\\(_\\)\\s*\\| Reason::RetryBirthRebound\\(_\\)\\s*\\| Reason::ReactionAuthorityRevoked\\(_\\)[^}]*=> false,"
       }
     }
   ]
