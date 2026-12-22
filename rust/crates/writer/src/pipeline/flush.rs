@@ -2436,7 +2436,7 @@ async fn last_masking(log: &rtdb_log::segment_log::SegmentLog) -> Result<Lsn> {
     }
 }
 
-fn registered(publish: &RootPublish) -> RegisteredRoot { (publish.through.0, publish.root) }
+pub(super) fn registered(publish: &RootPublish) -> RegisteredRoot { (publish.through.0, publish.root) }
 
 fn boundary_end(tip: CutTip) -> Option<Lsn> {
     match tip {

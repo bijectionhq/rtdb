@@ -645,6 +645,20 @@ impl WriterCore {
 }
 
 impl WriterCore {
+    /// Makes a new root due where the replay started at `opened`, below the newest root that the log publishes. The walk
+    /// passes over the object of a published root only when it does not open.
+    fn replace_passed_root(&mut self, opened: Lsn) -> Result<()> {
+        let Some(newest) = self.require_prefix()?.newest_root().map(|root| root.root_publish.clone()) else { return Ok(()) };
+        if newest.through.0 <= opened.0 { return Ok(()); }
+        self.damaged_root = Some(super::flush::registered(&newest));
+        self.options.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::ROOT_OBJECT_DAMAGED_TOTAL, crate::errors::ROOT_DAMAGED.name,
+            format!("The root object at {} does not open. The writer recovered from the root at {} and the log above it, so no \
+                committed record is lost, and it cuts a new root", newest.through.0, opened.0),
+        ).with_database(self.options.database.to_string()));
+        Ok(())
+    }
+
     async fn hydrate_reader(&mut self, database: Uuid, image: ColdImage) -> Result<(OpeningRoot, Committed)> {
         let opening = OpeningRoot { root: image.decode()?, last_masking: image.last_masking };
         let state = Committed::from_cold(
@@ -1026,6 +1040,7 @@ impl SeatLifecycle<'_> {
         self.database.owe_erases_over_replayed_files()?;
         self.database.restore_root_history(&root)?;
         self.database.resume_root_observations().await?;
+        self.database.replace_passed_root(opened)?;
         let stand = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
         self.database.write_view().keep_rolled_evidence(writer_epoch, &stand).await?;
         let unwritten = self.database.require_prefix()?.head == opened;

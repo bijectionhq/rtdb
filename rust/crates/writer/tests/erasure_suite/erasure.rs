@@ -4085,6 +4085,81 @@ async fn an_erase_over_an_awake_database_with_every_root_object_damaged_ends_wit
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1);
 }
 
+/// A writer stops over a damaged newest root object. The next one opens from the root below it and the whole log above that,
+/// loses no acknowledged write, tells of the damage and cuts a new root, from which the writer after it opens.
+#[tokio::test]
+async fn a_writer_recovers_below_a_damaged_newest_root_from_the_whole_log() {
+    use rtdb_fold_persisted::durable_roots;
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put_many(1, 1..=2)).await.unwrap();
+    writer.flush().await.unwrap();
+    writer.transact(put_many(2, 3..=4)).await.unwrap();
+    let newest = || async {
+        let register = CollectionRecords::new(cell.store.as_ref()).read_root_register(DATABASE).await.unwrap().unwrap();
+        register.root_published().max().unwrap()
+    };
+    let damaged = newest().await;
+    for key in durable_roots::root_keys(cell.store.as_ref(), DATABASE).await.unwrap() {
+        if durable_roots::root_key_identity(DATABASE, &key).is_some() {
+            cell.plant(&key, bytes::Bytes::from_static(b"damaged")).await;
+        }
+    }
+    drop(writer);
+
+    let metric = rtdb_writer::incidents::ROOT_OBJECT_DAMAGED_TOTAL;
+    let successor = cell.writer(DATABASE, 2).await;
+    assert_eq!(cell.incidents.count(metric), 1);
+    successor.flush().await.unwrap();
+    successor.reclaim_keys().await.unwrap();
+    assert!(newest().await.0 > damaged.0, "the new root is a later one");
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 4, "every acknowledged write is there");
+    drop(successor);
+
+    let _third = cell.writer(DATABASE, 3).await;
+    assert_eq!(cell.incidents.count(metric), 1, "the replaced root stops nothing");
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 4);
+}
+
+/// The object of the root that a wake continued is damaged after the wake. The log below that root can be gone, so the next
+/// open is refused, names the object and says that a person must act. The whole object put back ends it. The same holds for
+/// a birth object.
+#[tokio::test]
+async fn a_damaged_root_that_nothing_answers_for_is_refused_until_its_object_is_put_back() {
+    use rtdb_fold_persisted::durable_roots;
+
+    for rooted in [true, false] {
+        let cell = Cell::new();
+        cell.at(1_000);
+        cell.create(DATABASE).await;
+        if rooted {
+            let mut writer = cell.writer(DATABASE, 1).await;
+            writer.transact(put_many(1, 1..=2)).await.unwrap();
+            let parked = writer.park_cold().await.unwrap();
+            writer.seal_parked(parked).await.unwrap();
+        }
+        let woken = cell.writer(DATABASE, 2).await;
+        let keys = durable_roots::root_keys(cell.store.as_ref(), DATABASE).await.unwrap();
+        let mut whole = Vec::new();
+        for key in keys {
+            whole.push((key.clone(), cell.store.read_object(&key, rtdb_store::ObjectRead::Fresh).await.unwrap()));
+            cell.plant(&key, bytes::Bytes::from_static(b"damaged")).await;
+        }
+        drop(woken);
+
+        let refused = cell.logs.writer(DATABASE, 3).await.err().expect("nothing answers for the damaged root");
+        assert_eq!(refused.code, rtdb_writer::errors::ROOT_DAMAGED);
+        assert!(whole.iter().any(|(key, _)| refused.to_string().contains(key.as_str())), "the refusal names the object: {refused}");
+        for (key, bytes) in whole { cell.plant(&key, bytes).await; }
+        cell.writer(DATABASE, 4).await;
+        assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, if rooted { 2 } else { 0 });
+    }
+}
+
 /// The birth object of a fork that has published no root is damaged, and its parent erases a row that the fork inherits. The
 /// pass names the damage. While the fork is parked, its own collection stores a copy from its head and wakes nothing. While it
 /// is awake, its writer is asked for its first root.

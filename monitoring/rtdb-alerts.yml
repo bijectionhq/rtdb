@@ -107,6 +107,10 @@ groups:
         expr: increase(rtdb_erase_ledger_full_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: An erase was refused because the erase ledgers of its database are full. Nothing was erased and the legal duty to erase stands. The log line names the database
+      - alert: RtdbRootObjectDamaged
+        expr: increase(rtdb_root_object_damaged_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: A root object of a database does not open. The log line says whether the writer recovered from an older root, or whether no writer opens the database until an operator acts
       - alert: RtdbErasureImagesHeldLate
         expr: increase(rtdb_erasure_images_held_late_total{job="rtdb"}[15m]) > 0
         annotations:

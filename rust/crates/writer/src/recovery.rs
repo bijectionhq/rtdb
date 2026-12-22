@@ -14,7 +14,7 @@ use rtdb_history::writer_evidence::{BatchEnd, VerifiedSeal, admits_replay};
 use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
 use uuid::Uuid;
 
-use rtdb_fold_persisted::durable_roots::{ColdImage, RootNamed, StoredRoots, newest_replay_base, object_at, publication::PublishedCheckpoint};
+use rtdb_fold_persisted::durable_roots::{ColdImage, ReplayBase, RootNamed, StoredRoots, newest_replay_base, object_at, publication::PublishedCheckpoint};
 
 mod step;
 mod tail;
@@ -48,7 +48,8 @@ impl Won {
     /// otherwise.
     /// A walk that reaches the genesis of a woken root opens from that root's object. Refuses `rtdb/root-missing` when
     /// no root object covers the walk, and `rtdb/root-mismatch` when the object at the woken root's position is not
-    /// the root its genesis names by digest. Before reading storage, require the exact seal result for this
+    /// the root its genesis names by digest. A damaged root object is passed over where an older root and the whole log
+    /// above it answer, and otherwise refuses `rtdb/root-damaged`. Before reading storage, require the exact seal result for this
     /// capability and database. A later observation belongs to seat admission, even on the same segment.
     pub async fn failover(log: DatabaseLog, writer: Box<dyn Writer>, store: &UnitStore, won: Versioned<Head>) -> Result<Self> {
         let current = writer.segment();
@@ -201,14 +202,40 @@ fn check_fenced_image(
 async fn walk_through_mode(
     log: &DatabaseLog, store: &UnitStore, current: &SegmentRef, through: Option<Lsn>, mode: WalkMode,
 ) -> Result<(ColdImage, Vec<SegmentRef>)> {
-    let reads = log.segments.as_ref();
-    let verifier = log.verifier.as_ref();
     check_anchor(log, &current.genesis)?;
     if !current.consistent() {
         return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The replay segment disagrees with its genesis"));
     }
     let through = if mode == WalkMode::Recorded { Some(current.genesis.predecessor_end()) } else { through };
     let newest = newest_replay_base(store, log.database(), through).await?;
+    let ReplayBase { image, damaged } = newest;
+    let walked = walk_from(log, store, current, through, mode, image).await;
+    match (walked, damaged) {
+        (Err(error), Some(damaged)) if unanswered(&error, &damaged) => Err(root_damaged(log.database(), &damaged, &error)),
+        (walked, _) => walked,
+    }
+}
+
+/// Whether `error` says that nothing the walk can reach stands in for the damaged root. Any other refusal is its own.
+fn unanswered(error: &Anomaly, damaged: &Anomaly) -> bool {
+    error.code == damaged.code || [crate::errors::ROOT_MISSING, crate::errors::GENESIS_MISSING].contains(&error.code)
+}
+
+fn root_damaged(database: Uuid, damaged: &Anomaly, error: &Anomaly) -> Anomaly {
+    let object = damaged.context.get("object").and_then(|object| object.as_str()).unwrap_or("unnamed");
+    Anomaly::from_code(crate::errors::ROOT_DAMAGED, format!(
+        "The root object {object} of {database} does not open ({damaged}), and no older root with a whole log answers for it ({error}). \
+         The section \"A root object that does not open\" of dev/architecture/writer.md says what to do",
+    )).with_context("object", object.to_owned().into())
+}
+
+/// Walks down from `current` to `newest`, the newest root that a replay can start from. Each step proves that the log
+/// below the walked segments joins them, so an older root answers for a newer one only where no record between is gone.
+async fn walk_from(
+    log: &DatabaseLog, store: &UnitStore, current: &SegmentRef, through: Option<Lsn>, mode: WalkMode, newest: Option<ColdImage>,
+) -> Result<(ColdImage, Vec<SegmentRef>)> {
+    let reads = log.segments.as_ref();
+    let verifier = log.verifier.as_ref();
     let mut tail = FencedTail::below(current.genesis.base.0);
     let mut segment = current.clone();
     let root = loop {

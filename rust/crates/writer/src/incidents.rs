@@ -49,8 +49,12 @@ pub const ERASE_LEDGER_FILLING_TOTAL: &str = "rtdb_erase_ledger_filling_total";
 /// Nothing was erased, and the legal duty to erase stands.
 pub const ERASE_LEDGER_FULL_TOTAL: &str = "rtdb_erase_ledger_full_total";
 
+/// Opens of a database whose newest root object, or birth object, does not open: one that recovered from an older root and
+/// the log above it, and each one that was refused because nothing else answers. The detail says which.
+pub const ROOT_OBJECT_DAMAGED_TOTAL: &str = "rtdb_root_object_damaged_total";
+
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 12] = [
+pub const METRICS: [(&str, Code); 13] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
     (BOUNDARY_ROOT_PENDING_TOTAL, crate::errors::BOUNDARY_ROOT_PENDING),
@@ -63,6 +67,7 @@ pub const METRICS: [(&str, Code); 12] = [
     (OWED_ERASE_REFUSED_TOTAL, rtdb_erase_ledger::errors::ERASE_LEDGER),
     (ERASE_LEDGER_FILLING_TOTAL, rtdb_erase_ledger::errors::ERASE_LEDGER_BUDGET),
     (ERASE_LEDGER_FULL_TOTAL, rtdb_erase_ledger::errors::ERASE_LEDGER_BUDGET),
+    (ROOT_OBJECT_DAMAGED_TOTAL, crate::errors::ROOT_DAMAGED),
 ];
 
 /// Passive: raises an incident for each file a rewrite refuses, each job without a usable reply and each removal that is behind,

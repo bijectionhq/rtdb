@@ -75,7 +75,7 @@ impl DatabaseOpener {
     /// Exports `log`'s database at exactly `at` from durable state, opening a reader seat at the checked `head`.
     pub async fn export_image(&self, log: DatabaseLog, head: Versioned<Head>, at: ExportCut) -> Result<ExportedHistory> {
         let database = log.database();
-        let image = newest_replay_base(self.store(), database, Some(at.position)).await?
+        let image = newest_replay_base(self.store(), database, Some(at.position)).await?.found()?
             .ok_or_else(|| unrooted("The database has no root at or below the recovery cut"))?;
         crate::recovery::check_replay_base(&log, &image)?;
         let ColdRoot::Root(root) = image.decode()? else {
@@ -188,7 +188,7 @@ impl DatabaseOpener {
         let reader = self.reader_state_at_head(log.clone(), head, self.store().as_ref()).await?;
         let db_log = reader.segment_log();
         let committed = db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
-        let image = newest_replay_base(self.store(), database, Some(committed)).await?
+        let image = newest_replay_base(self.store(), database, Some(committed)).await?.found()?
             .ok_or_else(|| unrooted("The database has no root at or below its committed position"))?;
         crate::recovery::check_replay_base(&log, &image)?;
         let ColdRoot::Root(root) = image.decode()? else {

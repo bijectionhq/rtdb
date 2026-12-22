@@ -760,10 +760,31 @@ The first decision records the database erase mark, folded closure copies above 
 Each check uses the typed transaction's closure predicate at the durable head, with fresh lineage masks and the folded closure markers.
 The publication path still needs authenticated replay for effects wider than one transaction frame and reusable evidence for the other guard forms.
 
+## A root object that does not open
+
+A writer that takes a `Hot` head opens from the newest root object that the register supplies (`newest_replay_base`).
+If that object does not open, the walk passes it over and takes the next root whose files are still kept: one that the register holds, or the birth root while no root is published or where the birth was empty.
+The walk then proves each step of the log from there to the head. Every acknowledged record is in the log above the older root, so none is lost.
+The writer counts `rtdb_root_object_damaged_total`, and it cuts a new root in the place of the damaged one. Nobody has to act.
+
+Two states hold nothing else that answers:
+
+- The database was parked and woken, and the object of the root it was parked on was damaged after the wake. The park released every older root and dropped the log below that root.
+- The database has published no root, and its birth object was damaged after a wake. The head held the birth root until the wake. The log states the class and the signed terms of the birth, but not its window, its census or the closures it inherited.
+
+There the open is refused with `rtdb/root-damaged`, and each attempt counts the same series. The alert is `RtdbRootObjectDamaged`, and the log line names the database and the object.
+A read of such a database is refused in the same way. The log still holds every record after the damaged root.
+
+An operator does this, as read in the code and not tried:
+
+1. Do not delete the database or its log, and do not declare a loss: a declared loss needs the same object and ends the log for good.
+2. Put the object back under the same name and with the same bytes, from a version of the bucket or from another copy. An object with other bytes is refused, because it carries its own digest. The next attempt opens the database, with every acknowledged record.
+3. If no copy of the object is left, restore the database from its latest regional recovery image. That loses the records after the image. A fork that has published no root can instead be made again from its parent, without its own writes.
+
 ## Recovery image export
 
 `DatabaseOpener::export_image` (`image_export.rs`) is the data plane of the source Cell's recovery `ImageSource`.
-It selects the newest root object at or below the barrier cut, reads every catalog page and file that root reaches in plaintext, and reads the committed records above it through a reader seat of its own, so it neither stalls nor races the serving writer.
+It selects the newest root object that opens at or below the barrier cut, reads every catalog page and file that root reaches in plaintext, and reads the committed records above it through a reader seat of its own, so it neither stalls nor races the serving writer.
 A record above the root can carry a `CatalogPublish` of a flush or compaction whose root object is not the newest at or below the cut (a pending flush's, whose root object is written after its publications); the closure ships every file such a publication names (`PublishRecord::object_names`) beside the root's, read from the store the publication committed them to, so the import's suffix fold never names a file outside the image.
 The export cannot instead cut the suffix at a published root: the barrier fixes the cut, and a busy database can always have a flush in flight.
 Each record keeps its keeper position, logical version, committed system time (an untimed frame keeps the time already reached) and retained frame bytes, split into suffix objects of at most `SUFFIX_RECORDS` batches.

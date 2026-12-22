@@ -42,7 +42,7 @@ impl<'a> LedgerReads<'a> {
             Head::Cold(..) => RootImage::of_cold_head(head).map_or(Ok(0), |root| root.depth())?,
             // Most databases are born of none, and their roots need no read.
             Head::Hot { .. } if lineage::lineage(self.store, db.0).await?.born_of.is_some() => {
-                durable_roots::newest_replay_base(self.store, db.0, None).await?.map_or(Ok(0), |root| root.depth())?
+                durable_roots::newest_replay_base(self.store, db.0, None).await?.found()?.map_or(Ok(0), |root| root.depth())?
             }
             Head::Hot { .. } | Head::End { .. } => 0,
         };

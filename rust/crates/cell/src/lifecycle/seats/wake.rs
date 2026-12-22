@@ -222,12 +222,26 @@ impl Seats {
                 tail: Vec::new(),
             },
             Head::Hot { .. } => {
-                let buffers = self.databases.opener().buffers();
-                Won::failover(log, writer, buffers.object_store().as_ref(), won).await?
+                self.failed_over(db, log, writer, won).await?
             }
             Head::End { .. } => return Err(Anomaly::from_code(rtdb_cell_records::errors::OPEN, "An ended head has no writer to open")),
         };
         self.open_won(db, won, grant).await
+    }
+
+    /// [`Won::failover`]. Tells an operator of each one that a damaged root object stops: no retry ends that by itself.
+    async fn failed_over(&self, db: Db, log: DatabaseLog, writer: Box<dyn LogWriter>, won: Versioned<Head>) -> Result<Won> {
+        let opener = self.databases.opener();
+        let buffers = opener.buffers();
+        let opened = Won::failover(log, writer, buffers.object_store().as_ref(), won).await;
+        opened.inspect_err(|refused| self.report_damaged_root(db, refused))
+    }
+
+    fn report_damaged_root(&self, db: Db, refused: &Anomaly) {
+        if refused.code != rtdb_writer::errors::ROOT_DAMAGED { return; }
+        self.databases.opener().incidents().record(rtdb_observe::Incident::new(
+            rtdb_writer::incidents::ROOT_OBJECT_DAMAGED_TOTAL, refused.code.name, refused.to_string(),
+        ).with_database(db.0.to_string()));
     }
 
     /// Opens a fresh writer of `db` on `won` under `grant`, answering what it opened on. A roll, a failover or a
@@ -307,9 +321,12 @@ impl Seats {
                 tracing::warn!(target: "rtdb_multi::cell", %db, code = %anomaly.code.name,
                     "A self-seal was refused before any fence; the writer reopens on its segment");
                 let head = kept.writer.installed_head().clone();
-                Won::failover(kept.log, kept.writer, store.as_ref(), head).await?
+                self.failed_over(db, kept.log, kept.writer, head).await?
             }
-            Err(ResealRefused { anomaly, withdrawn: None }) => return Err(anomaly),
+            Err(ResealRefused { anomaly, withdrawn: None }) => {
+                self.report_damaged_root(db, &anomaly);
+                return Err(anomaly);
+            }
         };
         let (serving, opened) = self.open_won(db, won, grant).await?;
         let Role::Writer(WriterEpoch(writer_epoch)) = serving.writer().status().role else {
