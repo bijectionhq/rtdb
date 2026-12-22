@@ -221,10 +221,13 @@ impl Forks<'_> {
     /// `terms` arm the submission whose receipt settles the hold ([`rtdb_history::history_pin::settle_pin`]) and name the
     /// quota account it is charged to ([`rtdb_history::history_pin::PinAccount`]).
     /// A renewal keeps the account and the first outstanding arming.
+    /// A held pin that needs no renewal appends nothing, so the authority left by the refresh is its only evidence that no
+    /// successor released the pin or restored past it.
     pub async fn pin_feed(
         &mut self, name: &str, after: u64, until: Timestamp, class: PinClass, terms: rtdb_history::history_pin::PinTerms,
     ) -> Result<rtdb_value::coord::TimedCut> {
         self.database.refresh().await?;
+        self.database.authority()?;
         // An arming whose fence the folded witnessed lower bound has reached would arm nothing (`PinFenceSettlement`).
         rtdb_history::history_pin::check_arm(terms.settling, self.database.applied_head()?.meta.index().witnessed_lo())?;
         if self.database.applied_head()?.meta.pin_closed(name, None) {

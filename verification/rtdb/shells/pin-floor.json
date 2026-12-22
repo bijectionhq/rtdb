@@ -32,9 +32,18 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/backup.rs"
+      ],
+      "require": {
+        "a held feed pin is confirmed only by a writer that read the log": "async fn pin_feed\\([^{]*\\{\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*self\\.database\\.authority\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
+        "the window already in force is confirmed only by a writer that read the log": "async fn set_history_window\\([^{]*\\{\\s*self\\.require_admitted\\([^;]*;\\s*self\\.refresh\\(\\)\\.await\\?;\\s*let writer_epoch = self\\.authority\\(\\)\\?;\\s*if self\\.history_window\\(\\)\\? == window \\{ return Ok\\(\\(\\)\\); \\}",
         "a pin at one shard holds the head's time at the head and every time below it": "let time = if cut\\.basis\\.position\\(\\) == at\\.0 \\{ cut\\.system_time \\} else \\{ Timestamp::MIN \\};\\s*Ok\\(\\(self\\.read_pins\\.pin\\(at,\\s*time\\),\\s*head\\)\\)"
       }
     },

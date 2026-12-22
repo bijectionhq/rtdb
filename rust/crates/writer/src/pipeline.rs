@@ -533,9 +533,13 @@ impl WriterCore {
 
     /// Has compaction keep the versions superseded within the last `window` of system time in this database's
     /// current files, from the record this appends on; refuses a window past [`rtdb_history::history_pin::MAX_HISTORY_WINDOW`].
+    /// The window already in force appends nothing. That answer has no append to refuse it, so it reads the log first: a
+    /// deposed writer would otherwise report a window that its successor has replaced.
     pub async fn set_history_window(&mut self, window: Duration) -> Result<()> {
         self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
+        self.refresh().await?;
         let writer_epoch = self.authority()?;
+        if self.history_window()? == window { return Ok(()); }
         let micros = u64::try_from(window.as_micros()).unwrap_or(u64::MAX);
         let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros })?;
         let meta = &self.require_prefix()?.transactions.head().meta;

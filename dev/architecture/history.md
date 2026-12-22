@@ -295,6 +295,7 @@ The account and class scans use the same member step, with no global assumption 
 The register is the catalog's Budget shape: one admission decision, Logkeeper's `logkeeper_law::slot_admits` (named `rtdb_value::budget::count_admits_one`; Lean `Budget.slots`), decides each class (`Budget.classes`, `classes_admit_one`) and each account's quota, over the count `history_pin::charged` gives.
 A holder never counts the register itself: the one occupancy figure is the register's.
 A renewal of the same pin uses its existing slot.
+A repeated feed hold that needs no renewal, and a history window that is already in force, append nothing, so the writer reads the log first and a deposed writer refuses instead of confirming what its successor changed.
 It pins history from the system time of that database's batch at `after`, so an exact read at `after` or any later position through the head is not refused `CutRetired` while it holds; taking it below the restorable floor or past the head refuses `BasisRetired`, and its recorded cut is its own record's, after `after`.
 It expires once the folded keeper-witnessed lower bound reaches `until`, never by a node's clock; an `until` more than the 35-day maximum history window after the pinned time refuses `OutOfWindow`, on a renewal as on the first hold.
 An embedded cursor enrollment shares that register's `read` class and collection floor.

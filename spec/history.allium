@@ -830,6 +830,9 @@ rule PinRegisterBudget {
     -- A new key is admitted only while its own class has a free slot, counted at the keeper-witnessed lower bound after expiring lapsed pins.
     -- Its admission never reads, consumes or frees a slot of another class, so durable or system pins never refuse a read hold, read holds never refuse a durable or system pin, and system holds never refuse a durable pin.
     -- A renewal, acknowledgement or superseding cursor enrollment of a live key keeps that key's slot and class and is never refused for capacity.
+    -- A repeated feed hold that needs no renewal appends no record.
+    -- Its writer first reads the log to its end and refuses when a successor holds it, since a successor can have released the pin.
+    -- The answer that a requested history window is already in force has the same condition.
     -- A request naming another class than its live key's is refused PinConflict.
     -- A full class refuses CapacityExceeded naming that class and the requesting holder only.
     -- Release, witnessed expiry, disposal and an in-place restore's ended claims free the key's slot in its own class.

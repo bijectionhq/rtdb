@@ -3225,3 +3225,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(log,reclaim-ledger,writer)!: the key sweep before a purged segment needs the archive's account of the whole history below it (`AccountedHistory`). Nothing was compiled, elaborated, proved or run.
   Owes the tests of `rtdb-log`, `rtdb-reclaim-ledger` (new: `a_history_is_accounted_for_only_up_to_its_first_gap`) and `rtdb-writer`, Verus `segment_collection` with control `a_history_is_accounted_past_a_gap`, `lake build RTDB.System.DroppedRecord` (comments only), and the shell gate `restorable-floor` with its mutants.
   No test drives the sweep of a writer over an archive that misses a pack.
+- fix(writer): a feed hold or history window that needs no record is confirmed only after a log read. Nothing was compiled, proved or run.
+  Owes the tests of `rtdb-writer` (new: `a_deposed_writer_does_not_confirm_a_window_its_successor_replaced` and `a_deposed_writer_does_not_confirm_a_feed_hold_its_successor_released`) and shell `pin-floor` with its new mutants.

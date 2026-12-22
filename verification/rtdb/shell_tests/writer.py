@@ -1619,6 +1619,24 @@ class WriterShellTests(ShellCase):
             ("let time = cut.system_time;",
              "let time = if cut.basis.position() <= at.0 { cut.system_time } else { Timestamp::MIN };"))
 
+    def test_an_answer_that_appends_nothing_reads_the_log_first(self):
+        shell = "pin-floor"
+        window = "the window already in force is confirmed only by a writer that read the log"
+        original = """self.refresh().await?;
+        let writer_epoch = self.authority()?;
+        if self.history_window()? == window { return Ok(()); }"""
+        self.check_rejected_replacements(shell, window, original, (
+            original.replace("self.refresh().await?;", ""),
+            """if self.history_window()? == window { return Ok(()); }
+        self.refresh().await?;
+        let writer_epoch = self.authority()?;"""))
+        held = """self.database.refresh().await?;
+        self.database.authority()?;
+        // An arming whose fence"""
+        self.check_rejected_replacements(
+            shell, "a held feed pin is confirmed only by a writer that read the log", held,
+            (held.replace("self.database.authority()?;", ""), held.replace("self.database.refresh().await?;", "")))
+
     def test_every_shard_segment_drop_is_journalled_and_a_retired_database_is_driven_to_its_receipt(self):
         shell = "shard-disposal"
         journal = "a segment drop records its admitted extent before Logkeeper deletes it, and settles its keys after (SHARD-v2 R1)"

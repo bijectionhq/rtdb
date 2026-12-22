@@ -433,13 +433,7 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::SetHistoryWindow { window, reply } => {
-                let result = async {
-                    if db.history_window()? == window {
-                        return Ok(());
-                    }
-                    db.set_history_window(window).await
-                }
-                .await;
+                let result = db.set_history_window(window).await;
                 finish(db, status, reply, result);
             }
             Self::EditCensusRegister { declaration, reply } => {

@@ -3851,6 +3851,46 @@ async fn a_deposed_writer_reopens_no_frame_once_its_lease_lapses() {
     assert!(refused.prior_use_unknown());
 }
 
+/// The answer that the window is already set appends nothing, so only a log read can show that the writer was deposed.
+#[tokio::test]
+async fn a_deposed_writer_does_not_confirm_a_window_its_successor_replaced() {
+    use std::time::Duration;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, _) = writer_with_history(&cell).await;
+    let (first, second) = (Duration::from_secs(7_200), Duration::from_secs(60));
+    writer.set_history_window(first).await.unwrap();
+    let head = writer.applied_head().unwrap().cut().basis.position();
+    writer.set_history_window(first).await.unwrap();
+    assert_eq!(writer.applied_head().unwrap().cut().basis.position(), head, "the window in force appends nothing");
+
+    let mut successor = cell.writer(DATABASE, 2).await;
+    successor.set_history_window(second).await.unwrap();
+    assert!(writer.seat.phase.serving().is_some(), "the writer has not learned of its successor");
+    assert_eq!(writer.set_history_window(first).await.unwrap_err().code.name, "rtdb/no-writer");
+    assert_eq!(successor.history_window().unwrap(), second);
+}
+
+/// A repeated hold that needs no renewal appends nothing, so only a log read can show that the pin is gone.
+#[tokio::test]
+async fn a_deposed_writer_does_not_confirm_a_feed_hold_its_successor_released() {
+    use rtdb_history::history_pin::{PinClass, PinTerms};
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, _) = writer_with_history(&cell).await;
+    let cut = writer.applied_head().unwrap().cut();
+    let until = Timestamp(cut.system_time.0 + 3_600_000_000);
+    let held = writer.forks().pin_feed("consumer", cut.basis.position(), until, PinClass::Read, PinTerms::default()).await.unwrap();
+    let repeated = writer.forks().pin_feed("consumer", cut.basis.position(), until, PinClass::Read, PinTerms::default()).await.unwrap();
+    assert_eq!(repeated, held, "a repeat answers the first hold");
+
+    let mut successor = cell.writer(DATABASE, 2).await;
+    successor.forks().release_pin("consumer").await.unwrap();
+    assert!(writer.seat.phase.serving().is_some(), "the writer has not learned of its successor");
+    let refused = writer.forks().pin_feed("consumer", cut.basis.position(), until, PinClass::Read, PinTerms::default()).await.unwrap_err();
+    assert_eq!(refused.code.name, "rtdb/no-writer");
+}
+
 #[tokio::test]
 async fn a_resend_after_a_rolled_submit_recovers_the_original_batch_seal() {
     let cell = Cell::new();
