@@ -1798,8 +1798,8 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "a full subscription page carries no horizon from its undelivered tail",
-                "}, full, delivered.as_ref()).await;",
-                "}, full, Some(&feed_page.position)).await;",
+                "}, full, delivered.as_ref(), delivered.as_ref()).await;",
+                "}, full, delivered.as_ref(), Some(&feed_page.position)).await;",
             ),
             (
                 "repair keeps its original span pinned until its final page",
@@ -2002,8 +2002,8 @@ class ControlPlaneShellTests(ShellCase):
         full_law = "a full subscription page is delivered at the position it was read from, never past its undelivered changes"
         self.check_rejected_replacements(
             "pool-feed", full_law,
-            "}, full, delivered.as_ref()).await;",
-            ("}, full, Some(&feed_page.position)).await;",),
+            "}, full, delivered.as_ref(), delivered.as_ref()).await;",
+            ("}, full, delivered.as_ref(), Some(&feed_page.position)).await;",),
         )
         self.check_rejected_replacements(
             "pool-feed", full_law,

@@ -506,7 +506,7 @@ class ReadShellTests(ShellCase):
     def test_adapter_erase_cannot_bypass_lifecycle_admission(self):
         self.check_rejected_replacements(
             "view-cache", "adapter erase requires the lifecycle role before calling it",
-            "let state = self.lifecycle()", ("let state = self.attachment()",),
+            "let (state, read_at) = self.lifecycle()", ("let (state, read_at) = self.attachment()",),
         )
         self.check_rejected_replacements(
             "view-cache", "a typed erase is submitted only through an attachment with the lifecycle role",
@@ -543,8 +543,8 @@ class ReadShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "view-cache", "the database crate constructs the adapter lifecycle port, and the underlying lifecycle verbs stay private",
-            "    async fn erase_status(&self,",
-            ("    pub async fn erase_status(&self,",),
+            "    async fn erase_status(\n        &self, position: u64, ordinal: u32, _cancellation",
+            ("    pub async fn erase_status(\n        &self, position: u64, ordinal: u32, _cancellation",),
         )
 
     def test_statement_result_delivery_cannot_switch_query_cursors(self):
