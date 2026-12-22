@@ -498,6 +498,13 @@
       "keeps_newest": "RTDB.Read.PageLaws.KeepsNewest"
     }
   },
+  "erase_mark": {
+    "rust/crates/erase-ledger/src/masking_mark/decision.rs": {
+      "reaches": "RTDB.System.Compose.EraseMark.reachesTo",
+      "passes": "RTDB.System.Compose.EraseMark.mayPass",
+      "tells": "RTDB.System.Compose.EraseMark.mayTell"
+    }
+  },
   "root_cover": {
     "rust/crates/fold-persisted/src/live/coverage.rs": {
       "lives": "RTDB.System.Compose.CutCoverage.liveThrough",

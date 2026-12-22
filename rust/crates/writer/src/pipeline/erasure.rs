@@ -440,7 +440,7 @@ impl ErasureView<'_> {
         let instance = fence.open_publication(store, Vec::new()).await?;
         self.database.family_capture().settle_subtree(issuer, &instance).await?;
         if let Some(hot) = hot { hot.require_standing().await?; }
-        let marked = ledger.publish_and_mark(position, owed.t_e(), owed.erase_ordinals()).await?;
+        let marked = ledger.publish_and_mark(position, owed.after().map(|after| after.0), owed.t_e(), owed.erase_ordinals()).await?;
         if marked < position {
             // H.19 U5: a publication is never removed unpublished.
             return Err(rtdb_lineage::lineage::hold_fence::fenced());
@@ -510,6 +510,7 @@ impl ErasureView<'_> {
     /// `rtdb/erase-acknowledged-late` otherwise, and on a retry past that instant too: the erase stands, unacknowledged.
     /// An erase that reached no version and closed no unit owes no entry and hides nothing, so it needs no check.
     pub async fn require_acknowledgeable(&self, position: u64) -> Result<()> {
+        self.require_told(position).await?;
         let (store, domain, database) = (self.database.store.as_ref(), self.database.options.domain.as_str(), self.database.options.database);
         let Some(entry) = rtdb_erase_ledger::erase_ledger::written_entry(store, domain, database, position).await? else {
             return Ok(());
@@ -529,6 +530,21 @@ impl ErasureView<'_> {
                 None => refused,
             }
         })
+    }
+
+    /// Refuses to report the erase at `position` of this database's own log while its masking mark may still be owed: a
+    /// caller that learns of the erase would find its rows in a descendant. The refusal is the one of a key still being
+    /// decided. A writer finishes the erase first, and any other reader waits for one that does.
+    /// An erase at or below the image this state was opened from is not asked: a root is published only over marked ones.
+    pub(super) async fn require_told(&self, position: u64) -> Result<()> {
+        let options = &self.database.options;
+        let Some(marks) = options.masking_marks.as_ref() else { return Ok(()) };
+        let Some(owed) = self.database.require_prefix()?.transactions.owed_notice().map(|owed| owed.at().0) else { return Ok(()) };
+        let mark = marks.read(options.database).await?.erase;
+        if !rtdb_erase_ledger::masking_mark::decision::may_tell(mark, Some(owed), position) {
+            return Err(crate::speculation::pending_error());
+        }
+        Ok(())
     }
 
     /// The fold and the ledger notice both use the transaction's receipt version and system time.

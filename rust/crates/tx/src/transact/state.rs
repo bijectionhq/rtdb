@@ -2105,8 +2105,8 @@ impl TransactState {
             if !frame_taints.is_empty() {
                 all_taints.extend(frame_taints);
             }
-            if owed.is_some() {
-                final_owed = owed;
+            if let Some(owed) = owed {
+                final_owed = Some(owed.following(final_owed.as_ref()));
             }
             receipts.push(tx.receipt.clone());
             head_cut = cut;
@@ -2165,7 +2165,7 @@ impl TransactState {
             candidate.step(at, &event)
         })?;
         self.head = self.head.appended(records, head, head_cut, HeadState::keeping_witness_of).ok_or_else(invalid_record)?;
-        if let Some(notice) = owed { self.owed_notice = Some(Arc::new(notice)); }
+        if let Some(notice) = owed { self.owed_notice = Some(Arc::new(notice.following(self.owed_notice.as_deref()))); }
         Ok(())
     }
 

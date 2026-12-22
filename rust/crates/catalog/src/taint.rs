@@ -23,6 +23,8 @@ pub struct Taint {
 #[derive(Clone, Debug, PartialEq)]
 pub struct OwedNotice {
     at: Version,
+    /// The erase before this one that owed an entry, where the state that folded this one folded that one too.
+    after: Option<Version>,
     /// The erase's admission time: every version of a subject ordered at or below it and its erase's ordinal is erased.
     t_e: Timestamp,
     erased: Vec<(TableRef, Iid, u64)>,
@@ -48,6 +50,16 @@ impl OwedNotice {
     }
 
     pub fn at(&self) -> Version { self.at }
+
+    pub fn after(&self) -> Option<Version> { self.after }
+
+    /// This notice in place of `earlier`, unless it already follows a later one. A mark over this erase is refused until it
+    /// reached the earlier one, whose notice nobody holds any more.
+    pub fn following(mut self, earlier: Option<&Self>) -> Self {
+        self.after = self.after.or(earlier.map(|earlier| earlier.at));
+        self
+    }
+
     pub fn t_e(&self) -> Timestamp { self.t_e }
     pub fn erased(&self) -> &[(TableRef, Iid, u64)] { &self.erased }
     pub fn versions(&self) -> &[(TableRef, Iid, EraseMark)] { &self.versions }
@@ -88,7 +100,7 @@ impl OwedNotice {
     }
 
     fn empty(at: Version, t_e: Timestamp) -> Self {
-        Self { at, t_e, erased: Vec::new(), versions: Vec::new(), units: Vec::new(), resolves: Vec::new(), kept_totals: BTreeSet::new(), purged_generations: Default::default(), custody_edep: None, erase_ordinals: BTreeSet::new() }
+        Self { at, after: None, t_e, erased: Vec::new(), versions: Vec::new(), units: Vec::new(), resolves: Vec::new(), kept_totals: BTreeSet::new(), purged_generations: Default::default(), custody_edep: None, erase_ordinals: BTreeSet::new() }
     }
 
     /// `owed`, the notice of an erase at `at` admitted at `t_e`, owing an entry for the `units` an erase by unit closed
@@ -145,6 +157,11 @@ mod tests {
         assert_eq!(more, [CatalogEvent::Erase(Taint { table: TableRef::new("public", "tags"), at: Version(7) })], "a table the erase tainted already is not tainted twice");
         assert_eq!(exact.unwrap().versions().len(), 2);
         assert_eq!(Taint::erased(Version(7), Timestamp(70), Vec::new()), (Vec::new(), None));
+
+        let first = OwedNotice::empty(Version(7), Timestamp(70));
+        let second = OwedNotice::empty(Version(9), Timestamp(90)).following(Some(&first));
+        assert_eq!((first.after(), second.after()), (None, Some(Version(7))));
+        assert_eq!(second.following(None).after(), Some(Version(7)), "a notice of a group keeps the one before it in the group");
     }
 
     #[test]

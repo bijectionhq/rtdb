@@ -2486,6 +2486,31 @@ async fn idle_reclaim_replays_a_local_commit_through_repeated_notice_and_mark_fa
     assert!(due.has(DATABASE, &DueKey::Erase));
 }
 
+/// The erase committed and its writer failed before the mark. A status that reported it then would tell its caller of an
+/// erase that no fork had received.
+#[tokio::test]
+async fn a_status_reports_an_erase_only_once_its_mark_is_raised() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
+    let marks = cell.storage.masking_marks().cloned().unwrap();
+    let request = erase(2, 1);
+    cell.marks.failing.store(true, Ordering::SeqCst);
+    assert!(writer.apply_transaction(&request).await.unwrap_err().prior_use_unknown());
+    let position = writer.state().transactions.owed_notice().unwrap().at().0;
+    assert!(writer.writes().tx_status(&request.key).await.is_err(), "the writer cannot raise the mark");
+    cell.marks.failing.store(false, Ordering::SeqCst);
+
+    let mut reader = cell.reader(DATABASE).await;
+    assert_eq!(reader.writes().tx_status(&request.key).await.unwrap_err().code, crate::errors::TRANSACTION_PENDING);
+    assert!(marks.read(DATABASE).await.unwrap().erase < Some(position));
+
+    assert_eq!(writer.writes().tx_status(&request.key).await.unwrap().basis.position(), position);
+    assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(position));
+    assert_eq!(reader.writes().tx_status(&request.key).await.unwrap().basis.position(), position);
+}
+
 #[tokio::test]
 async fn recovered_erase_acknowledgement_carries_the_advanced_masking_mark() {
     let cell = Cell::new();

@@ -2109,7 +2109,7 @@ mod erase_retirement {
             position, t_e: ERASED, erase_by: ERASE_BY, erased: &[], versions: &[], units, resolves: &[],
             scope: SCOPE.to_vec(), inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
         }, BTreeSet::new(), generations, None).await.unwrap();
-        ledger.publish_and_mark(position, ERASED, &BTreeSet::new()).await.unwrap();
+        ledger.publish_and_mark(position, None, ERASED, &BTreeSet::new()).await.unwrap();
     }
 
     async fn receipt(cell: &Fixture, position: u64, held: u64, child_settled: bool) -> ArchivedPurge {
@@ -2384,7 +2384,7 @@ mod erase_retirement {
             erased: &[], versions: &[], units: &[], resolves: &[], scope,
             inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
         }).await.unwrap();
-        ledger.publish_and_mark(8, ERASED, &BTreeSet::new()).await.unwrap();
+        ledger.publish_and_mark(8, None, ERASED, &BTreeSet::new()).await.unwrap();
         let _ = observed_receipt(&cell, 8).await;
         let records = ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks());
         let committed = records.committed(8).await.unwrap().unwrap();

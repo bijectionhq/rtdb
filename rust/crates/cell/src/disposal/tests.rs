@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_erase_ledger::masking_mark::{MaskingMark, MaskingMarkRegisters};
+use rtdb_erase_ledger::masking_mark::MaskingMarkRegisters;
 use rtdb_cell_records::records::{ForkDisposition, ForkPublication, LossRecord, LossStage, NamedRecord, ParkedSeal, QuarantineRecord, QuarantineStatus, SurvivingCut};
 use rtdb_log::terminal_register::TerminalRegisters;
 use rtdb_store::register::RegisterStore;
@@ -148,7 +148,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     registers.control_records().record_loss_cut(&cell, db, LossRecord {
         successor: Db(child), surviving: SurvivingCut { position: 0, time_micros: None }, stage: LossStage::Decided,
     }).await.unwrap();
-    MaskingMarkRegisters::new(shared.objects()).advance_masking_mark(&domain, db, MaskingMark { erase: Some(1) }).await.unwrap();
+    MaskingMarkRegisters::new(shared.objects()).advance_masking_mark(&domain, db, 1, None).await.unwrap();
     let parked_seal_key = registers.control_records().parked_seal_key(&cell, db).unwrap().into_string();
     registers.control_records().keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] }).await.unwrap();
     registers.control_records().record_quarantine(&cell, db, &quarantine).await.unwrap();

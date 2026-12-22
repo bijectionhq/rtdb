@@ -1,0 +1,23 @@
+[
+  {
+    "name": "reaches_strict",
+    "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "find": "    match mark { Some(mark) => at <= mark, None => false }\n}\n\n/// The mark may",
+    "replace": "    match mark { Some(mark) => at < mark, None => false }\n}\n\n/// The mark may",
+    "theorem": "link_reaches"
+  },
+  {
+    "name": "passes_over_a_gap",
+    "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "find": "    match after { Some(after) => reaches(mark, after), None => true }\n",
+    "replace": "    true\n",
+    "theorem": "link_passes"
+  },
+  {
+    "name": "tells_what_is_owed",
+    "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "find": "Some(owed) => owed < at, None => true }",
+    "replace": "Some(owed) => owed <= at, None => true }",
+    "theorem": "link_tells"
+  }
+]

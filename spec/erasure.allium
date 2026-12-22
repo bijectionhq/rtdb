@@ -320,6 +320,9 @@ rule LedgerEntryCreateOnly {
 -- The hold refuses nothing; it closes a fast path and costs only latency.
 -- The ordered erase closes units locally at commit, including when it reaches no versions.
 -- It owes an issuer ledger entry and masking mark before acknowledgement.
+-- A TxStatus or a recorded receipt that names the erase is such an acknowledgement: a seated writer finishes the entry and the mark first, and a reader answers that the transaction is pending until the mark is raised.
+-- The mark moves to an erase only once it reached the erase before it in the log, so every erase through the mark has its entry.
+-- A reader takes the entries through the mark and no other, and refuses a ledger that does not list the entry at the mark.
 -- The mark is opened at no position before the ledger's first entry. A ledger with entries and no mark is refused, never read as having erased nothing.
 -- The closure reaches every current and future fork and restored incarnation, including a rewind past the marker.
 -- The family follows lineage across pools within the storage domain.

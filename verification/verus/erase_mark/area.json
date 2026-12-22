@@ -1,0 +1,95 @@
+{
+  "summary": "What a masking mark says of its database's erase ledger. A mark moves over an erase only when it had reached the erase before it, a reader takes the entries through the mark and refuses a listing without the one at the mark, and an erase is reported only once the mark reached it. RTDB.System.Compose.EraseMark: an erase that is reported is read by every descendant, and an entry that is read is an erase of the log.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "decision"
+  ],
+  "caller_sources": [
+    "rust/crates/erase-ledger/src/masking_mark.rs",
+    "rust/crates/erase-ledger/src/erase_ledger.rs",
+    "rust/crates/writer/src/pipeline/erasure.rs",
+    "rust/crates/tx/src/transact/state.rs"
+  ],
+  "required_functions": {
+    "proof::decision::at_or_above": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "proof::decision::may_tell": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "proof::decision::through_mark": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "proof::decision::is_at": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "proof::decision::counted": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "proof::decision::cut_is_exact": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "proof::decision::may_pass": "rust/crates/erase-ledger/src/masking_mark/decision.rs"
+  },
+  "controls": {
+    "a_mark_passes_an_erase_without_an_entry": {
+      "defect": "The mark moves whatever the erase before was.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "    match after { Some(after) => at_or_above(mark, after), None => true }\n}\n\n/// Whether the erase",
+          "replace": "    let _ = (mark, after);\n    true\n}\n\n/// Whether the erase"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "may_pass",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unmarked_erase_is_told": {
+      "defect": "An erase whose mark is not raised is reported.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "    at_or_above(mark, at) || !owes\n",
+          "replace": "    let _ = owes;\n    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "may_tell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_above_the_mark_counts": {
+      "defect": "A reader takes every listed entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "        if positions[n] > through { return n; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "through_mark",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_ledger_without_its_marked_entry_is_read": {
+      "defect": "A listing without the entry at the mark is taken for the ledger.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "    if is_at(newest, through) || is_at(retired, through) { return Counted::First(n); }\n",
+          "replace": "    let _ = newest;\n    if through > 0 { return Counted::First(n); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

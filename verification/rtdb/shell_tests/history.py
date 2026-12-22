@@ -86,7 +86,9 @@ class HistoryShellTests(ShellCase):
     def test_exact_unit_closure(self):
         for shell, law, original, mutant in (
             ('ledger-partition-follows-place', 'the Home mask register rejects unknown fields and joins the observed mark monotonically',
-             'crate::mark_step::raised(erase, is_closed, to.erase).ok_or_else(|| closed(db))?', 'to.erase'),
+             'crate::mark_step::raised(erase, is_closed, Some(to)).ok_or_else(|| closed(db))?', 'Some(to)'),
+            ('ledger-partition-follows-place', 'the Home mask register rejects unknown fields and joins the observed mark monotonically',
+             'if !may_pass(erase, after) { return Err(skipped(db, to, after)); }', ''),
             ('ledger-partition-follows-place', 'the Home mask register rejects unknown fields and joins the observed mark monotonically',
              'Some(mark) if mark.value.closed => return Err(closed(db)),', ''),
             ('lazy-mask-per-unit', 'fresh closure checks exact digests in the committed prefix',
@@ -217,9 +219,9 @@ class HistoryShellTests(ShellCase):
         shell = "captured-erasure"
         for law, original, mutant in (
             ("masking reads reject both a prepared suffix and a missing marked entry",
-             "positions.truncate(positions.partition_point(|position| *position <= through));", ""),
+             "positions.truncate(count);", ""),
             ("masking reads reject both a prepared suffix and a missing marked entry",
-             "if positions.last() != Some(&through) && retired != Some(through) {", "if false {"),
+             "Counted::Missing => {\n            Err(corrupt(", "Counted::Missing => {\n            Ok(Vec::from("),
             ("both fresh capture and remasking use the marked ledger prefix",
              "Some(MaskingMark { erase: Some(through) }) => committed_prefix(positions, *db, (*through).max(retired.unwrap_or(0)), retired)?,",
              "Some(_) => positions,"),

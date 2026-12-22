@@ -21,7 +21,7 @@ use bytes::Bytes;
 use rtdb_log::terminal_register::Registers;
 use rtdb_store::register::Db;
 pub use super::masking_mark::MaskingMark;
-use super::masking_mark::MaskingMarkRegisters;
+use super::masking_mark::{MaskingMarkRegisters, decision::{Counted, counted}};
 use super::retirement;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::keyrings::{L_KEY, LeaseClock};
@@ -337,8 +337,8 @@ impl MaskingMarks {
         MaskingMarkRegisters::new(self.registers.objects()).close(&self.domain, ended).await
     }
 
-    async fn advance(&self, db: Uuid, to: MaskingMark) -> Result<()> {
-        MaskingMarkRegisters::new(self.registers.objects()).advance_masking_mark(&self.domain, Db(db), to).await
+    async fn advance(&self, db: Uuid, to: u64, after: Option<u64>) -> Result<()> {
+        MaskingMarkRegisters::new(self.registers.objects()).advance_masking_mark(&self.domain, Db(db), to, after).await
     }
 
     /// Whether a live masking mark is past the entry captured for its database.
@@ -562,15 +562,18 @@ async fn positions_above(store: &UnitStore, domain: &str, issuer: Uuid, retired:
     Ok(positions)
 }
 
+/// The entries that count of `positions`, ascending: those through the mark. One above it was never acknowledged.
 fn committed_prefix(mut positions: Vec<u64>, issuer: Uuid, through: u64, retired: Option<u64>) -> Result<Vec<u64>> {
-    positions.truncate(positions.partition_point(|position| *position <= through));
-    if positions.last() != Some(&through) && retired != Some(through) {
-        if retired.is_some_and(|retired| through < retired) {
-            return Err(retirement::erase_retired());
+    match counted(&positions, through, retired) {
+        Counted::First(count) => {
+            positions.truncate(count);
+            Ok(positions)
         }
-        return Err(corrupt(format!("The erase ledger of {issuer} is missing the entry at its masking mark {through}")));
+        Counted::Retired => Err(retirement::erase_retired()),
+        Counted::Missing => {
+            Err(corrupt(format!("The erase ledger of {issuer} is missing the entry at its masking mark {through}")))
+        }
     }
-    Ok(positions)
 }
 
 pub async fn entry(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<Entry> {
@@ -886,10 +889,13 @@ impl EraseLedger {
 
     /// The standing entry must name the folded erase even if another publisher sealed it.
     /// Publish that entry's own keys before raising and reading the masking mark.
-    pub async fn publish_and_mark(&self, position: u64, time: Timestamp, ordinals: &BTreeSet<u32>) -> Result<u64> {
+    /// `after` is the erase before this one in the log, which the mark must have reached.
+    pub async fn publish_and_mark(
+        &self, position: u64, after: Option<u64>, time: Timestamp, ordinals: &BTreeSet<u32>,
+    ) -> Result<u64> {
         publish_entry_keys(&self.units, &self.domain, self.database, position, time, ordinals).await?;
         if let Some(marks) = &self.marks {
-            marks.advance(self.database, MaskingMark { erase: Some(position) }).await?;
+            marks.advance(self.database, position, after).await?;
             return marks.read(self.database).await?.erase.filter(|&at| at >= position)
                 .ok_or_else(|| corrupt("The masking mark omitted the published erase"));
         }
@@ -1489,10 +1495,10 @@ mod tests {
             (Timestamp(60), [2, 7, 8].into()),
             (Timestamp(60), [2, 8].into()),
         ] {
-            assert_eq!(ledger.publish_and_mark(9, time, &ordinals).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
+            assert_eq!(ledger.publish_and_mark(9, None, time, &ordinals).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
             assert!(!reader.closes_any(issuer, &closed, SUBJECT_BYTES).await.unwrap());
         }
-        ledger.publish_and_mark(9, Timestamp(60), &[7, 2].into()).await.unwrap();
+        ledger.publish_and_mark(9, None, Timestamp(60), &[7, 2].into()).await.unwrap();
         assert!(reader.closes_any(issuer, &closed, SUBJECT_BYTES).await.unwrap());
         assert!(!reader.closes_any(issuer, &BTreeSet::from([[8; 32]]), SUBJECT_BYTES).await.unwrap());
     }
@@ -1542,7 +1548,7 @@ mod tests {
         assert_eq!(entry(&store, "test", issuer, 5).await.unwrap().scope(), scope);
         assert_eq!(ledger().scope_to_seal(6).await.unwrap().unwrap(), [issuer, child, later]);
         assert!(probe.reads_under(&history) > before);
-        assert_eq!(ledger().publish_and_mark(5, Timestamp(50), &BTreeSet::new()).await.unwrap(), 5);
+        assert_eq!(ledger().publish_and_mark(5, None, Timestamp(50), &BTreeSet::new()).await.unwrap(), 5);
     }
 
     #[tokio::test]
@@ -1576,7 +1582,7 @@ mod tests {
             erase_ordinals: [2, 7].into(), position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[], units: &[[9; 32], [9; 32]], resolves: &[],
             scope: vec![issuer], inflight: EraseInflight::DEFAULT,
         }).await.unwrap();
-        assert_eq!(ledger.publish_and_mark(9, Timestamp(60), &[2, 7].into()).await.unwrap(), 9, "without masking marks the published position is named");
+        assert_eq!(ledger.publish_and_mark(9, None, Timestamp(60), &[2, 7].into()).await.unwrap(), 9, "without masking marks the published position is named");
         assert_eq!(ledger.listed().await.unwrap(), vec![9]);
         let (standing, subjects) = super::subjects(units.as_ref(), "test", issuer, 9).await.unwrap();
         assert_eq!(standing.erase_ordinals, [2, 7].into());
@@ -1606,7 +1612,7 @@ mod tests {
             put_unit(sealing.as_ref(), entry_key("test", issuer, at).unwrap(), Bytes::from(bytes)).await.unwrap();
             keys.publish().await.unwrap();
             assert_eq!(ledger.scope_to_seal(at).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
-            assert_eq!(ledger.publish_and_mark(at, base.t_e, &base.erase_ordinals).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
+            assert_eq!(ledger.publish_and_mark(at, None, base.t_e, &base.erase_ordinals).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
         }
     }
 
@@ -1735,7 +1741,7 @@ mod tests {
         let second = Iid([2; 16]);
         write(store.as_ref(), "test", parent, 1, Timestamp(10), Timestamp(20), &[(docs.clone(), first, 0)], &[], &[], &[], &[parent, child], None, EraseInflight::default())
             .await.unwrap();
-        marks.advance(parent, MaskingMark { erase: Some(1) }).await.unwrap();
+        marks.advance(parent, 1, None).await.unwrap();
 
         let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), child, Some(marks.clone()));
         let erasures = reader.refresh(&[child, parent], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap();
@@ -1746,7 +1752,7 @@ mod tests {
 
         write(store.as_ref(), "test", parent, 2, Timestamp(15), Timestamp(25), &[(docs.clone(), second, 0)], &[], &[], &[], &[parent, child], None, EraseInflight::default())
             .await.unwrap();
-        marks.advance(parent, MaskingMark { erase: Some(2) }).await.unwrap();
+        marks.advance(parent, 2, None).await.unwrap();
 
         let remasked = reader.remasked(&captured, &erasures, 1024 * SUBJECT_BYTES).await.unwrap().unwrap();
         assert!(remasked.erases(&docs, first, Timestamp(10), 0, 0));
@@ -1764,7 +1770,7 @@ mod tests {
         let (first, second, third) = (Iid([1; 16]), Iid([2; 16]), Iid([3; 16]));
         write(memory.writer(), "test", parent, 1, Timestamp(10), Timestamp(20), &[(docs.clone(), first, 0)],
             &[], &[], &[], &[parent, child], None, EraseInflight::default()).await.unwrap();
-        marks.advance(parent, MaskingMark { erase: Some(1) }).await.unwrap();
+        marks.advance(parent, 1, None).await.unwrap();
         let reader = ErasureReader::new(store, "test".into(), child, Some(marks.clone()));
         let chain = [child, parent];
         assert!(reader.captured_masks().is_none());
@@ -1784,7 +1790,7 @@ mod tests {
         for (database, position, iid) in [(parent, 4, second), (child, 7, third)] {
             write(memory.writer(), "test", database, position, Timestamp(20), Timestamp(30), &[(docs.clone(), iid, 0)],
                 &[], &[], &[], &[database], None, EraseInflight::default()).await.unwrap();
-            marks.advance(database, MaskingMark { erase: Some(position) }).await.unwrap();
+            marks.advance(database, position, None).await.unwrap();
         }
         assert!(reader.confirmed_masks(&chain).await.unwrap().is_none());
         assert_eq!(reader.mark(), initial_mark);
@@ -1835,7 +1841,7 @@ mod tests {
         write(store.as_ref(), "test", root, 3, Timestamp(10), Timestamp(20), &[], &[], &[[1; 32]], &[], &[root, fork], None, EraseInflight::default())
             .await.unwrap();
         assert!(masking.ledgers_unchanged().await.unwrap());
-        marks.advance(root, MaskingMark { erase: Some(3) }).await.unwrap();
+        marks.advance(root, 3, None).await.unwrap();
 
         assert_eq!(marks.leased(root).await.unwrap().erase, None);
         assert!(!masking.ledgers_unchanged().await.unwrap());
@@ -1852,11 +1858,11 @@ mod tests {
                 .await.unwrap();
         }
         assert_eq!(marks.purge_positions(store.as_ref(), issuer).await.unwrap(), (Vec::new(), true));
-        marks.advance(issuer, MaskingMark { erase: Some(3) }).await.unwrap();
+        marks.advance(issuer, 3, None).await.unwrap();
         assert_eq!(marks.purge_positions(store.as_ref(), issuer).await.unwrap(), (vec![3], true));
-        marks.advance(issuer, MaskingMark { erase: Some(5) }).await.unwrap();
+        marks.advance(issuer, 5, None).await.unwrap();
         assert_eq!(marks.purge_positions(store.as_ref(), issuer).await.unwrap(), (vec![3, 5], false));
-        marks.advance(issuer, MaskingMark { erase: Some(7) }).await.unwrap();
+        marks.advance(issuer, 7, None).await.unwrap();
         assert!(marks.purge_positions(store.as_ref(), issuer).await.is_err());
     }
 
@@ -1871,13 +1877,13 @@ mod tests {
                 &resolves, &[issuer, member], None, EraseInflight::default()).await.unwrap();
             assert!(marks.committed_entry(store.as_ref(), database, position).await.unwrap().is_none());
             assert_eq!(marks.leased(database).await.unwrap().erase, None);
-            marks.advance(database, MaskingMark { erase: Some(position) }).await.unwrap();
+            marks.advance(database, position, None).await.unwrap();
             let committed = marks.committed_entry(store.as_ref(), database, position).await.unwrap().unwrap();
             assert_eq!(committed.resolves, resolves);
             assert_eq!(committed.erase_by, Timestamp(20));
             assert!(marks.committed_entry(store.as_ref(), database, position - 1).await.unwrap().is_none());
         }
-        marks.advance(issuer, MaskingMark { erase: Some(7) }).await.unwrap();
+        marks.advance(issuer, 7, None).await.unwrap();
         assert!(marks.committed_entry(store.as_ref(), issuer, 7).await.is_err());
         assert!(marks.committed_entry(store.as_ref(), issuer, 3).await.unwrap().is_some());
     }
@@ -1897,7 +1903,7 @@ mod tests {
 
         write(store.as_ref(), "test", root, 4, Timestamp(40), Timestamp(80), &[], &[], &[gone], &[], &[root, before], None, EraseInflight::default())
             .await.unwrap();
-        marks.advance(root, MaskingMark { erase: Some(4) }).await.unwrap();
+        marks.advance(root, 4, None).await.unwrap();
 
         let forked_before = early.refresh(&[before, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap();
         assert!(forked_before.closes(&gone), "a fork taken before the erase learns the closure from the root's entry");
@@ -1926,7 +1932,7 @@ mod tests {
         let recorded = EraseInflight::recorded(Duration::from_secs(60 * 60)).unwrap();
         write(store.as_ref(), "test", lost, 4, Timestamp(40), Timestamp(90), &[], &[], &[acknowledged], &[], &[lost, successor], None, recorded)
             .await.unwrap();
-        marks.advance(lost, MaskingMark { erase: Some(4) }).await.unwrap();
+        marks.advance(lost, 4, None).await.unwrap();
         write(store.as_ref(), "test", lost, 6, Timestamp(60), Timestamp(90), &[], &[], &[unfinished], &[], &[lost, successor], None, recorded)
             .await.unwrap();
 
@@ -1947,7 +1953,7 @@ mod tests {
             "a job that applied the unfinished entry is refused");
         assert_eq!(mark(store.as_ref(), domain, Some(&marks), &[lost]).await.unwrap().newest(*lost.as_bytes()), Some(6));
 
-        marks.advance(lost, MaskingMark { erase: Some(6) }).await.unwrap();
+        marks.advance(lost, 6, None).await.unwrap();
         assert!(overtaken(store.as_ref(), domain, Some(&marks), &chain, &planned).await.unwrap(), "the raised mark overtakes the job");
         assert!(!overtaken(store.as_ref(), domain, Some(&marks), &chain, &listed).await.unwrap());
 
@@ -1981,7 +1987,7 @@ mod tests {
         let unraised = member.refresh(&[fork, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap();
         assert!(!unraised.closes(&gone), "the entry alone, its mark unraised, is not yet the family's closure");
 
-        marks.advance(root, MaskingMark { erase: Some(6) }).await.unwrap();
+        marks.advance(root, 6, None).await.unwrap();
         let remasked = member.remasked(&captured, &unraised, 1024 * SUBJECT_BYTES).await.unwrap().unwrap();
         let raised = member.refresh(&[fork, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap();
         assert!(raised.closes(&gone), "once the mark is raised, ahead of the acknowledgement, the member refuses the unit");
@@ -2007,12 +2013,12 @@ mod tests {
         write(store.as_ref(), "test", root, 11, Timestamp(40), Timestamp(90), &[(table.clone(), iid, 8)],
             &[], &[], &[], &[root, fork], None, EraseInflight::DEFAULT).await?;
 
-        marks.advance(root, MaskingMark { erase: Some(8) }).await?;
+        marks.advance(root, 8, None).await?;
         reader.refresh(&[fork, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await?;
         assert!(reader.inherited_subjects(root, Some(6), 11).await.is_err());
         assert!(reader.inherited_subjects(root, Some(6), 7).await.is_err());
 
-        marks.advance(root, MaskingMark { erase: Some(11) }).await?;
+        marks.advance(root, 11, None).await?;
         reader.refresh(&[fork, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await?;
         let suffix = reader.inherited_subjects(root, Some(6), 8).await?;
         assert_eq!(suffix.len(), 1);
@@ -2033,13 +2039,13 @@ mod tests {
             write(&store, "test", issuer, position, Timestamp(20), Timestamp(90), &[], &[],
                 &[[position as u8; 32]], &[], &[issuer, member], Some(position), EraseInflight::DEFAULT).await?;
         }
-        marks.advance(issuer, MaskingMark { erase: Some(6) }).await?;
+        marks.advance(issuer, 6, None).await?;
         let limit = 1024 * SUBJECT_BYTES;
         let issuer_id = issuer.into_bytes();
         assert!(reader.open_inherited_masks(&[(issuer_id, Some(4), 8)], limit).await.is_err());
         assert!(reader.open_inherited_masks(&[(issuer_id, Some(4), 5)], limit).await.is_err());
 
-        marks.advance(issuer, MaskingMark { erase: Some(8) }).await?;
+        marks.advance(issuer, 8, None).await?;
         let reopened = reader.open_inherited_masks(&[(issuer_id, Some(4), 6)], limit).await?;
         assert_eq!(reopened.ancestor_read_through_entry(issuer_id), Some(6));
         assert!(!reopened.closes(&[4; 32]));
@@ -2065,7 +2071,7 @@ mod tests {
             write(store.as_ref(), "test", root, position, Timestamp(10), Timestamp(90), &[], &[], &[digest], &[], &[root, fork], Some(stamp), EraseInflight::default())
                 .await.unwrap();
         }
-        marks.advance(root, MaskingMark { erase: Some(6) }).await.unwrap();
+        marks.advance(root, 6, None).await.unwrap();
 
         for masks in [member.refresh(&[fork, root], limit, AncestorMarks::Fresh).await.unwrap(),
             member.remasked(&held, &before, limit).await.unwrap().unwrap()] {
@@ -2074,11 +2080,11 @@ mod tests {
             assert_eq!(masks.admitted_custody_edeps().max(), Some(800));
             assert_eq!(masks.custody_edep(*root.as_bytes(), 6), Some(800));
         }
-        marks.advance(root, MaskingMark { erase: Some(9) }).await.unwrap();
+        marks.advance(root, 9, None).await.unwrap();
         let current = member.refresh(&[fork, root], limit, AncestorMarks::Fresh).await.unwrap();
         assert!(current.closes(&prepared));
         assert_eq!(current.admitted_custody_edeps().max(), Some(901));
-        marks.advance(root, MaskingMark { erase: Some(10) }).await.unwrap();
+        marks.advance(root, 10, None).await.unwrap();
         assert!(member.refresh(&[fork, root], limit, AncestorMarks::Fresh).await.is_err());
     }
 
@@ -2115,7 +2121,7 @@ mod tests {
             }
         }
 
-        marks.advance(root, MaskingMark { erase: Some(6) }).await.unwrap();
+        marks.advance(root, 6, None).await.unwrap();
         assert!(own.refresh(&[root], limit, AncestorMarks::Fresh).await.unwrap().closes(&gone));
         MaskingMarkRegisters::new(marks.registers.objects()).lose("test", Db(root)).await.unwrap();
         assert_eq!(own.refresh(&[root], limit, AncestorMarks::Fresh).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
@@ -2135,7 +2141,7 @@ mod tests {
         let limit = 1024 * SUBJECT_BYTES;
         write(store.as_ref(), "test", root, 3, Timestamp(30), Timestamp(60), &[], &[], &[gone], &[], &[root, member], None, EraseInflight::default())
             .await.unwrap();
-        marks.advance(root, MaskingMark { erase: Some(3) }).await.unwrap();
+        marks.advance(root, 3, None).await.unwrap();
 
         let issuer = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), root, Some(marks.clone()));
         assert!(issuer.refresh(&[root], limit, AncestorMarks::Fresh).await.unwrap().unresolved().is_empty(), "the issuer owes no resolution");
@@ -2151,7 +2157,7 @@ mod tests {
             &[(*root.as_bytes(), 3)], &[member, grandchild], None, EraseInflight::default()).await.unwrap();
         let prepared = reader.refresh(&[member, root], limit, AncestorMarks::Fresh).await.unwrap();
         assert!(!prepared.resolved_by(root.into_bytes(), 3, Version(7)));
-        marks.advance(member, MaskingMark { erase: Some(7) }).await.unwrap();
+        marks.advance(member, 7, None).await.unwrap();
         let resolved = reader.refresh(&[member, root], limit, AncestorMarks::Fresh).await.unwrap();
         assert!(resolved.unresolved().is_empty(), "the member's own entry resolves the erase");
         assert!(!resolved.resolved_by(root.into_bytes(), 3, Version(6)));

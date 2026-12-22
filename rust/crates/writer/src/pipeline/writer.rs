@@ -3172,7 +3172,19 @@ impl Writes<'_> {
         let found = self.database.write_view()
             .durable_lookup(BTreeSet::new(), |state, set| state.anchored_tx_status(set, key, namespace, anchor, wanted)).await
             .map(|(receipt, _)| receipt);
-        Recorded::at(applied, found).answer(&current)?
+        let receipt = Recorded::at(applied, found).answer(&current)??;
+        self.tell(receipt).await
+    }
+
+    /// The receipt as a status may report it. One that names an erase waits until the erase reached its descendants: a
+    /// writer that stopped between the commit and the mark left that undone.
+    async fn tell(&mut self, receipt: Receipt) -> Result<Receipt> {
+        if !self.database.write_view().tells_of_own_erase(&receipt) { return Ok(receipt); }
+        if self.database.authority().is_ok() {
+            self.database.erasure_work().finish_owed_erasure().await.map_err(Anomaly::with_prior_use_unknown)?;
+        }
+        self.database.erasure().require_told(receipt.basis.position()).await?;
+        Ok(receipt)
     }
 
     pub async fn tx_status_scoped(
@@ -3190,6 +3202,7 @@ impl Writes<'_> {
     ) -> Result<Receipt> {
         let current = self.database.refresh_receipts().await?;
         let receipt = self.database.write_view().current_tx_status(key, scope).await?.answer(&current)??;
+        let receipt = self.tell(receipt).await?;
         self.database.write_view().project_receipt(receipt, scope).await.map(rtdb_tx::ledger::ProjectedReceipt::into_receipt)
     }
 
@@ -3644,7 +3657,17 @@ impl WriteView<'_> {
     ) -> Result<Option<Receipt>> {
         let applied = self.database.applied_prefix()?;
         let (found, _) = self.durable_lookup(BTreeSet::new(), |state, set| state.original_receipt(set, key, namespace, anchor)).await?;
-        Recorded::at(applied, found).answer(current)
+        let found = Recorded::at(applied, found).answer(current)?;
+        if let Some(receipt) = &found && self.tells_of_own_erase(receipt) {
+            self.database.erasure().require_told(receipt.basis.position()).await?;
+        }
+        Ok(found)
+    }
+
+    /// Whether the receipt says that an erase of this database's own log committed. One of a history before it was
+    /// inherited through a root.
+    fn tells_of_own_erase(&self, receipt: &Receipt) -> bool {
+        receipt.erasure.is_some() && receipt.basis.database_id() == self.database.options.database.into_bytes()
     }
 
     /// `TxStatus` from the durable summary under the principal's receipt namespace ([`inquiry::answer`]). A serving

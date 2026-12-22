@@ -8,6 +8,10 @@ use rtdb_unit_store::unit_store::UnitStore;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub mod decision;
+
+use decision::may_pass;
+
 /// `masking-mark/<domain>/<db>`: the newest position of a database's erase ledger, which a descendant reads
 /// in place of listing it. Its writer advances it before acknowledging the erase at that position, so
 /// a ledger listing that ends past the mark holds only what was never acknowledged.
@@ -106,14 +110,16 @@ impl<'a> MaskingMarkRegisters<'a> {
     }
 
     /// Advances `db`'s masking mark to at least `to`, by CAS from the mark as read; a mark already there is left as it
-    /// is, so a mark never moves back. Refused past a closed mark.
-    pub async fn advance_masking_mark(&self, domain: &str, db: Db, to: MaskingMark) -> Result<()> {
+    /// is, so a mark never moves back. Refused past a closed mark, and where the mark has not reached `after`, the erase
+    /// before `to`: its entry may be missing, and a mark over it would hide that from every descendant ([`may_pass`]).
+    pub async fn advance_masking_mark(&self, domain: &str, db: Db, to: u64, after: Option<u64>) -> Result<()> {
         let key = Self::masking_mark_key(domain, db)?;
         for _ in 0..16 {
             let observed = read::<MarkRegister>(self.store, &key).await?;
             let (erase, is_closed) = observed.as_ref().map_or((None, false), |observed| (observed.value.erase, observed.value.closed));
-            let raised = crate::mark_step::raised(erase, is_closed, to.erase).ok_or_else(|| closed(db))?;
+            let raised = crate::mark_step::raised(erase, is_closed, Some(to)).ok_or_else(|| closed(db))?;
             if observed.is_some() && raised == erase { return Ok(()) }
+            if !may_pass(erase, after) { return Err(skipped(db, to, after)); }
             let register = MarkRegister { erase: raised, closed: is_closed };
             if cas(self.store, &key, observed.as_ref().map(|observed| &observed.tag), &register).await?.applied().is_some() { return Ok(()) }
         }
@@ -123,6 +129,11 @@ impl<'a> MaskingMarkRegisters<'a> {
 
 fn closed(db: Db) -> Anomaly {
     Anomaly::from_code(crate::errors::MASKING_MARK_CLOSED, format!("{db} has ended, so its erase can no longer be published"))
+}
+
+fn skipped(db: Db, to: u64, after: Option<u64>) -> Anomaly {
+    Anomaly::from_code(crate::errors::ERASE_LEDGER,
+        format!("The erase of {db} at {to} cannot be published before the one at {}", after.unwrap_or_default()))
 }
 
 fn contended(key: &str) -> Anomaly {
@@ -172,7 +183,7 @@ mod tests {
         let old = serde_json::json!({"erase": 7, "publisher_marks": {"inherited": null, "through": {"1": 7}}});
         assert!(cas(registers.objects(), &key, None, &old).await.unwrap().applied().is_some());
         assert!(marks.masking_mark("blue", db).await.is_err());
-        assert!(marks.advance_masking_mark("blue", db, MaskingMark { erase: Some(8) }).await.is_err());
+        assert!(marks.advance_masking_mark("blue", db, 8, None).await.is_err());
         assert_eq!(read::<serde_json::Value>(registers.objects(), &key).await.unwrap().unwrap().value, old);
     }
 
@@ -183,12 +194,12 @@ mod tests {
         let registers = Registers::in_memory();
         let marks = MaskingMarkRegisters::new(registers.objects());
         let db = Db(Uuid::from_u128(3));
-        marks.advance_masking_mark("blue", db, MaskingMark { erase: Some(7) }).await.unwrap();
+        marks.advance_masking_mark("blue", db, 7, None).await.unwrap();
         assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), Some(7));
-        assert_eq!(marks.advance_masking_mark("blue", db, MaskingMark { erase: Some(8) }).await.unwrap_err().code,
+        assert_eq!(marks.advance_masking_mark("blue", db, 8, None).await.unwrap_err().code,
             crate::errors::MASKING_MARK_CLOSED);
         assert_eq!(marks.open_masking_mark("blue", db).await.unwrap_err().code, crate::errors::MASKING_MARK_CLOSED);
-        marks.advance_masking_mark("blue", db, MaskingMark { erase: Some(7) }).await.unwrap();
+        marks.advance_masking_mark("blue", db, 7, None).await.unwrap();
         assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), Some(7));
         assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(7) });
     }
@@ -200,7 +211,7 @@ mod tests {
         let db = Db(Uuid::from_u128(4));
         assert_eq!(marks.close_database("blue", db).await.unwrap().erase(), None);
         assert_eq!(marks.open_masking_mark("blue", db).await.unwrap_err().code, crate::errors::MASKING_MARK_CLOSED);
-        assert_eq!(marks.advance_masking_mark("blue", db, MaskingMark { erase: Some(1) }).await.unwrap_err().code,
+        assert_eq!(marks.advance_masking_mark("blue", db, 1, None).await.unwrap_err().code,
             crate::errors::MASKING_MARK_CLOSED);
     }
 
@@ -210,10 +221,25 @@ mod tests {
         let marks = MaskingMarkRegisters::new(registers.objects());
         let db = Db(uuid::Uuid::from_u128(1));
         assert_eq!(marks.masking_mark("blue", db).await.unwrap(), None);
-        marks.advance_masking_mark("blue", db, MaskingMark { erase: Some(7) }).await.unwrap();
-        marks.advance_masking_mark("blue", db, MaskingMark { erase: Some(3) }).await.unwrap();
+        marks.advance_masking_mark("blue", db, 7, None).await.unwrap();
+        marks.advance_masking_mark("blue", db, 3, None).await.unwrap();
         let observed = marks.masking_mark("blue", db).await.unwrap().unwrap().value;
         assert_eq!(observed, MaskingMark { erase: Some(7) });
         assert_eq!(serde_json::to_value(observed).unwrap(), serde_json::json!({"erase": 7}));
+    }
+
+    /// The history a raise without the predecessor gets wrong: the erase at 5 has no entry yet, the one at 7 is published,
+    /// and a descendant that reads the mark at 7 never learns of 5.
+    #[tokio::test]
+    async fn a_mark_waits_for_the_erase_before_it() {
+        let registers = Registers::in_memory();
+        let marks = MaskingMarkRegisters::new(registers.objects());
+        let db = Db(Uuid::from_u128(5));
+        marks.advance_masking_mark("blue", db, 3, None).await.unwrap();
+        assert_eq!(marks.advance_masking_mark("blue", db, 7, Some(5)).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
+        assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(3) });
+        marks.advance_masking_mark("blue", db, 5, Some(3)).await.unwrap();
+        marks.advance_masking_mark("blue", db, 7, Some(5)).await.unwrap();
+        assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(7) });
     }
 }
