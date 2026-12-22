@@ -11,7 +11,7 @@ use rtdb_keys::{keyrings::LineageSecrets as KeyHomeSecrets, names::LineageId};
 use rtdb_blob::error::Error as StorageError;
 use rtdb_unit_store::passthrough::{Passthrough, Register};
 use rtdb_blob::key::ObjectKey;
-use {rtdb_value::error::{Anomaly, Result}, rtdb_keys::lineage::{LineageSecret, LineageSecrets}, rtdb_budget::lru::Lru};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_keys::lineage::{LineageSecret, LineageSecrets}, rtdb_budget::lru::Lru};
 use uuid::Uuid;
 
 
@@ -71,14 +71,107 @@ pub async fn write_birth(store: &UnitStore, database: Uuid, parent: Uuid) -> Res
     write_family(store, database, birth).await
 }
 
+/// The lost region that a regional import took a fork family from. Its files, staged parts, log and keys lie outside this
+/// storage domain, so nothing here can show that a row of the family is gone from there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplacedRegion {
+    region: String,
+    since: Timestamp,
+}
+
+impl ReplacedRegion {
+    /// `since` is the time of the certified cut the family was imported at: the last time the region is known to have
+    /// answered.
+    pub fn new(region: &str, since: Timestamp) -> Result<Self> {
+        if region.is_empty() {
+            return Err(Anomaly::from_code(crate::errors::BIRTH_RECORD, "A replaced region requires its name"));
+        }
+        Ok(Self { region: region.to_owned(), since })
+    }
+
+    pub fn region(&self) -> &str { &self.region }
+    pub fn since(&self) -> Timestamp { self.since }
+
+    fn encode(&self) -> Vec<u8> { [&self.since.0.to_be_bytes()[..], self.region.as_bytes()].concat() }
+
+    fn decode(body: &[u8]) -> Option<Self> {
+        let (since, region) = body.split_first_chunk::<8>()?;
+        Self::new(std::str::from_utf8(region).ok()?, Timestamp(i64::from_be_bytes(*since))).ok()
+    }
+}
+
+const REPLACED_FORMAT: u8 = 1;
+
+fn replaced_record(founder: Uuid) -> Result<Passthrough> {
+    Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/replaced-region", founder.simple()))?)
+}
+
+async fn read_replaced(store: &UnitStore, founder: Uuid) -> Result<Option<ReplacedRegion>> {
+    match store.read_object(replaced_record(founder)?.key(), ObjectRead::Fresh).await {
+        Ok(bytes) => {
+            let body = unframed(&bytes, REPLACED_FORMAT, crate::errors::BIRTH_RECORD_FORMAT, "A replaced region record")?;
+            ReplacedRegion::decode(body).map(Some).ok_or_else(|| Anomaly::from_code(crate::errors::BIRTH_RECORD,
+                format!("The replaced region record of the fork family of {founder} is malformed")))
+        }
+        Err(StorageError::MissingObject(_)) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// The lost region the fork family of `database` was imported from, or `None` for a family founded in this storage
+/// domain. The record is written before the first birth of the family here and never removed, so every member finds it.
+/// A replacement without it is refused, and never reads as a family that was always here.
+pub async fn replaced_region(store: &UnitStore, database: Uuid) -> Result<Option<ReplacedRegion>> {
+    let founder = lineage_of(store, database).await?;
+    let replaced = read_replaced(store, founder).await?;
+    if replaced.is_none() && origin(store, database).await? == Some(Origin::Abroad) {
+        return Err(unnamed_region(database));
+    }
+    Ok(replaced)
+}
+
+fn unnamed_region(database: Uuid) -> Anomaly {
+    Anomaly::from_code(crate::errors::BIRTH_RECORD,
+        format!("{database} inherits a fork family founded in another Cell, and no record names the region it was imported from"))
+}
+
 /// Records `database` as a member of the fork family `founder` founded in another Cell: a regional replacement that
-/// inherits its lost source's lineage, whose founder was never born in this storage domain. A retry finds the same record.
-pub async fn inherit_birth(store: &UnitStore, database: Uuid, founder: Uuid) -> Result<()> {
+/// inherits its lost source's lineage, whose founder was never born in this storage domain. The region the family was
+/// taken from is recorded first. A retry finds the same records, and a second database of the family keeps the region and
+/// time of the first; a family is not imported here from two regions.
+pub async fn inherit_birth(store: &UnitStore, database: Uuid, founder: Uuid, replaced: &ReplacedRegion) -> Result<()> {
+    require_foreign(store, database, founder).await?;
+    match replaced_record(founder)?.write(store, framed(REPLACED_FORMAT, &replaced.encode())).await {
+        Ok(_) => {}
+        Err(StorageError::ConflictingObject(_)) => {
+            if read_replaced(store, founder).await?.is_none_or(|held| held.region != replaced.region) {
+                return Err(Anomaly::from_code(crate::errors::BIRTH_RECORD,
+                    format!("The fork family of {founder} was already imported from another region")));
+            }
+        }
+        Err(error) => return Err(error.into()),
+    }
+    write_family(store, database, FamilyBirth::Root(founder)).await
+}
+
+/// Records `database` in an imported family that this storage domain already holds: an import whose birth is retried, or
+/// the successor of a replacement that never flushed.
+pub async fn rejoin_birth(store: &UnitStore, database: Uuid, founder: Uuid) -> Result<()> {
+    require_foreign(store, database, founder).await?;
+    if read_replaced(store, founder).await?.is_none() { return Err(unnamed_region(database)); }
+    write_family(store, database, FamilyBirth::Root(founder)).await
+}
+
+async fn require_foreign(store: &UnitStore, database: Uuid, founder: Uuid) -> Result<()> {
     if database == founder || has_birth(store, founder).await? {
         return Err(Anomaly::from_code(crate::errors::BIRTH_RECORD,
             format!("{database} can inherit only a fork family founded outside this storage domain")));
     }
-    write_family(store, database, FamilyBirth::Root(founder)).await
+    // Before any write, so that a refused import leaves no region on a family that may still be founded here.
+    if read_birth(store, database).await?.is_some_and(|birth| birth.founder() != founder) {
+        return Err(Anomaly::from_code(crate::errors::BIRTH_RECORD, format!("{database} was already born into another fork family")));
+    }
+    Ok(())
 }
 
 /// The founder of the fork family `database` roots in this storage domain.
@@ -426,19 +519,47 @@ mod tests {
     #[tokio::test]
     async fn a_replacement_inherits_a_family_founded_elsewhere_and_roots_it_here() {
         let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
-        inherit_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
-        inherit_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
+        let east = ReplacedRegion::new("east", Timestamp(17)).unwrap();
+        assert!(ReplacedRegion::new("", Timestamp(17)).is_err());
+        assert_eq!(rejoin_birth(store.as_ref(), CHILD, ROOT).await.unwrap_err().code.name, "rtdb/birth-record",
+            "no birth of an imported family precedes the record of its region");
+        assert!(!has_birth(store.as_ref(), CHILD).await.unwrap());
+        inherit_birth(store.as_ref(), CHILD, ROOT, &east).await.unwrap();
+        inherit_birth(store.as_ref(), CHILD, ROOT, &east).await.unwrap();
+        rejoin_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
         write_birth(store.as_ref(), GRANDCHILD, CHILD).await.unwrap();
         assert_eq!(lineage_of(store.as_ref(), GRANDCHILD).await.unwrap(), ROOT);
         assert_eq!(family_root(store.as_ref(), CHILD).await.unwrap(), Some(ROOT));
         assert_eq!(family_root(store.as_ref(), GRANDCHILD).await.unwrap(), None);
-        assert_eq!(inherit_birth(store.as_ref(), CHILD, OTHER).await.unwrap_err().code.name, "rtdb/birth-record");
-        assert_eq!(inherit_birth(store.as_ref(), ROOT, ROOT).await.unwrap_err().code.name, "rtdb/birth-record");
+        assert_eq!(inherit_birth(store.as_ref(), CHILD, OTHER, &east).await.unwrap_err().code.name, "rtdb/birth-record");
+        assert_eq!(inherit_birth(store.as_ref(), ROOT, ROOT, &east).await.unwrap_err().code.name, "rtdb/birth-record");
 
         write_birth(store.as_ref(), OTHER, OTHER).await.unwrap();
+        assert_eq!(replaced_region(store.as_ref(), OTHER).await.unwrap(), None, "a refused import marks no family");
         assert_eq!(family_root(store.as_ref(), OTHER).await.unwrap(), Some(OTHER));
-        assert_eq!(inherit_birth(store.as_ref(), Uuid::from_u128(5), OTHER).await.unwrap_err().code.name, "rtdb/birth-record",
+        assert_eq!(inherit_birth(store.as_ref(), Uuid::from_u128(5), OTHER, &east).await.unwrap_err().code.name, "rtdb/birth-record",
             "a family born here is joined by a fork, never inherited");
+    }
+
+    #[tokio::test]
+    async fn every_member_of_an_imported_family_names_the_region_it_was_taken_from() {
+        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
+        let store = store.as_ref();
+        let sibling = Uuid::from_u128(5);
+        let at = |region, micros| ReplacedRegion::new(region, Timestamp(micros)).unwrap();
+        inherit_birth(store, CHILD, ROOT, &at("east", 17)).await.unwrap();
+        write_birth(store, GRANDCHILD, CHILD).await.unwrap();
+        inherit_birth(store, sibling, ROOT, &at("east", 19)).await.unwrap();
+        for member in [CHILD, GRANDCHILD, sibling] {
+            assert_eq!(replaced_region(store, member).await.unwrap(), Some(at("east", 17)));
+        }
+        assert_eq!(inherit_birth(store, Uuid::from_u128(6), ROOT, &at("west", 17)).await.unwrap_err().code.name, "rtdb/birth-record");
+
+        write_birth(store, OTHER, OTHER).await.unwrap();
+        assert_eq!(replaced_region(store, OTHER).await.unwrap(), None);
+        rtdb_unit_store::passthrough::delete_missing_ok(store, replaced_record(ROOT).unwrap().key()).await.unwrap();
+        assert_eq!(replaced_region(store, CHILD).await.unwrap_err().code.name, "rtdb/birth-record",
+            "a replacement whose region is not recorded never reads as a local family");
     }
 
     #[tokio::test]

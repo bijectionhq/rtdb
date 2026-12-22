@@ -715,10 +715,14 @@ invariant DisposalKeepsOwedErases {
 }
 
 invariant ReplacedRegionIsOutstanding {
-    -- An obligation of regional recovery (RG-833). RecoveryActivation refuses every regional replacement until it is met.
+    -- An obligation of regional recovery (RG-833).
     -- A replacement reads only its own storage domain, so its passes prove nothing about the replaced source's files, staged parts, log and keys, which stay under live source keys.
     -- So an erase the source owed at the certified cut, or one ordered later in the replacement, is not purged while the source region has no recorded destruction of those bytes. Its status stays pending and names the region.
+    -- An import records the region for the whole fork family before the family's first birth here. While that record stands no erase of the family is purged, also not one of rows written later: nothing here tells which rows the source also holds.
+    -- The status names the region only once this storage domain owes nothing, with the time of the certified cut.
+    -- Lean: RTDB.Erase.ReplacedRegion. Rust: erasure settlement/source_region.rs and lineage_secrets.rs (inherit_birth, replaced_region).
     -- The source's own collector discharges it once the region answers. A region that never returns is discharged by an operator, who destroys its domain key replica and buckets and records that as a signed receipt.
+    -- Neither discharge is built, so the state does not end. RecoveryActivation refuses every regional replacement until one is.
     for replacement in RegionalReplacements:
         for erase in replacement.erases_reaching(replacement.source):
             not erase.purged or replacement.source.destruction_recorded_for(erase)

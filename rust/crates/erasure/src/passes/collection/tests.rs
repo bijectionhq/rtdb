@@ -2414,6 +2414,46 @@ mod erase_retirement {
         assert!(run().run_erasures(DATABASE).await.unwrap().is_empty());
     }
 
+    /// `ReplacedRegionIsOutstanding`. Control: the same evidence purges the erase of a family founded here.
+    #[tokio::test]
+    async fn an_erase_of_an_imported_family_names_the_lost_region_and_never_reads_as_purged() {
+        use crate::settlement::ErasureRecords;
+        use rtdb_typed::purge::ErasureState;
+
+        for imported in [false, true] {
+            let (cell, ledger, writer) = retirement_fixture();
+            if imported {
+                let region = lineage_secrets::ReplacedRegion::new("east", Timestamp(17)).unwrap();
+                lineage_secrets::inherit_birth(&cell.store, DATABASE, Uuid::from_u128(0xf0), &region).await.unwrap();
+            } else {
+                lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+            }
+            ledger.write(&writer, OwedEntry {
+                erase_ordinals: Default::default(), position: 8, t_e: ERASED, erase_by: ERASE_BY,
+                erased: &[], versions: &[], places: &BTreeSet::new(), units: &[], resolves: &[], scope: vec![DATABASE],
+                inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
+            }).await.unwrap();
+            ledger.publish_and_mark(8, None, ERASED, &BTreeSet::new()).await.unwrap();
+            let records = ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks());
+            let committed = records.committed(8).await.unwrap().unwrap();
+            let erased = Cut::new(DATABASE.into_bytes(), 8);
+            let owed = records.state(erased, &committed, None, |_| 0).await.unwrap();
+            let ErasureState::Pending { replica_unavailable_regions, .. } = owed else { panic!("nothing is destroyed yet") };
+            assert!(replica_unavailable_regions.is_empty(), "the region is named only once this storage domain owes nothing");
+
+            let _ = observed_receipt(&cell, 8).await;
+            let state = records.state(erased, &committed, None, |_| 0).await.unwrap();
+            assert_eq!(records.purge_landed(8).await.unwrap(), !imported);
+            if !imported {
+                assert!(matches!(state, ErasureState::Purged { .. }));
+                continue;
+            }
+            assert!(!records.archive_settled(8, &committed, &state, async { panic!("a pending erase has no receipt") }).await.unwrap());
+            let ErasureState::Pending { replica_unavailable_regions, .. } = state else { panic!("the lost region holds its copies") };
+            assert_eq!(replica_unavailable_regions, [("east".to_owned(), Timestamp(17))].into());
+        }
+    }
+
     #[tokio::test]
     async fn live_status_needs_the_committed_child_and_reports_the_captured_backup_count() {
         use crate::settlement::ErasureRecords;

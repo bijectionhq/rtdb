@@ -1,0 +1,9 @@
+[
+  {
+    "name": "lost_region_forgotten",
+    "file": "rust/crates/erasure/src/settlement/source_region.rs",
+    "find": "    settled_here && !replaced\n",
+    "replace": "    settled_here\n",
+    "theorem": "link_purges"
+  }
+]

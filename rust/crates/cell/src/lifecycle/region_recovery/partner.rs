@@ -26,7 +26,7 @@ use rtdb_keys::family_head::recovery::{
 };
 use logkeeper_contract::OnlineBounds;
 use rtdb_log::database_scope::PoolLog;
-use rtdb_lineage::lineage_secrets::{KeyHomeLineageSecrets, family_root, inherit_birth, lineage_of};
+use rtdb_lineage::lineage_secrets::{KeyHomeLineageSecrets, ReplacedRegion, family_root, inherit_birth, lineage_of};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -165,7 +165,7 @@ impl ReplacementPlane {
     /// Check the birth against its image, then inherit the family and bear the replacement. Nothing is written before
     /// the checks pass.
     pub async fn bear(&self, birth: ReplacementBirth<'_>) -> Result<PartnerBirth> {
-        let ReplacementBirth { source, replacement, point, binding, image, lineage } = &birth;
+        let ReplacementBirth { source, source_region, replacement, point, binding, image, lineage } = &birth;
         if image.database() != *source || replacement.is_nil() || replacement == source
             || point.filter.is_some() || point.cut.basis.database_id() != *source.as_bytes()
             || *binding != image.binding(binding.certificate_digest) || point.cut != binding.cut
@@ -185,8 +185,9 @@ impl ReplacementPlane {
             ImageAccess::Restricted { identities, ceilings } => Some(TenantAccess::restricted(identities, ceilings)),
         };
         let bound = binding.digest()?;
+        let replaced = ReplacedRegion::new(source_region, point.cut.system_time)?;
         self.families.adopt(lineage).await?;
-        inherit_birth(&self.units, *replacement, lineage.founder()).await?;
+        inherit_birth(&self.units, *replacement, lineage.founder(), &replaced).await?;
         let committed_birth_digest = self.root.bear(&birth).await?;
         self.require_inherited_lineage(*replacement, binding.lineage).await?;
         Ok(PartnerBirth {
@@ -402,6 +403,7 @@ impl PartnerRecovery {
         let (_, logical) = RecoveryImage::cut(&image);
         let born = self.plane.bear(ReplacementBirth {
             source: *source,
+            source_region: &cut.manifest().source_region,
             replacement: *replacement,
             point: ForkPoint { cut: logical, filter: None },
             binding,

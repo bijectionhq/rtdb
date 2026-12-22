@@ -1,0 +1,54 @@
+{
+  "summary": "When an erase is purged: every line settled in this storage domain, and the family not imported from a lost region, whose copies no pass here reads (RTDB Erase.ReplacedRegion).",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "source_region",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::source_region::purge_standing": "rust/crates/erasure/src/settlement/source_region.rs",
+    "proof::laws::an_imported_family_is_never_purged_here": "verification/verus/source_region/laws.rs",
+    "proof::laws::a_region_is_named_only_after_everything_here_settled": "verification/verus/source_region/laws.rs",
+    "proof::laws::a_local_family_is_purged_by_its_receipt": "verification/verus/source_region/laws.rs"
+  },
+  "controls": {
+    "the_lost_region_is_forgotten": {
+      "defect": "An erase of an imported family is purged while the lost region still holds its rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement/source_region.rs",
+          "find": "    } else if replaced {\n        PurgeStanding::SourceOutstanding",
+          "replace": "    } else if replaced {\n        PurgeStanding::Purged"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement/source_region.rs",
+          "function": "purge_standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owed_line_is_blamed_on_the_region": {
+      "defect": "A family with work left here names the lost region, as if this storage domain owed nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement/source_region.rs",
+          "find": "    if !settled_here {\n        PurgeStanding::Owed",
+          "replace": "    if !settled_here && !replaced {\n        PurgeStanding::Owed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement/source_region.rs",
+          "function": "purge_standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

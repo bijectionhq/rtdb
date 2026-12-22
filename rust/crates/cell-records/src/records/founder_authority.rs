@@ -793,7 +793,8 @@ mod tests {
             let cell = Cell::new("c1");
             let pool = Pool::new("partner");
             let domain = rtdb_unit_store::memory::units();
-            lineage_secrets::inherit_birth(&domain, replacement.0, founder.0).await.unwrap();
+            let region = lineage_secrets::ReplacedRegion::new("east", rtdb_value::timestamp::Timestamp(17)).unwrap();
+            lineage_secrets::inherit_birth(&domain, replacement.0, founder.0, &region).await.unwrap();
             let mut birth = crate::records::NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
             birth.succeeds = Some(Db(Uuid::from_u128(1)));
             records.create_named(&cell, replacement, &birth).await.unwrap();

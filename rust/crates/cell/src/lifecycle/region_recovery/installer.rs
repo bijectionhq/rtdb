@@ -42,6 +42,8 @@ pub trait ReplacementHistory: Send + Sync {
 /// One birth in the designated recovery node's storage plane.
 pub struct ReplacementBirth<'a> {
     pub source: Uuid,
+    /// The region of the certified Cell manifest, whose own copies of the family no pass of this Cell can reach.
+    pub source_region: &'a str,
     pub replacement: Uuid,
     /// The certified logical cut of the lost database, which the replacement's history begins from.
     pub point: ForkPoint,

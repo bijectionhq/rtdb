@@ -4,6 +4,9 @@
 //! An erase is pending until it is purged in every region and in every database it reached, and then purged with the
 //! receipt's evidence: the router retirements and kept totals it lists and the evidence of every member's purge.
 //! A durable staging hold has its own refusal; all other owed work leaves the erase pending.
+//! A family imported from a lost region stays pending and names that region ([`source_region`]).
+
+mod source_region;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,6 +23,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
+use self::source_region::{PurgeStanding, purge_standing};
 use crate::progress::{EraseEvidence, EraseProgressRecords, RewriteWork};
 use crate::receipt::{Discharge, FamilyReceipt, Owed, Position, settle};
 
@@ -91,6 +95,7 @@ impl<'a> ErasureRecords<'a> {
     /// The state of the committed erase at `erased`. It is purged only once every line of its receipt settled, and dated
     /// by the latest of them ([`rtdb_value::settle::record_at`]); until then it is pending.
     /// The erase's admission time and legal deadline are those its ledger entry recorded before the erase was acknowledged.
+    /// Of a family imported from a lost region it says pending and names the region once everything here is destroyed.
     /// `held` is the count of `sys.held` copies the erase's batch made, where that batch is still retained, and `backups`
     /// counts the history pins taken before a time.
     pub async fn state(
@@ -143,10 +148,18 @@ impl<'a> ErasureRecords<'a> {
         }.evidence();
         // The record that waits for its evidence: a line that is pending, or settled without a recorded time, keeps the
         // erase pending, and the receipt is dated by its latest line, never before one.
-        let Some(observed) = evidence.record_at() else {
-            return Ok(ErasureState::Pending { erased, target, erase_by, family_masked, replica_unavailable_regions: Default::default() });
-        };
-        Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence })
+        let settled = evidence.record_at();
+        let replaced = rtdb_lineage::lineage_secrets::replaced_region(self.store, self.issuer).await?;
+        match (purge_standing(settled.is_some(), replaced.is_some()), settled) {
+            (PurgeStanding::Purged, Some(observed)) => Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence }),
+            (standing, _) => {
+                let outstanding = replaced.filter(|_| standing == PurgeStanding::SourceOutstanding);
+                Ok(ErasureState::Pending {
+                    erased, target, erase_by, family_masked,
+                    replica_unavailable_regions: outstanding.map(|lost| (lost.region().to_owned(), lost.since())).into_iter().collect(),
+                })
+            }
+        }
     }
 
     /// Either the armed worker or this caller can complete publication of the exact proposal.

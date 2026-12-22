@@ -3739,7 +3739,8 @@ async fn disposing_an_inherited_family_root_retires_the_adopted_lineage_key() {
     // is re-recorded into the inherited family before anything is sealed under it, as `ImportedHistory::bear` records it.
     lineage_secrets::forget_birth(store, CHILD).await.unwrap();
     families.adopt(&LineageKey::new(FOUNDER, Key32::new([6; 32]))).await.unwrap();
-    lineage_secrets::inherit_birth(store, CHILD, FOUNDER).await.unwrap();
+    let region = lineage_secrets::ReplacedRegion::new("east", Timestamp(10)).unwrap();
+    lineage_secrets::inherit_birth(store, CHILD, FOUNDER, &region).await.unwrap();
     assert_eq!(lineage_secrets::family_root(store, CHILD).await.unwrap(), Some(FOUNDER));
     assert!(families.holds(FOUNDER).await.unwrap());
     assert!(!lineage_secrets::has_birth(store, FOUNDER).await.unwrap(), "the founder was never born in this domain");

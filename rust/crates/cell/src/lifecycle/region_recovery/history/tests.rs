@@ -160,7 +160,7 @@ impl PartnerNode for StagedNode {
     async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth> {
         let Staged { image, point, binding, lineage } = self.staged.lock().take().expect("a staged birth");
         self.plane.bear(ReplacementBirth {
-            source: request.source, replacement: request.replacement, point, binding, image: &image, lineage: &lineage,
+            source: request.source, source_region: "east", replacement: request.replacement, point, binding, image: &image, lineage: &lineage,
         }).await
     }
 }

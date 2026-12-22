@@ -1888,19 +1888,19 @@ pub async fn put_unflushed_loss_successor(
 
 /// Records `database`'s place in its fork family from the root it is born on, before that root or its head is
 /// written: a fork child's parent, `database` itself for one created empty, or the founder in another Cell a regional
-/// replacement inherits. A repeat is a completed retry.
+/// replacement inherits, whose import already recorded the region it came from. A repeat is a completed retry.
 async fn record_birth(store: &UnitStore, database: Uuid, root: &ColdRoot) -> Result<()> {
     let parent = match root {
         ColdRoot::Empty { lost: None, .. } => database,
         ColdRoot::Empty { lost: Some(lost), .. } => *lost,
         ColdRoot::Imported(ImportedRoot { lost: None, binding, .. }) => {
-            return rtdb_lineage::lineage_secrets::inherit_birth(store, database, binding.lineage).await;
+            return rtdb_lineage::lineage_secrets::rejoin_birth(store, database, binding.lineage).await;
         }
         ColdRoot::Imported(ImportedRoot { lost: Some(lost), binding, .. }) => {
             if rtdb_lineage::lineage_secrets::lineage_of(store, *lost).await? != binding.lineage {
                 return Err(malformed("an imported loss successor names another fork family than its predecessor"));
             }
-            return rtdb_lineage::lineage_secrets::inherit_birth(store, database, binding.lineage).await;
+            return rtdb_lineage::lineage_secrets::rejoin_birth(store, database, binding.lineage).await;
         }
         ColdRoot::Fork(fork) => fork.parent,
         ColdRoot::Root(_) => {
@@ -3028,6 +3028,7 @@ pub(crate) mod tests {
 
             let low_imported = ImportedRoot { witnessed_floor: Some(Timestamp(10)), ..imported() };
             let low_imp_birth = ColdImage::of(&ColdRoot::Imported(low_imported.clone()), RootBasis::Empty).unwrap();
+            inherit(store.as_ref(), REPLACEMENT).await;
             put_birth_root(store.as_ref(), REPLACEMENT, &low_imp_birth, None).await.unwrap();
             let (imp_succ_cold, _) = put_unflushed_loss_successor(store.as_ref(), REPLACEMENT, imp_succ, witnessed, None).await.unwrap();
             let ColdRoot::Imported(succ_imp) = imp_succ_cold.decode().unwrap() else { unreachable!() };
@@ -3055,6 +3056,12 @@ pub(crate) mod tests {
     const REPLACEMENT: Uuid = Uuid::from_u128(0x53);
 
     /// A regional replacement's imported birth root at the certified cut version 9, time 17.
+    /// The import records the region before it stores the root.
+    async fn inherit(store: &UnitStore, replacement: Uuid) {
+        let region = rtdb_lineage::lineage_secrets::ReplacedRegion::new("east", Timestamp(17)).unwrap();
+        rtdb_lineage::lineage_secrets::inherit_birth(store, replacement, FOUNDER, &region).await.unwrap();
+    }
+
     fn imported() -> ImportedRoot {
         let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(*SOURCE.as_bytes(), 9), system_time: Timestamp(17) };
         let binding = ImageBinding {
@@ -3211,6 +3218,8 @@ pub(crate) mod tests {
     async fn an_imported_birth_joins_the_inherited_family_and_a_repeat_is_a_retry() {
         let store = rtdb_unit_store::memory::units();
         let cold = ColdImage::of(&ColdRoot::Imported(imported()), RootBasis::Empty).unwrap();
+        assert!(put_birth_root(&store, REPLACEMENT, &cold, None).await.is_err(), "the region it was taken from is recorded first");
+        inherit(&store, REPLACEMENT).await;
         put_birth_root(&store, REPLACEMENT, &cold, None).await.unwrap();
         put_birth_root(&store, REPLACEMENT, &cold, None).await.unwrap();
         assert_eq!(rtdb_lineage::lineage_secrets::lineage_of(&store, REPLACEMENT).await.unwrap(), FOUNDER);

@@ -218,13 +218,14 @@ mod tests {
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let lineage = LineageKey::new(SOURCE, rtdb_keys::keyrings::Key32::new([6; 32]));
         cell.storage().units().keys().lineages().adopt_recovered(&lineage).await.unwrap();
-        rtdb_lineage::lineage_secrets::inherit_birth(cell.store().as_ref(), REPLACEMENT, SOURCE).await.unwrap();
+        let region = rtdb_lineage::lineage_secrets::ReplacedRegion::new("east", image.cut().1.system_time).unwrap();
+        rtdb_lineage::lineage_secrets::inherit_birth(cell.store().as_ref(), REPLACEMENT, SOURCE, &region).await.unwrap();
         let roots = ImportedRoots::new(Cell::new("cell"), Arc::new(Databases {
             opener: cell.storage().clone(), collection: Arc::clone(cell.collection()), jobs: Arc::clone(cell.logs().jobs()),
         }), cell.logs().observer_pool());
         let binding = image.binding([9; 32]);
         let birth = |replacement| ReplacementBirth {
-            source: SOURCE, replacement, point: ForkPoint { cut: image.cut().1, filter: None }, binding,
+            source: SOURCE, source_region: "east", replacement, point: ForkPoint { cut: image.cut().1, filter: None }, binding,
             image: &image, lineage: &lineage,
         };
 

@@ -287,6 +287,24 @@ For a pure Parquet output, `cold_object_scope` combines the compartment digest a
 A sibling output with the same unit has its own scope, so a compartment label alone cannot retire its key.
 `CompartmentKeyScope::is_compartment_key_retired_in_all_regions` settles the keyring through `UnitKeyrings::settle` and returns `true` only on `KeyringRegions::Retired` (failing closed `false` for `Live`, `Behind`, or `Absent`), and `is_generation_retired_in_all_regions` similarly requires `replica_in_step` and `GenerationState::Destroyed` across both key buckets.
 
+### What a region recovery promises
+
+- A replacement holds every commit of its source at or below the certified cut, and none above it. The cuts of one Cell belong to one barrier.
+- A commit above the cut is lost, also one that was acknowledged. An acknowledgement waits for the keepers of the serving region and never for the partner region.
+  No number bounds how far the newest certificate lies behind the head. Its age is what `ServingScope` and `ConfirmScopes` show.
+- A caller learns before a loss what would survive it: `recovery_coverage` names the covered position and version. An effect outside the database must wait until its cause is covered.
+- A caller learns after a loss what did not survive: the replacement is another database in another Cell, and its signed birth names the source and the certified cut. A commit of the source with a later version is not in it.
+  The old Cell's address never leads to the replacement, so no caller reads a shorter history without knowing it.
+- The old region gets no second writer. The committed fence retires the source Cell's writer generation for good, in a witness that a majority of three regions keeps. An enrolled writer reads it before each send and again before each acknowledgement, so a commit that lands after the fence is never acknowledged.
+- The old region still holds rows that the replacement erases later, under live keys. `inherit_birth` records that region for the whole fork family before the family's first birth here, and `replaced_region` reads it for every member.
+  `rtdb_erasure` `settlement/source_region.rs` then keeps each erase of the family pending. Once this storage domain owes nothing, the status names the region with the time of the certified cut (`ErasePending.replica_unavailable` on the wire).
+
+Not built, and each blocks the activation of regional recovery:
+
+- Nothing ends that pending state. It needs a signed receipt of an operator who destroyed the source's key replica and buckets, or the source's own collector discharging the erase once its region answers. There is no such request, record or check, and the replacement's erase is never sent to the source.
+- A source that returns stops writing and does not stop reading. `StoreAdmission` holds the enrollment for writes only, so a node of the old Cell still answers a read of the old database, also of a row erased since in the replacement.
+- An image does not carry the region that its own source was imported from. After a second loss the status names the last region only.
+
 ### What a rebuilt cell receives
 
 A region loss is a Control-declared event; RTDB decides nothing about it.
@@ -341,7 +359,7 @@ An additional committed erase at the same source cut prevents reuse of an earlie
 It refuses a ledger and an image or point that disagrees with the source, takes the replacement's tenant access only from the checked image renamed into its own realm, and records each birth once in the `region-import` registers, so an exact retry returns the first committed digest and any other cut or birth facts are fenced.
 A replacement inherits its source's fork family, as an in-Cell loss successor or fork does: identities and credentials are the replacement Cell's own, but data keys follow the family.
 The import opens the family's lineage key through `RecoveryAuthority::inherited_lineage` (the witness authority's `source_lineage`, given only behind a settled writer fence, a live reader grant and a live bucket), and `ImportedHistory` refuses a key for any founder but the certified bucket's.
-Before the storage plane bears the replacement, `KeyHomeLineageSecrets::adopt` wraps the key under this Cell's own KMS in its key home (a retry finds the same key; another key or a retired family is refused), and `inherit_birth` records the replacement as a member of the family whose founder was never born here.
+Before the storage plane bears the replacement, `KeyHomeLineageSecrets::adopt` wraps the key under this Cell's own KMS in its key home (a retry finds the same key; another key or a retired family is refused), and `inherit_birth` records the region the family was taken from, then the replacement as a member of the family whose founder was never born here.
 That replacement is the family's root in this domain (`family_root`), so disposing it destroys the adopted key and its hold-fence slot like any founder's, and erasure reaches every keyring of the family here.
 After the storage plane bears the replacement, `ImportedHistory` requires its lineage to be the certified founder's, held in this Cell's key home; no source bucket key generation or credential reaches the replacement.
 `admit` records the replacement as succeeding its source (`NamedRecord::succeeds`), so it inherits its family founder as a loss successor does.
@@ -379,7 +397,7 @@ An in-Cell loss successor of a replacement that never flushed inherits its impor
 Exporting a replacement's image before its first root of its own stays refused, as for any database.
 An in-Cell loss succession authenticates its own birth with the existing signed Logkeeper birth frame.
 The source Cell's recovery key bucket and domain-key replica continue to settle source erasures until retirement.
-No function drives that retirement yet: the replacement's erase plan reads its own storage domain, so nothing makes the source's own files and staged parts unreadable after a regional replacement (VERIFY-DEBT.md).
+No function drives that retirement yet: the replacement's erase plan reads its own storage domain, so nothing makes the source's own files and staged parts unreadable after a regional replacement, and every erase of the family stays pending ([above](#what-a-region-recovery-promises)).
 
 `KeyHomeRecoveryKeys` (`rtdb-keys` `family_head/recovery/witness/authority.rs`) is the production `RecoveryKeys`: the storage domain's `BucketKeyService` and lineage keys as opened in one region, whose primary medium is that region's key bucket under the domain key's regional replica.
 It opens only its own domain's buckets and only their two regional generations, never the escrow, and derives the bucket key from that generation's master bound to the exact bucket (`BucketKeyService::derived_key`), never the master itself.
