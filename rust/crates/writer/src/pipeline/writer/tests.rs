@@ -163,7 +163,7 @@ async fn confirm_cut_accepts_a_segment_this_writer_rolled_off_in_place() {
     assert!(seat.writer.owns_segment(old_segment));
 
     let confirmed = database.seat_lifecycle().confirm_cut(rolled_cut).await.unwrap();
-    assert_eq!(confirmed, old_head);
+    assert_eq!(confirmed.through(), old_head.0);
     assert!(database.seat.phase.serving().is_some(), "rolling off its own segment must not withdraw the writer");
 }
 

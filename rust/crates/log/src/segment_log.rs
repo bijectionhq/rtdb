@@ -835,9 +835,12 @@ impl SegmentLog {
     }
 
     /// The head by the one reader rule, or `Fenced` once a successor holds the log.
-    pub async fn head(&self) -> SegmentLogResult<Lsn> {
+    pub async fn head(&self) -> SegmentLogResult<Lsn> { self.held_end().await.map(|end| Lsn(end.head())) }
+
+    /// The answer of the round that found the head on this seat's own segment.
+    pub async fn held_end(&self) -> SegmentLogResult<crate::ends::FreshEnd> {
         match self.fresh_head().await? {
-            FreshHead::Held { end, .. } => Ok(Lsn(end.head())),
+            FreshHead::Held { end, .. } => Ok(end),
             FreshHead::Fenced => Err(SegmentLogError::Fenced),
             FreshHead::Uncommitted => Err(SegmentLogError::Unavailable),
         }

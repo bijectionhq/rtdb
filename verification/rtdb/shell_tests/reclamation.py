@@ -748,8 +748,8 @@ class ReclamationShellTests(ShellCase):
         final_check = "if self.database.ledger_overtaken(descent, &planned).await? {"
         for law, original, replacements in (
             ("one confirmed head supplies the builder view and its planned ledger mark",
-             "Ok((head, database.erasure_reader.mark()))",
-             ("Ok((head, mark_after_build))",)),
+             "                    seat.confirmed_head(read)\n",
+             ("                    seat.confirmed_head(read).map(|(head, _)| (head, mark_after_build))\n",)),
             ("the final check reads the whole lineage including declared loss links",
              "let chain = self.chain_of(descent).await?;\n        rtdb_erase_ledger::erase_ledger::overtaken",
              ("let chain = [self.options.database];\n        rtdb_erase_ledger::erase_ledger::overtaken",)),

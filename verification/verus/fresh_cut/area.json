@@ -8,6 +8,8 @@
   "required_functions": {
     "proof::confirm_step::confirm": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
     "proof::confirm_step::leased": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+    "proof::confirm_step::ReadThrough::held_by": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+    "proof::laws::a_prefix_that_holds_the_read_holds_every_earlier_commit": "verification/verus/fresh_cut/laws.rs",
     "proof::laws::an_answer_holds_every_earlier_commit": "verification/verus/fresh_cut/laws.rs",
     "proof::laws::a_leased_answer_holds_every_earlier_commit": "verification/verus/fresh_cut/laws.rs",
     "proof::joining::join": "rust/crates/log/src/fresh/joining.rs",
@@ -19,8 +21,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
-          "find": "    if held { Some(applied) } else { None }\n",
-          "replace": "    Some(applied)\n"
+          "find": "    let Some(owned) = head else { return None };\n",
+          "replace": "    let Some(owned) = head else { return Some(ReadThrough { database, through: applied }) };\n"
         }
       ],
       "expect": [
@@ -37,7 +39,7 @@
         {
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
           "find": "            _ => Confirm::CatchUp,\n",
-          "replace": "            _ => Confirm::Answer,\n"
+          "replace": "            _ => Confirm::Answer(ReadThrough { database, through: target }),\n"
         }
       ],
       "expect": [
@@ -48,13 +50,30 @@
         }
       ]
     },
+    "a_read_outlives_its_prefix": {
+      "defect": "A prefix that no longer holds the confirmed head answers the read.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "        self.database.same(database) && self.through <= applied\n",
+          "replace": "        self.database.same(database)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "function": "held_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_replaced_writer_answers": {
       "defect": "A writer whose segment is no longer the head keeps answering.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
           "find": "        (Some(_), _) => Confirm::Superseded,\n",
-          "replace": "        (Some(_), _) => Confirm::Answer,\n"
+          "replace": "        (Some(_), _) => Confirm::Answer(ReadThrough { database, through: 0 }),\n"
         }
       ],
       "expect": [
@@ -71,7 +90,7 @@
         {
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
           "find": "            _ => Confirm::Parked,\n",
-          "replace": "            _ => Confirm::Answer,\n"
+          "replace": "            _ => Confirm::Answer(ReadThrough { database, through }),\n"
         }
       ],
       "expect": [

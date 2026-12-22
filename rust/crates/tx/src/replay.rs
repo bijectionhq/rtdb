@@ -27,7 +27,7 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::history::{KeptFork, Restore};
 use logkeeper_contract::Lsn;
-use rtdb_log::SegmentLogError;
+use rtdb_log::{ends::FreshEnd, SegmentLogError};
 use rtdb_history::lineage::{ForkCatalog, ForkedBirth};
 use rtdb_value::coord::WriterEpoch;
 use crate::transact::{EntryBatch, PreparedAppend, Receipt, ResolvedTransact, TransactState, TransactionRecord};
@@ -929,22 +929,23 @@ impl Committed {
             && !self.catalog_dirty_since_root() && self.since_root.metadata.is_none()
     }
 
-    /// Certify an unchanged complete prefix without moving it into replay.
-    pub async fn verify_unchanged_head(&self, db_log: &SegmentLog) -> Result<bool> {
+    /// Certify an unchanged complete prefix without moving it into replay. The answer is the round that found the head there.
+    pub async fn verify_unchanged_head(&self, db_log: &SegmentLog) -> Result<Option<FreshEnd>> {
         if self.tail.is_none() {
-            return Ok(false);
+            return Ok(None);
         }
-        let head = db_log.head().await.map_err(segment_log_error)?;
+        let end = db_log.held_end().await.map_err(segment_log_error)?;
+        let head = Lsn(end.head());
         match replay_order::resume(self.head.0, head.0, false) {
             replay_order::Resume::Regressed => return Err(log_head_regressed(head, self.head)),
             replay_order::Resume::Current => (),
-            replay_order::Resume::Verify | replay_order::Resume::Advance(_) => return Ok(false),
+            replay_order::Resume::Verify | replay_order::Resume::Advance(_) => return Ok(None),
         }
-        let Some(bytes) = db_log.unchanged_tail(self.head, self.log_floor).await? else { return Ok(false); };
+        let Some(bytes) = db_log.unchanged_tail(self.head, self.log_floor).await? else { return Ok(None); };
         if self.replayed_anchor(db_log, self.head, &bytes)?.is_none() {
             return Err(log_record_regressed(self.head));
         }
-        Ok(true)
+        Ok(Some(end))
     }
 
     /// Evidence of a journalled publication for promotion from a different opening.
@@ -1169,15 +1170,15 @@ impl Committed {
         Self::read_prefix(db_log, catalogs, receipt_retention, end, previous).await
     }
 
-    /// Reads the log to its end, and answers the end it read to. No other reading of the head says what the prefix holds.
+    /// Reads the log to its end, and answers the round that gave the end it read to. No other reading of the head says what the prefix holds.
     pub async fn read_head(
         db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, previous: Option<Self>,
-    ) -> std::result::Result<(Self, Lsn), ReplayError> {
-        let end = match db_log.head().await {
+    ) -> std::result::Result<(Self, FreshEnd), ReplayError> {
+        let end = match db_log.held_end().await {
             Ok(end) => end,
             Err(error) => return Err(ReplayError::failed(segment_log_error(error), previous)),
         };
-        Self::read_prefix(db_log, catalogs, receipt_retention, end, previous).await.map(|state| (state, end))
+        Self::read_prefix(db_log, catalogs, receipt_retention, Lsn(end.head()), previous).await.map(|state| (state, end))
     }
 
     /// Continues `previous` to `end`, or opens per §2.9 when there is none: the newest `RootPublish` at or below `end`, `BoundedCatalog::install` of its root, then the retained records above it.

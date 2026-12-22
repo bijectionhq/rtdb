@@ -220,7 +220,7 @@ impl LeasedRead {
     async fn execute(self, db: &mut WriterCore, status: &Observations) {
         match self {
             Self::Confirm(reply) => {
-                let result = db.seat_lifecycle().confirm_leased().await;
+                let result = db.seat_lifecycle().confirm_leased().await.map(|read| read.map(|read| Lsn(read.through())));
                 finish(db, status, reply, result);
             }
             Self::CertifyReadIndex { scope, reply } => {
@@ -229,9 +229,9 @@ impl LeasedRead {
             }
             Self::PlannedHead(reply) => {
                 let result = async {
-                    if db.seat_lifecycle().confirm_leased().await?.is_none() { return Ok(None) }
-                    let head = db.require_prefix()?.capture_basis(db.applied_head()?)?;
-                    Ok(Some((head, db.erasure_reader.mark())))
+                    let mut seat = db.seat_lifecycle();
+                    let Some(read) = seat.confirm_leased().await? else { return Ok(None) };
+                    seat.confirmed_head(read).map(Some)
                 }
                 .await;
                 finish(db, status, reply, result);
@@ -261,7 +261,7 @@ impl WriterControl {
             }
             Self::BaseTurns(reply) => finish(db, status, reply, db.local_turns()),
             Self::ConfirmRead { cut, reply } => {
-                let result = db.seat_lifecycle().confirm_cut(cut).await;
+                let result = db.seat_lifecycle().confirm_cut(cut).await.map(|read| Lsn(read.through()));
                 finish(db, status, reply, result);
             }
             Self::Leased(read) => read.execute(db, status).await,
@@ -275,9 +275,9 @@ impl WriterControl {
                     if !matches!(database.role(), Role::Writer(_)) {
                         return Err(no_writer());
                     }
-                    database.seat_lifecycle().confirm_cut(cut).await?;
-                    let head = database.require_prefix()?.capture_basis(database.applied_head()?)?;
-                    Ok((head, database.erasure_reader.mark()))
+                    let mut seat = database.seat_lifecycle();
+                    let read = seat.confirm_cut(cut).await?;
+                    seat.confirmed_head(read)
                 }
                 .await;
                 finish(database, status, reply, result);

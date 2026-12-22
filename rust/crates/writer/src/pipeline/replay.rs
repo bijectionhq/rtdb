@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use logkeeper_contract::{Head, Lsn};
-use rtdb_log::{DatabaseLog, segment_log::SegmentLog};
+use rtdb_log::{DatabaseLog, ends::FreshEnd, segment_log::SegmentLog};
 use rtdb_unit_store::{IoClass, ReadContext};
 use rtdb_tx::replay::{Committed, ReplayError, SegmentStart};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, ConflictKind, FaultKind, InterruptedKind, Kind, Result}};
@@ -73,7 +73,10 @@ impl WriterCore {
             return Ok(current);
         }
         let current = match self.replay(None).await {
-            Ok(end) => ReceiptsNow::of_log(end, self.prefix_at(self.require_prefix()?.head)),
+            Ok(end) => {
+                let prefix = self.prefix_at(self.require_prefix()?.head);
+                end.and_then(|end| ReceiptsNow::of_log(&end, prefix))
+            }
             Err(error) => {
                 let fenced = error.is(&Kind::Conflict(ConflictKind::Fenced));
                 let applied = self.seat.phase.prefix().map(|state| state.head.0);
@@ -135,16 +138,15 @@ impl WriterCore {
             };
             let serves = self.seat.phase.serves_now();
             let owed = if serves.is_some() { None } else { seat.writer.owes_no_row_above(state.head) };
-            let ends_here = serves.is_none() && owed.is_none() && state.verify_unchanged_head(&self.db_log).await?;
+            let ends_here = if serves.is_none() && owed.is_none() { state.verify_unchanged_head(&self.db_log).await? } else { None };
             let head = if writes {
                 seat.owned_head().await.map_err(rtdb_log::log_error)?.ok_or_else(rtdb_log::no_writer)?
             } else {
                 self.unsucceeded_head(seat).await?
             };
-            let current = if ends_here {
-                ReceiptsNow::of_log(state.head, prefix)
-            } else {
-                ReceiptsNow::of_owner(&head, serves.as_ref(), owed.as_ref(), prefix)
+            let current = match ends_here {
+                Some(end) => ReceiptsNow::of_log(&end, prefix),
+                None => ReceiptsNow::of_owner(&head, serves.as_ref(), owed.as_ref(), prefix),
             };
             current.ok_or_else(rtdb_log::no_writer)
         }.await.map_err(Anomaly::with_prior_use_unknown)
@@ -222,8 +224,8 @@ impl WriterCore {
         self.replay(Some(end)).await.map(drop)
     }
 
-    /// Applies the log through `end`, or through the end a fresh head read gives, and answers that end.
-    async fn replay(&mut self, end: Option<Lsn>) -> Result<Lsn> {
+    /// Applies the log through `end`, or through the end that a fresh round answers, and then gives the answer of that round.
+    async fn replay(&mut self, end: Option<Lsn>) -> Result<Option<FreshEnd>> {
         Box::pin(async move {
         self.require_quarantine_clear().await?;
         if end.is_none()
@@ -231,8 +233,8 @@ impl WriterCore {
             && let Some(state) = self.seat.phase.prefix()
         {
             match state.verify_unchanged_head(&self.db_log).await {
-                Ok(true) => return Ok(state.head),
-                Ok(false) => (),
+                Ok(Some(end)) => return Ok(Some(end)),
+                Ok(None) => (),
                 Err(error) if matches!(error.kind, Kind::Fault(FaultKind::Regressed) | Kind::Interrupted(InterruptedKind::Equivocated)) => return Err(self.fail_regressed(error)),
                 Err(error) => return Err(error),
             }
@@ -249,8 +251,9 @@ impl WriterCore {
         let observed = self.db_log.observe();
         let result = match end {
             Some(end) => Committed::read_through(&self.db_log, &catalogs, self.options.adapter_receipt_retention, end, previous).await
-                .map(|replayed| (replayed, end)),
-            None => Committed::read_head(&self.db_log, &catalogs, self.options.adapter_receipt_retention, previous).await,
+                .map(|replayed| (replayed, None)),
+            None => Committed::read_head(&self.db_log, &catalogs, self.options.adapter_receipt_retention, previous).await
+                .map(|(replayed, end)| (replayed, Some(end))),
         };
         let (replayed, end) = match result {
             Ok(replayed) => replayed,

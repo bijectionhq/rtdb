@@ -567,8 +567,8 @@ class TransactionShellTests(ShellCase):
     def test_unsharded_admission_uses_the_committed_family_mask_without_resolution(self):
         for shell, law, original, mutants in (
             ("erased-units", "fresh reads take the committed mask directly at every owner and resolve nothing before they serve (SHARD-v2 R52)",
-             "        self.settle_confirmed_read().await?;\n        Ok(cut.position())",
-             ("        Ok(cut.position())",)),
+             "        self.settle_confirmed_read().await?;\n        Ok(read)",
+             ("        Ok(read)",)),
             ("erased-units", "fresh reads take the committed mask directly at every owner and resolve nothing before they serve (SHARD-v2 R52)",
              "        self.database.erasure_work().refresh_ledgers_now().await\n    }",
              ("        Ok(())\n    }",)),

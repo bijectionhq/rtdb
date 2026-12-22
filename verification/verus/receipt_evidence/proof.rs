@@ -43,6 +43,12 @@ pub mod seat {
     pub(crate) use crate::mode::ServesNow;
 }
 
+#[path = "../../../rust/crates/writer/src/pipeline/fresh/confirm_step.rs"]
+mod confirm_step;
+mod fresh {
+    pub(crate) use crate::confirm_step::ReadThrough;
+}
+
 #[path = "../../../rust/crates/writer/src/pipeline/receipt_evidence.rs"]
 mod receipt_evidence;
 

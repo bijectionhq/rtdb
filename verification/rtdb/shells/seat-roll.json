@@ -89,7 +89,7 @@
         "rust/crates/writer/src/pipeline/fresh.rs"
       ],
       "require": {
-        "confirming a different hot cut waits for the roll to settle": "let owns = match \\(self\\.database\\.db_log\\.seat\\(\\), &cut\\) \\{\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) if seat\\.writer\\.owns_segment\\(\\*segment\\) => true,\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) => seat\\.writer\\.settled\\(\\)\\.await\\.owns_segment\\(\\*segment\\),\\s*_ => false,\\s*\\};\\s*let applied = if owns \\{ Some\\(self\\.database\\.require_prefix\\(\\)\\?\\.head\\.0\\) \\} else \\{ None \\};\\s*match confirm_step::confirm\\(Some\\(owns\\), applied, round_of\\(cut\\)\\)"
+        "confirming a different hot cut waits for the roll to settle": "let owns = match \\(self\\.database\\.db_log\\.seat\\(\\), &cut\\) \\{\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) if seat\\.writer\\.owns_segment\\(\\*segment\\) => true,\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) => seat\\.writer\\.settled\\(\\)\\.await\\.owns_segment\\(\\*segment\\),\\s*_ => false,\\s*\\};\\s*let applied = if owns \\{ Some\\(self\\.database\\.require_prefix\\(\\)\\?\\.head\\.0\\) \\} else \\{ None \\};\\s*match confirm_step::confirm\\(Some\\(owns\\), applied, round_of\\(cut\\), self\\.database_id\\(\\)\\)"
       }
     },
     {

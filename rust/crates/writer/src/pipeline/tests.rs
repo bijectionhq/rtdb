@@ -145,7 +145,7 @@ async fn replaying_to_any_prefix_then_the_rest_ends_where_one_whole_replay_ends(
     let (whole, end) = Committed::read_head(&writer.db_log, writer.catalogs(), retention, None)
         .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
     assert_eq!(whole.head, writer.state().head);
-    assert_eq!(end, whole.head);
+    assert_eq!(end.head(), whole.head.0);
     for (at, &split) in ends.iter().enumerate() {
         for &end in &ends[at..] {
             let once = Committed::read_through(&writer.db_log, writer.catalogs(), retention, end, None)
@@ -2985,14 +2985,14 @@ async fn a_leased_confirmation_answers_the_applied_head_only_while_the_lease_hol
         }
     }
     let (confirmed, applied) = leased.expect("the head lease held through a confirmation");
-    assert_eq!(confirmed, applied);
+    assert_eq!(confirmed.through(), applied.0);
 
     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
     assert!(!writer.db_log.seat().unwrap().has_head_lease());
-    assert_eq!(writer.seat_lifecycle().confirm_leased().await.unwrap(), None);
+    assert!(writer.seat_lifecycle().confirm_leased().await.unwrap().is_none());
 
     let mut reader = cell.reader(DATABASE).await;
-    assert_eq!(reader.seat_lifecycle().confirm_leased().await.unwrap(), None);
+    assert!(reader.seat_lifecycle().confirm_leased().await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -3007,7 +3007,7 @@ async fn a_fresh_cut_already_covered_by_the_reader_does_not_rewind_it() {
     let mut reader = cell.reader(DATABASE).await;
     let applied = reader.state().head;
     assert!(applied > observed.position());
-    assert_eq!(reader.seat_lifecycle().confirm_cut(observed).await.unwrap(), observed.position());
+    assert_eq!(reader.seat_lifecycle().confirm_cut(observed).await.unwrap().through(), observed.position().0);
     assert_eq!(reader.state().head, applied);
 }
 

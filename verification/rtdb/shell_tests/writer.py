@@ -2687,7 +2687,7 @@ class WriterShellTests(ShellCase):
             ("multi-replay", "only a serving writer refreshing the latest head can reuse the checked tip",
              "if end.is_none()", "if true"),
             ("multi-replay", "only a serving writer refreshing the latest head can reuse the checked tip",
-             "Ok(false) => (),", "Ok(false) => return Ok(()),"),
+             "Ok(None) => (),", "Ok(None) => return Ok(None),"),
             ("multi-replay", "branch reuse requires matching the observed position and digest",
              "self.replayed_anchor(db_log, lsn, &bytes).map(|digest| digest.is_some())", "Ok(true)"),
             ("suspension", "the scan rejects pruned records and gaps and returns the first matching position",

@@ -2,6 +2,7 @@
 
 use super::confirm_step::{confirm, leased, Confirm, Round};
 use super::joining::{join, Join};
+use crate::{cut::DatabaseId, owned::HeadOwnedNow};
 use vstd::prelude::*;
 
 verus! {
@@ -15,14 +16,29 @@ pub open spec fn covers_acks(acknowledged: spec_fn(int, u64) -> bool, invoked: i
 /// FRESH-CUT-1: a database that answers a round's head has applied every commit acknowledged before the read was
 /// invoked, given that the round's head covers them (`RTDB.Read.Fresh.fresh_read_covers`).
 fn an_answer_holds_every_earlier_commit(
-    owns: Option<bool>, applied: Option<u64>, round: Round,
+    owns: Option<bool>, applied: Option<u64>, round: Round, database: DatabaseId,
     acknowledged: Ghost<spec_fn(int, u64) -> bool>, invoked: Ghost<int>,
 ) -> (answers: bool)
     requires covers_acks(acknowledged@, invoked@, round.head()),
     ensures answers ==> (applied matches Some(at) && covers_acks(acknowledged@, invoked@, at)),
 {
-    match confirm(owns, applied, round) {
-        Confirm::Answer => true,
+    match confirm(owns, applied, round, database) {
+        Confirm::Answer(_) => true,
+        _ => false,
+    }
+}
+
+/// FRESH-CUT-4: a prefix that is found to hold a confirmed read, at any later instant, has applied every commit
+/// acknowledged before the read was invoked. The awaits between the confirmation and the answer need no other argument.
+fn a_prefix_that_holds_the_read_holds_every_earlier_commit(
+    owns: Option<bool>, applied: Option<u64>, round: Round, database: DatabaseId, later: u64,
+    acknowledged: Ghost<spec_fn(int, u64) -> bool>, invoked: Ghost<int>,
+) -> (answers: bool)
+    requires covers_acks(acknowledged@, invoked@, round.head()),
+    ensures answers ==> covers_acks(acknowledged@, invoked@, later),
+{
+    match confirm(owns, applied, round, database) {
+        Confirm::Answer(read) => read.held_by(database, later),
         _ => false,
     }
 }
@@ -47,12 +63,16 @@ fn the_round_of_a_read_is_sent_after_it(
 /// FRESH-CUT-2: a writer that answers with no round has applied every commit acknowledged before the read was invoked,
 /// given that a held lease means its applied head covers them (`RTDB.Read.HeadLease.held_lease_covers`).
 fn a_leased_answer_holds_every_earlier_commit(
-    held: bool, applied: u64, acknowledged: Ghost<spec_fn(int, u64) -> bool>, invoked: Ghost<int>,
-) -> (head: Option<u64>)
-    requires held ==> covers_acks(acknowledged@, invoked@, applied),
-    ensures head matches Some(at) ==> covers_acks(acknowledged@, invoked@, at),
+    head: Option<HeadOwnedNow>, database: DatabaseId, applied: u64,
+    acknowledged: Ghost<spec_fn(int, u64) -> bool>, invoked: Ghost<int>,
+) -> (answered: Option<u64>)
+    requires head is Some ==> covers_acks(acknowledged@, invoked@, applied),
+    ensures answered matches Some(at) ==> covers_acks(acknowledged@, invoked@, at),
 {
-    leased(held, applied)
+    match leased(head, database, applied) {
+        Some(read) => Some(read.through()),
+        None => None,
+    }
 }
 
 }

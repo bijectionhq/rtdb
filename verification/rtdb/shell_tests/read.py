@@ -361,7 +361,7 @@ class ReadShellTests(ShellCase):
             ("the holder confirms the same settled writer head it returns",
              "            None => self.fresh_planned_head().await?,", "            None => (self.applied_head().await?, mark),"),
             ("a leased planned head control confirms the same settled writer head it returns",
-             "                    if db.seat_lifecycle().confirm_leased().await?.is_none() { return Ok(None) }\n", ""),
+             "let Some(read) = seat.confirm_leased().await? else { return Ok(None) };", "let read = seat.last_read();"),
             ("an active query carries the captured head and its admission into its admitted read",
              "let read = self.placed.handle().admit_read(self.placed.files(), at).await?;",
              "let read = self.placed.handle().admit_read(self.placed.files(), ReadSelector::latest()).await?;"),

@@ -1,5 +1,5 @@
 {
-  "summary": "Evidence for a recorded receipt: a seat counts every append from before it is sent until its reply is judged, so a seat that owes nothing above a prefix has no row there, over every history of sends, replies, losses, rolls and resumptions. The token forms only for a log read to its end within the prefix, a register that settles the prefix, or the owner of that database's head with the word of the seat's mode that a writer serves the same database now or its seat's word that it owes no row above the prefix, and a receipt opens only with the token of the prefix it was read from, the same database at the same position (RTDB System.Multi.SuccessionTokens evidence_answer).",
+  "summary": "Evidence for a recorded receipt: a seat counts every append from before it is sent until its reply is judged, so a seat that owes nothing above a prefix has no row there, over every history of sends, replies, losses, rolls and resumptions. The token forms only for a round that found the end of that database's log within the prefix, a confirmed read that the prefix holds, a register that settles the prefix, or the owner of that database's head with the word of the seat's mode that a writer serves the same database now or its seat's word that it owes no row above the prefix, and a receipt opens only with the token of the prefix it was read from, the same database at the same position (RTDB System.Multi.SuccessionTokens evidence_answer).",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -24,6 +24,7 @@
     "proof::receipt_evidence::reads_owned": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::Prefix::of": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::ReceiptsNow::of_log": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+    "proof::receipt_evidence::ReceiptsNow::of_read": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::ReceiptsNow::of_settled": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::ReceiptsNow::of_owner": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::Recorded::at": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
@@ -301,6 +302,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
           "function": "reads_owned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_of_another_database": {
+      "defect": "A confirmed read of one database is evidence for a receipt of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "find": "if read.held_by(prefix.database, prefix.applied.0) {",
+          "replace": "if read.through() <= prefix.applied.0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "function": "of_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "round_of_another_database": {
+      "defect": "The end of one database's log is evidence for a receipt of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "find": "if end.database().same(prefix.database) && reads_log(",
+          "replace": "if reads_log("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "function": "of_log",
           "category": "postcondition not satisfied"
         }
       ]

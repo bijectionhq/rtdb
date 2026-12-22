@@ -3847,3 +3847,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - proof(log): the signatures of a commit proof say the truth of the log, derived from Logkeeper's contracts.
   Nothing was compiled or proved.
   Owes the Lean build of `RTDB.Log.CommitEvidence` (its `Faithful` changed) and of the new `RTDB.Log.SignedCommits` against the Logkeeper pin of `verification/rtdb/lakefile.lean`.
+- verify(writer,tx,log): a confirmed read is a value that only `confirm` and `leased` form. A read index, a planned head and a recorded receipt take it and ask it again of the prefix that they read. The end of a log that gives receipt evidence is the answer of a round, no longer a number.
+  Nothing was compiled, tested, proved or generated.
+  Owes `cargo test --locked -p rtdb-log -p rtdb-tx -p rtdb-writer`, Verus areas `fresh_cut` (new mounts, one new law, one new control, four changed) and `receipt_evidence` (new mount, `of_read`, two new controls), link area `receipt_evidence`, and the shell mutants of `certified-read-index`, `multi-replay`, `view-cache`, `page-successors`, `seat-roll`, `erased-units` and `decision-lookup`.

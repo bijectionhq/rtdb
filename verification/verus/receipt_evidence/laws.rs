@@ -8,6 +8,8 @@
 // at the last row of its append; a definite refusal other than an equivocation stored nothing (`reply_of`); after a roll or
 // a resumption the history of the seat's segments ends at the settled end (Logkeeper `InstalledCut`, `LiveSettlement`).
 use crate::owed::{NoneOwedNow, Owed, OwedRows, Reply, replied, sent, settled};
+use crate::confirm_step::ReadThrough;
+use crate::ends::FreshEnd;
 use crate::owned::HeadOwnedNow;
 use crate::receipt_evidence::{ReceiptsNow, Prefix, Recorded};
 use crate::coord::DatabaseId;
@@ -208,13 +210,14 @@ pub(crate) fn opened_receipt<T>(
     }
 }
 
-/// A refresh that read the log past the prefix, or a register that settles another position, opens nothing.
-pub fn stale_prefix_opens_nothing(database: DatabaseId, end: u64, applied: u64)
-    requires applied < end,
+/// A round or a read that found the log past the prefix, or a register that settles another position, opens nothing.
+pub(crate) fn stale_prefix_opens_nothing(database: DatabaseId, end: &FreshEnd, read: &ReadThrough, through: u64, applied: u64)
+    requires applied < end.at(), applied < read.at(), applied < through,
 {
-    let behind = ReceiptsNow::of_log(Lsn(end), Prefix::of(database, Lsn(applied)));
-    let moved = ReceiptsNow::of_settled(Lsn(end), Prefix::of(database, Lsn(applied)));
-    assert(behind is None && moved is None);
+    let behind = ReceiptsNow::of_log(end, Prefix::of(database, Lsn(applied)));
+    let unread = ReceiptsNow::of_read(read, Prefix::of(database, Lsn(applied)));
+    let moved = ReceiptsNow::of_settled(Lsn(through), Prefix::of(database, Lsn(applied)));
+    assert(behind is None && unread is None && moved is None);
 }
 
 /// **Another database.** The owner of one database's head opens nothing read from another, at the same position too, and

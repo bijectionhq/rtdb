@@ -5,6 +5,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use rtdb_log::seat::HeadOwnedNow;
+use rtdb_value::coord::DatabaseId;
+
 /// What the round found: the database awake with its log through `target`, or parked at its root through `through`.
 #[derive(Clone, Copy)]
 pub(super) enum Round {
@@ -12,11 +15,21 @@ pub(super) enum Round {
     Cold { through: u64 },
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+/// A confirmed read: at one instant after the request arrived the head of `database` was at `through` or below, and this
+/// database had applied its log through there. Only [`confirm`] and [`leased`] form it.
+///
+/// It stays true, because a log only grows. It answers the request it was taken for and is not `Clone`. An await can come
+/// between it and the answer, so whoever then reads the prefix asks [`Self::held_by`] of that prefix.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+pub(crate) struct ReadThrough {
+    database: DatabaseId,
+    through: u64,
+}
+
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 pub(super) enum Confirm {
     /// The applied prefix holds the round's head.
-    Answer,
+    Answer(ReadThrough),
     /// A reader applies the log through the head first, then asks again.
     CatchUp,
     /// The writer's own segment holds more than the writer applied.
@@ -39,63 +52,94 @@ impl Round {
     }
 }
 
+impl ReadThrough {
+    pub(crate) closed spec fn owner(self) -> DatabaseId { self.database }
+    pub(crate) closed spec fn at(self) -> u64 { self.through }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ReadThrough {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]
+    pub(crate) fn database(&self) -> DatabaseId { self.database }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.at()))]
+    pub(crate) fn through(&self) -> u64 { self.through }
+
+    /// Whether a prefix of `database` applied through `applied` holds what was confirmed.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.owner() == database && self.at() <= applied)))]
+    pub(crate) fn held_by(&self, database: DatabaseId, applied: u64) -> bool {
+        self.database.same(database) && self.through <= applied
+    }
 }
 
 /// `owns` is `None` for a reader, and for a writer whether the round's segment is its own. `applied` is the position of
-/// the last record applied. The caller relies on `Answer` alone: the state it then reads is never older than the head
-/// the round returned, and a writer answers only while that head is its own.
+/// the last record of `database` applied. The caller relies on `Answer` alone: the state it then reads is never older than
+/// the head the round returned, and a writer answers only while that head is its own.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Answer ==> (applied matches Some(at) && round.head() <= at),
+        out matches Confirm::Answer(read) ==> read.owner() == database && read.at() == round.head(),
         out is Answer && round is Cold ==> applied == Some(round.head()),
         out is Answer && owns is Some ==> owns == Some(true) && round is Hot,
         owns is Some && !(owns == Some(true) && round is Hot) ==> out is Superseded,
         out is Superseded ==> owns is Some,
         out is CatchUp ==> owns is None && round is Hot,
 ))]
-pub(super) fn confirm(owns: Option<bool>, applied: Option<u64>, round: Round) -> Confirm {
+pub(super) fn confirm(owns: Option<bool>, applied: Option<u64>, round: Round, database: DatabaseId) -> Confirm {
     match (owns, round) {
         (Some(true), Round::Hot { target }) => match applied {
-            Some(at) if target <= at => Confirm::Answer,
+            Some(at) if target <= at => Confirm::Answer(ReadThrough { database, through: target }),
             _ => Confirm::Uncommitted,
         },
         (Some(_), _) => Confirm::Superseded,
         (None, Round::Hot { target }) => match applied {
-            Some(at) if target <= at => Confirm::Answer,
+            Some(at) if target <= at => Confirm::Answer(ReadThrough { database, through: target }),
             _ => Confirm::CatchUp,
         },
         (None, Round::Cold { through }) => match applied {
-            Some(at) if at == through => Confirm::Answer,
+            Some(at) if at == through => Confirm::Answer(ReadThrough { database, through }),
             _ => Confirm::Parked,
         },
     }
 }
 
-/// The head a writer answers at with no round. `held` is its head lease, judged before it read `applied`. The caller
-/// relies on an answer only under a held lease: then no successor has committed, and what this writer acknowledged it
-/// has applied (`RTDB.Read.HeadLease.held_lease_covers`).
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if held { Some(applied) } else { None }))]
-pub(super) fn leased(held: bool, applied: u64) -> Option<u64> {
-    if held { Some(applied) } else { None }
+/// The head a writer answers at with no round. `head` is what its lease lent it before it read `applied`, the position
+/// through which it applied `database`. The caller relies on an answer only under a held lease: then no successor has
+/// committed, and what this writer acknowledged it has applied (`RTDB.Read.HeadLease.held_lease_covers`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_some() == (match head {
+            Some(owned) => owned.owner_of() == database,
+            None => false,
+        }),
+        out matches Some(read) ==> read.owner() == database && read.at() == applied,
+))]
+pub(super) fn leased(head: Option<HeadOwnedNow>, database: DatabaseId, applied: u64) -> Option<ReadThrough> {
+    let Some(owned) = head else { return None };
+    if owned.is_of(database) { Some(ReadThrough { database, through: applied }) } else { None }
 }
 
 #[test]
 fn a_lapsed_lease_answers_nothing() {
-    assert_eq!(leased(true, 7), Some(7));
-    assert_eq!(leased(false, 7), None);
+    assert!(leased(None, DatabaseId([1; 16]), 7).is_none());
 }
 
 #[test]
 fn a_database_answers_only_from_a_prefix_that_holds_the_head() {
+    let database = DatabaseId([1; 16]);
     let hot = Round::Hot { target: 7 };
     let cold = Round::Cold { through: 7 };
-    assert_eq!(confirm(Some(true), Some(7), hot), Confirm::Answer);
-    assert_eq!(confirm(Some(true), Some(6), hot), Confirm::Uncommitted);
-    assert_eq!(confirm(Some(false), Some(9), hot), Confirm::Superseded);
-    assert_eq!(confirm(Some(true), Some(7), cold), Confirm::Superseded);
-    assert_eq!(confirm(None, Some(8), hot), Confirm::Answer);
-    assert_eq!(confirm(None, Some(6), hot), Confirm::CatchUp);
-    assert_eq!(confirm(None, None, hot), Confirm::CatchUp);
-    assert_eq!(confirm(None, Some(7), cold), Confirm::Answer);
-    assert_eq!(confirm(None, Some(8), cold), Confirm::Parked);
+    let judge = |owns, applied, round| confirm(owns, applied, round, database);
+    let answers = |step| matches!(step, Confirm::Answer(read) if read.held_by(database, 7) && !read.held_by(database, 6));
+    assert!(answers(judge(Some(true), Some(7), hot)));
+    assert!(matches!(judge(Some(true), Some(6), hot), Confirm::Uncommitted));
+    assert!(matches!(judge(Some(false), Some(9), hot), Confirm::Superseded));
+    assert!(matches!(judge(Some(true), Some(7), cold), Confirm::Superseded));
+    assert!(answers(judge(None, Some(8), hot)));
+    assert!(matches!(judge(None, Some(6), hot), Confirm::CatchUp));
+    assert!(matches!(judge(None, None, hot), Confirm::CatchUp));
+    assert!(answers(judge(None, Some(7), cold)));
+    assert!(matches!(judge(None, Some(8), cold), Confirm::Parked));
 }

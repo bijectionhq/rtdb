@@ -82,7 +82,7 @@ The pack evidence names the segment it was kept for, and `Due` names the segment
 
 | Type | Made by | Kind | Taken by |
 | --- | --- | --- | --- |
-| `rtdb_log::ends::FreshEnd` | `FreshEnd::answered`, by one register round | permanent | `cursor::claimed` |
+| `rtdb_log::ends::FreshEnd` | `FreshEnd::answered`, by one register round | permanent | `cursor::claimed`, `ReceiptsNow::of_log` |
 | `rtdb_log::ends::SettledEnd` | `SettledEnd::settled`, by a quorum round or a roll | permanent | `cursor::kept` |
 | `cursor::Opening` | `cursor::opening`, from the image and the oldest kept segment | permanent | `Claim::opens` |
 | `cursor::Claim` | `cursor::claimed` | permanent | `Claim::opens`, `cursor::kept` |
@@ -90,9 +90,10 @@ The pack evidence names the segment it was kept for, and `Due` names the segment
 | `rtdb_tx::replay::Replayed` | `Visited::replayed` | permanent | `Kept::serving` |
 | `cursor::Serving` | `Kept::serving` | permanent, held only by the seat's serving mode | `Serving::starts`, `WriterMode::serves_now` |
 | `seat::ServesNow` | `WriterMode::serves_now`, from the seat's mode | perishable: it borrows the mode, so it ends before the writer recovers or leaves the seat | `ReceiptsNow::of_owner` |
-| `rtdb_log::seat::HeadOwnedNow` | `HeadOwnedNow::judged`, by the lease or one register read | perishable | `ReceiptsNow::of_owner` |
+| `rtdb_log::seat::HeadOwnedNow` | `HeadOwnedNow::judged`, by the lease or one register read | perishable | `ReceiptsNow::of_owner`, `confirm_step::leased` |
 | `rtdb_log::seat::NoneOwedNow` | `OwedRows::lend` | perishable | `ReceiptsNow::of_owner` |
-| `receipt_evidence::ReceiptsNow` | `of_log`, `of_settled`, `of_owner` | perishable | `Recorded::open`, which compares the whole prefix |
+| `confirm_step::ReadThrough` | `confirm_step::confirm`, `confirm_step::leased` | permanent, not copied: the head was at this position or below at one instant after the request | `ReceiptsNow::of_read`, `SeatLifecycle::confirmed_head` and `read_index_at`, which ask it of the prefix that they read |
+| `receipt_evidence::ReceiptsNow` | `of_log`, `of_read`, `of_settled`, `of_owner` | perishable | `Recorded::open`, which compares the whole prefix |
 | `receipt_evidence::Recorded` | `Recorded::at` | permanent; it names what was read and proves nothing alone | `Recorded::open` |
 
 `Serving` says that one round answered a head at an epoch and that a replay reached it.

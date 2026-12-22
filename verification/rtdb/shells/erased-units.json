@@ -285,7 +285,7 @@
         "rust/crates/writer/src/pipeline/fresh.rs"
       ],
       "require": {
-        "fresh reads take the committed mask directly at every owner and resolve nothing before they serve (SHARD-v2 R52)": "(?s)self\\.settle_confirmed_read\\(\\)\\.await\\?;\\s*Ok\\(cut\\.position\\(\\)\\)\\s*\\}\\s*async fn settle_confirmed_read\\(&mut self\\) -> Result<\\(\\)> \\{(?:(?!\\n    \\}).)*?(?:\\s*//[^\\n]*)*\\s*self\\.database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\s*\\}"
+        "fresh reads take the committed mask directly at every owner and resolve nothing before they serve (SHARD-v2 R52)": "(?s)self\\.settle_confirmed_read\\(\\)\\.await\\?;\\s*Ok\\(read\\)\\s*\\}\\s*async fn settle_confirmed_read\\(&mut self\\) -> Result<\\(\\)> \\{(?:(?!\\n    \\}).)*?(?:\\s*//[^\\n]*)*\\s*self\\.database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\s*\\}"
       },
       "forbid": {
         "a fresh confirmation never resolves a family erase before it serves (SHARD-v2 R52)": "resolve_family_erasures|require_family_resolved"

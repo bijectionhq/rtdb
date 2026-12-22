@@ -13,10 +13,10 @@
 use vstd::prelude::*;
 
 use logkeeper_contract::Lsn;
-use rtdb_log::seat::{HeadOwnedNow, NoneOwedNow};
+use rtdb_log::{ends::FreshEnd, seat::{HeadOwnedNow, NoneOwedNow}};
 use rtdb_value::coord::DatabaseId;
 
-use super::seat::ServesNow;
+use super::{fresh::ReadThrough, seat::ServesNow};
 
 /// Whether a prefix applied through `applied` holds a log read to its end at `end`: Lean `SuccessionTokens.readsLog`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (end <= applied)))]
@@ -80,14 +80,24 @@ impl Prefix {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ReceiptsNow {
-    /// The log was read to its end at `end`, on a segment no successor had fenced, and the prefix holds it all.
+    /// A round answered `end` on a segment no successor had fenced, and the prefix holds that log to its end.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.is_some() == (end.0 <= prefix.applied.0),
+            out.is_some() == (end.owner() == prefix.database && end.at() <= prefix.applied.0),
             out matches Some(current) ==> current.prefix() == prefix,
     ))]
-    pub(super) fn of_log(end: Lsn, prefix: Prefix) -> Option<Self> {
-        if reads_log(end.0, prefix.applied.0) { Some(Self { prefix }) } else { None }
+    pub(super) fn of_log(end: &FreshEnd, prefix: Prefix) -> Option<Self> {
+        if end.database().same(prefix.database) && reads_log(end.head(), prefix.applied.0) { Some(Self { prefix }) } else { None }
+    }
+
+    /// The read was confirmed at the head of its log, and the prefix holds that head.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.is_some() == (read.owner() == prefix.database && read.at() <= prefix.applied.0),
+            out matches Some(current) ==> current.prefix() == prefix,
+    ))]
+    pub(super) fn of_read(read: &ReadThrough, prefix: Prefix) -> Option<Self> {
+        if read.held_by(prefix.database, prefix.applied.0) { Some(Self { prefix }) } else { None }
     }
 
     /// The register settles the database at `through`, and the prefix is the one it settles.
@@ -153,11 +163,10 @@ impl<T> Recorded<T> {
 fn a_receipt_opens_only_with_the_evidence_of_its_own_prefix() {
     let prefix = |database, applied| Prefix::of(DatabaseId([database; 16]), Lsn(applied));
     let at = prefix(1, 7);
-    assert!(ReceiptsNow::of_log(Lsn(8), at).is_none());
     assert!(ReceiptsNow::of_settled(Lsn(8), at).is_none());
-    let current = ReceiptsNow::of_log(Lsn(7), at).unwrap();
+    let current = ReceiptsNow::of_settled(Lsn(7), at).unwrap();
     let later = ReceiptsNow::of_settled(Lsn(8), prefix(1, 8)).unwrap();
-    let other = ReceiptsNow::of_log(Lsn(7), prefix(2, 7)).unwrap();
+    let other = ReceiptsNow::of_settled(Lsn(7), prefix(2, 7)).unwrap();
     assert_eq!(Recorded::at(at, "receipt").open(&current), Some("receipt"));
     assert_eq!(Recorded::at(at, "receipt").open(&later), None);
     assert_eq!(Recorded::at(at, "receipt").open(&other), None, "another database at the same position");
