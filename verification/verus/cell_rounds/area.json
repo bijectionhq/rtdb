@@ -1,0 +1,53 @@
+{
+  "summary": "The rounds of a cell's membership reader: one round at a time through every run of `rtdb_effects::actor::drive`, a kind that falls due during a round is kept, and the kind that did not run last goes first.",
+  "caller_sources": [
+    "rust/crates/cell-membership/src/membership.rs",
+    "rust/crates/effects/src/actor.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::contract::every_run_keeps_the_invariant": "rust/crates/effects/src/actor/contract.rs",
+    "proof::rounds::Rounds::turn": "rust/crates/cell-membership/src/membership/rounds.rs",
+    "proof::laws::no_run_has_two_rounds": "verification/verus/cell_rounds/laws.rs"
+  },
+  "controls": {
+    "a_kept_discovery_is_dropped": {
+      "defect": "A discovery that fell due during a discovery is dropped when a follow round starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+          "find": "Self::starting(Round::Follow, discover, false)",
+          "replace": "Self::starting(Round::Follow, false, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kind_goes_before_the_other_for_ever": {
+      "defect": "A discovery starts again although a follow round waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+          "find": "Self::starting(Round::Follow, discover, false)",
+          "replace": "Self::starting(Round::Discover, false, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

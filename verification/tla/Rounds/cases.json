@@ -1,0 +1,9 @@
+{
+  "crate": "rtdb-cell-membership",
+  "export": "membership::rounds::tests::the_transitions_are_written_for_tlc",
+  "baseline": "Rounds.cfg",
+  "controls": {
+    "RoundsControlForgets.cfg": "Temporal properties were violated",
+    "RoundsControlStartsBeside.cfg": "Invariant OneRound is violated"
+  }
+}

@@ -8,8 +8,9 @@ Its transitions are written by the running code (`rtdb_effects::actor::tla`) at 
 
 | Actor | Scope |
 | --- | --- |
-| [Passes](Passes/Passes.tla) | `run_passes`, which carries `DueRunner::run_local` and the agent's writer tick. At most one pass runs, what is reported during a pass is taken up by one more, and nothing starts after a stop. |
+| [Passes](Passes/Passes.tla) | `run_passes`, which carries `DueRunner::run_local`, the agent's writer tick and its membership refresh. At most one pass runs, what is reported during a pass is taken up by one more, and nothing starts after a stop. |
 | [Director](Director/Director.tla) | `DueRunner::direct`. Two shards whose rank changes at any time. One directory read, one wait for a slot and one worker for each shard run at a time, a shard that stays owned is served again and again, and a stop drains. |
+| [Rounds](Rounds/Rounds.tla) | `membership::run_cell`. Discovery and following fall due at any time. One round runs at a time and neither kind starves. |
 | [AttachTurns](AttachTurns/AttachTurns.tla) | `ControlPlane::recover_attaches`. Two pools that join and leave at any time. No pool has two scans, and a resident pool is scanned again and again. |
 
 `TLA2TOOLS_JAR=<tla2tools.jar> python3 verification/tla/check.py [actor ...]` exports the transitions and runs the baseline and the controls of `cases.json`.

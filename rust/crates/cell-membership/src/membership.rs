@@ -20,6 +20,7 @@ use futures::{StreamExt, stream};
 use futures::future::{BoxFuture, FutureExt, Shared};
 use parking_lot::{Mutex, RwLock};
 use logkeeper_contract::effects::WallClock;
+use rtdb_effects::actor::drive;
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
 use rtdb_store::register::{Cell, Millis, NodeId, Pool, RegisterRead, Tagged};
 use crate::dispatch::DispatchBudget;
@@ -44,10 +45,12 @@ mod gossip;
 mod population;
 pub use population::{AdvertisedMember, AdvertisedRole, AdvertisedStanding, PoolPopulation};
 pub mod renew_step;
+mod rounds;
 pub mod snapshot_step;
 pub use gossip::{MembershipClient, serve_gossip};
 
 use absence_step::{Advertised, ExactNegative};
+use rounds::{Round, RoundNews, Rounds};
 use snapshot_step::{LookupStatus, SnapshotMember, SnapshotView, is_snapshot_fresh, lookup_by_node, lookup_by_writer_key, should_install_snapshot};
 
 /// A three-valued member lookup in a published view (I05-15, T24): a view past its refresh deadline answers
@@ -1309,66 +1312,88 @@ pub async fn run_pool(membership: &Membership, registers: &Registers, client: &M
     }).await;
 }
 
+/// Keeps the views of every pool of the cell until cancelled, which drops a round where it stands.
 pub async fn run_cell(
     membership: &Membership, registers: &Registers, client: &MembershipClient, wall: &dyn WallClock,
     entropy: &dyn logkeeper_contract::effects::Entropy, cancellation: CancellationToken,
 ) -> Result<()> {
     let reader = uuid::Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?).to_string();
-    let mut pools = BTreeSet::new();
-    let mut ticks = interval(POLL_EVERY);
-    let mut discovery = interval(DISCOVER_EVERY);
-    let mut bootstrap_discovery = interval(Duration::from_millis(100));
-    cancellation.run_until_cancelled(async {
-        loop {
-            let needs_bootstrap = pools.iter().all(|pool: &Pool| pool.as_str() == "control")
-                || pools.iter().any(|pool: &Pool| pool.as_str() != "control" && membership.pool(pool).is_none_or(|view| !view.coverage().is_complete()));
-            let discover = tokio::select! {
-                biased;
-                _ = discovery.tick() => true,
-                _ = bootstrap_discovery.tick(), if needs_bootstrap => true,
-                _ = ticks.tick() => false,
-            };
-            if discover {
-                match registers.control_records().membership_pools().await {
-                    Ok(found) => {
-                        let next: BTreeSet<_> = found.into_iter().collect();
-                        let added: Vec<_> = next.difference(&pools).cloned().collect();
-                        pools = next;
-                        let removed = {
-                            let mut views = membership.pools.write();
-                            let previous = views.len();
-                            views.retain(|pool, _| pools.contains(pool));
-                            views.len() != previous
-                        };
-                        if removed {
-                            membership.changed.send_replace(());
-                        }
-                        let to_follow: Vec<_> = pools.iter()
-                            .filter(|pool| added.contains(*pool) || (pool.as_str() != "control" && membership.pool(pool).is_none_or(|view| !view.coverage().is_complete())))
-                            .cloned()
-                            .collect();
-                        if !to_follow.is_empty() {
-                            let reader = reader.as_str();
-                            stream::iter(&to_follow).for_each_concurrent(CELL_REFRESH_CONCURRENCY, |pool| async move {
-                                if let Err(error) = membership.follow(registers, client, pool, reader, wall).await {
-                                    tracing::warn!(code = %error.code, %pool, "Could not follow pool membership");
-                                }
-                            }).await;
-                        }
-                    }
-                    Err(error) => tracing::warn!(code = %error.code.name, "Could not discover cell pools"),
-                }
-            } else {
-                let reader = reader.as_str();
-                stream::iter(&pools).for_each_concurrent(CELL_REFRESH_CONCURRENCY, |pool| async move {
-                    if let Err(error) = membership.follow(registers, client, pool, reader, wall).await {
-                        tracing::warn!(code = %error.code, %pool, "Could not follow pool membership");
-                    }
-                }).await;
+    let reader = CellReader { membership, registers, client, wall, reader, pools: Mutex::default() };
+    let reader = &reader;
+    let timers = (interval(DISCOVER_EVERY), interval(Duration::from_millis(100)), interval(POLL_EVERY));
+    let due = stream::unfold(timers, |(mut discovery, mut bootstrap, mut ticks)| async move {
+        let needs_bootstrap = reader.needs_bootstrap();
+        let round = tokio::select! {
+            biased;
+            _ = discovery.tick() => Round::Discover,
+            _ = bootstrap.tick(), if needs_bootstrap => Round::Discover,
+            _ = ticks.tick() => Round::Follow,
+        };
+        Some((RoundNews::Due(round), (discovery, bootstrap, ticks)))
+    });
+    cancellation.run_until_cancelled(drive(Rounds::Resting, due, |round| async move {
+        match round {
+            Round::Discover => reader.discover().await,
+            Round::Follow => {
+                let known = reader.pools.lock().iter().cloned().collect();
+                reader.follow(known).await;
             }
         }
-    }).await;
+        RoundNews::Ended
+    })).await;
     Ok(())
+}
+
+/// What the rounds of [`run_cell`] read and change. One round runs at a time.
+struct CellReader<'a> {
+    membership: &'a Membership,
+    registers: &'a Registers,
+    client: &'a MembershipClient,
+    wall: &'a dyn WallClock,
+    reader: String,
+    pools: Mutex<BTreeSet<Pool>>,
+}
+
+impl CellReader<'_> {
+    /// Whether the view of `pool` still misses members. The control pool has no such view.
+    fn is_incomplete(&self, pool: &Pool) -> bool {
+        pool.as_str() != "control" && self.membership.pool(pool).is_none_or(|view| !view.coverage().is_complete())
+    }
+
+    fn needs_bootstrap(&self) -> bool {
+        let pools = self.pools.lock();
+        pools.iter().all(|pool| pool.as_str() == "control") || pools.iter().any(|pool| self.is_incomplete(pool))
+    }
+
+    /// Reads which pools the cell has, drops the views of the others, and follows the new and the incomplete ones.
+    async fn discover(&self) {
+        let found: BTreeSet<Pool> = match self.registers.control_records().membership_pools().await {
+            Ok(found) => found.into_iter().collect(),
+            Err(error) => {
+                tracing::warn!(code = %error.code.name, "Could not discover cell pools");
+                return;
+            }
+        };
+        let known = std::mem::replace(&mut *self.pools.lock(), found.clone());
+        let removed = {
+            let mut views = self.membership.pools.write();
+            let previous = views.len();
+            views.retain(|pool, _| found.contains(pool));
+            views.len() != previous
+        };
+        if removed {
+            self.membership.changed.send_replace(());
+        }
+        self.follow(found.into_iter().filter(|pool| !known.contains(pool) || self.is_incomplete(pool)).collect()).await;
+    }
+
+    async fn follow(&self, pools: Vec<Pool>) {
+        stream::iter(pools).for_each_concurrent(CELL_REFRESH_CONCURRENCY, |pool| async move {
+            if let Err(error) = self.membership.follow(self.registers, self.client, &pool, &self.reader, self.wall).await {
+                tracing::warn!(code = %error.code, %pool, "Could not follow pool membership");
+            }
+        }).await;
+    }
 }
 
 pub fn interval(every: Duration) -> tokio::time::Interval {

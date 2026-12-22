@@ -253,23 +253,24 @@ impl NodePresence {
 
     async fn run_membership(&self, client: &MembershipClient, cancellation: CancellationToken) {
         let heartbeat = self.heartbeat();
-        let mut ticks = membership::interval(heartbeat.min(membership::POLL_EVERY));
-        let mut bootstrap = membership::interval(Duration::from_millis(200));
-        cancellation.run_until_cancelled(async {
-            loop {
-                let needs_summary = self.membership.pool(&self.pool).is_none_or(|view| !view.coverage().is_complete());
-                tokio::select! {
-                    biased;
-                    _ = ticks.tick() => {}
-                    _ = bootstrap.tick(), if needs_summary => {}
-                }
-                if let Err(error) = self.membership.refresh_node(
-                    self.registers.directory(), client, &self.pool, &self.node, self.wall.as_ref(), heartbeat, self.is_draining(),
-                ).await {
-                    tracing::warn!(code = %error.code, pool = %self.pool, "Could not refresh pool membership");
-                }
+        let timers = (membership::interval(heartbeat.min(membership::POLL_EVERY)), membership::interval(Duration::from_millis(200)));
+        let due = stream::unfold(timers, |(mut ticks, mut bootstrap)| async move {
+            let needs_summary = self.membership.pool(&self.pool).is_none_or(|view| !view.coverage().is_complete());
+            tokio::select! {
+                biased;
+                _ = ticks.tick() => {}
+                _ = bootstrap.tick(), if needs_summary => {}
             }
-        }).await;
+            Some(((), (ticks, bootstrap)))
+        });
+        // The cancellation drops a refresh where it stands.
+        cancellation.run_until_cancelled(run_passes(due, std::future::pending(), || async move {
+            if let Err(error) = self.membership.refresh_node(
+                self.registers.directory(), client, &self.pool, &self.node, self.wall.as_ref(), heartbeat, self.is_draining(),
+            ).await {
+                tracing::warn!(code = %error.code, pool = %self.pool, "Could not refresh pool membership");
+            }
+        })).await;
     }
 }
 
