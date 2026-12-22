@@ -257,7 +257,10 @@
 -- Grouping alone changes no position, but each additional boundary, file or root does.
 -- Equal selected operations confer no equality of receipt versions, clock evidence, availability, signatures or permission to disclose.
 -- A write admitted above a nonempty cut belongs to the next live segment even when it precedes the cut's file publications.
+-- Each publication of a flush group applies at its own position to the catalog of the table it names, and moves no other table's flushed boundary (RTDB.System.Compose.GroupCut.independent, projected).
 -- Absorb through the frozen transaction only after every required table has a covering tail.
+-- Deciding absorption after each publication of a group equals one decision at the group's cut (RTDB.System.Compose.GroupCut.folded, whole).
+-- After only part of a group the published catalogs stand, every live row through the cut stays live, and a root through the cut is refused (RTDB.System.Compose.GroupCut.partial_group).
 -- For every live watermark and reader horizon, that per-table bound is necessary and sufficient to preserve the change-posting candidate test when clearing live marks through the cut.
 -- A later cut accounts for the rows still live after the earlier absorption, preserving the ordered suffix and whole batches.
 -- Separate table replay at one target shares the ordered transaction arms and receipt events at each ordinal, including erase, while each table retains its own catalog, pins and outstanding obligations.
