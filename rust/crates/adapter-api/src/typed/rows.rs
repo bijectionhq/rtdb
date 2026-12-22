@@ -24,6 +24,7 @@ use crate::status::invalid_request_status;
 pub use rtdb_typed::read::ARROW_TYPED_KEY as TYPED_KEY;
 pub const ORIGIN: &str = "_origin";
 pub const ORIGIN_DATABASE: &str = "_origin_database";
+pub const SYSTEM_FROM: &str = "_system_from";
 pub const SCORE: &str = "_score";
 
 fn invalid(message: &'static str) -> Status {
@@ -66,10 +67,13 @@ pub struct ReadExtra {
     /// The ancestor database that wrote the version; `None` for this database.
     pub origin_database: Option<[u8; 16]>,
     pub score: Option<f64>,
+    /// Commit system time in microseconds since the Unix epoch when `PrimaryRows.include_system_from` is true.
+    pub system_from: Option<i64>,
 }
 
 pub enum ReadExtras<'a> {
     Rows(&'a [ReadExtra]),
+    RowsWithSystemFrom(&'a [ReadExtra]),
     Ranked(&'a [ReadExtra]),
 }
 
@@ -249,13 +253,18 @@ fn encode_with_valid_from<'d, 'r>(
     }
     if let Some(extras) = extras {
         let ranked = matches!(extras, ReadExtras::Ranked(_));
-        let (ReadExtras::Rows(extras) | ReadExtras::Ranked(extras)) = extras;
+        let with_system_from = matches!(extras, ReadExtras::RowsWithSystemFrom(_));
+        let (ReadExtras::Rows(extras) | ReadExtras::RowsWithSystemFrom(extras) | ReadExtras::Ranked(extras)) = extras;
         fields.push(Field::new(ORIGIN, DataType::UInt64, false));
         columns.push(Arc::new(extras.iter().map(|extra| extra.origin).collect::<UInt64Array>()));
         fields.push(Field::new(ORIGIN_DATABASE, DataType::FixedSizeBinary(16), true));
         columns.push(Arc::new(FixedSizeBinaryArray::try_from_sparse_iter_with_size(
             extras.iter().map(|extra| extra.origin_database), 16,
         ).map_err(|_| invalid("an origin database is not sixteen bytes"))?));
+        if with_system_from {
+            fields.push(Field::new(SYSTEM_FROM, timestamp_type(), true));
+            columns.push(timestamps(extras.iter().map(|extra| extra.system_from)));
+        }
         if ranked {
             fields.push(Field::new(SCORE, DataType::Float64, true));
             columns.push(Arc::new(extras.iter().map(|extra| extra.score).collect::<Float64Array>()));
@@ -299,7 +308,7 @@ fn binary<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a BinaryArray, Sta
 /// Decode one Arrow IPC stream of the table `def`'s rows. A row's columns are the declared columns it carries
 /// non-null; a column the table does not declare is refused.
 pub fn decode(def: &TableDef, bytes: &[u8]) -> Result<Vec<Row>, Status> {
-    let rows = decode_with(def, bytes, None, |_, _| Ok(()))?;
+    let (rows, _) = decode_with(def, bytes, None, |_, _, _| Ok(()))?;
     Ok(rows.into_iter().map(|(row, ())| row).collect())
 }
 
@@ -307,7 +316,15 @@ pub fn decode(def: &TableDef, bytes: &[u8]) -> Result<Vec<Row>, Status> {
 pub(super) enum ReadLayout { Rows, Ranked }
 
 pub(super) fn decode_read(def: &TableDef, bytes: &[u8], layout: ReadLayout) -> Result<Vec<(Row, ReadExtra)>, Status> {
-    decode_with(def, bytes, Some(layout), |batch, index| {
+    decode_read_with_system_from(def, bytes, layout).map(|(rows, _)| rows)
+}
+
+pub(super) fn decode_read_with_system_from(
+    def: &TableDef, bytes: &[u8], layout: ReadLayout,
+) -> Result<(Vec<(Row, ReadExtra)>, bool), Status> {
+    let mut saw_system_from = false;
+    let rows = decode_with(def, bytes, Some(layout), |batch, index, has_system_from| {
+        saw_system_from |= has_system_from;
         let origin = read_column::<UInt64Array>(batch, ORIGIN)?;
         if origin.is_null(index) { return Err(invalid("a read row lacks its origin")); }
         let origin = origin.value(index);
@@ -321,6 +338,16 @@ pub(super) fn decode_read(def: &TableDef, bytes: &[u8], layout: ReadLayout) -> R
             return Err(invalid("a staged read row cannot name an origin database"));
         }
         let mut extra = ReadExtra { origin, origin_database, ..Default::default() };
+        if has_system_from {
+            let system_from = micros(batch, SYSTEM_FROM, index)?;
+            if origin == 0 && system_from.is_some() {
+                return Err(invalid("a staged read row cannot name a system_from timestamp"));
+            }
+            if origin > 0 && system_from.is_none() {
+                return Err(invalid("a committed read row lacks its system_from timestamp"));
+            }
+            extra.system_from = system_from;
+        }
         if matches!(layout, ReadLayout::Ranked) {
             let score = read_column::<Float64Array>(batch, SCORE)?;
             if score.is_null(index) || !score.value(index).is_finite() || score.value(index) < 0.0 {
@@ -329,7 +356,8 @@ pub(super) fn decode_read(def: &TableDef, bytes: &[u8], layout: ReadLayout) -> R
             extra.score = Some(score.value(index));
         }
         Ok(extra)
-    })
+    })?;
+    Ok((rows.0, saw_system_from || rows.1))
 }
 
 fn read_column<'a, A: Array + 'static>(batch: &'a RecordBatch, name: &str) -> Result<&'a A, Status> {
@@ -343,14 +371,20 @@ pub(super) fn require_end(remaining: &[u8]) -> Result<(), Status> {
 }
 
 fn decode_with<T>(
-    def: &TableDef, bytes: &[u8], layout: Option<ReadLayout>, read_extra: impl Fn(&RecordBatch, usize) -> Result<T, Status>,
-) -> Result<Vec<(Row, T)>, Status> {
+    def: &TableDef, bytes: &[u8], layout: Option<ReadLayout>, mut read_extra: impl FnMut(&RecordBatch, usize, bool) -> Result<T, Status>,
+) -> Result<(Vec<(Row, T)>, bool), Status> {
     let mut remaining = bytes;
     let reader = StreamReader::try_new(&mut remaining, None).map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
     let system = [ID, PLACE, UNITS, VALID_FROM, VALID_TO, EXPIRES];
     let schema = reader.schema();
+    let has_system_from = matches!(layout, Some(ReadLayout::Rows))
+        && schema.fields().last().is_some_and(|field| field.name() == SYSTEM_FROM);
     if let Some(layout) = layout {
-        let native = rtdb_typed::read::arrow_read_schema(def);
+        let native = if has_system_from {
+            rtdb_typed::read::arrow_read_schema_with_system_from(def)
+        } else {
+            rtdb_typed::read::arrow_read_schema(def)
+        };
         let score = matches!(layout, ReadLayout::Ranked).then(|| Field::new(SCORE, DataType::Float64, true));
         if !schema.fields().iter().map(AsRef::as_ref).eq(native.fields().iter().map(AsRef::as_ref).chain(score.iter())) {
             return Err(invalid("read fields disagree with the answering definition"));
@@ -402,11 +436,11 @@ fn decode_with<T>(
                 valid,
                 expires,
                 columns,
-            }, read_extra(&batch, index)?));
+            }, read_extra(&batch, index, has_system_from)?));
         }
     }
     require_end(remaining)?;
-    Ok(rows)
+    Ok((rows, has_system_from))
 }
 
 /// Read a table's row images without a definition, typing each column from its Arrow type.
@@ -440,7 +474,7 @@ impl SubmitRow {
 }
 
 pub(super) fn decode_submit(bytes: &[u8]) -> Result<Vec<SubmitRow>, Status> {
-    Ok(decode_with(&untyped_layout(bytes)?, bytes, None, |batch, index| micros(batch, VALID_FROM, index))?
+    Ok(decode_with(&untyped_layout(bytes)?, bytes, None, |batch, index, _| micros(batch, VALID_FROM, index))?.0
         .into_iter().map(|(row, valid_from)| SubmitRow { row, valid_from }).collect())
 }
 

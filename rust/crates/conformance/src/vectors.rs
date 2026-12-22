@@ -52,6 +52,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.unit_id_minimum());
     vectors.push(f.generation_admission());
     vectors.push(f.primary_and_speculative_rows());
+    vectors.push(f.primary_rows_empty_window_and_system_from());
     vectors.push(f.ranked_place_closure());
     vectors.push(f.bounded_add());
     vectors.extend(f.bound_prefixes());
@@ -1194,6 +1195,8 @@ impl Fixture {
                 project: Projection::All,
                 limit: 32,
                 after: None,
+                resume_empty_window: false,
+                include_system_from: false,
             },
         );
         let mut unbounded = primary.clone();
@@ -1236,6 +1239,69 @@ impl Fixture {
                     cells(HERE, 2, [("body", Value::Utf8("staged".into()))]),
                 ),
                 read(Some("committed"), rows(&def), committed()),
+            ],
+        }
+    }
+
+    fn primary_rows_empty_window_and_system_from(&self) -> Vector {
+        let def = self.def("primary_empty_window_system_from");
+        let filter = Some(Filter::Compare {
+            column: Column::Field("body".into()),
+            op: Compare::Eq,
+            value: Value::Utf8("hit".into()),
+        });
+        let mut strict = shape(
+            &def,
+            Shape::PrimaryRows {
+                project: Projection::All,
+                limit: 1,
+                after: None,
+                resume_empty_window: false,
+                include_system_from: false,
+            },
+        );
+        strict.predicate.filter = filter.clone();
+        let mut page1 = shape(
+            &def,
+            Shape::PrimaryRows {
+                project: Projection::All,
+                limit: 1,
+                after: None,
+                resume_empty_window: true,
+                include_system_from: true,
+            },
+        );
+        page1.predicate.filter = filter.clone();
+        let mut page2 = shape(
+            &def,
+            Shape::PrimaryRows {
+                project: Projection::All,
+                limit: 1,
+                after: Some(rtdb_typed::filter::Keyset(vec![Value::Binary(row_key(HERE, &[2]))])),
+                resume_empty_window: true,
+                include_system_from: true,
+            },
+        );
+        page2.predicate.filter = filter;
+        Vector {
+            name: "Primary rows resume past empty matching windows and return _system_from",
+            features: &["typed.primary-rows-empty-window", "typed.primary-rows-system-from"],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation: vec![
+                applied(
+                    self.batch(
+                        2,
+                        vec![
+                            put(&def, row(HERE, 1, "skip-a")),
+                            put(&def, row(HERE, 2, "skip-b")),
+                            put(&def, row(HERE, 3, "hit")),
+                        ],
+                    ),
+                    "seeded",
+                ),
+                read(Some("seeded"), strict, Expected::Read(ReadAnswer::InvalidQuery)),
+                read(Some("seeded"), page1, Expected::Rows { rows: Vec::new(), ordered: true }),
+                read(Some("seeded"), page2, cells(HERE, 3, [("body", Value::Utf8("hit".into()))])),
             ],
         }
     }

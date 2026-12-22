@@ -84,6 +84,8 @@
     "typed.plan-join-order",
     "typed.positioned-witness-events",
     "typed.primary-rows",
+    "typed.primary-rows-empty-window",
+    "typed.primary-rows-system-from",
     "typed.purge-family-mask",
     "typed.query-work-plan",
     "typed.range-completeness",

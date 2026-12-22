@@ -100,7 +100,7 @@ pub(crate) async fn read_strict_scan_at(
     };
     let answers = vec![TypedAnswer {
         def: Arc::new(defined.def), visibility_column: visibility.map(|column| column.column.clone()),
-        uncovered_fields: BTreeSet::new(), answer, section_footprint: None, series_digest: None, row_erasure: None, count_contributors: None,
+        uncovered_fields: BTreeSet::new(), answer, section_footprint: None, series_digest: None, row_erasure: None, count_contributors: None, row_system_from: None,
     }];
     Ok(AdapterRows {
         custody: None,

@@ -797,6 +797,8 @@ impl Universe {
                 project: Projection::All,
                 limit: 256,
                 after: None,
+                resume_empty_window: false,
+                include_system_from: false,
             },
             staged: Default::default(),
             section_after: None,

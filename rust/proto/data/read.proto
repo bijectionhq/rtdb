@@ -172,6 +172,14 @@ message Query {
     // followed by a valid start on valid-time tables. Omit ReadRequest.at
     // to select a fresh cut or supply a retained cut for a pinned sweep.
     Keyset after = 3;
+    // When true, an unresolved window in which no row matches returns an empty
+    // page with resume set to the settled frontier key instead of refusing
+    // rtdb.read/row-page-unbounded. The empty partial page carries no answer witness.
+    bool resume_empty_window = 4;
+    // When true, the answered Arrow IPC stream appends _system_from:
+    // Timestamp(Microsecond, "UTC") (nullable; null for staged rows) after
+    // _origin_database. Such an answer carries no recorded answer witness.
+    bool include_system_from = 5;
   }
   // One committed page in physical IID order, covering only whole cells.
   // Request one StrictScan per Read. Echo the reply's SectionCursor to continue at the same cut.

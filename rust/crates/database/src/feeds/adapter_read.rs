@@ -377,7 +377,13 @@ pub async fn index_exists(
     probe_query.shape = if let Some(order) = indexed_order {
         rtdb_typed::query::Shape::Rows { project, order, limit: 1, after: None }
     } else if query.staged.is_empty() && query.predicate.families.is_empty() && !query.predicate.has_membership() {
-        rtdb_typed::query::Shape::PrimaryRows { project, limit: 1, after: None }
+        rtdb_typed::query::Shape::PrimaryRows {
+            project,
+            limit: 1,
+            after: None,
+            resume_empty_window: false,
+            include_system_from: false,
+        }
     } else {
         rtdb_typed::query::Shape::Rows { project, order: Vec::new(), limit: 1, after: None }
     };
@@ -715,6 +721,17 @@ async fn read_typed_at_mode_inner(
                     } else {
                         Vec::new()
                     };
+                    let row_system_from = if can_record && plan.include_system_from() {
+                        use arrow_array::Array as _;
+                        let arr = columnar
+                            .batch
+                            .column_by_name(read::ARROW_SYSTEM_FROM)
+                            .and_then(|c| c.as_any().downcast_ref::<arrow_array::TimestampMicrosecondArray>())
+                            .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Missing _system_from column"))?;
+                        Some((0..arr.len()).map(|i| (!arr.is_null(i)).then(|| arr.value(i))).collect())
+                    } else {
+                        None
+                    };
                     let answer = TypedAnswer {
                         def: Arc::new(defined.def.clone()),
                         visibility_column: visibility.map(|v| v.column.clone()),
@@ -723,6 +740,7 @@ async fn read_typed_at_mode_inner(
                         section_footprint: None,
                         series_digest: None, row_erasure: erasure,
                         count_contributors: None,
+                        row_system_from,
                     };
                     columnar_answers.insert(index, columnar);
                     fast_results.insert(index, (answer, query_work));
@@ -2798,6 +2816,7 @@ fn build_wire_batch_from_slices(
     defined: &Defined,
     slices: &[ColumnarSlice],
     needed_cols: &[bool],
+    include_system_from: bool,
 ) -> Result<arrow_array::RecordBatch> {
     use arrow_array::{
         ArrayRef, BinaryArray, FixedSizeBinaryArray, RecordBatch, TimestampMicrosecondArray, UInt64Array,
@@ -2805,7 +2824,11 @@ fn build_wire_batch_from_slices(
     };
     use arrow_schema::{DataType, Field};
 
-    let schema = read::arrow_read_schema(&defined.def);
+    let schema = if include_system_from {
+        read::arrow_read_schema_with_system_from(&defined.def)
+    } else {
+        read::arrow_read_schema(&defined.def)
+    };
     if slices.is_empty() {
         return Ok(RecordBatch::new_empty(schema));
     }
@@ -2852,6 +2875,12 @@ fn build_wire_batch_from_slices(
     )
     .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, e.to_string()))?;
     columns.push(Arc::new(origin_dbs));
+    if include_system_from {
+        columns.push(Arc::new(
+            TimestampMicrosecondArray::from_iter(slices.iter().map(|s| Some(s.version.system_from)))
+                .with_timezone("UTC"),
+        ));
+    }
     RecordBatch::try_new(schema, columns)
         .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("Columnar batch mismatch: {e}")))
 }
@@ -2999,7 +3028,7 @@ async fn eval_primary_columnar(
     slices.retain(|slice| plan.admits_slice(&slice.key, &slice.put.place, &slice.valid));
     slices.sort_by(|a, b| plan.compare_slices((&a.key, a.valid.from), (&b.key, b.valid.from)));
 
-    let batch = build_wire_batch_from_slices(defined, &slices, &needed_cols)?;
+    let batch = build_wire_batch_from_slices(defined, &slices, &needed_cols, plan.include_system_from())?;
 
     let window = plan.prefix(&batch, walk)?;
     let output_end = window.output_end;
@@ -3062,7 +3091,7 @@ pub fn project_event_batch_columnar(
             key: put.key.clone(), version: header.version().into(), put: Arc::new(put), valid, origin,
         });
     }
-    let mut result = build_wire_batch_from_slices(defined, &slices, &needed)?;
+    let mut result = build_wire_batch_from_slices(defined, &slices, &needed, false)?;
     if let Some(filter) = filter {
         result = read::filter_columnar_batch(&result, &defined.def, filter)
             .ok_or_else(|| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Unsupported columnar filter"))??;
@@ -3923,6 +3952,7 @@ async fn eval_index_only_count(
         section_footprint: Some(footprint),
         series_digest: None, row_erasure,
         count_contributors: None,
+        row_system_from: None,
     };
     Ok((answer, query_work))
 }
@@ -4440,6 +4470,7 @@ async fn eval_late_materialize_count(
         section_footprint: Some(footprint),
         series_digest: None, row_erasure: None,
         count_contributors: None,
+        row_system_from: None,
     };
     Ok((answer, query_work))
 }
@@ -4557,6 +4588,7 @@ async fn eval_index_only_rows(
                 section_footprint: Some(footprint),
                 series_digest: None, row_erasure: Some(rtdb_typed::recorded_answer::AnswerErasure::default()),
                 count_contributors: None,
+                row_system_from: None,
             },
             col,
             qwork,
@@ -4775,6 +4807,7 @@ async fn eval_index_only_rows(
             section_footprint: Some(footprint),
             series_digest: None, row_erasure: Some(erasure),
             count_contributors: None,
+            row_system_from: None,
         },
         columnar,
         qwork,
@@ -4876,6 +4909,7 @@ async fn eval_late_materialize_rows(
                 section_footprint: Some(footprint),
                 series_digest: None, row_erasure: Some(rtdb_typed::recorded_answer::AnswerErasure::default()),
                 count_contributors: None,
+                row_system_from: None,
             },
             col,
             qwork,
@@ -5256,6 +5290,7 @@ async fn eval_late_materialize_rows(
             section_footprint: Some(footprint),
             series_digest: None, row_erasure: Some(erasure),
             count_contributors: None,
+            row_system_from: None,
         },
         columnar,
         qwork,
@@ -6983,7 +7018,7 @@ mod covering_scan_tests {
         let mut indexed = rows_at(ValidSelect::All, &["status", "notes"], 1);
         let Shape::Rows { project, .. } = &indexed.shape else { unreachable!() };
         let mut primary = Query {
-            shape: Shape::PrimaryRows { project: project.clone(), limit: 1, after: None },
+            shape: Shape::PrimaryRows { project: project.clone(), limit: 1, after: None, resume_empty_window: false, include_system_from: false },
             ..indexed.clone()
         };
         for start in [100, 400] {
@@ -8303,7 +8338,7 @@ mod covering_scan_tests {
                     value: TV::Id(id_bytes.to_vec()),
                 }),
             },
-            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, resume_empty_window: false, include_system_from: false },
             staged: Staged::default(),
             section_after: None,
         };
@@ -8467,7 +8502,7 @@ mod covering_scan_tests {
                 let mut pages_seen = 0usize;
                 loop {
                     let shape = if !descending && prefer_columnar {
-                        Shape::PrimaryRows { project: Projection::All, limit: 256, after: after.clone() }
+                        Shape::PrimaryRows { project: Projection::All, limit: 256, after: after.clone(), resume_empty_window: false, include_system_from: false }
                     } else {
                         Shape::Rows {
                             project: Projection::All,
@@ -8979,7 +9014,7 @@ mod covering_scan_tests {
                     value: TV::Id(b"k-0017".to_vec()),
                 }),
             },
-            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, resume_empty_window: false, include_system_from: false },
             staged: Staged::default(),
             section_after: None,
         };
@@ -8991,7 +9026,7 @@ mod covering_scan_tests {
                 valid: ValidSelect::All,
                 filter: None,
             },
-            shape: Shape::PrimaryRows { project: Projection::All, limit: 16, after: None },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 16, after: None, resume_empty_window: false, include_system_from: false },
             staged: Staged::default(),
             section_after: None,
         };

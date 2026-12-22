@@ -15,7 +15,9 @@ package rtdb.data.v1;
 //   Point -> Struct{lon: Float64, lat: Float64} with rtdb.typed = "point",
 //   List<T> -> List<T>, Struct -> Struct.
 // A read row adds _origin: UInt64 (the originating commit version, or zero for a staged row),
-// _origin_database: FixedSizeBinary(16) (nullable: present for versions inherited from an ancestor)
+// _origin_database: FixedSizeBinary(16) (nullable: present for versions inherited from an ancestor),
+// optionally _system_from: Timestamp(Microsecond, "UTC") (nullable: present when
+// Query.PrimaryRows.include_system_from is true; null for staged rows),
 // and, in a ranked answer, _score: Float64.
 
 message Empty {}

@@ -827,6 +827,8 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
             project: projection(rows.project.as_ref()),
             limit: rows.limit,
             after: rows.after.as_ref().map(keyset).transpose()?,
+            resume_empty_window: rows.resume_empty_window,
+            include_system_from: rows.include_system_from,
         },
         Wire::StrictScan(scan) => {
             let cells = scan.cells.as_ref().ok_or_else(|| invalid("a strict scan needs a cell window"))?;

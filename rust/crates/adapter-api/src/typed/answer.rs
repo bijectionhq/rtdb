@@ -23,6 +23,8 @@ pub struct DecodedAnswer {
     pub recorded_answer: Option<Bytes>,
     pub answer_recipe: Bytes,
     pub count_contributors: Option<Page>,
+    /// Present when the answered Arrow stream carried `_system_from` (`PrimaryRows.include_system_from`).
+    pub row_system_from: Option<Vec<Option<i64>>>,
 }
 
 /// Encode an answer with its already sealed continuations and dependencies.
@@ -30,6 +32,7 @@ pub fn answer_to_wire(def: &TableDef, answer: &DecodedAnswer) -> Result<proto::A
     let mut wire = encode_answer(
         def,
         &answer.answer,
+        answer.row_system_from.as_deref(),
         answer.section_footprint.as_ref(),
         answer.recorded_answer.clone().unwrap_or_default(),
         answer.answer_recipe.clone(),
@@ -54,6 +57,7 @@ pub fn sealed_answer_to_wire(
     let mut wire = encode_answer(
         &answer.def,
         &answer.answer,
+        answer.row_system_from.as_deref(),
         answer.section_footprint.as_ref(),
         Bytes::new(),
         Bytes::new(),
@@ -124,9 +128,11 @@ pub fn columnar_answer_to_wire(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn encode_answer<C, D>(
     def: &TableDef,
     answer: &Answer<AdapterRow, C, D>,
+    row_system_from: Option<&[Option<i64>]>,
     section_footprint: Option<&ReadFootprint<D>>,
     recorded_answer: Bytes,
     answer_recipe: Bytes,
@@ -136,11 +142,28 @@ fn encode_answer<C, D>(
 ) -> Result<proto::Answer, Status> {
     use proto::answer::{Answer as Wire, Groups, Rows, SectionPage, Total, section_page};
 
-    let rows_to_wire = |rows: &[AdapterRow], resume: Option<&rtdb_typed::filter::Keyset>| {
-        let extras: Vec<_> = rows.iter().map(|(_, origin)| read_extra(origin, None)).collect();
+    let rows_to_wire = |rows: &[AdapterRow], resume: Option<&rtdb_typed::filter::Keyset>, system_from: Option<&[Option<i64>]>| {
+        let extras: Vec<_> = match system_from {
+            Some(times) => {
+                if times.len() != rows.len() {
+                    return Err(invalid("row system_from count disagrees with row count"));
+                }
+                rows.iter().zip(times.iter()).map(|((_, origin), &sf)| {
+                    let mut extra = read_extra(origin, None);
+                    extra.system_from = sf;
+                    extra
+                }).collect()
+            }
+            None => rows.iter().map(|(_, origin)| read_extra(origin, None)).collect(),
+        };
+        let wire_extras = if system_from.is_some() {
+            typed_rows::ReadExtras::RowsWithSystemFrom(&extras)
+        } else {
+            typed_rows::ReadExtras::Rows(&extras)
+        };
         Ok::<_, Status>(Rows {
             arrow_ipc: typed_rows::encode_columns(def.columns.iter(), rows.iter().map(|(row, _)| row),
-                Some(typed_rows::ReadExtras::Rows(&extras)))?,
+                Some(wire_extras))?,
             resume: resume.map(typed_wire::keyset_to_wire),
             ranked_resume: None,
             footprint: section_footprint.map(&footprint),
@@ -148,9 +171,9 @@ fn encode_answer<C, D>(
         })
     };
     let wire = match answer {
-        Answer::Rows { rows, resume } => Wire::Rows(rows_to_wire(rows, resume.as_ref())?),
+        Answer::Rows { rows, resume } => Wire::Rows(rows_to_wire(rows, resume.as_ref(), row_system_from)?),
         Answer::SectionRows { rows, resume } => Wire::SectionPage(SectionPage {
-            fragment: Some(section_page::Fragment::Rows(rows_to_wire(rows, None)?)),
+            fragment: Some(section_page::Fragment::Rows(rows_to_wire(rows, None, None)?)),
             resume: Some(section_cursor(resume)?),
         }),
         Answer::Count(count) => Wire::Count(*count),
@@ -318,6 +341,7 @@ fn read_extra(origin: &AdapterOrigin, score: Option<f64>) -> typed_rows::ReadExt
         origin,
         origin_database,
         score,
+        system_from: None,
     }
 }
 
@@ -333,6 +357,7 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
 
     let summary = wire.summary_footprint.as_ref();
     let mut section_footprint = summary.map(footprint_from_wire).transpose()?;
+    let mut row_system_from = None;
     let answer = match wire
         .answer
         .as_ref()
@@ -346,8 +371,10 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
         }
         Wire::Rows(rows) => {
             section_footprint = ordered_footprint(rows, summary)?;
+            let (decoded, system_from) = ordered_rows_with_system_from(def, rows)?;
+            row_system_from = system_from;
             Answer::Rows {
-                rows: ordered_rows(def, rows)?,
+                rows: decoded,
                 resume: rows.resume.as_ref().map(typed_wire::keyset).transpose()?,
             }
         }
@@ -526,7 +553,7 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
                     if hit.origin == 0 && origin_database.is_some() {
                         return Err(invalid("a staged read row cannot name an origin database"));
                     }
-                    let origin = origin(&typed_rows::ReadExtra { origin: hit.origin, origin_database, score: None });
+                    let origin = origin(&typed_rows::ReadExtra { origin: hit.origin, origin_database, score: None, system_from: None });
                     Ok((FusedHit { table, row: (row, origin), ranks }, F64(hit.score)))
                 }).collect::<Result<_, Status>>()?
             };
@@ -571,6 +598,7 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
         recorded_answer: (!wire.recorded_answer.is_empty()).then(|| wire.recorded_answer.clone()),
         answer_recipe: wire.answer_recipe.clone(),
         count_contributors,
+        row_system_from,
     })
 }
 
@@ -612,12 +640,25 @@ fn ordered_footprint(
 }
 
 fn ordered_rows(def: &TableDef, rows: &proto::answer::Rows) -> Result<Vec<AdapterRow>, Status> {
-    Ok(
-        typed_rows::decode_read(def, &rows.arrow_ipc, typed_rows::ReadLayout::Rows)?
-            .into_iter()
-            .map(|(row, extra)| (row, origin(&extra)))
-            .collect(),
-    )
+    ordered_rows_with_system_from(def, rows).map(|(rows, _)| rows)
+}
+
+fn ordered_rows_with_system_from(
+    def: &TableDef, rows: &proto::answer::Rows,
+) -> Result<(Vec<AdapterRow>, Option<Vec<Option<i64>>>), Status> {
+    let (decoded, has_system_from) =
+        typed_rows::decode_read_with_system_from(def, &rows.arrow_ipc, typed_rows::ReadLayout::Rows)?;
+    if has_system_from {
+        let mut system_from = Vec::with_capacity(decoded.len());
+        let mut out = Vec::with_capacity(decoded.len());
+        for (row, extra) in decoded {
+            system_from.push(extra.system_from);
+            out.push((row, origin(&extra)));
+        }
+        Ok((out, Some(system_from)))
+    } else {
+        Ok((decoded.into_iter().map(|(row, extra)| (row, origin(&extra))).collect(), None))
+    }
 }
 
 const MAX_TEXT_SERVED_TERMS: usize = 256;
@@ -928,7 +969,7 @@ mod tests {
                 },
             },
             section_footprint: None,
-            series_digest: None, row_erasure: None, count_contributors: None,
+            series_digest: None, row_erasure: None, count_contributors: None, row_system_from: None,
         };
         let Some(proto::answer::Answer::Nearest(wire)) =
             sealed_answer_to_wire(&answer, None, None).unwrap().answer
@@ -1042,12 +1083,13 @@ mod tests {
             section_footprint: None,
             series_digest: None, row_erasure: None,
             count_contributors: None,
+            row_system_from: None,
         };
         let empty_holder = TypedAnswer {
             answer: Answer::Rows { rows: Vec::new(), resume: resume.clone() },
             ..row_answer.clone()
         };
-        let columnar = ColumnarRows { batch, resume };
+        let columnar = ColumnarRows { batch: batch.clone(), resume: resume.clone() };
 
         let wire_row = sealed_answer_to_wire(&row_answer, None, None).unwrap();
         let wire_col = columnar_answer_to_wire(&empty_holder, &columnar, None, None).unwrap();
@@ -1070,6 +1112,30 @@ mod tests {
         let empty = columnar_answer_to_wire(&empty_holder, &vacant, None, None).unwrap();
         assert!(answer(&def, &empty).is_ok());
         assert!(answer(&other, &empty).is_err());
+
+        let sf_schema = rtdb_typed::read::arrow_read_schema_with_system_from(&def);
+        let mut sf_columns = batch.columns().to_vec();
+        sf_columns.push(Arc::new(TimestampMicrosecondArray::from(vec![Some(123_456)]).with_timezone("UTC")));
+        let sf_batch = RecordBatch::try_new(Arc::clone(&sf_schema), sf_columns).unwrap();
+        let sf_row_answer = TypedAnswer {
+            row_system_from: Some(vec![Some(123_456)]),
+            ..row_answer.clone()
+        };
+        let sf_wire_row = sealed_answer_to_wire(&sf_row_answer, None, None).unwrap();
+        let sf_wire_col = columnar_answer_to_wire(
+            &empty_holder,
+            &ColumnarRows { batch: sf_batch, resume: resume.clone() },
+            None,
+            None,
+        ).unwrap();
+        assert_eq!(sf_wire_col, sf_wire_row, "columnar _system_from IPC must match row path byte-for-byte");
+        let sf_decoded = answer(&def, &sf_wire_col).unwrap();
+        assert_eq!(sf_decoded.row_system_from, Some(vec![Some(123_456)]));
+        assert_eq!(answer_to_wire(&def, &sf_decoded).unwrap(), sf_wire_col);
+
+        let sf_vacant = ColumnarRows { batch: RecordBatch::new_empty(sf_schema), resume: None };
+        let sf_empty = columnar_answer_to_wire(&empty_holder, &sf_vacant, None, None).unwrap();
+        assert_eq!(answer(&def, &sf_empty).unwrap().row_system_from, Some(Vec::new()));
     }
 
     #[test]
@@ -1126,6 +1192,7 @@ mod tests {
             recorded_answer: None,
             answer_recipe: Bytes::new(),
             count_contributors: None,
+            row_system_from: None,
         };
         let wire_text = answer_to_wire(&def, &text_answer).unwrap();
         let decoded_text = answer(&def, &wire_text).unwrap();
@@ -1160,6 +1227,7 @@ mod tests {
             recorded_answer: None,
             answer_recipe: Bytes::new(),
             count_contributors: None,
+            row_system_from: None,
         };
         let wire_nearest = answer_to_wire(&def, &nearest_answer).unwrap();
         let decoded_nearest = answer(&def, &wire_nearest).unwrap();

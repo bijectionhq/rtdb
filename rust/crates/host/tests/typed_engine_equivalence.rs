@@ -75,3 +75,8 @@ fn hot_delta_ordered_cuts() {
 fn a_text_read_past_an_expiry_leaves_the_published_epochs() {
     engine_equivalence::a_text_read_past_an_expiry_leaves_the_published_epochs::<Embedded>();
 }
+
+#[test]
+fn primary_rows_empty_window_and_system_from_parity() {
+    engine_equivalence::primary_rows_empty_window_and_system_from_parity::<Embedded>();
+}

@@ -166,7 +166,15 @@ pub enum Shape {
     /// A page of row identities in the member unit index's key order.
     UnitRows { project: Projection, limit: u32, after: Option<Keyset> },
     /// A page in primary storage-key order.
-    PrimaryRows { project: Projection, limit: u32, after: Option<Keyset> },
+    PrimaryRows {
+        project: Projection,
+        limit: u32,
+        after: Option<Keyset>,
+        #[serde(default)]
+        resume_empty_window: bool,
+        #[serde(default)]
+        include_system_from: bool,
+    },
     /// A complete committed count, even when the ordinary section read would return fragments.
     CompleteCount,
     /// Reopen a Count observation to expose the metadata of its selected occurrences.

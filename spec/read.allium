@@ -504,7 +504,9 @@ entity TypedRead {
     -- Returned ordered positions append ascending id, place for cross-place or temporal reads, and valid start on temporal tables.
     -- An authored bound may skip all ties at its precision, while a returned cursor preserves every required tie.
     -- A sweep at changing head cuts can reflect inserts and deletes between pages.
-    -- A continuation names an admitted returned row, and an unresolved empty matching prefix is refused.
+    -- Unless PrimaryRows.resume_empty_window is set, a continuation names an admitted returned row and an unresolved empty matching prefix is refused.
+    -- With PrimaryRows.resume_empty_window, an unresolved empty matching window returns an empty partial page whose continuation is the settled frontier key (paired with i64::MAX on valid-time tables) and carries no answer witness.
+    -- With PrimaryRows.include_system_from, the answered Arrow IPC stream appends nullable _system_from (Timestamp(Microsecond, "UTC"), null for staged rows) after _origin_database and carries no recorded answer witness.
     -- A Rows request in single-place id order uses the physical primary path and the same storage-key and valid-start cursor, in its requested direction.
     -- A single-place id-ordered Rows read refuses the retired logical id cursor as InvalidPredicate.
     -- Other Rows orders use an admitted ordered section or require the complete selection to fit in the primary window for a cross-place id sort.

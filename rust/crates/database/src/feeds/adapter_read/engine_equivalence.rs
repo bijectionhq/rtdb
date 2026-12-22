@@ -276,7 +276,7 @@ fn scan(limit: u32, after: Option<Keyset>, descending: bool) -> Query {
     let shape = if descending {
         Shape::Rows { project: Projection::All, order: vec![OrderKey { column: Column::Id, descending }], limit, after }
     } else {
-        Shape::PrimaryRows { project: Projection::All, limit, after }
+        Shape::PrimaryRows { project: Projection::All, limit, after, resume_empty_window: false, include_system_from: false }
     };
     Query {
         predicate: Predicate {
@@ -631,5 +631,92 @@ pub fn hot_delta_ordered_cuts<R: Reference>() {
             let Answer::Rows { rows, .. } = pair.page(point(1), Some(cut), false).await.unwrap() else { panic!("rows") };
             assert_eq!(rows[0].0.columns["seq"], Value::Int64(balance));
         }
+    });
+}
+
+pub fn primary_rows_empty_window_and_system_from_parity<R: Reference>() {
+    use arrow_array::{Array as _, TimestampMicrosecondArray};
+
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        pair.apply(vec![define(true)]).await;
+        pair.apply(vec![
+            put(1, 10, Some((0, 100))),
+            put(2, 20, Some((0, 100))),
+        ]).await;
+        let cut = pair.apply(vec![put(3, 30, Some((50, 150)))]).await;
+        let expected_sf = pair.embedded.cut().system_time.0;
+
+        let filter = Some(Filter::Compare {
+            column: Column::Field("seq".into()),
+            op: Compare::Eq,
+            value: Value::Int64(30),
+        });
+        let make_query = |after: Option<Keyset>, resume_empty_window: bool| Query {
+            predicate: Predicate {
+                table: table(),
+                places: BTreeSet::from([PLACE.to_vec()]),
+                families: BTreeSet::new(),
+                valid: ValidSelect::All,
+                filter: filter.clone(),
+            },
+            shape: Shape::PrimaryRows {
+                project: Projection::All,
+                limit: 1,
+                after,
+                resume_empty_window,
+                include_system_from: true,
+            },
+            staged: Default::default(),
+            section_after: None,
+        };
+
+        // Without opt-in, an unresolved empty window still refuses identically on both engines.
+        let err = pair.page(make_query(None, false), Some(cut), false).await.unwrap_err();
+        assert_eq!(err.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+
+        // With opt-in, both hosted columnar and embedded resume across the empty window and emit _system_from.
+        let mut after = None;
+        let mut pages = 0usize;
+        let mut seen_ids = Vec::new();
+        let mut seen_sf = Vec::new();
+        loop {
+            let query = make_query(after.take(), true);
+            let scope = ReaderScope::Unrestricted;
+            let memory = pair.embedded.read(&query, Some(cut), false, None).await.unwrap();
+            let CommittedReadOutcome::Read(hosted) = pair.hosted.adapter_read_columnar_bounded(
+                vec![query],
+                Some(cut),
+                AdapterReadEvidence::None,
+                &scope,
+                &CancellationToken::new(),
+                false,
+                None,
+                None,
+                false,
+            ).await.unwrap() else { panic!("unconditional read") };
+            let mut rows = hosted.rows;
+            let answer = rows.answers.pop().unwrap();
+            let col = rows.columnar_answers.remove(&0).expect("hosted columnar primary fast path");
+            let sf_col = col
+                .batch
+                .column_by_name(rtdb_typed::read::ARROW_SYSTEM_FROM)
+                .and_then(|c| c.as_any().downcast_ref::<TimestampMicrosecondArray>())
+                .expect("hosted batch carries _system_from");
+            for i in 0..sf_col.len() {
+                seen_sf.push((!sf_col.is_null(i)).then(|| sf_col.value(i)));
+            }
+            let decoded = decode_wire_batch_to_rows(&answer.def, &col.batch).unwrap();
+            let hosted_answer = Answer::Rows { rows: decoded, resume: col.resume };
+            assert_eq!(hosted_answer, memory.answer);
+            let Answer::Rows { rows, resume } = hosted_answer else { unreachable!() };
+            seen_ids.extend(rows.into_iter().map(|(row, _)| u32::from_be_bytes(row.id.try_into().unwrap())));
+            pages += 1;
+            after = resume;
+            if after.is_none() { break; }
+            assert!(pages <= 4);
+        }
+        assert!(pages >= 2);
+        assert_eq!(seen_ids, vec![3]);
+        assert_eq!(seen_sf, vec![Some(expected_sf)]);
     });
 }

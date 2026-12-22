@@ -156,7 +156,7 @@ const HELD_ENCODING: &[u8] = b"rtdb.held-answer\x04";
 const AGGREGATE_PAGE_ENCODING: &[u8] = b"rtdb.held-answer.aggregate\x04";
 const LIVE_AGGREGATE_ENCODING: &[u8] = b"rtdb.held-answer.live-aggregate\x01";
 const HELD_ERASURE_PREMISE: &[u8] = b"rtdb.held-answer.hold-attachments\x01";
-const RECIPE_ENCODING: &[u8] = b"rtdb.answer-recipe\x01";
+const RECIPE_ENCODING: &[u8] = b"rtdb.answer-recipe\x02";
 const LIVE_AGGREGATE_RECIPE: &[u8] = b"rtdb.answer-recipe.live-aggregate\x01";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -344,6 +344,9 @@ impl RecordedAnswer {
         cut: TimedCut, incarnation: u64, scope: &ReaderScope, query: &Query, answer: &TypedAnswer,
     ) -> Result<Option<Self>> {
         if !Self::can_record(query) { return Ok(None); }
+        if matches!(query.shape, Shape::PrimaryRows { include_system_from: true, .. }) {
+            return Ok(None);
+        }
         let footprint = answer.read_footprint().and_then(|footprint| footprint.derived.clone())
             .unwrap_or_else(DerivedFootprint::place_selection);
         if matches!(query.shape, Shape::Spatial { .. } | Shape::Vector { .. } | Shape::Text { .. } | Shape::Fuse { .. })
@@ -792,6 +795,9 @@ impl RecordedAnswer {
         {
             return Err(AnswerReadToken::invalid());
         }
+        if matches!(query.shape, Shape::PrimaryRows { include_system_from: true, .. }) {
+            return Err(AnswerReadToken::invalid());
+        }
         Ok(Self {
             query, witness: held.witness, digest: held.digest, spans_places: held.spans_places, erasure: held.erasure, aggregate_page, live_summary,
         })
@@ -1081,5 +1087,77 @@ mod tests {
             .into();
         let actual = digest(&Answer::Rows { rows: vec![(row, ())], resume }).unwrap().unwrap();
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn primary_rows_with_system_from_does_not_record_answer_witness() {
+        use std::sync::Arc;
+        use crate::{
+            filter::{Predicate, ValidSelect},
+            model::{TableDef, TableName, ValidMode},
+            query::{Projection, Query, Shape},
+            read::TypedAnswer,
+        };
+
+        let def = TableDef {
+            table: TableName::new("app", "orders").unwrap(),
+            columns: Vec::new(),
+            indexes: Vec::new(),
+            valid_mode: ValidMode::None,
+            expires: false,
+            place_by: None,
+            domain: None,
+        };
+        let query = Query {
+            predicate: Predicate {
+                table: def.table.clone(),
+                places: [b"p".to_vec()].into(),
+                families: BTreeSet::new(),
+                valid: ValidSelect::All,
+                filter: None,
+            },
+            shape: Shape::PrimaryRows {
+                project: Projection::All,
+                limit: 16,
+                after: None,
+                resume_empty_window: false,
+                include_system_from: true,
+            },
+            staged: Default::default(),
+            section_after: None,
+        };
+        let answer = TypedAnswer {
+            def: Arc::new(def),
+            visibility_column: None,
+            uncovered_fields: BTreeSet::new(),
+            answer: Answer::Rows { rows: Vec::new(), resume: None },
+            section_footprint: None,
+            series_digest: None,
+            row_erasure: Some(AnswerErasure::default()),
+            count_contributors: None,
+            row_system_from: Some(Vec::new()),
+        };
+        let cut = TimedCut { basis: Cut::new([1; 16], 1), system_time: Timestamp(10) };
+        assert!(RecordedAnswer::capture(cut, 1, &ReaderScope::Unrestricted, &query, &answer).unwrap().is_none());
+
+        let selection = WitnessSelection::from(&query.predicate);
+        let forged = RecordedAnswer {
+            witness: WitnessEvidence::new(
+                cut,
+                1,
+                &ReaderScope::Unrestricted,
+                selection,
+                DerivedFootprint::place_selection().into_answer_ranges(),
+                cut.system_time,
+            ),
+            query,
+            digest: [1; 32],
+            spans_places: false,
+            erasure: AnswerErasure::default(),
+            aggregate_page: false,
+            live_summary: None,
+        };
+        let (handle, body, recipe) = forged.record_parts().unwrap();
+        assert!(RecordedAnswer::open_recorded(handle, &body, &recipe).is_err());
     }
 }

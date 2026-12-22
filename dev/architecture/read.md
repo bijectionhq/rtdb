@@ -305,7 +305,8 @@ Before decoding a new persisted block body the reader charges its Arrow row coun
 It reads explicit places in storage-key order or considers the table's entire key interval as one range.
 Its resume is a binary storage key with an extra valid start for a valid-time table.
 The resume is exclusive and independent of the retained cut, so an exact read can repeat the sweep basis and a head read can advance it.
-The evaluator considers at most the requested number of identities and one lookahead; when a sparse read cannot return an admitted continuation it refuses.
+The evaluator considers at most the requested number of identities and one lookahead; when a sparse read cannot return an admitted continuation it refuses, unless `PrimaryRows.resume_empty_window` (`typed.primary-rows-empty-window`) opts into resuming from the settled frontier key (with `i64::MAX` as the valid start on valid-time tables) as a partial empty page with no answer witness.
+`PrimaryRows.include_system_from` (`typed.primary-rows-system-from`) appends `_system_from` (`Timestamp(Microsecond, "UTC")`, nullable and null for staged rows) after `_origin_database` in the answered Arrow IPC stream and carries no recorded answer witness.
 Each owner seeks its own bounded window under the read's one pinned cut, with its own page allowance, so the work is the range's owners times one window.
 
 `QueryWork.AccessPath.PRIMARY_KEY_SEEK` reports admitted row slices examined in the window.

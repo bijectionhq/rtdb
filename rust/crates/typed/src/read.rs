@@ -84,9 +84,10 @@ pub struct ReadIndexScope {
 
 pub use crate::primary_order::primary_cmp;
 pub use primary::{
-    ARROW_ORIGIN, ARROW_ORIGIN_DATABASE, ARROW_TYPED_KEY, ColumnarRows, PrimaryColumnarPlan, PrimaryPrefix, PrimaryWalk,
-    RowRange, RowWindow, arrow_data_type, arrow_field, arrow_read_schema, empty_columnar_batch,
-    evaluate_filter_mask, filter_columnar_batch, filter_supports_vectorized, primary_keyset, primary_order, primary_position, require_primary_ranges,
+    ARROW_ORIGIN, ARROW_ORIGIN_DATABASE, ARROW_SYSTEM_FROM, ARROW_TYPED_KEY, ColumnarRows, PrimaryColumnarPlan,
+    PrimaryPrefix, PrimaryWalk, RowRange, RowWindow, arrow_data_type, arrow_field, arrow_read_schema,
+    arrow_read_schema_with_system_from, empty_columnar_batch, evaluate_filter_mask, filter_columnar_batch,
+    filter_supports_vectorized, primary_keyset, primary_order, primary_position, require_primary_ranges,
 };
 pub use page_cuts::{CursorCut, CursorCuts};
 pub(crate) use primary::check_cursor as check_primary_cursor;
@@ -245,6 +246,8 @@ pub struct TypedAnswer {
     pub row_erasure: Option<AnswerErasure>,
     /// Present only on an explicit held Count redemption.
     pub count_contributors: Option<crate::count_contributors::Page>,
+    /// Present only for `PrimaryRows` when `include_system_from` is true; aligned 1:1 with `Answer::Rows`.
+    pub row_system_from: Option<Vec<Option<i64>>>,
 }
 
 /// A projection of one ordinary answer. The frame alone names neither its
@@ -1044,7 +1047,7 @@ async fn evaluate_pages<S: SectionSource>(
             def: Arc::clone(&first.def), visibility_column: first.visibility_column.clone(),
             uncovered_fields: first.uncovered_fields.clone(), answer,
             section_footprint: first.section_footprint.clone(), series_digest: None, row_erasure: first.row_erasure.clone(),
-            count_contributors: None,
+            count_contributors: None, row_system_from: None,
         };
         if let Some(telemetry) = merged_work.get_mut(number) { telemetry.returned(&fused.answer); }
         answers.push(fused);
@@ -1437,6 +1440,7 @@ async fn answer_at<S: SectionSource>(
     let mut rows: BTreeMap<&TableName, Vec<AdapterRow>> = BTreeMap::new();
     let mut section_answers: Vec<Option<(Answer<AdapterRow>, Option<ReadFootprint>)>> = (0..queries.len()).map(|_| None).collect();
     let mut row_erasures: Vec<Option<AnswerErasure>> = (0..queries.len()).map(|_| None).collect();
+    let mut row_system_froms: Vec<Option<Vec<Option<i64>>>> = (0..queries.len()).map(|_| None).collect();
     let mut series_digests = BTreeMap::new();
     let mut unit_expiries = BTreeMap::new();
     for (table_idx, &name) in names.iter().enumerate() {
@@ -1573,8 +1577,9 @@ async fn answer_at<S: SectionSource>(
                             .map(|(place, _)| place.into_owned()))).collect());
                 }
                 let destinations = indexed[number].as_ref().map(|(places, _)| places).or(family_destinations.as_ref());
+                let mut row_system_from = matches!(query.shape, Shape::PrimaryRows { include_system_from: true, .. }).then(Vec::new);
                 let result = primary::answer(
-                    captured, defined, query, cut.system_time, destinations, &staged_additions[number], admission, telemetry.as_deref_mut(), max_page_bytes,
+                    captured, defined, query, cut.system_time, destinations, &staged_additions[number], admission, telemetry.as_deref_mut(), max_page_bytes, row_system_from.as_mut(),
                 ).await;
                 if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
                     let allow_cost = table_allow_cost_alternatives(
@@ -1605,6 +1610,7 @@ async fn answer_at<S: SectionSource>(
                 section_answers[number] = Some((answer, None));
                 if indexed[number].is_some() { unit_expiries.insert(number, expiry); }
                 if let Some(erasure) = erasure { row_erasures[number] = Some(erasure); }
+                row_system_froms[number] = row_system_from;
                 continue;
             }
             if let PageOperator::Units(unit) = operators[number] {
@@ -2010,7 +2016,7 @@ async fn answer_at<S: SectionSource>(
                 }
             }
         };
-        let mut answer = TypedAnswer { series_digest: series_digests.remove(&number), def: schema, visibility_column, uncovered_fields, answer, section_footprint, row_erasure, count_contributors: None };
+        let mut answer = TypedAnswer { series_digest: series_digests.remove(&number), def: schema, visibility_column, uncovered_fields, answer, section_footprint, row_erasure, count_contributors: None, row_system_from: row_system_froms[number].take() };
         if let Some((places, dependencies)) = membership {
             let expiry = unit_expiries.remove(&number).unwrap_or_else(|| rows.get(&query.predicate.table).into_iter().flatten()
                 .filter(|(row, _)| places.contains(&row.place) && query.predicate.valid.admits(&row.valid))
@@ -4117,7 +4123,7 @@ fn row_answer_bounded<'r, R: Clone + 'r>(
 ) -> Result<Answer<(Row, R)>> {
     let selected = visible.filter(|(row, _)| query.predicate.matches(row));
     Ok(match &query.shape {
-        Shape::Rows { project, limit, after, .. } | Shape::PrimaryRows { project, limit, after } => {
+        Shape::Rows { project, limit, after, .. } | Shape::PrimaryRows { project, limit, after, .. } => {
             let (order, primary) = if let Shape::Rows { order, .. } = &query.shape {
                 (order.as_slice(), primary_order(&query.predicate, order))
             } else {
@@ -4196,7 +4202,13 @@ mod point_keys_tests {
                     term.clone(),
                 ])),
             },
-            shape: Shape::PrimaryRows { project: Projection::All, limit: 50, after: None },
+            shape: Shape::PrimaryRows {
+                project: Projection::All,
+                limit: 50,
+                after: None,
+                resume_empty_window: false,
+                include_system_from: false,
+            },
             staged: Default::default(),
             section_after: None,
         };
