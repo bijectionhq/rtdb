@@ -2230,6 +2230,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(erasure): bound a member's covered log frames only by a root that reflects the erase.
   Nothing was compiled, proved or run. Owes Verus `frame_bound` with its three controls, `lake build RTDB.Erase.FrameBound`, `cargo test --locked -p rtdb-erasure frame_bound`,
   and `cargo test --locked -p rtdb-writer --test erasure_suite`, first `a_member_that_wrote_before_it_resolved_a_unit_erase_keeps_its_log_line_owed`, which moves the fixture's keeper clock back once to stand for a leading member.
+  A `FramesDestroyed` recorded before this change is not judged again. It needs no migration, since there are no users and the cells are being reset.
 - fix(writer): a rebuilt root keeps each table's latest erase.
   Unbuilt. Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-writer`, first `a_rebuilt_catalog_keeps_the_latest_erase_of_a_table_with_or_without_a_file`, `a_recovered_boundary_root_holds_no_row_an_erase_below_the_sealed_end_removed`, and the shell gate `inherited-restore`.
 - fix(recovery): replay only from a root the register still supplies, and refuse to hold a released one again.
@@ -2333,3 +2334,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled, proved or run.
 - refactor(value): the sort order's decisions (family rank, null placement, direction) are verified `rtdb_value::key_order` functions linked to Relational byRank/byAbsence/directed; Relational proves ranked/sorted reflexive and antisymmetric. OrderKey::cmp, Direction::compare_key, compare_row and sql_eq call them.
   Owes Verus `key_order` (new area, baseline + 3 controls), link `--area key_order` (3 theorems, 3 controls), `lake build RTDB.Query.Relational` (risks: `simp` with `Nat.lt_asymm` in `ranked_swap`, the three-way `match` in `sorted`), `cargo test --locked -p rtdb-value key_order order`. Nothing was compiled or run.
+- fix(erasure): settle an erase only over the whole scope, read again after the walk.
+  Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-erasure`, `cargo test --locked -p rtdb-writer --test erasure_suite`, `lake build RTDB.Erase.Answers RTDB.Erase.ForkScope`,
+  and the `answer-guard` and `page-successors` shell gates with their mutants (patterns matched by eye only).
+  No test drives either race: an answer held for a lost predecessor with no image, and a fork born between a pass's two scope reads.

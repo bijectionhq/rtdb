@@ -296,10 +296,18 @@
     },
     {
       "paths": [
+        "rust/crates/erasure/src/passes/erasure/answers.rs"
+      ],
+      "require": {
+        "the family purge retires held ranges before recording settlement": "(?s)for database in scope\\.iter\\(\\)\\.copied\\(\\)\\.collect::<BTreeSet<_>>\\(\\) \\{.*?if !imaged && [^\\n]*disposal_settled\\(database\\)\\.await\\?\\.is_some\\(\\) \\{ continue; \\}\\s*HeldAnswers::new\\(self\\.storage\\.store\\(\\)\\.ephemeral_custody\\(\\), database\\)\\s*\\.purge_matching\\(self\\.storage\\.store\\(\\), self\\.storage\\.object_retirement\\(\\), \\|address, body\\| \\{\\s*[^\\n]*\\n\\s*if !RecordedAnswer::is_recorded_body\\(body\\) \\{ return Ok\\(true\\); \\}\\s*if !imaged \\{ return Ok\\(true\\); \\}\\s*let Some\\(\\(cut, erasure\\)\\) = RecordedAnswer::recorded_erasure_for_purge\\(body\\)\\? else \\{ return Ok\\(true\\); \\};\\s*if cut\\.basis\\.position\\(\\) != address\\.position \\{\\s*use rtdb_index::read_token::\\{AnswerReadToken, TokenPayload\\};\\s*return Err\\(AnswerReadToken::invalid\\(\\)\\);\\s*\\}\\s*let source = source_cuts\\.bind\\(rtdb_value::coord::SpaceId::catalog\\(cut\\.basis\\.database\\)\\)\\?;\\s*let subjects = source\\.subjects\\(erased\\.subjects\\);\\s*Ok\\(erasure\\.intersects\\(\\s*\\|unit\\| erased\\.closed_units\\.contains\\(&unit\\.0\\),\\s*\\|table, version\\| subjects\\.slot\\(.*?\\}\\)\\.await\\?;\\s*\\}\\s*let unchanged = ErasePlan::over\\(&self\\.storage\\)\\.scope\\(erased\\.issuer\\)\\.await\\? == scope;\\s*Ok\\(unchanged\\.then_some\\(ScopeClosed\\(\\(\\)\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "the family purge retires held ranges before recording settlement": "(?s)for database in answer_databases \\{.*?HeldAnswers::new\\(self\\.storage\\.store\\(\\)\\.ephemeral_custody\\(\\), database\\)\\s*\\.purge_matching\\(self\\.storage\\.store\\(\\), self\\.storage\\.object_retirement\\(\\), \\|address, body\\| \\{\\s*[^\\n]*\\n\\s*if !RecordedAnswer::is_recorded_body\\(body\\) \\{ return Ok\\(true\\); \\}\\s*let Some\\(\\(cut, erasure\\)\\) = RecordedAnswer::recorded_erasure_for_purge\\(body\\)\\? else \\{ return Ok\\(true\\); \\};\\s*if cut\\.basis\\.position\\(\\) != address\\.position \\{\\s*use rtdb_index::read_token::\\{AnswerReadToken, TokenPayload\\};\\s*return Err\\(AnswerReadToken::invalid\\(\\)\\);\\s*\\}\\s*let source = source_cuts\\.bind\\(rtdb_value::coord::SpaceId::catalog\\(cut\\.basis\\.database\\)\\)\\?;\\s*let subjects = source\\.subjects\\(&subjects\\);\\s*Ok\\(erasure\\.intersects\\(\\s*\\|unit\\| closed_units\\.contains\\(&unit\\.0\\),\\s*\\|table, version\\| subjects\\.slot\\(.*?\\}\\)\\.await\\?;.*?EraseProgress::Settled"
+        "settlement spends the finished walk of the whole scope": "(?s)let scope = plan\\.scope\\(issuer\\)\\.await\\?;.*?if let Some\\(closed\\) = self\\.close_scope\\(&scope, &members, &source_cuts, &erased\\)\\.await\\? \\{.*?\\.write\\(issuer, position, &closed\\.settled\\("
       }
     },
     {

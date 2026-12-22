@@ -10,6 +10,7 @@
 //! whole. The issuer and its descendants read the file through [`LineageSuccessors`], every other database reads it as
 //! stored, and every page no erase reached reads as stored for all of them.
 
+mod answers;
 pub(crate) mod audit;
 mod content;
 mod frame_bound;
@@ -816,6 +817,7 @@ impl Collector {
         let mut behind = Vec::new();
         let mut retired_pending = Vec::new();
         let mut staged_pending = Vec::new();
+        let mut joined_pending = Vec::new();
         let mut incidents = Vec::new();
         for (&position, state) in inventory.iter_mut() {
             let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
@@ -958,36 +960,17 @@ impl Collector {
                 *state = PassState::Blocked(entry.erase_by);
             } else if outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
                 if let Some(retired) = self.settled_family_disposals(&window_retired).await? {
-                    let answer_databases: BTreeSet<_> = members.iter().map(|member| member.database).collect();
-                    for database in answer_databases {
-                        use rtdb_typed::recorded_answer::RecordedAnswer;
-                        rtdb_reclaim_ledger::held_answers::HeldAnswers::new(self.storage.store().ephemeral_custody(), database)
-                            .purge_matching(self.storage.store(), self.storage.object_retirement(), |address, body| {
-                                // Retire unrecognised bytes, including orphan parts and manifests.
-                                if !RecordedAnswer::is_recorded_body(body) { return Ok(true); }
-                                let Some((cut, erasure)) = RecordedAnswer::recorded_erasure_for_purge(body)? else { return Ok(true); };
-                                if cut.basis.position() != address.position {
-                                    use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
-                                    return Err(AnswerReadToken::invalid());
-                                }
-                                let source = source_cuts.bind(rtdb_value::coord::SpaceId::catalog(cut.basis.database))?;
-                                let subjects = source.subjects(&subjects);
-                                Ok(erasure.intersects(
-                                    |unit| closed_units.contains(&unit.0),
-                                    |table, version| subjects.slot(
-                                        table, rtdb_value::id::Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal,
-                                    ).is_some(),
-                                ))
-                            }).await?;
+                    if let Some(closed) = self.close_scope(&scope, &members, &source_cuts, &erased).await? {
+                        // The purge receipt dates each settled surface from this record.
+                        let at_micros = self.time.witness_scope().await.ok().map(|now| now.upper().0);
+                        let attested = audited_mask || outcome.audit.as_ref().is_some_and(EraseAudit::passed);
+                        crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)
+                            .write(issuer, position, &closed.settled(at_micros, attested.then_some(family_mask_digest))).await?;
+                        record_coverage(marking.as_ref(), &domain, &erased, &members, &outcome.reached, &retired).await?;
+                    } else {
+                        *state = PassState::Blocked(entry.erase_by);
+                        joined_pending.push(position);
                     }
-                    // The purge receipt dates each settled surface from this record.
-                    let at_micros = self.time.witness_scope().await.ok().map(|now| now.upper().0);
-                    let attested = audited_mask || outcome.audit.as_ref().is_some_and(EraseAudit::passed);
-                    crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)
-                        .write(issuer, position, &crate::progress::EraseProgress::Settled {
-                            at_micros, family_mask_digest: attested.then_some(family_mask_digest),
-                        }).await?;
-                    record_coverage(marking.as_ref(), &domain, &erased, &members, &outcome.reached, &retired).await?;
                 } else {
                     *state = PassState::Blocked(entry.erase_by);
                     retired_pending.push(position);
@@ -1022,6 +1005,10 @@ impl Collector {
         if !retired_pending.is_empty() {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
                 format!("Disposal of a previously claimed family member for {issuer}'s erases at {retired_pending:?} has not settled")));
+        }
+        if !joined_pending.is_empty() {
+            return Err(Anomaly::from_code(crate::errors::ERASE_AUDIT_UNFINISHED,
+                format!("A database joined {issuer}'s family during the pass for the erases at {joined_pending:?}, which has not walked it")));
         }
         Ok(outcomes)
     }

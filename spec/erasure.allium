@@ -584,6 +584,11 @@ entity ReceiptOfAnErase {
 
 -- Each retained copy has one destruction owner and one evidence form.
 -- Pages, derived files, index sections, witness files and held copies: the erase pass's tombstone rewrite, evidenced by the content audit at the purge's ledger prefix.
+-- Recorded answers: the erase pass's walk of every held-answer home in the erase's scope, after the pass's audit and before its settlement is recorded (`ScopeClosed`).
+-- A home whose database has no image, such as a lost predecessor whose roots are released, retires every answer until its disposal settles, since no image orders its versions against the erase.
+-- An answer admitted after the walk's fence opened a fresh mask that already holds the erase, so it records nothing the erase closes.
+-- The pass reads its scope again after that walk and settles nothing where a database joined it meanwhile, since no part of the pass read that database.
+-- A fork born later starts from a root the pass patched or from one published after it under the mark, and its writer opens under the mark, so it holds nothing the erase covers.
 -- Receipt versions in rtdb$receipts: the same pass by attachment, evidenced as a payload-free tombstone in the original slot, which keeps the key occupied.
 -- Serving and recovery keyring copies: the punctured keyring revision, evidenced by the recovery region holding that revision or a later one (PunctureReachesEveryRegion).
 -- Checkpoint roots, fork-birth roots and restore regions: the same pass over every retained catalog K11 walks, fork edges and the root register included, so a root a child or restore still reads keeps its copy until a RewriteCondemned follow-up rewrites the reader's inherited file.
