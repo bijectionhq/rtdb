@@ -119,6 +119,24 @@ impl Seats {
         Ok(())
     }
 
+    /// Gives up the restore that hides `db`'s parked head, whose own segment `evidence` shows lost, under the caller's turn.
+    /// `false` when a quorum answers for that segment or no restore needs its keepers.
+    pub async fn give_up_lost_restore(&self, db: Db, evidence: &crate::decide::LossEvidence) -> Result<bool> {
+        crate::decide::check_loss_evidence(evidence)?;
+        let log = self.log(db);
+        let evidence = crate::decide::log_evidence(evidence);
+        match log.hidden_restore(&evidence).await? {
+            rtdb_log::HiddenRestore::Settles => return Ok(false),
+            rtdb_log::HiddenRestore::Unproven { refusal: Refusal::UnprovenLoss | Refusal::InvalidFence, segment } => {
+                return Err(crate::decide::loss_unproven(&db.to_string(), db, &segment.genesis));
+            }
+            rtdb_log::HiddenRestore::Unproven { refusal, .. } => return Err(log_error(refusal)),
+            rtdb_log::HiddenRestore::Lost(_) => {}
+        }
+        // The writer judges the segment again before it writes anything.
+        self.databases.reader_database(DatabaseId::from(db.0)).await?.give_up_lost_restore(&log, evidence).await
+    }
+
     /// The head a restore would replace. While a restore is pending that head is its parked base, which a reader may see
     /// and nobody may write.
     pub async fn restore_basis(&self, db: Db) -> Result<HeadView> {

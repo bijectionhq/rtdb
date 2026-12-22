@@ -489,7 +489,7 @@ const LOSS_MAY_BE_FINISHED: &str = "If an earlier declaration of this loss alrea
     there is nothing left to declare. To see that outcome, repeat the earlier declaration with its own retry key";
 
 /// The evidence does not name a lost quorum of the hot segment `genesis` opens, or names a keeper outside it.
-fn loss_unproven(name: &str, db: Db, genesis: &SegmentGenesis) -> Anomaly {
+pub(crate) fn loss_unproven(name: &str, db: Db, genesis: &SegmentGenesis) -> Anomaly {
     let members: Vec<_> = genesis.members.iter().map(|member| format!("{:032x}", member.keeper.0)).collect();
     Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, format!(
         "The evidence does not name a lost quorum of {name} ({db})'s current segment and only its members, which are {}. \
@@ -502,6 +502,15 @@ pub fn loss_contradicted(name: &str, db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::LOSS_REFUTED, format!(
         "A keeper named as terminated still answers for {name} ({db}), so the loss evidence is wrong. Nothing was declared and \
          the name still binds the same database. Let it fail over, or terminate that keeper and declare the loss again",
+    ))
+}
+
+/// The declaration ended a pending restore whose own segment lost its keepers. The database under it was never lost.
+pub fn restore_given_up(name: &str, db: Db) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::LOSS_REFUTED, format!(
+        "{name} ({db}) was not lost, and nothing was declared. Only a pending restore had lost its keepers, and it was given up: \
+         the database is complete as it was before that restore, under the same name. To restore it, order the restore again \
+         under a new retry key",
     ))
 }
 

@@ -7598,6 +7598,51 @@ async fn a_later_act_ends_or_finishes_the_restore_another_caller_left() {
     }
 }
 
+/// A declared loss stopped between its word that a restore was given up and the release of the mark, and the keepers answer
+/// again. The word decides: the committed record is not exposed, the head goes back, and the key is used up.
+#[tokio::test]
+async fn a_restore_that_was_given_up_is_never_finished_from_its_record() {
+    use rtdb_history::lineage::restore::RestoreScopeChange;
+
+    let cell = Cell::new();
+    let (log, mut writer, kept) = restorable(&cell).await;
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(writer);
+    let observed = log.observe_head().await.unwrap();
+    let scope = |retry_digest| RestoreScopeChange {
+        database: DATABASE.into_bytes(), retry_digest, kept_database: None,
+        predecessor_epoch: observed.writer_epoch, successor_epoch: base.version.0 + 1,
+        pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
+    };
+    let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
+    let to = restorer.fork_history().resolve_restore_time(&log, &observed, kept).await.unwrap();
+    cell.faults.fail_next_write("/restores/");
+    restorer.forks().restore_cold_cut(&log, to, base.version, scope([7; 32]), None, None).await.unwrap_err();
+    assert!(log.head().await.is_err(), "the record is committed and the mark stands");
+
+    let word = crate::pipeline::restore::GivenUpRestore { database: DATABASE.into_bytes(), retry: [7; 32], segment: 1 };
+    let publication = restorer.flush_read()
+        .publications_under(crate::pipeline::AppendAuthority::succeeding(&base).unwrap()).unwrap().publication();
+    rtdb_reclaim_ledger::receipt_seals::record_restore(
+        publication.store.as_ref(), &restorer.options.domain, DATABASE, &[7; 32], word.encode().unwrap(),
+    ).await.unwrap();
+    publication.keys.publish().await.unwrap();
+    drop(restorer);
+
+    let mut later = cell.storage.reader_state(DATABASE).await.unwrap();
+    assert!(later.forks().settle_standing_restore(&log, None).await.unwrap().is_none());
+    assert_eq!(log.head().await.unwrap(), base);
+    let mut retry = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
+    let refused = retry.forks().restore_cold_cut(&log, to, base.version, scope([7; 32]), None, None).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::RESTORE_GIVEN_UP);
+    let mut next = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
+    let (sealed, recorded) = next.forks().restore_cold_cut(&log, to, base.version, scope([9; 32]), None, None).await.unwrap();
+    assert!(recorded.is_some(), "another key restores over the same positions");
+    let woken = wake(&cell, &log, sealed).await;
+    assert_eq!(super::visible_docs(&woken).await, 1);
+}
+
 /// A later restore to an earlier cut drops the first one from the head's list. The first receipt then answers neither that
 /// its restore happened nor that it did not.
 #[tokio::test]

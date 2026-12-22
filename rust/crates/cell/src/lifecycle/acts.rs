@@ -329,6 +329,10 @@ pub trait HeadAuthority: Send + Sync {
     /// holds the database's turn. A restore whose record is committed is finished and never asked for again, so an act that
     /// may refuse a restore refuses before its record.
     async fn settle_standing_restore(&self, db: Db) -> Result<()>;
+    /// Gives up the restore that hides `db`'s parked head when `evidence` shows that the restore's own segment lost its
+    /// keepers, under the caller's turn. The head returns to the state before the restore. `false` when that segment is not
+    /// lost, so that [`Self::settle_standing_restore`] can end the restore.
+    async fn give_up_lost_restore(&self, db: Db, evidence: &LossEvidence) -> Result<bool>;
     /// The logical frontier and writer epoch of the recorded head at `expected`.
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)>;
     /// The committed head's version and where it is from this node; `None` when `db` does not exist.

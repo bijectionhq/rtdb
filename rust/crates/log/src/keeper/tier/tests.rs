@@ -491,6 +491,52 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
     assert_eq!(private.segments.seal_holding(&segment, Lsn(1)).await.unwrap().last, Lsn(1));
 }
 
+/// A pending restore whose own segment lost its keepers holds the head for good, because only a fence ends it. Evidence of
+/// exactly those keepers shows it lost, and giving it up leaves the parked base.
+#[tokio::test(start_paused = true)]
+async fn a_restore_whose_own_keepers_are_lost_is_given_up_only_under_evidence_of_them() {
+    use crate::HiddenRestore;
+    use logkeeper_contract::{LossEvidence, Record};
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let registers = tier.scoped_heads();
+    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(79));
+    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let epoch = log.observe_head().await.unwrap().writer_epoch;
+    let evidence = |keepers: Vec<KeeperId>| LossEvidence { keepers, statement: Bytes::from_static(b"terminated") };
+    let (_, _, claim) = registers.begin_restore(&log.db, cold.version, [9; 32], epoch).await.unwrap();
+    assert!(matches!(log.hidden_restore(&evidence(Vec::new())).await.unwrap(), HiddenRestore::Settles), "it reserved no segment");
+    let private = log.for_restore(&claim).unwrap();
+    let Sealed::Hot { writer, .. } = private.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
+        else { panic!("expected the private segment"); };
+    let segment = writer.segment().clone();
+    writer.send(segment.genesis.base, vec![Record::plain(Bytes::from_static(b"private"), [3; 32])]).unwrap().await.unwrap();
+    drop(writer);
+    tokio::time::sleep(2 * Q).await;
+
+    let members: Vec<KeeperId> = segment.genesis.members.iter().map(|member| member.keeper).collect();
+    let lost = evidence(members[..2].to_vec());
+    assert!(matches!(log.hidden_restore(&lost).await.unwrap(), HiddenRestore::Settles), "a quorum answers");
+    for keeper in &members[..2] { keepers.stop(*keeper); }
+    log.end_unrecorded_restore().await.map(drop).unwrap_err();
+    let refused = log.settle_private_rewind().await.unwrap_err();
+    assert!(refused.context.contains_key("cause"), "the owed erase names what it waits for");
+
+    for wrong in [vec![members[0]], vec![members[1], members[2]], vec![KeeperId(u128::MAX), KeeperId(u128::MAX - 1)]] {
+        assert!(matches!(log.hidden_restore(&evidence(wrong)).await.unwrap(), HiddenRestore::Unproven { .. }));
+    }
+    assert_eq!(log.head().await, Err(Refusal::Busy), "a judgment releases nothing");
+    let HiddenRestore::Lost(restore) = log.hidden_restore(&lost).await.unwrap() else { panic!("a lost quorum") };
+    assert_eq!((restore.retry, &restore.base, restore.segment.id), ([9; 32], &cold, segment.id));
+    restore.release().await.unwrap();
+    assert_eq!(log.head().await.unwrap(), cold);
+    assert_eq!(private.head().await, Err(Refusal::Busy), "the restore can expose nothing any more");
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_same_position() {
     use logkeeper_contract::Record;

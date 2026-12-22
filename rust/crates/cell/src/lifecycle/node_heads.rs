@@ -99,6 +99,10 @@ impl HeadAuthority for NodeHeads {
         self.seats.settle_standing_restore(db).await
     }
 
+    async fn give_up_lost_restore(&self, db: Db, evidence: &crate::decide::LossEvidence) -> Result<bool> {
+        self.seats.give_up_lost_restore(db, evidence).await
+    }
+
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)> {
         self.seats.restore_frontier(db, expected).await
     }

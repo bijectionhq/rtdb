@@ -29,7 +29,7 @@ class StorageShellTests(ShellCase):
             ('hold-lease-settle', 'H.19 U1 a ticket raises the sent extent before its guard is released',
              'self.sent_through.fetch_max(last.0, Ordering::AcqRel);', ('',)),
             ('hold-lease-settle', 'H.19 G11 a pending private rewind settles by fencing its working segment, never by the restorer',
-             'let (end, _) = self.restore_end(&segment, crate::write_error).await?;', ('let end = base.recorded();',)),
+             'let (end, _) = self.restore_end(&segment, erase_fence_refused).await?;', ('let end = base.recorded();',)),
             ('hold-lease-before-fence', 'HG3 the settle reads the lease after the instance is written and before the keeper cut, and an Opening lease settles only by (d) (\u00a72.10-H.8, H.19.3 HG3\u2032)',
              'let lease = HoldLease::read(store, family, log.database()).await?.map(|(lease, _)| lease);', ('let lease: Option<HoldLease> = None;',)),
             ('hold-lease-before-fence', 'HG3 the slot is read before any ancestor mark, never in parallel (\u00a72.10-H.19 G5)',

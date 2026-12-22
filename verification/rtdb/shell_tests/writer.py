@@ -153,6 +153,15 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', "a later act releases another caller's restore only before its segment exists or by the fence of that segment",
              'if fence.settled()? == RestoreEnd::Empty {\n                fence.cancel_empty().await.map_err(crate::log_anomaly)?;',
              ('if true {\n                fence.cancel_empty().await.map_err(crate::log_anomaly)?;',)),
+            ('hold-private-rewind', "a restore is judged lost only when no quorum answers its fence and Logkeeper's rule for a lost segment accepts the evidence",
+             'certificate.verify(&segment, working.version, self.verifier.as_ref())',
+             ('Ok::<(), Refusal>(())',)),
+            ('hold-private-rewind', 'a restore that a declared loss gives up is recorded under its own key before its mark is released',
+             'lost.release().await?;',
+             ('drop(lost);',)),
+            ('hold-private-rewind', 'a restore that a declared loss gives up is recorded under its own key before its mark is released',
+             'if self.database.fork_history().given_up(committed.retry).await? {',
+             ('if false {',)),
             ('hold-private-rewind', 'a later act claims the pending restore it read, whoever began it',
              '(pending.retry, restore::untouched(&pending))',
              ('(pending.retry, true)',)),
@@ -190,8 +199,8 @@ class WriterShellTests(ShellCase):
              'self.heads.settle_standing_restore(db).await?;\n        match self.heads.apply_seal',
              ('match self.heads.apply_seal',)),
             ('hold-private-rewind', 'a declared loss settles a pending restore under the turn before it judges the head',
-             'self.heads.settle_standing_restore(db).await?;\n                self.heads.read_standing(db).await',
-             ('self.heads.read_standing(db).await',)),
+             'true => crate::decide::restore_given_up(name.as_str(), db),\n                        false => unsettled,',
+             ('_ => unsettled,',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

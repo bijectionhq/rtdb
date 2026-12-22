@@ -459,6 +459,8 @@ The edit takes the prior control, birth and restore evidence from those same byt
 The caller that began a restore can disappear, and its mark hides the head from every reader.
 `DatabaseLog::end_unrecorded_restore` ends such a mark for whoever needs the head next, without the first caller's retry.
 It answers a `CommittedRestore` when the segment holds the record, and only that value lets another caller finish the exposure.
+A segment that lost its keepers answers no fence. `DatabaseLog::hidden_restore` judges it under an operator's evidence by Logkeeper's rule for a lost segment, and only its `LostRestore` releases the mark then.
+The writer first stores the word that the restore was given up under the restore's own receipt key, which is written once. A receipt that is there already refuses the release, because evidence of the record then lies in the bucket by position.
 The keepers are the cheap question whether the writer still answers: they refuse the fence while they heard it within the quiet window.
 A mark without a segment carries no name, so a running restore that has not reserved its segment yet cannot be asked and loses its work.
 It is refused at its next step, and its retry starts again.

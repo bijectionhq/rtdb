@@ -74,6 +74,8 @@ pub enum Request {
     /// digest, is refused `rtdb.multi/loss-retry-key`. A key of a loss never expires.
     /// Repeat a call without an answer with the same key and statement: any operator then gets the one outcome. The key refuses any other statement, and a head that moved on needs a new key.
     /// It ends the lost log for good: its keys are destroyed soon after the successor has its first root, no legal hold is asked, and an encrypted copy made before cannot be read after that.
+    /// When only a pending restore lost its keepers and `keepers` names them, the call gives that restore up, declares nothing
+    /// and answers `rtdb.multi/loss-refuted`: the database is as it was before the restore.
     DeclareLoss {
         name: String,
         keepers: Vec<String>,

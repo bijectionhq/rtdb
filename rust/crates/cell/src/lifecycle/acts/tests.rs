@@ -26,6 +26,8 @@ struct Trace {
     standing_refusal: Mutex<Option<Anomaly>>,
     /// A restore that another caller left pending. It hides the head until an act settles it.
     pending_restore: Mutex<bool>,
+    /// The keepers of the pending restore's own segment, when they are lost. No act but a declared loss ends it then.
+    lost_restore_keepers: Mutex<Vec<u128>>,
     events: Mutex<Vec<String>>,
     reports: Mutex<Vec<ReportPosition>>,
     standing: Mutex<(u64, u64, Standing)>,
@@ -99,8 +101,19 @@ impl HeadAuthority for Trace {
     }
 
     async fn settle_standing_restore(&self, _db: Db) -> Result<()> {
+        if *self.pending_restore.lock() && !self.lost_restore_keepers.lock().is_empty() {
+            return Err(Anomaly::from_code(UNAVAILABLE, "the restore's keepers do not answer"));
+        }
         *self.pending_restore.lock() = false;
         Ok(())
+    }
+
+    async fn give_up_lost_restore(&self, _db: Db, evidence: &crate::decide::LossEvidence) -> Result<bool> {
+        if *self.lost_restore_keepers.lock() != evidence.keepers {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, "the evidence names other keepers"));
+        }
+        *self.pending_restore.lock() = false;
+        Ok(true)
     }
 
     async fn restore_frontier(&self, _db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)> {
@@ -1769,6 +1782,31 @@ async fn a_move_and_a_declared_loss_settle_the_restore_another_caller_left() {
         }
         assert!(!*trace.pending_restore.lock());
     }
+}
+
+/// The restore's own segment lost its keepers, so no act can end the restore. Only a declaration whose evidence names that
+/// segment gives it up, and it declares nothing: no successor is born, and the database wakes from the head under it.
+#[tokio::test]
+async fn a_declared_loss_gives_up_a_restore_whose_own_keepers_are_lost_and_declares_nothing() {
+    let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
+    let (db, successor) = (Db(Uuid::from_u128(104)), Db(Uuid::from_u128(105)));
+    let (trace, acts, records, _) = harness((4, 10, Standing::default()));
+    records.create_named(&cell, db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+    records.bind_name(&cell, &pool, "orders", db, RouteClaim::Claim).await.unwrap();
+    *trace.pending_restore.lock() = true;
+    *trace.lost_restore_keepers.lock() = vec![8, 9];
+    acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap_err();
+
+    let refused = acts.act(loss_of(db, successor, "terminated by the operator")).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_cell_records::errors::LOSS_EVIDENCE);
+    assert!(*trace.pending_restore.lock(), "evidence of another segment gives up nothing");
+
+    *trace.lost_restore_keepers.lock() = vec![1, 2];
+    let refused = acts.act(loss_of(db, successor, "terminated by the operator")).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_cell_records::errors::LOSS_REFUTED);
+    assert!(!*trace.pending_restore.lock() && trace.births.lock().is_empty());
+    let woken = acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap();
+    assert_eq!(woken, rtdb_cell_membership::outcome::Outcome::Writing { db });
 }
 
 #[tokio::test]

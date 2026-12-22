@@ -1789,7 +1789,9 @@ rule DeclareLostWaitsQuietWindowAndCleansUpOnNotLost {
     -- A call that stops after the seal leaves the name on the ended database. The End selects the whole order, so any later caller finishes it: a repeat, a declaration under another key, or the unbound timer of the successor, 300 s after its last birth attempt.
     -- A declaration under a new key for such a database plans the sealed successor and never a second one. It is answered with that loss when its statement is the same, and refused otherwise.
     -- Only a hot segment is ever lost. A pending restore stands on a parked head, so the act ends it first, and the head that remains is parked and complete: the loss is refused, and the database wakes from it.
-    -- No successor starts from a restore that was not decided. A restore whose own segment has lost its keepers cannot be ended, and no declaration releases it.
+    -- No successor starts from a restore that was not decided.
+    -- A restore whose own segment has lost its keepers cannot be ended by them. A declaration whose evidence names those keepers gives the restore up: the key of the restore records it once and first, then the head returns to its parked base. Nothing is declared lost, and the database wakes from the state before the restore. That key restores nothing any more.
+    -- A restore whose receipt is stored is decided and is never given up. An erase that waited for the hidden head stays owed.
     -- What was written after the surviving point is not in the successor, also when a legal hold covers it. The act asks for no hold.
     -- Once the successor is rooted or has ended, and nothing else needs the lost database, collection destroys the segment keys of the lost log. No hold is asked there either. A copy of the bucket or of a keeper's disk made before is ciphertext, which nobody can read after that.
     -- So the operator looks at the holds before the declaration. Commits that a hold can cover must be saved as readable data before it, and no RTDB command does that.

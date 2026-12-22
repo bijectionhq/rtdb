@@ -247,7 +247,7 @@ impl LifecycleActs {
     /// for one version one seal lands.
     ///
     /// Only a `Hot` head is ever lost, and a pending restore stands on a parked one, so a successor never starts from a
-    /// restore: one that is still pending is ended before the loss is judged.
+    /// restore: one that is still pending is ended before the loss is judged, or given up when its own segment is the lost one.
     pub async fn declare_lost(
         &self,
         db: Db,
@@ -259,7 +259,7 @@ impl LifecycleActs {
         custody_edep: Option<u64>,
     ) -> Result<LifecycleOutcome> {
         let (successor_name, successor) = successor;
-        let (version, lsn, current) = self.loss_standing(db).await?;
+        let (version, lsn, current) = self.loss_standing(db, name, &evidence).await?;
         let declared = |original: &LossOrder| {
             &original.name == name && original.successor_name == successor_name && original.successor == successor
                 && original.window == window && original.custody_edep == custody_edep && original.evidence == evidence
@@ -323,12 +323,20 @@ impl LifecycleActs {
 
     /// The standing a declared loss is judged over. Only a head that a pending restore hides costs the call the database's
     /// turn, because a wake that waits for lost keepers can hold it for long.
-    async fn loss_standing(&self, db: Db) -> Result<(u64, u64, Standing)> {
+    ///
+    /// A restore whose own segment is lost cannot be ended by its keepers. The evidence can name that segment, and the
+    /// declaration then gives the restore up and declares nothing: the parked database under it is complete.
+    async fn loss_standing(&self, db: Db, name: &DatabaseName, evidence: &LossEvidence) -> Result<(u64, u64, Standing)> {
         match self.heads.read_standing(db).await {
             Err(error) if error.code == rtdb_log::errors::REFUSED_BUSY => {
                 let tenancy = self.residency.tenancy(db);
                 let _turn = tenancy.lock_turn().await;
-                self.heads.settle_standing_restore(db).await?;
+                if let Err(unsettled) = self.heads.settle_standing_restore(db).await {
+                    return Err(match self.heads.give_up_lost_restore(db, evidence).await? {
+                        true => crate::decide::restore_given_up(name.as_str(), db),
+                        false => unsettled,
+                    });
+                }
                 self.heads.read_standing(db).await
             }
             read => read,

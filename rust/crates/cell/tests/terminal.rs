@@ -61,6 +61,7 @@ impl HeadAuthority for StubHeads {
             .ok_or_else(|| Anomaly::from_code(NOT_FOUND, "missing"))
     }
     async fn settle_standing_restore(&self, _: Db) -> Result<()> { Ok(()) }
+    async fn give_up_lost_restore(&self, _: Db, _: &rtdb_cell::decide::LossEvidence) -> Result<bool> { Ok(false) }
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)> {
         let (generation, lsn, _) = self.read_standing(db).await?;
         assert_eq!(generation, expected.0);

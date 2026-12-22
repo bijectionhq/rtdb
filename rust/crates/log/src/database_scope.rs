@@ -5,8 +5,8 @@ use std::sync::Arc;
 use bytes::Bytes;
 use logkeeper_contract::{
     BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ClockBounds, ColdImage, Cut, DbId, DbRef, Digest32, DomainId, EndCause, Ending, FeedKey,
-    FenceCertificate, Head, HeadReads, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, NamedCheckpoint, Next, QuorumFenceOutcome, ReadResult, Refusal,
-    RootBasis, RootFetch, Scope, SealEnvelope, SealSends, SealSettlement, Sealed, SegmentGenesis, SegmentId, SegmentKeyObservationError, SegmentKeyRetirement, SegmentKeys, SegmentReads, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
+    FenceCertificate, Head, HeadReads, HeadVersion, Heads, IdentityVerifier, LossCertificate, LossEvidence, Lsn, Maintenance, NamedCheckpoint, Next, QuorumFenceOutcome, ReadResult, Refusal,
+    RootBasis, RootFetch, Scope, SealEnvelope, SealSends, SealSettlement, Sealed, SegmentGenesis, SegmentId, SegmentKeyObservationError, SegmentKeyRetirement, SegmentKeys, SegmentReads, SegmentRef, UnknownCause, Versioned, WriteError, WriteResult, fork_chain,
 };
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::Version;
@@ -924,6 +924,48 @@ pub struct CommittedRestore<'a> {
 
 struct Decided;
 
+/// Why an erase cannot fence the restore that hides its head. The erase stays owed and asks again, and an operator reads
+/// here what it waits for.
+fn erase_fence_refused(error: WriteError) -> Anomaly {
+    let unanswered = matches!(&error, WriteError::Unknown(unknown) if matches!(unknown.cause, UnknownCause::Keepers));
+    let refused = crate::write_error(error);
+    if !unanswered { return refused; }
+    refused.with_context("cause", "a pending restore hides the head, and its own keepers do not answer".into())
+}
+
+impl CommittedRestore<'_> {
+    /// Returns the head to its parked base. Only a restore whose key already records that it was given up may end so: a
+    /// declared loss stopped between that record and the release, and the keepers answer again.
+    pub async fn finish_giving_up(self) -> Result<()> { self.claim.give_up().await.map_err(crate::log_anomaly) }
+}
+
+/// What a declared loss finds of the restore that hides a database's head.
+pub enum HiddenRestore<'a> {
+    /// No restore is pending, it reserved no segment, its private head is parked, or a quorum of its keepers answers.
+    /// [`DatabaseLog::end_unrecorded_restore`] settles each of them without an operator's word.
+    Settles,
+    /// The evidence does not account for every member of the restore's segment, or a member it names still answers.
+    Unproven { refusal: Refusal, segment: SegmentRef },
+    /// The segment is lost under the evidence.
+    Lost(LostRestore<'a>),
+}
+
+/// A pending restore whose own segment lost its keepers. The segment holds at most the restore's one record. The parked
+/// base below it is complete in the bucket, so giving the restore up loses no commit of the database.
+#[must_use = "the restore still hides the head until it is given up"]
+pub struct LostRestore<'a> {
+    pub retry: [u8; 32],
+    pub base: Versioned<Head>,
+    pub segment: SegmentRef,
+    claim: RestoreClaim<'a>,
+}
+
+impl LostRestore<'_> {
+    /// Returns the head to the parked base. The restore cannot seal or be exposed any more. Its key must already record that
+    /// it was given up, because its writer may still run and would store its receipt otherwise.
+    pub async fn release(self) -> Result<()> { self.claim.give_up().await.map_err(crate::log_anomaly) }
+}
+
 /// A keeper that heard the segment's writer within the quiet window refuses the fence. That writer still restores.
 fn restore_fence_refused(error: WriteError) -> Anomaly {
     match error {
@@ -1609,7 +1651,7 @@ impl DatabaseLog {
         let seen = match &working {
             Head::Hot { .. } => {
                 let segment = working.segment().ok_or_else(corrupt)?;
-                let (end, _) = self.restore_end(&segment, crate::write_error).await?;
+                let (end, _) = self.restore_end(&segment, erase_fence_refused).await?;
                 RestoreObservation::Fenced { first: segment.genesis.base.0, end: end.0 }
             }
             Head::Cold(image) => RestoreObservation::Parked(image.cut.through.0),
@@ -1652,6 +1694,41 @@ impl DatabaseLog {
             return Err(crate::log_anomaly(Refusal::Corrupted));
         }
         Ok(Some(CommittedRestore { retry, predecessor_epoch, base, working, claim, _decided: Decided }))
+    }
+
+    /// Judges the restore that hides this database's head under an operator's `evidence` of lost keepers. It releases
+    /// nothing. The surviving members are fenced first, and Logkeeper's own rule for a lost segment then decides over one
+    /// round of signed positions ([`LossCertificate::verify`]): every member that the evidence does not name must be fenced,
+    /// and a named one that answers refutes it.
+    pub async fn hidden_restore(&self, evidence: &LossEvidence) -> Result<HiddenRestore<'_>> {
+        use crate::scoped_head::StandingRestore;
+
+        let Some(registers) = &self.scoped_heads else { return Ok(HiddenRestore::Settles) };
+        let Some(standing) = registers.standing_restore(&self.db).await.map_err(crate::log_anomaly)? else {
+            return Ok(HiddenRestore::Settles);
+        };
+        let StandingRestore { retry, base, working, claim, .. } = standing;
+        self.check_head(&base.value).map_err(crate::log_anomaly)?;
+        self.check_head(&working.value).map_err(crate::log_anomaly)?;
+        let Some(segment) = working.value.segment() else { return Ok(HiddenRestore::Settles) };
+        let private = self.for_restore(&claim).map_err(crate::log_anomaly)?;
+        match private.maintenance.fence(&segment).await {
+            Ok(_) => return Ok(HiddenRestore::Settles),
+            Err(WriteError::Unknown(unknown)) if matches!(unknown.cause, UnknownCause::Keepers) => {}
+            Err(error) => return Err(restore_fence_refused(error)),
+        }
+        let stamps = match private.segments.quorum_fence(&segment).await.map_err(crate::log_anomaly)? {
+            QuorumFenceOutcome::Certified(_) => return Ok(HiddenRestore::Settles),
+            QuorumFenceOutcome::Unknown { stamps } => stamps,
+        };
+        let certificate = LossCertificate {
+            segment: segment.id, round: working.version.0, members: segment.genesis.members.clone(),
+            evidence: evidence.clone(), fences: FenceCertificate { replies: stamps.stamps },
+        };
+        Ok(match certificate.verify(&segment, working.version, self.verifier.as_ref()) {
+            Ok(()) => HiddenRestore::Lost(LostRestore { retry, base, segment, claim }),
+            Err(refusal) => HiddenRestore::Unproven { refusal, segment },
+        })
     }
 
     /// Fence one restore attempt. A scoped cancellation always carries
