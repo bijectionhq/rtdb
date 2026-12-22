@@ -49,7 +49,8 @@ pub(crate) async fn bind(
             let listener = network.bind(address.into()).await?;
             let bound = listener.local_addr();
             config.require_bound_local_root_loopback(bound.as_tcp())?;
-            let connections = config.pgwire.as_ref().map_or(1, |settings| settings.connections);
+            // The service serves as many again that are starting up or bring a CancelRequest.
+            let connections = config.pgwire.as_ref().map_or(1, |settings| settings.connections.saturating_mul(2));
             let metrics = Arc::new(AcceptMetrics::default());
             let _registration = server.metric_registry().register_accept("local_pgwire", Arc::clone(&metrics))?;
             Some(Bound { listener, address: bound, service, connections, metrics, _registration })
