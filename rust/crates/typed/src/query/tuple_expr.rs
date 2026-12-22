@@ -526,6 +526,10 @@ pub fn compare_key(left: &[Value], right: &[Value]) -> Ordering {
 pub struct RelationValue(pub Value);
 
 impl RelationValue {
+    /// The value that stands for its SQL group ([`rtdb_value::order::OrderKey::same_group`]): one zero and one NaN. Two
+    /// of these are equal exactly when SQL groups their values together, so a distinct count and a group key agree.
+    pub(crate) fn grouped(value: Value) -> Self { Self(value.grouped()) }
+
     pub fn as_value(&self) -> &Value {
         &self.0
     }
@@ -576,7 +580,7 @@ impl GroupKey {
     }
 
     pub fn from_values(values: Vec<Value>) -> Self {
-        Self(values.into_iter().map(|value| RelationValue(value.grouped())).collect())
+        Self(values.into_iter().map(RelationValue::grouped).collect())
     }
 
     pub fn to_values(&self) -> Vec<Value> {

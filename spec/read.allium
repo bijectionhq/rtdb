@@ -254,7 +254,7 @@
 -- The bounded in-memory evidence neither supplies a row nor suppresses live segments or another published file.
 -- Typed floats and vector components use the value total order.
 -- Negative zero precedes positive zero, and every NaN compares equal after positive infinity.
--- A group is that of SQL: it holds both zeros and shows positive zero. A total answers for the one zero that its request names.
+-- A group is that of SQL: it holds both zeros and shows positive zero. A distinct count counts those groups. A total answers for the one zero that its request names.
 -- Human-readable typed float identities use the unsigned binary64 order key as 16 lowercase hexadecimal digits, widening vector components exactly.
 -- Decoding rejects keys that fail to round-trip at the declared width, including alternate NaN keys.
 -- Physical binary samples retain their original payload bits.

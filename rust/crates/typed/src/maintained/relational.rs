@@ -133,8 +133,7 @@ pub struct JoinStepSpec {
 pub enum RelationMeasure {
     Count,
     CountField(ScalarExpr<TupleColumn>),
-    /// Distinct non-null value count under [`RelationValue`] total order
-    /// (cross-scale decimal equality, binary64 float order), bounded by
+    /// Count of the groups that SQL makes of the non-null values ([`RelationValue::grouped`]), bounded by
     /// `RelationSpec::distinct_limit` and `RelationSpec::max_bytes`.
     CountDistinct(ScalarExpr<TupleColumn>),
     /// Exact sum over Int64, Float64, or exact widening Decimal expressions.
@@ -453,7 +452,7 @@ fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell
         },
         RelationMeasure::CountDistinct(expr) => {
             let value = expr.eval(&read).map_err(scalar_error_to_refusal)?;
-            if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(RelationValue(value))) }
+            if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(RelationValue::grouped(value))) }
         },
         RelationMeasure::Sum(expr) => match expr.eval(&read).map_err(scalar_error_to_refusal)? {
             Value::Null => Ok(Cell::Null),
@@ -2655,6 +2654,34 @@ mod tests {
             del.delete(0, [r1]).unwrap();
             rel.apply_batch(del).unwrap();
             assert_eq!(rel.snapshot_groups().unwrap(), snapshot(&[]));
+        }
+    }
+
+    #[test]
+    fn a_maintained_distinct_count_takes_the_two_zeros_and_every_nan_as_one() {
+        let mut rel = MaintainedRelation::new(RelationSpec {
+            steps: vec![],
+            matching: TuplePredicate::All(vec![]),
+            group_by: vec![],
+            measures: vec![RelationMeasure::CountDistinct(col_expr(0, "v"))],
+            empty_global: true,
+            group_limit: 16,
+            distinct_limit: 64,
+            max_bytes: OPERATOR_STATE_BYTES,
+        }).unwrap();
+        let float = |id: &str, value: f64| row(&[("id", text(id)), ("v", Value::Float64(F64(value)))]);
+        let mut all = RelationBatch::new();
+        for (id, value) in [("1", 0.0), ("2", -0.0), ("3", f64::NAN), ("4", -f64::NAN)] {
+            all.change(0, float(id, value), 1).unwrap();
+        }
+        rel.apply_batch(all).unwrap();
+        assert_eq!(rel.snapshot_groups().unwrap()[0].measures, vec![Value::Int64(2)]);
+        // One zero remains when the other goes.
+        for (id, value, left) in [("1", 0.0, 2), ("2", -0.0, 1)] {
+            let mut gone = RelationBatch::new();
+            gone.delete(0, [float(id, value)]).unwrap();
+            rel.apply_batch(gone).unwrap();
+            assert_eq!(rel.snapshot_groups().unwrap()[0].measures, vec![Value::Int64(left)]);
         }
     }
 

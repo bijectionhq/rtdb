@@ -3387,3 +3387,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - proof(system): `RTDB.System.KeptOutcome` and `RTDB.System.CommittedRead` join the pieces of two promises over a whole execution: a decided key keeps its one position and its outcome, and a page at a cut shows the committed rows of that cut minus the erased ones. Nothing was elaborated.
   Owes the elaboration of `RTDB` with both modules, and the absence of `sorryAx` in their printed axioms.
   Open in the first: `tells` for an erased receipt, and the promised time as the true time (X-7). Open in the second: that a server applies every erase of the records it folded, and that a restore drops the undone rows, are read in the source.
+- fix(typed)!: `CountDistinct` counts the groups of SQL, so the two zeros are one value and every NaN is one. Nothing was compiled or run.
+  Owes the tests of `rtdb-typed`, with `count_distinct_counts_the_groups_of_sql_and_releases_its_budget` and the new float case of the maintained count.

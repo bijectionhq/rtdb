@@ -1683,7 +1683,7 @@ mod tests {
     }
 
     #[test]
-    fn count_distinct_and_count_non_null_respect_decimal_equality_float_order_and_budget() {
+    fn count_distinct_counts_the_groups_of_sql_and_releases_its_budget() {
         use super::ComputedMeasure;
         use crate::{model::F64, query::tuple_expr::ScalarExpr};
 
@@ -1697,7 +1697,7 @@ mod tests {
             BTreeMap::from([
                 ("g".into(), Value::Utf8("a".into())),
                 ("dec".into(), Value::Decimal { scale: 2, unscaled: 1250 }), // 12.50 == 12.5
-                ("flt".into(), Value::Float64(F64(0.0))), // -0.0 < +0.0 distinct in binary64 order
+                ("flt".into(), Value::Float64(F64(0.0))), // One group with -0.0
                 ("tag".into(), Value::Null),
             ]),
             BTreeMap::from([
@@ -1731,7 +1731,7 @@ mod tests {
         assert_eq!(groups, vec![
             Group {
                 key: vec![Value::Utf8("a".into())],
-                measures: vec![Value::Int64(3), Value::Int64(2), Value::Int64(1), Value::Int64(3), Value::Int64(1)],
+                measures: vec![Value::Int64(3), Value::Int64(2), Value::Int64(1), Value::Int64(2), Value::Int64(1)],
             },
             Group {
                 key: vec![Value::Utf8("b".into())],

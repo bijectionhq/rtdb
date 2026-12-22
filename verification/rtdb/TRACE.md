@@ -2548,10 +2548,10 @@ Null groups with null, integers and decimals are compared exactly at any scale, 
 `GroupKey::from_values` keeps one form of each float, so its order decides that relation without a hash. `a_group_of_pages_is_a_group_of_sql` tests the floats against `same_group`.
 A maintained grouping and a grouped join take their keys through it too.
 
-What still follows the total order, which keeps the two zeros apart:
+`CountDistinct` counts those groups, in a grouped join and in a maintained one: both keep a value through `RelationValue::grouped`, which group keys use.
 
-- An index. So `Total` answers for the one zero that its request names, and a caller that wants both asks twice.
-- `CountDistinct` of a grouped join. No native request of Bijection asks for it.
+An index still follows the total order, which keeps the two zeros apart.
+So `Total` answers for the one zero that its request names, and a caller that wants both asks twice.
 
 A sum past Int64 answers null, as a sum without an input does.
 Bijection asks for the minimum of the same column beside each integer sum and refuses a null sum whose minimum is not null.
