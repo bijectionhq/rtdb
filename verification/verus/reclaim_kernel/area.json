@@ -76,6 +76,7 @@
     "proof::laws::phase_observations_separate": "verification/verus/reclaim_kernel/laws.rs",
     "proof::retirement::valid_extent": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::retirement::well_formed": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+    "proof::retirement::settles_before_barrier": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::retirement::extent_matches": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::retirement::decide": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::laws::extent_refinement_is_observational": "verification/verus/reclaim_kernel/laws.rs",
@@ -124,6 +125,40 @@
     "proof::laws::gap_excludes_overflow": "verification/verus/reclaim_kernel/laws.rs"
   },
   "controls": {
+    "settle_reaching_barrier": {
+      "defect": "Settle a pre-barrier drop whose extent reaches the barrier.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "    !matches!(state, Settled(_)) && extent.base < barrier_base && extent.end < barrier_base && extent.end <= drop_limit",
+          "replace": "    !matches!(state, Settled(_)) && extent.base < barrier_base && extent.end <= drop_limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "settles_before_barrier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settle_past_limit": {
+      "defect": "Settle a pre-barrier drop past the covering checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "    !matches!(state, Settled(_)) && extent.base < barrier_base && extent.end < barrier_base && extent.end <= drop_limit",
+          "replace": "    !matches!(state, Settled(_)) && extent.base < barrier_base && extent.end < barrier_base"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "settles_before_barrier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "rows_invent_origin": {
       "defect": "Invent a beginning for a named-only segment.",
       "mutate": [

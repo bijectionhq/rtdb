@@ -307,7 +307,7 @@ pub async fn register_segment_for_collection(
 impl ResidualSweep {
     async fn advance(&mut self, database: &WriterCore) -> Result<bool> {
         use logkeeper_contract::SegmentId;
-        use rtdb_reclaim_ledger::collection::{COLLECTION_FORMAT, KeySweepCursor, KeySweepScope, SegmentRetirementState};
+        use rtdb_reclaim_ledger::collection::{COLLECTION_FORMAT, KeySweepCursor, KeySweepScope, settles_before_barrier};
         let records = CollectionRecords::new(database.store.as_ref());
         let seat = database.db_log.seat().ok_or_else(no_writer)?;
         let log = &seat.log;
@@ -386,10 +386,7 @@ impl ResidualSweep {
         // Never reconstruct missing extents from key names. A subsequent
         // ordinary pass must establish the complete tile before dropping more.
         for (id, rec) in records.segment_retirements(db).await? {
-            if !matches!(rec.state, SegmentRetirementState::Settled(_))
-                && rec.extent.base < barrier.base.0 && rec.extent.end < barrier.base.0
-                && rec.extent.end <= drop_limit.0
-            {
+            if settles_before_barrier(rec.state, rec.extent, barrier.base.0, drop_limit.0) {
                 records.settle_pre_barrier_drop(log, SegmentId(id.as_u128()), rec.extent).await?;
             }
         }

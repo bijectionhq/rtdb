@@ -2113,3 +2113,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Lean NativeOpening + RecoveredImage importers, link `checkpoint_readback` (link_admits_masking + 2 controls), Verus `fold` (masking_raise_committed) and `page_reach`, `cargo test --locked -p rtdb-fold-persisted`.
 - refactor(writer): the seat starts a writer only above every epoch it served (SeatEpochs::occupy); final_acknowledgement derives "the withdrawn epoch is never served again".
   Owes Verus `retained_watch_ack` (baseline + final_without_withdrawal, seat_epochs_*), `cargo test --locked -p rtdb-writer`.
+- refactor(writer, reclaim-ledger): the live pre-barrier settlement decision is collection::settles_before_barrier (Verus, reclaim_kernel), called by flush.rs ResidualSweep.
+  Owes Verus `reclaim_kernel` (baseline + settle_reaching_barrier, settle_past_limit), cargo -p rtdb-reclaim-ledger -p rtdb-writer.

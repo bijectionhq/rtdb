@@ -239,6 +239,19 @@ fn valid_extent(span: SegmentExtent) -> bool {
     span.base > 0 && span.base - 1 <= span.end && (!span.begins_log || span.predecessor.is_none())
 }
 
+/// Whether a live pre-barrier sweep settles the journalled drop of `extent` once its keys are swept: the row is not
+/// settled yet, the extent lies wholly below the barrier's first position, and it ends at or below `drop_limit`, the
+/// newest position the covering checkpoint holds. An extent reaching the barrier or the limit is left to a later pass.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!(state is Settled) && extent.base < barrier_base && extent.end < barrier_base
+        && extent.end <= drop_limit),
+))]
+pub fn settles_before_barrier<D: Copy>(
+    state: SegmentRetirementState<D>, extent: SegmentExtent, barrier_base: u64, drop_limit: u64,
+) -> bool {
+    !matches!(state, Settled(_)) && extent.base < barrier_base && extent.end < barrier_base && extent.end <= drop_limit
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == sound(row),
 ))]
