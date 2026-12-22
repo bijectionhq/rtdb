@@ -166,12 +166,10 @@ pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdent
 /// The row of a key the retry floor has not reached. Only [`find_receipt_at`] reads it.
 fn receipt_row_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdentity, namespace: Option<[u8; 32]>) -> Result<Option<Retained<StoredReceipt>>> {
     let meta = &reads.head().meta;
-    if reads.cut() != reads.head().cut() {
-        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::READ_SET_CUT,
-            "Receipt lookup requires the selected predecessor's read set").with_prior_use_unknown());
-    }
-    let Some(row) = reads.receipt_at(anchor, namespace, key)? else { return Ok(None) };
-    let retained = row.try_map(|((body, admission, decision), position, system_time)| {
+    let lagging = || Anomaly::from_code(rtdb_fold_persisted::errors::READ_SET_CUT,
+        "Receipt lookup requires the selected predecessor's read set").with_prior_use_unknown();
+    let read = || reads.receipt_at(anchor, namespace, key);
+    retained::selected_row(reads.cut() == reads.head().cut(), lagging, read, |((body, admission, decision), position, system_time)| {
         let mut stored = StoredReceipt::decode(body, anchor, reads.record_facts())?;
         // The row holds the admission its decision committed beside the body: what an exact retry and `TxStatus` disclose.
         stored.receipt.admission = admission.map(rtdb_format::event::EventAdmission::from_encoded).transpose()?;
@@ -191,11 +189,10 @@ fn receipt_row_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdentity, namespa
             return Err(invalid_record().with_prior_use_unknown());
         }
         Ok(stored)
-    })?;
-    Ok(Some(retained.after_restore(|stored| {
+    }, |stored: &StoredReceipt| {
         let position = stored.receipt.basis.position();
         (meta.receipt_undone(position), position, stored.receipt.system_time)
-    })))
+    })
 }
 
 impl ResolvedTransact {

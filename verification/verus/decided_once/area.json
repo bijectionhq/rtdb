@@ -1,0 +1,110 @@
+{
+  "summary": "The production receipt lookup, compaction filter, head replacement, checkpoint and birth bounds are steps of RTDB.Core.DecidedOnce. A lookup answers absence exactly where its slot may be decided: at the head's own cut, with an empty row, above the retry floor.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/receipts.rs",
+    "rust/crates/tx/src/transact/state.rs",
+    "rust/crates/fold-persisted/src/history.rs",
+    "rust/crates/fold-persisted/src/head.rs",
+    "rust/crates/fold-persisted/src/durable_roots.rs",
+    "rust/crates/fold-persisted/src/catalog/roots.rs",
+    "rust/crates/fold-persisted/src/history/fork_child.rs",
+    "rust/crates/writer/src/pipeline/fork.rs",
+    "rust/crates/maintenance/src/merge.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::ledger::RetryIdentity::expired_horizon": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::ledger::retain_unexpired": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::retained::above_floor": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::retained::selected_row": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::witness::HeadWitness::owes": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::witness::HeadWitness::persisted": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::witness::reopened": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::witness::inherited_bound": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::row_at": "verification/verus/decided_once/proof.rs",
+    "proof::lookup": "verification/verus/decided_once/proof.rs",
+    "proof::contains_push": "verification/verus/decided_once/proof.rs",
+    "proof::kept": "verification/verus/decided_once/proof.rs",
+    "proof::compact": "verification/verus/decided_once/proof.rs",
+    "proof::replace": "verification/verus/decided_once/proof.rs",
+    "proof::reopen": "verification/verus/decided_once/proof.rs",
+    "proof::inherit": "verification/verus/decided_once/proof.rs"
+  },
+  "controls": {
+    "another_cut_reads_as_absence": {
+      "defect": "A read set of another cut shows the key absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "if !same_cut { return Err(lagging()); }",
+          "replace": "if !same_cut { return Ok(None); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "selected_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unopened_row_reads_as_absence": {
+      "defect": "A stored receipt that does not open shows the key absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "Err(unopened) => Err(unopened),",
+          "replace": "Err(_) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "selected_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_drops_the_source_bound": {
+      "defect": "A child keeps only the keeper time of its birth and decides a key its source compacted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "find": "let mut bound = HeadWitness(held);",
+          "replace": "let mut bound = HeadWitness(None);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "function": "inherited_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_drops_the_keeper_time": {
+      "defect": "A child ignores the keeper time observed at its birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "find": "if let Some(lo) = observed { bound.witness(lo); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "function": "inherited_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

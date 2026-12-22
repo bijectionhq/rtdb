@@ -96,7 +96,7 @@ pub use reservation::{LiveReservation, RedemptionState, ReservationRedemption, R
 pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use snapshots::{CatalogHead, HeadCut, logical_fields, logical_fields_of};
-pub use witness::HeadWitness;
+pub use witness::{HeadWitness, inherited_bound};
 
 
 use std::sync::Arc;

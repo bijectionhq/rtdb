@@ -2526,3 +2526,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(typed): an absent or unchanged guard passes only on a verified composition of what the predecessor showed.
   Owes Verus `adapter_submit_judge` (3 new controls; risk: the closure triggers in `any_matches` and `first_change`) and `receipt_visibility`, which mounts the same file, the shell gates `adapter-judge-step`, `row-expiry` and `decisions-refuse` with their mutants, and the unit tests of `rtdb-typed`, `rtdb-typed-memory` and `rtdb-tx`.
   Nothing was compiled, proved or run.
+- refactor(tx): the receipt lookup is refined to `RTDB.Core.DecidedOnce`. `retained::selected_row` answers absence only from an empty row at the head's own cut, and `inherited_bound` raises the bound a fork or a declared loss passes on.
+  Owes Verus `decided_once` (new area, 4 controls), `receipt_visibility`, `receipt_lifetime` and `retry_identity` (shared files), Lean `RTDB.Core.DecidedOnce` (comment only), `cargo test --locked -p rtdb-tx -p rtdb-fold-persisted -p rtdb-writer`. Nothing was compiled or run.

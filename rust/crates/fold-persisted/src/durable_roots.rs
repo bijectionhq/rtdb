@@ -47,6 +47,7 @@ use rtdb_value::schema::Schema as _;
 use {rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_value::hash::Digest, rtdb_catalog::publish::RootPublish};
 use rtdb_keys::family_head::recovery::{family_state::FamilyEraseEffect, image::{AppliedClosure, CertifiedImage, ImageBinding}};
 use uuid::Uuid;
+use crate::history::{HeadWitness, inherited_bound};
 
 /// The format of a `Cold` head's root bytes (L8). Format 1 carried no fork depth and no fork cut; format 2 no birth
 /// history window; format 4 a log chain digest, which the head's `RootBasis` now carries instead; format 5 a fork root
@@ -1634,7 +1635,7 @@ async fn registered_imported_loss(store: &UnitStore, successor: &ImportedRoot) -
     {
         return Err(retained::unregistered());
     }
-    if successor.witnessed_floor < inherited.witnessed_floor
+    if !HeadWitness(successor.witnessed_floor).covers(HeadWitness(inherited.witnessed_floor))
         || &(ImportedRoot {
             lost: Some(lost),
             custody_edep: successor.custody_edep,
@@ -1685,7 +1686,7 @@ async fn registered_inherited_loss(store: &UnitStore, lost: Uuid, fork: &ForkRoo
     inherited.cut = inherited.loss_cut(lost);
     inherited.birth_time = fork.birth_time;
     inherited.custody_edep = fork.custody_edep;
-    if fork.witnessed_floor < inherited.witnessed_floor {
+    if !HeadWitness(fork.witnessed_floor).covers(HeadWitness(inherited.witnessed_floor)) {
         return Err(retained::unregistered());
     }
     inherited.witnessed_floor = fork.witnessed_floor;
@@ -1719,12 +1720,12 @@ pub async fn put_unflushed_loss_successor(
         (ColdRoot::Fork(mut fork), RootBasis::Fork { .. }) => {
             fork.birth_time = witnessed.upper();
             fork.custody_edep = fork.custody_edep.max(custody_edep);
-            fork.witnessed_floor = fork.witnessed_floor.max(Some(witnessed.lower()));
+            fork.witnessed_floor = inherited_bound(fork.witnessed_floor, Some(witnessed.lower()));
             ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: fork.loss_cut(lost), ..fork }), birth.basis.clone())?
         }
         (ColdRoot::Imported(imported), RootBasis::Empty) => {
             let custody_edep = imported.custody_edep.max(custody_edep);
-            let witnessed_floor = imported.witnessed_floor.max(Some(witnessed.lower()));
+            let witnessed_floor = inherited_bound(imported.witnessed_floor, Some(witnessed.lower()));
             ColdImage::of(&ColdRoot::Imported(ImportedRoot { lost: Some(lost), custody_edep, witnessed_floor, ..imported }), RootBasis::Empty)?
         }
         _ => return Err(malformed("a birth root object is not on its birth basis")),

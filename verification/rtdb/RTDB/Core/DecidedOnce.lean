@@ -8,6 +8,7 @@ root it was planned at had reached the key's horizon, and it may not lower the b
 Production states these premises where they are decided. `ledger::expired_horizon` and `retained::above_floor` judge
 the horizon before the row is read. `ledger::retain_unexpired` drops only rows its planning root has reached.
 `HeadWitness::owes` makes a head installed over another keep its bound (`receipt_lifetime`, `replaced_head_refuses`).
+The Verus area `decided_once` runs these functions and shows each result to be a step below.
 
 A state here is the head of one branch of the log. A crash that loses an unacknowledged suffix resumes from the state at
 the surviving prefix, which is itself the end of a run. The theorem therefore holds of the journal and of each writer's

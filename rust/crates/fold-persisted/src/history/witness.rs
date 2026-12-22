@@ -92,3 +92,17 @@ pub(super) fn reopened(value: Option<i64>) -> HeadWitness {
         Some(t) => Some(Timestamp(t)),
     })
 }
+
+/// The bound a birth passes on: the one its source `held`, raised to the keeper time `observed` at the birth. The child
+/// inherits its source's receipts without those compaction dropped, so it refuses every key either bound refuses.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        covering(out, held),
+        covering(out, observed),
+        out == held || out == observed,
+))]
+pub fn inherited_bound(held: Option<Timestamp>, observed: Option<Timestamp>) -> Option<Timestamp> {
+    let mut bound = HeadWitness(held);
+    if let Some(lo) = observed { bound.witness(lo); }
+    bound.0
+}

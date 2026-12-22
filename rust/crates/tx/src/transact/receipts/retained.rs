@@ -115,6 +115,42 @@ pub(super) fn above_floor<T, E, F: FnOnce() -> Result<Option<Retained<T>>, E>>(
     }
 }
 
+/// What the read set of the selected head shows of a key the retry floor has not reached. Only a row read empty at the
+/// head's own cut shows it absent. A read set at another cut, a failed read and a row that does not open are errors, and
+/// a redacted, expired or undone receipt still occupies its key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        !same_cut ==> call_requires(lagging, ()),
+        same_cut ==> call_requires(read, ()),
+        forall|body: B| #[trigger] call_requires(open, (body,)),
+        forall|body: &T| #[trigger] call_requires(undo, (body,)),
+    ensures
+        !same_cut ==> out is Err,
+        same_cut ==> exists|row: Result<Option<Retained<B>>, E>| #[trigger] call_ensures(read, (), row)
+            && (out == Ok(None) <==> row == Ok(None))
+            && (row is Err ==> out is Err)
+            && (row matches Ok(Some(Retained::Redacted { position, system_time })) ==>
+                out == Ok(Some(Retained::Redacted { position, system_time })))
+            && (row matches Ok(Some(Retained::Expired { horizon })) ==> out == Ok(Some(Retained::Expired { horizon }))),
+))]
+pub(super) fn selected_row<
+    B, T, E, Lagging: FnOnce() -> E, Read: FnOnce() -> Result<Option<Retained<B>>, E>,
+    Open: Fn(B) -> Result<T, E>, Undo: Fn(&T) -> (bool, u64, Timestamp),
+>(
+    same_cut: bool, lagging: Lagging, read: Read, open: Open, undo: Undo,
+) -> Result<Option<Retained<T>>, E> {
+    if !same_cut { return Err(lagging()); }
+    let row = read();
+    match row {
+        Err(error) => Err(error),
+        Ok(None) => Ok(None),
+        Ok(Some(held)) => match held.try_map(open) {
+            Err(unopened) => Err(unopened),
+            Ok(opened) => Ok(Some(opened.after_restore(undo))),
+        },
+    }
+}
+
 /// The physical row must be at the requested anchor and reproduce
 /// the complete retry slot in its own columns, even for equal digests.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
