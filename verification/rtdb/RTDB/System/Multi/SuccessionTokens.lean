@@ -17,7 +17,8 @@ The definitions here restate their Verus contracts. Link area `writer_recovery` 
 A token holds two numbers. It does not say who read them. These are premises where they are used: the fresh head is
 the end of the log (`whole`), and the replay to it folded every record.
 
-The second half is `WriterCore::require_current_receipt` (`writer/src/pipeline/replay.rs`). A `Seat` is one log, the
+The second half is `WriterCore::current_receipts` (`writer/src/pipeline/replay.rs`), the only maker of the evidence
+`CurrentReceipts` apart from a current refresh, which reads the whole log (`answer_whole`). A `Seat` is one log, the
 epoch its register names, and how far one writer sent and applied. A retry reads the writer's applied prefix, which
 is a `Logkeeper.Fold` read at a cut, and the check reads the register afterwards.
 
@@ -25,14 +26,18 @@ is a `Logkeeper.Fold` read at a cut, and the check reads the register afterwards
   replaced, and a successor that recovers from this log (`retry_equal`), give the same one.
 - `replaced`: without the check, a replaced writer returns a receipt that its successor has undone.
 - `unsettled`: the check alone is not enough. The writer must also have applied every row of its own that the log
-  holds. A recovering writer may not have.
+  holds. A recovering or withdrawn writer may not have, so production asks it for more: its seat knows of no stored row
+  above the prefix (`checked_answer`), or a fresh read finds the log ending at the prefix (`answer_whole`).
+- `burst_answer`: a serving writer may owe rows, if each of them keeps the receipt. That a burst holds only such rows
+  (`Work::batchable`) is a premise. A row that lapses a receipt is outside it: a lapse turns an answer into a refusal.
 - `stale_lease`: a head lease that outlives the claim passes the check. `leased` is therefore a premise (clocks).
 
 `Step` assumes the keeper's fencing: only the epoch in the register extends the log, and a claim raises that epoch.
 
 `fresh_iff` gives the decision owed by a writer that starts at its own head. The first seat
 (`Writes::install_writer`) and the local reset (`Writes::begin_write_recovery`) set `WriterMode::Serving` without
-forming a token. Both check the epoch. Neither checks the floor.
+forming a token. Both check the epoch. Neither checks the floor, and `own_head_serves` says neither has to: the floor of
+a prefix never lies above the position after its head (`floor_bound`).
 -/
 
 set_option autoImplicit false
@@ -220,6 +225,39 @@ theorem fresh_iff {head writerEpoch prefixEpoch prefixHead floor : Nat} :
     exact ⟨⟨head, head⟩, recovered_iff.2
       ⟨⟨(SeatRecovery.admits_iff _).2 ⟨⟨Nat.le_refl head, empty⟩, epoch, bound⟩, reached⟩, rfl, rfl⟩⟩
 
+/-- The floor and the head of a `Committed` prefix (`tx/src/replay.rs`). -/
+structure Prefix where
+  floor : Nat
+  head : Nat
+
+/-- What moves them. A trim takes the floor the log reported on a read at or below the next position:
+`admits_page_position` bounds it by the position delivered, and `after_trim` keeps the prefix only at `head + 1`. -/
+inductive Prefix.Step (p : Prefix) : Prefix → Prop where
+  | record : Prefix.Step p ⟨p.floor, p.head + 1⟩
+  | trim (floor : Nat) (reported : floor ≤ p.head + 1) : Prefix.Step p ⟨floor, p.head⟩
+
+/-- A prefix opened at `start` by `Committed::over`, and what replay made of it. -/
+inductive Prefix.Run (start : Nat) : Prefix → Prop where
+  | opened : Prefix.Run start ⟨start, start - 1⟩
+  | step {p q : Prefix} : Prefix.Run start p → Prefix.Step p q → Prefix.Run start q
+
+/-- The floor of a prefix is at most the position after its head. -/
+theorem floor_bound {start : Nat} {p : Prefix} (run : Prefix.Run start p) : p.floor ≤ p.head + 1 := by
+  induction run with
+  | opened =>
+    show start ≤ start - 1 + 1
+    omega
+  | step _ last ih =>
+    cases last with
+    | record => exact Nat.le_succ_of_le ih
+    | trim _ reported => exact reported
+
+/-- **A writer that starts at its own head owes only the epoch.** The first seat and the local reset check it. -/
+theorem own_head_serves {start writerEpoch prefixEpoch : Nat} {p : Prefix} (run : Prefix.Run start p)
+    (epoch : prefixEpoch ≤ writerEpoch) :
+    ∃ s, Recovered ⟨p.head, none, p.head, writerEpoch, prefixEpoch, p.floor⟩ p.head s :=
+  fresh_iff.2 ⟨rfl, epoch, floor_bound run⟩
+
 /-! ## One log, its register and one writer -/
 
 /-- The log, the epoch its register names, and one writer: its rows end at `sent`, and it applied through
@@ -341,6 +379,39 @@ theorem checked_answer (F : Fold E M) (look : M → A) (whole : log.length = tok
     (checked : passes lease s.register me = true) (settled : s.applied = s.sent) :
     answer F look s = current F look s :=
   answer_whole F look (settled.trans (checked_rows whole run leased checked).1)
+
+/-- Rows that each keep `look` keep it together. -/
+theorem foldl_keeps (step : M → E → M) (look : M → A) (rows : List E)
+    (quiet : ∀ e ∈ rows, ∀ state, look (step state e) = look state) :
+    ∀ state, look (rows.foldl step state) = look state := by
+  induction rows with
+  | nil => exact fun _ => rfl
+  | cons e rest ih =>
+    intro state
+    have tail : look (rest.foldl step (step state e)) = look (step state e) :=
+      ih (fun x inside => quiet x (by simp [inside])) (step state e)
+    exact tail.trans (quiet e (by simp) state)
+
+/-- **A serving writer may owe rows that keep the receipt.** The check leaves only its own rows above what it applied.
+If each of those keeps `look` in every state, the answer is current without waiting for them. -/
+theorem burst_answer (step : M → E → M) (init : M) (look : M → A) (whole : log.length = token.head)
+    (run : Run me (seated me token log) s) (leased : lease = true → s.register = me)
+    (checked : passes lease s.register me = true)
+    (quiet : ∀ e ∈ (s.log.take s.sent).drop s.applied, ∀ state, look (step state e) = look state) :
+    answer (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s =
+      current (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s := by
+  have sound : Sound me s := run.sound (seated_sound whole)
+  have owned : s.sent = s.log.length := (checked_rows whole run leased checked).1
+  have within : s.applied ≤ s.log.length := Nat.le_trans sound.applied sound.sent
+  rw [List.take_of_length_le (Nat.le_of_eq owned.symm)] at quiet
+  have same : look (s.log.foldl step init) = look ((s.log.take s.applied).foldl step init) := by
+    have parts := Logkeeper.Fold.Fold.machine_checkpoint step init (s.log.take s.applied) (s.log.drop s.applied)
+    rw [List.take_append_drop] at parts
+    rw [parts]
+    exact foldl_keeps step look _ quiet _
+  unfold answer current Logkeeper.Fold.Fold.readLog
+  rw [if_pos within, if_pos (Nat.le_refl _), List.take_of_length_le (Nat.le_refl _)]
+  exact congrArg some same.symm
 
 /-- A successor that recovers from the log reads all of it. -/
 theorem successor_answer (F : Fold E M) (look : M → A) (n : Nat) (whole : log.length = token.head) :

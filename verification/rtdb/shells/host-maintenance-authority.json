@@ -15,7 +15,7 @@
     {
       "paths": ["rust/crates/writer/src/pipeline/writer/decisions.rs"],
       "require": {
-        "checking a maintenance permit or rejecting a public command precedes lookup": "TransactionOrder::Maintenance\\(permit\\) => \\{\\s*permit\\.check\\(self, request\\)\\?;\\s*self\\.settled_prefix\\(\\)\\?;\\s*\\}[\\s\\S]+?maintenance_authority::require_public_submit\\(submit\\)\\?;[\\s\\S]+?let view = self\\.write_view\\(\\);\\s*let verdict = view\\.retry_receipt",
+        "checking a maintenance permit or rejecting a public command precedes lookup": "TransactionOrder::Maintenance\\(permit\\) => \\{\\s*permit\\.check\\(self, request\\)\\?;\\s*self\\.settled_prefix\\(\\)\\?;\\s*\\}[\\s\\S]+?maintenance_authority::require_public_submit\\(submit\\)\\?;[\\s\\S]+?let view = self\\.write_view\\(\\);\\s*let verdict = match view\\.retry_receipt",
         "the fresh order rechecks the maintenance permit": "TransactionOrder::Maintenance\\(permit\\) => return permit\\.check\\(self, request\\),"
       }
     },

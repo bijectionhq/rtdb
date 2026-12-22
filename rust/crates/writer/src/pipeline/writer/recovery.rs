@@ -119,6 +119,9 @@ impl FailureDisposition {
         }
     }
 
+    /// A local reset serves again without a recovery token. `serving_at_prefix` compared the acknowledged end with the
+    /// prefix's head and the two epochs, and a prefix's floor never lies above `head + 1`, so the decision a token
+    /// records already holds (Lean `RTDB.System.Multi.SuccessionTokens.own_head_serves`).
     fn mode_after_resume(self, failure: AttemptFailureKind, resumed: bool) -> WriterMode {
         if resumed {
             WriterMode::Serving

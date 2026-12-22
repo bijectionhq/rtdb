@@ -2210,7 +2210,7 @@ class WriterShellTests(ShellCase):
              "    let mut works = queued.into_iter();\n    for decision in decisions {",
              "    let mut works = queued.into_iter();\n    for decision in decisions.into_iter().rev() {"),
             ("only a retained receipt miss requires the fresh transaction order (F1)",
-             "            self.require_current_receipt().await.map_err(Anomaly::with_prior_use_unknown)?;\n", ""),
+             "recorded.answer(&self.current_receipts().await?)", "recorded.unchecked()"),
             ("only a retained receipt miss requires the fresh transaction order (F1)",
              "None => {\n                self.require_unfenced(request)?;\n                self.require_fresh_transaction_order(request, order).await?;\n                self.require_fresh_premises(premises)?;\n                Ok(None)",
              "None => {\n                Ok(None)"),

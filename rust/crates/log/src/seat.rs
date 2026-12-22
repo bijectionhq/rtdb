@@ -5,7 +5,7 @@ use std::{
     num::NonZeroUsize,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, AtomicI64, Ordering},
+        atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -83,6 +83,9 @@ pub struct Seat {
     held: Arc<RwLock<Option<Box<dyn Writer>>>>,
     /// Set once this seat permanently yields or loses its capability (`withdraw` or failed fenced roll).
     withdrawn: Arc<AtomicBool>,
+    /// The last position this seat knows its appends stored: the end of a verified append, or the end a recovery or a
+    /// roll settled. Raised before the stand that forgets an unknown outcome is published, and never lowered.
+    stored: Arc<AtomicU64>,
     /// Replaced whole, and by a roll only while it holds `held` for writing.
     stand: Mutex<Arc<Stand>>,
     lifetime: Duration,
@@ -440,6 +443,7 @@ impl Seat {
             settlement_origin: Default::default(),
             held: Arc::new(RwLock::new(writer)),
             withdrawn,
+            stored: Arc::default(),
             stand: Mutex::new(Arc::new(Stand::seated(segment, installed_head, tail, runtime_now()))),
             lifetime: D_SEG,
             archive_limit: None,
@@ -575,6 +579,13 @@ impl Seat {
 
     /// Whether this seat was constructed without a writer capability or has permanently yielded it.
     pub fn is_withdrawn(&self) -> bool { self.withdrawn.load(Ordering::Acquire) }
+
+    /// Whether a prefix applied through `head` holds every row this seat's appends stored: no append of the current
+    /// stand has an unknown outcome, and none known to be stored ends above `head`. The stand is read first: a recovery
+    /// raises `stored` before it publishes a stand without the unknown outcome.
+    pub fn owes_no_row_above(&self, head: Lsn) -> bool {
+        !self.stand().unknown_seen() && self.stored.load(Ordering::Acquire) <= head.0
+    }
 
     /// Whether this segment still excludes every successor's fence, so the writer may answer at its applied head with
     /// no Logkeeper round. An acknowledged append (including an RTDB witness beacon) refreshed a quorum's silence timers
@@ -914,6 +925,7 @@ impl Seat {
             });
         };
         let withdrawn = Arc::clone(&self.withdrawn);
+        let stored = Arc::clone(&self.stored);
         // Raw Seat callers can also use a bound seat. Once bound, only its
         // original trust anchors may turn a reply into a verified claim.
         let verifier = self.settlement_origin.get()
@@ -933,6 +945,7 @@ impl Seat {
                         Ok(verified) => {
                             guard.claim = verified.packet().expectation();
                             stand.retain_verified(guard.claim);
+                            stored.fetch_max(guard.claim.last().0, Ordering::AcqRel);
                             guard.release_hold();
                             if let Some(authority) = authority
                                 && observed(&stand, authority.check(&cell).await.map_err(WriteError::Definite)).is_err()
@@ -1157,6 +1170,8 @@ impl Seat {
         }
         let claims = stand.retained_claims();
         if let LivePath::Resumed(through) = self.settle_live(log, &mut held, &stand, epoch, &claims).await? {
+            // The fresh stand forgets the unknown outcome, so the row it settled is recorded as stored first.
+            self.stored.fetch_max(through.0, Ordering::AcqRel);
             // Replace the opening with its latest retained tail, atomically with forget.
             let mut published = lock(&self.stand);
             if published.fence_seen() { return Err(Refusal::Fenced.into()); }
@@ -1425,6 +1440,7 @@ impl Seat {
         if stand.fence_seen() || self.is_withdrawn() {
             return Err(Refusal::Fenced.into());
         }
+        self.stored.fetch_max(end.0, Ordering::AcqRel);
         let mut published = lock(&self.stand);
         let mut tail = published.tail.clone();
         tail.push(published.segment.clone());

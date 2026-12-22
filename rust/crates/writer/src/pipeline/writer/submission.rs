@@ -1668,8 +1668,11 @@ impl JoinedRetries {
         origin.fail(error);
     }
 
+    /// A retry can join after its group was stored and before the writer publishes it, so the group's append is no
+    /// evidence for it. One evidence taken here follows every retry that joined.
     #[cold]
     async fn answer_joined_retries(database: &WriterCore, retries: Vec<Work>) {
+        let current = database.current_receipts().await;
         for retry in retries {
             use rtdb_tx::transact::RetryVerdict;
             let view = database.write_view();
@@ -1677,8 +1680,9 @@ impl JoinedRetries {
             // Joining reserves a turn, not an outcome. The committed row at the retry's anchor
             // decides even when a later member of the acknowledged group redacted the body.
             let answer = async {
+                let current = current.as_ref().map_err(Clone::clone)?;
                 let verdict = view.retry_receipt(&retry.request, scope, None).await.map_err(Anomaly::with_prior_use_unknown)?;
-                let replayed = match verdict {
+                let replayed = match verdict.map(|recorded| recorded.answer(current)) {
                     Some(RetryVerdict::Replay(found)) => found,
                     Some(RetryVerdict::KeyConflict(found)) =>
                         return Err(view.retry_conflict(found, scope, &retry.request).await),
@@ -2702,6 +2706,46 @@ mod tests {
 
         assert_eq!(original_reply.await.unwrap().unwrap().0, applied);
         assert_eq!(retry_reply.await.unwrap().unwrap().0, Receipt { replayed: true, ..applied });
+    }
+
+    /// The group is stored before the successor claims the head, and the retry joins before the writer publishes it. The
+    /// group's own waiter is answered. The retry follows the successor, which may have undone the receipt by then.
+    #[tokio::test]
+    async fn a_retry_that_joined_a_deposed_writer_is_unknown_and_the_original_still_answers() {
+        for deposed in [true, false] {
+            let cell = Cell::new();
+            cell.create(DATABASE).await;
+            let mut writer = cell.writer(DATABASE, 1).await;
+            let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+            let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
+            let request = put(1, 1, "once");
+            let (original, original_reply) = work(request.clone(), epoch, basis);
+            let (retry, retry_reply) = work(request, epoch, basis);
+            let mut staged = VecDeque::new();
+            let mut joined = JoinedRetries::default();
+            for arrival in [original, retry] {
+                stage_batch(&mut writer, &mut staged, &mut joined, vec![arrival], &mut SideRefresh::default()).await;
+            }
+            assert_eq!((staged.len(), joined.len()), (1, 1));
+
+            let Staged { work, write } = staged.pop_front().unwrap();
+            let authority = writer.authority().unwrap();
+            let [applied]: [Receipt; 1] = writer.writes().commit_one(authority, write).await.unwrap().try_into().unwrap();
+            let _successor = if deposed { Some(cell.writer(DATABASE, 2).await) } else { None };
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            assert!(!writer.db_log.seat().unwrap().has_head_lease());
+            joined.answer(&writer, work, Ok(applied.clone())).await;
+
+            assert_eq!(original_reply.await.unwrap().unwrap().0, applied);
+            let retried = retry_reply.await.unwrap();
+            if deposed {
+                let refused = retried.unwrap_err();
+                assert_eq!(refused.code.name, "rtdb/no-writer");
+                assert!(refused.prior_use_unknown());
+            } else {
+                assert_eq!(retried.unwrap().0, Receipt { replayed: true, ..applied });
+            }
+        }
     }
 
     #[tokio::test]

@@ -1293,10 +1293,10 @@ impl WriterCore {
             }
         }
         let view = self.write_view();
-        let verdict = view.retry_receipt(request, order.authority(), prepared).await?;
-        if verdict.is_some() {
-            self.require_current_receipt().await.map_err(Anomaly::with_prior_use_unknown)?;
-        }
+        let verdict = match view.retry_receipt(request, order.authority(), prepared).await? {
+            Some(recorded) => Some(recorded.answer(&self.current_receipts().await?)),
+            None => None,
+        };
         match verdict {
             Some(RetryVerdict::Replay(receipt)) => Ok(Some(receipt)),
             Some(RetryVerdict::KeyConflict(receipt)) => Err(Box::pin(view.retry_conflict(receipt, order.authority(), request)).await),
@@ -1725,6 +1725,93 @@ pub(super) mod tests {
         }
         let replayed = successor.apply_transaction(&request).await.unwrap();
         assert!(replayed.replayed);
+        assert_eq!(replayed.basis, original.basis);
+    }
+
+    /// The erase is stored and its reply is rejected. The register names this writer throughout, so only the row it owes
+    /// tells that its prefix is behind the log.
+    #[tokio::test]
+    async fn a_writer_that_owes_a_stored_row_replays_nothing_until_it_applies_it() {
+        use std::{collections::VecDeque, sync::Mutex};
+
+        use logkeeper_contract::{Next, SealEnvelope, Sealed};
+        use rtdb_fold_persisted::durable_roots::ColdImage;
+        use rtdb_log::{PoolLog, seat::test_support::{AckRewrite, InterceptAck}};
+
+        #[derive(Clone, Copy, PartialEq)]
+        enum Then { Recover, SettleOnly, Withdraw }
+
+        for then in [Then::Recover, Then::SettleOnly, Then::Withdraw] {
+            let cell = Cell::new();
+            cell.create(DATABASE).await;
+            let log = PoolLog::over(
+                rtdb_effects::system::monotonic(), Arc::new(cell.logs.handle(1)), cell.logs.segment_keys(), cell.logs.verifier(),
+                rtdb_log::CellLimits::TEST_DEFAULT, crate::pipeline::test_support::cell_logs::CellLogs::scope(),
+            ).database(DATABASE);
+            let current = log.head().await.unwrap();
+            let root = ColdImage::of_cold_head(&current.value).unwrap();
+            let Sealed::Hot { head, writer } = log.heads.seal(
+                SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }),
+            ).await.unwrap() else { panic!("expected hot seal") };
+            let script = Arc::new(Mutex::new(VecDeque::new()));
+            let (wrapped, _) = InterceptAck::new(writer, Arc::clone(&script));
+            let mut database = cell.storage.writer_state(DATABASE).await.unwrap();
+            database.seat_lifecycle().open_writer(crate::recovery::Won {
+                log, writer: Box::new(wrapped), version: head.version, root, tail: Vec::new(),
+            }).await.unwrap();
+
+            let request = put(1, 1, "original");
+            let original = database.apply_transaction(&request).await.unwrap();
+            script.lock().unwrap().push_back(AckRewrite::TruncateQuorum);
+            let unknown = database.apply_transaction(&crate::pipeline::tests::erase(2, 1)).await.unwrap_err();
+            assert_eq!(unknown.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
+            assert!(database.seat.phase.recovering());
+
+            let premises = rtdb_tx::adapter::FreshPremises::NONE;
+            let refuses = |refused: Anomaly| assert!(refused.prior_use_unknown(), "{refused:?}");
+            assert!(database.write_view().retry_receipt(&request, None, None).await.unwrap().is_some(),
+                "the prefix still holds the receipt the stored erase follows");
+            refuses(database.retry_transaction(&request, TransactionOrder::Local, premises, None).await.unwrap_err());
+
+            let seat = database.db_log.seat().unwrap().clone();
+            let applied = database.state().head;
+            match then {
+                Then::Recover => {}
+                Then::SettleOnly => {
+                    // The recovery settles the append and stops before it replays: the fresh stand has no unknown outcome.
+                    let from = seat.stand().segment.id;
+                    seat.writer.recover_append(&seat.log, from, seat.epoch.0).await.unwrap().expect("the unknown append settles");
+                    assert!(!seat.stand().unknown_seen());
+                    assert!(!seat.writer.owes_no_row_above(applied));
+                    refuses(database.retry_transaction(&request, TransactionOrder::Local, premises, None).await.unwrap_err());
+                }
+                Then::Withdraw => {
+                    database.writes().withdraw_writer();
+                    refuses(database.retry_transaction(&request, TransactionOrder::Local, premises, None).await.unwrap_err());
+                    continue;
+                }
+            }
+            database.writes().recover_writer().await.unwrap();
+            assert!(database.state().head > applied);
+            assert!(database.current_receipts().await.is_ok());
+            if let Ok(Some(replayed)) = database.retry_transaction(&request, TransactionOrder::Local, premises, None).await {
+                assert_eq!(replayed.basis, original.basis);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_recovering_writer_that_owes_no_row_still_replays() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let request = put(1, 1, "original");
+        let original = writer.apply_transaction(&request).await.unwrap();
+        writer.writes().recover_unsettled();
+        assert!(writer.seat.phase.recovering());
+        let replayed = writer.retry_transaction(
+            &request, TransactionOrder::Local, rtdb_tx::adapter::FreshPremises::NONE, None,
+        ).await.unwrap().expect("the receipt is recorded");
         assert_eq!(replayed.basis, original.basis);
     }
 

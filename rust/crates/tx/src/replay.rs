@@ -132,6 +132,11 @@ pub struct Committed {
     /// The buffers the reads a record derives its index entries from are prefetched through
     /// ([`Committed::prepare_index_reads`]).
     buffers: Arc<rtdb_unit_store::cache::BufferPool>,
+    /// The first position this state retains, never above `head + 1`. An opening sets `head` right below it
+    /// ([`Committed::over`]). A trim moves it only to a floor the log reported on a read of a position at or below
+    /// `head + 1`: a delivered record lies at or above its page's floor (`replay_order::admits_page_position`), and a
+    /// trimmed read keeps the prefix only when the floor is `head + 1` (`replay_order::after_trim`). Applying a record
+    /// only raises `head`. Lean `RTDB.System.Multi.SuccessionTokens.floor_bound`.
     pub floor: Lsn,
     pub log_floor: Lsn,
     pub head: Lsn,

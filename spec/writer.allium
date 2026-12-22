@@ -732,9 +732,13 @@ rule GroupCommitQueuedWrites {
     -- Ordinary reads may keep that prefix after withdrawal.
     -- A write retry reads a retained receipt from that prefix only while the register still names the withdrawn seat's segment.
     -- A prefix opened from a settled head with no seat answers a current lookup or a write retry only while the register still settles the database at that prefix's position.
+    -- Two settled images at one position fold the same log, so the position decides and the image need not be compared.
     -- Afterwards a successor can have undone, redacted or lapsed the receipt, so the retry is refused with prior use unknown and follows the successor.
     -- A seated writer replays a receipt, alone or in a group, only under its head lease or after the register confirms it still owns the head.
-    -- That answer is the current one once the writer has applied every row of its own that the log holds (RTDB.System.Multi.SuccessionTokens.checked_answer, replaced, unsettled).
+    -- A retry that joined a deciding write, and a reopened adapter frame, need the same evidence. The write the retry joined needs none for its own answer.
+    -- That answer is the current one once the writer has applied every row of its own that could redact or undo the receipt (RTDB.System.Multi.SuccessionTokens.checked_answer, burst_answer, replaced, unsettled).
+    -- A serving writer owes only the rows of its open burst, which admits no erase and no restore.
+    -- A recovering or withdrawn writer answers only when its seat knows of no stored or unresolved row above the prefix, or when a fresh read finds the log ending at the prefix. Otherwise the retry is refused with prior use unknown.
     -- Only a mutating refresh serving both before and after replay may defer withdrawal to distinguish expiry from a fence at append.
     -- It requires the applied position immediately before the segment base and a Hot head naming that same segment.
     -- Only a selected-history UnknownTransaction without prior uncertainty projects to an empty lookup.
@@ -851,6 +855,7 @@ rule GroupCommitQueuedWrites {
     -- Otherwise a write behind a definite failure is withdrawn, a write behind an unknown one is unknown, never refused, and the writer recovers once and appends again after it: on its own segment when a quorum holds every batch it sent, else resealing at the end the log settled every batch at (spec/log.allium UnknownAppendSettlesLive, UnknownAppendResealsInPlace).
     -- A send acknowledges only the stored frame that names its own segment, first and last position under a current authority; any other answered outcome except a definite refusal ends the stand's authority, and a stand without authority claims nothing until recovery.
     -- Recovery replays only to a head at or above both the acknowledged and the installed end, and serves only a replayed prefix written at or below its own writer epoch whose floor does not exceed the first unacknowledged position; otherwise it withdraws (RTDB.System.Multi.SeatRecovery.admits_iff, head_only_admits_gap, head_only_admits_wrong_origin, SuccessionTokens.recovered_iff).
+    -- A first seat and a local reset start at their own acknowledged head and check only the epoch: a prefix's floor never exceeds the position after its head (RTDB.System.Multi.SuccessionTokens.floor_bound, own_head_serves).
     -- After replay the next decision sees the settled prefix's receipts and controls, including control frames beyond the last transaction.
     -- The next grant follows both the settled head's version and every durable decision.
     -- Initial seating and resumption both map the physical head on the selected Home line before taking this maximum.

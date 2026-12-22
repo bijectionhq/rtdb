@@ -193,7 +193,8 @@ impl WriteView<'_> {
         if receipt.extension.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {
             return Ok(None);
         }
-        let stored = self.current_tx_status(&receipt.key, None).await.map_err(Anomaly::with_prior_use_unknown)?;
+        let stored = self.current_tx_status(&receipt.key, None).await.map_err(Anomaly::with_prior_use_unknown)?
+            .answer(&self.database.current_receipts().await?);
         if !stored.same_recorded_decision(receipt) {
             return Err(super::missing_receipt());
         }

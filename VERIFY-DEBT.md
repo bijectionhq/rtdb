@@ -1991,3 +1991,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Lean `RTDB.System.Compose.LogkeeperJournal` (risks: `split at` in inv_none_back, `generalize` over run states in heads_bound).
 - verify(lean): LogkeeperJournal backend per-database (backend H d0 home others; Moves.own, journal_other, isolated).
   Owes Lean `RTDB.System.Compose.LogkeeperJournal` (risks: `simp only [database_journal]` in journal_step, `case neg` after by_cases).
+
+- fix(writer): a stored receipt answers only with evidence that the writer owns the head and owes no row that could redact or undo it.
+  Nothing was compiled or run. Owes `cargo test --locked -p rtdb-log -p rtdb-tx -p rtdb-writer`, including
+  `a_writer_that_owes_a_stored_row_replays_nothing_until_it_applies_it`, `a_recovering_writer_that_owes_no_row_still_replays`,
+  `a_retry_that_joined_a_deposed_writer_is_unknown_and_the_original_still_answers` and `a_deposed_writer_reopens_no_frame_once_its_lease_lapses`.
+  Owes the shell gate with `adapter-erase`, `host-maintenance-authority`, `multi-replay`, `seat-roll`, `seal-evidence` and `window-pending`,
+  and the Lean build of `RTDB.System.Multi.SuccessionTokens` with `floor_bound`, `own_head_serves` and `burst_answer`.

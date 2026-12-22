@@ -73,6 +73,7 @@ use crate::speculation::{DecisionSnapshot, PreResolved, SnapshotMark, Speculatio
 use crate::publication::PublicationAdmission;
 use rtdb_typed::submit::Decided;
 use super::adapter_submit::not_seat;
+use super::replay::Recorded;
 use rtdb_tx::adapter::{AdapterSubmitOptions, SubmitScope};
 
 use super::flush::{CheckpointOwner, CutWork, DROP_ATTEMPTS, PreparedCut, PreparedPublication, PreparedRoot, PreparedTables, PublicationBasis, SegmentEvidence, UploadedCut};
@@ -2741,7 +2742,7 @@ impl WriteView<'_> {
 
     async fn retry_receipt(
         &self, request: &GuardedWrite, scope: Option<WriteAuthority<'_>>, prepared: Option<&Prefetched>,
-    ) -> Result<Option<rtdb_tx::transact::RetryVerdict>> {
+    ) -> Result<Option<Recorded<rtdb_tx::transact::RetryVerdict>>> {
         self.database.require_locally_clear().map_err(Anomaly::with_prior_use_unknown)?;
         if self.database.seat.phase.prefix().is_none() {
             return Err(no_writer().with_prior_use_unknown());
@@ -2762,7 +2763,7 @@ impl WriteView<'_> {
             && prepared.durable.cut() == state.cut()
             && let Lookup::Found(verdict) = state.retry_receipt(&prepared.durable, request, namespace).map_err(lookup_error)?
         {
-            return Ok(verdict);
+            return Ok(verdict.map(Recorded::new));
         }
         let state = state.clone();
         let request = request.clone();
@@ -2770,7 +2771,7 @@ impl WriteView<'_> {
         let mut admission = Admission::read(&self.database.options.memory).map_err(lookup_error)?;
         Box::pin(decisions::read_task(async move {
             read_until(state.head(), &buffers, &mut admission, BTreeSet::new(),
-                |reads| state.retry_receipt(reads, &request, namespace)).await.map(|(receipt, _)| receipt)
+                |reads| state.retry_receipt(reads, &request, namespace)).await.map(|(receipt, _)| receipt.map(Recorded::new))
         })).await.map_err(lookup_error)
     }
 
@@ -2985,6 +2986,9 @@ impl WriteView<'_> {
 }
 
 impl Writes<'_> {
+    /// Seats a writer that acknowledged exactly the prefix it opened. No recovery token is owed: nothing can be lost
+    /// below its own head, the opener refuses a prefix of a newer epoch, and the floor of a prefix never lies above
+    /// `head + 1` ([`rtdb_tx::replay::Committed`]). Lean `RTDB.System.Multi.SuccessionTokens.own_head_serves`.
     pub fn install_writer(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let state = self.database.state();
         let pipeline = self.database.write_view().new_pipeline()?;
@@ -3045,8 +3049,8 @@ impl Writes<'_> {
         key: &rtdb_value::retry_identity::RetryIdentity,
         scope: Option<WriteAuthority<'_>>,
     ) -> Result<Receipt> {
-        self.database.refresh_receipts().await?;
-        let receipt = self.database.write_view().current_tx_status(key, scope).await?;
+        let current = self.database.refresh_receipts().await?;
+        let receipt = self.database.write_view().current_tx_status(key, scope).await?.answer(&current);
         self.database.write_view().project_receipt(receipt, scope).await.map(rtdb_tx::ledger::ProjectedReceipt::into_receipt)
     }
 
@@ -3417,15 +3421,15 @@ impl WriteView<'_> {
 
     /// `TxStatus` from the durable summary under the principal's receipt namespace ([`inquiry::answer`]). A serving
     /// writer reports a key it is still deciding as pending.
-    pub(crate) async fn current_tx_status(&self, key: &rtdb_value::retry_identity::RetryIdentity, scope: Option<WriteAuthority<'_>>) -> Result<Receipt> {
+    pub(super) async fn current_tx_status(&self, key: &rtdb_value::retry_identity::RetryIdentity, scope: Option<WriteAuthority<'_>>) -> Result<Recorded<Receipt>> {
         let namespace = scope.map(|scope| scope.receipt_namespace);
         let deciding = self.database.seat.phase.serving()
             .is_some_and(|writer| writer.pipeline.is_deciding(&TxKey { namespace, key: key.clone() }));
-        Ok(self.durable_lookup(BTreeSet::new(), |state, set| inquiry::answer(
+        self.durable_lookup(BTreeSet::new(), |state, set| inquiry::answer(
             deciding, state, &namespace, (set, key),
             |state, namespace, (set, key)| state.tx_status(set, key, *namespace),
             || Err(crate::speculation::pending_error()),
-        )).await?.0)
+        )).await.map(|(receipt, _)| Recorded::new(receipt))
     }
 
     pub(super) async fn project_receipt(

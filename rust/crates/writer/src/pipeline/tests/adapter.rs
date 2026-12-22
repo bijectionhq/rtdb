@@ -3583,6 +3583,24 @@ async fn a_resend_after_its_batch_left_the_writers_segment_answers_the_same_exac
 }
 
 #[tokio::test]
+async fn a_deposed_writer_reopens_no_frame_once_its_lease_lapses() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
+    let applied = submit(&mut writer, epoch, write).await;
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    assert!(!writer.db_log.seat().unwrap().has_head_lease());
+    assert!(writer.write_view().reopen_adapter_frame(&applied).await.unwrap().is_some(), "the register still names the writer");
+
+    let _successor = cell.writer(DATABASE, 2).await;
+    assert!(writer.seat.phase.serving().is_some(), "the writer has not learned of its successor");
+    let refused = writer.write_view().reopen_adapter_frame(&applied).await.unwrap_err();
+    assert_eq!(refused.code.name, "rtdb/no-writer");
+    assert!(refused.prior_use_unknown());
+}
+
+#[tokio::test]
 async fn a_resend_after_a_rolled_submit_recovers_the_original_batch_seal() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
