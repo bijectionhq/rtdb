@@ -229,10 +229,18 @@
     },
     {
       "paths": [
+        "rust/crates/fold-persisted/src/sections/ordered_codec.rs"
+      ],
+      "require": {
+        "a text statistics section is accepted only as the encoding of the value it decodes to": "(?s)fn decode<.*?let value = codec\\(\\)\\.with_limit\\(bytes\\.len\\(\\) as u64\\)\\.deserialize\\(bytes\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s*if !rtdb_value::canonical::is_encoding\\(bytes, &encode\\(&value, invalid\\)\\?\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*Ok\\(value\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/sections/text_erase.rs"
       ],
       "require": {
-        "ordered numeric erase evidence rejects malformed intervals and noncanonical partition bytes": "(?s)sample\\.count <= 0 \\|\\| sample\\.from > sample\\.through \\|\\| sample\\.through >= version.*?let places = decode_ordered\\(&frame\\.partitions\\)\\?;.*?let sources: TextEraseSources = decode_ordered\\(&frame\\.source_transitions\\)\\?;.*?if codec\\(\\)\\.serialize\\(&value\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\? != bytes \\{ return Err\\(invalid\\(\\)\\); \\}"
+        "ordered numeric erase evidence rejects malformed intervals and noncanonical partition bytes": "(?s)sample\\.count <= 0 \\|\\| sample\\.from > sample\\.through \\|\\| sample\\.through >= version.*?let places = ordered_codec::decode\\(&frame\\.partitions, invalid\\)\\?;.*?let sources: TextEraseSources = ordered_codec::decode\\(&frame\\.source_transitions, invalid\\)\\?;"
       }
     },
     {

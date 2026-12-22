@@ -85,6 +85,9 @@
 -- Series bucket folds consume one resolved instant series at the held knowledge cut, each visible sample once, instants strictly ascending.
 -- Instant series reads use the authorized places, families or whole table and either an exact id set or a byte prefix at one retained cut.
 -- Apply ordered staged edits, then exclude closed, expired and label-inaccessible samples before seeking.
+-- A series read takes no filter except a live term at one instant, and judges expiry at the later of that instant and the cut.
+-- A recorded series answer is replayed at the later of that instant and the commit time, so a sample expired at the instant is in neither the answer nor its replay.
+-- A sample that expires after the instant and by the commit time changes the replay and refuses the commit, and an attempt that reads at a later instant can succeed without another commit.
 -- A staged replacement with a nonpositive relative lifetime retracts the previous sample without contributing a live start.
 -- Return accepted_micros only when declared, with null for an uncommitted sample.
 -- At selects the greatest remaining start at or before the probe per series, including a non-equal predecessor.

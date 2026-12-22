@@ -70,3 +70,8 @@ fn unchanged_guards_distinguish_disjoint_writes_from_conflicts() {
 fn hot_delta_ordered_cuts() {
     engine_equivalence::hot_delta_ordered_cuts::<Embedded>();
 }
+
+#[test]
+fn a_text_read_past_an_expiry_leaves_the_published_epochs() {
+    engine_equivalence::a_text_read_past_an_expiry_leaves_the_published_epochs::<Embedded>();
+}

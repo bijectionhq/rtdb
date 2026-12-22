@@ -437,6 +437,58 @@ pub fn unchanged_guards_distinguish_disjoint_writes_from_conflicts<R: Reference>
     });
 }
 
+/// One document expires at 3 s and no commit follows the one at 2 s. The published statistics still count it, so a reader at
+/// 3 s must sum the live postings instead, as the embedded engine always does.
+pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        let Mutation::Define(mut def) = define(false) else { unreachable!() };
+        def.expires = true;
+        def.columns = vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }];
+        def.indexes = vec![rtdb_typed::model::IndexDef { name: "body".into(), kind: rtdb_typed::model::IndexKind::Text {
+            column: "body".into(), analyzer: Default::default(), filter_fields: Vec::new(),
+        } }];
+        let key = rtdb_typed::index_projection::section_key(&def, "body", 0).unwrap();
+        let expiry = Timestamp(3_000_000);
+        let document = |id, body: &str, expires: Option<i64>| {
+            let Mutation::Put { table, mut row } = put(id, 0, None) else { unreachable!() };
+            row.columns = BTreeMap::from([("body".into(), Term::Value(Value::Utf8(body.into())))]);
+            row.expires = expires.map(Instant::At);
+            Mutation::Put { table, row }
+        };
+        pair.apply(vec![Mutation::Define(def)]).await;
+        pair.apply(vec![
+            document(1, "fox", None), document(2, "fox fox owl", Some(expiry.0)), document(3, "owl wren", None),
+        ]).await;
+
+        let head = pair.hosted.current_head().await.unwrap();
+        let published = |live_at| crate::ordered_reads::text_statistics(
+            head.fold(), head.fold().snapshot().lineage_erasures(), head.cut(), &key, PLACE, &[b"fox".as_slice()],
+            rtdb_value::labels::RowAccess::All, live_at, 16,
+        ).unwrap().is_some();
+        assert!(published(Timestamp(expiry.0 - 1)));
+        assert!(!published(expiry));
+
+        let mut scores = Vec::new();
+        for live_at in [None, Some(expiry.0)] {
+            let mut query = scan(10, None, false);
+            query.shape = Shape::Text { index: "body".into(), query: "fox".into(), project: Projection::All, limit: 10, after: None };
+            query.predicate.filter = live_at.map(Filter::live_at);
+            let ranked = |answer| {
+                let Answer::Ranked(page) = answer else { panic!("ranked page") };
+                page.rows.into_iter().map(|((row, _), score)| (row.id, score)).collect::<Vec<_>>()
+            };
+            let embedded = ranked(pair.embedded.read(&query, None, false, None).await.unwrap().answer);
+            let CommittedReadOutcome::Read(mut read) = pair.hosted.adapter_read_columnar_bounded(
+                vec![query], None, AdapterReadEvidence::None, &ReaderScope::Unrestricted, &CancellationToken::new(), false, None, None, false,
+            ).await.unwrap() else { panic!("unconditional read") };
+            assert_eq!(ranked(read.rows.answers.pop().unwrap().answer), embedded);
+            scores.push(embedded);
+        }
+        assert_eq!(scores[1].iter().map(|(id, _)| id.clone()).collect::<Vec<_>>(), [1u32.to_be_bytes().to_vec()]);
+        assert!(scores[0].iter().all(|hit| *hit != scores[1][0]), "the expired document no longer moves the score");
+    });
+}
+
 #[test]
 fn instant_series_writer_cuts_and_compacted_arrow_pages_agree() {
     use arrow_array::{Int64Array, TimestampMicrosecondArray};

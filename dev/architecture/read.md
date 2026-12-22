@@ -517,6 +517,8 @@ At and Present probe backward and strictly forward as requested, skipping masked
 An unrecorded range page seeks inclusively to revalidate its anchor and stops at one visible lookahead.
 The cursor relies on immutable cut contents and binds the system clock as well as position, query, overlay, incarnation, scope and erasures.
 Recording and replay commit the complete selection to retain origin and unit evidence even beyond the returned page.
+A `Filter::live_at(t)` predicate, the only filter this shape takes, judges sample expiry at the later of `t` and the clock, for the capture at the cut and for the replay at the commit.
+Without it a sample that expires between a quiet database's last commit and the attempt refuses every retry, since each reads the same cut.
 For All and Overlaps, each resolved memory timeline and the latest inline view own a persistent signed radix index.
 The latter covers retained cuts from the maximum creation or remaining mask delta onward, since compacted base masks apply throughout retained history.
 Rewind across that boundary rebuilds from retained blocks.

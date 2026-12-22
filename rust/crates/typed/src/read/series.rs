@@ -138,6 +138,9 @@ pub fn select<S: Seek>(
     closed: impl Fn(&UnitDigest) -> bool, budget: &mut impl Admission, purpose: Purpose,
 ) -> Result<Selection> {
     let Shape::InstantSeries { ids, prefix, limit, after } = &query.shape else { unreachable!() };
+    // The capture and every replay share this instant, so a sample expired there is in neither. One that expires later
+    // still changes the replay at the commit that passes its deadline.
+    let time = query.predicate.live_instant().map_or(time, |instant| time.max(Timestamp(instant)));
     let limit = effective_limit(*limit);
     let cursor = match after.as_ref().filter(|_| purpose != Purpose::Replay) {
         None => None,
@@ -400,6 +403,62 @@ mod tests {
         assert_eq!(rows[0].0.valid.from, 20);
         let later = SectionPageCut { cut: TimedCut { basis: Cut::new([2; 16], 8), system_time: Timestamp(0) }, ..cut };
         assert!(select_at(&query, &[5, 20]).page(&query, &later).is_err());
+    }
+
+    /// Sample 9 expires at 20 and sample 5 at 30. A read at cut time 10 for a reader at 20 is the read at 20, and stays it
+    /// until a commit at 30.
+    #[test]
+    fn a_read_for_a_later_instant_holds_no_sample_expired_there() {
+        let live: Timeline = [(5, 30), (9, 20)].into_iter()
+            .map(|(at, end)| (at, (Version(1), Sample { expires_micros: Some(end), ..sample(at) }))).collect();
+        let mut index = Reduction::default();
+        for (_, row) in live.values() { index.push(&Op::Put(row.clone())); }
+        let mut indexed = IndexedTimeline::default();
+        indexed.apply(Version(1), &index);
+        let key = (vec![1], vec![3]);
+        for valid in [ValidSelect::At(10), ValidSelect::Present(10), ValidSelect::All, ValidSelect::Overlaps(ValidTime { from: 0, to: Some(10) })] {
+            let plain = query(valid);
+            let mut later = plain.clone();
+            later.predicate = later.predicate.and(crate::filter::Filter::live_at(20));
+            let read = |query: &Query, time| {
+                let scan = select(query, |lower| (lower <= &key).then(|| (key.clone(), &live)), Timestamp(time),
+                    RowAccess::All, None, |_| false, &mut Workspace::default(), Purpose::Record).unwrap();
+                let cover = select(query, |lower| (lower <= &key).then(|| (key.clone(), &indexed)), Timestamp(time),
+                    RowAccess::All, None, |_| false, &mut Workspace::default(), Purpose::Replay).unwrap();
+                assert_eq!(scan.digest, cover.digest);
+                scan
+            };
+            let held = read(&later, 10);
+            assert_eq!(held.rows.iter().map(|(row, _)| row.valid.from).collect::<Vec<_>>(), [5]);
+            assert_eq!(held, read(&plain, 20));
+            assert_ne!(held.digest, read(&plain, 10).digest);
+            assert_eq!(held.digest, read(&later, 29).digest);
+            assert_ne!(held.digest, read(&later, 30).digest);
+        }
+    }
+
+    #[test]
+    fn a_series_read_takes_no_filter_but_the_instant_its_samples_are_live_at() {
+        use crate::{filter::{Column, Compare, Filter}, model::{ColumnDef, ColumnType, TableDef, ValidMode}};
+
+        let def = TableDef {
+            table: TableName::new("app", "ticks").unwrap(), valid_mode: ValidMode::Instant, indexes: vec![], domain: None,
+            place_by: None, expires: false,
+            columns: ["value", "label"].map(|name| ColumnDef {
+                name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+            }).into(),
+        };
+        let check = |filter| {
+            let mut query = query(ValidSelect::All);
+            query.predicate.filter = filter;
+            query.check(&def)
+        };
+        assert_eq!(check(None), Ok(()));
+        assert_eq!(check(Some(Filter::live_at(7))), Ok(()));
+        let bound = Filter::Compare { column: Column::ValidFrom, op: Compare::Gt, value: Value::Timestamp(1) };
+        for refused in [bound.clone(), Filter::IsNull(Column::Expires), Filter::And(vec![Filter::live_at(7), bound])] {
+            assert!(check(Some(refused)).is_err());
+        }
     }
 
     #[test]

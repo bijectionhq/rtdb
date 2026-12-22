@@ -50,7 +50,8 @@ impl Column {
         match self {
             Self::Field(name) => def.readable_type(name).map(Some).ok_or_else(|| format!("Table {} has no column {name}", def.table)),
             Self::ValidFrom | Self::ValidTo if !def.valid_time() => Err(format!("Table {} has no valid time", def.table)),
-            Self::Expires if !def.expires => Err(format!("Table {} has no lifetime", def.table)),
+            // A sample keeps its own deadline, whatever its table declares.
+            Self::Expires if !def.expires && !def.instant_series() => Err(format!("Table {} has no lifetime", def.table)),
             _ => Ok(None),
         }
     }
@@ -744,7 +745,8 @@ impl Predicate {
 
     /// The latest instant at which every selected row must be unexpired, where a conjunct of the filter is
     /// [`Filter::live_at`]. A ranked corpus judges its documents there too, because a score would otherwise count
-    /// documents the reader is refused.
+    /// documents the reader is refused. A series judges its samples there for the same reason: they decide its page, its
+    /// predecessors and its recorded digest.
     pub fn live_instant(&self) -> Option<i64> {
         fn instant(filter: &Filter) -> Option<i64> {
             match filter {

@@ -425,10 +425,12 @@ impl Query {
                 if ids.is_empty() != prefix.is_some() || *limit > MAX_ANSWER_ROWS
                     || ids.iter().any(|id| id.is_empty() || id.len() > crate::model::MAX_KEY_BYTES)
                     || prefix.as_ref().is_some_and(|p| p.len() > crate::model::MAX_KEY_BYTES)
-                    || self.predicate.filter.is_some() || self.staged.changes().next().is_some()
+                    || self.predicate.filter.as_ref().is_some_and(|filter|
+                        self.predicate.live_instant().is_none_or(|at| *filter != crate::filter::Filter::live_at(at)))
+                    || self.staged.changes().next().is_some()
                     || matches!(self.predicate.valid, ValidSelect::Overlaps(window) if window.to.is_some_and(|to| to <= window.from))
                 {
-                    return Err("Select exactly one series id set or prefix within the page limit".into());
+                    return Err("Select exactly one series id set or prefix within the page limit, with no filter but the instant its samples are live at".into());
                 }
                 Ok(())
             }

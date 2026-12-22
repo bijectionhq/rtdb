@@ -6,7 +6,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::{NonZeroU32, NonZeroU64}};
 
 use bincode::Options;
-use rtdb_index::section::{IndexDelta, Sign};
+use rtdb_index::section::{IndexDelta, SectionKey, Sign, SignedEntry};
 use rtdb_index_witness::{footprint::{Effect, Use}, witness::{DerivedFootprint, PlaceCensusRangePremise}};
 use serde::{Deserialize, Serialize};
 use rtdb_value::{error::{ReservationStock, ReservationStockExhaustion}, hash::Digest, id::TableRef, index_key::{KeyRange, prefix_range}, timestamp::Timestamp};
@@ -289,7 +289,11 @@ impl Footprint {
         let row_changed = dependency.row_scope().is_some_and(|(places, _)| change.is_some_and(|change| {
             change.images.iter().any(|(_, row)| places.contains(&row.place) && predicate.valid.admits(&row.valid))
         }));
-        invalidated || row_changed || dependency.matcher(Use::Unchanged).commit(delta, |_, _| true, |_| true) == Effect::Recheck
+        // A posting that expired before the instant the guard read at was never in its answer.
+        let read = |section: &SectionKey, entry: &SignedEntry| dependency.live_at(section).is_none_or(|instant| {
+            entry.temporal_bounds().is_none_or(|(_, expires)| instant.0 < expires)
+        });
+        invalidated || row_changed || dependency.matcher(Use::Unchanged).commit(delta, read, |_| true) == Effect::Recheck
     }
 }
 
@@ -639,6 +643,35 @@ mod tests {
         assert_eq!(occupied, BTreeSet::from([OccupancyProbe { table: &held, generation: 2, key: &key }]));
         assert_eq!(check.defer(&changes, &delta), Some(Timestamp(10)));
         assert_eq!(check.defer_with_occupancy(&changes, &delta, &occupied), None);
+    }
+
+    /// A text guard read at 15 holds no posting that expired by then, so a sweep of one does not wait for its turn.
+    #[test]
+    fn a_reservation_ignores_the_withdrawal_of_a_posting_expired_when_its_guard_read() {
+        use rtdb_index::projection::VersionId;
+        use rtdb_value::index_key::ordered_place;
+
+        let predicate = footprint(b"a").predicate().clone();
+        let section = SectionKey { table: predicate.table.table_ref(), identity: [3; 32], generation: 1 };
+        let ranges = || DerivedFootprint::ranges(section.clone(), vec![prefix_range(ordered_place(b"a"))]);
+        let check = |dependency| Check { rivals: vec![Rival {
+            sequence: 1, lapse: Timestamp(10), footprint: vec![Footprint::Signed { predicate: predicate.clone(), dependency }],
+        }], ..Check::default() };
+        let sweep = |expires: i64| {
+            let version = VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: 0 };
+            let mut key = ordered_place(b"a");
+            version.encode(&mut key);
+            key.extend(i64::MIN.to_be_bytes());
+            key.extend(i64::MAX.to_be_bytes());
+            IndexDelta::from([(section.clone(), vec![SignedEntry {
+                key, version, at: 2, time: 16, sign: Sign::Minus, payload: expires.to_be_bytes().to_vec(), summary: Default::default(),
+            }])])
+        };
+        let changes = BTreeMap::new();
+        assert_eq!(check(ranges()).defer(&changes, &sweep(15)), Some(Timestamp(10)));
+        let later = check(ranges().with_live_at(Timestamp(15)));
+        assert_eq!(later.defer(&changes, &sweep(15)), None);
+        assert_eq!(later.defer(&changes, &sweep(16)), Some(Timestamp(10)));
     }
 
     #[test]

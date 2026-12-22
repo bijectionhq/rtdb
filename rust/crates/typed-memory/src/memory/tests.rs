@@ -8866,6 +8866,45 @@ fn a_text_score_counts_no_document_expired_at_the_readers_instant() {
     assert_eq!(db.witness_changes(&registration, &scope, Timestamp(13)).unwrap(), Some(Version(db.cut().basis.position())));
 }
 
+/// The nearest row expires at 10 and no sweep has removed it. The row filter runs before the top-k window, so a reader at
+/// 10 gets the nearest live rows, in full pages.
+#[test]
+fn an_expired_row_takes_no_place_in_an_exact_nearest_page() {
+    use rtdb_typed::{filter::Filter, model::F32, query::Nearness};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.expires = true;
+    def.columns.push(ColumnDef { name: "vector".into(), ty: ColumnType::Vector { dims: 2 }, nullable: false, backfill: None });
+    def.indexes = vec![IndexDef {
+        name: "by_vector".into(),
+        kind: IndexKind::Vector { column: "vector".into(), filter_fields: Vec::new(), model: None, recall: None, router: Default::default() },
+    }];
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let vector = |id, x, y, end: Option<i64>| {
+        let Mutation::Put { table, mut row } = put(id, "point", b"unit/one") else { unreachable!() };
+        row.columns.insert("vector".into(), Term::Value(Value::Vector(vec![F32(x), F32(y)])));
+        row.expires = end.map(Instant::At);
+        Mutation::Put { table, row }
+    };
+    apply(&mut db, 2, vec![vector(1, 1.0, 0.0, Some(10)), vector(2, 1.0, 1.0, None), vector(3, 0.0, 1.0, None)]);
+    let mut query = Query {
+        shape: Shape::Vector {
+            index: "by_vector".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact),
+            project: Projection::All, limit: 2, after: None, within: None,
+        },
+        ..text()
+    };
+    let read = |query: &Query| {
+        let read = complete(db.read(std::slice::from_ref(query), None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(10), None)).unwrap();
+        let Answer::Nearest { page, served } = &read.result.answers[0].answer else { panic!("nearest page") };
+        (page.rows.iter().map(|((row, _), _)| row.id.clone()).collect::<Vec<_>>(), served.examined)
+    };
+    assert_eq!(read(&query), (vec![vec![1], vec![2]], 3));
+    query.predicate = query.predicate.and(Filter::live_at(10));
+    assert_eq!(read(&query), (vec![vec![2], vec![3]], 2));
+}
+
 #[test]
 fn expiry_is_metadata_at_the_selected_cut_until_swept() {
     use rtdb_typed::filter::{Column, Compare, Filter, OrderKey};
@@ -10601,6 +10640,47 @@ fn series_answer_guards(every_place: bool) {
         assert!(matches!(check(&mut db, time + 1, held),
             Err(Refusal::AssertFailed { guard: 0, competitor: Some(at) }) if at == replaced));
     }
+}
+
+/// Sample 1 expires at 5 and no commit follows. An answer recorded at the cut conflicts at every later attempt, while one
+/// recorded for a reader at 6 commits, and conflicts once sample 2 expires at 9.
+#[test]
+fn a_series_answer_for_a_later_instant_commits_on_a_quiet_database() {
+    use rtdb_typed::{filter::Filter, instant::{Edit, Op, Sample}};
+
+    let mut db = series_hold_database();
+    let sample = |at, end| Mutation::InstantSeries(Edit {
+        table: table(), place: b"one".to_vec(), series_id: vec![7], key_payload: vec![7], label: vec![1],
+        op: Op::Put(Sample {
+            at_micros: at, value: vec![1], label: vec![1], units: Default::default(),
+            accepted_micros: None, expires_micros: Some(end), expires_after_micros: None,
+        }),
+    });
+    apply(&mut db, 2, vec![sample(1, 5), sample(2, 9)]);
+    let mut query = text();
+    query.shape = Shape::InstantSeries { ids: Default::default(), prefix: Some(vec![7]), limit: 10, after: None };
+    let read = |db: &MemoryDatabase, query: &Query| {
+        let read = complete(db.read(std::slice::from_ref(query), None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(6), None)).unwrap();
+        let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("series rows") };
+        (rows.iter().map(|(row, _)| row.valid.from).collect::<Vec<_>>(), read.recorded_answers[0].clone().unwrap())
+    };
+    let check = |db: &mut MemoryDatabase, time, held: &AnswerObservation| {
+        let request = Submit {
+            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+            guards: vec![held.clone().guard()], ops: Vec::new(), alternative: None, within: None,
+        };
+        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+    };
+    let (rows, at_cut) = read(&db, &query);
+    assert_eq!(rows, [1, 2]);
+    for time in [6, 7] {
+        assert!(matches!(check(&mut db, time, &at_cut), Err(Refusal::AssertFailed { guard: 0, .. })));
+    }
+    query.predicate = query.predicate.and(Filter::live_at(6));
+    let (rows, held) = read(&db, &query);
+    assert_eq!(rows, [2]);
+    assert!(matches!(check(&mut db, 8, &held), Ok(Evidence::Validated { .. })));
+    assert!(matches!(check(&mut db, 9, &held), Err(Refusal::AssertFailed { guard: 0, .. })));
 }
 
 fn series_hold_database() -> MemoryDatabase {

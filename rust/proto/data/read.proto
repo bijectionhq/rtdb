@@ -135,6 +135,8 @@ message Query {
   // Exactly one of a nonempty id set and a present byte prefix.
   // Resume at the original cut and scope with the same predicate and staged edits.
   // Present returns the predecessor and the first strictly later visible sample.
+  // The only filter is the live term `expires IS NULL OR expires > t`, which judges
+  // each sample's deadline at t when t is after the cut.
   message InstantSeries {
     repeated bytes ids = 1;
     optional bytes prefix = 2;
