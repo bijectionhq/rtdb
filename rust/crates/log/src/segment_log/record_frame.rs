@@ -355,13 +355,14 @@ fn split<'a, T, F: Fn(Witness) -> Option<T>>(
         proof! {
             let i = items@.len() as int;
             let p = start(i);
-            assert(lo_bytes@ =~= data@.skip(p + 8));
-            assert(hi_bytes@ =~= data@.skip(p + 16));
             assert(next@ =~= data@.skip(p + 24));
-            field(data@, p, at);
-            field(data@, p + 8, lo);
-            field(data@, p + 16, hi);
-            assert(item == project(row(data@, i)));
+            assert(item == project(row(data@, i))) by {
+                assert(lo_bytes@ =~= data@.skip(p + 8));
+                assert(hi_bytes@ =~= data@.skip(p + 16));
+                field(data@, p, at);
+                field(data@, p + 8, lo);
+                field(data@, p + 16, hi);
+            }
         };
         let Some(item) = item else { return Err(Issue::Entry) };
         items.push(item);
