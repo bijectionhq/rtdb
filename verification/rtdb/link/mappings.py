@@ -34,6 +34,9 @@ ENUMS = {
     "Comparison": ("RTDB.Query.Relational.RangeComparison", (), {
         "Eq": (".eq", ()), "Lt": (".lt", ()), "LtEq": (".le", ()), "Gt": (".gt", ()), "GtEq": (".ge", ()),
     }),
+    "RangeCut": ("RTDB.Query.Relational.RangeCut", (), {
+        "Nowhere": (".nowhere", ()), "Before": (".before", ()), "After": (".after", ()),
+    }),
     "Order": ("Ordering", (), {
         "Less": (".lt", ()), "Equal": (".eq", ()), "Greater": (".gt", ()),
     }),

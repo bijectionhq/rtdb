@@ -34,8 +34,8 @@
 use std::collections::BTreeSet;
 
 use rtdb_value::index_key::{
-    KeyRange, ordered_bytes, ordered_field, ordered_place, skip_ordered_place, split_ordered_place,
-    split_ordered_place_cow, successor,
+    KeyRange, RangeCut, lower_cut, ordered_bytes, ordered_field, ordered_place, skip_ordered_place,
+    split_ordered_place, split_ordered_place_cow, successor, upper_cut,
 };
 use rtdb_value::place::{family_of, row_key, split_key};
 use rtdb_value::id::TableRef;
@@ -578,7 +578,9 @@ fn pinned(filter: &Filter, column: &str) -> Option<BTreeSet<Value>> {
     found
 }
 
-/// The intersection of ordering comparisons on the first column after the equality prefix.
+/// The intersection of ordering comparisons on the first column after the equality prefix: the last of their lower cuts
+/// and the first of their upper ones (Lean `IndexBounds.window_exact`, `Exact.both`). A null compares as nothing, so a
+/// range without a lower cut starts past the nulls.
 fn next_range(filter: &Filter, column: &str) -> KeyRange {
     let mut lo = Vec::new();
     let mut hi = Vec::new();
@@ -591,23 +593,19 @@ fn next_range(filter: &Filter, column: &str) -> KeyRange {
         if !ordered_field(&value.field(), &mut key) {
             continue;
         }
-        match op {
-            Compare::Gt => lo = lo.max(successor(&key)),
-            Compare::Ge => lo = lo.max(key),
-            Compare::Lt | Compare::Le => {
-                let end = if *op == Compare::Lt { key } else { successor(&key) };
-                if hi.is_empty() || end < hi {
-                    hi = end;
-                }
-            }
-            Compare::Eq => {
-                let end = successor(&key);
-                lo = lo.max(key);
-                if hi.is_empty() || end < hi {
-                    hi = end;
-                }
-            }
-            Compare::Ne => {}
+        let past = successor(&key);
+        match lower_cut(op.relation()) {
+            RangeCut::Nowhere => {}
+            RangeCut::Before => lo = lo.max(key.clone()),
+            RangeCut::After => lo = lo.max(past.clone()),
+        }
+        let end = match upper_cut(op.relation()) {
+            RangeCut::Nowhere => continue,
+            RangeCut::Before => key,
+            RangeCut::After => past,
+        };
+        if hi.is_empty() || end < hi {
+            hi = end;
         }
     }
     if lo.is_empty() && !hi.is_empty() {

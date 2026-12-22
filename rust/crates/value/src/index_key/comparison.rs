@@ -60,15 +60,26 @@ pub open spec fn mirror_of(op: Comparison) -> Comparison {
     }
 }
 
+/// The comparison's answer from where the stored value lies: in the compared value's variant or not, and there equal to
+/// it, before it or after it (Lean `Relational.RangeComparison.answers`, link area `ordered_selection`).
+// lean-link: ordered_selection = RTDB.Query.Relational.RangeComparison.answers
+pub open spec fn answers(op: Comparison, same_variant: bool, equal: bool, before: bool, after: bool) -> bool {
+    if same_variant {
+        match op {
+            Comparison::Eq => equal,
+            Comparison::Lt => before,
+            Comparison::LtEq => if equal { true } else { before },
+            Comparison::Gt => after,
+            Comparison::GtEq => if equal { true } else { after },
+        }
+    } else {
+        false
+    }
+}
+
 /// Whether a stored value is of the compared value's variant and compares with it as asked.
 pub open spec fn admits(op: Comparison, held: Key, value: Key) -> bool {
-    tag(held) == tag(value) && match op {
-        Comparison::Eq => held == value,
-        Comparison::Lt => key_before(held, value),
-        Comparison::LtEq => held == value || key_before(held, value),
-        Comparison::Gt => key_before(value, held),
-        Comparison::GtEq => held == value || key_before(value, held),
-    }
+    answers(op, tag(held) == tag(value), held == value, key_before(held, value), key_before(value, held))
 }
 
 /// Where a stored key lies against the compared value's key and against its variant.

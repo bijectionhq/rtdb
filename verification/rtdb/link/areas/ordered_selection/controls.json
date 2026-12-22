@@ -5,5 +5,19 @@
     "find": "pub open spec fn mirror_of(op: Comparison) -> Comparison {\n    match op {\n        Comparison::Eq => Comparison::Eq,\n        Comparison::Lt => Comparison::Gt,",
     "replace": "pub open spec fn mirror_of(op: Comparison) -> Comparison {\n    match op {\n        Comparison::Eq => Comparison::Eq,\n        Comparison::Lt => Comparison::Lt,",
     "theorem": "link_mirror_of"
+  },
+  {
+    "name": "at_most_drops_the_bound",
+    "file": "rust/crates/value/src/index_key/comparison.rs",
+    "find": "            Comparison::LtEq => if equal { true } else { before },",
+    "replace": "            Comparison::LtEq => if equal { false } else { before },",
+    "theorem": "link_answers"
+  },
+  {
+    "name": "another_variant_answers",
+    "file": "rust/crates/value/src/index_key/comparison.rs",
+    "find": "    } else {\n        false\n    }\n}\n\n/// Whether a stored value is",
+    "replace": "    } else {\n        equal\n    }\n}\n\n/// Whether a stored value is",
+    "theorem": "link_answers"
   }
 ]

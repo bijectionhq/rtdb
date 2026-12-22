@@ -24,9 +24,13 @@ set_option autoImplicit false
   (`another_family_loses_a_row`, `a_null_bound_is_not_equality`), so neither may narrow a scan. Rust `ordered.rs`
   `narrowed` reads the whole index for both.
 
-`rangeHolds` restates the Verus spec `index_key::comparison::admits`. Verus area `ordered_selection` proves in
+`rangeHolds` is the Verus spec `index_key::comparison::admits`. Both answer by `RangeComparison.answers` (link area
+`ordered_selection`) from the value's family and its order to the bound. Verus area `ordered_selection` proves in
 `a_comparison_reads_the_rows_that_answer_it` that the byte range of a comparison holds exactly the rows `admits` does.
-The two statements are not linked: that they agree is read from the source, and only `mirror_of` has a link theorem.
+That `cmp` and `family` are the order and the variant of the stored keys is a premise.
+
+* A typed seek intersects comparisons of one column by the cuts that Rust `index_key::lower_cut` and `upper_cut` place
+  (link area `range_cut`): one comparison is `window_exact` and their conjunction `Exact.both`.
 -/
 
 namespace RTDB.Query.IndexBounds
@@ -207,7 +211,7 @@ variable {κ φ : Type} [DecidableEq φ] (cmp : κ → κ → Ordering) (family 
 /-- Whether the key range of `held op bound` holds a stored value. Keys of different families never meet, and an absent
 value is a family of its own with one key. -/
 def rangeHolds (op : RangeComparison) : Option κ → Option κ → Bool
-  | some bound, some held => decide (family held = family bound) && op.toComparison.holds (cmp held bound)
+  | some bound, some held => op.answers (decide (family held = family bound)) (cmp held bound)
   | none, none => op.toComparison.holds .eq
   | _, _ => false
 
@@ -236,6 +240,22 @@ theorem range_exact_mirrored {Row : Type} (antisymm : ∀ a b, cmp b a = (cmp a 
     range_exact cmp family op.mirror bound value rows typed r hr
   rw [RangeComparison.mirror_toComparison, compared_mirror cmp antisymm] at direct
   exact direct
+
+/-- A typed seek's window for one comparison: the present values between its two cuts. Absent values sort first, and the
+window starts past them. -/
+def windowHolds (op : Comparison) (bound : κ) : Option κ → Bool
+  | some held => op.lowerCut.keepsAbove (cmp held bound) && op.upperCut.keepsBelow (cmp held bound)
+  | none => false
+
+/-- The window of every comparison but `<>` answers it. -/
+theorem window_exact {Row : Type} (op : Comparison) (cuts : op ≠ .ne) (bound : κ) (value : Row → Option κ)
+    (rows : List Row) :
+    Exact rows (fun r => windowHolds cmp op bound (value r)) fun r => compared cmp op (value r) (some bound) := by
+  intro r _
+  show windowHolds cmp op bound (value r) = admits (compared cmp op (value r) (some bound))
+  cases value r with
+  | none => rfl
+  | some k => exact op.cuts_answer (cmp k bound) cuts
 
 /-- A bound of another family lies elsewhere in key order, where the rows SQL calls equal are not. -/
 theorem another_family_loses_a_row :
@@ -414,6 +434,7 @@ end Sorting
 #print axioms Exact.both
 #print axioms range_exact
 #print axioms range_exact_mirrored
+#print axioms window_exact
 #print axioms range_page
 #print axioms sort_same
 #print axioms sort_where

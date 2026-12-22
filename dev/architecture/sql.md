@@ -21,7 +21,8 @@ An `ON` conjunct moves into a side exactly when `join_push::condition_pushes_int
 A single-row join takes no conjunct, because its build must not evaluate rows past the second match.
 `RTDB.Query.IndexBounds` proves that a covering index scan, rechecked and then cut, is the ordered page, and that the early stop of `bound_cutoff::precedes` keeps every row of the page.
 A comparison's key range answers it exactly for a present bound of the column's family (`range_exact`), and a scan of exact ranges is cut without a recheck (`range_page`).
-Its contract `rangeHolds` restates the Verus spec `index_key::comparison::admits`; the two are not linked.
+Its contract `rangeHolds` and the Verus spec `index_key::comparison::admits` answer by one linked rule (`RangeComparison.answers`).
+A typed seek intersects the comparisons of a column by the cuts `index_key::lower_cut` and `upper_cut` place (`window_exact`).
 `RTDB.Query.Windows` proves that a window keeps every row, needs only the bag of its input under a total order, and lets a selection on its partition key move below it.
 Any other selection may renumber the rows it keeps (`a_row_selection_renumbers`).
 The positions that `window_target` computes inside the one sorted run read the same rows as that denotation (`lead_in_place`, `lag_in_place`).

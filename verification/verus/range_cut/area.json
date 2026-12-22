@@ -1,0 +1,53 @@
+{
+  "summary": "Where a comparison cuts the keys of a column: the lower and the upper cut of every comparison but <> hold exactly the values that it holds for.",
+  "caller_sources": [
+    "rust/crates/typed/src/seek.rs",
+    "rust/crates/value/src/index_key.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::lower_cut": "rust/crates/value/src/index_key/cut.rs",
+    "proof::production::upper_cut": "rust/crates/value/src/index_key/cut.rs",
+    "proof::production::cuts_answer": "rust/crates/value/src/index_key/cut.rs"
+  },
+  "controls": {
+    "a_strict_start_reads_the_bound": {
+      "defect": "A `>` range starts before the entries of its bound, so it reads the rows equal to it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/cut.rs",
+          "find": "pub fn lower_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::Before,\n        Relation::Gt => RangeCut::After,",
+          "replace": "pub fn lower_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::Before,\n        Relation::Gt => RangeCut::Before,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/cut.rs",
+          "function": "lower_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_inclusive_stop_drops_the_bound": {
+      "defect": "A `<=` range stops before the entries of its bound, so it loses the rows equal to it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/cut.rs",
+          "find": "pub fn upper_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::After,\n        Relation::Lt => RangeCut::Before,\n        Relation::LtEq => RangeCut::After,",
+          "replace": "pub fn upper_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::After,\n        Relation::Lt => RangeCut::Before,\n        Relation::LtEq => RangeCut::Before,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/cut.rs",
+          "function": "upper_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

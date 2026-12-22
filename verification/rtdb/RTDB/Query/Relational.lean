@@ -299,6 +299,55 @@ def RangeComparison.mirror : RangeComparison → RangeComparison
   | .gt => .lt
   | .ge => .le
 
+/-- The comparison's answer from where the stored value lies: in the compared value's family or not, and there equal to
+it, before it or after it. Rust `index_key::comparison::answers` (link area `ordered_selection`). -/
+def RangeComparison.answers (op : RangeComparison) (sameFamily : Bool) (o : Ordering) : Bool :=
+  sameFamily && op.toComparison.holds o
+
+/-- One end of a key range, against the entries of its bound. Rust `index_key::RangeCut`. -/
+inductive RangeCut where
+  | nowhere
+  | before
+  | after
+  deriving DecidableEq
+
+/-- Whether a value in this order to the bound lies above the cut. -/
+def RangeCut.keepsAbove : RangeCut → Ordering → Bool
+  | .nowhere, _ => true
+  | .before, o => o != .lt
+  | .after, o => o == .gt
+
+/-- Whether a value in this order to the bound lies below the cut. -/
+def RangeCut.keepsBelow : RangeCut → Ordering → Bool
+  | .nowhere, _ => true
+  | .before, o => o == .lt
+  | .after, o => o != .gt
+
+/-- Where the range of a comparison starts. Rust `index_key::lower_cut` (link area `range_cut`). -/
+def Comparison.lowerCut : Comparison → RangeCut
+  | .eq => .before
+  | .ne => .nowhere
+  | .lt => .nowhere
+  | .le => .nowhere
+  | .gt => .after
+  | .ge => .before
+
+/-- Where the range of a comparison stops. Rust `index_key::upper_cut`. -/
+def Comparison.upperCut : Comparison → RangeCut
+  | .eq => .after
+  | .ne => .nowhere
+  | .lt => .before
+  | .le => .after
+  | .gt => .nowhere
+  | .ge => .nowhere
+
+/-- Between its cuts lie exactly the values a comparison holds for. `<>` cuts nothing and stays a residual. -/
+theorem Comparison.cuts_answer (op : Comparison) (o : Ordering) (cuts : op ≠ .ne) :
+    (op.lowerCut.keepsAbove o && op.upperCut.keepsBelow o) = op.holds o := by
+  cases op <;> cases o <;> first
+    | rfl
+    | exact absurd rfl cuts
+
 /-- Mirroring a range comparison mirrors the predicate it answers. -/
 theorem RangeComparison.mirror_toComparison (op : RangeComparison) :
     op.mirror.toComparison = op.toComparison.mirror := by

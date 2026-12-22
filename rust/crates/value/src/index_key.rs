@@ -41,11 +41,13 @@ impl FieldValue<'_> {
 
 mod bound;
 mod comparison;
+mod cut;
 mod field;
 mod order;
 mod ordered;
 pub use bound::successor;
 pub use comparison::{Comparison, compared_range};
+pub use cut::{RangeCut, lower_cut, upper_cut};
 pub use field::{Scalar, append_scalar, ordered_instant};
 pub use order::compare_scalars;
 pub use ordered::{ordered_bytes, ordered_place};

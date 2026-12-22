@@ -1,0 +1,30 @@
+[
+  {
+    "name": "a_strict_start_reads_the_bound",
+    "file": "rust/crates/value/src/index_key/cut.rs",
+    "find": "pub fn lower_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::Before,\n        Relation::Gt => RangeCut::After,",
+    "replace": "pub fn lower_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::Before,\n        Relation::Gt => RangeCut::Before,",
+    "theorem": "link_lower_cut"
+  },
+  {
+    "name": "an_inclusive_stop_drops_the_bound",
+    "file": "rust/crates/value/src/index_key/cut.rs",
+    "find": "pub fn upper_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::After,\n        Relation::Lt => RangeCut::Before,\n        Relation::LtEq => RangeCut::After,",
+    "replace": "pub fn upper_cut(relation: Relation) -> RangeCut {\n    match relation {\n        Relation::Eq => RangeCut::After,\n        Relation::Lt => RangeCut::Before,\n        Relation::LtEq => RangeCut::Before,",
+    "theorem": "link_upper_cut"
+  },
+  {
+    "name": "no_start_keeps_nothing",
+    "file": "rust/crates/value/src/index_key/cut.rs",
+    "find": "pub open spec fn keeps_above(cut: RangeCut, order: Order) -> bool {\n    match cut {\n        RangeCut::Nowhere => true,",
+    "replace": "pub open spec fn keeps_above(cut: RangeCut, order: Order) -> bool {\n    match cut {\n        RangeCut::Nowhere => false,",
+    "theorem": "link_keeps_above"
+  },
+  {
+    "name": "no_stop_keeps_nothing",
+    "file": "rust/crates/value/src/index_key/cut.rs",
+    "find": "pub open spec fn keeps_below(cut: RangeCut, order: Order) -> bool {\n    match cut {\n        RangeCut::Nowhere => true,",
+    "replace": "pub open spec fn keeps_below(cut: RangeCut, order: Order) -> bool {\n    match cut {\n        RangeCut::Nowhere => false,",
+    "theorem": "link_keeps_below"
+  }
+]
