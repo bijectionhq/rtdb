@@ -16,6 +16,7 @@
 //! - Two-phase morsel-driven parallel global and grouped aggregation with
 //!   deterministic P-way merge preserving exact first-seen group order.
 
+use std::cmp::Ordering;
 use std::mem::size_of;
 use std::sync::Arc;
 
@@ -33,12 +34,14 @@ use rtdb_value::{
     error::{Anomaly, Result},
     errors::OVERFLOW_ERROR,
     exact_sum::{LinearSum, Total},
-    float_order::f64_key,
+    float_order::{cmp_f64, f64_key},
     logical::{LogicalType, ScalarType, TimeUnit},
+    truth::Order,
     value::Value,
 };
 
 use crate::aggregate::AggregateWork;
+use crate::extremum;
 use crate::grouped::{GroupMapping, GroupStates, ScalarGroups};
 use crate::invalid;
 use crate::morsel::{
@@ -516,13 +519,13 @@ impl VectorizedAccumulator {
                 let arr = array.as_any().downcast_ref::<Int64Array>().expect("Int64Array");
                 let AccStorage::I64 { values, valid } = &mut self.storage else { unreachable!() };
                 let is_min = self.kind == VectorizedKind::MinI64;
-                accumulate_extremum_i64(values, valid, arr.values(), arr.nulls(), mapping, filter, is_min, work)?;
+                accumulate_extremum(values, valid, arr.values(), arr.nulls(), mapping, filter, is_min, work, |v: i64, c: i64| v.cmp(&c))?;
             }
             VectorizedKind::MinF64 | VectorizedKind::MaxF64 => {
                 let arr = array.as_any().downcast_ref::<Float64Array>().expect("Float64Array");
                 let AccStorage::F64 { values, valid } = &mut self.storage else { unreachable!() };
                 let is_min = self.kind == VectorizedKind::MinF64;
-                accumulate_extremum_f64(values, valid, arr.values(), arr.nulls(), mapping, filter, is_min, work)?;
+                accumulate_extremum(values, valid, arr.values(), arr.nulls(), mapping, filter, is_min, work, cmp_f64)?;
             }
             VectorizedKind::MinUtf8 | VectorizedKind::MaxUtf8 => {
                 let arr = array.as_any().downcast_ref::<StringArray>().expect("StringArray");
@@ -819,15 +822,13 @@ impl VectorizedAccumulator {
             GroupMapping::Global(_) => {
                 let mut best = values[0];
                 let mut any = valid[0] != 0;
-                let mut best_k = if any { f64_key(best) } else { 0 };
                 let mut win_row = best_rows[0];
                 for (row, &v) in src.iter().enumerate() {
                     work.check_cancelled_at(row)?;
                     if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
-                        let k = f64_key(v);
-                        if !any || (is_min && k < best_k) || (!is_min && k > best_k) {
+                        let candidate = any.then(|| Order::from(cmp_f64(v, best)));
+                        if extremum::replaces(candidate, is_min) {
                             best = v;
-                            best_k = k;
                             any = true;
                             win_row = row_offset + row;
                         }
@@ -842,17 +843,11 @@ impl VectorizedAccumulator {
                     work.check_cancelled_at(row)?;
                     if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
                         let g = g as usize;
-                        if valid[g] == 0 {
+                        let candidate = (valid[g] != 0).then(|| Order::from(cmp_f64(v, values[g])));
+                        if extremum::replaces(candidate, is_min) {
                             values[g] = v;
                             valid[g] = 1;
                             best_rows[g] = row_offset + row;
-                        } else {
-                            let k = f64_key(v);
-                            let cur = f64_key(values[g]);
-                            if (is_min && k < cur) || (!is_min && k > cur) {
-                                values[g] = v;
-                                best_rows[g] = row_offset + row;
-                            }
                         }
                     }
                 }
@@ -1105,205 +1100,37 @@ fn accumulate_integer_sum(
     Ok(())
 }
 
-fn accumulate_extremum_i64(
-    out: &mut [i64],
+/// Folds one batch into MIN (`is_min`) or MAX accumulators. Each present row the filter keeps is offered to its group
+/// under the verified rule `extremum::replaces` (Lean `Aggregates.replaces`): the first value is taken and a later one
+/// only when `order` puts it strictly below (MIN) or above (MAX) the candidate, so a tie keeps the earlier value. The
+/// fold is `Aggregates.extremum` of the group's inputs, so `extremum_none_iff`, `extremum_mem`, `extremum_least` and
+/// `extremum_greatest` hold of it.
+#[allow(clippy::too_many_arguments)]
+fn accumulate_extremum<T: Copy>(
+    out: &mut [T],
     valid: &mut [u8],
-    values: &[i64],
+    values: &[T],
     nulls: Option<&NullBuffer>,
     mapping: GroupMapping<'_>,
     filter: Option<&PredicateSelection>,
     is_min: bool,
     work: &impl BatchWork,
+    order: impl Fn(T, T) -> Ordering,
 ) -> Result<()> {
     let nulls = nulls.filter(|n| n.null_count() > 0);
-    match mapping {
-        GroupMapping::Global(_) => match (filter, nulls) {
-            (None, None) => {
-                let mut best = if valid[0] != 0 {
-                    out[0]
-                } else {
-                    valid[0] = 1;
-                    values[0]
-                };
-                if is_min {
-                    for chunk in values.chunks(1024) {
-                        work.check_cancelled()?;
-                        let mut local = best;
-                        for &v in chunk {
-                            if v < local {
-                                local = v;
-                            }
-                        }
-                        best = local;
-                    }
-                } else {
-                    for chunk in values.chunks(1024) {
-                        work.check_cancelled()?;
-                        let mut local = best;
-                        for &v in chunk {
-                            if v > local {
-                                local = v;
-                            }
-                        }
-                        best = local;
-                    }
-                }
-                out[0] = best;
+    for (row, &v) in values.iter().enumerate() {
+        work.check_cancelled_at(row)?;
+        if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
+            let g = match mapping {
+                GroupMapping::Global(_) => 0,
+                GroupMapping::Grouped(groups) => groups[row] as usize,
+            };
+            let candidate = (valid[g] != 0).then(|| Order::from(order(v, out[g])));
+            if extremum::replaces(candidate, is_min) {
+                out[g] = v;
+                valid[g] = 1;
             }
-            _ => {
-                let mut best = out[0];
-                let mut any = valid[0] != 0;
-                for (row, &v) in values.iter().enumerate() {
-                    work.check_cancelled_at(row)?;
-                    if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
-                        if !any || (is_min && v < best) || (!is_min && v > best) {
-                            best = v;
-                            any = true;
-                        }
-                    }
-                }
-                out[0] = best;
-                valid[0] = u8::from(any);
-            }
-        },
-        GroupMapping::Grouped(groups) => match (filter, nulls) {
-            (None, None) => {
-                if is_min {
-                    for (row, (&v, &g)) in values.iter().zip(groups.iter()).enumerate() {
-                        work.check_cancelled_at(row)?;
-                        let g = g as usize;
-                        if valid[g] == 0 || v < out[g] {
-                            out[g] = v;
-                            valid[g] = 1;
-                        }
-                    }
-                } else {
-                    for (row, (&v, &g)) in values.iter().zip(groups.iter()).enumerate() {
-                        work.check_cancelled_at(row)?;
-                        let g = g as usize;
-                        if valid[g] == 0 || v > out[g] {
-                            out[g] = v;
-                            valid[g] = 1;
-                        }
-                    }
-                }
-            }
-            _ => {
-                for (row, (&v, &g)) in values.iter().zip(groups.iter()).enumerate() {
-                    work.check_cancelled_at(row)?;
-                    if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
-                        let g = g as usize;
-                        if valid[g] == 0 || (is_min && v < out[g]) || (!is_min && v > out[g]) {
-                            out[g] = v;
-                            valid[g] = 1;
-                        }
-                    }
-                }
-            }
-        },
-    }
-    Ok(())
-}
-
-fn accumulate_extremum_f64(
-    out: &mut [f64],
-    valid: &mut [u8],
-    values: &[f64],
-    nulls: Option<&NullBuffer>,
-    mapping: GroupMapping<'_>,
-    filter: Option<&PredicateSelection>,
-    is_min: bool,
-    work: &impl BatchWork,
-) -> Result<()> {
-    let nulls = nulls.filter(|n| n.null_count() > 0);
-    // Uses `f64_key` which matches `rtdb_value::value::float_order` (`-0.0 < +0.0`, `+inf < NaN`).
-    // Strictly less / strictly greater ensures first-seen NaN payload is preserved identically.
-    match mapping {
-        GroupMapping::Global(_) => match (filter, nulls) {
-            (None, None) => {
-                let mut best = if valid[0] != 0 {
-                    out[0]
-                } else {
-                    valid[0] = 1;
-                    values[0]
-                };
-                let mut best_k = f64_key(best);
-                if is_min {
-                    for (row, &v) in values.iter().enumerate() {
-                        work.check_cancelled_at(row)?;
-                        let k = f64_key(v);
-                        if k < best_k {
-                            best = v;
-                            best_k = k;
-                        }
-                    }
-                } else {
-                    for (row, &v) in values.iter().enumerate() {
-                        work.check_cancelled_at(row)?;
-                        let k = f64_key(v);
-                        if k > best_k {
-                            best = v;
-                            best_k = k;
-                        }
-                    }
-                }
-                out[0] = best;
-            }
-            _ => {
-                let mut best = out[0];
-                let mut best_k = if valid[0] != 0 { f64_key(best) } else { 0 };
-                let mut any = valid[0] != 0;
-                for (row, &v) in values.iter().enumerate() {
-                    work.check_cancelled_at(row)?;
-                    if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
-                        let k = f64_key(v);
-                        if !any || (is_min && k < best_k) || (!is_min && k > best_k) {
-                            best = v;
-                            best_k = k;
-                            any = true;
-                        }
-                    }
-                }
-                out[0] = best;
-                valid[0] = u8::from(any);
-            }
-        },
-        GroupMapping::Grouped(groups) => match (filter, nulls) {
-            (None, None) => {
-                for (row, (&v, &g)) in values.iter().zip(groups.iter()).enumerate() {
-                    work.check_cancelled_at(row)?;
-                    let g = g as usize;
-                    if valid[g] == 0 {
-                        out[g] = v;
-                        valid[g] = 1;
-                    } else {
-                        let k = f64_key(v);
-                        let cur = f64_key(out[g]);
-                        if (is_min && k < cur) || (!is_min && k > cur) {
-                            out[g] = v;
-                        }
-                    }
-                }
-            }
-            _ => {
-                for (row, (&v, &g)) in values.iter().zip(groups.iter()).enumerate() {
-                    work.check_cancelled_at(row)?;
-                    if filter.is_none_or(|s| s.contains(row)) && nulls.is_none_or(|n| n.is_valid(row)) {
-                        let g = g as usize;
-                        if valid[g] == 0 {
-                            out[g] = v;
-                            valid[g] = 1;
-                        } else {
-                            let k = f64_key(v);
-                            let cur = f64_key(out[g]);
-                            if (is_min && k < cur) || (!is_min && k > cur) {
-                                out[g] = v;
-                            }
-                        }
-                    }
-                }
-            }
-        },
+        }
     }
     Ok(())
 }

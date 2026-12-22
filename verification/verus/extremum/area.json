@@ -1,7 +1,8 @@
 {
   "summary": "Which value MIN and MAX keep: an accumulator takes its first non-null value and replaces its candidate only by a value strictly below it (MIN) or above it (MAX), so a tie keeps the earlier value (replaces against the spec replacement, linked to Lean Aggregates.replaces).",
   "caller_sources": [
-    "rust/crates/query-operators/src/reduction.rs"
+    "rust/crates/query-operators/src/reduction.rs",
+    "rust/crates/query-operators/src/vectorized_agg.rs"
   ],
   "flags": [
     "--no-external-by-default",

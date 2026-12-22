@@ -3103,3 +3103,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - test(maintenance): a pruning job over a catalog with an archived run keeps each row both hold, and every row counts once. Nothing was compiled, proved or run.
   Owes the test `a_pruning_job_over_an_archived_run_counts_every_row_once` of `rtdb-maintenance` and Verus `compaction_step` with the law `a_row_held_outside_loses_no_version`.
   `history_pruned_through` therefore does not say that every old version is gone: versions of a row that an archived run also holds stay.
+- verify(query): vectorized MIN/MAX (BIGINT, DOUBLE, and the row-tracking DOUBLE path) decide by verified `extremum::replaces` through one generic `vectorized_agg::accumulate_extremum` (order `Ord::cmp` / `cmp_f64`); the chunked and per-mapping copies are gone. The TEXT accumulator and `merge_from`'s tie-by-row rule stay call-site reading. Nothing was compiled or run.
+  Owes Verus `extremum` (callers), link `--area extremum`, the rtdb-query-operators unit and vectorized aggregate tests.
