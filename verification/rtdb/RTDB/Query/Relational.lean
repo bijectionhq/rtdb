@@ -935,7 +935,7 @@ theorem chunkDifference_sign : ∀ left right : List UInt8,
     have h₂ : b₀.toNat < 256 := UInt8.toNat_lt b₀
     have h₃ : b₁.toNat < 256 := UInt8.toNat_lt b₁
     by_cases same : chunkWord a₀ a₁ = chunkWord b₀ b₁ <;>
-      simp only [chunkDifference, same, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, ite_true, ite_false,
+      simp only [chunkDifference, same, ne_eq, not_true_eq_false, not_false_eq_true, ite_true, ite_false,
         bytesBefore, List.cons.injEq, ← UInt8.toNat_inj, ← below, ← equal, ← above] <;>
       simp only [chunkWord] at same ⊢ <;>
       omega

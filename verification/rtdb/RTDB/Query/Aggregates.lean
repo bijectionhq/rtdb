@@ -914,7 +914,7 @@ theorem runReads_iff (lead : Bool) (lower upper start len offset : Nat) (nonempt
     · intro h
       have first := h 0 nonempty
       omega
-  · simp only [runReads, leadReads, leadRefused, eq_self_iff_true, ite_true, Bool.and_eq_true, Bool.not_eq_true',
+  · simp only [runReads, leadReads, leadRefused, ite_true, Bool.and_eq_true, Bool.not_eq_true',
       decide_eq_true_eq, decide_eq_false_iff_not]
     constructor
     · intro h k _
@@ -984,7 +984,7 @@ theorem discreteRanks_unique {count numerator whole r s : Nat} (hr : discreteRan
   omega
 
 /-- A fraction of at most one reads one of the rows. -/
-theorem discreteRank_within {count numerator whole : Nat} (positive : 0 < whole) (fraction : numerator ≤ whole)
+theorem discreteRank_within {count numerator whole : Nat} (_positive : 0 < whole) (fraction : numerator ≤ whole)
     (rows : 0 < count) : discreteRank count numerator whole < count := by
   unfold discreteRank
   have bound : numerator * count ≤ count * whole := by

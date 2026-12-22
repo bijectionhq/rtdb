@@ -64,7 +64,9 @@ theorem rule9 (agg : List (Option α) → γ) (input : Right → Option α) (on 
   unfold filtered matchFor
   cases right.filter (fun item => accepts (on row item)) with
   | nil => rfl
-  | cons head rest => simp [List.filter_map, List.map_map, Function.comp_def]
+  | cons head rest =>
+    have h : rest.filter (fun _ => true) = rest := by induction rest <;> simp [*]
+    simp [List.filter_map, List.map_map, Function.comp_def, h]
 
 /-- An unmatched input row aggregates as the empty input, as the apply gives it. -/
 theorem unmatched_aggregates_empty (agg : List (Option α) → γ) (input : Right → Option α)
