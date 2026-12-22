@@ -879,6 +879,10 @@ class ReadShellTests(ShellCase):
             ("a spelling of a URI excludes nothing", "Value::Uri(_) => Self::Always,", ("",)),
             ("a join key filter excludes only pages its Bloom covers", 'if !column.holds_only("bytes") { continue; }',
              ("if rtdb_columnar::may_have_date64(&field.data_type) { continue; }",)),
+            ("a bound of another family narrows nothing", "atom.family() == Some(*family) && ", ("",)),
+            ("equal dates include the neighbouring day", "Comparison::Eq => (at(before).0, at(after).1),", ("Comparison::Eq => at(*day),",)),
+            ("an unsigned value is keyed at the width SQL reads", "Self::Integer((*value as i64).into())", ("Self::Integer(i128::from(*value))",)),
+            ("a named id reaches every id SQL finds equal to it", "Some(ids.into_iter().flat_map(|id| equal_ids(id, &column.data_type)).collect())", ("Some(ids)",)),
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("page-exclusion", law, original, mutants)

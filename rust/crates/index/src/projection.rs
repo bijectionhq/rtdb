@@ -279,8 +279,9 @@ impl Projection {
                     Ordered::Total { .. } => 5,
                     Ordered::SlicedRows { .. } => 6,
                     Ordered::KeptTotal { .. } => 7,
-                    // 8 named the sections that ended a string with `00 00`.
-                    Ordered::SqlRows { .. } => 12,
+                    // 8 named the sections that ended a string with `00 00`, and 12 those that keyed unsigned values
+                    // above the signed range.
+                    Ordered::SqlRows { .. } => 13,
                     Ordered::ExpiryFoldedTotal { keeps_erased: false, .. } => 9,
                     Ordered::ExpiryFoldedTotal { keeps_erased: true, .. } => 10,
                     Ordered::TotalClearance { .. } => 11,

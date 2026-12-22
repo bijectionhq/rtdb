@@ -7,9 +7,9 @@ use async_trait::async_trait;
 use rtdb_format::{
     SystemColumn,
     derived::{IndexDeclaration, IndexSpec, KindId},
-    ordered_index_key::{Atom, KeyCodec, ORDERED_KIND, family},
+    ordered_index_key::{Atom, Family, KeyCodec, ORDERED_KIND, family},
 };
-use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed};
+use rtdb_plan::{AccessClaim, BinaryOp, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed};
 use rtdb_query_scan::side_index::{
     IndexAnswer, IndexReader, PartitionReadContext, SideIndexPlugin,
 };
@@ -75,6 +75,8 @@ pub enum OrderedClaimPayload {
     FullOrder,
     Predicate {
         op: Comparison,
+        /// The family of every value in the column, and of the bound as planned.
+        family: Family,
         bound: Fixed<Atom>,
     },
 }
@@ -84,9 +86,10 @@ impl OrderedClaimPayload {
         let mut out = Vec::new();
         match self {
             Self::FullOrder => out.push(0),
-            Self::Predicate { op, bound } => {
+            Self::Predicate { op, family, bound } => {
                 out.push(1);
                 out.push(*op as u8);
+                out.extend(family.code());
                 encode_fixed(bound, &mut out, |atom, out| KeyCodec::encode_atom(atom.borrowed(), out));
             }
         }
@@ -105,8 +108,9 @@ impl OrderedClaimPayload {
                     [4] => Comparison::GtEq,
                     _ => return Err(invalid_claim()),
                 };
+                let family = Family::of_code(read_array(&mut bytes)?).ok_or_else(invalid_claim)?;
                 let bound = decode_fixed(&mut bytes, KeyCodec::decode_atom)?;
-                Self::Predicate { op, bound }
+                Self::Predicate { op, family, bound }
             }
             _ => return Err(invalid_claim()),
         };
@@ -114,6 +118,19 @@ impl OrderedClaimPayload {
             return Err(invalid_claim());
         }
         Ok(payload)
+    }
+
+    /// The comparison whose range answers the predicate, or `None` when only the whole index does.
+    ///
+    /// A parameter is bound after planning and may hold a value of another type, which SQL still compares with the
+    /// column. Its keys would lie elsewhere, so such a value narrows nothing.
+    fn narrowed(&self, parameters: &BoundParameters) -> Result<Option<(Comparison, Atom)>> {
+        let Self::Predicate { op, family, bound } = self else { return Ok(None) };
+        let atom = match bound {
+            Fixed::Literal(atom) => Some(atom.clone()),
+            Fixed::Parameter(index) => Atom::of(parameters.get(*index)?),
+        };
+        Ok(atom.filter(|atom| atom.family() == Some(*family) && atom.borrowed().is_bound()).map(|atom| (*op, atom)))
     }
 }
 
@@ -182,17 +199,31 @@ fn extract_ordered_predicate(
                 Fixed::Literal(atom) => atom.family()?,
                 Fixed::Parameter(_) => family(&rhs.data_type())?,
             };
-            (family(data_type)? == bound_family).then_some(OrderedClaimPayload::Predicate { op: claim_op, bound })
+            (family(data_type)? == bound_family)
+                .then_some(OrderedClaimPayload::Predicate { op: claim_op, family: bound_family, bound })
         }
         _ => None,
     }
 }
 
-/// The stored keys at one place whose leading value answers the predicate.
+/// The stored keys at one place whose leading value can answer the predicate.
+///
+/// SQL compares two dates by the instants at which they start in the session zone. A zone that skipped a whole day
+/// starts it with the next one, so a comparison that admits equal dates also reads the neighbouring day.
 fn section_range(place: &[u8], predicate: Option<&(Comparison, Atom)>) -> KeyRange {
     let place = ordered_place(place);
     match predicate {
         None => prefix_range(place),
+        Some((op, Atom::Day(day))) => {
+            let at = |day| compared_range(&place, *op, Atom::Day(day).borrowed().scalar());
+            let (before, after) = (day.saturating_sub(1), day.saturating_add(1));
+            match op {
+                Comparison::Eq => (at(before).0, at(after).1),
+                Comparison::LtEq => at(after),
+                Comparison::GtEq => at(before),
+                Comparison::Lt | Comparison::Gt => at(*day),
+            }
+        }
         Some((op, atom)) => compared_range(&place, *op, atom.borrowed().scalar()),
     }
 }
@@ -217,19 +248,9 @@ impl IndexReader for OrderedReader {
     ) -> Result<IndexAnswer> {
         let _ = OrderedSpecCodec.render(&declaration.spec)?;
         let payload = OrderedClaimPayload::decode(&claim.payload)?;
-        let resolved_predicate = match &payload {
-            OrderedClaimPayload::FullOrder => None,
-            OrderedClaimPayload::Predicate { op, bound } => {
-                let atom = match bound {
-                    Fixed::Literal(atom) => Some(atom.clone()),
-                    Fixed::Parameter(idx) => Atom::of(partition.parameters.get(*idx)?)
-                        .filter(|atom| atom.borrowed().is_bound()),
-                };
-                atom.map(|atom| (*op, atom))
-            }
-        };
+        let predicate = payload.narrowed(partition.parameters)?;
 
-        let range = |place: &[u8]| section_range(place, resolved_predicate.as_ref());
+        let range = |place: &[u8]| section_range(place, predicate.as_ref());
         let held = capture(partition, declaration, 0, &range(b"")).await?;
         let read = held.read();
         let entries = place_entries(&read, held.places(), partition.bounds, partition.index_clock(), |place| [range(place)]);
@@ -312,7 +333,7 @@ mod tests {
             ])),
             recency: None,
         };
-        let events = [put(1, 21), put(2, 22), put(3, 21), put(4, u64::MAX)];
+        let events = [put(1, 21), put(2, 22), put(3, 21), put(4, i64::MAX as u64)];
         let mut delta = rtdb_fold_persisted::index::sql::write_entries(&targets, &events, &[], &rtdb_value::id::PlacementClass::Home).unwrap();
         let sections = [Section::new(delta.remove(&targets[0].key).unwrap())];
         let mask = EraseMask::default();
@@ -323,7 +344,7 @@ mod tests {
                 .map(|entry| (entry.version.iid[0], section_lead(entry).unwrap())).collect::<Vec<_>>()
         };
         assert_eq!(scan(Comparison::Eq), [(1, Atom::Integer(21)), (3, Atom::Integer(21))]);
-        assert_eq!(scan(Comparison::Gt), [(2, Atom::Integer(22)), (4, Atom::Integer(i128::from(u64::MAX)))]);
+        assert_eq!(scan(Comparison::Gt), [(2, Atom::Integer(22)), (4, Atom::Integer(i128::from(i64::MAX)))]);
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let all = section_range(b"", None);
         let equal = section_range(b"", Some(&(Comparison::Eq, Atom::Integer(21))));
@@ -491,15 +512,65 @@ mod tests {
     }
 
     #[test]
+    fn a_parameter_of_another_family_reads_the_whole_index() {
+        let predicate = |family, bound| OrderedClaimPayload::Predicate { op: Comparison::Eq, family, bound };
+        let bound = |family, value| predicate(family, Fixed::Parameter(ParameterIndex(0)))
+            .narrowed(&BoundParameters::bind(&[], vec![value]).unwrap()).unwrap();
+        assert_eq!(bound(Family::Integer, Value::I64(5)), Some((Comparison::Eq, Atom::Integer(5))));
+        // SQL finds 5 equal to 5.0, whose key is a float's.
+        assert_eq!(bound(Family::Integer, Value::F64(5.0)), None);
+        assert_eq!(bound(Family::Day, Value::Timestamp {
+            value: 0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()),
+        }), None);
+        assert_eq!(bound(Family::Float, Value::F64(0.0)), None);
+        assert_eq!(bound(Family::Integer, Value::Null), None);
+        let empty = BoundParameters::empty();
+        assert_eq!(predicate(Family::Integer, Fixed::Literal(Atom::Integer(5))).narrowed(&empty).unwrap(),
+            Some((Comparison::Eq, Atom::Integer(5))));
+        assert_eq!(OrderedClaimPayload::FullOrder.narrowed(&empty).unwrap(), None);
+    }
+
+    #[test]
+    fn a_date_range_holds_every_date_the_session_zone_finds_equal() {
+        use rtdb_value::zone::ZoneId;
+
+        let skipped = 15_338; // 2011-12-30, which Samoa skipped.
+        let apia = ZoneId::parse("Pacific/Apia").unwrap();
+        assert_eq!(OrderKey::from_day(skipped, apia).unwrap(), OrderKey::from_day(skipped + 1, apia).unwrap());
+        for zone in [apia, ZoneId::utc()] {
+            for op in [Comparison::Eq, Comparison::Lt, Comparison::LtEq, Comparison::Gt, Comparison::GtEq] {
+                for bound in skipped - 2..=skipped + 3 {
+                    let range = section_range(b"", Some(&(op, Atom::Day(bound))));
+                    for day in skipped - 4..=skipped + 5 {
+                        let order = OrderKey::from_day(day, zone).unwrap().cmp(&OrderKey::from_day(bound, zone).unwrap());
+                        let answers = match op {
+                            Comparison::Eq => order.is_eq(), Comparison::Lt => order.is_lt(), Comparison::LtEq => order.is_le(),
+                            Comparison::Gt => order.is_gt(), Comparison::GtEq => order.is_ge(),
+                        };
+                        let mut key = ordered_place(b"");
+                        KeyCodec::encode_atom(Atom::Day(day).borrowed(), &mut key);
+                        key.extend([0xFF; 24]);
+                        let within = key >= range.0 && key < range.1;
+                        assert!(within || !answers, "{day} {op:?} {bound} in {zone:?}");
+                        assert!(!within || (day - bound).abs() <= 1 || answers, "{day} {op:?} {bound} in {zone:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn ordered_claim_payload_round_trips_literal_and_parameter() {
         let lit = OrderedClaimPayload::Predicate {
             op: Comparison::GtEq,
+            family: Family::Integer,
             bound: Fixed::Literal(Atom::Integer(42)),
         };
         assert_eq!(OrderedClaimPayload::decode(&lit.encode()).unwrap(), lit);
 
         let param = OrderedClaimPayload::Predicate {
             op: Comparison::Eq,
+            family: Family::Decimal128(38, -2),
             bound: Fixed::Parameter(ParameterIndex(2)),
         };
         assert_eq!(OrderedClaimPayload::decode(&param.encode()).unwrap(), param);

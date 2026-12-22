@@ -467,7 +467,7 @@ mod tests {
             table: table.clone(), name: "by_body".into(), kind: SEARCH_KIND, columns: vec!["body".into()],
             partition_columns: vec![], generation: 1, spec: SearchSpec::named("simple", true).unwrap().encode(),
         };
-        assert_identity(&targets(&declaration, 1).unwrap()[0], "ac5f6cbdc73080db1edfe7da8e36de95d75de95820c5891949662d86b1db812c");
+        assert_identity(&targets(&declaration, 1).unwrap()[0], "95becbc061252926fa637f4e6834435f99c335bf2fb4da2ea7fd9e8e724da000");
         let cut = TimedCut { basis: Cut::new(database, 1), system_time: Timestamp(10) };
         let tx = |position| TransactionKey { tx_id: TxId(position), system_time: Timestamp(position * 10) };
         let mut first = TransactionBuffer::new(head.snapshot().clone(), tx(1), Arc::clone(&memory)).unwrap();
@@ -1107,7 +1107,8 @@ mod tests {
                 }).collect::<Vec<_>>()
         };
         let mask = EraseMask::default();
-        let wide = Atom::Integer(i128::from(u64::MAX));
+        // SQL reads unsigned storage at its signed width.
+        let wide = Atom::Integer(-1);
         assert_eq!(atoms(1, 10, 15, &mask), [(wide.clone(), version_of(&first))]);
         assert_eq!(atoms(2, 20, 15, &mask), [(Atom::Integer(-8), version_of(&replacement))]);
         assert_eq!(atoms(2, 20, 25, &mask), [(wide, version_of(&first))]);

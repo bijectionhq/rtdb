@@ -234,7 +234,8 @@ fn selected_ids(
     parameters: &(impl IdentityParameters + ?Sized),
     name: &str,
 ) -> Option<Vec<EntityId>> {
-    let id = scan.columns.iter().find(|field| field.name == name)?.id;
+    let column = scan.columns.iter().find(|field| field.name == name)?;
+    let id = column.id;
     let eid = |expr: &Expr| -> Option<EntityId> {
         if let Some(uuid) = uuid_constant(expr, parameters) {
             return Some(EntityId::Uuid(uuid));
@@ -317,8 +318,35 @@ fn selected_ids(
                 }
                 ids.push(equality(clause)?);
             }
-            Some(ids)
+            Some(ids.into_iter().flat_map(|id| equal_ids(id, &column.data_type)).collect())
         })
+}
+
+/// Every id in a column of `data_type` that SQL finds equal to `id`: byte-backed values of any two types compare by
+/// their bytes, while each type of id names its own row.
+fn equal_ids(id: EntityId, data_type: &rtdb_value::logical::LogicalType) -> Vec<EntityId> {
+    use rtdb_value::{id::Keyword, logical::ScalarType};
+    let bytes = match &id {
+        EntityId::Integer(_) => return vec![id],
+        EntityId::String(text) => text.as_bytes(),
+        EntityId::Keyword(keyword) => keyword.as_str().as_bytes(),
+        EntityId::Uuid(bytes) => bytes,
+        EntityId::Binary(bytes) => bytes,
+    };
+    let text = || std::str::from_utf8(bytes).ok().map(str::to_owned);
+    let mut ids = Vec::new();
+    data_type.any_scalar_leg(|leg| {
+        ids.extend(match leg {
+            ScalarType::Utf8 => text().map(EntityId::String),
+            ScalarType::Keyword => text().map(|name| EntityId::Keyword(Keyword::from_name(name))),
+            ScalarType::Uuid => bytes.try_into().ok().map(EntityId::Uuid),
+            ScalarType::Binary => Some(EntityId::Binary(bytes.to_vec())),
+            _ => None,
+        });
+        false
+    });
+    if !ids.contains(&id) { ids.push(id); }
+    ids
 }
 
 fn collect_array_ids(
@@ -674,6 +702,17 @@ mod tests {
             TableKeys::for_scan(&keyword, &[] as &[Value], &rows).into_iids(),
             Some([solo].into())
         );
+
+        // SQL finds a keyword equal to its text, so a text literal must reach the keyword's row.
+        let text = scan(ScalarType::Keyword, Expr::Literal(Value::Utf8("solo".into())));
+        let found = TableKeys::for_scan(&text, &[] as &[Value], &rows).into_iids().unwrap();
+        assert!(found.contains(&solo), "{found:?}");
+        let bytes = *b"sixteen byte key";
+        let binary = scan(ScalarType::Binary, Expr::Literal(Value::Uuid(bytes)));
+        let found = TableKeys::for_scan(&binary, &[] as &[Value], &rows).into_iids().unwrap();
+        assert!(found.contains(&iids.of(&EntityId::Binary(bytes.to_vec()))), "{found:?}");
+        let number = scan(ScalarType::I64, Expr::Literal(Value::I32(7)));
+        assert_eq!(TableKeys::for_scan(&number, &[] as &[Value], &rows).into_iids(), Some([iids.of(&EntityId::Integer(7))].into()));
 
         let field = arrow_schema::Field::new("?_0", DataType::Utf8, false).with_metadata(
             [(

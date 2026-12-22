@@ -65,6 +65,9 @@ rule OrderedCandidatesNarrowExactResolution {
     -- A later write cannot move a delivered IID onto that continuation.
     -- An unavailable capture or lost authority cannot authorize a continuation against the new head.
     -- The range of a predicate holds exactly the leading values of its family that answer it.
+    -- Two dates that start at one instant in the session zone are equal, so a range that admits an equal date also holds the neighbouring day.
+    -- A parameter bound to a value of another family narrows nothing, because SQL may still find it equal to a stored value.
+    -- An unsigned value is keyed as the signed value of its width, which is the value SQL compares.
     -- Ordered claims also emit a sound bound on the leading order key.
     -- A visible value without an order key withdraws the bounds of its partition, and every nominated row is read.
     -- A bound compares with a row as the sort does, in the session's time zone.

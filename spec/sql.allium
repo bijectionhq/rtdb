@@ -108,6 +108,7 @@
 -- A URI equals its other spellings, so its bytes exclude nothing.
 -- An infinite value is recorded as a bound, and a column has no numeric bound on a page only if it has no such value there.
 -- The key filter of a join covers byte values only and excludes no page holding another kind.
+-- A predicate that names an id selects every id of the column that SQL finds equal to it, including a keyword equal to a text.
 
 
 ---- Relational rewrites

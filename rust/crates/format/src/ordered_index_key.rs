@@ -49,6 +49,38 @@ pub enum Family {
     Decimal128(u8, i8),
 }
 
+impl Family {
+    /// The family as an access claim carries it.
+    pub fn code(self) -> [u8; 3] {
+        match self {
+            Self::Bool => [0, 0, 0],
+            Self::Integer => [1, 0, 0],
+            Self::Text => [2, 0, 0],
+            Self::Binary => [3, 0, 0],
+            Self::Uuid => [4, 0, 0],
+            Self::Day => [5, 0, 0],
+            Self::InstantMicros => [6, 0, 0],
+            Self::Float => [7, 0, 0],
+            Self::Decimal128(precision, scale) => [8, precision, scale as u8],
+        }
+    }
+
+    pub fn of_code(code: [u8; 3]) -> Option<Self> {
+        Some(match code {
+            [0, 0, 0] => Self::Bool,
+            [1, 0, 0] => Self::Integer,
+            [2, 0, 0] => Self::Text,
+            [3, 0, 0] => Self::Binary,
+            [4, 0, 0] => Self::Uuid,
+            [5, 0, 0] => Self::Day,
+            [6, 0, 0] => Self::InstantMicros,
+            [7, 0, 0] => Self::Float,
+            [8, precision, scale] => Self::Decimal128(precision, scale as i8),
+            _ => return None,
+        })
+    }
+}
+
 impl Atom {
     pub fn of(value: &Value) -> Option<Self> {
         AtomRef::of(value).map(AtomRef::owned)
@@ -102,10 +134,11 @@ impl<'a> AtomRef<'a> {
             Value::I16(value) => Self::Integer((*value).into()),
             Value::I32(value) => Self::Integer((*value).into()),
             Value::I64(value) => Self::Integer((*value).into()),
-            Value::U8(value) => Self::Integer(i128::from(*value)),
-            Value::U16(value) => Self::Integer(i128::from(*value)),
-            Value::U32(value) => Self::Integer(i128::from(*value)),
-            Value::U64(value) => Self::Integer(i128::from(*value)),
+            // SQL reads unsigned storage at its signed width, so the key holds the value that SQL compares.
+            Value::U8(value) => Self::Integer((*value as i8).into()),
+            Value::U16(value) => Self::Integer((*value as i16).into()),
+            Value::U32(value) => Self::Integer((*value as i32).into()),
+            Value::U64(value) => Self::Integer((*value as i64).into()),
             Value::F32(value) if *value != 0.0 && !value.is_nan() => {
                 Self::FloatOrder(float_order(f64::from(*value)))
             }
@@ -313,6 +346,26 @@ mod tests {
                 assert!(!encode(other).starts_with(&key), "{atom:?} begins {other:?}");
             }
         }
+    }
+
+    #[test]
+    fn an_unsigned_value_is_keyed_as_sql_compares_it() {
+        for mut value in [Value::U8(200), Value::U16(7), Value::U32(u32::MAX), Value::U64(u64::MAX), Value::U64(5)] {
+            let keyed = Atom::of(&value);
+            rtdb_columnar::admit_execution_value(&mut value).unwrap();
+            assert_eq!(keyed, Atom::of(&value), "{value:?}");
+        }
+        assert_eq!(Atom::of(&Value::U64(u64::MAX)), Some(Atom::Integer(-1)));
+    }
+
+    #[test]
+    fn a_family_round_trips_through_its_code() {
+        for family in [Family::Bool, Family::Integer, Family::Text, Family::Binary, Family::Uuid, Family::Day,
+            Family::InstantMicros, Family::Float, Family::Decimal128(38, -2)] {
+            assert_eq!(Family::of_code(family.code()), Some(family));
+        }
+        assert_eq!(Family::of_code([1, 1, 0]), None);
+        assert_eq!(Family::of_code([9, 0, 0]), None);
     }
 
     #[test]
