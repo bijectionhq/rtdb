@@ -41,3 +41,11 @@ groups:
         expr: increase(logkeeper_writer_key_rival_batches_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: Two different batches of one segment carry the signature of the same writer key, so the key is in other hands
+      - alert: RtdbRewriteUnaccounted
+        expr: increase(rtdb_rewrite_unaccounted_total{job="rtdb"}[15m]) > 0
+        annotations:
+          summary: A live file could not be rewritten because its rows do not account for its record, and an erasure can wait for it
+      - alert: RtdbJobUnusableReply
+        expr: increase(rtdb_job_unusable_reply_total{job="rtdb"}[15m]) > 0
+        annotations:
+          summary: A maintenance job got no usable reply from any worker, is asked again only once an hour, and an erasure can wait for it
