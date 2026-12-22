@@ -2607,7 +2607,10 @@ A checkpoint without a start, or with one that no step could have set, does not 
 
 A replacement keeps each address under the id of the database whose log signed it, and `continued` names the version through which each of them did. No frame of the replacement vouches for such an address: the certified image does, and the birth record names the root that holds it. An address under the replacement's id at a version its source committed is refused, and so is one under the source's id above the cut.
 
-Read off the code: a commit that signs lists each typed row that it puts or deletes, and the page's end is no later than the end of any of its scans (`frontier`). Also by reading: the writer signs each commit once the schema is admitted (`db_writer.rs` `address_admitted`), and no transaction entry carries an admission.
+Every effect that changes a typed row signs an address. A put and a delete sign the one of the event they staged, and an erase signs two for each row whose versions it hides. The erase of a whole row signs none, so a record that holds one for a typed table is refused (`erases_typed_row_whole`, a match over every kind of effect). A family's erase comes as erases by version in the same record.
+A page that reads several places holds the least receipts of them all, and ends before the first one it leaves out (`keep`, Verus `a_page_keeps_the_least` and `a_full_page_leaves_nothing_before_its_end`). The shell `row-addresses` holds the moves of the map and the smaller of two ends.
+
+Read off the code: the writer signs each commit once the schema is admitted (`db_writer.rs` `address_admitted`), and no transaction entry carries an admission. A row key without a place has no route, so no read of a place needs one.
 
 ## What a read computes on its rows
 

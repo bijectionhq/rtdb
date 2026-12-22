@@ -167,6 +167,24 @@
       "require": {
         "a filtered fork is signed from the first commit of its own log": "index\\.row_addresses\\s*=\\s*index\\.row_addresses\\.born\\(index\\.cut\\.basis\\.version\\(\\)\\)\\.unwrap_or_default\\(\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "no typed row is erased whole, since such an erase signs no address": "(?s)for effect in effects \\{.*?if erases_typed_row_whole\\(effect\\) \\{ return Err\\(crate::errors::invalid_record\\(\\)\\); \\}.*?match effect \\{.*?fn erases_typed_row_whole.*?Effect::Erase \\{ table, \\.\\. \\} \\| Effect::EraseIid \\{ table, \\.\\. \\} => typed_data_table\\(table\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "a page over several places keeps the least receipts": "(?s)let full = wanted\\.is_some_and\\(\\|wanted\\| receipts\\.len\\(\\) == wanted\\);\\s*match keep\\(full, receipts\\.last_key_value\\(\\)\\.is_some_and\\(\\|\\(last, _\\)\\| position > \\*last\\)\\) \\{\\s*Keep::Add => [^\\n]*\\n\\s*Keep::Replace => \\{ receipts\\.pop_last\\(\\); \\}[^=]*Keep::Stop => break,\\s*\\}\\s*receipts\\.insert\\(position, row\\.iid\\);",
+        "a full page ends before the last receipt it holds": "(?s)let frontier = if wanted\\.is_some_and\\(\\|wanted\\| receipts\\.len\\(\\) == wanted\\) \\{\\s*receipts\\.pop_last\\(\\);\\s*receipts\\.last_key_value\\(\\)",
+        "a page ends no later than any of its scans": "let frontier = nomination\\.frontier\\.into_iter\\(\\)\\.chain\\(routed\\)\\.min\\(\\);"
+      }
     }
   ]
 }

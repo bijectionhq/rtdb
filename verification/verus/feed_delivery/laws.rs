@@ -3,7 +3,7 @@
 // (`fields::change_groups`) use it.
 use crate::coverage::{Coverage, Interval, end_spec};
 use crate::scoped_number::scoped_number;
-use crate::delivery::{RestoreStep, examined, is_expired, is_owed, is_within, owed, restore_step, stays_clear};
+use crate::delivery::{Keep, RestoreStep, examined, is_expired, is_owed, is_within, keep, owed, restore_step, stays_clear};
 use crate::position::{TransactionKey, rises};
 use crate::signed_line::{begun, covers, latest, possible, trimmed};
 use vstd::prelude::*;
@@ -249,6 +249,52 @@ fn a_restore_gives_no_number_again(first: u64, early: u64, early_seen: u64, reco
     ensures out.0 <= early < record <= out.1 <= late,
 {
     (scoped_number(first, early_seen), scoped_number(record, late_seen))
+}
+
+/// The page holds the least of the receipts it has seen, and all of them while it has room. A receipt is a number here:
+/// its position in the order.
+pub open spec fn least(held: Set<int>, seen: Set<int>, allowance: nat) -> bool {
+    &&& held.finite() && held.len() <= allowance && held.subset_of(seen)
+    &&& held.len() < allowance ==> held == seen
+    &&& forall|kept: int, left: int| held.contains(kept) && seen.contains(left) && !held.contains(left) ==> kept < left
+}
+
+/// One more receipt leaves the page with the least of them. `last` is the last one held.
+pub fn a_page_keeps_the_least(
+    full: bool, later: bool, Ghost(held): Ghost<Set<int>>, Ghost(seen): Ghost<Set<int>>, Ghost(allowance): Ghost<nat>,
+    Ghost(last): Ghost<int>, Ghost(new): Ghost<int>,
+) -> (out: Keep)
+    requires
+        least(held, seen, allowance), 0 < allowance, !seen.contains(new),
+        full == (held.len() == allowance), later == (new > last),
+        full ==> held.contains(last), forall|kept: int| held.contains(kept) ==> kept <= last,
+    ensures
+        out is Add ==> least(held.insert(new), seen.insert(new), allowance),
+        out is Replace ==> least(held.remove(last).insert(new), seen.insert(new), allowance),
+        out is Stop ==> least(held, seen.insert(new), allowance),
+{
+    let out = keep(full, later);
+    proof {
+        if out is Add {
+            assert(held == seen);
+            assert(held.insert(new) == seen.insert(new));
+        } else if out is Replace {
+            assert(new != last);
+            assert(held.remove(last).len() == held.len() - 1);
+            assert(!held.remove(last).contains(new));
+        }
+    }
+    out
+}
+
+/// A full page leaves its last receipt for the next one, and ends at the one before. It has seen no receipt up to its end
+/// that it does not hold.
+pub proof fn a_full_page_leaves_nothing_before_its_end(held: Set<int>, seen: Set<int>, allowance: nat, last: int, end: int)
+    requires least(held, seen, allowance), held.contains(last), held.contains(end), end < last,
+    ensures
+        forall|at: int| seen.contains(at) && at <= end ==> held.contains(at) && at != last,
+        seen.contains(last) && end < last,
+{
 }
 
 /// Which versions of a line hold a commit, or hold rows a fork inherited, and which of them signed the addresses of their

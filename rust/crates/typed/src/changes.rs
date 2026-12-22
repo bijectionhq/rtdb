@@ -24,7 +24,7 @@ pub use coverage::{Coverage, Interval, Reach};
 mod scoped_number;
 pub use scoped_number::scoped_number;
 mod delivery;
-pub use delivery::{examined, expired, owed, within};
+pub use delivery::{Keep, examined, expired, keep, owed, within};
 pub mod events;
 pub mod lanes;
 

@@ -70,6 +70,29 @@ pub fn examined(limit: usize, resumes: bool) -> usize {
     if resumes && limit < usize::MAX { limit + 1 } else { limit }
 }
 
+/// What a page that may hold only so many receipts does with one more. It collects them place after place, each place in
+/// order, and ends with the least of them.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Keep {
+    /// The page has room.
+    Add,
+    /// The receipt takes the place of the last one held.
+    Replace,
+    /// The receipt lies after all that the full page holds, and so does each later one of its place.
+    Stop,
+}
+
+/// `full` says that the page holds its allowance, and `later` that the receipt lies after the last one held.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Add <==> !full,
+    out is Stop <==> full && later,
+))]
+pub fn keep(full: bool, later: bool) -> Keep {
+    if !full { return Keep::Add; }
+    if later { Keep::Stop } else { Keep::Replace }
+}
+
 /// What a restore of `[cap, marker)` asks of a page.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]

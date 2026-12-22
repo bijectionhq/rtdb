@@ -1515,6 +1515,13 @@ class HistoryShellTests(ShellCase):
              "row_addresses.continued_after(self.index.cut.basis.database_id(), self.index.cut.basis.version())?;\n", ("",)),
             ("a filtered fork is signed from the first commit of its own log",
              "index.row_addresses = index.row_addresses.born(index.cut.basis.version()).unwrap_or_default();\n", ("",)),
+            ("no typed row is erased whole, since such an erase signs no address",
+             "if erases_typed_row_whole(effect) { return Err(crate::errors::invalid_record()); }", ("",)),
+            ("a page over several places keeps the least receipts", "Keep::Replace => { receipts.pop_last(); }", ("Keep::Replace => {}",)),
+            ("a full page ends before the last receipt it holds",
+             "            receipts.pop_last();\n            receipts.last_key_value()", ("            receipts.last_key_value()",)),
+            ("a page ends no later than any of its scans",
+             "nomination.frontier.into_iter().chain(routed).min()", ("nomination.frontier.or(routed)",)),
             ("the key and the label fields stay reserved, never reused (SHARD-v2 R61)",
              "reserved 3, 7;", ("reserved 3;",)),
         ):

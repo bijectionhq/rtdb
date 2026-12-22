@@ -20,7 +20,7 @@ use rtdb_fold_persisted::persisted::{feed_iid_bounds, feed_put_key};
 use rtdb_fold_persisted::{history::IndexHead, sections::{KeyedRowAddress, RowAddresses}};
 use super::{cursor_expired, events::{Access, EventPosition, Marker, admits_reader}};
 use rtdb_value::coord::Version;
-use rtdb_typed::{changes::{CHANGE_WINDOW, KeySelector, PriorImage, WriterChangeCursor, EraseNotice, ErasedRow, change_before_images, erase_notice, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
+use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, WriterChangeCursor, EraseNotice, ErasedRow, change_before_images, erase_notice, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::FeedHistory;
 use crate::ordered_reads::{RangeErasures, SeenRangeErase};
@@ -678,12 +678,12 @@ impl Nomination {
                 && pinned.as_ref().is_none_or(|pinned| pinned.contains(&row.iid)))
             {
                 let position = EventPosition { at, key: row.writer_receipt };
-                if wanted.is_some_and(|wanted| receipts.len() == wanted) {
+                let full = wanted.is_some_and(|wanted| receipts.len() == wanted);
+                match keep(full, receipts.last_key_value().is_some_and(|(last, _)| position > *last)) {
+                    Keep::Add => scratch.charge((4 * size_of::<(EventPosition, Iid)>()) as u64)?,
+                    Keep::Replace => { receipts.pop_last(); }
                     // Each place yields its receipts in order, so none after this one can enter the page either.
-                    if receipts.last_key_value().is_some_and(|(last, _)| position > *last) { break; }
-                    receipts.pop_last();
-                } else {
-                    scratch.charge((4 * size_of::<(EventPosition, Iid)>()) as u64)?;
+                    Keep::Stop => break,
                 }
                 receipts.insert(position, row.iid);
             }

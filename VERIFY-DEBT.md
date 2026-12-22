@@ -33,6 +33,10 @@ Every push to `main` is preceded by a manual `dev/check-static.sh` run.
   Verus `feed_delivery` (new source `signed_line.rs`, 5 laws, 6 controls), the shell gate `row-addresses` with its 9 new mutants, the census, and the builds of `rtdb-tx`, `rtdb-adapter-server` and `rtdb-host`.
   The checkpoint format changed: `rtdb.fold.RowAddressHistory` gains `signed_from = 2` and `continued = 3`. Its schema id in `placed-only-descriptors-frozen.json` (`open_schema_ids`) and `tools/crate-graph/persisted-names.json` are not regenerated. A checkpoint written before the change does not open.
 
+- [ ] **Every change of a typed row signs an address, and a page of several places leaves out no receipt before its end.** Nothing was compiled, tested or proved.
+  `cargo test --locked -p rtdb-tx db_writer` (new: `only_a_typed_row_is_never_erased_whole`) and the erase suites of `rtdb-tx`, `rtdb-writer` and `rtdb-host`: a record with the whole-row erase of a typed row is refused now.
+  `cargo test --locked -p rtdb-database adapter_changes` for the pages that `keep` fills, Verus `feed_delivery` (2 new laws, 2 new controls), and the shell gate `row-addresses` (4 new mutants).
+
 ## 1. Release blockers
 
 - [ ] **EQUIV-RECOVER (security, with the owner)** [L127] [L131] [L344].

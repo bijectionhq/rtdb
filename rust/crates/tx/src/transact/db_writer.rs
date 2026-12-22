@@ -791,6 +791,9 @@ fn stage_over(
         }
         // A record writes one row of the receipts, its own, which is appended after its effects.
         if effect.written_table().is_some_and(is_receipts_table) { return Err(crate::errors::invalid_record()); }
+        // A keyed change read finds a typed row by its signed address, and the erase of a whole row signs none. A typed
+        // row is erased by its versions ([`keyed_exact_erase_addresses`]).
+        if erases_typed_row_whole(effect) { return Err(crate::errors::invalid_record()); }
         let typed_put = adapter_batch && matches!(effect, Effect::Put { table, .. } if typed_data_table(table));
         match effect {
             Effect::Put { table, valid, cells } => {
@@ -1127,6 +1130,28 @@ fn addressed_event<'a, S: TransactionBase>(
     }
     let header = buffer.last_buffered_event(table).ok_or_else(crate::errors::invalid_record)?;
     Ok(Some((table, header)))
+}
+
+fn erases_typed_row_whole(effect: &Effect) -> bool {
+    match effect {
+        Effect::Erase { table, .. } | Effect::EraseIid { table, .. } => typed_data_table(table),
+        Effect::Put { .. } | Effect::Delete { .. } | Effect::DeletePlaced { .. } | Effect::EraseVersions { .. }
+        | Effect::FamilyErase { .. } | Effect::LineageAttach(_) | Effect::BindingPremise { .. } | Effect::FoldExpired { .. }
+        | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::CensusIndex { .. } => false,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn only_a_typed_row_is_never_erased_whole() {
+    let id = EntityId::Binary(rtdb_value::place::row_key(b"input", b"x"));
+    let name = TableName::new("app", "jobs").unwrap();
+    for (table, refused) in [
+        (name.table_ref(), true), (rtdb_typed::seek::Index::Units.of(&name), false), (TableRef::new("public", "jobs"), false),
+    ] {
+        assert_eq!(erases_typed_row_whole(&Effect::Erase { table: table.clone(), id: id.clone() }), refused);
+        assert_eq!(erases_typed_row_whole(&Effect::EraseIid { table, id: id.clone(), iid: Iid([5; 16]) }), refused);
+    }
 }
 
 fn keyed_effect_key(effect: &Effect) -> Option<&[u8]> {
