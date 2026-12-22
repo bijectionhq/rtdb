@@ -1,0 +1,97 @@
+{
+  "summary": "A timer's due bucket is its hash's own prefix: it starts at the root its first four digits name and descends by its next digit, so every bucket a route reaches is the hash's first digits of that depth, a split parts timers by their next digit, and bucket depths run from a root (no parent) to the deepest (no children).",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "bucket_bits",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::bucket_bits::root_digits": "rust/crates/cell-due/src/bucket_bits.rs",
+    "proof::bucket_bits::child_digit": "rust/crates/cell-due/src/bucket_bits.rs",
+    "proof::bucket_bits::has_parent": "rust/crates/cell-due/src/bucket_bits.rs",
+    "proof::bucket_bits::has_children": "rust/crates/cell-due/src/bucket_bits.rs",
+    "proof::bucket_bits::is_bucket_depth": "rust/crates/cell-due/src/bucket_bits.rs",
+    "proof::laws::a_route_reaches_the_hash_prefix": "verification/verus/due_bucket/laws.rs",
+    "proof::laws::a_split_parts_timers_by_their_next_digit": "verification/verus/due_bucket/laws.rs",
+    "proof::laws::the_depths_nest": "verification/verus/due_bucket/laws.rs"
+  },
+  "controls": {
+    "routes_on_the_wrong_digit": {
+      "defect": "A bucket routes on the digit after the next one, so a child's digits are not the hash's prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/bucket_bits.rs",
+          "find": "    let shift = 63 - depth as u64;\n",
+          "replace": "    let shift = if depth < 63 { 62 - depth as u64 } else { 0 };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/bucket_bits.rs",
+          "function": "child_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "root_from_low_digits": {
+      "defect": "A timer starts at the root its last four digits name instead of its first.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/bucket_bits.rs",
+          "find": "    hash >> 60\n}",
+          "replace": "    hash & 15\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/bucket_bits.rs",
+          "function": "root_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "deepest_bucket_splits": {
+      "defect": "The deepest bucket may still split.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/bucket_bits.rs",
+          "find": "    depth < MAX_BUCKET_BITS\n}",
+          "replace": "    depth <= MAX_BUCKET_BITS\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/bucket_bits.rs",
+          "function": "has_children",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "route_contract_dropped": {
+      "defect": "The routing digit promises nothing about the hash.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/bucket_bits.rs",
+          "find": "        prefix_of(hash, (depth + 1) as u64) == ((prefix_of(hash, depth as u64) << 1u64) | out as u64),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_bucket/laws.rs",
+          "function": "a_route_reaches_the_hash_prefix",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "verification/verus/due_bucket/laws.rs",
+          "function": "a_split_parts_timers_by_their_next_digit",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

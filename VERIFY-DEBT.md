@@ -3964,3 +3964,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   By reading: a parent is visited whenever its fork under way is. The rule of `reach` is tested and linked by no proof, and no test drives the paged walk through a birth.
 - fix(cell-due): every due timer is paced by the verified `cell_due::pacing::pacing_millis` (earliest millisecond at or after the deadline); `due.rs` had a floor copy that armed erase, collect, pin-expiry and dispose timers up to 999 microseconds before their deadlines. Nothing was compiled, proved or run.
   Owes Verus `due_pacing` (4 laws, 3 controls), Lean `RTDB.System.Units` (`floor_pacing_fires_early`), `cargo test -p rtdb-cell-due` and `-p rtdb-cell` (row deadlines, node dues, mover).
+- verify(cell-due): a timer's due bucket is decided by the verified `cell_due::bucket_bits` (root digits, routing digit, depth admission); `due_queue.rs` `DueMarker::prefix`, `DueBucket::{parent,children,child}` and `ArmedDeadlinePosition::from_parts` call it. Nothing was compiled, proved or run.
+  Owes Verus `due_bucket` (5 functions, 3 laws, 4 controls) and `cargo test -p rtdb-cell-due` (bucket_bits, due_queue split and route tests).

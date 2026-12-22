@@ -5,6 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use parking_lot::Mutex;
 
+use crate::bucket_bits::{ROOT_BITS, child_digit, has_children, has_parent, is_bucket_depth, root_digits};
 use crate::due_runner::LocalTimerNotices;
 use crate::selected_move::SelectedMove;
 use rtdb_cell_records::records::ControlFamily;
@@ -35,27 +36,23 @@ const COLLECTION_PASS_FORMAT: u32 = 1;
 const BUCKET_MAP_FORMAT: u32 = 2;
 const SUMMARY_FORMAT: u32 = 6;
 pub(crate) const CAPPED_ATTEMPT: u8 = 10;
-const ROOT_BITS: usize = 4;
-const MAX_BUCKET_BITS: usize = 32;
 
-/// A prefix of the timer's hash, written as one digit per bit.
+/// A prefix of the timer's hash, written as one digit per bit ([`crate::bucket_bits`] places a timer in one).
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct DueBucket(String);
 
 impl DueBucket {
     fn parent(&self) -> Option<Self> {
-        (self.0.len() > ROOT_BITS).then(|| Self(self.0[..self.0.len() - 1].to_owned()))
+        has_parent(self.0.len()).then(|| Self(self.0[..self.0.len() - 1].to_owned()))
     }
 
     pub(crate) fn children(&self) -> Option<[Self; 2]> {
-        (self.0.len() < MAX_BUCKET_BITS).then(|| [Self(format!("{}0", self.0)), Self(format!("{}1", self.0))])
+        has_children(self.0.len()).then(|| [Self(format!("{}0", self.0)), Self(format!("{}1", self.0))])
     }
 
     fn child(&self, marker: &DueMarker) -> Option<Self> {
-        let hash = marker.hash();
-        let depth = self.0.len();
-        self.children().map(|children| children[((hash >> (63 - depth)) & 1) as usize].clone())
+        self.children().map(|children| children[child_digit(marker.hash(), self.0.len())].clone())
     }
 
     pub fn roots() -> Vec<Self> { (0..1 << ROOT_BITS).map(|id| Self(format!("{id:04b}"))).collect() }
@@ -286,7 +283,7 @@ impl DueMarker {
         u64::from_be_bytes(digest[..8].try_into().expect("a SHA-256 digest has eight bytes"))
     }
 
-    pub fn prefix(&self) -> DueBucket { DueBucket(format!("{:04b}", self.hash() >> (64 - ROOT_BITS))) }
+    pub fn prefix(&self) -> DueBucket { DueBucket(format!("{:04b}", root_digits(self.hash()))) }
 
     pub fn subject(&self) -> &str { self.id.split_once('.').map_or(&self.id, |(subject, _)| subject) }
 
@@ -595,7 +592,7 @@ impl ArmedDeadlinePosition {
     /// shard's time index after the index's own prefix.
     pub fn from_parts(pool: &Pool, shard: String, suffix: &str) -> Option<Self> {
         let shard = DueBucket(shard);
-        let well_formed = (ROOT_BITS..=MAX_BUCKET_BITS).contains(&shard.0.len()) && shard.0.bytes().all(|bit| bit == b'0' || bit == b'1');
+        let well_formed = is_bucket_depth(shard.0.len()) && shard.0.bytes().all(|bit| bit == b'0' || bit == b'1');
         (well_formed && !suffix.is_empty() && check_component(pool.as_str()).is_ok())
             .then(|| Self { after: format!("{}{suffix}", queue_prefix(pool, &shard)), shard })
     }
