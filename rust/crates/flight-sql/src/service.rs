@@ -19,6 +19,7 @@ use rtdb_grpc::status::{arrow, cancelled, flight_unsupported as unsupported};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc::arrow as wire;
 use rtdb_auth::chain::ChainAdmission;
+use rtdb_grpc::admission::{ActorShare, ActorShares};
 use rtdb_grpc::login;
 use rtdb_session::admission::ServiceAdmission;
 use rtdb_session::connection::{Caller, CallerOwner};
@@ -51,6 +52,7 @@ pub(crate) struct Inner {
     pub prepared: Registry<Bytes, Prepared>,
     pub(crate) auth: Authentication,
     permits: Arc<Semaphore>,
+    shares: Arc<ActorShares>,
     analytical_memory: Option<Arc<MemoryBudget>>,
     analytical_router: Arc<dyn AnalyticalEndpointRouter>,
     pub status: watch::Sender<ServerStatus>,
@@ -75,6 +77,7 @@ pub(crate) struct Call {
     /// The request's W3C `traceparent`, passed explicitly to the statements the call runs.
     pub trace_parent: Option<rtdb_observe::SpanContext>,
     admission: Arc<Admission>,
+    _share: ActorShare,
     _lease: Option<AcquiredSession>,
     _active_call: Option<Arc<dyn Send + Sync>>,
     _reservation: Arc<MemoryReservation>,
@@ -174,7 +177,7 @@ impl Service {
         });
         let analytical_memory = transport.analytical_memory_bytes().map(MemoryBudget::new);
         Ok(Self(Arc::new(Inner {
-            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth, keyring), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), analytical_memory, analytical_router, node, transport, forwarded_peer, chains, cancellation, status })))
+            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth, keyring), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), shares: ActorShares::of(transport.maximum_concurrent_calls), analytical_memory, analytical_router, node, transport, forwarded_peer, chains, cancellation, status })))
     }
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
         rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)
@@ -371,6 +374,8 @@ impl Service {
             let lease = AcquiredSession { service: self.clone(), session: Arc::clone(&session) };
             (session, true, Some(lease))
         };
+        let share = self.0.shares.take(&session.caller.principal)
+            .ok_or_else(|| Status::resource_exhausted("The caller's share of the concurrent Flight calls is in use"))?;
         let (database, attachment) = if route.session_close {
             session.resolve_close_route(requested_database, &self.0.node)?
         } else {
@@ -394,7 +399,7 @@ impl Service {
         let trace_parent = request.metadata().get("traceparent")
             .and_then(|value| value.to_str().ok()).and_then(rtdb_observe::parse_traceparent);
         let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),
-            trace_parent, admission, _lease: lease, _active_call: active_call, _reservation: reservation,
+            trace_parent, admission, _share: share, _lease: lease, _active_call: active_call, _reservation: reservation,
             egress,
             routed_delivery: isolated_watch || delivery_route.is_some_and(|header| header == "forward"),
         };

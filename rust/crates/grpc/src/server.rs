@@ -4,6 +4,7 @@
 use std::{
     future::Future, io, net::SocketAddr, pin::Pin,
     task::{Context, Poll},
+    time::Duration,
 };
 
 use futures::StreamExt as _;
@@ -21,6 +22,14 @@ use crate::{origin::{CellIngressConnection, RequestOrigin}, router::GrpcPathRout
 
 #[derive(Clone)]
 pub(crate) struct ConnectionExtensions(pub http::Extensions);
+
+/// How long an accepted connection may take to send the HTTP/2 preface. Keepalive watches it from there.
+const OPENING: Duration = Duration::from_secs(10);
+/// The length of the client's HTTP/2 connection preface.
+const PREFACE: usize = 24;
+/// A peer that is silent this long is pinged, and is gone when it leaves the ping unanswered for [`KEEPALIVE_ANSWER`].
+const KEEPALIVE: Duration = Duration::from_secs(30);
+const KEEPALIVE_ANSWER: Duration = Duration::from_secs(20);
 
 /// The calls one gRPC listener admits at once across every service it serves.
 pub const MAXIMUM_CONCURRENT_CALLS: usize = 256;
@@ -115,6 +124,7 @@ impl<S> ConnectionIngress<S> {
             stream,
             cancellation: Box::pin(self.cancellation.clone().cancelled_owned()),
             extensions: ConnectionExtensions(extensions),
+            opening: Some((Box::pin(tokio::time::sleep(OPENING)), PREFACE)),
         }).map_err(|_| network("The gRPC listener cannot accept this connection"))
     }
 }
@@ -138,7 +148,8 @@ where
     }
 
     async fn serve(self, router: GrpcPathRouter) -> Result<()> {
-        let mut http = tonic::transport::Server::builder().http2_max_header_list_size(8192);
+        let mut http = tonic::transport::Server::builder().http2_max_header_list_size(8192)
+            .http2_keepalive_interval(Some(KEEPALIVE)).http2_keepalive_timeout(Some(KEEPALIVE_ANSWER));
         // Every path reaches the assembled router.
         let routes = Routes::default().into_axum_router().fallback_service(router);
         let incoming = ReceiverStream::new(self.connections).map(io::Result::Ok);
@@ -153,6 +164,8 @@ struct ConnectionIo<S> {
     stream: S,
     cancellation: Pin<Box<dyn Future<Output = ()> + Send>>,
     extensions: ConnectionExtensions,
+    /// The deadline of the connection preface and the bytes of it still to come, until it has arrived.
+    opening: Option<(Pin<Box<tokio::time::Sleep>>, usize)>,
 }
 
 impl<S> Connected for ConnectionIo<S> {
@@ -175,7 +188,18 @@ impl<S> ConnectionIo<S> {
 impl<S: AsyncRead + Unpin> AsyncRead for ConnectionIo<S> {
     fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
         self.check(cx)?;
-        Pin::new(&mut self.stream).poll_read(cx, buffer)
+        let before = buffer.filled().len();
+        let polled = Pin::new(&mut self.stream).poll_read(cx, buffer);
+        let arrived = buffer.filled().len() - before;
+        if let Some((deadline, remaining)) = &mut self.opening {
+            *remaining = remaining.saturating_sub(arrived);
+            if *remaining == 0 {
+                self.opening = None;
+            } else if polled.is_pending() && deadline.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(Err(io::Error::new(io::ErrorKind::TimedOut, "The client sent no HTTP/2 preface")));
+            }
+        }
+        polled
     }
 }
 

@@ -40,6 +40,7 @@ rtdb-wire = { workspace = true, features = ["grpc"] }
 tonic = "=0.14.5"
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 logkeeper-net = { workspace = true, features = ["sim-wire"] }
 tonic-prost = "=0.14.5"
 rtdb-effects = { workspace = true, features = ["deterministic"] }

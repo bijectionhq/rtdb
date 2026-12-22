@@ -8,7 +8,7 @@
 //! A service is reachable on the listener only as an [`AdmittedService`], which only [`AdmissionLayer::admit`] builds,
 //! so no gRPC service is served un-admitted. Flight SQL keeps its own session admission and is not wrapped.
 
-use std::{convert::Infallible, pin::Pin, sync::Arc, task::{Context, Poll}};
+use std::{collections::BTreeMap, convert::Infallible, pin::Pin, sync::{Arc, Mutex}, task::{Context, Poll}};
 
 use rtdb_auth::{Authenticator, Principal, TrustRootLookup};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -25,6 +25,7 @@ use rtdb_auth::chain::ChainAdmission;
 use super::{
     login::{self, Credentials},
     origin::{GATEWAY_RELAY_WITNESS_HEADER, ISOLATED_WATCH_FORWARD, RequestOrigin, routed_origin_refused},
+    request_body::RequestMemory,
 };
 
 type BoxFuture<T> = Pin<Box<dyn std::future::Future<Output = T> + Send + 'static>>;
@@ -75,6 +76,8 @@ pub struct Admitted {
     routed_delivery: bool,
     memory: Arc<MemoryBudget>,
     scope: Arc<CallScope>,
+    /// The caller's place among its own calls; a watch session has none.
+    _share: Option<Arc<ActorShare>>,
 }
 
 struct CallScope {
@@ -143,6 +146,45 @@ impl PublicCall {
     }
 }
 
+/// The calls each actor has in flight, by its receipt namespace: one actor has at most three quarters of the listener's
+/// places, so its load leaves some for every other.
+pub struct ActorShares {
+    calls: Mutex<BTreeMap<[u8; 32], usize>>,
+    each: usize,
+}
+
+impl ActorShares {
+    pub fn of(total: usize) -> Arc<Self> {
+        Arc::new(Self { calls: Mutex::default(), each: total - total / 4 })
+    }
+
+    /// One more place for the principal's actor, returned when the result drops; none when its share is in use.
+    pub fn take(self: &Arc<Self>, principal: &Principal) -> Option<ActorShare> {
+        let actor = principal.receipt_namespace().into_bytes();
+        let mut calls = self.calls.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let held = calls.get(&actor).copied().unwrap_or(0);
+        if held >= self.each { return None; }
+        calls.insert(actor, held + 1);
+        Some(ActorShare { shares: Arc::clone(self), actor })
+    }
+}
+
+/// One call's place in its actor's share.
+pub struct ActorShare {
+    shares: Arc<ActorShares>,
+    actor: [u8; 32],
+}
+
+impl Drop for ActorShare {
+    fn drop(&mut self) {
+        let mut calls = self.shares.calls.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(held) = calls.get_mut(&self.actor) {
+            *held -= 1;
+            if *held == 0 { calls.remove(&self.actor); }
+        }
+    }
+}
+
 /// What admission inserts for one call: a logged-in caller, or a public call with none.
 enum Entered {
     Caller(Admitted),
@@ -155,6 +197,9 @@ struct Inner {
     memory: Arc<MemoryBudget>,
     watch_memory: Arc<MemoryBudget>,
     permits: Arc<Semaphore>,
+    shares: Arc<ActorShares>,
+    /// Where the messages of public calls and family exchanges are charged while they arrive.
+    unadmitted: RequestMemory,
     wall: Arc<dyn WallClock>,
     cancellation: CancellationToken,
 }
@@ -162,6 +207,9 @@ struct Inner {
 /// The admission installed once in front of the gRPC services of one listener.
 #[derive(Clone)]
 pub struct AdmissionLayer(Arc<Inner>);
+
+/// The largest message a public call or a family exchange is expected to bring.
+const UNADMITTED_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 
 /// The bounded memory scope every watch session of one listener shares.
 pub const WATCH_MEMORY_BYTES: usize = 256 * 1024 * 1024;
@@ -182,6 +230,8 @@ impl AdmissionLayer {
             memory: Arc::clone(memory),
             watch_memory: memory.scope_with_limit(WATCH_MEMORY_BYTES),
             permits: Arc::new(Semaphore::new(maximum_concurrent_calls)),
+            shares: ActorShares::of(maximum_concurrent_calls),
+            unadmitted: RequestMemory::unadmitted(memory, UNADMITTED_MESSAGE_BYTES),
             wall,
             cancellation,
         }))
@@ -273,8 +323,14 @@ impl AdmissionLayer {
         };
         let principal = inner.cancellation.run_until_cancelled(logging_in).await
             .ok_or_else(|| Status::unavailable("The listener is stopping"))??;
+        let share = match route {
+            Route::Watch => None,
+            _ => Some(Arc::new(inner.shares.take(&principal).ok_or_else(|| {
+                anomaly(Anomaly::overloaded(Overload::Connections, "The caller's share of the concurrent calls is in use"))
+            })?)),
+        };
         let routed_delivery = delivery_route.is_some_and(|value| value == "forward" || value == ISOLATED_WATCH_FORWARD);
-        Ok(Entered::Caller(Admitted { principal, origin, routed_delivery, memory: Arc::clone(memory), scope }))
+        Ok(Entered::Caller(Admitted { principal, origin, routed_delivery, memory: Arc::clone(memory), scope, _share: share }))
     }
 }
 
@@ -317,12 +373,13 @@ where
             let admitted = layer.admission(request.headers(), request.extensions().get::<RequestOrigin>(), route).await;
             match admitted {
                 Ok(Entered::Caller(admitted)) => {
+                    let memory = RequestMemory::admitted(admitted.memory());
                     request.extensions_mut().insert(admitted);
-                    inner.call(request).await
+                    inner.call(memory.meter(request)).await
                 }
                 Ok(Entered::Public(call)) => {
                     request.extensions_mut().insert(call);
-                    inner.call(request).await
+                    inner.call(layer.0.unadmitted.meter(request)).await
                 }
                 Err(status) => Ok(S::refusal(request.uri().path(), status).into_http()),
             }
@@ -573,6 +630,24 @@ mod tests {
 
         let watch = layer.admission(&headers, Some(&origin), Route::Watch).await.err().unwrap();
         assert_eq!(decode_status_anomaly(&watch).unwrap().overload(), Some(Overload::WatchSessionBytes));
+    }
+
+    #[tokio::test]
+    async fn one_actor_leaves_places_for_another() {
+        use rtdb_wire::grpc::decode_status_anomaly;
+
+        let layer = layer().await;
+        let call = request("/t.T/Read", false, ConnectionProof::Anonymous);
+        let origin = call.extensions().get::<RequestOrigin>().cloned().unwrap();
+        let mut held = Vec::new();
+        for _ in 0..3 { held.push(layer.admission(call.headers(), Some(&origin), Route::Ordinary).await.ok().unwrap()); }
+        let refused = layer.admission(call.headers(), Some(&origin), Route::Ordinary).await.err().unwrap();
+        assert_eq!(decode_status_anomaly(&refused).unwrap().overload(), Some(Overload::Connections));
+        assert_eq!(layer.0.permits.available_permits(), 1, "the refused call returned its place");
+        held.pop();
+        assert!(layer.admission(call.headers(), Some(&origin), Route::Ordinary).await.is_ok());
+        drop(held);
+        assert!(layer.0.shares.calls.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

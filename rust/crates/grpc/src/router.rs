@@ -11,9 +11,9 @@ use rtdb_database::delivery::egress::StreamEgress;
 use rtdb_value::error::Anomaly;
 use rtdb_adapter_api::pool_relay::{authorized_pool_feature, ingress_only_path};
 use tonic::{body::Body, server::NamedService};
-use tower::{Service, util::BoxCloneSyncService};
+use tower::{Service, ServiceExt as _, util::BoxCloneSyncService};
 
-use crate::{admission::AdmittedService, origin::{CellIngressConnection, routed_origin_refused, take_routed_client}, server::ConnectionExtensions};
+use crate::{admission::AdmittedService, origin::{CellIngressConnection, routed_origin_refused, take_routed_client}, request_body::RequestMemory, server::ConnectionExtensions};
 
 type HttpService = BoxCloneSyncService<http::Request<Body>, http::Response<Body>, Infallible>;
 type Response = Result<http::Response<Body>, Infallible>;
@@ -28,14 +28,16 @@ impl GrpcPathRouter {
         self.insert(service.name(), BoxCloneSyncService::new(service));
     }
 
-    /// Register the Flight service, which performs admission inside its session protocol.
-    pub fn register_flight<S>(&mut self, service: S)
+    /// Register the Flight service, which performs admission inside its session protocol: a request's message arrives
+    /// before that, charged to `unadmitted`.
+    pub fn register_flight<S>(&mut self, service: S, unadmitted: RequestMemory)
     where
         S: Service<http::Request<Body>, Response = http::Response<Body>, Error = Infallible>
             + NamedService + Clone + Send + Sync + 'static,
         S::Future: Send + 'static,
     {
-        self.insert(S::NAME, BoxCloneSyncService::new(service));
+        let metered = service.map_request(move |request: http::Request<Body>| unadmitted.meter(request));
+        self.insert(S::NAME, BoxCloneSyncService::new(metered));
     }
 
     fn insert(&mut self, name: &'static str, service: HttpService) {
@@ -107,6 +109,10 @@ mod tests {
 
     use super::*;
 
+    fn unadmitted() -> RequestMemory {
+        RequestMemory::unadmitted(&rtdb_budget::memory::MemoryBudget::new(1 << 20), 1 << 16)
+    }
+
     #[derive(Clone, Default)]
     struct FlightProbe {
         egresses: Arc<Mutex<Vec<Arc<StreamEgress>>>>,
@@ -139,7 +145,7 @@ mod tests {
     #[tokio::test]
     async fn unassembled_service_in_router_returns_unimplemented_with_rtdb_error_bin() {
         let mut router = GrpcPathRouter::default();
-        router.register_flight(FlightProbe::default());
+        router.register_flight(FlightProbe::default(), unadmitted());
         for path in ["/rtdb.cell.v1.Cell/Heads", "/arrow.flight.protocol.FlightServiceOther/Handshake"] {
             let request = http::Request::builder().uri(path).body(Body::empty()).unwrap();
             let response = router.call(request).await.unwrap();
@@ -157,7 +163,7 @@ mod tests {
     async fn every_dispatched_call_is_served_under_an_answer_egress_of_its_own() {
         let probe = FlightProbe::default();
         let mut router = GrpcPathRouter::default();
-        router.register_flight(probe.clone());
+        router.register_flight(probe.clone(), unadmitted());
         let methods = [
             "Handshake", "ListFlights", "GetFlightInfo", "PollFlightInfo", "GetSchema",
             "DoGet", "DoPut", "DoExchange", "DoAction", "ListActions",
@@ -180,7 +186,7 @@ mod tests {
     #[tokio::test]
     async fn a_cross_pool_origin_cannot_reach_flight_session_admission() {
         let mut router = GrpcPathRouter::default();
-        router.register_flight(FlightProbe::default());
+        router.register_flight(FlightProbe::default(), unadmitted());
         let mut request = http::Request::builder()
             .uri("/arrow.flight.protocol.FlightService/Handshake")
             .body(Body::empty())

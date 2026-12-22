@@ -3,7 +3,7 @@ use std::sync::Arc;
 use arrow_flight::flight_service_server::FlightServiceServer;
 use rtdb_auth::Authenticator;
 use logkeeper_contract::effects::WallClock;
-use rtdb_grpc::router::GrpcPathRouter;
+use rtdb_grpc::{request_body::RequestMemory, router::GrpcPathRouter};
 use rtdb_session::host::SessionHost;
 use rtdb_value::error::Result;
 use tokio::sync::watch;
@@ -49,7 +49,7 @@ impl ServerDriver {
         let flight = FlightServiceServer::new(self.service.clone())
             .max_decoding_message_size(self.service.request_bytes())
             .max_encoding_message_size(self.service.0.transport.maximum_message_bytes);
-        router.register_flight(flight);
+        router.register_flight(flight, RequestMemory::unadmitted(self.service.memory(), self.service.request_bytes()));
     }
 
     pub async fn run(self) -> Result<()> {

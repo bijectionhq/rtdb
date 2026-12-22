@@ -1,0 +1,253 @@
+//! The memory a request's bytes hold between the socket and its handler.
+//!
+//! tonic gathers a whole message before the service sees the call, so without this a peer that is not logged in yet could
+//! fill the process with messages nobody admitted. [`MeteredBody`] charges each message as it arrives, for what arrived
+//! and never for what its header declares, and gives the charge back once the decoder has taken the message: the handler
+//! then charges what it decodes. A message that stops arriving is refused.
+
+use std::{pin::Pin, sync::Arc, task::{Context, Poll}, time::Duration};
+
+use http_body::{Body as _, Frame, SizeHint};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_wire::grpc::anomaly;
+use tokio::time::Sleep;
+use tonic::{Status, body::Body, codegen::Bytes};
+
+/// The length prefix of a gRPC message: a compression flag and a four-byte length.
+const PREFIX: usize = 5;
+/// A message up to this size is charged apart from larger ones, so a few large messages cannot refuse every small one.
+const SMALL: usize = 64 * 1024;
+/// How long a message in progress may take for each [`SMALL`] bytes of it, or for its rest.
+const STALL: Duration = Duration::from_secs(30);
+
+/// Where the messages of one kind of caller are charged while they arrive.
+#[derive(Clone)]
+pub struct RequestMemory {
+    small: Arc<MemoryBudget>,
+    large: Arc<MemoryBudget>,
+}
+
+impl RequestMemory {
+    /// For callers already admitted, whose messages charge the call's own memory.
+    pub(crate) fn admitted(memory: &Arc<MemoryBudget>) -> Self {
+        Self { small: Arc::clone(memory), large: Arc::clone(memory) }
+    }
+
+    /// For callers whose message arrives before they are admitted: together they hold a part of `memory` and leave the
+    /// rest to admitted work. Two messages of `largest` bytes always fit that part, as far as `memory` itself allows.
+    pub fn unadmitted(memory: &Arc<MemoryBudget>, largest: usize) -> Self {
+        let limit = memory.limit_bytes();
+        Self {
+            small: memory.scope_with_limit((limit / 16).max(2 * SMALL)),
+            large: memory.scope_with_limit((limit / 4).max(largest.saturating_mul(2))),
+        }
+    }
+
+    /// `request` with its body charged here.
+    pub(crate) fn meter(&self, request: http::Request<Body>) -> http::Request<Body> {
+        let memory = self.clone();
+        request.map(|inner| Body::new(MeteredBody { inner, memory, framing: Framing::default(), charge: None, stall: None }))
+    }
+}
+
+/// Follows gRPC's message framing through data frames, which split messages anywhere.
+#[derive(Default)]
+struct Framing {
+    prefix: [u8; PREFIX],
+    /// The bytes of the message in progress that have arrived, its prefix included.
+    partial: usize,
+    /// The bytes of its body still to come, once its prefix is complete.
+    remaining: usize,
+}
+
+impl Framing {
+    /// Whether a message completed in `data`.
+    fn advance(&mut self, mut data: &[u8]) -> bool {
+        let mut completed = false;
+        while !data.is_empty() {
+            let taken = if self.partial < PREFIX {
+                let taken = data.len().min(PREFIX - self.partial);
+                self.prefix[self.partial..self.partial + taken].copy_from_slice(&data[..taken]);
+                if self.partial + taken == PREFIX {
+                    let [_, length @ ..] = self.prefix;
+                    self.remaining = u32::from_be_bytes(length) as usize;
+                }
+                taken
+            } else {
+                let taken = data.len().min(self.remaining);
+                self.remaining -= taken;
+                taken
+            };
+            self.partial = self.partial.saturating_add(taken);
+            data = &data[taken..];
+            if self.partial >= PREFIX && self.remaining == 0 {
+                self.partial = 0;
+                completed = true;
+            }
+        }
+        completed
+    }
+}
+
+struct MeteredBody {
+    inner: Body,
+    memory: RequestMemory,
+    framing: Framing,
+    /// What the decoder holds, and whether it is charged as a large message.
+    charge: Option<(bool, Arc<MemoryReservation>)>,
+    /// When the message in progress must have grown by [`SMALL`], and its size when that was set.
+    stall: Option<(Pin<Box<Sleep>>, usize)>,
+}
+
+impl MeteredBody {
+    fn hold(&mut self, bytes: usize) -> Result<(), Status> {
+        if bytes == 0 {
+            self.charge = None;
+            return Ok(());
+        }
+        let large = bytes > SMALL;
+        if let Some((was_large, charge)) = &mut self.charge && *was_large == large {
+            let charge = Arc::get_mut(charge).expect("a request body shares its charge with nobody");
+            return if bytes >= charge.bytes() { charge.grow_to(bytes) } else { charge.shrink_to(bytes) }.map_err(anomaly);
+        }
+        let memory = if large { &self.memory.large } else { &self.memory.small };
+        let charge = memory.reserve(bytes).map_err(anomaly)?;
+        self.charge = Some((large, charge));
+        Ok(())
+    }
+
+    fn stalled(&mut self, cx: &mut Context<'_>) -> bool {
+        let size = self.framing.partial;
+        if size == 0 { return false; }
+        let (deadline, _) = self.stall.get_or_insert_with(|| (Box::pin(tokio::time::sleep(STALL)), size));
+        deadline.as_mut().poll(cx).is_ready()
+    }
+
+    fn arrived(&mut self, data: &[u8]) -> Result<(), Status> {
+        let held = self.framing.partial.saturating_add(data.len());
+        self.hold(held)?;
+        let completed = self.framing.advance(data);
+        if completed || self.stall.as_ref().is_some_and(|(_, from)| self.framing.partial.saturating_sub(*from) >= SMALL) {
+            self.stall = None;
+        }
+        Ok(())
+    }
+}
+
+impl http_body::Body for MeteredBody {
+    type Data = Bytes;
+    type Error = Status;
+
+    fn poll_frame(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
+        let this = self.get_mut();
+        // The decoder asks for more only once it has taken every whole message it was given.
+        let partial = this.framing.partial;
+        if let Err(refused) = this.hold(partial) { return Poll::Ready(Some(Err(refused))); }
+        let polled = Pin::new(&mut this.inner).poll_frame(cx);
+        let frame = match polled {
+            Poll::Ready(Some(Ok(frame))) => frame,
+            Poll::Pending if this.stalled(cx) => {
+                return Poll::Ready(Some(Err(Status::deadline_exceeded("The request message stopped arriving"))));
+            }
+            other => return other,
+        };
+        if let Some(data) = frame.data_ref() && let Err(refused) = this.arrived(data) {
+            return Poll::Ready(Some(Err(refused)));
+        }
+        Poll::Ready(Some(Ok(frame)))
+    }
+
+    fn is_end_stream(&self) -> bool { self.inner.is_end_stream() }
+
+    fn size_hint(&self) -> SizeHint { self.inner.size_hint() }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+
+    use super::*;
+
+    /// Yields its frames, then waits forever.
+    struct Unfinished(VecDeque<Bytes>);
+
+    impl http_body::Body for Unfinished {
+        type Data = Bytes;
+        type Error = Status;
+
+        fn poll_frame(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
+            self.0.pop_front().map_or(Poll::Pending, |bytes| Poll::Ready(Some(Ok(Frame::data(bytes)))))
+        }
+    }
+
+    fn message(declared: u32, sent: usize) -> Vec<u8> {
+        let mut bytes = vec![0];
+        bytes.extend_from_slice(&declared.to_be_bytes());
+        bytes.resize(PREFIX + sent, 7);
+        bytes
+    }
+
+    fn metered(memory: &RequestMemory, frames: Vec<Vec<u8>>) -> Body {
+        let body = Body::new(Unfinished(frames.into_iter().map(Bytes::from).collect()));
+        memory.meter(http::Request::new(body)).into_body()
+    }
+
+    async fn next(body: &mut Body) -> Option<Result<Frame<Bytes>, Status>> {
+        std::future::poll_fn(|cx| Pin::new(&mut *body).poll_frame(cx)).await
+    }
+
+    #[test]
+    fn framing_follows_messages_split_and_joined_anywhere() {
+        let stream = [message(3, 3), message(0, 0), message(10, 10)].concat();
+        for width in 1..=stream.len() {
+            let mut framing = Framing::default();
+            let completing = stream.chunks(width).filter(|chunk| framing.advance(chunk)).count();
+            assert!((1..=3).contains(&completing), "{width}");
+            assert_eq!((framing.partial, framing.remaining), (0, 0), "{width}");
+        }
+        let mut framing = Framing::default();
+        assert!(framing.advance(&[message(3, 3), message(u32::MAX, 2)].concat()));
+        assert_eq!((framing.partial, framing.remaining), (PREFIX + 2, u32::MAX as usize - 2));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_message_is_charged_as_it_arrives_released_when_taken_and_refused_when_it_stalls() {
+        let node = MemoryBudget::new(1 << 24);
+        let memory = RequestMemory::admitted(&node);
+        // The second message declares 2 GiB and is charged for the bytes it sent.
+        let mut body = metered(&memory, vec![message(5, 5), message(1 << 31, 100)]);
+        assert!(next(&mut body).await.unwrap().is_ok());
+        assert_eq!(node.used_bytes(), PREFIX + 5);
+        assert!(next(&mut body).await.unwrap().is_ok());
+        assert_eq!(node.used_bytes(), PREFIX + 100);
+        assert_eq!(next(&mut body).await.unwrap().unwrap_err().code(), tonic::Code::DeadlineExceeded);
+        drop(body);
+        assert_eq!(node.used_bytes(), 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_between_messages_may_stay_silent() {
+        let memory = RequestMemory::admitted(&MemoryBudget::new(1 << 20));
+        let mut body = metered(&memory, vec![message(5, 5)]);
+        assert!(next(&mut body).await.unwrap().is_ok());
+        assert!(tokio::time::timeout(10 * STALL, next(&mut body)).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn unadmitted_messages_leave_memory_for_admitted_work_and_for_small_messages() {
+        let node = MemoryBudget::new(64 << 20);
+        let memory = RequestMemory::unadmitted(&node, 1 << 20);
+        let mut held = Vec::new();
+        let refused = loop {
+            let mut body = metered(&memory, vec![message(1 << 20, 1 << 19)]);
+            match next(&mut body).await.unwrap() {
+                Ok(_) => held.push(body),
+                Err(refused) => break refused,
+            }
+        };
+        assert_eq!(refused.code(), tonic::Code::ResourceExhausted);
+        assert!(node.used_bytes() <= node.limit_bytes() / 4);
+        let mut small = metered(&memory, vec![message(100, 100)]);
+        assert!(next(&mut small).await.unwrap().is_ok());
+    }
+}
