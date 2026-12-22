@@ -14,7 +14,7 @@ use rtdb_value::{
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey}};
 use rtdb_typed::{model::{Defined, TableName, ValidTime}, read::{AdapterRow, Admission, KeyIndex, OwnerSectionSource, ReadSections, PrimaryWalk, RowWindow, SectionSource, VectorRouting}};
 
-use super::{CarryBook, Event, MemoryDatabase, State, Table, visible_slices};
+use super::{CarryBook, Event, MemoryDatabase, State, Table, visible_slices, visible_slices_of};
 
 pub(super) struct MemorySections<'a> {
     pub(super) series_purpose: rtdb_typed::read::series::Purpose,
@@ -240,7 +240,7 @@ impl SectionSource for MemorySections<'_> {
         for range in ranges {
             let mut rows = Vec::new();
             for (_, history) in table.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| inside(&range, key)) {
-                for (valid, event) in visible_slices(history.iter().rev()) {
+                for (valid, event) in visible_slices_of(history) {
                     if let Some(row) = self.admit_row(table, event, valid, live_at, budget)? {
                         rows.push((event.version, row));
                     }
@@ -266,6 +266,19 @@ impl SectionSource for MemorySections<'_> {
             let ordered = std::iter::from_fn(|| if range.reverse { keys.next_back() } else { keys.next() });
             for (key, history) in ordered {
                 if walk.current().is_none() { return Ok(window); }
+                if !def.def.valid_time()
+                    && let Some(last) = history.last()
+                    && last.valid == ValidTime::ALWAYS
+                {
+                    window.admit_history(1, false)?;
+                    let mut live = false;
+                    if let Some(row) = self.admit_row(table, last, last.valid, live_at, budget)? {
+                        window.push(last.version, row)?;
+                        live = true;
+                    }
+                    walk.observe(key, live)?;
+                    continue;
+                }
                 // A read charges only the versions the window's closure keeps, however long the row's history.
                 let kept = table.window_versions(history, valid);
                 window.admit_history(kept.len(), def.def.valid_time())?;

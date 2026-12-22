@@ -4184,14 +4184,9 @@ fn partner_schema_identity(described: &Described, right_index: Option<&str>) -> 
         let index_def = described.def.index(index_name)?;
         return Some(index_projection_of(&described.def, index_def, &[])?.identity());
     }
-    let encoded = bincode::serialize(&(&described.def, &described.added, &described.uncovered_fields))
-        .ok()?;
-    Some(
-        Sha256::new_with_prefix(b"rtdb.maintained.partner-schema.v1\0")
-            .chain_update(encoded)
-            .finalize()
-            .into(),
-    )
+    let mut writer = crate::Sha256Writer::with_prefix(b"rtdb.maintained.partner-schema.v1\0");
+    bincode::serialize_into(&mut writer, &(&described.def, &described.added, &described.uncovered_fields)).ok()?;
+    Some(writer.finalize())
 }
 
 /// Helper to compute a partner schema identity directly from a [`TableDef`] when testing

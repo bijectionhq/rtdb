@@ -6301,7 +6301,7 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
     let history = &storage.rows[&rtdb_value::place::row_key(b"one", &[1])];
     assert!(matches!(history[1].operation, EventOperation::Erased));
     let mut prefix = history.clone();
-    Arc::make_mut(&mut prefix.slots).truncate(2);
+    prefix.truncate(2);
     assert!(storage.feed_before(&prefix, ValidTime::ALWAYS, &BTreeSet::new()).1);
 }
 
@@ -11060,4 +11060,84 @@ fn fork_snapshot_1000_forks_is_sub_millisecond_per_fork() {
     assert_ne!(retained_forks[0].cut(), db.cut());
     assert_eq!(retained_forks[1].cut(), db.cut());
     assert!(mean_us < 500.0, "expected mean < 500 us/fork, got {mean_us:.2} us/fork");
+}
+
+#[test]
+fn streaming_submit_fingerprint_matches_bincode_serialize() {
+    let db = MemoryDatabase::create([1; 16], [9; 32]);
+    let request = Submit {
+        fence_lineage: None,
+        database_id: LogId::of(DatabaseId(db.id)).bytes(),
+        retry_key: perpetual_key(1),
+        guards: Vec::new(),
+        alternative: None,
+        within: None,
+        ops: vec![definition(), put(1, &"x".repeat(1200), b"unit/one")],
+    };
+    let encoded = bincode::serialize(&request).unwrap();
+    let expected_none: Digest = Sha256::new_with_prefix(b"rtdb.memory/typed-submit/v2\0")
+        .chain_update([0; 9])
+        .chain_update(&encoded)
+        .finalize()
+        .into();
+    assert_eq!(fingerprint(&request, None).unwrap(), expected_none);
+    let expected_cover: Digest = Sha256::new_with_prefix(b"rtdb.memory/custody-edep/v1\0")
+        .chain_update(expected_none)
+        .chain_update(42u64.to_be_bytes())
+        .finalize()
+        .into();
+    assert_eq!(fingerprint(&request, Some(42)).unwrap(), expected_cover);
+}
+
+#[test]
+fn event_list_single_and_multi_slot_fast_paths_match_full_iteration() {
+    let make_event = |at: u64, valid: ValidTime| Event {
+        version: VersionId { iid: [at as u8; 16], system_from: at as i64, version: at, ordinal: 0 },
+        at,
+        owner: [1; 16],
+        valid,
+        operation: EventOperation::Delete(BTreeSet::new()),
+    };
+
+    let mut list = EventList::default();
+    assert_eq!(list.len(), 0);
+    assert!(list.last().is_none());
+    assert_eq!(list.iter().len(), 0);
+    assert_eq!(visible_slices_of(&list).count(), 0);
+
+    list.push(make_event(1, ValidTime { from: 10, to: Some(20) }));
+    assert_eq!(list.len(), 1);
+    assert_eq!(list.last().unwrap().at, 1);
+    assert_eq!(list[0].at, 1);
+    assert_eq!(list.iter().map(|e| e.at).collect::<Vec<_>>(), vec![1]);
+    assert_eq!(list.iter().rev().map(|e| e.at).collect::<Vec<_>>(), vec![1]);
+    assert_eq!(
+        visible_slices_of(&list).map(|(v, e)| (v, e.at)).collect::<Vec<_>>(),
+        visible_slices(list.iter().rev()).map(|(v, e)| (v, e.at)).collect::<Vec<_>>(),
+    );
+    assert_eq!(list.at(15).map(|e| e.at), Some(1));
+    assert_eq!(list.at(25).map(|e| e.at), None);
+
+    let single_snapshot = list.clone();
+    list.push(make_event(2, ValidTime { from: 15, to: Some(30) }));
+    assert_eq!(list.len(), 2);
+    assert!(!single_snapshot.ptr_eq(&list));
+    assert!(std::ptr::eq(&single_snapshot[0], &list[0]));
+    assert_eq!(list.iter().map(|e| e.at).collect::<Vec<_>>(), vec![1, 2]);
+    assert_eq!(list.iter().rev().map(|e| e.at).collect::<Vec<_>>(), vec![2, 1]);
+    assert_eq!(
+        visible_slices_of(&list).map(|(v, e)| (v, e.at)).collect::<Vec<_>>(),
+        visible_slices(list.iter().rev()).map(|(v, e)| (v, e.at)).collect::<Vec<_>>(),
+    );
+    assert_eq!(list.at(12).map(|e| e.at), Some(1));
+    assert_eq!(list.at(20).map(|e| e.at), Some(2));
+
+    list.push(make_event(3, ValidTime::ALWAYS));
+    assert_eq!(list.len(), 3);
+    assert_eq!(
+        visible_slices_of(&list).map(|(v, e)| (v, e.at)).collect::<Vec<_>>(),
+        visible_slices(list.iter().rev()).map(|(v, e)| (v, e.at)).collect::<Vec<_>>(),
+    );
+    assert_eq!(list.at(12).map(|e| e.at), Some(3));
+    assert_eq!(list.at(i64::MAX).map(|e| e.at), Some(3));
 }

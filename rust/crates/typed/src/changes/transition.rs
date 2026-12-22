@@ -3,13 +3,12 @@
 //! The digest detects a misrouted delivery inside an authenticated feed.
 //! It does not authenticate a peer or replace the feed's coverage and authority checks.
 
-use std::{borrow::Borrow, io::Write};
+use std::borrow::Borrow;
 
 use rtdb_value::coord::Cut;
-use sha2::{Digest, Sha256};
 
 use super::{ChangeAction, RowChange};
-use crate::{filter::ValidSelect, interest::{ChangeProjection, Selection}, model::{Row, TableDef, ValidTime, Value}};
+use crate::{Sha256Writer, filter::ValidSelect, interest::{ChangeProjection, Selection}, model::{Row, TableDef, ValidTime, Value}};
 
 /// Zero certifies no matching predecessor, one binds the delivered predecessor.
 /// Absence of the entire value leaves history unknown.
@@ -19,21 +18,8 @@ pub struct ChangeTransition {
     pub matched: u32,
 }
 
-struct Sink(Sha256);
-
-impl Write for Sink {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.update(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
-}
-
-impl Sink {
-    fn append(&mut self, value: impl serde::Serialize) {
-        bincode::serialize_into(self, &value).expect("typed transition fields serialize into a digest");
-    }
+fn append_digest(sink: &mut Sha256Writer, value: impl serde::Serialize) {
+    bincode::serialize_into(sink, &value).expect("typed transition fields serialize into a digest");
 }
 
 /// Hash the address and ordered cells of an admitted clear, atemporal image without copying them.
@@ -41,10 +27,10 @@ impl Sink {
 pub fn transition_columns<'a>(
     place: &[u8], id: &[u8], columns: impl ExactSizeIterator<Item = (&'a str, &'a Value)>,
 ) -> [u8; 32] {
-    let mut sink = Sink(Sha256::new_with_prefix(b"rtdb.changes.image/v1\0"));
-    sink.append((place, id, columns.len() as u64));
-    for cell in columns { sink.append(cell); }
-    sink.0.finalize().into()
+    let mut sink = Sha256Writer::with_prefix(b"rtdb.changes.image/v1\0");
+    append_digest(&mut sink, (place, id, columns.len() as u64));
+    for cell in columns { append_digest(&mut sink, cell); }
+    sink.finalize()
 }
 
 /// Selected nulls remain distinct from omitted columns.
@@ -59,11 +45,11 @@ pub fn transition_binding(
 ) -> [u8; 32] {
     let normalized = selection.filter.as_ref().filter(|filter| filter.contains_place_set())
         .and_then(|_| selection.literal_union());
-    let mut sink = Sink(Sha256::new_with_prefix(b"rtdb.changes.transition/v1\0"));
-    sink.append((
+    let mut sink = Sha256Writer::with_prefix(b"rtdb.changes.transition/v1\0");
+    append_digest(&mut sink, (
         normalized.as_ref().unwrap_or(selection), valid, commit, interest, event_key, place, id, prior, put,
     ));
-    sink.0.finalize().into()
+    sink.finalize()
 }
 
 // Arrow represents an absent struct member and a null member identically.

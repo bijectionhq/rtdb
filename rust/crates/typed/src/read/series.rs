@@ -263,7 +263,7 @@ pub fn select<S: Seek>(
                         erasure.add_units(&row, budget)?;
                         if point && let Some(hash) = &mut digest {
                             budget.charge(bytes)?;
-                            hash.update(bincode::serialize(&(version.0, &row)).map_err(|_| invalid_predicate("Invalid series row"))?);
+                            bincode::serialize_into(&mut *hash, &(version.0, &row)).map_err(|_| invalid_predicate("Invalid series row"))?;
                             budget.release(bytes);
                         }
                         if deliver {
@@ -339,7 +339,9 @@ impl Selection {
         let Shape::InstantSeries { ids, prefix, after, .. } = &query.shape else { unreachable!() };
         let binding = ("rtdb.instant.cursor/v2", &query.predicate, ids, prefix, &query.staged, cut.cut.basis.database_id(),
             cut.cut.basis.position(), cut.cut.system_time.0, cut.scope, cut.erasures, cut.incarnation);
-        let context = Sha256::digest(bincode::serialize(&binding).map_err(|_| cursor_error())?).to_vec();
+        let mut writer = crate::Sha256Writer::new(Sha256::new());
+        bincode::serialize_into(&mut writer, &binding).map_err(|_| cursor_error())?;
+        let context = writer.finalize().to_vec();
         if after.as_ref().is_some_and(|key| key.0.first() != Some(&Value::Binary(context.clone()))) {
             return Err(cursor_error());
         }

@@ -380,39 +380,64 @@ impl Projection {
     /// The entries of one row version: a deterministic function of the version, the projection and, for a vector
     /// index, the router generation in force. No I/O, no clock.
     pub fn derive(&self, row: &dyn RowImage, routing: &dyn VectorRouting) -> Derived {
+        if let Kind::Ordered(ordered) = &self.kind
+            && !matches!(ordered, Ordered::TotalClearance { .. })
+        {
+            let mut key = Vec::with_capacity(
+                row.place().len().saturating_add(row.id().len()).saturating_add(32),
+            );
+            ordered_bytes(row.place(), &mut key);
+            for partition in &self.partitions {
+                if !row.append_ordered_field(partition, &mut key) { return Derived::default(); }
+            }
+            for column in ordered.columns() {
+                let appended = match ordered {
+                    Ordered::Total { .. } | Ordered::KeptTotal { .. } | Ordered::ExpiryFoldedTotal { .. } =>
+                        retained_field(&row.field(column), &mut key),
+                    Ordered::Rows { .. } | Ordered::SlicedRows { .. } | Ordered::SqlRows { .. } =>
+                        row.append_ordered_field(column, &mut key),
+                    Ordered::TotalClearance { .. } => unreachable!("clearance handled below"),
+                };
+                if !appended { return Derived::default(); }
+            }
+            key.reserve(row.id().len().saturating_add(2));
+            ordered_bytes(row.id(), &mut key);
+            let filters = self.filter_payload(row);
+            return Derived { entries: vec![(key, filters, self.contribution(row, 0))] };
+        }
         let Some(prefix) = self.prefix(row) else { return Derived::default() };
         let filters = self.filter_payload(row);
-        let mut id = Vec::new();
+        let mut id = Vec::with_capacity(row.id().len().saturating_add(2));
         ordered_bytes(row.id(), &mut id);
-        let keyed = |body: &[u8]| [prefix.as_slice(), body, id.as_slice()].concat();
+        let keyed = |body: &[u8]| {
+            let mut out = Vec::with_capacity(prefix.len() + body.len() + id.len());
+            out.extend_from_slice(&prefix);
+            out.extend_from_slice(body);
+            out.extend_from_slice(&id);
+            out
+        };
         let mut entries = Vec::new();
         match &self.kind {
             Kind::Ordered(Ordered::TotalClearance { scope, column }) => {
                 return crate::total::clearance_entries(row, scope, column);
             }
-            Kind::Ordered(ordered) => {
-                let mut body = Vec::new();
-                for column in ordered.columns() {
-                    let appended = match ordered {
-                        Ordered::Total { .. } | Ordered::KeptTotal { .. } | Ordered::ExpiryFoldedTotal { .. } =>
-                            retained_field(&row.field(column), &mut body),
-                        Ordered::Rows { .. } | Ordered::SlicedRows { .. } | Ordered::SqlRows { .. } =>
-                            row.append_ordered_field(column, &mut body),
-                        Ordered::TotalClearance { .. } => unreachable!("clearance has its own entries"),
-                    };
-                    if !appended { return Derived::default(); }
-                }
-                entries.push((keyed(&body), filters, self.contribution(row, 0)));
-            }
+            Kind::Ordered(_) => unreachable!("ordered projections returned above"),
             Kind::Text { column, analyzer } | Kind::SqlText { column, analyzer } => {
                 let text = match row.field(column) { FieldValue::Utf8(text) => text, _ => "" };
                 let (length, frequencies) = analyze_document(*analyzer, text);
+                entries.reserve(1 + frequencies.len());
                 entries.push((keyed(&[TEXT_DOCUMENT]), filters.clone(), self.contribution(row, i64::from(length))));
                 for (term, frequency) in frequencies {
-                    let mut body = vec![TEXT_TERM];
-                    ordered_bytes(term.as_bytes(), &mut body);
-                    let payload = [filters.as_slice(), &frequency.to_be_bytes(), &length.to_be_bytes()].concat();
-                    entries.push((keyed(&body), payload, Summary { rows: 1, length: i64::from(frequency), sums: vec![0; self.sums.len()] }));
+                    let mut key = Vec::with_capacity(prefix.len() + 1 + term.len().saturating_add(2) + id.len());
+                    key.extend_from_slice(&prefix);
+                    key.push(TEXT_TERM);
+                    ordered_bytes(term.as_bytes(), &mut key);
+                    key.extend_from_slice(&id);
+                    let mut payload = Vec::with_capacity(filters.len() + 8);
+                    payload.extend_from_slice(&filters);
+                    payload.extend_from_slice(&frequency.to_be_bytes());
+                    payload.extend_from_slice(&length.to_be_bytes());
+                    entries.push((key, payload, Summary { rows: 1, length: i64::from(frequency), sums: vec![0; self.sums.len()] }));
                 }
             }
             Kind::Spatial { column, .. } => {

@@ -57,6 +57,7 @@ pub(crate) fn clearance_entries(row: &dyn RowImage, columns: &[String], column: 
     row.append_unit_digests(&mut payload);
     let entry = |token| {
         let mut key = clearance_prefix(&scope, token);
+        key.reserve(row.place().len().saturating_add(row.id().len()).saturating_add(4));
         ordered_bytes(row.place(), &mut key);
         ordered_bytes(row.id(), &mut key);
         (key, payload.clone(), Summary { rows: 1, length: 0, sums: Vec::new() })

@@ -12,7 +12,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::{coord::{Cut, TimedCut}, error};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 mod aggregate;
 pub mod equijoin;
@@ -605,10 +604,10 @@ impl Query {
 
     fn ranked_digest(&self, cut: TimedCut, project: &Projection, limit: u32, probe: impl Serialize) -> [u8; 32] {
         // The probe can include every staged overlay of a fusion.
-        let mut digest = Sha256::new_with_prefix(b"rtdb/ranked-cursor/v1\0");
-        bincode::serialize_into(&mut digest, &(cut.basis, cut.system_time.0, &self.predicate, &self.staged, project, limit, probe))
+        let mut writer = crate::Sha256Writer::with_prefix(b"rtdb/ranked-cursor/v1\0");
+        bincode::serialize_into(&mut writer, &(cut.basis, cut.system_time.0, &self.predicate, &self.staged, project, limit, probe))
             .expect("a typed query has a fixed serialization");
-        digest.finalize().into()
+        writer.finalize()
     }
 
     pub fn vector_rank<'q, R: Clone>(

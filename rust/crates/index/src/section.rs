@@ -16,7 +16,7 @@ use std::{
 };
 
 use arrow_buffer::i256;
-use rtdb_value::index_key::{KeyRange, split_ordered_place};
+use rtdb_value::index_key::{KeyRange, skip_ordered_place};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use sha2::{Digest, Sha256};
 
@@ -160,7 +160,7 @@ impl ContributorDigest {
 
     pub fn signed(entry: &SignedEntry) -> Self {
         if entry.summary.rows == 0 { return Self::default(); }
-        let place = split_ordered_place(&entry.key).map_or(entry.key.as_slice(), |(_, rest)| {
+        let place = skip_ordered_place(&entry.key).map_or(entry.key.as_slice(), |rest| {
             &entry.key[..entry.key.len() - rest.len()]
         });
         let mut digest = Sha256::new_with_prefix(b"rtdb.index/count-contributor/v1\0");
@@ -922,7 +922,7 @@ impl BlockFrame {
             return true;
         }
         self.remaining = 0;
-        if let Some((_, rest)) = split_ordered_place(key) {
+        if let Some(rest) = skip_ordered_place(key) {
             self.place = key[..key.len() - rest.len()].to_vec();
             self.remaining = 31;
         }

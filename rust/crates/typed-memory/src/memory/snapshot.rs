@@ -319,7 +319,7 @@ fn encode_entry(entry: &Entry, out: &mut Vec<u8>) -> Result<()> {
 /// Keep every winning slice, including tombstones. Place census also observes the first
 /// and last assertion for each independently erasable set of postings at a row.
 fn materialized_events(events: &EventList) -> Vec<&Event> {
-    let mut keep: BTreeSet<_> = visible_slices(events.iter().rev()).map(|(_, event)| event.version).collect();
+    let mut keep: BTreeSet<_> = visible_slices_of(events).map(|(_, event)| event.version).collect();
     let mut extents = BTreeMap::new();
     let mut deletes = BTreeSet::new();
     for event in events {

@@ -21,11 +21,11 @@ pub trait ProjectableImage {
 /// The storage key of the row an ordered index entry over `arity` columns names: its place, then after the values, its
 /// ordered id.
 pub fn entry_row(entry: &[u8], arity: usize) -> Option<Vec<u8>> {
-    let (place, mut rest) = rtdb_value::index_key::split_ordered_place(entry)?;
+    let (place, mut rest) = rtdb_value::index_key::split_ordered_place_cow(entry)?;
     for _ in 0..arity {
         rest = rtdb_value::index_key::skip_ordered_field(rest)?;
     }
-    let (id, trailing) = rtdb_value::index_key::split_ordered_place(rest)?;
+    let (id, trailing) = rtdb_value::index_key::split_ordered_place_cow(rest)?;
     (trailing.is_empty() && !id.is_empty()).then(|| rtdb_value::place::row_key(&place, &id))
 }
 

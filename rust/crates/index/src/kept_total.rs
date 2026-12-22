@@ -72,7 +72,7 @@ pub struct KeptGroup {
 
 impl KeptGroup {
     pub fn new(key: Vec<u8>, sums: Vec<i128>) -> Option<Self> {
-        let (_, mut group) = rtdb_value::index_key::split_ordered_place(&key)?;
+        let mut group = rtdb_value::index_key::skip_ordered_place(&key)?;
         if group.is_empty() && sums.is_empty() { return None; }
         while !group.is_empty() { group = rtdb_value::index_key::skip_ordered_field(group)?; }
         Some(Self { key, sums })

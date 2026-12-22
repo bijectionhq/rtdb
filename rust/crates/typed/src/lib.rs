@@ -41,6 +41,83 @@ pub mod purge;
 pub mod changes;
 pub mod count_contributors;
 
+/// Stack-buffered `std::io::Write` adapter over `sha2::Sha256` so bincode can stream
+/// directly into a digest in one serialization pass without heap allocation.
+pub(crate) struct Sha256Writer {
+    digest: sha2::Sha256,
+    buf: [u8; 512],
+    len: usize,
+}
+
+impl Sha256Writer {
+    #[inline]
+    pub(crate) fn new(digest: sha2::Sha256) -> Self {
+        Self { digest, buf: [0; 512], len: 0 }
+    }
+
+    #[inline]
+    pub(crate) fn with_prefix(prefix: &[u8]) -> Self {
+        use sha2::Digest as _;
+        Self::new(sha2::Sha256::new_with_prefix(prefix))
+    }
+
+    #[inline]
+    pub(crate) fn update(&mut self, bytes: &[u8]) {
+        use std::io::Write as _;
+        let _ = self.write_all(bytes);
+    }
+
+    #[inline]
+    pub(crate) fn finish_digest(mut self) -> sha2::Sha256 {
+        use sha2::Digest as _;
+        if self.len != 0 {
+            self.digest.update(&self.buf[..self.len]);
+            self.len = 0;
+        }
+        self.digest
+    }
+
+    #[inline]
+    pub(crate) fn finalize(self) -> [u8; 32] {
+        use sha2::Digest as _;
+        self.finish_digest().finalize().into()
+    }
+}
+
+impl std::io::Write for Sha256Writer {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        use sha2::Digest as _;
+        let avail = self.buf.len() - self.len;
+        if bytes.len() <= avail {
+            self.buf[self.len..self.len + bytes.len()].copy_from_slice(bytes);
+            self.len += bytes.len();
+        } else {
+            if self.len != 0 {
+                self.digest.update(&self.buf[..self.len]);
+                self.len = 0;
+            }
+            if bytes.len() >= self.buf.len() {
+                self.digest.update(bytes);
+            } else {
+                self.buf[..bytes.len()].copy_from_slice(bytes);
+                self.len = bytes.len();
+            }
+        }
+        Ok(bytes.len())
+    }
+
+    #[inline]
+    fn flush(&mut self) -> std::io::Result<()> {
+        use sha2::Digest as _;
+        if self.len != 0 {
+            self.digest.update(&self.buf[..self.len]);
+            self.len = 0;
+        }
+        Ok(())
+    }
+}
+
 impl instant::Sample {
     /// Each attachment independently closes the whole sample, including at historical cuts.
     pub fn is_erased(&self, mut closed: impl FnMut(&rtdb_value::unit_digest::UnitDigest) -> bool) -> bool {

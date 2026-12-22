@@ -44,6 +44,20 @@ struct RecordedBody {
     erasure: AnswerErasure,
 }
 
+#[derive(Serialize)]
+struct RecordedBodyRef<'a> {
+    witness: &'a WitnessEvidence<WitnessSelection, SummaryWitness>,
+    recipe: Digest,
+    digest: Digest,
+    spans_places: bool,
+    erasure: &'a AnswerErasure,
+}
+
+fn witness_reads_held_images(witness: &WitnessEvidence<WitnessSelection, SummaryWitness>) -> bool {
+    witness.selection().table.is_legal_hold()
+        || witness.footprint().memberships().any(|membership| membership.section.table.is_legal_hold())
+}
+
 impl RecordedBody {
     fn open(handle: AnswerHandle, body: &[u8]) -> Result<(Self, RecordedKind)> {
         if AnswerHandle::from_body(handle.position, body) != handle {
@@ -57,8 +71,7 @@ impl RecordedBody {
     }
 
     fn reads_held_images(&self) -> bool {
-        self.witness.selection().table.is_legal_hold()
-            || self.witness.footprint().memberships().any(|membership| membership.section.table.is_legal_hold())
+        witness_reads_held_images(&self.witness)
     }
 }
 
@@ -159,17 +172,58 @@ pub fn recipe_digest(recipe: &[u8]) -> Digest {
 /// A ranked resume without its physical origin: score, spatial cell, id and place.
 type LogicalPosition<'a> = (F64, u64, &'a [u8], &'a [u8]);
 
+struct ProjectedColumns<'a>(&'a BTreeMap<String, crate::model::Value>);
+
+impl Serialize for ProjectedColumns<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let len = self.0.values().filter(|value| !value.is_null()).count();
+        let mut map = serializer.serialize_map(Some(len))?;
+        for (name, value) in self.0 {
+            if !value.is_null() {
+                map.serialize_entry(name, value)?;
+            }
+        }
+        map.end()
+    }
+}
+
+/// Borrows a [`Row`] while omitting null columns during serialization, matching an owned null-stripped [`Row`] bit-for-bit without cloning.
+#[derive(Serialize)]
+struct ProjectedRow<'a> {
+    id: &'a Vec<u8>,
+    place: &'a Vec<u8>,
+    units: &'a BTreeSet<Vec<u8>>,
+    valid: crate::model::ValidTime,
+    expires: Option<i64>,
+    columns: ProjectedColumns<'a>,
+}
+
+impl<'a> ProjectedRow<'a> {
+    #[inline]
+    fn new(row: &'a Row) -> Self {
+        Self {
+            id: &row.id,
+            place: &row.place,
+            units: &row.units,
+            valid: row.valid,
+            expires: row.expires,
+            columns: ProjectedColumns(&row.columns),
+        }
+    }
+}
+
 #[derive(Serialize)]
 enum AnswerValue<'a> {
-    Rows { rows: Vec<Row>, resume: &'a Option<Keyset> },
+    Rows { rows: Vec<ProjectedRow<'a>>, resume: &'a Option<Keyset> },
     Count(u64),
     Groups(Cow<'a, [Group]>),
     Total { count: u64, sums: &'a [i128] },
-    Spatial { rows: Vec<(Row, F64)>, resume: Option<LogicalPosition<'a>> },
-    SectionRows { rows: Vec<Row>, position: &'a SectionPosition },
-    Vector { rows: Vec<(Row, F64)>, resume: Option<LogicalPosition<'a>>, served: VectorReport },
+    Spatial { rows: Vec<(ProjectedRow<'a>, F64)>, resume: Option<LogicalPosition<'a>> },
+    SectionRows { rows: Vec<ProjectedRow<'a>>, position: &'a SectionPosition },
+    Vector { rows: Vec<(ProjectedRow<'a>, F64)>, resume: Option<LogicalPosition<'a>>, served: VectorReport },
     AggregatePage { fragment: &'a AggregateFragment, position: Option<&'a SectionPosition> },
-    Fused { rows: Vec<(&'a TableName, Row, F64, &'a [Option<u32>])>,
+    Fused { rows: Vec<(&'a TableName, ProjectedRow<'a>, F64, &'a [Option<u32>])>,
         resume: Option<&'a crate::query::RankedPosition>, served: Vec<Option<VectorReport>>, truncated: &'a [bool] },
 }
 
@@ -399,8 +453,8 @@ impl RecordedAnswer {
         let footprint = self.witness.footprint();
         let destinations = footprint.membership_destinations();
         let ranges = footprint.ordered_ranges(section).filter(|range| {
-            rtdb_value::index_key::split_ordered_place(&range.0).is_some_and(|(place, _)| {
-                destinations.as_ref().map_or_else(|| predicate.admits_place(&place), |places| places.contains(&place))
+            rtdb_value::index_key::split_ordered_place_cow(&range.0).is_some_and(|(place, _)| {
+                destinations.as_ref().map_or_else(|| predicate.admits_place(&place), |places| places.contains(place.as_ref()))
             })
         }).filter_map(|range| minimum.contributor_range(range).transpose()).collect::<Result<Vec<_>>>()?;
         let temporal = crate::index_projection::ordered_slices(&defined.def).then_some((predicate.valid, cut.system_time.0));
@@ -442,8 +496,9 @@ impl RecordedAnswer {
         if !predicate.families.is_empty() {
             let ranges = predicate.families.iter().map(|family| seek::family_entries(family)).collect();
             let keys = source.keys(KeyIndex::Places, &predicate.table, ranges, None, budget).await?;
-            places.extend(keys.into_iter().filter_map(|key| rtdb_value::index_key::split_ordered_place(&key)
-                .map(|(place, _)| place)).filter(|place| predicate.admits_place(place)));
+            places.extend(keys.into_iter().filter_map(|key| rtdb_value::index_key::split_ordered_place_cow(&key)
+                .filter(|(place, _)| predicate.admits_place(place))
+                .map(|(place, _)| place.into_owned())));
         }
         Ok(places)
     }
@@ -562,20 +617,23 @@ impl RecordedAnswer {
             if examined == SECTION_PAGE_WORK {
                 let (suffix, place) = previous.expect("a section page examines at least one candidate");
                 let position = SectionPosition::Rows { suffix, place };
-                return value_digest(&AnswerValue::SectionRows { rows: page, position: &position });
+                let rows = page.iter().map(ProjectedRow::new).collect();
+                return value_digest(&AnswerValue::SectionRows { rows, position: &position });
             }
             for (_, row) in group {
                 if plan.matches_candidate(&self.query.predicate, order, after.as_ref(), row) {
                     if page.len() == limit {
-                        return value_digest(&AnswerValue::Rows { rows: page, resume: &resume });
+                        let rows = page.iter().map(ProjectedRow::new).collect();
+                        return value_digest(&AnswerValue::Rows { rows, resume: &resume });
                     }
                     resume = Some(Keyset::of_page(order, row, self.spans_places, def.valid_time()));
-                    page.push(projected(&project.apply(Row::clone(row))));
+                    page.push(project.apply(Row::clone(row)));
                 }
             }
             previous = Some((group[0].0.clone(), group[0].1.place.clone()));
         }
-        value_digest(&AnswerValue::Rows { rows: page, resume: &None })
+        let rows = page.iter().map(ProjectedRow::new).collect();
+        value_digest(&AnswerValue::Rows { rows, resume: &None })
     }
 
     fn agrees_spatial<'a>(
@@ -671,20 +729,25 @@ impl RecordedAnswer {
     pub fn record_parts(&self) -> Result<(AnswerHandle, Vec<u8>, Vec<u8>)> {
         let operands = (self.query.predicate.filter.as_ref(), &self.query.shape, &self.query.staged, &self.query.section_after);
         let recipe = if let Some(summary) = &self.live_summary {
-            let mut recipe = LIVE_AGGREGATE_RECIPE.to_vec();
+            let mut recipe = Vec::with_capacity(256);
+            recipe.extend_from_slice(LIVE_AGGREGATE_RECIPE);
             witness_encoding().with_limit((AnswerRecipeToken::MAX_BYTES - LIVE_AGGREGATE_RECIPE.len()) as u64)
                 .serialize_into(&mut recipe, &(operands, summary)).map_err(|_| AnswerReadToken::invalid())?;
             recipe
         } else {
-            let mut recipe = RECIPE_ENCODING.to_vec();
+            let mut recipe = Vec::with_capacity(256);
+            recipe.extend_from_slice(RECIPE_ENCODING);
             witness_encoding().with_limit((AnswerRecipeToken::MAX_BYTES - RECIPE_ENCODING.len()) as u64)
                 .serialize_into(&mut recipe, &operands).map_err(|_| AnswerReadToken::invalid())?;
             recipe
         };
-        let held = RecordedBody {
-            witness: self.witness.clone(), recipe: recipe_digest(&recipe), digest: self.digest, spans_places: self.spans_places, erasure: self.erasure.clone(),
+        let held = RecordedBodyRef {
+            witness: &self.witness, recipe: recipe_digest(&recipe), digest: self.digest, spans_places: self.spans_places, erasure: &self.erasure,
         };
-        let mut bytes = if held.reads_held_images() { HELD_ERASURE_PREMISE.to_vec() } else { Vec::new() };
+        let mut bytes = Vec::with_capacity(512);
+        if witness_reads_held_images(&self.witness) {
+            bytes.extend_from_slice(HELD_ERASURE_PREMISE);
+        }
         bytes.extend_from_slice(if self.aggregate_page { AGGREGATE_PAGE_ENCODING }
             else if self.live_summary.is_some() { LIVE_AGGREGATE_ENCODING }
             else { HELD_ENCODING });
@@ -814,11 +877,11 @@ fn vector_report(served: crate::query::VectorServed) -> VectorReport {
 fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
     let value = match answer {
         Answer::Rows { rows, resume } => AnswerValue::Rows {
-            rows: rows.iter().map(|(row, _)| projected(row)).collect(),
+            rows: rows.iter().map(|(row, _)| ProjectedRow::new(row)).collect(),
             resume,
         },
         Answer::SectionRows { rows, resume } => AnswerValue::SectionRows {
-            rows: rows.iter().map(|(row, _)| projected(row)).collect(),
+            rows: rows.iter().map(|(row, _)| ProjectedRow::new(row)).collect(),
             position: &resume.position,
         },
         Answer::Count(count) => AnswerValue::Count(*count),
@@ -828,15 +891,15 @@ fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
         },
         Answer::Total { count, sums } => AnswerValue::Total { count: *count, sums },
         Answer::Ranked(page) => AnswerValue::Spatial {
-            rows: page.rows.iter().map(|((row, _), score)| (projected(row), *score)).collect(),
+            rows: page.rows.iter().map(|((row, _), score)| (ProjectedRow::new(row), *score)).collect(),
             resume: logical_rank_resume(page),
         },
         Answer::Nearest { page, served } => AnswerValue::Vector {
-            rows: page.rows.iter().map(|((row, _), score)| (projected(row), *score)).collect(),
+            rows: page.rows.iter().map(|((row, _), score)| (ProjectedRow::new(row), *score)).collect(),
             resume: logical_rank_resume(page), served: vector_report(*served),
         },
         Answer::Fused { page, served, truncated, .. } => AnswerValue::Fused {
-            rows: page.rows.iter().map(|(hit, score)| (&hit.table, projected(&hit.row.0), *score, hit.ranks.as_slice())).collect(),
+            rows: page.rows.iter().map(|(hit, score)| (&hit.table, ProjectedRow::new(&hit.row.0), *score, hit.ranks.as_slice())).collect(),
             resume: page.resume.as_ref().map(|cursor| &cursor.position),
             served: served.iter().map(|served| served.map(vector_report)).collect(),
             truncated,
@@ -853,15 +916,10 @@ fn logical_rank_resume<R>(page: &RankedPage<R>) -> Option<LogicalPosition<'_>> {
     })
 }
 
-fn projected(row: &Row) -> Row {
-    let mut row = row.clone();
-    row.columns.retain(|_, value| !value.is_null());
-    row
-}
-
 fn value_digest(value: &AnswerValue<'_>) -> Result<Digest> {
-    let bytes = witness_encoding().serialize(value).map_err(|_| AnswerReadToken::invalid())?;
-    Ok(Sha256::new_with_prefix(b"rtdb.typed.answer/v1\0").chain_update(bytes).finalize().into())
+    let mut writer = crate::Sha256Writer::with_prefix(b"rtdb.typed.answer/v1\0");
+    witness_encoding().serialize_into(&mut writer, value).map_err(|_| AnswerReadToken::invalid())?;
+    Ok(writer.finalize())
 }
 
 #[cfg(test)]
@@ -982,5 +1040,44 @@ mod tests {
             assert!(RecordedAnswer::is_recorded_body(&body));
             assert!(RecordedAnswer::recorded_erasure_for_purge(&body).is_err());
         }
+    }
+
+    #[test]
+    fn projected_row_and_streaming_digest_match_owned_bincode_encoding() {
+        use crate::model::{ValidTime, Value};
+
+        let row = Row {
+            id: b"row-1".to_vec(),
+            place: b"tenant-a".to_vec(),
+            units: [b"u1".to_vec(), b"u2".to_vec()].into(),
+            valid: ValidTime { from: 10, to: Some(20) },
+            expires: Some(99),
+            columns: BTreeMap::from([
+                ("a".into(), Value::Int64(42)),
+                ("b".into(), Value::Null),
+                ("c".into(), Value::Utf8("hello".into())),
+            ]),
+        };
+        let mut owned = row.clone();
+        owned.columns.retain(|_, value| !value.is_null());
+        assert_eq!(
+            witness_encoding().serialize(&ProjectedRow::new(&row)).unwrap(),
+            witness_encoding().serialize(&owned).unwrap(),
+        );
+
+        #[derive(Serialize)]
+        enum OwnedAnswerValue<'a> {
+            Rows { rows: Vec<Row>, resume: &'a Option<Keyset> },
+        }
+        let resume = Some(Keyset(vec![Value::Id(b"row-1".to_vec())]));
+        let owned_bytes = witness_encoding()
+            .serialize(&OwnedAnswerValue::Rows { rows: vec![owned], resume: &resume })
+            .unwrap();
+        let expected: Digest = Sha256::new_with_prefix(b"rtdb.typed.answer/v1\0")
+            .chain_update(owned_bytes)
+            .finalize()
+            .into();
+        let actual = digest(&Answer::Rows { rows: vec![(row, ())], resume }).unwrap().unwrap();
+        assert_eq!(actual, expected);
     }
 }

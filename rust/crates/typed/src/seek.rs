@@ -34,7 +34,8 @@
 use std::collections::BTreeSet;
 
 use rtdb_value::index_key::{
-    KeyRange, ordered_bytes, ordered_field, ordered_instant, ordered_place, skip_ordered_place, split_ordered_place, successor,
+    KeyRange, ordered_bytes, ordered_field, ordered_instant, ordered_place, skip_ordered_place, split_ordered_place,
+    split_ordered_place_cow, successor,
 };
 use rtdb_value::place::{family_of, row_key, split_key};
 use rtdb_value::id::TableRef;
@@ -78,7 +79,7 @@ pub fn posting_place<'a>(table: &TableRef, key: &'a [u8]) -> Option<std::borrow:
 
     let (_, suffix) = table.table.rsplit_once('$')?;
     match suffix {
-        "places" | "expires" | "changes" => split_ordered_place(key).map(|(place, _)| Cow::Owned(place)),
+        "places" | "expires" | "changes" => split_ordered_place_cow(key).map(|(place, _)| place),
         "units" => split_key(key.get(DIGEST_BYTES..)?).map(|(place, _)| Cow::Borrowed(place)),
         _ => None,
     }
@@ -816,6 +817,7 @@ impl OrderedPage {
 pub(crate) fn ordered_row_key(columns: &[String], row: &super::model::Row) -> Option<Vec<u8>> {
     let values = columns.iter().map(|column| row.columns.get(column).unwrap_or(&Value::Null));
     let mut key = ordered_tuple_key(&row.place, values)?;
+    key.reserve(row.id.len().saturating_add(2));
     ordered_bytes(&row.id, &mut key);
     Some(key)
 }
@@ -837,6 +839,7 @@ pub fn ordered_page(def: &TableDef, predicate: &Predicate, order: &[OrderKey], a
         for value in after.0.get(..order_fields.len())? {
             if !ordered_field(&value.field(), &mut resume) { return None; }
         }
+        resume.reserve(id.len().saturating_add(2));
         ordered_bytes(id, &mut resume);
         Some(OrderedCursor {
             suffix: resume, place: after.place(order).map(<[u8]>::to_vec), within_row: after.valid_start(order).is_some(),

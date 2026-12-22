@@ -314,8 +314,66 @@ struct CarryBook {
 /// Retained cuts share both the vector's branches and individual payloads.
 #[derive(Clone, Default)]
 struct EventList {
-    slots: Arc<imbl::Vector<HistorySlot>>,
+    slots: EventSlots,
     purged: bool,
+}
+
+#[derive(Clone, Default)]
+enum EventSlots {
+    #[default]
+    Empty,
+    Single(Arc<Event>),
+    Many(Arc<imbl::Vector<HistorySlot>>),
+}
+
+type HistoryVectorIter<'a> = <&'a imbl::Vector<HistorySlot> as IntoIterator>::IntoIter;
+
+enum EventIter<'a> {
+    Single(Option<&'a Event>),
+    Many(HistoryVectorIter<'a>),
+}
+
+impl<'a> Iterator for EventIter<'a> {
+    type Item = &'a Event;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Single(slot) => slot.take(),
+            Self::Many(iter) => iter.next().map(|slot| slot.event.as_ref()),
+        }
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        match self {
+            Self::Single(slot) => {
+                let len = usize::from(slot.is_some());
+                (len, Some(len))
+            }
+            Self::Many(iter) => iter.size_hint(),
+        }
+    }
+}
+
+impl DoubleEndedIterator for EventIter<'_> {
+    #[inline]
+    fn next_back(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Single(slot) => slot.take(),
+            Self::Many(iter) => iter.next_back().map(|slot| slot.event.as_ref()),
+        }
+    }
+}
+
+impl ExactSizeIterator for EventIter<'_> {
+    #[inline]
+    fn len(&self) -> usize {
+        match self {
+            Self::Single(slot) => usize::from(slot.is_some()),
+            Self::Many(iter) => iter.len(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -326,48 +384,100 @@ struct HistorySlot {
 }
 
 impl EventList {
-    fn len(&self) -> usize { self.slots.len() }
-
-    fn iter(&self) -> impl DoubleEndedIterator<Item = &Event> + ExactSizeIterator {
-        self.slots.iter().map(|slot| slot.event.as_ref())
+    #[inline]
+    fn len(&self) -> usize {
+        match &self.slots {
+            EventSlots::Empty => 0,
+            EventSlots::Single(_) => 1,
+            EventSlots::Many(slots) => slots.len(),
+        }
     }
 
-    fn last(&self) -> Option<&Event> { self.slots.last().map(|slot| slot.event.as_ref()) }
+    #[inline]
+    fn iter(&self) -> EventIter<'_> {
+        match &self.slots {
+            EventSlots::Empty => EventIter::Single(None),
+            EventSlots::Single(event) => EventIter::Single(Some(event.as_ref())),
+            EventSlots::Many(slots) => EventIter::Many(slots.iter()),
+        }
+    }
+
+    #[inline]
+    fn last(&self) -> Option<&Event> {
+        match &self.slots {
+            EventSlots::Empty => None,
+            EventSlots::Single(event) => Some(event.as_ref()),
+            EventSlots::Many(slots) => slots.last().map(|slot| slot.event.as_ref()),
+        }
+    }
 
     fn block_start(end: usize) -> usize { end & (end - 1) }
 
     fn push(&mut self, event: Event) {
-        let mut envelope = event.valid;
-        let mut end = self.len();
-        let start = Self::block_start(end + 1);
-        while end > start {
-            let older = self.slots[end - 1].envelope;
-            envelope.from = envelope.from.min(older.from);
-            envelope.to = envelope.to.zip(older.to).map(|(a, b)| a.max(b));
-            end = Self::block_start(end);
+        match &mut self.slots {
+            EventSlots::Empty => {
+                self.slots = EventSlots::Single(Arc::new(event));
+            }
+            EventSlots::Single(first) => {
+                let first_event = Arc::clone(first);
+                let older = first_event.valid;
+                let mut envelope = event.valid;
+                envelope.from = envelope.from.min(older.from);
+                envelope.to = envelope.to.zip(older.to).map(|(a, b)| a.max(b));
+                let mut vec = imbl::Vector::new();
+                vec.push_back(HistorySlot { event: first_event, envelope: older });
+                vec.push_back(HistorySlot { event: Arc::new(event), envelope });
+                self.slots = EventSlots::Many(Arc::new(vec));
+            }
+            EventSlots::Many(slots) => {
+                let mut envelope = event.valid;
+                let mut end = slots.len();
+                let start = Self::block_start(end + 1);
+                while end > start {
+                    let older = slots[end - 1].envelope;
+                    envelope.from = envelope.from.min(older.from);
+                    envelope.to = envelope.to.zip(older.to).map(|(a, b)| a.max(b));
+                    end = Self::block_start(end);
+                }
+                Arc::make_mut(slots).push_back(HistorySlot { event: Arc::new(event), envelope });
+            }
         }
-        Arc::make_mut(&mut self.slots).push_back(HistorySlot { event: Arc::new(event), envelope });
     }
 
     /// Skip a disjoint block in one step. Otherwise examine its last event and
     /// descend through the preceding, smaller blocks in newest-first order.
     fn newest_first(&self, than: usize, from: i64, to: i64) -> impl Iterator<Item = (usize, ValidTime)> + '_ {
-        let mut end = self.len();
+        let len = self.len();
+        let mut end = len;
         let floor = end.saturating_sub(than);
         std::iter::from_fn(move || {
             use rtdb_typed::changes::ScannedVersions;
-            while end > floor {
-                let slot = &self.slots[end - 1];
-                if !ScannedVersions::meets(slot.envelope, from, to) {
-                    end = Self::block_start(end);
-                    continue;
+            match &self.slots {
+                EventSlots::Empty => None,
+                EventSlots::Single(event) => {
+                    if end > floor {
+                        end = 0;
+                        if ScannedVersions::meets(event.valid, from, to) {
+                            return Some((0, event.valid));
+                        }
+                    }
+                    None
                 }
-                end -= 1;
-                if ScannedVersions::meets(slot.event.valid, from, to) {
-                    return Some((self.len() - end - 1, slot.event.valid));
+                EventSlots::Many(slots) => {
+                    while end > floor {
+                        let slot = &slots[end - 1];
+                        if !ScannedVersions::meets(slot.envelope, from, to) {
+                            end = Self::block_start(end);
+                            continue;
+                        }
+                        end -= 1;
+                        if ScannedVersions::meets(slot.event.valid, from, to) {
+                            return Some((len - end - 1, slot.event.valid));
+                        }
+                    }
+                    None
                 }
             }
-            None
         })
     }
 
@@ -377,6 +487,9 @@ impl EventList {
     }
 
     fn at(&self, time: i64) -> Option<&Event> {
+        if let Some(last) = self.last() && last.valid.contains(time) {
+            return Some(last);
+        }
         if time == i64::MAX { return self.iter().rev().find(|event| event.valid.contains(time)); }
         let (position, _) = self.newest_first(usize::MAX, time, time + 1).next()?;
         Some(&self[self.len() - 1 - position])
@@ -384,7 +497,11 @@ impl EventList {
 
     /// Mask a put and clear a delete's units without copying the discarded payload.
     fn purge(&mut self, index: usize) {
-        let event = &mut Arc::make_mut(&mut self.slots)[index].event;
+        let event = match &mut self.slots {
+            EventSlots::Single(event) if index == 0 => event,
+            EventSlots::Many(slots) => &mut Arc::make_mut(slots)[index].event,
+            _ => panic!("event index out of bounds: {index}"),
+        };
         let operation = match event.operation {
             EventOperation::Put(_) => EventOperation::Erased,
             EventOperation::Delete(_) => EventOperation::Delete(BTreeSet::new()),
@@ -395,20 +512,51 @@ impl EventList {
     }
 
     #[cfg(test)]
-    fn ptr_eq(&self, other: &Self) -> bool { Arc::ptr_eq(&self.slots, &other.slots) }
+    fn ptr_eq(&self, other: &Self) -> bool {
+        match (&self.slots, &other.slots) {
+            (EventSlots::Empty, EventSlots::Empty) => true,
+            (EventSlots::Single(left), EventSlots::Single(right)) => Arc::ptr_eq(left, right),
+            (EventSlots::Many(left), EventSlots::Many(right)) => Arc::ptr_eq(left, right),
+            _ => false,
+        }
+    }
+
+    #[cfg(test)]
+    fn truncate(&mut self, len: usize) {
+        match &mut self.slots {
+            EventSlots::Empty => {}
+            EventSlots::Single(_) if len == 0 => self.slots = EventSlots::Empty,
+            EventSlots::Single(_) => {}
+            EventSlots::Many(slots) => {
+                let vec = Arc::make_mut(slots);
+                vec.truncate(len);
+                if vec.is_empty() {
+                    self.slots = EventSlots::Empty;
+                } else if vec.len() == 1 {
+                    self.slots = EventSlots::Single(Arc::clone(&vec[0].event));
+                }
+            }
+        }
+    }
 }
 
 impl<'a> IntoIterator for &'a EventList {
     type Item = &'a Event;
-    type IntoIter = std::iter::Map<<&'a imbl::Vector<HistorySlot> as IntoIterator>::IntoIter, fn(&'a HistorySlot) -> &'a Event>;
+    type IntoIter = EventIter<'a>;
 
-    fn into_iter(self) -> Self::IntoIter { self.slots.iter().map(|slot| slot.event.as_ref()) }
+    fn into_iter(self) -> Self::IntoIter { self.iter() }
 }
 
 impl std::ops::Index<usize> for EventList {
     type Output = Event;
 
-    fn index(&self, index: usize) -> &Event { &self.slots[index].event }
+    fn index(&self, index: usize) -> &Event {
+        match &self.slots {
+            EventSlots::Single(event) if index == 0 => event.as_ref(),
+            EventSlots::Many(slots) => slots[index].event.as_ref(),
+            _ => panic!("event index out of bounds: {index}"),
+        }
+    }
 }
 
 /// Persistent ordered row map with `BTreeMap`-compatible `range<T, R>` type parameter order.
@@ -728,6 +876,10 @@ enum EventOperation {
 }
 
 fn erasure_fingerprint(erased: &BTreeSet<UnitDigest>) -> Digest {
+    static EMPTY: std::sync::OnceLock<Digest> = std::sync::OnceLock::new();
+    if erased.is_empty() {
+        return *EMPTY.get_or_init(|| Sha256::new().finalize().into());
+    }
     erased.iter().fold(Sha256::new(), |digest, unit| digest.chain_update(unit.0)).finalize().into()
 }
 
@@ -1481,10 +1633,63 @@ impl MemoryDatabase {
     }
 }
 
+struct Sha256Writer {
+    digest: Sha256,
+    buf: [u8; 512],
+    len: usize,
+}
+
+impl Sha256Writer {
+    #[inline]
+    fn new(digest: Sha256) -> Self { Self { digest, buf: [0; 512], len: 0 } }
+
+    #[inline]
+    fn finalize(mut self) -> Digest {
+        if self.len != 0 {
+            self.digest.update(&self.buf[..self.len]);
+        }
+        self.digest.finalize().into()
+    }
+}
+
+impl std::io::Write for Sha256Writer {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let avail = self.buf.len() - self.len;
+        if bytes.len() <= avail {
+            self.buf[self.len..self.len + bytes.len()].copy_from_slice(bytes);
+            self.len += bytes.len();
+        } else {
+            if self.len != 0 {
+                self.digest.update(&self.buf[..self.len]);
+                self.len = 0;
+            }
+            if bytes.len() >= self.buf.len() {
+                self.digest.update(bytes);
+            } else {
+                self.buf[..bytes.len()].copy_from_slice(bytes);
+                self.len = bytes.len();
+            }
+        }
+        Ok(bytes.len())
+    }
+
+    #[inline]
+    fn flush(&mut self) -> std::io::Result<()> {
+        if self.len != 0 {
+            self.digest.update(&self.buf[..self.len]);
+            self.len = 0;
+        }
+        Ok(())
+    }
+}
+
 fn fingerprint(submit: &Submit, cover: Option<u64>) -> Result<Digest, Refusal> {
-    let encoded = bincode::serialize(submit).map_err(|_| Refusal::EvidenceUnavailable)?;
-    let base: Digest = Sha256::new_with_prefix(b"rtdb.memory/typed-submit/v2\0")
-        .chain_update([0; 9]).chain_update(encoded).finalize().into();
+    let mut writer = Sha256Writer::new(
+        Sha256::new_with_prefix(b"rtdb.memory/typed-submit/v2\0").chain_update([0; 9]),
+    );
+    bincode::serialize_into(&mut writer, submit).map_err(|_| Refusal::EvidenceUnavailable)?;
+    let base: Digest = writer.finalize();
     let base = match submit.procedure_digest() {
         Some(id) => Sha256::new_with_prefix(b"rtdb.memory/procedure/v1\0").chain_update(base).chain_update(id).finalize().into(),
         None => base,
@@ -1578,6 +1783,25 @@ fn visible_slices<'e>(mut events: impl Iterator<Item = &'e Event>) -> impl Itera
             (None, prior_images(edits, ValidTime::ALWAYS))
         }
         None => (None, Vec::new()),
+    };
+    single.into_iter().chain(slices)
+}
+
+/// Like [`visible_slices`], checking the tail slot directly so atemporal and
+/// single-version histories never construct an `imbl::Vector` iterator.
+#[inline]
+fn visible_slices_of(events: &EventList) -> impl Iterator<Item = (ValidTime, &Event)> {
+    let (single, slices) = match events.last() {
+        None => (None, Vec::new()),
+        Some(last) if last.valid == ValidTime::ALWAYS => (Some((last.valid, last)), Vec::new()),
+        Some(last) if events.len() == 1 => {
+            let non_empty = last.valid.from < last.valid.to.unwrap_or(i64::MAX);
+            (non_empty.then_some((last.valid, last)), Vec::new())
+        }
+        Some(_) => {
+            let edits = events.iter().rev().map(|event| (event.valid, Some(event)));
+            (None, prior_images(edits, ValidTime::ALWAYS))
+        }
     };
     single.into_iter().chain(slices)
 }
@@ -1737,7 +1961,7 @@ impl Table {
     }
 
     fn visit_visible_rows<'e>(&'e self, events: &'e EventList, hidden: impl Fn(&Event) -> bool, mut visit: impl FnMut(&'e Row)) {
-        for (_, event) in visible_slices(events.iter().rev()) {
+        for (_, event) in visible_slices_of(events) {
             if !hidden(event) && let Some(row) = event.row() {
                 visit(row);
             }
@@ -1747,6 +1971,9 @@ impl Table {
     /// The versions of one row a read over `valid` examines, newest first.
     fn window_versions<'e>(&self, events: &'e EventList, valid: ValidSelect) -> Vec<&'e Event> {
         if !self.def.def.valid_time() {
+            if let Some(last) = events.last() && last.valid == ValidTime::ALWAYS {
+                return vec![last];
+            }
             let len = rtdb_typed::changes::visible_history_len(
                 events.iter().rev().map(|event| event.valid),
                 rtdb_typed::changes::HistoryWindow::of(valid), usize::MAX,
@@ -1758,7 +1985,7 @@ impl Table {
     }
 
     fn visible<'e>(&self, events: &'e EventList, hidden: impl Fn(&Event) -> bool) -> impl Iterator<Item = (Cow<'e, Row>, &'e Event)> {
-        visible_slices(events.iter().rev()).filter_map(move |(valid, event)| {
+        visible_slices_of(events).filter_map(move |(valid, event)| {
             if hidden(event) { return None; }
             Some((event.stored_slice(&self.def, valid)?, event))
         })
@@ -1779,17 +2006,45 @@ impl Table {
     fn overlapping<'e>(
         &self, events: &'e EventList, valid: ValidTime, erased: &BTreeSet<UnitDigest>,
     ) -> impl Iterator<Item = (Cow<'e, Row>, &'e Event)> {
-        let full = valid == ValidTime::ALWAYS || valid.from == i64::MAX || events.last().is_some_and(|last| last.valid == ValidTime::ALWAYS);
-        let (from, to) = span(valid);
-        let history = full.then(|| events.iter().rev());
-        let window = (!full).then(|| events.window(from, to));
-        visible_slices(history.into_iter().flatten().chain(window.into_iter().flatten())).filter_map(move |(slice, event)| {
+        let (single, slices) = match events.last() {
+            None => (None, Vec::new()),
+            Some(last) if last.valid == ValidTime::ALWAYS => (Some((last.valid, last)), Vec::new()),
+            Some(last) if events.len() == 1 => {
+                let non_empty = last.valid.from < last.valid.to.unwrap_or(i64::MAX);
+                (non_empty.then_some((last.valid, last)), Vec::new())
+            }
+            Some(_) => {
+                let full = valid == ValidTime::ALWAYS || valid.from == i64::MAX;
+                let (from, to) = span(valid);
+                let history = full.then(|| events.iter().rev());
+                let window = (!full).then(|| events.window(from, to));
+                (None, prior_images(
+                    history.into_iter().flatten().chain(window.into_iter().flatten()).map(|event| (event.valid, Some(event))),
+                    ValidTime::ALWAYS,
+                ))
+            }
+        };
+        single.into_iter().chain(slices).filter_map(move |(slice, event)| {
             if !slice.overlaps(&valid) || event.erased(erased) { return None; }
             Some((event.stored_slice(&self.def, slice)?, event))
         })
     }
 
     fn feed_before(&self, events: &EventList, valid: ValidTime, erased: &BTreeSet<UnitDigest>) -> (Vec<Row>, bool) {
+        if let Some(last) = events.last() && last.valid == ValidTime::ALWAYS {
+            if valid.from >= valid.to.unwrap_or(i64::MAX) {
+                return (Vec::new(), false);
+            }
+            return match &last.operation {
+                EventOperation::Put(row) if row_erased(row, erased) => (Vec::new(), true),
+                EventOperation::Put(_) => (
+                    vec![last.stored_slice(&self.def, valid).expect("a readable predecessor is a put").into_owned()],
+                    false,
+                ),
+                EventOperation::Erased => (Vec::new(), true),
+                EventOperation::Delete(_) => (Vec::new(), false),
+            };
+        }
         let (from, to) = span(valid);
         let edits = events.newest_first(usize::MAX, from, to).map(|(position, _)| {
             let event = &events[events.len() - 1 - position];
@@ -1915,7 +2170,7 @@ impl CarryBook {
         self.kept_counts.retain(|(section, place, _), _| carries_place(section, place));
         self.settled.retain(|(section, place, _), _| carries_place(section, place));
         self.grouped.retain(|(section, group, _), _| {
-            rtdb_value::index_key::split_ordered_place(group).is_some_and(|(place, _)| carries_place(section, &place))
+            rtdb_value::index_key::split_ordered_place_cow(group).is_some_and(|(place, _)| carries_place(section, &place))
         });
     }
 

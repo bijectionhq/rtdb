@@ -6,7 +6,6 @@ use rtdb_value::{
     error::{Anomaly, ConflictKind, Kind, Result},
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use super::Projection;
 use crate::{
@@ -173,10 +172,11 @@ pub struct RankedPosition {
 impl RankedPosition {
     /// Bind the actual work cut or last retained hit after final page accounting.
     pub(crate) fn binding(&self, generation: [u8; 32], ranking: [u8; 32]) -> [u8; 32] {
-        let mut digest = Sha256::new_with_prefix(b"rtdb.typed-ranked.position\0")
-            .chain_update(generation).chain_update(ranking);
-        bincode::serialize_into(&mut digest, self).expect("a ranked position has a fixed serialization");
-        digest.finalize().into()
+        let mut writer = crate::Sha256Writer::with_prefix(b"rtdb.typed-ranked.position\0");
+        writer.update(&generation);
+        writer.update(&ranking);
+        bincode::serialize_into(&mut writer, self).expect("a ranked position has a fixed serialization");
+        writer.finalize()
     }
 
     fn rank(&self) -> Rank { Rank { score: self.score, cell: self.cell } }

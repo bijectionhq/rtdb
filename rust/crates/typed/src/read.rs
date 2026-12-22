@@ -28,7 +28,7 @@ use rtdb_value::{
     coord::{TimedCut as Cut, Version},
     error::{Anomaly, Result},
     id::TableRef,
-    index_key::{KeyRange, split_ordered_place, successor},
+    index_key::{KeyRange, split_ordered_place_cow, successor},
     labels::{ReaderScope, RowAccess},
     place::{family_of, row_key, split_key},
 };
@@ -1064,11 +1064,12 @@ async fn join_answer<S: SectionSource>(
             .map(|key| (key.generation, key.identity)).ok_or_else(|| invalid_predicate("No spatial projection"))
     };
     let indexes = (selection(left_def, index)?, selection(right_def, &right.index)?);
-    let request = bincode::serialize(&(
+    let mut binding = crate::Sha256Writer::with_prefix(b"rtdb.typed-join.cursor.v2\0");
+    bincode::serialize_into(&mut binding, &(
         (cut.basis, cut.system_time.0, incarnation, scope.read_fingerprint(), erasures, indexes),
         (&query.predicate, &query.staged, index, area, project), (right, distance_m, limit),
     )).expect("a typed join has a fixed serialization");
-    let binding = Sha256::new_with_prefix(b"rtdb.typed-join.cursor.v2\0").chain_update(request);
+    let binding = binding.finish_digest();
     let Some(IndexKind::Spatial { column, .. }) = left_def.index(index).map(|index| &index.kind) else {
         return Err(invalid_predicate("No spatial projection"));
     };
@@ -1103,18 +1104,19 @@ async fn join_answer<S: SectionSource>(
             AdapterOrigin::Staged => None,
             AdapterOrigin::Committed { database, position } => Some((database, position)),
         };
-        let identity = bincode::serialize(&(&row.place, &row.id, &row.valid, source, score)).expect("a left fact has a fixed identity");
+        let mut identity = Vec::with_capacity(64 + row.place.len() + row.id.len());
+        bincode::serialize_into(&mut identity, &(&row.place, &row.id, &row.valid, source, score)).expect("a left fact has a fixed identity");
         admission.charge((std::mem::size_of::<Vec<u8>>() + identity.len()) as u64)?;
         identities.push(identity);
     }
     let generation = |cursor: &JoinCursor| {
-        let position = bincode::serialize(&(&cursor.left, cursor.skip, &cursor.right))
+        let mut digest = crate::Sha256Writer::new(binding.clone());
+        bincode::serialize_into(&mut digest, &(&cursor.left, cursor.skip, &cursor.right))
             .expect("a join position has a fixed serialization");
-        let mut digest = binding.clone().chain_update(position);
         if cursor.skip != 0 || cursor.right.is_some() {
             digest.update(&identities[cursor.skip as usize]);
         }
-        <[u8; 32]>::from(digest.finalize())
+        digest.finalize()
     };
     if let Some(cursor) = after {
         if (skip != 0 || cursor.right.is_some()) && skip >= total {
@@ -1217,14 +1219,16 @@ async fn nearest_answer<S: SectionSource>(
     };
     let left_index = query.nearest_left_index().expect("the left ranking was checked");
     let indexes = (selection(left_def, left_index)?, selection(right_def, &right.index)?);
-    let request = bincode::serialize(&(
+    let mut binding = crate::Sha256Writer::with_prefix(b"rtdb.typed-nearest-join.cursor.v1\0");
+    bincode::serialize_into(&mut binding, &(
         (cut.basis, cut.system_time.0, incarnation, scope.read_fingerprint(), erasures, indexes),
         (&query.predicate, &query.staged, left, origin), (right, radius_m, per),
     )).expect("a typed nearest join has a fixed serialization");
-    let binding = Sha256::new_with_prefix(b"rtdb.typed-nearest-join.cursor.v1\0").chain_update(request);
+    let binding = binding.finish_digest();
     let generation = |left: &Option<crate::query::RankedCursor>| -> [u8; 32] {
-        let position = bincode::serialize(left).expect("a ranked position has a fixed serialization");
-        binding.clone().chain_update(position).finalize().into()
+        let mut writer = crate::Sha256Writer::new(binding.clone());
+        bincode::serialize_into(&mut writer, left).expect("a ranked position has a fixed serialization");
+        writer.finalize()
     };
     if let Some(cursor) = after {
         cursor.check(cut.basis, generation(&cursor.left))?;
@@ -1311,74 +1315,111 @@ async fn answer_at<S: SectionSource>(
         let kind = rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied);
         return Err(Anomaly::from_code(kind.code(), "Describing a table requires unrestricted visibility"));
     }
-    let names: BTreeSet<_> = queries.iter().filter(|query| !query.is_describe()).map(|query| query.predicate.table.clone()).collect();
-    let staged_additions = queries.iter().map(|query| {
-        let defined = definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
-        query.check(&defined.def).map_err(invalid_predicate)?;
-        if matches!(query.shape, Shape::EmptyRange { .. }) { empty_range::require_full_scope(scope)?; }
-        if let Shape::Text { after: Some(after), .. } | Shape::Fuse { after: Some(after), .. }
-            | Shape::Spatial { after: Some(after), .. } | Shape::Vector { after: Some(after), .. } = &query.shape
-        {
-            after.check_cut(cut.basis)?;
+    let mut names: Vec<&TableName> = Vec::with_capacity(queries.len());
+    for query in queries {
+        if !query.is_describe() {
+            names.push(&query.predicate.table);
         }
-        let visibility = captured.visibility_column(&defined.def.table.table_ref());
-        let access = scope.for_table(visibility.is_some());
-        Ok(admitted_staged_rows(&query.staged, cut.system_time, access, visibility).collect::<Vec<_>>())
-    }).collect::<Result<Vec<_>>>()?;
+    }
+    if names.len() > 1 {
+        names.sort_unstable();
+        names.dedup();
+    }
+    let mut defined_per_query = Vec::with_capacity(queries.len());
+    for query in queries {
+        defined_per_query.push(definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?);
+    }
     let units: BTreeMap<_, _> = queries.iter().enumerate()
         .filter_map(|(number, query)| query_unit(query).map(|unit| (number, unit))).collect();
-    let mut indexed = Vec::with_capacity(queries.len());
-    for (number, query) in queries.iter().enumerate() {
-        let selection = if query.predicate.has_membership() {
-            let (members, dependencies) = resolve_place_set(captured, definitions, &query.predicate, cut, scope, admission, None).await?;
-            if let Some(report) = work.get_mut(number)
-                && scope.for_table(captured.visibility_column(&query.predicate.table.table_ref()).is_some()) != RowAccess::Hidden
+    let (staged_additions, mut indexed, operators, mut seeks, entry_tables) = {
+        let captured_ref: &S = &*captured;
+        let mut vis_cache: Vec<(&TableName, Option<&str>)> = Vec::with_capacity(names.len().max(1));
+        let mut staged_additions = Vec::with_capacity(queries.len());
+        for (query, &defined) in queries.iter().zip(&defined_per_query) {
+            query.check(&defined.def).map_err(invalid_predicate)?;
+            if matches!(query.shape, Shape::EmptyRange { .. }) { empty_range::require_full_scope(scope)?; }
+            if let Shape::Text { after: Some(after), .. } | Shape::Fuse { after: Some(after), .. }
+                | Shape::Spatial { after: Some(after), .. } | Shape::Vector { after: Some(after), .. } = &query.shape
             {
-                report.member_roots = members.len() as u64;
+                after.check_cut(cut.basis)?;
             }
-            Some((members, dependencies))
-        } else {
-            None
+            let table = &defined.def.table;
+            let visibility = if let Some(&(_, vis)) = vis_cache.iter().find(|&&(seen, _)| seen == table) {
+                vis
+            } else {
+                let vis = captured_ref.visibility_column(&table.table_ref());
+                vis_cache.push((table, vis));
+                vis
+            };
+            if query.staged.is_empty() {
+                staged_additions.push(Vec::new());
+            } else {
+                let access = scope.for_table(visibility.is_some());
+                staged_additions.push(admitted_staged_rows(&query.staged, cut.system_time, access, visibility).collect::<Vec<_>>());
+            }
+        }
+        let cached_vis = |name: &TableName| {
+            vis_cache.iter().find(|&&(seen, _)| seen == name).and_then(|&(_, vis)| vis)
         };
-        indexed.push(selection);
-    }
-    let operators = queries.iter().enumerate().map(|(number, query)| {
-        let def = &definitions[&query.predicate.table].def;
-        let visibility = captured.visibility_column(&query.predicate.table.table_ref());
-        let access = scope.for_table(visibility.is_some());
-        PageOperator::select(query, def, visibility, access, units.get(&number).map(Vec::as_slice))
-    }).collect::<Vec<_>>();
-    for (query, operator) in queries.iter().zip(&operators) {
-        let ordered = matches!(operator, PageOperator::Ordered(_));
-        if matches!(query.shape, Shape::CompleteGroups { .. }) && !ordered {
-            return Err(invalid_predicate("No admitted ordered index covers the complete groups"));
+        let mut indexed = Vec::with_capacity(queries.len());
+        for (number, query) in queries.iter().enumerate() {
+            let selection = if query.predicate.has_membership() {
+                let (members, dependencies) = resolve_place_set(captured_ref, definitions, &query.predicate, cut, scope, admission, None).await?;
+                if let Some(report) = work.get_mut(number)
+                    && scope.for_table(cached_vis(&query.predicate.table).is_some()) != RowAccess::Hidden
+                {
+                    report.member_roots = members.len() as u64;
+                }
+                Some((members, dependencies))
+            } else {
+                None
+            };
+            indexed.push(selection);
         }
-        if matches!(query.shape, Shape::LiveMin { .. }) && !ordered {
-            return Err(invalid_predicate("The minimum column must follow the pinned ordered prefix"));
+        let operators = queries.iter().enumerate().map(|(number, query)| {
+            let def = &defined_per_query[number].def;
+            let visibility = cached_vis(&query.predicate.table);
+            let access = scope.for_table(visibility.is_some());
+            PageOperator::select(query, def, visibility, access, units.get(&number).map(Vec::as_slice))
+        }).collect::<Vec<_>>();
+        for (query, operator) in queries.iter().zip(&operators) {
+            let ordered = matches!(operator, PageOperator::Ordered(_));
+            if matches!(query.shape, Shape::CompleteGroups { .. }) && !ordered {
+                return Err(invalid_predicate("No admitted ordered index covers the complete groups"));
+            }
+            if matches!(query.shape, Shape::LiveMin { .. }) && !ordered {
+                return Err(invalid_predicate("The minimum column must follow the pinned ordered prefix"));
+            }
+            if query.section_after.is_some() && !ordered {
+                return Err(invalid_predicate("No ordered plan serves this section cursor"));
+            }
         }
-        if query.section_after.is_some() && !ordered {
-            return Err(invalid_predicate("No ordered plan serves this section cursor"));
-        }
-    }
+        let visible_table = |name: &TableName| scope.for_table(cached_vis(name).is_some()) != RowAccess::Hidden;
+        let remaining = queries.iter().enumerate().filter(|(number, query)| {
+            matches!(operators[*number], PageOperator::Scalar)
+                && !query.predicate.has_membership() && visible_table(&query.predicate.table)
+        });
+        let seeks = ordered_seeks(captured_ref, remaining, definitions);
+        let entry_tables = if units.is_empty() {
+            BTreeSet::new()
+        } else {
+            units.keys().map(|&number| &queries[number].predicate.table)
+                .filter(|name| visible_table(name)).map(|name| Index::Units.of(name)).collect()
+        };
+        (staged_additions, indexed, operators, seeks, entry_tables)
+    };
     let page_cut = SectionPageCut { cut, scope: scope.read_fingerprint(), erasures, incarnation };
-    let visible_table = |name: &TableName| scope.for_table(captured.visibility_column(&name.table_ref()).is_some()) != RowAccess::Hidden;
-    let remaining = queries.iter().enumerate().filter(|(number, query)| {
-        matches!(operators[*number], PageOperator::Scalar)
-            && !query.predicate.has_membership() && visible_table(&query.predicate.table)
-    });
-    let mut seeks = ordered_seeks(captured, remaining, definitions);
-    let entry_tables = units.keys().map(|&number| &queries[number].predicate.table)
-        .filter(|name| visible_table(name)).map(|name| Index::Units.of(name)).collect();
     captured.prepare_units(&entry_tables).await?;
-    let mut rows: BTreeMap<TableName, Vec<AdapterRow>> = BTreeMap::new();
-    let mut section_answers = BTreeMap::new();
-    let mut row_erasures = BTreeMap::new();
+    let table_vis: Vec<Option<&str>> = names.iter().map(|name| captured.visibility_column(&name.table_ref())).collect();
+    let mut rows: BTreeMap<&TableName, Vec<AdapterRow>> = BTreeMap::new();
+    let mut section_answers: Vec<Option<(Answer<AdapterRow>, Option<ReadFootprint>)>> = (0..queries.len()).map(|_| None).collect();
+    let mut row_erasures: Vec<Option<AnswerErasure>> = (0..queries.len()).map(|_| None).collect();
     let mut series_digests = BTreeMap::new();
     let mut unit_expiries = BTreeMap::new();
-    for name in &names {
+    for (table_idx, &name) in names.iter().enumerate() {
         let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
-        let table = name.table_ref();
-        let access = scope.for_table(captured.visibility_column(&table).is_some());
+        let visibility = table_vis[table_idx];
+        let access = scope.for_table(visibility.is_some());
         let selected: Vec<_> = queries.iter().enumerate().filter(|(_, query)| !query.is_describe() && query.predicate.table == *name).collect();
         if defined.def.instant_series() {
             for &(number, query) in &selected {
@@ -1394,8 +1435,8 @@ async fn answer_at<S: SectionSource>(
                     }
                 }
                 check_materialized_answer_bytes(&answer, max_page_bytes)?;
-                row_erasures.insert(number, erasure);
-                section_answers.insert(number, (answer, Some(ReadFootprint::from(&query.predicate))));
+                row_erasures[number] = Some(erasure);
+                section_answers[number] = Some((answer, Some(ReadFootprint::from(&query.predicate))));
             }
             continue;
         }
@@ -1412,35 +1453,34 @@ async fn answer_at<S: SectionSource>(
                 }
                 match &query.shape {
                     Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } => {
-                        section_answers.insert(number, (Answer::Rows { rows: Vec::new(), resume: None }, None));
+                        section_answers[number] = Some((Answer::Rows { rows: Vec::new(), resume: None }, None));
                         if matches!(operators[number], PageOperator::PrimaryRows | PageOperator::Ordered(OrderedQuery::Rows(_))) {
-                            row_erasures.insert(number, AnswerErasure::default());
+                            row_erasures[number] = Some(AnswerErasure::default());
                         }
                     }
                     Shape::Text { .. } => {
                         let window = query.text_window::<AdapterOrigin>(cut, [0; 32], [0; 32])?
                             .with_max_page_bytes(max_page_bytes);
-                        section_answers.insert(number, (Answer::Ranked(window.finish_bounded(None, None, None, 0)?), None));
+                        section_answers[number] = Some((Answer::Ranked(window.finish_bounded(None, None, None, 0)?), None));
                     }
                     Shape::Spatial { .. } => {
                         let window = query.spatial_window::<AdapterOrigin>(cut, [0; 32], (page_cut.scope, page_cut.erasures))?
                             .with_max_page_bytes(max_page_bytes);
-                        section_answers.insert(number, (Answer::Ranked(window.finish_bounded(None, None, None, 0)?), None));
+                        section_answers[number] = Some((Answer::Ranked(window.finish_bounded(None, None, None, 0)?), None));
                     }
                     Shape::Vector { .. } => {
                         let (_, ranking) = query.vector_rank::<AdapterOrigin>(&defined.def, cut, [0; 32])?;
-                        section_answers.insert(number, (ranking.with_max_page_bytes(max_page_bytes).finish_bounded(None, None, 0)?, None));
+                        section_answers[number] = Some((ranking.with_max_page_bytes(max_page_bytes).finish_bounded(None, None, 0)?, None));
                     }
                     Shape::Total { index, .. } => {
                         let Some(IndexKind::Total { sums, .. }) = defined.def.index(index).map(|index| &index.kind) else {
                             return Err(invalid_predicate("No total projection"));
                         };
-                        section_answers.insert(number, (Answer::Total { count: 0, sums: vec![0; sums.len()] }, None));
+                        section_answers[number] = Some((Answer::Total { count: 0, sums: vec![0; sums.len()] }, None));
                     }
                     _ => {}
                 }
             }
-            rows.insert(name.clone(), Vec::new());
             continue;
         }
         let families: BTreeSet<Vec<u8>> = selected.iter()
@@ -1460,8 +1500,8 @@ async fn answer_at<S: SectionSource>(
                 else { families.iter().map(|family| index::family_entries(family)).collect() };
             let found = captured.keys(KeyIndex::Places, name, ranges, None, admission).await?;
             for key in found {
-                if let Some((place, _)) = split_ordered_place(&key) && (all_section_places || families.contains(family_of(&place))) {
-                    members.insert(place);
+                if let Some((place, _)) = split_ordered_place_cow(&key) && (all_section_places || families.contains(family_of(&place))) {
+                    members.insert(place.into_owned());
                 }
             }
         }
@@ -1480,8 +1520,9 @@ async fn answer_at<S: SectionSource>(
                     let ranges = query.predicate.families.iter().map(|family| index::family_entries(family)).collect();
                     let keys = captured.keys(KeyIndex::Places, name, ranges, Some(wanted), admission).await?;
                     family_destinations = Some(query.predicate.places.iter().cloned()
-                        .chain(keys.iter().filter_map(|key| split_ordered_place(key).map(|(place, _)| place))
-                            .filter(|place| query.predicate.admits_place(place))).collect());
+                        .chain(keys.iter().filter_map(|key| split_ordered_place_cow(key)
+                            .filter(|(place, _)| query.predicate.admits_place(place))
+                            .map(|(place, _)| place.into_owned()))).collect());
                 }
                 let destinations = indexed[number].as_ref().map(|(places, _)| places).or(family_destinations.as_ref());
                 let result = primary::answer(
@@ -1490,7 +1531,7 @@ async fn answer_at<S: SectionSource>(
                 if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
                     let allow_cost = table_allow_cost_alternatives(
                         &defined.def,
-                        captured.visibility_column(&table).is_some(),
+                        visibility.is_some(),
                         access,
                     ) && scope == &ReaderScope::Unrestricted;
                     let props = table_scan_properties(&defined.def, access, false);
@@ -1513,9 +1554,9 @@ async fn answer_at<S: SectionSource>(
                     telemetry.elapsed(clock, started);
                 }
                 let (answer, expiry, erasure) = result?;
-                section_answers.insert(number, (answer, None));
+                section_answers[number] = Some((answer, None));
                 if indexed[number].is_some() { unit_expiries.insert(number, expiry); }
-                if let Some(erasure) = erasure { row_erasures.insert(number, erasure); }
+                if let Some(erasure) = erasure { row_erasures[number] = Some(erasure); }
                 continue;
             }
             if let PageOperator::Units(unit) = operators[number] {
@@ -1526,7 +1567,7 @@ async fn answer_at<S: SectionSource>(
                     if let Some(work) = &mut telemetry {
                         let allow_cost = table_allow_cost_alternatives(
                             &defined.def,
-                            captured.visibility_column(&table).is_some(),
+                            visibility.is_some(),
                             access,
                         ) && scope == &ReaderScope::Unrestricted;
                         let props = table_scan_properties(&defined.def, access, false);
@@ -1552,7 +1593,7 @@ async fn answer_at<S: SectionSource>(
                     if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
                         telemetry.elapsed(clock, started);
                     }
-                    section_answers.insert(number, (answer, None));
+                    section_answers[number] = Some((answer, None));
                     continue;
                 }
                 let candidates = unit_rows(captured, defined, &query.predicate, unit, destinations, admission).await?;
@@ -1566,7 +1607,7 @@ async fn answer_at<S: SectionSource>(
                 if let Some(telemetry) = work.get_mut(number) {
                     let allow_cost = table_allow_cost_alternatives(
                         &defined.def,
-                        captured.visibility_column(&table).is_some(),
+                        visibility.is_some(),
                         access,
                     ) && scope == &ReaderScope::Unrestricted;
                     let props = table_scan_properties(&defined.def, access, false);
@@ -1596,7 +1637,7 @@ async fn answer_at<S: SectionSource>(
                 if let Some(((clock, started), telemetry)) = clock.zip(started).zip(work.get_mut(number)) {
                     telemetry.elapsed(clock, started);
                 }
-                section_answers.insert(number, (answer, None));
+                section_answers[number] = Some((answer, None));
                 continue;
             }
             if !matches!(operators[number], PageOperator::Ordered(_) | PageOperator::Section) { continue; }
@@ -1611,7 +1652,7 @@ async fn answer_at<S: SectionSource>(
                             if let Some(report) = telemetry.as_deref_mut() {
                                 let allow_cost = table_allow_cost_alternatives(
                                     &defined.def,
-                                    captured.visibility_column(&table).is_some(),
+                                    visibility.is_some(),
                                     access,
                                 ) && scope == &ReaderScope::Unrestricted;
                                 let props = table_scan_properties(&defined.def, access, false);
@@ -1638,14 +1679,14 @@ async fn answer_at<S: SectionSource>(
                                 captured, &page_cut, defined, query, plan, &places, access, &mut erasure, admission,
                                 telemetry.as_deref_mut(), &mut work, max_page_bytes,
                             ).await?;
-                            row_erasures.insert(number, erasure);
+                            row_erasures[number] = Some(erasure);
                             answer
                         }
                         OrderedQuery::Aggregate(plan) => {
                             if let Some(report) = telemetry.as_deref_mut() {
                                 let allow_cost = table_allow_cost_alternatives(
                                     &defined.def,
-                                    captured.visibility_column(&table).is_some(),
+                                    visibility.is_some(),
                                     access,
                                 ) && scope == &ReaderScope::Unrestricted;
                                 let props = table_scan_properties(&defined.def, access, false);
@@ -1697,7 +1738,6 @@ async fn answer_at<S: SectionSource>(
                         }
                         Shape::Total { index, group, frame } => {
                             let frame = frame.unwrap_or(TotalFrame { live_at: cut.system_time, moving_valid_time: false });
-                            let visibility = captured.visibility_column(&table);
                             let (answer, footprint) = total_answer(
                                 captured, frame, defined, &query.predicate, index, group, members, admission, access, visibility, telemetry.as_deref_mut(),
                             ).await?;
@@ -1721,13 +1761,12 @@ async fn answer_at<S: SectionSource>(
             if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
                 telemetry.elapsed(clock, started);
             }
-            section_answers.insert(number, result?);
+            section_answers[number] = Some(result?);
         }
         let selected = selected.into_iter().filter(|(number, _)| {
             matches!(operators[*number], PageOperator::Scalar)
         });
         if selected.clone().next().is_none() {
-            rows.insert(name.clone(), Vec::new());
             continue;
         }
         let seek_started = clock.filter(|_| selected.clone().next().is_some()).map(|now| now());
@@ -1759,7 +1798,7 @@ async fn answer_at<S: SectionSource>(
                         let disclosure = table_disclosure(&defined.def, access);
                         let allow_cost = table_allow_cost_alternatives(
                             &defined.def,
-                            captured.visibility_column(&table).is_some(),
+                            visibility.is_some(),
                             access,
                         ) && scope == &ReaderScope::Unrestricted;
                         if scope == &ReaderScope::Unrestricted {
@@ -1819,7 +1858,7 @@ async fn answer_at<S: SectionSource>(
                 work[number].path(access_path, index);
                 let allow_cost = table_allow_cost_alternatives(
                     &defined.def,
-                    captured.visibility_column(&table).is_some(),
+                    visibility.is_some(),
                     access,
                 ) && scope == &ReaderScope::Unrestricted;
                 if every && has_seek {
@@ -1851,12 +1890,12 @@ async fn answer_at<S: SectionSource>(
             }
         }
         let table_rows = seek.into_iter().chain(point).flatten().map(|(_, row)| row).collect();
-        rows.insert(name.clone(), table_rows);
+        rows.insert(name, table_rows);
     }
     let mut answers = Vec::with_capacity(queries.len());
     let mut schemas = BTreeMap::new();
     for (number, query) in queries.iter().enumerate() {
-        let defined = &definitions[&query.predicate.table];
+        let defined = defined_per_query[number];
         let def = &defined.def;
         let max_page_bytes = page_limit(number);
         let membership = indexed[number].take();
@@ -1870,11 +1909,12 @@ async fn answer_at<S: SectionSource>(
                 }
             }
             (Answer::Described(described), None)
-        } else if let Some(result) = section_answers.remove(&number) {
+        } else if let Some(result) = section_answers[number].take() {
             result
         } else {
             let additions = &staged_additions[number];
-            let committed = rows[&query.predicate.table].iter()
+            let table_rows = rows.get(&query.predicate.table).map(Vec::as_slice).unwrap_or(&[]);
+            let committed = table_rows.iter()
                 .filter(|(row, _)| membership.as_ref().is_none_or(|(places, _)| places.contains(&row.place)));
             let committed = committed.map(|(row, origin)| (row, origin));
             let answer = if let Some((clock, telemetry)) = clock.zip(work.get_mut(number)) {
@@ -1900,17 +1940,26 @@ async fn answer_at<S: SectionSource>(
             (answer, None)
         };
         if let Some(telemetry) = work.get_mut(number) { telemetry.returned(&answer); }
-        let visibility_column = captured.visibility_column(&def.table.table_ref()).map(str::to_owned);
-        let uncovered_fields = definitions[&query.predicate.table].uncovered_fields.clone();
-        let row_erasure = row_erasures.remove(&number);
+        let visibility_column = names.binary_search(&&def.table).ok()
+            .map(|idx| table_vis[idx])
+            .unwrap_or_else(|| captured.visibility_column(&def.table.table_ref()))
+            .map(str::to_owned);
+        let uncovered_fields = defined.uncovered_fields.clone();
+        let row_erasure = row_erasures[number].take();
         // The reply needs the complete definition even for a narrow hit. A
         // repeated leg of this table at the same cut can share all its defaults.
-        let schema = match schemas.entry(&def.table) {
-            std::collections::btree_map::Entry::Occupied(entry) => Arc::clone(entry.get()),
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                let defaults = def.columns.iter().filter_map(|column| column.backfill.as_ref());
-                admission.charge(workspace::checked_sum_bytes(defaults.map(|value| value.held_bytes() as u64))?)?;
-                Arc::clone(entry.insert(Arc::new(def.clone())))
+        let schema = if queries.len() == 1 {
+            let defaults = def.columns.iter().filter_map(|column| column.backfill.as_ref());
+            admission.charge(workspace::checked_sum_bytes(defaults.map(|value| value.held_bytes() as u64))?)?;
+            Arc::new(def.clone())
+        } else {
+            match schemas.entry(&def.table) {
+                std::collections::btree_map::Entry::Occupied(entry) => Arc::clone(entry.get()),
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    let defaults = def.columns.iter().filter_map(|column| column.backfill.as_ref());
+                    admission.charge(workspace::checked_sum_bytes(defaults.map(|value| value.held_bytes() as u64))?)?;
+                    Arc::clone(entry.insert(Arc::new(def.clone())))
+                }
             }
         };
         let mut answer = TypedAnswer { series_digest: series_digests.remove(&number), def: schema, visibility_column, uncovered_fields, answer, section_footprint, row_erasure, count_contributors: None };
@@ -2044,6 +2093,17 @@ impl SectionPageCut {
             return Err(invalid_predicate("The section cursor does not match the retained read"));
         }
         Ok(context)
+    }
+
+    /// Validates an existing section cursor eagerly while deferring cursor context hashing
+    /// when no continuation cursor is present or emitted.
+    pub(crate) fn check_after(&self, query: &Query, section: &SectionKey) -> Result<Option<[u8; 32]>> {
+        let Some(after) = &query.section_after else { return Ok(None); };
+        let context = SectionCursor::context(query, section, self.scope, self.erasures, self.incarnation);
+        if after.cut != self.cut.basis || after.context != context {
+            return Err(invalid_predicate("The section cursor does not match the retained read"));
+        }
+        Ok(Some(context))
     }
 }
 
@@ -2185,11 +2245,15 @@ async fn aggregate_answer<S: SectionSource>(
     if let Some(work) = &mut work { work.path(AccessPath::OrderedIndexSeek, Some(plan.name)); }
     let table = defined.def.table.table_ref();
     let key = section_key(&defined.def, plan.name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No ordered aggregate projection"))?;
-    let context = at.context(query, &key)?;
+    let context = at.check_after(query, &key)?;
     let ranges = aggregate_ranges(query, plan, places, |bytes| budget.charge(bytes))?;
     let held = if ranges.is_empty() { None } else { Some(Held::open(captured, &key, &ranges, reach, budget).await?) };
     let reads = held.as_ref().map(Held::reads);
-    aggregate_page(&defined.def, query, plan, key, ranges, (at.cut, context), reads.as_ref(), work, budget)
+    aggregate_page(
+        &defined.def, query, plan, key, ranges, at.cut,
+        |section| context.unwrap_or_else(|| SectionCursor::context(query, section, at.scope, at.erasures, at.incarnation)),
+        reads.as_ref(), work, budget,
+    )
 }
 
 fn enclosing_range(ranges: &[KeyRange]) -> Option<KeyRange> {
@@ -2224,9 +2288,10 @@ fn aggregate_ranges(
 #[allow(clippy::too_many_arguments)]
 fn aggregate_page(
     def: &TableDef, query: &Query, plan: &index::AggregateIndex<'_>, key: SectionKey, mut ranges: Vec<KeyRange>,
-    (cut, context): (Cut, [u8; 32]), read: Option<&Reads<'_>>, mut work: Option<&mut QueryWork>,
+    cut: Cut, context: impl FnOnce(&SectionKey) -> [u8; 32], read: Option<&Reads<'_>>, mut work: Option<&mut QueryWork>,
     budget: &mut impl Admission,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
+    let mut context = Some(context);
     if let Shape::LiveMin { column, .. } = &query.shape {
         let window = ordered_slices(def).then(|| (query.predicate.valid.section_window(), cut.system_time.0));
         let (minimum, contributors) = ordered_minimum(plan, column, &ranges, read, window, work)?;
@@ -2297,7 +2362,8 @@ fn aggregate_page(
                         ))?;
                         if !complete && examined == SECTION_PAGE_WORK {
                             resume = Some(SectionCursor {
-                                cut: cut.basis, context,
+                                cut: cut.basis,
+                                context: context.take().expect("aggregate resume context computed at most once")(&key),
                                 position: SectionPosition::Aggregate { next: remaining.0.clone().max(prefix.key.to_vec()) },
                             });
                             break;
@@ -2457,7 +2523,7 @@ impl<'a> AggregateReplay<'a> {
     pub fn answer(self, cut: Cut, read: Option<IndexRead<'_>>) -> Result<Answer<AdapterRow>> {
         // The original cursor was authenticated on capture. Only its position enters the logical comparison.
         let reads = read.map(Reads::whole);
-        aggregate_page(self.def, self.query, &self.plan, self.key, self.ranges, (cut, [0; 32]), reads.as_ref(), None, &mut Workspace::unlimited())
+        aggregate_page(self.def, self.query, &self.plan, self.key, self.ranges, cut, |_| [0; 32], reads.as_ref(), None, &mut Workspace::unlimited())
             .map(|(answer, _)| answer)
     }
 }
@@ -2794,7 +2860,7 @@ async fn ordered_answer<S: SectionSource>(
     }
     let table = defined.def.table.table_ref();
     let section = section_key(&defined.def, &plan.index, captured.generation(&table)).ok_or_else(|| invalid_predicate("No ordered projection"))?;
-    let context = at.context(query, &section)?;
+    let context = at.check_after(query, &section)?;
     if let Some(after) = &query.section_after && !matches!(&after.position, SectionPosition::Rows { .. }) {
         return Err(invalid_predicate("The section cursor names an aggregate page"));
     }
@@ -2831,6 +2897,7 @@ async fn ordered_answer<S: SectionSource>(
             if !row_work.strict && ordered.peek().is_none() { break; }
             let stop = last_examined.expect("each page can examine a candidate");
             // A continuation also observes that at least one candidate remains after the work cap.
+            let context = context.unwrap_or_else(|| SectionCursor::context(query, &section, at.scope, at.erasures, at.incarnation));
             let ranges = bounds.iter().map(|bound| bound.range.clone()).collect();
             let footprint = range_footprint(&query.predicate, section, ranges);
             let resume = SectionCursor {

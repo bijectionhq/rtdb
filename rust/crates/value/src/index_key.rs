@@ -42,10 +42,35 @@ impl FieldValue<'_> {
 mod ordered;
 pub use ordered::{ordered_bytes, ordered_place};
 
+#[inline]
+fn find_zero(bytes: &[u8]) -> Option<usize> {
+    const LO: u64 = 0x0101_0101_0101_0101;
+    const HI: u64 = 0x8080_8080_8080_8080;
+    let mut offset = 0usize;
+    let mut chunks = bytes.chunks_exact(8);
+    for chunk in &mut chunks {
+        let word = u64::from_le_bytes([
+            chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
+        ]);
+        let has_zero = word.wrapping_sub(LO) & !word & HI;
+        if has_zero != 0 {
+            return Some(offset + (has_zero.trailing_zeros() / 8) as usize);
+        }
+        offset += 8;
+    }
+    for (i, &byte) in chunks.remainder().iter().enumerate() {
+        if byte == 0 {
+            return Some(offset + i);
+        }
+    }
+    None
+}
+
 /// Validate and skip an escaped place without materializing its bytes.
+#[inline]
 pub fn skip_ordered_place(mut key: &[u8]) -> Option<&[u8]> {
     loop {
-        let zero = key.iter().position(|byte| *byte == 0)?;
+        let zero = find_zero(key)?;
         match *key.get(zero + 1)? {
             0xff => key = &key[zero + 2..],
             1 => return Some(&key[zero + 2..]),
@@ -54,19 +79,46 @@ pub fn skip_ordered_place(mut key: &[u8]) -> Option<&[u8]> {
     }
 }
 
+/// The place an ordered form names, borrowing when unescaped, and what follows it in the key.
+#[inline]
+pub fn split_ordered_place_cow(key: &[u8]) -> Option<(Cow<'_, [u8]>, &[u8])> {
+    let zero = find_zero(key)?;
+    match *key.get(zero + 1)? {
+        1 => Some((Cow::Borrowed(&key[..zero]), &key[zero + 2..])),
+        0xFF => split_ordered_place_escaped(key, zero).map(|(place, rest)| (Cow::Owned(place), rest)),
+        _ => None,
+    }
+}
+
 /// The place an ordered form names, and what follows it in the key.
+#[inline]
 pub fn split_ordered_place(key: &[u8]) -> Option<(Vec<u8>, &[u8])> {
-    let mut place = Vec::new();
-    let mut index = 0;
-    while index < key.len() {
-        match (key[index], key.get(index + 1)) {
-            (0, Some(0xFF)) => { place.push(0); index += 2; }
-            (0, Some(1)) => return Some((place, &key[index + 2..])),
-            (0, _) => return None,
-            (byte, _) => { place.push(byte); index += 1; }
+    let zero = find_zero(key)?;
+    match *key.get(zero + 1)? {
+        1 => Some((key[..zero].to_vec(), &key[zero + 2..])),
+        0xFF => split_ordered_place_escaped(key, zero),
+        _ => None,
+    }
+}
+
+#[cold]
+fn split_ordered_place_escaped(key: &[u8], first_zero: usize) -> Option<(Vec<u8>, &[u8])> {
+    let mut place = Vec::with_capacity(first_zero.saturating_add(16));
+    place.extend_from_slice(&key[..first_zero]);
+    place.push(0);
+    let mut rest = &key[first_zero + 2..];
+    loop {
+        let zero = find_zero(rest)?;
+        place.extend_from_slice(&rest[..zero]);
+        match *rest.get(zero + 1)? {
+            0xFF => {
+                place.push(0);
+                rest = &rest[zero + 2..];
+            }
+            1 => return Some((place, &rest[zero + 2..])),
+            _ => return None,
         }
     }
-    None
 }
 
 /// The least key above every key `prefix` begins: empty where none is, which a range reads as unbounded.
@@ -114,10 +166,22 @@ fn append_field(value: &FieldValue<'_>, out: &mut Vec<u8>, float_key: impl FnOnc
         FieldValue::Bool(flag) => out.extend_from_slice(&[2, u8::from(*flag)]),
         FieldValue::Int64(number) => { out.push(3); out.extend_from_slice(&ordered_instant(*number)); }
         FieldValue::Float64(float) => { out.push(4); out.extend_from_slice(&float_key(*float)); }
-        FieldValue::Utf8(text) => { out.push(5); ordered_bytes(text.as_bytes(), out); }
-        FieldValue::Binary(bytes) => { out.push(6); ordered_bytes(bytes, out); }
+        FieldValue::Utf8(text) => {
+            out.reserve(text.len().saturating_add(3));
+            out.push(5);
+            ordered_bytes(text.as_bytes(), out);
+        }
+        FieldValue::Binary(bytes) => {
+            out.reserve(bytes.len().saturating_add(3));
+            out.push(6);
+            ordered_bytes(bytes, out);
+        }
         FieldValue::Timestamp(micros) => { out.push(7); out.extend_from_slice(&ordered_instant(*micros)); }
-        FieldValue::Id(bytes) => { out.push(8); ordered_bytes(bytes, out); }
+        FieldValue::Id(bytes) => {
+            out.reserve(bytes.len().saturating_add(3));
+            out.push(8);
+            ordered_bytes(bytes, out);
+        }
         FieldValue::Decimal(_) | FieldValue::Vector(_) | FieldValue::Point { .. } | FieldValue::Geometry(_) | FieldValue::Composite => {
             return false
         }
@@ -285,5 +349,56 @@ mod tests {
         assert!(!(longer.as_slice() >= lo.as_slice() && longer.as_slice() < hi.as_slice()));
         assert_eq!(successor(&[0xFF, 0xFF]), Vec::<u8>::new());
         assert_eq!(successor(&[1, 0xFF]), vec![2]);
+    }
+
+    #[test]
+    fn ordered_bytes_and_split_match_reference_across_alignments_and_escapes() {
+        fn reference_ordered(bytes: &[u8]) -> Vec<u8> {
+            let mut out = Vec::new();
+            for &byte in bytes {
+                out.push(byte);
+                if byte == 0 { out.push(0xFF); }
+            }
+            out.extend_from_slice(&[0, 1]);
+            out
+        }
+
+        let mut cases: Vec<Vec<u8>> = vec![
+            vec![],
+            vec![0],
+            vec![0, 0],
+            vec![1, 0],
+            vec![0, 1],
+            vec![0x80, 0xFF, 0x01, 0x7F, 0x81, 0xFE, 0x02, 0x00, 0x01],
+        ];
+        for len in 1..=35 {
+            let base: Vec<u8> = (0..len).map(|i| ((i * 37) % 255 + 1) as u8).collect();
+            cases.push(base.clone());
+            for pos in 0..len {
+                let mut with_zero = base.clone();
+                with_zero[pos] = 0;
+                cases.push(with_zero);
+            }
+        }
+        for input in cases {
+            let expected = reference_ordered(&input);
+            let mut encoded = Vec::new();
+            ordered_bytes(&input, &mut encoded);
+            assert_eq!(encoded, expected);
+            assert_eq!(ordered_place(&input), expected);
+            let mut framed = encoded;
+            framed.extend_from_slice(b"tail");
+            assert_eq!(skip_ordered_place(&framed), Some(b"tail".as_slice()));
+            assert_eq!(split_ordered_place(&framed), Some((input.clone(), b"tail".as_slice())));
+            let (cow, rest) = split_ordered_place_cow(&framed).unwrap();
+            assert_eq!(cow.as_ref(), input.as_slice());
+            assert_eq!(rest, b"tail".as_slice());
+            assert_eq!(matches!(cow, Cow::Borrowed(_)), !input.contains(&0));
+        }
+        for bad in [b"".as_slice(), b"\0", b"\0\x02", b"abcdefgh\0", b"abcdefgh\0\xff", b"abcdefgh\0\xff\0\x02"] {
+            assert_eq!(split_ordered_place(bad), None);
+            assert_eq!(split_ordered_place_cow(bad), None);
+            assert_eq!(skip_ordered_place(bad), None);
+        }
     }
 }

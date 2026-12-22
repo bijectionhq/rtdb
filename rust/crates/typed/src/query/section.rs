@@ -3,9 +3,9 @@ use rtdb_index::section::SectionKey;
 use rtdb_index::read_token::{SectionCursorToken, TokenPayload};
 use rtdb_value::{coord::Cut, error::Result};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use super::Query;
+use crate::Sha256Writer;
 
 /// The first unexamined aggregate prefix, or the end of one examined row candidate.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,29 +45,81 @@ impl SectionCursor {
     }
 
     pub fn scan_context(query: &Query, scope: [u8; 32], erasures: [u8; 32], incarnation: u64) -> [u8; 32] {
-        let mut digest = Sha256::new_with_prefix(b"rtdb.read/strict-scan-position/v1\0");
-        digest.update(incarnation.to_be_bytes());
-        digest.update(scope);
-        digest.update(erasures);
-        digest.update(bincode::serialize(&(&query.predicate, &query.shape)).expect("a typed scan has a fixed serialization"));
-        digest.finalize().into()
+        let mut writer = Sha256Writer::with_prefix(b"rtdb.read/strict-scan-position/v1\0");
+        writer.update(&incarnation.to_be_bytes());
+        writer.update(&scope);
+        writer.update(&erasures);
+        bincode::serialize_into(&mut writer, &(&query.predicate, &query.shape))
+            .expect("a typed scan has a fixed serialization");
+        writer.finalize()
     }
 
     pub fn context(
         query: &Query, section: &SectionKey, scope: [u8; 32], erasures: [u8; 32], incarnation: u64,
     ) -> [u8; 32] {
-        let mut digest = Sha256::new_with_prefix(b"rtdb.read/section-position/v1\0");
-        digest.update(section.identity);
-        digest.update(section.generation.to_be_bytes());
-        digest.update(incarnation.to_be_bytes());
-        digest.update(scope);
-        digest.update(erasures);
+        let mut writer = Sha256Writer::with_prefix(b"rtdb.read/section-position/v1\0");
+        writer.update(&section.identity);
+        writer.update(&section.generation.to_be_bytes());
+        writer.update(&incarnation.to_be_bytes());
+        writer.update(&scope);
+        writer.update(&erasures);
         let shape = (&query.predicate, &query.shape, &query.staged);
-        digest.update(bincode::serialize(&shape).expect("a typed query has a fixed serialization"));
-        digest.finalize().into()
+        bincode::serialize_into(&mut writer, &shape)
+            .expect("a typed query has a fixed serialization");
+        writer.finalize()
     }
 }
 
 fn encoding() -> impl Options {
     bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes().with_limit(SectionCursorToken::MAX_BYTES as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{filter::{Predicate, ValidSelect}, model::TableName, query::Shape};
+    use sha2::{Digest, Sha256};
+
+    #[test]
+    fn section_and_scan_contexts_match_bincode_serialize_digests() {
+        let table = TableName::new("app", "orders").unwrap();
+        let query = Query {
+            predicate: Predicate {
+                table: table.clone(),
+                places: [b"east".to_vec()].into(),
+                families: Default::default(),
+                valid: ValidSelect::All,
+                filter: None,
+            },
+            shape: Shape::Count,
+            staged: Default::default(),
+            section_after: None,
+        };
+        let section = SectionKey { table: table.table_ref(), identity: [7; 32], generation: 11 };
+        let scope = [3; 32];
+        let erasures = [5; 32];
+        let incarnation = 19;
+
+        let mut expected_scan = Sha256::new_with_prefix(b"rtdb.read/strict-scan-position/v1\0");
+        expected_scan.update(incarnation.to_be_bytes());
+        expected_scan.update(scope);
+        expected_scan.update(erasures);
+        expected_scan.update(bincode::serialize(&(&query.predicate, &query.shape)).unwrap());
+        assert_eq!(
+            SectionCursor::scan_context(&query, scope, erasures, incarnation),
+            <[u8; 32]>::from(expected_scan.finalize()),
+        );
+
+        let mut expected_section = Sha256::new_with_prefix(b"rtdb.read/section-position/v1\0");
+        expected_section.update(section.identity);
+        expected_section.update(section.generation.to_be_bytes());
+        expected_section.update(incarnation.to_be_bytes());
+        expected_section.update(scope);
+        expected_section.update(erasures);
+        expected_section.update(bincode::serialize(&(&query.predicate, &query.shape, &query.staged)).unwrap());
+        assert_eq!(
+            SectionCursor::context(&query, &section, scope, erasures, incarnation),
+            <[u8; 32]>::from(expected_section.finalize()),
+        );
+    }
 }

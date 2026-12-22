@@ -29,8 +29,9 @@ fn backfills<'value, 'name>(fields: impl Iterator<Item = &'name str>, field: imp
         (*value != Value::Null).then_some((name, value))
     }).collect();
     (!values.is_empty()).then(|| {
-        let canonical = bincode::serialize(&values).expect("a typed backfill has a fixed serialization");
-        Sha256::new_with_prefix(b"rtdb.index.v1/typed-backfills\0").chain_update(canonical).finalize().into()
+        let mut writer = crate::Sha256Writer::with_prefix(b"rtdb.index.v1/typed-backfills\0");
+        bincode::serialize_into(&mut writer, &values).expect("a typed backfill has a fixed serialization");
+        writer.finalize()
     })
 }
 

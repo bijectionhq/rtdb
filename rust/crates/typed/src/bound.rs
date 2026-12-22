@@ -261,8 +261,18 @@ pub fn block_owner_of_key(key: &[u8]) -> Option<u64> {
 
 /// The scope group's bytes: the scope columns' values in declared order.
 pub(crate) fn scope_bytes(values: &[Value]) -> Vec<u8> {
+    if values.is_empty() {
+        return 0u64.to_le_bytes().to_vec();
+    }
+    if !values.iter().any(Value::has_nan) {
+        let mut out = Vec::with_capacity(8 + values.len().saturating_mul(16));
+        bincode::serialize_into(&mut out, values).expect("a typed scope has a fixed serialization");
+        return out;
+    }
     let identities: Vec<_> = values.iter().map(Value::identity).collect();
-    bincode::serialize(&identities).expect("a typed scope has a fixed serialization")
+    let mut out = Vec::with_capacity(8 + identities.len().saturating_mul(16));
+    bincode::serialize_into(&mut out, &identities).expect("a typed scope has a fixed serialization");
+    out
 }
 
 fn int(value: u64) -> Option<Value> { Some(Value::Int64(i64::try_from(value).ok()?)) }
@@ -446,9 +456,16 @@ mod tests {
     fn scope_identity_reflects_typed_equality_at_every_depth() {
         let samples = [-0.0, 0.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN, f64::from_bits(0xfff0_0000_0000_0001)];
         let scope = |x| [Value::List(vec![Value::Float64(crate::model::F64(x))])];
+        assert_eq!(scope_bytes(&[]), bincode::serialize(&Vec::<Value>::new()).unwrap());
+        let plain = [Value::Int64(7), Value::Utf8("abc".into()), Value::Bool(true)];
+        let plain_identities: Vec<_> = plain.iter().map(Value::identity).collect();
+        assert_eq!(scope_bytes(&plain), bincode::serialize(&plain_identities).unwrap());
         for x in samples {
+            let values = scope(x);
+            let identities: Vec<_> = values.iter().map(Value::identity).collect();
+            assert_eq!(scope_bytes(&values), bincode::serialize(&identities).unwrap());
             for y in samples {
-                assert_eq!(scope_bytes(&scope(x)) == scope_bytes(&scope(y)), scope(x) == scope(y));
+                assert_eq!(scope_bytes(&values) == scope_bytes(&scope(y)), values == scope(y));
             }
         }
     }

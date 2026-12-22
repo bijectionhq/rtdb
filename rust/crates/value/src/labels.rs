@@ -155,20 +155,26 @@ impl ReaderScope {
     /// unrestricted reads. A capability's write-only labels do not affect it.
     pub fn read_fingerprint(&self) -> [u8; 32] {
         use sha2::{Digest, Sha256};
-        let mut hash = Sha256::new();
-        hash.update(b"rtdb.read/visibility/v1\0");
+        use std::sync::OnceLock;
+        static PUBLIC_ONLY: OnceLock<[u8; 32]> = OnceLock::new();
+        static UNRESTRICTED: OnceLock<[u8; 32]> = OnceLock::new();
         match self {
-            Self::PublicOnly => hash.update([0]),
-            Self::Unrestricted => hash.update([1]),
+            Self::PublicOnly => *PUBLIC_ONLY.get_or_init(|| {
+                Sha256::new_with_prefix(b"rtdb.read/visibility/v1\0").chain_update([0]).finalize().into()
+            }),
+            Self::Unrestricted => *UNRESTRICTED.get_or_init(|| {
+                Sha256::new_with_prefix(b"rtdb.read/visibility/v1\0").chain_update([1]).finalize().into()
+            }),
             Self::Scoped { labels } => {
+                let mut hash = Sha256::new_with_prefix(b"rtdb.read/visibility/v1\0");
                 hash.update([2]);
                 for label in &labels.read {
                     hash.update((label.len() as u64).to_be_bytes());
                     hash.update(label);
                 }
+                hash.finalize().into()
             }
         }
-        hash.finalize().into()
     }
 
     pub fn for_table(&self, governed: bool) -> RowAccess<'_> {
