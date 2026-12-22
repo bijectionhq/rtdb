@@ -11,6 +11,7 @@ import RTDB.Query.Phantom
 import RTDB.Query.ProgressWait
 import RTDB.Query.RangeObservation
 import RTDB.Query.RankCutoff
+import RTDB.Query.Relational
 import RTDB.Query.ReadAdmission
 import RTDB.Query.ScalarTrace
 import RTDB.Query.SearchMemberBounds

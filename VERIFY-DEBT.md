@@ -2169,3 +2169,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   `a_write_a_deposed_writer_could_not_append_is_applied_once_by_the_successor`. Neither was run, and the first writes the register directly to reach the state.
 - refactor(reclaim-ledger): RootRegister::decode reads through the verified RootRegister::stored (exact encoding of a consistent register); Lean NativeOpening.StoredRegister, UnitStoreRegister, Projected.ofStored.
   Owes Verus `segment_collection` (baseline + stored_unvalidated, stored_refuses_consistent), Lean `RTDB.System.Multi.NativeOpening`, `cargo test --locked -p rtdb-reclaim-ledger`.
+- verify(query): add the relational reference of the query core (Lean RTDB.Query.Relational).
+  Owes `lake build RTDB.Query.Relational` and `RTDB.Query.All` in verification/rtdb (risks: `decide` over the local `forallTruth` instance, `simp_all` in `select_conj`, `omega` after `simp` in `select_partition`, `select_cross` simp order). Nothing was built.
