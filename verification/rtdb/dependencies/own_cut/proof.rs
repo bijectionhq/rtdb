@@ -3,6 +3,7 @@
 extern crate self as logkeeper_law;
 extern crate self as logkeeper_contract;
 extern crate self as rtdb_value;
+extern crate self as rtdb_log;
 extern crate self as rtdb_fold_persisted;
 
 // Immutable Logkeeper modules from the common production and proof pin.
@@ -11,6 +12,17 @@ mod append_claim;
 mod batch_wire;
 pub mod big_endian;
 mod positions;
+pub use positions::Lsn;
+#[path = "../../../../rust/crates/value/src/big_endian.rs"]
+mod head_word;
+#[path = "../../../../rust/crates/log/src/scoped_head/cut.rs"]
+mod recorded_cut;
+mod scoped_head {
+    pub use crate::recorded_cut::RecordedCut;
+}
+#[path = "../../../../rust/crates/fold-persisted/src/persisted/basis_head.rs"]
+mod basis_head;
+mod basis;
 pub use acceptance::digest_eq;
 pub use append_claim::{Digest32, MAX_APPEND_RECORDS};
 pub use batch_wire::{BATCH_SEAL_BYTES, BatchSeal};
@@ -55,7 +67,7 @@ mod cut;
 #[path = "../../../../rust/crates/tx/src/replay/evidence.rs"]
 mod evidence;
 
-use coord::{Lsn, Version};
+use coord::{Lsn as LocalLsn, Version};
 use cut::{BoundaryError, CutReplay, FrameSegment, OwnError};
 use position::TransactionKey;
 use sections::FlushCut;
@@ -118,7 +130,7 @@ proof fn wrong_through(tag: u8, through: Version, tip: Seq<u8>)
 
 // Even changing a boundary tag to a seal tag cannot work. The
 // canonical end takes at most ten bytes, far fewer than a seal.
-proof fn wrong_end(tag: u8, through: Option<Version>, end: Lsn)
+proof fn wrong_end(tag: u8, through: Option<Version>, end: LocalLsn)
     requires tag != 24,
     ensures !cut_wire::complete(cut_wire::prefix(through) + (seq![tag] + varint::bytes(end.0))),
 {
@@ -160,7 +172,7 @@ proof fn wrong_width(through: Version, seal: Seq<u8>)
     assert(tip + Seq::<u8>::empty() =~= tip);
 }
 
-fn optional_zero(end: Lsn) {
+fn optional_zero(end: LocalLsn) {
     let absent = FlushCut::Boundary { end, through_tx: None };
     let zero = FlushCut::Boundary { end, through_tx: Some(Version(0)) };
     let empty = reopened(absent);
@@ -263,7 +275,7 @@ fn omitted_pending(punctures: &[Vec<u8>], pending: FlushCut) {
 fn boundary_wire<F: Fn(&[u8]) -> Option<String> + Copy>(
     layout: checkpoint::Layout, text: F,
     punctures: &[Vec<u8>], last: Option<&[u8]>,
-    base: Lsn, end: Lsn, writer: boundary::BatchClock, reader: boundary::BatchClock,
+    base: LocalLsn, end: LocalLsn, writer: boundary::BatchClock, reader: boundary::BatchClock,
     frame: Version, root: Option<Version>, opened: bool,
 )
     requires layout.can_place(), crate::submessage::utf8(text), obeys_cmp::<&str>(),
@@ -296,7 +308,7 @@ fn boundary_wire<F: Fn(&[u8]) -> Option<String> + Copy>(
 fn roundtrip<F: Fn(&[u8]) -> Option<String> + Copy>(
     layout: checkpoint::Layout, text: F,
     punctures: &[Vec<u8>], last: Option<&[u8]>,
-    base: Lsn, continues: bool, applied: Lsn, writer: TransactionKey,
+    base: LocalLsn, continues: bool, applied: LocalLsn, writer: TransactionKey,
     signed: &BatchSeal, reader: TransactionKey, frame: Version,
 )
     requires writer.tx_id.0 >= 0, reader.tx_id.0 == writer.tx_id.0,
@@ -316,7 +328,7 @@ fn roundtrip<F: Fn(&[u8]) -> Option<String> + Copy>(
     ));
     let Some(written) = section else { return; };
     let cut = installed_head(layout, text, punctures, Some(reopened(written)), last).unwrap();
-    let at = Lsn(replay_order::following(applied.0).unwrap());
+    let at = LocalLsn(replay_order::following(applied.0).unwrap());
     let place = segment.locate(at);
     let action = place.replay(&cut, at, frame, None, false);
     assert(action == Ok(CutReplay::Pending));
@@ -340,7 +352,7 @@ fn roundtrip<F: Fn(&[u8]) -> Option<String> + Copy>(
 // independent of the logical clock even if the two happen to have the
 // same numeric value. A prior unpublished cut always excludes a second.
 fn pending(
-    place: FrameSegment, at: Lsn, latest: Option<TransactionKey>, through: Version, prior: bool,
+    place: FrameSegment, at: LocalLsn, latest: Option<TransactionKey>, through: Version, prior: bool,
     bytes: &[u8; sections::BATCH_SEAL_BYTES],
 ) {
     let candidate = BatchSeal::from_bytes(bytes);
@@ -364,7 +376,7 @@ fn pending(
 // Every exact-width record decodes to a unique seal. Changing any
 // retained byte cannot yield the same successful pending transition.
 fn exact_bytes(
-    segment: FrameSegment, at: Lsn, local: TransactionKey, through: Version,
+    segment: FrameSegment, at: LocalLsn, local: TransactionKey, through: Version,
     left: &[u8; sections::BATCH_SEAL_BYTES], right: &[u8; sections::BATCH_SEAL_BYTES],
 ) {
     let a = segment.restore_own(at, Some(local), through, false, left);
@@ -379,7 +391,7 @@ fn exact_bytes(
 // A different segment base can distinguish two replays of identical
 // bytes. An unseated read cannot derive the missing lower bound.
 fn crossed_segment(
-    signed: &BatchSeal, key: TransactionKey, base: Lsn, at: Lsn,
+    signed: &BatchSeal, key: TransactionKey, base: LocalLsn, at: LocalLsn,
 )
     requires key.tx_id.0 >= 0,
         signed.last.0 + 1 == at.0,

@@ -1375,7 +1375,8 @@ impl Committed {
     }
 
     pub fn capture_basis(&self, head: HeadState) -> Result<HeadState> {
-        Ok(head.with_applied_version(self.version_at(self.head)?).with_recorded_cut(self.recorded_cut))
+        head.captured_at(self.version_at(self.head)?, self.recorded_cut)
+            .ok_or_else(|| invalid("The applied head is newer than the committed prefix"))
     }
 
     /// Moves the applied position past the record at `lsn`.

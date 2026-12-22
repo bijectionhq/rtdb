@@ -2054,6 +2054,14 @@ verification/rtdb/dependencies/packet_cover/proof.rs	-	verus	keep	r-w1-log-link	
 verification/rtdb/dependencies/packet_cover/proof.rs	packet_cover	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
 verification/rtdb/dependencies/own_cut/area.json	-	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, exact seal and matching local key	design	active
 verification/rtdb/dependencies/own_cut/area.json	own_cut	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, exact seal and matching local key	design	active
+verification/rtdb/dependencies/own_cut/basis.rs	-	verus	keep	r-w2-fold	Observation quotient and exact finite capacity for all interleavings of read basis capture, advance and inherited timestamp lookup	design	active
+verification/rtdb/dependencies/own_cut/basis.rs	own_cut	verus	keep	r-w2-fold	Observation quotient and exact finite capacity for all interleavings of read basis capture, advance and inherited timestamp lookup	design	active
+rust/crates/value/src/big_endian.rs	own_cut	verus	keep	r-w2-fold	Fixed signed time and pending fields in a recorded cut	design	active
+rust/crates/log/src/scoped_head/cut.rs	own_cut	verus	keep	r-w2-fold	Native journal record carrying the timestamp observation and evidence retained only by the journal	design	active
+rust/crates/fold-persisted/src/persisted/basis_head.rs	own_cut	verus	keep	r-w2-fold	Read basis capture, advance, exact recorded and inherited time priority	design	active
+rust/crates/fold-persisted/src/head.rs	own_cut	verus	keep	r-w2-fold	Caller preserves the observed basis across physical replacement and clears stale observations after a later applied version	design	active
+rust/crates/fold-persisted/src/persisted/mod.rs	own_cut	verus	keep	r-w2-fold	Caller exports the observed read basis consumed by the installed head	design	active
+rust/crates/fold-persisted/src/persisted/open_basis.rs	own_cut	verus	keep	r-w2-fold	Caller consults the retained history only when both the captured and inherited observations miss	design	active
 verification/rtdb/dependencies/own_cut/proof.rs	-	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, exact seal and matching local key	design	active
 verification/rtdb/dependencies/own_cut/proof.rs	own_cut	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, exact seal and matching local key	design	active
 verification/verus/entry/checkpoint.rs	own_cut	verus	keep	r-w2-fold	Actual top and schema bytes, arbitrary neighboring registers, exact first family after checked reload and unchanged catalog payload	design	active

@@ -1525,3 +1525,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   and `cargo test --locked -p rtdb-reclaim-ledger a_malformed_inventory_cannot_nominate_a_winner_or_supply_a_cas_predecessor`.
   Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
   The Verus composition checks arbitrary decoded entries and both edits. The borrowed wire encoder, decoder and successful persistence remain external. The key byte count excludes tree overhead.
+- refactor(fold): retain the observable applied basis on each read head.
+  Native absence_at_the_recorded_cut_precedes_the_inherited_answer_and_survives_only_its_version,
+  refreshing_statistics_preserves_staged_index_declarations and
+  event_residency_preserves_the_cut_and_outlives_cache_eviction remain unexecuted.
+  Caller controls for hosted-history-basis and funded-clock-range remain unexecuted.
+  The proof covers input observations and basis transitions. It leaves journal
+  selection, physical snapshot replacement and asynchronous fallback open.

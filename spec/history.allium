@@ -67,7 +67,12 @@
 -- At each requested chronon a put contributes exactly where no later surviving same-IID operation covers it through that system time.
 -- Clip valid time only on request and preserve source identity and system extent.
 -- A selected redaction refuses value-only resolution, and a failed whole-domain collection returns no prefix.
--- Loading catalog leaves into a scan view preserves the applied version and recorded cut.
+-- A read head needs its applied version and any register observation at that version.
+-- An explicit absence of data time overrides an inherited time. With no observation at the
+-- requested version, consult the inherited answer there and then the retained history.
+-- Physical replacement preserves the observation at the same version. A later applied
+-- position clears it. Capturing an older register on an already newer head is refused.
+-- The journal retains the complete recorded cut for the operations that consume its evidence.
 -- Preparing an event holds its required leaves through the synchronous fold even if the cache cannot retain a page.
 -- The resulting catalog releases these temporary references and retains changed bodies for publication.
 -- A persisted batch-time lookup selects the greatest recorded position at or below its cut.

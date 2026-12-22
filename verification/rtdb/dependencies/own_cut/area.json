@@ -1,5 +1,5 @@
 {
-  "summary": "Prove both cuts through catalog encoding, register placement, canonical physical children, re-admission, exact family lookup and Logkeeper seal recovery with an independently selected local clock.",
+  "summary": "Prove both cuts through catalog encoding, register placement, canonical physical children, re-admission, exact family lookup and Logkeeper seal recovery with an independently selected local clock. A separate captured read head keeps exactly the applied version, presence of the journal observation and optional signed data time. Compare all interleavings of physical replacements, advances, captures and inherited reads to a reference retaining the complete native cut. The exact alphabet size across n supplied versions is n times (2^64 + 2). The committed register retains the full evidence and is outside this read quotient.",
   "flags": [
     "--edition",
     "2024",
@@ -25,7 +25,10 @@
     "rust/crates/fold-persisted/src/history.rs",
     "rust/crates/fold-persisted/src/catalog/pages.rs",
     "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/read.rs"
+    "rust/crates/fold-persisted/src/catalog/pages/read.rs",
+    "rust/crates/fold-persisted/src/head.rs",
+    "rust/crates/fold-persisted/src/persisted/open_basis.rs",
+    "rust/crates/fold-persisted/src/persisted/mod.rs"
   ],
   "required_functions": {
     "proof::roundtrip": "verification/rtdb/dependencies/own_cut/proof.rs",
@@ -147,7 +150,18 @@
     "proof::head_pages::decode": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
     "proof::head_pages::append": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
     "proof::checkpoint::installed_bytes": "verification/verus/entry/checkpoint.rs",
-    "proof::checkpoint::renamed": "verification/verus/entry/checkpoint.rs"
+    "proof::checkpoint::renamed": "verification/verus/entry/checkpoint.rs",
+    "proof::basis_head::BasisHead::version": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+    "proof::basis_head::BasisHead::capture": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+    "proof::basis_head::BasisHead::advance": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+    "proof::basis_head::BasisHead::lookup": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+    "proof::basis::replay": "verification/rtdb/dependencies/own_cut/basis.rs",
+    "proof::basis::sufficient": "verification/rtdb/dependencies/own_cut/basis.rs",
+    "proof::basis::quotient": "verification/rtdb/dependencies/own_cut/basis.rs",
+    "proof::basis::decode": "verification/rtdb/dependencies/own_cut/basis.rs",
+    "proof::basis::encode": "verification/rtdb/dependencies/own_cut/basis.rs",
+    "proof::basis::capacity_iff": "verification/rtdb/dependencies/own_cut/basis.rs",
+    "proof::basis::bits": "verification/rtdb/dependencies/own_cut/basis.rs"
   },
   "controls": {
     "misroute": {
@@ -637,6 +651,244 @@
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
           "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "basis_older": {
+      "defect": "Attach the journal time to an already newer head.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "find": "if at.0 < self.version().0 { return None; }",
+          "replace": "if false { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "function": "capture",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "basis_recapture": {
+      "defect": "Refuse a new register sample at the current version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "find": "if at.0 < self.version().0",
+          "replace": "if at.0 <= self.version().0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "function": "capture",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "basis_missing": {
+      "defect": "Treat no record as a record with an explicitly absent data time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "find": "None => Self::Applied(at),",
+          "replace": "None => Self::Recorded { version: at, time: None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "function": "capture",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "basis_timestamp": {
+      "defect": "Forget the recorded timestamp while taking a new observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "find": "time: match recorded.time_micros { Some(t) => Some(Timestamp(t)), None => None },",
+          "replace": "time: None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "function": "capture",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "basis_digest": {
+      "defect": "Use digest presence to decide whether to retain a read observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "find": "Some(match cut {",
+          "replace": "Some(match cut {\n            Some(r) if r.frame_digest.is_none() => Self::Applied(at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "function": "capture",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "basis_replacement": {
+      "defect": "Invalidate the register on a physical replacement at the same version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "find": "if next.0 > self.version().0",
+          "replace": "if next.0 >= self.version().0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "basis_transfer": {
+      "defect": "Transfer a recorded timestamp to a later control position.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "find": "if next.0 > self.version().0 { Self::Applied(next) } else { self }",
+          "replace": "self"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "basis_fallback": {
+      "defect": "Permit inherited data to override an explicitly absent register time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "find": "if let Self::Recorded { version, time } = self {",
+          "replace": "if let Self::Recorded { version, time: time @ Some(_) } = self {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "function": "lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "basis_unrelated": {
+      "defect": "Use an observed time at every requested version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "find": "if let Self::Recorded { version, time } = self {\n            if version.0 == at.0",
+          "replace": "if let Self::Recorded { version, time } = self {\n            if true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "function": "lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "basis_inherited": {
+      "defect": "Drop the inherited answer even on an exact inherited version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "find": "if let Some((version, time)) = inherited {",
+          "replace": "if let Some((version, time)) = None::<(Version, Option<Timestamp>)> {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+          "function": "lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "basis_trace": {
+      "defect": "Drop every register sample during repeated readback.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/basis.rs",
+          "find": "basis.capture(at, candidate)",
+          "replace": "basis.capture(at, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/basis.rs",
+          "function": "replay",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "basis_probe": {
+      "defect": "Collapse absent data time and no observation in the next read.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/basis.rs",
+          "find": "basis.lookup(at, inherited)",
+          "replace": "Some(basis.lookup(at, inherited).unwrap_or(None))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/basis.rs",
+          "function": "replay",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "basis_capacity": {
+      "defect": "Count only one extra class beyond all signed times.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/basis.rs",
+          "find": "18_446_744_073_709_551_618",
+          "replace": "18_446_744_073_709_551_617"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/basis.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "basis_signed_limit": {
+      "defect": "Claim the full read head fits into 128 bits.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/basis.rs",
+          "find": "!fits(0, u64::MAX + 1, u128::MAX + 1),",
+          "replace": "fits(0, u64::MAX + 1, u128::MAX + 1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/basis.rs",
+          "function": "bits",
           "category": "postcondition not satisfied"
         }
       ]

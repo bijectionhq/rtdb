@@ -7,20 +7,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::{Cut, TimedCut, Version}, error::Result, timestamp::Timestamp};
 
 use crate::HeadState;
-
-#[derive(Clone, Copy)]
-pub enum BasisHead {
-    Applied(Version),
-    Recorded { version: Version, time: Option<Timestamp> },
-}
-
-impl BasisHead {
-    fn version(self) -> Version {
-        match self {
-            Self::Applied(version) | Self::Recorded { version, .. } => version,
-        }
-    }
-}
+use super::BasisHead;
 
 #[derive(Clone, Copy)]
 pub enum BasisRequest {
@@ -91,10 +78,7 @@ impl<'a> BasisTimes<'a> {
     }
 
     async fn recorded_data_time(&self, version: Version) -> Result<Option<Timestamp>> {
-        if let BasisHead::Recorded { version: at, time } = self.observed && version == at {
-            return Ok(time);
-        }
-        if let Some((at, time)) = self.inherited && version == at {
+        if let Some(time) = self.observed.lookup(version, self.inherited) {
             return Ok(time);
         }
         let index = self.restores.partition_point(|link| link.marker > version);

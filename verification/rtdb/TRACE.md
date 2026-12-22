@@ -1276,6 +1276,14 @@ Both roles check the entire span against the keeper limit for a single append.
 `emitted_own` carries a writer's sampled logical version, physical end and seal bytes through emission, placement, classification and restoration of the reader's matching clock.
 `own_evidence` excludes an empty beacon, an uncommitted end and any different end even without the segment map.
 The [own cut proof](dependencies/own_cut/proof.rs) also imports Logkeeper's batch wire codec, positions and append bound at the common production and proof revision.
+The [read basis proof](dependencies/own_cut/basis.rs) checks the production `BasisHead` against a reference retaining Logkeeper positions and the complete native `RecordedCut`.
+For every finite interleaving, `replay` checks positions, advances, captures and reads with inherited fallback.
+A read at the register returns its timestamp or an explicit absence before considering inherited time.
+An older register cannot relabel a newer applied head.
+`quotient` proves that reading the version and querying its time without an inherited answer distinguish every distinct class.
+For any nonempty interval of N supplied versions, `capacity_iff` gives exactly N × (2^64 + 2) classes and a matching rank and decoder.
+`bits` yields 65 bits with the version fixed and 129 for the whole line.
+These bounds concern all supplied typed inputs and read observations. Protocol reachability, the size of the Rust enum, the journal's full evidence, the source of each capture, and the asynchronous retained lookup remain outside the result.
 `OwnTip::with_seal` takes the span, commitment and retained bytes from one reply.
 `FrameSegment::restore_own` checks the local head and absence of an earlier pending cut before opening the retained array.
 `roundtrip` identifies that array with the bytes appended by `BatchSeal::put` and restores the entire input seal, preserving the reader's clock at the same version.

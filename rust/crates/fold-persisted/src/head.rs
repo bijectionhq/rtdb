@@ -17,6 +17,7 @@ use crate::catalog::{BoundedCatalog, PageCache, TableTries};
 use rtdb_catalog::CatalogEvent;
 use crate::catalog::CatalogRefusal;
 use crate::live::LiveIndex;
+use crate::persisted::BasisHead;
 use rtdb_catalog::TableCatalog;
 use rtdb_value::coord::TimedCut as Cut;
 use crate::{history::DbHead, meta::HeadLimits};
@@ -38,8 +39,7 @@ use sketches::PublishedSketches;
 pub struct HeadState {
     rows: Arc<IndexRows>,
     pub meta: Arc<DbHead>,
-    applied_version: Version,
-    recorded_cut: Option<rtdb_log::scoped_head::RecordedCut>,
+    basis: BasisHead,
 }
 
 /// The rows an installed head reads: the live index over the resident files of its folded catalog, and that catalog.
@@ -75,9 +75,9 @@ pub enum CatalogApplyOutcome {
 impl HeadState {
     /// The head reading `snapshot` over `catalog` under `meta`.
     pub fn new(snapshot: Snapshot, catalog: Arc<BoundedCatalog>, meta: Arc<DbHead>) -> Self {
-        let applied_version = meta.head().basis.version();
+        let basis = BasisHead::Applied(meta.head().basis.version());
         let snapshot = attach_cold_archives(snapshot, &meta);
-        Self { rows: Arc::new(IndexRows::new(snapshot.with_erase_history(&meta), catalog)), meta, applied_version, recorded_cut: None }
+        Self { rows: Arc::new(IndexRows::new(snapshot.with_erase_history(&meta), catalog)), meta, basis }
     }
 
     /// Returns `table`'s compact cold archive root from this head's metadata, if non-empty.
@@ -179,34 +179,33 @@ impl HeadState {
         Ok(self.clone().with_meta(meta))
     }
 
-    pub fn applied_version(&self) -> Version { self.applied_version }
+    pub fn applied_version(&self) -> Version { self.basis.version() }
 
     /// The applied Home position, including control records beyond the row cut.
-    pub fn ordering_position(&self) -> u64 { self.applied_version.0 }
+    pub fn ordering_position(&self) -> u64 { self.applied_version().0 }
 
     pub fn incarnation(&self) -> u64 { self.meta.incarnation_at(self.ordering_position()) }
 
     pub fn with_applied_version(mut self, version: Version) -> Self {
-        if version > self.applied_version {
-            self.recorded_cut = None;
-        }
-        self.applied_version = self.applied_version.max(version);
+        self.basis = self.basis.advance(version);
         self
     }
 
-    pub fn with_recorded_cut(mut self, cut: Option<rtdb_log::scoped_head::RecordedCut>) -> Self {
-        self.recorded_cut = cut;
+    /// Carry a read basis across physical replacement. Advancing the row
+    /// cut invalidates any timestamp belonging to the previous version.
+    fn preserving(mut self, previous: BasisHead) -> Self {
+        self.basis = previous.advance(self.applied_version());
         self
     }
 
-    pub fn basis_head(&self) -> crate::persisted::BasisHead {
-        match self.recorded_cut {
-            Some(cut) => crate::persisted::BasisHead::Recorded {
-                version: self.applied_version, time: cut.time_micros.map(Timestamp),
-            },
-            None => crate::persisted::BasisHead::Applied(self.applied_version),
-        }
+    /// Capture the journal's answer at its own position, rejecting an
+    /// already newer head. Full evidence stays with the journal.
+    pub fn captured_at(mut self, at: Version, cut: Option<rtdb_log::scoped_head::RecordedCut>) -> Option<Self> {
+        self.basis = self.basis.capture(at, cut)?;
+        Some(self)
     }
+
+    pub fn basis_head(&self) -> BasisHead { self.basis }
 
     /// The live index over the resident files of the catalog this head reads.
     pub fn snapshot(&self) -> &Snapshot { self.rows.snapshot() }
@@ -224,9 +223,8 @@ impl HeadState {
 
     /// This head reading `snapshot` instead, over the same catalog and metadata.
     pub fn with_snapshot(self, snapshot: Snapshot) -> Self {
-        let applied_version = self.applied_version;
         Self::new(snapshot, Arc::clone(self.catalog()), self.meta)
-            .with_applied_version(applied_version).with_recorded_cut(self.recorded_cut)
+            .preserving(self.basis)
     }
 
     /// This head over `catalog`, compacting eligible metadata when its retained floor advances.
@@ -238,14 +236,13 @@ impl HeadState {
             Arc::clone(&self.meta)
         };
         Self::new(self.snapshot().clone(), catalog, meta)
-            .with_applied_version(self.applied_version).with_recorded_cut(self.recorded_cut)
+            .preserving(self.basis)
     }
 
     /// This head under `meta` instead, reading the same snapshot over the same catalog.
     pub fn with_meta(self, meta: Arc<DbHead>) -> Self {
-        let recorded = self.recorded_cut.filter(|_| meta.head().basis.version() <= self.applied_version);
         Self::new(self.snapshot().clone(), Arc::clone(self.catalog()), meta)
-            .with_applied_version(self.applied_version).with_recorded_cut(recorded)
+            .preserving(self.basis)
     }
 
     /// The head of a database no flush has published yet: a catalog named under `database id` and an empty live index.
@@ -394,7 +391,7 @@ impl HeadState {
         let tables = self.snapshot().table_catalog().with_statistics_of(catalog.table_catalog());
         let snapshot = self.snapshot().clone().with_table_catalog(Arc::new(tables));
         Self::new(snapshot, Arc::new(catalog), Arc::clone(&self.meta))
-            .with_applied_version(self.applied_version).with_recorded_cut(self.recorded_cut)
+            .preserving(self.basis)
     }
 
     /// This head with `limits` on its fold metadata's maps: they are not part of the image, so an installed head starts
@@ -656,7 +653,7 @@ impl HeadState {
         }
         let mut census = self.meta.census_fold().clone();
         census.readmit(giver.meta.census_fold())?;
-        if self.cut() != giver.cut() || self.applied_version != giver.applied_version {
+        if self.cut() != giver.cut() || self.applied_version() != giver.applied_version() {
             return Err(Anomaly::from_code(crate::errors::MERGE_COMPOSE, "The candidate heads disagree on their predecessor"));
         }
         let given_tables: Vec<TableRef> = giver.catalog().tables()
@@ -1088,12 +1085,12 @@ mod tests {
             spec: br#"{"analyzer":"simple","history":false}"#.to_vec(),
         };
         let snapshot = head.snapshot().with_index_declaration(declaration.clone()).unwrap();
-        let staged = head.with_snapshot(snapshot).with_applied_version(Version(7)).with_recorded_cut(Some(Default::default()));
+        let staged = head.with_snapshot(snapshot).captured_at(Version(7), Some(Default::default())).unwrap();
         assert!(!staged.snapshot().column_sketches(&docs()).unwrap().is_empty());
         let tables = staged.catalog().table_catalog().without_sketches(&docs());
         let refreshed = staged.with_statistics_of(staged.catalog().with_table_catalog(Arc::new(tables)).unwrap());
         assert_eq!(refreshed.applied_version(), Version(7));
-        assert_eq!(refreshed.recorded_cut, staged.recorded_cut);
+        assert_eq!(refreshed.basis_head(), staged.basis_head());
         assert!(refreshed.snapshot().column_sketches(&docs()).unwrap().is_empty());
         assert_eq!(refreshed.snapshot().table_catalog().index_declaration(&docs(), "body_search"), Some(&declaration));
     }
@@ -1256,11 +1253,11 @@ mod tests {
         let cache = PageCache::funding_reads_from(MemoryBudget::new(1), MemoryBudget::new(1 << 22));
         let install = || HeadState::install(delta.root().unwrap(), &store, Arc::clone(&cache), LiveIndex::new(None, TrieConfig::default()), rtdb_keys::memory::lineage_keys());
         let head = install().await.unwrap();
-        let head = head.with_applied_version(Version(7)).with_recorded_cut(Some(Default::default()));
+        let head = head.captured_at(Version(7), Some(Default::default())).unwrap();
         let event = CatalogEvent::Removed(Vec::new());
         let resident = head.make_event_resident(&event).await.unwrap();
-        assert_eq!(resident.applied_version, Version(7));
-        assert_eq!(resident.recorded_cut, head.recorded_cut);
+        assert_eq!(resident.applied_version(), Version(7));
+        assert_eq!(resident.basis_head(), head.basis_head());
         assert!(resident.catalog().is_resident(&docs()));
         let next = resident.step(Version(8), &event).unwrap();
         drop(resident);
