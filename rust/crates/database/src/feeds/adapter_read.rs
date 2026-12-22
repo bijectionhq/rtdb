@@ -1052,7 +1052,7 @@ async fn next_binding_place(
         let wanted = NonZeroUsize::MIN;
         let mut allowance = RowWindowAllowance::new(wanted);
         let found = captured.seek_row_window(&table, &byte_range(range)?, false, wanted, &mut allowance, budget).await?;
-        let Some((id, _)) = found.into_iter().next() else { continue };
+        let Some((id, _)) = found.entries.into_iter().next() else { continue };
         let place = match id {
             EntityId::Binary(key) => split_ordered_place(&key).map(|(place, _)| place),
             _ => None,

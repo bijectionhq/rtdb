@@ -20,6 +20,13 @@ pub struct OrderedSeek<'a> {
     pub wanted: Option<usize>,
 }
 
+/// The keys one bounded window resolved, those without a surviving version included.
+pub(crate) struct RowKeyWindow {
+    pub entries: Vec<(EntityId, Vec<StoredEvent>)>,
+    /// The range holds no key after the window.
+    pub exhausted: bool,
+}
+
 /// A read at one cut with the tables it seeks resident and their erasure masks held.
 pub struct OrderedRanges<'a> {
     head: Cow<'a, HeadState>,
@@ -52,10 +59,11 @@ impl<'a> OrderedRanges<'a> {
     pub(crate) async fn seek_row_window(
         &self, table: &TableRef, range: &TypedRange, reverse: bool, wanted: std::num::NonZeroUsize,
         allowance: &mut RowWindowAllowance, budget: &mut ReadBudget,
-    ) -> Result<Vec<(EntityId, Vec<StoredEvent>)>> {
+    ) -> Result<RowKeyWindow> {
         let seek = self.storage.seek_row_window(&self.head, table, self.cut, range, reverse, wanted, allowance, &mut budget.0).await?;
         tracing::trace!(target: "rtdb::operator::typed_seek", pages_decoded = seek.work.pages, versions_decoded = seek.work.versions);
-        Ok(seek.entries.into_iter().next().expect("one storage-key range"))
+        let exhausted = seek.exhausted;
+        Ok(RowKeyWindow { entries: seek.entries.into_iter().next().expect("one storage-key range"), exhausted })
     }
 
     pub(crate) async fn seek_projected<T: Send>(
