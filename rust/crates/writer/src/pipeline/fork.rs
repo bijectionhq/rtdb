@@ -504,6 +504,26 @@ impl Forks<'_> {
         }).await
     }
 
+    /// Closes each log-pinned edge whose child this log never pinned. Its writer stopped between opening the edge and
+    /// appending `ForkPinned`, so no later record would release it, and it would keep the parent's root for ever. A child
+    /// that was born keeps its edge.
+    pub(super) async fn settle_unrecorded_forks(&self) -> Result<()> {
+        let (store, database) = (self.database.store.as_ref(), self.database.options.database);
+        let edges = rtdb_lineage::lineage::edges(store, database).await?;
+        for (child, edge) in &edges {
+            if edge.owner != EdgeOwner::LogPin { continue; }
+            let Ok(child) = Uuid::parse_str(child) else { continue };
+            if self.database.state().transactions.head().meta.fork_pin(child.as_bytes()).is_some()
+                || rtdb_lineage::lineage::exists(store, child).await?
+                || rtdb_lineage::lineage_secrets::has_birth(store, child).await?
+            {
+                continue;
+            }
+            rtdb_lineage::lineage::close_edge(store, database, child).await?;
+        }
+        Ok(())
+    }
+
     /// Appends `ForkReleased` for every pinned child that has a registered root of its own or has been disposed: the
     /// child's own roots then reach what it inherited, or nothing needs it, so the pin need not keep the parent root.
     /// Once the registry no longer pins them, the tombstone of each released child that has left the lineage goes.

@@ -62,6 +62,7 @@
       ],
       "require": {
         "the birth batch is archived with its original seal and opening": "let born = first == segment\\.genesis\\.base && birth;\\s*if born != openings\\.first\\(\\)\\.is_some_and\\(\\|frame\\| frame\\.header\\.is_genesis\\(\\)\\) \\{ return Err\\(invalid_evidence\\(\\)\\); \\}\\s*let bytes = seal_pack::encode\\(&segment\\.genesis, &seals, &openings, log\\.verifier\\.replication\\(\\)\\)\\?;[\\s\\S]*?archive\\.keep\\(publication\\.store\\.as_ref\\(\\), range, bytes\\)\\.await\\?;\\s*publication\\.keys\\.publish\\(\\)\\.await\\?;\\s*archive\\.publish\\(pack\\)\\.await\\?;",
+        "a birth is found by its position, so one that follows an empty segment is kept": "\\}\\s+else\\s+\\{\\s+segment\\.genesis\\.base\\s+==\\s+Lsn\\(1\\)\\s+\\}[\\s\\S]*?if\\s+self\\.database\\.seat\\.phase\\.prefix\\(\\)\\.is_some\\(\\)\\s+\\{\\s+self\\.birth_segment\\(segment\\)\\s+\\}\\s+else\\s+\\{\\s+end\\s+<\\s+base\\s+\\}[\\s\\S]*?if\\s+!self\\.can_hold_birth\\(segment\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}",
         "a fork child's birth segment starts one past its birth edge": "if\\s+let\\s+Some\\(edge\\)\\s*=\\s*meta\\.birth_edge\\(\\)\\s*\\{\\s*edge\\.through\\.0\\.checked_add\\(1\\)\\s*==\\s*Some\\(segment\\.genesis\\.base\\.0\\)"
       }
     },
@@ -86,6 +87,7 @@
         "rust/crates/reclaim-ledger/src/seal_archive.rs"
       ],
       "require": {
+        "a pack of a batch signed again resolves to the verified pack kept first": "Err\\(rtdb_blob::error::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+\\{\\s+let\\s+kept\\s+=\\s+self\\.kept_pack\\(sealing,\\s+range,\\s+&bytes\\)\\.await\\?;[\\s\\S]*?if\\s+!seal_pack::same_batches\\(&kept,\\s+offered,\\s+range\\.first,\\s+range\\.last\\)\\?\\s+\\{\\s+return\\s+Err\\(seal_pack::malformed\\(\\)\\);\\s+\\}[\\s\\S]*?archive\\.read_page\\(range,\\s+&key,\\s+range\\.first,\\s+batches,\\s+SealedFrames::open\\)\\.await\\?;",
         "archive retirement applies to birth packs": "(?=[\\s\\S]*partition_point\\(\\|pack\\| pack\\.range\\.last < position\\))(?=[\\s\\S]*pub async fn retired\\(&self, floor: Lsn\\)[^\\n]*\\{\\s*if floor == Lsn\\(0\\) \\{ return Ok\\(Vec::new\\(\\)\\); \\}\\s*let \\(manifest, _\\) = self\\.manifest\\(\\)\\.await\\?;\\s*manifest\\.packs\\[\\.\\.manifest\\.seek\\(floor\\)\\]\\.iter\\(\\)\\.map\\(\\|pack\\| self\\.key\\(pack\\.range\\)\\)\\.collect\\(\\))",
         "birth replay reads the singleton batch and its retained authenticated opening": "let Some\\(pack\\) = manifest\\.packs\\.first\\(\\)\\.filter\\(\\|pack\\| pack\\.birth\\) else \\{ return Ok\\(None\\); \\};\\s*let range = pack\\.range;\\s*let Some\\(mut page\\) = self\\.page\\(range, &self\\.key\\(range\\)\\?, range\\.first, 1, SealedFrames::open\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s*let \\(witness,\\s*mut\\s*frames\\) = page\\.pop\\(\\)\\.ok_or_else\\(seal_pack::malformed\\)\\?\\.into_parts\\(\\);\\s*let frame = frames\\.pop\\(\\)\\.filter\\(\\|frame\\| frames\\.is_empty\\(\\) && frame\\.opening\\.header\\.is_genesis\\(\\)\\)"
       }

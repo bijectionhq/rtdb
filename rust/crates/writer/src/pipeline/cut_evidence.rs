@@ -207,40 +207,47 @@ impl WriteView<'_> {
             .map(|(segment, end)| (&seat.log, segment, end)))
     }
 
+    /// Whether `segment` starts at this log's first own position, where its birth is. A creator that stopped before its
+    /// first append leaves an empty segment behind, so the birth can be on a segment that succeeds another.
     fn birth_segment(&self, segment: &SegmentRef) -> bool {
         let meta = &self.database.state().transactions.head().meta;
         if let Some(edge) = meta.birth_edge() {
             edge.through.0.checked_add(1) == Some(segment.genesis.base.0)
         } else {
-            matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Empty)
+            segment.genesis.base == Lsn(1)
         }
     }
 
-    async fn is_forked_genesis_segment(&self, segment: &SegmentRef) -> Result<bool> {
+    /// Whether `segment` can hold the birth. Without a fold to name the birth's position, a segment that succeeds an
+    /// empty one can hold it.
+    fn can_hold_birth(&self, segment: &SegmentRef) -> bool {
+        use logkeeper_contract::{Predecessor, RootBasis};
         match &segment.genesis.predecessor {
-            logkeeper_contract::Predecessor::Root {
-                basis: logkeeper_contract::RootBasis::Fork { .. } | logkeeper_contract::RootBasis::Lost { .. },
-                ..
-            } => Ok(true),
-            logkeeper_contract::Predecessor::Empty => {
-                if let Some(state) = self.database.seat.phase.prefix() {
-                    return Ok(state.transactions.head().meta.succeeds_loss().is_some());
-                }
-                Ok(rtdb_lineage::lineage::lineage(
-                    self.database.store.as_ref(), self.database.options.database,
-                ).await?.born_of.is_some())
+            Predecessor::Empty | Predecessor::Root { basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, .. } => true,
+            Predecessor::Segment { base, end, .. } => {
+                if self.database.seat.phase.prefix().is_some() { self.birth_segment(segment) } else { end < base }
             }
-            _ => Ok(false),
+            _ => false,
         }
+    }
+
+    /// Whether this database was born from another one, by a fork or as a loss successor.
+    async fn born_of_another(&self) -> Result<bool> {
+        if let Some(state) = self.database.seat.phase.prefix() {
+            let meta = &state.transactions.head().meta;
+            return Ok(meta.birth_edge().is_some() || meta.succeeds_loss().is_some());
+        }
+        Ok(rtdb_lineage::lineage::lineage(
+            self.database.store.as_ref(), self.database.options.database,
+        ).await?.born_of.is_some())
     }
 
     /// Whether `segment` holds the birth the head must name before these records go. A scoped head names every birth. An
     /// unscoped log archives only a forked one.
     async fn owes_birth_copy(&self, log: &DatabaseLog, segment: &SegmentRef) -> Result<bool> {
-        if log.scoped_heads.is_some() && matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Empty) {
-            return Ok(true);
-        }
-        self.is_forked_genesis_segment(segment).await
+        if !self.can_hold_birth(segment) { return Ok(false); }
+        let rooted = matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Root { .. });
+        Ok(rooted || log.scoped_heads.is_some() || self.born_of_another().await?)
     }
 
     /// Copies the birth out of its segment. The writer that appended it can stop before the head names it, and a later

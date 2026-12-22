@@ -1854,3 +1854,11 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - docs(verify): refine the trim decision of a segment drop to the replacement's retirement.
   `RTDB.System.Multi.RegisteredDrop` has not been elaborated. Owes: its Lean build and the inventory and trace checks over its rows.
+
+- fix(writer): settle a birth, a fork edge and re-signed evidence that a stopped writer left behind.
+  `birth_segment`, `can_hold_birth`, `Archive::keep`, `seal_pack::same_batches`, `RecordedRestore::witnesses_record_of` and `Forks::settle_unrecorded_forks` are unbuilt.
+  Owes `cargo test --locked -p rtdb-log -p rtdb-reclaim-ledger -p rtdb-writer`, including
+  `a_replacement_publishes_the_birth_its_creator_only_appended`, `a_birth_on_the_segment_after_an_empty_first_one_is_kept_before_its_records_go`,
+  `a_new_writer_closes_the_fork_edge_of_a_fork_its_predecessor_never_recorded`, `an_interrupted_parked_restore_resumes_after_its_receipt_or_its_evidence_is_kept`,
+  `evidence_of_a_batch_signed_again_resolves_to_the_evidence_kept_first` and `a_new_writer_ends_the_held_answers_of_a_raise_its_predecessor_did_not_finish`,
+  and the shell gate with the `reverse-birth`, `restore-chain` and `inherited-restore` laws and mutants.

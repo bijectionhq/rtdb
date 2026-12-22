@@ -608,7 +608,17 @@ impl Forks<'_> {
             marker: restore_seal(digest, marker)?,
             sealed_restore: sealed_restore_bytes.clone(),
         };
-        if saved.as_ref().is_some_and(|saved| saved != &recorded) { return Err(invalid_restore()); }
+        // The record's batch can be signed again after an earlier attempt kept its evidence. What it kept is the answer.
+        let (recorded, sealed_restore) = match saved {
+            Some(saved) if saved.witnesses_record_of(&recorded) => {
+                let kept = rtdb_log::sealed_frame::SealedRestore::decode_with_replication(
+                    &saved.sealed_restore, log.facts(), log.verifier.replication(),
+                ).map_err(restore_proof_error)?;
+                (saved, kept)
+            }
+            Some(_) => return Err(invalid_restore()),
+            None => (recorded, sealed_restore),
+        };
 
         let chain = rtdb_fold_core::digest::chain_link(parked.root_publish.chain, digest);
         // The restored root answers for the history the head it replaces held: the floor in force before the restore.
@@ -1160,6 +1170,17 @@ pub struct RecordedRestore {
 }
 
 impl RecordedRestore {
+    /// Whether both are evidence of one restore record. Their batch seals may differ only in the commit that signed them.
+    pub(super) fn witnesses_record_of(&self, other: &Self) -> bool {
+        let batch = |recorded: &Self| {
+            let witness = WriterSeal::decode(&recorded.marker.sealed)?;
+            let seal = witness.seal?;
+            Some((witness.genesis, seal.previous_last, seal.last, seal.previous, seal.chain, seal.plain_root))
+        };
+        self.restore == other.restore && self.marker.frame_digest == other.marker.frame_digest
+            && batch(self).is_some_and(|kept| batch(other) == Some(kept))
+    }
+
     fn encode(&self) -> Result<bytes::Bytes> {
         let mut bytes = RESTORE_RECEIPT_FORMAT.to_vec();
         ciborium::into_writer(self, &mut bytes).map_err(|_| invalid_restore())?;

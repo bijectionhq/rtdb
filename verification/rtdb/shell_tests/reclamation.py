@@ -383,6 +383,16 @@ class ReclamationShellTests(ShellCase):
             ("Some(edge.through.0) == Some(segment.genesis.base.0)",),
         )
 
+    def test_a_birth_after_an_empty_segment_is_found_and_a_pack_signed_again_resolves_to_the_kept_one(self):
+        for law, original, replacement in (
+            ("a birth is found by its position, so one that follows an empty segment is kept",
+             "segment.genesis.base == Lsn(1)", "matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Empty)"),
+            ("a birth is found by its position, so one that follows an empty segment is kept", "end < base", "false"),
+            ("a pack of a batch signed again resolves to the verified pack kept first",
+             "if !seal_pack::same_batches(&kept, offered, range.first, range.last)? {", "if false {"),
+        ):
+            self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
+
     def test_catalog_membership_keeps_root_pages_files_and_successors_with_staging(self):
         self.check_rejected_replacements(
             "reverse-birth", "catalog membership includes the pages, cold archives, files and successors of the named root",

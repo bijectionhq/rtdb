@@ -3909,6 +3909,8 @@ class ControlPlaneShellTests(ShellCase):
              "crate::restore_proof::authenticates_restore(proof, scope.database, position, scope.cut_time_micros, self.frame_facts)", ""),
             ("the saved proof and exact marker are checked before exposure",
              "if self.database.fork_history().recorded_restore(retry).await?.as_ref() != Some(&recorded) {", "if false {"),
+            ("the saved proof and exact marker are checked before exposure",
+             "Some(saved) if saved.witnesses_record_of(&recorded) => {", "Some(saved) => {"),
         ):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
 

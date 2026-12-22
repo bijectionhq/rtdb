@@ -146,6 +146,17 @@ pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOp
     Ok(bytes.into())
 }
 
+/// Whether `kept` and `offered` pack the same frames of the same batches. A later commit can sign a batch again, so the
+/// batch seals alone may differ.
+pub fn same_batches(kept: &[u8], offered: &[u8], first: Lsn, last: Lsn) -> Result<bool> {
+    let unsigned = |pack: &[u8]| {
+        let prefix = pack.get(..HEADER_BYTES as usize).ok_or_else(malformed)?;
+        Header::decode(prefix, pack.len() as u64, first, last).map(|header| header.seals_start() as usize)
+    };
+    let (kept_end, offered_end) = (unsigned(kept)?, unsigned(offered)?);
+    Ok(kept.get(..kept_end).ok_or_else(malformed)? == offered.get(..offered_end).ok_or_else(malformed)?)
+}
+
 /// Verifies a window starting at the seal that contains `position`.
 pub fn evidence(
     header: &Header, genesis: &[u8], seals: &[u8], database: uuid::Uuid, segment: u128, position: Lsn, max: usize,

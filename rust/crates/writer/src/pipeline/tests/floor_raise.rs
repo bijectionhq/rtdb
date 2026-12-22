@@ -628,3 +628,32 @@ async fn a_raise_advances_the_restorable_floor_once() {
     writer.flush_writer().flush().await.unwrap();
     assert!(!floors.has_changed().unwrap(), "a repeat raise advances nothing more");
 }
+
+/// The keepers' floor is raised and its writer stops before the answers held below it end.
+#[tokio::test]
+async fn a_new_writer_ends_the_held_answers_of_a_raise_its_predecessor_did_not_finish() {
+    use rtdb_unit_store::ephemeral::WitnessFence;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    let requested = receipts[2].basis.position();
+    let key = WitnessFence::key(DATABASE).unwrap();
+    let held_floor = async || {
+        let bytes = cell.store.get_tagged(&key).await.unwrap().map(|(bytes, _)| bytes);
+        WitnessFence::decode(&key, bytes.as_deref()).unwrap().floor
+    };
+
+    cell.faults.fail_next_write(key.as_str());
+    writer.raise_floor(requested).await.unwrap_err();
+    assert_eq!(cell.faults.failures(), 1);
+    let in_force = RestorableFloor::from_head(&cell.logs.observer(DATABASE).head().await.unwrap()).unwrap().position;
+    assert!(in_force > receipts[0].basis.position(), "the keepers' floor is already raised");
+    assert_eq!(held_floor().await, 0);
+    drop(writer);
+
+    let mut successor = cell.writer(DATABASE, 2).await;
+    assert_eq!(held_floor().await, in_force, "no answer below the floor in force is served again");
+    assert_eq!(successor.raise_floor(requested).await.unwrap().floor.position, in_force);
+}

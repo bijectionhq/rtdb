@@ -6513,3 +6513,178 @@ async fn a_keyed_retry_answers_from_the_checkpoint_after_its_record_is_dropped_a
     assert!(!fresh.replayed && fresh.basis.position() > second.basis.position());
     assert_eq!(super::visible_docs(&successor).await, 3);
 }
+
+/// A scoped log over injected log faults, with the database's birth head.
+async fn faulted_scoped_log(cell: &Cell) -> (DatabaseLog, Arc<FaultLog<logkeeper::Log>>, Versioned<Head>) {
+    let (inner, registers) = cell.logs.scoped_handle(1);
+    let faults = Arc::new(FaultLog::new(inner.as_ref().clone()));
+    let log = cell.logs.database_log(Arc::clone(&faults), DATABASE).pool().with_scoped_heads(registers).database(DATABASE);
+    let empty = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+    rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty, None).await.unwrap();
+    let cold = log.create(empty.root).await.unwrap();
+    (log, faults, cold)
+}
+
+#[tokio::test]
+async fn a_replacement_publishes_the_birth_its_creator_only_appended() {
+    let cell = Cell::new();
+    let (log, faults, cold) = faulted_scoped_log(&cell).await;
+    let registers = Arc::clone(log.scoped_heads.as_ref().unwrap());
+    let (won, capability) = seal_hot(&log, cold.version).await;
+    let mut creator = writer_database(&cell).await;
+    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Unreachable));
+    creator.seat_lifecycle().open_writer(woken(&log, capability, won.version, &cold.value)).await.unwrap_err();
+    assert_eq!(faults.pending(LogCall::Read), 0);
+    let created_on = segment(&log).await;
+    assert_eq!(log.segments.read(&created_on, Lsn(1), 1).await.unwrap().records.len(), 1, "the birth record is durable");
+    assert!(registers.birth(&log.db).await.unwrap().is_none(), "the creator stopped before the head named its birth");
+    drop(creator);
+
+    let mut successor = n1_idle_floor_failover(&cell, &log).await;
+    let birth = registers.birth(&log.db).await.unwrap().expect("the successor published the birth");
+    assert_eq!(birth.witness.genesis, created_on.genesis);
+    successor.apply_transaction(&put(1, 1, "after birth")).await.unwrap();
+    assert_eq!(super::visible_docs(&successor).await, 1);
+}
+
+/// The first creator won its segment and stopped before any append, so the birth is on the segment that succeeds it.
+#[tokio::test]
+async fn a_birth_on_the_segment_after_an_empty_first_one_is_kept_before_its_records_go() {
+    use rtdb_reclaim_ledger::seal_archive::Archive;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let (first, unused) = seal_hot(&handle, cold.version).await;
+    let empty = unused.segment().clone();
+    drop(unused);
+    let (won, capability) = seal_hot(&handle, first.version).await;
+    let won = Won::failover(handle.clone(), capability, cell.store.as_ref(), won).await.unwrap();
+    let born_on = won.segment().clone();
+    assert_eq!(born_on.genesis.base, empty.genesis.base);
+    assert!(matches!(born_on.genesis.predecessor, Predecessor::Segment { .. }));
+    let mut writer = writer_database(&cell).await;
+    writer.seat_lifecycle().open_writer(won).await.unwrap();
+    let written = writer.apply_transaction(&put(1, 1, "after birth")).await.unwrap();
+
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let units = cell.units();
+    let archive = Archive::new(units.as_ref(), "test", DATABASE, logkeeper_contract::Replication::Standard);
+    let (frame, witness) = archive.birth().await.unwrap().expect("the pack that starts at the birth is marked");
+    assert!(frame.opening.header.is_genesis());
+    assert_eq!(witness.genesis, born_on.genesis);
+
+    let mut woken = wake(&cell, &handle, sealed).await;
+    assert!(!log.holds_key(born_on.id), "the birth's records are gone");
+    let retried = woken.apply_transaction(&put(1, 1, "after birth")).await.unwrap();
+    assert!(retried.replayed);
+    assert_eq!(retried.basis, written.basis);
+}
+
+#[tokio::test]
+async fn a_new_writer_closes_the_fork_edge_of_a_fork_its_predecessor_never_recorded() {
+    use rtdb_lineage::lineage;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut parent = wake(&cell, &handle, cold).await;
+    parent.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
+    parent.flush_writer().flush().await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
+    // A second fork opened its edge, and its writer stopped before appending `ForkPinned`.
+    lineage::open_edge(cell.store.as_ref(), DATABASE, COPY, 0, Some((at, root))).await.unwrap();
+    drop(parent);
+
+    let mut successor = n1_idle_floor_failover(&cell, &handle).await;
+    let edges = lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap();
+    assert!(edges.contains_key(&lineage::edge_key(CHILD)), "a recorded fork keeps its edge");
+    assert!(!edges.contains_key(&lineage::edge_key(COPY)), "nothing would ever release the other one");
+    successor.forks().fork(rtdb_value::coord::DatabaseId::from(COPY), at).await.unwrap();
+    assert!(lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&lineage::edge_key(COPY)),
+        "a retry of the fork starts again");
+}
+
+#[tokio::test]
+async fn an_interrupted_parked_restore_resumes_after_its_receipt_or_its_evidence_is_kept() {
+    use rtdb_history::lineage::restore::RestoreScopeChange;
+
+    for lost in ["/restores/", "/restore-openings/", "/restore-versions/"] {
+        let cell = Cell::new();
+        let (log, mut writer, kept) = restorable(&cell).await;
+        let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+        let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+        drop(writer);
+        let observed = log.observe_head().await.unwrap();
+        let scope = RestoreScopeChange {
+            database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+            predecessor_epoch: observed.writer_epoch, successor_epoch: base.version.0 + 1,
+            pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
+        };
+        let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
+        let to = restorer.fork_history().resolve_restore_time(&log, &observed, kept).await.unwrap();
+        cell.faults.fail_next_write(lost);
+        restorer.forks().restore_cold_cut(&log, to, base.version, scope.clone(), None).await.unwrap_err();
+        assert_eq!(cell.faults.failures(), 1, "{lost}");
+        drop(restorer);
+
+        let mut retry = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
+        let (sealed, recorded) = retry.forks().restore_cold_cut(&log, to, base.version, scope.clone(), None).await.unwrap();
+        let recorded = recorded.expect("the restore is recorded");
+        assert_eq!(retry.fork_history().recorded_restore([7; 32]).await.unwrap(), Some(recorded.clone()), "{lost}");
+        assert_eq!(named_restore(&log).await, Some(recorded.restore.at), "{lost}");
+        let woken = wake(&cell, &log, sealed).await;
+        assert_eq!(super::visible_docs(&woken).await, 1, "the undone write stays undone after {lost}");
+    }
+}
+
+/// A later commit signs a batch again, so a retry of an interrupted archive write or restore reads other valid bytes for
+/// the record it already kept.
+#[tokio::test]
+async fn evidence_of_a_batch_signed_again_resolves_to_the_evidence_kept_first() {
+    use crate::pipeline::restore::RecordedRestore;
+    use rtdb_fold_persisted::history::Restore;
+    use rtdb_history::lineage::restore::RestoredCutSeal;
+    use rtdb_reclaim_ledger::seal_archive::{Archive, SegmentRange};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let writer = wake(&cell, &handle, cold).await;
+    let replication = logkeeper_contract::Replication::Standard;
+    let [first, rival] = rival_restore_evidence();
+    let database = rtdb_log::log_address::database(&first.sealed.genesis.db);
+    let units = cell.units();
+    let archive = Archive::new(units.as_ref(), "test", database, replication);
+    let range = SegmentRange { first: Lsn(1), last: Lsn(1), segment: first.sealed.genesis.id().0 };
+    let pack = |evidence: &rtdb_log::sealed_frame::SealedRestore| rtdb_log::seal_pack::encode(
+        &evidence.sealed.genesis, &[evidence.sealed.seal.unwrap()], &[evidence.frame.opening.clone()], replication,
+    ).unwrap();
+    assert_ne!(pack(&first), pack(&rival));
+
+    // The first attempt stops after its pack is stored and before the manifest lists it.
+    let publication = writer.flush_read().publications().unwrap().publication();
+    archive.keep(publication.store.as_ref(), range, pack(&first)).await.unwrap();
+    publication.keys.publish().await.unwrap();
+    assert!(!archive.contains(range).await.unwrap());
+
+    let publication = writer.flush_read().publications().unwrap().publication();
+    let kept = archive.keep(publication.store.as_ref(), range, pack(&rival)).await.unwrap();
+    publication.keys.publish().await.unwrap();
+    archive.publish(kept).await.unwrap();
+    assert_eq!(archive.cut(Lsn(1)).await.unwrap().unwrap().witness, first.sealed);
+
+    let recorded = |evidence: &rtdb_log::sealed_frame::SealedRestore, position| RecordedRestore {
+        restore: Restore {
+            position, cap: Timestamp(400), marker_commit: Some(Timestamp(900)), at: 1, through: 0, root: [3; 32],
+            kept: None, scope_change: None, previous_marker: None,
+        },
+        marker: RestoredCutSeal { frame_digest: evidence.frame.opening.header.digest(), sealed: evidence.sealed.bytes().unwrap() },
+        sealed_restore: Vec::new(),
+    };
+    assert_ne!(recorded(&first, 0), recorded(&rival, 0));
+    assert!(recorded(&first, 0).witnesses_record_of(&recorded(&rival, 0)));
+    assert!(!recorded(&first, 0).witnesses_record_of(&recorded(&rival, 1)), "another restore is no retry");
+}

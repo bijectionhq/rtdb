@@ -174,12 +174,35 @@ impl<'a> Archive<'a> {
         Ok(Some(range.first.max(Lsn(previous.0 + 1))))
     }
 
+    /// Keeps `bytes` as the pack of `range`, or answers the pack an interrupted attempt already kept for it. A batch signed
+    /// again at a later commit gives other valid bytes for the same frames.
     pub async fn keep(&self, sealing: &UnitStore, range: SegmentRange, bytes: Bytes) -> Result<Pack> {
         let prefix = bytes.get(..seal_pack::HEADER_BYTES as usize).ok_or_else(seal_pack::malformed)?;
         let header = seal_pack::Header::decode(prefix, bytes.len() as u64, range.first, range.last)?;
         let name = rtdb_unit_store::unit_name::UnitName::new(self.key(range)?)?;
-        let stored = sealing.put_unit(&name, &rtdb_layout::FIXED, bytes).await?;
+        let stored = match sealing.put_unit(&name, &rtdb_layout::FIXED, bytes.clone()).await {
+            Err(rtdb_blob::error::Error::ConflictingObject(_)) => {
+                let kept = self.kept_pack(sealing, range, &bytes).await?;
+                sealing.put_unit(&name, &rtdb_layout::FIXED, kept).await?
+            }
+            stored => stored?,
+        };
         Ok(Pack { entry: Entry { range, birth: header.birth() }, seal: stored.sealed.map(|stored| stored.seal) })
+    }
+
+    /// The pack already stored for `range`, once every seal in it verifies over the frames `offered` holds.
+    async fn kept_pack(&self, sealing: &UnitStore, range: SegmentRange, offered: &Bytes) -> Result<Bytes> {
+        let key = self.key(range)?;
+        let reader = sealing.unit_reader(&key).await?;
+        let kept = reader.read(0..reader.plaintext_length()).await?;
+        if !seal_pack::same_batches(&kept, offered, range.first, range.last)? { return Err(seal_pack::malformed()); }
+        let archive = Archive::new(sealing, self.domain, self.database, self.replication);
+        let batches = (range.last.0 - range.first.0).saturating_add(1) as usize;
+        let verified = archive.read_page(range, &key, range.first, batches, SealedFrames::open).await?;
+        if verified.last().and_then(|page| page.witness().seal.as_ref()).is_none_or(|seal| seal.last != range.last) {
+            return Err(seal_pack::malformed());
+        }
+        Ok(kept)
     }
 
     pub async fn publish(&self, pack: Pack) -> Result<()> {
