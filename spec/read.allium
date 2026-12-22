@@ -1420,7 +1420,9 @@ entity TypedFeedPage {
     -- A positioned page counts only the requested table's receipts, and only the requested places' receipts when the routes name them.
     -- A hosted range erase of a place or a subrange of it carries the interest's exact half-open storage-key bounds.
     -- Its end is absent when the range is unbounded.
-    -- It re-sends the surviving puts in the same batch.
+    -- It re-sends the surviving puts in the same batch, one for each slice of valid time a key still holds at the erase.
+    -- A later delete or a masked version covers only its own slice, so the slices beside it are sent again too.
+    -- Each such put has its own event identity, so a page may end between two slices of one key.
     -- For an exact erasure with a retained row address, the feed looks up the row at the erasing commit under the captured erase masks.
     -- A surviving point image is re-sent as an ordinary put without a before image after the marker in the same commit, subject to the interest's visibility, selection, and expiry.
     -- An erased version that masks the valid instant, or a delete at that instant, contributes no replacement image.

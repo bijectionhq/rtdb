@@ -2269,3 +2269,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   the `multi-replay`, `suspension` and `tenure-fences` shell gates with their mutants, and a regenerated `census.tsv`.
 - refactor(writer): the replay walk hands out its fenced tail only from `recovery::tail::FencedTail`, which takes adjacent segments and a root that reaches them. Nothing was compiled or run.
   Owes Verus `recovery_tail` (baseline and 2 controls), the `seal-evidence` shell gate (three patterns moved with the code), `cargo test --locked -p rtdb-writer recovery`, and `check_inventory.py`.
+- fix(changes): put every surviving valid-time slice again after a range erase. Nothing was compiled or run.
+  Owes `cargo test --locked -p rtdb-database adapter_changes`, first `a_range_erase_puts_every_surviving_slice_of_a_row_again`, and the `version-time` shell gate with its mutants.
