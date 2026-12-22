@@ -44,7 +44,7 @@ mod fork_step;
 mod founder_authority;
 pub use founder_authority::{FounderRaise, OpenedFounder};
 mod keeper_release;
-pub use keeper_release::{DestroyedKeeperStore, MAX_DESTROYED_STORE_STATEMENT, PoolSegmentHold};
+pub use keeper_release::{DestroyedKeeperStore, HeldPoolSegments, MAX_DESTROYED_STORE_STATEMENT, PoolSegmentHold};
 mod loss;
 mod names;
 mod principal_receipt_births;
@@ -366,7 +366,7 @@ impl ControlFamily {
             Self::FenceRebuild => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "fence-rebuild", 1),
             Self::RegionImport => RegisterFamily::new(GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "region-import", 1),
             Self::StoreAdmission => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "store-admission", 1),
-            Self::PoolSegmentHold => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "pool-segment-hold", 1),
+            Self::PoolSegmentHold => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "pool-segment-hold", 1),
             Self::DestroyedKeeperStore => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "destroyed-keeper-store", 1),
         }
     }

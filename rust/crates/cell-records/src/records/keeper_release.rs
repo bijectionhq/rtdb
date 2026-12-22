@@ -12,6 +12,20 @@ pub struct PoolSegmentHold {
     pub database: Db,
 }
 
+/// One database's hold on a pool, as one write left it. Only [`ControlRecords::held_pool_segments`] forms one.
+///
+/// A database can come back to a pool and leave it again, and each leaving writes the hold anew. So a release names the write
+/// that its caller judged, and leaves a later one.
+#[derive(Debug)]
+pub struct HeldPoolSegments {
+    database: Db,
+    tag: Tag,
+}
+
+impl HeldPoolSegments {
+    pub fn database(&self) -> Db { self.database }
+}
+
 /// An operator's statement that one keeper's store no longer exists (`ControlFamily::DestroyedKeeperStore`). It stands in
 /// for the keeper's own answer, for that exact store and no later one of the same keeper. A disposal that rests on it copies
 /// the statement into its incident.
@@ -38,22 +52,27 @@ impl ControlRecords {
 
     /// Keeps `pool` from retiring while `db`'s segments may still be on its keepers. The pool's node writes it before the
     /// move is prepared, while the route still names the pool, so no retirement can miss both.
+    ///
+    /// It writes also over a record that stands. A release that judged the pool empty before this call then no longer holds
+    /// the record's tag, and cannot end the hold of segments it never saw.
     pub async fn hold_pool_segments(&self, pool: &Pool, db: Db) -> Result<()> {
-        // A record already there says the same thing.
-        let _ = self.pool_segment_holds().create(&self.pool_segment_hold_key(pool, db)?, &PoolSegmentHold { database: db }).await?;
+        let key = self.pool_segment_hold_key(pool, db)?;
+        self.pool_segment_holds()
+            .cas_update(&key, DEFAULT_CAS_BUDGET, |_| Ok(Some(PoolSegmentHold { database: db }))).await?
+            .or_contended(&key)?;
         Ok(())
     }
 
     /// The databases that left `pool` and may still have segments on its keepers.
-    pub async fn held_pool_segments(&self, pool: &Pool) -> Result<Vec<Db>> {
+    pub async fn held_pool_segments(&self, pool: &Pool) -> Result<Vec<HeldPoolSegments>> {
         let prefix = ControlFamily::PoolSegmentHold.prefix(pool.as_str(), &[])?;
-        let mut databases = Vec::new();
+        let mut held = Vec::new();
         for key in self.store.list_all(prefix.as_str()).await? {
-            if let Some(hold) = self.listed::<PoolSegmentHold>(ControlFamily::PoolSegmentHold, &key).await? {
-                databases.push(hold.database);
-            }
+            let Some((bytes, tag)) = self.store.get_tagged(&key).await? else { continue };
+            let hold: PoolSegmentHold = rtdb_store::register::decode_envelope(ControlFamily::PoolSegmentHold.declaration().format(), &bytes)?;
+            held.push(HeldPoolSegments { database: hold.database, tag });
         }
-        Ok(databases)
+        Ok(held)
     }
 
     /// Whether some database that left `pool` may still have segments on its keepers. The pool may not retire then.
@@ -62,9 +81,11 @@ impl ControlRecords {
         Ok(!self.store.list(prefix.as_str(), None, 1).await?.is_empty())
     }
 
-    /// Ends the hold once every segment that `db` left in `pool` is gone from its keepers.
-    pub async fn release_pool_segments(&self, pool: &Pool, db: Db) -> Result<()> {
-        self.pool_segment_holds().delete(&self.pool_segment_hold_key(pool, db)?).await
+    /// Ends the hold that `held` read, once every segment its database left in `pool` is gone from its keepers. The caller
+    /// checks that after it read the hold. A hold written since then stands, and answers `false`.
+    pub async fn release_pool_segments(&self, pool: &Pool, held: &HeldPoolSegments) -> Result<bool> {
+        let key = self.pool_segment_hold_key(pool, held.database)?;
+        Ok(self.pool_segment_holds().delete_tagged(&key, &held.tag).await?.is_absent())
     }
 
     fn destroyed_keeper_stores(&self) -> Register<DestroyedKeeperStore> {
@@ -109,11 +130,28 @@ mod tests {
         let (cell, pool, db) = (Cell::new("c1"), Pool::new("p1"), Db(Uuid::from_u128(7)));
         records.hold_pool_segments(&pool, db).await.unwrap();
         records.hold_pool_segments(&pool, db).await.unwrap();
-        assert_eq!(records.held_pool_segments(&pool).await.unwrap(), [db]);
+        let held = records.held_pool_segments(&pool).await.unwrap().pop().unwrap();
+        assert_eq!(held.database(), db);
         assert_eq!(records.retire_route_pool(&cell, &pool).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
         assert!(records.route_pool_retired(&cell, &pool).await.unwrap().is_none());
-        records.release_pool_segments(&pool, db).await.unwrap();
+        assert!(records.release_pool_segments(&pool, &held).await.unwrap());
         records.retire_route_pool(&cell, &pool).await.unwrap();
+    }
+
+    /// The database comes back to the pool and leaves it again while a release is stopped between its judgement and its
+    /// delete. The second leaving's hold stands, so the pool does not retire over the segments it left.
+    #[tokio::test]
+    async fn a_stopped_release_does_not_end_the_hold_of_a_later_leaving() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let (cell, pool, db) = (Cell::new("c1"), Pool::new("p1"), Db(Uuid::from_u128(7)));
+        records.hold_pool_segments(&pool, db).await.unwrap();
+        let stopped = records.held_pool_segments(&pool).await.unwrap().pop().unwrap();
+        records.hold_pool_segments(&pool, db).await.unwrap();
+        assert!(!records.release_pool_segments(&pool, &stopped).await.unwrap());
+        assert_eq!(records.retire_route_pool(&cell, &pool).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
+        let held = records.held_pool_segments(&pool).await.unwrap().pop().unwrap();
+        assert!(records.release_pool_segments(&pool, &held).await.unwrap());
+        assert!(!records.pool_holds_segments(&pool).await.unwrap());
     }
 
     #[tokio::test]

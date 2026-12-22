@@ -117,9 +117,11 @@ impl KeeperReleases {
     /// Ends the pool's hold on each database that left and has nothing on its keepers any more. A segment with a live key
     /// has no row yet, so its database keeps the hold as well.
     pub async fn release_holds(&self) -> Result<()> {
-        for database in self.records.held_pool_segments(&self.pool).await? {
-            if self.emptied(database).await? {
-                self.records.release_pool_segments(&self.pool, database).await?;
+        // Each hold is read before its pool is judged empty. A database that leaves again after that has written it anew,
+        // and the release leaves it.
+        for held in self.records.held_pool_segments(&self.pool).await? {
+            if self.emptied(held.database()).await? {
+                self.records.release_pool_segments(&self.pool, &held).await?;
             }
         }
         Ok(())
