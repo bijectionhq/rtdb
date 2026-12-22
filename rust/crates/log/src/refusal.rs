@@ -118,6 +118,8 @@ pub fn log_error(error: Refusal) -> Anomaly {
         Refusal::FormatUnsupported | Refusal::Corrupted | Refusal::ChainMismatch { .. }
         | Refusal::ForkParent | Refusal::Equivocated { .. } => crate::errors::REFUSED_FAULT,
         Refusal::Exhausted => crate::errors::LOG_EXHAUSTED,
+        // The writer sent nothing and keeps its segment. `Writer::ready` asks the key home again.
+        Refusal::KeyUnavailable => crate::errors::REFUSED_UNAVAILABLE,
         Refusal::Unreachable | Refusal::Uncommitted { .. } | Refusal::RootUnavailable => crate::errors::REFUSED_UNAVAILABLE,
     };
     Anomaly::from_code(code, format!("{error:?}"))
@@ -195,7 +197,7 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         Refusal::MemoTooLarge { .. } | Refusal::SegmentKeyConflict | Refusal::InvalidSegmentKey => crate::log_error(error),
         Refusal::JudgeRefused { code, detail } => judge_anomaly(&code, detail),
         Refusal::Gap { .. } | Refusal::Full | Refusal::TooLarge { .. } | Refusal::Unreachable
-        | Refusal::Uncommitted { .. } => {
+        | Refusal::KeyUnavailable | Refusal::Uncommitted { .. } => {
             Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The log did not answer")
         }
     }

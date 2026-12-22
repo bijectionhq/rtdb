@@ -16,8 +16,9 @@ rates of the two clocks (`Logkeeper.ProtocolBasis.headLeaseHoldsNs_excludes_sile
 
 Instants are true time in nanoseconds. The premises are named where they enter:
 
-* `Held.clock` and `keeper`: X-5, the holder's clock and each acknowledging member's clock run within their rates, and
-  count suspension. Bijection accepts it in the clock row of its proof scope.
+* `Held.clock` and `keeper`: X-5, the holder's clock and each acknowledging member's clock run within their rates, to
+  within one tick (`coarsestTickNs`) at each of their two readings, and count suspension. Bijection
+  accepts it in the clock row of its proof scope.
 * `after`: the lease starts at a reading taken before the append is sent (`LeaseClock::start`).
 * `still`: a fenced member stores no append (`law::may_store`).
 * `quiet` and `broken`: a member admits a fence of a live segment after its quiet window (`law::fence_wait`), or for the
@@ -43,7 +44,8 @@ structure Lease where
 
 /-- `LeaseClock::holds` answered true at `judged`. -/
 structure Held (lease : Lease) : Prop where
-  clock : (lease.judged - lease.sent) * (rateScale - lease.holder) ≤ lease.elapsed * rateScale
+  clock : (lease.judged - lease.sent) * (rateScale - lease.holder) ≤
+    (lease.elapsed + 2 * coarsestTickNs) * rateScale
   holds : headLeaseHoldsNs lease.elapsed lease.quiet lease.holder lease.keeper = true
 
 /-- The segment's tenure ended at `took` for a successor: by a fence quorum, or by a declared loss. -/
@@ -53,9 +55,10 @@ inductive Ended (lease : Lease) (members : List K) (took : Nat) : Prop where
       (after : ∀ k, signed k = true → lease.sent ≤ received k)
       (still : ∀ k, signed k = true → voted k = true → received k ≤ admitted k)
       (keeper : ∀ k, signed k = true → received k ≤ admitted k →
-        silence k * rateScale ≤ (admitted k - received k) * (rateScale + lease.keeper))
+        silence k * rateScale ≤ (admitted k - received k) * (rateScale + lease.keeper) +
+          2 * coarsestTickNs * rateScale)
       (quiet : ∀ k, voted k = true →
-        lease.quiet ≤ silence k + 1000 * leasePrecisionUs ∨ released ≤ admitted k)
+        lease.quiet ≤ silence k + 1000 * keeperTimerUs ∨ released ≤ admitted k)
       (broken : lease.judged < released)
       (counted : ∀ k, voted k = true → admitted k ≤ took)
   | lost (evidence : Nat) (silenced : lease.sent ≤ evidence) (waited : evidence + lease.quiet ≤ took)
@@ -74,14 +77,15 @@ theorem Held.outlasts {lease : Lease} {members : List K} {took : Nat} (held : He
       have inTime := counted k fences
       rcases quiet k fences with silent | own
       · have span : admitted k - received k ≤ lease.judged - lease.sent := by omega
-        have bound := Nat.le_trans (keeper k acknowledged stored) (Nat.mul_le_mul_right (rateScale + lease.keeper) span)
+        have bound := Nat.le_trans (keeper k acknowledged stored)
+          (Nat.add_le_add_right (Nat.mul_le_mul_right (rateScale + lease.keeper) span) (2 * coarsestTickNs * rateScale))
         have before := headLeaseHoldsNs_excludes_silent_fence held.clock bound held.holds
         omega
       · omega
     | lost evidence silenced waited =>
       have bound : (lease.judged - lease.sent) * rateScale ≤
-          (lease.judged - lease.sent) * (rateScale + lease.keeper) :=
-        Nat.mul_le_mul_left _ (Nat.le_add_right _ _)
+          (lease.judged - lease.sent) * (rateScale + lease.keeper) + 2 * coarsestTickNs * rateScale :=
+        Nat.le_trans (Nat.mul_le_mul_left _ (Nat.le_add_right _ _)) (Nat.le_add_right _ _)
       have before := headLeaseHoldsNs_excludes_silent_fence held.clock bound held.holds
       omega
 
@@ -124,7 +128,7 @@ theorem an_undeclared_slow_clock_outlives_its_tenure :
     .fenced (fun _ => true) (fun _ => true) (fun _ => 0) (fun _ => 2100000) (fun _ => 2100000) 2200001
       (by unfold Quorum; decide) (by unfold Quorum; decide)
       (fun _ _ => Nat.le_refl 0) (fun _ _ _ => Nat.zero_le 2100000)
-      (fun _ _ _ => show 2100000 * 1000000 ≤ (2100000 - 0) * (1000000 + 0) by decide)
+      (fun _ _ _ => show 2100000 * 1000000 ≤ (2100000 - 0) * (1000000 + 0) + 2 * 1000 * 1000000 by decide)
       (fun _ _ => .inl (show 2100000 ≤ 2100000 + 1000 * 1000 by decide))
       (show 2200000 < 2200001 by decide) (fun _ _ => Nat.le_refl 2100000)
   refine ⟨by decide, ended, fun held => ?_⟩

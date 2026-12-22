@@ -20,7 +20,7 @@ pub open spec fn fence(ceiling: Timestamp, duration: (u64, u32)) -> int {
 }
 
 pub open spec fn covering_wait(duration: (u64, u32), rate: u32) -> int {
-    logkeeper_law::inflated((nanoseconds(duration) + 999) / 1_000, rate as int) + 1_000
+    logkeeper_law::inflated((nanoseconds(duration) + 999) / 1_000, rate as int) + 1_002
 }
 
 /// A claim that starts at `start` ends by `horizon`, at most `duration` later.

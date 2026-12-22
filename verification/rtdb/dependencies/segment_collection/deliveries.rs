@@ -670,11 +670,11 @@ proof fn after_replacement() -> (history: Run)
     let first = Pass { observed: 1, entries: rows(), journal_lower: Timestamp(20),
         required: 7, archive_bound: 11, lower: Timestamp(20), upper: Timestamp(20),
         length: (600, 0), rate: 500 };
-    let end = Timestamp(600_301_171);
-    let early = Pass { observed: 4, required: 11, lower: Timestamp(600_301_170), upper: end, ..first };
+    let end = Timestamp(600_301_173);
+    let early = Pass { observed: 4, required: 11, lower: Timestamp(600_301_172), upper: end, ..first };
     let stronger = Pass { lower: end, ..early };
     let stale = Pass { observed: 2, ..stronger };
-    let next_end = Timestamp(1_200_602_322);
+    let next_end = Timestamp(1_200_602_326);
     let last = Pass { observed: 8, lower: next_end, upper: next_end, ..stronger };
     let slots = seq![
         Delivery::Carry { version: 2, nonce: 3, shape: head::HeadShape::Hot,
@@ -692,7 +692,7 @@ proof fn after_replacement() -> (history: Run)
     ];
     let run = Run { initial_nonce: 1, through: 0, slots };
     assert(clean(first) && clean(stronger));
-    assert(lapse_deadline::covering_wait(first.length, first.rate) == 600_301_151);
+    assert(lapse_deadline::covering_wait(first.length, first.rate) == 600_301_153);
     WitnessedDeadline::exact_instant(end);
     WitnessedDeadline::exact_instant(next_end);
     assert(register(run, 0).version == 1);

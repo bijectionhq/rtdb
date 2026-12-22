@@ -2897,3 +2897,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(log): a restore's private log ends its key-holding calls at the same limit. Nothing was compiled or run.
   Owes `cargo test --locked -p rtdb-log`, the restore suites of `rtdb-cell` and `rtdb-host`, and the shell gate `hold-private-rewind`.
   No test holds a restore's seal or page read past the limit.
+- fix(log,verify): follow Logkeeper's reading ticks (`LEASE_PRECISION_US` 1_002) and its new refusal `KeyUnavailable`, which the pins 849aff46 and dfc79942 brought in. Nothing was compiled, elaborated or proved.
+  Owes `cargo check --locked --workspace --all-targets`, Verus `segment_collection` and every area that mounts `lapse/deadline.rs`, and `lake build RTDB.Read.HeadLease RTDB.Serve.ScopedDelivery RTDB.System.Assumptions.KeyLease` (and `RTDB`).

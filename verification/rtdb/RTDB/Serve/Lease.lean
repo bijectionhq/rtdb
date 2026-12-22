@@ -53,7 +53,7 @@ theorem close_readings_need_the_ticks :
 /-- The true time in which a clock at the slowest admitted rate counts `length`, rounded up, and the precision Logkeeper
 adds: the finite branch of `key_lease_wait_us`. -/
 def inflatedWait (length rate : Nat) : Nat :=
-  (length * scale + (scale - rate) - 1) / (scale - rate) + 1000
+  (length * scale + (scale - rate) - 1) / (scale - rate) + 1002
 
 theorem inflatedWait_covers {length rate : Nat} (valid : rate < scale) :
     length * scale + 1000 * (scale - rate) ≤ inflatedWait length rate * (scale - rate) := by

@@ -92,13 +92,13 @@ theorem regional_reader_expired_under_any_policy
 /-- Control: a collector that waits at its own 500 parts per million leaves the lease live on a reader whose clock runs
 5000 parts per million slow. -/
 theorem a_collectors_own_rate_leaves_a_slower_reader_live :
-    keyLeaseWait (ofMillis 30_000) 500 = 30_016_008 ∧
-      RateBound 5000 30_016_008 29_865_928 ∧
+    keyLeaseWait (ofMillis 30_000) 500 = 30_016_010 ∧
+      RateBound 5000 30_016_010 29_865_928 ∧
       Serve.Lease.valid 0 29_865_928_000 30_000_000_000 := by
   unfold RateBound Serve.Lease.valid
   decide
 
-example : keyLeaseWait (ofMillis 30_000) 5000 = 30_151_754 := by decide
+example : keyLeaseWait (ofMillis 30_000) 5000 = 30_151_756 := by decide
 
 example : RateBound 5000 30_000_000 29_850_000 ∧
     Serve.Lease.valid 0 29_850_000_000 30_000_000_000 := by

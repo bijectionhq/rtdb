@@ -10,7 +10,7 @@ open RTDB.Writer.SeatRoll (Quorum keepers_quorums_intersect)
 
 def nanosPerMillisecond : Nat := 1000000
 
-open Logkeeper.ProtocolBasis (headLeaseHoldsNs headLeaseHoldsUs headLeaseHoldsUs_iff rate_composition)
+open Logkeeper.ProtocolBasis (coarsestTickNs headLeaseHoldsNs headLeaseHoldsUs headLeaseHoldsUs_iff rate_composition)
 
 /-- The production lease decision keeps one millisecond of the quiet window, in nanoseconds, after both clocks' rates and
 one tick of rounding at each of their four readings. The keeper's own millisecond counter spends less than that
@@ -44,13 +44,16 @@ theorem held_lease_leaves_a_millisecond {elapsed quietUs holderRate keeperRate r
   unfold nanosPerMillisecond
   omega
 
+/-- `headLeaseHoldsNs` adds the coarsest tick at each of the holder's two readings before it rounds, so its elapsed time is
+longer than the counted one. -/
 theorem held_ns_leaves_a_millisecond {elapsed quiet holderRate keeperRate real silence : Nat}
     (room : holderRate + keeperRate ≤ 990_000)
     (holderClock : real * (scale - holderRate) ≤ (elapsed + 2) * scale)
     (keeperClock : silence * scale ≤ real * (scale + keeperRate) + 2 * scale)
     (held : headLeaseHoldsNs elapsed quiet holderRate keeperRate = true) :
     silence + nanosPerMillisecond ≤ quiet :=
-  Nat.le_trans (held_lease_leaves_a_millisecond (quietUs := quiet / 1000) room holderClock keeperClock
+  Nat.le_trans (held_lease_leaves_a_millisecond (elapsed := elapsed + 2 * coarsestTickNs) (quietUs := quiet / 1000) room
+    (Nat.le_trans holderClock (Nat.mul_le_mul_right scale (by omega))) keeperClock
     ((Bool.and_eq_true _ _).mp held).2)
     (Nat.div_mul_le_self quiet 1000)
 
@@ -131,7 +134,7 @@ def excludesFence (stand : Stand) (checked quietUs holderRate : Nat) : Prop :=
   stand.capability = true ∧ stand.fenceSeen = false ∧ stand.needsReseal = false ∧
     stand.unknownSeen = false ∧ observeSuspend stand.previous (some checked) = some checked ∧
     ∃ sent, stand.acknowledgedSend = some sent ∧ sent ≤ checked ∧
-      headLeaseHoldsUs ((checked - sent + 999) / 1000) quietUs holderRate stand.signedRate = true
+      headLeaseHoldsUs ((checked - sent + 2 * coarsestTickNs + 999) / 1000) quietUs holderRate stand.signedRate = true
 
 inductive ScopeSource where
   | local (epoch : Nat)
@@ -156,7 +159,7 @@ theorem gap_forces_head_read (stand : Stand) (later : List (Option Nat))
   simp [excludesFence, gap_persists, observeSuspend]
 
 /-- Compare the keeper's silence in the clocks' own nanoseconds. Only the local elapsed duration
-is rounded up for the lease check. -/
+gains the two reading ticks and is rounded up for the lease check. -/
 theorem local_excludes_silence {stand : Stand}
     {checked quietUs holderRate real silence : Nat}
     (room : holderRate + stand.signedRate ≤ 990_000)
@@ -166,10 +169,11 @@ theorem local_excludes_silence {stand : Stand}
     (keeper : silence * scale ≤ real * (scale + stand.signedRate) + 2 * scale) :
     silence + nanosPerMillisecond ≤ quietUs * 1000 := by
   obtain ⟨_, _, _, _, _, sent, ack, _, live⟩ := localUse
-  exact held_lease_leaves_a_millisecond room (holder sent ack) keeper live
+  exact held_lease_leaves_a_millisecond (elapsed := checked - sent + 2 * coarsestTickNs) room
+    (Nat.le_trans (holder sent ack) (Nat.mul_le_mul_right scale (by omega))) keeper live
 
-example : headLeaseHoldsUs ((1 + 999) / 1000) 1001 0 0 = false ∧
-    headLeaseHoldsUs 0 1001 0 0 = true := by decide
+example : headLeaseHoldsUs ((1 + 999) / 1000) 1003 0 0 = false ∧
+    headLeaseHoldsUs 0 1003 0 0 = true := by decide
 
 theorem a_voluntary_fence_invalidates_the_local_check
     (stand : Stand) (checked quietUs holderRate : Nat) :
