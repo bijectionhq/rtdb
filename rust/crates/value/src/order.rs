@@ -23,6 +23,8 @@ use crate::calendar::{CivilDate, CivilDateTime};
 use crate::error::Result;
 use crate::id::Iid;
 use crate::instant_text::Instant;
+use crate::key_order;
+use crate::truth::{self, Relation};
 use crate::logical::TimeUnit;
 use crate::zone::ZoneId;
 
@@ -425,7 +427,7 @@ impl<'a> OrderKey<'a> {
                 }
                 let mut equal = Some(true);
                 for (x, y) in a.iter().zip(b.iter()) {
-                    equal = crate::truth::and(equal, x.sql_eq(y));
+                    equal = truth::and(equal, x.sql_eq(y));
                     if equal == Some(false) {
                         return equal;
                     }
@@ -441,7 +443,7 @@ impl<'a> OrderKey<'a> {
                     if ka != kb {
                         return Some(false);
                     }
-                    equal = crate::truth::and(equal, va.sql_eq(vb));
+                    equal = truth::and(equal, va.sql_eq(vb));
                     if equal == Some(false) {
                         return equal;
                     }
@@ -450,7 +452,7 @@ impl<'a> OrderKey<'a> {
             }
             (Self::Local(local), Self::Instant(instant)) | (Self::Instant(instant), Self::Local(local)) =>
                 Some(local.instant == *instant),
-            _ => Some(self.cmp(other) == Ordering::Equal),
+            _ => truth::compared(Relation::Eq, Some(self.cmp(other).into())),
         }
     }
 
@@ -518,9 +520,8 @@ impl PartialOrd for OrderKey<'_> {
 
 impl Ord for OrderKey<'_> {
     fn cmp(&self, other: &Self) -> Ordering {
-        let rank_ord = self.family_rank().cmp(&other.family_rank());
-        if rank_ord != Ordering::Equal {
-            return rank_ord;
+        if let Some(order) = key_order::by_rank(self.family_rank(), other.family_rank()) {
+            return order.into();
         }
         match (self, other) {
             (Self::Null, Self::Null) => Ordering::Equal,
@@ -667,14 +668,9 @@ impl Direction {
 
     /// Compares two [`OrderKey`]s under this direction's sort order and null placement.
     pub fn compare_key<'a>(self, left: &OrderKey<'a>, right: &OrderKey<'a>) -> Ordering {
-        match (left.is_null(), right.is_null()) {
-            (true, true) => Ordering::Equal,
-            (true, false) => if self.nulls_first { Ordering::Less } else { Ordering::Greater },
-            (false, true) => if self.nulls_first { Ordering::Greater } else { Ordering::Less },
-            (false, false) => {
-                let ord = left.cmp(right);
-                if self.descending { ord.reverse() } else { ord }
-            }
+        match key_order::by_absence(self.nulls_first, left.is_null(), right.is_null()) {
+            Some(order) => order.into(),
+            None => key_order::directed(self.descending, left.cmp(right).into()).into(),
         }
     }
 
@@ -696,8 +692,7 @@ impl Direction {
         right_iid: Iid,
     ) -> Ordering {
         self.compare_key(left_key, right_key).then_with(|| {
-            let iid_ord = left_iid.cmp(&right_iid);
-            if self.descending { iid_ord.reverse() } else { iid_ord }
+            key_order::directed(self.descending, left_iid.cmp(&right_iid).into()).into()
         })
     }
 }

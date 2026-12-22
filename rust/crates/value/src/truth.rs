@@ -47,6 +47,17 @@ impl From<std::cmp::Ordering> for Order {
     }
 }
 
+#[cfg(not(verus_keep_ghost))]
+impl From<Order> for std::cmp::Ordering {
+    fn from(order: Order) -> Self {
+        match order {
+            Order::Less => Self::Less,
+            Order::Equal => Self::Equal,
+            Order::Greater => Self::Greater,
+        }
+    }
+}
+
 /// A comparison operator: `=`, `<>`, `<`, `<=`, `>` and `>=`.
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]

@@ -385,6 +385,79 @@ theorem index_scan_exact {Row : Type} (op : Comparison) (bound : α) (value : Ro
 
 end Compare
 
+/-! ## The sort order
+
+`ORDER BY`, `MIN`/`MAX` and the predicate order share one order over keys.
+Keys of different families order by family rank, and keys of one family by that family's order (`ranked`).
+Absent keys sort first or last, and present keys reverse for `DESC` (`sorted`).
+Both keep reflexivity and antisymmetry (`ranked_refl`, `ranked_swap`, `sorted_refl`, `sorted_swap`), the premises
+of `compared_eq_refl` and `compared_eq_symm`. The predicate order is the ascending one (`sorted_ascending`).
+Rust refinement: `rtdb_value::key_order` (Verus area `key_order`, link area `key_order`). -/
+
+/-- How two keys order by family rank alone: `none` when they share a family. -/
+def byRank (left right : Nat) : Option Ordering :=
+  if left < right then some .lt else if right < left then some .gt else none
+
+/-- Where absent keys sort: `none` when both keys are present. -/
+def byAbsence (nullsFirst : Bool) : Bool → Bool → Option Ordering
+  | true, true => some .eq
+  | true, false => some (if nullsFirst then .lt else .gt)
+  | false, true => some (if nullsFirst then .gt else .lt)
+  | false, false => none
+
+/-- The order of present keys in a direction: reversed for `DESC`. -/
+def directed (descending : Bool) (o : Ordering) : Ordering := if descending then o.swap else o
+
+/-- Keys ranked into families: by rank, then by the family's own order. -/
+def ranked {β : Type} (rank : β → Nat) (within : β → β → Ordering) (a b : β) : Ordering :=
+  match byRank (rank a) (rank b) with
+  | some o => o
+  | none => within a b
+
+/-- A sort key's order under a direction and a null placement. -/
+def sorted {α : Type} (descending nullsFirst : Bool) (order : α → α → Ordering) (x y : Option α) : Ordering :=
+  match byAbsence nullsFirst x.isNone y.isNone, x, y with
+  | some o, _, _ => o
+  | none, some a, some b => directed descending (order a b)
+  | none, _, _ => .eq
+
+theorem ranked_refl {β : Type} (rank : β → Nat) (within : β → β → Ordering) (refl : ∀ a, within a a = .eq) (a : β) :
+    ranked rank within a a = .eq := by
+  simp [ranked, byRank, Nat.lt_irrefl, refl a]
+
+theorem ranked_swap {β : Type} (rank : β → Nat) (within : β → β → Ordering)
+    (antisymm : ∀ a b, within b a = (within a b).swap) (a b : β) :
+    ranked rank within b a = (ranked rank within a b).swap := by
+  rcases Nat.lt_trichotomy (rank a) (rank b) with h | h | h
+  · simp [ranked, byRank, h, Nat.lt_asymm h, Ordering.swap]
+  · simp [ranked, byRank, h, Nat.lt_irrefl, antisymm a b]
+  · simp [ranked, byRank, h, Nat.lt_asymm h, Ordering.swap]
+
+theorem sorted_refl {α : Type} (descending nullsFirst : Bool) (order : α → α → Ordering)
+    (refl : ∀ a, order a a = .eq) (x : Option α) : sorted descending nullsFirst order x x = .eq := by
+  cases x with
+  | none => rfl
+  | some a =>
+    show directed descending (order a a) = .eq
+    rw [refl a]
+    cases descending <;> rfl
+
+theorem sorted_swap {α : Type} (descending nullsFirst : Bool) (order : α → α → Ordering)
+    (antisymm : ∀ a b, order b a = (order a b).swap) (x y : Option α) :
+    sorted descending nullsFirst order y x = (sorted descending nullsFirst order x y).swap := by
+  match x, y with
+  | none, none => rfl
+  | none, some _ => cases nullsFirst <;> rfl
+  | some _, none => cases nullsFirst <;> rfl
+  | some a, some b =>
+    show directed descending (order b a) = (directed descending (order a b)).swap
+    rw [antisymm a b]
+    cases descending <;> rfl
+
+/-- The order of a predicate's present operands is the ascending one. -/
+theorem sorted_ascending {α : Type} (nullsFirst : Bool) (order : α → α → Ordering) (a b : α) :
+    sorted false nullsFirst order (some a) (some b) = order a b := rfl
+
 /-! ## Products and joins -/
 
 section Join

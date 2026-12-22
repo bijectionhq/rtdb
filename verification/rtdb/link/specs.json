@@ -348,6 +348,17 @@
       "not": "RTDB.Query.Relational.neg"
     }
   },
+  "key_order": {
+    "rust/crates/value/src/key_order.rs": {
+      "rank_order": null,
+      "absence_order": null,
+      "reversed": null,
+      "directed_order": null,
+      "by_rank": "RTDB.Query.Relational.byRank",
+      "by_absence": "RTDB.Query.Relational.byAbsence",
+      "directed": "RTDB.Query.Relational.directed"
+    }
+  },
   "seat_ownership": {
     "rust/crates/cell/src/lifecycle/tenure.rs": {
       "admits": "RTDB.System.Multi.SeatOwnership.admits",

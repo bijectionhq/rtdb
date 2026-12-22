@@ -1,0 +1,23 @@
+[
+  {
+    "name": "equal_ranks_order_greater",
+    "file": "rust/crates/value/src/key_order.rs",
+    "find": "    } else if right < left {\n        Some(Order::Greater)",
+    "replace": "    } else if right <= left {\n        Some(Order::Greater)",
+    "theorem": "link_by_rank"
+  },
+  {
+    "name": "nulls_first_ignored",
+    "file": "rust/crates/value/src/key_order.rs",
+    "find": "        if nulls_first { Some(Order::Greater) } else { Some(Order::Less) }",
+    "replace": "        Some(Order::Less)",
+    "theorem": "link_by_absence"
+  },
+  {
+    "name": "descending_ignored",
+    "file": "rust/crates/value/src/key_order.rs",
+    "find": "    if descending { reversed(order) } else { order }",
+    "replace": "    order",
+    "theorem": "link_directed"
+  }
+]
