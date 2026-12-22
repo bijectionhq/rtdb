@@ -115,6 +115,8 @@ incidents! {
     DropUnreadableLate, DROP_UNREADABLE_LATE_TOTAL, "rtdb_erasure_drop_unreadable_late_total";
     SuspendedSegmentUnread, SUSPENDED_SEGMENT_UNREAD_TOTAL, "rtdb_erasure_suspended_segment_unread_total";
     FramesHeldLate, FRAMES_HELD_LATE_TOTAL, "rtdb_erasure_frames_held_late_total";
+    DisposedUnread, DISPOSED_UNREAD_TOTAL, "rtdb_erasure_disposed_unread_total";
+    DisposalWaits, DISPOSAL_WAITS_TOTAL, "rtdb_erasure_disposal_waits_total";
     ImagesHeldLate, IMAGES_HELD_LATE_TOTAL, "rtdb_erasure_images_held_late_total";
 }
 

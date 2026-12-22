@@ -5,8 +5,8 @@ import RTDB.Reclaim.Kernel
 Pass D kernel step (`rust/crates/reclaim/src/kernel_step.rs`, b3217c23bf) linked to `RTDB.Reclaim.Kernel`.
 
 `projects_known`, `compacts_through` and `hold_until` are the production contracts of `project_step`,
-`compact_through` and `retention_hold_step`. `removal_code`, `skips_code` and `lost_code` are the coded projections of
-`removal_step`, `skips_coverage_step` and `lost_step` in `verification/verus/reclaim_kernel_step/link_projection.rs`.
+`compact_through` and `retention_hold_step`. `removal_code`, `skips_code`, `lost_code` and `unread_code` are the coded
+projections of `removal_step`, `skips_coverage_step`, `lost_step` and `unread_step` in `verification/verus/reclaim_kernel_step/link_projection.rs`.
 `disposal_step` is not linked: `verdictWith` decides over the whole `Evidence` (the ending's database, the keeper
 witness, the lineage's parent), which the kernel step receives already judged as `held` and booleans; its Verus
 contract `disposal_of` restates `verdictWith` clause for clause.
@@ -140,5 +140,23 @@ theorem link_lost_code (database : RTDB.Reclaim.Kernel.Db) (endPosition : Nat) (
       (lost_code successor).map
         (fun named => (⟨database, endPosition, .lost named⟩ : RTDB.Reclaim.Kernel.Ending)) := by
   cases successor <;> rfl
+
+private def readersCode : RTDB.Reclaim.Kernel.FamilyReaders → Int
+  | .unknown => 0
+  | .nobody => 1
+  | .living => 2
+
+private def unreadStepCode : RTDB.Reclaim.Kernel.UnreadStep → Int
+  | .keep => 0
+  | .record => 1
+  | .excused => 2
+
+/-- `unread_step` is `unreadStep`. -/
+theorem link_unread_code (dropped staging : Bool) (u : RTDB.Reclaim.Kernel.Unread) :
+    unread_code dropped staging u.noHold u.recorded (readersCode u.readers) u.accounted =
+      unreadStepCode (RTDB.Reclaim.Kernel.unreadStep dropped staging u) := by
+  obtain ⟨recorded, noHold, readers, accounted⟩ := u
+  cases dropped <;> cases staging <;> cases recorded <;> cases noHold <;> cases readers <;> cases accounted <;>
+    simp [unread_code, RTDB.Reclaim.Kernel.unreadStep, readersCode, unreadStepCode]
 
 end RTDB.Link.reclaim_kernel_step

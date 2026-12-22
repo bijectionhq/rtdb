@@ -1,5 +1,5 @@
 {
-  "summary": "Pass D kernel step: Unknown coverage keeps (gaps, ranges below the certified prefix and reversed ranges are Unknown); the ranking takes no end-of-life input, so disposal alone releases a database's own roots; the publication scan selects both extrema and the latest strict predecessor, falling back to the adjacent object only for a sole publication; the restore time is the greatest timestamp allowed by the annex, folded floor, bounded retention window and reader lease, and restore selects the latest eligible checkpoint through that publication subject to version, time, pin and hold; rank_roots returns one verdict with each input key in order under one policy, and root_deletion_key keeps every independent hold even upon replacement, and a replacement supersedes only below the physical position of the newest publication the scan itself selected, when that publication is the checked basis. Projection to a key set preserves every permission iff entries at the same key agree on deletion; the RH hold is a drop's only, lapses only on a keeper-witnessed lower bound or a destroy and pins cert-compact; Gone needs a tombstone, no hold and complete swept evidence; only Unborn and an UnsealedFork at its cut skip coverage; a loss without a successor constructs no ending and retires only after its successor roots. reach_step pushes only unvisited ids, drops no unvisited successor, returns each id at most once and only grows the visited set; the closed-graph harness terminates after visiting each reachable id exactly once, so a deletion has no kept reachable reader; a checked loss is certified through its durable point, never past its end.",
+  "summary": "Pass D kernel step: Unknown coverage keeps (gaps, ranges below the certified prefix and reversed ranges are Unknown); the ranking takes no end-of-life input, so disposal alone releases a database's own roots; the publication scan selects both extrema and the latest strict predecessor, falling back to the adjacent object only for a sole publication; the restore time is the greatest timestamp allowed by the annex, folded floor, bounded retention window and reader lease, and restore selects the latest eligible checkpoint through that publication subject to version, time, pin and hold; rank_roots returns one verdict with each input key in order under one policy, and root_deletion_key keeps every independent hold even upon replacement, and a replacement supersedes only below the physical position of the newest publication the scan itself selected, when that publication is the checked basis. Projection to a key set preserves every permission iff entries at the same key agree on deletion; the RH hold is a drop's only, lapses only on a keeper-witnessed lower bound or a destroy and pins cert-compact; Gone needs a tombstone, no hold and complete swept evidence; only Unborn and an UnsealedFork at its cut skip coverage; a drop is excused from an uncertified range only when no legal hold can stand, no fork is staged, the living relatives are known, every range is accounted for while one of them lives, and the incident is already stored; a hold instance that the database issued keeps it; a loss without a successor constructs no ending and retires only after its successor roots. reach_step pushes only unvisited ids, drops no unvisited successor, returns each id at most once and only grows the visited set; the closed-graph harness terminates after visiting each reachable id exactly once, so a deletion has no kept reachable reader; a checked loss is certified through its durable point, never past its end.",
   "flags": [
     "--edition",
     "2024",
@@ -94,7 +94,16 @@
     "proof::laws::reach_step_only_grows_the_visited_set": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::is_visited_is_membership": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::walk_to_an_empty_frontier": "verification/verus/reclaim_kernel_step/laws.rs",
-    "proof::laws::a_deletion_has_no_kept_reachable_reader": "verification/verus/reclaim_kernel_step/laws.rs"
+    "proof::laws::a_deletion_has_no_kept_reachable_reader": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::production::unread_step": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::laws::a_possible_legal_hold_keeps_an_unread_range": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::an_unknown_family_or_a_fork_under_way_keeps_an_unread_range": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_living_relative_keeps_an_unaccounted_range": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::nothing_unread_is_excused_before_its_incident_is_stored": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::only_a_drop_is_ever_excused": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::an_unread_range_is_recorded_before_anything_is_destroyed": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::an_own_hold_instance_keeps_the_database": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::link_projection::unread_projects_to_the_link": "verification/verus/reclaim_kernel_step/link_projection.rs"
   },
   "controls": {
     "restore_time_ignores_reader_lease": {
@@ -513,7 +522,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "find": "    let swept = (facts.coverage_known || skips_coverage)",
+          "find": "    let swept = (facts.coverage_known || skips_coverage || excused)",
           "replace": "    let swept = true"
         }
       ],
@@ -971,6 +980,142 @@
           "file": "verification/verus/reclaim_kernel_step/laws.rs",
           "function": "a_checked_loss_needs_no_generation_above_its_durable_point",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "unread_range_excused_under_a_hold": {
+      "defect": "A dropped database with an unread range goes while a legal hold may stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if !facts.unread.no_hold {\n        return UnreadStep::Keep;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "unread_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unread_range_excused_during_a_fork": {
+      "defect": "The living relatives are judged while a fork that may join them is staged.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if facts.has_fork_staging_writers {\n        return UnreadStep::Keep;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "unread_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unread_range_excused_for_a_loss": {
+      "defect": "A lost, unborn or discarded database uses the exemption of a drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if !matches!(facts.ending, EndingStep::Dropped) {\n        return UnreadStep::Keep;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "unread_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_family_counts_as_nobody": {
+      "defect": "An unreadable family register is taken for a family without living members.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "FamilyReaders::Unknown => return UnreadStep::Keep,",
+          "replace": "FamilyReaders::Unknown => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "unread_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unaccounted_range_excused": {
+      "defect": "A living relative does not keep a range that may only be unavailable.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "            if !facts.unread.accounted {\n                return UnreadStep::Keep;\n            }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "unread_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unread_range_excused_without_its_incident": {
+      "defect": "The database goes before its incident and flags are stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if !facts.unread.recorded {\n        return UnreadStep::Record;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "unread_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "own_hold_instance_ignored": {
+      "defect": "The database goes while the family slot holds an instance it issued.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if facts.issued_instance {\n        return Disposal::AwaitHoldInstance;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "disposal_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unrecorded_range_retires": {
+      "defect": "The retirement is written instead of asking for the incident.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "                return Disposal::RecordUnread;",
+          "replace": "                return Disposal::Retire { include_root_objects: is_loss, tombstone_names_parent: true };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "disposal_step",
+          "category": "postcondition not satisfied"
         }
       ]
     }

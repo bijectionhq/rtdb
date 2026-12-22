@@ -999,7 +999,7 @@ class ReclamationShellTests(ShellCase):
              "RemovalDecision::Keep(_) => {\n                    kept = true;\n                    continue;\n                }",
              "RemovalDecision::Keep(_) => {\n                    kept = true;\n                }"),
             ("each decision reads the database protections and coverage again",
-             "self.coverage = coverage::StoredGenerations::read(store, storage.domain_name(), db).await?.stored();",
+             "self.coverage = coverage::disposing(store, storage.domain_name(), db).await?;",
              "let _ = storage;"),
             ("each decision reads the database protections and coverage again",
              "self.evidence.member_roots.clear();\n", ""),
@@ -1204,7 +1204,7 @@ class ReclamationShellTests(ShellCase):
 
         gone_law = "disposal_verdict yields Gone only with complete swept evidence and no active holds"
         swept = (
-            "let swept = (facts.coverage_known || skips_coverage)\n"
+            "let swept = (facts.coverage_known || skips_coverage || excused)\n"
             "        && !facts.has_root_objects\n"
             "        && !facts.has_root_register\n"
             "        && !facts.lineage_holds\n"
@@ -1218,7 +1218,7 @@ class ReclamationShellTests(ShellCase):
             gone_law,
             swept,
             (
-                swept.replace("(facts.coverage_known || skips_coverage)", "true"),
+                swept.replace("(facts.coverage_known || skips_coverage || excused)", "true"),
                 swept.replace("        && !facts.has_root_objects\n", ""),
                 swept.replace("        && !facts.has_root_register\n", ""),
                 swept.replace("        && !facts.lineage_holds\n", ""),
@@ -1301,8 +1301,9 @@ class ReclamationShellTests(ShellCase):
             ("    covered + 1 >= through - after\n",),
         )
 
-        # Law (6): every EndKind awaits its coverage before Retire, and only Unborn and UnsealedFork (end == inherited cut) skip it.
-        cov_law = "every EndKind awaits its coverage before Retire and only Unborn and UnsealedFork skip it"
+        # Law (6): every EndKind awaits its coverage before Retire, only Unborn and UnsealedFork (end == inherited cut) skip it, and
+        # only a drop is excused.
+        cov_law = "every EndKind awaits its coverage before Retire, only Unborn and UnsealedFork skip it, and only a drop is excused"
         for original, replacement in (
             ("EndingStep::Dropped | EndingStep::Lost(_) => false,",
              "EndingStep::Dropped => true,\n        EndingStep::Lost(_) => false,"),
@@ -1310,10 +1311,28 @@ class ReclamationShellTests(ShellCase):
              "EndingStep::Dropped => false,\n        EndingStep::Lost(_) => true,"),
             ("EndingStep::UnsealedFork { end_position, inherited_cut } => end_position == inherited_cut,",
              "EndingStep::UnsealedFork { .. } => true,"),
-            ("if !skips_coverage && !facts.coverage_known {\n            return Disposal::AwaitCoverage;\n        }",
-             ""),
+            ("if !skips_coverage && !facts.coverage_known && !excused {", "if false {"),
+            ("return Disposal::RecordUnread;", "return Disposal::Sweep;"),
+            ("if !matches!(facts.ending, EndingStep::Dropped) {", "if false {"),
+            ("if !facts.unread.no_hold {", "if false {"),
+            ("FamilyReaders::Unknown => return UnreadStep::Keep,", "FamilyReaders::Unknown => {}"),
+            ("if !facts.unread.accounted {", "if false {"),
+            ("if !facts.unread.recorded {", "if false {"),
         ):
             self.check_rejected_replacements("disposal-tombstone", cov_law, original, (replacement,))
+        for law, original, replacement in (
+            ("a member that answers is never excused by a destroyed-store statement", "_ if answered => answering.push(member),", ""),
+            ("a quorum, a trim, a lapse or an outage never proves that a range is lost",
+             "Ok(HistoryRead::Released(_) | HistoryRead::Uncommitted | HistoryRead::Lost(_)) | Err(_) => Answer::Undecided,",
+             "Ok(HistoryRead::Lost(_)) => Answer::KeyRetired,\n        Ok(_) | Err(_) => Answer::Undecided,"),
+            ("every living relative is flagged before the unread incident is stored",
+             "self.write(store, child_entry(relative, UNREAD_RELATIVES, self.database)?.key()).await?;", ""),
+            ("only a stored order that decided over a list of holds clears an unread range",
+             "DropHolds::Ordered(HoldDecision::NoInstallation) | DropHolds::Unbound => OrderedHolds::Unknown,",
+             "DropHolds::Unbound => OrderedHolds::Unknown,"),
+            ("an unread range is clear of holds only over a closed masking mark", "no_hold: self.mark_closed && matches!", "no_hold: matches!"),
+        ):
+            self.check_rejected_replacements("disposal-tombstone", law, original, (replacement,))
         self.check_rejected_replacements(
             "disposal-tombstone",
             "only EndingKind::Dropped carries a retention hold and UnsealedFork requires end == inherited cut",

@@ -112,6 +112,12 @@ pub enum Coverage {
     Unknown,
 }
 
+/// Coverage of what an admitted drop still stores. Where the unread incident with the drop's own end is `recorded`, the
+/// admission was excused and nothing is left to certify: the ending released the objects, and not their coverage.
+pub fn admitted_drop_coverage(stored: Coverage, recorded: bool) -> Coverage {
+    if recorded { Coverage::Known } else { stored }
+}
+
 /// Projected certified generation history for one database (Pass D laws 5 & 7).
 ///
 /// Generations at or below `certified_prefix` have been folded by cert-compact; generations strictly

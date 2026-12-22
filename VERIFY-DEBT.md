@@ -1937,7 +1937,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   `a_drop_without_a_held_batch_ends_an_empty_disputed_segment`, `another_node_finishes_a_disputed_drop_that_stopped_after_its_fence`,
   `two_concurrent_disputed_drops_commit_one_end`, `a_disputed_drop_refuses_a_live_writer_and_any_other_incident_version_or_epoch`,
   `a_disputed_drop_waits_until_one_batch_has_a_fenced_quorum`, `a_disputed_drop_ends_at_the_quorum_batch_even_when_the_writer_did_not_send_it`,
-  `no_seal_clears_an_incident_that_records_no_held_batch`, `a_quarantined_drop_waits_while_an_instance_its_database_issued_stands`
+  `no_seal_clears_an_incident_that_records_no_held_batch`, `a_quarantined_drop_leaves_the_instance_its_database_issued_to_its_disposal`
   and the existing `held_drop_reopens_*` tests, whose fixture changed.
   Owes the shell gate with `terminal-successor`, `standing`, `drop-deadline` and `seal-evidence`.
   No test covers disposal of an empty disputed segment, or keepers that hold different chains at one position.
@@ -2648,3 +2648,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled, proved or run. `HeldVotes::check` is Logkeeper's: RTDB relies on it that the votes are a quorum's for the batch it is given.
 - verify(recovery): `Protected.emitted` is the theorem `ColdImageReference.emitted` (what `ColdImage::of` checks of the reference), and `Protected.ofWriter` takes canonical/encoded from the codecs; control `ColdImageReference.other_root_refused`.
   Nothing was proved. Owes the Lean build of RTDB.System.Multi.NativeOpening (risk: the closing `rfl` of the `rw` chain needs structure eta on `RootRef`).
+  The refusal of a settled decision whose folded head stands at another cut has no test. The census is not regenerated.
+- feat(reclaim)!: a dropped database with a range that can never be read is destroyed under one contracted decision, `kernel_step::unread_step`. Nothing was compiled, proved or run.
+  Owes Verus `reclaim_kernel_step` (8 new controls), the Lean build of `RTDB.Reclaim.Kernel`, `RTDB.Reclaim.UnreadDisposal`, `RTDB.Reclaim.Provider` and `RTDB.System.RetentionSafety` (risks: the `split` nesting of `gone_cases` and `retire_cases`, `coverageSettled_cases`),
+  the link area `reclaim_kernel_step` (new `link_unread_code`), the shell gate with its mutants for every manifest this change edits, first `disposal-tombstone` and `reclaim-kernel-step`,
+  and `cargo test --locked -p rtdb-reclaim -p rtdb-log unread -p rtdb-lineage unread -p rtdb-erase-ledger masking_mark -p rtdb-erasure -p rtdb-cell -p rtdb-writer --test erasure_suite`.
+  Premises: a keeper without a segment of an ended log does not get it back; `HoldDecision::NoneStands` and `Released` come from a complete list of holds.
+  No hosted test covers a living relative with a silent keeper, a keeper that returns, or an owed erase in a range that still opens. No operator command reads the flags of a relative yet.

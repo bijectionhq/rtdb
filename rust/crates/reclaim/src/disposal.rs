@@ -23,6 +23,62 @@ pub enum AwaitReason {
     ForkStagingActive,
     /// Live fork children or open fork edges still reference this database.
     LineageHoldsRemain,
+    /// The family's fence slot still holds an instance this database issued.
+    HoldInstanceStands,
+}
+
+/// What the order of a drop answers about legal holds. A missing, unreadable or undecided answer counts as a hold.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub enum OrderedHolds {
+    #[default]
+    Unknown,
+    /// The order carried this decision, stored with the drop.
+    Clear { decision: String },
+}
+
+/// What was observed of a drop whose generation range is not certified whole.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UnreadEvidence {
+    /// The stored incident names at least the uncovered range and every living reader observed now.
+    pub recorded: bool,
+    pub holds: OrderedHolds,
+    /// No erase of this database can complete any more.
+    pub mark_closed: bool,
+    pub readers: kernel_step::FamilyReaders,
+    pub accounted: bool,
+}
+
+impl UnreadEvidence {
+    /// Nothing is known, so an uncovered range keeps the database.
+    pub fn unknown() -> Self {
+        Self {
+            recorded: false, holds: OrderedHolds::Unknown, mark_closed: false,
+            readers: kernel_step::FamilyReaders::Unknown, accounted: false,
+        }
+    }
+
+    fn facts(&self) -> kernel_step::UnreadFacts {
+        kernel_step::UnreadFacts {
+            recorded: self.recorded,
+            no_hold: self.mark_closed && matches!(self.holds, OrderedHolds::Clear { .. }),
+            readers: self.readers,
+            accounted: self.accounted,
+        }
+    }
+}
+
+/// Authority to record that one dropped database is destroyed with an uncovered range. Only [`disposal_verdict`] makes one.
+///
+/// ```compile_fail
+/// let admission = rtdb_reclaim::UnreadAdmission(uuid::Uuid::nil());
+/// ```
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct UnreadAdmission(Uuid);
+
+impl UnreadAdmission {
+    pub fn database(&self) -> Uuid {
+        self.0
+    }
 }
 
 /// What the `Disposer`'s single `Retire` arm writes for any checked ending variant.
@@ -51,6 +107,8 @@ impl CondemnedSeries {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DisposalVerdict {
     Await(AwaitReason),
+    /// Everything but the durable incident is proven. The next verdict, with the incident stored, may retire.
+    RecordUnread(UnreadAdmission),
     Retire(FinalRetirementPlan),
     Sweep,
     Gone(CondemnedSeries),
@@ -88,6 +146,8 @@ pub struct DisposalObservation {
     pub lineage: LineageEvidence,
     /// True only after complete object, claim, progress and ledger listings all returned empty.
     pub inventory_empty: bool,
+    pub issued_instance: bool,
+    pub unread: UnreadEvidence,
 }
 
 /// Trusted read port of the disposal driver.
@@ -189,6 +249,8 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
         has_fork_staging_writers: observed.has_fork_staging_writers,
         lineage_holds: observed.lineage.has_lineage_holds(),
         inventory_empty: observed.inventory_empty,
+        issued_instance: observed.issued_instance,
+        unread: observed.unread.facts(),
     };
     match kernel_step::disposal_step(facts) {
         kernel_step::Disposal::AwaitHeld(until) => DisposalVerdict::Await(AwaitReason::RetentionHeld { until }),
@@ -199,6 +261,8 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
         kernel_step::Disposal::AwaitCoverage => DisposalVerdict::Await(AwaitReason::UncertifiedCoverage),
         kernel_step::Disposal::AwaitForkStaging => DisposalVerdict::Await(AwaitReason::ForkStagingActive),
         kernel_step::Disposal::AwaitLineage => DisposalVerdict::Await(AwaitReason::LineageHoldsRemain),
+        kernel_step::Disposal::AwaitHoldInstance => DisposalVerdict::Await(AwaitReason::HoldInstanceStands),
+        kernel_step::Disposal::RecordUnread => DisposalVerdict::RecordUnread(UnreadAdmission(db)),
         kernel_step::Disposal::Retire { include_root_objects, tombstone_names_parent } => {
             DisposalVerdict::Retire(FinalRetirementPlan {
                 database: db,
@@ -249,7 +313,27 @@ mod tests {
             has_fork_staging_writers: false,
             lineage: LineageEvidence { parent: Some(PARENT), ..LineageEvidence::default() },
             inventory_empty: true,
+            issued_instance: false,
+            unread: UnreadEvidence::unknown(),
         })
+    }
+
+    #[test]
+    fn an_order_without_a_hold_decision_keeps_an_uncovered_drop() {
+        let mut store = store(CheckedEnding::dropped(DB, 7, None));
+        store.0.unread = UnreadEvidence {
+            recorded: false, holds: OrderedHolds::Clear { decision: "none stands".into() }, mark_closed: true,
+            readers: kernel_step::FamilyReaders::Living, accounted: true,
+        };
+        let DisposalVerdict::RecordUnread(admission) = verdict(&store) else { panic!("the incident must be asked for first") };
+        assert_eq!(admission.database(), DB);
+        store.0.unread.recorded = true;
+        assert!(matches!(verdict(&store), DisposalVerdict::Retire(_)));
+        store.0.unread.holds = OrderedHolds::Unknown;
+        assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
+        store.0.unread.holds = OrderedHolds::Clear { decision: "none stands".into() };
+        store.0.unread.mark_closed = false;
+        assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
     }
 
     #[test]

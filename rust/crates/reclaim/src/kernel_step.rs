@@ -295,24 +295,49 @@ pub open spec fn skips_coverage<S>(ending: EndingStep<S>) -> bool {
     }
 }
 
-/// `swept`: tombstoned, covered unless skipped, and every prefix, register, root object, erase record and
+/// `unreadStep`: only a drop is ever excused from coverage, and only while no hold applies, no fork is being staged and
+/// the living readers of the family are known. With a living reader every uncovered generation must be accounted for.
+/// The incident is recorded before anything is excused.
+pub open spec fn unread_of<H, S>(facts: DisposalFacts<H, S>) -> UnreadStep {
+    if !(facts.ending is Dropped) || !facts.unread.no_hold || facts.has_fork_staging_writers
+        || facts.unread.readers is Unknown || (facts.unread.readers is Living && !facts.unread.accounted)
+    {
+        UnreadStep::Keep
+    } else if facts.unread.recorded {
+        UnreadStep::Excused
+    } else {
+        UnreadStep::Record
+    }
+}
+
+/// Coverage is certified, or the ending has nothing of its own to certify, or the unread range is excused.
+pub open spec fn coverage_settled<H, S>(facts: DisposalFacts<H, S>) -> bool {
+    facts.coverage_known || skips_coverage(facts.ending) || unread_of(facts) is Excused
+}
+
+/// What an ending with unsettled coverage waits for: its incident once everything else is proven, else its coverage.
+pub open spec fn uncovered_of<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
+    if unread_of(facts) is Record { Disposal::RecordUnread } else { Disposal::AwaitCoverage }
+}
+
+/// `swept`: tombstoned, coverage settled, and every prefix, register, root object, erase record and
 /// lineage hold clear.
 pub open spec fn swept_clear<H, S>(facts: DisposalFacts<H, S>) -> bool {
     &&& facts.tombstone_present
-    &&& (facts.coverage_known || skips_coverage(facts.ending))
+    &&& coverage_settled(facts)
     &&& !facts.has_root_objects
     &&& !facts.has_root_register
     &&& !facts.lineage_holds
     &&& facts.inventory_empty
 }
 
-/// `retireStep`: a loss awaits its successor, and every ending that does not skip coverage its certified coverage;
+/// `retireStep`: a loss awaits its successor, and every ending its settled coverage;
 /// then one retire step serves every ending.
 pub open spec fn retire_of<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
     match facts.ending {
         EndingStep::Lost(successor) if !facts.successor_rooted_or_ended => Disposal::AwaitSuccessor(successor),
-        _ => if !facts.coverage_known && !skips_coverage(facts.ending) {
-            Disposal::AwaitCoverage
+        _ => if !coverage_settled(facts) {
+            uncovered_of(facts)
         } else {
             Disposal::Retire {
                 include_root_objects: facts.ending is Lost,
@@ -326,17 +351,19 @@ pub open spec fn retire_of<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
 pub open spec fn disposal_of<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
     match facts.held {
         Some(deadline) => Disposal::AwaitHeld(deadline),
-        None => if !facts.tombstone_present && !facts.has_final_retirement {
-            retire_of(facts)
-        } else if facts.has_fork_staging_writers {
+        None => if (facts.tombstone_present || facts.has_final_retirement) && facts.has_fork_staging_writers {
             Disposal::AwaitForkStaging
+        } else if facts.issued_instance {
+            Disposal::AwaitHoldInstance
+        } else if !facts.tombstone_present && !facts.has_final_retirement {
+            retire_of(facts)
         } else if !facts.tombstone_present && facts.lineage_holds {
             Disposal::AwaitLineage
         } else if !facts.tombstone_present {
-            if facts.coverage_known || skips_coverage(facts.ending) {
+            if coverage_settled(facts) {
                 Disposal::Retire { include_root_objects: false, tombstone_names_parent: true }
             } else {
-                Disposal::AwaitCoverage
+                uncovered_of(facts)
             }
         } else if swept_clear(facts) {
             Disposal::Gone
@@ -953,6 +980,69 @@ pub fn skips_coverage_step<S>(ending: &EndingStep<S>) -> bool {
     }
 }
 
+/// Who else of the ended database's fork family can still read, from the family's permanent register.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum FamilyReaders {
+    /// The register was not read whole, or its founder was born elsewhere.
+    Unknown,
+    /// Every other member is itself admitted to disposal.
+    Nobody,
+    Living,
+}
+
+/// What allows a drop to finish although part of its range is not certified.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub struct UnreadFacts {
+    /// The incident naming the uncovered range is durable. If part of the range can never be read, so is the flag of every
+    /// living reader.
+    pub recorded: bool,
+    /// The drop's order carried a decision that no legal hold applies, and the masking mark is closed.
+    pub no_hold: bool,
+    pub readers: FamilyReaders,
+    /// Every uncovered generation was read whole and owes no erase, is proven unreadable for good, or was never this log's.
+    pub accounted: bool,
+}
+
+/// What the uncovered range of an ended database allows.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum UnreadStep {
+    Keep,
+    Record,
+    Excused,
+}
+
+/// The one decision that an uncovered range no longer keeps a dropped database. An unknown answer always keeps it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == unread_of(*facts),
+))]
+pub fn unread_step<H, S>(facts: &DisposalFacts<H, S>) -> UnreadStep {
+    if !matches!(facts.ending, EndingStep::Dropped) {
+        return UnreadStep::Keep;
+    }
+    if !facts.unread.no_hold {
+        return UnreadStep::Keep;
+    }
+    if facts.has_fork_staging_writers {
+        return UnreadStep::Keep;
+    }
+    match facts.unread.readers {
+        FamilyReaders::Unknown => return UnreadStep::Keep,
+        FamilyReaders::Living => {
+            if !facts.unread.accounted {
+                return UnreadStep::Keep;
+            }
+        }
+        FamilyReaders::Nobody => {}
+    }
+    if !facts.unread.recorded {
+        return UnreadStep::Record;
+    }
+    UnreadStep::Excused
+}
+
 /// The fresh evidence one disposal pass decides on; `H` is an active retention hold's deadline.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
@@ -968,6 +1058,9 @@ pub struct DisposalFacts<H, S> {
     pub has_fork_staging_writers: bool,
     pub lineage_holds: bool,
     pub inventory_empty: bool,
+    /// The family's fence slot still holds a legal-hold or publication instance this database issued.
+    pub issued_instance: bool,
+    pub unread: UnreadFacts,
 }
 
 /// One ended database's next disposal step.
@@ -979,6 +1072,9 @@ pub enum Disposal<H, S> {
     AwaitCoverage,
     AwaitForkStaging,
     AwaitLineage,
+    AwaitHoldInstance,
+    /// Record the incident and flag the living readers. Nothing may be destroyed before that is durable.
+    RecordUnread,
     /// Write the final retirement (with the root objects for a loss) and the tombstone, naming the parent unless a
     /// loss still has lineage holds.
     Retire { include_root_objects: bool, tombstone_names_parent: bool },
@@ -986,8 +1082,9 @@ pub enum Disposal<H, S> {
     Gone,
 }
 
-/// The disposal gate (laws 3, 5, 6, 7): a hold awaits; before any sweep one retire
-/// step serves every ending, after its successor and (unless it skips it) its coverage; then the sweep runs until
+/// The disposal gate (laws 3, 5, 6, 7), the one owner of "may this database be destroyed now". A retention hold awaits,
+/// and so does a hold instance the database issued; before any sweep one retire step serves every ending, after its
+/// successor and its settled coverage ([`unread_step`] judges an uncovered range); then the sweep runs until
 /// every prefix, register, root object, erase record and lineage hold is clear, and only then is it gone.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == disposal_of(facts),
@@ -1000,6 +1097,11 @@ pub fn disposal_step<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
     if (facts.tombstone_present || facts.has_final_retirement) && facts.has_fork_staging_writers {
         return Disposal::AwaitForkStaging;
     }
+    if facts.issued_instance {
+        return Disposal::AwaitHoldInstance;
+    }
+    let unread = unread_step(&facts);
+    let excused = matches!(unread, UnreadStep::Excused);
     if !facts.tombstone_present {
         let is_loss = !facts.has_final_retirement && matches!(facts.ending, EndingStep::Lost(_));
         // A durable retirement has already checked its successor and taken its roots.
@@ -1013,7 +1115,10 @@ pub fn disposal_step<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
                 return Disposal::AwaitSuccessor(successor);
             }
         }
-        if !skips_coverage && !facts.coverage_known {
+        if !skips_coverage && !facts.coverage_known && !excused {
+            if matches!(unread, UnreadStep::Record) {
+                return Disposal::RecordUnread;
+            }
             return Disposal::AwaitCoverage;
         }
         return Disposal::Retire {
@@ -1021,7 +1126,7 @@ pub fn disposal_step<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
             tombstone_names_parent: !(is_loss && facts.lineage_holds),
         };
     }
-    let swept = (facts.coverage_known || skips_coverage)
+    let swept = (facts.coverage_known || skips_coverage || excused)
         && !facts.has_root_objects
         && !facts.has_root_register
         && !facts.lineage_holds
@@ -1049,7 +1154,41 @@ mod tests {
             has_fork_staging_writers: false,
             lineage_holds: false,
             inventory_empty: false,
+            issued_instance: false,
+            unread: UnreadFacts { recorded: false, no_hold: false, readers: FamilyReaders::Unknown, accounted: false },
         }
+    }
+
+    const EXCUSED: UnreadFacts =
+        UnreadFacts { recorded: true, no_hold: true, readers: FamilyReaders::Living, accounted: true };
+
+    #[test]
+    fn an_uncovered_drop_retires_only_once_every_condition_of_its_exemption_holds() {
+        let uncovered = DisposalFacts { coverage_known: false, unread: EXCUSED, ..facts(EndingStep::Dropped) };
+        assert!(matches!(disposal_step(uncovered), Disposal::Retire { .. }));
+        fn step(unread: UnreadFacts) -> Disposal<i64, u8> {
+            disposal_step(DisposalFacts { coverage_known: false, unread, ..facts(EndingStep::Dropped) })
+        }
+        assert_eq!(step(UnreadFacts { no_hold: false, ..EXCUSED }), Disposal::AwaitCoverage);
+        assert_eq!(step(UnreadFacts { recorded: false, ..EXCUSED }), Disposal::RecordUnread);
+        assert_eq!(step(UnreadFacts { accounted: false, ..EXCUSED }), Disposal::AwaitCoverage);
+        assert_eq!(step(UnreadFacts { readers: FamilyReaders::Unknown, ..EXCUSED }), Disposal::AwaitCoverage);
+        let alone = UnreadFacts { readers: FamilyReaders::Nobody, accounted: false, ..EXCUSED };
+        assert!(matches!(step(alone), Disposal::Retire { .. }));
+        assert_eq!(step(UnreadFacts { recorded: false, ..alone }), Disposal::RecordUnread);
+        assert_eq!(disposal_step(DisposalFacts { has_fork_staging_writers: true, ..uncovered }), Disposal::AwaitCoverage);
+        assert_eq!(disposal_step(DisposalFacts { ending: EndingStep::Lost(3), ..uncovered }), Disposal::AwaitCoverage);
+    }
+
+    #[test]
+    fn a_standing_instance_of_the_ended_issuer_keeps_every_stage_waiting() {
+        let covered = DisposalFacts { issued_instance: true, unread: EXCUSED, ..facts(EndingStep::Dropped) };
+        assert_eq!(disposal_step(covered), Disposal::AwaitHoldInstance);
+        let swept = DisposalFacts {
+            tombstone_present: true, has_root_objects: false, has_root_register: false, inventory_empty: true, ..covered
+        };
+        assert_eq!(disposal_step(swept), Disposal::AwaitHoldInstance);
+        assert_eq!(disposal_step(DisposalFacts { issued_instance: false, coverage_known: false, ..swept }), Disposal::Gone);
     }
 
     #[test]

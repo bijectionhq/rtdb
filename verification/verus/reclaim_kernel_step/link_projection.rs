@@ -1,9 +1,12 @@
-// Projections of `removal_step`, `skips_coverage_step` and `lost_step` onto
-// `RTDB.Reclaim.Kernel.{decideRemoval, endingSkipsCoverage, Ending.lost}` for `verification/rtdb/link`
+// Projections of `removal_step`, `skips_coverage_step`, `lost_step` and `unread_step` onto
+// `RTDB.Reclaim.Kernel.{decideRemoval, endingSkipsCoverage, Ending.lost, unreadStep}` for `verification/rtdb/link`
 // (`areas/reclaim_kernel_step`). `projects_known`, `compacts_through` and `hold_until` link directly from the
 // production contracts. A reader and a successor are projected to naturals, an ending to its kind code (0 dropped,
 // 1 lost, 2 unborn, 3 unsealed fork), its end position and its inherited cut.
-use crate::production::{EndingStep, Removal, lost_step, removal_step, skips_coverage_step};
+use crate::production::{
+    DisposalFacts, EndingStep, FamilyReaders, Removal, UnreadFacts, UnreadStep, lost_step, removal_step, skips_coverage_step,
+    unread_step,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -33,6 +36,51 @@ pub open spec fn skips_code(kind: int, end_position: nat, inherited_cut: nat) ->
 /// `Ending.lost`'s successor: a declared loss names the successor it was given, and none without one.
 pub open spec fn lost_code(successor: Option<nat>) -> Option<nat> {
     successor
+}
+
+/// `unreadStep` coded: 0 keep, 1 record, 2 excused. The readers are 0 unknown, 1 nobody, 2 living.
+pub open spec fn unread_code(
+    dropped: bool, staging: bool, no_hold: bool, recorded: bool, readers: int, accounted: bool,
+) -> int {
+    if !dropped || !no_hold || staging { 0 }
+    else if readers == 1 { if recorded { 2 } else { 1 } }
+    else if readers == 2 { if !accounted { 0 } else if recorded { 2 } else { 1 } }
+    else { 0 }
+}
+
+pub fn unread_projects_to_the_link(
+    dropped: bool, staging: bool, no_hold: bool, recorded: bool, readers: u8, accounted: bool, successor: u64,
+) {
+    let ending = if dropped { EndingStep::Dropped } else { EndingStep::Lost(successor) };
+    let family = if readers == 1 {
+        FamilyReaders::Nobody
+    } else if readers == 2 {
+        FamilyReaders::Living
+    } else {
+        FamilyReaders::Unknown
+    };
+    let facts = DisposalFacts::<i64, u64> {
+        ending,
+        held: None,
+        successor_rooted_or_ended: false,
+        coverage_known: false,
+        has_root_objects: true,
+        has_root_register: true,
+        has_final_retirement: false,
+        tombstone_present: false,
+        has_fork_staging_writers: staging,
+        lineage_holds: true,
+        inventory_empty: false,
+        issued_instance: false,
+        unread: UnreadFacts { recorded, no_hold, readers: family, accounted },
+    };
+    let step = unread_step(&facts);
+    let ghost observed = match step {
+        UnreadStep::Keep => 0int,
+        UnreadStep::Record => 1int,
+        UnreadStep::Excused => 2int,
+    };
+    assert(observed == unread_code(dropped, staging, no_hold, recorded, readers as int, accounted));
 }
 
 pub fn removal_projects_to_the_link(

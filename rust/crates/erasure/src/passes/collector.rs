@@ -98,13 +98,14 @@ impl Collector {
                     "The database's terminal retention hold has not expired",
                 ))
             }
-            DisposalVerdict::Await(AwaitReason::UncertifiedCoverage) => {
+            DisposalVerdict::Await(AwaitReason::UncertifiedCoverage) | DisposalVerdict::RecordUnread(_) => {
                 tracing::warn!(%database, "A dropped database's generations are not all certified; it is kept");
                 Err(Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
                     "The database's generation range is not certified for disposal"))
             }
             DisposalVerdict::Await(
-                AwaitReason::ForkStagingActive | AwaitReason::LineageHoldsRemain | AwaitReason::SuccessorUnrooted { .. },
+                AwaitReason::ForkStagingActive | AwaitReason::LineageHoldsRemain | AwaitReason::HoldInstanceStands
+                | AwaitReason::SuccessorUnrooted { .. },
             ) => reclamation.disposal_progress(database).await,
             DisposalVerdict::Retire(plan) => {
                 let log_end = match ended.kind() {

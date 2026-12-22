@@ -11,7 +11,7 @@ use crate::production::{
     ClaimStep, Disposal, DisposalFacts, EndingStep, Removal, claim_collectable_step, compact_through, disposal_step,
     hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step, project_step,
     index_map, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
-    skips_coverage_step,
+    skips_coverage_step, coverage_settled, unread_of, unread_step,
 };
 use vstd::prelude::*;
 
@@ -304,7 +304,8 @@ pub fn gone_only_with_complete_evidence(facts: DisposalFacts<i64, u64>) {
     let step = disposal_step(facts);
     if matches!(step, Disposal::Gone) {
         assert((facts.held is None)
-            && (facts.coverage_known || skips_coverage(facts.ending)) && !facts.has_fork_staging_writers
+            && (facts.coverage_known || skips_coverage(facts.ending) || unread_of(facts) is Excused)
+            && !facts.issued_instance && !facts.has_fork_staging_writers
             && !facts.has_root_objects && !facts.has_root_register && facts.tombstone_present
             && !facts.lineage_holds && facts.inventory_empty);
     }
@@ -387,9 +388,74 @@ pub fn unknown_coverage_never_retires_or_goes(facts: DisposalFacts<i64, u64>)
     requires
         !facts.coverage_known,
         !skips_coverage(facts.ending),
+        !(unread_of(facts) is Excused),
 {
     let step = disposal_step(facts);
     assert(!(step is Gone) && !(step is Retire));
+}
+
+// A range nothing certifies is excused only for a drop, and one missing condition keeps it. `RTDB.Reclaim.UnreadDisposal`
+// gives the history that each condition prevents.
+
+pub fn a_possible_legal_hold_keeps_an_unread_range(facts: DisposalFacts<i64, u64>)
+    requires
+        !facts.unread.no_hold,
+{
+    let step = unread_step(&facts);
+    assert(step is Keep);
+}
+
+pub fn an_unknown_family_or_a_fork_under_way_keeps_an_unread_range(facts: DisposalFacts<i64, u64>)
+    requires
+        facts.unread.readers is Unknown || facts.has_fork_staging_writers,
+{
+    let step = unread_step(&facts);
+    assert(step is Keep);
+}
+
+pub fn a_living_relative_keeps_an_unaccounted_range(facts: DisposalFacts<i64, u64>)
+    requires
+        facts.unread.readers is Living,
+        !facts.unread.accounted,
+{
+    let step = unread_step(&facts);
+    assert(step is Keep);
+}
+
+pub fn nothing_unread_is_excused_before_its_incident_is_stored(facts: DisposalFacts<i64, u64>)
+    requires
+        !facts.unread.recorded,
+{
+    let step = unread_step(&facts);
+    assert(!(step is Excused));
+}
+
+pub fn only_a_drop_is_ever_excused(facts: DisposalFacts<i64, u64>)
+    requires
+        !(facts.ending is Dropped),
+{
+    let step = unread_step(&facts);
+    assert(step is Keep);
+}
+
+/// Asking for the record destroys nothing: no retirement, no sweep.
+pub fn an_unread_range_is_recorded_before_anything_is_destroyed(facts: DisposalFacts<i64, u64>)
+    requires
+        !facts.coverage_known,
+        !skips_coverage(facts.ending),
+        unread_of(facts) is Record,
+        !facts.tombstone_present,
+{
+    let step = disposal_step(facts);
+    assert(!(step is Gone) && !(step is Retire) && !(step is Sweep));
+}
+
+pub fn an_own_hold_instance_keeps_the_database(facts: DisposalFacts<i64, u64>)
+    requires
+        facts.issued_instance,
+{
+    let step = disposal_step(facts);
+    assert(step is AwaitHeld || step is AwaitForkStaging || step is AwaitHoldInstance);
 }
 
 // Obligation 5: only Unborn and an UnsealedFork ended at its inherited cut skip coverage.
@@ -420,7 +486,7 @@ pub fn an_unsealed_fork_skips_coverage_only_at_its_inherited_cut(end_position: u
 pub fn retire_and_gone_cover_every_ending(facts: DisposalFacts<i64, u64>) {
     let step = disposal_step(facts);
     if matches!(step, Disposal::Retire { .. } | Disposal::Gone) {
-        assert(facts.coverage_known || skips_coverage(facts.ending));
+        assert(coverage_settled(facts));
     }
 }
 
@@ -431,6 +497,8 @@ pub fn a_drop_on_uncertified_coverage_awaits_coverage(facts: DisposalFacts<i64, 
         !facts.tombstone_present,
         !facts.has_final_retirement,
         !facts.coverage_known,
+        !facts.issued_instance,
+        unread_of(facts) is Keep,
 {
     let step = disposal_step(facts);
     assert(step is AwaitCoverage);
@@ -570,6 +638,7 @@ pub fn a_loss_awaits_an_unrooted_successor(facts: DisposalFacts<i64, u64>, succe
         facts.held is None,
         !facts.tombstone_present,
         !facts.has_final_retirement,
+        !facts.issued_instance,
         !facts.successor_rooted_or_ended,
 {
     let step = disposal_step(facts);

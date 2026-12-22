@@ -2495,7 +2495,7 @@ impl Reclamation<'_> {
         let collection = CollectionRecords::new(store);
         // The deadline worker must observe or fence every admitted upload before we delete objects or their tags.
         match disposal_evidence::verdict(self, db_id, Ending::Recorded).await? {
-            DisposalVerdict::Await(_) | DisposalVerdict::Retire(_) =>
+            DisposalVerdict::Await(_) | DisposalVerdict::RecordUnread(_) | DisposalVerdict::Retire(_) =>
                 return Ok((Collected::default(), DisposalProgress::Remaining { until: self.next_disposal_pass() })),
             DisposalVerdict::Sweep | DisposalVerdict::Gone(_) => {}
         }
@@ -2711,6 +2711,8 @@ impl Reclamation<'_> {
         if !records.has_final_retirement(database).await? {
             match disposal_evidence::verdict(self, database, Ending::Loss { lost, successor_ended }).await? {
                 DisposalVerdict::Await(reason) => return Err(LossReleaseRefusal::Await(reason)),
+                // Only a drop's uncovered range is ever excused.
+                DisposalVerdict::RecordUnread(_) => return Err(LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::UncertifiedCoverage)),
                 DisposalVerdict::Retire(plan) => {
                     self.record_disposal(plan.database, DisposalEnd::DeclaredLoss, plan.include_root_objects).await?;
                     if let Some(parent) = plan.parent_for_tombstone {
@@ -2887,7 +2889,7 @@ impl Reclamation<'_> {
         let Some(tombstone) = tombstones.first() else { return Ok((0, self.disposal_progress(db_id).await?)) };
         let condemned = match disposal_evidence::verdict(self, db_id, Ending::Recorded).await? {
             DisposalVerdict::Gone(condemned) => condemned,
-            DisposalVerdict::Await(_) | DisposalVerdict::Retire(_) | DisposalVerdict::Sweep =>
+            DisposalVerdict::Await(_) | DisposalVerdict::RecordUnread(_) | DisposalVerdict::Retire(_) | DisposalVerdict::Sweep =>
                 return Ok((0, DisposalProgress::Remaining { until: self.next_disposal_pass() })),
         };
         refuse_owner_references(store, db_id).await?;

@@ -6,7 +6,7 @@ use rtdb_fold_persisted::catalog::{database_id, page_directory};
 use rtdb_log::{ended::{EndKind, LogEnded}, lost_end::LostEnd};
 use rtdb_reclaim::{
     CheckedEnding, DisposalAdmission, DisposalEvidence, DisposalObservation, DisposalRead,
-    DisposalVerdict, LineageEvidence, RecordedEnding, Witness, disposal_verdict,
+    DisposalVerdict, LineageEvidence, RecordedEnding, UnreadEvidence, Witness, disposal_verdict,
 };
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::DisposalEnd};
 use rtdb_unit_store::unit_store::UnitStore;
@@ -151,6 +151,9 @@ impl DisposalRead for Reader<'_, '_> {
                 has_pending_child_edit: manifest.has_pending_child_edit(),
             },
             inventory_empty,
+            // Read by the wiring that follows. Until then an uncovered range keeps the database, as before.
+            issued_instance: false,
+            unread: UnreadEvidence::unknown(),
         })
     }
 }

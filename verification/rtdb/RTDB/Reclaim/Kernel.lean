@@ -32,7 +32,8 @@ bind those bodies, and `shells/reclaim-kernel-step.json` binds each function bel
   guards are inputs here; their own contracts are the Verus half of the task.
 - `reclaim/src/disposal.rs`: `retention_hold_active` is `retentionHoldActive`, `ending_skips_coverage` is
   `endingSkipsCoverage`, and `disposal_verdict` is `verdict` (`shells/disposal-tombstone.json`, "disposal_verdict
-  enforces drop retention holds strictly on keeper-witnessed lower bounds", "every EndKind awaits its coverage before Retire and only Unborn and UnsealedFork skip it",
+  enforces drop retention holds strictly on keeper-witnessed lower bounds", "every EndKind awaits its coverage
+  before Retire, only Unborn and UnsealedFork skip it, and only a drop is excused",
   "disposal_verdict yields Gone only with complete swept evidence and no active holds", "disposal_verdict never reads a
   local clock"). `LineageEvidence::has_lineage_holds()` is the field `lineageHolds`; `disposal::CondemnedSeries::from_gone` is
   called only in `verdict`'s swept arm: the rules "CondemnedSeries has a private field and only a
@@ -173,6 +174,7 @@ inductive AwaitReason where
   | retentionHeld (deadline : Time)
   | forkStagingActive
   | lineageHoldsRemain
+  | holdInstanceStands
   deriving DecidableEq
 
 /-- `FinalRetirementPlan`. -/
@@ -185,10 +187,41 @@ structure Plan where
 /-- `DisposalVerdict`; `gone d` carries the database of its `CondemnedSeries`. -/
 inductive Verdict where
   | await (reason : AwaitReason)
+  | recordUnread (database : Db)
   | retire (plan : Plan)
   | sweep
   | gone (database : Db)
   deriving DecidableEq
+
+/-- `kernel_step::FamilyReaders`: who else of the fork family can still read. -/
+inductive FamilyReaders where
+  | unknown
+  | nobody
+  | living
+  deriving DecidableEq
+
+/-- `kernel_step::UnreadFacts`: what was established about a range that nothing certifies. -/
+structure Unread where
+  recorded : Bool
+  noHold : Bool
+  readers : FamilyReaders
+  accounted : Bool
+  deriving DecidableEq
+
+inductive UnreadStep where
+  | keep
+  | record
+  | excused
+  deriving DecidableEq
+
+/-- `unread_step`: the one decision that an uncertified range no longer keeps a dropped database. -/
+def unreadStep (dropped staging : Bool) (u : Unread) : UnreadStep :=
+  if !dropped || !u.noHold || staging then .keep
+  else
+    match u.readers with
+    | .unknown => .keep
+    | .nobody => if u.recorded then .excused else .record
+    | .living => if !u.accounted then .keep else if u.recorded then .excused else .record
 
 /-- `DisposalEvidence`, with `lineage.parent` as `parent` and `lineage.has_lineage_holds()` as `lineageHolds`. -/
 structure Evidence where
@@ -205,6 +238,8 @@ structure Evidence where
   parent : Option Db
   lineageHolds : Bool
   inventoryEmpty : Bool
+  issuedInstance : Bool := false
+  unread : Unread := ⟨false, false, .unknown, false⟩
   deriving DecidableEq
 
 /-- `retention_hold_active`: the drop's hold, released by a tombstone, a destroyed lineage, or the keeper witness
@@ -231,9 +266,19 @@ def inventoryEmpty {α : Type} (objects progress ledger : List α) : Bool :=
 
 def admitted (e : Evidence) : Bool := e.tombstone || e.hasFinalRetirement
 
+def isDropped : EndingKind → Bool
+  | .dropped _ => true
+  | _ => false
+
+def unreadOf (e : Evidence) : UnreadStep := unreadStep (isDropped e.ending.kind) e.hasForkStagingWriters e.unread
+
+/-- `coverage_settled`: certified, nothing of its own to certify, or an excused unread range. -/
+def coverageSettled (e : Evidence) : Bool :=
+  coverageKnown e.coverage || endingSkipsCoverage e.ending || decide (unreadOf e = .excused)
+
 /-- The `swept` conjunction of `disposal_verdict`. -/
 def swept (e : Evidence) : Bool :=
-  e.tombstone && (coverageKnown e.coverage || endingSkipsCoverage e.ending)
+  e.tombstone && coverageSettled e
     && !e.hasRootObjects && !e.hasRootRegister && !e.lineageHolds && e.inventoryEmpty
 
 /-- `if let EndingKind::Lost { successor } = kind && !successor_rooted_or_ended`. -/
@@ -249,7 +294,8 @@ def retireStep (e : Evidence) : Verdict :=
   match successorWait e with
   | some s => .await (.successorUnrooted s)
   | none =>
-    if !endingSkipsCoverage e.ending && !coverageKnown e.coverage then .await .uncertifiedCoverage
+    if !coverageSettled e then
+      if unreadOf e = .record then .recordUnread e.ending.database else .await .uncertifiedCoverage
     else
       .retire
         { database := e.ending.database
@@ -262,6 +308,7 @@ def verdictWith (hold : Evidence → Option Time) (e : Evidence) : Verdict :=
   | some deadline => .await (.retentionHeld deadline)
   | none =>
     if admitted e && e.hasForkStagingWriters then .await .forkStagingActive
+    else if e.issuedInstance then .await .holdInstanceStands
     else if !e.tombstone then
       if e.hasFinalRetirement && e.lineageHolds then .await .lineageHoldsRemain
       else retireStep e
@@ -586,13 +633,19 @@ theorem only_a_drop_dispose_carries_a_deadline {kind : EndingKind} {t : Time} (h
 
 /-! ## Obligations 3 and 5: what `Gone` and `Retire` need -/
 
+theorem coverageSettled_cases {e : Evidence} (h : coverageSettled e = true) :
+    coverageKnown e.coverage = true ∨ endingSkipsCoverage e.ending = true ∨ unreadOf e = .excused := by
+  unfold coverageSettled at h
+  rw [Bool.or_eq_true, Bool.or_eq_true, or_assoc, decide_eq_true_eq] at h
+  exact h
+
 theorem retireStep_ne_gone (e : Evidence) (d : Db) : retireStep e ≠ .gone d := by
   intro h
   unfold retireStep at h
   split at h
   · cases h
   · split at h
-    · cases h
+    · split at h <;> cases h
     · cases h
 
 theorem gone_cases {e : Evidence} {d : Db} (h : verdict e = .gone d) :
@@ -604,24 +657,37 @@ theorem gone_cases {e : Evidence} {d : Db} (h : verdict e = .gone d) :
   · split at h
     · cases h
     · split at h
+      · cases h
       · split at h
-        · cases h
-        · exact absurd h (retireStep_ne_gone e d)
-      · split at h
-        · cases h
-          simp_all [admitted]
-        · cases h
+        · split at h
+          · cases h
+          · exact absurd h (retireStep_ne_gone e d)
+        · split at h
+          · cases h
+            simp_all [admitted]
+          · cases h
 
 /-- The sole series grant requires a tombstone even for a drop with no objects. -/
 theorem gone_only_with_complete_evidence {e : Evidence} {d : Db} (h : verdict e = .gone d) :
     d = e.ending.database ∧ witnessedHold e = none ∧ e.tombstone = true ∧
-      (coverageKnown e.coverage = true ∨ endingSkipsCoverage e.ending = true) ∧
+      (coverageKnown e.coverage = true ∨ endingSkipsCoverage e.ending = true ∨ unreadOf e = .excused) ∧
       e.hasForkStagingWriters = false ∧ e.hasRootObjects = false ∧ e.hasRootRegister = false ∧
       e.lineageHolds = false ∧ e.inventoryEmpty = true := by
   obtain ⟨hd, hold, hst, hsw⟩ := gone_cases h
   simp only [swept, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsw
   obtain ⟨⟨⟨⟨⟨ht, hc⟩, ho⟩, hr⟩, hl⟩, hi⟩ := hsw
-  exact ⟨hd, hold, ht, hc, hst, ho, hr, hl, hi⟩
+  exact ⟨hd, hold, ht, coverageSettled_cases hc, hst, ho, hr, hl, hi⟩
+
+/-- While the family's slot holds an instance the ended database issued, nothing of it is recorded, retired, swept or
+destroyed. -/
+theorem an_own_hold_instance_keeps_the_database {e : Evidence} (h : e.issuedInstance = true) :
+    ∃ reason, verdict e = .await reason := by
+  cases hold : witnessedHold e with
+  | some t => exact ⟨_, a_held_database_awaits hold⟩
+  | none =>
+    by_cases staging : (admitted e && e.hasForkStagingWriters) = true
+    · exact ⟨.forkStagingActive, by simp only [verdict, verdictWith, hold]; rw [if_pos staging]⟩
+    · exact ⟨.holdInstanceStands, by simp only [verdict, verdictWith, hold]; rw [if_neg staging, if_pos h]⟩
 
 /-- At fixed admission and other observations, no verdict distinguishes two nonempty inventories.
 The sweeper reads names afresh, so this substitution grants no authority to reuse a deletion list. -/
@@ -652,10 +718,12 @@ theorem retire_cases {e : Evidence} {p : Plan} (h : verdict e = .retire p) :
   · split at h
     · cases h
     · split at h
+      · cases h
       · split at h
-        · cases h
-        · cases hf : e.hasFinalRetirement <;> simp_all [admitted]
-      · split at h <;> cases h
+        · split at h
+          · cases h
+          · cases hf : e.hasFinalRetirement <;> simp_all [admitted]
+        · split at h <;> cases h
 
 theorem successorWait_none {e : Evidence} (h : successorWait e = none) :
     ∀ s, e.ending.kind = .lost s → e.hasFinalRetirement = false → e.successorRootedOrEnded = true := by
@@ -665,7 +733,7 @@ theorem successorWait_none {e : Evidence} (h : successorWait e = none) :
   | false => simp [successorWait, hs, hf, hr] at h
 
 theorem retireStep_retire {e : Evidence} {p : Plan} (h : retireStep e = .retire p) :
-    (coverageKnown e.coverage = true ∨ endingSkipsCoverage e.ending = true) ∧
+    (coverageKnown e.coverage = true ∨ endingSkipsCoverage e.ending = true ∨ unreadOf e = .excused) ∧
       (∀ s, e.ending.kind = .lost s → e.hasFinalRetirement = false → e.successorRootedOrEnded = true) ∧
       p = { database := e.ending.database
             includeRootObjects := initialLoss e
@@ -675,15 +743,17 @@ theorem retireStep_retire {e : Evidence} {p : Plan} (h : retireStep e = .retire 
   · cases h
   · rename_i hw
     split at h
-    · cases h
-    · cases h
-      refine ⟨?_, successorWait_none hw, rfl⟩
-      cases hk : coverageKnown e.coverage <;> cases hs : endingSkipsCoverage e.ending <;> simp_all
+    · split at h <;> cases h
+    · rename_i settled
+      cases h
+      exact ⟨coverageSettled_cases (by simpa using settled), successorWait_none hw, rfl⟩
 
-/-- A failed observation returns before a verdict. Successful retirement needs coverage or a checked exemption. -/
+/-- A failed observation returns before a verdict. Successful retirement needs coverage, a checked exemption, or an
+excused unread range (`RTDB.Reclaim.UnreadDisposal` says what that takes). -/
 theorem retire_requires_observation {Error : Type} {read : Except Error Evidence} {p : Plan}
     (h : read.map verdict = .ok (.retire p)) :
-    ∃ e, read = .ok e ∧ (coverageKnown e.coverage = true ∨ endingSkipsCoverage e.ending = true) := by
+    ∃ e, read = .ok e ∧
+      (coverageKnown e.coverage = true ∨ endingSkipsCoverage e.ending = true ∨ unreadOf e = .excused) := by
   cases read with
   | error err => simp [Except.map] at h
   | ok e =>
