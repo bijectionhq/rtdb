@@ -16,6 +16,7 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if gone { None } else { Some(put && !masked) },
 ))]
+// lean-link: after_erase = RTDB.Read.EraseRepair.afterErase
 pub(super) fn after_erase(gone: bool, masked: bool, put: bool) -> Option<bool> {
     if gone { None } else { Some(put && !masked) }
 }

@@ -532,6 +532,15 @@ class Repo:
         linked: dict[tuple[str, str], str] = {}
         self.registrations: list[tuple[str, str]] = []
         for entry in self.scope.get("links", []):
+            if entry.endswith(".py"):  # a live registry: the module's links(root)
+                path = (self.root / entry).resolve()
+                sys.path.insert(0, str(path.parent))
+                try:
+                    registry = __import__(path.stem)
+                finally:
+                    sys.path.pop(0)
+                linked.update(registry.links(self.root))
+                continue
             data = json.loads((self.root / entry).read_text())
             if "registrations" in data:  # Bijection Link registrations
                 for reg in data["registrations"]:

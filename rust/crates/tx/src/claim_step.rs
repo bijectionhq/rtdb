@@ -14,14 +14,17 @@ use vstd::prelude::*;
 verus! {
 
 /// `edge` lies after `start` and no later than `end`.
+// lean-link: claim_step = RTDB.Writer.SessionClaim.crosses
 pub open spec fn crosses(start: i64, end: i64, edge: i64) -> bool { start < edge && edge <= end }
 
 /// A valid time that begins at `lower` and ends before `upper` begins or ends between the two instants.
+// lean-link: claim_step = RTDB.Writer.SessionClaim.boundary
 pub open spec fn boundary(start: i64, end: i64, lower: i64, upper: i64) -> bool {
     crosses(start, end, lower) || crosses(start, end, upper)
 }
 
 /// The version was written after the cut `(position, time)`: by its position where it has one, else by its system time.
+// lean-link: claim_step = RTDB.Writer.SessionClaim.later
 pub open spec fn later(position: u64, time: i64, written: Option<u64>, written_at: i64) -> bool {
     match written {
         Some(place) => position < place,

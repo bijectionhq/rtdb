@@ -12,11 +12,13 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: series_walk
 pub open spec fn within(window: Option<(i64, i64)>, at: i64) -> bool {
     window matches Some(bounds) && bounds.0 <= at <= bounds.1
 }
 
 /// Whether the walk meets `a` before `b`.
+// lean-link: series_walk
 pub open spec fn leads(reverse: bool, a: i64, b: i64) -> bool { if reverse { b < a } else { a < b } }
 
 }

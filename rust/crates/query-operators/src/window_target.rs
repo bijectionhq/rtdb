@@ -26,22 +26,26 @@ use vstd::prelude::*;
 verus! {
 
 /// `LEAD` reads a row of the partition: the row `offset` places after `index` lies before `upper`.
+// lean-link: window_target = RTDB.Query.Aggregates.leadReads
 pub open spec fn lead_reads(upper: u64, index: u64, offset: u64) -> bool {
     index + offset < upper
 }
 
 /// `LAG` reads a row of the partition: the row `offset` places before `index` lies at or after `lower`.
+// lean-link: window_target = RTDB.Query.Aggregates.lagReads
 pub open spec fn lag_reads(lower: u64, index: u64, offset: u64) -> bool {
     lower + offset <= index
 }
 
 /// `ROW_NUMBER` numbers the row at `index` of a partition starting at `lower` by its 1-based position, `number`.
+// lean-link: window_target = RTDB.Query.Aggregates.rowNumber
 pub open spec fn numbers(lower: u64, index: u64, number: u64) -> bool {
     lower + number == index + 1
 }
 
 /// A `LEAD` whose target position passes the signed 64-bit range is refused, not read as NULL. Lean
 /// `RTDB.Query.Aggregates.leadRefused` (link area `window_target`).
+// lean-link: window_target = RTDB.Query.Aggregates.leadRefused
 pub open spec fn lead_refused(index: u64, offset: u64) -> bool {
     index + offset > 9223372036854775807
 }
@@ -49,6 +53,7 @@ pub open spec fn lead_refused(index: u64, offset: u64) -> bool {
 /// A run of `len` rows from `start` of the partition `[lower, upper)` reads as one span, decided at its ends: by its
 /// last row for `LEAD` (it reads and is not refused) and by its first row for `LAG`. Lean
 /// `RTDB.Query.Aggregates.runReads`, where `runReads_iff` shows the ends decide every row of the run.
+// lean-link: window_target = RTDB.Query.Aggregates.runReads
 pub open spec fn run_reads(lead: bool, lower: u64, upper: u64, start: u64, len: u64, offset: u64) -> bool {
     1 <= len && lower <= start && start + len <= upper
         && (if lead {

@@ -11,6 +11,7 @@ use vstd::prelude::*;
 
 /// The end of a signed packet: its segment, its last position and the keeper chain there.
 #[derive(Clone, Copy)]
+// lean-link: image_end
 pub struct PacketEnd {
     pub segment: u128,
     pub last: u64,
@@ -19,12 +20,14 @@ pub struct PacketEnd {
 
 /// Where a reader stood before a packet: after position `last`, on the chain `opens`.
 #[derive(Clone, Copy)]
+// lean-link: image_end
 pub struct PacketStart {
     pub last: u64,
     pub opens: StartChain,
 }
 
 #[derive(Clone, Copy)]
+// lean-link: image_end
 pub enum StartChain {
     /// The packet opens a segment that continues none.
     Fresh,
@@ -36,6 +39,7 @@ pub enum StartChain {
 verus! {
 
 /// The packet lies above `prior`. When it starts right after `prior` and in its segment, it starts on its chain.
+// lean-link: image_end = RTDB.System.Compose.ImageChain.continues
 pub open spec fn continues_spec(tip: PacketEnd, start: PacketStart, prior: PacketEnd) -> bool {
     tip.last > prior.last && (start.last != prior.last || match start.opens {
         StartChain::Fresh => true,
@@ -44,6 +48,7 @@ pub open spec fn continues_spec(tip: PacketEnd, start: PacketStart, prior: Packe
 }
 
 /// The end `through` of `segment`, which starts at `base`, is where the packets end.
+// lean-link: image_end = RTDB.System.Compose.ImageChain.names
 pub open spec fn names_spec(tip: PacketEnd, segment: u128, base: u64, through: u64, chain: [u8; 32]) -> bool {
     through == tip.last && if segment == tip.segment { chain@ == tip.chain@ } else { through < base }
 }

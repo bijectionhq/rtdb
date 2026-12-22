@@ -32,6 +32,7 @@ verus! {
 
 /// `PERCENTILE_DISC` of the fraction `numerator / whole` over `count` sorted rows reads the row at `rank`: its
 /// cumulative share reaches the fraction, and no earlier row's does. Lean `RTDB.Query.Aggregates.discreteRanks`.
+// lean-link: percentile = RTDB.Query.Aggregates.discreteRanks
 pub open spec fn discrete_ranks(count: nat, numerator: nat, whole: nat, rank: nat) -> bool {
     numerator * count <= rank * whole + whole && (rank == 0 || rank * whole < numerator * count)
 }
@@ -39,6 +40,7 @@ pub open spec fn discrete_ranks(count: nat, numerator: nat, whole: nat, rank: na
 /// `PERCENTILE_CONT` of the fraction `numerator / whole` over `positions + 1` sorted rows reads position
 /// `numerator / whole * positions`: it lies in the row `low` or less than one row past it, and `high` is the next row
 /// unless the position is `low` itself. Lean `RTDB.Query.Aggregates.continuousRanks`.
+// lean-link: percentile = RTDB.Query.Aggregates.continuousRanks
 pub open spec fn continuous_ranks(positions: nat, numerator: nat, whole: nat, low: nat, high: nat) -> bool {
     low * whole <= numerator * positions && numerator * positions < low * whole + whole && low <= high
         && high <= low + 1 && (high == low ==> low * whole == numerator * positions)

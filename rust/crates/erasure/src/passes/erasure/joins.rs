@@ -99,6 +99,7 @@ pub(super) fn tells_later(owed: &[OwedRoot], at: u64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (walked && (held || match newest { None => true, Some(newest) => newest < at })),
 ))]
+// lean-link: erase_review = RTDB.Erase.ForkScope.startsClean
 pub(super) fn starts_clean(walked: bool, newest: Option<u64>, held: bool, at: u64) -> bool {
     if !walked { return false; }
     if held { return true; }

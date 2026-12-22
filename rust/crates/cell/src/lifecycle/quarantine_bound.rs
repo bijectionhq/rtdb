@@ -19,6 +19,7 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (sent_previous_last <= held_last),
 ))]
+// lean-link: quarantine_bound = RTDB.System.SuccessorCut.reachesAcknowledged
 pub fn reaches_acknowledged(held_last: u64, sent_previous_last: u64) -> bool {
     sent_previous_last <= held_last
 }

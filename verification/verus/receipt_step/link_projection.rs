@@ -9,6 +9,7 @@ use vstd::prelude::*;
 verus! {
 
 /// `admitStep`, coded: 0 dispatch, 1 expired, 2 skewed, 3 conflict, 4 replay of the recorded outcome.
+// lean-link: receipt_step = RTDB.Cell.ReceiptRace.admitStep
 pub open spec fn admission_code(
     issued_at: int, now: int, max_skew: int, watermark: int,
     present: bool, same: bool, finished: bool, recorded: int,
@@ -22,6 +23,7 @@ pub open spec fn admission_code(
 }
 
 /// `finishStep`, coded: 0 recorded (own outcome), 1 replay of the winner, 2 conflict, 3 unavailable.
+// lean-link: receipt_step = RTDB.Cell.ReceiptRace.finishStep
 pub open spec fn finish_code(
     dispatched: int, applied: bool, present: bool, same: bool, finished: bool, recorded: int,
 ) -> (int, int) {

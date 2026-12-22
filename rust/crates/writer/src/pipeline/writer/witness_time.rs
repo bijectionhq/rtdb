@@ -17,6 +17,7 @@ use vstd::prelude::*;
 /// Whether a write may take the append's witness interval as its commit time.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: cut_action
 pub(super) enum WitnessTime {
     /// Some time in the interval is inadmissible: the write needs a prepared witness.
     Refused,
@@ -30,6 +31,7 @@ pub(super) enum WitnessTime {
 verus! {
 
 /// The decision for an interval that ends before the request's `before` bound, under its retry `horizon`.
+// lean-link: cut_action
 pub open spec fn witness_horizon(horizon: Option<i64>, lower: i64, ceiling: i64) -> WitnessTime {
     match horizon {
         None => WitnessTime::Open,
@@ -38,6 +40,7 @@ pub open spec fn witness_horizon(horizon: Option<i64>, lower: i64, ceiling: i64)
 }
 
 /// The decision for the interval `[lower, ceiling]` under the request's `before` bound and retry `horizon`.
+// lean-link: cut_action = RTDB.Writer.AppendWitness.time
 pub open spec fn witness_time(before: Option<i64>, horizon: Option<i64>, lower: i64, ceiling: i64) -> WitnessTime {
     match before {
         Some(b) => if b <= ceiling { WitnessTime::Refused } else { witness_horizon(horizon, lower, ceiling) },

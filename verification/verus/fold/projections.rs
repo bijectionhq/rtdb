@@ -3,6 +3,7 @@ use vstd::prelude::*;
 
 verus! {
 
+// lean-link: fold = RTDB.Recovery.Readiness.readiness
 pub open spec fn readiness_code(
     cut: u64, head: u64, linearizable: bool, sealed_mine: Option<u64>, target: u64, writer: bool,
 ) -> nat {

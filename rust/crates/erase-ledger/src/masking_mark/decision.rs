@@ -60,21 +60,27 @@ pub open spec fn natural(at: Option<u64>) -> Option<nat> {
 }
 
 /// The mark is at or above the position.
+// lean-link: erase_mark = RTDB.System.Compose.EraseMark.reachesTo
+// lean-link: held_ledger
 pub open spec fn reaches(mark: Option<nat>, at: nat) -> bool {
     match mark { Some(mark) => at <= mark, None => false }
 }
 
 /// The mark may move over an erase whose predecessor in the log is `after`.
+// lean-link: erase_mark = RTDB.System.Compose.EraseMark.mayPass
+// lean-link: held_ledger
 pub open spec fn passes(mark: Option<nat>, after: Option<nat>) -> bool {
     match after { Some(after) => reaches(mark, after), None => true }
 }
 
 /// The erase at `at` may be reported. `owed` is the newest erase that the log owes an entry.
+// lean-link: erase_mark = RTDB.System.Compose.EraseMark.mayTell
 pub open spec fn tells(mark: Option<nat>, owed: Option<nat>, at: nat) -> bool {
     reaches(mark, at) || match owed { Some(owed) => owed < at, None => true }
 }
 
 /// A ledger that a reader holds through `newest` has each entry that the mark counts, and nothing was retired above it.
+// lean-link: held_ledger = RTDB.Erase.HeldLedger.alreadyHolds
 pub open spec fn already_holds(newest: Option<nat>, mark: Option<nat>, retired: Option<nat>) -> bool {
     passes(newest, mark) && passes(newest, retired)
 }
@@ -99,12 +105,14 @@ impl ProvedMark {
 
 /// A mark that nobody lost, over a ledger of so many entries. `told` says that an erase of the ledger is known to have
 /// counted: it retired one, or a reader took one.
+// lean-link: erase_mark = RTDB.System.Compose.EraseMark.honestMark
 pub open spec fn honest(mark: Option<nat>, entries: nat, told: bool) -> bool {
     mark is Some || (entries <= 1 && !told)
 }
 
 /// An entry may be written over a mark that reached the erase before it. `others` are the entries that the ledger holds
 /// besides, which a mark at no position never reached.
+// lean-link: erase_mark = RTDB.System.Compose.EraseMark.mayEnter
 pub open spec fn enters(mark: Option<nat>, after: Option<nat>, others: nat, retired: bool) -> bool {
     passes(mark, after) && (mark is Some || (others == 0 && !retired))
 }
@@ -130,6 +138,7 @@ pub open spec fn taken(positions: Seq<u64>, n: int, through: u64, retired: Optio
 }
 
 /// A ledger that had `entries` through the mark and retired `gone` of them still lists the others.
+// lean-link: erase_mark = RTDB.Erase.LedgerCount.accounts
 pub open spec fn numbers(entries: nat, gone: nat, listed: nat) -> bool {
     gone + listed == entries
 }

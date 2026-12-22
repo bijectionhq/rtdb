@@ -10,6 +10,7 @@ verus! {
 /// starting; untagged parts are 0. An outcome is `(outcome, written, expiry)`: 0 applied `written` until
 /// `now + ttl`, 1 read back this process's own record `written` until `expiry`, 2 a foreign record, 3 an absent
 /// record, any other a transport failure.
+// lean-link: membership_step = RTDB.Cell.Membership.renew
 pub open spec fn renew_code(
     kind: int, time: int, tagged: bool, tag: int, now: int, ttl: int, outcome: int, written: int, expiry: int,
 ) -> (int, int, bool, int) {

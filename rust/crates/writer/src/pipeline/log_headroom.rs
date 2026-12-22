@@ -11,6 +11,7 @@ use vstd::prelude::*;
 /// The classes with a ceiling of their own, lowest first.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: log_headroom
 pub enum Rung {
     Client,
     Control,
@@ -22,10 +23,12 @@ pub enum Rung {
 verus! {
 
 /// The headroom kept between two rungs of a log of `total` bytes.
+// lean-link: log_headroom = RTDB.Writer.LogHeadroom.reserve
 pub open spec fn reserve(total: u64) -> nat {
     if (total as nat) / 16 < 4096 { (total as nat) / 16 } else { 4096 }
 }
 
+// lean-link: log_headroom = RTDB.Writer.LogHeadroom.ceiling
 pub open spec fn ceiling(total: u64, rung: Rung) -> int {
     match rung {
         Rung::Client => total - (total as nat) / 4,
@@ -36,6 +39,7 @@ pub open spec fn ceiling(total: u64, rung: Rung) -> int {
 }
 
 /// The stock after a group of `bytes`, or `None` where the group waits.
+// lean-link: log_headroom = RTDB.Writer.RecordCharge.admitWord
 pub open spec fn stocked(quota: Option<u64>, held: u64, bytes: u64, rung: Rung) -> Option<int> {
     match quota {
         Some(total) => if (bytes == 0 || held + bytes <= ceiling(total, rung)) && held + bytes <= u64::MAX {

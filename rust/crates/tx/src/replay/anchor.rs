@@ -10,6 +10,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: fold = RTDB.Recovery.Tail.anchorMatches
 pub(super) open spec fn anchor_matches(
     applied: u64, position: u64, digest: Option<bool>, held_epoch: u64, read_epoch: u64,
     same_record: bool, same_sections: bool,
@@ -20,6 +21,7 @@ pub(super) open spec fn anchor_matches(
     }
 }
 
+// lean-link: checkpoint_readback = RTDB.Recovery.CheckpointReadback.digestMatch
 pub(super) open spec fn digest_match(held: Option<[u8; 32]>, observed: [u8; 32]) -> Option<bool> {
     match held {
         Some(previous) => Some(previous@ == observed@),

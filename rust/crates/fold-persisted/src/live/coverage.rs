@@ -86,21 +86,25 @@ pub struct Leaving {
 verus! {
 
 /// A live row lies at or below the cut.
+// lean-link: root_cover = RTDB.System.Compose.CutCoverage.liveThrough
 pub open spec fn lives(oldest: Option<nat>, cut: nat) -> bool {
     match oldest { Some(at) => at <= cut, None => false }
 }
 
 /// The files hold every row through the cut.
+// lean-link: root_cover = RTDB.System.Compose.CutCoverage.reachesCut
 pub open spec fn reaches(flushed: Option<nat>, cut: nat) -> bool {
     match flushed { Some(at) => cut <= at, None => false }
 }
 
 /// The table needs a file at this cut.
+// lean-link: root_cover = RTDB.System.Compose.CutCoverage.needsFile
 pub open spec fn owes(oldest: Option<nat>, flushed: Option<nat>, cut: nat) -> bool {
     lives(oldest, cut) && !reaches(flushed, cut)
 }
 
 /// How far the batch times may leave with rows that leave at `cut`.
+// lean-link: root_cover = RTDB.System.Compose.CutCoverage.timesLeave
 pub open spec fn timed(flushed: Option<nat>, cut: nat) -> nat {
     match flushed { Some(at) => if at < cut { at } else { cut }, None => 0 }
 }

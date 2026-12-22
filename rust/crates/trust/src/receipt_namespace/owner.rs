@@ -25,22 +25,27 @@ pub(super) enum Parts<'a> {
 verus! {
 
 // Tag 0 was a local name without its incarnation. No owner writes it.
+// lean-link: decision_encoding = RTDB.Transaction.ReplyHashes.account
 pub open spec fn account_layout(name: Seq<u8>, incarnation: Option<Seq<u8>>) -> Seq<u8> {
     tagged_layout(3u8, framed_layout(name) + option_layout(incarnation))
 }
 
+// lean-link: decision_encoding = RTDB.Transaction.ReplyHashes.oidc
 pub open spec fn oidc_layout(issuer: Seq<u8>, subject: Seq<u8>) -> Seq<u8> {
     tagged_layout(1u8, framed_layout(issuer) + framed_layout(subject))
 }
 
+// lean-link: decision_encoding = RTDB.Transaction.ReplyHashes.member
 pub open spec fn member_layout(cell: Seq<u8>, key: Seq<u8>) -> Seq<u8> {
     tagged_layout(2u8, framed_layout(cell) + key)
 }
 
+// lean-link: decision_encoding = RTDB.Transaction.ReplyHashes.credential
 pub open spec fn pool_layout(pool: Seq<u8>, key: Seq<u8>) -> Seq<u8> {
     tagged_layout(0u8, framed_layout(pool) + key)
 }
 
+// lean-link: decision_encoding = RTDB.Transaction.ReplyHashes.credential
 pub open spec fn operator_layout(root: Seq<u8>, key: Seq<u8>) -> Seq<u8> {
     tagged_layout(1u8, framed_layout(root) + key)
 }

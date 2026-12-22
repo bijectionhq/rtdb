@@ -13,21 +13,25 @@ use vstd::prelude::*;
 verus! {
 
 /// `[from, to)` holds the instant `at`. Lean `RTDB.Transaction.GuardAnswers.shown`.
+// lean-link: unchanged_guard = RTDB.Transaction.GuardAnswers.shown
 pub open spec fn shown(from: i64, to: Option<i64>, at: i64) -> bool {
     &&& from <= at
     &&& to matches Some(end) ==> at < end
 }
 
 /// `[from, to)` and `[since, until)` each start before the other ends. Lean `GuardAnswers.meets`.
+// lean-link: unchanged_guard = RTDB.Transaction.GuardAnswers.meets
 pub open spec fn meets(from: i64, to: Option<i64>, since: i64, until: Option<i64>) -> bool {
     &&& to matches Some(end) ==> since < end
     &&& until matches Some(end) ==> from < end
 }
 
 /// A window that ends at `until` reaches past the commit. Lean `GuardAnswers.reaches`.
+// lean-link: unchanged_guard = RTDB.Transaction.GuardAnswers.reaches
 pub open spec fn reaches(until: Option<i64>, commit: i64) -> bool { until matches Some(end) ==> commit < end }
 
 /// The version holds at only one of the two instants. Lean `GuardAnswers.crossed`.
+// lean-link: unchanged_guard = RTDB.Transaction.GuardAnswers.crossed
 pub open spec fn crossed(from: i64, to: Option<i64>, present: i64, commit: i64) -> bool {
     ||| shown(from, to, present) && !shown(from, to, commit)
     ||| !shown(from, to, present) && shown(from, to, commit)

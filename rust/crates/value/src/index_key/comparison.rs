@@ -49,6 +49,7 @@ verus! {
 
 /// The same comparison read from the other operand (Lean `Relational.RangeComparison.mirror`, link area
 /// `ordered_selection`).
+// lean-link: ordered_selection = RTDB.Query.Relational.RangeComparison.mirror
 pub open spec fn mirror_of(op: Comparison) -> Comparison {
     match op {
         Comparison::Eq => Comparison::Eq,

@@ -37,17 +37,20 @@ verus! {
     }
 
     /// The bits without the sign bit, as a number.
+    // lean-link: float_bits = RTDB.Query.Binary64.magnitude
     pub open spec fn magnitude_of(bits: u64) -> nat {
         if bits < 9223372036854775808 { bits as nat } else { (bits - 9223372036854775808) as nat }
     }
 
     /// A NaN, read arithmetically: a magnitude above infinity's (`0x7ff0_0000_0000_0000`).
+    // lean-link: float_bits = RTDB.Query.Binary64.isNan
     pub open spec fn not_number(bits: u64) -> bool {
         magnitude_of(bits) > 9218868437227405312
     }
 
     /// The order word, read arithmetically: every NaN the greatest word, a sign-clear value above every sign-set
     /// one, sign-set values in reverse. Lean `RTDB.Query.Binary64.word` (link area `float_bits`).
+    // lean-link: float_bits = RTDB.Query.Binary64.word
     pub open spec fn word_of(bits: u64) -> nat {
         if not_number(bits) {
             18446744073709551615
@@ -59,31 +62,37 @@ verus! {
     }
 
     /// The numeric form, read arithmetically. Lean `RTDB.Query.Binary64.numeric` (link area `float_bits`).
+    // lean-link: float_bits = RTDB.Query.Binary64.numeric
     pub open spec fn number_of(bits: u64) -> nat {
         if not_number(bits) { 9221120237041090560 } else if bits == 9223372036854775808 { 0 } else { bits as nat }
     }
 
     /// The exponent field: the magnitude's bits above its 52 fraction bits. Lean `RTDB.Query.Binary64.field`.
+    // lean-link: float_bits = RTDB.Query.Binary64.field
     pub open spec fn field_of(bits: u64) -> nat { magnitude_of(bits) / 4503599627370496 }
 
     /// The fraction: the magnitude's low 52 bits. Lean `RTDB.Query.Binary64.fraction`.
+    // lean-link: float_bits = RTDB.Query.Binary64.fraction
     pub open spec fn fraction_of(bits: u64) -> nat {
         (magnitude_of(bits) - field_of(bits) * 4503599627370496) as nat
     }
 
     /// The significand of a finite value: the fraction under the hidden bit, which a zero field (a zero or a
     /// subnormal) lacks. Lean `RTDB.Query.Binary64.significand`.
+    // lean-link: float_bits = RTDB.Query.Binary64.significand
     pub open spec fn significand_of(bits: u64) -> nat {
         if field_of(bits) == 0 { fraction_of(bits) } else { fraction_of(bits) + 4503599627370496 }
     }
 
     /// The place of the significand's lowest bit, counted from 2^-1074: a finite value is
     /// `±significand * 2^(place - 1074)`. Lean `RTDB.Query.Binary64.place`.
+    // lean-link: float_bits = RTDB.Query.Binary64.place
     pub open spec fn place_of(bits: u64) -> nat {
         if field_of(bits) == 0 { 0 } else { (field_of(bits) - 1) as nat }
     }
 
     /// `2^k`. Lean `RTDB.Query.Binary64.scale`.
+    // lean-link: float_bits = RTDB.Query.Binary64.scale
     pub open spec fn scale(k: nat) -> nat
         decreases k,
     {
@@ -106,6 +115,7 @@ verus! {
 
     /// A finite value times `2^1074`, which is an integer: the exact value, nothing rounded.
     /// Lean `RTDB.Query.Binary64.scaled`.
+    // lean-link: float_bits = RTDB.Query.Binary64.scaled
     pub open spec fn scaled_of(bits: u64) -> int {
         if bits < 9223372036854775808 {
             (significand_of(bits) * scale(place_of(bits))) as int

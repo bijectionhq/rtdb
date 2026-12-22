@@ -47,6 +47,8 @@ verus! {
 // Unqualified, so the link emitter reads `int_float_order` (link area `float_bits`).
 use crate::float_bits::{magnitude_of, not_number, scale, scaled_of};
 
+// lean-link: scalar_order = RTDB.Query.Relational.byValue
+// lean-link: float_bits
 pub open spec fn int_order(left: int, right: int) -> Order {
     if left < right {
         Order::Less
@@ -57,10 +59,12 @@ pub open spec fn int_order(left: int, right: int) -> Order {
     }
 }
 
+// lean-link: scalar_order = RTDB.Query.Relational.boolOrder
 pub open spec fn bool_order(left: bool, right: bool) -> Order {
     int_order(if left { 1 } else { 0 }, if right { 1 } else { 0 })
 }
 
+// lean-link: scalar_order = Ordering.then
 pub open spec fn then_order(first: Order, second: Order) -> Order {
     match first {
         Order::Equal => second,
@@ -76,6 +80,7 @@ pub open spec fn key_order(left: u64, right: u64) -> Order {
 /// The order of an integer and a binary64 value, exact at every magnitude: a NaN above every integer, an infinity
 /// beyond every integer, and a finite value by its exact value (`n * 2^1074` against `float_bits::scaled_of`).
 /// Lean `RTDB.Query.Binary64.intFloat`.
+// lean-link: float_bits = RTDB.Query.Binary64.intFloat
 pub open spec fn int_float_order(n: int, bits: u64) -> Order {
     if not_number(bits) {
         Order::Less

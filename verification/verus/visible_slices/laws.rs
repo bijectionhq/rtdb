@@ -250,12 +250,14 @@ proof fn an_erase_ends_exactly_the_slices_it_refunds(edits: Seq<Edit>, erased: s
 }
 
 /// The rank of a version is its recorded time, then its transaction, then its ordinal. `x` ranks above `y`.
+// lean-link: slice_winner = RTDB.Core.Temporal.Outranks
 pub open spec fn outranks(x: (i64, nat, nat), y: (i64, nat, nat)) -> bool {
     y.0 < x.0 || (y.0 == x.0 && (y.1 < x.1 || (y.1 == x.1 && y.2 < x.2)))
 }
 
 /// The version at `index` ranks above every other version that defines the instant. Only pieces of one write share a
 /// rank, and of those the first listed wins.
+// lean-link: slice_winner = RTDB.Core.Temporal.Wins
 pub open spec fn wins(ranks: Seq<(i64, nat, nat)>, defines: spec_fn(int) -> bool, index: int) -> bool {
     &&& 0 <= index && index < ranks.len()
     &&& defines(index)

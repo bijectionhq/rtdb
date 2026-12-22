@@ -39,6 +39,7 @@ verus! {
     }
 
     /// The least time after `previous` that is no earlier than `floor` (Lean `Core.History.Time.stepPast`).
+    // lean-link: sequencer = RTDB.Core.History.Time.stepPast
     pub(super) open spec fn first_time(previous: Option<i64>, floor: i64) -> int {
         match previous {
             Some(last) => if floor <= last { last + 1 } else { floor as int },
@@ -48,6 +49,7 @@ verus! {
 
     /// Every decision of a parallel batch gets a version above `last` that fits a signed id, and a time below the open end
     /// of the clock (Lean `Writer.Sequencer.launches`).
+    // lean-link: sequencer = RTDB.Writer.Sequencer.launches
     pub(super) open spec fn launches(last: u64, first: u64, previous: Option<i64>, floor: i64, count: usize) -> bool {
         count == 0 || (last < first && first + count <= i64::MAX + 1
             && first_time(previous, floor) + count <= i64::MAX)

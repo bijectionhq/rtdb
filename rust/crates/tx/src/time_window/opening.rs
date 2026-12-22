@@ -12,6 +12,7 @@ use vstd::prelude::*;
 verus! {
 
 /// What is left until the window opens, or `None` once `lower` has reached it.
+// lean-link: window_opening = RTDB.Writer.Window.checkNotBefore
 pub open spec fn wait(not_before: Option<i64>, lower: i64) -> Option<int> {
     match not_before {
         Some(opens) => if lower < opens { Some(opens - lower) } else { None },
@@ -20,6 +21,7 @@ pub open spec fn wait(not_before: Option<i64>, lower: i64) -> Option<int> {
 }
 
 /// The bounds cross, so no instant lies in the window.
+// lean-link: window_opening = RTDB.Writer.Window.Window.empty
 pub open spec fn crossed(not_before: Option<i64>, before: Option<i64>) -> bool {
     match not_before {
         Some(opens) => match before {

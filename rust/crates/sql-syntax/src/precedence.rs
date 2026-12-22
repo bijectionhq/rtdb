@@ -50,6 +50,7 @@ pub enum Level {
 verus! {
 
 /// The binding power of a level.
+// lean-link: sql_precedence = RTDB.Query.Precedence.power
 pub open spec fn power(level: Level) -> u8 {
     match level {
         Level::Or => 10,
@@ -67,6 +68,7 @@ pub open spec fn power(level: Level) -> u8 {
 }
 
 /// An operator of `level` extends an expression read with `floor`.
+// lean-link: sql_precedence = RTDB.Query.Precedence.binds
 pub open spec fn binds(level: Level, floor: u8) -> bool {
     floor <= power(level)
 }

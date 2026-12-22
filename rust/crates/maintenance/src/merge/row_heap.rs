@@ -87,6 +87,7 @@ verus! {
         heap::ordered_from(row_order(pages), heads, start)
     }
 
+    // lean-link: compaction_heap = RTDB.Repr.Heap.everyHead
     pub open spec fn all_heads<T>(active: Seq<T>, acceptable: spec_fn(T) -> bool) -> bool {
         forall|i: int| 0 <= i < active.len() ==> acceptable(#[trigger] active[i])
     }

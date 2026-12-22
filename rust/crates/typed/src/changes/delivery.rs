@@ -12,16 +12,19 @@ use vstd::prelude::*;
 verus! {
 
 /// A delivery at `at` lies after the cursor. `past` says how it compares with the delivery the cursor names, if any.
+// lean-link: feed_delivery = RTDB.Read.FeedPage.owed
 pub open spec fn is_owed(at: u64, after: u64, past: Option<bool>) -> bool {
     at > after || (at == after && past == Some(true))
 }
 
 /// A scan reads the version. With `resumes` it reads the cursor's own version again, for the deliveries left in it.
+// lean-link: feed_delivery = RTDB.Read.FeedPage.within
 pub open spec fn is_within(at: u64, after: u64, through: u64, resumes: bool) -> bool {
     (at > after || (resumes && at == after)) && at <= through
 }
 
 /// The page end leaves the restore for a later page: neither the cursor nor a version of the page is one it undid.
+// lean-link: feed_delivery = RTDB.Read.FeedPage.clear
 pub open spec fn stays_clear(after: u64, through: u64, cap: u64, marker: u64) -> bool {
     &&& !(cap <= after < marker)
     &&& after < cap ==> through <= cap
@@ -30,6 +33,7 @@ pub open spec fn stays_clear(after: u64, through: u64, cap: u64, marker: u64) ->
 /// The histories no longer hold every version after the cursor. `dropped` says that a version of this line is older than
 /// the time floor, so that a merge can have removed one that ended before it. No cursor is exempt, the first one included:
 /// a fork or an import inherits the floor of its source with the pruned files.
+// lean-link: feed_delivery = RTDB.Read.FeedPage.expired
 pub open spec fn is_expired(after: u64, floor: u64, after_time: i64, floor_time: i64, dropped: bool) -> bool {
     after < floor || (after_time < floor_time && dropped)
 }

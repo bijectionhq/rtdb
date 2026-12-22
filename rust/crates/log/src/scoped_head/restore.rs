@@ -621,6 +621,7 @@ pub(crate) fn settled(first: u64, end: u64) -> Option<RestoreEnd> {
         && same_genesis && same_writer
     ),
 ))]
+// lean-link: seat_ownership = RTDB.System.PrivateRestore.cancels
 pub(super) fn cancels(
     held: (u128, u64), fenced: (u128, u64), end: u64,
     same_genesis: bool, same_writer: bool,

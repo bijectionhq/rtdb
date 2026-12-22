@@ -9,8 +9,8 @@
   {
     "name": "serves_unnamed",
     "file": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "find": "        Some(held) => match named { Some(at) => held == at, None => false },\n        None => false,\n    },\n))]\nfn serves(",
-    "replace": "        Some(held) => true,\n        None => false,\n    },\n))]\nfn serves(",
+    "find": "        Some(held) => match named { Some(at) => held == at, None => false },\n        None => false,\n    },\n))]\n// lean-link: seat_ownership = RTDB.System.Multi.SeatOwnership.serves\nfn serves(",
+    "replace": "        Some(held) => true,\n        None => false,\n    },\n))]\n// lean-link: seat_ownership = RTDB.System.Multi.SeatOwnership.serves\nfn serves(",
     "theorem": "link_serves"
   },
   {

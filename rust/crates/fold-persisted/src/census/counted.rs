@@ -26,11 +26,13 @@ pub struct CensusEvent {
 verus! {
 
 /// The image was written before the table's present generation began.
+// lean-link: cut_census = RTDB.Read.CutCensus.stale
 pub open spec fn stale(generation: u64, written: Option<u64>) -> bool {
     generation > 0 && match written { Some(at) => at < generation, None => true }
 }
 
 /// An erase counts from any position: the row it removed is gone at every cut.
+// lean-link: cut_census = RTDB.Read.CutCensus.counted
 pub open spec fn counted(erase: bool, put: bool, after_cut: bool, stale: bool) -> bool {
     (erase || !after_cut) && !(put && stale)
 }

@@ -23,6 +23,7 @@ use vstd::prelude::*;
         None => true,
     }),
 ))]
+// lean-link: erase_review = RTDB.Erase.Deadline.pages
 pub(super) fn pages(from: Option<i64>, upper: Option<i64>) -> bool {
     match from {
         Some(from) => match upper {
@@ -52,6 +53,7 @@ pub(super) fn next_review(regular: Option<i64>, from: i64) -> i64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (if driven { from } else { start }),
 ))]
+// lean-link: erase_review = RTDB.Erase.Deadline.nextStop
 pub(super) fn next_stop(driven: bool, start: i64, from: i64) -> i64 {
     if driven { from } else { start }
 }

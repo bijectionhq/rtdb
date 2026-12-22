@@ -26,6 +26,7 @@ use vstd::prelude::*;
 verus! {
 
 /// `10^exponent`.
+// lean-link: decimal_order
 pub open spec fn ten_to(exponent: nat) -> int
     decreases exponent,
 {
@@ -33,6 +34,7 @@ pub open spec fn ten_to(exponent: nat) -> int
 }
 
 /// The order of two integers by value.
+// lean-link: decimal_order
 pub open spec fn by_value(left: int, right: int) -> Order {
     if left < right {
         Order::Less
@@ -45,6 +47,7 @@ pub open spec fn by_value(left: int, right: int) -> Order {
 
 /// The order of `left * 10^-left_scale` and `right * 10^-right_scale`: the coefficients at the larger scale. Lean
 /// `RTDB.Query.Relational.decimalOrder` (link area `decimal_order`).
+// lean-link: decimal_order = RTDB.Query.Relational.decimalOrder
 pub open spec fn decimal_order(left: int, left_scale: int, right: int, right_scale: int) -> Order {
     if right_scale <= left_scale {
         by_value(left, right * ten_to((left_scale - right_scale) as nat))
@@ -82,6 +85,7 @@ pub open spec fn all_digits(digits: Seq<u8>) -> bool {
 
 /// The value of ASCII decimal digits, most significant first. Lean `RTDB.Query.Relational.numeralValue` (link area
 /// `decimal_order`).
+// lean-link: decimal_order = RTDB.Query.Relational.numeralValue
 pub open spec fn numeral_value(digits: Seq<u8>) -> int
     decreases digits.len(),
 {
@@ -103,6 +107,7 @@ pub open spec fn numeral(text: Seq<u8>) -> bool {
 }
 
 /// The integer a numeral writes. Lean `RTDB.Query.Relational.numeralText` (link area `decimal_order`).
+// lean-link: decimal_order = RTDB.Query.Relational.numeralText
 pub open spec fn text_value(text: Seq<u8>) -> int {
     if text.len() > 0 && text[0] == 45u8 { -numeral_value(text.drop_first()) } else { numeral_value(text) }
 }

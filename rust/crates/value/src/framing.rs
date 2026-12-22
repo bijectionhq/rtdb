@@ -26,6 +26,7 @@ pub open spec fn half(n: u32) -> Seq<u8> {
 }
 
 /// Lean `bigEndian 8`.
+// lean-link: decision_encoding = RTDB.Core.Values.bigEndian
 pub open spec fn count_layout(n: nat) -> Seq<u8> {
     seq![
         (n / 72057594037927936) as u8, (n / 281474976710656) as u8,
@@ -36,15 +37,18 @@ pub open spec fn count_layout(n: nat) -> Seq<u8> {
 }
 
 /// Lean `framed`.
+// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.framed
 pub open spec fn framed_layout(bytes: Seq<u8>) -> Seq<u8> {
     count_layout(bytes.len()) + bytes
 }
 
+// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.Code.either
 pub open spec fn tagged_layout(tag: u8, rest: Seq<u8>) -> Seq<u8> {
     seq![tag] + rest
 }
 
 /// Lean `Code.opt`.
+// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.Code.opt
 pub open spec fn option_layout(item: Option<Seq<u8>>) -> Seq<u8> {
     match item {
         None => tagged_layout(0u8, Seq::empty()),
@@ -53,6 +57,7 @@ pub open spec fn option_layout(item: Option<Seq<u8>>) -> Seq<u8> {
 }
 
 /// Lean `body`.
+// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.body
 pub open spec fn joined_layout(items: Seq<Seq<u8>>) -> Seq<u8>
     decreases items.len(),
 {
@@ -64,6 +69,7 @@ pub open spec fn joined_layout(items: Seq<Seq<u8>>) -> Seq<u8>
 }
 
 /// Lean `Code.many`: a list after the number of its items.
+// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.Code.many
 pub open spec fn many_layout(items: Seq<Seq<u8>>) -> Seq<u8> {
     count_layout(items.len()) + joined_layout(items)
 }

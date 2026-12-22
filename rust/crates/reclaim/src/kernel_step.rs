@@ -21,12 +21,14 @@ verus! {
 
 /// `project`: `(after, through]` is Known exactly when it starts at or above the certified prefix, is not reversed,
 /// and either is empty or every generation in it is certified (`covered` counts them).
+// lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.project
 pub open spec fn projects_known(after: int, through: int, certified_prefix: int, covered: int) -> bool {
     certified_prefix <= after && after <= through && (after == through || covered == through - after)
 }
 
 /// `compactThrough`: below the retained floor lowered to the pin, then capped by the punctured and settled
 /// generations.
+// lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.compactThrough
 pub open spec fn compacts_through(retained_from: int, punctured_through: int, settled_through: int, pin: Option<int>) -> int {
     let floor = match pin {
         Some(held) => if held < retained_from { held } else { retained_from },
@@ -42,12 +44,14 @@ pub open spec fn compacts_through(retained_from: int, punctured_through: int, se
 /// nothing, so it states the law's contract instead of calling it: the foreign contract `logkeeper-witness-passed`
 /// (`verification/verus/foreign_contracts/leaves.json`), proved over the shipped rule by Logkeeper's `witnessed_time`
 /// area.
+// lean-link: reclaim_kernel_step
 pub open spec fn witness_passed(floor: Option<i64>, deadline: i64) -> bool {
     match floor { Some(lo) => deadline <= lo, None => false }
 }
 
 /// `retentionHoldActive` on a drop's deadline: a tombstone or a destroyed lineage releases it, and otherwise it lapses
 /// exactly when the keeper witness has passed the deadline ([`witness_passed`]).
+// lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.retentionHoldActive
 pub open spec fn hold_until(
     drop_deadline: Option<i64>, tombstone_present: bool, lineage_destroyed: bool, witness_lower: Option<i64>,
 ) -> Option<i64> {

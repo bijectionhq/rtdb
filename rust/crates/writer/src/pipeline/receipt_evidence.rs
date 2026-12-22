@@ -20,15 +20,18 @@ use super::{fresh::ReadThrough, seat::ServesNow};
 
 /// Whether a prefix applied through `applied` holds a log read to its end at `end`: Lean `SuccessionTokens.readsLog`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (end <= applied)))]
+// lean-link: receipt_evidence = RTDB.System.Multi.SuccessionTokens.readsLog
 fn reads_log(end: u64, applied: u64) -> bool { end <= applied }
 
 /// Whether a register that settles the database at `through` settles this prefix: Lean `SuccessionTokens.readsSettled`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (through == applied)))]
+// lean-link: receipt_evidence = RTDB.System.Multi.SuccessionTokens.readsSettled
 fn reads_settled(through: u64, applied: u64) -> bool { through == applied }
 
 /// Whether the owner of the head may answer: it `serves`, so what it has not applied is its open burst, or its seat owes
 /// no row above the prefix (`covered`). Lean `SuccessionTokens.readsOwned`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (owner && (serves || covered))))]
+// lean-link: receipt_evidence = RTDB.System.Multi.SuccessionTokens.readsOwned
 fn reads_owned(owner: bool, serves: bool, covered: bool) -> bool { owner && (serves || covered) }
 
 /// One database's log applied through one position: what a receipt was read from, and what the evidence is about.

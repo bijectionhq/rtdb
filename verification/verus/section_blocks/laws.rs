@@ -22,11 +22,13 @@ pub open spec fn block_sum(value: spec_fn(int) -> int, first: int, past: int, fr
 }
 
 /// What an entry adds to a count at the cut.
+// lean-link: section_blocks = RTDB.Read.SignedCount.weight
 pub open spec fn weight(cut: u64, written: u64, asserts: bool) -> int {
     if written <= cut { if asserts { 1 } else { -1 } } else { 0 }
 }
 
 /// What the entries add to a count at the cut. Link area `section_blocks` reads this in Lean.
+// lean-link: section_blocks = RTDB.Read.SignedCount.total
 pub open spec fn total(cut: u64, entries: Seq<(u64, bool)>) -> int
     decreases entries.len(),
 {

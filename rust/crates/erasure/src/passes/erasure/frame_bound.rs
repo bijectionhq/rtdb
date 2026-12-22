@@ -28,6 +28,7 @@ use vstd::prelude::*;
         }
     } else { mask }),
 ))]
+// lean-link: erase_review = RTDB.Erase.FrameBound.orderedAt
 pub(super) fn ordered(shared: bool, position: u64, mask: Option<u64>, by_unit: bool, resolution: Option<u64>) -> Option<u64> {
     if shared { return Some(position); }
     if !by_unit { return mask; }
@@ -42,6 +43,7 @@ pub(super) fn ordered(shared: bool, position: u64, mask: Option<u64>, by_unit: b
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (match ordered { Some(at) => if at <= version { Some(at) } else { None }, None => None }),
 ))]
+// lean-link: erase_review = RTDB.Erase.FrameBound.reflectedAt
 pub(super) fn reflected(version: u64, ordered: Option<u64>) -> Option<u64> {
     match ordered {
         Some(at) => if at <= version { Some(at) } else { None },
@@ -53,6 +55,7 @@ pub(super) fn reflected(version: u64, ordered: Option<u64>) -> Option<u64> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (erased <= time && match ordered { Some(at) => at <= version, None => false }),
 ))]
+// lean-link: erase_review = RTDB.Erase.FrameBound.Root.Bounds
 fn bounds_covered(time: i64, erased: i64, version: u64, ordered: Option<u64>) -> bool {
     erased <= time && reflected(version, ordered).is_some()
 }

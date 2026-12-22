@@ -72,6 +72,7 @@ pub enum Beginning<P, E> {
 /// How a link or an unlink ends.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: lineage_membership
 pub enum Finish {
     /// The child is alive and was born of this parent.
     Link,
@@ -120,9 +121,11 @@ pub enum Ending<P, E> {
 verus! {
 
 /// Only the spent id is left.
+// lean-link: lineage_membership = RTDB.System.Compose.Lifecycle.ended
 pub open spec fn ended(born: bool, spent: bool) -> bool { spent && !born }
 
 /// Some attempt bore the database or still may, and nothing has ended it.
+// lean-link: lineage_membership = RTDB.System.Compose.Lifecycle.bears
 pub open spec fn bears(born: bool, spent: bool) -> bool { born && !spent }
 
 /// No attempt bears the database from here on.
@@ -133,18 +136,23 @@ pub open spec fn refused(spent: bool, birth: Fate) -> bool { spent || birth is N
 pub open spec fn settled(spent: bool, birth: Fate, elsewhere: bool) -> bool { spent || !(birth is Open) || elsewhere }
 
 /// Nothing links to the database any more.
+// lean-link: lineage_membership = RTDB.System.Compose.Lifecycle.unheld
 pub open spec fn unheld(children: nat, editing: bool, edges: bool) -> bool { children == 0 && !editing && !edges }
 
 /// A new fork edge may open. `closed` says that the disposal of the database lets no new reader in.
+// lean-link: lineage_membership = RTDB.System.Compose.Lifecycle.opens
 pub open spec fn opens(spent: bool, closed: bool) -> bool { !spent && !closed }
 
 /// A child may link to the database. `edge` says that the child's own fork edge is open in the same read.
+// lean-link: lineage_membership = RTDB.System.Compose.Lifecycle.admits
 pub open spec fn admits(spent: bool, closed: bool, edge: bool) -> bool { !spent && (!closed || edge) }
 
 /// A link or an unlink may start on the parent.
+// lean-link: lineage_membership = RTDB.System.Compose.Lifecycle.starts
 pub open spec fn starts(spent: bool, editing: bool) -> bool { !spent && !editing }
 
 /// The parent stops counting the child.
+// lean-link: lineage_membership = RTDB.System.Compose.Lifecycle.leaves
 pub open spec fn leaves(how: Finish) -> bool { how is Withdraw || how is Leave || how is Uncount }
 
 impl<P, E> Membership<P, E> {

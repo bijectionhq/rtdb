@@ -101,6 +101,7 @@ pub struct KeptRows<S> {
 verus! {
 
 /// Every row read, and every row a split added, was kept or left out for one reason.
+// lean-link: compaction_step = RTDB.Repr.Account.balanced
 pub open spec fn balanced(
     read: int, split: int, kept: int, capped: int, unowned: int, overwritten: int, expired: int, masked: int, marked: int,
     superseded: int, dropped: int,

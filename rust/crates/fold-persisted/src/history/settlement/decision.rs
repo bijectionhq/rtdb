@@ -37,11 +37,13 @@ pub enum Settlement {
 verus! {
 
 /// The cap reaches a run of this coordinate.
+// lean-link: cap_settlement = RTDB.System.Compose.CapSettlement.reachedBy
 pub open spec fn reached(capped_at: nat, cap: Option<nat>) -> bool {
     match cap { Some(marker) => capped_at <= marker, None => false }
 }
 
 /// A run of this coordinate still needs the highest cap or the birth edge.
+// lean-link: cap_settlement = RTDB.System.Compose.CapSettlement.needsCap
 pub open spec fn needs(capped_at: nat, inherited: bool, cap: Option<nat>, edged: bool) -> bool {
     reached(capped_at, cap) || (edged && inherited)
 }

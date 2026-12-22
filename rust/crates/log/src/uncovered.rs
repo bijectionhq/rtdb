@@ -15,6 +15,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: uncovered = RTDB.Writer.RegionExposure.admits
 pub open spec fn admits(head: u64, ahead: u64, covered: u64, limit: u64) -> bool {
     head + ahead < covered + limit
 }

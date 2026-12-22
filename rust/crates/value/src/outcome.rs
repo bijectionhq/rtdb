@@ -15,6 +15,7 @@ use vstd::prelude::*;
 /// Whether a refused or interrupted operation may have mutated durable state (Amendment 9).
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: outcome
 pub enum OutcomeEffect {
     NotApplied,
     MayHaveApplied,
@@ -24,6 +25,7 @@ pub enum OutcomeEffect {
 /// Never transmitted on a wire; clients compute it from the typed `Kind`.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: outcome
 pub enum Retry {
     /// Definite refusal or client-requested stop: do not retry automatically.
     Never,
@@ -38,6 +40,7 @@ pub enum Retry {
 /// How an unknown fate can be settled.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: outcome
 pub enum Recourse {
     /// The same request may be sent again under the same key: whoever decides compares the key first.
     SameKey,
@@ -48,6 +51,7 @@ pub enum Recourse {
 /// What is known of a request that was not decided.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: outcome
 pub enum Fate {
     /// Nothing was applied, and the same request is refused again.
     Refused,
@@ -60,6 +64,7 @@ pub enum Fate {
 /// What a caller that holds one key may do with that key next.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: outcome
 pub enum Turn {
     /// End the call.
     Stop,
@@ -72,6 +77,7 @@ pub enum Turn {
 /// Who reads the cause of an undecided request.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: outcome
 pub enum Audience {
     /// Runs the deployment, and may read every cause.
     Operator,
@@ -82,6 +88,7 @@ pub enum Audience {
 /// Whether an earlier send of the same key may still be decided. Only a recorded decision under the key settles doubt.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: outcome
 pub enum Standing {
     Clean,
     InDoubt,
@@ -105,6 +112,7 @@ verus! {
 
 /// `prior_unknown`: the reply cannot say what an earlier use of the key did. `interrupted`: the reply says that waiting
 /// ended, and not that the work did.
+// lean-link: outcome = RTDB.Core.Outcome.classify
 pub open spec fn classify_spec(effect: OutcomeEffect, retry: Retry, prior_unknown: bool, interrupted: bool) -> Fate {
     if prior_unknown {
         Fate::Unknown { recourse: Recourse::Resolve }
@@ -128,6 +136,7 @@ pub open spec fn classify_spec(effect: OutcomeEffect, retry: Retry, prior_unknow
     }
 }
 
+// lean-link: outcome = RTDB.Core.Outcome.turn
 pub open spec fn turn_spec(fate: Fate) -> Turn {
     match fate {
         Fate::Refused => Turn::Stop,
@@ -139,6 +148,7 @@ pub open spec fn turn_spec(fate: Fate) -> Turn {
     }
 }
 
+// lean-link: outcome = RTDB.Core.Outcome.standingAfter
 pub open spec fn standing_after(prior: Standing, fate: Fate) -> Standing {
     match fate {
         Fate::Refused => prior,
@@ -147,6 +157,7 @@ pub open spec fn standing_after(prior: Standing, fate: Fate) -> Standing {
     }
 }
 
+// lean-link: outcome = RTDB.Core.Outcome.withholds
 pub open spec fn withholds_spec(audience: Audience, private: bool) -> bool {
     match audience {
         Audience::Operator => false,

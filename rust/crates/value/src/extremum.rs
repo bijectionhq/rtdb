@@ -22,6 +22,7 @@ use vstd::prelude::*;
 verus! {
 
 /// The rule: the first value is taken, and a later one when it is strictly below (MIN) or above (MAX) the candidate.
+// lean-link: extremum = RTDB.Query.Aggregates.replaces
 pub open spec fn replacement(order: Option<Order>, minimum: bool) -> bool {
     match order {
         None => true,

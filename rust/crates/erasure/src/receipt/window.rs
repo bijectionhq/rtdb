@@ -11,6 +11,7 @@ use vstd::prelude::*;
 /// What the attributed records say of one database of the window.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// lean-link: erase_review
 pub(super) struct Member {
     /// A claim found it with no live root, so no rewrite can discharge it.
     pub(super) retired: bool,
@@ -41,6 +42,7 @@ verus! {
         }
     }
 
+    // lean-link: erase_review = RTDB.Erase.Review.Entry.Discharged
     pub(super) open spec fn dischargeable(member: Member) -> bool {
         member.disposed || (member.claimed && !member.retired)
     }

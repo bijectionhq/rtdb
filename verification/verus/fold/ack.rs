@@ -30,6 +30,7 @@ pub open spec fn acknowledges_version(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (at > 0 && at <= durable_through && at <= applied_through && readback_matches),
 ))]
+// lean-link: fold = RTDB.Read.Ack.mayAcknowledge
 pub fn may_acknowledge(
     at: u64,
     durable_through: u64,

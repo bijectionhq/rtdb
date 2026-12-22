@@ -33,6 +33,7 @@ pub enum Preserved {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: join_push
 pub open spec fn null_extended(preserved: Preserved, left: bool) -> bool {
     match preserved {
         Preserved::Neither => false,
@@ -48,6 +49,7 @@ pub open spec fn null_extended(preserved: Preserved, left: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == null_extended(preserved, left),
 ))]
+// lean-link: join_push = RTDB.Query.OuterJoin.nullExtends
 pub fn null_extends(preserved: Preserved, left: bool) -> bool {
     match preserved {
         Preserved::Neither => false,
@@ -61,6 +63,7 @@ pub fn null_extends(preserved: Preserved, left: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == !null_extended(preserved, left),
 ))]
+// lean-link: join_push = RTDB.Query.OuterJoin.pushesInto
 pub fn pushes_into(preserved: Preserved, left: bool) -> bool {
     !null_extends(preserved, left)
 }
@@ -70,6 +73,7 @@ pub fn pushes_into(preserved: Preserved, left: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == !null_extended(preserved, !left),
 ))]
+// lean-link: join_push = RTDB.Query.OuterJoin.conditionPushesInto
 pub fn condition_pushes_into(preserved: Preserved, left: bool) -> bool {
     pushes_into(preserved, !left)
 }

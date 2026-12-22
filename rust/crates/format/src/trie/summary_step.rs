@@ -24,14 +24,17 @@ pub struct BoundsSummary {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    // lean-link: page_summary = RTDB.Repr.Summary.lowerBound
     pub open spec fn minimum_bound(left: int, right: int) -> int {
         if left <= right { left } else { right }
     }
 
+    // lean-link: page_summary = RTDB.Repr.Summary.upperBound
     pub open spec fn maximum_bound(left: int, right: int) -> int {
         if left <= right { right } else { left }
     }
 
+    // lean-link: page_summary = RTDB.Repr.Summary.includesPositionRange
     pub open spec fn range_position_covers(outer_lo: nat, outer_hi: nat, inner_lo: nat, inner_hi: nat) -> bool {
         outer_lo <= inner_lo && inner_hi <= outer_hi
     }

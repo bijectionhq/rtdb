@@ -27,10 +27,12 @@ pub(super) enum Publication {
 verus! {
 
 /// The folded head is shown without asking.
+// lean-link: replica_publication = RTDB.Read.ReplicaPublication.shows
 pub open spec fn shows(folded: u64, claimed: u64, stands: bool, follows: bool) -> bool {
     folded == claimed && (stands || !follows)
 }
 
+// lean-link: replica_publication = RTDB.Read.ReplicaPublication.asks
 pub open spec fn asks(folded: u64, claimed: u64, stands: bool, follows: bool) -> bool {
     follows && !shows(folded, claimed, stands, follows)
 }

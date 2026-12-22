@@ -38,14 +38,17 @@ pub(super) enum Admits<'a> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: decision_encoding = RTDB.Cell.AudienceBytes.Identity.enc
 pub open spec fn local_member_layout(realm: Seq<u8>, subject: Seq<u8>, incarnation: Seq<u8>) -> Seq<u8> {
     tagged_layout(0u8, framed_layout(realm) + (framed_layout(subject) + incarnation))
 }
 
+// lean-link: decision_encoding = RTDB.Cell.AudienceBytes.Identity.enc
 pub open spec fn oidc_member_layout(issuer: Seq<u8>, subject: Seq<u8>) -> Seq<u8> {
     tagged_layout(1u8, framed_layout(issuer) + framed_layout(subject))
 }
 
+// lean-link: decision_encoding = RTDB.Cell.AudienceBytes.Identity.enc
 pub open spec fn key_member_layout(cell: Seq<u8>, digest: Seq<u8>) -> Seq<u8> {
     tagged_layout(2u8, framed_layout(cell) + digest)
 }
@@ -60,10 +63,12 @@ pub open spec fn rights_code(erase: bool, export: bool) -> u8 {
     }
 }
 
+// lean-link: decision_encoding = RTDB.Cell.AudienceBytes.ceiling
 pub open spec fn ceiling_layout(identity: Seq<u8>, rights: u8) -> Seq<u8> {
     identity + seq![rights]
 }
 
+// lean-link: decision_encoding = RTDB.Cell.AudienceBytes.Audience.enc
 pub open spec fn restricted_layout(identities: Seq<Seq<u8>>, ceilings: Seq<Seq<u8>>) -> Seq<u8> {
     tagged_layout(2u8, many_layout(identities) + many_layout(ceilings))
 }

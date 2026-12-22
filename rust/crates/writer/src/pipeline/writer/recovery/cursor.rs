@@ -35,6 +35,7 @@ pub(super) fn after(head: u64, current: u64, through: u64) -> Option<(u64, u64)>
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (acknowledged <= head && match installed { Some(last) => last <= head, None => true }),
 ))]
+// lean-link: writer_recovery = RTDB.System.Multi.Schedule.recoveryAdmits
 fn admits(acknowledged: u64, installed: Option<u64>, head: u64) -> bool {
     acknowledged <= head && match installed { Some(last) => last <= head, None => true }
 }
@@ -45,6 +46,7 @@ fn admits(acknowledged: u64, installed: Option<u64>, head: u64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (prefix_epoch <= writer_epoch && floor <= acknowledged + 1),
 ))]
+// lean-link: writer_recovery = RTDB.System.Multi.SeatRecovery.Recovery.prefixAdmits
 fn serves(writer_epoch: u64, prefix_epoch: u64, acknowledged: u64, floor: u64) -> bool {
     prefix_epoch <= writer_epoch && floor <= acknowledged.saturating_add(1)
 }
@@ -56,6 +58,7 @@ fn serves(writer_epoch: u64, prefix_epoch: u64, acknowledged: u64, floor: u64) -
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (tenure == epoch && fenced <= head),
 ))]
+// lean-link: writer_recovery = RTDB.Writer.Session.claimHolds
 fn holds(epoch: u64, tenure: u64, fenced: u64, head: u64) -> bool {
     tenure == epoch && fenced <= head
 }

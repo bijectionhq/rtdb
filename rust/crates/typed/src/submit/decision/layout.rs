@@ -61,10 +61,12 @@ pub struct Binding {
 #[cfg(verus_keep_ghost)]
 verus! {
 /// The first byte of a value, which says what follows it.
+// lean-link: decision_encoding
 pub enum ValueKind {
     Null, Bool, Int64, Float64, Utf8, Binary, Timestamp, Id, Vector, Point, List, Struct, Decimal, Geometry,
 }
 
+// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.Leaf.tag
 pub open spec fn kind_layout(kind: ValueKind) -> u8 {
     match kind {
         ValueKind::Null => 0u8,
@@ -84,26 +86,32 @@ pub open spec fn kind_layout(kind: ValueKind) -> u8 {
     }
 }
 
+// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.Fields.enc
 pub open spec fn field_layout(name: Seq<u8>, value: Seq<u8>) -> Seq<u8> {
     framed_layout(name) + value
 }
 
+// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.address
 pub open spec fn address_layout(schema: Seq<u8>, table: Seq<u8>, key: Seq<u8>, role: Seq<u8>) -> Seq<u8> {
     framed_layout(schema) + framed_layout(table) + framed_layout(key) + framed_layout(role)
 }
 
+// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.group
 pub open spec fn group_layout(schema: Seq<u8>, table: Seq<u8>, index: Seq<u8>, scope: Seq<Seq<u8>>) -> Seq<u8> {
     framed_layout(schema) + framed_layout(table) + framed_layout(index) + many_layout(scope)
 }
 
+// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.deadline
 pub open spec fn deadline_layout(ordinal: Seq<u8>, address: Seq<u8>, armed: Option<Seq<u8>>, minimum: u8) -> Seq<u8> {
     ordinal + address + option_layout(armed) + seq![minimum]
 }
 
+// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.cancelled
 pub open spec fn cancelled_layout(ordinal: Seq<u8>, address: Seq<u8>, armed: Seq<u8>) -> Seq<u8> {
     ordinal + address + armed
 }
 
+// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.applied
 pub open spec fn applied_layout(
     batch: Seq<u8>, adds: Seq<Seq<u8>>, condition_adds: Seq<Seq<u8>>, row_deadlines: Seq<Seq<u8>>, cancelled: Seq<Seq<u8>>,
     erasures: Seq<Seq<u8>>, fit_denials: Seq<Seq<u8>>, fences: Seq<Seq<u8>>, admission: Option<Seq<u8>>,
@@ -113,10 +121,12 @@ pub open spec fn applied_layout(
         + option_layout(admission))
 }
 
+// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.outcome
 pub open spec fn refused_layout(class: u8) -> Seq<u8> {
     tagged_layout(2u8, seq![class])
 }
 
+// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.statement
 pub open spec fn statement_layout(binding: Seq<u8>, key: Seq<u8>, outcome: Seq<u8>) -> Seq<u8> {
     binding + framed_layout(key) + outcome
 }

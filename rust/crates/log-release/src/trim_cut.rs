@@ -15,6 +15,7 @@ pub struct TrimCut { checkpoint: Checkpoint }
 #[cfg(verus_keep_ghost)]
 verus! {
 /// The last position at or below `asked` that a checkpoint ending at `held` lets go.
+// lean-link: trim_release = RTDB.System.Compose.TrimRelease.limit
 pub open spec fn trim_limit(asked: nat, held: nat) -> nat {
     if asked < held { asked } else { held }
 }

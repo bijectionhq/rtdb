@@ -34,6 +34,7 @@ pub(super) open spec fn reaches(old: Seq<RegisteredEntry>, new: Seq<RegisteredEn
 
 // The same statement over the cuts alone. It is linked to the Lean contract
 // `RegisteredDrop.Kept` in verification/rtdb/link/areas/register_edit.
+// lean-link: register_edit = RTDB.System.Multi.RegisteredDrop.Kept
 pub(super) open spec fn cuts_kept(old: Seq<u64>, new: Seq<u64>) -> bool {
     forall|i: int| #![trigger old[i]] 0 <= i < old.len() ==>
         exists|j: int| #![trigger new[j]] 0 <= j < new.len() && old[i] <= new[j]

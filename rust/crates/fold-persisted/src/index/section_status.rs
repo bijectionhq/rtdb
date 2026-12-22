@@ -23,6 +23,7 @@ pub enum SectionStatus {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: section_status = RTDB.Read.SectionStatus.status
 pub open spec fn section_status_spec(advertised: bool, last_written: Option<u64>, generation: u64) -> SectionStatus {
     if advertised {
         SectionStatus::Advertised

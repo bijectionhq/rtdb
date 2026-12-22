@@ -30,6 +30,7 @@ pub struct RegionServed(());
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: region_answer = RTDB.Read.ReturnedRegion.serves
 pub open spec fn serves(replaced: bool, witnessed: bool, age_us: u64, lives_us: u64) -> bool {
     witnessed && !replaced && age_us < lives_us
 }

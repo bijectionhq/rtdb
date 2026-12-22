@@ -16,6 +16,7 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (marked && !ending && !recovers),
 ))]
+// lean-link: seat_ownership = RTDB.System.Multi.Succession.refusedByQuarantine
 pub(super) fn held_back(marked: bool, ending: bool, recovers: bool) -> bool {
     marked && !ending && !recovers
 }
@@ -30,6 +31,7 @@ pub(super) fn held_back(marked: bool, ending: bool, recovers: bool) -> bool {
         Some(own) => if own { Some(held) } else { None },
     },
 ))]
+// lean-link: seat_ownership = RTDB.Log.RecordedEpochs.sealedEpoch
 pub(super) fn sealed_epoch(rolls: Option<bool>, held: u64, opened: u64) -> Option<u64> {
     match rolls {
         None => Some(opened),
@@ -44,6 +46,7 @@ pub(super) fn sealed_epoch(rolls: Option<bool>, held: u64, opened: u64) -> Optio
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == ((before == next && same_head) || (was_private && !private)),
 ))]
+// lean-link: seat_ownership = RTDB.Log.RecordedEpochs.unsealed
 pub(super) fn unsealed(before: (u64, u64), next: (u64, u64), same_head: bool, was_private: bool, private: bool) -> bool {
     (before.0 == next.0 && before.1 == next.1 && same_head) || (was_private && !private)
 }
@@ -51,6 +54,7 @@ pub(super) fn unsealed(before: (u64, u64), next: (u64, u64), same_head: bool, wa
 /// The segment a `Hot` head names. `opened_*` is what the genesis recorded beside it binds: the segment it derives, its
 /// writer and the writer's node.
 #[derive(Clone, Copy)]
+// lean-link: seat_ownership
 pub struct HotHead {
     pub segment: u128,
     pub writer: [u8; 32],
@@ -61,6 +65,7 @@ pub struct HotHead {
 
 /// The seat a head is compared with.
 #[derive(Clone, Copy)]
+// lean-link: seat_ownership
 pub enum SeatName {
     /// The one segment it appends to. `genesis` says that the head records the same whole genesis.
     Segment { segment: u128, genesis: bool },
@@ -73,6 +78,7 @@ pub enum SeatName {
 verus! {
 
 /// Whether a `Hot` head names `seat`. The head must bind one segment and one writer, so a torn record names nobody.
+// lean-link: seat_ownership = RTDB.System.Multi.SeatOwnership.binds
 pub open spec fn binds_spec(hot: HotHead, seat: SeatName) -> bool {
     hot.segment == hot.opened_segment && hot.writer@ == hot.opened_writer@ && match seat {
         SeatName::Segment { segment, genesis } => hot.segment == segment && genesis,
@@ -82,6 +88,7 @@ pub open spec fn binds_spec(hot: HotHead, seat: SeatName) -> bool {
 }
 
 /// Whether the head recorded at writer epoch `recorded` names `seat` at `epoch`.
+// lean-link: seat_ownership = RTDB.System.Multi.SeatOwnership.names
 pub open spec fn names_spec(in_pool: bool, scoped: bool, recorded: u64, epoch: u64, hot: Option<HotHead>, seat: SeatName) -> bool {
     in_pool && (!scoped || recorded == epoch) && match hot {
         Some(head) => binds_spec(head, seat),

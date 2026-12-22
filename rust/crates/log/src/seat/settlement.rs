@@ -10,6 +10,7 @@ use vstd::prelude::*;
 
 /// Where the settlement was read.
 #[derive(Clone, Copy)]
+// lean-link: append_settlement
 pub enum Seen {
     /// Beside a live end, which another observation supplied.
     Live { through: u64 },
@@ -19,6 +20,7 @@ pub enum Seen {
 
 /// What the settlement of one packet found.
 #[derive(Clone, Copy)]
+// lean-link: append_settlement
 pub enum Found {
     Admitted,
     Excluded,
@@ -33,6 +35,7 @@ pub enum Found {
 /// What the seat does with the claim.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: append_settlement
 pub enum Judged {
     /// The claim agrees with the end.
     Agrees,
@@ -48,6 +51,7 @@ pub enum Judged {
 verus! {
 
 /// `acknowledged` says that the seat verified a quorum's reply for the packet, which ends at `last`.
+// lean-link: append_settlement = RTDB.Log.Settle.judgeClaim
 pub open spec fn judge_spec(acknowledged: bool, last: u64, seen: Seen, found: Found) -> Judged {
     match found {
         Found::Admitted => match seen {

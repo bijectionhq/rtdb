@@ -96,6 +96,7 @@ pub open spec fn family_rank(family: KeyFamily) -> int {
     }
 }
 
+// lean-link: join_sides
 pub open spec fn probe_kept(kept: Kept, build_left: bool) -> bool {
     match kept {
         Kept::Neither => false,
@@ -106,6 +107,7 @@ pub open spec fn probe_kept(kept: Kept, build_left: bool) -> bool {
     }
 }
 
+// lean-link: join_sides
 pub open spec fn build_tracked(kept: Kept, build_left: bool) -> bool {
     match kept {
         Kept::Neither => false,
@@ -122,6 +124,7 @@ pub open spec fn build_tracked(kept: Kept, build_left: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == probe_kept(kept, build_left),
 ))]
+// lean-link: join_sides = RTDB.Query.OuterJoin.keepsProbe
 pub fn keeps_probe(kept: Kept, build_left: bool) -> bool {
     match kept {
         Kept::Neither => false,
@@ -136,6 +139,7 @@ pub fn keeps_probe(kept: Kept, build_left: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == build_tracked(kept, build_left),
 ))]
+// lean-link: join_sides = RTDB.Query.OuterJoin.tracksBuild
 pub fn tracks_build(kept: Kept, build_left: bool) -> bool {
     match kept {
         Kept::Neither => false,
@@ -150,6 +154,7 @@ pub fn tracks_build(kept: Kept, build_left: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (keeps && !matched),
 ))]
+// lean-link: join_sides = RTDB.Query.OuterJoin.extendsProbe
 pub fn extends_probe(keeps: bool, matched: bool) -> bool {
     keeps && !matched
 }
@@ -160,6 +165,7 @@ pub fn extends_probe(keeps: bool, matched: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (if semi { matched } else { !matched }),
 ))]
+// lean-link: join_sides = RTDB.Query.OuterJoin.keepsMember
 pub fn keeps_member(semi: bool, matched: bool) -> bool {
     matched == semi
 }
@@ -190,6 +196,7 @@ pub fn reader_family(reader: KeyReader) -> KeyFamily {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (build is Null || probe is Null || family_rank(build) == family_rank(probe)),
 ))]
+// lean-link: join_sides = RTDB.Query.OuterJoin.sharesBuckets
 pub fn shares_buckets(build: KeyFamily, probe: KeyFamily) -> bool {
     match build {
         KeyFamily::Null => true,

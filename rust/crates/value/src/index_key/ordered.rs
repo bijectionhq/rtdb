@@ -7,6 +7,7 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: change_posting = RTDB.Core.ChangePosting.ordered
 pub open spec fn ordered_spec(bytes: Seq<u8>) -> Seq<u8>
     decreases bytes.len(),
 {

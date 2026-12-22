@@ -40,6 +40,7 @@ pub enum Scoping {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: sql_scoping
 pub open spec fn scoping_rule(lookup: Lookup) -> Scoping {
     match lookup {
         Lookup::Found => Scoping::Resolve,
@@ -55,6 +56,7 @@ pub open spec fn scoping_rule(lookup: Lookup) -> Scoping {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == scoping_rule(lookup),
 ))]
+// lean-link: sql_scoping = RTDB.Query.Scoping.scoping
 pub fn scoping(lookup: Lookup) -> Scoping {
     match lookup {
         Lookup::Found => Scoping::Resolve,

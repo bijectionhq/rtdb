@@ -102,6 +102,7 @@ where
         Some(n) => if 0 < n && n < count { Some(n) } else { None },
     },
 ))]
+// lean-link: contributor_page = RTDB.Read.Contributors.Cursor.initial
 pub(super) fn initial(count: u64, prior: Option<u64>) -> Option<u64> {
     match prior {
         None => Some(0),
@@ -118,6 +119,7 @@ pub(super) fn initial(count: u64, prior: Option<u64>) -> Option<u64> {
         None
     },
 ))]
+// lean-link: contributor_page = RTDB.Read.Contributors.Cursor.through
 pub(super) fn through(count: u64, delivered: u64, taken: u64, more: bool) -> Option<u64> {
     let Some(end) = delivered.checked_add(taken) else { return None };
     if more {
@@ -133,6 +135,7 @@ pub(super) fn through(count: u64, delivered: u64, taken: u64, more: bool) -> Opt
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if cost <= remaining { Some((remaining - cost) as u64) } else { None },
 ))]
+// lean-link: contributor_page = RTDB.Read.Contributors.Cursor.spend
 pub(super) fn spend(remaining: u64, cost: u64) -> Option<u64> {
     remaining.checked_sub(cost)
 }
@@ -353,6 +356,7 @@ where
 verus! {
 /// The arithmetic of a complete response, including the ordinal actually
 /// returned to the next reader. Coordinates are checked independently.
+// lean-link: contributor_page = RTDB.Read.Contributors.Cursor.progress
 pub open spec fn progress(
     after: Option<u64>, returned: nat, count: u64, next: Option<u64>,
 ) -> bool {

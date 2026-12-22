@@ -12,6 +12,7 @@ use vstd::prelude::*;
 verus! {
 
 /// `holdsRecord`: the readback is `own`, not `foreign`.
+// lean-link: membership_step = RTDB.Cell.Membership.holdsRecord
 pub open spec fn holds_record(same_node: bool, same_instance: bool, ended: bool) -> bool {
     same_node && same_instance && !ended
 }

@@ -3,6 +3,7 @@ use vstd::prelude::*;
 
 verus! {
 
+// lean-link: system_time = RTDB.Core.History.Time.assign
 pub open spec fn assign(
     bounded: bool, allowance: nat, has_previous: bool, previous: int,
     kind: int, supplied: int, observed: int,

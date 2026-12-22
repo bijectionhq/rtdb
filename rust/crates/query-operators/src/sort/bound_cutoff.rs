@@ -15,18 +15,22 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    // lean-link: bound_cutoff = RTDB.Query.RankCutoff.mayConsult
     pub open spec fn may_consult(directions_agree: bool, comparable: bool, limit: nat, ordered: nat) -> bool {
         directions_agree && comparable && 1 <= limit && limit <= ordered
     }
 
+    // lean-link: bound_cutoff = RTDB.Query.RankCutoff.breaksTiesByIid
     pub open spec fn breaks_ties_by_iid(key_descending: bool, tie_descending: bool, iid_column: bool) -> bool {
         key_descending == tie_descending && iid_column
     }
 
+    // lean-link: bound_cutoff = RTDB.Query.RankCutoff.iidBefore
     pub open spec fn iid_before(descending: bool, row: u128, bound: u128) -> bool {
         if descending { bound < row } else { row < bound }
     }
 
+    // lean-link: bound_cutoff = RTDB.Query.RankCutoff.rowBefore
     pub open spec fn row_before(descending: bool, key: Order, row_iid: Option<u128>, bound_iid: Option<u128>) -> bool {
         match key {
             Order::Less => true,

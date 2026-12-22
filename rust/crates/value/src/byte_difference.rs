@@ -18,6 +18,7 @@ use vstd::prelude::*;
 verus! {
 
 /// The big-endian word of the first two bytes.
+// lean-link: byte_difference
 pub open spec fn word(bytes: Seq<u8>) -> int {
     (bytes[0] as int) * 256 + (bytes[1] as int)
 }
@@ -25,6 +26,7 @@ pub open spec fn word(bytes: Seq<u8>) -> int {
 /// XTDB's comparison number: the first nonzero difference of two-byte words, then of a last byte that both
 /// operands still have, then of the lengths. Lean `RTDB.Query.Relational.chunkDifference` (link area
 /// `byte_difference`).
+// lean-link: byte_difference = RTDB.Query.Relational.chunkDifference
 pub open spec fn chunk_difference(left: Seq<u8>, right: Seq<u8>) -> int
     decreases left.len(),
 {

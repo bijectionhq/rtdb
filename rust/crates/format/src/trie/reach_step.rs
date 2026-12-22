@@ -14,6 +14,7 @@ verus! {
 /// The bounds of a page meet those of a read: its versions are valid from `valid_from` and until `valid_to`, start at
 /// `system_from` or later, and none is current from `until` on. The read asks for valid times in `[lo, hi)` and system
 /// times in `[since, till)`.
+// lean-link: dated_file = RTDB.Read.FileReach.meets
 pub open spec fn meets(
     valid_from: int, valid_to: int, system_from: int, until: int, lo: int, hi: int, since: int, till: int,
 ) -> bool {
@@ -37,6 +38,7 @@ pub proof fn a_shown_version_is_read(
 
 /// A page that shows a version but may hold no match is read when the scan is stale or when its newest version is as
 /// new as the oldest of a matching page, which it may supersede.
+// lean-link: dated_file = RTDB.Read.FileReach.Supersedes
 pub open spec fn supersedes(newest: int, oldest_match: int, stale: bool) -> bool {
     stale || oldest_match <= newest
 }

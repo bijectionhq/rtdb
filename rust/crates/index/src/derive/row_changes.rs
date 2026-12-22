@@ -20,6 +20,7 @@ use vstd::prelude::*;
 /// What the erases a history was read under leave of one version.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: unchanged_guard
 pub enum Left {
     Whole,
     /// It still hides what it overlaid, and shows nothing.
@@ -31,6 +32,7 @@ pub enum Left {
 /// One version of a row.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+// lean-link: unchanged_guard
 pub struct Past {
     pub lo: i64,
     pub hi: i64,
@@ -45,6 +47,7 @@ pub struct Past {
 /// A slice of valid time that shows the version at `version`, counted from the oldest.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: unchanged_guard
 pub struct Span {
     pub lo: i64,
     pub hi: i64,
@@ -54,6 +57,7 @@ pub struct Span {
 /// A slice that changed, and the position of the change.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: unchanged_guard
 pub struct Image {
     pub slice: Span,
     pub at: u64,
@@ -62,12 +66,15 @@ pub struct Image {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: unchanged_guard = RTDB.Transaction.RowHistory.Defines
 pub open spec fn defines(past: Past, at: int) -> bool { past.erases || (past.lo <= at && at < past.hi) }
 
+// lean-link: unchanged_guard = RTDB.Transaction.RowHistory.Puts
 pub open spec fn puts(past: Past) -> bool { past.shows && !past.erases }
 
 /// Of the first `count` versions, the one at `version` is the newest that defines the instant, and it shows a row.
 /// Lean `RTDB.Transaction.RowHistory.OnTop`.
+// lean-link: unchanged_guard = RTDB.Transaction.RowHistory.OnTop
 pub open spec fn on_top(history: Seq<Past>, count: int, version: int, at: int) -> bool {
     &&& 0 <= version && version < count && count <= history.len()
     &&& puts(history[version])
@@ -77,6 +84,7 @@ pub open spec fn on_top(history: Seq<Past>, count: int, version: int, at: int) -
 
 /// At the predecessor the version shows its row at the instant: no erase took it, and no newer version that is left defines
 /// the instant. Lean `RowHistory.Stands`.
+// lean-link: unchanged_guard = RTDB.Transaction.RowHistory.Stands
 pub open spec fn stands(history: Seq<Past>, version: int, at: int) -> bool {
     &&& 0 <= version && version < history.len()
     &&& puts(history[version])
@@ -87,6 +95,7 @@ pub open spec fn stands(history: Seq<Past>, version: int, at: int) -> bool {
 }
 
 /// The slice is a whole run of instants at which the basis shows its version. Lean `RowHistory.AtBasis`.
+// lean-link: unchanged_guard = RTDB.Transaction.RowHistory.AtBasis
 pub open spec fn at_basis(history: Seq<Past>, basis: int, slice: Span) -> bool {
     &&& slice.lo < slice.hi
     &&& forall|at: int| slice.lo <= at && at < slice.hi ==> #[trigger] on_top(history, basis, slice.version as int, at)
@@ -95,6 +104,7 @@ pub open spec fn at_basis(history: Seq<Past>, basis: int, slice: Span) -> bool {
 }
 
 /// The slice is a whole run of instants at which the predecessor shows its version. Lean `RowHistory.AtHead`.
+// lean-link: unchanged_guard = RTDB.Transaction.RowHistory.AtHead
 pub open spec fn at_head(history: Seq<Past>, slice: Span) -> bool {
     &&& slice.lo < slice.hi
     &&& forall|at: int| slice.lo <= at && at < slice.hi ==> #[trigger] stands(history, slice.version as int, at)
@@ -103,6 +113,7 @@ pub open spec fn at_head(history: Seq<Past>, slice: Span) -> bool {
 }
 
 /// The slice is an image of a change after `since`.
+// lean-link: unchanged_guard
 pub open spec fn pictured(images: Seq<Image>, since: u64, slice: Span) -> bool {
     exists|j: int| 0 <= j && j < images.len() && (#[trigger] images[j]).slice == slice && since < images[j].at
 }

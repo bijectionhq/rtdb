@@ -11,6 +11,7 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if head < u64::MAX { Some((head as int + 1) as u64) } else { None },
 ))]
+// lean-link: fold = Logkeeper.Fold.Fold.following
 pub fn following(head: u64) -> Option<u64> {
     head.checked_add(1)
 }
@@ -35,6 +36,7 @@ pub enum Resume {
         Resume::Advance((applied + 1) as u64)
     },
 ))]
+// lean-link: fold = RTDB.Recovery.Tail.resume
 pub fn resume(applied: u64, target: u64, recorded: bool) -> Resume {
     if applied > target {
         return Resume::Regressed;
@@ -53,6 +55,7 @@ pub fn resume(applied: u64, target: u64, recorded: bool) -> Resume {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (predecessor <= through),
 ))]
+// lean-link: fold = RTDB.Recovery.Cover.admitsCheckpoint
 pub fn admits_checkpoint(predecessor: u64, through: u64) -> bool {
     predecessor <= through
 }
@@ -60,6 +63,7 @@ pub fn admits_checkpoint(predecessor: u64, through: u64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (position == next && current_epoch <= entry_epoch),
 ))]
+// lean-link: fold = Logkeeper.Fold.Fold.admits
 pub fn admits_entry(next: u64, position: u64, current_epoch: u64, entry_epoch: u64) -> bool {
     position == next && current_epoch <= entry_epoch
 }
@@ -68,6 +72,7 @@ pub fn admits_entry(next: u64, position: u64, current_epoch: u64, entry_epoch: u
     out == (floor > 0 && floor <= position && position <= page_head
         && position <= target && position == expected),
 ))]
+// lean-link: fold = Logkeeper.Fold.Fold.admitsPagePosition
 pub fn admits_page_position(floor: u64, page_head: u64, target: u64, expected: u64, position: u64) -> bool {
     floor > 0 && floor <= position && position <= page_head && position <= target && position == expected
 }
@@ -83,6 +88,7 @@ pub fn admits_page_position(floor: u64, page_head: u64, target: u64, expected: u
         capacity
     },
 ))]
+// lean-link: fold = RTDB.Recovery.Tail.pageLimit
 pub(super) fn page_limit(expected: u64, target: u64, capacity: usize) -> usize {
     let Some(distance) = target.checked_sub(expected) else { return 0; };
     if distance < capacity as u64 { distance as usize + 1 } else { capacity }
@@ -111,6 +117,7 @@ pub(super) enum PageStart {
         PageStart::Gap
     },
 ))]
+// lean-link: fold = RTDB.Log.Page.start
 pub(super) fn page_start(floor: u64, page_head: u64, expected: u64, probe: bool, active: bool, empty: bool) -> PageStart {
     if floor == 0 || page_head < floor - 1 {
         return PageStart::Corrupted;
@@ -134,6 +141,7 @@ pub(super) fn page_start(floor: u64, page_head: u64, expected: u64, probe: bool,
         None => head,
     },
 ))]
+// lean-link: fold = RTDB.Log.Page.observedHead
 pub(super) fn observed_head(previous: Option<u64>, head: u64) -> u64 {
     match previous {
         Some(seen) if seen > head => seen,
@@ -156,6 +164,7 @@ pub enum PageProgress {
             PageProgress::Unavailable
         },
 ))]
+// lean-link: fold = Logkeeper.Fold.Fold.afterPage
 pub fn after_page(requested_from: u64, applied: u64, target: u64) -> PageProgress {
     if applied == target {
         return PageProgress::Complete;
@@ -181,6 +190,7 @@ pub(super) enum Delivery<T> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if position < expected { regressed } else if position > expected { gap } else { current },
 ))]
+// lean-link: fold = RTDB.Recovery.Tail.refusal
 pub(super) fn refusal<T>(expected: u64, position: u64, current: T, regressed: T, gap: T) -> T {
     if position < expected { regressed } else if position > expected { gap } else { current }
 }
@@ -197,6 +207,7 @@ pub(super) fn refusal<T>(expected: u64, position: u64, current: T, regressed: T,
         Delivery::Record(payload, if position == target { None } else { Some((position + 1) as u64) })
     },
 ))]
+// lean-link: fold = RTDB.Recovery.Tail.deliverRecord
 pub(super) fn deliver<T>(
     floor: u64, page_head: u64, target: u64, expected: u64, position: u64, payload: T,
 ) -> Delivery<T> {
@@ -266,6 +277,7 @@ pub enum TrimProgress {
             TrimProgress::Unavailable
         },
 ))]
+// lean-link: fold = Logkeeper.Fold.Fold.afterTrim
 pub fn after_trim(requested_from: u64, verify: Option<u64>, target: u64, floor: u64) -> TrimProgress {
     if requested_from >= floor {
         return TrimProgress::Unavailable;
@@ -305,6 +317,7 @@ pub(super) enum Span {
         },
     },
 ))]
+// lean-link: fold = RTDB.Log.Retained.span
 pub(super) fn retained_span(pass: Pass, from: u64, newest: Option<u64>) -> Span {
     match pass {
         Pass::Target(n) | Pass::Head(n) => Span::Through(n),
@@ -357,6 +370,7 @@ pub(super) enum Continuation {
         },
     },
 ))]
+// lean-link: fold = RTDB.Log.Retained.advance
 pub(super) fn retained_next(pass: Pass, from: u64, end: u64, head: Option<u64>, newest: Option<u64>) -> Continuation {
     let span = retained_span(pass, from, newest);
     let Some(seen) = head else {
@@ -400,6 +414,7 @@ pub(super) fn retained_next(pass: Pass, from: u64, end: u64, head: Option<u64>, 
         None
     },
 ))]
+// lean-link: fold = RTDB.Log.Retained.retry
 pub(super) fn retained_retry(
     pass: Pass, last: u64, target: u64, trimmed: u64, head: Option<u64>,
 ) -> Option<u64> {

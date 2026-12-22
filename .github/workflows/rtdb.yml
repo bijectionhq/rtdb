@@ -538,8 +538,11 @@ jobs:
           python3 -I -B - >> "$GITHUB_OUTPUT" <<'EOF'
           import json
           from pathlib import Path
+          import sys
+          sys.path.insert(0, "verification/rtdb/link")
+          from registry import load_specs
           verus = sorted(path.parent.name for path in Path("verification/verus").glob("*/area.json"))
-          link = sorted(json.loads(Path("verification/rtdb/link/specs.json").read_text()))
+          link = sorted(load_specs())
           if not verus or not link:
               raise SystemExit("no registered Verus or link areas")
           print("verus=" + json.dumps(verus))

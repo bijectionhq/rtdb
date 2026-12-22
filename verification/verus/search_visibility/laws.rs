@@ -2,6 +2,7 @@ use crate::production::{can_shadow, cut_has_point, cut_rectangle, merge_adjacent
 use vstd::prelude::*;
 
 verus! {
+    // lean-link: search_visibility = RTDB.Query.SearchVisibility.merge
     pub open spec fn merge_rule(
         left_from: int, left_to: int, left_system_from: int, left_system_to: int,
         right_from: int, right_to: int, right_system_from: int, right_system_to: int,
@@ -13,6 +14,7 @@ verus! {
         }
     }
 
+    // lean-link: search_visibility = RTDB.Query.SearchVisibility.canShadow
     pub open spec fn can_shadow_rule(
         system_start: int, system_end: int, event_system: int, erase: bool,
     ) -> bool {

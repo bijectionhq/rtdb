@@ -31,6 +31,7 @@ pub fn floor(retired_through: u64) -> u64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (floor <= sealed && (!pinned || sealed == floor)),
 ))]
+// lean-link: seat_ownership = RTDB.System.Multi.SeatOwnership.admits
 pub fn admits(sealed: u64, floor: u64, pinned: bool) -> bool {
     floor <= sealed && (!pinned || sealed == floor)
 }
@@ -43,6 +44,7 @@ pub fn admits(sealed: u64, floor: u64, pinned: bool) -> bool {
         None => false,
     },
 ))]
+// lean-link: seat_ownership = RTDB.System.Multi.SeatOwnership.serves
 fn serves(occupied: Option<u64>, named: Option<u64>) -> bool {
     match occupied {
         Some(held) => match named { Some(at) => held == at, None => false },
@@ -55,6 +57,7 @@ fn serves(occupied: Option<u64>, named: Option<u64>) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (!recorded || opened == held),
 ))]
+// lean-link: seat_ownership = RTDB.System.Multi.SeatOwnership.continues
 pub fn continues(held: u64, opened: u64, recorded: bool) -> bool {
     !recorded || opened == held
 }
@@ -62,6 +65,7 @@ pub fn continues(held: u64, opened: u64, recorded: bool) -> bool {
 /// What a controlled act was decided on besides the writer epoch.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: seat_ownership
 pub enum Basis {
     /// The digest of the Standing the head carries.
     Standing([u8; 32]),
@@ -72,6 +76,7 @@ pub enum Basis {
 /// One head as a controlled act reads it: its writer epoch and the fact it is decided on, from the same observation.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: seat_ownership
 pub struct Decision {
     pub epoch: u64,
     pub basis: Basis,
@@ -85,6 +90,7 @@ pub struct Decision {
         Basis::Segment(read) => match current.basis { Basis::Segment(now) => now == read, Basis::Standing(_) => false },
     }),
 ))]
+// lean-link: seat_ownership = RTDB.System.Multi.SeatOwnership.authorizes
 pub fn authorizes(decided: Decision, current: Decision) -> bool {
     current.epoch == decided.epoch && match decided.basis {
         Basis::Standing(read) => match current.basis {
@@ -103,6 +109,7 @@ pub fn authorizes(decided: Decision, current: Decision) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match named { Some(current) => predecessor < current, None => false },
 ))]
+// lean-link: seat_ownership = RTDB.System.Multi.SeatOwnership.succeeds
 fn succeeds(predecessor: u64, named: Option<u64>) -> bool {
     match named {
         Some(current) => predecessor < current,

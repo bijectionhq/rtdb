@@ -9,11 +9,13 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
     /// The log position of the frame at `version` (Lean `FrameAddress.position`; link area `frame_address`).
+    // lean-link: frame_address = RTDB.Log.FrameAddress.position
     pub open spec fn located(version: u64, offset: i64) -> Option<int> {
         if 0 <= version - offset && version - offset <= u64::MAX { Some(version - offset) } else { None }
     }
 
     /// Whether a publication's cut lies below it at the version it names (Lean `FrameAddress.earlierCut`).
+    // lean-link: frame_address = RTDB.Log.FrameAddress.earlierCut
     pub open spec fn names_earlier(publication: u64, through: u64, frontier: u64, offset: i64) -> Option<bool> {
         if publication <= through { Some(false) }
         else if 0 <= through + offset && through + offset <= u64::MAX { Some(through + offset == frontier) }
@@ -26,6 +28,7 @@ verus! {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (if 0 <= at + offset && at + offset <= u64::MAX { Some((at + offset) as u64) } else { None }),
 ))]
+// lean-link: version_line = RTDB.StreamBasis.version
 pub(super) fn version(at: u64, offset: i64) -> Option<u64> {
     at.checked_add_signed(offset)
 }
@@ -47,6 +50,7 @@ pub(super) fn position(version: u64, offset: i64) -> Option<u64> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (if at <= version && version - at <= i64::MAX { Some((version - at) as i64) } else { None }),
 ))]
+// lean-link: version_line = RTDB.StreamBasis.alignedAt
 pub(crate) fn alignment(at: u64, version: u64) -> Option<i64> {
     let offset = version.checked_sub(at)?;
     if offset > i64::MAX as u64 { None } else { Some(offset as i64) }

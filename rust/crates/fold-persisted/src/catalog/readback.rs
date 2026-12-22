@@ -238,6 +238,7 @@ fn same_digest(left: &[u8; 32], right: &[u8; 32]) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (seq as int == 13_835_058_055_282_163_712u64 + through && stored@ == expected@),
 ))]
+// lean-link: checkpoint_readback = RTDB.Recovery.CheckpointReadback.namesPublication
 pub(super) fn names_publication(seq: u64, through: u64, stored: &[u8; 32], expected: &[u8; 32]) -> bool {
     seq.checked_sub(TOP_PAGE_SEQ) == Some(through) && same_digest(stored, expected)
 }
@@ -245,6 +246,7 @@ pub(super) fn names_publication(seq: u64, through: u64, stored: &[u8; 32], expec
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (observed_top@ == top@ && observed_fold@ == fold@),
 ))]
+// lean-link: checkpoint_readback = RTDB.Recovery.CheckpointReadback.sameImage
 pub(super) fn same_image(
     observed_top: &[u8; 32], observed_fold: &[u8; 32], top: &[u8; 32], fold: &[u8; 32],
 ) -> bool {
@@ -254,6 +256,7 @@ pub(super) fn same_image(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (applied <= frontier && recorded == published),
 ))]
+// lean-link: checkpoint_readback = RTDB.Recovery.CheckpointReadback.coveredHead
 pub(super) fn covered_head(applied: u64, frontier: u64, recorded: i64, published: i64) -> bool {
     applied <= frontier && recorded == published
 }
@@ -267,6 +270,7 @@ pub(super) fn covered_head(applied: u64, frontier: u64, recorded: i64, published
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (own <= named && named <= through && (named == own || !committed)),
 ))]
+// lean-link: checkpoint_readback = RTDB.Recovery.CheckpointReadback.admitsMasking
 pub(crate) fn admits_masking(own: u64, named: u64, through: u64, committed: bool) -> bool {
     own <= named && named <= through && (named == own || !committed)
 }
@@ -280,6 +284,7 @@ pub(crate) fn admits_masking(own: u64, named: u64, through: u64, committed: bool
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (names_root && own_through == through && cp_through == through && cp_masking == masking),
 ))]
+// lean-link: cold_image_reference = RTDB.System.Multi.NativeOpening.referenceAgrees
 pub(crate) fn reference_agrees(
     names_root: bool, own_through: u64, through: u64, cp_through: u64, cp_masking: u64, masking: u64,
 ) -> bool {

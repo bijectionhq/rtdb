@@ -29,6 +29,7 @@ pub open spec fn within(start: Timestamp, duration: (u64, u32), horizon: Timesta
 }
 
 /// The deadline `recorded` after `ceiling` is one that the range holds, and `upper` leaves more than `reserve` before it.
+// lean-link: erase_acknowledgement = RTDB.Erase.Inflight.acknowledgeable
 pub open spec fn in_reserve(ceiling: int, recorded: nat, reserve: nat, upper: int) -> bool {
     ceiling + recorded as int <= i64::MAX && upper < ceiling + recorded as int - reserve as int
 }

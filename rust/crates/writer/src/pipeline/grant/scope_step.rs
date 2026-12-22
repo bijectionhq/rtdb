@@ -11,6 +11,7 @@ use vstd::prelude::*;
 /// The answer to one call, in the order the checks are made.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: scope_verdict
 pub enum ScopeVerdict {
     Admitted,
     /// A resume retired the epoch, so no seat serves it again.
@@ -24,10 +25,12 @@ pub enum ScopeVerdict {
 verus! {
 
 /// A suspension never blocks the right to erasure and blocks everything else.
+// lean-link: scope_verdict = RTDB.Writer.SuspensionKind.admits
 pub open spec fn clears(suspended: bool, erasure: bool) -> bool { erasure || !suspended }
 
 /// `named` is the epoch the call names, `current` the one in force, and `retired` the highest a resume retired, zero
 /// before the first.
+// lean-link: scope_verdict = RTDB.Writer.Suspension.scopeDecision
 pub open spec fn judged(named: u64, current: u64, retired: u64, suspended: bool, erasure: bool) -> ScopeVerdict {
     if retired != 0 && named <= retired {
         ScopeVerdict::Retired

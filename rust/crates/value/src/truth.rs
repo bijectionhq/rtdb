@@ -85,6 +85,7 @@ pub enum NullEquality {
 verus! {
 
 /// The equality of two keys when either is absent: `None` when both are present and compare by value.
+// lean-link: three_valued
 pub open spec fn absent_rule(nulls: NullEquality, left_absent: bool, right_absent: bool) -> Option<Option<bool>> {
     if !left_absent && !right_absent {
         None
@@ -97,6 +98,7 @@ pub open spec fn absent_rule(nulls: NullEquality, left_absent: bool, right_absen
 }
 
 /// Whether an order between the operands satisfies the comparison.
+// lean-link: three_valued
 pub open spec fn holds(relation: Relation, order: Order) -> bool {
     match order {
         Order::Less => match relation {
@@ -121,6 +123,7 @@ pub open spec fn holds(relation: Relation, order: Order) -> bool {
 }
 
 /// A comparison decided from the order of its operands, which is absent when either operand is.
+// lean-link: three_valued
 pub open spec fn comparison(relation: Relation, order: Option<Order>) -> Option<bool> {
     match order {
         Some(order) => Some(holds(relation, order)),
@@ -129,6 +132,7 @@ pub open spec fn comparison(relation: Relation, order: Option<Order>) -> Option<
 }
 
 /// The truth order: false below unknown below true.
+// lean-link: three_valued
 pub open spec fn rank(truth: Option<bool>) -> int {
     match truth {
         Some(held) => if held { 2 } else { 0 },
@@ -137,16 +141,19 @@ pub open spec fn rank(truth: Option<bool>) -> int {
 }
 
 /// The meet of the truth order.
+// lean-link: three_valued
 pub open spec fn conjunction(left: Option<bool>, right: Option<bool>) -> Option<bool> {
     if rank(left) <= rank(right) { left } else { right }
 }
 
 /// The join of the truth order.
+// lean-link: three_valued
 pub open spec fn disjunction(left: Option<bool>, right: Option<bool>) -> Option<bool> {
     if rank(right) <= rank(left) { left } else { right }
 }
 
 /// The reflection of the truth order.
+// lean-link: three_valued
 pub open spec fn negation(truth: Option<bool>) -> Option<bool> {
     match truth {
         Some(held) => Some(!held),
@@ -156,6 +163,7 @@ pub open spec fn negation(truth: Option<bool>) -> Option<bool> {
 
 /// Whether the left operand alone decides `AND` (`conjunctive`) or `OR`: false absorbs a conjunction and true a
 /// disjunction.
+// lean-link: three_valued
 pub open spec fn absorbing(conjunctive: bool, left: Option<bool>) -> bool {
     match left {
         Some(held) => held != conjunctive,
@@ -174,6 +182,7 @@ pub open spec fn passes(test: Definite, truth: Option<bool>) -> bool {
 
 /// `x IN (values)` over a non-empty list, from whether `x` is present, whether it equals a present value
 /// (`matched`) and whether a value is absent (Lean `Relational.membership`, `within_membership`).
+// lean-link: three_valued = RTDB.Query.Relational.membership
 pub open spec fn membership(absent: bool, present: bool, matched: bool) -> Option<bool> {
     if !present {
         None
@@ -201,6 +210,7 @@ pub open spec fn canonical(value: u64, known: u64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == conjunction(left, right),
 ))]
+// lean-link: three_valued = RTDB.Query.Relational.conj
 pub fn and(left: Option<bool>, right: Option<bool>) -> Option<bool> {
     match left {
         Some(held) => if held { right } else { Some(false) },
@@ -215,6 +225,7 @@ pub fn and(left: Option<bool>, right: Option<bool>) -> Option<bool> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == disjunction(left, right),
 ))]
+// lean-link: three_valued = RTDB.Query.Relational.disj
 pub fn or(left: Option<bool>, right: Option<bool>) -> Option<bool> {
     match left {
         Some(held) => if held { Some(true) } else { right },
@@ -229,6 +240,7 @@ pub fn or(left: Option<bool>, right: Option<bool>) -> Option<bool> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == negation(truth),
 ))]
+// lean-link: three_valued = RTDB.Query.Relational.neg
 pub fn not(truth: Option<bool>) -> Option<bool> {
     match truth {
         Some(held) => Some(!held),
@@ -242,6 +254,7 @@ pub fn not(truth: Option<bool>) -> Option<bool> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == absorbing(conjunctive, left),
 ))]
+// lean-link: three_valued = RTDB.Query.Relational.absorbs
 pub fn absorbs(conjunctive: bool, left: Option<bool>) -> bool {
     matches!(left, Some(held) if held != conjunctive)
 }
@@ -280,6 +293,7 @@ pub fn conjoin(members: impl IntoIterator<Item = Option<Option<bool>>>) -> Optio
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == comparison(relation, order),
 ))]
+// lean-link: three_valued = RTDB.Query.Relational.decided
 pub fn compared(relation: Relation, order: Option<Order>) -> Option<bool> {
     let order = match order {
         Some(order) => order,
@@ -317,6 +331,7 @@ pub fn compared_words(held: u64, present: u64) -> u64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == absent_rule(nulls, left_absent, right_absent),
 ))]
+// lean-link: three_valued = RTDB.Query.Operators.absentEquality
 pub fn absent_equality(nulls: NullEquality, left_absent: bool, right_absent: bool) -> Option<Option<bool>> {
     if !left_absent && !right_absent {
         return None;

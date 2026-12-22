@@ -3,9 +3,11 @@ use vstd::prelude::*;
 
 verus! {
 
+// lean-link: series_walk
 pub type Window = Option<(i64, i64)>;
 
 /// The nearest start of `present` in the window, or none.
+// lean-link: series_walk = RTDB.Read.SeriesInstant.nearestIn
 pub open spec fn nearest(present: spec_fn(i64) -> bool, window: Window, reverse: bool, found: Option<i64>) -> bool {
     match found {
         Some(at) => within(window, at) && present(at)

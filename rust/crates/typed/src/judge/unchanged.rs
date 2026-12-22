@@ -53,16 +53,19 @@ pub struct Question {
 verus! {
 
 /// The version expired by `at`. Lean `RTDB.Transaction.GuardAnswers.ended`.
+// lean-link: unchanged_guard = RTDB.Transaction.GuardAnswers.ended
 pub open spec fn dead(expires: Option<i64>, at: i64) -> bool {
     match expires { Some(end) => end <= at, None => false }
 }
 
 /// The guard's valid time can select the version at the read or at the commit. Lean `GuardAnswers.wanted`.
+// lean-link: unchanged_guard = RTDB.Transaction.GuardAnswers.wanted
 pub open spec fn asked(present: Option<i64>, until: Option<i64>, admitted: bool, from: i64, to: Option<i64>) -> bool {
     match present { Some(instant) => meets(from, to, instant, until), None => admitted }
 }
 
 /// Time alone took the version into the present or out of it. Lean `GuardAnswers.crosses`.
+// lean-link: unchanged_guard = RTDB.Transaction.GuardAnswers.crosses
 pub open spec fn moves(present: Option<i64>, commit: i64, from: i64, to: Option<i64>, expires: Option<i64>) -> bool {
     match present { Some(instant) => !dead(expires, commit) && crossed(from, to, instant, commit), None => false }
 }
@@ -163,9 +166,11 @@ pub struct Shown<'a, R> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: unchanged_guard = RTDB.Transaction.UnchangedAnswer.NoneAfter
 pub open spec fn none_after(at: Option<u64>, since: u64) -> bool { at matches Some(change) ==> change <= since }
 
 /// Nothing the guard names changed after `since`.
+// lean-link: unchanged_guard = RTDB.Transaction.UnchangedAnswer.SawNothing
 pub open spec fn saw_nothing(
     registry: Option<u64>, wholesale: Option<u64>, redacted: Option<u64>, image: Option<u64>, expired: bool, moved: bool, since: u64,
 ) -> bool {
@@ -184,6 +189,7 @@ impl Observed {
 }
 
 /// None of `rows` is `picked`. Lean `RTDB.Transaction.GuardAnswers.NonePicked`.
+// lean-link: unchanged_guard = RTDB.Transaction.GuardAnswers.NonePicked
 pub open spec fn none_picked<R>(rows: spec_fn(R) -> bool, picked: spec_fn(R) -> bool) -> bool {
     forall|row: R| #[trigger] rows(row) ==> !picked(row)
 }

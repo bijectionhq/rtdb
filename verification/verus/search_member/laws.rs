@@ -4,6 +4,7 @@ use crate::production::{MemberStart, document_member, ordered};
 
 verus! {
 
+// lean-link: search_member = RTDB.Query.SearchMemberBounds.beginsBy
 pub open spec fn begins_by(document: u32, member_start: u32) -> bool {
     member_start <= document
 }

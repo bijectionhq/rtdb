@@ -16,6 +16,7 @@ verus! {
 
 /// `decideRemoval` on complete reachability evidence, coded: 0 unknown coverage, 1 unsettled retirement, 2 reached
 /// by the reader, 3 live claim, 4 delete.
+// lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.decideRemoval
 pub open spec fn removal_code(
     coverage_known: bool, unsettled: bool, reached: Option<nat>, unrooted_tail: bool, live_claim: bool,
 ) -> (int, int) {
@@ -30,6 +31,7 @@ pub open spec fn removal_code(
 }
 
 /// `endingSkipsCoverage` over the ending's kind code, end position and inherited cut.
+// lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.endingSkipsCoverage
 pub open spec fn skips_code(kind: int, end_position: nat, inherited_cut: nat) -> bool {
     if kind == 2 { true }
     else if kind == 3 { end_position == inherited_cut }
@@ -37,11 +39,13 @@ pub open spec fn skips_code(kind: int, end_position: nat, inherited_cut: nat) ->
 }
 
 /// `Ending.lost`'s successor: a declared loss names the successor it was given, and none without one.
+// lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.Ending.lost
 pub open spec fn lost_code(successor: Option<nat>) -> Option<nat> {
     successor
 }
 
 /// `unreadStep` coded: 0 keep, 1 record, 2 excused. The readers are 0 unknown, 1 nobody, 2 living.
+// lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.unreadStep
 pub open spec fn unread_code(
     dropped: bool, staging: bool, no_hold: bool, hold_current: bool, recorded: bool, readers: int, accounted: bool,
 ) -> int {
@@ -51,6 +55,7 @@ pub open spec fn unread_code(
 }
 
 /// `owedStep` coded: 0 close, 1 record, 2 wait. The readers are coded as for `unread_code`.
+// lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.owedStep
 pub open spec fn owed_code(
     readers: int, masked: bool, published: bool, opened_clear: bool, impossible: bool, recorded: bool,
 ) -> int {
@@ -80,6 +85,7 @@ pub fn owed_projects_to_the_link(
 }
 
 /// `dropWriter` coded: 1 if the order's writer epoch still stands.
+// lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.dropWriter
 pub open spec fn writer_code(named: nat, current: nat, suspended: Option<nat>, barred: bool) -> int {
     match suspended {
         Some(epoch) => if named == epoch || (barred && named == current) { 1 } else { 0 },
@@ -95,6 +101,7 @@ pub fn drop_writer_projects_to_the_link(named: u64, current: u64, suspended: Opt
 }
 
 /// `dropFence` coded: 1 if the decision was taken over the suspension that stands.
+// lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.dropFence
 pub open spec fn fence_code(told: Option<nat>, read: Option<nat>, fence: Option<nat>, barred: bool) -> int {
     match told {
         None => if barred { 1 } else { 0 },
@@ -108,6 +115,7 @@ pub open spec fn fence_code(told: Option<nat>, read: Option<nat>, fence: Option<
     }
 }
 
+// lean-link: reclaim_kernel_step
 pub open spec fn as_nat(place: Option<u64>) -> Option<nat> {
     match place { Some(place) => Some(place as nat), None => None }
 }
@@ -119,6 +127,7 @@ pub fn drop_fence_projects_to_the_link(told: Option<u64>, read: Option<u64>, fen
 }
 
 /// `suspendWriter` coded: 0 frozen, 1 newer, 2 retired.
+// lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.suspendWriter
 pub open spec fn suspend_code(named: nat, current: nat, retired: nat) -> int {
     if named <= retired { 2 } else if current < named { 1 } else { 0 }
 }
@@ -135,6 +144,7 @@ pub fn suspend_writer_projects_to_the_link(named: u64, current: u64, retired: u6
 
 /// `laterHolds` coded: 0 possible, 1 closed before the order, 2 the branch ended first. `branch` and `original` count only
 /// if the order names an end. `writer` says that it names a writer epoch, whose value does not count.
+// lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.laterHolds
 pub open spec fn later_code(
     database: nat, founder: Option<nat>, parent: Option<nat>, ended: bool, writer: bool, branch: nat, original: nat,
 ) -> int {

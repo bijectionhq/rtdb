@@ -69,6 +69,7 @@ impl SeatOccupancy {
 /// How far the fence of a move got that a writer sends to its own segment.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: seat_machine
 pub enum FenceSent {
     NotSent,
     /// Sent or seen, and not confirmed. It can close the segment at any later time.
@@ -86,6 +87,7 @@ pub enum FenceSent {
         FenceSent::Confirmed => false,
     },
 ))]
+// lean-link: seat_machine = RTDB.System.SuccessorCut.moveKeepsWriter
 pub fn move_keeps_writer(sent: FenceSent, held: bool) -> bool {
     match sent {
         FenceSent::NotSent => held,
@@ -108,6 +110,7 @@ pub fn fence_follows(applied: u64, fenced: u64, named: bool) -> bool {
 /// serves that epoch again. This is the seat's half of `RTDB.System.SuccessorCut.Final` (Verus `final_acknowledgement`).
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: seat_machine
 pub struct SeatEpochs {
     pub(super) served: Option<u64>,
 }
@@ -116,6 +119,7 @@ pub struct SeatEpochs {
 verus! {
 impl SeatEpochs {
     /// Whether a writer at `epoch` may start serving: it lies above every epoch the seat served.
+    // lean-link: seat_machine
     pub(super) open spec fn admits(self, epoch: u64) -> bool {
         match self.served { Some(high) => high < epoch, None => true }
     }
@@ -126,6 +130,7 @@ impl SeatEpochs {
     }
 
     /// The mark after an attempt to start a writer at `epoch`.
+    // lean-link: seat_machine
     pub(super) open spec fn occupied(self, epoch: u64) -> Self {
         if self.admits(epoch) { SeatEpochs { served: Some(epoch) } } else { self }
     }

@@ -7,9 +7,11 @@ A passing area is kept under the digest of everything its proofs read, on this m
 `python3 verification/rtdb/verify_changed.py --list` prints the Lean, Verus and Link proofs that the branch can affect. Without `--list` it runs them.
 Use `--emit` to print the generated Lean module.
 
-Add each Rust source definition and Lean reference to `specs.json` under its area.
-Use a null reference for helpers called by a linked definition.
-An area's `types` entry names, per file, the Rust structs and enums the emitter declares from source.
+Register a Rust definition with a marker on the line directly above its `fn`: `// lean-link: <area> = <Lean name>`.
+Leave out ` = <Lean name>` for helpers called by a linked definition.
+The same marker without a reference above a struct, enum or type alias names a Rust carrier the emitter declares from source.
+[registry.py](registry.py) takes the file and the name from the source and refuses a marker that is malformed, repeated or not directly above a definition.
+Only the definitions of the pinned Logkeeper revision, whose source is outside this repository, are registered in `specs.json`.
 Put the proofs in `areas/<area>/Equivalences.lean` under `RTDB.Link.<area>`, with names `link_<rust_definition>`.
 Import `RTDB.Link.Generated` and the Lean reference modules.
 Update the [inventory](inventory.md) with the projections and contracts the link relies on.

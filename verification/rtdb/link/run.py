@@ -20,6 +20,8 @@ ROOT = PACKAGE.parent.parent
 MODULE = Path("RTDB/Link")
 sys.path.insert(0, str(PACKAGE))
 from proof_cache import CaseRecord, clone_tree, compute_key, host_platform_id, lean_closure, seed_lean_build  # noqa: E402
+sys.path.append(str(LINK))
+from registry import load_specs  # noqa: E402
 
 # The Lean toolchain and the pinned packages every area is checked with.
 PINS = ("lean-toolchain", "lakefile.lean", "lake-manifest.json")
@@ -258,7 +260,7 @@ def main():
     parser.add_argument("--lake", default=str(Path.home() / ".elan/bin/lake"))
     args = parser.parse_args()
     fixture = LINK / "selftest"
-    specs = json.loads(((fixture if args.selftest else LINK) / "specs.json").read_text())
+    specs = load_specs(selftest=args.selftest)
     if args.no_cache:
         os.environ["BIJECTION_PROOF_CACHE_DISABLE"] = "1"
     if args.area:

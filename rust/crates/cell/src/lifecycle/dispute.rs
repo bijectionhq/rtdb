@@ -19,6 +19,7 @@ use vstd::prelude::*;
 /// A position of a segment with the chain digest of every record through it.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: quarantine_bound
 pub struct HistoryEnd {
     pub last: u64,
     pub chain: [u8; 32],
@@ -27,6 +28,7 @@ pub struct HistoryEnd {
 /// A signed batch: the end it follows and the end it reaches.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: quarantine_bound
 pub struct Batch {
     pub previous: HistoryEnd,
     pub end: HistoryEnd,
@@ -35,6 +37,7 @@ pub struct Batch {
 /// The two batches of an equivocation. `held` is `None` when the writer reported no held seal.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: quarantine_bound
 pub struct Dispute {
     pub held: Option<Batch>,
     pub sent: Batch,
@@ -43,15 +46,18 @@ pub struct Dispute {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: quarantine_bound
 pub open spec fn same_spec(a: HistoryEnd, b: HistoryEnd) -> bool {
     a.last == b.last && a.chain@ == b.chain@
 }
 
 /// The history left the segment at an end the reporting writer produced: before its sent batch, or with it.
+// lean-link: quarantine_bound = RTDB.System.SuccessorCut.Dispute.own
 pub open spec fn own_spec(left: HistoryEnd, dispute: Dispute) -> bool {
     same_spec(left, dispute.sent.previous) || same_spec(left, dispute.sent.end)
 }
 
+// lean-link: quarantine_bound = RTDB.System.SuccessorCut.Dispute.excludes
 pub open spec fn excluded_spec(left: HistoryEnd, dispute: Dispute) -> bool {
     match dispute.held {
         None => own_spec(left, dispute),

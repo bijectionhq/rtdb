@@ -9,6 +9,7 @@ pub(crate) open spec fn chunk_size() -> ChunkLength<Vec<Iid>> {
     |rows: Vec<Iid>| rows@.len()
 }
 
+// lean-link: live_iid_contents = RTDB.Repr.Layout.LiveRowAddress.addressesCell
 pub(crate) open spec fn addresses_cell(start: nat, count: nat, row: nat, offset: int) -> bool {
     0 <= offset < count && start as int + offset == row as int
 }

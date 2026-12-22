@@ -93,10 +93,12 @@ verus! {
         }
     }
 
+    // lean-link: key_state = RTDB.Erase.Keys.creation_tag
     pub open spec fn creation_tag(state_tag: nat) -> nat {
         if state_tag == 0 { 0 } else if state_tag == 1 { 1 } else { 2 }
     }
 
+    // lean-link: key_state = RTDB.Erase.Keys.destruction_tag
     pub open spec fn destruction_tag(state_tag: nat) -> nat {
         if state_tag < 2 { 0 } else { 1 }
     }

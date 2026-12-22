@@ -5,6 +5,7 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    // lean-link: compaction_step = RTDB.Repr.Merge.closedByHorizon
     pub open spec fn cell_closed_by_horizon(lower: int, upper: int, system_to: int, horizon: int) -> bool {
         lower >= upper || (system_to < 9_223_372_036_854_775_807 && system_to <= horizon)
     }

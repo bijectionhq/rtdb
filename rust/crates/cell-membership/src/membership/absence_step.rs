@@ -62,6 +62,7 @@ pub fn exact_negative(read: Advertised, read_start: i64) -> Option<ExactNegative
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (subject == version && same_writer),
 ))]
+// lean-link: seat_ownership = RTDB.System.Multi.SeatOwnership.covers
 pub fn covers(subject: u64, version: u64, same_writer: bool) -> bool {
     subject == version && same_writer
 }

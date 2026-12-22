@@ -49,6 +49,7 @@ verus! {
     /// acknowledges the confirmed group ending at `through` under `group_epoch`. Only a step the seat serves under the
     /// writer's epoch, for a group of that epoch, at or past the end, moves it. [`ConfirmedNow::acknowledge`] takes exactly
     /// this step; link area `acknowledged_end` proves it equal to Lean `RTDB.System.SuccessorCut.ackMove`.
+    // lean-link: acknowledged_end = RTDB.System.SuccessorCut.ackMove
     pub(crate) open spec fn ack_move(epoch: u64, prior: u64, serving: Option<u64>, through: u64, group_epoch: u64) -> u64 {
         if serving == Some(epoch) && group_epoch == epoch && prior <= through { through } else { prior }
     }

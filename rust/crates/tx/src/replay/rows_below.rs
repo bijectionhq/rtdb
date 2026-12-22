@@ -12,6 +12,7 @@ use vstd::prelude::*;
 verus! {
 
 /// Of `rows` consecutive records from position `floor`, those below `base`.
+// lean-link: retained_rows = RTDB.Writer.RetainedRelease.Prefix.removed
 pub open spec fn removed(floor: u64, base: u64, rows: nat) -> int {
     if base <= floor { 0 } else if base - floor <= rows { base - floor } else { rows as int }
 }

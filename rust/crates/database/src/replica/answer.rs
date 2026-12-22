@@ -27,6 +27,7 @@ pub(super) enum Answer {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: replica_publication = RTDB.Read.ReadNode.answers
 pub open spec fn answers(loaded: bool, faulted: bool, lapsed: bool, applied: u64, required: u64) -> bool {
     loaded && !faulted && !lapsed && required <= applied
 }

@@ -22,6 +22,7 @@ use vstd::prelude::*;
 verus! {
 
 /// The step: the first boolean is taken; then EVERY keeps the conjunction and ANY the disjunction.
+// lean-link: junction
 pub open spec fn junction(previous: Option<bool>, value: bool, every: bool) -> bool {
     match previous {
         None => value,
@@ -36,6 +37,7 @@ pub open spec fn junction(previous: Option<bool>, value: bool, every: bool) -> b
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == junction(previous, value, every),
 ))]
+// lean-link: junction = RTDB.Query.Aggregates.junction
 pub fn joins(previous: Option<bool>, value: bool, every: bool) -> bool {
     match previous {
         None => value,

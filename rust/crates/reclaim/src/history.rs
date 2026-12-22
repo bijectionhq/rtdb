@@ -22,6 +22,7 @@ pub enum Refusal {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: reclaim_kernel = RTDB.Reclaim.belowHistoryFloor
 pub open spec fn history_floor_refuses(
     cut: u64, floor: u64, cap: Option<int>, floor_time: int,
 ) -> bool {

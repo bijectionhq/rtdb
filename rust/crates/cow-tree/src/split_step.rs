@@ -31,22 +31,26 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
     /// `ceil(count / max)`, and nothing for an empty bound.
+    // lean-link: cow_split = RTDB.Repr.CowSplit.ceilDiv
     pub open spec fn rounded_up(count: nat, max: nat) -> nat {
         if max == 0 { 0 } else { count / max + if count % max == 0 { 0nat } else { 1nat } }
     }
 
     /// The fewest pages of at most `max` items that hold `count` items, and at least one.
+    // lean-link: cow_split = RTDB.Repr.CowSplit.pageTotal
     pub open spec fn page_total(count: nat, max: nat) -> nat {
         if rounded_up(count, max) <= 1 { 1 } else { rounded_up(count, max) }
     }
 
     /// The most items a page takes when `count` items are spread evenly over `page_total(count, max)` pages.
+    // lean-link: cow_split = RTDB.Repr.CowSplit.splitWidth
     pub open spec fn split_width(count: nat, max: nat) -> nat {
         rounded_up(count, page_total(count, max))
     }
 
     /// The items page `page` takes when `count` items are cut evenly: one more than `count / pages` for the first
     /// `count % pages` pages.
+    // lean-link: cow_split = RTDB.Repr.CowSplit.balancedSize
     pub open spec fn balanced_size(count: nat, max: nat, page: nat) -> nat {
         count / page_total(count, max) + if page < count % page_total(count, max) { 1nat } else { 0nat }
     }

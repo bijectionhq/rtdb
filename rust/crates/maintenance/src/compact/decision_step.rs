@@ -25,6 +25,7 @@ pub enum Disposition {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    // lean-link: compaction_step = RTDB.Repr.keyFieldsBefore
     pub open spec fn precedes(
         left_iid: nat, left_system: int, left_ordinal: nat, left_valid: int,
         right_iid: nat, right_system: int, right_ordinal: nat, right_valid: int,
@@ -40,18 +41,22 @@ verus! {
             right.0 as nat, right.1 as int, right.2 as nat, right.3 as int)
     }
 
+    // lean-link: compaction_step = RTDB.Repr.Merge.markerWithinFloor
     pub open spec fn marker_may_elide(pos: nat, bound: nat) -> bool {
         pos <= bound
     }
 
+    // lean-link: compaction_step = RTDB.Repr.Prec.before
     pub open spec fn earlier(event_time: int, event_ordinal: nat, erase_time: int, erase_ordinal: nat) -> bool {
         event_time < erase_time || (event_time == erase_time && event_ordinal < erase_ordinal)
     }
 
+    // lean-link: compaction_step = RTDB.Repr.Exec.MergeStream.belowErasePosition
     pub open spec fn below_erase_position(position: nat, bound: nat) -> bool {
         position < bound
     }
 
+    // lean-link: compaction_step = RTDB.Repr.Merge.canReadCell
     pub open spec fn visible_cell(lower: int, upper: int, start: int, end: int) -> bool {
         lower < upper && start < end
     }

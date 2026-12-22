@@ -51,6 +51,7 @@ impl Reported {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if held < committed { Some(committed) } else { None },
 ))]
+// lean-link: watch_opening = RTDB.Read.WatchOpening.unreported
 pub(crate) fn unreported(held: u64, committed: u64) -> Option<u64> {
     if held < committed { Some(committed) } else { None }
 }

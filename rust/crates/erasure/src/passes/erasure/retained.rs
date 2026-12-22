@@ -23,6 +23,7 @@ pub(super) struct Root {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (match oldest { Some(first) => first < at, None => false }),
 ))]
+// lean-link: erase_review = RTDB.Erase.Images.Accepts
 fn retired_after(oldest: Option<u64>, at: u64) -> bool {
     match oldest { Some(first) => first < at, None => false }
 }

@@ -3,6 +3,7 @@ use vstd::prelude::*;
 
 verus! {
 
+// lean-link: apply_before_observe = RTDB.Core.Resolve.Pipeline.publish
 pub open spec fn may_observe<State, Error>(applied: Result<State, Error>) -> bool {
     match applied {
         Ok(_) => true,

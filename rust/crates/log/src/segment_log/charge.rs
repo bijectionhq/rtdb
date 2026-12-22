@@ -13,6 +13,7 @@ pub(super) const OPENED: &[u8; 12] = &[b'R', b'T', b'D', b'B', b'-', b'O', b'P',
 #[cfg(verus_keep_ghost)]
 verus! {
     /// The charge of a stored record of `len` bytes (Lean `Writer.RecordCharge.retained`; link area `record_charge`).
+    // lean-link: record_charge = RTDB.Writer.RecordCharge.retained
     pub open spec fn retained(len: nat) -> nat { if len == 0 { 1 } else { len } }
 }
 

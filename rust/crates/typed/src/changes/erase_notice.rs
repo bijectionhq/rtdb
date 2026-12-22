@@ -41,9 +41,11 @@ pub struct ErasedRow {
 verus! {
 
 /// The feed can show the reader the erase.
+// lean-link: erase_notice = RTDB.Read.EraseNotice.shows
 pub open spec fn shows(reads: bool, named: bool) -> bool { reads && named }
 
 /// The reader may hold a slice that the erase removed.
+// lean-link: erase_notice = RTDB.Read.EraseNotice.mayHold
 pub open spec fn may_hold(reads: bool, may_read: bool, starts_empty: bool) -> bool {
     (reads || may_read) && !starts_empty
 }

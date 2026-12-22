@@ -29,6 +29,7 @@ pub(super) enum PurgeStanding {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: source_region = RTDB.Erase.ReplacedRegion.purges
 pub open spec fn purges(settled_here: bool, region_outstanding: bool) -> bool {
     settled_here && !region_outstanding
 }

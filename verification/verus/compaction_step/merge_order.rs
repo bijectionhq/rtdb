@@ -15,6 +15,7 @@ verus! {
 
 /// `written` holds places of kept rows only, each at most once and in ascending order, where `kept` says of the rows from
 /// `place` on whether each is kept. `written` lists the rows in the order in which they were written, over every output.
+// lean-link: compaction_step = RTDB.Repr.Account.inMergeOrder
 pub open spec fn in_merge_order(written: Seq<u64>, kept: Seq<bool>, place: int) -> bool
     decreases kept.len(),
 {
@@ -28,6 +29,7 @@ pub open spec fn in_merge_order(written: Seq<u64>, kept: Seq<bool>, place: int) 
 }
 
 /// How many rows are kept.
+// lean-link: compaction_step = RTDB.Repr.Account.keptCount
 pub open spec fn kept_count(kept: Seq<bool>) -> int
     decreases kept.len(),
 {

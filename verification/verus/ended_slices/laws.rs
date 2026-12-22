@@ -9,6 +9,7 @@ verus! {
 pub open spec fn covered(lo: i64, hi: i64, at: int) -> bool { lo <= at < hi }
 
 /// The edit takes from the version the instants it covers, and no other. Link area `ended_slices` reads this in Lean.
+// lean-link: ended_slices = RTDB.Read.PairedEntries.Takes
 pub open spec fn takes(before: spec_fn(int) -> bool, after: spec_fn(int) -> bool, covers: spec_fn(int) -> bool) -> bool {
     forall|at: int| #[trigger] after(at) == (before(at) && !covers(at))
 }

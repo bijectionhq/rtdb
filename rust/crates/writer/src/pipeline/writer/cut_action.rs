@@ -24,6 +24,7 @@ use vstd::prelude::*;
 /// What the cut in flight is uploading.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: cut_action
 pub(super) enum CutPhase {
     Idle,
     Files,
@@ -33,6 +34,7 @@ pub(super) enum CutPhase {
 /// How a submission bears on a cut.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: cut_action
 pub(super) enum CutSubmissionKind {
     ShutdownOrMove,
     BarrierAfterCut,
@@ -44,6 +46,7 @@ pub(super) enum CutSubmissionKind {
 /// What the writer run does with a submission while a cut is in flight.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: cut_action
 pub(super) enum CutAction {
     AbortAndWithdrawWaiting,
     DrainBeforeDispatch,
@@ -53,6 +56,7 @@ pub(super) enum CutAction {
 /// A step of a cut's life.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: cut_action
 pub(super) enum CutEvent {
     /// A new cut begins uploading its files.
     Begin,
@@ -68,6 +72,7 @@ pub(super) enum CutEvent {
 verus! {
 
 /// The action for `kind` in `phase`.
+// lean-link: cut_action = RTDB.Writer.CutAdmission.classify
 pub open spec fn cut_action(kind: CutSubmissionKind, phase: CutPhase) -> CutAction {
     match kind {
         CutSubmissionKind::ShutdownOrMove => CutAction::AbortAndWithdrawWaiting,
@@ -92,6 +97,7 @@ pub proof fn checkpoint_sees_no_concurrent_change(kind: CutSubmissionKind, phase
 }
 
 /// The phase after `event` in `phase`, or `None` where the step is not one of a cut's.
+// lean-link: cut_action = RTDB.Writer.CutAdmission.next
 pub open spec fn cut_next(phase: CutPhase, event: CutEvent) -> Option<CutPhase> {
     match event {
         CutEvent::Begin => match phase {

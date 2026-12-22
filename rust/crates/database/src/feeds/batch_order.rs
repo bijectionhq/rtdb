@@ -21,6 +21,7 @@ pub(super) struct Span {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: batch_order = RTDB.Read.BatchOrder.covers
 pub open spec fn covers(from: i64, to: i64, at: i64) -> bool { from <= at && at < to }
 
 pub open spec fn superseded_by(later: Seq<Span>, at: i64) -> bool {

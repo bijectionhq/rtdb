@@ -17,6 +17,7 @@ use vstd::prelude::*;
 verus! {
 
 /// Both digests have 32 bytes, so where the first ends is known.
+// lean-link: decision_encoding = RTDB.Transaction.ReplyHashes.commitBytes
 pub open spec fn commit_layout(domain: Seq<u8>, header: Seq<u8>, leaf: Seq<u8>) -> Seq<u8> {
     domain + (header + leaf)
 }

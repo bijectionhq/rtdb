@@ -3,10 +3,12 @@ use vstd::prelude::*;
 
 verus! {
 
+// lean-link: interval_intersection = RTDB.Core.Span.inter
 pub open spec fn intersects(left_lo: int, left_hi: int, right_lo: int, right_hi: int) -> bool {
     left_lo < left_hi && right_lo < right_hi && left_lo < right_hi && right_lo < left_hi
 }
 
+// lean-link: interval_intersection = RTDB.Core.Temporal.project
 pub open spec fn project(
     valid_lo: int, valid_hi: int, system_lo: int, system_hi: int,
     query_vlo: int, query_vhi: int, query_slo: int, query_shi: int, clamp: bool,

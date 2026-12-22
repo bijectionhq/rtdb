@@ -11,6 +11,7 @@ use vstd::prelude::*;
 /// One step of the relief path.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: log_relief
 pub enum Relief {
     /// Upload and publish the pending cut.
     Publish,
@@ -28,6 +29,7 @@ pub enum Relief {
 
 /// What the decision reads, with every byte comparison made.
 #[derive(Clone, Copy)]
+// lean-link: log_relief
 pub struct LoadFacts {
     /// The active segment holds a record that is not upkeep.
     pub work: bool,
@@ -53,15 +55,19 @@ pub struct LoadFacts {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: log_relief
 pub open spec fn pressed(load: LoadFacts) -> bool { load.noted || load.crowded }
 
 /// The segment alone holds its share of the quota. A segment of upkeep never comes due, however small the quota, or each
 /// roll would call for the next.
+// lean-link: log_relief
 pub open spec fn due(load: LoadFacts) -> bool { load.work && load.full }
 
 /// Rolling early would release something. Full keepers are filled by many small logs, so there any work counts.
+// lean-link: log_relief
 pub open spec fn worth(load: LoadFacts) -> bool { load.work && (load.crowded || load.share) }
 
+// lean-link: log_relief = RTDB.Writer.LogRelief.relief
 pub open spec fn next_step(load: LoadFacts) -> Option<Relief> {
     if load.cut {
         if pressed(load) || due(load) || load.sealed { Some(Relief::Publish) } else { None }

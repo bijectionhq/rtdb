@@ -15,6 +15,7 @@ pub(crate) const DEFAULT_WINDOW_MICROS: u64 = 7 * 24 * 60 * 60 * 1_000_000;
 #[cfg(verus_keep_ghost)]
 verus! {
     /// The folded window, or `unset` while none is set (link area `readable_window`).
+    // lean-link: readable_window = RTDB.Core.FoldMetaLaws.readableWindow
     pub open spec fn readable(window: u64, unset: u64) -> u64 { if window == 0 { unset } else { window } }
 }
 

@@ -63,6 +63,7 @@ verus! {
 /// fits)` is [`Phase::put_back`] of the occupant taken at `epoch`, which puts it back (`fits`) or hands it back for
 /// withdrawal; `Ack(through, epoch)` is `append.rs` `acknowledge_publication` of a confirmed group ending at `through`
 /// under `epoch` on the writer the seat serves, whose epoch it reads through [`Phase::serving_epoch`].
+// lean-link: seat_machine
 pub enum SeatEvent {
     Occupy(u64),
     Withdraw,
@@ -82,6 +83,7 @@ pub(super) open spec fn seat_fresh() -> SeatModel {
 }
 
 /// The seat after one event.
+// lean-link: seat_machine = RTDB.System.SuccessorCut.Seat.step
 pub(super) open spec fn seat_step(s: SeatModel, ev: SeatEvent) -> SeatModel {
     let (marks, serving, held) = s;
     match ev {
@@ -104,6 +106,7 @@ pub(super) open spec fn seat_step(s: SeatModel, ev: SeatEvent) -> SeatModel {
 /// seen by the seat serving under its `serving` epoch; any other event a step under no epoch. Production's
 /// `Confirmed::acknowledge` moves the writer's end by `ack_move` of exactly this step (Lean `SeatEvent.ackStep`, link
 /// area `seat_machine`).
+// lean-link: seat_machine = RTDB.System.SuccessorCut.SeatEvent.ackStep
 pub open spec fn ack_step(s: SeatModel, ev: SeatEvent) -> (Option<u64>, (u64, u64)) {
     let (marks, serving, held) = s;
     match ev {

@@ -11,6 +11,7 @@ use vstd::prelude::*;
 /// The state of a database head.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: seat_ownership
 pub enum Stage {
     Hot,
     Cold,
@@ -20,6 +21,7 @@ pub enum Stage {
 /// Where a head leaves an act of one node.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: seat_ownership
 pub enum Stand {
     /// Another pool holds the head.
     Elsewhere,
@@ -41,6 +43,7 @@ pub enum Stand {
         }
     },
 ))]
+// lean-link: seat_ownership = RTDB.System.Multi.Succession.stand
 pub fn stand(in_pool: bool, stage: Stage, mine: bool) -> Stand {
     if !in_pool {
         return Stand::Elsewhere;
@@ -55,6 +58,7 @@ pub fn stand(in_pool: bool, stage: Stage, mine: bool) -> Stand {
 /// How an `End` may be sealed over a head.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: seat_ownership
 pub enum EndRoute {
     /// Over the parked root.
     Parked,
@@ -75,6 +79,7 @@ pub enum EndRoute {
         Stage::Hot => if quarantined { EndRoute::Disputed } else if last { EndRoute::LastHot } else { EndRoute::Refused },
     },
 ))]
+// lean-link: seat_ownership = RTDB.System.Multi.Succession.endRoute
 pub fn end_route(stage: Stage, quarantined: bool, last: bool) -> EndRoute {
     match stage {
         Stage::Cold => EndRoute::Parked,
@@ -97,6 +102,7 @@ pub fn end_route(stage: Stage, quarantined: bool, last: bool) -> EndRoute {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (quarantined && placed_elsewhere && !routed),
 ))]
+// lean-link: seat_ownership = RTDB.System.Multi.Succession.endsUnplaced
 pub fn ends_unplaced(quarantined: bool, placed_elsewhere: bool, routed: bool) -> bool {
     quarantined && placed_elsewhere && !routed
 }
@@ -111,6 +117,7 @@ pub fn ends_unplaced(quarantined: bool, placed_elsewhere: bool, routed: bool) ->
         Stage::End => false,
     },
 ))]
+// lean-link: seat_ownership = RTDB.System.Multi.Succession.lossCanLand
 pub fn loss_can_land(stage: Stage, version: u64, seals_at: Option<u64>) -> bool {
     match stage {
         Stage::Hot => match seals_at {
@@ -124,6 +131,7 @@ pub fn loss_can_land(stage: Stage, version: u64, seals_at: Option<u64>) -> bool 
 /// What the record of an operator's retry key says to one call that declares a loss under it.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: seat_ownership
 pub enum LossRecord {
     Absent,
     /// The key belongs to another statement.
@@ -137,6 +145,7 @@ pub enum LossRecord {
 /// What a call knows of the lost database's head.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: seat_ownership
 pub enum LostHead {
     /// The control process has not asked. The node that runs the act reads it.
     Unread,
@@ -151,6 +160,7 @@ pub enum LostHead {
 /// The one next step of a call that declares a loss.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: seat_ownership
 pub enum LossCall {
     /// Record a plan with a fresh successor, create-only, and judge again.
     Record,
@@ -184,6 +194,7 @@ pub enum LossCall {
         },
     },
 ))]
+// lean-link: seat_ownership = RTDB.System.Multi.Succession.lossCall
 pub fn loss_call(record: LossRecord, head: LostHead) -> LossCall {
     match record {
         LossRecord::Absent => LossCall::Record,
@@ -213,6 +224,7 @@ pub fn loss_call(record: LossRecord, head: LostHead) -> LossCall {
 /// What a declared loss does with a head.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: seat_ownership
 pub enum LossRoute {
     /// The evidence covers the hot segment.
     Declare,
@@ -234,6 +246,7 @@ pub enum LossRoute {
         Stage::End => if declared { LossRoute::Declared } else { LossRoute::NotHot },
     },
 ))]
+// lean-link: seat_ownership = RTDB.System.Multi.Succession.lossRoute
 pub fn loss_route(stage: Stage, covered: bool, onward: bool, declared: bool) -> LossRoute {
     match stage {
         Stage::Hot => {
@@ -257,6 +270,7 @@ pub fn loss_route(stage: Stage, covered: bool, onward: bool, declared: bool) -> 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (4 * wait_us <= call_us),
 ))]
+// lean-link: seat_ownership = RTDB.System.Multi.Succession.lossWaitsFit
 pub const fn loss_waits_fit(wait_us: u64, call_us: u64) -> bool {
     wait_us <= call_us / 4
 }
@@ -264,6 +278,7 @@ pub const fn loss_waits_fit(wait_us: u64, call_us: u64) -> bool {
 /// How far the question to the ranked successor has come, for a writer whose node cannot use its segment keys.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: seat_ownership
 pub enum KeyQuestion {
     /// No question is open. The last one began `since_us` ago, or there was none.
     Idle { since_us: Option<u64> },
@@ -274,6 +289,7 @@ pub enum KeyQuestion {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: seat_ownership
 pub enum KeyAct {
     /// The writer stays, and nothing is asked.
     Keep,
@@ -302,6 +318,7 @@ pub enum KeyAct {
         },
     },
 ))]
+// lean-link: seat_ownership = RTDB.System.Multi.Succession.keyAct
 pub fn key_act(unread_us: Option<u64>, question: KeyQuestion, wait_us: u64, good_us: u64) -> KeyAct {
     match unread_us {
         None => KeyAct::Keep,
@@ -321,6 +338,7 @@ pub fn key_act(unread_us: Option<u64>, question: KeyQuestion, wait_us: u64, good
 /// How far a pool move whose control the head selects has come.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: seat_ownership
 pub enum MoveStep {
     /// The source cut is selected and the destination has not sealed.
     Fenced,
@@ -335,6 +353,7 @@ pub enum MoveStep {
         else if destination && last_seal == cut + 1 { Some(MoveStep::Adopted) }
         else { None },
 ))]
+// lean-link: seat_ownership = RTDB.System.Multi.Succession.moveStep
 pub fn move_step(source: bool, destination: bool, version: u64, last_seal: u64, cut: u64) -> Option<MoveStep> {
     if source && version == cut {
         Some(MoveStep::Fenced)
@@ -348,6 +367,7 @@ pub fn move_step(source: bool, destination: bool, version: u64, last_seal: u64, 
 /// What a desk may do with an admitted move whose source act failed.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: seat_ownership
 pub enum MoveRefusal {
     /// No fence of this move can take the head any more, so the desk may record the refusal and release the route.
     Refused,
@@ -361,6 +381,7 @@ pub enum MoveRefusal {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if ended || retired { MoveRefusal::Refused } else if quarantined { MoveRefusal::Retire } else { MoveRefusal::Stands },
 ))]
+// lean-link: seat_ownership = RTDB.System.Multi.Succession.moveRefusal
 pub fn move_refusal(ended: bool, retired: bool, quarantined: bool) -> MoveRefusal {
     if ended || retired {
         MoveRefusal::Refused
@@ -374,6 +395,7 @@ pub fn move_refusal(ended: bool, retired: bool, quarantined: bool) -> MoveRefusa
 /// What the head read after a destination's seal says of the seal at the version right after the cut.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: seat_ownership
 pub enum Landing {
     /// A seal into this pool stands there. `selected` says that the head still selects this move's control, and
     /// `exact` that nothing was written over the head since that seal.
@@ -386,6 +408,7 @@ pub enum Landing {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: seat_ownership
 pub enum Adoption {
     Adopted,
     /// This move did not land.
@@ -402,6 +425,7 @@ pub enum Adoption {
         Landing::Unclear => Adoption::Unsettled,
     },
 ))]
+// lean-link: seat_ownership = RTDB.System.Multi.Succession.adoption
 pub fn adoption(landing: Landing, committed: bool) -> Adoption {
     match landing {
         Landing::Seal { selected, exact } => {

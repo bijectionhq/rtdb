@@ -20,11 +20,13 @@ use vstd::prelude::*;
 verus! {
 
 /// The hashed input. A principal has 32 bytes, so where it ends is known.
+// lean-link: decision_encoding = RTDB.Transaction.ReplyHashes.receiptBytes
 pub open spec fn receipt_layout(domain: Seq<u8>, principal: Seq<u8>, key: Seq<u8>) -> Seq<u8> {
     domain + (principal + (seq![0u8] + key))
 }
 
 /// What a derived key keeps of the original: the tagged horizon of a bounded key, the tag of a perpetual one.
+// lean-link: decision_encoding = RTDB.Transaction.ReplyHashes.lead
 pub open spec fn lead(key: Seq<u8>) -> Seq<u8> {
     if key.len() >= 8 && key[0] >= 128u8 { key.take(8) } else { seq![0u8] }
 }

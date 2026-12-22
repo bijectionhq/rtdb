@@ -40,6 +40,7 @@ pub open spec fn size(x: int) -> int {
 
 /// `quotient` truncates `dividend / divisor`: the remainder it leaves has the dividend's sign, or is zero, and is
 /// smaller than the divisor in size. Lean `RTDB.Query.Arithmetic.truncates` (link area `division`).
+// lean-link: division = RTDB.Query.Arithmetic.truncates
 pub open spec fn truncates(dividend: int, divisor: int, quotient: int) -> bool {
     divisor != 0
         && (0 <= dividend ==> 0 <= dividend - divisor * quotient)

@@ -15,12 +15,14 @@ pub(super) struct Announcement<T> {
     pub(super) root: T,
 }
 
+// lean-link: checkpoint_readback
 pub(super) struct Image<T> {
     pub(super) anchor: u64,
     pub(super) before_publish: bool,
     pub(super) root: T,
 }
 
+// lean-link: checkpoint_readback
 pub(super) enum Scan<T> {
     Empty,
     Gap(Option<T>),
@@ -63,6 +65,7 @@ pub(super) enum Extent {
         }
     },
 ))]
+// lean-link: checkpoint_readback = RTDB.Recovery.Tail.extent
 pub(super) fn extent(predecessor: u64, target: u64, count: u64, extension: Option<u64>) -> Extent {
     let Some(last) = predecessor.checked_add(count) else { return Extent::Gap; };
     let Some(needed) = target.checked_sub(predecessor) else { return Extent::Gap; };
@@ -118,6 +121,7 @@ pub(super) fn clip<T>(frames: &mut Vec<T>, predecessor: u64, target: u64, extens
         Some(publication) => publication <= applied,
     }),
 ))]
+// lean-link: checkpoint_readback = RTDB.Recovery.Tail.resumable
 pub(super) fn resumable(applied: u64, at: u64, target: u64, anchor: Option<u64>) -> bool {
     if at > target || replay_order::following(applied) != Some(at) { return false; }
     match anchor {
@@ -140,6 +144,7 @@ pub(super) fn resumable(applied: u64, at: u64, target: u64, anchor: Option<u64>)
         Placement::Later(if target < announced { through } else { announced }, target < announced)
     },
 ))]
+// lean-link: checkpoint_readback = RTDB.Recovery.Cover.Opening.place
 pub(super) fn placement(predecessor: u64, target: u64, through: u64, announced: u64) -> Placement {
     if through > target {
         return Placement::Skip;
@@ -356,6 +361,7 @@ where
 
 /// Why an opening refuses its prepared scan: the selected image's admission basis lies below the retained log, or the
 /// retained frames do not reach the target.
+// lean-link: checkpoint_readback
 pub(super) enum Refused {
     NoBasis,
     Unavailable,
@@ -363,6 +369,7 @@ pub(super) enum Refused {
 
 /// What the asynchronous open installs from a prepared scan: the image to read, the admission basis of a later
 /// image, and whether replay stops at an unsupported frame still owed.
+// lean-link: checkpoint_readback
 pub(super) struct Opened<T> {
     pub(super) image: Option<Image<T>>,
     pub(super) basis: Option<T>,
@@ -391,6 +398,7 @@ pub(super) struct Opened<T> {
         },
     },
 ))]
+// lean-link: checkpoint_readback = RTDB.Recovery.CheckpointReadback.opening
 pub(super) fn opening<T>(scan: Scan<T>, extent: Extent) -> Result<Opened<T>, Refused> {
     let (image, basis) = match scan {
         Scan::Gap(_) => return Err(Refused::NoBasis),

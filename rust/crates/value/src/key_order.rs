@@ -15,6 +15,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: key_order
 pub open spec fn rank_order(left: u8, right: u8) -> Option<Order> {
     if left < right {
         Some(Order::Less)
@@ -25,6 +26,7 @@ pub open spec fn rank_order(left: u8, right: u8) -> Option<Order> {
     }
 }
 
+// lean-link: key_order
 pub open spec fn absence_order(nulls_first: bool, left_absent: bool, right_absent: bool) -> Option<Order> {
     if left_absent {
         if right_absent {
@@ -41,6 +43,7 @@ pub open spec fn absence_order(nulls_first: bool, left_absent: bool, right_absen
     }
 }
 
+// lean-link: key_order
 pub open spec fn reversed(order: Order) -> Order {
     match order {
         Order::Less => Order::Greater,
@@ -49,6 +52,7 @@ pub open spec fn reversed(order: Order) -> Order {
     }
 }
 
+// lean-link: key_order
 pub open spec fn directed_order(descending: bool, order: Order) -> Order {
     if descending { reversed(order) } else { order }
 }
@@ -59,6 +63,7 @@ pub open spec fn directed_order(descending: bool, order: Order) -> Order {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == rank_order(left, right),
 ))]
+// lean-link: key_order = RTDB.Query.Relational.byRank
 pub fn by_rank(left: u8, right: u8) -> Option<Order> {
     if left < right {
         Some(Order::Less)
@@ -73,6 +78,7 @@ pub fn by_rank(left: u8, right: u8) -> Option<Order> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == absence_order(nulls_first, left_absent, right_absent),
 ))]
+// lean-link: key_order = RTDB.Query.Relational.byAbsence
 pub fn by_absence(nulls_first: bool, left_absent: bool, right_absent: bool) -> Option<Order> {
     match (left_absent, right_absent) {
         (true, true) => Some(Order::Equal),
@@ -86,6 +92,7 @@ pub fn by_absence(nulls_first: bool, left_absent: bool, right_absent: bool) -> O
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == directed_order(descending, order),
 ))]
+// lean-link: key_order = RTDB.Query.Relational.directed
 pub fn directed(descending: bool, order: Order) -> Order {
     if !descending {
         return order;

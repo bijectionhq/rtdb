@@ -13,6 +13,7 @@ use vstd::prelude::*;
 verus! {
 
 /// Lean `RTDB.Transaction.ReplyHashes.messageBytes`.
+// lean-link: decision_encoding = RTDB.Transaction.ReplyHashes.messageBytes
 pub open spec fn message_layout(domain: Seq<u8>, message: Seq<u8>) -> Seq<u8> { domain + message }
 
 } // verus!

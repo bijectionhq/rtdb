@@ -38,6 +38,7 @@ pub(crate) open spec fn stored_runs<N>(path: Seq<u8>, contents: SplitContents<N>
     }
 }
 
+// lean-link: iid_partition = RTDB.Repr.Layout.WirePaths.boundedEncodedPath
 pub(crate) open spec fn valid_path(path: Seq<u8>) -> bool {
     path.len() <= 64 && forall |i: int| 0 <= i < path.len() ==> #[trigger] path[i] < 4
 }

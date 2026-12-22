@@ -16,16 +16,19 @@ use vstd::prelude::*;
 verus! {
 
 /// The period `[lower, upper)` holds the instant `point`. Lean `RTDB.Core.Span.mem`.
+// lean-link: period_relation = RTDB.Core.Span.mem
 pub open spec fn holds(lower: int, upper: int, point: int) -> bool {
     lower <= point && point < upper
 }
 
 /// The period `[outer_lower, outer_upper)` covers `[inner_lower, inner_upper)`. Lean `RTDB.Query.Periods.covers`.
+// lean-link: period_relation = RTDB.Query.Periods.covers
 pub open spec fn covers(outer_lower: int, outer_upper: int, inner_lower: int, inner_upper: int) -> bool {
     outer_lower <= inner_lower && inner_upper <= outer_upper
 }
 
 /// The period `[lower, upper)` holds an instant. Lean `RTDB.Core.Span.nonempty`.
+// lean-link: period_relation = RTDB.Core.Span.nonempty
 pub open spec fn spans(lower: int, upper: int) -> bool {
     lower < upper
 }

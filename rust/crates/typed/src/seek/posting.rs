@@ -53,6 +53,7 @@ impl<Table> Entry<Table> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: change_posting = RTDB.Core.ChangePosting.stamp
 pub open spec fn position_spec(position: nat) -> Seq<u8> {
     seq![
         (position / 72057594037927936) as u8, (position / 281474976710656) as u8,
@@ -62,11 +63,13 @@ pub open spec fn position_spec(position: nat) -> Seq<u8> {
     ]
 }
 
+// lean-link: change_posting = RTDB.Core.ChangePosting.key
 pub open spec fn changes_key_spec(place: Seq<u8>, position: u64, id: Seq<u8>) -> Seq<u8> {
     ordered_spec(place) + position_spec(position as nat) + id
 }
 
 /// What the final mandatory entry publishes. The caller chooses the changes index.
+// lean-link: change_posting = RTDB.Core.ChangePosting.published
 pub open spec fn published_spec<Table>(
     changes: Table, place: Seq<u8>, position: u64, id: Seq<u8>, storage_key: Seq<u8>,
     index: Table, key: Seq<u8>, row: Seq<u8>, at_place: Seq<u8>,

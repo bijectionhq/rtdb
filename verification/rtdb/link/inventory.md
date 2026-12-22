@@ -7,7 +7,7 @@ The emitter, its mappings and the adequacy of the projections are trusted parts 
 
 Feasibility is assessed at the boundary's proposed spec signature.
 `Ready` means the signature can fit after the listed mappings, `Project` needs a separately checked finite representation or a result contract, and `Differential` needs an executable comparison.
-Only the entries in `specs.json` are linked today.
+Only the definitions with a `lean-link` marker, and the Logkeeper entries in `specs.json`, are linked today.
 Area owners can register additional links as the source definitions and projections land.
 
 | Verus area | Lean reference and spec surface | Emitter fit and mappings | Foreign contracts or differential |

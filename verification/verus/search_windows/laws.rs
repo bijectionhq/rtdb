@@ -3,6 +3,7 @@ use vstd::prelude::*;
 
 verus! {
 
+// lean-link: search_windows = RTDB.Query.SearchWindows.scansDocument
 pub open spec fn scans_document(start: u32, end: u32, doc: u32) -> bool {
     start <= doc && doc < end
 }

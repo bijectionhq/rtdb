@@ -21,11 +21,13 @@ use vstd::prelude::*;
 verus! {
 
 /// An integer measure's value: NULL with no net contributor, else the exact sum.
+// lean-link: sum_total = RTDB.Query.Aggregates.measured
 pub open spec fn measured(contributors: int, sum: int) -> Option<int> {
     if contributors == 0 { None } else { Some(sum) }
 }
 
 /// An exact sum fits the result range `[low, high]`.
+// lean-link: sum_total = RTDB.Query.Aggregates.fits
 pub open spec fn fits(sum: int, low: int, high: int) -> bool {
     low <= sum && sum <= high
 }

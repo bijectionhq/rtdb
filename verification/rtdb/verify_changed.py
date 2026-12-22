@@ -11,7 +11,6 @@ of verification/cases and no shell gate.
 """
 
 import argparse
-import json
 import os
 from pathlib import Path
 import re
@@ -23,6 +22,8 @@ from proof_cache import affected_lean_sources, cached_lean_build, lean_closure
 from run_area import affected_areas, manifests
 
 LINK = HERE / "link"
+sys.path.append(str(LINK))
+from registry import load_specs  # noqa: E402  (the Link registry)
 LEAN_PINS = {f"verification/rtdb/{name}" for name in ("lean-toolchain", "lakefile.lean", "lake-manifest.json")}
 # Code that runs proofs and judges them, with the self-test that covers it.
 RUNNERS = {
@@ -50,11 +51,11 @@ def lean_modules(changed):
 
 
 def link_areas(changed):
-    specs = json.loads((LINK / "specs.json").read_text())
+    specs = load_specs()
     # A change here can move the translation or the packages of any area.
     shared = {*LEAN_PINS, "Cargo.lock", *(
         path.relative_to(ROOT).as_posix()
-        for path in (LINK / "Bridge.lean", LINK / "mappings.py", LINK / "specs.json", *(LINK / "vendor").glob("*.py"))
+        for path in (LINK / "Bridge.lean", LINK / "mappings.py", LINK / "registry.py", LINK / "specs.json", *(LINK / "vendor").glob("*.py"))
     )}
     if changed & shared:
         return sorted(specs)

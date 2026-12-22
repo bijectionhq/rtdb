@@ -1,6 +1,6 @@
 # Fold link names
 
-The portable runner derives Lean theorem names by prefixing each function key in the fold section of [specs.json](../../specs.json) with `link_`.
+The portable runner derives Lean theorem names by prefixing the name of each function marked `lean-link: fold` with `link_`.
 The area links intake ordering from `rtdb-fold-core` and the SHARD-v1 acknowledgement and readiness models kept beside the Verus harness in `verification/verus/fold/`.
 Neither model has a production caller; whoever wires one moves it back into the owning crate with its coordinates typed.
 

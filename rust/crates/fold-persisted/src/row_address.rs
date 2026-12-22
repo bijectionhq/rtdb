@@ -10,6 +10,7 @@ verus! {
 
     pub(crate) type ChunkLength<T> = spec_fn(T) -> nat;
 
+    // lean-link: live_row_address = RTDB.Repr.Layout.LiveRowAddress.startsAreOrdered
     pub(crate) open spec fn ordered_starts<T>(chunks: Seq<(u32, T)>) -> bool {
         forall |i: int, j: int| 0 <= i < j < chunks.len() ==>
             (#[trigger] chunks[i]).0 <= (#[trigger] chunks[j]).0

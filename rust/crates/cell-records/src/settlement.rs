@@ -13,6 +13,7 @@ use vstd::prelude::*;
 /// The installation record of a fence identity.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: control_settlement
 pub enum Installation {
     Unrecorded,
     /// An installer proposed a first lineage. `own` says that it is the asking ledger's.
@@ -22,6 +23,7 @@ pub enum Installation {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: control_settlement
 pub enum InstallStep {
     /// Read the registered lineage. If its object is lost, the read refuses.
     Answer,
@@ -42,6 +44,7 @@ pub enum InstallStep {
             if registered { InstallStep::Settle } else if own { InstallStep::Create } else { InstallStep::Propose },
     },
 ))]
+// lean-link: control_settlement = RTDB.Cell.Settlement.installStep
 pub fn install_step(held: Installation, registered: bool) -> InstallStep {
     match held {
         Installation::Installed => InstallStep::Answer,
@@ -63,6 +66,7 @@ pub fn install_step(held: Installation, registered: bool) -> InstallStep {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (signed == current),
 ))]
+// lean-link: control_settlement = RTDB.Cell.Settlement.entrySettles
 pub fn entry_settles(signed: u64, current: u64) -> bool {
     signed == current
 }

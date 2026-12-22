@@ -23,6 +23,7 @@ use vstd::prelude::*;
 /// A place that has values, or a key that opens them, for a bounded time.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: plaintext_hold
 pub enum PlaintextPlace {
     /// A page keyring, and the opened units and sections that live under its lease.
     LeasedUnit,
@@ -42,6 +43,7 @@ pub enum PlaintextPlace {
 verus! {
 
 /// Each owner's period, the waits beside it, and the rate of the slowest clock admitted.
+// lean-link: plaintext_hold = RTDB.Erase.PlaintextPlaces.seconds
 pub open spec fn hold_seconds(place: PlaintextPlace) -> nat {
     match place {
         PlaintextPlace::LeasedUnit => 36,
@@ -54,6 +56,7 @@ pub open spec fn hold_seconds(place: PlaintextPlace) -> nat {
 }
 
 /// Whether an owner may keep its rows at this age of the last read that could have shown it an erase.
+// lean-link: plaintext_hold = RTDB.Erase.PlaintextPlaces.stillHeld
 pub open spec fn still_held_spec(age_us: nat, hold_us: nat) -> bool {
     age_us < hold_us
 }

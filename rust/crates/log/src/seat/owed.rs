@@ -85,6 +85,7 @@ pub(super) open spec fn settled(owed: Owed, end: u64) -> Owed { (higher(owed.0, 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (!unsettled && sending == 0 && stored <= head),
 ))]
+// lean-link: receipt_evidence = RTDB.System.Multi.SuccessionTokens.owesNone
 fn owes_none(stored: u64, sending: u64, unsettled: bool, head: u64) -> bool {
     !unsettled && sending == 0 && stored <= head
 }

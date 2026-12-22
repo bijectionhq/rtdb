@@ -59,6 +59,7 @@ ensures declined_row(allowed, Seq::empty(), reader, error),
 
 broadcast use {vstd::seq_lib::group_seq_properties, vstd::multiset::group_multiset_properties};
 
+// lean-link: trie_leaf_merge = RTDB.Repr.Layout.LeafRuns.ordered
 pub(crate) open spec fn ordered(rows: Seq<u32>, rank: spec_fn(u32) -> int) -> bool {
     forall |i: int, j: int| 0 <= i < j < rows.len() ==> rank(#[trigger] rows[i]) <= rank(#[trigger] rows[j])
 }

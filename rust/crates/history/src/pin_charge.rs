@@ -10,18 +10,22 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: pin_charge = RTDB.Core.PinCharge.charged
 pub open spec fn charged_spec(live: bool, placement: bool, releases: bool) -> bool {
     live && !(placement && releases)
 }
 
+// lean-link: pin_charge = RTDB.Core.PinCharge.countStep
 pub open spec fn count_step_spec(count: usize, selected: bool, charged: bool) -> int {
     count as int + if selected && charged { 1int } else { 0int }
 }
 
+// lean-link: pin_charge = RTDB.Core.PinCharge.surviving
 pub open spec fn surviving_spec(placements: usize, releases: usize) -> usize {
     if placements > releases { placements } else { releases }
 }
 
+// lean-link: pin_charge = RTDB.Core.PinCharge.defaultSlots
 pub open spec fn default_slots_spec(durable: bool) -> usize {
     if durable { 192 } else { 64 }
 }

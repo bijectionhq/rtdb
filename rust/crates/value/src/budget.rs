@@ -34,6 +34,7 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: pin_charge = Logkeeper.Budget.slots
 pub open spec fn count_admits_one_spec(held: usize, limit: usize) -> bool {
     held as int + 1 <= limit as int
 }

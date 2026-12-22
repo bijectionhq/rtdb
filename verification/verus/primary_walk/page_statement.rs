@@ -9,11 +9,13 @@ use vstd::prelude::*;
 verus! {
 
 /// Every key the page reports is one the read selects.
+// lean-link: served_page = RTDB.Read.PageLaws.ReportsOnly
 pub open spec fn reports_only(selected: spec_fn(Seq<u8>) -> bool, reported: spec_fn(Seq<u8>) -> bool) -> bool {
     forall|key: Seq<u8>| #[trigger] reported(key) ==> selected(key)
 }
 
 /// The page reports every key it selects that a layer of the store holds.
+// lean-link: served_page = RTDB.Read.PageLaws.ReportsEvery
 pub open spec fn reports_every(
     selected: spec_fn(Seq<u8>) -> bool, stored: spec_fn(Seq<u8>) -> bool, reported: spec_fn(Seq<u8>) -> bool,
 ) -> bool {
@@ -21,16 +23,19 @@ pub open spec fn reports_every(
 }
 
 /// A layer holds every key written at a position up to the cut.
+// lean-link: served_page = RTDB.Read.PageLaws.StoresEvery
 pub open spec fn stores_every(written: spec_fn(Seq<u8>, nat) -> bool, stored: spec_fn(Seq<u8>) -> bool, cut: u64) -> bool {
     forall|key: Seq<u8>, position: nat| #[trigger] written(key, position) && position <= cut ==> stored(key)
 }
 
 /// A version is its valid time `[0, 1)`, whether it erases the row, and its commit position.
+// lean-link: served_page = RTDB.Read.PageLaws.Defines
 pub open spec fn defined_by(version: (i64, i64, bool, u64), at: int) -> bool {
     version.2 || (version.0 <= at && at < version.1)
 }
 
 /// Of the versions the cut admits, newest first, the one at `index` is the newest that defines the instant.
+// lean-link: served_page = RTDB.Read.PageLaws.Newest
 pub open spec fn newest(versions: Seq<(i64, i64, bool, u64)>, cut: u64, index: int, at: int) -> bool {
     &&& 0 <= index && index < versions.len()
     &&& versions[index].3 <= cut
@@ -40,6 +45,7 @@ pub open spec fn newest(versions: Seq<(i64, i64, bool, u64)>, cut: u64, index: i
 }
 
 /// The reader keeps the newest version of every instant from `from` until `to`.
+// lean-link: served_page = RTDB.Read.PageLaws.KeepsNewest
 pub open spec fn keeps_newest(
     versions: Seq<(i64, i64, bool, u64)>, cut: u64, kept: spec_fn(int) -> bool, from: int, to: int,
 ) -> bool {

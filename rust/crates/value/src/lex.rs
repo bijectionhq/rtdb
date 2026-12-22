@@ -85,6 +85,7 @@ pub proof fn order(a: Seq<u8>, b: Seq<u8>)
 /// The byte order read one byte at a time: Lean `RTDB.Query.Relational.bytesBefore` (link area `lex_order`).
 /// `before_is_precedes` proves it is `before`, so the order that `compare` and every comparator proved against
 /// `before` decide is the Lean one.
+// lean-link: lex_order = RTDB.Query.Relational.bytesBefore
 pub open spec fn precedes(a: Seq<u8>, b: Seq<u8>) -> bool
     decreases a.len(),
 {

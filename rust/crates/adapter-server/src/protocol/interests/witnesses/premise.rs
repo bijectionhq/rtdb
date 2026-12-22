@@ -13,6 +13,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: witness_selection = RTDB.Read.Changes.judgmentStamp
 pub open spec fn deadline_selected_spec(ordered: i64, lower: Option<i64>, premise: i64) -> bool {
     match lower {
         Some(lo) => premise <= ordered || premise <= lo,
@@ -20,6 +21,7 @@ pub open spec fn deadline_selected_spec(ordered: i64, lower: Option<i64>, premis
     }
 }
 
+// lean-link: witness_selection = Logkeeper.WitnessedTime.Witness.passed
 pub open spec fn premise_selected_spec(lower: Option<i64>, premise: i64) -> bool {
     match lower {
         Some(lo) => premise <= lo,

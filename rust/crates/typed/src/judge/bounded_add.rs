@@ -5,6 +5,7 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    // lean-link: sql_resolution_candidate = RTDB.Core.Resolve.BoundedAdd.apply
     pub open spec fn counter_sum_is_bounded(current: i64, delta: i64, minimum: i64, maximum: i64) -> bool {
         let sum = current as int + delta as int;
         minimum as int <= sum && sum <= maximum as int

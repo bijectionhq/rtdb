@@ -27,20 +27,25 @@ pub enum Loss {
 verus! {
 
 /// A register that a linked child or a fold's ancestor proves was written, and that is not there.
+// lean-link: lineage_chain = RTDB.System.Compose.LineageChain.isMissing
 pub open spec fn missing(needed: bool, present: bool) -> bool { needed && !present }
 
 /// A database that another one of this storage domain bore: its fold records an ancestor, or it succeeds a loss that was
 /// not declared `abroad`.
+// lean-link: lineage_chain = RTDB.System.Compose.LineageChain.bornHere
 pub open spec fn born_here(ancestors: bool, succeeds: bool, abroad: bool) -> bool { ancestors || (succeeds && !abroad) }
 
 /// The register of a database that another one leads to has to record its birth, unless its birth record says that it
 /// founded its family, or came with it from another Cell and has no ancestor.
+// lean-link: lineage_chain = RTDB.System.Compose.LineageChain.bornAbove
 pub open spec fn born_above(ancestors: bool, founded: bool, abroad: bool) -> bool { born_here(ancestors, !founded, abroad) }
 
 /// The successor's own register joins it to the lost database.
+// lean-link: lineage_chain = RTDB.System.Compose.LineageChain.joinsBy
 pub open spec fn joins(spent: bool, recorded: bool) -> bool { recorded && !spent }
 
 /// The listing names a living successor that records no such birth.
+// lean-link: lineage_chain = RTDB.System.Compose.LineageChain.isBroken
 pub open spec fn broken(listed: bool, spent: bool, recorded: bool) -> bool { listed && !spent && !recorded }
 
 /// `id` is the database or in its chain.

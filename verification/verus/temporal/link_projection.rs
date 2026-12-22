@@ -3,10 +3,12 @@ use vstd::prelude::*;
 
 verus! {
 
+// lean-link: temporal = RTDB.Core.Temporal.EventAdmission.admitEvent
 pub open spec fn admits_event(time: int, erase: bool, cut: int, seen: int, cap: int, masked: bool) -> bool {
     time <= seen && !masked && (erase || (time <= cut && time < cap))
 }
 
+// lean-link: temporal = RTDB.Core.Temporal.EventAdmission.admitEvent
 pub open spec fn admission(time: int, erase: bool, cut: int, seen: int, cap: int, masked: bool) -> int {
     if time > seen || masked { 0 }
     else if erase { 1 }
@@ -14,25 +16,30 @@ pub open spec fn admission(time: int, erase: bool, cut: int, seen: int, cap: int
     else { 1 }
 }
 
+// lean-link: temporal = RTDB.Core.Temporal.query_clock
 pub open spec fn query_clock(observed: int, cut: int) -> int {
     if cut <= observed { observed } else { cut }
 }
 
+// lean-link: temporal = RTDB.Repr.Temporal.extendBound
 pub open spec fn recency_bound_step(previous: int, valid_from: int, valid_to: int, system_to: int) -> (int, bool) {
     let last = if valid_to < system_to { valid_to } else { system_to };
     let best = if previous > last { previous } else { last };
     (best, best >= valid_from)
 }
 
+// lean-link: temporal = RTDB.Core.Coord.Lt
 pub open spec fn step(time: int, ordinal: nat, previous: int, previous_ordinal: nat) -> bool {
     time < previous || (time == previous && ordinal < previous_ordinal)
 }
 
+// lean-link: temporal = RTDB.Core.Temporal.systemWindowCap
 pub open spec fn window(cut: int, lo: int, hi: int) -> int {
     if lo < hi && cut < lo { cut + 1 }
     else if cut + 1 < hi { cut + 1 } else { hi }
 }
 
+// lean-link: temporal = RTDB.Core.Temporal.EventAdmission.admitGenesis
 pub open spec fn genesis_admits(time: int, erase: bool, observed: bool, head: int) -> bool {
     erase && observed && time <= head
 }
@@ -79,6 +86,7 @@ pub fn window_cap_projects_to_the_link(cut: i64, cutoff: i64, lo: i64, hi: i64)
     assert(observed.1 as int == window(cut as int, lo as int, hi as int));
 }
 
+// lean-link: temporal = RTDB.Repr.Temporal.clipUncovered
 pub open spec fn point_cell_clip(
     point: int, cell_lo: int, cell_hi: int, span_lo: int, span_hi: int,
 ) -> (int, int) {
@@ -89,6 +97,7 @@ pub open spec fn point_cell_clip(
     }
 }
 
+// lean-link: temporal = RTDB.Repr.Temporal.joinConnected
 pub open spec fn join_coverage(left_lo: int, left_hi: int, right_lo: int, right_hi: int) -> (int, int) {
     (if left_lo < right_lo { left_lo } else { right_lo },
      if left_hi > right_hi { left_hi } else { right_hi })
@@ -112,6 +121,7 @@ pub fn joined_coverage_projects_to_the_link(left_lo: i64, left_hi: i64, right_lo
         right_lo as int, right_hi as int));
 }
 
+// lean-link: temporal = RTDB.Core.Temporal.overwrite
 pub open spec fn overwrite_at(point: int, lower: int, upper: int, previous: int, assigned: int) -> int {
     if lower <= point && point < upper { assigned } else { previous }
 }

@@ -33,6 +33,7 @@ pub enum CutSelection {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: cut_view = RTDB.Read.CutView.onHistory
 pub open spec fn on_history_spec(local: bool, inherited: Option<u64>, position: u64) -> bool {
     local || match inherited {
         Some(cap) => position <= cap,
@@ -40,14 +41,17 @@ pub open spec fn on_history_spec(local: bool, inherited: Option<u64>, position: 
     }
 }
 
+// lean-link: cut_view = RTDB.Read.CutView.retired
 pub open spec fn cut_retired_spec(floor: u64, position: u64) -> bool {
     position < floor
 }
 
+// lean-link: cut_view = RTDB.Read.CutView.ahead
 pub open spec fn cut_ahead_spec(head: u64, position: u64) -> bool {
     head < position
 }
 
+// lean-link: cut_view = RTDB.Read.CutView.select
 pub open spec fn select_cut_spec(floor: u64, head: u64, position: u64) -> CutSelection {
     if cut_retired_spec(floor, position) {
         CutSelection::Retired
@@ -58,6 +62,7 @@ pub open spec fn select_cut_spec(floor: u64, head: u64, position: u64) -> CutSel
     }
 }
 
+// lean-link: cut_view = RTDB.Read.CutView.epochSelect
 pub open spec fn select_epoch_spec(expected: u64, observed: u64) -> CutSelection {
     select_cut_spec(expected, expected, observed)
 }
