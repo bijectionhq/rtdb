@@ -819,7 +819,7 @@ class WriterShellTests(ShellCase):
         ended = ("let Self::Live { service, quarantine, retired_move } = self else {\n"
                  "            let Self::Ended(decision) = self else { unreachable!() };\n"
                  "            return Err(StandingRefusal::Ended(decision.clone()));\n        };")
-        erase_cas = "\n                    if expected_head.position != cut.head_position || expected_head.version != cut.head_version {"
+        erase_cas = "erase_step(cut.parked(), held, expected_head.parked(), next_cut.parked(), writer_epoch, non_erase_at)"
         moved = "cut: SuspensionCut { head_version: next_head_version, ..*cut },\n                            verified_through"
         release = "if releases_tenancy {\n            self.release_sealed_tenancy(tenancy).await;\n        }"
         for law, original, replacement in (
@@ -830,18 +830,20 @@ class WriterShellTests(ShellCase):
              "if quarantine.is_some() && matches!(decision, TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. })",
              "if false && matches!(decision, TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. })"),
             ("an erase while suspended is admitted only at the expected head and version, else returns the current head, version and identity",
-             erase_cas, "\n                    if expected_head.position != cut.head_position {"),
+             erase_cas, erase_cas.replace("expected_head.parked()", "cut.parked()")),
             ("a floor raise or pool move keeps the suspension identity and the parked position and advances the version",
              moved, moved.replace("head_version: next_head_version", "head_position: next_head_version")),
             ("a resume is refused while quarantined, after a non-erase record, or at a stale head, and retires the suspended epochs",
              "if quarantine.is_some() {\n                    return Err(StandingRefusal::Quarantined);",
              "if false {\n                    return Err(StandingRefusal::Quarantined);"),
             ("a resume is refused while quarantined, after a non-erase record, or at a stale head, and retires the suspended epochs",
-             ".max(retire_through).max(identity.writer_epoch)", ".max(retire_through)"),
+             "cut.parked(), held, expected_head.parked(), selects, retire_through, identity.writer_epoch, selected.successor_epoch,",
+             "cut.parked(), held, expected_head.parked(), selects, retire_through, retire_through, selected.successor_epoch,"),
             ("a restore ends a suspension and retires the epoch that wrote the replaced head",
              "(*retired_through).max(replaced_epoch)", "*retired_through"),
             ("a resume completes only with a writer epoch above the retired ones",
-             "if selected.successor_epoch <= retired_through {", "if selected.successor_epoch < retired_through {"),
+             "return Err(StandingRefusal::EpochRetired { retired_through, attempted: selected.successor_epoch });",
+             "retired_through"),
             ("a quarantine is kept by every event but its clearance",
              "_ => service.clone(),\n                },\n                quarantine: Some(quarantine.unwrap_or(mark)),",
              "_ => service.clone(),\n                },\n                quarantine: None,"),
@@ -3312,10 +3314,10 @@ class WriterShellTests(ShellCase):
              "suspending.step(StandingEvent::CompleteSuspend { identity, cut, fence_sealed }).map_err(StandingRefusal::into_anomaly)",
              "Ok(suspending)"),
             ("only the exact previous suspended cut advances erase verification and keeps the original fence",
-             "if expected_head.position != cut.head_position || expected_head.version != cut.head_version {",
-             "if expected_head.position != cut.head_position {"),
+             "erase_step(cut.parked(), held, expected_head.parked(), next_cut.parked(), writer_epoch, non_erase_at)",
+             "erase_step(cut.parked(), held, cut.parked(), next_cut.parked(), writer_epoch, non_erase_at)"),
             ("only the exact previous suspended cut advances erase verification and keeps the original fence",
-             "verified_through: if merged_non_erase.is_none() {", "verified_through: if true {"),
+             "verified_through: next.verified,", "verified_through: next_cut.head_position,"),
             ("either parked checkpoint retains a local undropped segment",
              "let genesis = checkpoint.genesis();\n        if !genesis.db.same_database(",
              "let CheckpointEvidence::Sealed { genesis, .. } = &checkpoint.evidence else { return Ok(None) };\n        if !genesis.db.same_database("),
@@ -3339,10 +3341,10 @@ class WriterShellTests(ShellCase):
             ("dropping segments checks both root coverage and the release limit",
              "coverage.through.min(through)", "coverage.through"),
             ("the first non erase remains sticky and prevents resume",
-             "(Some(a), Some(b)) => Some(a.min(b)),", "(Some(a), Some(b)) => Some(a.max(b)),"),
+             "non_erase_at: next.non_erase,", "non_erase_at: non_erase_at,"),
             ("the first non erase remains sticky and prevents resume",
-             "                            } else {\n                                *verified_through\n                            },",
-             "                            } else {\n                                next_cut.head_position\n                            },"),
+             "ResumeStep::NonErase(position) => return Err(StandingRefusal::NonEraseObserved { position }),",
+             "ResumeStep::NonErase(_) => *retired_through,"),
             ("a non erasure increments the incident metric and names its position",
              'self.database.options.incidents.record(rtdb_observe::Incident::new(\n                    crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,\n                    crate::errors::SUSPENSION_NON_ERASE_RECORD.name,\n                    format!("The record at {} commits more than erasure under a suspension", lsn.0),\n                ).with_database(self.database.options.database.to_string()));', ""),
             ("the cold restore refuses a head changed since admission",
@@ -3352,8 +3354,8 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         self.check_rejected_replacements(
             "standing", "a resume is refused while quarantined, after a non-erase record, or at a stale head, and retires the suspended epochs",
-            "expected_head.position > *verified_through",
-            ("expected_head.position > expected_head.position",),
+            " && selected.verified_through == *verified_through;",
+            (";",),
         )
         self.check_rejected_replacements(
             "standing", "a resume completes only with a writer epoch above the retired ones",

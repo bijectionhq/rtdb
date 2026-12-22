@@ -178,14 +178,16 @@ theorem a_landed_suspension_is_suspended_and_holds_no_seat (retired : Nat) (quar
 The parked position still has to be covered by the verified erase prefix.
 `successor` is the revision after the selection's own. -/
 theorem begin_from_suspended (identity : SuspensionId) (cut : Cut) (verified retired : Nat)
+    (covered : cut.position ≤ verified)
     (fresh : max retired identity.writerEpoch < cut.version + 2) :
     liveStep (.suspended identity cut verified none retired) none
         (.beginResume ⟨cut.position, cut.version⟩ identity.writerEpoch (cut.version + 2)) =
       .ok (.live (.resuming identity (max (max retired identity.writerEpoch) identity.writerEpoch)
         ⟨cut, verified, cut.version + 2⟩) none) := by
   have above : ¬ cut.version + 2 ≤ max (max retired identity.writerEpoch) identity.writerEpoch := by omega
-  have fits : ¬ mismatched ⟨cut.position, cut.version⟩ cut := by simp [mismatched]
-  simp only [liveStep, ite_eq_right fits, ite_eq_right above]
+  have fits : ¬ staleResume ⟨cut.position, cut.version⟩ cut verified := by simp [staleResume, covered]
+  simp only [liveStep]
+  rw [ite_eq_right fits, ite_eq_right above]
 
 structure Selection where
   identity : SuspensionId
@@ -256,7 +258,7 @@ theorem a_resume_from_a_suspension_serves_above_its_writer_epoch
   intro floor selected
   have above : identity.writerEpoch ≤ floor := Nat.le_max_right _ _
   have unretired : floor < cut.version + 2 := by unfold floor; omega
-  exact ⟨begin_from_suspended identity cut verified retired fresh,
+  exact ⟨begin_from_suspended identity cut verified retired covered fresh,
     a_retried_resume_serves_above_the_retired_epochs selected covered above unretired rfl room,
     Nat.lt_of_le_of_lt above unretired⟩
 

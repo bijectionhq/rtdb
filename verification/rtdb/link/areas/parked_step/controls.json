@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_non_erase_lets_the_prefix_advance",
+    "file": "rust/crates/cell-records/src/standing/parked_step.rs",
+    "find": "                Some(_) => held.verified,\n",
+    "replace": "                Some(_) => later(held.verified, next.position),\n",
+    "theorem": "link_erasing"
+  },
+  {
+    "name": "an_unverified_cut_resumes",
+    "file": "rust/crates/cell-records/src/standing/parked_step.rs",
+    "find": "            || held.verified < expected.position || !selects {",
+    "replace": "            || !selects {",
+    "theorem": "link_resuming"
+  }
+]

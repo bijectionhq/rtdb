@@ -16,6 +16,7 @@
 
 pub mod continuation;
 pub mod errors;
+mod parked_step;
 
 use bytes::Bytes;
 use rtdb_store::register::Db;
@@ -25,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::records::restore_step::{SuspensionOrder, relies};
+use parked_step::{EraseStep, Erasures, ParkedHead, ResumeStep, erase_step, resume_step};
 use rtdb_log::head_annex::STANDING_TAG;
 
 /// Identity of a held suspension, preserved across pool moves and returned on CAS mismatches
@@ -123,11 +125,19 @@ pub struct SuspensionCut {
     pub frame_digest: Option<[u8; 32]>,
 }
 
+impl SuspensionCut {
+    fn parked(&self) -> ParkedHead { ParkedHead { position: self.head_position, version: self.head_version } }
+}
+
 /// Mandatory CAS precondition on erase-while-suspended and `Resume` (Amendment 8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExpectedHead {
     pub position: u64,
     pub version: u64,
+}
+
+impl ExpectedHead {
+    fn parked(&self) -> ParkedHead { ParkedHead { position: self.position, version: self.version } }
 }
 
 /// Unified retry key carrying `issued_at_millis` so receipts expire under one per-pool
@@ -521,32 +531,27 @@ impl Standing {
 
             StandingEvent::EraseWhileSuspended { expected_head, next_cut, writer_epoch, non_erase_at } => match service {
                 Service::Suspended { identity, fence, cut, verified_through, non_erase_at: existing_non_erase, retired_through, fence_sealed, relied_on } => {
-                    if expected_head.position != cut.head_position || expected_head.version != cut.head_version {
-                        return Err(StandingRefusal::HeadMismatch {
+                    let held = Erasures { verified: *verified_through, non_erase: *existing_non_erase, retired: *retired_through };
+                    let step = erase_step(cut.parked(), held, expected_head.parked(), next_cut.parked(), writer_epoch, non_erase_at);
+                    let next = match step {
+                        EraseStep::Moved => return Err(StandingRefusal::HeadMismatch {
                             current_head: cut.head_position,
                             current_version: cut.head_version,
                             suspension_identity: identity.clone(),
-                        });
-                    }
-                    if next_cut.head_position < cut.head_position || next_cut.head_version <= cut.head_version {
-                        return Err(StandingRefusal::InvalidState { expected: "the successor of the erase-only seat" });
-                    }
-                    let merged_non_erase = match (*existing_non_erase, non_erase_at) {
-                        (Some(a), Some(b)) => Some(a.min(b)),
-                        (a, b) => a.or(b),
+                        }),
+                        EraseStep::NotNext => {
+                            return Err(StandingRefusal::InvalidState { expected: "the successor of the erase-only seat" });
+                        }
+                        EraseStep::Next(next) => next,
                     };
                     Ok(Self::Live {
                         service: Service::Suspended {
                             identity: identity.clone(),
                             fence: *fence,
                             cut: next_cut,
-                            verified_through: if merged_non_erase.is_none() {
-                                (*verified_through).max(next_cut.head_position)
-                            } else {
-                                *verified_through
-                            },
-                            non_erase_at: merged_non_erase,
-                            retired_through: (*retired_through).max(writer_epoch),
+                            verified_through: next.verified,
+                            non_erase_at: next.non_erase,
+                            retired_through: next.retired,
                             fence_sealed: fence_sealed.clone(),
                             relied_on: *relied_on,
                         },
@@ -602,26 +607,24 @@ impl Standing {
                 let Service::Suspended { identity, fence, cut, verified_through, non_erase_at, retired_through, fence_sealed, relied_on: _ } = service else {
                     return Err(StandingRefusal::InvalidState { expected: "suspended" });
                 };
-                if let Some(position) = *non_erase_at {
-                    return Err(StandingRefusal::NonEraseObserved { position });
-                }
-                // Floor and annex revisions can advance the keeper head without changing this parked cut.
+                let held = Erasures { verified: *verified_through, non_erase: *non_erase_at, retired: *retired_through };
+                let selects = selected.fence == *fence && selected.cut.head_version == expected_head.version
+                    && selected.cut.head_position == expected_head.position && selected.verified_through == *verified_through;
                 // The caller must compare the exact observed keeper version again when it seals BeginResume.
-                if expected_head.position != cut.head_position || expected_head.version < cut.head_version
-                    || selected.fence != *fence || selected.cut.head_version != expected_head.version
-                    || selected.cut.head_position != expected_head.position
-                    || selected.verified_through != *verified_through || expected_head.position > *verified_through
-                {
-                    return Err(StandingRefusal::HeadMismatch {
+                let retired_through = match resume_step(
+                    cut.parked(), held, expected_head.parked(), selects, retire_through, identity.writer_epoch, selected.successor_epoch,
+                ) {
+                    ResumeStep::NonErase(position) => return Err(StandingRefusal::NonEraseObserved { position }),
+                    ResumeStep::Moved => return Err(StandingRefusal::HeadMismatch {
                         current_head: cut.head_position,
                         current_version: cut.head_version,
                         suspension_identity: identity.clone(),
-                    });
-                }
-                let retired_through = (*retired_through).max(retire_through).max(identity.writer_epoch);
-                if selected.successor_epoch <= retired_through {
-                    return Err(StandingRefusal::EpochRetired { retired_through, attempted: selected.successor_epoch });
-                }
+                    }),
+                    ResumeStep::Retired(retired_through) => {
+                        return Err(StandingRefusal::EpochRetired { retired_through, attempted: selected.successor_epoch });
+                    }
+                    ResumeStep::After(retired_through) => retired_through,
+                };
                 if selected.fence_sealed != *fence_sealed {
                     return Err(StandingRefusal::InvalidState { expected: "the seal kept with the suspension" });
                 }

@@ -82,7 +82,7 @@ inductive Standing where
 inductive Event where
   | beginSuspend (identity : SuspensionId) (cut : Cut)
   | completeSuspend (identity : SuspensionId) (cut : Cut)
-  | eraseWhileSuspended (expected : Expected) (nextCut : Cut) (nonEraseAt : Option Nat)
+  | eraseWhileSuspended (expected : Expected) (nextCut : Cut) (writerEpoch : Nat) (nonEraseAt : Option Nat)
   | raiseFloor (nextVersion : Nat)
   | poolMove (nextVersion : Nat)
   | restore (replacedEpoch : Nat)
@@ -96,7 +96,7 @@ inductive Event where
 
 /-- The events that move a parked head while suspended (Amendment 8). -/
 def Event.movesParkedHead : Event → Bool
-  | .eraseWhileSuspended _ _ _ => true
+  | .eraseWhileSuspended _ _ _ _ => true
   | .raiseFloor _ => true
   | .poolMove _ => true
   | _ => false
@@ -171,6 +171,11 @@ def mergeNonErase : Option Nat → Option Nat → Option Nat
   | some a, none => some a
   | none, b => b
 
+/-- The verified prefix after an erase: a record that did more than erase stops it where it is. -/
+def verifiedAfter (verified position : Nat) : Option Nat → Nat
+  | none => max verified position
+  | some _ => verified
+
 /-- The `expected_head` CAS fails. -/
 def mismatched (expected : Expected) (cut : Cut) : Prop :=
   expected.position ≠ cut.position ∨ expected.version ≠ cut.version
@@ -179,7 +184,17 @@ instance (expected : Expected) (cut : Cut) : Decidable (mismatched expected cut)
   unfold mismatched
   exact inferInstance
 
-/-- `Standing::step` on `Standing::Live { service, quarantine }`. -/
+/-- The head that a resume saw is not the parked one, or the parked cut is not verified. Floor and annex revisions advance
+the version alone, so a later version still names the cut. -/
+def staleResume (expected : Expected) (cut : Cut) (verified : Nat) : Prop :=
+  expected.position ≠ cut.position ∨ expected.version < cut.version ∨ verified < expected.position
+
+instance (expected : Expected) (cut : Cut) (verified : Nat) : Decidable (staleResume expected cut verified) := by
+  unfold staleResume
+  exact inferInstance
+
+/-- `Standing::step` on `Standing::Live { service, quarantine }`. The link area `parked_step` binds the suspended arms of
+`eraseWhileSuspended` and `beginResume` to `standing/parked_step.rs`. -/
 def liveStep (service : Service) (quarantine : Option Quarantine) : Event → Outcome LiveRefusal
   | .beginSuspend identity cut =>
     match service with
@@ -196,12 +211,14 @@ def liveStep (service : Service) (quarantine : Option Quarantine) : Event → Ou
       if existing = identity then .ok (.live (.suspended existing c verified nonErase retired) quarantine)
       else .refused .invalidState
     | _ => .refused .invalidState
-  | .eraseWhileSuspended expected nextCut nonEraseAt =>
+  | .eraseWhileSuspended expected nextCut writerEpoch nonEraseAt =>
     match service with
     | .suspended identity cut verified nonErase retired =>
       if mismatched expected cut then .refused (.headMismatch cut.position cut.version identity)
-      else .ok (.live (.suspended identity nextCut (max verified nextCut.position)
-        (mergeNonErase nonErase nonEraseAt) retired) quarantine)
+      else if nextCut.position < cut.position ∨ nextCut.version ≤ cut.version then .refused .invalidState
+      else .ok (.live (.suspended identity nextCut
+        (verifiedAfter verified nextCut.position (mergeNonErase nonErase nonEraseAt))
+        (mergeNonErase nonErase nonEraseAt) (max retired writerEpoch)) quarantine)
     | _ => .refused .invalidState
   | .raiseFloor v => .ok (.live (moveVersion service v) quarantine)
   | .poolMove v => .ok (.live (moveVersion service v) quarantine)
@@ -219,11 +236,11 @@ def liveStep (service : Service) (quarantine : Option Quarantine) : Event → Ou
         match nonErase with
         | some p => .refused (.nonEraseObserved p)
         | none =>
-          if mismatched expected cut then .refused (.headMismatch cut.position cut.version identity)
+          if staleResume expected cut verified then .refused (.headMismatch cut.position cut.version identity)
           else if successor ≤ max (max retired retireThrough) identity.writerEpoch then
             .refused (.epochRetired (max (max retired retireThrough) identity.writerEpoch) successor)
           else .ok (.live (.resuming identity (max (max retired retireThrough) identity.writerEpoch)
-            ⟨cut, verified, successor⟩) none)
+            ⟨{ cut with version := expected.version }, verified, successor⟩) none)
       | _ => .refused .invalidState
   | .completeResume successor =>
     match quarantine with
@@ -497,9 +514,9 @@ theorem a_floor_raise_or_pool_move_keeps_the_suspension (identity : SuspensionId
 identity. -/
 theorem a_stale_erase_returns_the_current_head_and_identity (identity : SuspensionId) (cut : Cut) (verified : Nat)
     (nonErase : Option Nat) (retired : Nat) (quarantine : Option Quarantine) (expected : Expected) (nextCut : Cut)
-    (nonEraseAt : Option Nat) (stale : mismatched expected cut) :
+    (writerEpoch : Nat) (nonEraseAt : Option Nat) (stale : mismatched expected cut) :
     liveStep (.suspended identity cut verified nonErase retired) quarantine
-        (.eraseWhileSuspended expected nextCut nonEraseAt) =
+        (.eraseWhileSuspended expected nextCut writerEpoch nonEraseAt) =
       .refused (.headMismatch cut.position cut.version identity) := by
   simp only [liveStep]
   rw [ite_eq_left stale]
@@ -507,9 +524,9 @@ theorem a_stale_erase_returns_the_current_head_and_identity (identity : Suspensi
 /-- An erase while suspended is admitted only at the current head and version. -/
 theorem an_admitted_erase_names_the_current_head (identity : SuspensionId) (cut : Cut) (verified : Nat)
     (nonErase : Option Nat) (retired : Nat) (quarantine : Option Quarantine) (expected : Expected) (nextCut : Cut)
-    (nonEraseAt : Option Nat) (next : Standing)
+    (writerEpoch : Nat) (nonEraseAt : Option Nat) (next : Standing)
     (h : liveStep (.suspended identity cut verified nonErase retired) quarantine
-      (.eraseWhileSuspended expected nextCut nonEraseAt) = .ok next) :
+      (.eraseWhileSuspended expected nextCut writerEpoch nonEraseAt) = .ok next) :
     expected.position = cut.position ∧ expected.version = cut.version := by
   simp only [liveStep] at h
   split at h
@@ -518,26 +535,32 @@ theorem an_admitted_erase_names_the_current_head (identity : SuspensionId) (cut 
     unfold mismatched at fresh
     exact ⟨by omega, by omega⟩
 
+/-- A record that did more than erase stops the verified prefix for good, so no later erase makes a resume possible. -/
+theorem a_recorded_non_erase_keeps_the_verified_prefix (verified position first : Nat) (found : Option Nat) :
+    verifiedAfter verified position (mergeNonErase (some first) found) = verified ∧
+      mergeNonErase (some first) found ≠ none := by
+  cases found <;> exact ⟨rfl, fun absent => nomatch absent⟩
+
 /-- A resume with a stale `expected_head` returns the current head, its version and the suspension identity. -/
 theorem a_stale_resume_returns_the_current_head_and_identity (identity : SuspensionId) (cut : Cut) (verified : Nat)
-    (retired : Nat) (expected : Expected) (retireThrough successor : Nat) (stale : mismatched expected cut) :
+    (retired : Nat) (expected : Expected) (retireThrough successor : Nat) (stale : staleResume expected cut verified) :
     liveStep (.suspended identity cut verified none retired) none (.beginResume expected retireThrough successor) =
       .refused (.headMismatch cut.position cut.version identity) := by
   simp only [liveStep]
   rw [ite_eq_left stale]
 
-/-- A resume is admitted only at the current head and version. -/
+/-- A resume is admitted only at the parked position, at its version or a later one, and only over a verified cut. -/
 theorem an_admitted_resume_names_the_current_head (identity : SuspensionId) (cut : Cut) (verified : Nat)
     (retired : Nat) (expected : Expected) (retireThrough successor : Nat) (next : Standing)
     (h : liveStep (.suspended identity cut verified none retired) none (.beginResume expected retireThrough successor) =
       .ok next) :
-    expected.position = cut.position ∧ expected.version = cut.version := by
+    expected.position = cut.position ∧ cut.version ≤ expected.version ∧ expected.position ≤ verified := by
   simp only [liveStep] at h
   split at h
   · cases h
   · rename_i fresh
-    unfold mismatched at fresh
-    exact ⟨by omega, by omega⟩
+    unfold staleResume at fresh
+    exact ⟨by omega, by omega, by omega⟩
 
 /-- A non-erase record past the suspension fence refuses the resume. -/
 theorem a_non_erase_record_refuses_the_resume (identity : SuspensionId) (cut : Cut) (verified : Nat) (p : Nat)
@@ -551,7 +574,8 @@ theorem a_resume_selects_only_above_the_retired_epochs (identity : SuspensionId)
     (expected : Expected) (retireThrough successor : Nat) (next : Standing)
     (h : liveStep (.suspended identity cut verified none retired) none (.beginResume expected retireThrough successor) =
       .ok next) :
-    ∃ floor, next = .live (.resuming identity floor ⟨cut, verified, successor⟩) none ∧ retired ≤ floor ∧
+    ∃ floor, next = .live (.resuming identity floor ⟨{ cut with version := expected.version }, verified, successor⟩) none ∧
+      retired ≤ floor ∧
       retireThrough ≤ floor ∧ identity.writerEpoch ≤ floor ∧ floor < successor := by
   simp only [liveStep] at h
   split at h
@@ -706,7 +730,7 @@ def eraseOnPosition (service : Service) (quarantine : Option Quarantine) (expect
 
 theorem an_erase_cas_on_position_only_admits_a_stale_version :
     (eraseOnPosition parked none { position := 10, version := 6 } { position := 11, version := 8 }).accepted = true ∧
-      liveStep parked none (.eraseWhileSuspended { position := 10, version := 6 } { position := 11, version := 8 } none)
+      liveStep parked none (.eraseWhileSuspended { position := 10, version := 6 } { position := 11, version := 8 } 8 none)
         = .refused (.headMismatch 10 7 identity) := by
   constructor
   · simp [eraseOnPosition, parked, cut, Outcome.accepted]

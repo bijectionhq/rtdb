@@ -1,0 +1,121 @@
+{
+  "summary": "An erase moves the parked head of a suspended database only from the head that it saw to a later one, retires the epoch that wrote it, and extends the verified prefix only while no record did more than erase. A resume starts from a verified cut and seats an epoch above every retired one. Link area parked_step proves the rules equal to the suspended arms of Lean RTDB.Cell.Standing.liveStep.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/standing/mod.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::parked_step::latest": "rust/crates/cell-records/src/standing/parked_step.rs",
+    "proof::parked_step::first_non_erase": "rust/crates/cell-records/src/standing/parked_step.rs",
+    "proof::parked_step::erase_step": "rust/crates/cell-records/src/standing/parked_step.rs",
+    "proof::parked_step::resume_step": "rust/crates/cell-records/src/standing/parked_step.rs",
+    "proof::laws::a_non_erase_ends_the_verified_prefix": "verification/verus/parked_step/laws.rs",
+    "proof::laws::a_resume_seats_above_the_epoch_of_every_erase": "verification/verus/parked_step/laws.rs"
+  },
+  "controls": {
+    "a_stale_version_erases": {
+      "defect": "An erase that saw an earlier version of the parked head moves it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/parked_step.rs",
+          "find": "    if expected.position != parked.position || expected.version != parked.version { return EraseStep::Moved; }",
+          "replace": "    if expected.position != parked.position { return EraseStep::Moved; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/parked_step.rs",
+          "function": "erase_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_non_erase_advances_the_prefix": {
+      "defect": "The verified prefix passes a record that did more than erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/parked_step.rs",
+          "find": "let verified = if non_erase.is_none() {",
+          "replace": "let verified = if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/parked_step.rs",
+          "function": "erase_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_retires_nothing": {
+      "defect": "The epoch that erased may still write after a resume.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/parked_step.rs",
+          "find": "retired: latest(held.retired, epoch) })",
+          "replace": "retired: held.retired })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/parked_step.rs",
+          "function": "erase_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_later_non_erase_is_kept": {
+      "defect": "A later record that did more than erase replaces the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/parked_step.rs",
+          "find": "if b < a { Some(b) } else { Some(a) }",
+          "replace": "if b < a { Some(a) } else { Some(b) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/parked_step.rs",
+          "function": "first_non_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unverified_cut_resumes": {
+      "defect": "A resume starts from a cut that no scan verified.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/parked_step.rs",
+          "find": "    if expected.position > held.verified || !selects {",
+          "replace": "    if !selects {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/parked_step.rs",
+          "function": "resume_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retired_successor_is_seated": {
+      "defect": "A resume seats the last retired epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/parked_step.rs",
+          "find": "    if successor <= retired { ResumeStep::Retired",
+          "replace": "    if successor < retired { ResumeStep::Retired"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/parked_step.rs",
+          "function": "resume_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
