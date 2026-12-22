@@ -1932,3 +1932,8 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - refactor(writer): only a child's own disposal removes its last tombstone; `release_forks` no longer deletes it too.
   Owes `cargo test --locked -p rtdb-writer -p rtdb-erasure`, including `a_child_disposal_can_resume_after_removing_its_lineage_and_birth`.
+
+- proof(writer): state the succession tokens and the receipt check in Lean.
+  `System/Multi/SuccessionTokens.lean`, `SeatRecovery.prefix_iff` and the `kept_token` and `serving_token` link theorems were not elaborated.
+  Owes the Lean build of `RTDB.System.Multi.SuccessionTokens` and `link/run.py --area writer_recovery`.
+  No root file imports the module yet.

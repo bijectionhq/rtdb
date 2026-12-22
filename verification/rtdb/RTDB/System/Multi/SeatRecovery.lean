@@ -192,6 +192,11 @@ theorem admits_iff (r : Recovery) :
   unfold Recovery.admits Recovery.prefixAdmits Recovery.headAdmits
   rw [Bool.and_eq_true, Schedule.recovery_bounds, Bool.and_eq_true, decide_eq_true_iff, decide_eq_true_iff]
 
+theorem prefix_iff (r : Recovery) :
+    r.prefixAdmits = true ↔ r.prefixEpoch ≤ r.writerEpoch ∧ r.floor ≤ r.acknowledged + 1 := by
+  unfold Recovery.prefixAdmits
+  rw [Bool.and_eq_true, decide_eq_true_iff, decide_eq_true_iff]
+
 /-- Trim removed positions 12 and 13 above the acknowledged end 11, though head and installed end agree at 13. -/
 def gap : Recovery := ⟨11, some 13, 13, 2, 2, 14⟩
 

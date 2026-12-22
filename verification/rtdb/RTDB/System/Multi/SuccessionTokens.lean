@@ -1,0 +1,432 @@
+import Logkeeper.Fold
+import RTDB.System.Multi.SeatRecovery
+
+/-!
+# Writer succession tokens and the receipt they let a writer answer
+
+`rust/crates/writer/src/pipeline/writer/recovery/cursor.rs` carries two decisions of a recovering writer as tokens.
+The definitions here restate their Verus contracts. Link area `writer_recovery` proves that the production guards
+`admits` and `serves` are the conditions under which these tokens form. The contracts of `kept`, `Kept::serving` and
+`Serving::captures` themselves hold tokens, which the emitter does not translate, so their match is by reading.
+
+- `Kept` (`kept_ok`, `kept_lost`): the fresh head loses neither the acknowledged end nor a settled installation.
+- `Serving` (`serving_some`): the replay reached exactly that head, under no newer epoch, and its floor is not above
+  the first unacknowledged position.
+- `recovered_iff`: both together are `SeatRecovery.Recovery.admits` with the replay at the head, and nothing more.
+
+A token holds two numbers. It does not say who read them. These are premises where they are used: the fresh head is
+the end of the log (`whole`), and the replay to it folded every record.
+
+The second half is `WriterCore::require_current_receipt` (`writer/src/pipeline/replay.rs`). A `Seat` is one log, the
+epoch its register names, and how far one writer sent and applied. A retry reads the writer's applied prefix, which
+is a `Logkeeper.Fold` read at a cut, and the check reads the register afterwards.
+
+- `checked_answer`: after the check passes, the answer is the one the whole log gives. A writer that no successor
+  replaced, and a successor that recovers from this log (`retry_equal`), give the same one.
+- `replaced`: without the check, a replaced writer returns a receipt that its successor has undone.
+- `unsettled`: the check alone is not enough. The writer must also have applied every row of its own that the log
+  holds. A recovering writer may not have.
+- `stale_lease`: a head lease that outlives the claim passes the check. `leased` is therefore a premise (clocks).
+
+`Step` assumes the keeper's fencing: only the epoch in the register extends the log, and a claim raises that epoch.
+
+`fresh_iff` gives the decision owed by a writer that starts at its own head. The first seat
+(`Writes::install_writer`) and the local reset (`Writes::begin_write_recovery`) set `WriterMode::Serving` without
+forming a token. Both check the epoch. Neither checks the floor.
+-/
+
+set_option autoImplicit false
+
+namespace RTDB.System.Multi.SuccessionTokens
+
+open Logkeeper.Fold (Fold)
+
+/-! ## The tokens -/
+
+/-- `cursor::Kept`. Only `kept` forms it. -/
+structure Kept where
+  private mk ::
+  acknowledged : Nat
+  head : Nat
+
+/-- `cursor::Serving`. Only `Kept.serving` forms it. -/
+structure Serving where
+  private mk ::
+  acknowledged : Nat
+  head : Nat
+
+/-- `cursor::kept`: the kept head, or the end it lost. -/
+def kept (acknowledged : Nat) (installed : Option Nat) (head : Nat) : Except Nat Kept :=
+  if Schedule.recoveryAdmits acknowledged installed head = true then .ok ⟨acknowledged, head⟩
+  else .error (match installed with
+    | some last => max last acknowledged
+    | none => acknowledged)
+
+/-- `Kept::serving`. -/
+def Kept.serving (k : Kept) (writerEpoch prefixEpoch prefixHead floor : Nat) : Option Serving :=
+  if prefixHead = k.head ∧ SeatRecovery.Recovery.prefixAdmits
+      ⟨k.acknowledged, none, k.head, writerEpoch, prefixEpoch, floor⟩ = true then
+    some ⟨k.acknowledged, k.head⟩
+  else none
+
+/-- `Serving::captures`. -/
+def Serving.captures (s : Serving) (prefixHead : Nat) : Bool := decide (prefixHead = s.head)
+
+/-- The contract of `kept` when it keeps the head. -/
+theorem kept_ok {a : Nat} {i : Option Nat} {h : Nat} {k : Kept} :
+    kept a i h = .ok k ↔
+      (a ≤ h ∧ ∀ last, i = some last → last ≤ h) ∧ k.acknowledged = a ∧ k.head = h := by
+  unfold kept
+  by_cases ok : Schedule.recoveryAdmits a i h = true
+  · rw [ite_eq_left ok]
+    constructor
+    · intro same
+      cases same
+      exact ⟨(Schedule.recovery_bounds a i h).1 ok, rfl, rfl⟩
+    · rintro ⟨_, first, second⟩
+      cases k with
+      | mk ka kh =>
+        change ka = a at first
+        change kh = h at second
+        rw [first, second]
+  · rw [ite_eq_right ok]
+    constructor
+    · intro same
+      cases same
+    · rintro ⟨bounds, _, _⟩
+      exact (ok ((Schedule.recovery_bounds a i h).2 bounds)).elim
+
+/-- When a kept head exists. -/
+theorem kept_forms {a : Nat} {i : Option Nat} {h : Nat} :
+    (∃ k, kept a i h = .ok k) ↔ a ≤ h ∧ ∀ last, i = some last → last ≤ h := by
+  constructor
+  · rintro ⟨_, formed⟩
+    exact (kept_ok.1 formed).1
+  · intro bounds
+    exact ⟨⟨a, h⟩, kept_ok.2 ⟨bounds, rfl, rfl⟩⟩
+
+/-- The contract of `kept` when it loses an end. -/
+theorem kept_lost {a : Nat} {i : Option Nat} {h p : Nat} (lost : kept a i h = .error p) :
+    h < p ∧ (p = a ∨ i = some p) ∧ a ≤ p ∧ ∀ last, i = some last → last ≤ p := by
+  unfold kept at lost
+  by_cases ok : Schedule.recoveryAdmits a i h = true
+  · rw [ite_eq_left ok] at lost
+    cases lost
+  · rw [ite_eq_right ok] at lost
+    cases i with
+    | none =>
+      have same : a = p := Except.error.inj lost
+      have low : h < a := Nat.lt_of_not_le fun le =>
+        ok ((Schedule.recovery_bounds a none h).2 ⟨le, fun _ found => by cases found⟩)
+      rw [← same]
+      exact ⟨low, .inl rfl, Nat.le_refl a, fun _ found => by cases found⟩
+    | some last =>
+      have same : max last a = p := Except.error.inj lost
+      have low : h < p := Nat.lt_of_not_le fun le =>
+        ok ((Schedule.recovery_bounds a (some last) h).2 ⟨by omega, fun other found => by
+          have equal : last = other := Option.some.inj found
+          omega⟩)
+      refine ⟨low, ?_, by omega, fun other found => ?_⟩
+      · rcases Nat.le_total last a with le | le
+        · exact .inl (by omega)
+        · have equal : last = p := by omega
+          exact .inr (congrArg some equal)
+      · have equal : last = other := Option.some.inj found
+        omega
+
+/-- The contract of `Kept::serving`. -/
+theorem serving_some {k : Kept} {writerEpoch prefixEpoch prefixHead floor : Nat} {s : Serving} :
+    k.serving writerEpoch prefixEpoch prefixHead floor = some s ↔
+      (prefixHead = k.head ∧ prefixEpoch ≤ writerEpoch ∧ floor ≤ k.acknowledged + 1) ∧
+        s.acknowledged = k.acknowledged ∧ s.head = k.head := by
+  unfold Kept.serving
+  by_cases ok : prefixHead = k.head ∧ SeatRecovery.Recovery.prefixAdmits
+      ⟨k.acknowledged, none, k.head, writerEpoch, prefixEpoch, floor⟩ = true
+  · rw [ite_eq_left ok]
+    constructor
+    · intro same
+      cases same
+      exact ⟨⟨ok.1, (SeatRecovery.prefix_iff _).1 ok.2⟩, rfl, rfl⟩
+    · rintro ⟨_, first, second⟩
+      cases s with
+      | mk sa sh =>
+        change sa = k.acknowledged at first
+        change sh = k.head at second
+        rw [first, second]
+  · rw [ite_eq_right ok]
+    constructor
+    · intro same
+      cases same
+    · rintro ⟨⟨reached, bounds⟩, _, _⟩
+      exact (ok ⟨reached, (SeatRecovery.prefix_iff _).2 bounds⟩).elim
+
+/-- When a kept head serves. -/
+theorem serving_forms {k : Kept} {writerEpoch prefixEpoch prefixHead floor : Nat} :
+    (∃ s, k.serving writerEpoch prefixEpoch prefixHead floor = some s) ↔
+      prefixHead = k.head ∧ prefixEpoch ≤ writerEpoch ∧ floor ≤ k.acknowledged + 1 := by
+  constructor
+  · rintro ⟨_, formed⟩
+    exact (serving_some.1 formed).1
+  · intro bounds
+    exact ⟨⟨k.acknowledged, k.head⟩, serving_some.2 ⟨bounds, rfl, rfl⟩⟩
+
+/-- The contract of `Serving::captures`. -/
+theorem captures_iff {s : Serving} {prefixHead : Nat} :
+    s.captures prefixHead = true ↔ prefixHead = s.head := by
+  unfold Serving.captures
+  exact decide_eq_true_iff
+
+/-- `s` is the token `recover_prefix` forms from the values `r` when its replay ended at `prefixHead`. -/
+def Recovered (r : SeatRecovery.Recovery) (prefixHead : Nat) (s : Serving) : Prop :=
+  ∃ k, kept r.acknowledged r.installed r.head = .ok k ∧
+    k.serving r.writerEpoch r.prefixEpoch prefixHead r.floor = some s
+
+/-- **What a serving token means.** It forms exactly when the recovery admits and the replay ended at the head, and
+it holds the two ends of that recovery. -/
+theorem recovered_iff {r : SeatRecovery.Recovery} {prefixHead : Nat} {s : Serving} :
+    Recovered r prefixHead s ↔
+      (r.admits = true ∧ prefixHead = r.head) ∧ s.acknowledged = r.acknowledged ∧ s.head = r.head := by
+  constructor
+  · rintro ⟨k, first, second⟩
+    obtain ⟨bounds, ka, kh⟩ := kept_ok.1 first
+    obtain ⟨⟨reached, epoch, floor⟩, sa, sh⟩ := serving_some.1 second
+    rw [ka] at floor
+    exact ⟨⟨(SeatRecovery.admits_iff r).2 ⟨bounds, epoch, floor⟩, reached.trans kh⟩, sa.trans ka, sh.trans kh⟩
+  · rintro ⟨⟨admits, reached⟩, sa, sh⟩
+    obtain ⟨bounds, epoch, floor⟩ := (SeatRecovery.admits_iff r).1 admits
+    exact ⟨⟨r.acknowledged, r.head⟩, kept_ok.2 ⟨bounds, rfl, rfl⟩,
+      serving_some.2 ⟨⟨reached, epoch, floor⟩, sa, sh⟩⟩
+
+/-- No acknowledged or installed position is above the head a successor serves from. -/
+theorem Recovered.covers {r : SeatRecovery.Recovery} {prefixHead : Nat} {s : Serving}
+    (token : Recovered r prefixHead s) :
+    r.acknowledged ≤ s.head ∧ ∀ last, r.installed = some last → last ≤ s.head := by
+  obtain ⟨⟨admits, _⟩, _, head⟩ := recovered_iff.1 token
+  rw [head]
+  exact ((SeatRecovery.admits_iff r).1 admits).1
+
+/-- **The decision a writer owes that starts at its own head**, as the first seat and the local reset do. The loss
+check is empty there. The epoch and the floor remain. -/
+theorem fresh_iff {head writerEpoch prefixEpoch prefixHead floor : Nat} :
+    (∃ s, Recovered ⟨head, none, head, writerEpoch, prefixEpoch, floor⟩ prefixHead s) ↔
+      prefixHead = head ∧ prefixEpoch ≤ writerEpoch ∧ floor ≤ head + 1 := by
+  constructor
+  · rintro ⟨_, token⟩
+    obtain ⟨⟨admits, reached⟩, _⟩ := recovered_iff.1 token
+    obtain ⟨_, epoch, bound⟩ := (SeatRecovery.admits_iff _).1 admits
+    exact ⟨reached, epoch, bound⟩
+  · rintro ⟨reached, epoch, bound⟩
+    have empty : ∀ last, (none : Option Nat) = some last → last ≤ head := fun _ found => by cases found
+    exact ⟨⟨head, head⟩, recovered_iff.2
+      ⟨⟨(SeatRecovery.admits_iff _).2 ⟨⟨Nat.le_refl head, empty⟩, epoch, bound⟩, reached⟩, rfl, rfl⟩⟩
+
+/-! ## One log, its register and one writer -/
+
+/-- The log, the epoch its register names, and one writer: its rows end at `sent`, and it applied through
+`applied`. Positions count rows from one. -/
+structure Seat (E : Type) where
+  register : Nat
+  log : List E
+  sent : Nat
+  applied : Nat
+
+/-- The writer `me` just after `recover_prefix`, on the log its token was formed on. -/
+def seated {E : Type} (me : Nat) (token : Serving) (log : List E) : Seat E :=
+  ⟨me, log, token.head, token.head⟩
+
+/-- Moves of the writer `me` and of everybody else. A claim raises the epoch, and only the epoch in the register
+extends the log. -/
+inductive Step {E : Type} (me : Nat) (s : Seat E) : Seat E → Prop where
+  | send (e : E) (owns : s.register = me) :
+      Step me s { s with log := s.log ++ [e], sent := s.log.length + 1 }
+  | apply (more : s.applied < s.sent) : Step me s { s with applied := s.applied + 1 }
+  | claim (n : Nat) (above : s.register < n) : Step me s { s with register := n }
+  | other (e : E) (away : s.register ≠ me) : Step me s { s with log := s.log ++ [e] }
+
+inductive Run {E : Type} (me : Nat) (a : Seat E) : Seat E → Prop where
+  | refl : Run me a a
+  | step {b c : Seat E} : Run me a b → Step me b c → Run me a c
+
+/-- While the register names the writer, the log ends with its rows. -/
+structure Sound {E : Type} (me : Nat) (s : Seat E) : Prop where
+  applied : s.applied ≤ s.sent
+  sent : s.sent ≤ s.log.length
+  rises : me ≤ s.register
+  owned : s.register = me → s.sent = s.log.length
+
+section Laws
+
+variable {E M A : Type} {me : Nat} {a b s : Seat E}
+
+theorem seated_sound {token : Serving} {log : List E} (whole : log.length = token.head) :
+    Sound me (seated me token log) :=
+  ⟨Nat.le_refl _, Nat.le_of_eq whole.symm, Nat.le_refl _, fun _ => whole.symm⟩
+
+theorem Step.sound (step : Step me a b) (h : Sound me a) : Sound me b := by
+  cases step with
+  | send e owns =>
+    have grows : (a.log ++ [e]).length = a.log.length + 1 := by simp
+    exact ⟨Nat.le_succ_of_le (Nat.le_trans h.applied h.sent), Nat.le_of_eq grows.symm, h.rises,
+      fun _ => grows.symm⟩
+  | apply more => exact ⟨more, h.sent, h.rises, h.owned⟩
+  | claim n above =>
+    have higher : me < n := Nat.lt_of_le_of_lt h.rises above
+    exact ⟨h.applied, h.sent, Nat.le_of_lt higher,
+      fun same => absurd higher (Nat.not_lt_of_le (Nat.le_of_eq same))⟩
+  | other e away =>
+    have grows : (a.log ++ [e]).length = a.log.length + 1 := by simp
+    exact ⟨h.applied, Nat.le_trans h.sent (Nat.le_trans (Nat.le_succ _) (Nat.le_of_eq grows.symm)), h.rises,
+      fun same => absurd same away⟩
+
+theorem Run.sound (run : Run me a b) : Sound me a → Sound me b := by
+  induction run with
+  | refl => exact fun h => h
+  | step _ last ih => exact fun h => last.sound (ih h)
+
+theorem Step.keeps (step : Step me a b) : a.applied ≤ b.applied ∧ ∃ rest, b.log = a.log ++ rest := by
+  cases step with
+  | send e _ => exact ⟨Nat.le_refl _, [e], rfl⟩
+  | apply _ => exact ⟨Nat.le_succ _, [], (List.append_nil _).symm⟩
+  | claim _ _ => exact ⟨Nat.le_refl _, [], (List.append_nil _).symm⟩
+  | other e _ => exact ⟨Nat.le_refl _, [e], rfl⟩
+
+/-- The log only grows and the writer never moves back. -/
+theorem Run.keeps (run : Run me a b) : a.applied ≤ b.applied ∧ ∃ rest, b.log = a.log ++ rest := by
+  induction run with
+  | refl => exact ⟨Nat.le_refl _, [], (List.append_nil _).symm⟩
+  | step _ last ih =>
+    obtain ⟨before, rest, log⟩ := ih
+    obtain ⟨after, more, longer⟩ := last.keeps
+    refine ⟨Nat.le_trans before after, rest ++ more, ?_⟩
+    rw [longer, log, List.append_assoc]
+
+/-! ## The receipt check -/
+
+/-- What a retry reads: `look` in the fold of the writer's applied prefix. -/
+def answer (F : Fold E M) (look : M → A) (s : Seat E) : Option A := (F.readLog s.log s.applied).map look
+
+/-- What the whole log gives. -/
+def current (F : Fold E M) (look : M → A) (s : Seat E) : Option A := (F.readLog s.log s.log.length).map look
+
+/-- `SeatedLog::head_epoch`: the head lease, or a register that still names the writer. -/
+def passes (lease : Bool) (register me : Nat) : Bool := lease || decide (register = me)
+
+theorem answer_whole (F : Fold E M) (look : M → A) (all : s.applied = s.log.length) :
+    answer F look s = current F look s := by
+  unfold answer current
+  rw [all]
+
+theorem passes_owns {lease : Bool} {register : Nat} (leased : lease = true → register = me)
+    (checked : passes lease register me = true) : register = me := by
+  cases lease with
+  | true => exact leased rfl
+  | false =>
+    have named : decide (register = me) = true := checked
+    exact of_decide_eq_true named
+
+variable {token : Serving} {log : List E} {lease : Bool}
+
+/-- What the check gives by itself: the log above the writer's token holds only the writer's rows, and the writer
+has applied at least what the token covers. -/
+theorem checked_rows (whole : log.length = token.head) (run : Run me (seated me token log) s)
+    (leased : lease = true → s.register = me) (checked : passes lease s.register me = true) :
+    s.sent = s.log.length ∧ token.head ≤ s.applied :=
+  ⟨(run.sound (seated_sound whole)).owned (passes_owns leased checked), run.keeps.1⟩
+
+/-- **A checked receipt is current.** A writer that began from its token, passes the check, and has applied its own
+rows answers what the whole log gives. The lookup may come before the check: the writer applies nothing between
+them. -/
+theorem checked_answer (F : Fold E M) (look : M → A) (whole : log.length = token.head)
+    (run : Run me (seated me token log) s) (leased : lease = true → s.register = me)
+    (checked : passes lease s.register me = true) (settled : s.applied = s.sent) :
+    answer F look s = current F look s :=
+  answer_whole F look (settled.trans (checked_rows whole run leased checked).1)
+
+/-- A successor that recovers from the log reads all of it. -/
+theorem successor_answer (F : Fold E M) (look : M → A) (n : Nat) (whole : log.length = token.head) :
+    answer F look (seated n token log) = current F look (seated n token log) :=
+  answer_whole F look whole.symm
+
+/-- **The answer does not depend on who gives it.** The checked writer and a successor that recovers from the same
+log answer alike. -/
+theorem retry_equal (F : Fold E M) (look : M → A) {next : Serving} (n : Nat)
+    (whole : log.length = token.head) (run : Run me (seated me token log) s)
+    (leased : lease = true → s.register = me) (checked : passes lease s.register me = true)
+    (settled : s.applied = s.sent) (after : s.log.length = next.head) :
+    answer F look s = answer F look (seated n next s.log) := by
+  have mine : answer F look s = current F look s := checked_answer F look whole run leased checked settled
+  have theirs : answer F look (seated n next s.log) = current F look s := successor_answer F look n after
+  exact mine.trans theirs.symm
+
+/-- `WriterCore::require_opened_root_current`: a reader with no seat answers from a settled root while the register
+settles the database at the reader's position. `ends` is the premise that a settled log ends there. -/
+theorem settled_answer (F : Fold E M) (look : M → A) {through : Nat} (ends : through = s.log.length)
+    (checked : through = s.applied) : answer F look s = current F look s :=
+  answer_whole F look (checked.symm.trans ends)
+
+end Laws
+
+/-! ## Separating histories -/
+
+/-- One key: its receipt is recorded, or undone by a restore. -/
+inductive Entry where
+  | record (receipt : Nat)
+  | undo
+
+def note : Option Nat → Entry → Option Nat
+  | _, .record receipt => some receipt
+  | _, .undo => none
+
+abbrev receipts : Fold Entry (Option Nat → Option Nat) := Logkeeper.Fold.Fold.machine note
+
+/-- The receipt after the log, from an empty database. -/
+def held (state : Option Nat → Option Nat) : Option Nat := state none
+
+private def opened : Seat Entry := ⟨1, [], 0, 0⟩
+private def stored : Seat Entry := ⟨1, [.record 7], 1, 0⟩
+private def answered : Seat Entry := ⟨1, [.record 7], 1, 1⟩
+private def claimed : Seat Entry := ⟨2, [.record 7], 1, 1⟩
+
+/-- Writer one recorded receipt 7. Writer two claimed the register and undid it. -/
+def deposed : Seat Entry := ⟨2, [.record 7, .undo], 1, 1⟩
+
+/-- Writer one recorded receipt 7 and stored the undo itself, without learning so. -/
+def unresolved : Seat Entry := ⟨1, [.record 7, .undo], 2, 1⟩
+
+private theorem toAnswered : Run 1 opened answered :=
+  .step (.step .refl (show Step 1 opened stored from Step.send (s := opened) (.record 7) rfl))
+    (show Step 1 stored answered from Step.apply (s := stored) (Nat.lt_succ_self 0))
+
+private theorem toDeposed : Run 1 opened deposed :=
+  .step (.step toAnswered
+    (show Step 1 answered claimed from Step.claim (s := answered) 2 (Nat.lt_succ_self 1)))
+    (show Step 1 claimed deposed from Step.other (s := claimed) .undo (Nat.succ_ne_self 1))
+
+private theorem toUnresolved : Run 1 opened unresolved :=
+  .step toAnswered (show Step 1 answered unresolved from Step.send (s := answered) .undo rfl)
+
+/-- **The history the check excludes.** Writer one holds a token, has applied all its rows, and still looks seated.
+Its successor recovered with a token of its own, over a log that ends with the undo. Without the check writer one
+returns receipt 7. The successor has none. The check fails. -/
+theorem replaced : ∃ first next : Serving,
+    Recovered ⟨0, none, 0, 1, 1, 1⟩ 0 first ∧ Recovered ⟨2, none, 2, 2, 2, 1⟩ 2 next ∧
+    Run 1 (seated 1 first []) deposed ∧ deposed.applied = deposed.sent ∧
+    deposed.log.length = next.head ∧ passes false deposed.register 1 = false ∧
+    answer receipts held deposed = some (some 7) ∧
+    answer receipts held (seated 2 next deposed.log) = some none :=
+  ⟨⟨0, 0⟩, ⟨2, 2⟩, recovered_iff.2 ⟨⟨by decide, rfl⟩, rfl, rfl⟩,
+    recovered_iff.2 ⟨⟨by decide, rfl⟩, rfl, rfl⟩, toDeposed, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- **The check does not cover the writer's own unresolved rows.** The register still names writer one, whose undo is
+in the log and not applied. It returns receipt 7, and the log holds none. -/
+theorem unsettled : ∃ first : Serving, Recovered ⟨0, none, 0, 1, 1, 1⟩ 0 first ∧
+    Run 1 (seated 1 first []) unresolved ∧ passes false unresolved.register 1 = true ∧
+    unresolved.applied ≠ unresolved.sent ∧
+    answer receipts held unresolved = some (some 7) ∧ current receipts held unresolved = some none :=
+  ⟨⟨0, 0⟩, recovered_iff.2 ⟨⟨by decide, rfl⟩, rfl, rfl⟩, toUnresolved, rfl, by decide, rfl, rfl⟩
+
+/-- A lease still held after the claim passes the check on the excluded history. -/
+theorem stale_lease : passes true deposed.register 1 = true ∧ deposed.register ≠ 1 :=
+  ⟨rfl, by decide⟩
+
+end RTDB.System.Multi.SuccessionTokens
