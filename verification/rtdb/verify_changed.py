@@ -18,7 +18,7 @@ import subprocess
 import sys
 
 from gate import ERRORS, HERE, ROOT, changed_paths, guarded, tool_environment
-from proof_cache import affected_lean_sources, cached_lean_build, lean_closure
+from proof_cache import affected_lean_sources, cached_lean_build, lean_closure, record_lean_pass
 from run_area import affected_areas, manifests
 
 LINK = HERE / "link"
@@ -27,6 +27,7 @@ from registry import load_specs  # noqa: E402  (the Link registry)
 LEAN_PINS = {f"verification/rtdb/{name}" for name in ("lean-toolchain", "lakefile.lean", "lake-manifest.json")}
 # Code that runs proofs and judges them, with the self-test that covers it.
 RUNNERS = {
+    "verification/rtdb/debt.py": "verification/rtdb/debt_selftest.py",
     "verification/rtdb/gate.py": "verification/rtdb/gate.py --selftest",
     "verification/rtdb/link/run.py": "verification/rtdb/link/run.py --selftest",
     "verification/mutants.py": "verification/run.py --selftest-verus-coverage",
@@ -110,6 +111,7 @@ def main():
         with cached_lean_build(HERE, "rtdb"):
             command = guarded([env["RTDB_LAKE"], "build", *lean], env, heavy=Path(env["RTDB_HEAVY"]).is_file())
             subprocess.run(command, cwd=HERE, env=env, check=True)
+            record_lean_pass(HERE, "rtdb", lean)
 
     def verify_verus():
         objects = ["--logkeeper-objects", str(args.logkeeper_objects)] if args.logkeeper_objects else []

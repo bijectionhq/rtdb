@@ -12,6 +12,9 @@ Every push to `main` is preceded by a manual `dev/check-static.sh` run.
 - A triage folds Incoming into the sections above: commands into the crate sweep (§6) or the gates (§4), and qualifications that a green suite does not discharge into §8.
 - A check whose crate, test target, named test or shell rule no longer exists is retired at triage, not carried.
 - Never mark a box from a run on another SHA; record the SHA and date beside a box only as evidence for the final pass.
+- `python3 verification/rtdb/debt.py` prints each owed check once, the one that blocks the most others first, with the command that records its pass.
+  Its `--write` removes an entry that says nothing but checks when all of them passed on exactly the inputs of this checkout, whatever SHA they ran on, and notes under other entries which of their checks passed.
+  Only Lean modules, Verus areas and Link areas leave such records.
 - Resolve a rebase conflict in this file by hand: keep every bullet either side appended to Incoming, and drop any edit to text the triage archived rather than restoring it.
 
 ## Triage at ac5956bdde (2026-12-14)
@@ -811,6 +814,12 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- feat(verify): rank and drain this ledger (`debt.py`), and record each Lean module that a build reached.
+  No line of `debt.py`, `debt_estate.py` or `debt_selftest.py` has run, and nothing was drained.
+  Run `python3 -B verification/rtdb/debt_selftest.py`, `python3 verification/rtdb/link/run.py --selftest` (the texts and the key of an area moved into `area_texts` and `area_key`), then `python3 verification/rtdb/debt.py --limit 0` and compare its queue with this file.
+  Run one Lean module and one Link area with `verify_changed.py`, and check on another machine that `debt.py` reports both as passed.
+  Read the diff of the first `debt.py --write` before it lands.
+  TLA+ suites, crate tests, shell rules and dependency areas leave no record that it reads.
 - fix(link): rename the seven spec functions whose name a method repeats, so that their areas can be translated.
   The translator refuses a source that declares a registered name twice. `needs`, `ended`, `bears`, `opens`, `admits`, `leaves` and `timed` now end in `_spec` in the contracts, laws, controls and equivalences. The methods keep their names.
   Run `python3 verification/rtdb/link/run.py --no-cache --area cap_settlement --area lineage_membership --area root_cover`, the Verus areas `cap_settlement`, `lineage_membership` and `root_cover` with their controls, and `cargo test --locked -p rtdb-fold-persisted -p rtdb-lineage`.

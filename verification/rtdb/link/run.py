@@ -219,26 +219,39 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def area_record(area, texts):
-    """The passing cases of one area, kept under everything its proofs read.
+def area_texts(area, files, dependencies, selftest=False):
+    """The four modules that the runner writes for one area, and the area's controls."""
+    area_dir = LINK / "selftest" if selftest else LINK / "areas" / area
+    controls_file = area_dir / "controls.json"
+    # Each area gets its own translation, so its key does not move with another area.
+    return {
+        "Generated": generate({area: files}, dependencies, selftest=selftest),
+        area: (area_dir / "Equivalences.lean").read_text(),
+        "Audit": audit_module(area, files, area),
+        "Bridge": (LINK / "Bridge.lean").read_text(),
+    }, json.loads(controls_file.read_text()) if controls_file.is_file() else []
 
-    `texts` are the four modules the runner writes. The translation stands for
-    the Rust it was read from, so a Rust edit that leaves it unchanged reuses
-    the result of the equivalences.
+
+def area_key(area, texts, platform):
+    """The digest of everything that the proofs of one area read, on one platform.
+
+    `texts` are the modules of `area_texts`. The translation stands for the Rust
+    it was read from, so a Rust edit that leaves it unchanged reuses the result
+    of the equivalences.
     """
     modules = {PACKAGE / MODULE / f"{name}.lean": text for name, text in texts.items()}
     runner = (Path(__file__), LINK / "mappings.py", *sorted((LINK / "vendor").glob("*.py")))
-    return CaseRecord("link-v1", f"rtdb/{area}", compute_key("link-v1", {
+    return compute_key("link-v1", {
         "repo": "rtdb",
         "area": area,
-        "platform": host_platform_id(),
+        "platform": platform,
         "runner": {path.name if path.parent == LINK else f"vendor/{path.name}": sha256(path.read_bytes())
                    for path in runner},
         "modules": {name: sha256(text.encode()) for name, text in texts.items()},
         "pins": {name: sha256((PACKAGE / name).read_bytes()) for name in PINS},
         "lean": {path.relative_to(ROOT).as_posix(): sha256(path.read_bytes())
                  for path in lean_closure(PACKAGE, modules)},
-    }))
+    })
 
 
 def control_case(control, dependencies):
@@ -259,7 +272,6 @@ def main():
     parser.add_argument("--emit", action="store_true")
     parser.add_argument("--lake", default=str(Path.home() / ".elan/bin/lake"))
     args = parser.parse_args()
-    fixture = LINK / "selftest"
     specs = load_specs(selftest=args.selftest)
     if args.no_cache:
         os.environ["BIJECTION_PROOF_CACHE_DISABLE"] = "1"
@@ -283,23 +295,15 @@ def main():
             module = prepare_package(package, args.selftest)
             dependencies = dependency_sources(specs, package, args.lake, False)
         for area, files in specs.items():
-            # Each area gets its own translation, so its key does not move with another area.
             area_specs = {area: files}
-            baseline = generate(area_specs, dependencies, selftest=args.selftest)
-            area_dir = fixture if args.selftest else LINK / "areas" / area
-            equivalences = (area_dir / "Equivalences.lean").read_text()
-            audit = audit_module(area, files, area)
-            controls_file = area_dir / "controls.json"
-            controls = json.loads(controls_file.read_text()) if controls_file.is_file() else []
+            texts, controls = area_texts(area, files, dependencies, args.selftest)
+            baseline = texts["Generated"]
             record = None
             cases = {}
             if not args.selftest:
                 cases = {control["name"]: control_case(control, dependencies) for control in controls}
                 wanted = {"equivalences", *cases.values()}
-                record = area_record(area, {
-                    "Generated": baseline, area: equivalences, "Audit": audit,
-                    "Bridge": (LINK / "Bridge.lean").read_text(),
-                }).load(wanted)
+                record = CaseRecord("link-v1", f"rtdb/{area}", area_key(area, texts, host_platform_id())).load(wanted)
                 if all(record.get(case) is not None for case in wanted):
                     print(f"{area}: equivalences, axiom audit and {len(controls)} controls passed (cached)", flush=True)
                     continue
@@ -307,8 +311,8 @@ def main():
                 module = prepare_package(package, args.selftest)
             (module / "Generated.lean").write_text(baseline)
             proof = module / f"{area}.lean"
-            proof.write_text(equivalences)
-            (module / "Audit.lean").write_text(audit)
+            proof.write_text(texts[area])
+            (module / "Audit.lean").write_text(texts["Audit"])
             try:
                 # A control reads what this build leaves, so it runs even when only a control is new.
                 build(args.lake, package, "RTDB.Link.Audit")

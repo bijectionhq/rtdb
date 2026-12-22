@@ -11,13 +11,16 @@ JSON results also have a local disk tier, so a repeated run asks S3 nothing. A
 with hundreds of controls costs one request, and an edited control misses alone.
 `BIJECTION_PROOF_CACHE_LOCAL_ONLY=1` leaves S3 out.
 
+`mirror_records` and `recorded` let a reader find the passes of every machine
+without the key, which can name a platform or a tool that this one lacks.
+
 This file is the same in Bijection, RTDB and Logkeeper. Change all three.
 """
 
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
@@ -222,6 +225,35 @@ def put_cached_result(prefix: str, area_name: str, key: str, result: dict[str, A
     return path is not None and _s3_upload(cfg, path, s3_key, timeout=45)
 
 
+def mirror_records(prefix: str, *patterns: str) -> bool:
+    """Copy the bucket's results under `prefix` that match a pattern to this machine, for `recorded` to read."""
+    cfg = cache_config()
+    if cfg is None or not cfg.bucket:
+        return False
+    target = local_tier() / "mirror" / prefix
+    includes = [argument for pattern in patterns for argument in ("--include", pattern)]
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        result = subprocess.run(
+            _aws_cmd(cfg, "s3", "sync", f"s3://{cfg.bucket}/{prefix}/", str(target),
+                     "--exclude", "*", *includes, "--only-show-errors"),
+            stdout=subprocess.DEVNULL,
+            timeout=DEFAULT_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+def recorded(prefix: str, name: str) -> Iterator[dict[str, Any]]:
+    """Every result kept for `name`, by this machine and in the mirror, whatever inputs it had."""
+    for tier in (local_tier(), local_tier() / "mirror"):
+        for path in sorted((tier / prefix / name).glob("*.json")):
+            if (data := _read_json(path)) is not None:
+                yield data
+
+
 class CaseRecord:
     """The passing cases of one proof unit whose inputs hash to `key`.
 
@@ -229,12 +261,15 @@ class CaseRecord:
     its declared outcome, so a failure is never recorded. Each case has its own
     key inside the record. Two runs that extend one record at the same time can
     drop each other's additions, which costs a repeated run and no soundness.
+    `toolchain` is kept beside the cases, so that a machine without those tools
+    can form the same key.
     """
 
-    def __init__(self, prefix: str, name: str, key: str) -> None:
+    def __init__(self, prefix: str, name: str, key: str, toolchain: dict[str, str] | None = None) -> None:
         self._config = cache_config()
         self._path = f"{prefix}/{name}/{key}.json"
         self._key = key
+        self._toolchain = toolchain
         self._cases: dict[str, dict[str, Any]] = {}
         self._remote: set[str] = set()
         self._lock = Lock()
@@ -266,7 +301,8 @@ class CaseRecord:
         return self._cases.get(case)
 
     def _save(self) -> Path | None:
-        return _write_local(self._path, {"key": self._key, "cases": self._cases})
+        toolchain = {"toolchain": self._toolchain} if self._toolchain is not None else {}
+        return _write_local(self._path, {"key": self._key, **toolchain, "cases": self._cases})
 
     def pass_case(self, case: str, result: dict[str, Any]) -> None:
         if self._config is None:
@@ -515,6 +551,87 @@ def affected_lean_sources(lean_dir: Path, sources: list[Path], changed: set[Path
     return [source for source in sources if source in affected]
 
 
+LEAN_PINS = ("lean-toolchain", "lakefile.lean", "lakefile.toml", "lake-manifest.json")
+LEAN_MODULES = "lean-v1/modules"
+
+
+def lean_digests(lean_dir: Path, modules: Iterable[str]) -> dict[str, str]:
+    """For each module of this package that `modules` reach, one digest of all that its build reads.
+
+    The pins stand for the toolchain, the options and the pinned packages. No
+    platform is in a digest: what Lean accepts does not depend on it.
+    """
+    lean_dir = lean_dir.resolve()
+    contents: dict[Path, str] = {}
+    reads: dict[Path, set[Path]] = {}
+    pending = [lean_dir.joinpath(*name.split(".")).with_suffix(".lean") for name in modules]
+    while pending:
+        path = pending.pop()
+        if path in reads or not path.is_file():
+            continue
+        data = path.read_bytes()
+        contents[path] = hashlib.sha256(data).hexdigest()
+        reads[path] = lean_reads(lean_dir, path, data.decode("utf-8")) if path.suffix == ".lean" else set()
+        pending.extend(reads[path])
+    pins = {name: hashlib.sha256((lean_dir / name).read_bytes()).hexdigest()
+            for name in LEAN_PINS if (lean_dir / name).is_file()}
+    digests = {}
+    for source in reads:
+        if source.suffix != ".lean" or not source.is_relative_to(lean_dir):
+            continue
+        closure: set[Path] = set()
+        pending = [source]
+        while pending:
+            path = pending.pop()
+            if path in reads and path not in closure:
+                closure.add(path)
+                pending.extend(reads[path])
+        digests[".".join(source.relative_to(lean_dir).with_suffix("").parts)] = compute_key(LEAN_MODULES, {
+            "pins": pins,
+            "sources": {os.path.relpath(path, lean_dir): contents[path] for path in closure},
+        })
+    return digests
+
+
+def record_lean_pass(lean_dir: Path, repo: str, modules: Iterable[str]) -> bool:
+    """Record that Lake built `modules`, and so every module of the package that they reach.
+
+    Call it only after that build succeeded on the sources that are on disk now.
+    """
+    digests = lean_digests(lean_dir, modules)
+    if not digests:
+        return False
+    return put_cached_result(LEAN_MODULES, repo, compute_key(LEAN_MODULES, digests), {
+        "status": "PASS",
+        "modules": digests,
+    })
+
+
+def build_lean_modules(lean_dir: Path, repo: str, lake: str, patterns: list[str]) -> int:
+    """Build the named modules, `NAME.+` for a module and all below it, and record the pass."""
+    if os.environ.get("BIJECTION_LOCAL_EXECUTION") != "owner-authorized":
+        print("a Lean build requires BIJECTION_LOCAL_EXECUTION=owner-authorized", file=sys.stderr)
+        return 2
+    sources: list[Path] = []
+    for pattern in patterns:
+        base = lean_dir.joinpath(*pattern.removesuffix(".+").split("."))
+        module = base.with_suffix(".lean")
+        below = sorted(base.rglob("*.lean")) if pattern.endswith(".+") else []
+        if not module.is_file() and not below:
+            print(f"no Lean module {pattern} in {lean_dir}", file=sys.stderr)
+            return 2
+        sources.extend([module, *below] if module.is_file() else below)
+    modules = [".".join(source.relative_to(lean_dir).with_suffix("").parts) for source in sources]
+    try:
+        with cached_lean_build(lean_dir, repo):
+            # `+` names a module, so that a library of the same name is not meant.
+            subprocess.run([lake, "build", *(f"+{name}" for name in modules)], cwd=lean_dir, check=True)
+    except subprocess.CalledProcessError as error:
+        return error.returncode
+    record_lean_pass(lean_dir, repo, modules)
+    return 0
+
+
 def _read_lean_version(lean_dir: Path) -> str:
     tc = lean_dir / "lean-toolchain"
     if tc.is_file():
@@ -531,8 +648,15 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--repo", required=True)
         p.add_argument("--lean-version", default=None)
         p.add_argument("--key", default=None)
+    build = sub.add_parser("lean-build", help="build Lean modules and record the pass")
+    build.add_argument("--lean-dir", type=Path, required=True)
+    build.add_argument("--repo", required=True)
+    build.add_argument("--lake", default=str(Path.home() / ".elan/bin/lake"))
+    build.add_argument("modules", nargs="+", metavar="MODULE")
     args = parser.parse_args(argv)
     lean_dir = args.lean_dir.resolve()
+    if args.cmd == "lean-build":
+        return build_lean_modules(lean_dir, args.repo, args.lake, args.modules)
     lean_ver = args.lean_version or _read_lean_version(lean_dir)
     if args.cmd == "lean-restore":
         kind = restore_lean_build(lean_dir, lean_ver, args.repo, exact_key=args.key)
