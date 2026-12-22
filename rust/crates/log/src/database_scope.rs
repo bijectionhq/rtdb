@@ -1963,6 +1963,12 @@ impl DatabaseLog {
             annex.retained_deadline_slots = roots.slots;
             annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };
             annex.row_deadline_append = None;
+        } else if let Ending::Lost { durable, .. } = ending {
+            // An ended head takes no settlement, so a reservation left here would keep every later review waiting.
+            annex.row_deadlines = crate::deadline::roots_at_durable_point(
+                &observed.head.value, &annex, durable.as_ref().map(|checkpoint| checkpoint.through),
+            )?;
+            annex.row_deadline_append = None;
         }
         let control = registers.prepare_control(&self.db, ControlKind::Terminal, evidence)
             .await.map_err(crate::scoped_head::read_error)?;

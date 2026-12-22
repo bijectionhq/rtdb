@@ -174,17 +174,12 @@ impl DatabaseLog {
         Ok(self.decided_row_deadline_roots(&observed.value, &annex).await?.slots)
     }
 
-    /// The slots a child born at the parent's position `cut` takes from it. An append reserved above the cut is no part of
-    /// the history the child inherits, so a declared loss never reads it from the segment that was lost.
-    pub async fn retained_deadline_slots_at(&self, observed: &Versioned<Head>, cut: Lsn) -> ReadResult<Option<Digest32>> {
+    /// The slots that the successor of a declared loss takes, where `durable` is the last position of this database's own
+    /// log that its durable point covers. The lost segment is never read, since it may never come back.
+    pub async fn lost_deadline_slots(&self, observed: &Versioned<Head>, durable: Option<Lsn>) -> ReadResult<Option<Digest32>> {
         self.check_head(&observed.value)?;
         let annex = self.read_annex(observed).await?;
-        if let Some(slots) = annex.retained_deadline_slots {
-            return Ok(Some(slots));
-        }
-        Ok(decided_row_deadline_roots(
-            self.segments.as_ref(), &self.db, &observed.value, Some(cut), &annex, self.verifier.replication(),
-        ).await?.slots)
+        Ok(roots_at_durable_point(&observed.value, &annex, durable)?.slots)
     }
 
     pub async fn settle_row_deadline_append(&self, observed: Versioned<Head>) -> WriteResult<Versioned<Head>> {
@@ -269,6 +264,20 @@ pub(crate) async fn decided_row_deadline_roots(
     Ok(if seal.last == append.at && commitment == append.commitment { append.next } else { annex.row_deadlines })
 }
 
+/// The roots a declared loss leaves, decided without the segment it gives up. An append above the durable point is lost.
+///
+/// One at or below it was committed. A reservation names a position of the segment that was hot when it was made, every
+/// step to a later segment settles it in its own head write, and that segment's one writer sends nothing else at the
+/// position until it has cancelled the reservation. So the record the durable point covers there is the reserved group.
+pub(crate) fn roots_at_durable_point(head: &Head, annex: &HeadAnnex, durable: Option<Lsn>) -> ReadResult<RowDeadlineRoots> {
+    let Some(append) = annex.row_deadline_append else { return Ok(annex.row_deadlines) };
+    if durable.is_none_or(|durable| durable < append.at) { return Ok(annex.row_deadlines); }
+    match head {
+        Head::Hot { genesis, .. } if genesis.base <= append.at => Ok(append.next),
+        _ => Err(Refusal::Corrupted),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -336,6 +345,13 @@ mod tests {
         assert_eq!(decided_row_deadline_roots(
             faults.as_ref(), &db_log.db, &second.value, Some(Lsn(0)), &annex, Replication::Standard,
         ).await, Ok(annex.row_deadlines));
+        // A declared loss decides from the durable point alone, on either side of the reservation.
+        let reserved = annex.row_deadline_append.unwrap().next();
+        assert_eq!(roots_at_durable_point(&first.value, &annex, None), Ok(annex.row_deadlines));
+        assert_eq!(roots_at_durable_point(&first.value, &annex, Some(Lsn(0))), Ok(annex.row_deadlines));
+        assert_eq!(roots_at_durable_point(&first.value, &annex, Some(Lsn(1))), Ok(reserved));
+        assert_eq!(roots_at_durable_point(&second.value, &annex, Some(Lsn(1))), Err(Refusal::Corrupted),
+            "a later segment has settled every reservation below it");
         let lost = decided_row_deadline_roots(
             faults.as_ref(), &db_log.db, &second.value, None, &annex, Replication::Standard,
         ).await.unwrap_err();

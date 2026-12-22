@@ -1762,6 +1762,7 @@ rule DeclareLostWaitsQuietWindowAndCleansUpOnNotLost {
     -- The successor inherits the latest authenticated durable root or the birth root when no checkpoint stands.
     -- The successor's birth preserves the lost database's effective tenant access.
     -- Sealing the loss needs no read above that durable cut.
+    -- A row deadline append still reserved in the lost segment is decided from the durable cut alone: committed at or below it, lost above it. The End settles it, so no later reader waits for that segment.
     -- The exact due report replaces the predecessor's standing dues after the seal.
     -- The End CAS checks that the exact head annex it replaces is well formed, including on an annex-only retry.
     -- The lost database's due report uses EndDisposition.moved so declared loss does not arm disposal on the lost database.

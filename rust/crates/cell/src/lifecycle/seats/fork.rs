@@ -375,13 +375,19 @@ impl Seats {
         let memory = &storage.settings().memory;
         let target = RowDeadlineIndex::new(objects, memory, &self.pool, child);
         if purpose == ForkPurpose::Branch { return target.stage_branch_birth(position).await; }
-        let parent = Db(match fork.cut {
-            ForkCut::DeclaredLoss { lost, .. } => lost,
-            _ => fork.parent,
-        });
+        let (parent, lost) = match fork.cut {
+            ForkCut::DeclaredLoss { lost, .. } => (Db(lost), true),
+            _ => (Db(fork.parent), false),
+        };
         let parent_log = self.log(parent);
         let observed = parent_log.head().await.map_err(log_error)?;
-        let slots = parent_log.retained_deadline_slots_at(&observed, logkeeper_contract::Lsn(fork.at)).await.map_err(log_error)?;
+        let slots = if lost {
+            // A lost child that never published a root leaves nothing of its own log: its successor inherits its birth.
+            let durable = (fork.parent == parent.0).then_some(logkeeper_contract::Lsn(fork.at));
+            parent_log.lost_deadline_slots(&observed, durable).await
+        } else {
+            parent_log.retained_deadline_slots(&observed).await
+        }.map_err(log_error)?;
         let armings = storage.reader_state(registered.database()).await?.folded_birth_deadlines(registered).await?;
         let parent_pool = Pool::new(parent_log.db.pool.name.as_str());
         let source = RowDeadlineIndex::new(objects, memory, &parent_pool, parent);

@@ -25,8 +25,8 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "only a child that continues the database reads its parent's deadlines": "if purpose == ForkPurpose::Branch \\{ return target\\.stage_branch_birth\\(position\\)\\.await; \\}[\\s\\S]*?ForkCut::DeclaredLoss \\{ lost, \\.\\. \\} => lost,",
-        "a birth reads the parent's slots at the inherited cut and the armings of its own registered image": "let parent_log = self\\.log\\(parent\\);\\s*let observed = parent_log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let slots = parent_log\\.retained_deadline_slots_at\\(&observed, logkeeper_contract::Lsn\\(fork\\.at\\)\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let armings = storage\\.reader_state\\(registered\\.database\\(\\)\\)\\.await\\?\\.folded_birth_deadlines\\(registered\\)\\.await\\?;",
+        "only a child that continues the database reads its parent's deadlines": "if purpose == ForkPurpose::Branch \\{ return target\\.stage_branch_birth\\(position\\)\\.await; \\}[\\s\\S]*?ForkCut::DeclaredLoss \\{ lost, \\.\\. \\} => \\(Db\\(lost\\), true\\),",
+        "a birth reads the parent's slots at the inherited cut and the armings of its own registered image": "let parent_log = self\\.log\\(parent\\);\\s*let observed = parent_log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let slots = if lost \\{\\s*//[^\\n]*\\n\\s*let durable = \\(fork\\.parent == parent\\.0\\)\\.then_some\\(logkeeper_contract::Lsn\\(fork\\.at\\)\\);\\s*parent_log\\.lost_deadline_slots\\(&observed, durable\\)\\.await\\s*\\} else \\{\\s*parent_log\\.retained_deadline_slots\\(&observed\\)\\.await\\s*\\}\\.map_err\\(log_error\\)\\?;\\s*let armings = storage\\.reader_state\\(registered\\.database\\(\\)\\)\\.await\\?\\.folded_birth_deadlines\\(registered\\)\\.await\\?;",
         "a prepared fork is born for the purpose it names, and a replay under another is refused": "let roots = self\\.birth_deadline_roots\\(&registered, &folded, fork\\.purpose\\)\\.await\\?;[\\s\\S]*?if occupied && !\\(self\\.matches_existing_fork\\([^;]*?\\.await\\?\\s*&& self\\.born_for\\(child, &observed, fork\\.purpose\\)\\.await\\?\\)",
         "a child that continues its parent takes no filter": "if fork\\.purpose == ForkPurpose::Continue && fork\\.filter\\.is_some\\(\\) \\{\\s*return Err\\("
       }
@@ -53,6 +53,22 @@
       ],
       "require": {
         "a fork request that names no known purpose is refused": "Ok\\(proto::ForkPurpose::Unspecified\\) \\| Err\\(_\\) =>\\s*return Err\\(invalid_request_status\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/deadline.rs"
+      ],
+      "require": {
+        "a declared loss decides a pending deadline append from the durable point alone": "if durable\\.is_none_or\\(\\|durable\\| durable < append\\.at\\) \\{ return Ok\\(annex\\.row_deadlines\\); \\}\\s*match head \\{\\s*Head::Hot \\{ genesis, \\.\\. \\} if genesis\\.base <= append\\.at => Ok\\(append\\.next\\),\\s*_ => Err\\(Refusal::Corrupted\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/database_scope.rs"
+      ],
+      "require": {
+        "the End of a declared loss settles the pending deadline append": "\\} else if let Ending::Lost \\{ durable, \\.\\. \\} = ending \\{\\s*//[^\\n]*\\n\\s*annex\\.row_deadlines = crate::deadline::roots_at_durable_point\\(\\s*&observed\\.head\\.value, &annex, durable\\.as_ref\\(\\)\\.map\\(\\|checkpoint\\| checkpoint\\.through\\),\\s*\\)\\?;\\s*annex\\.row_deadline_append = None;"
       }
     }
   ]
