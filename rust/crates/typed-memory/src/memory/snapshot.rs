@@ -8,6 +8,8 @@ use rtdb_value::{domain::DomainName, epochs::{DomainEpoch, StructuralEpochs}, re
 
 const MAGIC: &[u8; 8] = b"RTDBTMEM";
 const FORMAT: u16 = 1;
+const FULL_MAGIC: &[u8; 8] = b"RTDBTFUL";
+const FULL_FORMAT: u16 = 1;
 
 struct SnapshotDigest;
 
@@ -15,6 +17,20 @@ impl TokenPayload for SnapshotDigest {
     const PURPOSE: &'static str = "rtdb.typed-memory/snapshot/v1";
     const MAX_BYTES: usize = 32;
     fn invalid() -> Anomaly { invalid() }
+}
+
+struct FullSnapshotDigest;
+
+impl TokenPayload for FullSnapshotDigest {
+    const PURPOSE: &'static str = "rtdb.typed-memory/full-snapshot/v1";
+    const MAX_BYTES: usize = 32;
+    fn invalid() -> Anomaly { invalid() }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SnapshotMode {
+    Materialized,
+    Full,
 }
 
 pub(super) fn invalid() -> Anomaly {
@@ -107,6 +123,28 @@ impl MemoryDatabase {
     /// Checkpoint an independent database, collecting unpinned cuts as for reclaim(head).
     pub fn export_snapshot_bytes(&self) -> Result<Vec<u8>> { self.capture_snapshot().to_bytes() }
 
+    /// Export a lossless full-history snapshot preserving `retention.floor`, all retained
+    /// cuts in `retention.floor..=head`, raw `EventList`s, sections, pins, receipts,
+    /// reservations, answers, and detached erasure lineage with full parity to [`Self::fork_snapshot`].
+    pub fn export_full_snapshot_bytes(&self) -> Result<Vec<u8>> {
+        self.require_live()?;
+        let derived = RowIidKey::derive(&self.key).map_err(|_| invalid())?;
+        if !self.row_iids.same_key(&derived) {
+            return Err(Anomaly::from_code(
+                Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "A forked database with a distinct token key cannot export a standalone full snapshot",
+            ));
+        }
+        let mut bytes = FULL_MAGIC.to_vec();
+        bytes.extend_from_slice(&FULL_FORMAT.to_le_bytes());
+        bytes.extend_from_slice(&self.id);
+        self.encode_full(&mut bytes)?;
+        let tag = TokenSealer::new(self.id)
+            .seal::<FullSnapshotDigest>(FULL_FORMAT.into(), &self.key, &Sha256::digest(&bytes))?;
+        bytes.extend_from_slice(&tag.into_bytes());
+        Ok(bytes)
+    }
+
     /// Authenticate and reopen a checkpoint with the database's original token key.
     pub fn from_snapshot_bytes(key: [u8; 32], bytes: &[u8]) -> Result<Self> {
         let end = bytes.len().checked_sub(SnapshotDigest::MAX_SEALED_BYTES).ok_or_else(invalid)?;
@@ -118,6 +156,99 @@ impl MemoryDatabase {
         let expected = TokenSealer::new(id).open::<SnapshotDigest>(FORMAT.into(), &key, tag)?;
         if expected.as_slice() != &Sha256::digest(body)[..] { return Err(invalid()); }
         Self::decode_body(id, key, &mut &body[26..])
+    }
+
+    /// Authenticate and reopen a lossless full-history snapshot with the database's original token key.
+    pub fn from_full_snapshot_bytes(key: [u8; 32], bytes: &[u8]) -> Result<Self> {
+        let end = bytes.len().checked_sub(FullSnapshotDigest::MAX_SEALED_BYTES).ok_or_else(invalid)?;
+        let (body, tag) = bytes.split_at(end);
+        if !body.starts_with(FULL_MAGIC) || body.get(8..10) != Some(FULL_FORMAT.to_le_bytes().as_slice()) {
+            return Err(invalid());
+        }
+        let id = body.get(10..26).ok_or_else(invalid)?.try_into().map_err(|_| invalid())?;
+        let expected = TokenSealer::new(id).open::<FullSnapshotDigest>(FULL_FORMAT.into(), &key, tag)?;
+        if expected.as_slice() != &Sha256::digest(body)[..] { return Err(invalid()); }
+        Self::decode_full_body(id, key, &mut &body[26..])
+    }
+
+    fn encode_full(&self, out: &mut Vec<u8>) -> Result<()> {
+        let floor = self.retention.floor;
+        let family = {
+            let guard = self.erasures.lock().expect("memory erase ledger");
+            if !guard.has_member(DatabaseId(self.id)) {
+                return Err(invalid());
+            }
+            guard.detach_snapshot(DatabaseId(self.id), None)
+        };
+        let answers = self.answers.lock().expect("memory answer holds").clone();
+        snapshot_write!(out, (
+            self.birth,
+            floor,
+            self.head,
+            self.binding_proposal_window,
+            self.reservation_limits,
+            &*self.restores,
+            &*self.masked_armings,
+        ));
+        self.retention.freeze().encode(out)?;
+        family.encode_full_snapshot(DatabaseId(self.id), out)?;
+        encode_receipts(DatabaseId(self.id), &family, &self.receipts, out)?;
+        encode_book(&self.reservations, out)?;
+        snapshot_write!(out, &*self.named_global_history);
+        let held_answers: Vec<_> = answers.iter()
+            .map(|(handle, held)| (handle.position, &held.body, &held.erasure))
+            .collect();
+        snapshot_write!(out, held_answers);
+        for at in floor..=self.head {
+            encode_entry_with_mode(self.history.get(&at).ok_or_else(invalid)?, out, SnapshotMode::Full)?;
+        }
+        Ok(())
+    }
+
+    fn decode_full_body(id: [u8; 16], key: [u8; 32], input: &mut &[u8]) -> Result<Self> {
+        let (birth, floor, head, window, limits, restores, masked):
+            (u64, u64, u64, _, _, Vec<(u64, u64)>, _) = snapshot_read!(input);
+        if birth > floor || floor > head || restores.iter().any(|&(cap, marker)| cap < birth || cap >= marker || marker > head)
+            || restores.windows(2).any(|pair| pair[0].1 >= pair[1].1) { return Err(invalid()); }
+        let retention = retention::Retention::decode_snapshot(input, floor, head)?;
+        let (family, member) = purge::Family::decode_full_snapshot(DatabaseId(id), head, input)?;
+        let settled_closed = family.settled_closed_units(DatabaseId(id));
+        let receipts = decode_receipts(input, id, head, family.erase_epoch())?;
+        let book = decode_book(input)?;
+        let globals: BTreeMap<Vec<u8>, BTreeSet<Version>> = snapshot_read!(input);
+        if globals.values().flatten().any(|v| !(floor..=head).contains(&v.0)) { return Err(invalid()); }
+        let mut answers = BTreeMap::new();
+        let count: usize = snapshot_read!(input);
+        for _ in 0..count {
+            let (position, body, erasure): (u64, Vec<u8>, AnswerErasure) = snapshot_read!(input);
+            let handle = AnswerHandle::from_body(position, &body);
+            if !(floor..=head).contains(&position) || answers.insert(handle, Arc::new(HeldAnswer { body, erasure })).is_some() {
+                return Err(invalid());
+            }
+        }
+        let row_iids = Arc::new(RowIidKey::derive(&key).map_err(|_| invalid())?);
+        let mut previous_time = None;
+        let mut history = imbl::OrdMap::new();
+        let mut keyed_history = KeyedHistory::default();
+        for at in floor..=head {
+            let entry = decode_entry_with_mode(input, at, &settled_closed, family.erase_epoch(), SnapshotMode::Full)?;
+            if entry.state.time < previous_time { return Err(invalid()); }
+            previous_time = entry.state.time;
+            keyed_history.record(at, &entry.feed, &row_iids);
+            member.remember(at, &entry);
+            history.insert(at, Arc::new(entry));
+        }
+        let state = Arc::clone(&history.get(&head).ok_or_else(invalid)?.state);
+        if !input.is_empty() || state.reaction_history_after().is_some_and(|v| v.0 < floor) { return Err(invalid()); }
+        Ok(Self {
+            id, key, row_iids, birth, head, retention, binding_proposal_window: window,
+            state, history, keyed_history, named_global_history: Shared(Arc::new(globals)), receipts,
+            reservations: Shared(Arc::new(book)), reservation_limits: limits, restores: Shared(Arc::new(restores)),
+            erasures: Arc::new(Mutex::new(family)), masked_armings: Shared(Arc::new(masked)),
+            answers: Mutex::new(Shared(Arc::new(answers))), member: Some(member),
+            #[cfg(any(test, feature = "test-support"))]
+            fault_hook: None,
+        })
     }
 
     fn decode_body(id: [u8; 16], key: [u8; 32], input: &mut &[u8]) -> Result<Self> {
@@ -185,27 +316,8 @@ impl MaterializedSnapshot {
         snapshot_write!(out, (self.birth, floor, self.head, self.window, self.limits, &*self.restores, &*self.masked));
         self.pins.encode(out)?;
         self.family.encode_snapshot(DatabaseId(self.id), out)?;
-        let closed = self.family.closed_units(DatabaseId(self.id));
-        snapshot_write!(out, self.receipts.len());
-        for ((principal, retry), receipt) in &self.receipts {
-            snapshot_write!(out, (principal, retry.as_bytes(), receipt.position()));
-            match receipt {
-                MemoryReceipt::Redacted { .. } => snapshot_write!(out, false),
-                MemoryReceipt::Comparable { fingerprint, recorded, units, folded, since } => {
-                    if !units.is_disjoint(&closed) || self.family.reached_since(DatabaseId(self.id), folded, *since) {
-                        snapshot_write!(out, false);
-                        continue;
-                    }
-                    let bytes = recorded.checkpoint_bytes().map_err(|_| invalid())?;
-                    snapshot_write!(out, (true, fingerprint, bytes, units, &folded.tables, folded.any, since));
-                }
-            }
-        }
-        snapshot_write!(out, (self.book.sequence(), self.book.restore_fence(), self.book.succession(), self.book.len()));
-        for (sequence, turn) in self.book.live() {
-            let footprint = reservation::Footprint::encode_all(&turn.footprint).map_err(|_| invalid())?;
-            snapshot_write!(out, (sequence, turn.principal, turn.lapse, footprint));
-        }
+        encode_receipts(DatabaseId(self.id), &self.family, &self.receipts, out)?;
+        encode_book(&self.book, out)?;
         let globals: BTreeMap<_, _> = self.globals.iter().filter_map(|(name, versions)| {
             let retained: Vec<_> = versions.range(Version(floor)..).collect();
             (!retained.is_empty()).then_some((name, retained))
@@ -219,6 +331,35 @@ impl MaterializedSnapshot {
         }
         Ok(())
     }
+}
+
+fn encode_receipts(id: DatabaseId, family: &purge::Family, receipts: &Receipts, out: &mut Vec<u8>) -> Result<()> {
+    let closed = family.closed_units(id);
+    snapshot_write!(out, receipts.len());
+    for ((principal, retry), receipt) in receipts {
+        snapshot_write!(out, (principal, retry.as_bytes(), receipt.position()));
+        match receipt {
+            MemoryReceipt::Redacted { .. } => snapshot_write!(out, false),
+            MemoryReceipt::Comparable { fingerprint, recorded, units, folded, since } => {
+                if !units.is_disjoint(&closed) || family.reached_since(id, folded, *since) {
+                    snapshot_write!(out, false);
+                    continue;
+                }
+                let bytes = recorded.checkpoint_bytes().map_err(|_| invalid())?;
+                snapshot_write!(out, (true, fingerprint, bytes, units, &folded.tables, folded.any, since));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn encode_book(book: &reservation::Book, out: &mut Vec<u8>) -> Result<()> {
+    snapshot_write!(out, (book.sequence(), book.restore_fence(), book.succession(), book.len()));
+    for (sequence, turn) in book.live() {
+        let footprint = reservation::Footprint::encode_all(&turn.footprint).map_err(|_| invalid())?;
+        snapshot_write!(out, (sequence, turn.principal, turn.lapse, footprint));
+    }
+    Ok(())
 }
 
 fn decode_receipts(input: &mut &[u8], id: [u8; 16], head: u64, epoch: usize) -> Result<Receipts> {
@@ -260,6 +401,10 @@ fn decode_book(input: &mut &[u8]) -> Result<reservation::Book> {
 }
 
 fn encode_entry(entry: &Entry, out: &mut Vec<u8>) -> Result<()> {
+    encode_entry_with_mode(entry, out, SnapshotMode::Materialized)
+}
+
+fn encode_entry_with_mode(entry: &Entry, out: &mut Vec<u8>, mode: SnapshotMode) -> Result<()> {
     let state = &entry.state;
     let catalog = Catalog {
         definitions: state.tables.values().map(|table| table.def.clone()).collect(),
@@ -286,25 +431,43 @@ fn encode_entry(entry: &Entry, out: &mut Vec<u8>) -> Result<()> {
 
     let mut retained = BTreeSet::new();
     for table in state.tables.values() {
-        snapshot_write!(out, (table.defined_at, &table.visibility, table.generation, table.stats.sketches_dropped, table.rows.len()));
+        match mode {
+            SnapshotMode::Materialized => {
+                snapshot_write!(out, (table.defined_at, &table.visibility, table.generation, table.stats.sketches_dropped, table.rows.len()));
+            }
+            SnapshotMode::Full => {
+                snapshot_write!(out, (table.defined_at, &table.visibility, table.generation, table.rows.len()));
+            }
+        }
         for (key, events) in &table.rows {
-            let kept = materialized_events(events);
-            snapshot_write!(out, (key, events.purged, kept.len()));
-            for event in kept {
-                retained.insert(event.version);
-                snapshot_write!(out, (event.version, event.owner, event.valid));
-                match &event.operation {
-                    EventOperation::Put(row) => snapshot_write!(out, (0u8, row)),
-                    EventOperation::Delete(units) => snapshot_write!(out, (1u8, units)),
-                    EventOperation::Erased => snapshot_write!(out, 2u8),
+            match mode {
+                SnapshotMode::Materialized => {
+                    let kept = materialized_events(events);
+                    snapshot_write!(out, (key, events.purged, kept.len()));
+                    for event in kept {
+                        retained.insert(event.version);
+                        encode_event(event, out)?;
+                    }
+                }
+                SnapshotMode::Full => {
+                    snapshot_write!(out, (key, events.purged, events.len()));
+                    for event in events {
+                        encode_event(event, out)?;
+                    }
                 }
             }
+        }
+        if mode == SnapshotMode::Full {
+            table.stats.encode_full_snapshot(out)?;
         }
     }
     // Preserve signed postings (including partial valid-time retractions) for each retained version.
     snapshot_write!(out, state.sections.len());
     for (key, section) in &state.sections {
-        let entries: Vec<_> = section.entries().filter(|e| retained.contains(&e.version)).collect();
+        let entries: Vec<_> = match mode {
+            SnapshotMode::Materialized => section.entries().filter(|e| retained.contains(&e.version)).collect(),
+            SnapshotMode::Full => section.entries().collect(),
+        };
         snapshot_write!(out, (key, entries));
     }
     snapshot_write!(out, (&entry.delta, &entry.expiry_transfers, &entry.changes, &entry.erased.by_table,
@@ -312,6 +475,16 @@ fn encode_entry(entry: &Entry, out: &mut Vec<u8>) -> Result<()> {
     for event in entry.feed.iter() {
         snapshot_write!(out, (event.series_ordinal, &event.change, &event.removal.units, event.removal.masked,
             event.removal.masks_image, &event.visibility, &event.column_coordinates));
+    }
+    Ok(())
+}
+
+fn encode_event(event: &Event, out: &mut Vec<u8>) -> Result<()> {
+    snapshot_write!(out, (event.version, event.owner, event.valid));
+    match &event.operation {
+        EventOperation::Put(row) => snapshot_write!(out, (0u8, row)),
+        EventOperation::Delete(units) => snapshot_write!(out, (1u8, units)),
+        EventOperation::Erased => snapshot_write!(out, 2u8),
     }
     Ok(())
 }
@@ -335,6 +508,12 @@ fn materialized_events(events: &EventList) -> Vec<&Event> {
 }
 
 fn decode_entry(input: &mut &[u8], at: u64, closed: &BTreeSet<UnitDigest>, epoch: usize) -> Result<Entry> {
+    decode_entry_with_mode(input, at, closed, epoch, SnapshotMode::Materialized)
+}
+
+fn decode_entry_with_mode(
+    input: &mut &[u8], at: u64, closed: &BTreeSet<UnitDigest>, epoch: usize, mode: SnapshotMode,
+) -> Result<Entry> {
     let (catalog, time, incarnation, custody_edep, floors, named_globals, reaction_lane_origin, deadlines, expiries):
         (Vec<u8>, Option<Timestamp>, _, _, BTreeMap<[u8; 32], GenerationFloor>, _, _, BTreeMap<RowAddress, Slots>, _) =
         snapshot_read!(input);
@@ -387,7 +566,7 @@ fn decode_entry(input: &mut &[u8], at: u64, closed: &BTreeSet<UnitDigest>, epoch
             && state.epochs.domain(&domain.name).is_none_or(|epoch| epoch.shape() != domain.shape()) {
             return Err(invalid());
         }
-        state.insert_table(name, decode_table(input, def, at, closed)?);
+        state.insert_table(name, decode_table_with_mode(input, def, at, closed, mode)?);
     }
     for builtin in [legal_hold_definition(), rtdb_typed::bound::bounds_table(), rtdb_typed::bound::bound_blocks_table()] {
         if !state.tables.contains_key(&builtin.table) { return Err(invalid()); }
@@ -410,8 +589,16 @@ fn decode_entry(input: &mut &[u8], at: u64, closed: &BTreeSet<UnitDigest>, epoch
         erased: ErasedAddresses { by_table, inherited }, feed: Arc::new(feed) })
 }
 
-fn decode_table(input: &mut &[u8], def: Defined, cut: u64, closed: &BTreeSet<UnitDigest>) -> Result<Table> {
-    let (defined_at, visibility, generation, dropped, count): (Version, _, _, bool, usize) = snapshot_read!(input);
+fn decode_table_with_mode(
+    input: &mut &[u8], def: Defined, cut: u64, closed: &BTreeSet<UnitDigest>, mode: SnapshotMode,
+) -> Result<Table> {
+    let (defined_at, visibility, generation, dropped, count): (Version, Option<Visibility>, u64, bool, usize) = match mode {
+        SnapshotMode::Materialized => snapshot_read!(input),
+        SnapshotMode::Full => {
+            let (defined_at, visibility, generation, count) = snapshot_read!(input);
+            (defined_at, visibility, generation, false, count)
+        }
+    };
     if defined_at.0 > cut { return Err(invalid()); }
     let mut table = Table::new(def, defined_at, visibility, generation);
     for _ in 0..count {
@@ -443,6 +630,13 @@ fn decode_table(input: &mut &[u8], def: Defined, cut: u64, closed: &BTreeSet<Uni
         }
         table.rows.insert(key, events);
     }
-    if dropped { table.stats.mark_erased(); } else { table.stats = stats::TableStats::rebuild(&table, closed); }
+    match mode {
+        SnapshotMode::Materialized => {
+            if dropped { table.stats.mark_erased(); } else { table.stats = stats::TableStats::rebuild(&table, closed); }
+        }
+        SnapshotMode::Full => {
+            table.stats = stats::TableStats::decode_full_snapshot(input, &table)?;
+        }
+    }
     Ok(table)
 }

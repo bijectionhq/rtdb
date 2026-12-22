@@ -717,4 +717,167 @@ impl Family {
         member.purged_generations = Shared(Arc::new(generations));
         Ok((family, lease))
     }
+
+    pub(super) fn settled_closed_units(&self, id: DatabaseId) -> BTreeSet<UnitDigest> {
+        let mut closed = self.closed_units(id);
+        for erase in self.erases.values() {
+            if matches!(erase.members.get(&id), Some(MemberPurge::Awaiting(_))) {
+                for unit in &erase.units {
+                    closed.remove(unit);
+                }
+            }
+        }
+        closed
+    }
+
+    pub(super) fn has_member(&self, id: DatabaseId) -> bool {
+        self.members.contains_key(&id)
+    }
+
+    pub(super) fn encode_full_snapshot(&self, id: DatabaseId, out: &mut Vec<u8>) -> Result<()> {
+        if !self.members.contains_key(&id) {
+            return Err(super::snapshot::invalid());
+        }
+        snapshot_write!(out, (self.epoch, self.members.len()));
+        for (&member_id, member) in self.members.iter() {
+            snapshot_write!(out, (
+                member_id,
+                member.parent,
+                member.terminal,
+                &*member.closed_units,
+                member.mask_cover,
+                &*member.purged_generations,
+            ));
+        }
+        snapshot_write!(out, self.erases.len());
+        for (&(issuer, at), erase) in self.erases.iter() {
+            snapshot_write!(out, (issuer, at, erase.sequence, erase.erased, &erase.ids, erase.target));
+            snapshot_write!(out, (erase.erase_by, &erase.units, &erase.tables, erase.held, &erase.kept_totals, erase.members.len()));
+            for (&member_id, status) in &erase.members {
+                let encoded = match status {
+                    MemberPurge::Awaiting(_) => None,
+                    MemberPurge::Settled { observed, work } => Some((*observed, work.snapshots, work.sections)),
+                };
+                snapshot_write!(out, (member_id, encoded));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn decode_full_snapshot(id: DatabaseId, head: u64, input: &mut &[u8]) -> Result<(Self, Arc<MemberHistory>)> {
+        let (epoch, member_count): (usize, usize) = snapshot_read!(input);
+        let lease = Arc::new(MemberHistory::default());
+        let mut members = BTreeMap::new();
+        for _ in 0..member_count {
+            let (member_id, parent, terminal, closed_units, mask_cover, purged_generations): (
+                DatabaseId,
+                Option<(DatabaseId, Version)>,
+                bool,
+                BTreeSet<UnitDigest>,
+                Option<u64>,
+                rtdb_value::unit_digest::PurgedGenerations,
+            ) = snapshot_read!(input);
+            let member = Member {
+                parent,
+                lease: if member_id == id { Arc::downgrade(&lease) } else { Weak::new() },
+                terminal,
+                closed_units: Shared(Arc::new(closed_units)),
+                mask_cover,
+                purged_generations: Shared(Arc::new(purged_generations)),
+            };
+            if members.insert(member_id, member).is_some() {
+                return Err(super::snapshot::invalid());
+            }
+        }
+        if !members.contains_key(&id) {
+            return Err(super::snapshot::invalid());
+        }
+        let mut visited = BTreeSet::new();
+        let mut current = Some(id);
+        while let Some(member_id) = current {
+            if !visited.insert(member_id) {
+                return Err(super::snapshot::invalid());
+            }
+            let Some(member) = members.get(&member_id) else {
+                return Err(super::snapshot::invalid());
+            };
+            current = member.parent.map(|(parent_id, _)| parent_id);
+        }
+        if visited.len() != members.len() {
+            return Err(super::snapshot::invalid());
+        }
+        let erase_count: usize = snapshot_read!(input);
+        let mut erases = BTreeMap::new();
+        for _ in 0..erase_count {
+            let (issuer, at, sequence, erased, ids, target): (
+                DatabaseId,
+                Version,
+                usize,
+                TimedCut,
+                BTreeSet<[u8; 16]>,
+                Timestamp,
+            ) = snapshot_read!(input);
+            let (erase_by, units, tables, held, kept_totals, purge_count): (
+                Timestamp,
+                BTreeSet<UnitDigest>,
+                BTreeSet<TableName>,
+                u64,
+                BTreeSet<KeptTotalIdentity>,
+                usize,
+            ) = snapshot_read!(input);
+            if !members.contains_key(&issuer)
+                || erased.basis.database_id() != issuer.0
+                || erased.basis.position() != at.0
+                || (issuer == id && at.0 > head)
+                || sequence == 0
+                || sequence > epoch
+                || ids.is_empty()
+            {
+                return Err(super::snapshot::invalid());
+            }
+            let mut purge_members = BTreeMap::new();
+            for _ in 0..purge_count {
+                let (member_id, encoded): (DatabaseId, Option<(Timestamp, u64, u64)>) = snapshot_read!(input);
+                let status = match encoded {
+                    None => MemberPurge::Awaiting(if member_id == id {
+                        Arc::downgrade(&lease)
+                    } else {
+                        Weak::new()
+                    }),
+                    Some((observed, snapshots, sections)) => {
+                        if observed < erased.system_time {
+                            return Err(super::snapshot::invalid());
+                        }
+                        MemberPurge::Settled { observed, work: PurgeWork { snapshots, sections } }
+                    }
+                };
+                if purge_members.insert(member_id, status).is_some() {
+                    return Err(super::snapshot::invalid());
+                }
+            }
+            let erase = CommittedErase {
+                sequence,
+                erased,
+                ids,
+                target,
+                erase_by,
+                units,
+                tables,
+                held,
+                kept_totals,
+                members: purge_members,
+            };
+            if erases.insert((issuer, at), erase).is_some() {
+                return Err(super::snapshot::invalid());
+            }
+        }
+        Ok((
+            Self {
+                members: Shared(Arc::new(members)),
+                erases: Shared(Arc::new(erases)),
+                epoch,
+            },
+            lease,
+        ))
+    }
 }

@@ -20,7 +20,7 @@ use rtdb_value::{
 };
 use sha2::{Digest as _, Sha256};
 
-use super::{EventOperation, State, Table};
+use super::{EventOperation, Result, State, Table};
 
 const MAX_EXACT_DISTINCT_KEYS: usize = 4_096;
 
@@ -236,6 +236,73 @@ impl TableStats {
             {
                 tracker.remove(key);
             }
+        }
+    }
+
+    pub(super) fn encode_full_snapshot(&self, out: &mut Vec<u8>) -> Result<()> {
+        if self.sketches_dropped {
+            snapshot_write!(out, 0u8);
+            return Ok(());
+        }
+        let empty_columns: Vec<&String> = self.columns.iter()
+            .filter(|(_, tracker)| matches!(tracker, KeyTracker::Exact { counts, .. } if counts.is_empty()))
+            .map(|(name, _)| name)
+            .collect();
+        let hll_columns: Vec<(&String, &[u8], bool)> = self.columns.iter()
+            .filter_map(|(name, tracker)| match tracker {
+                KeyTracker::Hll { sketch, stale_after_delete } => Some((name, sketch.as_bytes(), *stale_after_delete)),
+                KeyTracker::Exact { .. } => None,
+            })
+            .collect();
+        let empty_composites: Vec<&Vec<String>> = self.composite_keys.iter()
+            .filter(|(_, tracker)| matches!(tracker, KeyTracker::Exact { counts, .. } if counts.is_empty()))
+            .map(|(cols, _)| cols)
+            .collect();
+        let hll_composites: Vec<(&Vec<String>, &[u8], bool)> = self.composite_keys.iter()
+            .filter_map(|(cols, tracker)| match tracker {
+                KeyTracker::Hll { sketch, stale_after_delete } => Some((cols, sketch.as_bytes(), *stale_after_delete)),
+                KeyTracker::Exact { .. } => None,
+            })
+            .collect();
+        snapshot_write!(out, (1u8, empty_columns, hll_columns, empty_composites, hll_composites));
+        Ok(())
+    }
+
+    pub(super) fn decode_full_snapshot(input: &mut &[u8], table: &Table) -> Result<Self> {
+        let tag: u8 = snapshot_read!(input);
+        match tag {
+            0 => {
+                let mut stats = Self::default();
+                stats.mark_erased();
+                Ok(stats)
+            }
+            1 => {
+                let (empty_columns, hll_columns, empty_composites, hll_composites): (
+                    Vec<String>,
+                    Vec<(String, Vec<u8>, bool)>,
+                    Vec<Vec<String>>,
+                    Vec<(Vec<String>, Vec<u8>, bool)>,
+                ) = snapshot_read!(input);
+                let mut stats = Self::rebuild(table, &BTreeSet::new());
+                if Self::is_eligible(&table.def.def, &table.visibility) && !stats.sketches_dropped {
+                    for name in empty_columns {
+                        stats.columns.entry(name).or_default();
+                    }
+                    for (name, bytes, stale_after_delete) in hll_columns {
+                        let sketch = Hll::from_bytes(bytes).map_err(|_| super::snapshot::invalid())?;
+                        stats.columns.insert(name, KeyTracker::Hll { sketch: Box::new(sketch), stale_after_delete });
+                    }
+                    for cols in empty_composites {
+                        stats.composite_keys.entry(cols).or_default();
+                    }
+                    for (cols, bytes, stale_after_delete) in hll_composites {
+                        let sketch = Hll::from_bytes(bytes).map_err(|_| super::snapshot::invalid())?;
+                        stats.composite_keys.insert(cols, KeyTracker::Hll { sketch: Box::new(sketch), stale_after_delete });
+                    }
+                }
+                Ok(stats)
+            }
+            _ => Err(super::snapshot::invalid()),
         }
     }
 }

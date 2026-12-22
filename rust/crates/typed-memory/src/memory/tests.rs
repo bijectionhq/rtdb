@@ -11279,3 +11279,310 @@ fn event_list_single_and_multi_slot_fast_paths_match_full_iteration() {
     assert_eq!(list.at(12).map(|e| e.at), Some(3));
     assert_eq!(list.at(i64::MAX).map(|e| e.at), Some(3));
 }
+
+#[test]
+fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_commits() {
+    use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinTerms};
+    use rtdb_typed::changes::{ChangeCursor, ChangeLimits, Changes};
+    use rtdb_typed::interest::{ChangeProjection, Selection};
+    use rtdb_typed::submit::{GlobalRef, Instant};
+    use std::time::Duration;
+
+    let ledger = TableName::new("app", "ledger").unwrap();
+    let define_ledger = Mutation::Define(TableDef {
+        table: ledger.clone(),
+        columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
+        indexes: vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }],
+        valid_mode: true.into(),
+        expires: false,
+        place_by: None,
+        domain: None,
+    });
+    let put_ledger = |id: u8, text: &str, unit: &[u8], from: i64, to: Option<i64>| Mutation::Put {
+        table: ledger.clone(),
+        row: PutRow {
+            bound_debits: Default::default(),
+            id: vec![id],
+            place: b"one".to_vec(),
+            units: BTreeSet::from([unit.to_vec()]),
+            valid_from: Some(Instant::At(from)),
+            valid_to: to.map(Instant::At),
+            expires: None,
+            columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8(text.into())))]),
+        },
+    };
+    let read_table = |db: &MemoryDatabase, tbl: &TableName, at: Option<u64>, valid: ValidSelect| -> Vec<Row> {
+        let query = Query {
+            predicate: Predicate {
+                table: tbl.clone(),
+                places: BTreeSet::from([b"one".to_vec()]),
+                families: BTreeSet::new(),
+                valid,
+                filter: None,
+            },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 100, after: None },
+            staged: Default::default(),
+            section_after: None,
+        };
+        let mut read = complete(db.read(&[query], at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(100), None)).unwrap();
+        let Answer::Rows { rows, .. } = read.result.answers.remove(0).answer else { panic!("primary rows") };
+        rows.into_iter().map(|(row, _)| row).collect()
+    };
+
+    let limits = reservation::Limits {
+        outstanding: std::num::NonZeroU32::new(4).unwrap(),
+        attempt_lease_micros: NonZeroU64::new(500).unwrap(),
+    };
+    let mut db = MemoryDatabase::create([1; 16], [9; 32])
+        .with_binding_proposal_window(Duration::from_secs(30), Duration::from_secs(5))
+        .with_reservation_limits(limits);
+
+    apply(&mut db, 1, vec![
+        definition(),
+        define_ledger.clone(),
+        put(1, "fox v1", b"unit/alpha"),
+        put(2, "fox beta", b"unit/beta"),
+        put(3, "fox secret", b"unit/secret"),
+        put_ledger(10, "slice-v1", b"unit/bitemp", 10, Some(50)),
+    ]);
+    // Overwrite row 1 and write three revisions of the same valid_from=20 slice on ledger row 10 so
+    // raw EventLists strictly exceed materialized_events on both tables.
+    apply(&mut db, 2, vec![
+        put(1, "fox v2", b"unit/alpha"),
+        put_ledger(10, "slice-v2-a", b"unit/bitemp", 20, Some(40)),
+        Mutation::SetGlobal { key: b"cfg".to_vec(), value_digest: [11; 32] },
+    ]);
+    apply(&mut db, 3, vec![
+        put(1, "fox v3", b"unit/alpha"),
+        put_ledger(10, "slice-v2-b", b"unit/bitemp", 20, Some(40)),
+        Mutation::Delete {
+            table: table(),
+            place: b"one".to_vec(),
+            id: vec![2],
+            units: BTreeSet::from([b"unit/beta".to_vec()]),
+        },
+    ]);
+    apply(&mut db, 4, vec![
+        put_ledger(10, "slice-v2-c", b"unit/bitemp", 20, Some(40)),
+        Mutation::SetGlobal { key: b"cfg".to_vec(), value_digest: [22; 32] },
+    ]);
+    let Evidence::Applied { erasures, .. } = apply(&mut db, 5, vec![
+        put_ledger(10, "slice-v3", b"unit/bitemp", 30, Some(60)),
+        erase_unit(b"unit/secret"),
+    ]) else {
+        panic!("expected erase evidence");
+    };
+    // Pin at cut 4 while retention.floor remains 1 (after reclaiming cut 0 only): cuts 1..=3 are unpinned!
+    db.reclaim(Version(1)).unwrap();
+    assert_eq!(db.retention.floor, 1);
+    db.pin_feed(
+        FeedPinRequest {
+            database: DatabaseId(db.id),
+            client_id: 7,
+            after: Version(4),
+            until: Timestamp(1_000),
+            class: PinClass::Read,
+        },
+        b"reader",
+        PinTerms::default(),
+        Timestamp(6),
+    ).unwrap();
+    db.release_feed_pin(99, b"reader", Timestamp(7)).unwrap();
+    db.witness_time(Timestamp(7));
+    let footprint = vec![reservation::Footprint::Predicate(text().predicate)];
+    db.reservations.restore(3, reservation::Reservation {
+        principal: [5; 32],
+        footprint,
+        lapse: Timestamp(500),
+    });
+    db.reservations.resume_above(5);
+    let _recorded = complete(db.read(&[text()], Some(2), &ReaderScope::Unrestricted, 1 << 20, Timestamp(50), None)).unwrap();
+    assert!(!db.answers.lock().unwrap().is_empty());
+
+    // Contrast lossy materialized snapshot vs lossless full snapshot on the same standalone DB.
+    let lossy = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
+    assert_eq!(lossy.retention.floor, 4);
+    assert!(lossy.retained(1).is_err());
+    assert!(lossy.retained(3).is_err());
+    let key1 = rtdb_value::place::row_key(b"one", &[1]);
+    let key10 = rtdb_value::place::row_key(b"one", &[10]);
+    assert_eq!(lossy.state.tables[&table()].rows.get(&key1).unwrap().len(), 2);
+    assert_eq!(db.state.tables[&table()].rows.get(&key1).unwrap().len(), 3);
+    assert_eq!(lossy.state.tables[&ledger].rows.get(&key10).unwrap().len(), 4);
+    assert_eq!(db.state.tables[&ledger].rows.get(&key10).unwrap().len(), 5);
+
+    // Also attach a forked logical branch to prove full snapshot works with linked family lineage just like fork_snapshot().
+    let _logical_child = db.fork([2; 16], 4, [8; 32], None).unwrap();
+
+    let full_bytes = db.export_full_snapshot_bytes().unwrap();
+    assert!(!full_bytes.windows(10).any(|w| w == b"fox secret"));
+    let mut forked = db.fork_snapshot();
+    let mut restored = MemoryDatabase::from_full_snapshot_bytes([9; 32], &full_bytes).unwrap();
+
+    // Top-level metadata, retention, pins, reservations, erasures, and globals parity.
+    assert_eq!(restored.cut(), forked.cut());
+    assert_eq!(restored.birth, forked.birth);
+    assert_eq!(restored.head, forked.head);
+    assert_eq!(restored.retention.floor, 1);
+    assert_eq!(restored.retention.floor, forked.retention.floor);
+    assert_eq!(restored.history.len(), forked.history.len());
+    assert_eq!(restored.structural_epochs(), forked.structural_epochs());
+    assert_eq!(restored.procedure_epoch(), forked.procedure_epoch());
+    assert_eq!(restored.binding_proposal_window, forked.binding_proposal_window);
+    assert_eq!(restored.reservation_limits, forked.reservation_limits);
+    assert_eq!(restored.reservations.sequence(), forked.reservations.sequence());
+    assert_eq!(restored.live_feed_pin(b"reader", 7), forked.live_feed_pin(b"reader", 7));
+    assert_eq!(restored.pin_register(&[]), forked.pin_register(&[]));
+    assert_eq!(restored.erase_status(&erasures[0]).unwrap(), forked.erase_status(&erasures[0]).unwrap());
+    assert_eq!(restored.binding_cell(b"one", &[3; 32]), forked.binding_cell(b"one", &[3; 32]));
+    assert_eq!(restored.answers.lock().unwrap().len(), forked.answers.lock().unwrap().len());
+    assert_eq!(
+        restored.named_global_changes(&BTreeSet::from([b"cfg".to_vec()]), None, &ReaderScope::Unrestricted).unwrap(),
+        forked.named_global_changes(&BTreeSet::from([b"cfg".to_vec()]), None, &ReaderScope::Unrestricted).unwrap(),
+    );
+
+    // Every retained cut (including unpinned cuts 1..=3) has bit-for-bit identical raw EventLists,
+    // version_keys, sections, historical as_of reads, and global generations.
+    for cut in restored.retention.floor..=restored.head {
+        let r_entry = &restored.history[&cut];
+        let f_entry = &forked.history[&cut];
+        assert_eq!(r_entry.state.sections, f_entry.state.sections, "sections at cut {cut}");
+        for tbl_name in [table(), ledger.clone()] {
+            let r_tbl = &r_entry.state.tables[&tbl_name];
+            let f_tbl = &f_entry.state.tables[&tbl_name];
+            assert_eq!(r_tbl.version_keys, f_tbl.version_keys, "version_keys on {tbl_name:?} at cut {cut}");
+            assert_eq!(r_tbl.rows.len(), f_tbl.rows.len(), "row count on {tbl_name:?} at cut {cut}");
+            for (k, f_events) in &f_tbl.rows {
+                let r_events = r_tbl.rows.get(k).unwrap();
+                assert_eq!(r_events.purged, f_events.purged);
+                assert_eq!(r_events.len(), f_events.len(), "raw EventList len on {tbl_name:?} at cut {cut}");
+                for (re, fe) in r_events.iter().zip(f_events.iter()) {
+                    assert_eq!((re.version, re.at, re.owner, re.valid), (fe.version, fe.at, fe.owner, fe.valid));
+                    match (&re.operation, &fe.operation) {
+                        (EventOperation::Put(rr), EventOperation::Put(fr)) => assert_eq!(rr, fr),
+                        (EventOperation::Delete(ru), EventOperation::Delete(fu)) => assert_eq!(ru, fu),
+                        (EventOperation::Erased, EventOperation::Erased) => {}
+                        _ => panic!("mismatched event operation at cut {cut}"),
+                    }
+                }
+            }
+        }
+        assert_eq!(read_table(&restored, &table(), Some(cut), ValidSelect::All), read_table(&forked, &table(), Some(cut), ValidSelect::All));
+        assert_eq!(hits(&restored, Some(cut)), hits(&forked, Some(cut)));
+        for valid in [ValidSelect::All, ValidSelect::At(15), ValidSelect::At(25), ValidSelect::At(35)] {
+            assert_eq!(read_table(&restored, &ledger, Some(cut), valid), read_table(&forked, &ledger, Some(cut), valid));
+        }
+        let records = [GlobalRef::Named(b"cfg".to_vec()), GlobalRef::Definition(table())];
+        assert_eq!(
+            restored.global_generations_at(Cut::new(restored.id, cut), &records, &ReaderScope::Unrestricted).unwrap(),
+            forked.global_generations_at(Cut::new(forked.id, cut), &records, &ReaderScope::Unrestricted).unwrap(),
+        );
+    }
+
+    // Change feed from unpinned cut 1 matches fork_snapshot identically.
+    let selection = Selection {
+        table: table(),
+        places: BTreeSet::from([b"one".to_vec()]),
+        families: BTreeSet::new(),
+        filter: None,
+        projection: ChangeProjection::Full,
+    };
+    let read_changes = |target: &MemoryDatabase| {
+        let Changes::Page { through, cursor, groups, .. } = target.changes(
+            ChangeCursor::Commit(Version(1)), None, ChangeLimits::default(), &selection, &ReaderScope::Unrestricted,
+        ).unwrap() else { panic!("expected page") };
+        (through, cursor, groups)
+    };
+    let (rt, rc, rg) = read_changes(&restored);
+    let (ft, fc, fg) = read_changes(&forked);
+    assert_eq!((rt, rc), (ft, fc));
+    assert_eq!(rg.len(), fg.len());
+    for (a, b) in rg.iter().zip(fg.iter()) {
+        assert_eq!(a.at, b.at);
+        assert_eq!(a.events.len(), b.events.len());
+        for (ea, eb) in a.events.iter().zip(b.events.iter()) {
+            assert_eq!((&ea.receipt, &ea.change), (&eb.receipt, &eb.change));
+        }
+    }
+
+    // Subsequent guard from unpinned cut, retry replay, schema evolution, new writes, and reclaim match identically.
+    let pred = filtered_at(b"one", "fox v1");
+    assert_eq!(unchanged_guard(&mut restored, 10, &pred, 1), unchanged_guard(&mut forked, 10, &pred, 1));
+    let retry_submit = Submit {
+        fence_lineage: None,
+        database_id: LogId::of(DatabaseId(db.id)).bytes(),
+        retry_key: perpetual_key(2),
+        guards: Vec::new(),
+        alternative: None,
+        within: None,
+        ops: vec![
+            put(1, "fox v2", b"unit/alpha"),
+            put_ledger(10, "slice-v2-a", b"unit/bitemp", 20, Some(40)),
+            Mutation::SetGlobal { key: b"cfg".to_vec(), value_digest: [11; 32] },
+        ],
+    };
+    assert_eq!(
+        restored.submit(&retry_submit, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(11)),
+        forked.submit(&retry_submit, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(11)),
+    );
+    let Mutation::Define(mut evolved_def) = definition() else { unreachable!() };
+    evolved_def.columns.push(ColumnDef {
+        name: "extra".into(),
+        ty: ColumnType::Utf8,
+        nullable: true,
+        backfill: Some(Value::Utf8("default".into())),
+    });
+    let next_ops = vec![Mutation::Define(evolved_def), put(1, "fox v4", b"unit/alpha")];
+    assert_eq!(apply(&mut restored, 12, next_ops.clone()), apply(&mut forked, 12, next_ops));
+    assert_eq!(restored.cut(), forked.cut());
+    assert_eq!(restored.structural_epochs(), forked.structural_epochs());
+    assert_eq!(restored.state.sections, forked.state.sections);
+    assert_eq!(read_table(&restored, &table(), None, ValidSelect::All), read_table(&forked, &table(), None, ValidSelect::All));
+    assert_eq!(hits(&restored, None), hits(&forked, None));
+
+    // Reclaim honors the preserved feed pin at cut 4 on both restored and forked.
+    assert_eq!(restored.reclaim(Version(restored.head)).unwrap(), forked.reclaim(Version(forked.head)).unwrap());
+    assert_eq!(restored.retention.floor, 4);
+    assert_eq!(restored.retention.floor, forked.retention.floor);
+}
+
+#[test]
+fn full_snapshot_rejects_materialized_frames_wrong_key_and_tampering() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition(), put(1, "fox", b"unit/one")]);
+    let full_bytes = db.export_full_snapshot_bytes().unwrap();
+    let materialized_bytes = db.export_snapshot_bytes().unwrap();
+
+    // Format separation: neither decoder accepts the other format.
+    assert!(MemoryDatabase::from_snapshot_bytes([9; 32], &full_bytes).is_err());
+    assert!(MemoryDatabase::from_full_snapshot_bytes([9; 32], &materialized_bytes).is_err());
+
+    // Key confidentiality, authentication, truncation, and bit-flip protection.
+    assert!(!full_bytes.windows(32).any(|w| w == [9; 32]));
+    assert!(MemoryDatabase::from_full_snapshot_bytes([8; 32], &full_bytes).is_err());
+    for end in [0, 7, 10, full_bytes.len() / 2, full_bytes.len() - 1] {
+        assert!(MemoryDatabase::from_full_snapshot_bytes([9; 32], &full_bytes[..end]).is_err());
+    }
+    for offset in [0, 8, full_bytes.len() / 2, full_bytes.len() - 1] {
+        let mut damaged = full_bytes.clone();
+        damaged[offset] ^= 1;
+        assert!(MemoryDatabase::from_full_snapshot_bytes([9; 32], &damaged).is_err());
+    }
+
+    // Forked child with a distinct token key refuses standalone full export, while a child sharing
+    // the lineage token key roundtrips cleanly including an awaiting ancestral erase.
+    let distinct_child = db.fork([2; 16], 1, [8; 32], None).unwrap();
+    assert!(distinct_child.export_full_snapshot_bytes().is_err());
+
+    let shared_child = db.fork([3; 16], 1, [9; 32], None).unwrap();
+    apply(&mut db, 2, vec![erase_unit(b"unit/one")]);
+    let child_bytes = shared_child.export_full_snapshot_bytes().unwrap();
+    let mut child_forked = shared_child.fork_snapshot();
+    let mut child_restored = MemoryDatabase::from_full_snapshot_bytes([9; 32], &child_bytes).unwrap();
+    assert_eq!(child_restored.cut(), child_forked.cut());
+    assert_eq!(hits(&child_restored, None), hits(&child_forked, None));
+    child_forked.purge(Timestamp(5)).unwrap();
+    child_restored.purge(Timestamp(5)).unwrap();
+    assert_eq!(child_restored.cut(), child_forked.cut());
+    assert_eq!(hits(&child_restored, None), hits(&child_forked, None));
+}
