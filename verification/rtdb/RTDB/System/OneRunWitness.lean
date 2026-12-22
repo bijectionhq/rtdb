@@ -876,7 +876,7 @@ theorem recorded (b : Built H 0 run run.length G) :
         · subst zero
           obtain rfl : 1 = T := Option.some.inj won
           exact ⟨none, 0, rfl, fun no => by cases no⟩
-        · rw [if_neg two, if_neg one, if_neg zero] at won
+        · rw [ite_eq_right two, ite_eq_right one, ite_eq_right zero] at won
           cases won
 
 end
