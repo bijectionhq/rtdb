@@ -108,6 +108,9 @@ Host CPU is unavailable on systems without Linux `/proc/stat`.
 
 |`rtdb_seat_moved_often_total`
 |Moves by a node that had already given the same database away within a day because it could not use its segment keys. Each move doubles that node's wait before the next, so it gives one database away at most eleven times within a day. The count starts again when the node does. Check the access of all nodes of the pool to the key home.
+
+|`rtdb_restore_unfinished_total`
+|Failed attempts to finish or take back a restore whose own due is more than an hour old, about one a minute for each database. The database does not open while it lasts. The log line names the database, the minutes and the error code. `RtdbRestoreUnfinished` alerts on it, and the link:../dev/architecture/control-plane.md[control plane guide] says what can hold a restore.
 |===
 
 == Writer incidents

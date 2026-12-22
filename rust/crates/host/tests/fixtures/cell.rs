@@ -761,6 +761,7 @@ pub fn node(
         work: pool_work,
         wall: Arc::clone(effects.wall()),
         disposal: Arc::new(NoControlProcess),
+        incidents: Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
     }));
     let due_runner = Arc::new(DueRunner::new(DueRunnerParts {
         pool,

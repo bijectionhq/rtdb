@@ -1543,6 +1543,12 @@ type DueHarness = (
 fn due_harness() -> DueHarness { due_harness_on(rtdb_cell_due::due_store::DueStore::in_memory()) }
 
 fn due_harness_on(registers: rtdb_cell_due::due_store::DueStore) -> DueHarness {
+    due_harness_recording(registers, Arc::default())
+}
+
+fn due_harness_recording(
+    registers: rtdb_cell_due::due_store::DueStore, incidents: Arc<rtdb_observe::recording::IncidentRecorder>,
+) -> DueHarness {
     let records = registers.control_records();
     let heads = Arc::new(FakeHeads::default());
     let acts = Arc::new(LifecycleActs::new(
@@ -1565,6 +1571,7 @@ fn due_harness_on(registers: rtdb_cell_due::due_store::DueStore) -> DueHarness {
         work: work.clone(),
         wall: rtdb_effects::system::wall(),
         disposal: Arc::new(NoControlProcess),
+        incidents,
     }));
     let runner = Arc::new(rtdb_cell_due::due_runner::DueRunner::new(rtdb_cell_due::due_runner::DueRunnerParts {
         pool: Pool::new("p1"),
@@ -1586,7 +1593,10 @@ async fn a_due_finishes_the_restore_that_hides_its_head() {
     use rtdb_cell_due::due::DuePurpose;
     use rtdb_cell_due::due_runner::{DueExecutor, FireOutcome, HeadFireState};
 
-    let (_records, heads, _acts, _work, executor, runner) = due_harness();
+    let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+    let (_records, heads, _acts, _work, executor, runner) =
+        due_harness_recording(rtdb_cell_due::due_store::DueStore::in_memory(), Arc::clone(&incidents));
+    let now = rtdb_cell_records::timing::wall_millis(rtdb_effects::system::wall().as_ref());
     let [waited, left] = [609, 610].map(|id| Db(Uuid::from_u128(id)));
     for db in [waited, left] { heads.insert_live(db, 2, 10, 1); }
 
@@ -1594,12 +1604,20 @@ async fn a_due_finishes_the_restore_that_hides_its_head() {
     let refused = executor.head_state(waited).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell_records::errors::ACT_OUTCOME);
     assert!(heads.hidden_dbs.lock().contains_key(&waited), "nothing is guessed while the keepers are silent");
-    assert!(executor.settle_restore(waited).await.is_err());
+    assert!(executor.settle_restore(waited, now - 3_000_000).await.is_err());
+    assert!(incidents.take().is_empty(), "nobody is told within the first hour");
+    assert!(executor.settle_restore(waited, now - 3_600_000).await.is_err());
+    let told = incidents.take();
+    let [unfinished] = told.as_slice() else { panic!("one incident: {told:?}") };
+    assert_eq!(unfinished.kind, rtdb_cell::node_dues::RESTORE_UNFINISHED_TOTAL);
+    assert_eq!(unfinished.database, Some(waited.to_string()));
+    assert!(unfinished.detail.contains(rtdb_cell_records::errors::ACT_OUTCOME.name), "the last error is the cause: {}", unfinished.detail);
     heads.hidden_dbs.lock().insert(waited, true);
-    assert_eq!(executor.settle_restore(waited).await.unwrap(), FireOutcome::Done);
+    assert_eq!(executor.settle_restore(waited, 0).await.unwrap(), FireOutcome::Done);
     assert!(heads.hidden_dbs.lock().is_empty());
     assert_eq!(executor.head_state(waited).await.unwrap(), HeadFireState::Cold);
-    assert_eq!(executor.settle_restore(waited).await.unwrap(), FireOutcome::Done, "a leftover due does nothing");
+    assert_eq!(executor.settle_restore(waited, 0).await.unwrap(), FireOutcome::Done, "a leftover due does nothing");
+    assert!(incidents.take().is_empty(), "a due that finds nothing to finish tells nobody");
     assert!(heads.wakes.lock().is_empty());
 
     heads.hidden_dbs.lock().insert(left, true);

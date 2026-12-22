@@ -346,8 +346,9 @@ impl DueRunner {
                 return self.executor.maintain(db()?, &MaintenanceWork::Pass).await;
             }
             DueKind::Restore => {
+                let due_since = timers.marker_deadline(claimed).await?;
                 let _permit = self.wake_permits.acquire().await.expect("semaphore open");
-                return self.executor.settle_restore(db()?).await;
+                return self.executor.settle_restore(db()?, due_since).await;
             }
             DueKind::Collect => DuePurpose::Collect { due_at_micros: Some(at_micros) },
             DueKind::Sweep => DuePurpose::Sweep { at_micros },

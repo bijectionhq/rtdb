@@ -193,7 +193,8 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "the due of a restore ends only after the head is shown and no mark can land": "async\\s+fn\\s+settle_restore\\([^{]*\\{\\s+match\\s+self\\.classify_head\\(db\\)\\.await\\?\\s+\\{\\s+(?://[^\\n]*\\s+)*HeadFireState::Cold\\s+\\|\\s+HeadFireState::Suspended\\s+=>\\s+\\{\\s+self\\.log\\.database\\(db\\.0\\)\\.withdraw_unmarked_restores\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+Ok\\(FireOutcome::Done\\)"
+        "a restore that stays unfinished for an hour tells an operator with the last error": "let\\s+ended\\s+=\\s+self\\.end_restore\\(db\\)\\.await;\\s+if\\s+let\\s+Err\\(error\\)\\s+=\\s+\\&ended\\s+\\{[^{}]*saturating_sub\\(due_since\\);\\s+if\\s+waited\\s+>=\\s+RESTORE_UNFINISHED_AFTER\\s+\\{[\\s\\S]{0,400}?error\\.code\\.name\\);\\s+self\\.incidents\\.record\\(",
+        "the due of a restore ends only after the head is shown and no mark can land": "async\\s+fn\\s+end_restore\\([^{]*\\{\\s+match\\s+self\\.classify_head\\(db\\)\\.await\\?\\s+\\{\\s+(?://[^\\n]*\\s+)*HeadFireState::Cold\\s+\\|\\s+HeadFireState::Suspended\\s+=>\\s+\\{\\s+self\\.log\\.database\\(db\\.0\\)\\.withdraw_unmarked_restores\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+Ok\\(FireOutcome::Done\\)"
       }
     }
   ]

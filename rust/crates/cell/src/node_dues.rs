@@ -12,7 +12,7 @@ use rtdb_log::{KeeperTime, PoolLog, QuorumFenced, log_error};
 use rtdb_log::ended::LogEnded;
 use rtdb_store::fork_upload::staging::{ForkStagingPhase, staging_pending};
 use rtdb_store::register::{Cell, Db, Millis, Pool};
-use rtdb_value::error::{Anomaly, BusyKind, ConflictKind, IncorrectKind, Kind, NotFoundKind, Result};
+use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, IncorrectKind, Kind, NotFoundKind, Result};
 use uuid::Uuid;
 
 use rtdb_cell_due::due_runner::{
@@ -34,6 +34,16 @@ use rtdb_cell_due::due_store::DueStore;
 use crate::peer::HoldCloseOutcome;
 use crate::residency::TenancyState;
 use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
+
+/// Failures of the due of a restore, counted from [`RESTORE_UNFINISHED_AFTER`] on. The restore hides the head, so its
+/// database does not open. The due comes again within a minute or so, and each failure counts once.
+pub const RESTORE_UNFINISHED_TOTAL: &str = "rtdb_restore_unfinished_total";
+
+/// Metric name and anomaly code for each series a host registers at startup.
+pub const METRICS: [(&str, Code); 1] = [(RESTORE_UNFINISHED_TOTAL, rtdb_log::errors::REFUSED_BUSY)];
+
+/// How long the due of a restore fails before an operator is told.
+const RESTORE_UNFINISHED_AFTER: Millis = 3_600_000;
 
 /// Narrow passive port for pool-level storage, disposal and reclaim work invoked
 /// by [`NodeDueExecutor`].
@@ -660,6 +670,7 @@ pub struct NodeDueParts {
     /// Where a claimed `register_disposal` invitation's registers are disposed: the control process
     /// ([`ControlRegisterDisposal`]), whose role holds the cell-scope deletes a node's does not.
     pub disposal: Arc<dyn RegisterDisposal>,
+    pub incidents: Arc<dyn rtdb_observe::IncidentSink>,
 }
 
 /// Passive node [`DueExecutor`] wired into [`DueRunner`](rtdb_cell_due::due_runner::DueRunner).
@@ -673,6 +684,7 @@ pub struct NodeDueExecutor {
     work: Arc<dyn PoolDueWork>,
     wall: Arc<dyn WallClock>,
     disposal: Arc<dyn RegisterDisposal>,
+    incidents: Arc<dyn rtdb_observe::IncidentSink>,
 }
 
 impl NodeDueExecutor {
@@ -687,6 +699,19 @@ impl NodeDueExecutor {
             work: parts.work,
             wall: parts.wall,
             disposal: parts.disposal,
+            incidents: parts.incidents,
+        }
+    }
+
+    async fn end_restore(&self, db: Db) -> Result<FireOutcome> {
+        match self.classify_head(db).await? {
+            // No mark stands. The restore that armed this due may be gone while its mark is still on its way.
+            HeadFireState::Cold | HeadFireState::Suspended => {
+                self.log.database(db.0).withdraw_unmarked_restores().await.map_err(log_error)?;
+                Ok(FireOutcome::Done)
+            }
+            // A mark needs the exact parked head its restore read, and that head is replaced.
+            HeadFireState::Hot | HeadFireState::EndMoved | HeadFireState::EndDropped | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
         }
     }
 
@@ -969,16 +994,19 @@ impl DueExecutor for NodeDueExecutor {
         Ok(())
     }
 
-    async fn settle_restore(&self, db: Db) -> Result<FireOutcome> {
-        match self.classify_head(db).await? {
-            // No mark stands. The restore that armed this due may be gone while its mark is still on its way.
-            HeadFireState::Cold | HeadFireState::Suspended => {
-                self.log.database(db.0).withdraw_unmarked_restores().await.map_err(log_error)?;
-                Ok(FireOutcome::Done)
+    async fn settle_restore(&self, db: Db, due_since: Millis) -> Result<FireOutcome> {
+        let ended = self.end_restore(db).await;
+        if let Err(error) = &ended {
+            let waited = rtdb_cell_records::timing::wall_millis(self.wall.as_ref()).saturating_sub(due_since);
+            if waited >= RESTORE_UNFINISHED_AFTER {
+                // The detail is logged, so it names the error by its code alone.
+                let detail = format!("A restore is unfinished {} minutes after its due, and its database does not open: {}", waited / 60_000, error.code.name);
+                self.incidents.record(rtdb_observe::Incident::new(
+                    RESTORE_UNFINISHED_TOTAL, rtdb_log::errors::REFUSED_BUSY.name, detail,
+                ).with_database(db.to_string()));
             }
-            // A mark needs the exact parked head its restore read, and that head is replaced.
-            HeadFireState::Hot | HeadFireState::EndMoved | HeadFireState::EndDropped | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
         }
+        ended
     }
 
     async fn convert_reaction_firings(

@@ -88,7 +88,8 @@ impl DueExecutor for MockExecutor {
         self.row_fires.lock().push(row.event_id);
         Ok(())
     }
-    async fn settle_restore(&self, db: Db) -> Result<FireOutcome> {
+    async fn settle_restore(&self, db: Db, due_since: Millis) -> Result<FireOutcome> {
+        assert_eq!(due_since, 0, "a wait after a failure does not make the restore younger");
         self.purposes.lock().push(db);
         Ok(self.outcome.lock().clone())
     }

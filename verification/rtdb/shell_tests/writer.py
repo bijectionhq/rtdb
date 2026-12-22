@@ -199,6 +199,8 @@ class WriterShellTests(ShellCase):
              'registers.write_head(&object, staged).await', ('registers.write_head(&registers.head_object(object.key()).await?, staged).await',)),
             ('hold-private-rewind', 'a due that finds no mark writes the head again before it ends',
              'self.write_head(&object, object.stored.clone()).await.map_err(read_error)?;', ('',)),
+            ('hold-private-rewind', 'a restore that stays unfinished for an hour tells an operator with the last error',
+             'if waited >= RESTORE_UNFINISHED_AFTER {', ('if waited < RESTORE_UNFINISHED_AFTER {', 'if false {')),
             ('hold-private-rewind', 'the due of a restore ends only after the head is shown and no mark can land',
              'self.log.database(db.0).withdraw_unmarked_restores().await.map_err(log_error)?;', ('',)),
             ('hold-private-rewind', 'the commits are judged again on the parked head that the restore replaces, because the writer committed until its park',

@@ -307,8 +307,8 @@ pub trait DueExecutor: Send + Sync {
     ) -> Result<FireOutcome>;
 
     /// Finishes or takes back the restore that hides the head of `db`. Without one, it only makes sure that the restore which
-    /// armed this due can hide the head no more.
-    async fn settle_restore(&self, db: Db) -> Result<FireOutcome>;
+    /// armed this due can hide the head no more. `due_since` is the time the due was armed for, which no later wait moves.
+    async fn settle_restore(&self, db: Db, due_since: Millis) -> Result<FireOutcome>;
 
     /// Runs any generic pool-level or wake-based purpose (`Erase`, `Collect`, `App`, `Dispose`, ...).
     async fn run_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome>;

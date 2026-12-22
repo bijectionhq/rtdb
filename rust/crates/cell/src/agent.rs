@@ -414,6 +414,7 @@ impl Agent {
         let exit = CancellationToken::new();
         let mover = Arc::new(Mover::new(network, identity, Arc::clone(&wall), residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?);
         let due_memory = Arc::clone(&databases.opener().settings().memory);
+        let incidents = Arc::clone(databases.collection().incidents());
         let pool_work = Arc::new(NodePoolDueWork::new(
             Arc::clone(&wall),
             cell_id.clone(),
@@ -434,6 +435,7 @@ impl Agent {
             work: pool_work,
             wall: Arc::clone(&wall),
             disposal: register_disposal,
+            incidents,
         }));
         let due_runner = Arc::new(DueRunner::new(DueRunnerParts {
             pool,

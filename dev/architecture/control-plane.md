@@ -203,7 +203,9 @@ A finished restore leaves its due in place, because a clear could take the due o
 A pool move does not take this due along, because the move ends the restore first.
 A node of a build before this kind of due cannot read its key, so nodes of both builds cannot share the queue of a pool. Every older node of a pool stops before the first newer one starts there.
 While the due fails, the database does not open, and a read of its head answers `rtdb.multi/log-refused-busy`. The due comes again after at most a minute, without an end. From the fifth failure on, each one writes the warning `A due item escalated` with the key and the error code.
-That log line is all that tells an operator. `TimerFailureCounters` counts the failures of each kind of due, but no metric exports them and no alert watches them.
+From one hour after the time it was armed for, each failure also raises `rtdb_restore_unfinished_total`, with the database, the minutes since then and the code of the last error, and `RtdbRestoreUnfinished` alerts on it.
+The due of an earlier restore can still wait when a new one begins. The new restore then shows the age of that due, so its age can be too high, never too low.
+A fire that waits for the turn of its database has not failed and raises nothing.
 An operator's restore of a serving database checks no suspension and tells nobody. So it is forbidden for a database of a hosted installation, which would lose commits and holds and then stop without a receipt. The command does not refuse it, only its help says so.
 An operator's restore carries no retry key, so each one is a new order. After a lost answer the operator reads `restore_points` first: at the same `last_commit` nothing was undone, and an order with a newer one undoes what was committed since.
 If the restore's own segment lost its keepers, no act can end it, and an erase that needs the head stays owed and says so.
