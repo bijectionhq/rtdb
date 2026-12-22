@@ -3874,12 +3874,13 @@ fn places_version(stream: FrameCoordinates, write: &Append) -> bool {
     stream.version(write.at).is_ok_and(|version| version == write.version)
 }
 
+/// Whether applying `sections` needs the fold read again. An entry whose batch does not decode asks for it as well.
 fn reload_writer_fold(sections: &rtdb_history::Entry) -> bool {
     sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME).is_some()
         || sections.section(<rtdb_history::admission::SchemaAdmitted as rtdb_value::schema::Schema>::NAME).is_some()
         || sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_value::schema::Schema>::NAME).is_some()
         || sections.section(<rtdb_fold_persisted::history::lineage_mask::LineageMask as rtdb_value::schema::Schema>::NAME).is_some()
-        || rtdb_tx::transact::is_trust_only_entry(sections).unwrap_or(false)
+        || rtdb_tx::transact::is_trust_only_entry(sections).unwrap_or(true)
 }
 
 /// A write whose append may or may not have landed: its refusal is kept as the diagnostic `cause`.
