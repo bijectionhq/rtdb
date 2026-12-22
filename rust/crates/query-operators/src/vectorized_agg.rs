@@ -34,6 +34,7 @@ use rtdb_value::{
     error::{Anomaly, Result},
     errors::OVERFLOW_ERROR,
     exact_sum::{LinearSum, Total},
+    extremum,
     float_order::{cmp_f64, f64_key},
     logical::{LogicalType, ScalarType, TimeUnit},
     truth::Order,
@@ -41,7 +42,6 @@ use rtdb_value::{
 };
 
 use crate::aggregate::AggregateWork;
-use crate::extremum;
 use crate::grouped::{GroupMapping, GroupStates, ScalarGroups};
 use crate::invalid;
 use crate::morsel::{

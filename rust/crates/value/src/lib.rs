@@ -29,6 +29,7 @@ pub mod error;
 pub mod errors;
 pub mod exact_sum;
 pub mod extension;
+pub mod extremum;
 pub mod float_bits;
 pub mod float_order;
 pub mod float_text;

@@ -569,6 +569,8 @@ entity TypedRead {
     -- Ordered rows continue after the last examined candidate in the global order.
     -- Aggregates continue at the first unread prefix.
     -- Count and group fragments compose across the complete sequence, retaining exact signed 128-bit integer sums until final conversion.
+    -- A fold and a merger put keys together and compare extrema by one order of values, in which numbers of different scales are equal, and keep the earlier of two tied extrema.
+    -- An integer sum past Int64 answers null, as a sum without an input does; a minimum over the same column tells them apart.
     -- A bounded merger admits the union of group keys across pages, including a null key once.
     -- A page exceeding that bound leaves all earlier accumulators intact.
     -- CompleteGroups requires an admitted ordered plan for a committed selection and folds every covered prefix before returning its one value witness.

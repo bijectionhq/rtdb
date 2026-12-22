@@ -14,7 +14,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::truth::Order;
+use crate::truth::Order;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -1,7 +1,5 @@
 use std::{cmp::Ordering, sync::Arc};
 
-use crate::extremum::replaces;
-
 use arrow_array::{cast::AsArray, types::*};
 use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
@@ -13,6 +11,7 @@ use rtdb_value::{
     error::Result,
     errors::OVERFLOW_ERROR,
     exact_sum::{LinearSum, Total},
+    extremum::replaces,
     junction,
     sum_total,
     logical::{LogicalType, ScalarType, TimeUnit},

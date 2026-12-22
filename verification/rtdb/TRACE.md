@@ -2478,6 +2478,51 @@ A feed that cannot go on says where to start again:
 
 Read off the code: a signed route, a slot or a row history lists each receipt of its versions, and the page's end is no later than the end of any of its scans (`frontier`).
 
+## What a read computes on its rows
+
+Bijection's native requests use these computed reads:
+
+- Counts: `Count`, `CompleteCount` and `CountContributors`.
+- Groups with a count, a sum, a minimum or a maximum: `Aggregate` and `CompleteGroups`.
+- `Total` (a maintained sum) and `LiveMin`.
+- `InstantSeries`.
+- `SpatialJoin` and `NearestJoin`.
+
+No native request asks for distinct values or joins two tables on equal keys.
+Bijection does both itself over the rows it reads, so they rest on the whole answer above.
+
+`RTDB.Read.WholeAggregate` states what the groups of one cursor are.
+`a_finished_aggregate` merges the pages of a cursor and gives, for each group, the answer over the whole answer's rows.
+It holds for a row count, an exact sum (`sum_joins`) and an extremum (`extremum_joins`).
+`each_group_exactly_once` gives one group for each key of a row and no other.
+The production fold, the merger of pages and `LiveMin` take an extremum by one verified rule, `rtdb_value::extremum::replaces`.
+The fold and the merger share one equality of keys, `tuple_expr::GroupKey`.
+
+| Computed read | Proved | Read off the code |
+|---|---|---|
+| Count | The count of a range is that of its live entries: Verus `section_blocks`, `ended_slices`. | The ranges of one read do not overlap. |
+| Groups | The laws above, Verus and link areas `extremum` and `sum_total`. | Each index prefix is folded once with its count, and the fold refuses unless those counts add up to the section's (`remaining`). A page stops before a prefix, and the next one starts there. |
+| `LiveMin` | `an_ordered_walk_finds_the_minimum` for one range and `extremum_append` for several. | The bytes of the index order one column's values as `compare_values` does. |
+| `Total` | Verus `section_blocks`. | The entries of a total are the rows it sums. |
+| Spatial and nearest join | Nothing. | See below. |
+
+Equality of group keys, for the replies and for SQL:
+
+- A typed key equals another by `compare_values`. Null equals null, integers and decimals are compared exactly at any scale, and floats follow the binary64 total order, so the two zeros are two groups.
+- SQL groups by `same_group` instead, which joins the two zeros. `RTDB.Query.KeyHash` keeps its hashes in step with that. The typed path compares and never hashes a key.
+
+A sum past Int64 answers null, as a sum without an input does.
+Bijection asks for the minimum of the same column beside each integer sum and refuses a null sum whose minimum is not null.
+`a_null_sum_beside_an_extremum_overflowed` proves that this is an overflow.
+`a_narrowed_page_loses_the_sum` shows why a page carries its exact sum.
+
+A spatial or nearest join reads one page of left rows, then one right page for each left row, all at one cut.
+Read off the code: a page that stops inside a left row's matches resumes in them, and one that stops after a left row resumes at the next.
+A nearest join never stops inside a left row.
+Its right pages hold at most `per` rows and say when there are more.
+A cursor is bound to the cut, the request and the reader, and at a position inside a left page to that left row.
+That each pair appears exactly once rests on these readings and on the order of the spatial index pages, which has no law here.
+
 ## The keeper range owner's word
 
 A follower of the pool feed learns of an advance from the owner of a key range, `OwnerStream::read_page` in Logkeeper's `keeper/src/advances/owner.rs`.
@@ -3022,7 +3067,7 @@ Nothing in the log could discharge them. A caller avoids them by asking for a re
 
 Binary64 on its bits (`RTDB.Query.Binary64`): `decode` reads 64 bits as NaN, an infinity or a finite value of `Relational.Extended`, and `keyRelation_decode` / `predicateRelation_decode` show the key and predicate relations of decoded bits are the orders of the order words (`word`) and of the words of the numeric forms (`numeric`). Link area `float_bits` proves Verus `float_bits::{magnitude_of, not_number, word_of, number_of}` equal to them, and Verus `float_bits::arithmetic` proves those the bitwise specs that `is_nan`, `key` and `numeric` ensure, so `scalar_order::floats` and `ieee` compute `keyRelation` and `predicateRelation`. `numeric_adjacent` proves `predicate_coarsens_key`'s premise on the bits (`bits_predicate_coarsens_key`), and `zeros_apart_as_keys` / `zeros_equal_as_predicates` show the relations differ.
 
-Aggregates and window functions (`RTDB.Query.Aggregates`): every aggregate reads the present inputs only; integer `SUM` is the exact sum, NULL over no present input (`sum_none_iff`), independent of row order (`sum_perm`) and of how inputs are split into batches, groups or spill runs (`sum_append`); an INTEGER or BIGINT `SUM` narrows once, so its overflow refusal depends on the final sum only (`sumNarrowed_perm`, `sumNarrowed_empty`; Rust `reduction::linear_value` over `exact_sum::LinearSum`); `AVG` likewise (`average_none_iff`, `average_perm`). `MIN`/`MAX` fold `replaces` (Rust `query-operators/src/extremum.rs`, Verus area `extremum`, link area `extremum`), which every extremum site of `reduction.rs` and the vectorized BIGINT/DOUBLE accumulators (`vectorized_agg::accumulate_extremum`, the row-tracking DOUBLE path) call: NULL exactly when no input is present (`extremum_none_iff`), an input (`extremum_mem`), at or below / above every input (`extremum_least`, `extremum_greatest`). `DISTINCT` aggregates read SQL-equal values once (`countDistinct_le_count`, `mem_distinct`). `ROW_NUMBER`, `LEAD` and `LAG` read the partition `[lower, upper)` (`leadTarget_within`, `lagTarget_within`, `lag_undoes_lead`); `ROW_NUMBER` is the verified `window_target::row_number` (spec `numbers`, link `link_numbers` to `rowNumber`); the window path's targets are not yet linked. `EVERY` and `ANY` fold one verified step (`rtdb_value::junction::joins`, Verus/link area `junction`, Lean `junction`) over the present booleans: NULL over none (`junctionFold_none_iff`), else the conjunction (`every_all`) or disjunction (`any_any`), order-free (`junctionFold_perm`). A non-boolean, non-null input is refused wherever it appears (`reduceTyped_refuses_iff`): binding refuses an argument type with a non-boolean leg (`rtdb_lang::aggregate::require_boolean_input`, called by `bool_agg_output` and by the executor's input check), and the grouped executor refuses a non-boolean value; the former rule, an error on the first such value and true afterwards, breaks the law (`Controls.firstOnly_breaks_refusal`). `LEAD`/`LAG` targets are decided by verified `query-operators::window_target::lead`/`lag` (Verus/link area `window_target`, Lean `leadReads`/`lagReads`, `leadTarget_reads`/`lagTarget_reads`), which `window.rs` calls per row and for whole spans, and whose run bounds (`lead_run_end`, `lag_run_start`, stated by the same specs) split `shifted_runs`' runs into NULLs and targets, so `leadTarget_within`, `lagTarget_within` and `lag_undoes_lead` hold of the shipped decision; the LEAD offset refusal past the signed 64-bit range stays separate (`refuse_offset`). Integer `SUM` decides through verified `rtdb_value::sum_total` (Verus/link area `sum_total`): `integer_total` (Lean `measured`, `sum_measured`) gives `LinearSum::total` and the vectorized `SumI64` their NULL rule, and `narrow` (Lean `fits`, the condition of `sumNarrowed`) is the one narrowing of `reduction::linear_value` and the vectorized `SumI64`.
+Aggregates and window functions (`RTDB.Query.Aggregates`): every aggregate reads the present inputs only; integer `SUM` is the exact sum, NULL over no present input (`sum_none_iff`), independent of row order (`sum_perm`) and of how inputs are split into batches, groups or spill runs (`sum_append`); an INTEGER or BIGINT `SUM` narrows once, so its overflow refusal depends on the final sum only (`sumNarrowed_perm`, `sumNarrowed_empty`; Rust `reduction::linear_value` over `exact_sum::LinearSum`); `AVG` likewise (`average_none_iff`, `average_perm`). `MIN`/`MAX` fold `replaces` (Rust `rtdb_value::extremum`, Verus area `extremum`, link area `extremum`), which every extremum site of `reduction.rs` and the vectorized BIGINT/DOUBLE accumulators (`vectorized_agg::accumulate_extremum`, the row-tracking DOUBLE path) call: NULL exactly when no input is present (`extremum_none_iff`), an input (`extremum_mem`), at or below / above every input (`extremum_least`, `extremum_greatest`). `DISTINCT` aggregates read SQL-equal values once (`countDistinct_le_count`, `mem_distinct`). `ROW_NUMBER`, `LEAD` and `LAG` read the partition `[lower, upper)` (`leadTarget_within`, `lagTarget_within`, `lag_undoes_lead`); `ROW_NUMBER` is the verified `window_target::row_number` (spec `numbers`, link `link_numbers` to `rowNumber`); the window path's targets are not yet linked. `EVERY` and `ANY` fold one verified step (`rtdb_value::junction::joins`, Verus/link area `junction`, Lean `junction`) over the present booleans: NULL over none (`junctionFold_none_iff`), else the conjunction (`every_all`) or disjunction (`any_any`), order-free (`junctionFold_perm`). A non-boolean, non-null input is refused wherever it appears (`reduceTyped_refuses_iff`): binding refuses an argument type with a non-boolean leg (`rtdb_lang::aggregate::require_boolean_input`, called by `bool_agg_output` and by the executor's input check), and the grouped executor refuses a non-boolean value; the former rule, an error on the first such value and true afterwards, breaks the law (`Controls.firstOnly_breaks_refusal`). `LEAD`/`LAG` targets are decided by verified `query-operators::window_target::lead`/`lag` (Verus/link area `window_target`, Lean `leadReads`/`lagReads`, `leadTarget_reads`/`lagTarget_reads`), which `window.rs` calls per row and for whole spans, and whose run bounds (`lead_run_end`, `lag_run_start`, stated by the same specs) split `shifted_runs`' runs into NULLs and targets, so `leadTarget_within`, `lagTarget_within` and `lag_undoes_lead` hold of the shipped decision; the LEAD offset refusal past the signed 64-bit range stays separate (`refuse_offset`). Integer `SUM` decides through verified `rtdb_value::sum_total` (Verus/link area `sum_total`): `integer_total` (Lean `measured`, `sum_measured`) gives `LinearSum::total` and the vectorized `SumI64` their NULL rule, and `narrow` (Lean `fits`, the condition of `sumNarrowed`) is the one narrowing of `reduction::linear_value` and the vectorized `SumI64`.
 
 Decorrelating an ungrouped aggregate (`RTDB.Query.Decorrelate`, rule 9, Rust `rtdb-plan` `decorrelate::ungrouped_aggregate`): the left join group of an input row, read back through the match marker, is exactly the dependent rows its correlated predicate selects (`matched_of_left_join`), so an aggregate whose FILTER is ANDed with the marker gives the apply's answer for every aggregate (`rule9`), and an unmatched row aggregates as the empty input (`filtered_rejected`, `unmatched_aggregates_empty`). `empty_group_safe` admits the aggregates that read their FILTER-accepted rows only (call-site reading); without the marker `COUNT(*)` counts the null extension (`Controls.unfiltered_count_star_counts_the_extension`), while present-only aggregates ignore it (`present_absent`, `count_absent`, `sum_absent`). The rule groups by the input columns and the row number, so each input row has exactly one group because every value is in one group with itself (`Operators.together_refl`); call-site reading.
 

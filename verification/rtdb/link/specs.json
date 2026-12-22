@@ -683,7 +683,7 @@
     }
   },
   "extremum": {
-    "rust/crates/query-operators/src/extremum.rs": {
+    "rust/crates/value/src/extremum.rs": {
       "replacement": "RTDB.Query.Aggregates.replaces"
     }
   },

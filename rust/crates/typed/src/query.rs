@@ -10,7 +10,7 @@ use rtdb_index::total::TotalFrame;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::{coord::{Cut, TimedCut}, error};
+use rtdb_value::{coord::{Cut, TimedCut}, error, extremum};
 use serde::{Deserialize, Serialize};
 
 mod aggregate;
@@ -910,16 +910,8 @@ impl MeasureFold {
                     *overflow = true;
                 }
             }
-            (Self::Min(best), Some(value))
-                if best.as_ref().is_none_or(|best| tuple_expr::compare_values(value, best).is_lt()) =>
-            {
-                replace(best, value, budget)?
-            }
-            (Self::Max(best), Some(value))
-                if best.as_ref().is_none_or(|best| tuple_expr::compare_values(value, best).is_gt()) =>
-            {
-                replace(best, value, budget)?
-            }
+            (Self::Min(best), Some(value)) => take_extremum(best, value, true, budget)?,
+            (Self::Max(best), Some(value)) => take_extremum(best, value, false, budget)?,
             _ => {}
         }
         Ok(())
@@ -969,8 +961,9 @@ impl MeasureFold {
     }
 }
 
-/// Both extrema are held while the new one is copied.
-fn replace(best: &mut Option<Value>, value: &Value, budget: &mut impl Admission) -> error::Result<()> {
+/// Keep `value` if it beats the extremum so far. Both are held while the new one is copied.
+fn take_extremum(best: &mut Option<Value>, value: &Value, minimum: bool, budget: &mut impl Admission) -> error::Result<()> {
+    if !extremum::replaces(best.as_ref().map(|best| tuple_expr::compare_values(value, best).into()), minimum) { return Ok(()); }
     budget.charge(value.heap_bytes() as u64)?;
     if let Some(prior) = best.replace(value.clone()) { budget.release(prior.heap_bytes() as u64); }
     Ok(())

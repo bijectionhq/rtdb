@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
-use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
+use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, extremum};
 
 use crate::{read::Admission, workspace};
 
-use super::{AggregateFragment, Group, GroupFragment, Measure, MeasureFragment, Shape, Value};
+use super::{AggregateFragment, Group, GroupFragment, Measure, MeasureFragment, Shape, Value, tuple_expr::{GroupKey, compare_values}};
 
 /// The finished value of a paged count or grouped aggregate.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,6 +19,9 @@ pub enum MergedAggregate {
 /// each fragment once, in page order.
 /// Call [`Self::finish`] after the final fragment.
 ///
+/// Keys are put together and extrema compared as [`super::AggregateFold`] does, so merged pages answer what one fold
+/// over all their rows would (Lean `RTDB.Read.WholeAggregate.a_finished_aggregate`).
+///
 /// Merged groups are charged to the caller's budget, and so are a page's pending updates until it commits. A page the
 /// budget refuses leaves the budget and the accumulated result as they were.
 pub struct AggregateMerger<'a>(State<'a>);
@@ -28,7 +31,7 @@ enum State<'a> {
     Groups {
         key_width: usize,
         measures: &'a [Measure],
-        groups: BTreeMap<Vec<Value>, Vec<MeasureFragment>>,
+        groups: BTreeMap<GroupKey, Vec<MeasureFragment>>,
     },
 }
 
@@ -77,6 +80,7 @@ impl<'a> AggregateMerger<'a> {
                     if key.len() != *key_width || terms.len() != measures.len() {
                         return Err(invalid_fragment());
                     }
+                    let key = GroupKey::from_values(key);
                     // A merged slot is one of its two inputs, so both cover it.
                     budget.charge(group_bytes(&key, &terms) as u64)?;
                     let slots = match updates.entry(key) {
@@ -123,21 +127,21 @@ impl<'a> AggregateMerger<'a> {
         match self.0 {
             State::Count(count) => MergedAggregate::Count(count),
             State::Groups { groups, .. } => MergedAggregate::Groups(groups.into_iter()
-                .map(|(key, measures)| GroupFragment { key, measures }.into_group())
+                .map(|(key, measures)| GroupFragment { key: key.into_values(), measures }.into_group())
                 .collect()),
         }
     }
 }
 
 /// One merged group's bytes, with the finished [`Group`] it becomes.
-fn group_bytes(key: &[Value], measures: &[MeasureFragment]) -> usize {
-    let values = key.iter().map(Value::held_bytes).chain(measures.iter().map(|measure| {
+fn group_bytes(key: &GroupKey, measures: &[MeasureFragment]) -> usize {
+    let values = key.0.iter().map(|value| value.held_bytes()).chain(measures.iter().map(|measure| {
         size_of::<MeasureFragment>() + size_of::<Value>() + match measure {
             MeasureFragment::IntegerSum(_) => 0,
             MeasureFragment::Value(value) => value.heap_bytes(),
         }
     }));
-    values.fold(workspace::entry_bytes::<Vec<Value>, Vec<MeasureFragment>>() + size_of::<Group>(), usize::saturating_add)
+    values.fold(workspace::entry_bytes::<GroupKey, Vec<MeasureFragment>>() + size_of::<Group>(), usize::saturating_add)
 }
 
 fn invalid_fragment() -> Anomaly {
@@ -165,8 +169,10 @@ fn combine(measure: &Measure, left: &MeasureFragment, right: MeasureFragment) ->
         (Measure::Sum(_), term @ IntegerSum(_), Scalar(Value::Null)) => term.clone(),
         (Measure::Min(_) | Measure::Max(_), Scalar(Value::Null), Scalar(value)) => Scalar(value),
         (Measure::Min(_) | Measure::Max(_), Scalar(value), Scalar(Value::Null)) => Scalar(value.clone()),
-        (Measure::Min(_), Scalar(left), Scalar(right)) => Scalar(std::cmp::min(left, &right).clone()),
-        (Measure::Max(_), Scalar(left), Scalar(right)) => Scalar(std::cmp::max(left, &right).clone()),
+        (Measure::Min(_) | Measure::Max(_), Scalar(left), Scalar(right)) => {
+            let order = compare_values(&right, left).into();
+            Scalar(if extremum::replaces(Some(order), matches!(measure, Measure::Min(_))) { right } else { left.clone() })
+        }
         _ => return Err(invalid_fragment()),
     })
 }
@@ -202,6 +208,28 @@ mod tests {
             ] },
             Group { key: vec![Value::Int64(2)], measures: vec![Value::Int64(1), Value::Null, Value::Null, Value::Null] },
         ]));
+    }
+
+    #[test]
+    fn pages_put_keys_together_as_one_fold_does() {
+        use MeasureFragment::Value as Scalar;
+        let shape = Shape::Aggregate {
+            group_by: vec!["key".into()], measures: vec![Measure::Min("n".into()), Measure::Max("n".into())],
+        };
+        let decimal = |scale, unscaled| Value::Decimal { scale, unscaled };
+        let page = |key: Value, least: Value, greatest: Value| AggregateFragment::Groups(vec![GroupFragment {
+            key: vec![key], measures: vec![Scalar(least), Scalar(greatest)],
+        }]);
+        let mut merger = AggregateMerger::new(&shape).unwrap();
+        let state = &mut Workspace::default();
+        merger.push(page(decimal(1, 125), decimal(1, 20), decimal(1, 20)), state).unwrap();
+        merger.push(page(decimal(2, 1250), decimal(2, 200), decimal(2, 200)), state).unwrap();
+        merger.push(page(decimal(2, 1250), decimal(2, 150), decimal(2, 300)), state).unwrap();
+        // 12.5 is 12.50, and 1.50 is below 2.0. A derived order would compare the scales first.
+        let merged = merger.finish();
+        let MergedAggregate::Groups(groups) = &merged else { panic!("Expected groups") };
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].measures, [decimal(2, 150), decimal(2, 300)]);
     }
 
     #[test]

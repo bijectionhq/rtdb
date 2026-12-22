@@ -1,7 +1,7 @@
 [
   {
     "name": "tie_taken",
-    "file": "rust/crates/query-operators/src/extremum.rs",
+    "file": "rust/crates/value/src/extremum.rs",
     "find": "        Some(o) => if minimum { o == Order::Less } else { o == Order::Greater },",
     "replace": "        Some(o) => if minimum { o != Order::Greater } else { o == Order::Greater },",
     "theorem": "link_replacement"
