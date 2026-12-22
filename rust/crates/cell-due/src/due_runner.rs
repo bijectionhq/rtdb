@@ -945,16 +945,14 @@ impl DueReporter for CellDueReporter {
     fn reconcile_row_deadlines<'a>(
         &'a self,
         database: Uuid,
-        armed: &'a [RowDeadlineDue],
-        fired: &'a [RowDeadlineDue],
+        slots: rtdb_writer::due::HeadRead<'a, rtdb_writer::due::HeldDeadlines>,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
-        let timers: Vec<rtdb_row_deadlines::RowDeadlineTimer> =
-            armed.iter().map(rtdb_row_deadlines::RowDeadlineTimer::from).collect();
-        let pending: Vec<rtdb_row_deadlines::RowDeadlineTimer> =
-            fired.iter().map(rtdb_row_deadlines::RowDeadlineTimer::from).collect();
         Box::pin(async move {
-            row_deadlines::reconcile_timers(&self.registers, &self.pool, Db(database), &timers, &self.armed_by).await?;
-            self.registers.fired_dues().reconcile(&self.pool, Db(database), &pending).await
+            let db = Db(database);
+            let stored = row_deadlines::StoredCopies::list(&self.registers, &self.pool, db).await?;
+            let Some(slots) = slots.await? else { return Ok(()) };
+            row_deadlines::reconcile_timers(&self.registers, &self.pool, db, &stored.timers, &slots.armed, &self.armed_by).await?;
+            self.registers.fired_dues().reconcile(&self.pool, db, &stored.fired, &slots.fired, &slots.armed).await
         })
     }
 
@@ -962,17 +960,22 @@ impl DueReporter for CellDueReporter {
         &'a self,
         database: Uuid,
         ended: &'a [RowDeadlineDue],
+        named: rtdb_writer::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async move {
-            let fired = self.registers.fired_dues();
+            let (timers, fired) = (self.registers.timers(), self.registers.fired_dues());
+            let mut stored = Vec::new();
             for due in ended {
                 let timer = rtdb_row_deadlines::RowDeadlineTimer::from(due);
                 let marker = DueMarker::of_row_deadline(self.pool.clone(), Db(database), &timer);
-                let timers = self.registers.timers();
-                for invitation in timers.markers_of(&self.pool, &marker.id).await? {
-                    timers.clear(&invitation).await?;
-                }
+                for listed in timers.listed_deadlines_under(&self.pool, &marker.id).await? { stored.push((due.event_id, listed)); }
                 fired.forget(&self.pool, &crate::fired_dues::FiredDue { db: Db(database), timer }).await?;
+            }
+            // The fire of most ended deadlines already took their timers, and then the head is not read.
+            if stored.is_empty() { return Ok(()); }
+            let Some(named) = named.await? else { return Ok(()) };
+            for (event, listed) in &stored {
+                if !named.contains(event) { timers.clear_listed(listed).await?; }
             }
             Ok(())
         })

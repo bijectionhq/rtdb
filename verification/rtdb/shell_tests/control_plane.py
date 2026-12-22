@@ -1312,11 +1312,31 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "fired-row-dues", "a parked restore re-indexes the restored pending fires",
-            "registers.fired_dues().reconcile(pool, db, &pending).await", ("Ok(())",),
+            "registers.fired_dues().reconcile(pool, db, &stored.fired, &pending, &armed).await", ("Ok(())",),
         )
         self.check_rejected_replacements(
             "fired-row-dues", "an awake restore re-indexes the restored pending fires",
-            "self.registers.fired_dues().reconcile(&self.pool, Db(database), &pending).await", ("Ok(())",),
+            "self.registers.fired_dues().reconcile(&self.pool, db, &stored.fired, &slots.fired, &slots.armed).await", ("Ok(())",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "an arm of a row deadline always writes its register",
+            "if rearmed || marker.kind == DueKind::RowDeadline {", ("if rearmed {",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "a listed timer is cleared only at the write it was listed at",
+            "if index.tag != listed.tag { return Ok(false); }", ("",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "a review clears timers only after the head moved",
+            "if !clear_unnamed(registers, &unnamed).await? { head = moved; continue; }", ("",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "an ended deadline is judged by a head read after its timers were listed",
+            "if !named.contains(event) { timers.clear_listed(listed).await?; }", ("timers.clear_listed(listed).await?;",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "a parked restore arms its deadlines before the head names them",
+            "for timer in rtdb_row_deadlines::rearmed_timers(&held, &restored) {", ("for timer in [] {",),
         )
         self.check_rejected_replacements(
             "fired-row-dues", "a write forgets the fired slots it ended only after its append settled",
@@ -3419,7 +3439,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the pool arms and ends a deadline under the database the writer reports under, not the one whose head holds the roots (SHARD-v2 R4)",
              "reporter.arm_row_deadline(self.reported.0, timer).await", "reporter.arm_row_deadline(db.0, timer).await"),
             ("the pool arms and ends a deadline under the database the writer reports under, not the one whose head holds the roots (SHARD-v2 R4)",
-             "reporter.row_deadlines_ended(self.reported.0, &self.ended).await", "reporter.row_deadlines_ended(self.db.0, &self.ended).await"),
+             "reporter.row_deadlines_ended(self.reported.0, &self.ended,", "reporter.row_deadlines_ended(self.db.0, &self.ended,"),
             ("a deadline arms with the hint of the shard whose frame decided it (SHARD-v2 R4)",
              "let timer = |armed: Armed| RowDeadlineDue {\n                target,", "let timer = |armed: Armed| RowDeadlineDue {\n                target: DueTarget::Unsharded,"),
             ("a timer of a database of one shard encodes without a target, so its bytes are today's (SHARD-v2 R4)",

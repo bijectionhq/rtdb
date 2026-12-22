@@ -147,13 +147,20 @@ impl Seats {
     }
 
     async fn reconcile_restored_row_deadlines(&self, db: Db) -> Result<()> {
+        use rtdb_cell_due::due_runner::row_deadlines::{StoredCopies, reconcile_restored};
+        use rtdb_log::deadline::RowDeadlineHead;
+
         let log = self.log(db);
+        let stored = StoredCopies::list(&self.registers, &self.pool, db).await?;
         let Ok(head) = log.head().await else { return Ok(()) };
-        if let Ok(rtdb_log::deadline::RowDeadlineHead::Open(roots)) = log.read_row_deadline_head(&head).await {
-            rtdb_cell_due::due_runner::row_deadlines::reconcile_restored(
+        if let Ok(RowDeadlineHead::Open(roots)) = log.read_row_deadline_head(&head).await {
+            // A writer that opened the database since arms a timer before the head names it.
+            let stored = if RowDeadlineHead::from_head(&head).is_ok() { stored } else { StoredCopies::default() };
+            reconcile_restored(
                 &self.registers,
                 &self.pool,
                 db,
+                &stored,
                 roots,
                 self.node.as_str(),
                 &self.databases.opener().settings().memory,

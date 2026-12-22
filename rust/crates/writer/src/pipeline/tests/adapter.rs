@@ -3894,7 +3894,7 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
             })
         }
 
-        fn row_deadlines_ended<'a>(&'a self, _: Uuid, ended: &'a [RowDeadlineDue]) -> futures::future::BoxFuture<'a, Result<()>> {
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, ended: &'a [RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async move {
                 self.1.lock().unwrap().extend_from_slice(ended);
                 Ok(())
@@ -4124,7 +4124,7 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
             Box::pin(async { Ok(()) })
         }
 
-        fn row_deadlines_ended<'a>(&'a self, _: Uuid, ended: &'a [RowDeadlineDue]) -> futures::future::BoxFuture<'a, Result<()>> {
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, ended: &'a [RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async move {
                 self.0.lock().unwrap().extend_from_slice(ended);
                 Ok(())
@@ -4265,7 +4265,7 @@ use rtdb_row_deadlines::RowDeadlineIndex;
             Box::pin(async { Ok(()) })
         }
 
-        fn row_deadlines_ended<'a>(&'a self, _: Uuid, due: &'a [crate::due::RowDeadlineDue]) -> futures::future::BoxFuture<'a, Result<()>> {
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, due: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async move { self.0.lock().unwrap().extend_from_slice(due); Ok(()) })
         }
     }
@@ -4571,11 +4571,12 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
         }
 
         fn reconcile_row_deadlines<'a>(
-            &'a self, _: Uuid, armed: &'a [RowDeadlineDue], fired: &'a [RowDeadlineDue],
+            &'a self, _: Uuid, slots: crate::due::HeadRead<'a, crate::due::HeldDeadlines>,
         ) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async move {
-                self.reconciled.lock().unwrap().push(armed.to_vec());
-                self.reconciled_fired.lock().unwrap().push(fired.to_vec());
+                let slots = slots.await?.expect("the restore's append is decided");
+                self.reconciled.lock().unwrap().push(slots.armed.iter().map(RowDeadlineDue::from).collect());
+                self.reconciled_fired.lock().unwrap().push(slots.fired.iter().map(RowDeadlineDue::from).collect());
                 Ok(())
             })
         }

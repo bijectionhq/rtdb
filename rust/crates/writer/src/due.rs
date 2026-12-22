@@ -687,6 +687,17 @@ pub fn derive_from_reclaim(
     derive(&input, disposition)
 }
 
+/// A read of the database's head that has not started. The pool runs it after it listed the timers it may clear, so a
+/// deadline the head does not name had ended when it was listed. `None`: an append is undecided, and nothing is cleared.
+pub type HeadRead<'a, T> = Pin<Box<dyn Future<Output = Result<Option<T>>> + Send + 'a>>;
+
+/// The deadlines a head holds, each fired one as the deadline it was armed as.
+pub struct HeldDeadlines {
+    pub armed: Vec<rtdb_row_deadlines::RowDeadlineTimer>,
+    /// Fired and still pending.
+    pub fired: Vec<rtdb_row_deadlines::RowDeadlineTimer>,
+}
+
 /// The writer's sole upward call to the control plane: reports its whole [`DueSet`] as of a
 /// [`ReportPosition`], and arms/reconciles Amendment 7 row deadlines; never takes a database turn
 /// (Pass C §1.4, §3.4, T16, Amendment 7).
@@ -773,23 +784,24 @@ pub trait DueReporter: Send + Sync {
         })
     }
 
-    /// Brings the pool's row deadlines of `database` in step with its slots after an in-place restore: `armed` is every
-    /// armed slot, `fired` every fired slot still pending (as the deadline it was armed as).
+    /// Brings the pool's row deadlines of `database` in step with its slots after an in-place restore. The pool lists what
+    /// it stores and only then runs `slots`.
     fn reconcile_row_deadlines<'a>(
         &'a self,
         _database: Uuid,
-        _armed: &'a [RowDeadlineDue],
-        _fired: &'a [RowDeadlineDue],
+        _slots: HeadRead<'a, HeldDeadlines>,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
     }
 
     /// Tells the pool that a settled append of `database` ended these fired slots or removed these armed deadlines
-    /// with their rows, so the pool clears their invitations and fired entries.
+    /// with their rows, so the pool clears their invitations and fired entries. `named` gives the events of `ended` that
+    /// the head names again, since a restore can arm one under its own id. The pool lists the timers and only then runs it.
     fn row_deadlines_ended<'a>(
         &'a self,
         _database: Uuid,
         _ended: &'a [RowDeadlineDue],
+        _named: HeadRead<'a, std::collections::BTreeSet<Uuid>>,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
     }

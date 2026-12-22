@@ -1160,6 +1160,9 @@ impl Forks<'_> {
         Ok(after)
     }
 
+    /// Stages the slots a parked restore returns the row deadlines to, and arms their timers before the head that names
+    /// them is public. A crash after that head leaves no deadline without a timer. The claim keeps every other reader from
+    /// the head meanwhile, so no review judges a timer armed here ([`crate::due::HeadRead`]).
     async fn stage_restored_row_deadlines(
         &self, log: &DatabaseLog, base: &Versioned<Head>, position: u64, cap: Timestamp, restore_at: u64,
     ) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> {
@@ -1181,7 +1184,13 @@ impl Forks<'_> {
         if pre_roots == RowDeadlineRoots::default() && rewind.folded.is_empty() && !super::expiry::has_expiry_indexes(head, restored_cut) {
             return Ok(None);
         }
-        let (next, _) = index.stage_rewind(pre_roots, rewind).await?;
+        let held = index.all_slots(pre_roots).await?;
+        let (next, restored) = index.stage_rewind(pre_roots, rewind).await?;
+        if let Some(reporter) = &self.database.options.due_reporter {
+            for timer in rtdb_row_deadlines::rearmed_timers(&held, &restored) {
+                reporter.arm_row_deadline(self.database.options.database, &crate::due::RowDeadlineDue::from(&timer)).await?;
+            }
+        }
         let next = self.database.seed_automatic_expiry(head, &index, next, restored_cut, restore_at).await?;
         Ok(Some(next))
     }
@@ -1208,17 +1217,22 @@ impl Forks<'_> {
         use rtdb_row_deadlines::{RowDeadlineIndex, armed_timers, pending_timers};
         use rtdb_log::deadline::RowDeadlineHead;
         use rtdb_store::register::Pool;
+        use crate::due::HeldDeadlines;
 
         let options = &self.database.options;
         let (Some(objects), Some(reporter)) = (&options.row_deadline_store, &options.due_reporter) else { return Ok(()) };
         let log = &self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
-        let observed = log.head().await.map_err(log_anomaly)?;
-        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(log_anomaly)? else { return Ok(()) };
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let slots = RowDeadlineIndex::new(objects, &options.memory, &pool, Db(log.database())).all_slots(roots).await?;
-        let armed: Vec<crate::due::RowDeadlineDue> = armed_timers(&slots).iter().map(crate::due::RowDeadlineDue::from).collect();
-        let fired: Vec<crate::due::RowDeadlineDue> = pending_timers(&slots).iter().map(crate::due::RowDeadlineDue::from).collect();
-        reporter.reconcile_row_deadlines(options.database, &armed, &fired).await
+        reporter.reconcile_row_deadlines(options.database, Box::pin(async move {
+            let observed = log.head().await.map_err(log_anomaly)?;
+            let roots = match RowDeadlineHead::from_head(&observed) {
+                Ok(RowDeadlineHead::Open(roots)) => roots,
+                Ok(_) | Err(Refusal::Busy) => return Ok(None),
+                Err(error) => return Err(log_anomaly(error)),
+            };
+            let pool = Pool::new(log.db.pool.name.as_str());
+            let slots = RowDeadlineIndex::new(objects, &options.memory, &pool, Db(log.database())).all_slots(roots).await?;
+            Ok(Some(HeldDeadlines { armed: armed_timers(&slots), fired: pending_timers(&slots) }))
+        })).await
     }
 
     async fn open_restore_base(&mut self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Option<rtdb_fold_persisted::durable_roots::RootRef>> {

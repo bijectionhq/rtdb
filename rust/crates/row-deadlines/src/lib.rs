@@ -219,6 +219,18 @@ pub fn armed_timers(slots: &BTreeMap<RowAddress, Slots>) -> Vec<RowDeadlineTimer
     timers
 }
 
+/// The timers a rewind from `held` to `restored` arms. A slot it leaves as it was keeps the timer its own append armed.
+pub fn rearmed_timers(held: &BTreeMap<RowAddress, Slots>, restored: &BTreeMap<RowAddress, Slots>) -> Vec<RowDeadlineTimer> {
+    let mut timers = armed_timers(restored);
+    timers.retain(|timer| {
+        let row = RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
+        !held.get(&row).is_some_and(|slots| slots.armed().any(|(role, armed)| {
+            role == timer.role && armed.event_id == timer.event_id && armed.at_micros == timer.at_micros
+        }))
+    });
+    timers
+}
+
 /// The fired slots of `slots` still pending, each as the deadline it was armed as (row, purpose, time and event).
 pub fn pending_timers(slots: &BTreeMap<RowAddress, Slots>) -> Vec<RowDeadlineTimer> {
     let mut timers = Vec::new();

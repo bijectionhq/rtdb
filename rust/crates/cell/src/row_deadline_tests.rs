@@ -96,7 +96,7 @@ fn row_deadline_work_charges_the_shared_runtime_budget() {
         let reservation = memory.reserve(memory.limit_bytes()).unwrap();
         let blocked = rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED;
         assert_eq!(arm_fork(&registers, &pool, db, roots, "test", &memory).await.unwrap_err().code, blocked);
-        assert_eq!(reconcile_restored(&registers, &pool, db, roots, "test", &memory).await.unwrap_err().code, blocked);
+        assert_eq!(reconcile_restored(&registers, &pool, db, &StoredCopies::default(), roots, "test", &memory).await.unwrap_err().code, blocked);
         assert_eq!(fire_due(&registers, &logs, &pool, db, &due, &memory).await.unwrap_err().code, blocked);
         assert!(registers.timers().marker_name(&marker).await.unwrap().is_none());
         assert_eq!(log.head().await.unwrap(), head);
@@ -107,7 +107,8 @@ fn row_deadline_work_charges_the_shared_runtime_budget() {
         assert!(fire_due(&registers, &logs, &pool, db, &due, &memory).await.unwrap());
         let RowDeadlineHead::Open(fired) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap()
             else { panic!("expected an open head"); };
-        reconcile_restored(&registers, &pool, db, fired, "test", &memory).await.unwrap();
+        let stored = StoredCopies::list(&registers, &pool, db).await.unwrap();
+        reconcile_restored(&registers, &pool, db, &stored, fired, "test", &memory).await.unwrap();
         assert!(registers.timers().marker_name(&marker).await.unwrap().is_none());
         assert_eq!(index.slots(fired, &row).await.unwrap().get(&timer.role).unwrap().schedule().event_id, timer.event_id);
     });
@@ -1032,7 +1033,8 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     let restore_at = restored_head.value.recorded().0;
     let RowDeadlineHead::Open(restored_roots) = log.read_row_deadline_head(&restored_head).await.unwrap()
         else { panic!("expected open head after cold restore"); };
-    reconcile_restored(&registers, &pool, db, restored_roots, "test", &storage.settings().memory).await.unwrap();
+    let stored = StoredCopies::list(&registers, &pool, db).await.unwrap();
+    reconcile_restored(&registers, &pool, db, &stored, restored_roots, "test", &storage.settings().memory).await.unwrap();
 
     let expected_rekeyed = restored_deadline_event_id(fire_above_id, restore_at, r1.basis.position());
     assert_ne!(expected_rekeyed, fire_above_id);
@@ -1265,7 +1267,9 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
     assert_eq!(ended.len(), 2);
     log.compare_row_deadline_roots(head, next).await.unwrap();
     let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), "test");
-    reporter.row_deadlines_ended(db.0, &[rtdb_cell_due::due::RowDeadlineDue::from(rearmed)]).await.unwrap();
+    reporter.row_deadlines_ended(
+        db.0, &[rtdb_cell_due::due::RowDeadlineDue::from(rearmed)], Box::pin(async { Ok(Some(std::collections::BTreeSet::new())) }),
+    ).await.unwrap();
     let indexed = |due: &RowDeadlineTimer| FiredDue { db, timer: due.clone() };
     assert!(!registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&indexed(rearmed)));
     assert!(registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&indexed(claimed)));

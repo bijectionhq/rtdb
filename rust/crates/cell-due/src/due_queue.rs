@@ -371,6 +371,18 @@ pub struct DueClaim {
     pub rearmed: bool,
 }
 
+/// An armed row deadline and the exact write its register held when it was listed. Every arm writes that register, so
+/// [`DueRegisters::clear_listed`] leaves a deadline that was armed again since.
+#[derive(Clone, Debug)]
+pub struct ListedDeadline {
+    pub marker: DueMarker,
+    /// The serialized [`rtdb_row_deadlines::RowDeadlineTimer`] it was armed with.
+    pub payload: Option<String>,
+    /// The deadline it was armed for: a claimed or backed-off one is indexed under a later time.
+    pub deadline: Millis,
+    tag: Tag,
+}
+
 /// What a subject index holds for one marker.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Invitation {
@@ -744,8 +756,9 @@ impl DueRegisters<'_> {
 
     /// Arms `marker` in one CAS of its subject's index, unless the index already holds the item
     /// ([`Self::armed_occurrence`]): the item is then re-enqueued as it stands, and an arm that meets its claim marks the
-    /// claim re-armed in that CAS. An ordinary report never changes the scheduled instant. A scope advance
-    /// can replace an unclaimed invitation with an earlier one in the same index CAS.
+    /// claim re-armed in that CAS. An arm of a row deadline writes the register even where the item stands, so that a
+    /// clear judged before it finds another write ([`Self::clear_listed`]). An ordinary report never changes the scheduled
+    /// instant. A scope advance can replace an unclaimed invitation with an earlier one in the same index CAS.
     async fn arm_indexed(
         &self, marker: &DueMarker, body: MarkerBody, schedule: ArmSchedule, guard: Option<&MoveGuard<'_>>,
     ) -> Result<()> {
@@ -774,7 +787,7 @@ impl DueRegisters<'_> {
                 } else {
                     false
                 };
-                if rearmed {
+                if rearmed || marker.kind == DueKind::RowDeadline {
                     let mut value = index.value.clone();
                     value.insert(armed_item, entry.clone());
                     if cas_env(self.store, &key, Some(&index.tag), &value, DUE_FORMAT).await?.applied().is_none() {
@@ -1208,6 +1221,11 @@ impl DueRegisters<'_> {
     /// Every `RowDeadline` marker currently armed for `db` in `pool`, each with the deadline it was armed for: a claimed or
     /// backed-off deadline is indexed under a later time than its own.
     pub async fn row_deadline_markers_of(&self, pool: &Pool, db: Db) -> Result<Vec<(DueMarker, Millis)>> {
+        Ok(self.listed_row_deadlines(pool, db).await?.into_iter().map(|listed| (listed.marker, listed.deadline)).collect())
+    }
+
+    /// [`Self::row_deadline_markers_of`], each with what [`Self::clear_listed`] compares.
+    pub async fn listed_row_deadlines(&self, pool: &Pool, db: Db) -> Result<Vec<ListedDeadline>> {
         let root_prefix = ControlFamily::DueItemState.prefix(pool.as_str(), &[])?.into_string();
         let prefix = format!("{root_prefix}{db}-");
         const PAGE: usize = 256;
@@ -1218,17 +1236,24 @@ impl DueRegisters<'_> {
             let complete = keys.len() < PAGE;
             for key in &keys {
                 let Some(subject) = key.strip_prefix(&root_prefix) else { continue; };
-                let Some(index) = read_env::<MarkerIndex>(self.store, &subject_key(pool, subject)?, DUE_FORMAT).await? else { continue; };
-                for (item, entry) in index.value {
-                    let marker = DueMarker::from_index(pool, subject, &item).ok_or_else(|| invalid_key(&item))?;
-                    if marker.kind == DueKind::RowDeadline {
-                        markers.push((marker, entry.body.deadline));
-                    }
-                }
+                markers.extend(self.listed_deadlines_under(pool, subject).await?);
             }
             if complete { return Ok(markers); }
             after = keys.into_iter().last();
         }
+    }
+
+    /// The row deadlines armed under the id `subject`.
+    pub(crate) async fn listed_deadlines_under(&self, pool: &Pool, subject: &str) -> Result<Vec<ListedDeadline>> {
+        let Some(index) = read_env::<MarkerIndex>(self.store, &subject_key(pool, subject)?, DUE_FORMAT).await? else { return Ok(Vec::new()) };
+        let mut listed = Vec::new();
+        for (item, entry) in index.value {
+            let marker = DueMarker::from_index(pool, subject, &item).ok_or_else(|| invalid_key(&item))?;
+            if marker.kind == DueKind::RowDeadline {
+                listed.push(ListedDeadline { marker, payload: entry.body.name, deadline: entry.body.deadline, tag: index.tag.clone() });
+            }
+        }
+        Ok(listed)
     }
 
     /// One page of `pool`'s armed row deadlines whose due time in the queue lies in `window` (milliseconds, inclusive)
@@ -1432,6 +1457,33 @@ impl DueRegisters<'_> {
 
     pub async fn clear_disposed(&self, marker: &DueMarker) -> Result<()> {
         self.clear_marker(marker, true).await
+    }
+
+    /// Clears a row deadline whose register still holds the write it was listed at, and answers whether it is gone.
+    /// `false`: it was armed, claimed or re-timed since, so what the caller judged of it no longer holds.
+    ///
+    /// A caller lists, then finds a head that does not name the deadline, and either moves that head or knows that no
+    /// publication had armed the deadline over it. A later publication then arms it after the listing, and that arm is
+    /// another write. So no deadline a head names loses its timer here, in whatever order the two run and wherever one
+    /// stops (`RTDB.Erase.DeadlineTimers.a_named_deadline_has_a_timer`).
+    pub async fn clear_listed(&self, listed: &ListedDeadline) -> Result<bool> {
+        let marker = &listed.marker;
+        let key = subject_key(&marker.pool, marker.subject())?;
+        let Some(mut index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? else { return Ok(true) };
+        if index.tag != listed.tag { return Ok(false); }
+        let Some(entry) = index.value.remove(&marker.index_key()) else { return Ok(true) };
+        let cleared = if index.value.is_empty() {
+            self.store.delete_tagged(&key, &listed.tag).await?.is_absent()
+        } else {
+            cas_env(self.store, &key, Some(&listed.tag), &index.value, DUE_FORMAT).await?.applied().is_some()
+        };
+        if !cleared { return Ok(false); }
+        let work = DueWork { marker: marker.clone(), shard: entry.shard, generation: entry.generation };
+        self.remove_invitation(&work).await?;
+        if work.shard.parent().is_some() {
+            self.refresh_summary(&marker.pool, &work.shard, marker.at.max(0)).await?;
+        }
+        Ok(true)
     }
 
     async fn clear_marker(&self, marker: &DueMarker, disposing: bool) -> Result<()> {

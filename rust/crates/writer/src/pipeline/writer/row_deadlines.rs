@@ -803,11 +803,8 @@ impl DeadlineEdits {
         if let Some(rewind) = self.rewind.as_deref().filter(|rewind| roots != RowDeadlineRoots::default() || !rewind.folded.is_empty()) {
             let held = index.all_slots(roots).await?;
             let (next, restored) = index.stage_rewind(roots, rewind.clone()).await?;
-            for arm in rtdb_row_deadlines::armed_timers(&restored) {
+            for arm in rtdb_row_deadlines::rearmed_timers(&held, &restored) {
                 let row = RowAddress { table: arm.table.clone(), row_key: arm.row_key.clone() };
-                let armed = Slot::Armed(Armed { at_micros: arm.at_micros, event_id: arm.event_id });
-                // A slot the restore leaves as it was keeps the timer its own append armed.
-                if held.get(&row).and_then(|slots| slots.get(&arm.role)) == Some(armed) { continue; }
                 timers.insert((row, arm.role.clone()), RowDeadlineDue::from(&arm));
             }
             roots = next;
@@ -1004,28 +1001,38 @@ impl ReservedRowDeadlines {
     /// before the timer fires. A deadline the committed slots hold keeps its timer.
     async fn withdraw_armed(&self) -> Result<()> {
         let Some(reporter) = self.reporter.as_ref().filter(|_| !self.armed.is_empty()) else { return Ok(()) };
+        let named = self.named(&self.armed).await?.ok_or_else(|| rtdb_log::log_error(Refusal::Busy))?;
+        let unwritten: Vec<_> = self.armed.iter().filter(|due| !named.contains(&due.event_id)).cloned().collect();
+        reporter.row_deadlines_ended(self.reported.0, &unwritten, Box::pin(self.named(&unwritten))).await
+    }
+
+    /// The events of `dues` that the head's slots name, armed or fired. `None` while an append is undecided.
+    async fn named(&self, dues: &[RowDeadlineDue]) -> Result<Option<BTreeSet<Uuid>>> {
         let head = self.log.head().await.map_err(rtdb_log::log_error)?;
-        let roots = match self.log.read_row_deadline_head(&head).await.map_err(rtdb_log::log_error)? {
-            RowDeadlineHead::Open(roots) => roots,
-            RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => RowDeadlineRoots::default(),
+        let roots = match RowDeadlineHead::from_head(&head) {
+            Ok(RowDeadlineHead::Open(roots)) => roots,
+            Ok(RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone) => RowDeadlineRoots::default(),
+            Err(Refusal::Busy) => return Ok(None),
+            Err(error) => return Err(rtdb_log::log_error(error)),
         };
         let pool = Pool::new(self.log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(&self.objects, &self.memory, &pool, Db(self.log.database()));
-        let mut unwritten = Vec::new();
-        for due in &self.armed {
+        let mut named = BTreeSet::new();
+        for due in dues {
             let row = RowAddress { table: due.table.clone(), row_key: due.row_key.clone() };
-            let held = matches!(index.slots(roots, &row).await?.get(&due.role), Some(Slot::Armed(armed)) if armed.event_id == due.event_id);
-            if !held { unwritten.push(due.clone()); }
+            if index.slots(roots, &row).await?.get(&due.role).is_some_and(|slot| slot.schedule().event_id == due.event_id) {
+                named.insert(due.event_id);
+            }
         }
-        reporter.row_deadlines_ended(self.reported.0, &unwritten).await
+        Ok(Some(named))
     }
 
     /// The pool forgets a fired deadline only after the head confirms that the append ended its pending slot.
     async fn settle(self, seat: &SeatedLog) -> Result<()> {
         settle_reservation(&self.log, Some((seat, self.append))).await?;
         seat.require_current().map_err(super::super::segment_log_error)?;
-        if let Some(reporter) = self.reporter.filter(|_| !self.ended.is_empty())
-            && let Err(error) = reporter.row_deadlines_ended(self.reported.0, &self.ended).await
+        if let Some(reporter) = self.reporter.as_ref().filter(|_| !self.ended.is_empty())
+            && let Err(error) = reporter.row_deadlines_ended(self.reported.0, &self.ended, Box::pin(self.named(&self.ended))).await
         {
             tracing::warn!(code = %error.code, database = %self.reported.0,
                 "The pool did not forget the fired row deadlines this write ended; its readers forget them");

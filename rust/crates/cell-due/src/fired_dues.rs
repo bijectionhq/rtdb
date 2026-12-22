@@ -180,16 +180,21 @@ impl FiredDues<'_> {
         Ok(dues)
     }
 
-    /// Brings `db`'s entries in `pool` in step with `pending`, the fired slots its head now holds: records each one
-    /// missing and forgets each one `pending` no longer names. A restore and a pool move call it once they changed the
-    /// slots, so an undone claim is listed again and an undone fire is not.
-    pub async fn reconcile(&self, pool: &Pool, db: Db, pending: &[RowDeadlineTimer]) -> Result<()> {
+    /// Brings `db`'s entries in `pool` in step with the slots its head holds: records each fired slot of `pending` that is
+    /// missing, and forgets each entry of `stored` that names neither a pending nor an `armed` slot. A restore calls it
+    /// once it changed the slots, so an undone claim is listed again and an undone fire is not.
+    ///
+    /// `stored` was listed before the head was read, so an entry a later fire recorded is not in it. The entry of an armed
+    /// slot stays, because a fire records it before the head CAS that publishes it.
+    pub async fn reconcile(
+        &self, pool: &Pool, db: Db, stored: &[FiredDue], pending: &[RowDeadlineTimer], armed: &[RowDeadlineTimer],
+    ) -> Result<()> {
         for timer in pending {
             self.record(pool, &FiredDue { db, timer: timer.clone() }).await?;
         }
-        for indexed in self.of_database(pool, db, usize::MAX).await? {
-            if !pending.iter().any(|timer| timer.event_id == indexed.timer.event_id) {
-                self.forget(pool, &indexed).await?;
+        for indexed in stored {
+            if !pending.iter().chain(armed).any(|timer| timer.event_id == indexed.timer.event_id) {
+                self.forget(pool, indexed).await?;
             }
         }
         Ok(())

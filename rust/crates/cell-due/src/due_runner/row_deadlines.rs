@@ -9,7 +9,7 @@ use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{KeptHistory, RowDead
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::due_queue::{DueMarker, pacing_millis};
+use crate::due_queue::{DueMarker, ListedDeadline, pacing_millis};
 use crate::fired_dues::FiredDue;
 use crate::due_store::DueStore;
 
@@ -29,11 +29,31 @@ async fn arm_conversion_sweeps(
     Ok(())
 }
 
-/// Brings `db`'s armed row deadlines in step with `armed`. A deadline is one item whatever time the queue now indexes it
-/// under: arming one that a claim or a back-off re-timed finds it there and leaves it, and only a deadline `armed` no
-/// longer names, by its id and the deadline it was armed for, is cleared.
+/// The timers and fired entries a pool stores for one database, listed before its head is read. What the head does not
+/// name had then ended when it was listed. An empty one lets nothing be cleared.
+#[derive(Default)]
+pub struct StoredCopies {
+    pub timers: Vec<ListedDeadline>,
+    pub fired: Vec<FiredDue>,
+}
+
+impl StoredCopies {
+    pub async fn list(registers: &DueStore, pool: &Pool, db: Db) -> Result<Self> {
+        Ok(Self {
+            timers: registers.timers().listed_row_deadlines(pool, db).await?,
+            fired: registers.fired_dues().of_database(pool, db, usize::MAX).await?,
+        })
+    }
+}
+
+/// Brings `db`'s armed row deadlines in step with `armed`, the slots of a head read after `stored` was listed. A deadline
+/// is one item whatever time the queue now indexes it under: arming one that a claim or a back-off re-timed finds it there
+/// and leaves its time, and only a deadline `armed` no longer names, by its id and the deadline it was armed for, is cleared.
+///
+/// The head read shows every publication that arms first, by its reservation, except a reaction conversion's. A reaction
+/// timer is left to its fire, which moves the head before it ends one.
 pub(super) async fn reconcile_timers(
-    registers: &DueStore, pool: &Pool, db: Db, armed: &[RowDeadlineTimer], armed_by: &str,
+    registers: &DueStore, pool: &Pool, db: Db, stored: &[ListedDeadline], armed: &[RowDeadlineTimer], armed_by: &str,
 ) -> Result<()> {
     let mut desired = std::collections::BTreeSet::new();
     for row in armed {
@@ -42,24 +62,28 @@ pub(super) async fn reconcile_timers(
         arm(registers, pool, db, row, armed_by).await?;
     }
     let timers = registers.timers();
-    for (existing, deadline) in timers.row_deadline_markers_of(pool, db).await? {
-        if !desired.contains(&(existing.id.clone(), deadline)) {
-            timers.clear(&existing).await?;
+    for listed in stored {
+        let ordinary = listed.payload.as_deref().and_then(|payload| serde_json::from_str::<RowDeadlineTimer>(payload).ok())
+            .is_some_and(|timer| timer.role != rtdb_history::row_deadline::REACTION_PURPOSE);
+        if ordinary && !desired.contains(&(listed.marker.id.clone(), listed.deadline)) {
+            // One armed or claimed since is another writer's, or its fire ends it.
+            timers.clear_listed(listed).await?;
         }
     }
     Ok(())
 }
 
+/// Brings the pool in step with `roots` after a restore. `stored` was listed before the head that holds `roots` was read.
 pub async fn reconcile_restored(
-    registers: &DueStore, pool: &Pool, db: Db, roots: RowDeadlineRoots, armed_by: &str, memory: &Arc<MemoryBudget>,
+    registers: &DueStore, pool: &Pool, db: Db, stored: &StoredCopies, roots: RowDeadlineRoots, armed_by: &str, memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
     let index = RowDeadlineIndex::new(registers.directory().shared().objects(), memory, pool, db);
     let slots = index.all_slots(roots).await?;
     let armed = rtdb_row_deadlines::armed_timers(&slots);
-    reconcile_timers(registers, pool, db, &armed, armed_by).await?;
+    reconcile_timers(registers, pool, db, &stored.timers, &armed, armed_by).await?;
     let pending = rtdb_row_deadlines::pending_timers(&slots);
     arm_conversion_sweeps(registers, pool, db, &index, roots, armed_by).await?;
-    registers.fired_dues().reconcile(pool, db, &pending).await
+    registers.fired_dues().reconcile(pool, db, &stored.fired, &pending, &armed).await
 }
 
 pub async fn arm_fork(
@@ -111,6 +135,10 @@ pub async fn stage_move(
 /// A reaction wake from the erase or before it can name an erased row's place. It is a promise to the reaction's handler,
 /// so it is waited for and never dropped: the handler consumes it, or an operator withdraws the enrollment.
 ///
+/// A restore can arm an ended event again under its own id, and a publication can arm its deadline before the head names it.
+/// So a timer goes only after the head moved without naming it, and only at the write it was listed at
+/// ([`crate::due_queue::DueRegisters::clear_listed`]).
+///
 /// `false` leaves the review owed, so the erase stays pending and its deadline pages.
 pub async fn clear_ended_copies(
     registers: &DueStore, local: &Pool, db: Db, log: Option<&DatabaseLog>, kept: Option<KeptHistory>,
@@ -131,18 +159,15 @@ pub async fn clear_ended_copies(
         return Ok(true);
     };
     let (Some(log), Some(mut head)) = (log, head) else { return Ok(false) };
-    let timers = registers.timers();
     let fired = registers.fired_dues();
     let cell = Cell::new(log.db.cell.as_str());
-    let mut cleared = std::collections::BTreeSet::new();
     for _ in 0..8 {
         let pool = Pool::new(head.pool.name.as_str());
         if registers.control_records().holds_incoming_dues(&cell, &pool, db).await? { return Ok(false); }
         let index = RowDeadlineIndex::new(registers.directory().shared().objects(), memory, &pool, db);
         // Every copy is listed before the head is read, so a copy the head does not name had ended by then.
         let stored = index.list_stored().await?;
-        let listed = timers.row_deadline_markers_of(&pool, db).await?;
-        let recorded = fired.of_database(&pool, db, usize::MAX).await?;
+        let copies = StoredCopies::list(registers, &pool, db).await?;
         let observed = log.head().await.map_err(rtdb_log::log_error)?;
         log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
         if observed.pool.name != head.pool.name { head = observed; continue; }
@@ -160,26 +185,19 @@ pub async fn clear_ended_copies(
         let roots = annex.row_deadlines;
         let slots = index.all_slots(roots).await?;
         let armed = if ended { Vec::new() } else { rtdb_row_deadlines::armed_timers(&slots) };
-        let name = |timer: &RowDeadlineTimer| {
+        let live: std::collections::BTreeSet<_> = armed.iter().map(|timer| {
             let marker = DueMarker::of_row_deadline(pool.clone(), db, timer);
             (marker.id, marker.at)
-        };
-        let live: std::collections::BTreeSet<_> = armed.iter().map(name).collect();
-        // A restore can arm an event again that an earlier round cleared.
-        for timer in armed.iter().filter(|timer| cleared.contains(&name(timer))) {
-            arm(registers, &pool, db, timer, "ended-deadline-review").await?;
-        }
-        for (marker, deadline) in listed {
-            if live.contains(&(marker.id.clone(), deadline)) { continue; }
-            timers.clear(&marker).await?;
-            cleared.insert((marker.id, deadline));
-        }
-        let mut pending = std::collections::BTreeSet::new();
+        }).collect();
+        let unnamed: Vec<_> = copies.timers.iter()
+            .filter(|listed| !live.contains(&(listed.marker.id.clone(), listed.deadline))).collect();
+        // An armed event is kept with the pending ones: its fire records the entry before the head CAS that publishes it.
+        let mut held: std::collections::BTreeSet<_> = armed.iter().map(|timer| timer.event_id).collect();
         index.visit_fired(roots.fired, RowRange { table: None, start: b"", end: None }, None, |slot| {
-            pending.insert(slot.slot.armed.event_id);
+            held.insert(slot.slot.armed.event_id);
             Ok(true)
         }).await?;
-        for due in recorded.iter().filter(|due| !pending.contains(&due.timer.event_id)) {
+        for due in copies.fired.iter().filter(|due| !held.contains(&due.timer.event_id)) {
             fired.forget(&pool, due).await?;
         }
         if ended {
@@ -188,7 +206,7 @@ pub async fn clear_ended_copies(
             if index.owes_scrub(roots, kept.oldest).await? || index.owes_scrub(retained, kept.oldest).await? { return Ok(false); }
             if waits_for_wake(&index, db, roots, kept).await? || waits_for_wake(&index, db, retained, kept).await? { return Ok(false); }
             index.delete_unreached(stored, roots, annex.retained_deadline_slots).await?;
-            return Ok(true);
+            return clear_unnamed(registers, &unnamed).await;
         }
         // No restore selects a version below the oldest kept root, so the checkpoint it would read is the oldest needed.
         let trimmed = index.trim_reaction_cuts_below(roots, kept.oldest).await?;
@@ -200,6 +218,8 @@ pub async fn clear_ended_copies(
             Ok(moved) => {
                 if !rtdb_row_deadlines::fences_publication(before.0, moved.version.0) { return Ok(false); }
                 index.delete_unreached(stored, roots, annex.retained_deadline_slots).await?;
+                // One armed or claimed since the listing is judged again.
+                if !clear_unnamed(registers, &unnamed).await? { head = moved; continue; }
                 let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };
                 return Ok(!waits_for_wake(&index, db, roots, kept).await? && !waits_for_wake(&index, db, retained, kept).await?);
             }
@@ -215,6 +235,13 @@ async fn waits_for_wake(index: &RowDeadlineIndex<'_>, db: Db, roots: RowDeadline
     tracing::warn!(database = %db, %enrollment, erased = kept.erased.0,
         "An erase waits for a reaction wake that can name an erased row's place. Consume it or withdraw the enrollment.");
     Ok(true)
+}
+
+/// Clears the timers a moved head does not name, and answers whether all of them are gone.
+async fn clear_unnamed(registers: &DueStore, unnamed: &[&ListedDeadline]) -> Result<bool> {
+    let mut gone = true;
+    for listed in unnamed { gone &= registers.timers().clear_listed(listed).await?; }
+    Ok(gone)
 }
 
 /// Removes every deadline copy of a database that nothing reads in `pool` any more. A repeat finds the rest.
@@ -316,6 +343,19 @@ async fn fire_timer(
         }
         let Some((next, _fired)) = index.stage_fire(roots, row.clone(), &due.role, event_id, now).await? else {
             // The event was re-armed, cancelled, already fired, or ended with its row.
+            let named = index.slots(roots, &row).await?.get(&due.role).is_some_and(|slot| slot.schedule().event_id == event_id);
+            if !named && due.role == rtdb_history::row_deadline::REACTION_PURPOSE {
+                // A conversion arms before its head CAS and holds no reservation. The move makes one still in flight
+                // lose that CAS and arm again, so this fire ends no wake that the head is about to name.
+                match log.compare_row_deadline_roots(observed, roots).await {
+                    Ok(_) => {}
+                    Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) => {
+                        observed = *current;
+                        continue;
+                    }
+                    Err(error) => return Err(rtdb_log::write_error(error)),
+                }
+            }
             forget_unpublished_fire(registers, &index, roots, pool, db, due).await?;
             return Ok(true);
         };

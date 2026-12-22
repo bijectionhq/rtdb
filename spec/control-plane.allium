@@ -3287,6 +3287,12 @@ invariant NoDeadlineOutlivesItsRow {
     -- The pool's indexes project the settled head; any later packet that failed leaves the previously settled prefix intact.
     -- A timer payload, a fired entry and a superseded index page each hold the row's key after the deadline ended (erasure.PurgeWaitsForDeadlineCopies).
     -- An append that was not written takes back the timers it armed, and a fire that found its event ended takes back its fired entry.
+    -- Every deadline that the live head names has a timer, in every order of events and after any crash.
+    -- A publication arms the timer before the head names the deadline, a parked restore included.
+    -- Every arm writes the timer's register, also where the timer already stands.
+    -- A timer is cleared only at the write it was listed at, for a head that was read after the listing and does not name the deadline.
+    -- That head was moved before the clear, or its read showed that no publication was pending.
+    -- So a restore that arms an ended event again under its own id keeps the timer that an older review had listed.
     -- When a fork applies an ancestor mask, it reserves those roots with the mask advance for each deadline row whose visible version the mask removes, automatic expiries included.
     -- The slot root also records the original arming identities ended by that permanent mask, so a restore or pool move cannot revive them.
     for db in ControlDatabase:
