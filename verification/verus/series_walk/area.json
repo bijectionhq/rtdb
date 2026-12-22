@@ -1,0 +1,52 @@
+{
+  "summary": "The walk of one instant series takes every start of its window once, in order: the gap before the staged start, the nearest start of both sources and what a step leaves.",
+  "caller_sources": [
+    "rust/crates/typed/src/read/series.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::step::gap": "rust/crates/typed/src/read/series/step.rs",
+    "proof::step::rest": "rust/crates/typed/src/read/series/step.rs",
+    "proof::laws::the_candidate_is_the_nearest_of_both": "verification/verus/series_walk/laws.rs",
+    "proof::laws::a_step_keeps_every_start": "verification/verus/series_walk/laws.rs",
+    "proof::laws::a_finished_walk_took_every_start": "verification/verus/series_walk/laws.rs"
+  },
+  "controls": {
+    "a_step_skips_the_next_instant": {
+      "defect": "Leave out the instant right after the start that was taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/step.rs",
+          "find": "if at < hi { Some((at + 1, hi)) } else { None }\n    }\n}",
+          "replace": "if at < hi - 1 { Some((at + 2, hi)) } else { None }\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/step.rs",
+          "function": "rest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_staged_start_hides_a_nearer_one": {
+      "defect": "Seek no committed start before a staged one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/step.rs",
+          "find": "if lo < at { Some((lo, at - 1)) } else { None }\n        },",
+          "replace": "if lo > at { Some((lo, at - 1)) } else { None }\n        },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/step.rs",
+          "function": "gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

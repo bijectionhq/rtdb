@@ -13,6 +13,7 @@ use crate::{
 use super::{AdapterOrigin, AdapterRow, Admission, SectionPageCut, invalid_predicate};
 
 pub mod range;
+mod step;
 
 pub type Timeline = BTreeMap<i64, (Version, Sample)>;
 pub type Address = (Vec<u8>, Vec<u8>);
@@ -116,12 +117,8 @@ fn candidate<'a, S: Seek>(
     let mut staged = overlay.append.range(lo..=hi);
     let staged = if reverse { staged.next_back() } else { staged.next() }.map(|(_, s)| (Version(0), s));
     // Probe only the strict gap before the next staged candidate.
-    let gap = match staged {
-        Some((_, row)) if reverse => row.at_micros.checked_add(1).map(|start| (start, hi)),
-        Some((_, row)) => row.at_micros.checked_sub(1).map(|end| (lo, end)),
-        None => Some((lo, hi)),
-    };
-    if let (Some(source), Some((start, end))) = (source, gap) && start <= end {
+    let gap = step::gap(staged.map(|(_, row)| row.at_micros), lo, hi, reverse);
+    if let (Some(source), Some((start, end))) = (source, gap) {
         return Ok(source.seek(overlay, start, end, reverse, scratch, budget)?.or(staged));
     }
     Ok(staged)
@@ -277,13 +274,8 @@ pub fn select<S: Seek>(
                     }
                     if point { break; }
                 }
-                if reverse {
-                    let Some(previous) = at.checked_sub(1) else { break };
-                    hi = previous;
-                } else {
-                    let Some(next) = at.checked_add(1) else { break };
-                    lo = next;
-                }
+                let Some(rest) = step::rest(lo, hi, at, reverse) else { break };
+                (lo, hi) = rest;
             }
             if let (Some(stream), Some(hash)) = (stream, &mut digest) {
                 stream.commit(hash, &key);

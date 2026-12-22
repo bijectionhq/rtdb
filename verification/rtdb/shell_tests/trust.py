@@ -1194,6 +1194,17 @@ class TrustShellTests(ShellCase):
         ):
             self.check_rejected_replacements("section-coverage", law, original, (mutant,))
 
+    def test_series_walk_mutants(self):
+        for law, original, mutant in (
+            ('a series probe seeks the gap before the staged start',
+             'return Ok(source.seek(overlay, start, end, reverse, scratch, budget)?.or(staged));', 'return Ok(staged.or(source.seek(overlay, start, end, reverse, scratch, budget)?));'),
+            ('a series probe seeks the gap before the staged start',
+             'let gap = step::gap(staged.map(|(_, row)| row.at_micros), lo, hi, reverse);', 'let gap = step::gap(None, lo, hi, reverse);'),
+            ('a series probe goes on right after the start it took',
+             'let Some(rest) = step::rest(lo, hi, at, reverse) else { break };', 'let Some(rest) = step::rest(lo, hi, at, false) else { break };'),
+        ):
+            self.check_rejected_replacements("primary-row-page", law, original, (mutant,))
+
     def test_exact_read_release_mutants(self):
         for law, original, mutant in (
             ("an answer release keeps its windows private and Trust alone bounds one",

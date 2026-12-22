@@ -2472,6 +2472,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes a build of `rtdb-query`, `rtdb-resolve`, `rtdb-session`, `rtdb-database`, `rtdb-adapter-server`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-flight-sql`, `rtdb-sql`, `rtdb-xtql` and `rtdb-host` with their tests,
   the shell gates `authz-read-release`, `change-feed`, `queries-filter`, `decisions-refuse` and `view-cache` with their mutants, and the release-path export of `verification/authz`.
   The evidence for a statement rests on its guard's own check (`HeldQueryDelivery`, `ViewedQueryDelivery`), read but not proved. Nothing was compiled or run.
+- verify(read): the walk of an instant series takes every start of its window once. `read/series/step.rs` holds the arithmetic of `candidate` and `select`.
+  Owes the new Verus area `series_walk` with its two controls, a build of `rtdb-typed` with its `read::series` unit tests, the shell gate `primary-row-page` with its new series rule and mutants, and a regenerated `census.tsv`.
+  Premises, read and not proved: a source answers the nearest unmasked start of the gap it is asked for, and the selection visits each matching address once. Nothing was compiled, proved or run.
 - verify(read): a count over an ordered index adds each entry once and is the number of versions that stand at the cut. `section/blocks.rs` holds the block arithmetic of `Section::summarize` and `Section::candidates`.
   Owes the new Verus area `section_blocks` with its three controls, the Lean build of `RTDB.Read.SignedCount`, a build of `rtdb-index` with its `section` and `section::blocks` unit tests, the shell gate `section-coverage` with its mutants, and a regenerated `census.tsv`.
   Premises, read and not proved, are listed in TRACE "Counts over an ordered index". Nothing was compiled, proved or run.

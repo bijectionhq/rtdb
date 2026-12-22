@@ -82,6 +82,15 @@
       "require": {
         "an ordered seek counts the histories visible at its cut": "let\\ counts\\ =\\ \\|events:\\ \\&\\[StoredEvent\\]\\|\\ self\\.visible\\(table,\\ events\\)\\.is_some\\(\\);\\s*let\\ seek\\ =\\ self\\.storage\\.seek_ranges\\(\\&self\\.head,\\ table,\\ self\\.cut,\\ \\&seeks,\\ \\&counts,\\ \\&mut\\ budget\\.0\\)\\.await\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/read/series.rs"
+      ],
+      "require": {
+        "a series probe seeks the gap before the staged start": "let\\ gap\\ =\\ step::gap\\(staged\\.map\\(\\|\\(_,\\ row\\)\\|\\ row\\.at_micros\\),\\ lo,\\ hi,\\ reverse\\);\\s*if\\ let\\ \\(Some\\(source\\),\\ Some\\(\\(start,\\ end\\)\\)\\)\\ =\\ \\(source,\\ gap\\)\\ \\{\\s*return\\ Ok\\(source\\.seek\\(overlay,\\ start,\\ end,\\ reverse,\\ scratch,\\ budget\\)\\?\\.or\\(staged\\)\\);",
+        "a series probe goes on right after the start it took": "while\\ lo\\ <=\\ hi\\ \\{\\s*let\\ Some\\(\\(version,\\ sample\\)\\)\\ =\\ candidate\\(source\\.as_mut\\(\\),\\ overlay,\\ lo,\\ hi,\\ reverse,\\ \\&mut\\ scratch,\\ budget\\)\\?\\ else\\ \\{\\ break\\ \\};[\\s\\S]*?let\\ Some\\(rest\\)\\ =\\ step::rest\\(lo,\\ hi,\\ at,\\ reverse\\)\\ else\\ \\{\\ break\\ \\};\\s*\\(lo,\\ hi\\)\\ =\\ rest;"
+      }
     }
   ]
 }

@@ -1326,6 +1326,7 @@ class ProtocolsShellTests(ShellCase):
             ("event_count >= event_limit", "event_count > event_limit"),
             ("bytes.saturating_add(charge) > byte_limit", "bytes > byte_limit"),
             ("NonZeroU64::new(ordinal).expect(\"one-based event ordinal\")", "NonZeroU64::new(event_count as u64 + 1).unwrap()"),
+            ("return Err(cut_retired(Version(after), Version(self.head)));", "continue;"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
         self.check_rejected_replacements(
