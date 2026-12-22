@@ -5,7 +5,11 @@
         "rust/crates/lineage/src/lineage.rs"
       ],
       "note": "R104 E-104, scale limits rev 3 §11.",
+      "forbid": {
+        "nothing but the swap writes a lineage register": "store\\.(?:create|replace)\\((?!&key, )|store\\.(?:put|delete)\\w*\\(&(?:self|manifest\\([^)]*\\)|register)\\.key\\(\\)"
+      },
       "require": {
+        "a lineage register changes only by a swap of the revision that was read": "async fn swap\\(&self, store: &UnitStore, observed: &Observed, bytes: Bytes\\) -> Result<bool> \\{\\s*let key = self\\.key\\(\\)\\?;\\s*Ok\\(match &observed\\.tag \\{\\s*None => matches!\\(store\\.create\\(&key, bytes\\)\\.await\\?, CreateOutcome::Created\\(_\\)\\),\\s*Some\\(tag\\) => matches!\\(store\\.replace\\(&key, tag, bytes\\)\\.await\\?, ReplaceOutcome::Replaced\\(_\\)\\),\\s*\\}\\)[\\s\\S]*?EncodedManifest \\{ write: fresh_uuid\\(entropy\\)\\?, lineage \\}",
         "placement becomes durable once by CAS on the founder": "let founder = super::lineage_secrets::lineage_of\\(store, member\\)\\.await\\?;\\s*edit\\(store, founder, \\|lineage\\| \\{\\s*if lineage\\.unlinked \\{ return Err\\(unlinked\\(\\)\\); \\}\\s*if lineage\\.placed_ever \\{ return Ok\\(false\\); \\}\\s*lineage\\.placed_ever = true;\\s*Ok\\(true\\)[\\s\\S]*?if !change\\(&mut lineage\\)\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*if manifest\\.swap\\(store, &observed, encode\\(store\\.keys\\(\\)\\.entropy\\(\\)\\.as_ref\\(\\), &lineage\\)\\?\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}",
         "unflagged lineage bytes omit the placement flag": "#\\[serde\\(rename = \"placed_ever\", default, skip_serializing_if = \"std::ops::Not::not\"\\)\\]\\s*placed_ever: bool,",
         "disposal leaves the spent id and its placement flag in the register": "match lineage\\.membership\\(\\)\\.end\\(\\) \\{\\s*Ending::Ended => return Ok\\(\\(\\)\\),[\\s\\S]*?Ending::Held => return Err\\([\\s\\S]*?Ending::End => \\{\\}\\s*\\}\\s*let tombstone = Lineage \\{ placed_ever: lineage\\.placed_ever, unlinked: true, \\.\\.Lineage::default\\(\\) \\};\\s*if self\\.swap\\(store, &observed, encode\\(store\\.keys\\(\\)\\.entropy\\(\\)\\.as_ref\\(\\), &tombstone\\)\\?\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}",

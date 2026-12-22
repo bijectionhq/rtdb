@@ -11,7 +11,9 @@ interleaving of any number of attempts, and a crash is a run that takes no furth
 * `never_born_again`: an ended id stays ended.
 * `a_linked_child_holds_its_parent`: no id is spent while a child is linked to it.
 * `nothing_joins_a_spent_database`: once an id is spent, no child is linked to it and no edge is open on it, for good. The
-  disposal destroys keys and objects only after this step (`forget_ended`).
+  disposal destroys the database's keys and its birth record only after this step (`forget_ended`). It sweeps objects
+  before it, while a late attempt may still link a child. What keeps the files of that child is `put_birth_root`, not this
+  law: its reference is durable before it checks that something else still keeps the catalog, and only then is it born.
 * `every_counted_child_can_leave`: a child counted by a parent with no edit in progress is alive, so its own disposal
   finds the parent and takes it off the count.
 * `an_edit_can_always_be_finished`: a link or unlink that any crash left behind can be finished from the registers alone.
@@ -24,7 +26,8 @@ together. That an entry of an unspent child is exact is by reading `finish_child
 is finished and deletes it before the unlink is. A `promise` reads its child earlier than it writes, so it is allowed for
 a child that has ended since. An unlink starts for a child read unspent. The model
 leaves that out, which only allows more runs. The premises are a compare-and-swap that loses to any other write of the register and a fresh
-id for each edit (`refused ≠ some id`).
+id for each edit (`refused ≠ some id`). `Manifest::swap` is the one write of a register, and each write carries a fresh
+id, so no two revisions have the same bytes. That each closure given to `edit` is the step named here is by reading.
 -/
 
 namespace RTDB.System.Compose.Lifecycle

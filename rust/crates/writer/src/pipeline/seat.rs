@@ -1460,6 +1460,31 @@ async fn a_recovering_writer_occupies_its_seat_and_every_withdrawal_vacates_it()
 }
 
 #[cfg(test)]
+#[tokio::test]
+async fn a_refused_serving_token_spends_no_epoch() {
+    use super::test_support::{Cell, DATABASE};
+
+    for refused in [true, false] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut database = cell.writer(DATABASE, 1).await;
+        let epoch = database.authority().unwrap().epoch;
+        let Some(Occupant { mut writer, mode: WriterMode::Serving(serving), .. }) = database.seat.phase.vacate() else {
+            panic!("a seated writer serves")
+        };
+        // The token was formed for the end that this writer acknowledged, and for no other.
+        if refused { writer.acknowledged = Lsn(writer.acknowledged.0 + 1); }
+
+        let mut epochs = SeatEpochs::fresh();
+        let seated = database.seat.phase.occupy(writer, serving, &mut epochs);
+        assert_eq!(seated.err().map(|error| error.code.name), refused.then_some("rtdb/no-writer"));
+        assert_eq!(epochs.served, (!refused).then_some(epoch.0), "only a writer that serves spends its epoch");
+        let occupancy = if refused { SeatOccupancy::Vacated } else { SeatOccupancy::Occupied(epoch) };
+        assert_eq!(database.seat_status().occupancy(), occupancy);
+    }
+}
+
+#[cfg(test)]
 #[test]
 fn a_seat_is_released_exactly_when_no_writer_at_its_epoch_holds_it_and_no_handoff_redirects() {
     let held = WriterEpoch(7);

@@ -2379,7 +2379,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   the link area `writer_recovery`, the Lean module `RTDB.System.Multi.SuccessionTokens` (`claimed_some`, `Replay.state`, `serving_state`),
   the shell gates `boundary-basis`, `funded-clock-range`, `multi-replay`, `registered-retained-roots`, `restore-chain`, `retained-trust-predecessor`, `seat-roll` and `shard-records` with their mutants, `check_inventory.py`, and a regenerated `verification/rtdb/census.tsv`.
   Open: the asynchronous replay loops are outside Verus. That each visited position folded the log's own record is `Committed::fold_entry`, by reading.
-  Open: no test shows that a refused token spends no epoch. `SeatPhase::occupy` checks the token first.
 - fix(writer): a rebuilt root is refused while one live row is in no file of its own; the walk that read the rows is no longer the evidence.
   Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-writer`, first `a_rebuilt_root_is_refused_when_its_walk_dropped_one_live_row`, Verus `root_cover` (new law `rebuilt_iff`) with its controls, and the shell gate `inherited-restore`.
 - fix(catalog): a file descriptor with an unnamed object is refused where a record or a catalog is decoded, and a rebuilt root is refused unless its catalog names exactly the objects stored for it.
@@ -3524,3 +3523,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - feat(writer): `fence_for_move` takes a `MoveBasis`. `Unread` settles no erase and reads no record, and every move now checks its fence's end against what the writer applied (`occupancy::fence_follows`). Nothing was compiled, proved or run.
   Owes the build of `rtdb-writer` and `rtdb-cell` with their tests (new: `a_move_without_a_tail_read_hands_over_every_acknowledged_write`, `a_fence_follows_only_the_history_that_its_writer_applied`), Verus `retained_watch_ack` (new `fence_follows`, 1 control), and the shell gates `membership`, `scoped-delivery` and `seat-roll` with their mutants.
   Open: no production caller uses `Unread` yet. It waits for a successor's proof through Logkeeper `Log::probe_keys` (`dbfd3dc2b`), which the pinned revision does not have. No test moves a writer that is recovering an append.
+- test(writer): `a_refused_serving_token_spends_no_epoch`. Not compiled or run. Owes the tests of `rtdb-writer`.
+- proof(lifecycle): the source rules say that `Manifest::swap` is the one write of a lineage register (`placed-ever`). `Lifecycle.lean` no longer says that a disposal sweeps objects after the id is spent: only the keys and the birth record wait for it. Nothing was elaborated or run.
+  Owes the `placed-ever` shell gate with its two new mutants.
+  Open: no contract says that the closures of `edit` in `lineage.rs` are the steps of `Lifecycle.Step`. No theorem covers a fork that is linked after its parent's sweep and before `spend`: `put_birth_root` keeps its catalog, but whether such a fork can miss a patch of its parent's swept erase ledger was not settled.
