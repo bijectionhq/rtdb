@@ -3,7 +3,9 @@
 #![allow(unexpected_cfgs)]
 
 use super::TxKey;
+use rtdb_tx::transact::Receipt;
 use rtdb_value::coord::{TimedCut, Version};
+use rtdb_value::position::TransactionKey;
 use std::collections::VecDeque;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -79,6 +81,13 @@ impl<B, W, M> Pending<B, W, M> {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.cut_value().basis.version.0))]
     pub(super) fn position(&self) -> u64 { self.cut.basis.position() }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.parts().0.owns(self.cut_value(), write, *receipt, namespace),
+    ))]
+    pub(super) fn owns(&self, write: TransactionKey, receipt: &Receipt, namespace: Option<[u8; 32]>) -> bool {
+        self.key.matches_staged(self.cut, write, receipt, namespace)
+    }
 }
 
 /// Publish a staged decision only after checking the actual queue tail.

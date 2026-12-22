@@ -5,7 +5,7 @@
 
 use crate::sections::FlushCut;
 use rtdb_value::coord::{Lsn, Version};
-use rtdb_value::position::TransactionKey;
+use rtdb_value::position::{TransactionKey, same_tx_basis};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -50,15 +50,6 @@ pub(super) fn stage(previous: Option<TransactionKey>, key: TransactionKey) -> Op
     Some(BatchOrder { previous, key })
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left == right)))]
-fn same_key(left: Option<TransactionKey>, right: Option<TransactionKey>) -> bool {
-    match (left, right) {
-        (None, None) => true,
-        (Some(a), Some(b)) => a.tx_id.0 == b.tx_id.0 && a.system_time.0 == b.system_time.0,
-        _ => false,
-    }
-}
-
 impl BatchOrder {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.pair().0))]
     pub(super) fn previous(self) -> Option<TransactionKey> { self.previous }
@@ -68,7 +59,7 @@ impl BatchOrder {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self == other)))]
     pub(super) fn same(self, other: Self) -> bool {
-        same_key(self.previous, other.previous) && same_key(Some(self.key), Some(other.key))
+        same_tx_basis(self.previous, other.previous) && same_tx_basis(Some(self.key), Some(other.key))
     }
 }
 
@@ -186,7 +177,7 @@ impl BatchClock {
     pub(super) fn advance(self, order: BatchOrder) -> Result<(Self, Version), AdvanceError> {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(&order); }
-        if !same_key(self.latest, order.previous) { return Err(AdvanceError::StalePredecessor); }
+        if !same_tx_basis(self.latest, order.previous) { return Err(AdvanceError::StalePredecessor); }
         let Some(at) = order.key.version() else { return Err(AdvanceError::BeforeLog); };
         Ok((Self { flushed: self.flushed, latest: Some(order.key) }, at))
     }

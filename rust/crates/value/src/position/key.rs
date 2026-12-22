@@ -13,6 +13,16 @@ pub struct TxId(pub i64);
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
 pub struct TransactionKey { pub tx_id: TxId, pub system_time: Timestamp }
 
+/// The live-index basis is either empty or the complete signed key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left == right)))]
+pub fn same_tx_basis(left: Option<TransactionKey>, right: Option<TransactionKey>) -> bool {
+    match (left, right) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a.tx_id.0 == b.tx_id.0 && a.system_time.0 == b.system_time.0,
+        _ => false,
+    }
+}
+
 impl Version {
     /// Transaction ids have a signed representation. The largest positive
     /// id is addressable, and its successor has no transaction id.

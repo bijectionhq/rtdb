@@ -84,7 +84,7 @@
     "proof::cut::opens": "rust/crates/tx/src/replay/cut.rs",
     "proof::laws::continuation": "verification/verus/segment_boundary/laws.rs",
     "proof::boundary::stage": "rust/crates/fold-persisted/src/live/boundary.rs",
-    "proof::boundary::same_key": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::position::same_tx_basis": "rust/crates/value/src/position/key.rs",
     "proof::boundary::BatchOrder::previous": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::boundary::BatchOrder::key": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::boundary::BatchOrder::same": "rust/crates/fold-persisted/src/live/boundary.rs",
@@ -1070,15 +1070,15 @@
       "defect": "Accept a stale staged predecessor with the right position and wrong time.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "file": "rust/crates/value/src/position/key.rs",
           "find": " && a.system_time.0 == b.system_time.0,",
           "replace": ","
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
-          "function": "same_key",
+          "file": "rust/crates/value/src/position/key.rs",
+          "function": "same_tx_basis",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1394,7 +1394,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
-          "find": "same_key(self.previous, other.previous) && ",
+          "find": "same_tx_basis(self.previous, other.previous) && ",
           "replace": ""
         }
       ],

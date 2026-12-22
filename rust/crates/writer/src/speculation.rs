@@ -37,6 +37,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
+mod applied;
 mod conflict_window;
 mod order;
 
@@ -263,8 +264,9 @@ impl DeadlineReader {
 type InFlight = order::Pending<StagedBatch, Arc<StagedWrite>, Arc<DbHead>>;
 
 impl InFlight {
-    fn matches_identity(&self, receipt: &Receipt) -> bool {
-        self.key.matches_staged(self.cut(), self.write.tx_key(), receipt, self.batch.transaction().receipt_namespace())
+    fn opening(&self) -> applied::Opening<'_> {
+        let tx = self.batch.transaction();
+        (self.write.predecessor(), self.write.tx_key(), tx.receipt(), tx.receipt_namespace())
     }
 }
 
@@ -766,7 +768,7 @@ impl SpeculativeHead {
         // A witness can move the retry floor even at the same timed cut.
         if generation != self.generation() || !Arc::ptr_eq(&predecessor, self.predecessor_meta())
             || pending.write.predecessor() != self.tx_basis()
-            || !pending.matches_identity(pending.batch.transaction().receipt())
+            || !pending.owns_original(InFlight::opening)
         {
             return Err(order_error("The decision no longer matches its ordered predecessor or receipt"));
         }
@@ -815,7 +817,7 @@ impl SpeculativeHead {
         }
         let mut frames = Vec::with_capacity(count);
         for (pending, (at, version, entry, charge)) in self.in_flight.iter().zip(writes) {
-            if pending.position() != version.0 || !pending.matches_identity(pending.batch.transaction().receipt()) {
+            if pending.position() != version.0 || !pending.owns_original(InFlight::opening) {
                 return Ok(None);
             }
             frames.push(StagedFrame {
@@ -831,32 +833,22 @@ impl SpeculativeHead {
         &mut self, through: Version, mut applied: TransactState, folded: HeadState, receipts: Vec<Receipt>,
         runtime: &dyn logkeeper_contract::effects::Monotonic,
     ) -> Result<Vec<Receipt>> {
-        let count = receipts.len();
-        if folded.applied_version() != through
-            || order::prefix(&self.in_flight, count, through) != Some(folded.cut())
-        {
-            return Err(invalid_record());
-        }
-        let mut predecessor = self.durable.head().snapshot().tx_basis();
-        for (entry, receipt) in self.in_flight.iter().zip(&receipts) {
-            let key = entry.write.tx_key();
-            if entry.write.predecessor() != predecessor {
-                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::OVERLAY_ORDER,
-                    "A committed write does not follow the snapshot basis"));
-            }
-            let decided = entry.batch.transaction().receipt();
-            if !entry.matches_identity(receipt) || decided != receipt {
-                return Err(invalid_record());
-            }
-            predecessor = Some(key);
-        }
-        if predecessor != folded.snapshot().tx_basis() {
-            return Err(invalid_record());
-        }
         let witnessed = folded.meta.witnessed_lo();
-        applied.rebase(folded.keeping_successors_of(self.durable.head()))?;
-        self.durable = applied.with_legal_erasure_bound(self.durable.legal_erasure_bound());
-        let drained = order::retire(&mut self.in_flight, count);
+        let drained = applied::commit(
+            &mut self.in_flight, &receipts, through, folded.applied_version(), folded.cut(),
+            self.durable.head().snapshot().tx_basis(), folded.snapshot().tx_basis(),
+            InFlight::opening, |decided, receipt| decided == receipt,
+            || -> Result<()> {
+                applied.rebase(folded.keeping_successors_of(self.durable.head()))?;
+                self.durable = applied.with_legal_erasure_bound(self.durable.legal_erasure_bound());
+                Ok(())
+            },
+        ).map_err(|why| match why {
+            applied::Failure::Receipt => invalid_record(),
+            applied::Failure::Predecessor => Anomaly::from_code(rtdb_fold_persisted::errors::OVERLAY_ORDER,
+                "A committed write does not follow the snapshot basis"),
+            applied::Failure::Install(error) => error,
+        })?;
         for entry in &drained {
             self.conflicts.retire_deciding(&entry.key);
         }
@@ -1432,6 +1424,29 @@ mod tests {
         });
         assert_eq!(head.acknowledge_applied(Version(2), applied.clone(), folded.clone(), local, &*rtdb_effects::system::monotonic()).unwrap_err().code,
             rtdb_tx::errors::INVALID_RESOLVED_TRANSACTION);
+        let mut replayed = receipts.clone();
+        replayed[1].replayed = true;
+        let mut changed = receipts.clone();
+        changed[1].extension = Some(vec![1]);
+        let mut reversed = receipts.clone();
+        reversed.reverse();
+        for invalid in [replayed, changed, reversed, receipts[..1].to_vec(), Vec::new()] {
+            assert_eq!(head.acknowledge_applied(Version(2), applied.clone(), folded.clone(), invalid,
+                &*rtdb_effects::system::monotonic()).unwrap_err().code, rtdb_tx::errors::INVALID_RESOLVED_TRANSACTION);
+        }
+        let parent = head.durable.head().snapshot().tx_basis();
+        let end = folded.snapshot().tx_basis();
+        assert_ne!(parent, end);
+        let stale = applied::commit(
+            &mut head.in_flight, &receipts, Version(2), folded.applied_version(), folded.cut(),
+            end, end, InFlight::opening, |_, _| false, || -> Result<()> { panic!("stale group reached rebase") },
+        );
+        assert!(matches!(stale, Err(applied::Failure::Predecessor)));
+        let refused = applied::commit(
+            &mut head.in_flight, &receipts, Version(2), folded.applied_version(), folded.cut(),
+            parent, end, InFlight::opening, PartialEq::eq, || Err(17_u8),
+        );
+        assert!(matches!(refused, Err(applied::Failure::Install(17))));
         let later = folded.clone().with_applied_version(Version(3));
         assert!(head.acknowledge_applied(Version(2), applied.clone(), later, receipts.clone(), &*rtdb_effects::system::monotonic()).is_err());
         assert_eq!(head.in_flight(), 3);

@@ -1526,6 +1526,10 @@ entity CensusFencedAppend {
 -- h - n + 1 through h in the prepared writer epoch. The last accepted record supplies the distinct read-back hash.
 -- The ordering authority fixes the optional receipt namespace. The request names its key and anchor.
 -- Application must return the original unchanged receipt before the writer can retire its key.
+-- The applied version and final timed cut must match the pending endpoint. Starting from the durable
+-- live key, check each staged predecessor before its own receipt. A stale predecessor at the first
+-- failed position reports overlay order. The last staged key must equal the folded live key.
+-- Rebase runs only after a full match. Any validation or rebase error retains every pending entry.
 -- Neither staging nor release borrows a failed reservation guard from the request.
 -- Before binding a waiter, read the database, version, retry word, replay status, guard and typed evidence from the very same staged receipt.
 -- A validation or unrecorded refusal is request-local even without a guard and even at the expected cut.

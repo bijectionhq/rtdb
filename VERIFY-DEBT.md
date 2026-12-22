@@ -1513,3 +1513,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   and `cargo test --locked -p rtdb-reclaim-ledger a_matching_catalog_retry_cannot_replace_the_installed_object`.
   Unexecuted source guards include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots first-split-live-scan` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
   Verus checks the in-memory transitions and the reader after replay at an unchanged installation. Decoding, cloning, tagged writes, ambiguous provider outcomes and authentication of the checkpoint remain separate obligations.
+- refactor(writer): retire applied records only after a checked installation.
+  The native changed-extension, replay, reorder, short, empty, stale and rebase
+  cases in applied_group_checks_every_receipt_before_retiring_the_prefix and
+  caller controls for window-pending, group-commit and multi-replay remain
+  unexecuted. The proof takes the staged projection, full receipt equality
+  and rebase result as inputs. Installing the successor, conflict bookkeeping
+  and updating the remaining witness metadata need separate caller proofs.

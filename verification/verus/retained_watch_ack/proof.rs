@@ -74,6 +74,9 @@ mod settlement;
 use identity::TxKey;
 #[path = "../../../rust/crates/writer/src/speculation/order.rs"]
 mod order;
+#[path = "../../../rust/crates/writer/src/speculation/applied.rs"]
+mod applied;
+mod apply;
 
 #[path = "../../../rust/crates/history/src/frame_header/version_line.rs"]
 mod version_line;
