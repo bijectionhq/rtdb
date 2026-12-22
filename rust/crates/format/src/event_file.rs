@@ -13,6 +13,7 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::{
     ipc::ArrowFile,
     parquet::ParquetEventFile,
+    magic::detect_format,
     table_keys::DataFormat,
 };
 
@@ -33,12 +34,7 @@ impl EventFile {
 
     /// Opens an event data file from immutable bytes, auto-detecting Arrow IPC or Parquet from its leading magic.
     pub fn open(bytes: Arc<[u8]>) -> Result<Self> {
-        let format = DataFormat::from_magic(&bytes).ok_or_else(|| {
-            Anomaly::from_code(
-                crate::errors::INVALID_EVENT_DATA,
-                "Event data file has unrecognized leading magic (expected ARROW1 or PAR1)",
-            )
-        })?;
+        let format = detect_format(&bytes).ok_or_else(unknown_format)?;
         Self::open_with_format(bytes, format)
     }
 
@@ -52,12 +48,7 @@ impl EventFile {
 
     /// Opens an event data file from an Arrow [`Buffer`], auto-detecting Arrow IPC or Parquet from its leading magic.
     pub fn from_buffer(buffer: Buffer) -> Result<Self> {
-        let format = DataFormat::from_magic(buffer.as_slice()).ok_or_else(|| {
-            Anomaly::from_code(
-                crate::errors::INVALID_EVENT_DATA,
-                "Event data buffer has unrecognized leading magic (expected ARROW1 or PAR1)",
-            )
-        })?;
+        let format = detect_format(buffer.as_slice()).ok_or_else(unknown_format)?;
         Self::from_buffer_with_format(buffer, format)
     }
 
@@ -194,10 +185,10 @@ pub fn sniff_reader_format<R: Read + Seek + ?Sized>(reader: &mut R) -> Result<Da
         }
     }
     reader.seek(SeekFrom::Start(0)).map_err(invalid_io)?;
-    DataFormat::from_magic(&prefix[..filled]).ok_or_else(|| {
-        Anomaly::from_code(
-            crate::errors::INVALID_EVENT_DATA,
-            "Event data file has unrecognized leading magic (expected ARROW1 or PAR1)",
-        )
-    })
+    detect_format(&prefix[..filled]).ok_or_else(unknown_format)
+}
+
+/// The refusal of a data file whose leading bytes name no format ([`detect_format`]).
+fn unknown_format() -> Anomaly {
+    Anomaly::from_code(crate::errors::INVALID_EVENT_DATA, "Event data file has unrecognized leading magic (expected ARROW1 or PAR1)")
 }

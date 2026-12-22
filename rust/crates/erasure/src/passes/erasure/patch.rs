@@ -242,7 +242,8 @@ impl<'a> Patcher<'a> {
         let memory = &self.storage.options().memory;
         let length = site.descriptor.data.as_ref().and_then(|data| data.length).ok_or_else(|| corrupt("a patched file records no data length"))?;
         let prefix = store.read_object(site.view, ObjectRead::Range(0..length.min(6))).await?;
-        let parquet = rtdb_format::DataFormat::from_magic(&prefix) == Some(rtdb_format::DataFormat::Parquet);
+        let format = rtdb_format::detect_format(&prefix).ok_or_else(|| corrupt("a patched file names no data format"))?;
+        let parquet = format == rtdb_format::DataFormat::Parquet;
         let metadata_length = match site.trie.metadata_file_size {
             Some(length) => length,
             None => store.head(site.metadata).await?.size,

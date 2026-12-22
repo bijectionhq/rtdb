@@ -142,4 +142,71 @@ theorem parser_matters_without_round_trip :
     checked lax [1] ≠ checked ⟨lax.enc, fun _ => none⟩ [1] := by
   decide
 
+/-! ### Which decoder reads a data file
+
+Before any page is decoded, a reader of a persisted data file picks its decoder from the file's leading bytes
+(`rust/crates/format/src/magic.rs` `detect_format`, Verus area `data_format`: `out == format_of(lead@)`).
+`PAR1` names Parquet, `ARROW1` names Arrow IPC, and anything else names no format and is refused.
+
+* `formatOf_short`: a file shorter than four bytes is refused, never read as Arrow;
+* `formatOf_none_iff`: a file is refused exactly when it starts with neither magic;
+* `magics_disjoint`: no file starts with both, so no file is read by both decoders;
+* `lenient_reads_garbage` is the fault control: the reading that defaulted to Arrow read an empty file as Arrow. -/
+
+inductive DataFormat
+  | arrowIpc
+  | parquet
+  deriving DecidableEq, Repr
+
+/-- `PAR1`. -/
+def parquetMagic : List UInt8 := [0x50, 0x41, 0x52, 0x31]
+
+/-- `ARROW1`. -/
+def arrowMagic : List UInt8 := [0x41, 0x52, 0x52, 0x4F, 0x57, 0x31]
+
+def formatOf (lead : List UInt8) : Option DataFormat :=
+  if lead.take 4 = parquetMagic then some .parquet
+  else if lead.take 6 = arrowMagic then some .arrowIpc
+  else none
+
+theorem formatOf_short (lead : List UInt8) (short : lead.length < 4) : formatOf lead = none := by
+  have noParquet : lead.take 4 ≠ parquetMagic := by
+    intro same
+    have sized := congrArg List.length same
+    simp [parquetMagic] at sized
+    omega
+  have noArrow : lead.take 6 ≠ arrowMagic := by
+    intro same
+    have sized := congrArg List.length same
+    simp [arrowMagic] at sized
+    omega
+  simp [formatOf, noParquet, noArrow]
+
+theorem formatOf_none_iff (lead : List UInt8) :
+    formatOf lead = none ↔ lead.take 4 ≠ parquetMagic ∧ lead.take 6 ≠ arrowMagic := by
+  unfold formatOf
+  by_cases parquet : lead.take 4 = parquetMagic <;> by_cases arrow : lead.take 6 = arrowMagic <;>
+    simp [parquet, arrow]
+
+theorem magics_disjoint (lead : List UInt8) : ¬ (lead.take 4 = parquetMagic ∧ lead.take 6 = arrowMagic) := by
+  rintro ⟨parquet, arrow⟩
+  have first : (lead.take 4).take 1 = (lead.take 6).take 1 := by simp [List.take_take]
+  rw [parquet, arrow] at first
+  exact absurd first (by decide)
+
+/-- A file read as Parquet is not an Arrow file, and the other way round. -/
+theorem formatOf_parquet_not_arrow (lead : List UInt8) (read : formatOf lead = some .parquet) :
+    lead.take 6 ≠ arrowMagic := by
+  intro arrow
+  unfold formatOf at read
+  by_cases parquet : lead.take 4 = parquetMagic
+  · exact magics_disjoint lead ⟨parquet, arrow⟩
+  · simp [parquet, arrow] at read
+
+/-- Control: reading a file that names no format as Arrow reads an empty file as Arrow. -/
+def lenientFormat (lead : List UInt8) : DataFormat := (formatOf lead).getD .arrowIpc
+
+theorem lenient_reads_garbage : formatOf [] = none ∧ lenientFormat [] = .arrowIpc := by
+  decide
+
 end RTDB.Recovery.CanonicalPages

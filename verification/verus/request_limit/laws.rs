@@ -47,7 +47,7 @@ pub fn a_request_past_the_bound_is_refused(requested: u32, fallback: usize, most
     requires requested as int > most as int,
 {
     let admitted = admitted_limit(requested, fallback, most);
-    assert(admitted.is_none());
+    assert(admitted matches None);
 }
 
 /// A zero request is admitted with the page's fallback.

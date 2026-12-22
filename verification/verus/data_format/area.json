@@ -1,0 +1,93 @@
+{
+  "summary": "Every reader of a persisted data file decides its format by one rule: PAR1 is Parquet, ARROW1 is Arrow IPC, and anything else, a file shorter than four bytes included, is refused rather than read as Arrow; no file names both (RTDB Recovery.CanonicalPages formatOf, formatOf_short, magics_disjoint).",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "magic",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::magic::detect_format": "rust/crates/format/src/magic.rs",
+    "proof::laws::a_short_file_is_refused": "verification/verus/data_format/laws.rs",
+    "proof::laws::an_unknown_magic_is_refused": "verification/verus/data_format/laws.rs",
+    "proof::laws::a_parquet_magic_reads_as_parquet": "verification/verus/data_format/laws.rs",
+    "proof::laws::an_arrow_magic_reads_as_arrow": "verification/verus/data_format/laws.rs",
+    "proof::laws::no_file_names_both_formats": "verification/verus/data_format/laws.rs"
+  },
+  "controls": {
+    "unknown_read_as_arrow": {
+      "defect": "Bytes that name no format are read as Arrow IPC, the guess detect_format made before the one rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/magic.rs",
+          "find": "    } else {\n        None\n    }\n}",
+          "replace": "    } else {\n        Some(DataFormat::ArrowIpc)\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/magic.rs",
+          "function": "detect_format",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parquet_magic_truncated": {
+      "defect": "Parquet is recognised by three bytes, so `PAR` followed by anything is read as Parquet.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/magic.rs",
+          "find": "lead[2] == 0x52 && lead[3] == 0x31 {",
+          "replace": "lead[2] == 0x52 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/magic.rs",
+          "function": "detect_format",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "contract_dropped": {
+      "defect": "The format decision promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/magic.rs",
+          "find": "verus_spec(out => ensures out == format_of(lead@))",
+          "replace": "verus_spec(out => ensures true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/data_format/laws.rs",
+          "function": "a_short_file_is_refused",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/data_format/laws.rs",
+          "function": "an_unknown_magic_is_refused",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/data_format/laws.rs",
+          "function": "a_parquet_magic_reads_as_parquet",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/data_format/laws.rs",
+          "function": "an_arrow_magic_reads_as_arrow",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/data_format/laws.rs",
+          "function": "no_file_names_both_formats",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

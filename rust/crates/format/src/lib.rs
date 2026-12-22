@@ -23,6 +23,8 @@ pub mod parquet;
 pub mod table_keys;
 pub use event_file::EventFile;
 pub use table_keys::DataFormat;
+mod magic;
+pub use magic::detect_format;
 #[cfg(test)]
 pub mod memory_trie;
 pub mod metadata;
