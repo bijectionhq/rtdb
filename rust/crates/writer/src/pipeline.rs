@@ -234,6 +234,13 @@ fn log_headroom_charges_exactly_the_sealed_members_under_the_class_ceiling() {
     assert!(budget.admit([u64::MAX, 1].into_iter(), LogAppend::Client).is_err());
     let unlimited = LogBudget { byte_limit: None, ..budget };
     assert_eq!(unlimited.admit([1].into_iter(), LogAppend::Client).unwrap().retained_bytes, 41);
+    let full = LogBudget { byte_limit: None, retained_bytes: u64::MAX };
+    assert!(full.admit([1].into_iter(), LogAppend::Flush).is_err());
+    let largest = LogBudget { byte_limit: Some(u64::MAX), retained_bytes: 0 };
+    let ceiling = LogAppend::Client.limit(u64::MAX, 4_096);
+    assert_eq!(largest.admit([ceiling].into_iter(), LogAppend::Client).unwrap().retained_bytes, ceiling);
+    assert!(largest.admit([ceiling, 1].into_iter(), LogAppend::Client).is_err());
+    assert!(largest.admit([u64::MAX, u64::MAX].into_iter(), LogAppend::Flush).is_err());
 }
 
 struct Speculation {

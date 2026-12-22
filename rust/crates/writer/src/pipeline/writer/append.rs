@@ -657,6 +657,12 @@ pub(in crate::pipeline) struct Prepared {
 impl Prepared {
     pub(super) fn first_version(&self) -> Version { self.frames[0].write.version }
 
+    /// The bytes the group was admitted for. `LogBudget::admit` summed them without overflow before the group existed.
+    pub(super) fn charge(&self) -> u64 { self.frames.iter().map(|frame| frame.charge).sum() }
+
+    #[cfg(feature = "test-support")]
+    pub(super) fn member_charge(&self, index: usize) -> u64 { self.frames[index].charge }
+
     #[cfg(test)]
     pub(super) fn frame_digest(&self, index: usize) -> [u8; 32] { self.frames[index].digest }
 
@@ -1331,6 +1337,9 @@ mod tests {
         let Ok(batch) = authority.prepare(writes).await else { panic!("prepare next") };
         let records = Arc::clone(&batch.records);
         let digests: Vec<_> = batch.frames.iter().map(|frame| frame.digest).collect();
+        let stored = records.iter().map(|(_, record)| record.bytes.len() as u64).sum::<u64>();
+        assert_eq!(batch.charge(), stored);
+        assert_eq!(authority.budget.retained_bytes, prior + stored);
         let batch = {
             let seat = &authority.db_log.seat().unwrap().writer;
             let mut withdrawal = std::pin::pin!(seat.withdraw());

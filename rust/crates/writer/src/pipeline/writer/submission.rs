@@ -549,9 +549,7 @@ async fn drive(
                 break;
             }
             let through = Lsn(batch.cut.through);
-            let encoded_group_bytes: u64 = batch.records.iter()
-                .map(|(_, record)| record.bytes.len() as u64)
-                .fold(0u64, u64::saturating_add);
+            let encoded_group_bytes = batch.charge();
             if tracing::event_enabled!(target: "rtdb::writer::commit", tracing::Level::DEBUG) {
                 let in_flight_byte_budget = database.db_log.seat().and_then(|seat| seat.log.append_capacity())
                     .map_or(0, |capacity| capacity.in_flight_byte_budget());
@@ -566,7 +564,7 @@ async fn drive(
                     key: waiters[i].request.key.clone(),
                     position: batch.records[i].0,
                     commitment: batch.records[i].1.plain_commit,
-                    retained_charge: rtdb_log::segment_log::retained_charge(batch.records[i].1.bytes.len()),
+                    retained_charge: batch.member_charge(i),
                 }));
             }
             let submitting = clock.now();
@@ -585,7 +583,7 @@ async fn drive(
                             through = through.0, group_size, submit_us = (sent_at - submitting).as_micros() as u64,
                             decided_to_submit_us = oldest.map(|at| submitting.saturating_duration_since(at).as_micros() as u64));
                     }
-                    flight.push_back(InFlight { waiters, writer_epoch, sent, sent_at, through, bytes: encoded_group_bytes.max(1) });
+                    flight.push_back(InFlight { waiters, writer_epoch, sent, sent_at, through, bytes: encoded_group_bytes });
                     FrontierEvent::Submitted.report(database, submitted(&flight));
                     tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
                         through = through.0, group_size, batches_in_flight = flight.len(), pipeline_depth);
