@@ -7,9 +7,9 @@ use rtdb_typed::{checkpoint::Catalog, generation_floor::GenerationFloor, instant
 use rtdb_value::{domain::DomainName, epochs::{DomainEpoch, StructuralEpochs}, retry_identity::RetryIdentity};
 
 const MAGIC: &[u8; 8] = b"RTDBTMEM";
-const FORMAT: u16 = 5;
+const FORMAT: u16 = 6;
 const FULL_MAGIC: &[u8; 8] = b"RTDBTFUL";
-const FULL_FORMAT: u16 = 5;
+const FULL_FORMAT: u16 = 6;
 
 struct SnapshotDigest;
 

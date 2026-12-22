@@ -7,7 +7,7 @@ use super::*;
 pub(super) fn table() -> TableName { TableName::new("app", "notes").unwrap() }
 
 pub(super) fn erase() -> adapter::Mutation {
-    adapter::Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None })
+    adapter::Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None })
 }
 
 fn delete() -> adapter::Mutation {

@@ -4184,7 +4184,7 @@ class TransactionShellTests(ShellCase):
              "match kept_copy(view, hold, source, image, &closing, Some(version.database))? {\n                            Some(copy) => copies.push(copy),\n                            None => {},"))
         self.check_rejected_replacements(
             shell, "the judge refuses an erase whose held units do not stand beside their own units",
-            "|| !crate::erase::names_its_held_units(erase) ||", ("||",))
+            "|| !crate::erase::names_its_held_units(erase)", ("",))
         self.check_rejected_replacements(
             shell, "an erase names each held unit beside its own unit, and none under a hold",
             "erase.hold.is_none() && held.all(|unit| named.contains(unit))",

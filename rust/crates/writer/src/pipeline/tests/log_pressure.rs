@@ -161,7 +161,7 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
     let erase = |key: u8, more: Option<Mutation>| rtdb_tx::transact::GuardedWrite::adapter([4; 32], Submit {
         fence_lineage: None, blinding: None, database_id, guards: vec![], alternative: None, within: None,
         retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
-        ops: [Mutation::Erase(EraseUnits { units: [vec![key]].into(), permit: [7; 32], hold: None })].into_iter().chain(more).collect(),
+        ops: [Mutation::Erase(EraseUnits { units: [vec![key]].into(), permit: [7; 32], hold: None, requested_at: None })].into_iter().chain(more).collect(),
     });
     let table = rtdb_typed::model::TableName { schema: "public".into(), name: "notes".into() };
     let def = rtdb_typed::model::TableDef {

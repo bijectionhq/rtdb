@@ -321,7 +321,7 @@ macro_rules! typed_submission_fixture {
 
         /// Erases every version that carries `unit`.
         fn erase_unit(unit: &[u8]) -> adapter::Mutation {
-            adapter::Mutation::Erase(adapter::EraseUnits { units: [unit.to_vec()].into(), permit: [7; 32], hold: None })
+            adapter::Mutation::Erase(adapter::EraseUnits { units: [unit.to_vec()].into(), permit: [7; 32], hold: None, requested_at: None })
         }
 
         /// The adapter rows at [`ADAPTER_PLACE`] that `filter` selects.

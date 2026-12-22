@@ -45,7 +45,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "the family notice projects only the checked arm": "let purged = tx\\.metadata\\.generation_floors\\(\\)\\.map\\(\\|arm\\| arm\\.purged\\(\\)\\)\\.unwrap_or_default\\(\\);\\s*Ok\\(notice\\.with_erase_ordinals\\(ordinals\\)\\.with_purged_generations\\(purged\\)"
+        "the family notice projects only the checked arm": "let purged = tx\\.metadata\\.generation_floors\\(\\)\\.map\\(\\|arm\\| arm\\.purged\\(\\)\\)\\.unwrap_or_default\\(\\);\\s*Ok\\(notice\\.due\\(tx\\.receipt\\.erasure, tx\\.erase_requested\\(\\)\\?\\)\\.with_erase_ordinals\\(ordinals\\)\\.with_purged_generations\\(purged\\)"
       }
     },
     {

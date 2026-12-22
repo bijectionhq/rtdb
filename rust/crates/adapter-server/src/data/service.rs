@@ -3008,6 +3008,7 @@ mod tests {
                     generation_units: vec![], units: vec![bytes::Bytes::from_static(b"subject-unit")],
                     permit_digest: bytes::Bytes::from_static(&[7; 32]),
                     hold: None,
+                    requested_micros: None,
                 })),
             }],
             ..Default::default()
@@ -4333,6 +4334,7 @@ mod tests {
                 units: BTreeSet::from([unit]),
                 permit: [7; 32],
                 hold: None,
+                requested_at: None,
             })],
         )
         .await;

@@ -53,6 +53,13 @@ impl ResolvedTransact {
         once(&self.opened.request, || self.request.as_ref().ok_or_else(invalid_record)?.decode())
     }
 
+    /// The earliest time an erase of the record was asked for, where its request says one ([`rtdb_typed::submit::erase_requested`]).
+    pub(crate) fn erase_requested(&self) -> Result<Option<rtdb_value::timestamp::Timestamp>> {
+        // Only a typed submit has a frame, and only its erases say when they were asked for.
+        if self.adapter_frame.is_none() { return Ok(None); }
+        Ok(self.decoded_request()?.submission().and_then(|submission| rtdb_typed::submit::erase_requested(submission.kept_ops())))
+    }
+
     /// The checks an opening makes of the record, on the decision it will record. `encode_tx_entry` makes the ones on the
     /// owner sections.
     pub(crate) fn check_opens(&self) -> Result<()> {

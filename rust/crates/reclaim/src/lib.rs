@@ -43,7 +43,7 @@ pub use kernel_step::{EndedBranch, FamilyReaders, HoldOrigin, LaterHolds, OwedFa
 pub use outside::{BirthUnderWay, OutsideMember, OutsideStep, OutsideWalk, PunctureScope, Visited};
 pub use physical::{
     AuditVerdict, DeadlineVerdict, IncidentKind, PuncturePlan,
-    classify_deadline_incident, judge_deadline, needs_masking, open_deadline, retirement_deadline,
+    classify_deadline_incident, judge_deadline, needs_masking, retirement_deadline,
 };
 pub use reach::{BirthReleaseCheck, MissingEvidence, ReachEvidence, ReachReaders, kept_answered_by_owner, reach};
 pub use reading_order::{Again, Reading, Word};

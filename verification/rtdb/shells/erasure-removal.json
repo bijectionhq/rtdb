@@ -59,7 +59,7 @@
         "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {
-        "an entry read records the legal deadline of each unit it closes (K11)": "erased\\.close_generations\\(&self\\.purged_generations\\);\\s*erased\\.due_units\\(self\\.units\\.iter\\(\\)\\.copied\\(\\),\\s*self\\.erase_by\\);"
+        "an entry read records the legal deadline of each unit it closes (K11)": "erased\\.close_generations\\(&self\\.purged_generations\\);\\s*erased\\.due_units\\(self\\.units\\.iter\\(\\)\\.copied\\(\\),\\s*self\\.removal_due\\(\\)\\);"
       }
     },
     {
@@ -281,7 +281,7 @@
         "rust/crates/tx/src/transact/checked.rs"
       ],
       "require": {
-        "a follower holds no configuration: it checks that an erase's stated deadline lies at or after its commit, and never recomputes it (K11)": "Some\\(deadline\\)\\ =>\\ records_erasure\\ \\&\\&\\ deadline\\ >=\\ receipt\\.system_time,"
+        "a follower holds no configuration: it checks that an erase's stated deadline lies at or after its commit, and never recomputes it (K11)": "Some\\(deadline\\)\\ =>\\ records_erasure\\s*\\&\\&\\ deadline\\ >=\\ tx\\.erase_requested\\(\\)\\?\\.map_or\\(receipt\\.system_time,\\ \\|requested\\|\\ requested\\.min\\(receipt\\.system_time\\)\\),"
       }
     },
     {

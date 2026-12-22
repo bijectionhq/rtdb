@@ -778,7 +778,7 @@ async fn a_wake_that_is_never_consumed_keeps_an_erase_pending_until_its_enrollme
         valid_from: None, valid_to: None, expires: None,
         columns: [("value".into(), Term::Value(TypedValue::Binary(b"personal".to_vec())))].into(),
     } }]).await;
-    submit(4, vec![Mutation::Erase(EraseUnits { units: [b"unit/person".to_vec()].into(), permit: [7; 32], hold: None })]).await;
+    submit(4, vec![Mutation::Erase(EraseUnits { units: [b"unit/person".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None })]).await;
     writer.retained_root(None).await.unwrap();
 
     let log = logs.observer(DATABASE);

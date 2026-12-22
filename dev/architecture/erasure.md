@@ -252,6 +252,8 @@ An in-progress disposal retains a separate family edge after unlink so it still 
 The open erase register keeps at most 1024 entries.
 When full, the newest span retains its first key, minimum legal deadline and final position.
 A reader at 1024 can miss erase 1025 even when both share one deadline entry.
+An erase leaves the register once its deadline has passed.
+One that was late at its commit stays for the longest in-flight bound, a day, or the next erase would refuse every read that was open before it.
 An individual admission can no longer be reconstructed for that span, so delivery below its end refuses and closure retires through its end.
 A reader at or above the endpoint still owes the ledger check.
 The checkpoint records either an admission time or a strictly later endpoint, and the continuation digest includes each observation even after an earlier closure.
@@ -794,6 +796,17 @@ The rebuild of a lost fence register suspends an installation before it drops it
 
 The drop settles no erase. The outstanding erases stay pending until the disposal has destroyed the keys and files of the database.
 
+### Where the legal deadline starts
+
+The deadline is a promise to the person who asked, so it runs from the request where the submit names one (`EraseUnits.requested_at`), and from the commit otherwise.
+
+- The earliest request of a batch counts for the whole batch, because a batch has one ledger entry and one deadline.
+- A deadline that has passed at the commit is accepted and stated as it is. The work starts at once and raises the incidents of a late erase. A refusal would leave the data in place.
+- A time after the commit is refused, or an erase could buy itself a longer deadline.
+- The status and the receipt give the request, the commit and the deadline. RTDB cannot know when somebody asked: the first is the caller's word and the second is RTDB's.
+- Writes are never held back for a time before the erase existed. The throttle of a removal that falls behind counts such an erase from 24 hours after its commit (`Entry::removal_due`), or one late request would stop every write of its database.
+- `target` stays 24 hours from the commit, because it is an aim for work that cannot start earlier.
+
 ### An erase that passes its deadline
 
 A lost entry can hold an erase past its deadline. This is what is told and recorded, here and for every other cause:
@@ -984,7 +997,7 @@ Historical verification can read the carried issuance proof after loss of the so
 This scenario prepares the E4 proof and keeps the E1 dated-work activation separate.
 
 The gated E4 erase seal opens the issuer's published ledger entry at its logical history position.
-For an issuer's erase by unit, the first create-only ledger entry supplies the admission time, legal deadline, recorded in-flight bound and sorted unit digests.
+For an issuer's erase by unit, the first create-only ledger entry supplies the admission time, the time its files are due to be rewritten by, recorded in-flight bound and sorted unit digests.
 The family transition appends that exact effect to the issuer's closure chain through `FamilyHeads`, together with any source registration prepared against the same predecessor.
 Both regions stage the canonical `FamilyState` before the witness compares that predecessor.
 The erase seal settles only after the witness records the closure's successor.

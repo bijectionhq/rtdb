@@ -1129,6 +1129,7 @@ pub(crate) fn mutation(mutation: &Mutation) -> proto::Mutation {
                 };
                 proto::LegalHold { id: Some(hold.id.clone()), at: Some(at) }
             }),
+            requested_at: erase.requested_at.map(|at| at.0),
         }),
         Mutation::RowDeadline(edit) => Kind::RowDeadline(row_deadline_edit(edit)),
         Mutation::Reaction(edit) => Kind::Reaction(reaction(edit)),
@@ -1237,6 +1238,7 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
                 };
                 Ok::<_, rtdb_value::error::Anomaly>(Hold { id: required(hold.id, "a legal hold's id")?, at })
             }).transpose()?,
+            requested_at: erase.requested_at.map(Timestamp),
         }),
         Kind::RowDeadline(edit) => Mutation::RowDeadline(row_deadline_edit_of(edit)?),
         Kind::Reaction(edit) => Mutation::Reaction(reaction_of(edit)?),
@@ -2067,7 +2069,7 @@ mod tests {
                 Mutation::Add(BoundedAdd { overflow: Overflow::Clamp, ..add.clone() }),
                 Mutation::Retract { table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), units: BTreeSet::from([b"unit/removal".to_vec()]),
                     from: Some(Instant::At(6)), to: Some(Instant::CommitTime { plus_micros: 10 }) },
-                Mutation::Erase(EraseUnits { units: [b"u".to_vec()].into(), permit: [7; 32], hold: Some(Hold { id: b"h".to_vec(), at: HoldAt::Place(b"p".to_vec()) }) }),
+                Mutation::Erase(EraseUnits { units: [b"u".to_vec()].into(), permit: [7; 32], hold: Some(Hold { id: b"h".to_vec(), at: HoldAt::Place(b"p".to_vec()) }), requested_at: None }),
                 Mutation::RowDeadline(RowDeadlineEdit {
                     address: RowDeadlineAddress { key: Key { table: notes().table_ref(), bytes: Bytes::from_static(b"k") }, role: "due".into() },
                     edit: rtdb_history::row_deadline::Edit::Move { event_id: uuid::Uuid::from_bytes([1; 16]), at_micros: 9 },

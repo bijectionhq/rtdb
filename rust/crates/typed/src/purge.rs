@@ -13,16 +13,21 @@ pub enum ErasureState {
     /// Masked at commit at `erased`; its physical purge aims at `target` and is owed by `erase_by`. It stays pending
     /// while any region still holds a copy, the recovery region's included, and while any member of the issuer's fork
     /// family has not purged its own resolution of an erase by unit. `family_masked` acknowledges the issuer's
-    /// committed family mask. Physical settlement continues to require each member's purge evidence.
+    /// committed family mask. Physical settlement continues to require each member's purge evidence. `requested_at` is
+    /// when the erasure was asked for, where the submit said so: `erase_by` runs from it, and an erase past `erase_by` is
+    /// late.
     Pending {
-        erased: Cut, target: Timestamp, erase_by: Timestamp, family_masked: bool,
+        erased: Cut, requested_at: Option<Timestamp>, target: Timestamp, erase_by: Timestamp, family_masked: bool,
         replica_unavailable_regions: BTreeMap<String, Timestamp>,
     },
     /// The database's erase job covered the erase at `erased` and found every regional copy of its punctured keyrings
     /// holding the punctures, with what it recorded and the target and legal bound it was owed by. `observed` is the
     /// record's time: the latest settlement of its lines ([`PurgeEvidence::record_at`]), never earlier than any line's
     /// own evidence.
-    Purged { erased: Cut, observed: Timestamp, target: Timestamp, erase_by: Timestamp, evidence: PurgeEvidence },
+    Purged {
+        erased: Cut, requested_at: Option<Timestamp>, observed: Timestamp, target: Timestamp, erase_by: Timestamp,
+        evidence: PurgeEvidence,
+    },
 }
 
 /// One surface RTDB keeps copies of an erased version on.
@@ -299,6 +304,7 @@ impl PurgeEvidence {
 pub struct PurgeOutcome {
     pub erasure: [u8; 16],
     pub erased: Cut,
+    pub requested_at: Option<Timestamp>,
     pub observed: Timestamp,
     pub target: Timestamp,
     pub erase_by: Timestamp,

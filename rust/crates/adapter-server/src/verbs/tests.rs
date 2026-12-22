@@ -2766,7 +2766,7 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
     });
     let pending = proto::ErasePending {
         erased: Some(cut(10)), target_micros: 86_400_000_051, erase_by_micros: 1_051, family_masked: true, replica_unavailable,
-        evidence: Some(proto::AnswerEvidence { cut: Some(cut(12)), ..Default::default() }),
+        evidence: Some(proto::AnswerEvidence { cut: Some(cut(12)), ..Default::default() }), requested_micros: Some(-9),
     };
     let losses = proto::HeldLosses {
         counted: vec![proto::held_losses::Kind::NotCopied as i32, proto::held_losses::Kind::Removed as i32],
@@ -2785,6 +2785,7 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
     let receipt = proto::PurgeReceipt {
         erasure: Bytes::from_static(ERASURE),
         erased: Some(cut(10)),
+        requested_micros: Some(-9),
         purged_micros: 900,
         target_micros: 86_400_000_051,
         deadline_micros: 2_592_000_000_051,
@@ -3972,6 +3973,7 @@ fn a_submit_erases_only_iff_its_lowered_branches_have_a_mutation_every_one_an_er
         bound_debits: Vec::new(),
         op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
             generation_units: vec![], units: vec![Bytes::from_static(b"subject-unit")], permit_digest: Bytes::from_static(&[7; 32]), hold: None,
+            requested_micros: None,
         })),
     };
     let delete = || proto::Mutation {

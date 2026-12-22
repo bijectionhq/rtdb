@@ -2107,6 +2107,7 @@ async fn erase_unit_as(cell: &Cell, writer: &mut WriterHandle, database: Uuid, u
                 units: BTreeSet::from([unit.to_vec()]),
                 permit: [7; 32],
                 hold: None,
+                requested_at: None,
             })],
             alternative: None,
             within: None,

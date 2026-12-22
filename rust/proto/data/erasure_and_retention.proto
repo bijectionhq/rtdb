@@ -28,6 +28,12 @@ message EraseUnits {
   Hold hold = 3;
   // Close these exact generations through the same family mask as units.
   repeated GenerationUnit generation_units = 4;
+  // When the erasure was asked for. The legal deadline runs from the earlier
+  // of this time and the commit, so an erase that was asked for too long ago is
+  // late when it commits. RTDB takes the caller's word for it, and states it in
+  // every answer beside the commit's time. A time after the commit is refused.
+  // One batch has one deadline: the earliest time of its erases counts.
+  optional sint64 requested_micros = 5;
 }
 
 message EraseScope {
@@ -223,7 +229,9 @@ message PurgeReceipt {
   sint64 purged_micros = 3;
   reserved 4, 5;
   reserved "objects_reaped", "segments_trimmed";
-  // The operational target and the contract deadline.
+  // The operational target, from the commit, and the contract deadline, from
+  // the earlier of the commit and requested_micros. The erase was late where
+  // purged_micros is after the deadline.
   sint64 target_micros = 6;
   sint64 deadline_micros = 7;
   // One line per surface; each surface at most once.
@@ -244,7 +252,7 @@ message PurgeReceipt {
   // over CBOR [activation, cell, pool, digest], where digest is the SHA-256 of
   // the receipt's canonical content: every field but this one, in field order
   // (rtdb_adapter_api::evidence::purge::receipt_digest). An empty kept_totals, log_holds or
-  // lost_regions list and absent durable_settlement, family_mask_digest or retired contribute no bytes to that content. Empty when the call was not
+  // lost_regions list and absent durable_settlement, family_mask_digest, retired or requested_micros contribute no bytes to that content. Empty when the call was not
   // admitted under a capability, whose deployment has no pool signer.
   bytes seal = 13;
   // Distinct totals that kept erased contributions, in owner and projection order.
@@ -263,6 +271,8 @@ message PurgeReceipt {
   // The purge rests on one operator statement for each: this cell has no
   // evidence of its own about their storage.
   repeated LostRegion lost_regions = 19;
+  // When the erasure was asked for, as the submit said. Absent where it did not.
+  optional sint64 requested_micros = 20;
 }
 
 // Masked at erased; the physical purge is still owed, aimed at target_micros
@@ -288,6 +298,9 @@ message ErasePending {
   ReplicaUnavailable replica_unavailable = 5;
   // The committed cut this status was read at, and who read it.
   AnswerEvidence evidence = 6;
+  // When the erasure was asked for, where the submit said so. erase_by_micros
+  // runs from it and can lie before erased: the erase is late then.
+  optional sint64 requested_micros = 7;
 }
 
 message EraseStatusReply {

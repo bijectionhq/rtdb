@@ -1669,7 +1669,7 @@ impl Node {
             database_id: rtdb_value::coord::LogId::of(db_id).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(),
             guards: vec![],
-            ops: vec![Mutation::Erase(EraseUnits { units: [unit].into(), permit: [8; 32], hold: None })],
+            ops: vec![Mutation::Erase(EraseUnits { units: [unit].into(), permit: [8; 32], hold: None, requested_at: None })],
             alternative: None,
             within: None,
         }, None, rtdb_value::labels::DecisionVisibility::unrestricted(),

@@ -2409,6 +2409,7 @@ mod tests {
             units: [b"unit-0001".to_vec()].into(),
             permit: [9; 32],
             hold: None,
+            requested_at: None,
         });
         let reaction = Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Withdraw {
             id: uuid::Uuid::from_bytes([2; 16]), owed: rtdb_typed::submit::reaction::OwedWork::Refuse,

@@ -174,6 +174,9 @@ entity MaskedVersion {
 entity EraseStatusAnswer {
     -- Hosted status admits the decoded database and batch cut under the issuer's read scope and uses the original erasure identifier in the receipt.
     -- A pending answer gives the operational target, 24 hours after admission, and the legal deadline recorded at admission.
+    -- The deadline runs from the earlier of the admission and the time that the submit says the erasure was asked for (EraseUnits.requested_at).
+    -- An erase that was asked for too long ago is therefore late at its commit, and is accepted and shown as late. A time after the commit is refused.
+    -- The pending answer and the receipt give both times, so a late erase never looks punctual and an old one never looks new. The earliest request of a batch counts for the whole batch.
     -- It names the cut it was read at with the writer's signed cut, and the pool signer states the erase, the answer and that cut together.
     -- That the purge is still owed at that cut is the serving node's word, unlike a signed attestation of a finished erase.
     -- A cut without a committed erase entry answers NoDecision, including when a prepared entry lies beyond the live mark.
@@ -190,6 +193,7 @@ entity EraseStatusAnswer {
     index_routers_retired: Boolean
     root_first: Boolean
     legal_bound_covers_target: Boolean
+    asked_for_before_commit: Boolean
     target_before_deadline: Boolean
     deadline_from_ledger: Boolean
 
@@ -210,11 +214,12 @@ entity EraseStatusAnswer {
 
     invariant TargetBeforeDeadline {
         -- The default legal bound covers the fixed 24-hour target, and custom regimes can set a shorter legal deadline.
-        legal_bound_covers_target implies target_before_deadline
+        -- The target runs from the commit and the deadline from the request, so an old request can put the deadline first.
+        (legal_bound_covers_target and not asked_for_before_commit) implies target_before_deadline
     }
 
     invariant DeadlineFromLedger {
-        -- The answer's admission time and legal deadline are its ledger entry's, never ones the read computes afresh.
+        -- The answer's admission time, request time and legal deadline are its ledger entry's, never ones the read computes afresh.
         deadline_from_ledger
     }
 }
@@ -1725,7 +1730,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- It seals only when the family CAS against that head commits the exact registrations, reach additions and guard invalidations.
 -- An issuer's erase by unit seals only when the family CAS commits its closure to the issuer's chain in the canonical family state.
 -- The closure link names the issuer and exact logical position of the published ledger entry.
--- The closure effect carries that entry's admission time, legal deadline, recorded in-flight bound and sorted unit digests.
+-- The closure effect carries that entry's admission time, the time its files are due to be rewritten by (the legal deadline, or 24 hours after the commit where an earlier request puts the deadline before that), recorded in-flight bound and sorted unit digests.
 -- Source registrations, when present, commit in the same successor as the closure.
 -- The seal names the family, target log, exact tenure and position range, effect digest and unit set.
 -- It carries the minimum fixed unit and request expiry as the group's exclusive send cutoff.

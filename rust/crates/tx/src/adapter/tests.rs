@@ -798,7 +798,7 @@ fn a_removal_carries_its_units_and_refuses_a_closed_one_whether_or_not_the_row_i
     assert!(matches!(decide(&view, &submit(vec![delete(b"gone", &units)])), Ok(Resolution::Validated { .. })),
         "an absent row still writes nothing");
 
-    let erase = || Mutation::Erase(EraseUnits { units: units.clone(), permit: [1; 32], hold: None });
+    let erase = || Mutation::Erase(EraseUnits { units: units.clone(), permit: [1; 32], hold: None, requested_at: None });
     let invalid: BTreeSet<_> = [Vec::new()].into();
     for id in [b"a".as_slice(), b"gone"] {
         assert!(matches!(outcome(&view, &submit(vec![delete(id, &units), erase()])),
@@ -816,6 +816,7 @@ fn an_erase_masks_a_delete_beside_its_put_once_and_copies_no_image_of_the_delete
     let erase = Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [1; 32],
         hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source }),
+        requested_at: None,
     });
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
     let held = writes.iter().filter(|write| matches!(write, Write::Put { .. })).count();
@@ -838,6 +839,7 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
     view.unit_versions = vec![version(erased_a, 50), version(row(b"b", "old", &[b"unit/subject"]), 40)];
     let erase = Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Place(b"home".to_vec()) }),
+        requested_at: None,
     });
     let BatchOutcome::Writes { writes, erasures, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
     assert_eq!(erasures, vec![rtdb_typed::submit::erasure_id(Version(6), 0)]);
@@ -886,6 +888,7 @@ fn a_hold_refuses_when_the_family_cut_is_unavailable() {
         units: [b"unit/subject".to_vec()].into(),
         permit: [1; 32],
         hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source }),
+        requested_at: None,
     });
     assert_eq!(decide(&view, &submit(vec![erase])).unwrap_err(), Refusal::EvidenceUnavailable);
 }
@@ -898,6 +901,7 @@ fn an_erase_counts_what_each_hold_loses_and_a_lift_counts_nothing() {
     let erase = |units: &[Vec<u8>], hold: Option<&[u8]>| Mutation::Erase(EraseUnits {
         units: units.iter().cloned().collect(), permit: [1; 32],
         hold: hold.map(|id| Hold { id: id.to_vec(), at: rtdb_typed::submit::HoldAt::Source }),
+        requested_at: None,
     });
     let judged = |view: &View, ops: Vec<Mutation>| {
         let BatchOutcome::Writes { writes, held_losses, .. } = outcome(view, &submit(ops)) else { panic!("writes") };
@@ -962,6 +966,7 @@ fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
         units: [b"unit/subject".to_vec()].into(),
         permit: [1; 32],
         hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source }),
+        requested_at: None,
     });
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
     let copies = writes.iter().filter_map(|write| match write {
@@ -995,6 +1000,7 @@ fn an_erase_that_names_a_held_unit_leaves_no_copy_of_its_versions_in_either_orde
     let erase = |units: &[Vec<u8>], hold: Option<&[u8]>| Mutation::Erase(EraseUnits {
         units: units.iter().cloned().collect(), permit: [1; 32],
         hold: hold.map(|id| Hold { id: id.to_vec(), at: rtdb_typed::submit::HoldAt::Source }),
+        requested_at: None,
     });
     let (ada, bob) = (b"unit/ada".to_vec(), b"unit/bob".to_vec());
     let copied = |view: &View, ops: Vec<Mutation>| {
@@ -1075,7 +1081,7 @@ fn a_put_carrying_more_than_sixty_four_units_refuses_and_sixty_four_write() {
 
 #[test]
 fn an_erase_at_a_fork_refuses_and_at_the_family_root_erases() {
-    let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None });
+    let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None, requested_at: None });
     let forked = View { forked: true, ..defined() };
     assert_eq!(decide(&forked, &submit(vec![erase.clone()])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
     assert!(matches!(decide(&defined(), &submit(vec![erase])), Ok(Resolution::Append(_))));
@@ -1132,7 +1138,7 @@ fn an_indexed_table_writes_only_rows_and_an_evolving_definition_drops_an_index_a
     let erased = row(b"b", "old", &[b"unit/subject"]);
     view.rows.insert((table(), erased.key()), vec![erased.clone()]);
     view.unit_versions = vec![carrying(erased, 50)];
-    let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None });
+    let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None, requested_at: None });
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
     assert!(writes.iter().all(|write| matches!(write, Write::Erase { .. })), "an erase masks the entries of the versions it erases");
 
@@ -1478,7 +1484,7 @@ fn put_in(id: &[u8], units: &[&[u8]]) -> Mutation {
 }
 
 fn erase_of(unit: &[u8]) -> Mutation {
-    Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [1; 32], hold: None })
+    Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [1; 32], hold: None, requested_at: None })
 }
 
 #[test]
@@ -2383,6 +2389,7 @@ fn a_publication_closes_units_over_all_of_its_parts() {
     let write = Part::new(Vec::new(), vec![put_in(b"a", &[&subject])], None).unwrap();
     let erase = Part::new(Vec::new(), vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([subject.clone()]), permit: [1; 32], hold: None,
+        requested_at: None,
     })], None).unwrap();
     for (mutation, parts) in [(0, [&write, &erase]), (1, [&erase, &write])] {
         let submit = publication::join(DATABASE_ID, rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, parts).unwrap();
@@ -2455,7 +2462,7 @@ fn an_erase_by_unit_cancels_the_deadlines_of_a_row_whose_visible_version_it_eras
     let current = row(b"b", "bob", &[]);
     view.rows.insert((table(), current.key()), vec![current]);
     view.unit_versions.push(version(b"b", 40));
-    let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None });
+    let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None, requested_at: None });
     assert_eq!(cancelled(outcome(&view, &submit(vec![erase]))), vec![
         (0, row_key(b"home", b"a"), "expiry".to_owned(), 1),
         (0, row_key(b"home", b"a"), "owner".to_owned(), 10),

@@ -38,8 +38,8 @@ impl CommittedErase {
 
 /// What a published receipt answers.
 fn purged(receipt: ArchivedPurge) -> ErasureState {
-    let ArchivedPurge { erased, observed, target, erase_by, evidence, .. } = receipt;
-    ErasureState::Purged { erased, observed, target, erase_by, evidence }
+    let ArchivedPurge { erased, requested_at, observed, target, erase_by, evidence, .. } = receipt;
+    ErasureState::Purged { erased, requested_at, observed, target, erase_by, evidence }
 }
 
 /// What stays of an erase once retirement has collected its ledger entry.
@@ -154,15 +154,17 @@ impl<'a> ErasureRecords<'a> {
         let entry = committed.entry();
         let position = erased.position();
         let erased = TimedCut { basis: erased, system_time: entry.t_e };
-        // A purge target the arming rule refuses is no earlier than the legal deadline: it reports that alone.
+        // A purge target the arming rule refuses is no earlier than the legal deadline: it reports that alone. The target
+        // runs from the commit and the deadline from the request, so the deadline of an old request can come first.
         let erase_by = entry.erase_by;
         let target = rtdb_history::erasure_time::purge_target(entry.t_e).unwrap_or(erase_by);
+        let requested_at = entry.requested_at;
         // The issuer's committed entry is the family mask: every member's reads admit it without resolving the erase.
         let family_masked = true;
         let Settled { routers, kept_totals, purge, settlement, family_mask_digest, parts } = match self.settlement(position, entry).await? {
             Settlement::Purged(settled) => settled,
             Settlement::Pending => return Ok(ErasureState::Pending {
-                erased, target, erase_by, family_masked, replica_unavailable_regions: Default::default(),
+                erased, requested_at, target, erase_by, family_masked, replica_unavailable_regions: Default::default(),
             }),
             Settlement::StagingHeld => return Err(Anomaly::from_code(crate::errors::ERASE_STAGING_HELD,
                 "Staging or unretired payload keys still hold the erase's purge receipt")),
@@ -200,7 +202,7 @@ impl<'a> ErasureRecords<'a> {
         evidence.lost_regions = lost.destroyed;
         let settled = evidence.record_at();
         match (purge_standing(settled.is_some(), !lost.outstanding.is_empty()), settled) {
-            (PurgeStanding::Purged, Some(observed)) => Ok(ErasureState::Purged { erased, observed: observed.max(parts), target, erase_by, evidence }),
+            (PurgeStanding::Purged, Some(observed)) => Ok(ErasureState::Purged { erased, requested_at, observed: observed.max(parts), target, erase_by, evidence }),
             (standing, _) => {
                 let mut regions = BTreeMap::new();
                 if standing == PurgeStanding::SourceOutstanding {
@@ -209,7 +211,7 @@ impl<'a> ErasureRecords<'a> {
                         *since = lost.since().min(*since);
                     }
                 }
-                Ok(ErasureState::Pending { erased, target, erase_by, family_masked, replica_unavailable_regions: regions })
+                Ok(ErasureState::Pending { erased, requested_at, target, erase_by, family_masked, replica_unavailable_regions: regions })
             }
         }
     }
@@ -222,17 +224,17 @@ impl<'a> ErasureRecords<'a> {
         &self, position: u64, committed: &CommittedErase, state: ErasureState, arm: impl Future<Output = Result<()>>,
     ) -> Result<ErasureState> {
         let Some(archive) = self.purge_archive() else { return Ok(state) };
-        let ErasureState::Purged { erased, observed, target, erase_by, evidence } = state else { return Ok(state) };
+        let ErasureState::Purged { erased, requested_at, observed, target, erase_by, evidence } = state else { return Ok(state) };
         if committed.basis != erased.basis || position != committed.basis.position() {
             return Err(Anomaly::from_code(crate::errors::ERASE_PROGRESS, "The archive proposal names a different erase"));
         }
         let receipt = ArchivedPurge {
             recovery_bucket: committed.entry().recovery_bucket.clone(), erase_ordinals: committed.entry().erase_ordinals.clone(),
             held_losses: committed.entry().held_losses.clone(),
-            erased, observed, target, erase_by, evidence,
+            erased, requested_at, observed, target, erase_by, evidence,
         };
         let pending = ErasureState::Pending {
-            erased, target, erase_by, family_masked: true, replica_unavailable_regions: Default::default(),
+            erased, requested_at, target, erase_by, family_masked: true, replica_unavailable_regions: Default::default(),
         };
         if !receipt.is_settled() { return Ok(pending); }
         archive.prepare(self.issuer, position, committed.entry(), receipt).await?;

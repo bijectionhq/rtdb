@@ -617,7 +617,7 @@ impl ErasureView<'_> {
     ) -> Result<u64> {
         let owed = self.owed_at(position)?;
         let issued = rtdb_erase_ledger::erase_ledger::Issued {
-            time: owed.t_e(), ordinals: owed.erase_ordinals(), held_losses: owed.held_losses(), units: owed.units(), resolves: owed.resolves(),
+            time: owed.t_e(), requested_at: owed.requested_at(), ordinals: owed.erase_ordinals(), held_losses: owed.held_losses(), units: owed.units(), resolves: owed.resolves(),
             rows_owed: owed.rows_owed(), part_of: owed.part_of(),
             rows: rtdb_erase_ledger::erase_ledger::Rows { erased: owed.erased(), versions: owed.versions(), places: owed.places() },
         };
@@ -681,12 +681,13 @@ impl ErasureView<'_> {
             let rows = rtdb_erase_ledger::erase_ledger::Rows { erased: owed.erased(), versions: owed.versions(), places: owed.places() };
             return ledger.put_lost_pages_back(publication.store.as_ref(), position, rows).await;
         };
-        let Some(erase_by) = rtdb_reclaim::open_deadline(self.database.require_prefix()?.transactions.head().meta.erase_by(position)) else {
-            return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, format!("The erase at {position} has no open legal deadline")));
+        // The receipt's own deadline: the head's list drops one that passed, and an erase can be late when it commits.
+        let Some(erase_by) = owed.erase_by() else {
+            return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, format!("The erase at {position} has no legal deadline")));
         };
         ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_erase_ledger::erase_ledger::OwedEntry {
             after: owed.after().map(|after| after.0), erase_ordinals: owed.erase_ordinals().clone(), held_losses: owed.held_losses().clone(),
-            position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), places: owed.places(), units: owed.units(),
+            position, t_e: owed.t_e(), erase_by, requested_at: owed.requested_at(), erased: owed.erased(), versions: owed.versions(), places: owed.places(), units: owed.units(),
             resolves: owed.resolves(), rows_owed: owed.rows_owed(), part_of: owed.part_of(), scope,
             inflight: self.database.options.erase_inflight,
         }, owed.kept_totals().clone(), owed.purged_generations().clone(), owed.custody_edep()).await

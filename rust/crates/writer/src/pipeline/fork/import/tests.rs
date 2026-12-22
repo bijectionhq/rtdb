@@ -1053,7 +1053,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     source_cell.reach(issuer.head().cut().system_time.0.max(0) + 1);
     let receipt = issuer.writes().adapter_submit(epoch, [4; 32], Submit {
         fence_lineage: None, blinding: None, database_id: log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![],
-        ops: vec![Mutation::Erase(EraseUnits { units: raw_units.into(), permit: [7; 32], hold: None })],
+        ops: vec![Mutation::Erase(EraseUnits { units: raw_units.into(), permit: [7; 32], hold: None, requested_at: None })],
         alternative: None, within: None,
     }, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));

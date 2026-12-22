@@ -1666,7 +1666,8 @@ fn materialize<'v, V: Predecessor>(
             }
             Mutation::Erase(erase) => {
                 // An erase is issued at the root of its fork family, whence its ledger entry reaches every descendant.
-                if view.has_open_ancestor() || !crate::erase::names_its_held_units(erase) || erase.hold.as_ref().is_some_and(|hold| {
+                if view.has_open_ancestor() || !crate::erase::names_its_held_units(erase)
+                    || erase.requested_at.is_some_and(|requested| requested > identity.time) || erase.hold.as_ref().is_some_and(|hold| {
                     hold.id.is_empty() || hold.id.len() > crate::model::MAX_KEY_BYTES
                 }) {
                     return Err(Refusal::InvalidMutation { mutation });

@@ -1261,6 +1261,7 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                     units: [observed.bound_units[unit].bytes()].into(),
                     permit: *permit,
                     hold: None,
+                    requested_at: None,
                 }));
                 observed.decision(runner.submit_on(*database, &batch).await?, expected);
             }

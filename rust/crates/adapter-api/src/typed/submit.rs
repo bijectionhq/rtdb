@@ -354,6 +354,7 @@ fn mutations_to_wire<'a>(
                     };
                     proto::Hold { id: Bytes::copy_from_slice(&hold.id), place, source_place }
                 }),
+                requested_micros: erase.requested_at.map(|at| at.0),
             }),
             Mutation::RowDeadline(deadline) => Op::RowDeadline(deadline_to_wire(deadline)),
             Mutation::Reaction(edit) => Op::Reaction(reaction_to_wire(edit)?),

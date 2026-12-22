@@ -5949,6 +5949,43 @@ async fn an_erase_of_a_unit_no_row_carries_yet_closes_it_for_a_fork_taken_before
     assert!(put_refused(&cell, &mut fork, epoch, 1, b"late", b"unit/unwritten").await);
 }
 
+/// The legal deadline runs from the time the erasure was asked for. One that has passed is stated as it is, also after another
+/// erase, and the ledger entry gives both times. A time after the commit is refused.
+#[tokio::test(start_paused = true)]
+async fn an_erase_is_due_from_when_it_was_asked_for_even_where_that_has_passed() {
+    use rtdb_value::timestamp::Timestamp;
+
+    let asked_for = |unit: &[u8], requested| adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [unit.to_vec()].into(), permit: [7; 32], hold: None, requested_at: Some(requested),
+    });
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let bound = writer.options.legal_erasure_bound;
+    let foreseen = submission(&cell, &writer, 1, vec![], vec![asked_for(UNIT, Timestamp(i64::MAX))]);
+    let refused = submit(&mut writer, epoch, foreseen).await;
+    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::InvalidMutation { mutation: 0 }))), "{refused:?}");
+    assert!(!put_refused(&cell, &mut writer, epoch, 2, b"free", UNIT).await, "nothing was erased");
+
+    let asked = Timestamp(writer.head().cut().system_time.0 - 2 * i64::try_from(bound.as_micros()).unwrap());
+    let erase = submission(&cell, &writer, 3, vec![], vec![asked_for(UNIT, asked)]);
+    let receipt = submit(&mut writer, epoch, erase).await;
+    let deadline = rtdb_history::erasure_time::legal_erase_by_bound(asked, bound).unwrap();
+    assert!(deadline < receipt.system_time, "the erase is late when it commits");
+    assert_eq!(receipt.erasure, Some(deadline));
+    let next = submission(&cell, &writer, 4, vec![], vec![erase_unit(b"unit/other")]);
+    submit(&mut writer, epoch, next).await;
+    let entry = rtdb_erase_ledger::erase_ledger::entry(
+        writer.store.as_ref(), &writer.options.domain, DATABASE, receipt.basis.position(),
+    ).await.unwrap();
+    assert_eq!((entry.t_e, entry.requested_at, entry.erase_by), (receipt.system_time, Some(asked), deadline));
+
+    drop(writer);
+    let mut writer = cell.writer(DATABASE, 2).await;
+    let epoch = writer.authority().unwrap();
+    assert!(put_refused(&cell, &mut writer, epoch, 5, b"late", UNIT).await, "the record opens again with its passed deadline");
+}
+
 /// The position of the newest entry of `database`'s erase ledger.
 async fn newest_erase(writer: &WriterCore, database: Uuid) -> u64 {
     *rtdb_erase_ledger::erase_ledger::listed(writer.store.as_ref(), &writer.options.domain, database).await.unwrap().last().unwrap()
@@ -7118,6 +7155,7 @@ async fn a_commit_that_erases_a_held_and_an_unheld_person_leaves_no_copy_of_thei
     const OTHER: &[u8] = b"unit/other";
     let taking = || adapter::Mutation::Erase(adapter::EraseUnits {
         units: [OTHER.to_vec(), held_unit(OTHER)].into(), permit: [2; 32], hold: None,
+        requested_at: None,
     });
     for (erases, kept) in [
         (vec![hold_unit_erase(), taking()], false),
@@ -7219,6 +7257,7 @@ fn hold_unit_erase() -> adapter::Mutation {
         units: [UNIT.to_vec()].into(),
         permit: [1; 32],
         hold: Some(adapter::Hold { id: b"legal-hold".to_vec(), at: adapter::HoldAt::Source }),
+        requested_at: None,
     })
 }
 

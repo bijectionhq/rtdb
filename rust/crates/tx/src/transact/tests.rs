@@ -1115,6 +1115,7 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
     let erase = |hold: bool| AdapterMutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [7; 32],
         hold: hold.then(|| Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Place(b"home".to_vec()) }),
+        requested_at: None,
     });
     let put = |table: TableRef| Effect::Put {
         table, valid: Interval::ALL, cells: StructFields::from([("_id".into(), Value::Utf8("a".into()))]),
@@ -1170,7 +1171,7 @@ fn replay_requires_exact_arm_floors_even_when_the_predecessor_dominates() -> Res
     use rtdb_value::unit_digest::GenerationUnit;
 
     let unit = |generation| GenerationUnit { protection: [8; 32], generation };
-    let erase = |units| Mutation::Erase(EraseUnits { units, permit: [7; 32], hold: None });
+    let erase = |units| Mutation::Erase(EraseUnits { units, permit: [7; 32], hold: None, requested_at: None });
     let selected = [erase([unit(0).to_unit(), unit(4).to_unit(), b"ordinary".to_vec()].into())];
     let ordinary = [erase([b"ordinary".to_vec()].into())];
     let mut metadata = Metadata::default();
@@ -2456,7 +2457,7 @@ async fn a_frame_after_an_erase_carries_no_content_of_the_closed_unit() -> Resul
     let first = prepare_typed(&seats.author, &seats.buffers, &BoundedSeats::request(2, vec![named(1), plain(2)], unrestricted()), 2, None).await?;
     assert!(holds(&first, UNIT));
     seats.adopt_and_replay_prepared(first, 2).await?;
-    let erase = Mutation::Erase(EraseUnits { units: [UNIT.to_vec()].into(), permit: [7; 32], hold: None });
+    let erase = Mutation::Erase(EraseUnits { units: [UNIT.to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
     assert_eq!(seats.adopt_and_replay(&BoundedSeats::request(3, vec![erase], unrestricted()), 3).await?.outcome, Outcome::Then);
 
     let mut late = BoundedSeats::request(4, vec![named(3)], unrestricted());
@@ -2528,7 +2529,7 @@ async fn a_capacity_refusal_keeps_only_an_arm_whose_units_were_open() -> Result<
     assert!(submission.applied_ops(rtdb_typed::submit::Branch::Primary).is_none() && submission.sole().is_none());
     seats.adopt_and_replay_prepared(append, 2).await?;
 
-    let erase = Mutation::Erase(EraseUnits { units: [b"unit/over".to_vec()].into(), permit: [7; 32], hold: None });
+    let erase = Mutation::Erase(EraseUnits { units: [b"unit/over".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
     seats.adopt_and_replay(&BoundedSeats::request(3, vec![erase], DecisionVisibility::unrestricted()), 3).await?;
     let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
     let mut budget = rtdb_fold_persisted::persisted::read_admission(4 << 20)?;
@@ -2589,7 +2590,7 @@ async fn an_erase_redacts_the_receipt_of_an_arm_a_bound_denied() -> Result<()> {
         };
         assert_eq!(retry(&seats, &seats.author, 3).await?, Receipt { replayed: true, ..first });
 
-        let erase = Mutation::Erase(EraseUnits { units: [UNIT.to_vec()].into(), permit: [7; 32], hold: None });
+        let erase = Mutation::Erase(EraseUnits { units: [UNIT.to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
         seats.adopt_and_replay(&BoundedSeats::request(3, vec![erase], DecisionVisibility::unrestricted()), 3).await?;
         for owner in [&seats.author, &seats.follower] {
             assert!(matches!(retry(&seats, owner, 4).await?.adapter,
@@ -2668,6 +2669,7 @@ async fn entry_and_share_rebuild_generation_raises_from_the_same_ordered_erase()
     let unit = |p, generation| GenerationUnit { protection: [p; 32], generation }.to_unit();
     let erase = Mutation::Erase(EraseUnits {
         units: [unit(7, 0), unit(7, 4), unit(8, u64::MAX)].into(), permit: [7; 32], hold: None,
+        requested_at: None,
     });
     let request = BoundedSeats::request(2, vec![erase], DecisionVisibility::unrestricted());
     let append = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
@@ -3483,6 +3485,7 @@ async fn series_and_rows_replay_one_decision_and_refuse_together() -> Result<()>
 
     let erase = Mutation::Erase(rtdb_typed::submit::EraseUnits {
         units: [vec![5; 8]].into(), permit: [7; 32], hold: None,
+        requested_at: None,
     });
     let applied = seats.adopt_and_replay(&request(5, vec![erase]), 4).await?;
     assert_eq!(applied.outcome, Outcome::Then);

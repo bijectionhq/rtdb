@@ -4011,6 +4011,7 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
 
     let erased = submit(writer.handle(), 2, vec![Mutation::Erase(EraseUnits {
         units: [b"unit/private".to_vec()].into(), permit: [8; 32], hold: None,
+        requested_at: None,
     })]).await;
     // SHARD-v2 R53: nothing wakes either member. The issuer's erase job claims the family window, rewrites every member's
     // files from durable roots and settles the receipt; no member resolves the erase (guessed fixture: unrun).

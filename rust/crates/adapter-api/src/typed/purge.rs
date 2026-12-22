@@ -44,6 +44,7 @@ pub fn to_wire(outcome: &PurgeOutcome) -> proto::PurgeReceipt {
             position: outcome.erased.basis.position(),
             time_micros: Some(outcome.erased.system_time.0),
         }),
+        requested_micros: outcome.requested_at.map(|at| at.0),
         purged_micros: observed.0,
         target_micros: target.0,
         deadline_micros: erase_by.0,
@@ -177,6 +178,7 @@ pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> 
     let outcome = PurgeOutcome {
         erasure,
         erased: TimedCut { basis: Cut::new(database.0, erased.position), system_time: Timestamp(time) },
+        requested_at: receipt.requested_micros.map(Timestamp),
         observed: Timestamp(receipt.purged_micros),
         target: Timestamp(receipt.target_micros),
         erase_by: Timestamp(receipt.deadline_micros),
@@ -204,6 +206,7 @@ pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> 
         },
     };
     if !outcome.evidence.well_formed() || outcome.observed < outcome.erased.system_time
+        || outcome.requested_at.is_some_and(|requested| requested > outcome.erased.system_time)
         || outcome.evidence.surfaces.iter().any(|line| line.settled.is_some_and(|at| at > outcome.observed))
         || outcome.evidence.lost_regions.iter().any(|lost| lost.recorded_at > outcome.observed)
     {
@@ -382,11 +385,12 @@ mod tests {
         } }]);
         let Evidence::Applied { erasures, .. } = submit(&mut db, 3, vec![Mutation::Erase(EraseUnits {
             units: [b"private-unit".to_vec()].into(), permit: [9; 32], hold: None,
+            requested_at: None,
         })]) else { panic!("applied erase") };
         let erasure = erasures[0];
-        let ErasureState::Purged { erased, observed, target, erase_by, evidence } = db.erase_status(&erasure).unwrap()
+        let ErasureState::Purged { erased, requested_at, observed, target, erase_by, evidence } = db.erase_status(&erasure).unwrap()
             else { panic!("purged embedded erase") };
-        let expected = PurgeOutcome { erasure, erased, observed, target, erase_by, evidence };
+        let expected = PurgeOutcome { erasure, erased, requested_at, observed, target, erase_by, evidence };
         assert_eq!(expected.erased, db.cut());
         assert_eq!(expected.evidence.databases, [root]);
         assert!(expected.evidence.surfaces.iter().all(|line| line.state == SurfaceState::Deleted));
@@ -442,11 +446,14 @@ mod tests {
         let outcome = PurgeOutcome {
             erasure: rtdb_typed::submit::erasure_id(rtdb_value::coord::Version(10), 0),
             erased: TimedCut { basis: Cut::new(root.0, 10), system_time: Timestamp(51) },
-            observed: Timestamp(900), target: Timestamp(700), erase_by: Timestamp(800), evidence,
+            requested_at: Some(Timestamp(40)), observed: Timestamp(900), target: Timestamp(700), erase_by: Timestamp(800), evidence,
         };
         let receipt = to_wire(&outcome);
         assert_eq!(from_wire(&receipt).unwrap(), outcome);
         assert_eq!(outcome.evidence.record_at(), None);
+        let mut foreseen = receipt.clone();
+        foreseen.requested_micros = Some(52);
+        assert!(from_wire(&foreseen).is_err(), "nobody asks for an erasure after its commit");
         let mut twice = receipt.clone();
         twice.lost_regions.push(receipt.lost_regions[0].clone());
         assert!(from_wire(&twice).is_err(), "one loss is named once");

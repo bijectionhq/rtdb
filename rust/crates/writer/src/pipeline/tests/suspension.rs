@@ -24,6 +24,7 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
         ops: vec![
             rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
                 units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None,
+                requested_at: None,
             }),
             rtdb_typed::submit::Mutation::Delete {
                 table: rtdb_typed::model::TableName { schema: "public".into(), name: "notes".into() },
@@ -55,7 +56,7 @@ async fn a_granted_erasure_passes_the_suspended_scope_only_under_erase_rights() 
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
         retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([6; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
     });
-    let erase = || Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None });
+    let erase = || Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
     let delete = || Mutation::Delete {
         table: rtdb_typed::model::TableName { schema: "public".into(), name: "notes".into() },
         place: b"tenant".to_vec(), id: b"a".to_vec(), units: Default::default(),
@@ -194,6 +195,7 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
         guards: vec![],
         ops: vec![rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
             units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None,
+            requested_at: None,
         })],
         alternative: None,
         within: None,

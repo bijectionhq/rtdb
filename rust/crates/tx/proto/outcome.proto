@@ -1217,6 +1217,8 @@ message EraseUnits {
   repeated bytes units = 1;
   optional bytes permit = 2;
   optional LegalHold hold = 3;
+  // When the erasure was asked for. The receipt's legal deadline runs from it where it lies before the commit.
+  optional sint64 requested_at = 4;
 }
 
 message DeadlineEdit {

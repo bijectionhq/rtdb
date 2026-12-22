@@ -737,6 +737,7 @@ fn lower_mutations(
                     .chain(erase.generation_units.iter().map(generation_unit)).collect::<Result<_, Status>>()?,
                 permit: permit(&erase.permit_digest)?,
                 hold: erase.hold.as_ref().map(lower_hold).transpose()?,
+                requested_at: erase.requested_micros.map(rtdb_value::timestamp::Timestamp),
             })),
             Some(Op::RowDeadline(edit)) => Ok(tx::Mutation::RowDeadline(lower_row_deadline(edit)?)),
             Some(Op::Reaction(edit)) => Ok(tx::Mutation::Reaction(typed_wire::reaction_from_wire(edit)?)),
@@ -801,7 +802,7 @@ mod tests {
     #[test]
     fn r97_native_submit_refuses_a_short_unit_in_the_false_arm() {
         let database = DatabaseId([7; 16]);
-        let erase = tx::Mutation::Erase(tx::EraseUnits { units: [vec![0; 7]].into(), permit: [9; 32], hold: None });
+        let erase = tx::Mutation::Erase(tx::EraseUnits { units: [vec![0; 7]].into(), permit: [9; 32], hold: None, requested_at: None });
         let table = TableName::new("app", "jobs").unwrap();
         let submit = tx::Submit {
             fence_lineage: None, blinding: None,
@@ -829,7 +830,7 @@ mod tests {
         let database = DatabaseId([7; 16]);
         let old = GenerationUnit { protection: [5; 32], generation: 6 };
         let ops = vec![
-            tx::Mutation::Erase(tx::EraseUnits { units: [old.to_unit()].into(), permit: [9; 32], hold: None }),
+            tx::Mutation::Erase(tx::EraseUnits { units: [old.to_unit()].into(), permit: [9; 32], hold: None, requested_at: None }),
         ];
         let submit = tx::Submit { fence_lineage: None, blinding: None, database_id: LogId::of(database).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![],
             ops: ops.clone(), alternative: None, within: None };
@@ -918,6 +919,7 @@ mod tests {
             dedicated_turn: Some(proto::DedicatedTurnTicket { database_id: to_wire(database), sequence: 3, lapse_micros: Some(7) }),
             mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
                 generation_units: vec![], units: vec![Bytes::from_static(b"tenant-unit")], permit_digest: Bytes::from_static(&[9; 32]), hold: None,
+                requested_micros: None,
             })) }],
             ..Default::default()
         };
@@ -1025,7 +1027,7 @@ mod tests {
                     },
                     tx::Mutation::Add(bounded.clone()),
                     delta.clone(),
-                    tx::Mutation::Erase(tx::EraseUnits { units: [generation.to_unit(), second.to_unit()].into(), permit: [9; 32], hold: None }),
+                    tx::Mutation::Erase(tx::EraseUnits { units: [generation.to_unit(), second.to_unit()].into(), permit: [9; 32], hold: None, requested_at: None }),
                 ],
                 alternative: Some(tx::Alternative {
                     condition,

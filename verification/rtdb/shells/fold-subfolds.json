@@ -21,7 +21,7 @@
         "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
       "require": {
-        "closed erasure positions never regress and open coalescing can only tighten": "if due\\.deadline >= now \\{ break; \\}\\s*self\\.deadlines\\.remove\\(&oldest\\);\\s*self\\.closed_through = Some\\(due\\.through\\(oldest\\)\\);\\s*\\}\\s*if self\\.deadlines\\.len\\(\\) >= OPEN_ERASURES && let Some\\(&\\(newest, previous\\)\\) = self\\.deadlines\\.get_max\\(\\) \\{\\s*self\\.deadlines\\.insert\\(newest, Due \\{\\s*deadline: previous\\.deadline\\.min\\(erase_by\\),\\s*observation: Observation::CompactedThrough\\(position\\),"
+        "closed erasure positions never regress and open coalescing can only tighten": "self\\.deadline >= now\\s*\\|\\| matches!\\(self\\.observation, Observation::Admitted\\(at\\) if self\\.deadline < at && at\\.0\\.saturating_add\\(INFLIGHT\\) >= now\\.0\\)[\\s\\S]*?if due\\.open\\(now\\) \\{ break; \\}\\s*self\\.deadlines\\.remove\\(&oldest\\);\\s*self\\.closed_through = Some\\(due\\.through\\(oldest\\)\\);\\s*\\}\\s*if self\\.deadlines\\.len\\(\\) >= OPEN_ERASURES && let Some\\(&\\(newest, previous\\)\\) = self\\.deadlines\\.get_max\\(\\) \\{\\s*self\\.deadlines\\.insert\\(newest, Due \\{\\s*deadline: previous\\.deadline\\.min\\(erase_by\\),\\s*observation: Observation::CompactedThrough\\(position\\),"
       }
     },
     {

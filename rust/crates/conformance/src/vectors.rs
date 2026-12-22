@@ -1658,6 +1658,7 @@ impl Fixture {
                 read(Some("licensed"), with_unit(second), Expected::Read(ReadAnswer::Count(1))),
                 applied(self.batch(5, vec![Mutation::Erase(EraseUnits {
                     units: [first.to_unit()].into(), permit: [1; 32], hold: None,
+                    requested_at: None,
                 })]), "purged"),
                 leased(self.batch(6, vec![insert(2, first)]), vec![first, second], Expected::Refused(Refusal::GenerationBelowFloor {
                     mutation: 0, protection: first.protection, generation: 4, floor: GenerationFloor::AtLeast(5),
@@ -2084,6 +2085,7 @@ impl Fixture {
                             units: [table_unit(&def.table.name)].into(),
                             permit: [1; 32],
                             hold: None,
+                            requested_at: None,
                         })],
                     ),
                     "erased",
@@ -2297,7 +2299,7 @@ impl Fixture {
                     }],
                     action: rtdb_typed::changes::ChangeAction::Delete,
                 }])),
-                applied(self.batch(4, vec![Mutation::Erase(EraseUnits { units: [subject].into(), permit: [1; 32], hold: None })]), "erased"),
+                applied(self.batch(4, vec![Mutation::Erase(EraseUnits { units: [subject].into(), permit: [1; 32], hold: None, requested_at: None })]), "erased"),
                 changes(Expected::ChangeImages(vec![Change {
                     matched: None,
                     place: vec![], id: vec![], before: vec![], action: rtdb_typed::changes::ChangeAction::ErasedAddress,
@@ -2343,7 +2345,7 @@ impl Fixture {
                 changes("defined", "deleted", vec![
                     change(vec![], ChangeAction::Put(image())), change(vec![image()], ChangeAction::Delete),
                 ]),
-                applied(self.batch(4, vec![Mutation::Erase(EraseUnits { units: units.clone(), permit: [1; 32], hold: None })]), "closed"),
+                applied(self.batch(4, vec![Mutation::Erase(EraseUnits { units: units.clone(), permit: [1; 32], hold: None, requested_at: None })]), "closed"),
                 read(Some("put"), rows(&def), present()),
                 read(Some("deleted"), rows(&def), absent()),
                 read(Some("closed"), rows(&def), absent()),
@@ -2377,7 +2379,7 @@ impl Fixture {
                 }]), "deleted"),
                 Check { operation: Operation::Fork { at: "deleted" }, expected: Expected::Done },
                 child(),
-                applied(self.batch(4, vec![Mutation::Erase(EraseUnits { units: [subject].into(), permit: [1; 32], hold: None })]), "closed"),
+                applied(self.batch(4, vec![Mutation::Erase(EraseUnits { units: [subject].into(), permit: [1; 32], hold: None, requested_at: None })]), "closed"),
                 child(),
                 read(Some("closed"), rows(&def), Expected::Rows { cells: vec![] }),
             ],
@@ -2398,7 +2400,7 @@ impl Fixture {
             ..shape(&def, Shape::Count)
         };
         let held = held(rtdb_typed::erase::hold_unit(&hold));
-        let erase = |units: Vec<u8>, hold| Mutation::Erase(EraseUnits { units: [units].into(), permit: [1; 32], hold });
+        let erase = |units: Vec<u8>, hold| Mutation::Erase(EraseUnits { units: [units].into(), permit: [1; 32], hold, requested_at: None });
         Vector {
             name: "an erase's held copy survives its subject and disappears when the hold unit is erased",
             features: &["typed.held-unit-erasure"],
@@ -2438,6 +2440,7 @@ impl Fixture {
                 ] }),
                 applied(self.batch(2, vec![Mutation::Erase(EraseUnits {
                     units: [subject].into(), permit: [1; 32], hold: None,
+                    requested_at: None,
                 })]), "purged"),
                 read(Some("birth"), rows(&def), surviving()),
                 read(Some("purged"), rows(&def), surviving()),

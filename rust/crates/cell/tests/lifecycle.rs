@@ -705,7 +705,7 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
         },
     ]).await;
     seat.maintenance().retained_root(None).await.expect("a root from before the erase");
-    submit(2, vec![Mutation::Erase(EraseUnits { units: [b"unit/private".to_vec()].into(), permit: [8; 32], hold: None })]).await;
+    submit(2, vec![Mutation::Erase(EraseUnits { units: [b"unit/private".to_vec()].into(), permit: [8; 32], hold: None, requested_at: None })]).await;
     seat.maintenance().retained_root(None).await.expect("a root that reflects the erase");
 
     let erasure = storage.erasure();

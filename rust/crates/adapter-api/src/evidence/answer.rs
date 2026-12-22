@@ -238,6 +238,8 @@ mod tests {
         assert!(verify_pending(&answer, &[6; 16], &[1; 16], ORIGIN, &PoolSigner::new(1, &[8; 32]).slot()).is_err(), "another key");
         let changed = proto::ErasePending { family_masked: false, ..answer.clone() };
         assert!(verify_pending(&changed, &[6; 16], &[1; 16], ORIGIN, &slot).is_err());
+        let changed = proto::ErasePending { requested_micros: Some(3), ..answer.clone() };
+        assert!(verify_pending(&changed, &[6; 16], &[1; 16], ORIGIN, &slot).is_err(), "nobody adds when the erasure was asked for");
         let mut moved = answer.clone();
         moved.evidence.as_mut().unwrap().cut.as_mut().unwrap().position = 6;
         assert!(verify_pending(&moved, &[6; 16], &[1; 16], ORIGIN, &slot).is_err(), "the statement binds its cut");

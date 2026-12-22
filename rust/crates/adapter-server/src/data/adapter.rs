@@ -1466,7 +1466,7 @@ impl WriteCall {
         };
         let held_losses = held_losses.map(held_losses_to_wire);
         let status = match state {
-            rtdb_typed::purge::ErasureState::Pending { erased, target, erase_by, family_masked, replica_unavailable_regions } => {
+            rtdb_typed::purge::ErasureState::Pending { erased, requested_at, target, erase_by, family_masked, replica_unavailable_regions } => {
                 let replica_unavailable = (!replica_unavailable_regions.is_empty()).then(|| proto::erase_pending::ReplicaUnavailable {
                     regions: replica_unavailable_regions.into_iter().map(|(region, since)| proto::erase_pending::UnavailableRegion {
                         region, since_micros: Some(since.0),
@@ -1474,6 +1474,7 @@ impl WriteCall {
                 });
                 let mut pending = proto::ErasePending {
                     erased: Some(cut(erased)), target_micros: target.0, erase_by_micros: erase_by.0, family_masked, replica_unavailable,
+                    requested_micros: requested_at.map(|at| at.0),
                     evidence: Some(self.answer_evidence(read_at).await?),
                 };
                 pool_statement(&self.principal, |origin, signer| {
@@ -1483,9 +1484,9 @@ impl WriteCall {
                 })?;
                 EraseStatus::Pending(pending)
             }
-            rtdb_typed::purge::ErasureState::Purged { erased, observed, target, erase_by, evidence } => {
+            rtdb_typed::purge::ErasureState::Purged { erased, requested_at, observed, target, erase_by, evidence } => {
                 let mut receipt = typed_wire::purge::to_wire(&rtdb_typed::purge::PurgeOutcome {
-                    erasure: rtdb_typed::submit::erasure_id(position, ordinal), erased, observed, target, erase_by, evidence,
+                    erasure: rtdb_typed::submit::erasure_id(position, ordinal), erased, requested_at, observed, target, erase_by, evidence,
                 });
                 self.seal_receipt(&mut receipt)?;
                 if receipt.retired.is_some() {
@@ -2521,6 +2522,7 @@ mod tests {
             let guard = || typed::Guard::Answer { sealed: current_handle.to_vec(), recipe: current_recipe.to_vec() };
             let erase = |unit| typed::Mutation::Erase(typed::EraseUnits {
                 units: [unit_id(unit)].into(), permit: [7; 32], hold: None,
+                requested_at: None,
             });
             let (outside, _) = send(6, vec![erase(3)], Vec::new()).await.unwrap();
             assert!(matches!(outside.adapter, Some(typed::Evidence::Applied { .. })));

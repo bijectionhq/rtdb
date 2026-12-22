@@ -313,7 +313,13 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     // An erase's `t_e` is its witness ceiling (Logkeeper `Stamp`): every cutoff armed from it is bounded (R17).
     let erasure = if effects.iter().any(Effect::records_erasure) {
         crate::time_window::erase_stamp(cut.system_time, witnessed_upper)?;
-        Some(crate::time_window::erase_by(cut.system_time, legal_erasure_bound)?)
+        // The deadline runs from the request where the submit names an earlier one, and may lie before the commit already.
+        let requested = match batch.outcome() {
+            BatchOutcome::Writes { branch, .. } => submit.selected_ops(*branch).and_then(rtdb_typed::submit::erase_requested),
+            BatchOutcome::Refused(_) => None,
+        };
+        let from = requested.map_or(cut.system_time, |requested| requested.min(cut.system_time));
+        Some(crate::time_window::erase_by(from, legal_erasure_bound)?)
     } else {
         None
     };

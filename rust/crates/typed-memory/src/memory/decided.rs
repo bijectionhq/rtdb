@@ -9,7 +9,7 @@ use super::{*, ancestry::{Ancestry, Step}};
 use rtdb_typed::submit::{ArmEffects, Branch, Commitments, HistoryWindow, Part, WindowSide};
 use rtdb_value::{epochs::StructuralMask, retry_identity::RetryIdentity};
 
-const FORM: &[u8; 32] = b"rtdb.memory/decided-submit/v2\0\0\0";
+const FORM: &[u8; 32] = b"rtdb.memory/decided-submit/v3\0\0\0";
 
 /// What a submission's fingerprint is taken over. No field holds the content of a part.
 #[derive(Clone, Debug, PartialEq)]
@@ -347,7 +347,7 @@ impl MemoryDatabase {
                     }
                 }
             }
-            family.record(self.timed_cut(position.0, &state), erasures, own_closed.clone(), reached, effects.held,
+            family.record(self.timed_cut(position.0, &state), decided.arm.erase_requested, erasures, own_closed.clone(), reached, effects.held,
                 std::mem::take(&mut effects.kept_totals), raised.purged(),
                 decided.cover).map_err(|_| Refusal::EvidenceUnavailable)?;
         }

@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::{hash::Digest, retry_identity::RetryIdentity, unit_digest::UnitDigest};
+use rtdb_value::{hash::Digest, retry_identity::RetryIdentity, timestamp::Timestamp, unit_digest::UnitDigest};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
@@ -124,6 +124,8 @@ pub struct ArmEffects {
     pub reactions: Vec<ReactionMutation>,
     /// The digests of the units it closes, those no stored row carries included.
     pub closed: BTreeSet<UnitDigest>,
+    /// The earliest time its erases were asked for ([`super::erase_requested`]).
+    pub erase_requested: Option<Timestamp>,
     /// The generation floors it raises.
     pub floors: BTreeMap<[u8; 32], GenerationFloor>,
     /// The tables it defines or drops, with those whose definition it leaves as it was.
@@ -132,7 +134,9 @@ pub struct ArmEffects {
 
 impl ArmEffects {
     pub fn of(ops: &[Mutation], receipts: &[RowDeadlineEdited]) -> Result<Self, Refusal> {
-        let mut effects = Self { floors: GenerationFloors::of_arm(ops).entries().clone(), ..Self::default() };
+        let mut effects = Self {
+            floors: GenerationFloors::of_arm(ops).entries().clone(), erase_requested: super::erase_requested(ops), ..Self::default()
+        };
         for receipt in receipts {
             let mutation = receipt.mutation_ordinal as usize;
             let Some(Mutation::RowDeadline(edit)) = ops.get(mutation) else { return Err(Refusal::RowDeadline { mutation }) };
@@ -263,7 +267,7 @@ mod tests {
     fn an_arm_s_effects_name_every_unit_it_closes_and_every_schema_it_touches() {
         let unit = b"unit/of-no-row".to_vec();
         let effects = ArmEffects::of(&[
-            Mutation::Erase(EraseUnits { units: [unit.clone()].into(), permit: [7; 32], hold: Some(Hold { id: vec![1; 16], at: HoldAt::Source }) }),
+            Mutation::Erase(EraseUnits { units: [unit.clone()].into(), permit: [7; 32], hold: Some(Hold { id: vec![1; 16], at: HoldAt::Source }), requested_at: None }),
             Mutation::DropTable { table: TableName::new("app", "gone").unwrap(), permit: [7; 32] },
         ], &[]).unwrap();
         assert_eq!(effects.closed, [UnitDigest::of(&unit)].into());

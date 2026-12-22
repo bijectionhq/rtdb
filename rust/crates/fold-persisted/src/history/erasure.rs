@@ -35,6 +35,14 @@ impl Due {
             Observation::CompactedThrough(end) => end,
         }
     }
+
+    /// Whether the erase is still named at `now`: until its deadline passed, and for as long as work that was in flight when
+    /// it committed may be answered. The deadline of an erase that was asked for long ago can lie before its commit.
+    fn open(self, now: Timestamp) -> bool {
+        const INFLIGHT: i64 = rtdb_fold_core::erasure::EraseInflight::MAX.as_micros() as i64;
+        self.deadline >= now
+            || matches!(self.observation, Observation::Admitted(at) if self.deadline < at && at.0.saturating_add(INFLIGHT) >= now.0)
+    }
 }
 
 /// The legal deadline of each erase the fold has recorded and whose deadline the head has not passed.
@@ -366,9 +374,9 @@ impl DbHead {
             .filter_map(move |((_, place, time), _)| (*time <= through).then_some(place.as_slice()))
     }
 
-    /// Records an erase committed at the head with `erase_by`, the legal deadline its receipt stated: the head's system time
-    /// plus the bound in force at its commit, which this ledger holds from then on. Erases whose deadline the head has passed
-    /// are dropped first, oldest first.
+    /// Records an erase committed at the head with `erase_by`, the legal deadline its receipt stated: the head's system time,
+    /// or the earlier one the erase was asked for at, plus the bound in force at its commit, which this ledger holds from then
+    /// on. Erases whose deadline the head has passed are dropped first, oldest first.
     pub fn record_erase(&self, erase_by: Timestamp) -> Result<Self> {
         let mut next = self.clone();
         next.index_mut().erasure.record(self.index.cut, erase_by);
@@ -441,7 +449,7 @@ impl Erasure {
         let (position, now) = (head.basis.position(), head.system_time);
         if self.last_erase().is_some_and(|last| position <= last) { return; }
         while let Some((oldest, due)) = self.deadlines.get_min().map(|(at, due)| (*at, *due)) {
-            if due.deadline >= now { break; }
+            if due.open(now) { break; }
             self.deadlines.remove(&oldest);
             self.closed_through = Some(due.through(oldest));
         }
@@ -827,6 +835,19 @@ mod tests {
         assert!(restored.erases_above(held).is_err());
         assert_eq!(restored.erases_above(held + 3)?, vec![(6000, Timestamp(6000))]);
         Ok(())
+    }
+
+    /// An erase that was asked for too long ago is late when it commits. The next erase does not close it, or work that was
+    /// opened before it would be refused at once.
+    #[test]
+    fn an_erase_late_at_its_commit_stays_named_while_work_opened_before_it_may_be_answered() {
+        let day = i64::try_from(rtdb_fold_core::erasure::EraseInflight::MAX.as_micros()).unwrap();
+        let at = |position, micros| Cut { basis: Basis::new(INC, position), system_time: Timestamp(micros) };
+        let late = DbHead::genesis(INC).advance(at(5, 100)).unwrap().record_erase(Timestamp(-7)).unwrap();
+        let soon = erase(&late, 9, 100 + day);
+        assert_eq!(soon.erasure().erase_by(5), EraseBy::Due(Timestamp(-7)));
+        assert_eq!(soon.erasure().erases_above(4).unwrap(), vec![(5, Timestamp(100)), (9, Timestamp(100 + day))]);
+        assert_eq!(erase(&soon, 11, 101 + day).erasure().erase_by(5), EraseBy::Passed);
     }
 
     #[test]

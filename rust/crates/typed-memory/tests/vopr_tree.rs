@@ -1901,6 +1901,7 @@ impl Universe {
                     units: BTreeSet::from([UNITS[unit as usize].to_vec()]),
                     permit: [7; 32],
                     hold: None,
+                    requested_at: None,
                 })],
             };
             let res = slot.db.submit(

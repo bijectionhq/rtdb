@@ -398,6 +398,19 @@ pub struct EraseUnits {
     pub units: BTreeSet<Vec<u8>>,
     pub permit: [u8; 32],
     pub hold: Option<Hold>,
+    /// When the erasure was asked for. The legal deadline runs from it where it lies before the commit, so an erase that
+    /// was asked for too long ago is late from the start. A time after the commit is refused `InvalidMutation`. What the
+    /// erase answers states it beside the commit's time. RTDB takes the caller's word for it.
+    pub requested_at: Option<Timestamp>,
+}
+
+/// The time the legal deadline of the erases in `ops` runs from where it lies before their commit: the earliest any of
+/// them was asked for. One batch has one deadline.
+pub fn erase_requested(ops: &[Mutation]) -> Option<Timestamp> {
+    ops.iter().filter_map(|op| match op {
+        Mutation::Erase(erase) => erase.requested_at,
+        _ => None,
+    }).min()
 }
 
 /// Checked addition to an existing live Int64 field. Missing endpoints span the i64 domain.
@@ -2127,7 +2140,7 @@ mod tests {
         assert_eq!(absolute.preview_slots(before, &receipt), Err(DeadlinePreviewError::ReceiptMismatch));
     }
 
-    fn erase() -> Mutation { Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None }) }
+    fn erase() -> Mutation { Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None }) }
 
     fn delete() -> Mutation {
         Mutation::Delete { table: TableName { schema: "public".into(), name: "notes".into() }, place: b"p".to_vec(), id: b"a".to_vec(), units: BTreeSet::new() }
@@ -2178,6 +2191,7 @@ mod tests {
             database_id: [0; 32], retry_key: RetryIdentity::perpetual([1; 16]).unwrap(), guards: vec![], alternative: None, within: None,
             ops: vec![Mutation::Erase(EraseUnits {
                 units: [previous.to_unit(), next.to_unit()].into(), permit: [7; 32], hold: None,
+                requested_at: None,
             })],
         };
         let digests: BTreeSet<_> = submit.erased_units().iter().map(|unit| UnitDigest::of(unit)).collect();

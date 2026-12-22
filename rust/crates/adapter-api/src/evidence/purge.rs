@@ -187,6 +187,10 @@ pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
             put_bytes(&mut hash, &lost.statement_digest);
         }
     }
+    if let Some(requested) = receipt.requested_micros {
+        hash.update(b"requested\0");
+        hash.update(requested.to_be_bytes());
+    }
     hash.finalize().into()
 }
 
@@ -216,6 +220,7 @@ mod tests {
         proto::PurgeReceipt {
             erasure: Bytes::from_static(&[1; 16]),
             erased: Some(proto::Cut { database_id: Bytes::from_static(&[2; 16]), position: 10, time_micros: Some(51) }),
+            requested_micros: Some(40),
             purged_micros: 900,
             target_micros: 700,
             deadline_micros: 800,
@@ -288,6 +293,11 @@ mod tests {
         let mut redated = sealed.clone();
         redated.surfaces[0].settled_micros = None;
         assert!(verify(&redated, &signer.slot()).is_err());
+        for requested in [None, Some(41)] {
+            let mut asked = sealed.clone();
+            asked.requested_micros = requested;
+            assert!(verify(&asked, &signer.slot()).is_err(), "nobody changes when the erasure was asked for");
+        }
         let mut rehead = sealed.clone();
         rehead.held = 0;
         assert!(verify(&rehead, &signer.slot()).is_err());

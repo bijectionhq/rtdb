@@ -151,7 +151,7 @@ fn delete(id: &[u8]) -> adapter::Mutation {
 }
 
 fn erase(unit: &[u8]) -> adapter::Mutation {
-    adapter::Mutation::Erase(adapter::EraseUnits { units: [unit.to_vec()].into(), permit: [5; 32], hold: None })
+    adapter::Mutation::Erase(adapter::EraseUnits { units: [unit.to_vec()].into(), permit: [5; 32], hold: None, requested_at: None })
 }
 
 /// Each event of the page as (position, id, kind).
@@ -1542,6 +1542,7 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 2, vec![
         adapter::Mutation::Erase(adapter::EraseUnits {
             units: hits.into_iter().map(|hit| hit.unit.bytes()).collect(), permit: [8; 32], hold: None,
+            requested_at: None,
         }),
     ]), None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(read_parked().await.is_empty());

@@ -208,7 +208,7 @@ fn stamped_submits_bind_receipts_and_reads_to_the_erasure_dependency() {
     assert_eq!(read(&db, committed).custody_edep, Some(survivor));
 
     request.retry_key = perpetual_key(4);
-    request.ops = vec![Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None })];
+    request.ops = vec![Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None, requested_at: None })];
     let erase = cover(90);
     assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(4), &order, Some(erase), None),
         SubmitOrder::Settled(Evidence::Applied { .. })));
@@ -285,7 +285,7 @@ fn embedded_ordered_binding_uses_the_caller_unit_and_refuses_a_closed_proposal()
         mutation: 0, current: old, binding_ref_index: 0,
         binding_ref: BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(next) },
     }));
-    apply(&mut db, 5, vec![Mutation::Erase(EraseUnits { units: [old.bytes()].into(), permit: [1; 32], hold: None })]);
+    apply(&mut db, 5, vec![Mutation::Erase(EraseUnits { units: [old.bytes()].into(), permit: [1; 32], hold: None, requested_at: None })]);
     assert_eq!(submit(&mut db, 6, old), Err(Refusal::BindingClosed {
         mutation: 0, binding_ref_index: 0,
         binding_ref: BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(old) },
@@ -482,7 +482,7 @@ fn lineage_attach_journals_child_units_and_adoption_replaces_only_its_attachment
     let one = page(&parent, None, None);
     assert_eq!(page(&parent, Some(one.ceiling), one.next).hits[0].unit, second);
 
-    apply(&mut parent, 5, vec![Mutation::Erase(EraseUnits { units: [second.bytes()].into(), permit: [1; 32], hold: None })]);
+    apply(&mut parent, 5, vec![Mutation::Erase(EraseUnits { units: [second.bytes()].into(), permit: [1; 32], hold: None, requested_at: None })]);
     let one = page(&parent, None, None);
     assert_eq!(one.hits[0].unit, first);
     assert!(page(&parent, Some(one.ceiling), one.next).hits.is_empty());
@@ -773,7 +773,7 @@ fn unchanged_guard(db: &mut MemoryDatabase, time: u8, predicate: &Predicate, sin
 }
 
 fn erase_unit(unit: &[u8]) -> Mutation {
-    Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [1; 32], hold: None })
+    Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [1; 32], hold: None, requested_at: None })
 }
 
 fn filtered_at(place: &[u8], body: &str) -> Predicate {
@@ -1732,6 +1732,7 @@ fn embedded_place_census_on_a_fork_includes_its_inherited_cap_and_own_history() 
 
     apply(&mut parent, 6, vec![Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None,
+        requested_at: None,
     })]);
     assert!(census_page(&child, Start::Resume(cursor), 1).is_err());
     assert_eq!(census_guard(&mut child, 7, sealed), Err(Refusal::InvalidReadWitness));
@@ -1908,6 +1909,7 @@ fn closing_a_protection_generation_preserves_its_resealed_successor_at_the_unit_
     apply_with_generations(&mut db, 3, vec![put_generation(successor)], other_protections.iter().copied().chain([successor]));
     apply(&mut db, 4, vec![Mutation::Erase(EraseUnits {
         units: [old.to_unit()].into(), permit: [1; 32], hold: None,
+        requested_at: None,
     })]);
     let read = |generation: GenerationUnit, at| {
         let mut query = Query { shape: Shape::Count, ..text() };
@@ -1932,7 +1934,7 @@ fn exact_generation_purge_reaches_held_images_in_a_fork_without_removing_a_succe
         row.units.extend([independent.to_unit(), generation.to_unit()]);
         Mutation::Put { table, row }
     };
-    let erase = |unit, hold| Mutation::Erase(EraseUnits { units: [unit].into(), permit: [1; 32], hold });
+    let erase = |unit, hold| Mutation::Erase(EraseUnits { units: [unit].into(), permit: [1; 32], hold, requested_at: None });
     let hold = |id: &[u8]| Some(Hold { id: id.to_vec(), at: HoldAt::Source });
     apply(&mut db, 1, vec![definition()]);
     apply_with_generations(&mut db, 2, vec![image(1, b"old-subject", old)], [independent, old]);
@@ -2120,6 +2122,7 @@ fn a_held_erase_captures_distinct_fork_versions_and_a_dropped_tables_retained_ve
         units: [b"unit/subject".to_vec()].into(),
         permit: [2; 32],
         hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
+        requested_at: None,
     })]);
     for (db, at) in [(&left, before_drop), (&right, right.head), (&left_birth, left_birth.head)] {
         let query = Query { shape: Shape::Count, ..text() };
@@ -2161,6 +2164,7 @@ fn a_hold_captures_undone_rows_once_even_when_the_table_generation_survives() {
     apply(&mut db, 5, vec![Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [1; 32],
         hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
+        requested_at: None,
     })]);
     assert_eq!(held_count(&db), Answer::Count(2));
 }
@@ -2175,7 +2179,7 @@ fn a_restore_keeps_a_held_copy_until_its_release_and_brings_none_back() {
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![put(1, "protected", b"unit/subject")]);
     let cap = db.head;
-    let erase = |unit: &[u8], hold| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [1; 32], hold });
+    let erase = |unit: &[u8], hold| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [1; 32], hold, requested_at: None });
     let hold = Hold { id: b"legal".to_vec(), at: HoldAt::Source };
     apply(&mut db, 3, vec![erase(b"unit/subject", Some(hold))]);
     let held = legal_hold_definition().table;
@@ -2221,6 +2225,7 @@ fn a_held_erase_checks_a_fork_versions_source_label_before_closing_the_unit() {
             units: [b"unit/subject".to_vec()].into(),
             permit: [1; 32],
             hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
+            requested_at: None,
         })],
     };
     let scope = ReaderScope::scoped(LabelScope { read: [b"legal".to_vec()].into(), ..Default::default() });
@@ -2241,7 +2246,7 @@ fn generation_purge_exhausts_protection_in_a_live_fork() {
     apply(&mut db, 1, vec![definition()]);
     let mut child = db.fork([2; 16], db.head, [8; 32], ForkShare::Branch(None)).unwrap();
     let last = GenerationUnit { protection: [5; 32], generation: u64::MAX };
-    apply(&mut db, 2, vec![Mutation::Erase(EraseUnits { units: [last.to_unit()].into(), permit: [1; 32], hold: None })]);
+    apply(&mut db, 2, vec![Mutation::Erase(EraseUnits { units: [last.to_unit()].into(), permit: [1; 32], hold: None, requested_at: None })]);
     let request = Submit { fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(child.id)).bytes(), retry_key: perpetual_key(3), guards: vec![],
         ops: vec![put(1, "stale", &last.to_unit())], alternative: None, within: None };
     assert_eq!(child.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(3)),
@@ -2261,12 +2266,13 @@ fn generation_floor_joins_exact_purges_and_spares_held_images() {
     let original = db.head;
     // An exact purge of a later generation closes the protection through it.
     let purged = GenerationUnit { generation: 6, ..old };
-    apply(&mut db, 3, vec![Mutation::Erase(EraseUnits { units: [purged.to_unit()].into(), permit: [3; 32], hold: None })]);
+    apply(&mut db, 3, vec![Mutation::Erase(EraseUnits { units: [purged.to_unit()].into(), permit: [3; 32], hold: None, requested_at: None })]);
     let mut child = db.fork([2; 16], original, [8; 32], ForkShare::Branch(None)).unwrap();
     assert_eq!(child.state.generation_floors.get(&old.protection), GenerationFloor::AtLeast(7));
     apply(&mut db, 4, vec![Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [1; 32],
         hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
+        requested_at: None,
     })]);
     assert_eq!(held_count(&db), Answer::Count(1));
     let held = &db.state.tables[&legal_hold_definition().table];
@@ -2278,7 +2284,7 @@ fn generation_floor_joins_exact_purges_and_spares_held_images() {
     } };
     assert!(matches!(apply(&mut db, 5, vec![explicit]), Evidence::Applied { .. }));
     assert_eq!(held_count(&db), Answer::Count(2));
-    apply(&mut db, 6, vec![Mutation::Erase(EraseUnits { units: [old.to_unit()].into(), permit: [2; 32], hold: None })]);
+    apply(&mut db, 6, vec![Mutation::Erase(EraseUnits { units: [old.to_unit()].into(), permit: [2; 32], hold: None, requested_at: None })]);
     assert_eq!(held_count(&db), Answer::Count(0));
     db.restore(original, Timestamp(7)).unwrap();
     assert_eq!(db.state.generation_floors.get(&old.protection), GenerationFloor::AtLeast(7));
@@ -2302,6 +2308,7 @@ fn a_held_copy_survives_the_subject_erase_that_creates_it_and_disappears_on_hold
     apply(&mut db, 3, vec![Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [1; 32],
         hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
+        requested_at: None,
     })]);
     assert_eq!(held_count(&db), Answer::Count(1));
     let mut child = db.fork([2; 16], db.head, [8; 32], ForkShare::Branch(None)).unwrap();
@@ -2309,6 +2316,7 @@ fn a_held_copy_survives_the_subject_erase_that_creates_it_and_disappears_on_hold
     assert_eq!(held_count(&db), Answer::Count(1));
     apply(&mut db, 5, vec![Mutation::Erase(EraseUnits {
         units: [rtdb_typed::erase::hold_unit(b"legal")].into(), permit: [2; 32], hold: None,
+        requested_at: None,
     })]);
     assert_eq!(held_count(&db), Answer::Count(0));
     assert_eq!(held_count(&child), Answer::Count(0));
@@ -2331,6 +2339,7 @@ fn a_copy_outlasts_a_plain_erase_until_its_lift_and_no_copy_outlasts_an_erase_of
     let erase = |units: Vec<Vec<u8>>, permit, hold: Option<&[u8]>| Mutation::Erase(EraseUnits {
         units: units.into_iter().collect(), permit: [permit; 32],
         hold: hold.map(|id| Hold { id: id.to_vec(), at: HoldAt::Source }),
+        requested_at: None,
     });
     let ada = || erase(vec![b"unit/ada".to_vec()], 1, Some(b"legal"));
     let leaves = || erase(vec![b"unit/bob".to_vec()], 2, None);
@@ -2374,7 +2383,7 @@ fn a_generation_erase_keeps_the_exact_source_images_only_for_the_receiving_hold(
         Mutation::Put { table, row }
     };
     let hold = |id: &[u8]| Some(Hold { id: id.to_vec(), at: HoldAt::Source });
-    let erase = |unit, hold| Mutation::Erase(EraseUnits { units: [unit].into(), permit: [1; 32], hold });
+    let erase = |unit, hold| Mutation::Erase(EraseUnits { units: [unit].into(), permit: [1; 32], hold, requested_at: None });
     let scope = |label: &[u8]| ReaderScope::scoped(LabelScope { read: [label.to_vec()].into(), ..Default::default() });
 
     apply(&mut db, 1, vec![definition()]);
@@ -3515,6 +3524,7 @@ fn report_work_counts_distinct_admitted_place_set_roots_without_matching_rows() 
 
     apply(&mut root, 4, vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32], hold: None,
+        requested_at: None,
     })]);
     let masked = read(&scope);
     assert_eq!(masked.answers[0].answer, Answer::Count(1));
@@ -3659,6 +3669,7 @@ fn a_held_answer_lapses_only_when_erasure_reaches_its_admitted_units() {
     let guard = read.recorded_answers.into_iter().next().flatten().unwrap().guard();
     let erase = |unit: &[u8]| Mutation::Erase(EraseUnits {
         units: BTreeSet::from([unit.to_vec()]), permit: [1; 32], hold: None,
+        requested_at: None,
     });
     let submit = |db: &mut MemoryDatabase, time: u8| {
         let request = Submit {
@@ -4552,7 +4563,7 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
     let erase = Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(4),
         guards: Vec::new(), alternative: None, within: None,
-        ops: vec![Mutation::Erase(EraseUnits { units: [b"unit/right".to_vec()].into(), permit: [1; 32], hold: None })],
+        ops: vec![Mutation::Erase(EraseUnits { units: [b"unit/right".to_vec()].into(), permit: [1; 32], hold: None, requested_at: None })],
     };
     assert!(matches!(db.submit_ordered_with_erasure(
         &erase, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(4), &reservation::Order { attempt: None }, Some(90), None,
@@ -5782,6 +5793,7 @@ fn held_count_redemption_binds_scope_recipe_and_only_committed_occurrences() {
 
     let erase = |unit: &[u8]| Mutation::Erase(EraseUnits {
         units: [unit.to_vec()].into(), permit: [1; 32], hold: None,
+        requested_at: None,
     });
     apply(&mut db, 3, vec![erase(b"unit/secret")]);
     assert!(read(&db, query.clone(), at, &scope).is_ok());
@@ -6317,7 +6329,7 @@ fn a_closed_interval_retraction_returns_neither_its_slice_nor_a_later_change_s_a
     };
     let slices = |db: &MemoryDatabase| [5, 8, 11, 12].map(|at| rows(db, at));
     assert_eq!(slices(&db), [1, 0, 0, 1]);
-    let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [9; 32], hold: None });
+    let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [9; 32], hold: None, requested_at: None });
     let markers = |db: &MemoryDatabase, after| {
         let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full };
         let Changes::Page { groups, .. } = db.changes(
@@ -6417,7 +6429,7 @@ fn a_custody_duty_fires_and_completes_after_its_source_closes_and_its_payload_er
             assert_eq!(custody.fired_deadlines(range(), None, 1).unwrap()[0].slot.armed.event_id, event_id);
         }
         let Evidence::Applied { erasures, .. } = apply(&mut family, if fire_before_erase { 6 } else { 4 }, vec![
-            Mutation::Erase(EraseUnits { units: [unit].into(), permit: [1; 32], hold: None }),
+            Mutation::Erase(EraseUnits { units: [unit].into(), permit: [1; 32], hold: None, requested_at: None }),
         ]) else { panic!("expected an applied family erase"); };
         assert_eq!(erasures.len(), 1);
         let after = read(&custody, Some(enrolled));
@@ -6947,6 +6959,7 @@ fn a_masked_prior_cannot_prove_a_projected_insertion_even_after_purge() {
     assert_eq!(groups[0].events[0].change.before.len(), 1);
     apply(&mut db, 4, vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32], hold: None,
+        requested_at: None,
     })]);
     let missing = Kind::NotFound(rtdb_value::error::NotFoundKind::IncompleteHistory);
     assert!(read(&db).unwrap_err().is(&missing));
@@ -6986,7 +6999,7 @@ fn a_removal_over_a_masked_and_a_readable_slice_names_its_row_to_the_reader_of_t
             (event.change.action.clone(), event.change.id.clone(), bodies)
         })).collect::<Vec<_>>()
     };
-    let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [9; 32], hold: None });
+    let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [9; 32], hold: None, requested_at: None });
 
     apply(&mut db, 5, vec![erase(b"unit/erase")]);
     for purged in [false, true] {
@@ -7041,7 +7054,7 @@ fn an_embedded_erase_puts_every_surviving_slice_of_a_row_again() {
             assert_eq!(held, rows.len(), "the follower and the read disagree at {at}");
         }
     };
-    apply(&mut db, 5, vec![Mutation::Erase(EraseUnits { units: [b"unit/erase".to_vec()].into(), permit: [9; 32], hold: None })]);
+    apply(&mut db, 5, vec![Mutation::Erase(EraseUnits { units: [b"unit/erase".to_vec()].into(), permit: [9; 32], hold: None, requested_at: None })]);
     check(&db, 4);
     let birth = fork.cut().basis.position();
     fork.purge(Timestamp(6)).unwrap();
@@ -7096,6 +7109,7 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
 
     apply(&mut root, 5, vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32], hold: None,
+        requested_at: None,
     })]);
     assert!(read(&db, &scoped).is_empty());
     let masked = read(&db, &ReaderScope::Unrestricted);
@@ -7636,6 +7650,7 @@ fn memory_changes_resume_inside_a_commit_after_erasure() {
 
     apply(&mut db, 3, vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32], hold: None,
+        requested_at: None,
     })]);
     let Changes::Page { groups, .. } = db.changes(start, Some(2), one, &selection, &scope).unwrap()
         else { panic!("redacted first event") };
@@ -7975,6 +7990,7 @@ fn memory_fork_can_erase_after_its_last_open_ancestor_ends() {
 
     let erase = Mutation::Erase(EraseUnits {
         units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32], hold: None,
+        requested_at: None,
     });
     let request = Submit {
         fence_lineage: None, blinding: None,
@@ -8016,6 +8032,7 @@ fn memory_linked_purge_publishes_one_ordered_invalidation() {
 
     apply(&mut root, 4, vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32], hold: None,
+        requested_at: None,
     })]);
     let before = fork.cut();
     assert_eq!(fork.witness_changes(&witness, &scope, Timestamp(4)).unwrap(), None);
@@ -8052,6 +8069,7 @@ fn memory_purge_waits_for_each_fork_and_removes_retained_change_images() {
     apply(&mut root, 3, vec![put(1, "new fox", b"unit/other")]);
     let Evidence::Applied { erasures, .. } = apply(&mut root, 4, vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32], hold: None,
+        requested_at: None,
     })]) else { panic!("applied erase") };
 
     let id = &erasures[0];
@@ -8079,6 +8097,35 @@ fn memory_purge_waits_for_each_fork_and_removes_retained_change_images() {
 }
 
 #[test]
+fn an_erasure_asked_for_before_its_commit_is_due_from_then_and_one_asked_for_later_is_refused() {
+    use rtdb_typed::purge::ErasureState;
+
+    const MONTH: i64 = 30 * 24 * 60 * 60 * 1_000_000;
+    let erase = |requested| Mutation::Erase(EraseUnits {
+        units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32], hold: None, requested_at: Some(Timestamp(requested)),
+    });
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let before = db.cut();
+    let foreseen = Submit {
+        fence_lineage: None, blinding: None,
+        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
+        guards: Vec::new(), alternative: None, within: None, ops: vec![erase(3)],
+    };
+    assert_eq!(db.submit(&foreseen, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(2)), Err(Refusal::InvalidMutation { mutation: 0 }));
+    assert_eq!(db.cut(), before, "nothing is erased");
+
+    // The earliest request of the batch counts, and a deadline that has passed is stated as it is.
+    let asked = -MONTH - 5;
+    let Evidence::Applied { erasures, .. } = apply(&mut db, 4, vec![erase(4), erase(asked)]) else { panic!("applied erase") };
+    for id in &erasures {
+        let ErasureState::Purged { erased, requested_at, observed, erase_by, .. } = db.erase_status(id).unwrap() else { panic!("purged") };
+        assert_eq!((requested_at, erased.system_time, erase_by), (Some(Timestamp(asked)), Timestamp(4), Timestamp(-5)));
+        assert!(observed > erase_by, "the receipt shows that the erase was late");
+    }
+}
+
+#[test]
 fn memory_erase_removes_ranked_hits_and_corpus_statistics_at_its_cut() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -8086,6 +8133,7 @@ fn memory_erase_removes_ranked_hits_and_corpus_statistics_at_its_cut() {
     let before = hits(&db, None);
     let Evidence::Applied { erasures, .. } = apply(&mut db, 3, vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([b"unit/removed".to_vec()]), permit: [9; 32], hold: None,
+        requested_at: None,
     })]) else { panic!("applied erase") };
     let rtdb_typed::purge::ErasureState::Purged { erased, .. } = db.erase_status(&erasures[0]).unwrap()
         else { panic!("purged erase") };
@@ -8877,7 +8925,7 @@ fn live_min_wakes_for_ties_but_skips_larger_values_and_their_expiry() {
     for interest in [&inline, &held] {
         assert_eq!(db.witness_changes(interest, &scope, Timestamp(7)).unwrap(), Some(db.cut().basis.version()));
     }
-    let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [9; 32], hold: None });
+    let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [9; 32], hold: None, requested_at: None });
     apply(&mut db, 8, vec![erase(b"unit/upper")]);
     assert!(open(&db).is_ok());
     apply(&mut db, 9, vec![erase(b"unit/minimum")]);
@@ -9052,6 +9100,7 @@ fn inherited_grouped_carries_use_the_ancestor_clock_and_survive_purge() {
     let captured = member.head;
     apply(&mut root, 8, vec![Mutation::Erase(EraseUnits {
         units: [b"unit/unit".to_vec()].into(), permit: [8; 32], hold: None,
+        requested_at: None,
     })]);
 
     let queries = ["live", "expiry", "both"].map(|index| Query {
@@ -9112,6 +9161,7 @@ fn an_inherited_mask_does_not_repeat_a_group_already_transferred_by_a_sweep() {
     member.submit(&sweep, SWEEP_PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(12)).unwrap();
     apply(&mut root, 8, vec![Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [8; 32], hold: None,
+        requested_at: None,
     })]);
     let query = Query {
         shape: Shape::Total { index: "events".into(), group: vec![Value::Utf8("x".into())], frame: None },
@@ -9144,7 +9194,7 @@ fn grouped_live_erase_keeps_the_uncovered_group_and_sum_once() {
     };
     apply(&mut db, 2, vec![row(1, "a", -10, b"unit/secret"), row(2, "b", 50, b"unit/other")]);
     apply(&mut db, 3, vec![row(1, "a", -3, b"unit/secret")]);
-    let erase = Mutation::Erase(EraseUnits { units: [b"unit/secret".to_vec()].into(), permit: [8; 32], hold: None });
+    let erase = Mutation::Erase(EraseUnits { units: [b"unit/secret".to_vec()].into(), permit: [8; 32], hold: None, requested_at: None });
     assert!(matches!(apply(&mut db, 4, vec![erase.clone()]), Evidence::Applied { .. }));
     apply(&mut db, 5, vec![erase]);
     let queries = ["a", "b"].map(|group| Query {
@@ -11148,6 +11198,7 @@ fn series_hold_distinguishes_retained_edits_and_fork_writers_but_counts_inherite
     apply(&mut parent, 6, vec![Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [1; 32],
         hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
+        requested_at: None,
     })]);
     // Four originals, one per writer and one undone but still retained.
     assert_eq!(held_count(&parent), Answer::Count(7));
