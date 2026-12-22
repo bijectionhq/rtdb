@@ -1927,7 +1927,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   `an_exact_retry_below_a_raised_floor_is_refused_alike_before_and_after_its_frame_is_dropped` and
   `a_write_whose_receipt_outlived_its_cut_names_that_cut`, and regeneration of the committed descriptor of `rust/proto/data` (comments only).
 - refactor(cell): refuse a quarantine held seal that ends before the withdrawn writer's sent batch, and state RTDB's side of Logkeeper's successor-cut contract.
-  `Seats::quarantined` now decodes `evidence.sent` and refuses (QUARANTINE_OUTSIDE_BOUND) unless `reaches_acknowledged(held.last, sent.previous_last)`; unbuilt. Owes `cargo test --locked -p rtdb-cell` (a quarantine fixture with a valid sent seal), Lean `RTDB.System.SuccessorCut` against Logkeeper 94e39d04, and a Verus carving of `reaches_acknowledged` with a link to `reachesAcknowledged`.
+  `Seats::quarantined` now decodes `evidence.sent` and refuses (QUARANTINE_OUTSIDE_BOUND) unless `reaches_acknowledged(held.last, sent.previous_last)`; unbuilt. Owes `cargo test --locked -p rtdb-cell` (a quarantine fixture with a valid sent seal), Lean `RTDB.System.SuccessorCut` against Logkeeper 2edb7c2, and a Verus carving of `reaches_acknowledged` with a link to `reachesAcknowledged`.
 
 
 - refactor(writer): only a child's own disposal removes its last tombstone; `release_forks` no longer deletes it too.
@@ -1936,7 +1936,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - proof(writer): state the succession tokens and the receipt check in Lean.
   `System/Multi/SuccessionTokens.lean`, `SeatRecovery.prefix_iff` and the `kept_token` and `serving_token` link theorems were not elaborated.
   Owes the Lean build of `RTDB.System.Multi.SuccessionTokens` and `link/run.py --area writer_recovery`.
-  No root file imports the module yet.
 
   A passing test does not show that the resolver reads every visible slice of a bounded row, or the read rounds of a deep timeline.
 
