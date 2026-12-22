@@ -548,15 +548,24 @@ impl ErasureView<'_> {
 
     /// Refuses to report the erase at `position` of this database's own log while its masking mark may still be owed: a
     /// caller that learns of the erase would find its rows in a descendant. The refusal is the one of a key still being
-    /// decided. A writer finishes the erase first, and any other reader waits for one that does.
+    /// decided, and always says that the write may have applied: this erase did. A writer finishes the erase first. Any
+    /// other reader answers this until a writer is seated, or until the segment is sealed or the database ended.
+    /// Without masking marks a descendant takes every entry it lists, so the erase is told once its entry is stored.
     /// An erase at or below the image this state was opened from is not asked: a root is published only over marked ones.
     pub(super) async fn require_told(&self, position: u64) -> Result<()> {
         let options = &self.database.options;
-        let Some(marks) = options.masking_marks.as_ref() else { return Ok(()) };
         let Some(owed) = self.database.require_prefix()?.transactions.owed_notice().map(|owed| owed.at().0) else { return Ok(()) };
-        let mark = marks.read(options.database).await?.erase;
-        if !rtdb_erase_ledger::masking_mark::decision::may_tell(mark, Some(owed), position) {
-            return Err(crate::speculation::pending_error());
+        let told = async {
+            use rtdb_erase_ledger::{erase_ledger::written_entry, retirement};
+
+            if let Some(marks) = options.masking_marks.as_ref() { return Ok(marks.read(options.database).await?.erase); }
+            let (store, domain) = (self.database.store.as_ref(), options.domain.as_str());
+            let retired = retirement::frontier(store, domain, options.database).await?.is_some_and(|record| owed <= record.through);
+            let stored = retired || written_entry(store, domain, options.database, owed).await?.is_some();
+            Ok::<_, Anomaly>(stored.then_some(owed))
+        }.await.map_err(Anomaly::with_prior_use_unknown)?;
+        if !rtdb_erase_ledger::masking_mark::decision::may_tell(told, Some(owed), position) {
+            return Err(crate::speculation::pending_error().with_prior_use_unknown());
         }
         Ok(())
     }

@@ -2503,7 +2503,9 @@ async fn a_status_reports_an_erase_only_once_its_mark_is_raised() {
     cell.marks.failing.store(false, Ordering::SeqCst);
 
     let mut reader = cell.reader(DATABASE).await;
-    assert_eq!(reader.writes().tx_status(&request.key).await.unwrap_err().code, crate::errors::TRANSACTION_PENDING);
+    let pending = reader.writes().tx_status(&request.key).await.unwrap_err();
+    assert_eq!(pending.code, crate::errors::TRANSACTION_PENDING);
+    assert!(pending.prior_use_unknown(), "the erase committed, so no refusal may say that it did not");
     assert!(marks.read(DATABASE).await.unwrap().erase < Some(position));
 
     assert_eq!(writer.writes().tx_status(&request.key).await.unwrap().basis.position(), position);

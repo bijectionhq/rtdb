@@ -349,6 +349,8 @@ rule LedgerEntryCreateOnly {
 -- The ordered erase closes units locally at commit, including when it reaches no versions.
 -- It owes an issuer ledger entry and masking mark before acknowledgement.
 -- A TxStatus or a recorded receipt that names the erase is such an acknowledgement: a seated writer finishes the entry and the mark first, and a reader answers that the transaction is pending until the mark is raised.
+-- That answer always says that the write may have applied, and it ends when a writer is seated, the segment is sealed or the database ends.
+-- Without masking marks a descendant takes every entry it lists, so the status waits for the entry instead.
 -- The mark moves to an erase only once it reached the erase before it in the log, so every erase through the mark has its entry.
 -- A reader takes the entries through the mark and no other, and refuses a ledger that does not list the entry at the mark.
 -- The mark is opened at no position before the ledger's first entry. A ledger with entries and no mark is refused, never read as having erased nothing.

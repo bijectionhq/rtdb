@@ -1531,8 +1531,8 @@ impl WriterCore {
                     })).await?;
                 }
                 if receipt.erasure.is_some() {
-                    self.erasure_work().finish_owed_erasure().await?;
-                    self.erasure().require_acknowledgeable(receipt.basis.position()).await?;
+                    self.erasure_work().finish_owed_erasure().await.map_err(Anomaly::with_prior_use_unknown)?;
+                    self.erasure().require_acknowledgeable(receipt.basis.position()).await.map_err(Anomaly::with_prior_use_unknown)?;
                 }
                 return Ok(SerialReceipt { receipt, new_position: None });
             }
