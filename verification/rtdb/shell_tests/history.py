@@ -2235,9 +2235,10 @@ class HistoryShellTests(ShellCase):
             "                Ok(Some((_, OpenedBody::Sections(sections), _)))\n"
             "                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => return Ok(()),\n"
             "                Ok(Some(_)) => {}\n"
-            "                Err(error) if error.category() == AnomalyCategory::Unavailable\n"
-            "                    || error.code == rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED => return Err(error),\n"
-            "                Err(_) => {}\n"
+            "                // The record disagrees with what its header signed, so it is no restore marker.\n"
+            "                Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => {}\n"
+            "                // Any other error leaves open whether the record is a marker, whose key stays.\n"
+            "                Err(error) => return Err(error),\n"
             "            }\n"
             "        }"
         )
@@ -2251,6 +2252,7 @@ class HistoryShellTests(ShellCase):
                     "                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => return Ok(()),",
                     "Ok(Some(_)) => return Ok(()),",
                 ),
+                decoded_check.replace("Err(error) => return Err(error),", "Err(_) => {}"),
             ),
         )
         self.check_rejected_replacements(

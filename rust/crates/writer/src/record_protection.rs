@@ -9,7 +9,7 @@ use rtdb_tx::log_entry::OpenedBody;
 use rtdb_lineage::lineage_secrets;
 use rtdb_unit_store::record_payload::{RecordKeys, RecordPayload};
 use rtdb_log::segment_log::commitment::{OpeningPurpose, RecordProtection, SealHeader};
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_history::frame_header::{FrameAddress, FrameHeader, FrameOpening, RestoredRecordOpening}};
+use {rtdb_value::error::{Anomaly, FaultKind, Kind, Result}, rtdb_history::frame_header::{FrameAddress, FrameHeader, FrameOpening, RestoredRecordOpening}};
 
 /// Passive: the log record keys of every database of a storage domain, each under the fork family its founder was
 /// born into, read from the domain's unconfined objects.
@@ -172,9 +172,10 @@ impl RecordProtection for LogRecordProtection {
                 Ok(Some((_, OpenedBody::Sections(sections), _)))
                     if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => return Ok(()),
                 Ok(Some(_)) => {}
-                Err(error) if error.category() == AnomalyCategory::Unavailable
-                    || error.code == rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED => return Err(error),
-                Err(_) => {}
+                // The record disagrees with what its header signed, so it is no restore marker.
+                Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => {}
+                // Any other error leaves open whether the record is a marker, whose key stays.
+                Err(error) => return Err(error),
             }
         }
         self.keys.puncture(address, sealed).await

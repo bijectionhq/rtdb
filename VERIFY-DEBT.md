@@ -3324,3 +3324,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the Lean build of `RTDB.Read.WholeAggregate` (`together_iff_form`, `group_is_together`, `a_finished_grouping`) and the tests of `rtdb-typed` (new: `a_group_of_pages_is_a_group_of_sql`) and `rtdb-database`.
 - fix(cell): the expiry of a prepared fork settles in the pool that the fork left. Nothing was compiled or run.
   Owes the build and tests of `rtdb-cell`, first `a_fork_that_left_its_reservation_pool_settles_its_expiry_there`.
+- fix(writer): the key of a restore marker is not destroyed after an error that leaves open what the record is. Nothing was compiled or run.
+  Owes the build and tests of `rtdb-writer` and shell `frame-commitment` with its mutants.
+  Open: no test injects a failure between the two opens of one puncture.
