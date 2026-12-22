@@ -96,12 +96,24 @@ def rust_function_at(source, line):
 
 
 def verus_errors(output, directory):
-    diagnostics = re.findall(r"^error: (.+)\n\s*--> (.+?):(\d+):\d+", output, re.M)
-    return sorted({
-        (str((directory / file).resolve().relative_to(directory.resolve())),
-         rust_function_at(directory / file, int(line)), category)
-        for category, file, line in diagnostics
-    })
+    diagnostics = set()
+    for block in re.split(r"(?=^error: )", output, flags=re.M):
+        location = re.match(r"error: (.+)\n\s*--> (.+?):(\d+):\d+", block)
+        if location is None:
+            continue
+        category, file, line = location.groups()
+        # A standard trait's postcondition lives in vstd. The local
+        # implementation is the secondary span on this same diagnostic.
+        if (category == "postcondition not satisfied" and file.startswith("std_specs/")
+                and not (directory / file).exists()):
+            bodies = re.findall(r"^\s*::: (.+?):(\d+):\d+", block, re.M)
+            if len(bodies) != 1 or "at the end of the function body" not in block:
+                raise ValueError(f"No unique implementation for {file}:{line}")
+            (file, line), = bodies
+        source = (directory / file).resolve()
+        name = str(source.relative_to(directory.resolve()))
+        diagnostics.add((name, rust_function_at(source, int(line)), category))
+    return sorted(diagnostics)
 
 
 def verus_paths(manifest):
@@ -323,6 +335,21 @@ def verus_coverage_selftest():
             with self.assertRaisesRegex(ValueError, "required functions lack solver evidence: .*proof::laws::required"):
                 self.verify_area(manifest, [{**named, "success": True, "mode:": "spec"}])
             self.assertIn("--time-expanded", self.verify_area(manifest, [unrelated, {**named, "success": True}]))
+
+        def test_trait_postcondition_requires_one_local_body_in_the_same_diagnostic(self):
+            with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:
+                root = Path(temp)
+                (root / "step.rs").write_text("fn earlier() {}\nfn cmp() {}\n")
+                contract = "error: postcondition not satisfied\n  --> std_specs/cmp.rs:130:12\n"
+                body = "  ::: step.rs:2:9\n  |___- at the end of the function body\n"
+                later = "error: assertion failed\n  --> step.rs:1:4\n"
+                self.assertEqual(verus_errors(contract + body + later, root), [
+                    ("step.rs", "cmp", "postcondition not satisfied"),
+                    ("step.rs", "earlier", "assertion failed"),
+                ])
+                for ambiguous in (contract + later + body, contract + body + body):
+                    with self.assertRaisesRegex(ValueError, "No unique implementation"):
+                        verus_errors(ambiguous, root)
 
         def test_a_contract_diagnostic_names_its_const_function(self):
             with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:

@@ -1543,3 +1543,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
   Verus uses the pinned Logkeeper checkpoint with its unused feed key and writer node represented opaquely.
   Authenticating and reading the exact object, recovering its catalog, retaining its bytes and delivering the register edit still need caller proofs.
+- fix(verification): attribute standard trait postconditions to the unique local implementation.
+  The runner's unit self-test for missing and ambiguous Verus spans remains unexecuted.
+  Native comparison mutations exercised the positive attribution path.
