@@ -4,6 +4,7 @@ use logkeeper_contract::{
 };
 use rtdb_value::lapse::WitnessedLower;
 
+mod carried_marks;
 mod witness_step;
 
 /// The writer's latest keeper witness state, keeping live online append
@@ -161,11 +162,15 @@ struct Unfolded {
     faulty: usize,
     /// Minimum policy floor already applied to `folded`.
     policy_floor: ClockBounds,
-    /// Exact log positions where entries carrying this witness were sealed.
-    carried_at: std::collections::BTreeSet<Lsn>,
+    /// Exact log positions where entries carrying this witness were sealed, each once.
+    carried_at: Vec<u64>,
 }
 
 impl Unfolded {
+    fn carry(&mut self, at: Lsn) {
+        if !self.carried_at.contains(&at.0) { self.carried_at.push(at.0); }
+    }
+
     /// Returns `folded` strengthened under `self.policy_floor ∪ required_floor` if a stricter
     /// clock policy installed before sealing; never shrinks `self.policy_floor`.
     fn folded_under(&self, required_floor: ClockBounds) -> FoldedWitness {
@@ -225,17 +230,14 @@ impl WitnessedTime {
             stamps,
             faulty,
             policy_floor,
-            carried_at: std::collections::BTreeSet::new(),
+            carried_at: Vec::new(),
         });
     }
 
     /// The verified entries at `from..=through` committed: the witnesses carried by any entry in that range are folded.
     pub fn committed(&self, from: Lsn, through: Lsn) {
-        if from > through {
-            return;
-        }
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        state.unfolded.retain(|unfolded| unfolded.carried_at.range(from..=through).next().is_none());
+        state.unfolded.retain(|unfolded| !carried_marks::covers(&unfolded.carried_at, from.0, through.0));
     }
 
     /// Clears `at` as a carrying position when a frame sealed at `at` does not fold pending witnesses
@@ -243,7 +245,7 @@ impl WitnessedTime {
     pub fn uncarry(&self, at: Lsn) {
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for unfolded in &mut state.unfolded {
-            unfolded.carried_at.remove(&at);
+            unfolded.carried_at.retain(|&mark| mark != at.0);
         }
     }
 
@@ -252,7 +254,7 @@ impl WitnessedTime {
     pub fn discard_carried_above(&self, head: Lsn) {
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for unfolded in &mut state.unfolded {
-            unfolded.carried_at.retain(|&at| at <= head);
+            unfolded.carried_at.retain(|&mark| mark <= head.0);
         }
     }
 
@@ -327,7 +329,7 @@ impl WitnessedTime {
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for unfolded in &mut state.unfolded {
             if throughs.contains(&unfolded.folded.through) {
-                unfolded.carried_at.insert(at);
+                unfolded.carry(at);
             }
         }
     }
@@ -335,7 +337,7 @@ impl WitnessedTime {
     fn carry_unfolded<T>(&self, at: Lsn, carry: impl Fn(&Unfolded) -> T) -> Vec<T> {
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         state.unfolded.iter_mut().map(|unfolded| {
-            unfolded.carried_at.insert(at);
+            unfolded.carry(at);
             carry(unfolded)
         }).collect()
     }

@@ -1,0 +1,51 @@
+{
+  "summary": "Whether a commit folded a pending keeper witness. It did when an entry that carries the witness was sealed at one of the committed positions. A witness that no entry carries stays pending, and an empty range folds none. Link area carried_marks proves the rule equal to Lean RTDB.Writer.FoldedCount.covers.",
+  "caller_sources": [
+    "rust/crates/log/src/signed_time.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::carried_marks::covers": "rust/crates/log/src/signed_time/carried_marks.rs",
+    "proof::laws::an_uncarried_witness_stays": "verification/verus/carried_marks/laws.rs",
+    "proof::laws::the_carrying_entry_folds": "verification/verus/carried_marks/laws.rs",
+    "proof::laws::an_empty_range_folds_nothing": "verification/verus/carried_marks/laws.rs"
+  },
+  "controls": {
+    "a_mark_at_the_end_is_missed": {
+      "defect": "The commit of the last entry of a range leaves the witness it carries pending, so the next entry folds it again.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/carried_marks.rs",
+          "find": "if first <= marks[n] && marks[n] <= last { return true; }",
+          "replace": "if first <= marks[n] && marks[n] < last { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/carried_marks.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_mark_counts": {
+      "defect": "A mark above the committed range drops a witness that no committed entry carries.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/carried_marks.rs",
+          "find": "if first <= marks[n] && marks[n] <= last { return true; }",
+          "replace": "if first <= marks[n] { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/carried_marks.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

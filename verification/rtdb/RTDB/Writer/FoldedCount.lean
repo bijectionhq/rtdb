@@ -14,6 +14,8 @@ pending list, `WitnessedTime` (rust/crates/log/src/signed_time.rs):
 * `discard head`: a refused or withdrawn preparation drops marks above `head` and keeps every witness
   (`discard_carried_above`).
 
+The link area `carried_marks` binds `covers` to `signed_time/carried_marks.rs`.
+
 A new seat starts with an empty list (rust/crates/writer/src/pipeline/seat.rs). An unknown append adds nothing here,
 since only a verified acknowledgement does; recovery's `settle_recovered` only removes witnesses.
 
