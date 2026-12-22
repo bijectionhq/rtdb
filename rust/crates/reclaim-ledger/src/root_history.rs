@@ -1,8 +1,6 @@
 //! Passive fold of committed root observations. A certified replay image without a
 //! publication is only a basis. Neither listing it nor staging its upload covers it.
 
-use std::collections::BTreeSet;
-
 use crate::collection::{Coverage, CoveredRoot, RegisteredRoot};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -19,19 +17,6 @@ impl RootCheckpoint {
 }
 
 impl RootHistory {
-    /// The register can interleave its own unsorted winners with the
-    /// projected hot history. Keep its first answer at each required cut.
-    pub(crate) fn retained<'a>(
-        records: impl Iterator<Item = &'a CoveredRoot> + Clone, required: &BTreeSet<u64>,
-    ) -> Vec<CoveredRoot> {
-        let latest = records.clone().map(|record| record.root.0).max();
-        let mut selected = BTreeSet::new();
-        records.filter(|record| {
-            let at = record.root.0;
-            (Some(at) == latest || required.contains(&at)) && selected.insert(at)
-        }).copied().collect()
-    }
-
     pub fn imported_birth(catalog: [u8; 32]) -> Self {
         Self {
             publications: Vec::new(),
@@ -78,6 +63,7 @@ fn malformed() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     #[test]
     fn a_frozen_seal_requires_an_object_and_a_successor_position() {
@@ -107,7 +93,11 @@ mod tests {
                     matches!(record.evidence, Coverage::Log { covered, .. } if covered <= through)
                 });
                 let checkpoint = history.checkpoint(through, &required);
-                assert_eq!(checkpoint.covered, RootHistory::retained(full, &required));
+                let latest = full.clone().map(|record| record.root.0).max();
+                let expected = full.filter(|record| {
+                    Some(record.root.0) == latest || required.contains(&record.root.0)
+                }).copied().collect::<Vec<_>>();
+                assert_eq!(checkpoint.covered, expected);
                 let resumed = checkpoint.resume(through).unwrap();
                 assert_eq!(resumed.checkpoint(through, &required), checkpoint);
                 for keep in [BTreeSet::new(), BTreeSet::from([1]), BTreeSet::from([4, 7])] {

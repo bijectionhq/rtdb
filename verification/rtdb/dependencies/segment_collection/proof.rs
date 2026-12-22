@@ -109,6 +109,9 @@ mod boundary;
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/validation.rs"]
 mod validation;
 
+#[path = "../../../../rust/crates/reclaim-ledger/src/collection/winners.rs"]
+mod winners;
+
 #[path = "../../../../rust/crates/fold-persisted/src/durable_roots/retained/selection.rs"]
 mod selection;
 
@@ -183,18 +186,26 @@ fn publication_restart(
     publication::refers_to(&restored, wanted)
 }
 
-/// The same winner list, epoch and requests after an unknown write must
-/// give the original answer and must leave every serialized field alone.
+/// A lost writer reply followed by reopening the checkpoint and applying
+/// the just-published seals must preserve the reply and all register fields.
 fn writer_retry(
-    prior: &register::RootRegister, covered: Vec<CoveredRoot>, epoch: u64,
+    prior: &register::RootRegister, checkpoint: &coverage::RootCheckpoint, through: u64, epoch: u64,
     newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
     required: &std::collections::BTreeSet<u64>,
 ) -> (out: Option<(register::RootRegister, Option<RegisteredRoot>)>)
     requires vstd::std_specs::btree::btree_set_inv(required),
     ensures
-        out.is_some() == (prior.consistent() && prior.epoch <= epoch && boundary::positioned(covered@)),
+        out.is_some() == (prior.consistent() && prior.epoch <= epoch &&
+            publication::stored(checkpoint.publication, through) && coverage::opens(checkpoint.covered@, through)),
         out matches Some((book, reply)) ==> {
-            &&& book.consistent() && book.epoch == epoch && book.covered@ == covered@
+            &&& book.consistent() && book.epoch == epoch
+            &&& winners::selects(prior.covered@, prior.epoch == epoch, checkpoint.covered@,
+                winners::demands(required@, newest, staging), book.covered@)
+            &&& forall|other: Seq<u64>| #[trigger] winners::same_positions(winners::positions(book.covered@),
+                winners::demands(required@, newest, staging), other) ==>
+                book.covered@.len() <= other.len() && (book.covered@.len() == other.len() ==>
+                    winners::positions(book.covered@).to_set() == other.to_set() && other.no_duplicates())
+            &&& reply == winners::reply(prior.covered@, prior.epoch == epoch, checkpoint.covered@, newest)
             &&& book.first_split_scan == if prior.epoch == epoch { prior.first_split_scan } else { None }
             &&& reply == match newest { Some(root) => book.occupant(root.0), None => None }
             &&& forall|r: RegisteredRoot| #[trigger] book.withheld(r) ==
@@ -204,21 +215,26 @@ fn writer_retry(
 {
     let mut payload = Ghost(0nat);
     if !prior.valid_entries(&mut payload) || !prior.permits(epoch) { return None; }
-    let input = register::RootRegister::successor(prior, epoch, covered, Vec::new());
-    if !input.valid_entries(&mut payload) { return None; }
-    let (book, reply) = prior.writer_roots(epoch, input.covered, newest, staging, required);
-    let valid = book.valid_entries(&mut payload);
-    assert(valid);
-    let again = book.covered.clone();
-    assert(again@ == book.covered@);
-    let (retry, answer) = book.writer_roots(epoch, again, newest, staging, required);
+    let history = checkpoint.open(through)?;
+    let (book, reply) = prior.for_writer(epoch, &history, newest, staging, required);
+    let recovered = registered_recovery(&book, checkpoint, through).unwrap();
+    let (retry, answer) = book.for_writer(epoch, &recovered, newest, staging, required);
     proof {
+        winners::repeat(prior.covered@, prior.epoch == epoch, history.covered@,
+            winners::demands(required@, newest, staging), &book, recovered.covered@, retry.covered@);
         assert(retry.epoch == book.epoch);
         assert(retry.first_split_scan == book.first_split_scan);
         assert(retry.covered@ == book.covered@);
         assert(retry.pending@ == book.pending@);
         if let Some(root) = newest { book.same_winner(&retry, root.0); }
         assert(answer == reply);
+        let wanted = winners::demands(required@, newest, staging);
+        assert forall|other: Seq<u64>| #[trigger] winners::same_positions(winners::positions(book.covered@),
+            wanted, other) implies book.covered@.len() <= other.len() && (book.covered@.len() == other.len() ==>
+                winners::positions(book.covered@).to_set() == other.to_set() && other.no_duplicates()) by {
+            winners::least_positions(prior.covered@, prior.epoch == epoch, history.covered@,
+                wanted, book.covered@, other);
+        }
         assert forall|r: RegisteredRoot| #[trigger] retry.withheld(r) ==
             (((prior.epoch == epoch && prior.withheld(r) && required@.contains(r.0))
                 || newest == Some(r) || staging == Some(r)) && retry.lookup(r).is_none()) by {

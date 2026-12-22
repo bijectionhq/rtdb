@@ -53,6 +53,7 @@ pub const COLLECTION_FORMAT: u8 = 1;
 mod boundary;
 mod register;
 mod validation;
+mod winners;
 pub use register::{PublishedRoot, RegisteredRoot, RootRegister};
 pub(crate) use register::{Coverage, CoveredRoot};
 
@@ -409,21 +410,6 @@ impl RootRegister {
     }
 
     pub fn pending(&self) -> &[RegisteredRoot] { &self.pending }
-
-    fn for_writer(
-        &self, epoch: u64, history: &RootHistory, newest: Option<RegisteredRoot>,
-        staging: Option<RegisteredRoot>, required: &BTreeSet<u64>,
-    ) -> (Self, Option<RegisteredRoot>) {
-        let same_epoch = self.epoch == epoch;
-        // A delayed projection cannot undo coverage observed in this epoch.
-        // On takeover only installed seals survive independently of replay.
-        let mut bases = required.clone();
-        bases.extend(newest.into_iter().chain(staging).map(|root| root.0));
-        let hot = history.projection(u64::MAX, &bases);
-        let retained = self.covered.iter().filter(|record| same_epoch || matches!(record.evidence, Coverage::Seal { .. }))
-            .chain(&hot);
-        self.writer_roots(epoch, RootHistory::retained(retained, &bases), newest, staging, required)
-    }
 
     fn validate(&self) -> Result<()> {
         if !self.valid_entries() {
@@ -3551,6 +3537,49 @@ mod tests {
         assert!(hot.covers(b));
         assert!(!hot.covers(a));
         assert_eq!(late.root_published().collect::<Vec<_>>(), [b]);
+    }
+
+    #[test]
+    fn writer_reopens_unsorted_winners_and_consumes_each_request_once() {
+        let (newest, staged, floor, tip) = ((3, [1; 32]), (7, [2; 32]), (12, [3; 32]), (16, [4; 32]));
+        let mut history = RootHistory::default();
+        for root in [newest, staged, floor, tip] {
+            history.publish(root.0 + 1, root).unwrap();
+            history.cover(root.0 + 2, root.0 + 1, root).unwrap();
+        }
+        let checkpoint = history.checkpoint(18, &BTreeSet::from([3, 7, 12]));
+        let installed = CoveredRoot { root: (3, [5; 32]), evidence: Coverage::Seal { object: [6; 32] } };
+        let earlier = CoveredRoot { root: (7, [7; 32]), evidence: Coverage::Log { publication: 9, covered: 10 } };
+        let highest = test_seal((21, [8; 32]));
+        let prior = RootRegister {
+            epoch: 2,
+            covered: vec![highest, earlier, installed],
+            pending: vec![(3, [9; 32]), newest],
+            first_split_scan: Some((20, [10; 32])),
+        };
+        prior.validate().unwrap();
+        let required = BTreeSet::from([12]);
+        for epoch in [2, 3] {
+            let (book, reply) = prior.for_writer(epoch, &history, Some(newest), Some(staged), &required);
+            assert_eq!(reply, Some(installed.root));
+            let published = book.root_published().collect::<Vec<_>>();
+            if epoch == 2 {
+                assert_eq!(published, [highest.root, earlier.root, installed.root, floor]);
+                assert_eq!(book.pending(), &[newest, staged]);
+                assert_eq!(book.first_split_scan, prior.first_split_scan);
+            } else {
+                assert_eq!(published, [highest.root, installed.root, staged, floor]);
+                assert_eq!(book.pending(), &[newest]);
+                assert_eq!(book.first_split_scan, None);
+            }
+            let bytes = book.encode(WriteId::fresh()).unwrap();
+            let (installed_book, _) = RootRegister::decode(&bytes).unwrap();
+            let mut restored = checkpoint.resume(18).unwrap();
+            installed_book.resume_seals(&mut restored);
+            assert!(restored.covers(installed.root));
+            assert!(!restored.covers(newest));
+            assert_eq!(installed_book.for_writer(epoch, &restored, Some(newest), Some(staged), &required), (book, reply));
+        }
     }
 
     #[test]

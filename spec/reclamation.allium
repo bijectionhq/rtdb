@@ -348,6 +348,10 @@ entity SegmentRetirement {
     -- A crash before projection leaves the committed observation available for replay.
     -- Select requested positions and the newest visible hot basis before joining the current register.
     -- The epoch-eligible register wins a tie, including an installed seal observed after a lost reply.
+    -- Consume each requested position at most once, first in register order and then from the ordered replay projection.
+    -- The request set includes the newest and staged cuts and the greatest eligible cut. No second set of selected cuts is needed.
+    -- Among explicit position lists answering requested presence and the greatest cut, this output has minimum length.
+    -- Another list of equal length must contain exactly the same positions, each once. Its order may differ.
     -- Each retry repeats the join on its newly observed register and keeps independently acquired physical holds.
     -- If the observation is a seal, handover and retirement select its complete object digest and also check the catalog.
     -- Recheck the retained identity and any installed object digest before sending a drop.

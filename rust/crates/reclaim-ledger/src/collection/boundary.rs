@@ -133,6 +133,23 @@ impl RootRegister {
         self.selected(at, i);
     }
 
+    pub(super) proof fn winner_record(&self, at: u64)
+        requires self.consistent(),
+        ensures self.occupant(at) == match coverage::lookup(self.covered@, at) {
+            Some(record) => Some(record.root),
+            None => None,
+        },
+    {
+        if coverage::lookup(self.covered@, at).is_some() {
+            let i = choose|i: int| coverage::holds(self.covered@, at, i);
+            self.position_of(i);
+        } else {
+            assert forall|i: int| !self.first_at(at, i) by {
+                assert(!coverage::holds(self.covered@, at, i));
+            }
+        }
+    }
+
     proof fn winner_at(&self, root: RegisteredRoot)
         requires self.consistent(),
         ensures self.lookup(root).is_some() == (self.occupant(root.0) == Some(root)),

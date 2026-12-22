@@ -1601,3 +1601,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   The `retained-trust-predecessor` and `multi-replay` shell checks and mutations remain unexecuted.
   Verus checks the typed promotion and signed-position predicates. The actor projections,
   caller-supplied write and metadata, witness handling and live-index installation remain open.
+
+- `refactor(recovery): consume register winners once and prove writer restart`.
+  Unexecuted native scenarios include `cargo test --locked -p rtdb-reclaim-ledger writer_reopens_unsorted_winners_and_consumes_each_request_once`
+  and `cargo test --locked -p rtdb-reclaim-ledger sparse_and_full_cuts_agree_across_late_coverage_and_replacement`.
+  Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots first-split-live-scan` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
+  Verus now covers the winner choice, epoch transition, seal replay and repeated register edit directly.
+  The proof starts with decoded inputs and counts explicit position entries. Serialization, tagged storage, demands from the live seat and the physical installation sequence still require refinement.
