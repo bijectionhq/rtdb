@@ -803,6 +803,9 @@ entity KeyedAttempt {
     -- A typed Submit, Publish or native Transact attempt under a retry key at its ordering owner.
     -- The key carries a horizon the folded witnessed lower bound has reached.
     horizon_reached: Boolean
+    -- The read set was fetched at the cut of the head the attempt selected.
+    -- A foreign cut is unusable row evidence even at a current head. It is not lag, which the caller settles by refreshing before it selects that head.
+    reads_at_selected_cut: Boolean
     refused_expired: Boolean
     -- Adapter retries with perpetual keys have a separate answer deadline at recorded time plus the configured retention capped by readable history.
     -- Key-only status and ordinary native retries have no such deadline.
@@ -829,7 +832,7 @@ rule ReplayRetainedReceiptBeforeFreshAdmission {
     -- Database identity, principal partition and erasure visibility still govern access to that receipt.
     -- Fresh checks are the current fence incarnation and enrollment, serving scope, authority, generation and reservation ticket admission.
     when: KeyedAttemptOrdered(attempt)
-    requires: not attempt.horizon_reached and not attempt.adapter_lapsed and attempt.retained_receipt and attempt.comparable and attempt.retained_commitment == attempt.requested_commitment
+    requires: attempt.reads_at_selected_cut and not attempt.horizon_reached and not attempt.adapter_lapsed and attempt.retained_receipt and attempt.comparable and attempt.retained_commitment == attempt.requested_commitment
     ensures:
         attempt.replayed = true
         attempt.fresh_checks_run = false
@@ -840,7 +843,8 @@ rule ReplayRetainedReceiptBeforeFreshAdmission {
 invariant ReplayRequiresTheRetainedCommitment {
     for attempt in KeyedAttempt:
         attempt.replayed implies
-            attempt.retained_receipt and attempt.comparable
+            attempt.reads_at_selected_cut
+            and attempt.retained_receipt and attempt.comparable
             and not attempt.horizon_reached and not attempt.adapter_lapsed
             and attempt.retained_commitment != null
             and attempt.retained_commitment == attempt.requested_commitment
@@ -882,7 +886,7 @@ invariant OccupiedOrLapsedNeverOrdersAgain {
 
 rule RefuseLapsedAdapterBeforeComparison {
     when: KeyedAttemptOrdered(attempt)
-    requires: not attempt.horizon_reached and attempt.adapter_lapsed
+    requires: attempt.reads_at_selected_cut and not attempt.horizon_reached and attempt.adapter_lapsed
     ensures:
         attempt.refused_expired = true
         attempt.replayed = false
@@ -894,6 +898,8 @@ rule RefuseLapsedAdapterBeforeComparison {
 -- Otherwise a completed point read at the selected cut distinguishes an empty history from an unread key.
 -- A later restore covering the decision or erase covering its dependencies suppresses comparison while preserving position and time.
 -- Repeated mutation bytes at another slot preserve both ordered occurrences.
+-- The folded floor never falls, so a bounded key expired at a head behind the log is expired at every later head.
+-- A detected lag still answers behind, and a miss at a head that cannot detect its lag is never absence.
 rule RefuseExpiredKeyBeforeReadingItsReceipt {
     when: KeyedAttemptOrdered(attempt)
     requires: attempt.horizon_reached
@@ -908,6 +914,12 @@ invariant AnExpiredKeyDecidesNothing {
     -- The refusal does not depend on retained_receipt, so reclaiming the row changes no answer.
     for attempt in KeyedAttempt:
         attempt.horizon_reached implies (attempt.refused_expired and not attempt.replayed and not attempt.position_assigned)
+}
+
+invariant AForeignCutSettlesOnlyExpiry {
+    for attempt in KeyedAttempt:
+        (not attempt.reads_at_selected_cut and not attempt.horizon_reached) implies
+            (not attempt.refused_expired and not attempt.replayed and not attempt.turn_spent and not attempt.position_assigned)
 }
 
 invariant AReplayedAttemptSpendsNothing {

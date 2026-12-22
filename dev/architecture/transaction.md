@@ -508,6 +508,7 @@ For a perpetual adapter ticket a later recorded time can keep an otherwise ident
 An unarmable deadline never lapses.
 After `refresh_receipts`, `read_until` starts the receipt inquiry with an empty set at the selected durable cut.
 The witnessed floor can settle bounded expiry immediately.
+`find_receipt_at` then refuses a read set fetched at another cut as `READ_SET_CUT`, which makes the row unusable and is not evidence of lag.
 Otherwise `Reads::held` requests the anchored point, and only a successful fetch inserts its key even when no visible row exists.
 Preparation uses the acknowledged floor and the ordering task checks its own durable head again.
 A fence, failed open or missing suffix gives no current absence evidence.

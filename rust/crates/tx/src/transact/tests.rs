@@ -2766,6 +2766,23 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
     }
     let missing = state.anchored_tx_status(&reads, &absent_key, None, Place::Home, wanted).err().unwrap();
     assert_eq!(missing.code, crate::errors::UNKNOWN_TRANSACTION, "non-expired absent key stays UNKNOWN_TRANSACTION");
+
+    // The horizon needs only the head. A perpetual key's lapse needs its row, which a foreign cut cannot supply.
+    assert_ne!(stale.cut(), state.cut());
+    let reached = RetryIdentity::bounded(Timestamp(1_000_000), [14; 16]).unwrap();
+    let ahead = RetryIdentity::bounded(Timestamp(1_000_001), [14; 16]).unwrap();
+    for query in [ReceiptMatch::Key, wanted] {
+        for (key, code) in [
+            (&reached, crate::errors::KEY_EXPIRED),
+            (&ahead, rtdb_fold_persisted::errors::READ_SET_CUT),
+            (&live_key, rtdb_fold_persisted::errors::READ_SET_CUT),
+            (&absent_key, rtdb_fold_persisted::errors::READ_SET_CUT),
+        ] {
+            let error = state.anchored_tx_status(&stale, key, None, Place::Home, query).err().unwrap();
+            assert_eq!(error.code, code);
+            assert!(error.prior_use_unknown());
+        }
+    }
     Ok(())
 }
 

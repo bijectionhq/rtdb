@@ -153,6 +153,10 @@ pub(super) fn find_receipt(reads: &Reads<'_>, key: &RetryIdentity, namespace: Op
 /// so a retry is `RetryUnverifiable` until its retention lapses and is never decided afresh (`spec/history.allium`
 /// `UndoneReceiptReadsAsRedacted`). A bounded key past its horizon is [`Retained::Expired`] whatever its row holds. The
 /// embedded host answers the same (`MemoryDatabase::undo_receipts`). This is every retained-receipt lookup's one read.
+///
+/// The horizon is judged from `head` alone, so it answers even over a read set fetched at another cut. Such a set only
+/// makes the row unusable ([`rtdb_fold_persisted::errors::READ_SET_CUT`]) and says nothing about how far the log has
+/// advanced: a caller settles lag first, by refreshing the head it selects (`RTDB.Core.Resolve.Retained.lookupAt_eq`).
 pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdentity, namespace: Option<[u8; 32]>) -> Result<Option<Retained<StoredReceipt>>> {
     let meta = &reads.head().meta;
     if let Some(horizon) = key.expired_horizon(meta.effective_retry_floor()) {

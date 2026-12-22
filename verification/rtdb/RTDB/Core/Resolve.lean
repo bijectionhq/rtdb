@@ -2158,6 +2158,59 @@ theorem expired_without_row (s : State A) (es : List (Event A)) (q : Query) (d :
   | nil => simp [observe, admissible, passed]
   | cons e es ih => exact ih (step s e) (reached_step s _ e passed)
 
+/-- One receipt lookup at a selected root, in the order `find_receipt_at` tests
+    it: the folded floor, then the read set's cut, then the row. `head` and
+    `cut` are arguments of the same call. Neither one says how far the log has
+    advanced, so a foreign cut is unusable row evidence and never lag. -/
+def lookupAt {C : Type} [DecidableEq C] (s : State A) (head cut : C) (held : Bool)
+    (q : Query) (duration : Nat) : Observation A :=
+  if reached s.floor q.slot.horizon then .expired else
+  if cut ≠ head then .unavailable else observe s q duration held true
+
+/-- A foreign cut and an unread row are one condition of `observe`. The caller
+    settles lag before it selects the root, as `refresh_receipts` does. -/
+theorem lookupAt_eq {C : Type} [DecidableEq C] (s : State A) (head cut : C)
+    (held current : Bool) (q : Query) (duration : Nat) :
+    (if !current then .behind else lookupAt s head cut held q duration) =
+      observe s q duration (decide (cut = head) && held) current := by
+  cases current with
+  | false => simp [observe]
+  | true =>
+    by_cases passed : reached s.floor q.slot.horizon = true
+    · simp [lookupAt, observe, passed]
+    · by_cases same : cut = head
+      · simp [lookupAt, passed, same]
+      · simp [lookupAt, observe, passed, same]
+
+/-- Expiry with lag is reachable. A root whose own floor passed the horizon
+    gives the answer of every later root, whichever read set it was handed, so
+    a reader that cannot detect its lag still answers correctly. A reader that
+    detects it answers `behind`, which later becomes this same expiry. -/
+theorem expiry_is_final {C : Type} [DecidableEq C] (s : State A) (es : List (Event A))
+    (head cut : C) (held available : Bool) (q : Query) (d : Nat)
+    (passed : reached s.floor q.slot.horizon = true) :
+    lookupAt s head cut held q d = .expired ∧
+    observe s q d available false = .behind ∧
+    observe (es.foldl step s) q d available true = .expired :=
+  ⟨by simp [lookupAt, passed], by simp [observe], (expired_without_row s es q d available passed).1⟩
+
+/-- Separating history for a live key. The same short root reports a miss while
+    the next root holds the decision, so undetected lag is never absence. A
+    foreign cut hides the decision even at the current root. -/
+theorem live_lag_is_not_absence {C : Type} [DecidableEq C] (s : State A) (tx : Tx A)
+    (head cut : C) (d : Nat) (fresh : admissible s tx.request.slot) (foreign : cut ≠ head)
+    (live : lapsed s.floor tx.request.slot tx.time d = false) :
+    lookupAt s head head true (.retry tx.request) d = .miss ∧
+    lookupAt (step s (.tx tx)) head head true (.retry tx.request) d = .original tx.pos tx.decision ∧
+    lookupAt (step s (.tx tx)) head cut true (.retry tx.request) d = .unavailable := by
+  have empty : s.rows tx.request.slot = none := by
+    have h := fresh.2
+    cases row : s.rows tx.request.slot <;> simp [row] at h ⊢
+  refine ⟨?_, ?_, ?_⟩
+  · simp [lookupAt, observe, Query.slot, fresh.1, empty]
+  · simp [lookupAt, observe, Query.slot, step, fresh, fresh.1, live, compareBody]
+  · simp [lookupAt, Query.slot, step, fresh, fresh.1, foreign]
+
 theorem key_only_after_lapse (s : State A) (tx : Tx A) (d : Nat)
     (fresh : admissible s tx.request.slot) (late : lapsed s.floor tx.request.slot tx.time d = true) :
     observe (step s (.tx tx)) (.retry tx.request) d true true = .expired ∧
