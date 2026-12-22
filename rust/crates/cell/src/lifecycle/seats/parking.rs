@@ -52,8 +52,8 @@ impl Seats {
             Ok(Rolled::Released) => return Err(not_held(db)),
             Ok(Rolled::Reseated(_)) => true,
             Ok(Rolled::Kept | Rolled::InPlace) => false,
-            // Only the versions reserved for this Park and the End are left. The roll was refused before any fence and
-            // kept its writer, which parks on the segment it has.
+            // The log has no next position, or only the head versions reserved for this Park and the End are left. A
+            // roll that kept its writer took no fence, so that writer parks on the segment it has.
             Err(error) if error.code == rtdb_log::errors::LOG_EXHAUSTED && self.held(db).is_some() => false,
             Err(error) => return Err(error),
         };
