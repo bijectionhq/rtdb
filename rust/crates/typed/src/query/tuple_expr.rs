@@ -493,7 +493,8 @@ pub fn try_compare_values(left: &Value, right: &Value) -> Result<Option<Ordering
         )));
     }
     Ok(match (left, right) {
-        (Value::Float64(left), Value::Float64(right)) => left.0.partial_cmp(&right.0),
+        // The one IEEE predicate relation (verified `scalar_order::ieee`, Lean `Relational.predicateRelation`).
+        (Value::Float64(left), Value::Float64(right)) => rtdb_value::float_order::ieee_f64(left.0, right.0),
         _ => Some(compare_values(left, right)),
     })
 }

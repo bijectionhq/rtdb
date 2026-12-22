@@ -3040,3 +3040,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes lake build of `RTDB.Query.Aggregates`, Verus `sum_total` (3 controls), link `--area sum_total` (2 controls), `cargo test -p rtdb-value -p rtdb-query-operators`.
 - verify(sql-syntax): operator precedence carved into verified `sql-syntax::precedence` (`Level`, `left`, `right`, `binds_at`); every literal binding power in `parser.rs` and `parser/query.rs` now names its level. New Lean `RTDB.Query.Precedence` (binds_right_iff, binds_left_iff, left_associative, binds_top, control). Nothing was compiled, proved or run.
   Owes lake build of `RTDB.Query.Precedence` and `RTDB.Query.All`, Verus `sql_precedence` (3 controls), link `--area sql_precedence` (2 controls), `cargo test -p rtdb-sql-syntax -p rtdb-sql`.
+- refactor(typed): `try_compare_values` orders two floats by `rtdb_value::float_order::ieee_f64` (verified `scalar_order::ieee`), not `f64::partial_cmp`; same IEEE answers, one owner. Nothing was compiled, proved or run.
+  Owes `cargo test -p rtdb-typed` (predicate float tests).
