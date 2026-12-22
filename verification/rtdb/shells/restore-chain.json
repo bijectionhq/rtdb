@@ -2,6 +2,32 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/restore.rs"
+      ],
+      "require": {
+        "a writer compares the head's restore with its log and publishes only the missing newest one": "let\\s+folded\\s+=\\s+state\\.transactions\\.head\\(\\)\\.meta\\.restores\\(\\)\\.last\\(\\)\\.map\\(\\|restore\\|\\s+\\(restore\\.previous_marker,\\s+restore\\.at\\)\\);\\s+let\\s+held\\s+=\\s+seat\\.log\\.observe_head\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?\\.last_restore\\(\\&seat\\.log\\.db\\)\\?\\s+\\.map\\(\\|last\\|\\s+last\\.marker_version\\(\\)\\.0\\);\\s+match\\s+\\(restore_debt\\(held,\\s+folded\\),\\s+folded\\)\\s+\\{\\s+\\(RestoreDebt::Settled,\\s+_\\)\\s+=>\\s+Ok\\(\\(\\)\\),\\s+\\(RestoreDebt::Newest,\\s+Some\\(\\(_,\\s+at\\)\\)\\)\\s+=>\\s+\\{\\s+self\\.publish_last_restore\\(writer_epoch,\\s+state\\.stream\\.own_lsn\\(Version\\(at\\)\\)\\?,\\s+None\\)\\.await\\s+\\}\\s+\\(RestoreDebt::Newest\\s+\\|\\s+RestoreDebt::Diverged,\\s+_\\)\\s+=>\\s+Err\\(invalid_restore\\(\\)\\),",
+        "restore evidence is indexed before the head names it": "restore\\.verify\\(\\&log\\.db,\\s+log\\.facts\\(\\)\\)\\?;[\\s\\S]*?receipt_seals::record_restore_opening\\(publication\\.store\\.as_ref\\(\\),\\s+domain,\\s+database,\\s+\\&restore,\\s+log\\.facts\\(\\)\\)\\.await\\?;\\s+publication\\.keys\\.publish\\(\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(registers\\)\\s+=\\s+\\&log\\.scoped_heads\\s+\\{\\s+registers\\.publish_last_restore\\(\\&log\\.db,\\s+\\&restore\\)\\.await\\?;",
+        "a restore whose evidence is unfinished leaves its writer recovering": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.database\\.publish_last_restore\\(writer_epoch,\\s+at_lsn,\\s+restore_opening\\)\\.await\\s+\\{\\s+self\\.database\\.writes\\(\\)\\.recover_unsettled\\(\\);\\s+return\\s+Err\\(error\\.with_prior_use_unknown\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline.rs"
+      ],
+      "require": {
+        "a starting writer settles the last restore before it registers a root": "async\\s+fn\\s+start_writer\\([\\s\\S]*?self\\.settle_last_restore\\(writer_epoch\\)\\.await\\?;\\s+self\\.flush_read\\(\\)\\.register_roots\\(writer_epoch,\\s+None\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/recovery.rs"
+      ],
+      "require": {
+        "a recovering writer settles the last restore before it serves": "async\\s+fn\\s+recover_prefix\\([\\s\\S]*?self\\.database\\.catch_up\\(head\\)\\.await\\?;[\\s\\S]*?self\\.database\\.settle_last_restore\\(writer_epoch\\)\\.await\\?;[\\s\\S]*?self\\.database\\.flush_read\\(\\)\\.register_roots\\(writer_epoch,\\s+None\\)\\.await\\?;[\\s\\S]*?self\\.database\\.seat\\.phase\\.set_mode\\(WriterMode::Serving\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/history/src/frame_header/restored.rs"
       ],
       "require": {

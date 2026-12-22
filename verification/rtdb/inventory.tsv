@@ -1057,6 +1057,12 @@ verification/verus/restore_spans/area.json	-	verus	keep	r-w1-core	Restore member
 verification/verus/restore_spans/area.json	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 verification/verus/restore_spans/proof.rs	-	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 verification/verus/restore_spans/proof.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+rust/crates/log/src/scoped_head/restore_debt.rs	restore_spans	verus	keep	r-w1-core	An interrupted restore's evidence is settled before the next restore, so the head hides exactly what the log undid [N-T, A9]	design	active
+verification/verus/restore_spans/settle.rs	-	verus	keep	r-w1-core	An interrupted restore's evidence is settled before the next restore, so the head hides exactly what the log undid [N-T, A9]	design	active
+verification/verus/restore_spans/settle.rs	restore_spans	verus	keep	r-w1-core	An interrupted restore's evidence is settled before the next restore, so the head hides exactly what the log undid [N-T, A9]	design	active
+rust/crates/writer/src/pipeline.rs	restore_spans	verus	keep	r-w1-core	An interrupted restore's evidence is settled before the next restore, so the head hides exactly what the log undid [N-T, A9]	design	active
+rust/crates/writer/src/pipeline/restore.rs	restore_spans	verus	keep	r-w1-core	An interrupted restore's evidence is settled before the next restore, so the head hides exactly what the log undid [N-T, A9]	design	active
+rust/crates/writer/src/pipeline/writer/recovery.rs	restore_spans	verus	keep	r-w1-core	An interrupted restore's evidence is settled before the next restore, so the head hides exactly what the log undid [N-T, A9]	design	active
 verification/verus/retry_identity/area.json	-	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 verification/verus/retry_identity/area.json	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 verification/verus/retry_identity/proof.rs	-	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active

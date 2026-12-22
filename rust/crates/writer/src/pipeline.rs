@@ -668,6 +668,8 @@ impl WriterCore {
                 writer::row_deadlines::settle(&seat.log).await?;
                 self.upgrade_reaction_debt(&seat.log, writer_epoch).await?;
             }
+            // No root of this writer may cover, and so let go, a restore the head does not name yet.
+            self.settle_last_restore(writer_epoch).await?;
             self.flush_read().register_roots(writer_epoch, None).await?;
             if rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).any_writer_claim_before(self.options.database, writer_epoch.epoch.0).await? {
                 self.flush_read().collect_or_warn().await;

@@ -248,6 +248,20 @@ The [publication proof](../../verification/verus/restore_spans/storage.rs) start
 It derives the list order from the reader and requires an initial decoding for every success.
 It then characterizes acceptance, encoded size and lookup for every decoding of those bytes.
 
+A restore is durable in the log before its evidence reaches the retained index and then the head.
+A writer that stops between them leaves the head naming the previous restore.
+Such a head would present the undone versions as valid and refuse every later restore, which names the missing one.
+A starting writer and a recovering writer therefore [compare the two](../../rust/crates/log/src/scoped_head/restore_debt.rs) before they register a root or serve.
+Only the newest restore can be missing, and it must name the restore the head holds.
+The writer reuses the evidence the interrupted attempt kept in the index, or opens the record again.
+Any other disagreement is corruption and stops the writer.
+A restore whose evidence fails after its record landed leaves its writer recovering, so no later write is decided first.
+
+The [settlement proof](../../verification/verus/restore_spans/settle.rs) lets any subset of the restores of an admitted history be interrupted this way.
+With settlement before each append and at the end, the head hides exactly the versions some restore undid.
+Without it the next restore's evidence is always refused.
+The proof takes the calls in the writer, the index reads and the head writes as given.
+
 Both the checkpoint scan and scoped publication use [the same prefix decision](../../rust/crates/history/src/basis/interval.rs).
 A cap at a marker keeps the older interval.
 A cap at its start subsumes it.

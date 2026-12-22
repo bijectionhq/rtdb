@@ -370,6 +370,12 @@ impl Writes<'_> {
         if disposition.wrap_interrupted { interrupted(anomaly) } else { anomaly }
     }
 
+    /// A durable record's evidence is unfinished. The writer decides and flushes nothing until recovery finishes it.
+    pub(in crate::pipeline) fn recover_unsettled(&mut self) {
+        if let Some(writer) = self.database.seat.phase.writer_mut() { writer.pipeline.withdraw(); }
+        self.database.seat.phase.set_mode(WriterMode::Recovering(RecoveryCause::Other));
+    }
+
     /// Recovers a writer that a failed write left recovering. The failed write keeps its own error. A recovery that
     /// does not finish leaves the writer recovering, or withdraws it, so background recovery and the next write retry it.
     pub(in crate::pipeline) async fn recover_after_failure(&mut self) {
@@ -514,6 +520,7 @@ impl Writes<'_> {
             self.database.upgrade_reaction_debt(&seat.log, writer_epoch).await?;
             self.database.arm_recovered_reaction_conversions(&seat.log).await?;
         }
+        self.database.settle_last_restore(writer_epoch).await?;
         self.database.open_automatic_expiry().await?;
         self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         self.database.write_view().keep_full_evidence_packs(writer_epoch, head).await?;

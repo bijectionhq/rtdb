@@ -4,6 +4,7 @@ mod cut;
 mod evidence;
 mod marks;
 mod restore;
+mod restore_debt;
 mod revision;
 use restore::PendingRestore;
 use evidence::{BirthEvidence, split_birth};
@@ -14,6 +15,7 @@ pub(crate) use restore::{RestoreObservation, capture as capture_restore, empty a
 pub(crate) use annex_step::ControlBasis;
 pub use annex_records::{checked_control_body, control_record_key};
 pub use cut::RecordedCut;
+pub use restore_debt::{RestoreDebt, restore_debt};
 
 use std::{future::Future, sync::{Arc, Mutex, OnceLock, Weak}};
 

@@ -28,7 +28,7 @@ use rtdb_value::coord::{TerminalCut, Version};
 
 use super::{AppendAuthority, fork::{ForkHistory, Forks}};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{Entry, next}};
-use rtdb_log::scoped_head::{HeadObservation, RecordedCut};
+use rtdb_log::scoped_head::{HeadObservation, RecordedCut, RestoreDebt, restore_debt};
 use super::cut_evidence::{HomeFrameLookup, archive_range};
 use rtdb_tx::log_entry::{DecodedEntry, RecordLog};
 
@@ -60,6 +60,70 @@ impl RestoreAttempt<'_> {
             Self::Fenced(fence) if fence.is_empty() => fence.cancel_empty().await,
             Self::Fenced(_) => Err(Refusal::Busy),
         }.map_err(log_anomaly)
+    }
+}
+
+impl super::WriterCore {
+    /// Publishes the newest restore of this log when the writer that appended it stopped, or failed, before the head
+    /// held its evidence. The next restore names this one, so without it the head admits no later restore either.
+    pub(super) async fn settle_last_restore(&self, writer_epoch: AppendAuthority) -> Result<()> {
+        let Some(seat) = self.db_log.seat() else { return Ok(()) };
+        if seat.log.scoped_heads.is_none() { return Ok(()); }
+        let state = self.state();
+        let folded = state.transactions.head().meta.restores().last().map(|restore| (restore.previous_marker, restore.at));
+        let held = seat.log.observe_head().await.map_err(log_anomaly)?.last_restore(&seat.log.db)?
+            .map(|last| last.marker_version().0);
+        match (restore_debt(held, folded), folded) {
+            (RestoreDebt::Settled, _) => Ok(()),
+            (RestoreDebt::Newest, Some((_, at))) => {
+                self.publish_last_restore(writer_epoch, state.stream.own_lsn(Version(at))?, None).await
+            }
+            (RestoreDebt::Newest | RestoreDebt::Diverged, _) => Err(invalid_restore()),
+        }
+    }
+
+    /// Records the restore at `at` in the retained index, then in the head. An interrupted attempt keeps its bytes.
+    async fn publish_last_restore(
+        &self, writer_epoch: AppendAuthority, at: Lsn, opening: Option<RestoredRecordOpening>,
+    ) -> Result<()> {
+        let log = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
+        let (domain, database) = (&self.options.domain, self.options.database);
+        let kept = receipt_seals::restore_opening(
+            self.store.as_ref(), domain, &log.db, at, log.facts(), log.verifier.replication(),
+        ).await?;
+        let restore = match kept {
+            Some(kept) => kept,
+            None => self.sealed_restore(&log, at, opening).await?,
+        };
+        restore.verify(&log.db, log.facts())?;
+        let publication = self.flush_read().publications_under(writer_epoch).publication();
+        receipt_seals::record_restore_opening(publication.store.as_ref(), domain, database, &restore, log.facts()).await?;
+        publication.keys.publish().await?;
+        if let Some(registers) = &log.scoped_heads {
+            registers.publish_last_restore(&log.db, &restore).await?;
+        }
+        Ok(())
+    }
+
+    async fn sealed_restore(
+        &self, log: &DatabaseLog, at: Lsn, opening: Option<RestoredRecordOpening>,
+    ) -> Result<SealedRestore> {
+        let (segment, segment_end) = log.segment_holding(at).await.map_err(log_anomaly)?
+            .into_segment_or_loss()?.ok_or_else(invalid_restore)?;
+        let selected = log.acknowledged_frame(&segment, at, segment_end).await?
+            .into_option_or_loss()?
+            .ok_or_else(|| log_anomaly(Refusal::Unreachable).with_prior_use_unknown())?;
+        let opening = match opening {
+            Some(opening) => opening,
+            None => {
+                let page = log.segments.read(&segment, at, 1).await.map_err(log_anomaly)?;
+                let (_, record) = page.records.into_iter().find(|(found, _)| *found == at).ok_or_else(invalid_restore)?;
+                let batch = log.segments.plain_batch(&segment, at).await.map_err(log_anomaly)?;
+                self.db_log.open_restore_opening(at, &record, &segment, &batch).await
+                    .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?
+            }
+        };
+        Ok(SealedRestore { sealed: selected.witness, frame: selected.frame, opening })
     }
 }
 
@@ -166,29 +230,10 @@ impl Forks<'_> {
                 tracing::warn!(database = %self.database.options.database, code = %error.code.name,
                     "Could not claim a restore census at its version");
             }
-            if let Some(opening) = restore_opening
-                && let Some(seat) = self.database.db_log.seat()
-                && let Some((segment, segment_end)) = seat.log.segment_holding(at_lsn).await.map_err(log_anomaly)?.into_segment_or_loss()?
-            {
-                let selected = seat.log.acknowledged_frame(&segment, at_lsn, segment_end).await?
-                    .into_option_or_loss()?
-                    .ok_or_else(|| log_anomaly(Refusal::Unreachable).with_prior_use_unknown())?;
-                let last_restore = rtdb_log::sealed_frame::SealedRestore {
-                    sealed: selected.witness,
-                    frame: selected.frame,
-                    opening,
-                };
-                last_restore.verify(&seat.log.db, seat.log.facts())?;
-                let seat_log = seat.log.clone();
-                let publication = self.database.flush_read().publications_under(writer_epoch).publication();
-                receipt_seals::record_restore_opening(
-                    publication.store.as_ref(), &self.database.options.domain, self.database.options.database,
-                    &last_restore, seat_log.facts(),
-                ).await?;
-                publication.keys.publish().await?;
-                if let Some(registers) = &seat_log.scoped_heads {
-                    registers.publish_last_restore(&seat_log.db, &last_restore).await?;
-                }
+            // The record is durable. A writer that cannot finish its evidence decides nothing more until recovery does.
+            if let Err(error) = self.database.publish_last_restore(writer_epoch, at_lsn, restore_opening).await {
+                self.database.writes().recover_unsettled();
+                return Err(error.with_prior_use_unknown());
             }
             let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
             let seat_log = seat.log.clone();

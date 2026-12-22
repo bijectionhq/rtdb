@@ -1,5 +1,5 @@
 {
-  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. Stamp a scope carrying the sealed restore, explicit count and prior history, then prove byte identity at the authentication boundary and the exact lookup. The scoped head stores one mark in two or three words. Every counted marker body reopens exactly when it is ordered and satisfies the signed predecessor and cap boundary. Check the exact aggregate cost and reject every proper suffix loss or isolated count change. Strict endpoint order signals a following instant and decoding preserves an arbitrary suffix. Prove matching worst-case byte bounds for every encoding that answers the same fixed hidden-version query in the presence of two fixed successors. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior. Addressable marker times alone require 2^64 - 2 states in the projected admission language. Read opened markers in the reverse direction using only unresolved positive caps and strict physical and time bounds. At every full history split, the two slices checked in reverse agree with forward admission plus physical order.",
+  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. Stamp a scope carrying the sealed restore, explicit count and prior history, then prove byte identity at the authentication boundary and the exact lookup. The scoped head stores one mark in two or three words. Every counted marker body reopens exactly when it is ordered and satisfies the signed predecessor and cap boundary. Check the exact aggregate cost and reject every proper suffix loss or isolated count change. Strict endpoint order signals a following instant and decoding preserves an arbitrary suffix. Prove matching worst-case byte bounds for every encoding that answers the same fixed hidden-version query in the presence of two fixed successors. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior. Addressable marker times alone require 2^64 - 2 states in the projected admission language. Read opened markers in the reverse direction using only unresolved positive caps and strict physical and time bounds. At every full history split, the two slices checked in reverse agree with forward admission plus physical order. Interrupt a restore between its durable record and the head's evidence at any subset of an arbitrary admitted history. Settling before each append publishes every record, and the head then hides exactly the versions some restore of the log undid. Without it the next restore's evidence is always refused.",
   "flags": [
     "--edition",
     "2024",
@@ -26,7 +26,10 @@
     "rust/crates/cell-records/src/seal_history.rs",
     "rust/crates/adapter-server/src/protocol/seal_evidence.rs",
     "rust/crates/adapter-server/src/protocol/pages.rs",
-    "rust/crates/adapter-server/src/cell/heads/route/seal_history.rs"
+    "rust/crates/adapter-server/src/cell/heads/route/seal_history.rs",
+    "rust/crates/writer/src/pipeline.rs",
+    "rust/crates/writer/src/pipeline/restore.rs",
+    "rust/crates/writer/src/pipeline/writer/recovery.rs"
   ],
   "required_functions": {
     "proof::evidence::fixed_inverse": "rust/crates/log/src/scoped_head/evidence.rs",
@@ -147,7 +150,19 @@
     "proof::lookup::split": "verification/verus/restore_spans/lookup.rs",
     "proof::lookup::masked": "verification/verus/restore_spans/lookup.rs",
     "proof::interval::UndoneSpan::valid": "rust/crates/history/src/basis/interval.rs",
-    "proof::chain::extension": "rust/crates/fold-persisted/src/history/restore/chain.rs"
+    "proof::chain::extension": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+    "proof::restore_debt::restore_debt": "rust/crates/log/src/scoped_head/restore_debt.rs",
+    "proof::settle::newest": "verification/verus/restore_spans/settle.rs",
+    "proof::settle::flattened": "verification/verus/restore_spans/settle.rs",
+    "proof::settle::joined": "verification/verus/restore_spans/settle.rs",
+    "proof::settle::unhidden": "verification/verus/restore_spans/settle.rs",
+    "proof::settle::bounded": "verification/verus/restore_spans/settle.rs",
+    "proof::settle::publish": "verification/verus/restore_spans/settle.rs",
+    "proof::settle::settle": "verification/verus/restore_spans/settle.rs",
+    "proof::settle::survive": "verification/verus/restore_spans/settle.rs",
+    "proof::settle::upto": "verification/verus/restore_spans/settle.rs",
+    "proof::settle::unsettled": "verification/verus/restore_spans/settle.rs",
+    "proof::settle::query": "verification/verus/restore_spans/settle.rs"
   },
   "controls": {
     "reverse_slot": {
@@ -1279,7 +1294,7 @@
       ]
     },
     "prune_equal": {
-      "defect": "Refuse a new restore at the signed tip\u2019s own cap.",
+      "defect": "Refuse a new restore at the signed tip’s own cap.",
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/marks.rs",
@@ -1668,6 +1683,96 @@
         {
           "file": "rust/crates/history/src/basis/interval.rs",
           "function": "valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "debt_ignored": {
+      "defect": "A head missing the newest restore counts as settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore_debt.rs",
+          "find": "(Some(held), Some((Some(named), _))) if held == named => RestoreDebt::Newest,",
+          "replace": "(Some(held), Some((Some(named), _))) if held == named => RestoreDebt::Settled,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore_debt.rs",
+          "function": "restore_debt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "debt_first": {
+      "defect": "The first restore of a log is never settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore_debt.rs",
+          "find": "(None, Some((None, _))) => RestoreDebt::Newest,",
+          "replace": "(None, Some((None, _))) => RestoreDebt::Diverged,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore_debt.rs",
+          "function": "restore_debt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "debt_unbound": {
+      "defect": "Any head may skip to the newest restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore_debt.rs",
+          "find": "(Some(held), Some((Some(named), _))) if held == named => RestoreDebt::Newest,",
+          "replace": "(Some(_), Some((Some(_), _))) => RestoreDebt::Newest,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore_debt.rs",
+          "function": "restore_debt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settle_never": {
+      "defect": "A replacement writer appends without settling.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/settle.rs",
+          "find": "        head = settle(head, &rows);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/settle.rs",
+          "function": "survive",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "verification/verus/restore_spans/settle.rs",
+          "function": "survive",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "settle_end": {
+      "defect": "The last interrupted restore stays unpublished.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/settle.rs",
+          "find": "    settle(head, &rows)\n}\n\nproof fn upto",
+          "replace": "    head\n}\n\nproof fn upto"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/settle.rs",
+          "function": "survive",
           "category": "postcondition not satisfied"
         }
       ]

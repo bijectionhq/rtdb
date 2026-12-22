@@ -35,6 +35,9 @@ mod evidence;
 #[path = "../../../rust/crates/log/src/scoped_head/marks.rs"]
 mod marks;
 
+#[path = "../../../rust/crates/log/src/scoped_head/restore_debt.rs"]
+mod restore_debt;
+
 pub mod basis {
     pub use super::interval::{RestoreLink, UndoneSpan};
     pub(crate) use super::marker_bytes;
@@ -46,6 +49,7 @@ mod chain;
 mod admission;
 mod lookup;
 mod pages;
+mod settle;
 mod storage;
 mod width;
 

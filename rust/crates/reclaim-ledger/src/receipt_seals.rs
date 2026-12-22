@@ -3,6 +3,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use bytes::Bytes;
+use logkeeper_contract::Replication;
 use rtdb_blob::key::ObjectKey;
 use rtdb_log::sealed_frame::{Lsn, SealedRestore};
 use rtdb_history::frame_facts::FrameFacts;
@@ -47,10 +48,20 @@ pub async fn restore_marker(
     let database = rtdb_log::log_address::database(db);
     let Some(pointer) = read(store, &restore_version_key(domain, database, version)?).await? else { return Ok(None); };
     let at = Lsn(u64::from_be_bytes(pointer.as_ref().try_into().map_err(|_| rtdb_log::seal_pack::malformed())?));
-    let bytes = read(store, &restore_opening_key(domain, database, at)?).await?
-        .ok_or_else(rtdb_log::seal_pack::malformed)?;
-    let restore = SealedRestore::decode(&bytes, facts)?;
-    if !restore.sealed.genesis.db.same_database(db) || restore.marker_version() != version || restore.marker_position() != at {
+    let restore = restore_opening(store, domain, db, at, facts, Replication::Standard).await?.ok_or_else(rtdb_log::seal_pack::malformed)?;
+    if restore.marker_version() != version { return Err(rtdb_log::seal_pack::malformed()); }
+    Ok(Some(restore))
+}
+
+/// The restore evidence kept for the record at `at`. It is written before its version resolves to it.
+pub async fn restore_opening(
+    store: &UnitStore, domain: &str, db: &logkeeper_contract::DbRef, at: Lsn, facts: &dyn FrameFacts,
+    replication: Replication,
+) -> Result<Option<SealedRestore>> {
+    let database = rtdb_log::log_address::database(db);
+    let Some(bytes) = read(store, &restore_opening_key(domain, database, at)?).await? else { return Ok(None); };
+    let restore = SealedRestore::decode_with_replication(&bytes, facts, replication)?;
+    if !restore.sealed.genesis.db.same_database(db) || restore.marker_position() != at {
         return Err(rtdb_log::seal_pack::malformed());
     }
     Ok(Some(restore))
