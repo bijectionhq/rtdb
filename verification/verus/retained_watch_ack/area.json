@@ -210,6 +210,7 @@
     "proof::separates": "verification/verus/retained_watch_ack/proof.rs",
     "proof::endpoints": "verification/verus/retained_watch_ack/proof.rs",
     "proof::staged_publication": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::phase::Phase::serving_epoch": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "proof::phase::Phase::opened_seat": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "proof::phase::Phase::take": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "proof::phase::Phase::without_ready": "rust/crates/writer/src/pipeline/seat/phase.rs",
@@ -222,6 +223,19 @@
     "proof::occupancy::Seated::epoch": "rust/crates/writer/src/pipeline/seat/occupancy.rs"
   },
   "controls": {
+    "seat_ack_off_the_credential": {
+      "defect": "The acknowledgement reads an epoch other than the one the occupant's credential names, so an Ack step is not the seat machine's.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+        "find": "            Phase::Writing { occupant, .. } => Some(occupant.seated.epoch()),",
+        "replace": "            Phase::Writing { occupant, .. } => Some(0),"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+        "function": "serving_epoch",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "accept_a_different_group_head": {
       "mutate": [{
         "file": "rust/crates/writer/src/acknowledged.rs",

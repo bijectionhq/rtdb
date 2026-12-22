@@ -62,7 +62,7 @@ verus! {
 /// and every path through it; `Take` is [`Phase::take_out`], which moves the occupant out of the seat; `Reoccupy(epoch,
 /// fits)` is [`Phase::put_back`] of the occupant taken at `epoch`, which puts it back (`fits`) or hands it back for
 /// withdrawal; `Ack(through, epoch)` is `append.rs` `acknowledge_publication` of a confirmed group ending at `through`
-/// under `epoch` on the writer the seat serves.
+/// under `epoch` on the writer the seat serves, whose epoch it reads through [`Phase::serving_epoch`].
 pub enum SeatEvent {
     Occupy(u64),
     Withdraw,
@@ -138,6 +138,22 @@ impl<P, E> Health<P, E> {
         match self {
             Health::Ready(prefix) => (Some(prefix), Health::Unloaded),
             other => (None, other),
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<P, E, O, W, M> Phase<P, E, O, W, M> {
+    /// `Ack`: the epoch the seat serves under, read off the credential of the writer on it. `append.rs`
+    /// `acknowledge_publication` hands exactly this to `Confirmed::acknowledge`, so an acknowledgement step sees the
+    /// seat's own `serving` (Lean `SeatEvent.ackStep`), and reading it leaves the seat as it was (`seat_step` of `Ack`).
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == self.serving(),
+    ))]
+    pub fn serving_epoch(&self) -> Option<u64> {
+        match self {
+            Phase::Writing { occupant, .. } => Some(occupant.seated.epoch()),
+            _ => None,
         }
     }
 }

@@ -2521,3 +2521,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled, proved or run. Owes the `family_head` tests of `rtdb-keys`, `pipeline::fork` of `rtdb-writer`, `region_recovery` of `rtdb-cell` and the `rtdb-erase-ledger` tests, first `a_replacement_writes_no_cell_that_an_unpurged_erase_closed`, and the `recovery-certificate` shell gate.
 - fix(database): a change page reports each valid instant of an entity once per batch, by the last write covering it.
   Nothing was compiled or run. Owes the tests of `rtdb-database` and `rtdb-session`.
+- refactor(writer): the seat's `Ack` step reads its serving epoch off the occupant's credential (`Phase::serving_epoch`), which `acknowledge_publication` hands to `Confirmed::acknowledge` in place of the speculation's own writer epoch.
+  Nothing was compiled or proved. Owes `cargo check -p rtdb-writer`, Verus `retained_watch_ack` baseline plus `seat_ack_off_the_credential`, shell rule `multi-replay` (rebound, direct regex match only).

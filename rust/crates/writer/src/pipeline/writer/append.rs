@@ -1039,9 +1039,11 @@ impl Writes<'_> {
     ) -> Result<Published> {
         let stream = self.database.state().stream;
         let runtime = self.database.options.monotonic.as_ref();
+        // The seat's `Ack` step: the epoch is the one the occupant's credential names (`Phase::serving_epoch`).
+        let serving = self.database.seat.phase.serving_epoch();
         let writer = self.database.seat.phase.serving_mut().ok_or_else(no_writer)?;
         // Verus `laws::final_acknowledgement`: the writer's acknowledged end only advances, and only while it serves.
-        let through = Lsn(confirmed.acknowledge(Some(writer.writer_epoch.epoch.0), writer.acknowledged.0).ok_or_else(no_writer)?);
+        let through = Lsn(confirmed.acknowledge(serving, writer.acknowledged.0).ok_or_else(no_writer)?);
         if let Some(gate) = &writer.hold_gate { gate.acknowledge(through); }
         let receipts = match publication.install(&mut writer.pipeline, stream, through, runtime) {
             Ok(receipts) => receipts,
