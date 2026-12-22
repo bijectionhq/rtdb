@@ -1,0 +1,104 @@
+//! Which rows a hash join keeps whole: the decisions behind its null extension.
+//!
+//! An outer join keeps the rows of a side whether or not they match. A hash join probes one side against a table built
+//! from the other, so it keeps a probe row by extending it with NULL when nothing matched it (`extends_probe`), and a
+//! build row by tracking whether any probe row matched it (`tracks_build`). Which of the two a kept side is depends on
+//! which side was built (`keeps_probe`).
+//!
+//! Lean `RTDB.Query.OuterJoin` states these (`keepsProbe`, `tracksBuild`, `extendsProbe`) and proves that one probe
+//! row's output is `matchFor` (`probe_output_is_match`), so a left join probed from the left is `leftJoin`
+//! (`left_probe_is_left_join`). Verus area `join_sides` checks the code against the specs, and link area `join_sides`
+//! proves the code equal to the Lean definitions.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The side a join keeps whole. A single-row join keeps its probe side, which holds the outer rows.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+pub enum Kept {
+    Neither,
+    Left,
+    Right,
+    Both,
+    Probe,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn probe_kept(kept: Kept, build_left: bool) -> bool {
+    match kept {
+        Kept::Neither => false,
+        Kept::Left => !build_left,
+        Kept::Right => build_left,
+        Kept::Both => true,
+        Kept::Probe => true,
+    }
+}
+
+pub open spec fn build_tracked(kept: Kept, build_left: bool) -> bool {
+    match kept {
+        Kept::Neither => false,
+        Kept::Left => build_left,
+        Kept::Right => !build_left,
+        Kept::Both => true,
+        Kept::Probe => false,
+    }
+}
+
+}
+
+/// Whether the probe side is kept, for a table built from the left side or from the right.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == probe_kept(kept, build_left),
+))]
+pub fn keeps_probe(kept: Kept, build_left: bool) -> bool {
+    match kept {
+        Kept::Neither => false,
+        Kept::Left => !build_left,
+        Kept::Right => build_left,
+        Kept::Both => true,
+        Kept::Probe => true,
+    }
+}
+
+/// Whether the build side is kept, so the join tracks which build rows a probe row matched.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == build_tracked(kept, build_left),
+))]
+pub fn tracks_build(kept: Kept, build_left: bool) -> bool {
+    match kept {
+        Kept::Neither => false,
+        Kept::Left => build_left,
+        Kept::Right => !build_left,
+        Kept::Both => true,
+        Kept::Probe => false,
+    }
+}
+
+/// Whether a probe row is extended with NULL: its side is kept and no build row matched it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (keeps && !matched),
+))]
+pub fn extends_probe(keeps: bool, matched: bool) -> bool {
+    keeps && !matched
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kept_side_is_the_probe_or_the_build_side_by_which_side_was_built() {
+        assert!(keeps_probe(Kept::Left, false) && !tracks_build(Kept::Left, false));
+        assert!(!keeps_probe(Kept::Left, true) && tracks_build(Kept::Left, true));
+        assert!(keeps_probe(Kept::Right, true) && tracks_build(Kept::Right, false));
+        assert!(keeps_probe(Kept::Both, true) && tracks_build(Kept::Both, false));
+        assert!(keeps_probe(Kept::Probe, true) && !tracks_build(Kept::Probe, true));
+        assert!(!keeps_probe(Kept::Neither, false) && !tracks_build(Kept::Neither, true));
+        assert!(extends_probe(true, false) && !extends_probe(true, true) && !extends_probe(false, false));
+    }
+}

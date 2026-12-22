@@ -1,0 +1,23 @@
+[
+  {
+    "name": "left_kept_on_the_build_side",
+    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "find": "pub fn keeps_probe(kept: Kept, build_left: bool) -> bool {\n    match kept {\n        Kept::Neither => false,\n        Kept::Left => !build_left,",
+    "replace": "pub fn keeps_probe(kept: Kept, build_left: bool) -> bool {\n    match kept {\n        Kept::Neither => false,\n        Kept::Left => build_left,",
+    "theorem": "link_keeps_probe"
+  },
+  {
+    "name": "right_tracked_when_built_right",
+    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "find": "pub fn tracks_build(kept: Kept, build_left: bool) -> bool {\n    match kept {\n        Kept::Neither => false,\n        Kept::Left => build_left,\n        Kept::Right => !build_left,",
+    "replace": "pub fn tracks_build(kept: Kept, build_left: bool) -> bool {\n    match kept {\n        Kept::Neither => false,\n        Kept::Left => build_left,\n        Kept::Right => build_left,",
+    "theorem": "link_tracks_build"
+  },
+  {
+    "name": "matched_row_extended",
+    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "find": "    keeps && !matched\n}",
+    "replace": "    keeps\n}",
+    "theorem": "link_extends_probe"
+  }
+]

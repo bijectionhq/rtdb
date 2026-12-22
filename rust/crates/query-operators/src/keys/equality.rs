@@ -2,7 +2,7 @@ use rtdb_value::{error::{Anomaly, Result}, order::OrderKey, uri::UriParts, value
 
 use crate::{ScalarKey, keys::NullEquality};
 #[cfg(test)]
-use {crate::keys::hash_values, std::sync::Arc};
+use std::sync::Arc;
 
 pub(super) fn has_uri(value: &Value) -> bool {
     match value {
@@ -15,16 +15,10 @@ pub(super) fn has_uri(value: &Value) -> bool {
     }
 }
 
+/// Whether a grouping puts two rows together: SQL equality with NULL beside NULL, URIs included.
 #[cfg(test)]
-fn uri_hashes_match(left: &[Value], right: &[Value], memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<bool> {
-    if !left.iter().chain(right).any(has_uri) { return Ok(true); }
-    let _scratch = memory.reserve(4096)?;
-    Ok(hash_values(left)? == hash_values(right)?)
-}
-
-#[cfg(test)]
-fn rows_equal(left: &[Value], right: &[Value], timezone: &str, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<bool> {
-    if left.len() != right.len() || !uri_hashes_match(left,right,memory)? { return Ok(false); }
+fn rows_equal(left: &[Value], right: &[Value], timezone: &str, _memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<bool> {
+    if left.len() != right.len() { return Ok(false); }
     for (left, right) in left.iter().zip(right) {
         if !rtdb_lang::same_group_in_timezone(left, right, timezone)? { return Ok(false); }
     }
@@ -45,8 +39,7 @@ pub(super) fn fold_member(hash: u32, member: u32) -> u32 { hash.wrapping_mul(31)
 /// The hash a table of keys is built by, with the equality it follows.
 ///
 /// A row outside the probe's bucket is skipped without being compared, so any two values that equality puts together in
-/// the session zone share this hash. It may be coarser than equality and never finer, except that a group keeps both
-/// zeros and the spellings of a URI apart by their hashes alone.
+/// the session zone share this hash. It may be coarser than equality and never finer, in groups as in joins.
 #[derive(Clone, Copy)]
 pub struct KeyHash { zone: Option<ZoneId>, grouped: bool }
 
@@ -58,18 +51,16 @@ impl KeyHash {
     /// For GROUP BY, DISTINCT, set operations, window partitions and distinct aggregates.
     pub fn group(timezone: &str) -> Self { Self { grouped: true, ..Self::join(timezone) } }
 
-    pub(super) fn is_grouped(self) -> bool { self.grouped }
 
     pub(super) fn equality(self) -> NullEquality {
         if self.grouped { NullEquality::Grouped } else { NullEquality::Equal }
     }
 
-    /// Every NaN shares a hash here, and not in the hashes that stored statistics keep.
-    /// In a join both zeros share one too, and a URI hashes as its other spellings do.
+    /// Every NaN shares a hash here, and not in the hashes that stored statistics keep. Both zeros share one, and a URI
+    /// hashes as its other spellings do: groups and joins put together what `=` equates.
     pub fn scalar(self, key: ScalarKey<'_>) -> u32 {
         match key {
             ScalarKey::Float(value) if value.is_nan() => ScalarKey::Float(f64::NAN).hash(),
-            key if self.grouped => key.hash(),
             ScalarKey::Float(value) if value == 0.0 => ScalarKey::Float(0.0).hash(),
             ScalarKey::Uri(text) => UriParts::parse(text).map_or(0, |uri| uri.java_hash_code() as u32),
             key => key.hash(),
@@ -144,7 +135,7 @@ mod uri_equality_tests {
     }
 
     #[test]
-    fn uri_candidate_hash_scratch_is_reserved_and_released_before_object_equality() {
+    fn a_group_puts_together_the_spellings_of_one_uri_and_shares_their_hash() {
         let left = [Value::Uri("HTTP://EXAMPLE.com/%ab".into())];
         let canonical = [Value::Uri("http://example.com/%AB".into())];
         let right = [Value::Uri("http://example.com/%AC".into())];
@@ -152,13 +143,9 @@ mod uri_equality_tests {
         assert_eq!(rtdb_lang::sql_eq(&left[0], &right[0], &equality_scope()).unwrap(), Some(false));
         assert!(!rows_equal(&left,&right,"UTC",&memory).unwrap());
         assert_eq!(rtdb_lang::sql_eq(&left[0], &canonical[0], &equality_scope()).unwrap(), Some(true));
-        // Candidate matching first uses the byte-wise vector hash, even for equal URI objects.
-        assert!(!rows_equal(&left, &canonical, "UTC", &memory).unwrap());
-        assert!(rows_equal(&canonical, &canonical, "UTC", &memory).unwrap());
+        assert!(rows_equal(&left, &canonical, "UTC", &memory).unwrap());
+        assert_eq!(group_hash(&left, "UTC"), group_hash(&canonical, "UTC"));
         assert_eq!(memory.used_bytes(),0);
-        let too_small = rtdb_budget::memory::MemoryBudget::new(4095);
-        assert!(rows_equal(&left,&right,"UTC",&too_small).is_err());
-        assert_eq!(too_small.used_bytes(),0);
     }
 }
 
@@ -249,7 +236,7 @@ mod join_hash_tests {
     use rtdb_value::{logical::TimeUnit::{Microsecond, Millisecond, Nanosecond, Second}, ordered::StructFields};
 
     #[test]
-    fn every_nan_shares_each_hash_and_only_a_group_separates_the_zeros() {
+    fn every_nan_shares_each_hash_and_both_zeros_share_one() {
         let nans = [Value::F64(f64::NAN), Value::F64(f64::from_bits(0xfff8_0000_0000_0123)), Value::F32(-f32::NAN), Value::F16(0xfe01)];
         for hashing in [KeyHash::join("UTC"), KeyHash::group("UTC")] {
             for nan in &nans {
@@ -257,7 +244,7 @@ mod join_hash_tests {
                 assert_eq!(hashing.value(&Value::list(vec![nan.clone()])).unwrap(), hashing.value(&Value::list(vec![nans[0].clone()])).unwrap());
             }
             let zeros = hashing.value(&Value::F64(0.0)).unwrap() == hashing.value(&Value::F64(-0.0)).unwrap();
-            assert_eq!(zeros, !hashing.is_grouped());
+            assert!(zeros);
         }
     }
 
@@ -304,9 +291,7 @@ mod join_hash_tests {
                         met += 1;
                         assert_eq!(joined.value(left).unwrap(), joined.value(right).unwrap(), "{left:?} = {right:?} in {zone}");
                     }
-                    let kept_apart = |value: &Value| matches!(OrderKey::from_value(value, ZoneId::utc()).unwrap(),
-                        OrderKey::Int(0) | OrderKey::Float(_) | OrderKey::List(_) | OrderKey::Struct(_) | OrderKey::Uri(_));
-                    if !kept_apart(left) && rtdb_lang::same_group_in_timezone(left, right, zone).unwrap() {
+                    if rtdb_lang::same_group_in_timezone(left, right, zone).unwrap() {
                         assert_eq!(grouped.value(left).unwrap(), grouped.value(right).unwrap(), "{left:?} groups with {right:?} in {zone}");
                     }
                 }

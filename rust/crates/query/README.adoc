@@ -496,8 +496,7 @@ List-table cursors retain integer series as constant-size descriptors and charge
 Materialized list cells retain their owned-memory reservation until the input advances or the cursor closes.
 Cancellation covers list construction through the query's existing owner and request cancellation tokens.
 
-URI equality in row deduplication, grouping, set membership, window partitions and DISTINCT aggregates first checks the raw vector key hash.
-Only matching full hashes reach Java URI component equality, matching the pinned relation-map candidate selection.
+URI equality in row deduplication, grouping, set membership, window partitions and DISTINCT aggregates hashes a URI by its Java object components, so every spelling of one URI meets in one bucket and SQL equality decides.
 URI MIN/MAX uses the scalar order, which compares URIs by the normal form of their equality.
 The SQL URI regression source covers these boundaries; execution remains pending.
 EXPLAIN renders URI literals using the shared NFC ASCII encoder under its existing literal allocation bound.

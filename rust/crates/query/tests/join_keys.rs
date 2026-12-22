@@ -20,20 +20,22 @@ fn zoned_context(timezone: &str, join_build_rows: i64) -> Arc<QueryContext> {
 #[tokio::test]
 async fn an_equijoin_matches_keys_the_session_zone_places_at_one_instant() {
     let timestamp = |value, unit, zone: Option<&str>| Value::Timestamp { value, unit, timezone: zone.map(str::to_owned) };
-    for (zone, left, right) in [
-        ("Asia/Tokyo", Value::DateDay(20_454), timestamp(1_767_193_200, TimeUnit::Second, Some("UTC"))),
-        ("Asia/Tokyo", timestamp(1_767_225_600, TimeUnit::Second, None), timestamp(1_767_193_200, TimeUnit::Second, Some("UTC"))),
-        // New York skipped 02:30 on 2026-03-08, which resolves to the instant of 03:30.
-        ("America/New_York", timestamp(1_772_937_000, TimeUnit::Second, None), timestamp(1_772_955_000, TimeUnit::Second, Some("UTC"))),
-        ("America/New_York", timestamp(1_772_940_600, TimeUnit::Second, None), timestamp(1_772_955_000, TimeUnit::Second, Some("UTC"))),
-        ("UTC", timestamp(1_835_899_331_714_642_000, TimeUnit::Nanosecond, Some("UTC")), timestamp(1_835_899_331_714_642, TimeUnit::Microsecond, Some("UTC"))),
-        ("UTC", Value::Uri("http://example.test/a".into()), Value::Uri("HTTP://EXAMPLE.test/a".into())),
+    for (zone, left, right, equal) in [
+        ("Asia/Tokyo", Value::DateDay(20_454), timestamp(1_767_193_200, TimeUnit::Second, Some("UTC")), true),
+        ("Asia/Tokyo", timestamp(1_767_225_600, TimeUnit::Second, None), timestamp(1_767_193_200, TimeUnit::Second, Some("UTC")), true),
+        // New York skipped 02:30 on 2026-03-08. It resolves to the instant of 03:30 but sits just before the transition,
+        // so it equals no instant, while 03:30 equals its own.
+        ("America/New_York", timestamp(1_772_937_000, TimeUnit::Second, None), timestamp(1_772_955_000, TimeUnit::Second, Some("UTC")), false),
+        ("America/New_York", timestamp(1_772_940_600, TimeUnit::Second, None), timestamp(1_772_955_000, TimeUnit::Second, Some("UTC")), true),
+        ("UTC", timestamp(1_835_899_331_714_642_000, TimeUnit::Nanosecond, Some("UTC")), timestamp(1_835_899_331_714_642, TimeUnit::Microsecond, Some("UTC")), true),
+        ("UTC", Value::Uri("http://example.test/a".into()), Value::Uri("HTTP://EXAMPLE.test/a".into()), true),
     ] {
         let scalar = |value: &Value| { let LogicalType::Scalar(ty) = value.logical_type() else { unreachable!() }; ty };
         let first = typed_rows(0, &[scalar(&left)], vec![vec![left.clone()]]);
         let second = typed_rows(1, &[scalar(&right)], vec![vec![right.clone()], vec![Value::Null]]);
         let key = Expr::binary(BinaryOp::Eq, first.schema().fields()[0].expression(), second.schema().fields()[0].expression());
-        for (kind, rows) in [(JoinKind::Inner, 1), (JoinKind::Semi, 1), (JoinKind::Anti, 0)] {
+        let met = usize::from(equal);
+        for (kind, rows) in [(JoinKind::Inner, met), (JoinKind::Semi, met), (JoinKind::Anti, 1 - met)] {
             for join_build_rows in [i64::MAX, 1] {
                 let context = zoned_context(zone, join_build_rows);
                 let query = join(first.clone(), second.clone(), kind, key.clone());

@@ -379,6 +379,15 @@
       "directed": "RTDB.Query.Relational.directed"
     }
   },
+  "join_sides": {
+    "rust/crates/query-operators/src/join_sides.rs": {
+      "probe_kept": null,
+      "build_tracked": null,
+      "keeps_probe": "RTDB.Query.OuterJoin.keepsProbe",
+      "tracks_build": "RTDB.Query.OuterJoin.tracksBuild",
+      "extends_probe": "RTDB.Query.OuterJoin.extendsProbe"
+    }
+  },
   "scalar_order": {
     "rust/crates/value/src/scalar_order.rs": {
       "int_order": "RTDB.Query.Relational.byValue",

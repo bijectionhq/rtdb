@@ -536,11 +536,6 @@ impl<'a> Key<'a> {
     fn equals(&self, other: ArrowKey<'_>, positions: Option<&[usize]>, hashing: KeyHash, context: &dyn KeyWork) -> Result<bool> {
         if self.len() != positions.map_or(other.columns.len(), <[usize]>::len) { return Ok(false); }
         let right = Key::read(other, positions, self.index_temporals, context)?;
-        // Sets and groups keep the spellings of a URI apart by their hashes. A membership test compares them as SQL equality does.
-        if (self.has_uri || right.has_uri) && hashing.is_grouped() {
-            let _scratch = context.memory().reserve(4096)?;
-            if self.hash(hashing)? != right.hash(hashing)? { return Ok(false); }
-        }
         for index in 0..self.len() {
             if self.equal_at(&right, index, hashing.equality(), context, None)? != Some(true) { return Ok(false); }
         }
@@ -1460,7 +1455,8 @@ mod tests {
         for (build, probe, equal) in [
             (local(1_772_937_000), local(1_772_937_000), true),
             (local(1_772_937_000), local(1_772_940_600), false),
-            (local(1_772_937_000), zoned(1_772_955_000), true),
+            // The skipped reading sits just before the transition, so it equals no instant.
+            (local(1_772_937_000), zoned(1_772_955_000), false),
             (local(1_772_940_600), zoned(1_772_955_000), true),
             (local(1_772_940_600), zoned(1_772_940_600), false),
             (Value::F64(0.0), Value::F64(-0.0), true),
@@ -1493,14 +1489,15 @@ mod tests {
                     Ok(())
                 }).unwrap();
         }
+        // Both zeros join the group of the integer zero: a group puts together what `=` equates.
         assert_eq!(groups, [
             (0, true), (1, true), (2, true), (3, true), (0, false),
-            (0, false), (2, false), (4, true), (5, true), (5, false),
-            (4, false), (3, false), (5, false),
+            (0, false), (2, false), (3, false), (4, true), (4, false),
+            (3, false), (3, false), (4, false),
         ]);
         let keys = index.into_group_keys(2, &context).unwrap().unwrap();
-        assert_eq!(keys.len, 6);
-        for (row, expected) in [Value::I64(large), Value::I64(large + 1), Value::Null, Value::I64(0), Value::F32(-0.0)]
+        assert_eq!(keys.len, 5);
+        for (row, expected) in [Value::I64(large), Value::I64(large + 1), Value::Null, Value::I64(0)]
             .into_iter().enumerate()
         {
             assert_eq!(keys.columns[1].value(row).unwrap(), expected);

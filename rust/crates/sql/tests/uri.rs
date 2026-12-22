@@ -60,22 +60,23 @@ fn sql_uri_literals_validate_during_binding_and_extractors_keep_dedicated_admiss
 }
 
 #[tokio::test]
-async fn sql_uri_equality_and_raw_vector_candidates_keep_their_distinct_contracts() {
+async fn sql_uri_equality_groups_joins_and_orders_by_one_normal_form() {
     assert_eq!(query("SELECT URI 'HTTP://EXAMPLE.com/%ab' = URI 'http://example.com/%AB', URI 'HTTP://EXAMPLE.com/%ab' <> URI 'http://example.com/%AB', URI 'HTTP://EXAMPLE.com/%ab' IS NOT DISTINCT FROM URI 'http://example.com/%AB'").await.unwrap(),[vec![V::Bool(true),V::Bool(false),V::Bool(true)]]);
     let values = "(VALUES (URI 'HTTP://EXAMPLE.com/%ab'),(URI 'http://example.com/%AB'),(URI 'HTTP://EXAMPLE.com/%ab')) AS t(u)";
-    assert_eq!(query(&format!("SELECT COUNT(DISTINCT u) FROM {values}")).await.unwrap(),[vec![V::I64(2)]]);
-    // MIN and MAX use the order, whose equality is `=`: every spelling here is one URI.
+    // Every spelling here is one URI: DISTINCT, grouping, windows, set operations and joins put together what `=` equates.
+    assert_eq!(query(&format!("SELECT COUNT(DISTINCT u) FROM {values}")).await.unwrap(),[vec![V::I64(1)]]);
+    // MIN and MAX use the order, whose equality is `=`.
     assert_eq!(query(&format!("SELECT MIN(u) = MAX(u) FROM {values}")).await.unwrap(),[vec![V::Bool(true)]]);
-    assert_eq!(query(&format!("SELECT DISTINCT u FROM {values}")).await.unwrap().len(),2);
+    assert_eq!(query(&format!("SELECT DISTINCT u FROM {values}")).await.unwrap().len(),1);
     let groups = query(&format!("SELECT COUNT(*) AS n FROM {values} GROUP BY u ORDER BY n")).await.unwrap();
-    assert_eq!(groups,[vec![V::I64(1)],vec![V::I64(2)]]);
+    assert_eq!(groups,[vec![V::I64(3)]]);
     let window = query(&format!("SELECT ROW_NUMBER() OVER (PARTITION BY u) AS n FROM {values} ORDER BY n")).await.unwrap();
-    assert_eq!(window,[vec![V::I64(1)],vec![V::I64(1)],vec![V::I64(2)]]);
-    assert_eq!(query("SELECT URI 'HTTP://EXAMPLE.com/%ab' UNION SELECT URI 'http://example.com/%AB'").await.unwrap().len(),2);
-    assert!(query("SELECT URI 'HTTP://EXAMPLE.com/%ab' INTERSECT SELECT URI 'http://example.com/%AB'").await.unwrap().is_empty());
-    assert_eq!(query("SELECT URI 'HTTP://EXAMPLE.com/%ab' EXCEPT SELECT URI 'http://example.com/%AB'").await.unwrap().len(),1);
-    assert_eq!(query("SELECT COUNT(*) FROM (VALUES (URI 'HTTP://EXAMPLE.com/%ab')) AS a(u) JOIN (VALUES (URI 'http://example.com/%AB')) AS b(u) ON a.u=b.u").await.unwrap(),[vec![V::I64(0)]]);
-    assert_eq!(query("SELECT COUNT(DISTINCT a) FROM (VALUES (ARRAY[URI 'HTTP://EXAMPLE.com/%ab']),(ARRAY[URI 'http://example.com/%AB'])) AS t(a)").await.unwrap(),[vec![V::I64(2)]]);
+    assert_eq!(window,[vec![V::I64(1)],vec![V::I64(2)],vec![V::I64(3)]]);
+    assert_eq!(query("SELECT URI 'HTTP://EXAMPLE.com/%ab' UNION SELECT URI 'http://example.com/%AB'").await.unwrap().len(),1);
+    assert_eq!(query("SELECT URI 'HTTP://EXAMPLE.com/%ab' INTERSECT SELECT URI 'http://example.com/%AB'").await.unwrap().len(),1);
+    assert!(query("SELECT URI 'HTTP://EXAMPLE.com/%ab' EXCEPT SELECT URI 'http://example.com/%AB'").await.unwrap().is_empty());
+    assert_eq!(query("SELECT COUNT(*) FROM (VALUES (URI 'HTTP://EXAMPLE.com/%ab')) AS a(u) JOIN (VALUES (URI 'http://example.com/%AB')) AS b(u) ON a.u=b.u").await.unwrap(),[vec![V::I64(1)]]);
+    assert_eq!(query("SELECT COUNT(DISTINCT a) FROM (VALUES (ARRAY[URI 'HTTP://EXAMPLE.com/%ab']),(ARRAY[URI 'http://example.com/%AB'])) AS t(a)").await.unwrap(),[vec![V::I64(1)]]);
 }
 
 #[tokio::test]

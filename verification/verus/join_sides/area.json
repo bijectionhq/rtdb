@@ -1,0 +1,57 @@
+{
+  "summary": "Which rows a hash join keeps whole: the kept side is the probe or the build side by which side was built, and a kept probe row nothing matched is extended with NULL.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/batch_join.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::keeps_probe": "rust/crates/query-operators/src/join_sides.rs",
+    "proof::production::tracks_build": "rust/crates/query-operators/src/join_sides.rs",
+    "proof::production::extends_probe": "rust/crates/query-operators/src/join_sides.rs"
+  },
+  "controls": {
+    "left_kept_on_the_build_side": {
+      "defect": "A left join probed from the left drops the left rows nothing matched.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/join_sides.rs",
+        "find": "pub fn keeps_probe(kept: Kept, build_left: bool) -> bool {\n    match kept {\n        Kept::Neither => false,\n        Kept::Left => !build_left,",
+        "replace": "pub fn keeps_probe(kept: Kept, build_left: bool) -> bool {\n    match kept {\n        Kept::Neither => false,\n        Kept::Left => build_left,"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/join_sides.rs",
+        "function": "keeps_probe",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "single_tracks_build": {
+      "defect": "A single-row join emits the build rows no outer row matched.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/join_sides.rs",
+        "find": "        Kept::Both => true,\n        Kept::Probe => false,\n    }\n}\n\n/// Whether a probe row",
+        "replace": "        Kept::Both => true,\n        Kept::Probe => true,\n    }\n}\n\n/// Whether a probe row"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/join_sides.rs",
+        "function": "tracks_build",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "matched_row_extended": {
+      "defect": "A kept probe row is extended with NULL even when a build row matched it.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/join_sides.rs",
+        "find": "    keeps && !matched\n}",
+        "replace": "    keeps\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/join_sides.rs",
+        "function": "extends_probe",
+        "category": "postcondition not satisfied"
+      }]
+    }
+  }
+}

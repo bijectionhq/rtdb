@@ -18,6 +18,7 @@ use {
 use crate::expression_execution::ExpressionExecution;
 use crate::invalid;
 use crate::join_key::JoinLayout;
+use crate::join_sides::{self, Kept};
 use crate::join_spill::{BlockWriter, Partitions, ReplayStats};
 use crate::join_storage::HashIndex;
 use crate::morsel::{MorselConfig, ScopedMorselWork, run_morsels_ordered};
@@ -903,8 +904,9 @@ impl Spec {
             let accepted = if let Some(residual) = residual {
                 self.matches_residual(residual, build, offset, probe, row, key.as_ref(), equality).await?
             } else if self.theta.requires_residual_keys() {
-                let Some(keys) = self.residual_keys(build, offset, probe, row, key.as_ref(), equality)? else { continue; };
-                self.theta.matches((build, offset), (probe, row), self.shape, context.memory())? && keys
+                let keys = self.residual_keys(build, offset, probe, row, key.as_ref(), equality)?;
+                if keys == Some(false) { continue; }
+                self.theta.matches((build, offset), (probe, row), self.shape, context.memory())? && keys == Some(true)
             } else {
                 if key.is_none() { key = Some(self.key(probe, row, 1)?); }
                 let probe_key = key.as_ref().expect("The probe key has been read");
@@ -922,29 +924,33 @@ impl Spec {
     #[allow(clippy::too_many_arguments)]
     async fn matches_residual(&self, residual: &PreparedResidual<'_>, build: &ColumnBatch, build_row: usize,
         probe: &ColumnBatch, probe_row: usize, probe_key: Option<&Key<'_>>, scratch: &rtdb_budget::allocation::AllocationScope) -> Result<bool> {
-        let Some(keys) = self.residual_keys(build, build_row, probe, probe_row, probe_key, scratch)? else { return Ok(false); };
+        let keys = self.residual_keys(build, build_row, probe, probe_row, probe_key, scratch)?;
+        if keys == Some(false) { return Ok(false); }
         let input = JoinRow { build, build_row, probe, probe_row, sides: residual.sides, admit_dates: self.shape.map(BatchShape::admits_dates) };
         if let Some((period, point)) = residual.period_point
             && let Some(matched) = input.period_contains_point(period, point)
         {
-            return Ok(keys && matched);
+            return Ok(rtdb_value::truth::and(keys, Some(matched)) == Some(true));
         }
         let value = self.execution.evaluate_invocation_row(scratch, &residual.comparison, rtdb_eval::ExpressionRow::Borrowed(&input)).await?;
-        let matched = !matches!(value, Value::Null | Value::Undefined) && rtdb_lang::is_true(&value)?;
+        let condition = if matches!(value, Value::Null | Value::Undefined) { None } else { Some(rtdb_lang::is_true(&value)?) };
         drop(value);
         scratch.reset()?;
-        Ok(keys && matched)
+        // The pair joins when the keys and the residual condition are true together (Lean `Relational.select_conj`).
+        Ok(rtdb_value::truth::and(keys, condition) == Some(true))
     }
 
-    /// The equality keys of a residual join's pair: `None` when a key is unequal, `Some(false)` when one is unknown.
+    /// The truth of a residual join's equality keys for a pair: the conjunction of each key's equality (`truth::and`),
+    /// with an absent key decided by the join's null rule (`truth::absent_equality`). It stops at the first unequal key.
     fn residual_keys(&self, build: &ColumnBatch, build_row: usize, probe: &ColumnBatch, probe_row: usize,
         probe_key: Option<&Key<'_>>, equality: &rtdb_budget::allocation::AllocationScope)
         -> Result<Option<bool>> {
         let memory = self.work.memory();
-        let mut unknown = false;
+        let nulls = self.key_null_equality();
+        let mut keys = Some(true);
         for (index, ((&left, &right), &build_first)) in self.build_keys.iter().zip(&self.probe_keys).zip(&self.order).enumerate() {
             let (left, right) = (&build.columns[left], &probe.columns[right]);
-            let equal = if let Some(typed) = direct_key_equal(left, build_row, right, probe_row, self.key_null_equality()) {
+            let equal = if let Some(typed) = direct_key_equal(left, build_row, right, probe_row, nulls) {
                 typed
             } else {
                 let left_bytes = left.bound(build_row)?;
@@ -957,19 +963,20 @@ impl Spec {
                     None => Cow::Owned(self.cell(right, probe_row, 1)?),
                 };
                 let (left, right) = if build_first { (&left, right.as_ref()) } else { (right.as_ref(), &left) };
-                let left_null = matches!(left, Value::Null | Value::Undefined);
-                let right_null = matches!(right, Value::Null | Value::Undefined);
-                if self.preserves_probe() && (left_null || right_null) {
-                    Some(left_null && right_null)
-                } else {
-                    let equal = rtdb_lang::sql_eq_in_timezone(left, right, self.work.timezone(), equality)?;
-                    equality.reset()?;
-                    equal
+                let absent = |value: &Value| matches!(value, Value::Null | Value::Undefined);
+                match rtdb_value::truth::absent_equality(nulls, absent(left), absent(right)) {
+                    Some(decided) => decided,
+                    None => {
+                        let equal = rtdb_lang::sql_eq_in_timezone(left, right, self.work.timezone(), equality)?;
+                        equality.reset()?;
+                        equal
+                    }
                 }
             };
-            match equal { Some(false) => return Ok(None), None => unknown = true, Some(true) => {} }
+            keys = rtdb_value::truth::and(keys, equal);
+            if keys == Some(false) { break; }
         }
-        Ok(Some(!unknown))
+        Ok(keys)
     }
 
     async fn probe_outer(&self, table: &mut Table, probe: &ColumnBatch, residual: Option<&PreparedResidual<'_>>) -> Result<Option<ColumnBatch>> {
@@ -1001,7 +1008,7 @@ impl Spec {
             } else {
                 self.matching_build_rows(table, probe, ProbeCandidates::HashBuckets(hashed.as_ref()), row, &equality, residual, accept).await?
             };
-            if !matched && self.preserves_probe() { build.push_outer(None, context.memory())?; }
+            if join_sides::extends_probe(self.preserves_probe(), matched) { build.push_outer(None, context.memory())?; }
             runs.end_row(row, build.rows.len(), context.memory())?;
         }
         drop(hashed);
@@ -1477,7 +1484,7 @@ impl Spec {
                                 build.push_outer(Some(prim.position(ord)), memory)?;
                             }
                         }
-                        if !matched && preserves_probe {
+                        if join_sides::extends_probe(preserves_probe, matched) {
                             build.push_outer(None, memory)?;
                         }
                         runs.end_row(row, build.rows.len(), memory)
@@ -1551,7 +1558,7 @@ impl Spec {
                     build.push_outer(Some(prim.position(ord)), memory)?;
                 }
             }
-            if !matched && preserves_probe {
+            if join_sides::extends_probe(preserves_probe, matched) {
                 build.push_outer(None, memory)?;
             }
             runs.end_row(row, build.rows.len(), memory)
@@ -1813,11 +1820,21 @@ fn slicing_a_skewed_probe_run_retains_its_selected_source_and_null_positions() {
 }
 
 
+/// The side a join kind keeps whole (`join_sides`).
+fn kept(kind: JoinKind) -> Kept {
+    match kind {
+        JoinKind::Left => Kept::Left,
+        JoinKind::Right => Kept::Right,
+        JoinKind::Full => Kept::Both,
+        JoinKind::Single => Kept::Probe,
+        JoinKind::Inner | JoinKind::Semi | JoinKind::Anti | JoinKind::Cross => Kept::Neither,
+    }
+}
+
 fn tracks_build(kind: JoinKind, build_left: bool) -> bool {
-    kind == JoinKind::Full || kind == JoinKind::Left && build_left || kind == JoinKind::Right && !build_left
+    join_sides::tracks_build(kept(kind), build_left)
 }
 
 fn preserves_probe(kind: JoinKind, build_left: bool) -> bool {
-    matches!(kind, JoinKind::Full | JoinKind::Single)
-        || kind == JoinKind::Left && !build_left || kind == JoinKind::Right && build_left
+    join_sides::keeps_probe(kept(kind), build_left)
 }

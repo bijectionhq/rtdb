@@ -48,6 +48,73 @@ theorem unmatched_left_row_is_null_extended {Left Right : Type} (on : Left → R
   unfold matchFor
   rw [nothing_kept]
 
+/-! ## The hash join's null extension
+
+A hash join probes one side against a table built from the other. It keeps a probe row by extending it with NULL when
+nothing matched it (`extendsProbe`), and a build row by tracking whether a probe row matched it (`tracksBuild`).
+Which of the two a kept side is depends on which side was built (`keepsProbe`).
+One probe row's output is `matchFor` (`probe_output_is_match`), so a left join probed from the left is `leftJoin`
+(`left_probe_is_left_join`). Rust: `rtdb-query-operators` `join_sides` (Verus area and link area `join_sides`). -/
+
+/-- The side a join keeps whole. A single-row join keeps its probe side, which holds the outer rows. -/
+inductive Kept where
+  | neither
+  | left
+  | right
+  | both
+  | probe
+  deriving DecidableEq
+
+/-- Whether the probe side is kept, for a table built from the left side or from the right. -/
+def keepsProbe : Kept → Bool → Bool
+  | .neither, _ => false
+  | .left, buildLeft => !buildLeft
+  | .right, buildLeft => buildLeft
+  | .both, _ => true
+  | .probe, _ => true
+
+/-- Whether the build side is kept, so the join tracks which build rows a probe row matched. -/
+def tracksBuild : Kept → Bool → Bool
+  | .neither, _ => false
+  | .left, buildLeft => buildLeft
+  | .right, buildLeft => !buildLeft
+  | .both, _ => true
+  | .probe, _ => false
+
+/-- A probe row is extended with NULL when its side is kept and no build row matched it. -/
+def extendsProbe (keeps matched : Bool) : Bool := keeps && !matched
+
+/-- What a hash join emits for one probe row: each accepted build row, then NULL if the row is kept unmatched. -/
+def probeOutput {Left Right : Type} (keeps : Bool) (on : Left → Right → Truth) (row : Left) (build : List Right) :
+    List (Option Right) :=
+  (build.filter fun item => accepts (on row item)).map some ++
+    (if extendsProbe keeps !(build.filter fun item => accepts (on row item)).isEmpty then [none] else [])
+
+/-- A kept probe row's output is the left join's match for it. -/
+theorem probe_output_is_match {Left Right : Type} (on : Left → Right → Truth) (row : Left) (build : List Right) :
+    probeOutput true on row build = matchFor on row build := by
+  unfold probeOutput matchFor
+  cases build.filter (fun item => accepts (on row item)) with
+  | nil => rfl
+  | cons head rest => simp [extendsProbe]
+
+/-- An unkept probe row emits its matches only: an inner join drops a row nothing matched. -/
+theorem unkept_probe_output {Left Right : Type} (on : Left → Right → Truth) (row : Left) (build : List Right) :
+    probeOutput false on row build = (build.filter fun item => accepts (on row item)).map some := by
+  simp [probeOutput, extendsProbe]
+
+/-- A left join probed from its left side, with the table built from the right, is `leftJoin`. -/
+theorem left_probe_is_left_join {Left Right : Type} (on : Left → Right → Truth) (left : List Left) (right : List Right) :
+    left.flatMap (fun row => (probeOutput (keepsProbe .left false) on row right).map (fun matched => (row, matched))) =
+      leftJoin on left right := by
+  have kept : keepsProbe .left false = true := rfl
+  rw [kept]
+  unfold leftJoin
+  simp only [probe_output_is_match]
+
+/-- A left join built from its left side keeps the left rows by tracking them, not by extending probe rows. -/
+theorem left_build_tracks_left : tracksBuild .left true = true ∧ keepsProbe .left true = false := ⟨rfl, rfl⟩
+
 theorem preserved_side_group_filter (predicate : Left → Truth) (left : Left) (rows : List (Option Right)) :
     ((rows.map fun matched => (left, matched)).filter (fun pair => accepts (predicate pair.1))) =
       if accepts (predicate left) then rows.map (fun matched => (left, matched)) else [] := by
@@ -97,5 +164,7 @@ theorem moving_nullable_side_where_can_create_a_row :
 #print axioms preserved_side_where_filters_before_left_join
 #print axioms unpreserved_side_on_filters_before_left_join
 #print axioms moving_nullable_side_where_can_create_a_row
+#print axioms probe_output_is_match
+#print axioms left_probe_is_left_join
 
 end RTDB.Query.OuterJoin
