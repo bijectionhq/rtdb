@@ -2783,6 +2783,9 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
         while let Some(batch) = rows.next_batch().await.unwrap() {
             results.push(batch.as_record_batch().clone());
         }
+        assert!(rows.custody_grant().await.is_ok());
+        assert_eq!(rows.delivery_grant().await.err().unwrap().code.name, "rtdb.multi/unguarded-delivery",
+            "a statement its transport judges grants no delivery of its own");
         assert_eq!(ints(&results), expected);
     }
     running.stop().await;

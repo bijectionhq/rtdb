@@ -11,14 +11,14 @@ use arrow_select::filter::filter_record_batch;
 use rtdb_index::projection::VersionId;
 use rtdb_value::{
     error::{Anomaly, Result},
-    index_key::{KeyRange, successor},
+    index_key::KeyRange,
     place::row_key,
     timestamp::Timestamp,
 };
 
 use crate::{
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate},
-    key_walk::{self, WindowEnd},
+    key_walk::{self, KeyIs, WindowEnd},
     model::{ColumnType, Defined, EXPIRES, F64, FieldType, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, Value},
     query::{Answer, Projection, Query, Shape, effective_limit},
     recorded_answer::AnswerErasure,
@@ -740,29 +740,23 @@ fn place_range(predicate: &Predicate, place: &[u8]) -> KeyRange {
         None => &[],
     };
     for term in terms {
-        let (lower, upper) = match term {
+        range = match term {
             Filter::Compare { column: Column::Id, op, value: Value::Id(id) } => {
-                let key = row_key(place, id);
-                match op {
-                    Compare::Eq => {
-                        let after = seek::after_row(&key);
-                        (Some(key), Some(after))
-                    }
-                    Compare::Gt => (Some(seek::after_row(&key)), None),
-                    Compare::Ge => (Some(key), None),
-                    Compare::Lt => (None, Some(key)),
-                    Compare::Le => (None, Some(seek::after_row(&key))),
+                let side = match op {
+                    Compare::Eq => KeyIs::At,
+                    Compare::Gt => KeyIs::Above,
+                    Compare::Ge => KeyIs::AtOrAbove,
+                    Compare::Lt => KeyIs::Below,
+                    Compare::Le => KeyIs::AtOrBelow,
                     Compare::Ne => continue,
-                }
+                };
+                key_walk::compared(range, side, row_key(place, id))
             }
             Filter::Prefix { column: Column::Id, prefix: Value::Binary(prefix) } => {
-                let key = row_key(place, prefix);
-                let upper = successor(&key);
-                (Some(key), (!upper.is_empty()).then_some(upper))
+                key_walk::begun(range, row_key(place, prefix))
             }
             _ => continue,
         };
-        range = key_walk::narrow(range, lower, upper);
     }
     range
 }

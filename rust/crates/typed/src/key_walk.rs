@@ -9,10 +9,23 @@ use std::cmp::Ordering;
 
 #[cfg(verus_keep_ghost)]
 use rtdb_value::lex;
-use rtdb_value::lex_native;
+use rtdb_value::{index_key::successor, lex_native};
+#[cfg(verus_keep_ghost)]
+use rtdb_value::index_key::{below_successor, extends, extension_is_not_before};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// How a condition on a row's id places the row's key against the key of the compared id.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub(crate) enum KeyIs {
+    At,
+    Above,
+    AtOrAbove,
+    Below,
+    AtOrBelow,
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -38,6 +51,18 @@ pub open spec fn apart(reverse: bool, first: (Seq<u8>, Seq<u8>), second: (Seq<u8
 /// Whether the page after `cursor` still owes `key`. `again` keeps the cursor's own key for its later valid slices.
 pub open spec fn owed(reverse: bool, cursor: Seq<u8>, again: bool, key: Seq<u8>) -> bool {
     leads(reverse, cursor, key) || (again && key == cursor)
+}
+
+impl KeyIs {
+    pub open spec fn meets(self, held: Seq<u8>, key: Seq<u8>) -> bool {
+        match self {
+            KeyIs::At => held == key,
+            KeyIs::Above => lex::before(key, held),
+            KeyIs::AtOrAbove => held == key || lex::before(key, held),
+            KeyIs::Below => lex::before(held, key),
+            KeyIs::AtOrBelow => held == key || lex::before(held, key),
+        }
+    }
 }
 
 /// The keys below `key` followed by a zero byte are `key` and the keys below it.
@@ -202,7 +227,7 @@ pub(crate) fn after(reverse: bool, range: (Vec<u8>, Vec<u8>), cursor: &[u8], aga
         && (upper matches Some(bound) ==> lex::before(key, bound@))
     ),
 ))]
-pub(crate) fn narrow(range: (Vec<u8>, Vec<u8>), lower: Option<Vec<u8>>, upper: Option<Vec<u8>>) -> (Vec<u8>, Vec<u8>) {
+fn narrow(range: (Vec<u8>, Vec<u8>), lower: Option<Vec<u8>>, upper: Option<Vec<u8>>) -> (Vec<u8>, Vec<u8>) {
     let (start, end) = range;
     let start = match lower {
         Some(bound) => {
@@ -221,6 +246,55 @@ pub(crate) fn narrow(range: (Vec<u8>, Vec<u8>), lower: Option<Vec<u8>>, upper: O
         None => end,
     };
     (start, end)
+}
+
+/// The keys of a range that lie against `key` as asked: none that does is lost, and none that does not is kept.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires key@.len() > 0,
+    ensures forall|held: Seq<u8>| #[trigger] holds(bytes(out), held)
+        == (holds(bytes(range), held) && side.meets(held, key@)),
+))]
+pub(crate) fn compared(range: (Vec<u8>, Vec<u8>), side: KeyIs, key: Vec<u8>) -> (Vec<u8>, Vec<u8>) {
+    let (lower, upper) = match side {
+        KeyIs::At => {
+            let end = after_row(&key);
+            (Some(key), Some(end))
+        }
+        KeyIs::Above => (Some(after_row(&key)), None),
+        KeyIs::AtOrAbove => (Some(key), None),
+        KeyIs::Below => (None, Some(key)),
+        KeyIs::AtOrBelow => (None, Some(after_row(&key))),
+    };
+    let out = narrow(range, lower, upper);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|held: Seq<u8>| #[trigger] holds(bytes(out), held)
+            == (holds(bytes(range), held) && side.meets(held, key@)) by {
+            lex::order(held, key@);
+            below_next(key@, held);
+        }
+    }
+    out
+}
+
+/// The keys of a range that `prefix` begins.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures forall|held: Seq<u8>| #[trigger] holds(bytes(out), held)
+        == (holds(bytes(range), held) && extends(held, prefix@)),
+))]
+pub(crate) fn begun(range: (Vec<u8>, Vec<u8>), prefix: Vec<u8>) -> (Vec<u8>, Vec<u8>) {
+    let end = successor(&prefix);
+    let upper = if end.len() > 0 { Some(end) } else { None };
+    let out = narrow(range, Some(prefix), upper);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|held: Seq<u8>| #[trigger] holds(bytes(out), held)
+            == (holds(bytes(range), held) && extends(held, prefix@)) by {
+            below_successor(held, prefix@);
+            if extends(held, prefix@) { extension_is_not_before(held, prefix@); }
+        }
+    }
+    out
 }
 
 /// Whether a walk that stopped with `next` of its `ranges` drained leaves keys behind. `None` while it may still
@@ -268,6 +342,28 @@ mod tests {
         assert_eq!(narrow(range(b"b", b"m"), some(b"c"), some(b"d")), range(b"c", b"d"));
         assert_eq!(narrow(range(b"b", b""), None, some(b"d")), range(b"b", b"d"));
         assert_eq!(narrow(range(b"b", b"m"), None, None), range(b"b", b"m"));
+    }
+
+    #[test]
+    fn a_condition_on_an_id_keeps_exactly_the_keys_that_meet_it() {
+        let keys: [&[u8]; 6] = [b"a", b"ab", b"ab\0", b"abc", b"ac", b"b"];
+        let kept = |range: &(Vec<u8>, Vec<u8>)| keys.iter().copied()
+            .filter(|key| *key >= range.0.as_slice() && (range.1.is_empty() || *key < range.1.as_slice()))
+            .collect::<Vec<_>>();
+        let whole = || (Vec::new(), Vec::new());
+        let cases: [(KeyIs, fn(&[u8]) -> bool); 5] = [
+            (KeyIs::At, |key| key == b"ab".as_slice()),
+            (KeyIs::Above, |key| key > b"ab".as_slice()),
+            (KeyIs::AtOrAbove, |key| key >= b"ab".as_slice()),
+            (KeyIs::Below, |key| key < b"ab".as_slice()),
+            (KeyIs::AtOrBelow, |key| key <= b"ab".as_slice()),
+        ];
+        for (side, meets) in cases {
+            let met = keys.iter().copied().filter(|key| meets(key)).collect::<Vec<_>>();
+            assert_eq!(kept(&compared(whole(), side, b"ab".to_vec())), met, "{side:?}");
+        }
+        assert_eq!(kept(&begun(whole(), b"ab".to_vec())), [b"ab".as_slice(), b"ab\0", b"abc"]);
+        assert_eq!(begun(whole(), vec![0xff]), (vec![0xff], Vec::new()));
     }
 
     #[test]

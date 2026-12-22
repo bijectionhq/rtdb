@@ -1,5 +1,6 @@
 use crate::key_bound::{a_key_in_range_keeps_its_page, cut, encloses, overlaps, trailing_page_holds_later_keys, trails};
-use crate::key_walk::{after_row, apart, holds, leads, owed, WindowEnd};
+use crate::bound::extends;
+use crate::key_walk::{after_row, apart, holds, leads, owed, KeyIs, WindowEnd};
 use crate::lex;
 use crate::page_statement::{reports_every, reports_only};
 use crate::primary_order::{Coordinate, precedes_in};
@@ -507,6 +508,33 @@ pub proof fn keys_of_a_place_order_as_its_ids(front: Seq<u8>, a: Seq<u8>, b: Seq
         a_shared_front_keeps_order(front, a, b);
     } else if a != b {
         a_shared_front_keeps_order(front, b, a);
+    }
+}
+
+// LAW PRIMARY-WALK-19. A condition on the id is the same condition on the storage key, for every row of the place. So the
+// ranges `compared` and `begun` answer hold the key of each row whose id meets the condition, and of no other.
+pub(crate) proof fn an_id_condition_is_its_key_condition(front: Seq<u8>, held: Seq<u8>, id: Seq<u8>, side: KeyIs)
+    ensures
+        side.meets(front + held, front + id) == side.meets(held, id),
+        extends(front + held, front + id) == extends(held, id),
+{
+    keys_of_a_place_order_as_its_ids(front, held, id);
+    keys_of_a_place_order_as_its_ids(front, id, held);
+    let n = front.len() as int;
+    let (p, q) = (front + held, front + id);
+    if p == q {
+        assert(held =~= p.skip(n));
+        assert(id =~= q.skip(n));
+    }
+    if extends(p, q) {
+        assert forall|k: int| 0 <= k < id.len() implies held[k] == id[k] by { assert(p[n + k] == q[n + k]); }
+        assert(lex::shared(held, id, id.len() as int));
+    }
+    if extends(held, id) {
+        assert forall|k: int| 0 <= k < q.len() implies p[k] == q[k] by {
+            if k >= n { assert(held[k - n] == id[k - n]); }
+        }
+        assert(lex::shared(p, q, q.len() as int));
     }
 }
 
