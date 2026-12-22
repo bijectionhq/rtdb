@@ -19,6 +19,9 @@ inductive Event where
   | ack (atPosition durable : Nat) (readbackMatches : Bool)
   | ready (reported : String) (head target : Nat) (linearizable writer : Bool) (sealedMine : Option Nat)
   | trim (newFloor : Nat)
+  /-- A writer opened from the durable log and has applied it through `recovered`. An observer outside the writer
+  sees this cut, but not the base it was built from, which `install` names. -/
+  | reopen (recovered : Nat)
   deriving FromJson, ToJson
 
 inductive Refusal
@@ -81,6 +84,10 @@ def step (state : State) (event : Event) : Except Refusal State :=
     if state.floor ≤ newFloor ∧ !(bases newFloor state.head state.announces).isEmpty then
       .ok { state with floor := newFloor }
     else .error .uncoveredFloor
+  | .reopen recovered =>
+    if recovered < state.acked then .error .lostAcknowledgement
+    else if recovered ≤ state.head then .ok { state with cut := recovered }
+    else .error .unknownBase
 
 def verify (events : List Event) : Except Refusal State :=
   events.foldlM step {}
@@ -90,7 +97,7 @@ theorem verdictName_sound (v : Verdict) :
   cases v <;> simp [verdictName]
 
 /-- Every successful transition retains the acknowledged prefix. Installation
-can rewind the replay cut, but cannot go below any prior acknowledgement. -/
+or a reopened writer can rewind the replay cut, but cannot go below any prior acknowledgement. -/
 theorem step_fn_sound {before after : State} {event : Event}
     (covered : before.acked ≤ before.cut) (applied : before.cut ≤ before.head)
     (accepted : step before event = .ok after) :

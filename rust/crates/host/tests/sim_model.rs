@@ -66,6 +66,8 @@ mod history_law;
 mod storage_law;
 #[path = "support/placed.rs"]
 mod placed;
+#[path = "support/recovery_trace.rs"]
+mod recovery_trace;
 #[path = "support/seed.rs"]
 mod seed;
 #[path = "support/shrink.rs"]
@@ -455,6 +457,8 @@ struct World {
     /// The boundary ledger's `Sometimes` edges (18-ledger.md) this seed traversed: each is hit only where the run crossed
     /// the unproved integration edge it names, and only after the `Always` judgement of that step passed.
     edges: Mutex<BTreeSet<&'static str>>,
+    /// What `RTDB.Recovery.Trace` replays of this run, when the fleet asks for it.
+    recovery: recovery_trace::RecoveryTrace,
 }
 
 impl World {
@@ -661,6 +665,7 @@ impl World {
                 }
                 return match session.state_mut().commit_tx(None).await {
                     Ok(rtdb_session::session::CommitResult::Executed(result)) if result.committed() => {
+                        self.recovery.acknowledged(result.tx_key().tx_id);
                         Outcome::Committed(result.tx_key().system_time)
                     }
                     Ok(rtdb_session::session::CommitResult::Executed(result)) => match result.error() {
@@ -681,7 +686,10 @@ impl World {
         }
         let operations = op.tx_ops(memory);
         match session.state_mut().execute_tx(operations, AutonomousTxOptions::default()).await {
-            Ok(result) if result.committed() => Outcome::Committed(result.tx_key().system_time),
+            Ok(result) if result.committed() => {
+                self.recovery.acknowledged(result.tx_key().tx_id);
+                Outcome::Committed(result.tx_key().system_time)
+            }
             Ok(result) => match result.error() {
                 Some(error) if error.effect() == OutcomeEffect::MayHaveApplied => {
                     Outcome::InDoubt(error.code.name.to_owned())
@@ -1178,6 +1186,17 @@ impl World {
     async fn restart(&self) {
         self.placed.restart(DB).await;
         self.lease.lock().unwrap().reboot();
+        self.trace_cut(true).await;
+    }
+
+    /// Records the cut the current writer has applied, and whether a writer opened since the last one.
+    async fn trace_cut(&self, reopened: bool) {
+        self.recovery
+            .observe(reopened, async {
+                let head = self.placed.seat(DB).maintenance().applied_head().await.ok()?;
+                Some(head.cut().version.0)
+            })
+            .await;
     }
 
     async fn reattach_if_stepped_down(&self) {
@@ -1579,6 +1598,7 @@ async fn maintenance(world: Arc<World>, plan: Arc<Plan>, swarm: SwarmProfile) ->
                         world.placed.node.detach_local(DB.into()).await.unwrap();
                         seat.shutdown().await.unwrap();
                         world.placed.attach(DB).await;
+                        world.trace_cut(true).await;
                         if rng.chance(500) || swarm == SwarmProfile::Recovery {
                             // Immediate failover after cold wake exercises empty-wake boundary cut + republish.
                             world.restart().await;
@@ -1659,6 +1679,7 @@ fn judge(seed: u64, journal: &Journal, history: &[Version], phase: &str) {
 
 async fn final_checks(world: &World, journal: &Mutex<Journal>, phase: &str, swarm: SwarmProfile) {
     shrink::observe("final", 0, phase);
+    world.trace_cut(false).await;
     // Pins retain their original per-statement admission and cursor schedule.
     // Bulk runs share one quiescent snapshot across the entire phase.
     let mut snapshot = None;
@@ -1977,6 +1998,7 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask, swarm: SwarmProf
             time: Default::default(),
             lease: Default::default(),
             edges: Default::default(),
+            recovery: recovery_trace::RecoveryTrace::for_seed(seed),
             reads: Default::default(),
         });
         let journal = Arc::new(Mutex::new(Journal::default()));
@@ -2321,6 +2343,7 @@ fn batched_cuts_match_single_queries_across_setup_and_first_insert() {
             time: Default::default(),
             lease: Default::default(),
             edges: Default::default(),
+            recovery: Default::default(),
             reads: Default::default(),
         });
         clock.set(Arc::downgrade(&world)).unwrap();
@@ -2366,6 +2389,7 @@ fn failed_client_wakes_a_late_supervisor_without_a_timer() {
             time: Default::default(),
             lease: Default::default(),
             edges: Default::default(),
+            recovery: Default::default(),
             reads: Default::default(),
         });
         clock.set(Arc::downgrade(&world)).unwrap();
@@ -2407,6 +2431,7 @@ fn lost_coverage_checkpoint_is_rebuilt_from_retained_publications() {
             time: Default::default(),
             lease: Default::default(),
             edges: Default::default(),
+            recovery: Default::default(),
             reads: Default::default(),
         };
         let db_id = world.placed.database_id(DB);
@@ -2458,6 +2483,7 @@ fn a_stale_pending_projection_cannot_revoke_a_covered_cold_root() {
             time: Default::default(),
             lease: Default::default(),
             edges: Default::default(),
+            recovery: Default::default(),
             reads: Default::default(),
         };
         let db_id = world.placed.database_id(DB);
@@ -2508,6 +2534,7 @@ fn rebuilding_coverage_preserves_outstanding_retirement() {
             time: Default::default(),
             lease: Default::default(),
             edges: Default::default(),
+            recovery: Default::default(),
             reads: Default::default(),
         };
         let db_id = world.placed.database_id(DB);
@@ -2570,6 +2597,7 @@ fn cold_woken_idle_writer_with_empty_segment_publishes_root_via_beacon() {
             time: Default::default(),
             lease: Default::default(),
             edges: Default::default(),
+            recovery: Default::default(),
             reads: Default::default(),
         };
         world.sync_keeper_clock();
@@ -2631,6 +2659,7 @@ fn consecutive_erases_on_same_keyring_at_unchanged_keeper_clock_advance_swap_gen
             time: Default::default(),
             lease: Default::default(),
             edges: Default::default(),
+            recovery: Default::default(),
             reads: Default::default(),
         };
         let db_id = world.placed.database_id(DB);
@@ -2791,6 +2820,7 @@ fn idle_restart_publishes_covering_root_and_prunes_obsolete_segment_base_for_rec
             time: Default::default(),
             lease: Default::default(),
             edges: Default::default(),
+            recovery: Default::default(),
             reads: Default::default(),
         };
         let db_id = world.placed.database_id(DB);
@@ -3083,6 +3113,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                 time: Default::default(),
                 lease: Default::default(),
                 edges: Default::default(),
+                recovery: Default::default(),
                 reads: Default::default(),
             });
             clock.set(Arc::downgrade(&world)).unwrap();
@@ -3258,6 +3289,7 @@ fn boundary_cut_empty_wake_failover_and_park_wake_stress() {
                 time: Default::default(),
                 lease: Default::default(),
                 edges: Default::default(),
+                recovery: Default::default(),
                 reads: Default::default(),
             });
             clock.set(Arc::downgrade(&world)).unwrap();
@@ -3327,6 +3359,7 @@ fn bitemporal_fork_branch_isolation_erasure_and_reclaim_dst() {
                 time: Default::default(),
                 lease: Default::default(),
                 edges: Default::default(),
+                recovery: Default::default(),
                 reads: Default::default(),
             });
             clock.set(Arc::downgrade(&world)).unwrap();
@@ -3520,6 +3553,7 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
                 time: Default::default(),
                 lease: Default::default(),
                 edges: Default::default(),
+                recovery: Default::default(),
                 reads: Default::default(),
             });
             clock.set(Arc::downgrade(&world)).unwrap();

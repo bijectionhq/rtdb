@@ -55,6 +55,16 @@ theorem a_trace_cannot_install_below_a_committed_acknowledgement :
     | .error .lostAcknowledgement => true
     | _ => false) = true := by decide
 
+theorem a_trace_cannot_reopen_below_a_committed_acknowledgement :
+    (match Recovery.Trace.verify [.append 1, .apply 1, .ack 1 1 true, .reopen 0] with
+    | .error .lostAcknowledgement => true
+    | _ => false) = true := by decide
+
+theorem a_trace_can_reopen_below_an_unacknowledged_suffix :
+    (match Recovery.Trace.verify [.append 1, .append 2, .apply 1, .apply 2, .ack 1 2 true, .reopen 1] with
+    | .ok state => state.cut == 1 && state.acked == 1
+    | _ => false) = true := by decide
+
 theorem a_trace_cannot_install_an_unknown_base :
     (match Recovery.Trace.verify [.append 1, .apply 1, .announce 2 1, .install 1 2] with
     | .error .unknownBase => true

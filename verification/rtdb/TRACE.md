@@ -18,6 +18,10 @@ The per-subsystem map from each `spec/<subsystem>.allium` to its Lean modules, V
 For revision and execution scope see the [proof queue](../../PROOF-TASKS.md) and [verification debt](../../VERIFY-DEBT.md).
 A mapped model, shell or negative control alone establishes no result for the deployed implementation.
 
+`dev/run-dst-fleet.py --recovery-traces DIR` replays what each `sim_model` seed observed of recovery through `rtdb-tracecheck`, the executable of `RTDB.Recovery.Trace`.
+The simulation projects acknowledged positions, applied cuts and writer restarts. It observes no announcement, installation or trim, so a passing replay says nothing about those events.
+Each run also reopens one accepted trace below its newest acknowledgement and requires `lostAcknowledgement`.
+
 | Obligation | Production correspondence | Proof |
 | --- | --- | --- |
 | Installed checkpoint evidence after writer replacement | A root or a page carries the keeper's own verified checkpoint. Subsequent use still needs the applicable loss bound. | Logkeeper's `Checkpoint.Verified.installed` supplies the exact cut and chain to [recovered pages](RTDB/System/Multi/RecoveredImage.lean). Its `Published.checkpoint_later_iff` reduces verification after [split reclamation’s election](RTDB/System/Multi/SplitReclamation.lean) and [cut replacement](RTDB/System/Multi/CutReplacement.lean) to retention. Both runs preserve the loss marker. |

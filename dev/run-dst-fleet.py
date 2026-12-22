@@ -437,7 +437,52 @@ def shard_ranges(first: int, count: int, shards: int) -> list[tuple[int, int]]:
     ]
 
 
-def run_shard(suite: Suite, first: int, count: int, directory: Path, shrink_mode: str = "unique") -> ShardResult:
+def check_recovery_traces(directory: Path, first: int, count: int, timeout: int = 1800) -> dict[str, Any]:
+    """Replay the model runs' recovery traces through `rtdb-tracecheck`.
+
+    Every seed must have left a trace. The last control reopens an accepted trace below its newest
+    acknowledgement, which the checker must refuse, so a checker that accepts everything fails.
+    """
+    package = ROOT / "verification/rtdb"
+    entry: dict[str, Any] = {"passed": False, "traces": 0, "acknowledgements": 0, "refused": [], "control": None}
+    build = subprocess.run(["lake", "build", "rtdb-tracecheck"], cwd=package, capture_output=True, text=True, timeout=timeout)
+    if build.returncode != 0:
+        entry["error"] = f"rtdb-tracecheck did not build: {(build.stdout + build.stderr)[-2000:]}"
+        return entry
+    checker = package / ".lake/build/bin/rtdb-tracecheck"
+
+    def replay(path: Path) -> tuple[int, str]:
+        done = subprocess.run([str(checker), str(path)], capture_output=True, text=True, timeout=timeout)
+        return done.returncode, (done.stdout + done.stderr).strip()
+
+    witness = None
+    for seed in range(first, first + count):
+        path = directory / f"seed-{seed}.jsonl"
+        if not path.is_file():
+            entry["refused"].append({"seed": seed, "detail": "no trace"})
+            continue
+        entry["traces"] += 1
+        code, detail = replay(path)
+        if code != 0:
+            entry["refused"].append({"seed": seed, "detail": detail})
+            continue
+        acknowledged = [event["ack"]["atPosition"] for event in map(json.loads, path.read_text().splitlines()) if "ack" in event]
+        entry["acknowledgements"] += len(acknowledged)
+        if acknowledged and witness is None:
+            witness = path, max(acknowledged)
+    if witness is not None:
+        path, newest = witness
+        control = directory / "control-lost-acknowledgement.jsonl"
+        control.write_text(path.read_text() + json.dumps({"reopen": {"recovered": newest - 1}}) + "\n")
+        code, detail = replay(control)
+        entry["control"] = {"source": path.name, "caught": code != 0 and "lostAcknowledgement" in detail, "detail": detail}
+    entry["passed"] = not entry["refused"] and bool(entry["control"]) and entry["control"]["caught"]
+    return entry
+
+
+def run_shard(
+    suite: Suite, first: int, count: int, directory: Path, shrink_mode: str = "unique", trace_dir: Path | None = None,
+) -> ShardResult:
     """Default only the sweep subprocess to warning-level logging.
 
     >>> from unittest.mock import patch
@@ -462,6 +507,8 @@ def run_shard(suite: Suite, first: int, count: int, directory: Path, shrink_mode
         "RTDB_DST_NO_SHRINK": "0" if shrink_mode == "inline" else "1",
         "RTDB_DST_FLEET_SHARD": "1",
     }
+    if trace_dir is not None and suite.name == "sim_model":
+        env["RTDB_SIM_RECOVERY_TRACE_DIR"] = str(trace_dir)
     started = time.monotonic()
     ok, _, output = run_test_filter(suite.binary, suite.test, env, nocapture=True)
     finished = time.monotonic()
@@ -694,6 +741,8 @@ def argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--regression-corpus", action="store_true", help="Run pinned regression & RAW replay corpus")
     parser.add_argument("--receipt", type=Path, default=None, help="Write aggregated fleet receipt JSON to PATH")
     parser.add_argument("--artifacts-dir", type=Path, default=None, help="Write per-shard JSON receipts and ddmin failure reproducers to DIR")
+    parser.add_argument("--recovery-traces", type=Path, metavar="DIR",
+                        help="Record each sim_model seed's recovery trace in DIR and replay it through rtdb-tracecheck")
     parser.add_argument("--shrink-mode", choices=("unique", "inline", "none"), default="unique",
                         help="Shrink once per distinct panic after the sweep (default), per shard, or never")
     parser.add_argument("--no-sccache", action="store_true", help="Skip automatic sccache detection")
@@ -721,6 +770,15 @@ def main() -> int:
     counts = (args.sim_seeds, args.model_seeds, pgwire_seeds, adapter_wire_seeds)
     if min(counts) < 0 or args.first_seed < 0 or args.first_seed + max(counts) >= 2**64:
         parser.error("seed counts and ranges must fit unsigned 64-bit sweep bounds")
+
+    if args.recovery_traces is not None:
+        if args.model_seeds == 0 or args.shrink_mode == "inline":
+            parser.error("--recovery-traces needs sim_model seeds, and an inline shrink would overwrite their traces")
+        args.recovery_traces = args.recovery_traces.resolve()
+        args.recovery_traces.mkdir(parents=True, exist_ok=True)
+        # A trace of an earlier run can never stand in for a seed that left none.
+        for stale in args.recovery_traces.glob("*.jsonl"):
+            stale.unlink()
 
     if os.environ.get("RTDB_DST_ALLOW_SHORT_RUN") != "1" and any(1 < size < 8 for size in counts[:2]):
         parser.error("cluster and model sweeps require 8+ seeds, a single seed, or RTDB_DST_ALLOW_SHORT_RUN=1")
@@ -797,7 +855,7 @@ def main() -> int:
         # and failure logs are emitted in declaration order, independent of completion order.
         pending = {
             suite: [
-                pool.submit(run_shard, suite, first, count, Path(tmpdir), args.shrink_mode)
+                pool.submit(run_shard, suite, first, count, Path(tmpdir), args.shrink_mode, args.recovery_traces)
                 for first, count in shard_ranges(args.first_seed, suite.count, args.shards)
             ]
             for suite in suites if suite.count
@@ -823,6 +881,14 @@ def main() -> int:
             if "simdisk_stats" in data:
                 simdisk_stats = data["simdisk_stats"]
 
+    recovery_traces = None
+    if args.recovery_traces is not None:
+        try:
+            recovery_traces = check_recovery_traces(args.recovery_traces, args.first_seed, args.model_seeds)
+        except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+            recovery_traces = {"passed": False, "error": str(error)}
+        any_failed |= not recovery_traces["passed"]
+
     fleet_elapsed = time.monotonic() - fleet_start
     fleet_rate = total_seeds / max(fleet_elapsed, 1e-6)
     unique_sites_hit = sum(1 for s in merged_buggify.values() if s["hits"] > 0)
@@ -843,6 +909,7 @@ def main() -> int:
         "seeds_per_sec": round(fleet_rate, 3),
         "regression_corpus": regression_results,
         "suites": suite_receipts,
+        "recovery_traces": recovery_traces,
         "sometimes_hits": dict(sorted(merged_sometimes.items())),
         "simdisk_stats": simdisk_stats,
         "buggify_summary": {
@@ -868,6 +935,8 @@ def main() -> int:
     print(f"Sometimes gates hit: {len(merged_sometimes)}", flush=True)
 
     print_suite_table(suite_receipts)
+    if recovery_traces is not None:
+        print(f"[dst-fleet] recovery traces: {json.dumps(recovery_traces)}", flush=True)
 
     if args.receipt is not None:
         args.receipt.parent.mkdir(parents=True, exist_ok=True)
