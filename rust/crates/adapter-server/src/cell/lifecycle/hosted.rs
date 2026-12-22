@@ -32,12 +32,6 @@ use crate::protocol::proto::refusal::{GoneCause, Reason, Unsupported};
 use crate::protocol::proto::{self, Empty};
 use crate::protocol::{Outcome as Reply, SuspensionRead, gone, lifecycle::{refusal, unavailable}};
 
-/// Default reservation expiry window for a prepared two-phase fork.
-
-/// Epoch-ms upper bound below which a retry key's leading 8 big-endian bytes are treated as its
-/// client-stamped `issued_at_millis` (Pass C §3.2).
-const MAX_STAMPED_MILLIS: i64 = 10_000_000_000_000_000;
-
 pub(super) struct LifecycleApi {
     desk: Arc<LifecycleDesk>,
     pool: Pool,
@@ -69,36 +63,19 @@ impl LifecycleApi {
         self.wall.now().as_millis().max(0)
     }
 
-    fn receipt_key(&self, caller: &CallerScope, retry_key: &[u8]) -> (i64, ReceiptKey) {
+    /// The receipt key of an order that its caller cannot retry under a key of its own.
+    fn fresh_receipt_key(&self, caller: &CallerScope) -> (i64, ReceiptKey) {
         let now = self.now_millis();
-        if retry_key.is_empty() {
-            return (
-                now,
-                ReceiptKey {
-                    issued_at_millis: now,
-                    principal: caller.principal().to_owned(),
-                    key: uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).to_string(),
-                },
-            );
-        }
-        let issued_at_millis = if retry_key.len() >= 8 {
-            let candidate = i64::from_be_bytes(retry_key[..8].try_into().expect("8 bytes"));
-            if candidate > 0 && candidate < MAX_STAMPED_MILLIS {
-                candidate
-            } else {
-                1
-            }
-        } else {
-            1
-        };
-        (
-            now,
-            ReceiptKey {
-                issued_at_millis,
-                principal: caller.principal().to_owned(),
-                key: rtdb_value::ordered_hex::hex_bytes(retry_key),
-            },
-        )
+        (now, ReceiptKey {
+            issued_at_millis: now,
+            principal: caller.principal().to_owned(),
+            key: uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).to_string(),
+        })
+    }
+
+    fn receipt_key(&self, caller: &CallerScope, retry_key: &[u8]) -> Reply<(i64, ReceiptKey)> {
+        let key = ReceiptKey::issued(caller.principal(), retry_key).map_err(|error| refusal(&error))?;
+        Ok((self.now_millis(), key))
     }
 
     async fn resolve_name_for_db(&self, db: Db) -> Result<DatabaseName> {
@@ -146,7 +123,7 @@ impl LifecycleApi {
         let statement = rtdb_history::lineage::BirthStatement::from_slice(&request.statement).ok_or_else(|| refusal(&Anomaly::from_code(
             rtdb_cell_records::errors::CONFIGURATION, "An installation's birth statement is exactly 32 bytes, not all zero",
         )))?;
-        let (_, key) = self.receipt_key(caller, &[]);
+        let (_, key) = self.fresh_receipt_key(caller);
         let req = InstallationCreate { name, database: planned, actor: actor.clone(), statement };
         match self.placement.create_installation(&key, req).await {
             Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
@@ -173,7 +150,7 @@ impl LifecycleApi {
         let record = self.desk.drop_record(lo_micros, DropOrigin {
             caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: Some(request.writer_epoch),
         }, holds);
-        let (now, key) = self.receipt_key(caller, &[]);
+        let (now, key) = self.fresh_receipt_key(caller);
         let req = LifecycleRequest::Drop {
             name,
             pool: self.pool.clone(),
@@ -215,7 +192,7 @@ impl LifecycleApi {
         };
         match request {
             Request::Create(req) => {
-                let (_, key) = self.receipt_key(caller, &req.retry_key);
+                let (_, key) = self.receipt_key(caller, &req.retry_key)?;
                 let placement = req.placement.map_audience(audience).map_err(|error| refusal(&error))?;
                 match self.placement.create(&key, placement).await {
                     Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
@@ -223,7 +200,7 @@ impl LifecycleApi {
                 }
             }
             Request::Drop(req) => {
-                let (now, key) = self.receipt_key(caller, &req.retry_key);
+                let (now, key) = self.receipt_key(caller, &req.retry_key)?;
                 match self.desk.admit_scoped_drop(
                     caller, &key, now, self.pool.clone(), req.scope.database_id,
                     req.scope.writer_epoch, req.caller_label.to_vec(), req.holds,
@@ -353,7 +330,7 @@ impl LifecycleApi {
             }
             Request::Restore(req) => {
                 let db = req.scope.database_id;
-                let (now, key) = self.receipt_key(caller, &req.retry_key);
+                let (now, key) = self.receipt_key(caller, &req.retry_key)?;
                 let cell_req = LifecycleRequest::Restore {
                     name: None,
                     pool: self.pool.clone(),
@@ -387,7 +364,7 @@ impl LifecycleApi {
                     };
                 }
                 let requested_digest = req.evidence.digest();
-                let (now, key) = self.receipt_key(caller, &req.retry_key);
+                let (now, key) = self.receipt_key(caller, &req.retry_key)?;
                 let cell_req = LifecycleRequest::SealTerminal {
                     name,
                     pool: self.pool.clone(),
@@ -407,7 +384,7 @@ impl LifecycleApi {
                     writer_epoch: scope.writer_epoch,
                     retry_key: req.retry_key.to_vec(),
                 };
-                let (now, key) = self.receipt_key(caller, &req.retry_key);
+                let (now, key) = self.receipt_key(caller, &req.retry_key)?;
                 let cell_req = LifecycleRequest::Suspend {
                     name,
                     pool: self.pool.clone(),
@@ -439,7 +416,7 @@ impl LifecycleApi {
             }
             Request::Resume(req) => {
                 let scope = req.scope;
-                let (now, key) = self.receipt_key(caller, &req.retry_key);
+                let (now, key) = self.receipt_key(caller, &req.retry_key)?;
                 let cell_req = LifecycleRequest::Resume {
                     pool: self.pool.clone(),
                     db: scope.database_id,

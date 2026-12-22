@@ -2019,6 +2019,8 @@ rule AttachPublishesAReservedFork {
 
 rule CreateChoosesOnePoolInTheRequestedClass {
     -- Cell.Create decodes the birth placement and retry key once after service admission.
+    -- The first 8 bytes of a Create, Drop, Restore, SealTerminal, Suspend or Resume retry key are its issue time in Unix milliseconds, big-endian. A key whose first 8 bytes are no time after 1970 is refused RetryKeyTime before any record or act.
+    -- An expired one is refused KeyExpired with prior use unknown.
     -- Malformed frames fail before dispatch.
     -- An invalid name is a Create refusal subject to lifecycle authority.
     -- The signed birth in a successful reply must bind the admitted database, class and feed key.

@@ -156,6 +156,34 @@ impl rtdb_cell::lifecycle::placement::BirthPlacement for PlaceInPool {
     }
 }
 
+/// A retry key made one millisecond after 1970.
+fn issued_key(rest: u8) -> Bytes {
+    Bytes::from([1i64.to_be_bytes(), [rest; 8]].concat())
+}
+
+#[tokio::test]
+async fn an_order_under_a_key_without_a_time_records_nothing() {
+    let (api, dispatcher, records) = api_harness();
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
+    let order = |retry_key: Bytes| Request::Resume(DecodedResume {
+        scope: rtdb_cell_records::records::ScopeRef { database_id: Db(Uuid::from_u128(42)), writer_epoch: 2 },
+        retry_key,
+        expected: rtdb_value::coord::TerminalCut { position: 5, time_micros: Some(500) },
+    });
+    // The first eight bytes of a digest are no time, or one that has not come.
+    for digest in [vec![0x80; 32], vec![0; 32], vec![0x7f; 32]] {
+        let refused = api.dispatch(&caller, None, None, order(digest.into())).await;
+        assert!(matches!(refused, Err(Reason::InvalidRequest(_))));
+    }
+    assert!(dispatcher.acts.lock().is_empty());
+
+    let watermark = records.receipt_watermark_key(&Pool::new("pool-1")).unwrap();
+    records.receipt_watermarks().create(&watermark, &1).await.unwrap();
+    let refused = api.dispatch(&caller, None, None, order(issued_key(1))).await;
+    assert!(matches!(refused, Err(Reason::KeyExpired(_))), "the caller learns that the key's receipt is gone");
+    assert!(dispatcher.acts.lock().is_empty());
+}
+
 #[tokio::test]
 async fn create_and_replay_via_hosted_desk_produce_identical_proto_replies() {
     let (api, dispatcher, _) = api_harness();
@@ -165,7 +193,7 @@ async fn create_and_replay_via_hosted_desk_produce_identical_proto_replies() {
         name: "orders".into(),
         pool_class: "installation".into(),
         database_id: Bytes::copy_from_slice(db.as_bytes()),
-        retry_key: Bytes::from(vec![7; 16]),
+        retry_key: issued_key(7),
         statement: Bytes::from_static(&[0x5a; 32]),
         ..Default::default()
     };
@@ -189,7 +217,7 @@ async fn resume_replays_without_a_fresh_head_read_and_binds_the_original_scope_a
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
     let original = DecodedResume {
         scope: rtdb_cell_records::records::ScopeRef { database_id: Db(Uuid::from_u128(42)), writer_epoch: 2 },
-        retry_key: Bytes::from(vec![9; 16]),
+        retry_key: issued_key(9),
         expected: rtdb_value::coord::TerminalCut { position: 5, time_micros: Some(500) },
     };
     let first = api.dispatch(&caller, None, None, Request::Resume(original.clone())).await.unwrap();
@@ -216,7 +244,7 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
     records.create_named(&cell, db, &rtdb_cell_records::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     let req = DecodedDrop::try_from(proto::DropRequest {
         scope: Some(proto::ScopeRef { database_id: Bytes::copy_from_slice(db.0.as_bytes()), writer_epoch: 2 }),
-        retry_key: Bytes::from(vec![8; 16]),
+        retry_key: issued_key(8),
         caller_label: Bytes::from_static(b"tenant-request"),
         holds: Some(rtdb_wire::admission::v1::HoldDecision {
             dropped_database_id: db.0.as_bytes().to_vec(),
@@ -259,7 +287,7 @@ async fn a_drop_names_the_end_of_its_own_branch_in_its_own_parent() {
         holds: HoldStatement { dropped: named, decision: HoldDecision::BranchRetired { database, position: 40 } },
         ..DecodedDrop::try_from(proto::DropRequest {
             scope: Some(proto::ScopeRef { database_id: Bytes::copy_from_slice(branch.0.as_bytes()), writer_epoch: 2 }),
-            retry_key: Bytes::from(vec![retry; 16]),
+            retry_key: issued_key(retry),
             caller_label: Bytes::from_static(b"retirement"),
             holds: Some(rtdb_wire::admission::v1::HoldDecision { dropped_database_id: branch.0.as_bytes().to_vec(), decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::NoInstallation(Default::default())) }),
         }).unwrap()
@@ -281,7 +309,7 @@ async fn seal_terminal_split_preserves_ordered_child_digests_and_retain_for() {
     let c2 = Uuid::from_u128(12);
     let req = proto::SealTerminalRequest {
         database_id: Bytes::copy_from_slice(parent.as_bytes()),
-        retry_key: Bytes::from(vec![5; 16]),
+        retry_key: issued_key(5),
         expected_head: Some(proto::Cut {
             database_id: Bytes::copy_from_slice(parent.as_bytes()),
             position: 4,

@@ -72,6 +72,8 @@ pub const LOSS_SUCCESSOR_ENDED: Code = Code::new("rtdb.multi/loss-successor-ende
 /// The code of a loss whose newest durable point ends below the end of a segment a quorum sealed (Logkeeper
 /// `DurablePoint::covers`): its live keepers still hold those records, so nothing was declared or born.
 pub const LOSS_UNCOVERED: Code = Code::new("rtdb.multi/loss-uncovered", Kind::Unavailable(UnavailableKind::Unavailable));
+/// A lifecycle retry key does not start with its issue time.
+pub const RETRY_KEY_TIME: Code = Code::new("rtdb.multi/retry-key-time", Kind::Incorrect(IncorrectKind::Invalid));
 /// A declared loss came under a retry key that does not start with its issue time.
 pub const LOSS_RETRY_KEY: Code = Code::new("rtdb.multi/loss-retry-key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LOSS_UNCONFIRMED: Code = Code::new("rtdb.multi/loss-unconfirmed", Kind::Forbidden(ForbiddenKind::PermissionDenied));
@@ -125,7 +127,7 @@ pub const QUARANTINE_EVIDENCE: Code = Code::new("rtdb.multi/quarantine-evidence"
 pub const QUARANTINE_OUTSIDE_BOUND: Code = Code::new("rtdb.multi/quarantine-head-outside-bound", Kind::Fault(FaultKind::Internal));
 pub const QUIET_WINDOW: Code = Code::new("rtdb.multi/quiet-window", Kind::Incorrect(IncorrectKind::Invalid));
 pub const READ_ANSWER: Code = Code::new("rtdb.multi/read-answer", Kind::Fault(FaultKind::Internal));
-pub const RECEIPT_EXPIRED: Code = Code::new("rtdb.multi/receipt-expired", Kind::Conflict(ConflictKind::Conflict));
+pub const RECEIPT_EXPIRED: Code = Code::new("rtdb.multi/receipt-expired", Kind::NotFound(NotFoundKind::KeyExpired));
 
 pub fn receipt_expired() -> Anomaly {
     Anomaly::from_code(RECEIPT_EXPIRED, "Retry key issued_at is at or below the pool's expired_through watermark")

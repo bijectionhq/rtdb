@@ -178,6 +178,30 @@
       "require": {
         "Control verifies the live grant for the target pool before retirement": "(?s)PoolRoots::new\\(cell, target_pool\\.clone\\(\\), self\\.grant_root_set\\(\\)\\.await\\?, None\\).*?let permit = current\\.admit\\(chain, proved_key, now\\)\\?;.*?if !permit\\.leaf\\(\\)\\.admits_pool_retirement\\(target_pool\\).*?permit\\.check\\(self\\.wall\\.now\\(\\)\\)\\?;.*?Ok\\(now\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-records/src/standing/mod.rs"
+      ],
+      "require": {
+        "a lifecycle retry key without an issue time is refused, never given one": "pub\\s+fn\\s+issued\\(principal:\\s+\\&str,\\s+retry_key:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<Self>\\s+\\{\\s+match\\s+retry_key\\.split_first_chunk::<8>\\(\\)\\.map\\(\\|\\(issued,\\s+_\\)\\|\\s+i64::from_be_bytes\\(\\*issued\\)\\)\\s+\\{\\s+Some\\(issued_at_millis\\)\\s+if\\s+issued_at_millis\\s+>\\s+0\\s+=>\\s+Ok\\(Self\\s+\\{[\\s\\S]*?_\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::RETRY_KEY_TIME,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+      ],
+      "require": {
+        "the hosted lifecycle takes a receipt key only from the issued key": "let\\s+key\\s+=\\s+ReceiptKey::issued\\(caller\\.principal\\(\\),\\s+retry_key\\)\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?;\\s+Ok\\(\\(self\\.now_millis\\(\\),\\s+key\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-records/src/errors.rs"
+      ],
+      "require": {
+        "an expired lifecycle key answers KeyExpired": "pub\\s+const\\s+RECEIPT_EXPIRED:\\s+Code\\s+=\\s+Code::new\\(\"rtdb\\.multi/receipt\\-expired\",\\s+Kind::NotFound\\(NotFoundKind::KeyExpired\\)\\);"
+      }
     }
   ]
 }

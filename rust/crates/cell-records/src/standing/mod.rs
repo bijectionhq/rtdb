@@ -71,6 +71,22 @@ pub struct ReceiptKey {
 }
 
 impl ReceiptKey {
+    /// The receipt key of a caller's `retry_key`, whose first eight bytes are the time that the caller made it, in Unix
+    /// milliseconds, big-endian and after 1970. A key without a time, such as a digest, is refused before anything is read or
+    /// recorded: a receipt ages from this time, so a guessed one would end the key's promise when nobody can tell.
+    /// `check_receipt_admission` bounds the time on both sides.
+    pub fn issued(principal: &str, retry_key: &[u8]) -> Result<Self> {
+        match retry_key.split_first_chunk::<8>().map(|(issued, _)| i64::from_be_bytes(*issued)) {
+            Some(issued_at_millis) if issued_at_millis > 0 => Ok(Self {
+                issued_at_millis,
+                principal: principal.to_owned(),
+                key: rtdb_value::ordered_hex::hex_bytes(retry_key),
+            }),
+            _ => Err(Anomaly::from_code(crate::errors::RETRY_KEY_TIME,
+                "The first 8 bytes of a lifecycle retry key are the time it was made, in Unix milliseconds and big-endian; this key has no time")),
+        }
+    }
+
     pub fn suffix(&self) -> [String; 3] {
         [
             format!("{:020}", self.issued_at_millis.max(0)),

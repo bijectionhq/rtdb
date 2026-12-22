@@ -15,7 +15,13 @@ import "rtdb.admission.v1.proto";
 // Recover admits Create, Restore and Drop. Shape or Recover admits Fork,
 // DiscardFork and Attach. Shape admits the range-split form of SealTerminal.
 // Ordered actions use a 16- to 64-byte retry key scoped to the grant subject.
-// An identical retry returns the original outcome until the key expires.
+// Its first 8 bytes are the time the caller made it, in Unix milliseconds and
+// big-endian. A key without a time after 1970, such as a digest, or with one
+// too far ahead is refused InvalidRequest and records nothing.
+// An identical retry returns the original outcome until the key expires, about
+// a day after that time. After it the key is refused KeyExpired, which leaves
+// open whether an earlier attempt took effect: read the state, then order
+// again under a new key if the order is still wanted.
 
 // Create. Control chooses an Open pool of the requested pool_class.
 // The selected pool seals the database's singleton birth batch under name
