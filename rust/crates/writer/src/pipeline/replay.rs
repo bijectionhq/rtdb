@@ -76,6 +76,15 @@ impl WriterCore {
         }).await
     }
 
+    /// A retained receipt answers a retry only from a prefix no successor has superseded. A seated writer can be deposed
+    /// without knowing it, so without its head lease it reads the register. A miss needs no such read: it must append.
+    pub(super) async fn require_current_receipt(&self) -> Result<()> {
+        if self.seat.phase.writer().is_none() { return self.require_unsucceeded_prefix().await; }
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let (_, owns_head) = seat.head_epoch().await.map_err(rtdb_log::log_error)?;
+        if owns_head { Ok(()) } else { Err(rtdb_log::no_writer()) }
+    }
+
     /// A withdrawn seat keeps the prefix its fence left behind, and a write retry may still read a retained receipt there.
     /// Once the register names another segment, a successor can have undone, redacted or lapsed that receipt unseen.
     pub(super) async fn require_unsucceeded_prefix(&self) -> Result<()> {

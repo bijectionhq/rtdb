@@ -1298,7 +1298,11 @@ impl WriterCore {
             }
         }
         let view = self.write_view();
-        match view.retry_receipt(request, order.authority(), prepared).await? {
+        let verdict = view.retry_receipt(request, order.authority(), prepared).await?;
+        if verdict.is_some() {
+            self.require_current_receipt().await.map_err(Anomaly::with_prior_use_unknown)?;
+        }
+        match verdict {
             Some(RetryVerdict::Replay(receipt)) => Ok(Some(receipt)),
             Some(RetryVerdict::KeyConflict(receipt)) => Err(Box::pin(view.retry_conflict(receipt, order.authority(), request)).await),
             None => {
@@ -1692,6 +1696,36 @@ pub(super) mod tests {
             assert!(refused.prior_use_unknown());
         }
         assert_eq!(successor.apply_transaction(&request).await.unwrap().basis, original.basis);
+    }
+
+    #[tokio::test]
+    async fn a_deposed_writer_that_still_looks_seated_replays_nothing_once_its_lease_lapses() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut displaced = cell.writer(DATABASE, 1).await;
+        let request = put(1, 1, "original");
+        let original = displaced.apply_transaction(&request).await.unwrap();
+        let mut successor = cell.writer(DATABASE, 2).await;
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        assert!(!displaced.db_log.seat().unwrap().has_head_lease());
+
+        let claims = VerifiedClaims::default();
+        for preparation in [Preparation::Initial, Preparation::Pinned] {
+            assert!(displaced.seat.phase.serving().is_some());
+            let prepared = displaced.writes().prefetch_at_snapshot(&request, &claims).await.unwrap();
+            let mut decisions = displaced.writes().decide_group(vec![DecisionInput {
+                append_witness: false,
+                request: &request, prefetched: &mut Some(prepared), order: TransactionOrder::Local,
+                premises: rtdb_tx::adapter::FreshPremises::NONE, preparation, claims: &claims,
+            }]).await;
+            assert_eq!(decisions.len(), 1);
+            let Some(GroupDecision::Decided(Err(refused))) = decisions.pop() else { panic!("a deposed writer cannot replay") };
+            assert_eq!(refused.code.name, "rtdb/no-writer");
+            assert!(refused.prior_use_unknown());
+        }
+        let replayed = successor.apply_transaction(&request).await.unwrap();
+        assert!(replayed.replayed);
+        assert_eq!(replayed.basis, original.basis);
     }
 
     #[tokio::test]
