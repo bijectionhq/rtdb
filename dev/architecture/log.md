@@ -209,6 +209,10 @@ The observed pool, head, annex, version, writer epoch, cut and last seal must st
 The edit takes the prior control, birth and restore evidence from those same bytes.
 
 An explicit seal always follows seal admission.
+A [bounded control](../../rust/crates/log/src/head_annex/control.rs) uses one kind byte in the annex and the immutable record.
+A direct update may carry standing data.
+A move, terminal or resume selection requires the corresponding prepared operation.
+An otherwise valid direct successor cannot reserve a move by copying a prepared digest.
 A birth starts with an empty collection section at floor zero.
 After a row deadline or control edit the register checks the final encoded annex.
 Seals, move and resume controls, and private restore exposure preserve the floor and both collection fields.

@@ -107,7 +107,12 @@
     "proof::deliveries::stopped": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
     "proof::annex_step::selects": "rust/crates/log/src/scoped_head/annex_step.rs",
     "proof::annex_step::observes": "rust/crates/log/src/scoped_head/annex_step.rs",
-    "proof::control_basis": "verification/rtdb/dependencies/segment_collection/proof.rs"
+    "proof::control_basis": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::control::ControlKind::wire": "rust/crates/log/src/head_annex/control.rs",
+    "proof::control::decode": "rust/crates/log/src/head_annex/control.rs",
+    "proof::control::admitted": "rust/crates/log/src/head_annex/control.rs",
+    "proof::control_roundtrip": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::control_octet": "verification/rtdb/dependencies/segment_collection/proof.rs"
   },
   "controls": {
     "strict": {
@@ -990,6 +995,91 @@
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "control_basis",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "control_octet": {
+      "defect": "Treat a move octet as standing data.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "match value {\n        1 => Some(ControlKind::Standing),\n        2 => Some(ControlKind::Move),\n        3 => Some(ControlKind::Terminal),\n        4 => Some(ControlKind::Resume),\n        _ => None,\n    }\n}",
+          "replace": "match value {\n        1 | 2 => Some(ControlKind::Standing),\n        3 => Some(ControlKind::Terminal),\n        4 => Some(ControlKind::Resume),\n        _ => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "control_wire": {
+      "defect": "Exchange move and resume octets on encoding.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "Move = 2,\n    Terminal = 3,\n    Resume = 4,",
+          "replace": "Move = 4,\n    Terminal = 3,\n    Resume = 2,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "function": "wire",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unprepared_move": {
+      "defect": "A raw write can introduce a move.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "Some(ControlKind::Move) => moving && !ending",
+          "replace": "Some(ControlKind::Move) => !ending"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unprepared_terminal": {
+      "defect": "An open write can introduce a terminal preparation.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "Some(ControlKind::Terminal) => !moving && ending && !resuming,",
+          "replace": "Some(ControlKind::Terminal) => !moving && !resuming,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "double_preparation": {
+      "defect": "A single reserved control discharges a second reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "Some(ControlKind::Resume) => !moving && !ending && resuming,",
+          "replace": "Some(ControlKind::Resume) => !ending && resuming,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
         }
       ]
     }

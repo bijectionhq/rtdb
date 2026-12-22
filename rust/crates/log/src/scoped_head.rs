@@ -26,7 +26,7 @@ use crate::sealed_frame::{SealedBirth, SealedRestore, SignedHomeBoundary};
 use uuid::Uuid;
 
 use crate::deadline::{RowDeadlineRoots, decided_row_deadline_roots};
-use crate::head_annex::{ControlDigest, ControlKind, HeadAnnex};
+use crate::head_annex::{ControlDigest, ControlKind, HeadAnnex, control};
 use crate::segment_log::commitment::verify_opening;
 
 const TAG: &[u8] = b"rtdb/head-scope/v13\0";
@@ -1832,6 +1832,9 @@ impl ScopedHeadRegisters {
                 }
                 let old = self.require_unfenced_write(current).await?;
                 let proposed = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;
+                if !control::admitted(proposed.control_digest.map(|d| d.kind), false, false, false) {
+                    return Err(malformed());
+                }
                 if !annex_step::direct(Self::history(&old), Self::history(&proposed)) {
                     return Err(malformed());
                 }
@@ -1964,6 +1967,11 @@ impl ScopedHeadRegisters {
             } else {
                 false
             };
+            if !control::admitted(
+                carried.control_digest.map(|d| d.kind), prepared.is_some(), matches!(&next.head, Head::End { .. }), resumed,
+            ) {
+                return Err(malformed());
+            }
             if !resumed && prepared.is_none()
                 && let Some((current, ..)) = before.as_ref()
             {
@@ -2309,6 +2317,19 @@ mod tests {
             HeadRecord { feed_key: logkeeper_contract::FeedKey::for_database(DbId(2)), ..next.clone() },
         ] {
             assert_eq!(direct(&invalid).await, Err(malformed()));
+        }
+        for kind in [ControlKind::Move, ControlKind::Terminal, ControlKind::Resume] {
+            let control = registers.prepare_control(&db, kind, Bytes::from_static(b"reserved")).await.unwrap();
+            let annex = HeadAnnex { control_digest: Some(control), ..HeadAnnex::default() }.encode().unwrap();
+            let invalid = HeadRecord { annex: annex.clone(), ..next.clone() };
+            assert_eq!(direct(&invalid).await, Err(malformed()));
+            if kind != ControlKind::Resume {
+                let request = SealEnvelope::new(&db, current.version, Next::Hot { checkpoint: None, last_allowed: None })
+                    .with_annex(annex);
+                assert_eq!(registers.put_for_seal(
+                    &key, invalid.bytes().into(), Condition::Matches(tag.clone()), &request,
+                ).await, Err(malformed()));
+            }
         }
         direct(&next).await.unwrap();
         assert_eq!(direct(&next).await, Err(RegisterError::Lost));

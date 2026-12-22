@@ -365,6 +365,8 @@
 -- A direct conditional update keeps the same open head, owner, feed key and seal nonce and advances the register version by exactly one.
 -- The old tag, writer epoch, cut, birth evidence and last seal survive as the comparison basis and carried metadata.
 -- Invalid direct updates cannot become seals. Every seal presents its own envelope.
+-- A direct update can carry ordinary standing data only. It cannot select a move, a terminal decision or a resume.
+-- A seal's final bounded control must match its preparation. Each reserved kind excludes the other two.
 -- Birth starts at floor zero with no released prefix or claim.
 -- Seals, control-only writes and restore exposure carry the floor and both collection fields.
 -- Public control edits require the entire matched object to be public and every observed field to equal its decoding.

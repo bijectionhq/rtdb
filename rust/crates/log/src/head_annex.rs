@@ -10,7 +10,9 @@ use crate::{WitnessedDeadline, deadline::{RowDeadlineAppend, RowDeadlineRoots}, 
 
 mod bounded;
 mod collection;
-pub use bounded::{ControlDigest, ControlKind};
+pub(crate) mod control;
+pub use bounded::ControlDigest;
+pub use control::ControlKind;
 pub(crate) use bounded::NeutralDigest;
 
 /// The tag of an annex that carries no version ceiling: every annex RTDB wrote before R60, and every annex of a database

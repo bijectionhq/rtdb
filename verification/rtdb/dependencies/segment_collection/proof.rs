@@ -32,6 +32,9 @@ mod timestamp;
 #[path = "../../../../rust/crates/value/src/big_endian.rs"]
 mod big_endian;
 
+#[path = "../../../../rust/crates/log/src/head_annex/control.rs"]
+mod control;
+
 #[path = "../../../../rust/crates/log/src/head_annex/collection.rs"]
 mod collection;
 
@@ -62,6 +65,43 @@ use timestamp::Timestamp;
 use vstd::prelude::*;
 
 verus! {
+
+/// The kind octet in a bounded annex and in its control record
+/// determines exactly which preparation the register must check.
+fn control_octet(
+    value: u8, moving: bool, ending: bool, resuming: bool,
+) -> (admitted: bool)
+    ensures admitted == (
+        1 <= value <= 4 && moving == (value == 2) && ending == (value == 3) && resuming == (value == 4)
+    ),
+{
+    match control::decode(value) {
+        None => false,
+        Some(kind) => {
+            let encoded = kind.wire();
+            assert(encoded == value);
+            control::admitted(Some(kind), moving, ending, resuming)
+        }
+    }
+}
+
+/// Each of the four kinds has a different observable preparation.
+/// In particular no reserved operation can be selected by a direct write.
+fn control_roundtrip(kind: control::ControlKind) -> (value: u8)
+    ensures
+        1 <= value <= 4,
+        (value == 1) == (kind is Standing),
+        (value == 2) == (kind is Move),
+        (value == 3) == (kind is Terminal),
+        (value == 4) == (kind is Resume),
+{
+    let value = kind.wire();
+    let recovered = control::decode(value);
+    assert(recovered == Some(kind));
+    let direct = control::admitted(recovered, false, false, false);
+    assert(direct == (kind is Standing));
+    value
+}
 
 /// After the public object opens and the register and database match,
 /// the sole control path compares its exposed fields before advancing.

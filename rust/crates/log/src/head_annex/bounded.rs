@@ -17,27 +17,6 @@ const MAX_BYTES: usize = 238;
 const _: () = assert!(TAG.len() + 219 <= MAX_BYTES);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ControlKind {
-    Standing = 1,
-    Move = 2,
-    Terminal = 3,
-    Resume = 4,
-}
-
-impl ControlKind {
-    fn decode(value: u8) -> Option<Self> {
-        match value {
-            1 => Some(Self::Standing),
-            2 => Some(Self::Move),
-            3 => Some(Self::Terminal),
-            4 => Some(Self::Resume),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ControlDigest {
     pub kind: ControlKind,
     pub digest: [u8; 32],
@@ -80,7 +59,7 @@ pub(super) fn decode(mut input: &[u8]) -> Option<HeadAnnex> {
         digest, pending_append: flags & PENDING_APPEND != 0,
     });
     let [kind] = take(&mut input)?;
-    let control_digest = Some(ControlDigest { kind: ControlKind::decode(kind)?, digest: take(&mut input)? });
+    let control_digest = Some(ControlDigest { kind: control::decode(kind)?, digest: take(&mut input)? });
     if !input.is_empty() || position == 0 && (floor_lsn.is_some() || time_micros.is_some()) {
         return None;
     }
@@ -118,7 +97,7 @@ pub(super) fn encode(annex: &HeadAnnex, control: ControlDigest) -> Bytes {
         if neutral.pending_append { flags |= PENDING_APPEND; }
         out.extend_from_slice(&neutral.digest);
     }
-    out.push(control.kind as u8);
+    out.push(control.kind.wire());
     out.extend_from_slice(&control.digest);
     out[TAG.len()..TAG.len() + 2].copy_from_slice(&flags.to_be_bytes());
     debug_assert!(out.len() <= MAX_BYTES);

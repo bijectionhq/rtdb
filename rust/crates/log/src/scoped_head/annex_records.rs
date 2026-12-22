@@ -53,7 +53,7 @@ fn parked_cut_digest(
 /// Opens the exact content-addressed body selected by a head.
 pub fn checked_control_body(bytes: Bytes, control: ControlDigest) -> ReadResult<Bytes> {
     let found: Digest32 = Sha256::digest(&bytes).into();
-    if found != control.digest || bytes.first() != Some(&(control.kind as u8)) {
+    if found != control.digest || bytes.first() != Some(&control.kind.wire()) {
         return Err(Refusal::Corrupted);
     }
     Ok(bytes.slice(1..))
@@ -216,7 +216,7 @@ impl ScopedHeadRegisters {
         &self, db: &DbRef, kind: ControlKind, body: Bytes,
     ) -> Result<ControlDigest, RegisterError> {
         let mut bytes = Vec::with_capacity(body.len() + 1);
-        bytes.push(kind as u8);
+        bytes.push(kind.wire());
         bytes.extend_from_slice(&body);
         let digest = self.create_annex_record(db, bytes.into()).await?;
         Ok(ControlDigest { kind, digest })
