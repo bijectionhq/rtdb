@@ -862,10 +862,6 @@ impl DbHead {
         self.index.retention.live_scoped_hold_floor(witnessed)
     }
 
-    pub fn live_scoped_holds(&self, witnessed: Option<Timestamp>) -> impl Iterator<Item = ([u8; 16], Timestamp, Timestamp)> + '_ {
-        self.index.retention.live_scoped_holds(witnessed)
-    }
-
     pub fn oldest_scoped_hold_basis(&self) -> Option<u64> { self.index.retention.oldest_scoped_hold_basis() }
 
     pub fn oldest_scoped_hold_floor(&self) -> Option<Timestamp> { self.index.retention.oldest_scoped_hold_floor() }

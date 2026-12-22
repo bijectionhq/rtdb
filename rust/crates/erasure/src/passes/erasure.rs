@@ -650,7 +650,7 @@ pub enum ErasureIncident {
     },
     /// Within [`DEADLINE_MARGIN`] of `erase_by`, `database` still stores a catalog image, a census page or an upload that
     /// the erase at `position` of `issuer` covers. `held`, `damaged` and `code` are as for [`Self::FramesHeldLate`]. Where `held` is a
-    /// root, `holders` names each pin, hold, fork or restore window that keeps it, which is what an operator can release.
+    /// root, `holders` names what keeps it, and so what the member or an operator has to do.
     ImagesHeldLate {
         issuer: Uuid, position: u64, database: Uuid, erase_by: Timestamp, held: images::ImagesHeld,
         holders: BTreeSet<holders::RootHolder>, damaged: BTreeSet<ObjectKey>, code: Option<String>,

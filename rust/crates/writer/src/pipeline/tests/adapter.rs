@@ -2675,11 +2675,11 @@ async fn an_erase_waits_for_a_root_without_a_turn_from_before_it_on_a_quiet_data
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }
 
-/// A named pin keeps the root from before an erase. The late alert carries the pin's name and expiry, and no longer does once
-/// the pin was released.
+/// A live history pin from before an erase holds no erase: the member parks, collection runs, and the review settles while
+/// the pin still stands. So no alert may send an operator to release one.
 #[tokio::test]
-async fn the_late_alert_names_the_pin_that_keeps_an_older_root() {
-    use rtdb_erasure::{ImageStanding, ImagesHeld, RootHolder};
+async fn a_live_pin_from_before_an_erase_does_not_hold_its_review() {
+    use rtdb_erasure::ImageStanding;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2688,26 +2688,25 @@ async fn the_late_alert_names_the_pin_that_keeps_an_older_root() {
     submit(&mut writer, epoch, subject).await;
     writer.forks().retained_root(None).await.unwrap();
     let before = writer.head().cut().system_time;
-    let expires = Timestamp(before.0 + 3_600_000_000);
-    writer.forks().pin_time("audit", before, expires).await.unwrap();
+    writer.forks().pin_time("audit", before, Timestamp(before.0 + 3_600_000_000)).await.unwrap();
     cell.reach(before.0 + 1_000);
     let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
     submit(&mut writer, epoch, erase).await;
     writer.forks().retained_root(None).await.unwrap();
     let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let log = cell.logs.observer(DATABASE);
-    let ImageStanding::Owed { held: ImagesHeld::Root, erase_by, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
-        panic!("the pinned root is from before the erase");
-    };
-    let pin = RootHolder::Pin { name: "audit".into(), expires };
-    assert!(collector().root_holders(DATABASE, DATABASE, position).await.unwrap().contains(&pin));
-    let alert = collector().raise_images_held(DATABASE, position, DATABASE, erase_by, ImagesHeld::Root, None).await;
-    assert!(alert.to_string().contains("audit"), "{alert}");
+    for _ in 0..3 {
+        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
+        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    }
 
-    writer.forks().release_pin("audit").await.unwrap();
-    writer.forks().retained_root(None).await.unwrap();
-    assert!(!collector().root_holders(DATABASE, DATABASE, position).await.unwrap().contains(&pin));
+    let now = Timestamp(cell.time.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(writer.head().meta.live_pins(Some(now)).count(), 1, "the pin still stands");
+    assert_eq!(collector().root_holders(DATABASE, DATABASE, position).await.unwrap(), Default::default());
+    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }
 
 /// A census group spells the place of an erased row. The erase waits while no live row is there, and settles once a row is

@@ -26,8 +26,8 @@ pub enum ImagesHeld {
     Unaudited,
     /// The member names no root, so nothing bounds what it stored before the erase.
     Unpublished,
-    /// A retained root does not reflect the erase: the member has not resolved it, or a restore point, a pin or a fork
-    /// edge keeps an older root.
+    /// A retained root does not reflect the erase: the member has not resolved it, or the root register or a fork edge
+    /// keeps an older root ([`RootHolder`]).
     Root,
     /// A root past the erase superseded objects that collection has not finished deleting.
     Retired,

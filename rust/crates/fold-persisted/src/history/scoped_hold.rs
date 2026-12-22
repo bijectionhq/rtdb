@@ -127,12 +127,6 @@ impl Retention {
             .min()
     }
 
-    /// The scoped holds [`Self::live_scoped_hold_floor`] counts: each one's id, floor and expiry.
-    pub fn live_scoped_holds(&self, witnessed: Option<Timestamp>) -> impl Iterator<Item = ([u8; 16], Timestamp, Timestamp)> + '_ {
-        self.scoped.values().filter(move |held| !rtdb_value::lapse::lapsed(held.hold.expires_at, witnessed))
-            .map(|held| (held.hold.id, held.floor, held.hold.expires_at))
-    }
-
     pub(crate) fn apply_scoped(
         &mut self, command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp, addresses: Option<&Addresses<'_>>,
     ) -> Result<()> {
