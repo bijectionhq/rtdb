@@ -1,12 +1,12 @@
 //! A predicate over the composed tuples of a join, tested after matching.
 //!
-//! Comparison is two-valued: null is below every value and equal to null, and floats follow IEEE 754, so `Not` is exact and an unmatched
-//! left partner tests like any other null. A condition that restricts which partners match belongs to the relation's
-//! own read instead, because under a left join the two answer differently. Computed scalar predicates evaluate through
-//! [`ScalarExpr`](super::tuple_expr::ScalarExpr) and propagate checked arithmetic or cast errors.
-use super::tuple_expr::{MAX_EXPR_DEPTH, ScalarError, ScalarExpr, is_comparable_scalar, try_compare_values};
-use crate::{algebra::PredicateLogic, errors::INVALID_PREDICATE, filter::Compare, model::{MAX_FILTER_TERMS, Value}};
-use rtdb_value::error::{Anomaly, Result};
+//! It follows SQL: a comparison with null is unknown, `Not` keeps it unknown, and only a true predicate keeps a tuple,
+//! so an unmatched left partner passes no comparison and `IsNull` asks for it. A condition that restricts which partners
+//! match belongs to the relation's own read instead, because under a left join the two answer differently. Computed scalar
+//! predicates evaluate through [`ScalarExpr`](super::tuple_expr::ScalarExpr) and propagate checked arithmetic or cast errors.
+use super::tuple_expr::{MAX_EXPR_DEPTH, ScalarError, ScalarExpr, compare_truth, is_comparable_scalar};
+use crate::{errors::INVALID_PREDICATE, filter::Compare, model::{MAX_FILTER_TERMS, Value}};
+use rtdb_value::{error::{Anomaly, Result}, truth};
 
 /// What a column compares with. Both sides share one codec, which the caller has agreed before any read.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -32,29 +32,8 @@ impl<C> TuplePredicate<C> {
         matches!(self, Self::All(terms) if terms.is_empty())
     }
 
-    /// Whether every leaf of this predicate evaluates strictly to a two-valued boolean
-    /// (never relying on three-valued null propagation).
-    pub fn is_two_valued(&self) -> bool {
-        match self {
-            Self::Compare { .. } => true,
-            Self::Expr(expr) => expr.is_two_valued_bool(),
-            Self::All(terms) | Self::Any(terms) => terms.iter().all(Self::is_two_valued),
-            Self::Not(term) => term.is_two_valued(),
-        }
-    }
-
-    /// Logical valuation discipline of this predicate (`F13-Q6`).
-    pub fn predicate_logic(&self) -> PredicateLogic {
-        if self.is_two_valued() {
-            PredicateLogic::TwoValuedComparison
-        } else {
-            PredicateLogic::ThreeValuedBoolean
-        }
-    }
-
     /// Refuses a predicate of more terms than a row filter may hold, excessive nesting
-    /// depth, an invalid scalar expression, or a two-valued `Not` wrapping a three-valued
-    /// scalar expression.
+    /// depth, or an invalid scalar expression.
     pub fn check(&self) -> Result<()> {
         let mut terms = 0usize;
         self.check_within(&mut terms, 1)
@@ -88,16 +67,7 @@ impl<C> TuplePredicate<C> {
             Self::All(children) | Self::Any(children) => {
                 children.iter().try_for_each(|child| child.check_within(terms, next_depth))
             }
-            Self::Not(term) => {
-                term.check_within(terms, next_depth)?;
-                if !term.is_two_valued() {
-                    return Err(Anomaly::from_code(
-                        INVALID_PREDICATE,
-                        "Two-valued TuplePredicate::Not cannot wrap a three-valued scalar expression; use ScalarOp::Not inside Expr",
-                    ));
-                }
-                Ok(())
-            }
+            Self::Not(term) => term.check_within(terms, next_depth),
         }
     }
 
@@ -149,18 +119,47 @@ impl<C> TuplePredicate<C> {
         }
     }
 
-    /// Whether the tuple whose columns `value` resolves passes, propagating checked scalar errors.
-    /// An absent field or partner resolves to null.
-    pub fn holds_checked<'v>(&self, value: &impl Fn(&C) -> &'v Value) -> std::result::Result<bool, ScalarError> {
+    /// The predicate's SQL truth, `None` where it is unknown. An absent field or partner resolves to null.
+    /// A connective stops at the term that decides it. An unknown term decides nothing, so a later term's error surfaces.
+    fn truth<'v>(&self, value: &impl Fn(&C) -> &'v Value) -> std::result::Result<Option<bool>, ScalarError> {
         match self {
             Self::Compare { left, op, right } => {
-                let right_val = match right {
+                let right = match right {
                     Operand::Value(constant) => constant,
                     Operand::Column(column) => value(column),
                 };
-                Ok(op.holds_partial(try_compare_values(value(left), right_val)?))
+                compare_truth(*op, value(left), right)
             }
-            Self::Expr(expr) => expr.holds(value),
+            Self::Expr(expr) => expr.truth(value),
+            Self::All(terms) => {
+                let mut held = Some(true);
+                for term in terms {
+                    held = truth::and(held, term.truth(value)?);
+                    if held == Some(false) {
+                        break;
+                    }
+                }
+                Ok(held)
+            }
+            Self::Any(terms) => {
+                let mut held = Some(false);
+                for term in terms {
+                    held = truth::or(held, term.truth(value)?);
+                    if held == Some(true) {
+                        break;
+                    }
+                }
+                Ok(held)
+            }
+            Self::Not(term) => Ok(truth::not(term.truth(value)?)),
+        }
+    }
+
+    /// Whether the tuple whose columns `value` resolves passes, propagating checked scalar errors.
+    /// The [`Self::conjuncts`] are tested in order and the first that is not true drops the tuple, so a join that tests
+    /// them in stages keeps the same tuples and raises the same errors.
+    pub fn holds_checked<'v>(&self, value: &impl Fn(&C) -> &'v Value) -> std::result::Result<bool, ScalarError> {
+        match self {
             Self::All(terms) => {
                 for term in terms {
                     if !term.holds_checked(value)? {
@@ -169,15 +168,7 @@ impl<C> TuplePredicate<C> {
                 }
                 Ok(true)
             }
-            Self::Any(terms) => {
-                for term in terms {
-                    if term.holds_checked(value)? {
-                        return Ok(true);
-                    }
-                }
-                Ok(false)
-            }
-            Self::Not(term) => Ok(!term.holds_checked(value)?),
+            term => Ok(term.truth(value)? == Some(true)),
         }
     }
 
@@ -202,20 +193,24 @@ mod tests {
     }
 
     #[test]
-    fn null_is_the_lowest_value_and_equals_null() {
+    fn a_comparison_with_null_is_unknown_under_every_connective() {
         let row = [Value::Null, Value::Int64(3), Value::Null];
         let holds = |predicate: TuplePredicate<usize>| predicate.holds(&|column: &usize| &row[*column]);
-        let three = || Operand::Value(Value::Int64(3));
-        assert!(holds(compare(0, Compare::Lt, three())));
-        assert!(holds(compare(0, Compare::Ne, three())));
-        assert!(holds(compare(0, Compare::Eq, Operand::Value(Value::Null))));
-        assert!(holds(compare(0, Compare::Eq, Operand::Column(2))));
-        assert!(holds(compare(1, Compare::Gt, Operand::Column(0))));
-        // Negation is exact: a null never makes both a test and its negation fail.
+        let not = |predicate| TuplePredicate::Not(Box::new(predicate));
+        let (yes, no) = (|| compare(1, Compare::Eq, Operand::Column(1)), || compare(1, Compare::Ne, Operand::Column(1)));
         for op in [Compare::Eq, Compare::Ne, Compare::Lt, Compare::Le, Compare::Gt, Compare::Ge] {
-            let test = compare(0, op, three());
-            assert_ne!(holds(test.clone()), holds(TuplePredicate::Not(Box::new(test))));
+            for right in [Operand::Value(Value::Int64(3)), Operand::Value(Value::Null), Operand::Column(2)] {
+                let test = compare(0, op, right);
+                assert!(!holds(test.clone()) && !holds(not(test.clone())));
+                // An unknown term never decides a connective, and never hides the term that does.
+                assert!(!holds(not(TuplePredicate::All(vec![test.clone(), yes()]))));
+                assert!(holds(not(TuplePredicate::All(vec![test.clone(), no()]))));
+                assert!(!holds(not(TuplePredicate::Any(vec![test.clone(), no()]))));
+                assert!(holds(TuplePredicate::Any(vec![test, yes()])));
+            }
         }
+        let absent = TuplePredicate::Expr(ScalarExpr::Apply { op: ScalarOp::IsNull, args: vec![ScalarExpr::Column(0)] });
+        assert!(holds(absent.clone()) && !holds(not(absent)));
     }
 
     #[test]
@@ -259,28 +254,13 @@ mod tests {
     }
 
     #[test]
-    fn two_valued_not_refuses_three_valued_scalar_expr_and_admits_comparisons() {
-        use crate::algebra::PredicateLogic;
-
-        let cmp_expr = TuplePredicate::Expr(ScalarExpr::Apply {
-            op: ScalarOp::Gt,
-            args: vec![ScalarExpr::Column(0), ScalarExpr::Literal(Value::Int64(1))],
-        });
-        assert_eq!(cmp_expr.predicate_logic(), PredicateLogic::TwoValuedComparison);
-        assert!(TuplePredicate::Not(Box::new(cmp_expr)).check().is_ok());
-
-        let bare_bool = TuplePredicate::Expr(ScalarExpr::Column(0));
-        assert_eq!(bare_bool.predicate_logic(), PredicateLogic::ThreeValuedBoolean);
-        assert!(bare_bool.check().is_ok());
-        assert!(TuplePredicate::Not(Box::new(bare_bool.clone())).check().is_err());
-        assert!(TuplePredicate::Not(Box::new(TuplePredicate::All(vec![bare_bool]))).check().is_err());
-
-        let three_valued_not = TuplePredicate::Expr(ScalarExpr::Apply {
-            op: ScalarOp::Not,
-            args: vec![ScalarExpr::Column(0)],
-        });
-        assert_eq!(three_valued_not.predicate_logic(), PredicateLogic::ThreeValuedBoolean);
-        assert!(three_valued_not.check().is_ok());
+    fn not_over_a_nullable_boolean_stays_unknown() {
+        let row = [Value::Null, Value::Bool(false)];
+        let read = |column: &usize| &row[*column];
+        let not = |column| TuplePredicate::Not(Box::new(TuplePredicate::Expr(ScalarExpr::Column(column))));
+        assert!(not(0).check().is_ok());
+        assert!(!not(0).holds_checked(&read).unwrap());
+        assert!(not(1).holds_checked(&read).unwrap());
     }
 
     #[test]

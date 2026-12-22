@@ -792,9 +792,8 @@ impl Properties {
 
 /// Logic evaluated by a filter predicate (`F13-Q6`).
 ///
-/// Comparisons in relation IR and `TuplePredicate` use 2-valued total order (`null < v`,
-/// `null == null`, so `not(null > 1) == true`). Bare nullable boolean columns under
-/// `and`/`or`/`not` use 3-valued logic (`not(null) == null`, rejected by filters).
+/// `TuplePredicate` and the relation IR follow SQL's three-valued logic, so they take either. A two-valued evaluator
+/// (a column filter, whose comparison is false beside a null) negates only predicates that are never unknown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PredicateLogic {
     TwoValuedComparison,

@@ -1,5 +1,6 @@
 import Std
 import Logkeeper.Fold
+import RTDB.Query.Relational
 import RTDB.Read.VisibleWindow
 
 namespace RTDB.Read.Visibility
@@ -307,16 +308,71 @@ inductive Test where
   | both (left right : Test)
   | either (left right : Test)
 
-def Test.eval (cell : Option Scalar) : Test → Bool
-  | .isNull => cell.isNone
-  | .equal rhs => cell.isSome && cell == rhs
-  | .oneOf values => cell.isSome && values.contains cell
-  | .bytesPrefix bytes => match cell with
+/-- A test decides `want` when its operands are known and it answers `want`. -/
+def decides (known answer want : Bool) : Bool := known && (answer == want)
+
+/-- Whether the test's truth is known to be `want` (Rust `typed::filter::Filter::decided`, and over a column batch
+`typed::read::primary::eval_filter_buf`). A null operand decides neither value, and a row is selected at `true`. -/
+def Test.decided (cell : Option Scalar) : Test → Bool → Bool
+  | .isNull, want => decides true cell.isNone want
+  | .equal rhs, want => decides (cell.isSome && rhs.isSome) (cell == rhs) want
+  | .oneOf values, want =>
+      decides (cell.isSome && (values.contains cell || !values.contains none)) (values.contains cell) want
+  | .bytesPrefix bytes, want => decides cell.isSome (match cell with
     | some (.binary value) | some (.identifier value) => value.take bytes.length == bytes
-    | _ => false
-  | .negate inner => !(inner.eval cell)
-  | .both l r => l.eval cell && r.eval cell
-  | .either l r => l.eval cell || r.eval cell
+    | _ => false) want
+  | .negate inner, want => inner.decided cell (!want)
+  | .both l r, want => if want then l.decided cell true && r.decided cell true else l.decided cell false || r.decided cell false
+  | .either l r, want => if want then l.decided cell true || r.decided cell true else l.decided cell false && r.decided cell false
+
+/-- The truth a pair of a known mark and an answer stands for. -/
+def truthOf (known answer : Bool) : Query.Relational.Truth := if known then some answer else none
+
+/-- The test's SQL truth, by the connectives of `Query.Relational`. -/
+def Test.truth (cell : Option Scalar) : Test → Query.Relational.Truth
+  | .isNull => truthOf true cell.isNone
+  | .equal rhs => truthOf (cell.isSome && rhs.isSome) (cell == rhs)
+  | .oneOf values => truthOf (cell.isSome && (values.contains cell || !values.contains none)) (values.contains cell)
+  | .bytesPrefix bytes => truthOf cell.isSome (match cell with
+    | some (.binary value) | some (.identifier value) => value.take bytes.length == bytes
+    | _ => false)
+  | .negate inner => Query.Relational.neg (inner.truth cell)
+  | .both l r => Query.Relational.conj (l.truth cell) (r.truth cell)
+  | .either l r => Query.Relational.disj (l.truth cell) (r.truth cell)
+
+private theorem decides_truth : ∀ known answer want : Bool,
+    (decides known answer want = true) ↔ truthOf known answer = some want := by
+  decide
+
+/-- Deciding a test for one value, without ever naming the unknown, is exactly SQL's three-valued evaluation. -/
+theorem decided_iff_truth (cell : Option Scalar) (test : Test) :
+    ∀ want : Bool, test.decided cell want = true ↔ test.truth cell = some want := by
+  induction test with
+  | isNull => exact fun want => decides_truth _ _ want
+  | equal rhs => exact fun want => decides_truth _ _ want
+  | oneOf values => exact fun want => decides_truth _ _ want
+  | bytesPrefix bytes => exact fun want => decides_truth _ _ want
+  | negate inner ih =>
+    intro want
+    show inner.decided cell (!want) = true ↔ Query.Relational.neg (inner.truth cell) = some want
+    rw [ih]
+    generalize inner.truth cell = truth
+    revert want truth
+    decide
+  | both l r hl hr =>
+    intro want
+    show (if want then l.decided cell true && r.decided cell true
+      else l.decided cell false || r.decided cell false) = true ↔
+      Query.Relational.conj (l.truth cell) (r.truth cell) = some want
+    cases want <;> simp only [if_true, Bool.false_eq_true, if_false, Bool.and_eq_true, Bool.or_eq_true, hl, hr] <;>
+      generalize l.truth cell = left <;> generalize r.truth cell = right <;> revert left right <;> decide
+  | either l r hl hr =>
+    intro want
+    show (if want then l.decided cell true || r.decided cell true
+      else l.decided cell false && r.decided cell false) = true ↔
+      Query.Relational.disj (l.truth cell) (r.truth cell) = some want
+    cases want <;> simp only [if_true, Bool.false_eq_true, if_false, Bool.and_eq_true, Bool.or_eq_true, hl, hr] <;>
+      generalize l.truth cell = left <;> generalize r.truth cell = right <;> revert left right <;> decide
 
 /-- An empty unresolved prefix has no portable position and refuses.
 A known successor or an unresolved tail resumes at the last output. -/
@@ -665,13 +721,17 @@ theorem resume_control :
     evidence (fun _ => true) 1 true [a] = none ∧
     finish id 1 true ([] : List Position) = none ∧ finish id 1 false ([] : List Position) = some ([], none) := by decide
 
-example : Test.eval none (.negate (.equal none)) = true ∧
-    Test.eval (some (.geometry [1, 2])) (.bytesPrefix [1]) = false ∧
-    Test.eval (some (.identifier [1, 2])) (.bytesPrefix [1]) = true ∧
+example : Test.decided none (.negate (.equal none)) true = false ∧
+    Test.decided none (.negate (.equal (some (.number 1)))) true = false ∧
+    Test.decided none (.negate .isNull) true = false ∧
+    Test.decided (some (.number 1)) (.negate (.oneOf [none])) true = false ∧
+    Test.decided (some (.geometry [1, 2])) (.bytesPrefix [1]) true = false ∧
+    Test.decided (some (.identifier [1, 2])) (.bytesPrefix [1]) true = true ∧
     Valid.admits 4 (some 9) (.instant 9) = false := by decide
 
 end Primary
 
+#print axioms Primary.decided_iff_truth
 #print axioms Primary.observed_matches
 #print axioms Primary.nominated_iff
 #print axioms Primary.split_route

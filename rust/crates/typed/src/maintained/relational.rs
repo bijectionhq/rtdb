@@ -2033,7 +2033,7 @@ mod tests {
 
     #[test]
     fn computed_dimensions_measures_and_three_valued_expr_predicates_match_snapshot() {
-        // Verifies F13-Q6: `not(null_bool)` evaluates to Null (falsy), while `not(null > 1)` evaluates to true!
+        // `not(null)` and `not(null > 10)` are both unknown, and an unknown predicate keeps no row.
         let not_flag = ScalarExpr::Apply {
             op: ScalarOp::Not,
             args: vec![col_expr(0, "flag")],
@@ -2079,13 +2079,13 @@ mod tests {
         };
         let mut rel = MaintainedRelation::new(spec).unwrap();
         let mut seed = RelationBatch::new();
-        // Kept: flag=false -> not(false)=true; score=Null -> not(Null > 10)=true!
+        // Kept: not(false) and not(10 > 10) are true.
         let r1 = row(&[
-            ("id", text("1")), ("flag", Value::Bool(false)), ("score", Value::Null),
+            ("id", text("1")), ("flag", Value::Bool(false)), ("score", Value::Int64(10)),
             ("price", Value::Int64(10)), ("qty", Value::Int64(6)),
             ("fee", Value::Decimal { scale: 2, unscaled: 125 }),
         ]);
-        // Rejected by F13-Q6 3-valued logic: flag=Null -> not(Null)=Null (falsy)!
+        // Dropped: not(null) is unknown.
         let r2 = row(&[
             ("id", text("2")), ("flag", Value::Null), ("score", Value::Int64(1)),
             ("price", Value::Int64(10)), ("qty", Value::Int64(6)),
@@ -2100,6 +2100,12 @@ mod tests {
         seed.change(0, r1.clone(), 1).unwrap();
         seed.change(0, r2, 1).unwrap();
         seed.change(0, r3.clone(), 1).unwrap();
+        // Dropped: not(null > 10) is unknown.
+        seed.change(0, row(&[
+            ("id", text("4")), ("flag", Value::Bool(false)), ("score", Value::Null),
+            ("price", Value::Int64(10)), ("qty", Value::Int64(6)),
+            ("fee", Value::Decimal { scale: 2, unscaled: 999 }),
+        ]), 1).unwrap();
         rel.apply_batch(seed).unwrap();
         assert_eq!(rel.snapshot_groups().unwrap(), vec![Group {
             key: vec![text("bulk")],

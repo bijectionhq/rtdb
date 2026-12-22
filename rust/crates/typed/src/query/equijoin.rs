@@ -1215,7 +1215,7 @@ pub fn composite_run<T>(
 #[cfg(test)]
 mod tests {
     use super::{Column, ComputedMeasure, Fold, JoinReduction, JoinedGroup, JoinedMeasure, Mode, Pair, Receipt, Resume, SIDE_LIMIT, Side, page, probes};
-    use crate::query::tuple_expr::ScalarExpr;
+    use crate::query::tuple_expr::{ScalarExpr, ScalarOp};
     use crate::{filter::Compare, query::{Group, tuple_predicate::{Operand, TuplePredicate}}};
     use crate::{
         model::Value, planning::{JOIN_SCRATCH_BYTES, JoinStrategy}, read::Admission, workspace::{OPERATOR_STATE_BYTES, Workspace},
@@ -1482,6 +1482,9 @@ mod tests {
         let test = |op, value| TuplePredicate::Compare {
             left: Column { side: Side::Right, name: "x".into() }, op, right: Operand::Value(value),
         };
+        let absent = || TuplePredicate::Expr(ScalarExpr::Apply {
+            op: ScalarOp::IsNull, args: vec![ScalarExpr::Column(Column { side: Side::Right, name: "x".into() })],
+        });
         let left = rows(&[("id", Value::Int64(1)), ("id", Value::Int64(2)), ("id", Value::Int64(3))]);
         let left: Vec<&Row> = left.iter().collect();
         let left_keys = [Some("a"), Some("b"), None];
@@ -1495,19 +1498,22 @@ mod tests {
             reduction.finish().into_iter().map(|group| (group.key[0].clone(), group.measures[0].clone())).collect::<Vec<_>>()
         };
         let counted = |id, pairs| (Value::Int64(id), Value::Int64(pairs));
-        assert_eq!(kept(test(Compare::Eq, Value::Null)), [counted(2, 1), counted(3, 1)]);
+        assert_eq!(kept(absent()), [counted(2, 1), counted(3, 1)]);
+        assert_eq!(kept(TuplePredicate::Not(Box::new(absent()))), [counted(1, 2)]);
+        assert_eq!(kept(test(Compare::Eq, Value::Null)), []);
+        assert_eq!(kept(test(Compare::Lt, Value::Int64(9))), [counted(1, 1)]);
         assert_eq!(kept(test(Compare::Gt, Value::Int64(7))), [counted(1, 1)]);
         assert_eq!(kept(TuplePredicate::All(vec![])), [counted(1, 2), counted(2, 1), counted(3, 1)]);
         // A run read by itself tests its one unmatched pair the same way, once it ended empty.
-        for (op, groups) in [(Compare::Eq, 1), (Compare::Ne, 0)] {
+        for (predicate, groups) in [(absent(), 1), (test(Compare::Ne, Value::Int64(7)), 0)] {
             let state = &mut Workspace::default();
-            let mut reduction = JoinReduction::new(Mode::Left, group, 8).unwrap().matching(test(op, Value::Null)).unwrap();
+            let mut reduction = JoinReduction::new(Mode::Left, group, 8).unwrap().matching(predicate).unwrap();
             assert_eq!(reduction.run(&left[..1], &[], 0, false, state).unwrap(), Fold::Folded(0));
             assert_eq!(reduction.run(&left[..1], &[], 0, true, state).unwrap(), Fold::Folded(1));
             assert_eq!(reduction.groups(), groups);
         }
         let semi = JoinReduction::new(Mode::Semi, group, 8).unwrap();
-        assert!(semi.matching(test(Compare::Eq, Value::Null)).is_err());
+        assert!(semi.matching(absent()).is_err());
     }
 
     /// A dropped pair admits no group, so it neither fills the bound nor charges state.

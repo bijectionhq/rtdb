@@ -1,13 +1,15 @@
 //! Passive computed scalar expressions over the composed tuples of a join.
 //!
 //! Expressions evaluate under the relation IR's exact semantics:
-//! - Comparisons are two-valued: `Null` is below every non-null value and equal to `Null`, `Decimal` compares
-//!   numerically across scales without rounding, and `Float64` follows IEEE 754, where both zeros are equal and only
-//!   `Ne` holds with a `NaN` side. Keys, groups and orders keep the binary64 total order ([`compare_values`]).
+//! - A comparison follows SQL: beside a `Null` it is unknown, which is `Null`, and `IsNull` asks for a null.
+//!   `Decimal` compares numerically across scales without rounding, and `Float64` follows IEEE 754, where both zeros
+//!   are equal and only `Ne` holds with a `NaN` side ([`compare_truth`]). Keys, groups and orders keep one place for
+//!   `Null` and the binary64 total order ([`compare_values`]).
 //! - Logical `And`, `Or` and `Not` follow three-valued SQL logic and short-circuit left-to-right so
 //!   unreachable operands never trigger checked arithmetic errors.
 //! - `Coalesce` and `Case` short-circuit so unreachable branches never evaluate.
-//! - `Membership` tests the same equality, so `Null` matches only a list containing `Null`.
+//! - `Membership` is the disjunction of the same equalities: unknown for a `Null` value, and unknown rather than false
+//!   when no member matches and one is `Null`. An empty list holds no value, so it is false.
 //! - Checked arithmetic (`Add`, `Subtract`, `Multiply`, `Divide`, `AddMicros`) returns `Null` on a `Null`
 //!   operand, refuses `Int64`/`Decimal`/`Timestamp` overflow as [`ScalarError::OutOfRange`], returns `Null`
 //!   for integer divide-by-zero and non-finite floating results, and refuses rounding in checked decimal casts
@@ -17,7 +19,7 @@ use crate::{
     filter::Compare,
     model::{F64, MAX_DECIMAL_PRECISION, MAX_FILTER_TERMS, Value},
 };
-use rtdb_value::error::Anomaly;
+use rtdb_value::{error::Anomaly, truth};
 use std::cmp::Ordering;
 
 /// The most AST nodes one scalar expression may hold.
@@ -306,13 +308,12 @@ impl<C> ScalarExpr<C> {
                         "Membership does not apply to non-comparable value {tested:?}"
                     )));
                 }
-                let mut matched = false;
+                // Every member is compared, so a member of another domain refuses whatever matched before it.
+                let mut held = Some(false);
                 for member in members {
-                    if try_compare_values(&tested, member)? == Some(Ordering::Equal) {
-                        matched = true;
-                    }
+                    held = truth::or(held, compare_truth(Compare::Eq, &tested, member)?);
                 }
-                Ok(Value::Bool(matched))
+                Ok(from_truth(held))
             }
             Self::Case { branches, otherwise } => {
                 for branch in branches {
@@ -327,50 +328,27 @@ impl<C> ScalarExpr<C> {
         }
     }
 
-    /// Whether this expression always evaluates to a present boolean (`Value::Bool(_)`)
-    /// and never `Value::Null` under valid inputs.
-    ///
-    /// Total comparisons (`Eq`..`Ge`), `IsNull`, `Membership`, boolean literals, and
-    /// `Not`/`And`/`Or` over two-valued boolean children satisfy this invariant; bare
-    /// columns, `Case`, `Coalesce`, and `Literal(Null)` carry three-valued boolean
-    /// semantics and must not be negated with two-valued `TuplePredicate::Not`.
-    pub fn is_two_valued_bool(&self) -> bool {
-        match self {
-            Self::Literal(Value::Bool(_)) | Self::Membership { .. } => true,
-            Self::Apply { op, args } => match op {
-                ScalarOp::Eq
-                | ScalarOp::Ne
-                | ScalarOp::Lt
-                | ScalarOp::Le
-                | ScalarOp::Gt
-                | ScalarOp::Ge
-                | ScalarOp::IsNull => true,
-                ScalarOp::Not | ScalarOp::And | ScalarOp::Or => {
-                    !args.is_empty() && args.iter().all(Self::is_two_valued_bool)
-                }
-                ScalarOp::Coalesce
-                | ScalarOp::Add
-                | ScalarOp::Subtract
-                | ScalarOp::Multiply
-                | ScalarOp::Divide
-                | ScalarOp::AddMicros => false,
-            },
-            Self::Column(_) | Self::Literal(_) | Self::Case { .. } | Self::CastDecimal { .. } => false,
-        }
-    }
-
-    /// Whether the expression evaluates to `Value::Bool(true)`.
-    /// `Value::Null` evaluates to `false`; non-boolean, non-null values refuse as
-    /// [`ScalarError::Invalid`].
-    pub fn holds<'v>(&self, read: &impl Fn(&C) -> &'v Value) -> Result<bool, ScalarError> {
+    /// The truth of a boolean expression, where `Value::Null` is unknown (`None`).
+    /// Any other value refuses as [`ScalarError::Invalid`].
+    pub fn truth<'v>(&self, read: &impl Fn(&C) -> &'v Value) -> Result<Option<bool>, ScalarError> {
         match self.eval(read)? {
-            Value::Bool(flag) => Ok(flag),
-            Value::Null => Ok(false),
+            Value::Bool(flag) => Ok(Some(flag)),
+            Value::Null => Ok(None),
             other => Err(ScalarError::Invalid(format!(
                 "A boolean condition expects boolean or null, got {other:?}"
             ))),
         }
     }
+
+    /// Whether the expression is true. An unknown condition does not hold.
+    pub fn holds<'v>(&self, read: &impl Fn(&C) -> &'v Value) -> Result<bool, ScalarError> {
+        Ok(self.truth(read)? == Some(true))
+    }
+}
+
+/// The value of a truth: unknown is `Null`.
+fn from_truth(truth: Option<bool>) -> Value {
+    truth.map_or(Value::Null, Value::Bool)
 }
 
 /// Exact power of ten for `0..=38`.
@@ -422,8 +400,7 @@ fn compare_decimals(left_unscaled: i128, left_scale: u8, right_unscaled: i128, r
 }
 
 /// Whether `value` belongs to an ordered scalar domain admissible in relation-IR
-/// comparisons and membership tests. `Null` is admissible (it compares below every
-/// non-null value and equal to `Null`); vector, spatial, list, and struct values are not.
+/// comparisons and membership tests. `Null` is admissible and leaves them unknown; vector, spatial, list, and struct values are not.
 pub fn is_comparable_scalar(value: &Value) -> bool {
     matches!(
         value,
@@ -506,8 +483,8 @@ pub fn compare_values(left: &Value, right: &Value) -> Ordering {
     }
 }
 
-/// Domain-checked relation-IR order of two operands of a comparison or membership test, `None` where a `NaN` leaves
-/// them unordered. Refuses non-comparable variants and cross-domain pairs (such as `Int64` vs `Float64`)
+/// Domain-checked order of two operands, `None` where a `NaN` leaves them unordered. A null has its place in the
+/// canonical order here; a predicate asks [`compare_truth`]. Refuses non-comparable variants and cross-domain pairs (such as `Int64` vs `Float64`)
 /// instead of falling through to enum-discriminant order.
 pub fn try_compare_values(left: &Value, right: &Value) -> Result<Option<Ordering>, ScalarError> {
     if !same_value_domain(left, right) {
@@ -519,6 +496,13 @@ pub fn try_compare_values(left: &Value, right: &Value) -> Result<Option<Ordering
         (Value::Float64(left), Value::Float64(right)) => left.0.partial_cmp(&right.0),
         _ => Some(compare_values(left, right)),
     })
+}
+
+/// The SQL truth of a comparison: unknown (`None`) beside a null, and otherwise decided by the order of the operands.
+/// Refuses what [`try_compare_values`] refuses, so a null operand hides no operand of a domain that has no order.
+pub fn compare_truth(op: Compare, left: &Value, right: &Value) -> Result<Option<bool>, ScalarError> {
+    let order = try_compare_values(left, right)?;
+    Ok((!left.is_null() && !right.is_null()).then(|| op.holds_partial(order)))
 }
 
 /// Compare two composite key tuples componentwise under [`compare_values`].
@@ -635,7 +619,7 @@ fn eval_apply<'v, C>(
                 ScalarOp::Ge => Compare::Ge,
                 _ => unreachable!(),
             };
-            Ok(Value::Bool(compare.holds_partial(try_compare_values(&left, &right)?)))
+            Ok(from_truth(compare_truth(compare, &left, &right)?))
         }
         ScalarOp::And | ScalarOp::Or => {
             if args.is_empty() {
@@ -1004,13 +988,25 @@ mod tests {
     fn membership_and_three_valued_logic_match_ir() {
         let row = [Value::Null, Value::Bool(true)];
         let read = |at: &usize| &row[*at];
-        let null_in = ScalarExpr::Membership { value: Box::new(col(0)), members: vec![Value::Null, Value::Int64(1)] };
-        assert_eq!(null_in.eval(&read).unwrap(), Value::Bool(true));
-        let null_not_in = ScalarExpr::Membership { value: Box::new(col(0)), members: vec![Value::Int64(1)] };
-        assert_eq!(null_not_in.eval(&read).unwrap(), Value::Bool(false));
-        // Comparison is two-valued: not (null > 1) is true.
-        let not_gt = apply(ScalarOp::Not, vec![apply(ScalarOp::Gt, vec![col(0), lit(Value::Int64(1))])]);
-        assert_eq!(not_gt.eval(&read).unwrap(), Value::Bool(true));
+        let member = |value, members| ScalarExpr::Membership { value: Box::new(value), members };
+        // A null is a member of no list, not even of one that holds a null.
+        for members in [vec![Value::Null, Value::Int64(1)], vec![Value::Int64(1)]] {
+            assert_eq!(member(col(0), members).eval(&read).unwrap(), Value::Null);
+        }
+        // Beside a null member an unmatched value may still be that member.
+        let two = || lit(Value::Int64(2));
+        assert_eq!(member(two(), vec![Value::Null, Value::Int64(2)]).eval(&read).unwrap(), Value::Bool(true));
+        assert_eq!(member(two(), vec![Value::Null, Value::Int64(1)]).eval(&read).unwrap(), Value::Null);
+        assert_eq!(member(two(), vec![Value::Int64(1)]).eval(&read).unwrap(), Value::Bool(false));
+        // A comparison with null is unknown, and so is its negation. Only IsNull asks for a null.
+        for op in [ScalarOp::Eq, ScalarOp::Ne, ScalarOp::Lt, ScalarOp::Le, ScalarOp::Gt, ScalarOp::Ge] {
+            for other in [Value::Int64(1), Value::Null] {
+                let test = apply(op, vec![col(0), lit(other)]);
+                assert_eq!(test.eval(&read).unwrap(), Value::Null);
+                assert!(!apply(ScalarOp::Not, vec![test]).holds(&read).unwrap());
+            }
+        }
+        assert_eq!(apply(ScalarOp::IsNull, vec![col(0)]).eval(&read).unwrap(), Value::Bool(true));
         // Bare null boolean under not stays null, so holds() is false.
         let not_null_bool = apply(ScalarOp::Not, vec![col(0)]);
         assert_eq!(not_null_bool.eval(&read).unwrap(), Value::Null);
@@ -1019,10 +1015,6 @@ mod tests {
         let empty_in = ScalarExpr::Membership { value: Box::new(col(0)), members: vec![] };
         assert!(empty_in.check().is_ok());
         assert_eq!(empty_in.eval(&read).unwrap(), Value::Bool(false));
-        assert!(empty_in.is_two_valued_bool());
-        assert!(not_gt.is_two_valued_bool());
-        assert!(!col(0).is_two_valued_bool());
-        assert!(!not_null_bool.is_two_valued_bool());
     }
 
     #[test]

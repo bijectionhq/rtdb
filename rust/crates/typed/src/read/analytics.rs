@@ -177,7 +177,7 @@ fn residual_projects_only_observed_fields_and_matches_scalar_nulls() {
     let mask = selection.mask(&def, &rows, &mut budget).unwrap();
     assert_eq!(budget.charged(), 0);
     assert!(budget.peak() > 0);
-    assert_eq!(mask.set_indices().collect::<Vec<_>>(), vec![0, 1]);
+    assert_eq!(mask.set_indices().collect::<Vec<_>>(), vec![1], "not(null >= 2) is unknown");
     for (i, row) in rows.iter().enumerate() {
         assert_eq!(mask.value(i), row.prefix.matches(&filter));
     }

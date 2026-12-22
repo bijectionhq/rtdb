@@ -434,7 +434,7 @@ greatest value.
 The predicate relation (`predicateRelation`) is IEEE 754: a NaN leaves its operands unordered, and values whose
 numeric forms (`num`, which identifies the zeros) tie are equal. Unordered operands satisfy only `<>`
 (`Comparison.holdsPartial`), and an absent operand leaves a comparison unknown (`predicated`).
-The typed relation IR reads it (`read.allium`; its tuple predicates are two-valued with null lowest).
+The typed relation IR reads it (`read.allium`), and its tuple predicates are `conj`, `disj` and `neg` of such comparisons.
 SQL reads one total order for every comparison, the key relation over numeric forms (`sqlRelation`; `sql.allium`:
 NaN is the greatest number and equals itself, the zeros are equal), so a SQL predicate is `compared` over it
 (`predicated_total`). The predicate relation is that order wherever it orders at all (`sql_agrees`).

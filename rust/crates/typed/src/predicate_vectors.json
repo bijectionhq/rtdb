@@ -17,6 +17,7 @@
     { "name": "valid at an instant", "predicate": { "places": ["t1", "t2"], "valid": { "at": 100 } }, "rows": [["t1", "a"], ["t2", "c"], ["t2", "a"]] },
     { "name": "valid overlapping an interval", "predicate": { "places": ["t1", "t2"], "valid": { "overlaps": [50, 100] } }, "rows": [["t1", "a"], ["t1", "b"], ["t2", "a"]] },
     { "name": "null compares as nothing", "predicate": { "places": ["t1"], "valid": "all", "filter": { "ne": ["s", "apple"] } }, "rows": [] },
+    { "name": "a negated comparison with null is still unknown", "predicate": { "places": ["t1"], "valid": "all", "filter": { "not": { "eq": ["s", "cherry"] } } }, "rows": [["t1", "a"]] },
     { "name": "is_null finds a null column", "predicate": { "places": ["t1"], "valid": "all", "filter": { "is_null": "s" } }, "rows": [["t1", "b"]] },
     { "name": "live at now hides an expired row", "predicate": { "places": ["t1"], "valid": "all", "filter": { "live_at": 50 } }, "rows": [["t1", "a"]] },
     { "name": "live at now keeps a row expiring later", "predicate": { "places": ["t1"], "valid": "all", "filter": { "live_at": 49 } }, "rows": [["t1", "a"], ["t1", "b"]] },

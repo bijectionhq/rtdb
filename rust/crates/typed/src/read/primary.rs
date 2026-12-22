@@ -186,7 +186,7 @@ fn value_matches_vectorized_column(column: &Column, value: &Value, def: &TableDe
 }
 
 /// Evaluates `filter` vectorized over `batch` (matching `arrow_read_schema(def)`), returning a non-null
-/// `BooleanBuffer` with exact RTDB two-valued null semantics, or `None` if `filter` requires row fallback.
+/// `BooleanBuffer` of the rows [`Filter::matches`] selects, or `None` if `filter` requires row fallback.
 pub fn evaluate_filter_mask(
     batch: &RecordBatch,
     def: &TableDef,
@@ -195,7 +195,7 @@ pub fn evaluate_filter_mask(
     if !filter_supports_vectorized(filter, def) {
         return None;
     }
-    Some(eval_filter_buf(batch, def, filter))
+    Some(eval_filter_buf(batch, def, filter, true))
 }
 
 /// Vectorized filter application over a wire-schema `RecordBatch` using `arrow_select::filter::filter_record_batch`.
@@ -219,26 +219,25 @@ pub fn filter_columnar_batch(
     )
 }
 
-fn eval_filter_buf(batch: &RecordBatch, def: &TableDef, filter: &Filter) -> Result<BooleanBuffer> {
+/// The rows on which the filter's SQL truth is known to be `want`, as `Filter::decided` reads one row.
+fn eval_filter_buf(batch: &RecordBatch, def: &TableDef, filter: &Filter, want: bool) -> Result<BooleanBuffer> {
     let len = batch.num_rows();
     match filter {
         Filter::Compare { column, op, value } => {
             if value.is_null() || len == 0 {
                 return Ok(BooleanBuffer::new_unset(len));
             }
-            eval_compare(batch, def, column, *op, value)
+            eval_compare(batch, def, column, if want { *op } else { op.negated() }, value)
         }
         Filter::In { column, values } => {
-            let mut acc = BooleanBuffer::new_unset(len);
-            if len == 0 {
-                return Ok(acc);
+            // Beside a null member no value is known to be outside the list.
+            if len == 0 || (!want && values.iter().any(Value::is_null)) {
+                return Ok(BooleanBuffer::new_unset(len));
             }
-            for value in values {
-                if value.is_null() {
-                    continue;
-                }
-                let next = eval_compare(batch, def, column, Compare::Eq, value)?;
-                acc = &acc | &next;
+            let mut acc = if want { BooleanBuffer::new_unset(len) } else { BooleanBuffer::new_set(len) };
+            for value in values.iter().filter(|value| !value.is_null()) {
+                let next = eval_compare(batch, def, column, if want { Compare::Eq } else { Compare::Ne }, value)?;
+                acc = if want { &acc | &next } else { &acc & &next };
             }
             Ok(acc)
         }
@@ -249,36 +248,31 @@ fn eval_filter_buf(batch: &RecordBatch, def: &TableDef, filter: &Filter) -> Resu
                 .downcast_ref::<arrow_array::ListArray>().ok_or_else(invalid)?;
             let units = lists.values().as_any().downcast_ref::<BinaryArray>().ok_or_else(invalid)?;
             let offsets = lists.value_offsets();
+            // The unit list and its members are never null, so an absent list holds no unit.
             Ok(BooleanBuffer::collect_bool(len, |row| {
-                lists.is_valid(row) && (offsets[row] as usize..offsets[row + 1] as usize)
-                    .any(|i| units.is_valid(i) && units.value(i) == unit.as_slice())
+                want == (lists.is_valid(row) && (offsets[row] as usize..offsets[row + 1] as usize)
+                    .any(|i| units.is_valid(i) && units.value(i) == unit.as_slice()))
             }))
         }
-        Filter::Prefix { column, prefix } => eval_prefix(batch, column, prefix),
-        Filter::IsNull(column) => Ok(eval_is_null(batch, column)),
-        Filter::And(terms) => {
-            let mut acc = BooleanBuffer::new_set(len);
+        Filter::Prefix { column, prefix } => eval_prefix(batch, column, prefix, want),
+        Filter::IsNull(column) => {
+            let null = eval_is_null(batch, column);
+            Ok(if want { null } else { !&null })
+        }
+        Filter::Not(inner) => eval_filter_buf(batch, def, inner, !want),
+        // A conjunction is true where every term is and false where any term is. A disjunction is its dual.
+        Filter::And(terms) | Filter::Or(terms) => {
+            let every = matches!(filter, Filter::And(_)) == want;
+            let mut acc = if every { BooleanBuffer::new_set(len) } else { BooleanBuffer::new_unset(len) };
             for term in terms {
-                let next = eval_filter_buf(batch, def, term)?;
-                acc = &acc & &next;
-                if acc.count_set_bits() == 0 {
+                let next = eval_filter_buf(batch, def, term, want)?;
+                acc = if every { &acc & &next } else { &acc | &next };
+                if acc.count_set_bits() == if every { 0 } else { len } {
                     break;
                 }
             }
             Ok(acc)
         }
-        Filter::Or(terms) => {
-            let mut acc = BooleanBuffer::new_unset(len);
-            for term in terms {
-                let next = eval_filter_buf(batch, def, term)?;
-                acc = &acc | &next;
-                if acc.count_set_bits() == len {
-                    break;
-                }
-            }
-            Ok(acc)
-        }
-        Filter::Not(inner) => Ok(!&eval_filter_buf(batch, def, inner)?),
         _ => unreachable!("checked by filter_supports_vectorized"),
     }
 }
@@ -334,7 +328,7 @@ fn eval_is_null(batch: &RecordBatch, column: &Column) -> BooleanBuffer {
     }
 }
 
-fn eval_prefix(batch: &RecordBatch, column: &Column, prefix: &Value) -> Result<BooleanBuffer> {
+fn eval_prefix(batch: &RecordBatch, column: &Column, prefix: &Value, want: bool) -> Result<BooleanBuffer> {
     let col = column_array(batch, column)?;
     let len = batch.num_rows();
     match prefix {
@@ -343,7 +337,7 @@ fn eval_prefix(batch: &RecordBatch, column: &Column, prefix: &Value) -> Result<B
                 Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Expected Utf8 column for prefix filter")
             })?;
             Ok(BooleanBuffer::collect_bool(len, |i| {
-                !arr.is_null(i) && arr.value(i).starts_with(prefix.as_str())
+                !arr.is_null(i) && arr.value(i).starts_with(prefix.as_str()) == want
             }))
         }
         Value::Binary(prefix) => {
@@ -351,7 +345,7 @@ fn eval_prefix(batch: &RecordBatch, column: &Column, prefix: &Value) -> Result<B
                 Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Expected Binary column for prefix filter")
             })?;
             Ok(BooleanBuffer::collect_bool(len, |i| {
-                !arr.is_null(i) && arr.value(i).starts_with(prefix.as_slice())
+                !arr.is_null(i) && arr.value(i).starts_with(prefix.as_slice()) == want
             }))
         }
         _ => Ok(BooleanBuffer::new_unset(len)),
@@ -1166,6 +1160,43 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
     let page = batch.slice(1, 3);
     let mask = evaluate_filter_mask(&page, &def, &exclude).unwrap().unwrap();
     assert_eq!(mask.set_indices().collect::<Vec<_>>(), vec![0, 2]);
+
+    // Every vectorized filter and its negation selects the rows the row evaluator selects, the null rows included.
+    let field = |name: &str| Column::Field(name.into());
+    let tests = [
+        Filter::Compare { column: field("n"), op: Compare::Gt, value: Value::Int64(20) },
+        Filter::Compare { column: field("flag"), op: Compare::Eq, value: Value::Bool(true) },
+        Filter::Compare { column: field("flag"), op: Compare::Ne, value: Value::Null },
+        Filter::In { column: field("n"), values: vec![Value::Int64(20)] },
+        Filter::In { column: field("n"), values: vec![Value::Int64(20), Value::Null] },
+        f_pref.clone(), f_nan.clone(), f_neg.clone(), Filter::IsNull(field("flag")),
+    ];
+    for test in &tests {
+        for other in &tests {
+            for filter in [
+                Filter::Not(Box::new(test.clone())),
+                Filter::Not(Box::new(Filter::And(vec![test.clone(), other.clone()]))),
+                Filter::Not(Box::new(Filter::Or(vec![test.clone(), other.clone()]))),
+            ] {
+                let mask = evaluate_filter_mask(&batch, &def, &filter).unwrap().unwrap();
+                for at in 0..batch.num_rows() {
+                    let read = |column: &Column| {
+                        let Column::Field(name) = column else { panic!("a field test reads {column:?}") };
+                        let cells = batch.column_by_name(name).unwrap();
+                        if cells.is_null(at) { return Value::Null; }
+                        match name.as_str() {
+                            "n" => Value::Int64(cells.as_any().downcast_ref::<Int64Array>().unwrap().value(at)),
+                            "flag" => Value::Bool(cells.as_any().downcast_ref::<BooleanArray>().unwrap().value(at)),
+                            "f" => Value::Float64(F64(cells.as_any().downcast_ref::<Float64Array>().unwrap().value(at))),
+                            "s" => Value::Utf8(cells.as_any().downcast_ref::<StringArray>().unwrap().value(at).into()),
+                            other => panic!("an unknown field {other}"),
+                        }
+                    };
+                    assert_eq!(mask.value(at), filter.matches_columns(&read), "{filter:?} at {at}");
+                }
+            }
+        }
+    }
 
     // Identical physical bytes do not make a binary literal a typed id.
     let binary = Filter::In { column: Column::Id, values: vec![Value::Binary(b"a".to_vec())] };

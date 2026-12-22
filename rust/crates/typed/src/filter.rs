@@ -4,9 +4,9 @@
 //! Every-place reads and feeds require the current writer epoch or unrestricted Read over the database.
 //! An epoch-free Submit using an every-place guard also needs Write and an explicit SPAN grant.
 //!
-//! Evaluation is two-valued: a comparison, membership, prefix or containment test with a `Null` side is false, `IsNull`
-//! is the only test that holds on `Null`, and `Not` negates.
-//! A guard is judged with exactly this meaning.
+//! Evaluation follows SQL: a comparison, membership, prefix or containment test with a `Null` side is unknown, `Not`
+//! keeps it unknown, and a row is selected only when the whole predicate is true. `IsNull` is the only test that asks
+//! for a `Null`. A guard is judged with exactly this meaning.
 
 use std::{borrow::{Borrow, Cow}, cmp::Ordering, collections::BTreeSet};
 
@@ -70,6 +70,18 @@ impl Compare {
     /// Whether the comparison holds between operands ordered so. A `NaN` leaves them unordered, and only `Ne` holds.
     pub(crate) fn holds_partial(self, ordering: Option<Ordering>) -> bool {
         ordering.map_or(self == Self::Ne, |ordering| self.holds(ordering))
+    }
+
+    /// The comparison that holds exactly where this one does not, over operands that are ordered.
+    pub(crate) fn negated(self) -> Self {
+        match self {
+            Self::Eq => Self::Ne,
+            Self::Ne => Self::Eq,
+            Self::Lt => Self::Ge,
+            Self::Ge => Self::Lt,
+            Self::Gt => Self::Le,
+            Self::Le => Self::Gt,
+        }
     }
 
     pub(crate) fn holds(self, ordering: Ordering) -> bool {
@@ -418,38 +430,56 @@ impl Filter {
     /// logical values as Column::value, including Null for an absent field.
     /// Place-set membership is resolved separately before evaluating its residual.
     pub fn matches_columns<V: Borrow<Value>>(&self, read: &impl Fn(&Column) -> V) -> bool {
+        self.decided(read, true)
+    }
+
+    /// Whether the filter's SQL truth is known to be `want`. An unknown truth is neither, so `Not` asks its term for the
+    /// other value, a conjunction is false as soon as one term is, and a disjunction is true as soon as one term is.
+    fn decided<V: Borrow<Value>>(&self, read: &impl Fn(&Column) -> V, want: bool) -> bool {
+        let within = |present: bool, matched: bool, absent: bool| present && matched == want && (matched || !absent);
         match self {
             Self::Compare { column, op, value } => {
                 let left = read(column);
                 let left = left.borrow();
-                !left.is_null() && !value.is_null() && op.holds(left.cmp(value))
+                !left.is_null() && !value.is_null() && op.holds(left.cmp(value)) == want
             }
             Self::In { column, values } => {
                 let left = read(column);
                 let left = left.borrow();
-                !left.is_null() && values.contains(left)
+                within(!left.is_null(), values.contains(left), values.iter().any(Value::is_null))
             }
-            Self::Prefix { column, prefix } => match (read(column).borrow(), prefix) {
-                (Value::Utf8(text), Value::Utf8(prefix)) => text.starts_with(prefix.as_str()),
-                (Value::Binary(bytes), Value::Binary(prefix)) | (Value::Id(bytes), Value::Binary(prefix)) => bytes.starts_with(prefix),
-                _ => false,
-            },
-            Self::IsNull(column) => read(column).borrow().is_null(),
+            Self::Prefix { column, prefix } => {
+                let left = read(column);
+                let left = left.borrow();
+                !left.is_null() && !prefix.is_null() && want == match (left, prefix) {
+                    (Value::Utf8(text), Value::Utf8(prefix)) => text.starts_with(prefix.as_str()),
+                    (Value::Binary(bytes), Value::Binary(prefix)) | (Value::Id(bytes), Value::Binary(prefix)) => bytes.starts_with(prefix),
+                    _ => false,
+                }
+            }
+            Self::IsNull(column) => read(column).borrow().is_null() == want,
             Self::Contains { column, value } => {
-                !value.is_null() && matches!(read(column).borrow(), Value::List(items) if items.contains(value))
+                let items = read(column);
+                let items = items.borrow();
+                match items {
+                    Value::List(items) => within(!value.is_null(), items.contains(value), items.iter().any(Value::is_null)),
+                    items => !items.is_null() && !value.is_null() && !want,
+                }
             }
             Self::Keyset { order, key, side } => {
                 let ordering = Keyset::compare_values(order, order.len() + 1, |index| {
                     read(order.get(index).map_or(&Column::Id, |key| &key.column))
                 }, key);
-                match side {
+                want == match side {
                     KeysetSide::After => ordering.is_gt(),
                     KeysetSide::Through => ordering.is_le(),
                 }
             }
-            Self::And(terms) => terms.iter().all(|term| term.matches_columns(read)),
-            Self::Or(terms) => terms.iter().any(|term| term.matches_columns(read)),
-            Self::Not(term) => !term.matches_columns(read),
+            Self::And(terms) if want => terms.iter().all(|term| term.decided(read, true)),
+            Self::And(terms) => terms.iter().any(|term| term.decided(read, false)),
+            Self::Or(terms) if want => terms.iter().any(|term| term.decided(read, true)),
+            Self::Or(terms) => terms.iter().all(|term| term.decided(read, false)),
+            Self::Not(term) => term.decided(read, !want),
             Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => false,
         }
     }
@@ -915,12 +945,33 @@ mod tests {
     }
 
     #[test]
-    fn a_null_side_never_compares_and_only_is_null_holds_on_null() {
+    fn a_test_with_a_null_side_is_unknown_and_only_is_null_asks_for_it() {
         let mut absent = row(b"a", b"p", 1);
         absent.columns.clear();
-        assert!(!n(Compare::Ne, 5).matches(&absent));
-        assert!(!Filter::Not(Box::new(Filter::IsNull(Column::Field("n".into())))).matches(&absent));
-        assert!(Filter::IsNull(Column::Field("n".into())).matches(&absent));
+        let field = || Column::Field("n".into());
+        let not = |filter: Filter| Filter::Not(Box::new(filter));
+        let null = |op| Filter::Compare { column: field(), op, value: Value::Null };
+        let tests = [
+            n(Compare::Eq, 5), n(Compare::Ne, 5), n(Compare::Lt, 5), null(Compare::Eq), null(Compare::Ne),
+            Filter::In { column: field(), values: vec![Value::Int64(5), Value::Null] },
+            Filter::Prefix { column: field(), prefix: Value::Utf8("a".into()) },
+            Filter::Contains { column: field(), value: Value::Int64(5) },
+        ];
+        for test in tests {
+            assert!(!test.matches(&absent) && !not(test.clone()).matches(&absent), "{test:?}");
+            // The other term decides, or nothing does.
+            let (held, failed) = (Filter::IsNull(field()), not(Filter::IsNull(field())));
+            assert!(!not(Filter::And(vec![test.clone(), held.clone()])).matches(&absent));
+            assert!(not(Filter::And(vec![test.clone(), failed.clone()])).matches(&absent));
+            assert!(Filter::Or(vec![test.clone(), held]).matches(&absent));
+            assert!(!not(Filter::Or(vec![test, failed])).matches(&absent));
+        }
+        // Beside a null member an unmatched value may still be that member.
+        let five = row(b"a", b"p", 5);
+        let member = |values| Filter::In { column: field(), values };
+        assert!(not(member(vec![Value::Int64(4)])).matches(&five));
+        assert!(!not(member(vec![Value::Int64(4), Value::Null])).matches(&five));
+        assert!(!not(Filter::IsNull(field())).matches(&absent));
     }
 
     #[test]
