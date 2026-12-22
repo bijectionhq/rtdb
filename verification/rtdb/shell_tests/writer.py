@@ -2539,6 +2539,8 @@ class WriterShellTests(ShellCase):
             (installation, "let version = stream.version(through)?;", "let version = Version(through.0);"),
             (installation, "for anchor in anchors { anchor.apply(pipeline)?; }", ""),
             (installation, "let receipts = pipeline.acknowledge(version.0)?;", "let receipts = Vec::new();"),
+            (installation, "forward(before, pipeline.durable_position())", "forward(before, before)"),
+            (installation, "let before = pipeline.durable_position();", "let before = 0;"),
             (capture, "state.head = committed.capture_basis(state.head)?;", ""),
             (capture, "self.head = self.head.keeping_successors_of(&previous.head);", ""),
             (capture, "self.legal_erasure_bound = previous.legal_erasure_bound;", ""),

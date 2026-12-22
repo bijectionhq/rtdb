@@ -743,13 +743,14 @@ impl Publication {
         self, pipeline: &mut SpeculativeHead, stream: FrameCoordinates, through: Lsn,
         runtime: &dyn logkeeper_contract::effects::Monotonic,
     ) -> Result<Vec<Receipt>> {
-        match self {
+        let before = pipeline.durable_position();
+        let receipts = match self {
             Self::Reload(replacement) => {
                 *pipeline = replacement;
-                Ok(Vec::new())
+                Vec::new()
             }
             Self::Applied { transactions, receipts } => {
-                pipeline.acknowledge_applied(stream.version(through)?, transactions, receipts, runtime)
+                pipeline.acknowledge_applied(stream.version(through)?, transactions, receipts, runtime)?
             }
             Self::Anchored { anchors, folded } => {
                 let version = stream.version(through)?;
@@ -758,9 +759,15 @@ impl Publication {
                 if pipeline.durable().cut() == folded.cut() {
                     pipeline.rebase_acknowledged(folded)?;
                 }
-                Ok(receipts)
+                receipts
             }
+        };
+        // The writer withdraws on this refusal, so a serving pipeline's durable state never lies below the prefix it was
+        // captured at.
+        if !crate::speculation::durable::forward(before, pipeline.durable_position()) {
+            return Err(order_error("A publication must not move the durable state back"));
         }
+        Ok(receipts)
     }
 }
 

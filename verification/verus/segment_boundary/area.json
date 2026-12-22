@@ -1,5 +1,5 @@
 {
-  "summary": "A supplied checkpoint version and time have an exact signed key iff the version fits. A staged tail reopens at its own key. A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. The writer rechecks segment kind, head and promised predecessor before emitting any boundary. Replay checks placement before opening a root, retains an empty boundary and recovers the matching local transaction key. Own cut creation and pending replay agree on the committed nonempty batch ending at the sampled tip and preserve the reader’s matching transaction clock. Writer succession: a successor recovering at a fresh head serves exactly when the head keeps the acknowledged end and any settled installation and the replayed prefix is under no newer authority with its floor at most one above the acknowledged end. The uninterrupted writer that acknowledged through the same head then serves under the same prefix and resumes on the same cursor. The recovering writer replays through the head the loss check kept and installs its acknowledged end only from the token that also passed the serving check, so every position its predecessor acknowledged or settled lies at or below the successor's acknowledged end, which is the fresh head. A head's applied basis never lies below the row cut of its metadata (a type invariant every metadata replacement keeps), so a head captured at the fresh head's version holds neither an applied position nor a row cut beyond it, so no durable decision lies beyond the head, the successor's cursor resumes at the next position, and when the seat's fresh segment continues there the owed boundary cut is placed at the head and is the successor's first record. A retry after a lost acknowledgement reads the original transaction: the serving token forms only when the replayed prefix reached exactly the kept head, so every position the predecessor acknowledged or settled, and every durable position at or below the fresh head, lies at or below the cut of any read the retry lookup accepts (the readiness premise of Lean Placement.original_turn). A status inquiry answers from the durable summary, the principal and the query alone once no writer is deciding the key, so a writer recovered from a fresh checkpoint, whose summary is the uninterrupted writer's (Lean CheckpointReadback.recovered_answers), gives every principal the uninterrupted answer to every query.",
+  "summary": "A supplied checkpoint version and time have an exact signed key iff the version fits. A staged tail reopens at its own key. A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. The writer rechecks segment kind, head and promised predecessor before emitting any boundary. Replay checks placement before opening a root, retains an empty boundary and recovers the matching local transaction key. Own cut creation and pending replay agree on the committed nonempty batch ending at the sampled tip and preserve the reader’s matching transaction clock. Writer succession: a successor recovering at a fresh head serves exactly when the head keeps the acknowledged end and any settled installation and the replayed prefix is under no newer authority with its floor at most one above the acknowledged end. The uninterrupted writer that acknowledged through the same head then serves under the same prefix and resumes on the same cursor. The recovering writer replays through the head the loss check kept and installs its acknowledged end only from the token that also passed the serving check, so every position its predecessor acknowledged or settled lies at or below the successor's acknowledged end, which is the fresh head. A head's applied basis never lies below the row cut of its metadata (a type invariant every metadata replacement keeps), so a head captured at the fresh head's version holds neither an applied position nor a row cut beyond it, so no durable decision lies beyond the head, the successor's cursor resumes at the next position, and when the seat's fresh segment continues there the owed boundary cut is placed at the head and is the successor's first record. A retry after a lost acknowledgement reads the original transaction: the serving token forms only when the replayed prefix reached exactly the kept head, the successor's pipeline is captured only at that prefix and its durable state only moves forward from there, so every position the predecessor acknowledged or settled, and every durable position at or below the fresh head, lies at or below the cut of any read the retry lookup accepts (the readiness premise of Lean Placement.original_turn). A status inquiry answers from the durable summary, the principal and the query alone once no writer is deciding the key, so a writer recovered from a fresh checkpoint, whose summary is the uninterrupted writer's (Lean CheckpointReadback.recovered_answers), gives every principal the uninterrupted answer to every query.",
   "flags": [
     "--no-external-by-default"
   ],
@@ -128,7 +128,9 @@
     "proof::cursor::admits": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::inquiry::answer": "rust/crates/writer/src/pipeline/writer/inquiry.rs",
     "proof::laws::recovered_inquiry": "verification/verus/segment_boundary/laws.rs",
-    "proof::cursor::Serving::captures": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"
+    "proof::cursor::Serving::captures": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::durable::forward": "rust/crates/writer/src/speculation/durable.rs",
+    "proof::laws::durable_after_succession": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
     "reject_last_id": {
@@ -1962,23 +1964,6 @@
         }
       ]
     },
-    "succession_retry_reads_below_prefix": {
-      "defect": "The durable state a retry reads may lie below the successor's replayed prefix, so the read need not hold the original transaction.",
-      "mutate": [
-        {
-          "file": "verification/verus/segment_boundary/laws.rs",
-          "find": "        prefix_head <= durable,\n        read == durable,",
-          "replace": "        read == durable,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/segment_boundary/laws.rs",
-          "function": "retry_after_succession",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "succession_serving_contract_without_floor": {
       "defect": "The serving token's contract forgets the floor, so a successor may replay a trimmed position.",
       "mutate": [
@@ -2032,6 +2017,40 @@
           "file": "verification/verus/segment_boundary/laws.rs",
           "function": "recovered_inquiry",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "succession_durable_moves_back": {
+      "defect": "A publication may move the serving pipeline's durable state back, so a retry could read below the prefix the successor was captured at.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/durable.rs",
+          "find": "verus_spec(out => ensures out == (durable <= next))",
+          "replace": "verus_spec(out => ensures true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "durable_after_succession",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "succession_captures_any_prefix": {
+      "defect": "The capture contract forgets that only the prefix at the serving head becomes the successor's durable state, so the pipeline may start below the serving head.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "verus_spec(out => ensures out == (prefix_head == self.ends().1))",
+          "replace": "verus_spec(out => ensures out ==> true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "durable_after_succession",
+          "category": "invariant not satisfied before loop"
         }
       ]
     }

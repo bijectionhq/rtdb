@@ -40,6 +40,7 @@ use crate::pipeline::writer::Append;
 mod adoption;
 mod applied;
 mod conflict_window;
+pub(crate) mod durable;
 mod order;
 mod promotion;
 
@@ -390,6 +391,9 @@ impl SpeculativeHead {
 
     /// The acknowledged state. Reads and `TxStatus` use only this.
     pub fn durable(&self) -> &TransactState { &self.durable }
+
+    /// The log position of the acknowledged state's cut, which a publication moves only forward ([`durable::forward`]).
+    pub(crate) fn durable_position(&self) -> u64 { self.durable.cut().basis.position() }
 
     /// Replaces the physical representation of the acknowledged prefix at exactly the cut already folded.
     pub(crate) fn rebase_acknowledged(&mut self, head: HeadState) -> Result<()> {

@@ -1827,3 +1827,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   `a_keyed_retry_answers_from_the_checkpoint_after_its_record_is_dropped_and_its_writer_replaced`.
   The changed laws in `shells/{captured-erasure,frame-commitment,group-commit,retained-trust-predecessor,reverse-birth,shard-disposal,suspension,window-pending}.json`
   match the source by regular expression; the shell gate and its mutants were not run.
+
+- refactor(writer): keep a serving pipeline's durable state moving forward.
+  Owes: cargo check/test -p rtdb-writer (Publication::install post-check, follow_successors check, SpeculativeHead::durable_position); Verus segment_boundary baseline + `succession_durable_moves_back`, `succession_captures_any_prefix`, `succession_serving_contract_without_catch_up` (control `succession_retry_reads_below_prefix` retired: its premise is now proved); shell multi-replay + writer.py installation mutants.

@@ -22,6 +22,8 @@ pub mod replay {
 mod cursor;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/inquiry.rs"]
 mod inquiry;
+#[path = "../../../rust/crates/writer/src/speculation/durable.rs"]
+mod durable;
 #[path = "../../../rust/crates/writer/src/pipeline/refresh.rs"]
 mod refresh;
 #[path = "../../../rust/crates/value/src/error/diagnostics.rs"]
