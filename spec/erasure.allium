@@ -275,6 +275,9 @@ entity RecordedRequest {
         -- The record keeps the operations of the arm that was applied, whose closed units were read at its own position.
         -- It keeps a SHA-256 commitment, bound to the retry key, to every other part: the guards, the condition and each other arm. A refused request keeps no arm.
         -- The one exception is an arm a bound had no room for, which a follower checks the named bound against. The judge reads that arm's closed units before it settles the bounds, at the same position.
+        -- Every unit and write label of an arm is judged before the arm is denied, those of its bindings included. So a closed unit wins over a full bound, over a fit that fails and over a taken unique tuple, whether the unit is written on a row or named by a binding.
+        -- After a closure is retired, the date of a proposal and the evidence of a descendant are what tells the unit from an open one, so an expired proposal and an unproven adoption are refused first as well. A conflict with another live unit is not, because it says nothing of this unit.
+        -- A binding refusal has no record, so the retry key stays unused and the next attempt under it is judged afresh. The denial by the alternative that it replaces did use the key.
         -- A unit erased later is covered too, because the frame then lies below that erase's bound.
         -- A native write keeps only its commitment, whatever its answer: its frame holds the effects it had.
         -- The record's message has no field for a withheld part, and a record that says more does not open, so no writer can log one.
@@ -285,7 +288,7 @@ entity RecordedRequest {
     -- What an erase leaves in a later frame:
     -- A commitment is a plain digest. Whoever holds the frame can test a guess of the whole withheld part against it, until the frame's segment is dropped. A salt in the frame would not help, because the frame has it too.
     -- Three things can still name a closed unit without its content: an erase that names it again, the detail of a native Erased refusal, and an add to a live counter whose units for a counter it would create were never needed.
-    -- An applied arm also keeps the predicates of its Observe operations, and an alternative chosen by a bound's fit keeps the scopes of its groups. Neither carries a unit, so no erase reaches them.
+    -- An applied arm also keeps the predicates of its Observe operations, and a request whose alternative is chosen by a bound's fit keeps the scopes of its groups. An erase reaches neither by its unit. A scope of an arm whose own units were open is kept like the arm itself, below the bound of a later erase, but a scope can hold content of a unit that the request names nowhere.
 }
 
 -- R97 derives the logical anchor cell at the decision cut from the first eight unit bytes in big-endian R57 cell order.

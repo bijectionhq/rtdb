@@ -27,7 +27,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "AD1 ordered binding disclosure requires every selected write label": "fn materialize[^\\n]*[\\s\\S]*?if !defer_bindings && ops\\.iter\\(\\)\\.flat_map\\(Mutation::binding_refs\\)\\s*\\.any\\(\\|binding\\| !judged\\.visibility\\.admits_write_label\\(&binding\\.place\\)\\)\\s*\\{\\s*return Err\\(Refusal::ProtectedRowUnreadable\\);\\s*\\}\\s*let mut overlay = Overlay::new\\(judged\\);[\\s\\S]*?bind_carrier\\(&overlay,",
+        "AD1 ordered binding disclosure requires every selected write label": "fn materialize[^\\n]*[\\s\\S]*?if ops\\.iter\\(\\)\\.flat_map\\(Mutation::binding_refs\\)\\s*\\.any\\(\\|binding\\| !judged\\.visibility\\.admits_write_label\\(&binding\\.place\\)\\)\\s*\\{\\s*return Err\\(Refusal::ProtectedRowUnreadable\\);\\s*\\}\\s*let mut overlay = Overlay::new\\(judged\\);[\\s\\S]*?bind_carrier\\(&overlay,",
         "AD1 every ordered creation runs the mint admission check": "let append_binding = matches!\\(decision, BindingDecision::Create\\(_\\)\\) && !binding\\.intent\\.attach_only\\(\\);[\\s\\S]*?if append_binding \\{\\s*if !binding_time\\.admits_create\\(unit\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*let issued_at",
         "AD1 a stale proposal refuses before the carrier reads binding state": "(?s)if let BindingIntent::Propose\\(unit\\) = binding\\.intent\\s*&& !binding_time\\.admits_proposal\\(unit\\)\\s*\\{\\s*return Err\\(Refusal::BindingProposalExpired \\{ mutation, binding_ref_index \\}\\);\\s*\\}\\s*\\}\\s*for \\(binding_ref_index, binding\\) in bindings\\.iter\\(\\)\\.enumerate\\(\\) \\{(?:(?!\\n\\}).)*?let evidence = overlay\\.view\\.view\\.unit_binding"
       }

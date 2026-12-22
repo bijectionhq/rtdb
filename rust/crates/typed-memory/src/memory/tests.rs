@@ -1310,6 +1310,78 @@ fn a_member_purge_refunds_the_bound_of_its_own_rows_alone() {
     assert!(take(&mut child, 9, 2).is_ok(), "the bound gave back both rows");
 }
 
+/// A write planned under a unit, the unit's erase, a bound that then fills, and the write ordered after both: the closed unit
+/// wins over the full bound and over a taken tuple, whatever chooses the alternative, and nothing is recorded.
+#[test]
+fn a_closed_binding_wins_over_a_full_bound_whatever_chooses_the_alternative() {
+    use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
+    use rtdb_typed::submit::{AdmittedBoundFit, Alternative, BoundDebit, BoundDebits, BoundDisposition, BoundGroup, Condition, UniqueCondition};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    db.witness_time(Timestamp(0));
+    let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
+    def.indexes = vec![
+        IndexDef { name: "charges".into(), kind: IndexKind::Total {
+            group_by: vec!["body".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
+            bound: Some(rtdb_typed::model::TotalBound::new(String::new(), 1, vec!["body".into()])),
+        } },
+        IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } },
+    ];
+    apply(&mut db, 1, vec![Mutation::Define(def), Mutation::DefineGoverned {
+        def: binding::definition(), visibility: Visibility { column: "_place".into() },
+    }]);
+    let place = b"one".to_vec();
+    let subject = [7; 32];
+    let unit = BoundUnit::new_dated(db.binding_cell(&place, &subject), 0, [1; 10]).unwrap();
+    let group = |scope: &str| BoundGroup { table: table(), index: "charges".into(), scope: vec![Value::Utf8(scope.into())] };
+    let seat = |id, scope: &str, unit: &[u8]| {
+        let Mutation::Put { table, mut row } = put(id, scope, unit) else { panic!("a put") };
+        row.bound_debits = BoundDebits::new(vec![BoundDebit { group: group(scope), disposition: BoundDisposition::Refuse }]).unwrap();
+        Mutation::Put { table, row }
+    };
+    let bound = |id| {
+        let Mutation::Put { table, mut row } = seat(id, "alice", b"unit/replaced") else { panic!("a put") };
+        row.units.clear();
+        Mutation::PutBound { table, row, bindings: vec![BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) }] }
+    };
+    let database_id = LogId::of(DatabaseId(db.id)).bytes();
+    let planned = |time: u8, condition: &Condition| Submit {
+        fence_lineage: None, database_id, retry_key: perpetual_key(time), guards: Vec::new(), within: None, ops: vec![bound(3)],
+        alternative: Some(Alternative { condition: condition.clone(), on_false: vec![seat(4, "denied", b"unit/other")] }),
+    };
+    let order = |db: &mut MemoryDatabase, time: u8, condition| {
+        db.submit(&planned(time, condition), [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+    };
+    let conditions = [
+        Condition::AdmittedBoundFit(AdmittedBoundFit::new(vec![group("alice")]).unwrap()),
+        Condition::RequireUnique(UniqueCondition {
+            table: table(), index: "by_body".into(), place: place.clone(), values: vec![Value::Utf8("unused".into())],
+        }),
+    ];
+
+    // While the unit is open the full bound answers.
+    let mut open = db.fork_snapshot();
+    let fill = seat(2, "alice", b"unit/other");
+    apply(&mut open, 2, vec![fill.clone()]);
+    assert!(matches!(order(&mut open, 3, &conditions[0]), Ok(Evidence::Applied { branch: Branch::Alternative, .. })));
+    let full = order(&mut open, 4, &conditions[1]).unwrap_err();
+    assert!(matches!(full.site_and_cause().1, Refusal::CapacityExceeded(_)));
+
+    apply(&mut db, 2, vec![erase_unit(&unit.bytes())]);
+    apply(&mut db, 3, vec![fill]);
+    let head = db.head;
+    // A duplicate tuple would choose the alternative too.
+    let taken = Condition::RequireUnique(UniqueCondition {
+        table: table(), index: "by_body".into(), place: place.clone(), values: vec![Value::Utf8("alice".into())],
+    });
+    for (time, condition) in (4..).zip(conditions.iter().chain([&taken])) {
+        let refused = order(&mut db, time, condition).unwrap_err();
+        assert!(matches!(refused.site_and_cause().1, Refusal::BindingClosed { mutation: 0, binding_ref_index: 0, .. }), "{refused:?}");
+        assert_eq!(db.head, head, "no frame names the closed unit's scope");
+        assert!(!db.receipts.contains_key(&([4; 32], perpetual_key(time))), "the retry key stays unused");
+    }
+}
+
 /// An erase leaves no label by which a scoped reader could be shown the row it held, so that reader's feed ends as an
 /// expired cursor does. A reader of another label never could read the row and learns nothing, and a reader from genesis
 /// holds nothing. A reader whose label is the row's place is judged by the place.

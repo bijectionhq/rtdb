@@ -6,7 +6,8 @@
 //! and its answer alone, and its message has no field for a part that was withheld, so no record holds one.
 //!
 //! A capacity refusal is the one refusal that keeps an arm, which a follower checks the named bound against. The judge
-//! reads the closed units of an arm before it settles the bounds the arm spends from, at the same position.
+//! reads the closed units of an arm, those of its bindings included, before it settles the bounds the arm spends from, at the
+//! same position.
 
 use prost::Message as _;
 use rtdb_typed::fence::{FenceActor, FenceLineageName};

@@ -2374,6 +2374,19 @@ class TransactionShellTests(ShellCase):
              ("request: Some(RecordedRequest::from_log(canonical_request.as_bytes().to_vec())),",)),
             ("replay refuses a record that keeps another arm than its frame answered",
              "if adapter.answered != Answered::of(frame.outcome()) {", ("if false {",)),
+            # The deferred pass of 55247c0be591, which asked a full bound with the arm's bindings unread, then the same pass with
+            # one of its four exits left out: a bound's refusal, a fit, a duplicate tuple and a scoped tuple.
+            ("no arm is kept, named, disclosed or passed over before all its units and labels are judged",
+             "    if defer_bindings { require_open_bindings(judged, ops, &closing)?; }\n", ("", "    if defer_bindings && submit.fit_condition().is_some() { require_open_bindings(judged, ops, &closing)?; }\n", "    if defer_bindings && submit.fit_condition().is_none() { require_open_bindings(judged, ops, &closing)?; }\n", "    if defer_bindings && submit.unique_conditions().is_empty() { require_open_bindings(judged, ops, &closing)?; }\n", "    if defer_bindings && submit.scoped_unique().is_none() { require_open_bindings(judged, ops, &closing)?; }\n",)),
+            ("no arm is kept, named, disclosed or passed over before all its units and labels are judged",
+             "Err(BindingRefusal::Conflict { .. } | BindingRefusal::Park) => {}\n                Err(BindingRefusal::Closed) => return Err(closed()),", ("Err(BindingRefusal::Conflict { .. } | BindingRefusal::Park | BindingRefusal::Closed) => {}",)),
+            # A retired closure is known by the proposal's date alone.
+            ("no arm is kept, named, disclosed or passed over before all its units and labels are judged",
+             "            if matches!(binding.intent, BindingIntent::Propose(_)) && !view.binding_time().admits_proposal(unit) {", ("            if false {",)),
+            ("no arm is kept, named, disclosed or passed over before all its units and labels are judged",
+             "            if closing.contains(&unit.bytes()) { return Err(closed()); }\n", ("",)),
+            ("no arm is kept, named, disclosed or passed over before all its units and labels are judged",
+             "    if ops.iter().flat_map(Mutation::binding_refs)\n", ("    if !defer_bindings && ops.iter().flat_map(Mutation::binding_refs)\n",)),
             ("an arm's closed units are judged before the bounds it spends from",
              "            unerased(view, &closing, &write, mutation)?;\n", ("",)),
         ):

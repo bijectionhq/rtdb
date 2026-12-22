@@ -15,7 +15,8 @@ that neither condition suffices by itself.
 The premise `Root.Refuses` is about what a frame carries, so refusing the write alone does not give it.
 `recorded_requests_refuse` takes it from the form of the record, which keeps the arm its answer judged and no other part.
 `a_whole_request_leaves_a_covered_frame` shows that a record of the whole request breaks it, for a request refused unread
-and for the arm that was not selected.
+and for the arm that was not selected. `an_unread_binding_leaves_a_covered_frame` shows that the premise `Judged` is needed for
+both answers of a full bound: the refusal that keeps the denied arm, and the alternative whose frame names the denied scopes.
 -/
 
 namespace RTDB.Erase.FrameBound
@@ -107,16 +108,26 @@ def Request.units (q : Request) : Arm → List Nat
   | .primary => q.primary
   | .alternative => q.alternative
 
-/-- `recorded::Answered`: the arm that was applied, the arm a bound had no room for, or a refusal that keeps none. -/
+/-- `recorded::Answered`: the arm that was applied, the arm a bound had no room for, or a refusal that keeps none. An
+alternative chosen because the primary did not fit is apart, since its frame names the scopes the primary had no room in. -/
 inductive Answered where
   | applied (arm : Arm)
   | full (arm : Arm)
+  | unfit
   | refused
 
-/-- `recorded::Recorded::of`: the units under which the record of `q` holds content. A commitment holds none. -/
+/-- The arms an answer says something of. -/
+def Answered.names : Answered → Arm → Prop
+  | .applied arm, other | .full arm, other => other = arm
+  | .unfit, _ => True
+  | .refused, _ => False
+
+/-- `recorded::Recorded::of` with the outcome of its frame: the units under which a frame holds content. A commitment holds
+none, and a scope of the primary counts as content under each of its units. -/
 def Request.kept (q : Request) : Answered → List Nat
   | .applied arm => q.units arm
   | .full arm => q.units arm
+  | .unfit => q.primary ++ q.alternative
   | .refused => []
 
 /-- A recorded decision. -/
@@ -136,9 +147,10 @@ def Decision.wholeFrame (unit : Nat) (d : Decision) : Frame :=
   ⟨d.position, d.version, d.time, decide (unit ∈ d.request.primary ++ d.request.alternative)⟩
 
 /-- `judge::materialize`: an arm that is applied, or that reaches the bounds, had its closed units read first, at the same
-version. It says nothing of a refusal that read no arm, nor of the arm that was not selected. -/
+version, those its bindings name included. It says nothing of a refusal that read no arm, nor of an arm that was not
+selected for another reason than its fit. -/
 def Judged (unit resolved : Nat) (d : Decision) : Prop :=
-  ∀ arm, d.answered = .applied arm ∨ d.answered = .full arm → resolved < d.version → unit ∉ d.request.units arm
+  ∀ arm, d.answered.names arm → resolved < d.version → unit ∉ d.request.units arm
 
 /-- **The form of the record gives the premise.** -/
 theorem recorded_requests_refuse {r : Root} {unit : Nat} {log : List Decision}
@@ -150,8 +162,13 @@ theorem recorded_requests_refuse {r : Root} {unit : Nat} {log : List Decision}
   have held : unit ∈ d.request.kept d.answered := of_decide_eq_true carries
   refine Nat.le_of_not_lt fun later => ?_
   cases answer : d.answered with
-  | applied arm => rw [answer] at held; exact unread arm (Or.inl answer) later held
-  | full arm => rw [answer] at held; exact unread arm (Or.inr answer) later held
+  | applied arm => rw [answer] at held; exact unread arm (by rw [answer]; rfl) later held
+  | full arm => rw [answer] at held; exact unread arm (by rw [answer]; rfl) later held
+  | unfit =>
+    rw [answer] at held
+    rcases List.mem_append.mp held with first | second
+    · exact unread .primary (by rw [answer]; trivial) later first
+    · exact unread .alternative (by rw [answer]; trivial) later second
   | refused => rw [answer] at held; simp [Request.kept] at held
 
 /-- **A record of the whole request breaks the premise.** The member resolves the erase of time 10 at version 12 and
@@ -167,9 +184,26 @@ theorem a_whole_request_leaves_a_covered_frame :
       ∧ (Judged 7 12 unselected ∧ Covered 10 (unselected.wholeFrame 7) ∧ ¬ (unselected.wholeFrame 7).position ≤ root.through) := by
   refine ⟨⟨by decide, 12, rfl, by decide⟩, ⟨?_, Or.inr (by decide), by decide⟩, ⟨?_, Or.inr (by decide), by decide⟩⟩
   · intro arm answer _
-    simp at answer
+    exact answer.elim
   · intro arm answer _
-    cases arm <;> simp [Request.units] at answer ⊢
+    obtain rfl : arm = .primary := answer
+    simp [Request.units]
+
+/-- **A full bound asked before the bindings are read breaks the premise.** A write is planned under unit 7, the member
+resolves the erase of the unit at version 12, the bound fills, and the write is ordered at version 20. The pass that read no
+binding answers for the bound. The refusal keeps the arm, and the alternative's frame names the scope, above the bound. -/
+theorem an_unread_binding_leaves_a_covered_frame :
+    let root : Root := ⟨12, 20, 12, some 12⟩
+    let full : Decision := ⟨20, 20, 30, ⟨[7], [1]⟩, .full .primary⟩
+    let unfit : Decision := ⟨20, 20, 30, ⟨[7], [1]⟩, .unfit⟩
+    root.Bounds 10
+      ∧ (¬ Judged 7 12 full ∧ Covered 10 (full.frame 7) ∧ ¬ (full.frame 7).position ≤ root.through)
+      ∧ (¬ Judged 7 12 unfit ∧ Covered 10 (unfit.frame 7) ∧ ¬ (unfit.frame 7).position ≤ root.through) := by
+  refine ⟨⟨by decide, 12, rfl, by decide⟩, ⟨?_, Or.inr (by decide), by decide⟩, ⟨?_, Or.inr (by decide), by decide⟩⟩
+  · intro judged
+    exact judged .primary rfl (by decide) (by decide)
+  · intro judged
+    exact judged .primary trivial (by decide) (by decide)
 
 /-- **Time alone is no bound.** The member published through 5 at time 20, then committed a frame carrying the unit at
 position 6, then resolved the erase of time 10 at version 7. The root is past the erase in time and the log order and

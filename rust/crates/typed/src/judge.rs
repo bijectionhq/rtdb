@@ -1177,6 +1177,74 @@ fn judge_arm<V: Predecessor>(
     })
 }
 
+/// The evidence that a descendant still holds the unit `binding` adopts or attaches. `None` where it names no descendant.
+fn adoption_witness(
+    view: &impl Predecessor, binding: &crate::erase::binding::BindingRef, mutation: usize, binding_ref_index: usize,
+) -> Result<Option<crate::erase::binding::AdoptionWitness>, Refusal> {
+    use crate::erase::binding::AdoptionRefusal;
+
+    let Some(descendant) = binding.intent.descendant() else { return Ok(None) };
+    view.binding_adoption().ok_or(Refusal::EvidenceUnavailable)?
+        .witness(binding, binding.intent.unit(), descendant).map(Some).map_err(|refusal| match refusal {
+            AdoptionRefusal::InvalidDescendant => Refusal::InvalidMutation { mutation },
+            AdoptionRefusal::Unavailable | AdoptionRefusal::Freezing => Refusal::EvidenceUnavailable,
+            AdoptionRefusal::Closed => Refusal::BindingClosed { mutation, binding_ref_index, binding_ref: binding.clone() },
+            AdoptionRefusal::Retired => Refusal::BindingProbeRetired,
+            AdoptionRefusal::ProbeRequired => Refusal::DescendantBindingUnread {
+                bindings: vec![binding.clone()], branch: Branch::Primary,
+            },
+        })
+}
+
+/// Refuses an arm that binds a unit which is closed, or which nothing shows open, before the arm is denied for another reason.
+///
+/// A denial keeps the arm, or names a scope of it, or passes it over for the alternative. A unit written on a row is judged
+/// first, and so is one a binding names. A retired closure leaves only the proposal's date and the descendant's evidence to
+/// tell a closed unit by, so both are asked. A conflict with another live unit says nothing of this one, and is left to the
+/// pass that binds.
+fn require_open_bindings<V: Predecessor>(
+    judged: &AtCommit<'_, V>, ops: &[Mutation], closing: &BTreeSet<Vec<u8>>,
+) -> Result<(), Refusal> {
+    use crate::erase::binding::{self, BindingDecision, BindingIntent, BindingRefusal};
+
+    let view = judged.view;
+    let table = binding::table();
+    let mut issued = BTreeMap::new();
+    for (mutation, op) in ops.iter().enumerate() {
+        let (carrier, row) = match op {
+            Mutation::PutBound { table, row, .. } => (table, row_key(&row.place, &row.id)),
+            Mutation::Add(add) if !add.bindings.is_empty() => (&add.table, row_key(&add.place, &add.id)),
+            _ => continue,
+        };
+        let carrier = Key { table: carrier.table_ref(), bytes: row.into() };
+        let invalid = || Refusal::InvalidMutation { mutation };
+        if judged.definition(&table)?.is_none_or(|defined| defined.def != binding::definition())
+            || view.label_column(&table) != Some(crate::model::PLACE)
+        {
+            return Err(invalid());
+        }
+        for (binding_ref_index, binding) in op.binding_refs().iter().enumerate() {
+            let closed = || Refusal::BindingClosed { mutation, binding_ref_index, binding_ref: binding.clone() };
+            if binding.place.is_empty() || binding.place.len() > crate::model::MAX_KEY_BYTES { return Err(invalid()); }
+            let unit = binding.intent.unit();
+            if matches!(binding.intent, BindingIntent::Propose(_)) && !view.binding_time().admits_proposal(unit) {
+                return Err(Refusal::BindingProposalExpired { mutation, binding_ref_index });
+            }
+            let adopted = adoption_witness(view, binding, mutation, binding_ref_index)?.is_some();
+            let intent = if adopted { BindingIntent::Propose(unit) } else { binding.intent };
+            if closing.contains(&unit.bytes()) { return Err(closed()); }
+            let key = binding.key();
+            match view.unit_binding(binding, &carrier)?.decide(intent, issued.get(&key).copied()) {
+                Ok(BindingDecision::Create(created)) if !binding.intent.attach_only() => { issued.entry(key).or_insert(created); }
+                Ok(_) | Err(BindingRefusal::Conflict { .. } | BindingRefusal::Park) => {}
+                Err(BindingRefusal::Closed) => return Err(closed()),
+                Err(BindingRefusal::WrongCell) => return Err(invalid()),
+            }
+        }
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn bind_carrier(
     overlay: &Overlay<'_, impl Predecessor>,
@@ -1191,7 +1259,7 @@ fn bind_carrier(
     position: Version,
 ) -> Result<(), Refusal> {
     use crate::erase::binding::{
-        self, AdoptionRefusal, BindingDecision, BindingIntent, BindingRefusal, CarrierBindingVerdict, LineageAttach,
+        self, BindingDecision, BindingIntent, BindingRefusal, CarrierBindingVerdict, LineageAttach,
     };
     let invalid = || Refusal::InvalidMutation { mutation };
     if bindings.is_empty() || bindings.len() > crate::model::MAX_ROW_UNITS { return Err(invalid()); }
@@ -1222,18 +1290,7 @@ fn bind_carrier(
         };
         let descendant = binding.intent.descendant();
         let unit = binding.intent.unit();
-        let witness = descendant.map(|descendant| {
-            overlay.view.view.binding_adoption().ok_or(Refusal::EvidenceUnavailable)?
-                .witness(binding, unit, descendant).map_err(|refusal| match refusal {
-                    AdoptionRefusal::InvalidDescendant => invalid(),
-                    AdoptionRefusal::Unavailable | AdoptionRefusal::Freezing => Refusal::EvidenceUnavailable,
-                    AdoptionRefusal::Closed => closed(),
-                    AdoptionRefusal::Retired => Refusal::BindingProbeRetired,
-                    AdoptionRefusal::ProbeRequired => Refusal::DescendantBindingUnread {
-                        bindings: vec![binding.clone()], branch: Branch::Primary,
-                    },
-                })
-        }).transpose()?;
+        let witness = adoption_witness(overlay.view.view, binding, mutation, binding_ref_index)?;
         let intent = if witness.is_some() { BindingIntent::Propose(unit) } else { binding.intent };
         let evidence = overlay.view.view.unit_binding(binding, &carrier_key)?;
         let key = binding.key();
@@ -1317,7 +1374,7 @@ fn materialize<'v, V: Predecessor>(
 ) -> Result<Option<BatchOutcome>, Refusal> {
     let condition = submit.selected_adds(branch);
     let view = judged.view;
-    if !defer_bindings && ops.iter().flat_map(Mutation::binding_refs)
+    if ops.iter().flat_map(Mutation::binding_refs)
         .any(|binding| !judged.visibility.admits_write_label(&binding.place))
     {
         return Err(Refusal::ProtectedRowUnreadable);
@@ -1328,6 +1385,7 @@ fn materialize<'v, V: Predecessor>(
         Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
         _ => None,
     }).flatten().collect();
+    if defer_bindings { require_open_bindings(judged, ops, &closing)?; }
     let raised = GenerationFloors::of_arm(ops);
     let predecessor_floor = |protection: &[u8; 32]| view.generation_floor(protection);
     let mut cancellations = Cancellations { commit_time: identity.time.0, ..Cancellations::default() };

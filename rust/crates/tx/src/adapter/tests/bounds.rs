@@ -216,6 +216,62 @@ fn a_zero_maximum_selects_the_cleared_fit_arm_without_allocating_a_block() {
     }
 }
 
+/// A full bound names a scope of the arm it denies, to the caller and in the log, so a binding of that arm is judged first.
+#[test]
+fn a_full_bound_denies_no_arm_before_its_bindings_are_judged() {
+    use rtdb_typed::erase::binding::{self, BindingEvidence, BindingIntent, BindingRef, BindingTime, BoundUnit};
+    use rtdb_value::{labels::WriteLabels, timestamp::Timestamp};
+
+    let binding = BindingRef { place: b"home".to_vec(), subject: [42; 32],
+        intent: BindingIntent::Propose(BoundUnit::new_dated(54, 0, [3; 10]).unwrap()) };
+    let full = |evidence| {
+        let mut view = view(0, "amount", &[]);
+        view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
+        view.label_columns.insert(binding::table(), "_place".into());
+        view.binding_time = BindingTime::new(Some(Timestamp(NOW)), None);
+        view.bindings.insert(binding.key(), evidence);
+        view
+    };
+    let group = BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
+    let request = |fit: bool| {
+        let Mutation::Put { table, row } = put_seat(b"bound", 1) else { unreachable!("a put") };
+        let binding = binding.clone();
+        Submit {
+            alternative: fit.then(|| Alternative {
+                condition: Condition::AdmittedBoundFit(AdmittedBoundFit::new(vec![group.clone()]).unwrap()),
+                on_false: vec![put_seat(b"denied", 0)],
+            }),
+            ..submit(vec![Mutation::PutBound { table, row, bindings: vec![binding] }])
+        }
+    };
+    let open = full(BindingEvidence::Vacant { point: binding.point(54) });
+    assert!(matches!(denied(decide(&open, &request(false))).site_and_cause().1, Refusal::CapacityExceeded(_)));
+    let BatchOutcome::Writes { branch: Branch::Alternative, fit_denials, .. } = outcome(&open, &request(true)) else { panic!("the bound is full") };
+    assert_eq!(fit_denials, [group.clone()]);
+
+    let closed = full(BindingEvidence::Closed);
+    let elsewhere = DecisionVisibility::unrestricted().with_write_labels(WriteLabels::Only([b"elsewhere".to_vec()].into()));
+    for fit in [false, true] {
+        let request = request(fit);
+        let refused = decide(&closed, &request).unwrap_err();
+        assert_eq!(refused.site_and_cause().1, &Refusal::BindingClosed { mutation: 0, binding_ref_index: 0, binding_ref: binding.clone() });
+        let hidden = rtdb_typed::judge::SubmitJudge::judge_at(&open, &elsewhere, super::PRINCIPAL, &request, Timestamp(NOW),
+            super::super::fingerprint, |_| Ok(Timestamp(NOW)));
+        assert_eq!(hidden.unwrap_err(), Refusal::ProtectedRowUnreadable);
+        // Once a closure is retired, only the proposal's date tells the unit from an open one.
+        let mut retired = full(BindingEvidence::Vacant { point: binding.point(54) });
+        retired.binding_time = BindingTime::new(Some(Timestamp(NOW)),
+            Some((Timestamp(40_000_000), std::time::Duration::from_secs(12), std::time::Duration::from_secs(2))));
+        assert_eq!(decide(&retired, &request).unwrap_err().site_and_cause().1,
+            &Refusal::BindingProposalExpired { mutation: 0, binding_ref_index: 0 });
+    }
+
+    // Another live unit at the point is no closure, so the fit is answered without another round.
+    let other = BoundUnit::new_dated(54, 0, [4; 10]).unwrap();
+    let conflicting = full(BindingEvidence::Live { point: binding.point(54), unit: other });
+    assert!(matches!(outcome(&conflicting, &request(true)), BatchOutcome::Writes { branch: Branch::Alternative, .. }));
+}
+
 #[test]
 fn a_zero_maximum_records_uncleared_spend_as_debt() {
     let empty = view(0, "amount", &[]);

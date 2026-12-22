@@ -586,6 +586,7 @@ rule CommitTransaction {
 -- A fresh permitted request judges common guards and validates each named group and its preserved declaration before judging the candidate effects.
 -- Every positive primary debit to a named group uses Refuse.
 -- Unread evidence for any named group delays the verdict, even when another named group already denies.
+-- The primary's units and write labels, those of its bindings included, are judged before the alternative is chosen by a fit or by uniqueness (erasure.allium RecordKeepsWhatItsAnswerJudged). A conflicting binding does not delay the alternative.
 -- A crossing of any named group selects the alternative from the original predecessor and discards the primary overlay and its bound movements.
 -- The selected alternative's receipt records the nonempty set of failed targets in request order, atomically with the alternative's effects.
 -- A requested group appears once exactly when at least one of its planned crossings fails, independent of crossing order.
